@@ -2,13 +2,16 @@
 // LOD (src/scene/lod.ts), against hand-made levels of the same triangle counts (hand.ts) and against the full mesh.
 // The engine runs its WebGL 2 backend; switch.ts turns each cut's error and τ into lod.ts's thresholds, and both
 // sets of levels are drawn at the level index one LodState chooses, so every instance draws the same level in both.
+// `promise` picks the conversion the run is gated with: 'wholeView' (default: no visible point of a drawn cut moves
+// more than τ pixels) or 'viewCentre' (accepts() on the view axis: τ at the centre, up to K · τ at the corner). The
+// other one is drawn alongside for the corner check and the cost.
 //
 //   node tools/build.ts --out .shots/clod-gpu-dist
 //   node bench/cluster-lod/gpu/prepare.ts .shots/clod-gpu-dist --fixtures ridge,sphere,torus,tube
 //   node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/webgl2.html --size 1920x1080 --frames 2 --timeout 900
 //
 // For each fixture (`fixtures`) and τ (`taus`, default 1,8) it places instances a few to a level (`perLevel`, 3) at
-// distances spread over each level's on-axis band, from the switch distances, and walks a camera back along a path
+// distances spread over each level's band, from the promise's switch distances, and walks a camera back along a path
 // (`cameras`, 8), 1920 × 1080, 4× MSAA (tier medium), on a transparent canvas whose alpha is the sample coverage:
 //   image error   each path camera draws the full mesh, the cuts and the hand-made levels; both level sets are
 //                 compared with the full mesh: mean difference, PSNR, pixels over 8/255, and coverage missing or
@@ -20,7 +23,11 @@
 //                 alone in an EXT_disjoint_timer_query_webgl2 query, which decides when the context has it; a
 //                 second run of the hand-made set gives the noise of an A/A pair (`queued=1`: see timeSets);
 //   switch error  lod.ts's level against accepts()'s over the path cameras and a sweep along the axis, with each
-//                 sphere where it stands and also moved, at its distance, to the view's centre, edge, top and corner.
+//                 sphere where it stands and also moved, at its distance, to the view's centre, edge, top and corner,
+//                 for both promises (accepts() charges the whole sphere, so this measures the conversion against it,
+//                 not what any visible point does);
+//   cost          the same instances at the first path camera drawn with the other promise's levels, timed in the
+//                 same interleaved rounds: triangles and frame time of each promise.
 // Where a hand-made level stops above its cut's count (the old simplifier keeps open borders: ridge, tube), each τ
 // runs a second time over levels 0 … K only, the levels before the first such one (variant 'equal', checks named
 // "levels 0-K"), so the gate also has a row at equal triangle counts.
@@ -33,10 +40,15 @@
 //                 outside the band of the cut's projected error; levels whose band leaves fewer than TESTED pixels
 //                 are listed as untested (crack: past a plane each cut takes the finer cut's clusters, deciding per
 //                 cluster rather than per group);
-//   switch        every lod.ts level on the path and on the sweep lies between the levels the whole-view promise
-//                 allows at h and at 1.1 h, computed from the errors (switch: thresholds that halve per level);
+//   switch        every lod.ts level on the path and on the sweep lies between the levels its promise allows at h
+//                 and at 1.1 h, computed from the errors, for both promises (switch: thresholds that halve per level);
 //   levels        at least two cuts and a hand-made level for each from 1 (onecut: the cut list ends after cut 0),
 //                 and every level drawn somewhere on the path (switch);
+//   corner        each cut from 1 alone, at its whole-view switch distance (where lod.ts first draws it) with its
+//                 sphere's centre on the ray to the top corner of the view: no pixel of the cut or of the full mesh
+//                 outside a band of ceil(τ) + 1 pixels around the full mesh's silhouette (the image's edge counted
+//                 as silhouette, since the object runs off it); the view-centre promise is measured the same way and
+//                 reported (nocorner: whole-view switch distances without K);
 //   glErrors      gl.getError() after the pixels and two settle draws 100 ms apart reports nothing (glerror: an
 //                 invalid call during the first settle draw).
 import { buildMesh, type MeshRanges } from '../../../src/asset/mesh-builder.ts';
@@ -51,13 +63,19 @@ import { delay, fail, failure, finish, harness } from './harness.ts';
 import { readLevels, type Levels } from './levels.ts';
 import { basis, type Camera } from './scene.ts';
 import {
-  acceptsLevel, cutSwitches, errorBlindSwitches, HYSTERESIS, levelWithinSwitch, projectedError, type CutSwitches, type SwitchView,
+  acceptsLevel, cornerFactor, cutSwitches, errorBlindSwitches, HYSTERESIS, levelWithinSwitch, pixelsAtDepthOne, projectedError,
+  promisedError, switchesAt, wholeViewSwitchDistance, type CutSwitches, type SwitchPromise, type SwitchView,
 } from './switch.ts';
 
 const params = new URLSearchParams(location.search);
 const number = (key: string, fallback: number) => { const v = Number(params.get(key)); return params.has(key) && Number.isFinite(v) ? v : fallback; };
-const FAULTS = ['level0', 'crack', 'onecut', 'switch', 'glerror'];
+const FAULTS = ['level0', 'crack', 'onecut', 'switch', 'nocorner', 'glerror'];
 const FAULT = params.get('break');
+const PROMISES: readonly SwitchPromise[] = ['wholeView', 'viewCentre'];
+const PROMISE = (params.get('promise') ?? 'wholeView') as SwitchPromise;
+const OTHER: SwitchPromise = PROMISE === 'wholeView' ? 'viewCentre' : 'wholeView';
+/** Where the corner check puts a sphere's centre: this fraction of the way to the top corner, in each direction. */
+const CORNER = 0.99;
 const W = 1920, H = 1080, FOV = 1.0;
 /** The near plane, as a fraction of the fixture's radius. */
 const NEAR = 0.02;
@@ -96,13 +114,15 @@ const emptyDifference = (): Difference => ({ covered: 0, band: 0, missing: 0, ex
 
 /**
  * Pixels within `radius` (Chebyshev) of the reference's silhouette: a pixel partly covered, or fully covered next
- * to one with nothing, and everything that far from one.
+ * to one with nothing, and everything that far from one. With `imageEdge`, a covered pixel on the image's border is
+ * silhouette too: the object runs off the image there, and a silhouette just outside it may move in.
  */
-function silhouetteBand(reference: Uint8ClampedArray, width: number, height: number, radius: number): Uint8Array {
+function silhouetteBand(reference: Uint8ClampedArray, width: number, height: number, radius: number, imageEdge = false): Uint8Array {
   const edge = new Uint8Array(width * height), alpha = (x: number, y: number) => reference[4 * (y * width + x) + 3];
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const a = alpha(x, y);
     if (a !== 0 && a !== 255) { edge[y * width + x] = 1; continue; }
+    if (imageEdge && a !== 0 && (x === 0 || y === 0 || x === width - 1 || y === height - 1)) { edge[y * width + x] = 1; continue; }
     if ((x > 0 && alpha(x - 1, y) !== a) || (x + 1 < width && alpha(x + 1, y) !== a) || (y > 0 && alpha(x, y - 1) !== a) || (y + 1 < height && alpha(x, y + 1) !== a)) edge[y * width + x] = 1;
   }
   // Separable dilation by a square of side 2·radius + 1: rows, then columns, with running counts.
@@ -240,7 +260,7 @@ const nearest = (sw: CutSwitches, r: number) => Math.min(NEAREST * r, r + 0.5 * 
 
 /**
  * Instances for the first path camera (eye at the origin, looking along FRAME.forward): `perLevel` per level, at
- * distances spread evenly in log distance over the level's on-axis band [D_k, D_{k+1}) (the finest from nearest(),
+ * distances spread evenly in log distance over the level's band of distances [D_k, D_{k+1}) (the finest from nearest(),
  * the coarsest to 1.6 D_last), turned by a seeded yaw, around the view centre on a golden-angle spiral.
  */
 function placements(sw: CutSwitches, r: number, perLevel: number, seed: number): { list: Placement[]; empty: number[] } {
@@ -485,10 +505,21 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
   const runs: Record<string, unknown>[] = [];
   for (const [si, { tau, ti, levels: Lv, variant }] of specs.entries()) {
     const errorsV = errors.slice(0, Lv), label = variant === 'all' ? `τ=${tau}` : `τ=${tau} levels 0-${Lv - 1}`;
-    // The default conversion: no visible point of a drawn cut moves more than τ pixels.
-    const switchView: SwitchView = { width: W, height: H, fovY: FOV, near: NEAR * r }, sw = cutSwitches(errorsV, r, switchView, tau);
-    const thresholds = FAULT === 'switch' ? errorBlindSwitches(Lv, H) : sw;
-    const policy: LodPolicy = createLodPolicy({ switchDown: thresholds.switchDown, switchUp: thresholds.switchUp });
+    const view: SwitchView = { width: W, height: H, fovY: FOV, near: NEAR * r };
+    // Both promises' switches; the nocorner fault drops K from the whole-view ones.
+    const switchesFor = (promise: SwitchPromise): CutSwitches => {
+      if (FAULT !== 'nocorner' || promise !== 'wholeView') return cutSwitches(errorsV, r, view, tau, promise);
+      const pixels = pixelsAtDepthOne(H, FOV);
+      return switchesAt(Float64Array.from(errorsV, (e, k) => k === 0 ? 0 : wholeViewSwitchDistance(e, r, pixels, view.near, tau, 1)), r, view);
+    };
+    const swOf: Record<SwitchPromise, CutSwitches> = { wholeView: switchesFor('wholeView'), viewCentre: switchesFor('viewCentre') };
+    const sw = swOf[PROMISE];
+    const policyOf = (promise: SwitchPromise): LodPolicy => {
+      const t = FAULT === 'switch' ? errorBlindSwitches(Lv, H) : swOf[promise];
+      return createLodPolicy({ switchDown: t.switchDown, switchUp: t.switchUp });
+    };
+    const policyFor: Record<SwitchPromise, LodPolicy> = { wholeView: policyOf('wholeView'), viewCentre: policyOf('viewCentre') };
+    const policy = policyFor[PROMISE];
     const { list: placed, empty } = placements(sw, r, number('perLevel', 3), 0xc7 + ti);
     const count = placed.length;
 
@@ -537,12 +568,12 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         const perLevel = Array.from({ length: L }, () => ({ cut: emptyDifference(), hand: emptyDifference(), band: 0 }));
         let tau0Close = emptyDifference();
         for (let v = 0; v < CLOSE_VIEWS; v++) {
-          const view = closeCamera(v, r);
-          point(run, view);
+          const closeView = closeCamera(v, r);
+          point(run, closeView);
           show(run, count, solo[full.mesh]);
           const reference = render(run);
           for (let k = 0; k < L; k++) {
-            const band = Math.ceil(projectedError(view, [0, 0, 0], r, errors[k])) + 1;
+            const band = Math.ceil(projectedError(closeView, [0, 0, 0], r, errors[k])) + 1;
             const mask = silhouetteBand(reference, W, H, band);
             perLevel[k].band = Math.max(perLevel[k].band, band);
             show(run, count, pick(solo, meshOfCut(k)));
@@ -585,30 +616,38 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         hideInstances();
       }
 
-      // The path: one LodState for both sets, so both draw the same level at every instance.
+      // The path: one LodState for both sets, so both draw the same level at every instance. The other promise's
+      // levels are chosen alongside, for its switch check, its tallies and its cost.
       const cameras = number('cameras', 8), state = createLodState(count), changed = new Int32Array(count);
+      const otherState = createLodState(count);
       const drawn = new Uint32Array(Lv);
       const pathRows: Record<string, unknown>[] = [];
       const totals = { cut: emptyDifference(), hand: emptyDifference() };
-      const pathTallies = createTallies(), sweepTallies = createTallies();
+      const tallies: Record<SwitchPromise, { path: Record<string, Tally>; sweep: Record<string, Tally> }> = {
+        wholeView: { path: createTallies(), sweep: createTallies() }, viewCentre: { path: createTallies(), sweep: createTallies() },
+      };
+      const pathTriangles: Record<SwitchPromise, number> = { wholeView: 0, viewCentre: 0 };
       let pathSamples = 0, pathOutside = 0;
-      let timingLevels: number[] = [];
+      let timingLevels: number[] = [], otherTimingLevels: number[] = [];
       for (let t = 0; t < cameras; t++) {
-        const view = pathCamera(t, cameras, sw, r);
-        point(run, view);
+        const pathView = pathCamera(t, cameras, sw, r);
+        point(run, pathView);
         selectLevels(policy, run.camera, H, centres, radii, count, state, changed);
+        selectLevels(policyFor[OTHER], run.camera, H, centres, radii, count, otherState, changed);
         const level = state.level;
-        if (t === 0) timingLevels = Array.from(level);
+        if (t === 0) { timingLevels = Array.from(level); otherTimingLevels = Array.from(otherState.level); }
         let worstProjected = 0;
         for (let i = 0; i < count; i++) {
           const k = level[i], c = placed[i].centre;
           drawn[k]++;
           const h = projectedHeight(run.camera, H, centres[3 * i], centres[3 * i + 1], centres[3 * i + 2], r);
-          const within = levelWithinSwitch(k, h, errorsV, r, switchView, tau);
-          pathSamples++;
-          if (!within.ok) pathOutside++;
-          worstProjected = Math.max(worstProjected, projectedError(view, c, r, errorsV[k]));
-          tallySwitch(pathTallies, view, c, r, k, errorsV, tau);
+          for (const [promise, at] of [[PROMISE, k], [OTHER, otherState.level[i]]] as const) {
+            pathSamples++;
+            if (!levelWithinSwitch(at, h, errorsV, r, view, tau, promise).ok) pathOutside++;
+            pathTriangles[promise] += counts[at];
+            tallySwitch(tallies[promise].path, pathView, c, r, at, errorsV, tau);
+          }
+          worstProjected = Math.max(worstProjected, projectedError(pathView, c, r, errorsV[k]));
         }
         showSet('full', null);
         const reference = render(run);
@@ -622,38 +661,94 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
           into.overEight += d.overEight; into.maxChannel = Math.max(into.maxChannel, d.maxChannel); into.sum += d.sum; into.squares += d.squares;
         }
         const histogram = Array.from({ length: Lv }, (_, k) => level.filter(x => x === k).length);
-        pathRows.push({ t, eye: view.eye.map(v => round(v, 2)), levels: histogram.join(' '), band, cut: summary(cut, 1), hand: summary(handDiff, 1) });
+        pathRows.push({ t, eye: pathView.eye.map(v => round(v, 2)), levels: histogram.join(' '), band, cut: summary(cut, 1), hand: summary(handDiff, 1) });
       }
       hideInstances();
 
-      // A sweep along the axis, out and back, through lod.ts alone: every transition, both directions, from inside the
-      // finest band (halfway from the surface to the nearer of 1.5 r and D_1).
-      const sweepState = createLodState(1), sweepChanged = new Int32Array(1), sweepCentre = new Float32Array(3), sweepRadius = new Float32Array([r]);
-      const close = r + 0.5 * (Math.min(1.5 * r, sw.distances[1]) - r), far = 2 * Math.max(sw.distances[Lv - 1], close), steps = 400;
-      let sweepOutside = 0;
-      const probe = createCamera({ fovY: FOV, near: NEAR * r }), probeView: Camera = { eye: [0, 0, 0], target: [0, 0, 1], fovY: FOV, near: NEAR * r, width: W, height: H };
+      // A sweep along the axis, out and back, through lod.ts alone, for each promise: every transition, both
+      // directions, from inside the finest band (halfway from the surface to the nearer of 1.5 r and D_1).
+      const steps = 400, probe = createCamera({ fovY: FOV, near: NEAR * r });
+      const probeView: Camera = { eye: [0, 0, 0], target: [0, 0, 1], fovY: FOV, near: NEAR * r, width: W, height: H };
       lookAt(probe, 0, 0, 0, 0, 0, 1);
-      for (let s = 0; s <= 2 * steps; s++) {
-        const u = s <= steps ? s / steps : 2 - s / steps, d = close * (far / close) ** u;
-        sweepCentre[2] = d;
-        selectLevels(policy, probe, H, sweepCentre, sweepRadius, 1, sweepState, sweepChanged);
-        const h = projectedHeight(probe, H, 0, 0, sweepCentre[2], r);
-        if (!levelWithinSwitch(sweepState.level[0], h, errorsV, r, switchView, tau).ok) sweepOutside++;
-        tallySwitch(sweepTallies, probeView, [0, 0, sweepCentre[2]], r, sweepState.level[0], errorsV, tau);
+      let sweepOutside = 0;
+      for (const promise of PROMISES) {
+        const sweepState = createLodState(1), sweepChanged = new Int32Array(1), sweepCentre = new Float32Array(3), sweepRadius = new Float32Array([r]);
+        const first = swOf[promise].distances[1], close = r + 0.5 * (Math.min(1.5 * r, first) - r), far = 2 * Math.max(swOf[promise].distances[Lv - 1], close);
+        for (let s = 0; s <= 2 * steps; s++) {
+          const u = s <= steps ? s / steps : 2 - s / steps, d = close * (far / close) ** u;
+          sweepCentre[2] = d;
+          selectLevels(policyFor[promise], probe, H, sweepCentre, sweepRadius, 1, sweepState, sweepChanged);
+          const h = projectedHeight(probe, H, 0, 0, sweepCentre[2], r);
+          if (!levelWithinSwitch(sweepState.level[0], h, errorsV, r, view, tau, promise).ok) sweepOutside++;
+          tallySwitch(tallies[promise].sweep, probeView, [0, 0, sweepCentre[2]], r, sweepState.level[0], errorsV, tau);
+        }
       }
       const unused = drawn.reduce((n, c) => n + (c === 0 ? 1 : 0), 0);
-      check(`${name} ${label} switch`, pathOutside === 0 && sweepOutside === 0, { pathOutside, pathSamples, sweepOutside, sweepSamples: 2 * steps + 1 });
+      check(`${name} ${label} switch`, pathOutside === 0 && sweepOutside === 0, { pathOutside, pathSamples, sweepOutside, sweepSamples: 2 * (2 * steps + 1) });
       check(`${name} ${label} every level drawn`, unused === 0 && empty.length === 0, { drawn: Array.from(drawn).join(' '), emptyBands: empty.join(' ') });
+
+      // The corner: each cut from 1 alone where lod.ts first draws it (just beyond its switch distance, coming from
+      // far), its sphere's centre on the ray to the top corner, against the full mesh at the same place. The worst
+      // visible point there is the sphere's nearest, at the corner: whole view moves it at most τ, view centre K · τ.
+      let corner: Record<string, unknown> | null = null;
+      if (variant === 'all') {
+        const cornerView: Camera = { eye: [0, 0, 0], target: [0, 0, 1], fovY: FOV, near: NEAR * r, width: W, height: H };
+        const { forward, right, up } = basis(cornerView), tanY = Math.tan(FOV / 2), tanX = tanY * W / H;
+        const ray = [0, 1, 2].map(a => forward[a] + CORNER * tanX * right[a] + CORNER * tanY * up[a]), l = Math.hypot(ray[0], ray[1], ray[2]);
+        const dir = ray.map(v => v / l), band = Math.ceil(tau) + 1;
+        point(run, cornerView);
+        hideInstances();
+        const moved = new Set<number>(), place = (handle: number, c: readonly number[]) => {
+          if (handle < 0) return;
+          run.scene.setPosition(handle, c[0] - centre[0], c[1] - centre[1], c[2] - centre[2]);
+          moved.add(handle);
+        };
+        corner = { band, cornerFactor: round(cornerFactor(FOV, W / H)) };
+        for (const promise of PROMISES) {
+          const total = emptyDifference(), rows: Record<string, unknown>[] = [];
+          for (let k = 1; k < Lv; k++) {
+            const d = swOf[promise].distances[k] * (1 + 1e-4), c = dir.map(v => v * d);
+            const at = new Float32Array(3), st = createLodState(1), ch = new Int32Array(1), radius = new Float32Array([r]);
+            for (const dd of [10 * (swOf[promise].distances[Lv - 1] + r), d]) {
+              at.set(dir.map(v => v * dd));
+              selectLevels(policyFor[promise], run.camera, H, at, radius, 1, st, ch);
+            }
+            const level = st.level[0];
+            place(solo[full.mesh], c);
+            place(pick(solo, meshOfCut(level)), c);
+            show(run, count, solo[full.mesh]);
+            const reference = render(run), mask = silhouetteBand(reference, W, H, band, true);
+            show(run, count, pick(solo, meshOfCut(level)));
+            const diff = compare(reference, render(run), mask);
+            for (const key of Object.keys(total) as (keyof Difference)[]) total[key] = key === 'maxChannel' ? Math.max(total[key], diff[key]) : total[key] + diff[key];
+            const one = summary(diff, 1);
+            rows.push({
+              level, distanceInRadii: round(d / r, 2), visibleBoundOverTau: round(promisedError(errorsV[level], r, d, view, 'wholeView') / tau),
+              covered: diff.covered, off: diff.missing + diff.extra, missing: diff.missing, extra: diff.extra, meanAbs: one.meanAbs, overEight: diff.overEight,
+            });
+          }
+          corner[promise] = { off: total.missing + total.extra, ...summary(total, Lv - 1), rows };
+        }
+        show(run, count, -1);
+        for (const handle of moved) run.scene.setPosition(handle, -centre[0], -centre[1], -centre[2]);
+        const whole = corner.wholeView as { off: number; rows: { off: number }[] }, centred = corner.viewCentre as { off: number; rows: { off: number }[] };
+        check(`${name} ${label} corner`, whole.off === 0, {
+          band, wholeView: whole.off, wholeViewByLevel: whole.rows.map(x => x.off).join(' '),
+          viewCentre: centred.off, viewCentreByLevel: centred.rows.map(x => x.off).join(' '),
+        });
+      }
 
       // Frame time at the first path camera.
       const view0 = pathCamera(0, cameras, sw, r);
       point(run, view0);
-      const level0 = Uint8Array.from(timingLevels);
+      const level0 = Uint8Array.from(timingLevels), otherLevel0 = Uint8Array.from(otherTimingLevels);
       const stats: Record<string, { drawCalls: number; triangles: number }> = {};
-      const sets = (['full', 'cuts', 'hand', 'hand again'] as const).map(set => ({
+      // 'cuts other': the same instances at the other promise's levels, timed in the same rounds, for the cost.
+      const sets = (['full', 'cuts', 'cuts other', 'hand', 'hand again'] as const).map(set => ({
         name: set,
         apply: () => {
-          showSet(set === 'hand again' ? 'hand' : set, level0);
+          if (set === 'cuts other') showSet('cuts', otherLevel0);
+          else showSet(set === 'hand again' ? 'hand' : set, level0);
           draw(run);
           stats[set] = { drawCalls: engine.stats.drawCalls, triangles: engine.stats.triangles };
         },
@@ -673,6 +768,13 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         margin: round(margin, 3), timeOk: ratio('cuts', 'hand') <= 1 + margin,
         unequalLevels: Array.from({ length: Lv - 1 }, (_, k) => k + 1).filter(k => !equalCount(k)),
       };
+      // What each promise costs at the timing camera (triangles, time) and summed over the path's cameras.
+      const cost = {
+        promise: PROMISE, other: OTHER, triangles: { [PROMISE]: stats.cuts.triangles, [OTHER]: stats['cuts other'].triangles },
+        ms: { [PROMISE]: s.cuts.median, [OTHER]: s['cuts other'].median },
+        timeRatio: ratio('cuts', 'cuts other'), triangleRatio: round(stats.cuts.triangles / stats['cuts other'].triangles, 3),
+        pathTriangles: pathTriangles, otherTimingLevels: otherTimingLevels.join(' '),
+      };
 
       // Settle draws, then the GL error count: errors the context raised since the last read.
       await delay(100);
@@ -686,11 +788,15 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
 
       runs.push({
         tau, variant, levels: Lv, switches: Array.from(sw.distances, (d, k) => k === 0 ? null : { level: k, distance: round(d, 2), distanceInRadii: round(d / r, 1), up: round(sw.switchUp[k - 1], 2), down: round(sw.switchDown[k - 1], 2) }).slice(1),
-        instances: count, timingLevels: timingLevels.join(' '), drawn: Array.from(drawn).join(' '),
+        promise: PROMISE, instances: count, timingLevels: timingLevels.join(' '), drawn: Array.from(drawn).join(' '),
         image: { cut: cutSummary, hand: handSummary }, path: pathRows,
-        switchError: { path: tallyReport(pathTallies), sweep: tallyReport(sweepTallies), hysteresis: HYSTERESIS,
-          cornerBound: round(1 + Math.tan(FOV / 2) ** 2 * (1 + (W / H) ** 2)) },
-        timing, drawStats: stats, gate,
+        switchError: {
+          promise: PROMISE, path: tallyReport(tallies[PROMISE].path), sweep: tallyReport(tallies[PROMISE].sweep),
+          other: { promise: OTHER, path: tallyReport(tallies[OTHER].path), sweep: tallyReport(tallies[OTHER].sweep) },
+          hysteresis: HYSTERESIS, cornerBound: round(cornerFactor(FOV, W / H)),
+        },
+        otherSwitches: Array.from(swOf[OTHER].distances, d => round(d / r, 2)).slice(1),
+        corner, cost, timing, drawStats: stats, gate,
       });
     } finally {
       scene.destroy();
@@ -709,6 +815,8 @@ function rotateY(p: readonly number[], yaw: number): number[] {
 
 async function main(): Promise<void> {
   if (FAULT !== null && !FAULTS.includes(FAULT)) throw new Error(`Unknown fault ${FAULT}: expected one of ${FAULTS.join(', ')}`);
+  if (!PROMISES.includes(PROMISE)) throw new Error(`Unknown promise ${PROMISE}: expected one of ${PROMISES.join(', ')}`);
+  harness.stats.promise = PROMISE;
   const names = (params.get('fixtures') ?? 'ridge,sphere,torus,tube').split(',');
   const taus = (params.get('taus') ?? '1,8').split(',').map(Number);
   if (!taus.every(t => t > 0 && Number.isFinite(t))) throw new Error('taus must be positive numbers');
