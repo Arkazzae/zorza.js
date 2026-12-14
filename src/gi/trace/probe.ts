@@ -1,0 +1,238 @@
+import type { DiffuseMesh } from '../geometry.ts';
+import { buildBottomTree, type BottomTree } from './bottom.ts';
+import { NODE_COUNT, NODE_FIRST, NODE_WORDS, STACK_SIZE, TRIANGLE_INDEX, TRIANGLE_WORDS } from './layout.ts';
+import { TraceScene } from './scene.ts';
+import { ANY_HIT, ORIGIN_FRONT, PREPARED, prepareOrigins, trace, TraceQuery } from './traverse.ts';
+
+/**
+ * The probe solver's geometry on the tracing core: one bottom tree and one instance per GI mesh, in mesh order, so an
+ * instance index is a mesh index.
+ */
+export class ProbeScene {
+  readonly scene: TraceScene;
+  readonly trees: readonly BottomTree[];
+  /** Per mesh, from its first entry in `records`: the triangle record of each source triangle, or −1. */
+  readonly recordStart: Int32Array;
+  readonly records: Int32Array;
+  /** Per mesh, the exact box of its f32 triangle records in mesh space (6 numbers). */
+  readonly bounds: Float64Array;
+  /** Per mesh, 1 when its records hold today's v0, e1 and e2 bit for bit: f32 changed nothing. */
+  readonly exact: Uint8Array;
+  readonly #meshes: readonly DiffuseMesh[];
+  readonly #poses: Float64Array;
+
+  constructor(meshes: readonly DiffuseMesh[]) {
+    this.#meshes = meshes;
+    const trees: BottomTree[] = [];
+    this.recordStart = new Int32Array(meshes.length + 1);
+    this.bounds = new Float64Array(meshes.length * 6);
+    this.exact = new Uint8Array(meshes.length).fill(1);
+    for (let m = 0; m < meshes.length; m++) {
+      const source = meshes[m].triangles, count = source.length / 9;
+      // The mesh keeps v0, e1, e2 per triangle in double; v0 + e1 restores the input vertex.
+      const positions = new Float64Array(count * 9), indices = new Uint32Array(count * 3);
+      const box = this.bounds, o = m * 6;
+      box[o] = box[o + 1] = box[o + 2] = Infinity;
+      box[o + 3] = box[o + 4] = box[o + 5] = -Infinity;
+      for (let t = 0; t < count; t++) {
+        for (let axis = 0; axis < 3; axis++) {
+          const v0 = source[t * 9 + axis], v1 = v0 + source[t * 9 + 3 + axis], v2 = v0 + source[t * 9 + 6 + axis];
+          positions[t * 9 + axis] = v0; positions[t * 9 + 3 + axis] = v1; positions[t * 9 + 6 + axis] = v2;
+          // The records keep f32 v0 and f32 edges: their corners, not the input vertices, bound what a ray can hit.
+          const r0 = Math.fround(v0), e1 = Math.fround(Math.fround(v1) - r0), e2 = Math.fround(Math.fround(v2) - r0);
+          box[o + axis] = Math.min(box[o + axis], r0, r0 + e1, r0 + e2);
+          box[o + 3 + axis] = Math.max(box[o + 3 + axis], r0, r0 + e1, r0 + e2);
+          if (r0 !== v0 || e1 !== source[t * 9 + 3 + axis] || e2 !== source[t * 9 + 6 + axis]) this.exact[m] = 0;
+        }
+        indices[t * 3] = t * 3; indices[t * 3 + 1] = t * 3 + 1; indices[t * 3 + 2] = t * 3 + 2;
+      }
+      trees.push(buildBottomTree(positions, indices, { doubleSided: meshes[m].doubleSided }));
+      this.recordStart[m + 1] = this.recordStart[m] + count;
+    }
+    this.trees = trees;
+    this.scene = new TraceScene(trees, meshes.map((_, m) => m));
+    this.records = new Int32Array(this.recordStart[meshes.length]).fill(-1);
+    for (let m = 0; m < meshes.length; m++) {
+      const first = this.scene.meshTriangles[m];
+      for (let r = 0; r < trees[m].triangleCount; r++) {
+        const source = this.scene.triangleWords[(first + r) * TRIANGLE_WORDS + TRIANGLE_INDEX];
+        this.records[this.recordStart[m] + source] = first + r;
+      }
+    }
+    this.#poses = new Float64Array(meshes.length * 13).fill(NaN);
+    this.sync();
+  }
+
+  /** Copies every mesh pose that changed since the last call into its instance. */
+  sync(): void {
+    const poses = this.#poses;
+    for (let m = 0; m < this.#meshes.length; m++) {
+      const mesh = this.#meshes[m], p = mesh.position, r = mesh.rotation, o = m * 13;
+      let same = poses[o + 12] === (mesh.rotated ? 1 : 0);
+      for (let k = 0; k < 3 && same; k++) same = Object.is(poses[o + k], p[k]);
+      for (let k = 0; k < 9 && same; k++) same = Object.is(poses[o + 3 + k], r[k]);
+      if (same) continue;
+      for (let k = 0; k < 3; k++) poses[o + k] = p[k];
+      for (let k = 0; k < 9; k++) poses[o + 3 + k] = r[k];
+      poses[o + 12] = mesh.rotated ? 1 : 0;
+      this.scene.setRigid(m, p, r, mesh.rotated);
+    }
+  }
+}
+
+/**
+ * DiffuseRayQuery's interface on the tracing core, for the probe solver (index.ts): the same ray layout, the same
+ * result fields and the same rules, including the float32 origin reconciliation described at preparePrimary.
+ */
+export class ProbeRayQuery {
+  readonly #probe: ProbeScene;
+  readonly #query: TraceQuery;
+  readonly #prepared: boolean;
+  /** Per mesh: the local origin rounded to f32, and whether primary rays start from it. */
+  readonly #rounded: Float32Array;
+  readonly #fromRounded: Uint8Array;
+  /** Local origin in double, before any rounding, per mesh. */
+  readonly #exact: Float64Array;
+  readonly #stack = new Int32Array(STACK_SIZE);
+  readonly originOffset = new Float64Array(3);
+  rounded = false;
+  distance = Infinity;
+  triangle = -1;
+  mesh = -1;
+  front = false;
+
+  /** A query with `meshCount` > 0 serves primary rays after preparePrimary; without, it serves any ray. */
+  constructor(probe: ProbeScene, meshCount = 0) {
+    this.#probe = probe;
+    this.#query = new TraceQuery(probe.scene);
+    this.#prepared = meshCount > 0;
+    this.#rounded = new Float32Array(probe.scene.instanceCount * 3);
+    this.#fromRounded = new Uint8Array(probe.scene.instanceCount);
+    this.#exact = new Float64Array(probe.scene.instanceCount * 3);
+  }
+
+  /**
+   * Caches each mesh's local origin for a probe. A float32 mesh may round a face away from the authored position of a
+   * probe that lies on it. When the probe's local position rounded to f32 lies exactly on a triangle record of such a
+   * mesh (zero plane distance, inside it), that mesh's primary rays start from the rounded position, so the face
+   * passes through their origin: a ray into its front hits it at distance 0 and a ray out through its back passes it.
+   * Today's tracer keeps other meshes in double; the records keep them in f32, so the same rule covers a double mesh
+   * whose records differ from its triangles. A double mesh that f32 represents exactly needs no rounding.
+   */
+  preparePrimary(meshes: readonly DiffuseMesh[], ray: Float64Array): void {
+    const scene = this.#probe.scene, query = this.#query, origins = query.origins;
+    prepareOrigins(scene, ray, query);
+    const exact = this.#exact, rounded = this.#rounded, bounds = this.#probe.bounds;
+    for (let m = 0; m < scene.instanceCount; m++) {
+      const o = m * 3;
+      exact[o] = origins[o]; exact[o + 1] = origins[o + 1]; exact[o + 2] = origins[o + 2];
+      this.#fromRounded[m] = 0;
+      if (!meshes[m].float32Positions && this.#probe.exact[m] === 1) continue;
+      rounded[o] = origins[o]; rounded[o + 1] = origins[o + 1]; rounded[o + 2] = origins[o + 2];
+      const rx = rounded[o], ry = rounded[o + 1], rz = rounded[o + 2], b = m * 6;
+      if (rx === origins[o] && ry === origins[o + 1] && rz === origins[o + 2]) continue;
+      if (!(rx >= bounds[b] && rx <= bounds[b + 3] && ry >= bounds[b + 1] && ry <= bounds[b + 4] && rz >= bounds[b + 2] && rz <= bounds[b + 5])) continue;
+      if (!this.#onFace(m, rx, ry, rz)) continue;
+      this.#fromRounded[m] = 1;
+      origins[o] = rx; origins[o + 1] = ry; origins[o + 2] = rz;
+    }
+  }
+
+  /** Whether (x, y, z) lies exactly on a triangle of mesh m: zero plane distance and inside its edges. */
+  #onFace(m: number, x: number, y: number, z: number): boolean {
+    const scene = this.#probe.scene, nodes = scene.nodes, words = scene.nodeWords, triangles = scene.triangles;
+    const stack = this.#stack;
+    let size = 1;
+    stack[0] = scene.meshRoots[m];
+    while (size > 0) {
+      const o = stack[--size] * NODE_WORDS;
+      if (x < nodes[o] || x > nodes[o + 4] || y < nodes[o + 1] || y > nodes[o + 5] || z < nodes[o + 2] || z > nodes[o + 6]) continue;
+      const first = words[o + NODE_FIRST] | 0, count = words[o + NODE_COUNT] | 0;
+      if (count === 0) {
+        stack[size++] = first;
+        stack[size++] = first + 1;
+        continue;
+      }
+      for (let record = first; record < first + count; record++) {
+        const tr = record * TRIANGLE_WORDS;
+        const ax = triangles[tr + 4], ay = triangles[tr + 5], az = triangles[tr + 6];
+        const bx = triangles[tr + 8], by = triangles[tr + 9], bz = triangles[tr + 10];
+        const sx = x - triangles[tr], sy = y - triangles[tr + 1], sz = z - triangles[tr + 2];
+        const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
+        if (bx * qx + by * qy + bz * qz !== 0) continue;
+        // Barycentrics along the face normal, which no face is parallel to.
+        const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const px = ny * bz - nz * by, py = nz * bx - nx * bz, pz = nx * by - ny * bx;
+        const det = ax * px + ay * py + az * pz;
+        const u = (sx * px + sy * py + sz * pz) / det, v = (nx * qx + ny * qy + nz * qz) / det;
+        if (u >= 0 && v >= 0 && u + v <= 1) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Traces from reusable storage: origin, direction, maximum and minimum distance, as DiffuseRayQuery.trace. */
+  trace(meshes: readonly DiffuseMesh[], ray: Float64Array, any: boolean): boolean {
+    const query = this.#query;
+    const flags = any ? ANY_HIT : ORIGIN_FRONT | (this.#prepared ? PREPARED : 0);
+    this.distance = ray[6];
+    this.mesh = -1;
+    this.rounded = false;
+    if (!trace(this.#probe.scene, ray, query, flags)) return false;
+    const hit = query.hitWords;
+    this.mesh = hit[0];
+    this.triangle = hit[2];
+    this.front = hit[3] === 1;
+    this.distance = query.hit[0];
+    if (!any && this.#prepared && this.#fromRounded[this.mesh] === 1 && this.distance === 0 && this.front) {
+      this.rounded = true;
+      this.#setOriginOffset(meshes[this.mesh], this.mesh);
+    }
+    return true;
+  }
+
+  /** The world-space shift from the probe to its rounded origin on mesh m. */
+  #setOriginOffset(mesh: DiffuseMesh, m: number): void {
+    const o = m * 3, origins = this.#query.origins, exact = this.#exact, offset = this.originOffset;
+    const x = origins[o] - exact[o], y = origins[o + 1] - exact[o + 1], z = origins[o + 2] - exact[o + 2];
+    if (mesh.rotated) {
+      const r = mesh.rotation;
+      offset[0] = r[0] * x + r[1] * y + r[2] * z;
+      offset[1] = r[3] * x + r[4] * y + r[5] * z;
+      offset[2] = r[6] * x + r[7] * y + r[8] * z;
+    } else {
+      offset[0] = x; offset[1] = y; offset[2] = z;
+    }
+  }
+
+  /**
+   * Sets the result to a hit that trace found for this probe and pose, recomputing its distance with trace's
+   * arithmetic from the same local origin, as DiffuseRayQuery.replay.
+   */
+  replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean, rounded: boolean): void {
+    const item = meshes[mesh], r = item.rotation, o = mesh * 3, origins = this.#query.origins;
+    this.mesh = mesh; this.triangle = triangle; this.front = front; this.rounded = rounded;
+    if (rounded) {
+      this.#setOriginOffset(item, mesh);
+      this.distance = 0;
+      return;
+    }
+    let dx = ray[3], dy = ray[4], dz = ray[5];
+    if (item.rotated) {
+      const wx = ray[3], wy = ray[4], wz = ray[5];
+      dx = r[0] * wx + r[3] * wy + r[6] * wz;
+      dy = r[1] * wx + r[4] * wy + r[7] * wz;
+      dz = r[2] * wx + r[5] * wy + r[8] * wz;
+    }
+    const triangles = this.#probe.scene.triangles, tr = this.#probe.records[this.#probe.recordStart[mesh] + triangle] * TRIANGLE_WORDS;
+    const ax = triangles[tr + 4], ay = triangles[tr + 5], az = triangles[tr + 6];
+    const bx = triangles[tr + 8], by = triangles[tr + 9], bz = triangles[tr + 10];
+    const px = dy * bz - dz * by;
+    const py = dz * bx - dx * bz;
+    const pz = dx * by - dy * bx;
+    const det = ax * px + ay * py + az * pz;
+    const sx = origins[o] - triangles[tr], sy = origins[o + 1] - triangles[tr + 1], sz = origins[o + 2] - triangles[tr + 2];
+    const qx = sy * az - sz * ay, qy = sz * ax - sx * az, qz = sx * ay - sy * ax;
+    this.distance = (bx * qx + by * qy + bz * qz) / det;
+  }
+}
