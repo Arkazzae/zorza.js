@@ -209,7 +209,8 @@ test('along a path: x along the frames\' normal, y along their binormal, the cap
   const arc: Curve = { getPoint: (t: number) => [Rp * Math.cos(t * Math.PI / 2), 0, Rp * Math.sin(t * Math.PI / 2)] };
   const swept = extrude(circle, { extrudePath: arc, steps });
   closed('a quarter circle', swept);
-  near(volume(swept), A * Rp * Math.PI / 2, 1e-4, 'a quarter circle: volume');
+  // The side faces span chords. Each straight wedge contributes area times the tangent projection of its chord.
+  near(volume(swept), A * Rp * steps * Math.sin(Math.PI / (2 * steps)), 1e-6, 'a quarter circle: volume');
   // The rows sit on the frames the tube computes for the same path.
   const frames = curveFrames(arc, steps, false);
   const first = 2 * m;
@@ -229,7 +230,8 @@ test('along a path: x along the frames\' normal, y along their binormal, the cap
   const e = extrude(ring, { extrudePath: arc, steps });
   for (let s = 0; s <= steps; s += 8) {
     for (let j = 0; j < m; j++) {
-      const ours = vtx(e.positions, first + j * 2 * (steps + 1) + 2 * s), theirs = vtx(t.positions, s * (m + 1) + j);
+      // The sampled tube ring winds clockwise. The outer wall walks counter-clockwise from point zero.
+      const ours = vtx(e.positions, first + ((m - j) % m) * 2 * (steps + 1) + 2 * s), theirs = vtx(t.positions, s * (m + 1) + j);
       assert.ok(ours.every((v, k) => Math.abs(v - theirs[k]) < 1e-5), `tube row ${s}, point ${j}`);
     }
   }

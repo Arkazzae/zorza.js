@@ -19,9 +19,15 @@ import { fail } from '../core/assert.ts';
 import { curveFrames, type Curve, type CurveFrames } from './curves.ts';
 import { count, finite, Surface, vec2Of, type Geometry, type Vec2Like } from './primitives.ts';
 
+/** Sampled rings and objects that provide their own sampling, including Path and Shape. */
+export type RingInput = readonly Vec2Like[] | { getPoints(divisions: number): readonly Vec2Like[] };
+export type OutlineInput = RingInput | { extractPoints(divisions: number): { shape: readonly Vec2Like[]; holes: readonly (readonly Vec2Like[])[] } };
+
 export interface OutlineOptions {
+  /** Samples per Bézier segment. Arcs take twice as many. Default 12. */
+  curveSegments?: number;
   /** Rings strictly inside the outer ring, apart from it and from each other: the openings. Default none. */
-  holes?: readonly (readonly Vec2Like[])[];
+  holes?: readonly RingInput[];
 }
 
 export interface ExtrudeOptions extends OutlineOptions {
@@ -77,7 +83,11 @@ function orient(ax: number, ay: number, bx: number, by: number, cx: number, cy: 
   return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 }
 
-function readRings(fn: string, outer: readonly Vec2Like[], holes: readonly (readonly Vec2Like[])[] | undefined): Outline {
+function readRings(fn: string, outer: OutlineInput, { holes, curveSegments = 12 }: OutlineOptions): Outline {
+  const divisions = count(fn, 'curveSegments', curveSegments);
+  const sample = (ring: RingInput): readonly Vec2Like[] =>
+    ring && typeof ring === 'object' && 'getPoints' in ring && typeof ring.getPoints === 'function'
+      ? ring.getPoints(divisions) : ring as readonly Vec2Like[];
   if (holes !== undefined && !Array.isArray(holes)) fail(`${fn}: holes is not an array of rings`);
   const x: number[] = [], y: number[] = [], rings: Ring[] = [];
   const add = (name: string, points: readonly Vec2Like[]): void => {
@@ -99,8 +109,13 @@ function readRings(fn: string, outer: readonly Vec2Like[], holes: readonly (read
     rings.push({ name, first: x.length, count: n, area2 });
     for (let i = 0; i < n; i++) { x.push(pts[i][0]); y.push(pts[i][1]); }
   };
-  add('outer', outer);
-  holes?.forEach((h, k) => add(`holes[${k}]`, h));
+  if (outer && typeof outer === 'object' && 'extractPoints' in outer && typeof outer.extractPoints === 'function') {
+    const sampled = outer.extractPoints(divisions);
+    if (!sampled || !Array.isArray(sampled.holes)) fail(`${fn}: extractPoints must return a shape and its array of holes`);
+    add('outer', sampled.shape);
+    sampled.holes.forEach((h, i) => add(`holes[${i}]`, h));
+  } else add('outer', sample(outer as RingInput));
+  holes?.forEach(h => add(`holes[${rings.length - 1}]`, sample(h)));
   return { x, y, rings };
 }
 
@@ -468,9 +483,9 @@ interface Row {
  * points and h holes, every point a corner. uv is the point in world units, (x, y) with v flipped as on the
  * primitives (so (x, 1 − y)): an image sits upright seen from +z and repeats every unit. No groups (one material).
  */
-export function outline(outer: readonly Vec2Like[], options: OutlineOptions = {}): Geometry {
+export function outline(outer: OutlineInput, options: OutlineOptions = {}): Geometry {
   const fn = 'outline';
-  const o = readRings(fn, outer, options.holes);
+  const o = readRings(fn, outer, options);
   validate(fn, o);
   const triangles = triangulate(fn, o);
   const mesh = new Surface();
@@ -497,9 +512,9 @@ export function outline(outer: readonly Vec2Like[], options: OutlineOptions = {}
  * the walls and bevels from the back end of the walls (flipped, 1 − v), so an image stands upright seen from outside.
  * Without a bevel, steps or path the mesh is the one 0.7.1 made.
  */
-export function extrude(outer: readonly Vec2Like[], options: ExtrudeOptions = {}): Geometry {
+export function extrude(outer: OutlineInput, options: ExtrudeOptions = {}): Geometry {
   const fn = 'extrude';
-  const { holes, depth = 1, extrudePath: path, bevelEnabled } = options;
+  const { depth = 1, extrudePath: path, bevelEnabled } = options;
   finite(fn, 'depth', depth);
   if (depth <= 0) fail(`${fn}: depth is ${depth}; it needs to be positive`);
   const steps = count(fn, 'steps', options.steps ?? 1);
@@ -520,7 +535,7 @@ export function extrude(outer: readonly Vec2Like[], options: ExtrudeOptions = {}
     offset = finite(fn, 'bevelOffset', options.bevelOffset ?? 0);
     segments = count(fn, 'bevelSegments', options.bevelSegments ?? 3);
   }
-  const o = readRings(fn, outer, holes);
+  const o = readRings(fn, outer, options);
   validate(fn, o);
 
   let frames: CurveFrames | null = null, length = depth;

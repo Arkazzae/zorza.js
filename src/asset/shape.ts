@@ -55,7 +55,11 @@ interface Segment {
 /** Where an elliptic arc is at angle `a` from its start axis. */
 function onEllipse(v: readonly number[], a: number): [number, number] {
   const [cx, cy, rx, ry, , , rotation] = v;
-  const px = rx * Math.cos(a), py = ry * Math.sin(a);
+  // Exact quadrant endpoints keep a tangent line and its adjoining arc on the same vertex.
+  const quadrant = a / (Math.PI / 2);
+  const cardinal = Number.isSafeInteger(quadrant);
+  const px = rx * (cardinal ? [1, 0, -1, 0][quadrant & 3] : Math.cos(a));
+  const py = ry * (cardinal ? [0, 1, 0, -1][quadrant & 3] : Math.sin(a));
   if (rotation === 0) return [cx + px, cy + py];
   const c = Math.cos(rotation), s = Math.sin(rotation);
   return [cx + px * c - py * s, cy + px * s + py * c];
@@ -150,7 +154,7 @@ class Drawing implements Shape {
       this.#segments.push({ kind: 0, v: [sx, sy] });
     }
     this.#segments.push({ kind: 3, v });
-    [this.#x, this.#y] = onEllipse(v, start + sweep);
+    [this.#x, this.#y] = onEllipse(v, Math.abs(sweep) === TAU ? start : start + sweep);
     return this;
   }
 
@@ -174,7 +178,7 @@ class Drawing implements Shape {
         add(v[0], v[1]);
       } else if (kind === 3) {
         const steps = 2 * d;
-        for (let i = 1; i <= steps; i++) add(...onEllipse(v, v[4] + v[5] * (i / steps)));
+        for (let i = 1; i <= steps; i++) add(...onEllipse(v, i === steps && Math.abs(v[5]) === TAU ? v[4] : v[4] + v[5] * (i / steps)));
       } else {
         for (let i = 1; i <= d; i++) {
           const t = i / d, s = 1 - t;
@@ -187,7 +191,7 @@ class Drawing implements Shape {
         }
       }
       // The next segment starts where this one ends as drawn, not where its last sample rounded to.
-      if (kind === 3) [x, y] = onEllipse(v, v[4] + v[5]);
+      if (kind === 3) [x, y] = onEllipse(v, Math.abs(v[5]) === TAU ? v[4] : v[4] + v[5]);
       else { x = v[v.length - 2]; y = v[v.length - 1]; }
     }
     return out;

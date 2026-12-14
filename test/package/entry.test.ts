@@ -112,7 +112,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './geometry': {
     values: [
       'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',
-      'tetrahedron', 'octahedron', 'icosahedron', 'dodecahedron', 'outline', 'extrude', 'catmullRomCurve', 'quadraticBezierCurve', 'cubicBezierCurve',
+      'tetrahedron', 'octahedron', 'icosahedron', 'dodecahedron', 'outline', 'extrude', 'path', 'shape', 'catmullRomCurve', 'quadraticBezierCurve', 'cubicBezierCurve',
       'createModel', 'buildMesh', 'buildMeshes',
     ],
     types: [
