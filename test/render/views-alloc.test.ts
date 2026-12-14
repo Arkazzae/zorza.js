@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { syncBuiltinESMExports } from 'node:module';
 import v8 from 'node:v8';
+import { initForwardPass, setClearColor } from '../../src/render/forward-pass.ts';
 import { measureFrameAllocations } from '../support/frame-allocations.ts';
 import { runProbe } from '../support/probe-process.ts';
 
@@ -29,5 +30,23 @@ test('negative growth invalidates the allocation baseline until two fresh clean 
   } finally {
     mock.mock.restore();
     syncBuiltinESMExports();
+  }
+});
+
+test('forward and split views keep one clear record and update only changed channels', () => {
+  for (const a of [0, 1]) {
+    const pass = initForwardPass(undefined, a);
+    const clear = pass.color.clearValue as GPUColorDict;
+    assert.equal(pass.colorA.clearValue, clear);
+    const writes: string[] = [];
+    pass.color.clearValue = pass.colorA.clearValue = new Proxy(clear, {
+      set(target, key, value) { writes.push(String(key)); return Reflect.set(target, key, value); },
+    });
+    setClearColor(pass, 0.1, 0.2, 0.3);
+    setClearColor(pass, 0.1, 0.2, 0.3);
+    setClearColor(pass, 0.1, 0.9, 0.3);
+    assert.deepEqual(writes, ['r', 'g', 'b', 'g']);
+    assert.equal(pass.color.clearValue, pass.colorA.clearValue);
+    assert.deepEqual(pass.colorA.clearValue, { r: 0.1, g: 0.9, b: 0.3, a });
   }
 });

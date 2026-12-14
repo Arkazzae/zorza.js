@@ -281,7 +281,11 @@ export interface ChunkVisibility {
 /** Sets the colour the scene target is cleared to (allocation-free: the descriptor's own record is written). */
 export function setClearColor(pass: ForwardPass, r: number, g: number, b: number): void {
   const c = pass.color.clearValue as GPUColorDict;
-  c.r = r; c.g = g; c.b = b;
+  // Rewriting an unchanged fractional channel in this WebGPU record can box a number per view on V8,
+  // even when the caller has inlined this setter.
+  if (c.r !== r) c.r = r;
+  if (c.g !== g) c.g = g;
+  if (c.b !== b) c.b = b;
 }
 
 /** Returns the dynamic triangles drawn (static ones are counted from the visible chunks). */
