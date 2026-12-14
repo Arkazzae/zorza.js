@@ -43,7 +43,7 @@ export function attachText<R extends TextureRecord>(
       if (rasterizer === undefined) {
         fail('2D font: dynamic fonts need Canvas 2D (an OffscreenCanvas or a document); pass a rasterizer where there is none');
       }
-      if (typeof rasterizer.measure !== 'function' || typeof rasterizer.draw !== 'function') {
+      if (!rasterizer || typeof rasterizer.measure !== 'function' || typeof rasterizer.draw !== 'function') {
         fail('2D font: a rasterizer needs measure and draw functions');
       }
       font = new DynamicFont(options, host, rasterizer);
@@ -69,12 +69,12 @@ export function attachText<R extends TextureRecord>(
   return {
     Scene: TextScene,
     glyphs(textCapacity, glyphCapacity) {
-      if (textCapacity === undefined || textCapacity === 0) {
+      if (textCapacity === undefined) {
         if (glyphCapacity !== undefined && glyphCapacity !== 0) fail('2D scene: glyphCapacity needs a textCapacity');
         return 0;
       }
       const glyphs = glyphCapacity ?? textCapacity * 16;
-      if (!Number.isInteger(textCapacity) || textCapacity < 0 || !Number.isInteger(glyphs) || glyphs < textCapacity || glyphs > MAX_GLYPHS) {
+      if (!Number.isInteger(textCapacity) || textCapacity <= 0 || !Number.isInteger(glyphs) || glyphs < textCapacity || glyphs > MAX_GLYPHS) {
         fail('2D scene: textCapacity must be a positive integer, and glyphCapacity an integer from textCapacity to 4,194,304');
       }
       return glyphs;

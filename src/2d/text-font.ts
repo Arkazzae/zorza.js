@@ -357,7 +357,6 @@ export class DynamicFont<R extends TextureRecord> {
   flush(): void {
     const pending = this.#pending;
     if (pending.length === 0) return;
-    this.#pending = [];
     const texts: string[] = [], xs: number[] = [], ys: number[] = [];
     for (let i = 0; i < pending.length;) {
       const first = pending[i];
@@ -380,6 +379,7 @@ export class DynamicFont<R extends TextureRecord> {
       this.#host.engine.writeTextureRegion(this.pages[first.page], { x: first.x, y: this.#shelfY[first.shelf], width, height }, bytes);
       i = j;
     }
+    pending.length = 0;
   }
 
   /** Drops every glyph and face: the pages are refilled by the text that draws next. */

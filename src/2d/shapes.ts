@@ -141,24 +141,13 @@ export class ShapeBatch implements ShapeBatch2D {
     this.#dropped = 0;
   }
 
+  readonly #one = new Float64Array(4);
+
   #append(x0: number, y0: number, x1: number, y1: number, kind: number, width: number, head: number, style?: ShapeStyle2D): boolean {
     this.#checkOpen();
-    if (this.#count === this.capacity) {
-      this.#dropped++;
-      return false;
-    }
-    const color = style?.color ?? WHITE;
-    const r = color[0], g = color[1], b = color[2], a = color[3];
-    checkColor(r, g, b, a);
-    const emission = style?.emission ?? 0;
-    if (!finite32(emission) || emission < 0) fail('2D shape emission: expected a finite non-negative strength');
-    if (emission > 0 && !this.#emissionAllowed) fail('2D scene: emission was not declared');
-    const data = this.records, i = this.#count++ * SHAPE_FLOATS;
-    data[i] = x0; data[i + 1] = y0; data[i + 2] = x1; data[i + 3] = y1;
-    data[i + 4] = width; data[i + 5] = kind + this.#crisp; data[i + 6] = head; data[i + 7] = emission;
-    data[i + 8] = r; data[i + 9] = g; data[i + 10] = b; data[i + 11] = a;
-    this.#dirty = true;
-    return true;
+    const data = this.#one;
+    data[0] = x0; data[1] = y0; data[2] = x1; data[3] = y1;
+    return this.#write(data, 1, style, kind, width, head, 0, false) !== 0;
   }
 
   pushSegment(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D): boolean {
@@ -185,7 +174,12 @@ export class ShapeBatch implements ShapeBatch2D {
     const width = stroke(style), head = headLength ?? 0;
     if (headLength !== undefined && !extent(head)) fail('2D arrow: expected a positive head length');
     const margin = arrows ? 3 * width + head : width;
-    const shape = (arrows ? ARROW : capCode(style?.cap)) + this.#crisp;
+    return this.#write(data, count, style, arrows ? ARROW : capCode(style?.cap), width, head, margin, flipY);
+  }
+
+  #write(data: Float32Array | Float64Array, count: number, style: ShapeStyle2D | undefined, kind: number,
+    width: number, head: number, margin: number, flipY: boolean): number {
+    const shape = kind + this.#crisp;
     const available = Math.min(count, this.capacity - this.#count);
     if (available === 0) {
       this.#dropped += count;
@@ -206,7 +200,7 @@ export class ShapeBatch implements ShapeBatch2D {
     // Keep fractional coordinates in the typed-array loop to avoid boxing them at each call.
     for (let offset = 0; offset < available * 4; offset += 4) {
       const x0 = data[offset], y0 = data[offset + 1] * y, x1 = data[offset + 2], y1 = data[offset + 3] * y;
-      checkBounds(x0, y0, x1, y1, margin);
+      if (data !== this.#one) checkBounds(x0, y0, x1, y1, margin);
       const i = this.#count++ * SHAPE_FLOATS;
       target[i] = x0; target[i + 1] = y0; target[i + 2] = x1; target[i + 3] = y1;
       target[i + 4] = width; target[i + 5] = shape; target[i + 6] = head; target[i + 7] = emission;

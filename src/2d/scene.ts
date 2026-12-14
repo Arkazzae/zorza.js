@@ -9,8 +9,8 @@ import {
 import type { Pixels2D, TextureFormat2D } from './texture-formats.ts';
 import { finite32 } from './camera.ts';
 import { blendCode, type BlendMode2D, type ShapeBatch, type ShapeBatch2D, type ShapeBatchOptions2D } from './shapes.ts';
-import type { PickIndex2D } from './pick-index.ts';
-import type { SceneFeatures2D } from './scene-features.ts';
+import type { PickIndex2D, PickSource2D } from './pick-index.ts';
+import type { SceneFeatures2D, SceneTables2D } from './scene-features.ts';
 
 // One quad per sprite or line: two position axes plus origin, a UV rectangle and a linear straight-alpha tint.
 export const QUAD_FLOATS = 14;
@@ -173,7 +173,7 @@ function checkSprite(x: number, y: number, width: number, height: number, angle:
 const F32_LIMIT = 2 ** 128 - 2 ** 103;
 
 function checkYUp(scale: number, originX: number, originY: number): void {
-  if (!(scale > 0 && scale < F32_LIMIT && originX < F32_LIMIT && originX > -F32_LIMIT && originY < F32_LIMIT && originY > -F32_LIMIT)) {
+  if (!(scale > 0 && scale < F32_LIMIT && Math.abs(originX) < F32_LIMIT && Math.abs(originY) < F32_LIMIT)) {
     fail('2D sprite: expected a finite positive scale and a finite origin');
   }
 }
@@ -262,7 +262,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   #effectCache?: WeakMap<EffectDefinition, WeakMap<R, RetainedEffect<R>>>;
   readonly #blends: Uint8Array | null;
   readonly #emissions: Float32Array | null;
-  readonly #sortedShapes: number[] | null;
   readonly #quads: Float32Array;
   readonly #spriteLayout: Float64Array; // pivotX, pivotY, width, height per slot
   readonly #textures: (R | null)[];
@@ -303,9 +302,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#hooks = hooks;
     this.#blends = blendModes === 1 ? null : new Uint8Array(capacity);
     this.#emissions = emissionBuffer === null ? null : new Float32Array(capacity);
-    this.#sortedShapes = shapeStream
-      ? Array.from(shapeStream.batches.keys()).sort((a, b) => shapeStream.batches[a].layer - shapeStream.batches[b].layer || a - b)
-      : null;
     this.#slots = createIndexPool(capacity);
     this.#handles = new Uint32Array(capacity);
     this.#generations = new Uint32Array(capacity);
@@ -419,32 +415,16 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     return slot;
   }
 
-  enablePicking(Index: typeof PickIndex2D): void {
-    this.pickIndex = new Index({
-      quads: this.#quads, creation: this.#creation, layers: this.#layers, handles: this.#handles,
-      textures: this.#textures, lookup: this.#textureLookup, white: this.#white,
-    }, this.#textures.length);
-  }
-
-  #picking(): PickIndex2D {
+  #noPicking(): never {
     this.#checkOpen();
-    if (!this.pickIndex) fail('2D picking was not declared on this scene');
-    return this.pickIndex;
+    return fail('2D picking was not declared on this scene');
   }
 
-  pick(x: number, y: number): number { return this.#picking().pick(x, y); }
-
-  pickAll(x: number, y: number, out: Uint32Array): number { return this.#picking().pickAll(x, y, out); }
-
-  pickRect(x0: number, y0: number, x1: number, y1: number, out: Uint32Array): number {
-    return this.#picking().pickRect(x0, y0, x1, y1, out);
-  }
-
-  setPickable(handle: number, pickable: boolean): void { this.#picking().setPickable(this.#spriteSlot(handle), pickable); }
-
-  setHitMask(texture: Texture2D, data: Uint8Array | Uint8ClampedArray | null, threshold?: number): void {
-    this.#picking().setHitMask(texture, data, threshold);
-  }
+  pick: Scene2D['pick'] = this.#noPicking;
+  pickAll: Scene2D['pickAll'] = this.#noPicking;
+  pickRect: Scene2D['pickRect'] = this.#noPicking;
+  setPickable: Scene2D['setPickable'] = this.#noPicking;
+  setHitMask: Scene2D['setHitMask'] = this.#noPicking;
 
   #spriteSlot(handle: number): number {
     const slot = this.#slot(handle);
@@ -591,13 +571,15 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
 
   setSpritePose(handle: number, x: number, y: number, angle = 0): void {
-    const pose = this.#pose;
-    pose[0] = x; pose[1] = y; pose[2] = angle;
-    this.#placePose(handle, pose, 0, 0, 0, 0);
+    this.#singlePose(handle, x, y, angle, 0, 0, 0);
   }
 
   setSpritePoseYUp(handle: number, x: number, y: number, angle = 0, scale = 1, originX = 0, originY = 0): void {
     checkYUp(scale, originX, originY);
+    this.#singlePose(handle, x, y, angle, scale, originX, originY);
+  }
+
+  #singlePose(handle: number, x: number, y: number, angle: number, scale: number, originX: number, originY: number): void {
     const pose = this.#pose;
     pose[0] = x; pose[1] = y; pose[2] = angle;
     this.#placePose(handle, pose, 0, scale, originX, originY);
@@ -764,14 +746,18 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     return texture.users > 0 && this.#textures.includes(texture);
   }
 
-  /** Lends the scene's features, once loaded, the item tables they gather from. */
-  attach(features: SceneFeatures2D<R, B>): void {
+  /** Scene-local views are lent to the lazy gatherer and spatial index. */
+  tables(): SceneTables2D<R> & PickSource2D {
     const scene = this;
-    features.bind({
+    return {
       quads: this.#quads, order: this.#order, layers: this.#layers, creation: this.#creation, textures: this.#textures,
-      blends: this.#blends, emissions: this.#emissions, sortedShapes: this.#sortedShapes,
+      blends: this.#blends, emissions: this.#emissions, handles: this.#handles, lookup: this.#textureLookup, white: this.#white,
       get count() { return scene.#slots.count; }, get effects() { return scene.#effects; },
-    });
+      checkOpen: () => this.#checkOpen(), spriteSlot: handle => this.#spriteSlot(handle),
+    };
+  }
+
+  attach(features: SceneFeatures2D<R, B>): void {
     this.#styled = features;
     if (features.textures) this.features = features;
   }

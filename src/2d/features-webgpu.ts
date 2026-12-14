@@ -26,11 +26,6 @@ const itemBuffer: GPUVertexBufferLayout = {
 
 /** A set of views bound together, and their bind group. */
 interface BoundViews { readonly views: GPUTextureView[]; group: GPUBindGroup }
-interface SceneGpu { readonly bound: BoundViews[]; next: number }
-
-/** Sets of batch textures a scene keeps bind groups for; the oldest goes first once they are full. */
-const KEPT = 32;
-
 export type GpuFeatures2D = ReturnType<typeof createGpuFeatures2D>;
 
 export function createGpuFeatures2D({ base, compile, blend, emissionBuffer }: GpuFeatureContext2D) {
@@ -71,23 +66,20 @@ export function createGpuFeatures2D({ base, compile, blend, emissionBuffer }: Gp
     },
     /** The bind group of a batch's textures: one the scene made before for the same views, or a new one it keeps. */
     group(scene: DrawScene<GpuTextureRecord, GPUBuffer>, batch: number): GPUBindGroup {
-      const features = scene.features!, state = (features.gpu ??= { bound: [], next: 0 }) as SceneGpu;
+      const features = scene.features!, bound = (features.gpu ??= []) as (BoundViews | undefined)[];
       const textures = features.slotTextures, count = features.slotCounts[batch], first = scene.batchStart[batch];
-      // Slots past the batch's textures are never read; they bind its first.
-      const spare = textures[first]!.view, bound = state.bound;
-      search: for (let i = 0; i < bound.length; i++) {
-        const views = bound[i].views;
-        for (let k = 0; k < BATCH_TEXTURES; k++) if (views[k] !== (k < count ? textures[first + k]!.view : spare)) continue search;
-        return bound[i].group;
+      // One slot per live draw. A fixed-size FIFO would miss on every draw as soon as the scene outgrew it.
+      if (bound.length > scene.batchCount) bound.length = scene.batchCount;
+      const spare = textures[first]!.view;
+      const kept = bound[batch] ??= { views: Array<GPUTextureView>(BATCH_TEXTURES), group: null! };
+      let changed = false;
+      for (let k = 0; k < BATCH_TEXTURES; k++) {
+        const view = k < count ? textures[first + k]!.view : spare;
+        if (kept.views[k] !== view) changed = true;
+        entries[k].resource = kept.views[k] = view;
       }
-      let kept: BoundViews;
-      if (bound.length < KEPT) bound.push(kept = { views: Array<GPUTextureView>(BATCH_TEXTURES), group: null! });
-      else {
-        kept = bound[state.next];
-        state.next = (state.next + 1) % KEPT;
-      }
-      for (let k = 0; k < BATCH_TEXTURES; k++) entries[k].resource = kept.views[k] = k < count ? textures[first + k]!.view : spare;
-      return kept.group = device.createBindGroup(descriptor);
+      if (changed) kept.group = device.createBindGroup(descriptor);
+      return kept.group;
     },
   };
 }

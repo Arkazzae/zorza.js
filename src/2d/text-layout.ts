@@ -118,10 +118,7 @@ export function codeCount(text: string): number {
 const POW10 = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9];
 const NAN = [0x4e, 0x61, 0x4e], INFINITY = [0x49, 0x6e, 0x66, 0x69, 0x6e, 0x69, 0x74, 0x79];
 
-/**
- * Writes `value` rounded to `digits` (0 to 9) fraction digits as code points into `out`, as toFixed would for values
- * whose scaled magnitude stays below 2^53, and returns the count. `out` holds at least 330 code points.
- */
+/** Writes fixed-point digits, suppressing the sign on rounded zero. The caller provides 330 code points. */
 export function formatNumber(value: number, digits: number, out: Uint32Array): number {
   let n = 0;
   if (value !== value) {
@@ -133,19 +130,46 @@ export function formatNumber(value: number, digits: number, out: Uint32Array): n
     for (let i = 0; i < INFINITY.length; i++) out[n++] = INFINITY[i];
     return n;
   }
-  let scaled = Math.round(Math.abs(value) * POW10[digits]);
-  if (scaled === 0) n = 0;
-  // Digits right to left at the end of the array, then moved forward.
-  let end = out.length, written = 0;
-  while ((scaled >= 1 || written <= digits) && end > n) {
-    if (written === digits && digits > 0) { out[--end] = 0x2e; }
-    const digit = scaled % 10;
-    out[--end] = 0x30 + digit;
-    scaled = (scaled - digit) / 10;
-    written++;
+  const magnitude = Math.abs(value), scale = POW10[digits];
+  let integer = Math.floor(magnitude);
+  const fraction = magnitude - integer, product = fraction * scale;
+  let decimal = Math.round(product);
+  // A product rounded to a half may have been just below it, e.g. 2.675 at two places.
+  // Split each factor into high and low words and recover the sign of the discarded product.
+  if (product === decimal - 0.5) {
+    const a = 134217729 * fraction, b = 134217729 * scale;
+    const ah = a - (a - fraction), al = fraction - ah, bh = b - (b - scale), bl = scale - bh;
+    if (((ah * bh - product + al * bh) + ah * bl) + al * bl < 0) decimal--;
   }
-  out.copyWithin(n, end, out.length);
-  return n + out.length - end;
+  if (decimal === scale) { integer++; decimal = 0; }
+  if (!integer && !decimal) n = 0;
+  // Large doubles are exact multiples of powers of two. Extract the significand first,
+  // then restore those powers in decimal; scaling MAX_VALUE up would overflow.
+  let shifts = 0;
+  while (integer >= 2 ** 53) { integer *= 0.5; shifts++; }
+  let end = out.length;
+  do {
+    const digit = integer % 10;
+    out[--end] = 0x30 + digit;
+    integer = (integer - digit) / 10;
+  } while (integer);
+  while (shifts-- > 0) {
+    let carry = 0;
+    for (let i = out.length - 1; i >= end; i--) {
+      const digit = (out[i] - 0x30) * 2 + carry;
+      out[i] = 0x30 + digit % 10;
+      carry = digit >= 10 ? 1 : 0;
+    }
+    if (carry) out[--end] = 0x31;
+  }
+  out.copyWithin(n, end);
+  n += out.length - end;
+  if (digits) out[n++] = 0x2e;
+  for (let i = digits - 1; i >= 0; i--) {
+    out[n + i] = 0x30 + decimal % 10;
+    decimal = Math.floor(decimal / 10);
+  }
+  return n + digits;
 }
 
 /**

@@ -9,7 +9,7 @@
 // not inline is boxed.
 
 import { fail } from '../core/assert.ts';
-import { QUAD_FLOATS, type TextureRecord, type Texture2D } from './scene.ts';
+import { QUAD_FLOATS, type TextureRecord, type Texture2D, type DrawScene } from './scene.ts';
 
 /** What the index reads from its scene: the arrays the scene owns, shared, never copied. */
 export interface PickSource2D {
@@ -23,6 +23,8 @@ export interface PickSource2D {
   /** The texture record of lines, which are not picked. */
   readonly white: TextureRecord;
   readonly lookup: ReadonlyMap<Texture2D, TextureRecord>;
+  spriteSlot(handle: number): number;
+  checkOpen(): void;
 }
 
 /** A 1-bit coverage mask of a texture, one bit per texel, rows top first. */
@@ -460,4 +462,16 @@ export class PickIndex2D {
 
 export function createPickIndex2D(source: PickSource2D, capacity: number): PickIndex2D {
   return new PickIndex2D(source, capacity);
+}
+
+/** Only scenes with a spatial index need query and hit-mask dispatch. */
+export function attachPicking<R extends TextureRecord, B>(scene: DrawScene<R, B>): void {
+  const tables = scene.tables();
+  scene.pickIndex = new PickIndex2D(tables, tables.textures.length);
+  const index = (): PickIndex2D => { tables.checkOpen(); return scene.pickIndex!; };
+  scene.pick = (x, y) => index().pick(x, y);
+  scene.pickAll = (x, y, out) => index().pickAll(x, y, out);
+  scene.pickRect = (x0, y0, x1, y1, out) => index().pickRect(x0, y0, x1, y1, out);
+  scene.setPickable = (handle, pickable) => index().setPickable(tables.spriteSlot(handle), pickable);
+  scene.setHitMask = (texture, data, threshold) => index().setHitMask(texture, data, threshold);
 }

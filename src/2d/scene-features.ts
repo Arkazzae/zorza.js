@@ -26,7 +26,6 @@ export interface SceneTables2D<R extends TextureRecord> {
   readonly textures: readonly (R | null)[];
   readonly blends: Uint8Array | null;
   readonly emissions: Float32Array | null;
-  readonly sortedShapes: readonly number[] | null;
   /** Live items. */
   readonly count: number;
   readonly effects: readonly ({ readonly effect: ColorMapRecord<R> | SpriteHookRecord<R> } | null)[] | null;
@@ -49,11 +48,15 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly slotTextures: (R | null)[];
   /** The backend's objects for this scene, made at its first draw. */
   gpu: unknown = null;
-  #tables: SceneTables2D<R> | null = null;
+  readonly #tables: SceneTables2D<R>;
+  readonly #sortedShapes: number[] | null;
 
   constructor(scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D) {
     const capacity = scene.upload.length / QUAD, batches = scene.batchStart.length;
     this.scene = scene;
+    this.#tables = scene.tables();
+    const shapes = scene.shapeStream?.batches;
+    this.#sortedShapes = shapes ? Array.from(shapes.keys()).sort((a, b) => shapes[a].layer - shapes[b].layer || a - b) : null;
     this.textures = options.textures;
     this.items = new Uint32Array(this.textures ? capacity : 0);
     if (this.textures) this.itemBuffer = renderer.createQuadBuffer(scene.mem, Math.max(4, capacity * 4));
@@ -61,12 +64,9 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);
   }
 
-  /** Called by DrawScene.attach. */
-  bind(tables: SceneTables2D<R>): void { this.#tables = tables; }
-
   gather(x0: number, y0: number, x1: number, y1: number): void {
-    const scene = this.scene, t = this.#tables!, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
-    const sortedShapes = t.sortedShapes, shapeBatches = scene.shapeStream?.batches;
+    const scene = this.scene, t = this.#tables, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
+    const sortedShapes = this.#sortedShapes, shapeBatches = scene.shapeStream?.batches;
     const blends = t.blends, effects = t.effects, emissions = t.emissions, upload = scene.upload, uploadEmission = scene.uploadEmission;
     const batchStart = scene.batchStart, batchTexture = scene.batchTexture, batchEffects = scene.batchEffect;
     const batchBlend = scene.batchBlend, batchShape = scene.batchShape;

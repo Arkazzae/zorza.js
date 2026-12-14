@@ -14,3 +14,5 @@ export type { ChunkedSurface2D, ChunkedSurfaceOptions2D } from './chunked-surfac
 export type { SpriteHookBinding2D, SpriteHookDesc2D, SpriteHookParamType2D } from './sprite-hook-record.ts';
 export type { BloomMode2D, BloomOptions2D } from './bloom-options.ts';
 export type * from './text-types.ts';
+export type { PointerEvents2D, PointerOptions2D, SpritePointerEvent2D } from './pointer-events.ts';
+export { createPointerEvents2D } from './tools.ts';

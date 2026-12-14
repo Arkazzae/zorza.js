@@ -349,25 +349,20 @@ function engineOn<R extends TextureRecord, B>(
       if (!validColor(r, g, b, 1)) fail('2D clear color: expected RGB components in [0, 1]');
       let blendMask = 1, shapeBlendMask = 0, shapeBytes = 0;
       if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
-      if (shapeBatches) {
+      const offsets = shapeBatches?.length ? new Uint32Array(shapeBatches.length) : null;
+      if (shapeBatches && offsets) {
         const maximum = Math.min(renderer.maxBufferBytes, 0x7fff_ffff);
-        for (const { capacity } of shapeBatches) {
+        for (let i = 0; i < shapeBatches.length; i++) {
+          const { capacity, blend = 'alpha' } = shapeBatches[i];
+          offsets[i] = shapeBytes;
           shapeBytes += capacity * SHAPE_BYTES;
           if (!Number.isSafeInteger(capacity) || capacity < 0 || shapeBytes > maximum) fail('2D shape batches exceed the buffer limit');
+          shapeBlendMask |= 1 << blendCode(blend);
         }
       }
       const sceneMem = createMemory(mem);
       try {
-        const batches = shapeBatches?.length ? Object.freeze(shapeBatches.map(options => new ShapeBatch(options, emission))) : null;
-        const offsets = batches && new Uint32Array(batches.length);
-        if (batches && offsets) {
-          let offset = 0;
-          for (let i = 0; i < batches.length; i++) {
-            offsets[i] = offset;
-            offset += batches[i].capacity * SHAPE_BYTES;
-            shapeBlendMask |= 1 << batches[i].code;
-          }
-        }
+        const batches = offsets && Object.freeze(shapeBatches!.map(options => new ShapeBatch(options, emission)));
         const shapeStream = batches && offsets
           ? { batches, offsets, buffer: renderer.createQuadBuffer(sceneMem, Math.max(4, shapeBytes)) } : null;
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
@@ -375,7 +370,7 @@ function engineOn<R extends TextureRecord, B>(
         const scene = new (glyphs ? textSystem!.Scene : DrawScene)(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity + glyphs, lineCapacity,
           textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer, hooks,
           maps ? Object.freeze(colorMaps!.slice()) : undefined);
-        if (picking) scene.enablePicking(pickModule!.PickIndex2D);
+        if (picking) pickModule!.attachPicking(scene);
         if (glyphs) textSystem!.attach(scene, spriteCapacity, textCapacity!, glyphs);
         // Last, so a failed check above leaves no compilation behind. A scene whose variants were all declared by the
         // engine or by scenes that are ready is ready now; any other waits for them, on either backend, even where

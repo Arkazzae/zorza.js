@@ -188,6 +188,7 @@ test('2D text: new glyphs rasterize in one draw and one upload per shelf run, an
   // More glyphs than the page holds at once fail; fewer, after a reset, draw.
   scene.setText(label, ascii.slice(1));
   assert.throws(() => engine.render(scene, camera), /do not fit its atlas/);
+  assert.throws(() => engine.render(scene, camera), /do not fit its atlas/, 'unchanged invalid text remains an error');
   scene.setText(label, ascii.slice(41, 61));
   engine.render(scene, camera);
   assert.equal(quads(scene).length, 20);
@@ -261,4 +262,51 @@ test('2D text: steady label changes and frames allocate nothing (text-alloc-prob
   const script = fileURLToPath(new URL('./text-alloc-probe.ts', import.meta.url));
   const run = spawnSync(process.execPath, ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug', script], { encoding: 'utf8', timeout: 600_000 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+for (const backend of backends) {
+  test(`2D text (${backend}): bitmap fonts validate pages, glyphs and kerning before retaining resources`, async () => {
+    const rig = await textEngine(backend);
+    const { engine } = rig;
+    const page = engine.createTexture({ width: 16, height: 8 });
+    const char = { id: 65, x: 0, y: 0, width: 8, height: 8, xadvance: 8, xoffset: 0, yoffset: 0 };
+    const desc = { kind: 'bitmap' as const, size: 8, lineHeight: 8, base: 7, pages: [page], chars: [char] };
+    for (const invalid of [
+      { size: 0 }, { base: Infinity }, { lineHeight: NaN }, { pages: [] }, { pages: [{ ...page }] },
+      { pages: Array(17).fill(page) }, { chars: [null] }, { chars: [char, char] }, { chars: Array(65537) },
+      { chars: [{ ...char, id: -1 }] }, { chars: [{ ...char, y: 1 }] }, { chars: [{ ...char, xadvance: NaN }] },
+      { chars: [{ ...char, page: 1 }] }, { chars: [{ ...char, width: 1.1 }] }, { kernings: Array(262145) },
+      { kernings: [null] }, { kernings: [{ first: 65, second: 66, amount: Infinity }] },
+    ]) assert.throws(() => engine.createFont({ ...desc, ...invalid } as typeof desc), /bitmap font/);
+    const font = engine.createFont({ ...desc, kernings: [{ first: 65, second: 65, amount: -1 }] });
+    const scene = engine.createScene({ textCapacity: 1 });
+    assert.throws(() => engine.createScene({ textCapacity: 0 }), /positive integer/);
+    for (let i = 0; i < 5; i++) scene.remove(scene.addText({ font, text: 'A' }));
+    const label = scene.addText({ font, text: 'AA' });
+    engine.render(scene, engine.createCamera({ x: 32, y: 24 }));
+    assert.deepEqual(quads(scene).map(q => q.x), [0, 7]);
+    assert.throws(() => engine.destroyFont(font), /still used/);
+    assert.throws(() => engine.destroyTexture(page), /still referenced/);
+    scene.remove(label);
+    engine.destroyFont(font);
+    engine.destroyTexture(page);
+    rig.destroy();
+  });
+}
+
+test('2D text retries a failed atlas upload without losing glyphs', async () => {
+  const rig = await textEngine('webgl2');
+  const { engine } = rig;
+  const rasterizer = fakeRasterizer(), draw = rasterizer.draw;
+  rasterizer.draw = () => new Uint8Array(0);
+  const font = engine.createFont({ family: 'sans-serif', rasterizer });
+  const scene = engine.createScene({ textCapacity: 1 });
+  const camera = engine.createCamera({ x: 32, y: 24 });
+  scene.addText({ text: 'A', font });
+  assert.throws(() => engine.render(scene, camera), /fewer bytes/);
+  rasterizer.draw = draw;
+  engine.render(scene, camera);
+  assert.ok(engine.stats.textureUploadBytes > 0);
+  assert.equal(engine.stats.visibleItems, 1);
+  rig.destroy();
 });

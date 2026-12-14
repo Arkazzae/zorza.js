@@ -204,3 +204,18 @@ test('2D batchTextures: the option must be a boolean', async () => {
     assert.throws(() => engine.createScene({ batchTextures: 'yes' as unknown as boolean }), /batchTextures must be a boolean/);
   });
 });
+
+test('2D batchTextures keeps every live WebGPU batch warm past 32 distinct bindings', async () => {
+  await onBackend('webgpu', async ({ engine, gpu }) => {
+    const camera = engine.createCamera({ x: 32, y: 24 });
+    const set = textures(engine, 35);
+    const scene = engine.createScene({ spriteCapacity: 560, batchTextures: true });
+    for (let i = 0; i < 560; i++) scene.addSprite({ texture: set[i % 35], x: 1, y: 1 });
+    await scene.ready;
+    engine.render(scene, camera);
+    assert.equal(engine.stats.drawCalls, 35);
+    const groups = gpu!.created.bindGroup;
+    engine.render(scene, camera);
+    assert.equal(gpu!.created.bindGroup, groups);
+  });
+});

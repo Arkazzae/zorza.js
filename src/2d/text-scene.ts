@@ -354,7 +354,17 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   }
 
   override prepare(x0: number, y0: number, x1: number, y1: number, zoom = 1, ratio = 1): boolean {
-    this.#layOut(zoom, ratio);
+    try {
+      this.#layOut(zoom, ratio);
+    } catch (error) {
+      // A failure can occur halfway through the dirty list or during atlas upload.
+      // Keep every label eligible for retry, including ones already processed.
+      const t = this.#t;
+      t.dirtyCount = 0;
+      t.dirty.fill(0);
+      this.#markAll(false);
+      throw error;
+    }
     return super.prepare(x0, y0, x1, y1);
   }
 

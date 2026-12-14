@@ -82,15 +82,15 @@ test('2D text decodes UTF-16 to code points and counts them without decoding', (
 test('2D text formats numbers like toFixed without allocating strings', () => {
   const out = new Uint32Array(400);
   const text = (value: number, digits: number): string => String.fromCodePoint(...out.subarray(0, formatNumber(value, digits, out)));
-  const values = [0, -0, 1, -1, 0.5, 1.5, 2.5, -2.5, 9.995, 12345.678, -0.004, 0.05, 1e15, 123456789.25, 3.14159, -7, 99.999];
+  const values = [0, -0, 1, -1, 0.5, 1.5, 2.5, -2.5, 9.995, 2.675, 1.005, -3.155, 12345.678, -0.004, 0.05, 1e15, 123456789.25, 3.14159, -7, 99.999];
   for (const value of values) {
     for (let digits = 0; digits <= 9; digits++) {
-      if (Math.abs(value) * 10 ** digits >= 2 ** 53) continue;
       assert.equal(text(value, digits), value.toFixed(digits).replace(/^-(0\.?0*)$/, '$1'), `${value} with ${digits} digits`);
     }
   }
   assert.equal(text(NaN, 2), 'NaN');
   assert.equal(text(Infinity, 0), 'Infinity');
   assert.equal(text(-Infinity, 3), '-Infinity');
-  assert.equal(text(1e300, 0).length, 301);
+  assert.equal(text(1e300, 0), String(BigInt(1e300)));
+  assert.equal(text(Number.MAX_VALUE, 9), String(BigInt(Number.MAX_VALUE)) + '.000000000');
 });
