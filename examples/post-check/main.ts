@@ -23,6 +23,11 @@ Object.assign(globalThis, { __zorza: harness });
 const W = 64, H = 32;
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
+interface TaaFixture extends TaaFrame {
+  /** The same rounded scene colour, encoded for an RGBA16F upload on either backend. */
+  readonly color16: Uint16Array;
+}
+
 /** float → nearest half float, and back (what an rgba16float target stores). */
 function toHalf(v: number): number {
   const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
@@ -65,7 +70,7 @@ interface GlTexture { readonly tex: WebGLTexture; readonly w: number; readonly h
 interface Gl {
   readonly gl: WebGL2RenderingContext;
   program(fragment: string, block: string, samplers: readonly string[]): WebGLProgram;
-  texture(w: number, h: number, kind: 'rgba32f' | 'rg32f' | 'depth' | 'rgba16f' | 'rgba8', topDown: Rows | null, rh: number, linear: boolean): GlTexture;
+  texture(w: number, h: number, kind: 'rg32f' | 'depth' | 'rgba16f' | 'rgba8', topDown: Rows | null, rh: number, linear: boolean): GlTexture;
   /** Draws `program` into `target` over the rectangle `rw` × `rh` at its bottom left, the rest cleared to 0. */
   draw(program: WebGLProgram, uniform: Float32Array, inputs: readonly (readonly [string, GlTexture])[], target: GlTexture, rw: number, rh: number): void;
   /** The target's texels, top-down over its rectangle's `rh` rows. */
@@ -78,10 +83,10 @@ function createGl(errors: string[]): Gl | null {
   if (!gl.getExtension('EXT_color_buffer_float')) { errors.push('no EXT_color_buffer_float'); return null; }
   const ubo = gl.createBuffer()!, fb = gl.createFramebuffer()!, units = new Map<WebGLProgram, readonly string[]>();
   const formats = {
-    rgba32f: [gl.RGBA32F, gl.RGBA, gl.FLOAT], rg32f: [gl.RG32F, gl.RG, gl.FLOAT], depth: [gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT],
+    rg32f: [gl.RG32F, gl.RG, gl.FLOAT], depth: [gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT],
     rgba16f: [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT], rgba8: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE],
   } as const;
-  const channels = { rgba32f: 4, rg32f: 2, depth: 1, rgba16f: 4, rgba8: 4 } as const;
+  const channels = { rg32f: 2, depth: 1, rgba16f: 4, rgba8: 4 } as const;
   const check = (what: string): void => {
     const e = gl.getError();
     if (e !== gl.NO_ERROR) errors.push(`WebGL error ${e} (${what})`);
@@ -201,15 +206,15 @@ async function main(): Promise<void> {
   });
   const readable = device.createTexture({ size: [W, H], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
   const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
-  const color = device.createTexture({ size: [W, H], format: 'rgba32float', usage });
+  const color = device.createTexture({ size: [W, H], format: 'rgba16float', usage });
   const velocity = device.createTexture({ size: [W, H], format: 'rg32float', usage });
   const depthSrc = device.createTexture({ size: [W, H], format: 'r32float', usage });
   const depth = device.createTexture({ size: [W, H], format: 'depth32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
   const views = { color: color.createView(), depth: depth.createView(), velocity: velocity.createView() };
   const depthGroup = device.createBindGroup({ layout: depthPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: depthSrc.createView() }] });
 
-  const upload = (f: TaaFrame): void => {
-    device.queue.writeTexture({ texture: color }, f.color, { bytesPerRow: W * 16 }, [W, H]);
+  const upload = (f: TaaFixture): void => {
+    device.queue.writeTexture({ texture: color }, f.color16, { bytesPerRow: W * 8 }, [W, H]);
     device.queue.writeTexture({ texture: velocity }, f.velocity, { bytesPerRow: W * 8 }, [W, H]);
     device.queue.writeTexture({ texture: depthSrc }, f.depth, { bytesPerRow: W * 4 }, [W, H]);
     const e = device.createCommandEncoder();
@@ -217,7 +222,7 @@ async function main(): Promise<void> {
     p.setPipeline(depthPipeline); p.setBindGroup(0, depthGroup); p.draw(3); p.end();
     device.queue.submit([e.finish()]);
   };
-  const resolve = async (f: TaaFrame, reset: boolean): Promise<Float32Array> => {
+  const resolve = async (f: TaaFixture, reset: boolean): Promise<Float32Array> => {
     upload(f);
     const e = device.createCommandEncoder();
     const out = encodeTaaPass(pass, e, { ...views, renderWidth: f.renderWidth, renderHeight: f.renderHeight, reproject: f.reproject, reset });
@@ -235,19 +240,22 @@ async function main(): Promise<void> {
     return Float32Array.from(halves, fromHalf);
   };
 
-  // The GL resolve: two history targets used in turn, the uniform as src/render/taa.ts writes it.
+  // The GL resolve uses the same scene colour and depth bindings as the full-size renderer.
   const glTaa = gl === null ? null : (() => {
     const program = gl.program(TAA_FRAGMENT_GLSL, 'TaaParams', TAA_GL_SAMPLERS);
     const targets = [gl.texture(W, H, 'rgba16f', null, H, true), gl.texture(W, H, 'rgba16f', null, H, true)];
     let write = 0, prevW = 0, prevH = 0;
-    return (f: TaaFrame, reset: boolean): Float32Array => {
+    return (f: TaaFixture, reset: boolean): Float32Array => {
       const rw = f.renderWidth, rh = f.renderHeight, fresh = reset || rw !== prevW || rh !== prevH;
       const u = new Float32Array(TAA_PARAMS.size >> 2);
       u.set([rw, rh, W, H, prevW, prevH, TAA_ALPHA, fresh ? 1 : 0]);
       u.set(f.reproject, 8);
+      const currentDepth = gl.texture(W, H, 'depth', f.depth, rh, false);
       const inputs = [
-        ['currentTex', gl.texture(W, H, 'rgba32f', f.color, rh, false)], ['sceneDepth', gl.texture(W, H, 'depth', f.depth, rh, false)],
+        ['currentTex', gl.texture(W, H, 'rgba16f', f.color16, rh, true)], ['sceneDepth', currentDepth],
         ['velocityTex', gl.texture(W, H, 'rg32f', f.velocity, rh, false)], ['historyTex', targets[1 - write]],
+        // A single camera aliases the current depth into this slot. Only temporal views read it.
+        ['previousDepth', currentDepth],
       ] as const;
       gl.draw(program, u, inputs, targets[write], rw, rh);
       const out = gl.read(targets[write], rh);
@@ -256,10 +264,12 @@ async function main(): Promise<void> {
     };
   })();
 
-  const frame = (paint: (x: number, y: number) => number[], over: Partial<TaaFrame> = {}): TaaFrame => {
+  const frame = (paint: (x: number, y: number) => number[], over: Partial<Omit<TaaFrame, 'color'>> = {}): TaaFixture => {
     const c = new Float32Array(W * H * 4), d = new Float32Array(W * H).fill(0.5), v = new Float32Array(W * H * 2);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) c.set(paint(x, y), (y * W + x) * 4);
-    return { width: W, height: H, renderWidth: W, renderHeight: H, color: c, depth: d, velocity: v, reproject: IDENTITY, ...over };
+    const color16 = Uint16Array.from(c, toHalf);
+    for (let i = 0; i < c.length; i++) c[i] = fromHalf(color16[i]);
+    return { width: W, height: H, renderWidth: W, renderHeight: H, color: c, color16, depth: d, velocity: v, reproject: IDENTITY, ...over };
   };
   const checks: { name: string; pass: boolean; worst: number }[] = [];
   const taaWorst = (gpu: Float32Array, cpu: Float32Array, f: TaaFrame): number => {
@@ -268,25 +278,25 @@ async function main(): Promise<void> {
       for (let x = 0; x < f.renderWidth; x++) {
         for (let k = 0; k < 4; k++) {
           const i = (y * W + x) * 4 + k, err = Math.abs(gpu[i] - half(cpu[i])) / Math.max(1, Math.abs(cpu[i]));
+          if (!Number.isFinite(err)) return Infinity;
           if (err > worst) worst = err;
         }
       }
     }
     return worst;
   };
-  const compare = async (name: string, first: TaaFrame, second: TaaFrame): Promise<void> => {
+  const compare = async (name: string, first: TaaFixture, second: TaaFixture): Promise<void> => {
+    // The reset shader writes the current colour. Start the reference from that fixture instead of a GPU readback.
+    const cpu = new Float32Array(W * H * 4);
+    taaResolve(second, { color: first.color, renderWidth: first.renderWidth, renderHeight: first.renderHeight }, false, cpu);
     const history = await resolve(first, true);
     const gpu = await resolve(second, false);
-    const cpu = new Float32Array(W * H * 4);
-    taaResolve(second, { color: history, renderWidth: first.renderWidth, renderHeight: first.renderHeight }, false, cpu);
-    const worst = taaWorst(gpu, cpu, second);
+    const worst = Math.max(taaWorst(history, first.color, first), taaWorst(gpu, cpu, second));
     checks.push({ name: `taa wgsl ${name}`, pass: worst <= 4e-3, worst });
     if (glTaa === null) return;
     const glHistory = glTaa(first, true);
     const glOut = glTaa(second, false);
-    const glCpu = new Float32Array(W * H * 4);
-    taaResolve(second, { color: glHistory, renderWidth: first.renderWidth, renderHeight: first.renderHeight }, false, glCpu);
-    const glWorst = taaWorst(glOut, glCpu, second);
+    const glWorst = Math.max(taaWorst(glHistory, first.color, first), taaWorst(glOut, cpu, second));
     checks.push({ name: `taa glsl ${name}`, pass: glWorst <= 4e-3, worst: glWorst });
   };
 
