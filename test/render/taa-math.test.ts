@@ -6,7 +6,9 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import * as mat4 from '../../src/core/math/mat4.ts';
-import { TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, taaJitter, taaResolve, type TaaFrame } from '../../src/render/taa-math.ts';
+import {
+  TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, taaBeginFrame, taaEndFrame, taaJitter, taaJitterLength, taaResolve, type TaaClock, type TaaFrame,
+} from '../../src/render/taa-math.ts';
 
 const W = 16, H = 12;
 const IDENTITY = mat4.create();
@@ -113,6 +115,74 @@ test('the jitter stays inside the pixel, cycles, and averages near the centre', 
   taaJitter(TAA_JITTER_LENGTH + 3, a);
   taaJitter(3, out);
   assert.deepEqual(a, out);
+});
+
+/** The jitter as 0.7.1 computed it (Halton (2, 3) from its second point, 8 long): native size keeps it value for value. */
+function jitter071(frame: number): [number, number] {
+  const halton = (index: number, base: number): number => {
+    let f = 1, r = 0;
+    for (let i = index; i > 0; i = Math.floor(i / base)) { f /= base; r += f * (i % base); }
+    return r;
+  };
+  const i = (frame % 8) + 1;
+  return [halton(i, 2) - 0.5, halton(i, 3) - 0.5];
+}
+
+function clock(): TaaClock {
+  return {
+    frames: 0, reset: true, scene: null, camera: null, ortho: false, renderWidth: 0, renderHeight: 0,
+    jitter: new Float32Array(2), jitterX: 0, jitterY: 0, proj: new Float32Array(16), viewProj: new Float32Array(16),
+    invViewProj: new Float32Array(16), scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
+  };
+}
+
+/** The clock's jitter at frames 0 … count − 1 of one history, rasterizing `rw` pixels across into `output` (0: as many). */
+function clockJitter(output: number, rw: number, count: number): [number, number][] {
+  const c = clock(), scene = {}, camera = { proj: mat4.create(), view: mat4.create(), viewProj: mat4.create() }, out: [number, number][] = [];
+  c.outputWidth = output;
+  for (let f = 0; f < count; f++) {
+    taaBeginFrame(c, scene, camera, rw, 90);
+    assert.equal(c.frames, f);
+    out.push([c.jitterX, c.jitterY]);
+    taaEndFrame(c, camera);
+    c.frames++; c.reset = false;
+  }
+  return out;
+}
+
+test('the jitter sequence lengthens with the square of the upscale ratio in width and stays 8 at native size', () => {
+  assert.equal(TAA_JITTER_LENGTH, 8);
+  for (const [display, render, length] of [
+    [1920, 1920, 8], [64, 64, 8], [1, 1, 8], [100, 200, 8], [0, 7, 8],
+    [1920, 1280, 18], [3, 2, 18], [1920, 1440, 15],
+    [1920, 960, 32], [64, 32, 32], [65, 33, 32], [3840, 1920, 32],
+  ] as const) {
+    assert.equal(taaJitterLength(display, render), length, `${display} from ${render}`);
+  }
+});
+
+test('at native size the jitter is the 0.7.1 sequence value for value, on its own and through the frame clock', () => {
+  const out = new Float64Array(2), own = new Float64Array(2);
+  for (let f = 0; f < 64; f++) {
+    taaJitter(f, out);
+    assert.deepEqual([...out], jitter071(f));
+    taaJitter(f, own, taaJitterLength(1920, 1920));
+    assert.deepEqual([...own], jitter071(f));
+  }
+  const expected = Array.from({ length: 64 }, (_, f) => jitter071(f).map(Math.fround));
+  assert.deepEqual(clockJitter(0, 160, 64), expected);
+  assert.deepEqual(clockJitter(160, 160, 64), expected);
+});
+
+test('an upscaling resolve continues the same Halton points before it repeats', () => {
+  const half = clockJitter(320, 160, 72), native = clockJitter(0, 160, 8);
+  assert.deepEqual(half.slice(0, 8), native);
+  assert.equal(new Set(half.slice(0, 32).map(String)).size, 32);
+  assert.deepEqual(half.slice(32, 64), half.slice(0, 32));
+  for (const [x, y] of half) assert.ok(Math.abs(x) < 0.5 && Math.abs(y) < 0.5);
+  const third = clockJitter(240, 160, 19);
+  assert.notDeepEqual(third[8], third[0]);
+  assert.deepEqual(third[18], third[0]);
 });
 
 test('beside thin dark detail, a history off the box in chroma alone keeps the pixel\'s colour: the clip never goes beyond both', () => {

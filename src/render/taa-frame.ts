@@ -105,6 +105,8 @@ export interface TaaFrame {
   /** 0 for a single camera, otherwise this view's fixed input scale. */
   viewScale: number;
   viewProjection?: Float32Array;
+  /** The resolve's output width when it upscales, else 0 (taa-math.ts TaaClock.outputWidth). */
+  outputWidth: number;
   previousDepth: GPUTexture | null;
   readonly snapshot: (scene: RenderScene) => void;
   readonly cut: () => void;
@@ -144,7 +146,7 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     prepare: (d, m, s, t) => prepareTaaChain(tf, d, m, s, t),
     encode: (encoder, t) => encodeTaaFrame(tf, encoder, t),
     begin: (scene, camera, rw, rh, f, st, on) => beginTaaFrame(tf, scene, camera, rw, rh, f, st, on),
-    viewScale: 0, previousDepth: null,
+    viewScale: 0, outputWidth: 0, previousDepth: null,
     snapshot: (scene) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene); },
     cut: () => { tf.reset = true; },
     forScene: (scene) => moversForScene(tf, scene),

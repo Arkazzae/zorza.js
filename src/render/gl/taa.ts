@@ -469,7 +469,7 @@ function buildGlTaa(
     proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16),
     scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
 
-    viewScale: 0,
+    viewScale: 0, outputWidth: 0,
     snapshot(glScene) {
       const m = moversData;
       const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;

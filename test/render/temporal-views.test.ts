@@ -93,6 +93,41 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(backend + ' a half-scale view cycles 32 jitter phases and a native view keeps 8', async () => {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60 });
+    try {
+      const scene = await engine.createScene({ ...content(), textures: [{ usage: 'baseColor', target: { width: 64, height: 32 } }] });
+      scene.spawn(0, { visibility: 1 });
+      scene.spawn(0, { visibility: 2, materials: [1] });
+      const views = await engine.prepareViews(scene, [
+        { camera: engine.createCamera(), destination: 0, mask: 1, temporalScale: 0.5 },
+        { camera: engine.createCamera(), mask: 2, temporalScale: 1 },
+      ]);
+      const half = views.temporal(0)!, native = views.temporal(1)!;
+      const a: string[] = [], b: string[] = [];
+      for (let i = 0; i < 40; i++) {
+        engine.frameViews(scene, views, 16 * (i + 1));
+        assert.deepEqual([half.historyFrames, native.historyFrames], [i, i]);
+        a.push(`${half.jitterX} ${half.jitterY}`); b.push(`${native.jitterX} ${native.jitterY}`);
+      }
+      assert.deepEqual([half.renderWidth, native.renderWidth], [32, canvas.width]);
+      // 64 output pixels from 32: ceil(8 × 2²) phases, all different, then the cycle again.
+      assert.equal(new Set(a.slice(0, 32)).size, 32);
+      assert.deepEqual(a.slice(32), a.slice(0, 8));
+      assert.equal(new Set(b).size, 8);
+      assert.deepEqual(b.slice(8, 16), b.slice(0, 8));
+      assert.deepEqual(b.slice(0, 8), a.slice(0, 8));
+      views.release();
+      scene.destroy();
+    } finally {
+      engine.destroy(); fake?.restore();
+    }
+  });
+}
+
 // The fake WebGPU keeps no texture usage, so this records it and checks every copy into the previous depth: a browser
 // refuses a copy from a texture made without COPY_SRC. Display-space fog gives the scene another colour format than the
 // renderer's, the case where a view's frame drew into targets other than the ones it prepared.

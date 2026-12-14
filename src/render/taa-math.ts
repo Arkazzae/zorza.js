@@ -118,8 +118,19 @@ export const TAA_ALPHA = 0.1;
 export const TAA_GAMMA = 1.0;
 /** A velocity x at or above this marks a pixel without a valid previous position. */
 export const TAA_INVALID_VELOCITY = 1e4;
-/** Length of the jitter sequence. */
+/** Length of the jitter sequence at native size, where the resolve outputs as many pixels as it rasterizes. */
 export const TAA_JITTER_LENGTH = 8;
+
+/**
+ * Length of the jitter sequence for a resolve that rasterizes `render` pixels across and outputs `display`:
+ * ceil(8 × (display / render)²), so every output pixel still sees about eight sample phases (8 at native size, 18 at
+ * 1.5×, 32 at 2×). The ratio is the widths' only, the same on both backends. Whole pixel counts keep the result exact
+ * where the ratio is a whole or half number. Never below 8.
+ */
+export function taaJitterLength(display: number, render: number): number {
+  if (!(render > 0) || !(display > render)) return TAA_JITTER_LENGTH;
+  return Math.ceil(TAA_JITTER_LENGTH * display * display / (render * render));
+}
 
 function halton(index: number, base: number): number {
   let f = 1, r = 0;
@@ -130,9 +141,12 @@ function halton(index: number, base: number): number {
   return r;
 }
 
-/** The sub-pixel offset of frame `frame`, in pixels within (−0.5, 0.5), into out[0..2): Halton (2, 3), from its second point. */
-export function taaJitter(frame: number, out: Float32Array | Float64Array): void {
-  const i = (frame % TAA_JITTER_LENGTH) + 1;
+/**
+ * The sub-pixel offset of frame `frame` of a sequence `length` long (taaJitterLength), in pixels within (−0.5, 0.5),
+ * into out[0..2): Halton (2, 3), from its second point. A longer sequence starts with the same points.
+ */
+export function taaJitter(frame: number, out: Float32Array | Float64Array, length = TAA_JITTER_LENGTH): void {
+  const i = (frame % length) + 1;
   out[0] = halton(i, 2) - 0.5;
   out[1] = halton(i, 3) - 0.5;
 }
@@ -153,6 +167,12 @@ export interface TaaClock {
   ortho: boolean;
   /** Prepared views also reset on a changed lens or off-axis projection. */
   viewProjection?: Float32Array;
+  /**
+   * Width of the image the resolve reconstructs when it is wider than the render rectangle (a texture view below full
+   * scale: views-webgpu.ts and gl/views-gl.ts set it each frame); 0 or absent, the render rectangle's. Sets the jitter
+   * sequence's length (taaJitterLength).
+   */
+  outputWidth?: number;
   /** Last frame's render rectangle: another size (render scale, dynamic resolution, resize) starts afresh. */
   renderWidth: number;
   renderHeight: number;
@@ -181,7 +201,7 @@ export interface TaaCamera {
 
 /**
  * A frame's start: the history starts afresh for another scene, camera, projection or render rectangle (and on
- * `reset`), this frame's jitter, the jittered projection, view-projection and inverse (a translation of NDC by the
+ * `reset`), this frame's jitter (from a sequence taaJitterLength(outputWidth, rw) long), the jittered projection, view-projection and inverse (a translation of NDC by the
  * jitter after the projection), and the reprojection from this frame's unjittered NDC to last frame's. The Camera is
  * not changed. prevViewProj stays last frame's until taaEndFrame. Allocation-free.
  */
@@ -195,7 +215,7 @@ export function taaBeginFrame(c: TaaClock, scene: object, camera: TaaCamera, rw:
     c.viewProjection.set(proj);
   }
   if (c.reset) c.frames = 0;
-  taaJitter(c.frames % TAA_JITTER_LENGTH, c.jitter);
+  taaJitter(c.frames, c.jitter, taaJitterLength(c.outputWidth || rw, rw));
   c.jitterX = c.jitter[0]; c.jitterY = c.jitter[1];
   // Row 0 += jx · row 3, row 1 += jy · row 3, with the jitter in NDC (y up).
   const jx = 2 * c.jitterX / rw, jy = -2 * c.jitterY / rh, out = c.proj;
