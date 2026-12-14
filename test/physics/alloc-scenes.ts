@@ -69,6 +69,10 @@ export function scenes(): Scene[] {
         } else if (type === 'slider' || type === 'hinge') {
           w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: type === 'hinge' ? [0, 0, 1] : [1, -0.2, 0],
             lower: -0.3, upper: 0.3, enableMotor: true, motorSpeed: 0.5, maxMotorForce: 5 });
+        } else if (type === 'cone') {
+          // A planar body can swing about Z or twist about Z depending on the joint axis.
+          w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: i % 2 ? [1, 0, 0] : [0, 0, 1],
+            coneAngle: 0.4, twistLower: -0.2, twistUpper: 0.3 });
         } else w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: [0, 0, 1] });
         prev = b;
       }
