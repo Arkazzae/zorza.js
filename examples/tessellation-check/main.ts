@@ -108,7 +108,8 @@ async function main(): Promise<void> {
       }
     } finally { controller.destroy(); }
     harness.stats.adaptive = samples;
-    check('orbit and teleport retire every replacement', far > 2 && far < near && near <= 2048 && released === builds,
+    // The camera path is fixed and subdivision runs on the CPU, so both counts are exact on either backend.
+    check('orbit and teleport retire every replacement', near === 1152 && far === 72 && released === builds,
       { near, far, builds, released });
   } finally { engine.destroy(); }
   finishChecks();
