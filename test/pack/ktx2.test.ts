@@ -88,6 +88,22 @@ test('a side above the pack format\'s 65,536 texels is refused before any level 
     /^GlbError: x\.glb: texture variant big\.ktx2: level 0 is 2147483648 × 4; a pack takes textures of at most 65536 texels on a side$/);
 });
 
+test('levels that overlap each other or lie inside the header, index or descriptors are refused', () => {
+  const levels = chain(pixels(8, 8, 3), 8, 8, 'unorm');
+  const file = encodeTestKtx2({ vkFormat: VK.unorm, width: 8, height: 8, levels, orientation: 'rd' }), dv = new DataView(file.buffer);
+  const at = (k: number): number => dv.getUint32(80 + k * 24, true);
+  const moved = (k: number, offset: number): Uint8Array => { const f = file.slice(); new DataView(f.buffer).setUint32(80 + k * 24, offset, true); return f; };
+  const refused = (bytes: Uint8Array, message: RegExp): void => { assert.throws(() => readKtx2(bytes, 'x.ktx2'), message, message.source); };
+  // The key/value data (KTXorientation) ends where the levels may start.
+  const end = dv.getUint32(56, true) + dv.getUint32(60, true);
+  refused(moved(1, 0), new RegExp(`^GlbError: x\\.ktx2: level 1 starts at byte 0, inside the header, index and descriptors, which end at byte ${end}$`));
+  refused(moved(0, 80), /level 0 starts at byte 80, inside the header/);
+  refused(moved(2, end - 4), /level 2 starts at byte \d+, inside the header/);
+  refused(moved(2, at(3)), new RegExp(`^GlbError: x\\.ktx2: levels 2 and 3 share bytes ${at(3)} to ${at(3) + 15}$`));
+  refused(moved(0, at(1)), /^GlbError: x\.ktx2: levels 0 and 1 share bytes \d+ to \d+$/);
+  assert.equal(readKtx2(file, 'x.ktx2').levels.length, 4);
+});
+
 test('a supercompressed level whose index declares another length than its size is refused before it is decompressed', () => {
   const levels = chain(pixels(8, 8, 2), 8, 8, 'srgb');
   for (const [scheme, declared] of [[3, 1 << 30], [2, 1 << 30], [3, 63], [2, 65]] as const) {

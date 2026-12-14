@@ -95,11 +95,20 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
     o += 4 + n + ((4 - (n % 4)) % 4);
   }
 
+  // Level data lies after the header and level index, the data format descriptor, the key/value data and the
+  // supercompression global data (KTX 2.0 § 3, File Structure), and no two levels share a byte.
+  const dataStart = Math.max(80 + levelCount * 24, u32(48) + u32(52), kvdOffset + kvdLength, u64(64) + u64(72));
+  const taken: { from: number; to: number; level: number }[] = [];
   const levels: Uint8Array[] = [];
   for (let k = 0; k < levelCount; k++) {
     const at = 80 + k * 24, offset = u64(at), length = u64(at + 8), unpacked = u64(at + 16);
     const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(w, h);
+    if (offset < dataStart) fail(`level ${k} starts at byte ${offset}, inside the header, index and descriptors, which end at byte ${dataStart}`);
     if (offset + length > bytes.length) fail(`level ${k} runs past the end of the file`);
+    for (const t of taken) {
+      if (offset < t.to && t.from < offset + length) fail(`levels ${t.level} and ${k} share bytes ${Math.max(t.from, offset)} to ${Math.min(t.to, offset + length) - 1}`);
+    }
+    taken.push({ from: offset, to: offset + length, level: k });
     const stored = bytes.subarray(offset, offset + length);
     let level: Uint8Array;
     if (scheme === 0) level = stored;
