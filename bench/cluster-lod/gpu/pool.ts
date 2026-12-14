@@ -88,6 +88,8 @@ export interface WrittenPool {
   readonly grid: PoolGrid;
   /** Grid coordinate of every DAG vertex (3 per vertex), the integers the records decode to. */
   readonly gridOf: Uint32Array;
+  /** The 16-byte record of every DAG vertex with origin 0, for indexed draws of whole meshes. */
+  readonly records: Uint32Array;
 }
 
 /** Octahedral encoding of a unit vector into two snorm16 lanes packed in one word. */
@@ -245,7 +247,11 @@ export function writeClusterLodPool(dag: ClusterLodDag): WrittenPool {
   }
   words.set(roots.map(id => clusterIndex[id]), rootWord);
   words.set(rootGroups, rootGroupWord);
-  return { words, clusterOrder, clusterIndex, groupOrder, groupIndex, grid, gridOf };
+  const records = new Uint32Array(VERTEX_WORDS * vertexCount);
+  for (let v = 0; v < vertexCount; v++) {
+    records.set([(gridOf[3 * v] | gridOf[3 * v + 1] << 16) >>> 0, gridOf[3 * v + 2], normalOf[v], uvOf[v]], VERTEX_WORDS * v);
+  }
+  return { words, clusterOrder, clusterIndex, groupOrder, groupIndex, grid, gridOf, records };
 }
 
 function enclose(spheres: readonly ClusterLodBounds[]): ClusterLodBounds {

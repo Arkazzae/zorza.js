@@ -96,3 +96,112 @@ Two limits apply when reading the gate:
 - **Baseline sensitivity.** Running meshopt on positions scaled by 10 changes only the float32 rounding of its input. With one such run per cell, its maximum moved by a factor of 0.75 to 1.04 and RMS by 0.95 to 1.01. A maximum ratio within about 25% of 1.15 is therefore inside the baseline's own variation; RMS is the stable figure.
 
 On the ridge, the attribute terms cost meshopt 1.6 to 2.8 times the positions-only maximum distance and 1.4 to 1.7 times its RMS, so the gate is correspondingly looser there.
+
+## GPU runtime
+
+`gpu/` is the measured WebGPU pilot of decisions C4 to C6 in the 0.7.2 rendering decisions. It reads the DAG only through the result of `buildClusterLodDag()`.
+
+- `pool.ts` writes and reads the C5 records: one `array<u32>` per archive, a grid per mesh, 32-byte groups, 48-byte clusters, 16-byte vertices and u8 indices.
+- `rule.wgsl.ts` is the C4 rule in WGSL. `parity.html` checks it against the TypeScript selector.
+- `draw.wgsl.ts` and `runtime.ts` are the C6 path. A compute cull handles instances, groups and clusters. It appends to a bucket with atomics and issues one `drawIndirect` per bucket at 384 vertices per instance. A stats read, mapped a few frames later, grows the capacity.
+- `page.html` compares modes and runs the correctness cases. Its modes are:
+  - (a): the full mesh, instanced.
+  - (b): the fixed-error cuts of `cuts.ts`, picked per instance on the CPU with the arithmetic of `accepts()`.
+  - (c): the cluster path.
+  - (f): a diagnostic. It draws (a) without an index buffer.
+
+```sh
+node tools/build.ts --out .shots/clod-gpu-dist
+node bench/cluster-lod/gpu/prepare.ts .shots/clod-gpu-dist
+export CHROME_FLAGS=--enable-webgpu-developer-features
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/parity.html --size 256x256 --frames 2 --timeout 180
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 960x540 --frames 2 --timeout 900 \
+  --url-params "run=check"
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 1920x1080 --frames 2 --timeout 900 \
+  --url-params "run=time&msaa=4"
+```
+
+The developer-features flag removes Chrome's 100 µs rounding of timestamps. `break=` sets a deliberate fault, and every one of them fails a check:
+
+| Fault | Check that fails |
+| --- | --- |
+| `decode`, `lastTriangle` | τ = 0 equals (a) |
+| `parentTau` | cracks |
+| `shortcut`, `radial` | cull parity |
+| `nogrow` | overflow recovery |
+| `validation` | GPU error count |
+
+### One run
+
+**Setup.**
+- Apple M5 (Metal 3), headless Chrome 158, 1920 × 1080, τ = 1 px.
+- Fixture `field`: a 1,000,000-triangle bumpy torus. There are 100 instances in a 10 × 10 grid 3.2 apart, and every tenth one turns.
+- The source triangles in the frustum outnumber the output pixels 48 to 1.
+- Each mode ran 120 frames: three rounds of 40, interleaved between modes, with no two frames overlapping.
+- Times are medians of timestamp-query GPU time, with p10 to p90 in brackets. No timestamp was rounded to 100 µs at 4× MSAA, and 1 of 960 was at one sample.
+- Desktop browsers were open during the run. No other benchmark was running.
+
+| Mode | Triangles submitted / drawn | Draws | 4× MSAA ms | 1 sample ms |
+| --- | ---: | ---: | ---: | ---: |
+| (a) full | 100,000,000 | 1 | 31.12 (30.73–32.31) | 28.44 (28.18–30.65) |
+| (b) levels | 60,479,192 | 3 | 19.50 (18.79–20.78) | 16.08 (15.75–16.78) |
+| (c) cluster | 42,471,616 / 36,481,567 | 2 | 31.45 (30.62–32.41) | 26.05 (25.63–27.07) |
+| (c) cull pass | | | 0.168 (0.167–0.172) | 0.167 (0.167–0.179) |
+
+(c) submits 331,810 cluster instances, so 14% of its triangle slots are collapsed padding.
+
+An earlier 4× MSAA run with other GPU work on the machine was slower overall: 47.70, 27.21 and 45.72 ms. The ratios between modes were within 6% of this run.
+
+**Gates.**
+
+| Gate | Result |
+| --- | --- |
+| No `mapAsync` on the frame path | **Pass.** The only maps were the runtime's un-awaited stats reads, 120 in 120 cluster frames. |
+| One draw per bucket | **Pass**, 2 draws for 2 buckets. |
+| Cull pass at most 0.5 ms | **Pass**, 0.168 ms. |
+| (c) at most half of (a) | **Fails.** (c) is 1.01 × (a) at 4× MSAA and 0.92 × at one sample. |
+| (c) below (b) | **Fails.** (c) is 1.61 × (b) at 4× MSAA and 1.62 × at one sample. |
+
+**Why (c) is slow.** A triangle slot in (c) costs about twice a triangle in (a). The diagnostic (f) draws the triangles of (a) without an index buffer, through the same vertex stage as (a). At τ = 0 and one sample:
+
+| Mode | Triangles | ms |
+| --- | ---: | ---: |
+| (a) | 100,000,000 | 29.46 |
+| (f) | 100,000,000 | 60.28 |
+| (c) | 100,675,520 slots | 59.47 |
+
+So the cost is the three unshared vertex runs per triangle that a 384-vertex instance has by construction. The pulling itself adds nothing.
+
+**Why the cut is large.** The builder's group error is the longest collapse distance, which is about 1.5 edge lengths of its level. At τ = 1 px that keeps triangles about half a pixel across: 36.5 million of them for 0.86 million covered pixels.
+
+**At τ = 4 px** (not the gate, 4× MSAA):
+
+| Mode | Triangles | ms |
+| --- | ---: | ---: |
+| (a) | 100,000,000 | 32.63 |
+| (b) | 19,172,152 | 7.17 |
+| (c) | 9,849,585 drawn (12,074,176 slots) | 11.13 |
+
+(c) meets the half of (a) but still trails (b).
+
+**Image difference against (a).** The comparison used three frames of the path and RGB channels. A one-pixel band around the silhouette of (a) was excluded from the coverage comparison.
+
+| Comparison | 4× MSAA mean difference (of 255) | 4× MSAA PSNR | 1 sample mean difference | 1 sample PSNR |
+| --- | ---: | ---: | ---: | ---: |
+| (c) against (a) | 0.103–0.111 | 50.7–50.9 dB | 0.053–0.058 | 52.1–53.4 dB |
+| (b) against (a) | 0.047–0.052 | 53.8–54.2 dB | 0.020–0.022 | 55.5–57.6 dB |
+
+Neither mode left a pixel uncovered, or covered an extra one, outside the band. (b) is closer to (a) because it picks a level for the nearest point of the whole instance.
+
+**Correctness** (`run=check`, 960 × 540, four instances, both buckets):
+- At τ = 0, (c) is bit-identical to (a) at one sample and at 4× MSAA, at 4 cameras.
+- At 200 random cameras with τ from 0.3 to 1 px, (c) leaves no pixel of (a) uncovered and covers none extra outside the band. At the median camera the cut held 37% of the four instances' source triangles.
+- The cull matches the TypeScript selector with culling off: 40 cameras, 160 instances, 68 of them on the coarse shortcut and 465,662 pairs, with no difference.
+- A 32-pair capacity overflows on frame 0 and grows to 20,096. From frame 1 the image equals a run with ample capacity.
+- The GPU error count is 0, read after two more draws 100 ms apart.
+
+**Sizes.**
+- The `field` pool takes 28,694,916 bytes, against 28,000,000 for the source at 32 bytes a vertex and 12 a triangle.
+- At the timing camera the visible list takes 2 × 379,616 × 8 bytes and the per-group accept bits 437,600 bytes.
+
+**Not built.** Shadow views, the stock forward material and the present pilot's number are not in this pilot. Mode (b) uses the fixed-error cuts, not `src/scene/lod.ts`.

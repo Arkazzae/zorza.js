@@ -4,7 +4,8 @@
 //   node bench/cluster-lod/gpu/prepare.ts .shots/clod-gpu-dist [--fixtures ridge,sphere,torus,field]
 //
 // tools/build.ts prunes files it does not produce, so run it first and this script after it. Each fixture
-// gets <name>.zclp, its pool (pool.ts), beside the pages in <out>/bench/cluster-lod/gpu/. Pages are stripped
+// gets <name>.zclp, its pool (pool.ts), and <name>.zclb, the comparison meshes (baseline.ts), beside the
+// pages in <out>/bench/cluster-lod/gpu/. Pages are stripped
 // with the build's own functions, following their relative imports, so a file added under dag/ is picked up.
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -14,12 +15,13 @@ import { parseArgs } from 'node:util';
 import { rewriteSpecifiers, stripFile } from '../../../tools/build.ts';
 import { buildClusterLodDag } from '../dag/build.ts';
 import type { ClusterLodDagTiming } from '../dag/types.ts';
+import { writeBaseline } from './baseline.ts';
 import { fixtures } from './fixtures.ts';
 import { sourceBytes, writeClusterLodPool } from './pool.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
-const PAGES = ['parity'];
+const PAGES = ['parity', 'page'];
 
 /** Strips a bench module and the bench modules it imports. src/, shaders/ and examples/ come from tools/build.ts. */
 async function emit(file: string, out: string, done: Set<string>): Promise<void> {
@@ -57,11 +59,14 @@ async function main(): Promise<void> {
     const dag = buildClusterLodDag(mesh, { timing });
     const pool = writeClusterLodPool(dag);
     await writeFile(join(dir, name + '.zclp'), pool.words);
+    const baseline = writeBaseline(dag, pool);
+    await writeFile(join(dir, name + '.zclb'), baseline);
     const vertices = mesh.positions.length / 3, triangles = mesh.indices.length / 3;
     manifest[name] = {
       triangles, vertices, dagVertices: dag.positions.length / 3, clusters: dag.clusters.length, groups: dag.groups.length,
       levels: dag.levels.map(l => l.triangles), buildMs: Math.round(timing.totalMilliseconds),
       poolBytes: pool.words.byteLength, sourceBytes: sourceBytes(vertices, triangles), gridStep: Array.from(pool.grid.step),
+      baselineBytes: baseline.byteLength, cuts: Array.from({ length: baseline[3] }, (_, k) => baseline[7 + 4 * k]),
     };
     console.log(name, JSON.stringify(manifest[name]));
   }
