@@ -4,7 +4,9 @@ import { triangleAdjacency } from './mesh.ts';
 /**
  * Groups clusters by greedy growth over cluster adjacency. Two clusters are adjacent when they share an edge
  * by position, weighted by the number of shared edges, so dense borders locked at the level below are the
- * first to become group interiors. Items are positions in `clusters`.
+ * first to become group interiors. A group whose neighbours run out closes; one left below the minimum joins
+ * the group it shares the most edges with, or the nearest group when none fits. Items are positions in
+ * `clusters`.
  */
 export function groupClusters(
   clusters: readonly Uint32Array[], centroids: Float64Array, weld: Uint32Array, preferred: number, minimum: number, maximum: number,
@@ -36,5 +38,5 @@ export function groupClusters(
     for (let e = first; e < targets.length; e++) weights.push(shared[targets[e]]);
     offsets[c + 1] = targets.length;
   }
-  return grow({ count, centroids, offsets, targets: Uint32Array.from(targets), weights: Uint32Array.from(weights) }, { preferred, minimum, maximum });
+  return grow({ count, centroids, offsets, targets: Uint32Array.from(targets), weights: Uint32Array.from(weights) }, { preferred, minimum, maximum, mergeNearest: true });
 }

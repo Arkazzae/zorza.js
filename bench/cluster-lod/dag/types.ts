@@ -17,6 +17,8 @@ export interface ClusterLodDagTiming {
   /** Time spent inside simplify(). */
   simplifyMilliseconds: number;
   totalMilliseconds: number;
+  /** Calls to simplify(), one per group plus retries that lock more vertices. */
+  simplifyCalls?: number;
 }
 
 export interface ClusterLodDagCluster {

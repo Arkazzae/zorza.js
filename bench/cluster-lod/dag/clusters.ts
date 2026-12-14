@@ -44,23 +44,18 @@ export function splitClusters(
   }
 
   const { stamp } = scratch;
-  const vertexCounts: number[] = [];
-  let vertices = 0, opened = 0;
-  const fresh = (t: number) => {
-    let n = 0;
-    for (let k = 0; k < 3; k++) if (stamp[indices[3 * t + k]] !== scratch.mark) n++;
-    return n;
-  };
+  let vertices = 0;
   const parts = grow({ count, centroids, offsets, targets, weights }, {
     preferred: maxTriangles,
     maximum: maxTriangles,
     minimum: maxTriangles,
+    mergeNearest: false,
     cost(t) {
-      const n = fresh(t);
-      return vertices + n <= maxVertices ? n : -1;
+      let fresh = 0;
+      for (let k = 0; k < 3; k++) if (stamp[indices[3 * t + k]] !== scratch.mark) fresh++;
+      return vertices + fresh <= maxVertices ? fresh : -1;
     },
     open() {
-      if (opened++) vertexCounts.push(vertices);
       scratch.mark++;
       vertices = 0;
     },
@@ -70,7 +65,25 @@ export function splitClusters(
         if (stamp[v] !== scratch.mark) { stamp[v] = scratch.mark; vertices++; }
       }
     },
+    canMerge: (a, b) => distinctVertices(indices, [a, b], scratch) <= maxVertices,
   });
-  if (count > 0) vertexCounts.push(vertices);
-  return { ...parts, vertexCounts: Uint32Array.from(vertexCounts) };
+  const vertexCounts = new Uint32Array(parts.offsets.length - 1);
+  for (let p = 0; p < vertexCounts.length; p++) {
+    vertexCounts[p] = distinctVertices(indices, [parts.items.subarray(parts.offsets[p], parts.offsets[p + 1])], scratch);
+  }
+  return { ...parts, vertexCounts };
+}
+
+function distinctVertices(indices: Uint32Array, lists: readonly ArrayLike<number>[], scratch: ClusterScratch): number {
+  const { stamp } = scratch, mark = ++scratch.mark;
+  let n = 0;
+  for (const list of lists) {
+    for (let i = 0; i < list.length; i++) {
+      for (let k = 0; k < 3; k++) {
+        const v = indices[3 * list[i] + k];
+        if (stamp[v] !== mark) { stamp[v] = mark; n++; }
+      }
+    }
+  }
+  return n;
 }

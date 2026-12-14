@@ -1,6 +1,7 @@
 import { boundsOf, type Triangle } from '../geometry.ts';
 import { simplify } from '../simplify.ts';
 import type { ClusterLodBounds, ClusterLodMesh } from '../types.ts';
+import { levelSurface, newBorderEdges } from './border.ts';
 import { clusterScratch, splitClusters } from './clusters.ts';
 import { groupClusters } from './groups.ts';
 import { checkBuffers, seamVertices, sourceProblem, weldPositions } from './mesh.ts';
@@ -45,6 +46,7 @@ function triangles(indices: Uint32Array): Triangle[] {
  * Builds the cluster and group DAG of decision C1 offline. Each level groups the clusters that are still
  * open, merges every group, locks only its outer border, halves it with simplify() and splits the result
  * into new clusters. No vertex is created or modified: every cluster indexes the source vertex arrays.
+ * simplify() is called unchanged; its seams argument carries the border locks (see border.ts).
  */
 export function buildClusterLodDag(mesh: ClusterLodMesh, options: ClusterLodDagOptions = {}): ClusterLodDag {
   const maxTriangles = options.clusterTriangles ?? 128, maxVertices = options.clusterVertices ?? 256;
@@ -64,7 +66,7 @@ export function buildClusterLodDag(mesh: ClusterLodMesh, options: ClusterLodDagO
   const weld = weldPositions(mesh.positions, mesh.indices), seams = seamVertices(weld);
   const scratch = clusterScratch(mesh.positions.length / 3);
   const clusters: Building[] = [], groups: ClusterLodDagGroup[] = [], levels: ClusterLodDagLevel[] = [];
-  let simplifying = 0;
+  let simplifying = 0, calls = 0;
 
   function emit(indices: Uint32Array, level: number, producedBy: number): number[] {
     const split = splitClusters(indices, mesh.positions, weld, maxTriangles, maxVertices, scratch);
@@ -83,6 +85,7 @@ export function buildClusterLodDag(mesh: ClusterLodMesh, options: ClusterLodDagO
   }
 
   let open = emit(mesh.indices, 0, -1);
+  const parentless: number[] = [];
   for (let level = 0; ; level++) {
     let count = 0;
     for (const id of open) count += clusters[id].indices.length / 3;
@@ -94,22 +97,52 @@ export function buildClusterLodDag(mesh: ClusterLodMesh, options: ClusterLodDagO
     const centroids = new Float64Array(open.length * 3);
     open.forEach((id, i) => centroids.set(clusters[id].bounds.center, 3 * i));
     const parts = groupClusters(open.map(id => clusters[id].indices), centroids, weld, preferred, MIN_GROUP_CLUSTERS, MAX_GROUP_CLUSTERS);
+    // Borders are measured against everything drawn at this level, including clusters that stopped below.
+    const borderOf = levelSurface([...open, ...parentless].map(id => clusters[id].indices), weld);
     const next: number[] = [];
     for (let g = 0; g + 1 < parts.offsets.length; g++) {
-      const members = Array.from(parts.items.subarray(parts.offsets[g], parts.offsets[g + 1]), i => open[i]);
+      const local = parts.items.subarray(parts.offsets[g], parts.offsets[g + 1]), members = Array.from(local, i => open[i]);
       const source: Triangle[] = [];
       for (const id of members) for (const tri of triangles(clusters[id].indices)) source.push(tri);
+      const own = source.length, { border, locks, ring } = borderOf(local, seams);
+      for (const tri of ring) source.push(tri);
       record.groups++;
-      const before = performance.now();
-      const reduced = simplify(mesh, source, seams, Math.ceil(source.length / 2), Infinity);
-      simplifying += performance.now() - before;
-      if (reduced.indices.length / 3 > stopRatio * source.length) {
+      // An edge between two border vertices that the group lacks may be created on both sides of a border,
+      // leaving two coincident slivers. simplify() cannot be told to avoid it, so retry with the interior
+      // neighbours of its ends locked: their neighbourhoods then cannot change, and that edge cannot form
+      // again. The third attempt locks the neighbours of every border vertex, which rules such edges out.
+      let reduced: { indices: Uint32Array; error: number }, kept: Uint32Array;
+      for (let attempt = 0; ; attempt++) {
+        const before = performance.now();
+        reduced = simplify(mesh, source, locks, Math.ceil(own / 2) + ring.length, Infinity);
+        calls++;
+        simplifying += performance.now() - before;
+        kept = reduced.indices.subarray(0, reduced.indices.length - 3 * ring.length);
+        const chords = newBorderEdges(source.slice(0, own), kept, border, weld);
+        if (!chords.length) break;
+        if (attempt === 2) throw new Error('Cluster LOD: an edge between border vertices formed with their neighbours locked');
+        const ends = new Set<number>();
+        if (attempt === 1) for (const v of border) ends.add(weld[v]);
+        else for (const [a, b] of chords) ends.add(weld[a]).add(weld[b]);
+        for (let t = 0; t < own; t++) {
+          const tri = source[t];
+          for (let k = 0; k < 3; k++) if (ends.has(weld[tri[k]])) for (const v of tri) locks.add(v);
+        }
+      }
+      // Ring triangles have only locked vertices, so they come back unchanged and last.
+      for (let t = 0; t < ring.length; t++) {
+        for (let k = 0; k < 3; k++) {
+          if (reduced.indices[kept.length + 3 * t + k] !== ring[t][k]) throw new Error('Cluster LOD: the simplifier changed a locked triangle');
+        }
+      }
+      if (kept.length / 3 > stopRatio * own) {
         // The group stops: its clusters keep no parent and stay drawable at any distance.
-        record.rootTriangles += source.length;
+        record.rootTriangles += own;
+        for (const id of members) parentless.push(id);
         continue;
       }
       record.reducedGroups++;
-      record.reducedTriangles += source.length;
+      record.reducedTriangles += own;
       const id = groups.length, children = new Set<number>(), spheres: ClusterLodBounds[] = [];
       let error = reduced.error;
       for (const member of members) {
@@ -122,7 +155,7 @@ export function buildClusterLodDag(mesh: ClusterLodMesh, options: ClusterLodDagO
         }
         clusters[member].belongsTo = id;
       }
-      const outputs = emit(reduced.indices, level + 1, id);
+      const outputs = emit(kept, level + 1, id);
       groups.push({
         level, bounds: enclosingSphere(spheres), error, simplifyError: reduced.error,
         clusters: Uint32Array.from(members), outputs: Uint32Array.from(outputs), children: Uint32Array.from(children),
@@ -145,6 +178,7 @@ export function buildClusterLodDag(mesh: ClusterLodMesh, options: ClusterLodDagO
   if (options.timing) {
     options.timing.simplifyMilliseconds = simplifying;
     options.timing.totalMilliseconds = performance.now() - started;
+    options.timing.simplifyCalls = calls;
   }
   return { ...base, indices, clusters: result, groups, levels, fallbackReason: null };
 }
