@@ -82,7 +82,7 @@ test('the report has a row per model with its metrics, verdict and relative link
   assert.match(text, /^# Quality reference results 2026-01-02T03-04-05/);
   assert.match(text, /Test CPU \(8 cores, 16384\.0 MiB\)/);
   assert.match(text, /GPU adapter: Test GPU\. Browser: Chrome\/158\.0\.0\.0 with --flag\./);
-  assert.match(text, /Engine tree hash abc123 \(src\/ \+ shaders\/ \+ tools\/pack\/\)\. Versions: three 0\.187\.0, @babylonjs\/core 9\.38\.0\./);
+  assert.match(text, /Engine tree hash abc123 \(src\/ \+ shaders\/ \+ tools\/pack\.ts \+ tools\/pack\/; the packer is src\/pack\/\)\. Versions: three 0\.187\.0, @babylonjs\/core 9\.38\.0\./);
   assert.match(text, /https:\/\/example\.org\/assets at commit deadbeef/);
   assert.match(text, /2 models: 1 agrees, 1 differs\./);
   const row = text.split('\n').find((l) => l.startsWith('| Walker |')) as string;
