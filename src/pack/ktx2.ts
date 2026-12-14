@@ -4,8 +4,8 @@
 // Zstandard or zlib (through the zstdDecompress and inflate codecs). Basis Universal files (BasisLZ, UASTC) need
 // transcoding, which the packer does not do.
 //
-// Rows run top to bottom, as glTF images do (KTX2's default orientation, 'rd'); a file that says its rows run bottom
-// to top is refused, since flipping block-compressed rows would mean decoding them.
+// Texels run left to right and rows top to bottom, as glTF images do (KTX2's default orientation, 'rd'); a file whose
+// KTXorientation says otherwise is refused, since mirroring or flipping block-compressed texels would mean decoding them.
 //
 // Reference: the Khronos KTX File Format Specification, version 2.0.
 
@@ -108,7 +108,8 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
     const key = new TextDecoder().decode(entry.subarray(0, nul < 0 ? n : nul));
     if (key === 'KTXorientation' && nul >= 0) {
       const value = new TextDecoder().decode(entry.subarray(nul + 1)).replace(/\0+$/, '');
-      if (value.length >= 2 && value[1] !== 'd') fail(`its rows run bottom to top (KTXorientation '${value}'); write it top to bottom ('rd'), as glTF images are`);
+      // 'rd' only: texels left to right ('l' would mirror each row) and rows top to bottom ('u' would flip them).
+      if (value !== 'rd') fail(`its KTXorientation is '${value}'; a pack takes 'rd', texels left to right and rows top to bottom, as glTF images run`);
     }
     o += 4 + n + ((4 - (n % 4)) % 4);
   }

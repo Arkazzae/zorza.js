@@ -42,7 +42,7 @@ test('a KTX2 file gives its format, size and levels, whole or decompressed, larg
   }
   assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.unorm, width: 16, height: 8, levels }), 'orm.ktx2', nodeCodecs).format, 'bc7-rgba-unorm');
   const normal = chain(pixels(8, 8, 2), 8, 8, 'bc5', 2);
-  const n = readKtx2(encodeTestKtx2({ vkFormat: VK.bc5, width: 8, height: 8, levels: normal, orientation: 'rdi' }), 'n.ktx2', nodeCodecs);
+  const n = readKtx2(encodeTestKtx2({ vkFormat: VK.bc5, width: 8, height: 8, levels: normal, orientation: 'rd' }), 'n.ktx2', nodeCodecs);
   assert.deepEqual([n.format, n.levels.length], ['bc5-rg-unorm', 2]);
   // levelCount 0 ("make the rest at load") holds one level, which is what a pack then stores.
   assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.srgb, width: 16, height: 8, levels: levels.slice(0, 1), levelCount: 0 }), 'one.ktx2', nodeCodecs).levels.length, 1);
@@ -62,7 +62,10 @@ test('a KTX2 file the packer cannot store is refused, and the message names the 
   refused(encodeTestKtx2({ ...base, width: 18, levels: chain(pixels(18, 8, 1), 18, 8, 'srgb') }), /level 0 is 18 × 8, not a whole number of 4 × 4 blocks$/);
   refused(encodeTestKtx2({ ...base, levels: [...levels, levels[4]] }), /has 6 levels; a 16 × 8 texture has at most 5$/);
   refused(encodeTestKtx2({ ...base, levels: [levels[0], levels[0]] }), /level 1 holds 128 bytes; a 8 × 4 level of bc7-rgba-unorm-srgb takes 32$/);
-  refused(encodeTestKtx2({ ...base, orientation: 'ru' }), /its rows run bottom to top \(KTXorientation 'ru'\); write it top to bottom \('rd'\)/);
+  for (const orientation of ['ru', 'ld', 'lu', 'r', 'rdi', '']) {
+    refused(encodeTestKtx2({ ...base, orientation }), new RegExp(`^x\\.ktx2: its KTXorientation is '${orientation}'; a pack takes 'rd', texels left to right and rows top to bottom, as glTF images run$`));
+  }
+  assert.equal(readKtx2(encodeTestKtx2({ ...base, orientation: 'rd' }), 'x.ktx2', nodeCodecs).levels.length, levels.length);
   const truncated = encodeTestKtx2(base);
   refused(truncated.subarray(0, truncated.length - 40), /level 0 runs past the end of the file$/);
   const corrupt = encodeTestKtx2({ ...base, scheme: 2 }), dv = new DataView(corrupt.buffer);
