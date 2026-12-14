@@ -34,6 +34,9 @@ export function extractLines(
   const where = `meshes[${meshIndex}].primitives[${primIndex}] ('${name}')`;
   const fail = (m: string): never => { throw new GlbError(`${glb.file}: ${where} ${m}`); };
   const mode = prim.mode;
+  if (prim.extensions?.KHR_draco_mesh_compression !== undefined) {
+    fail(`uses KHR_draco_mesh_compression with mode ${mode}; the extension allows TRIANGLES (4) and TRIANGLE_STRIP (5)`);
+  }
   const attrs = prim.attributes;
   if (typeof attrs !== 'object' || attrs === null || attrs.POSITION === undefined) {
     warn(`${glb.file}: ${where} has no POSITION; skipped`);

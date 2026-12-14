@@ -6,6 +6,8 @@ import { PackError } from '../asset/pack-format.ts';
 import { mat4FromArray, mat4FromTRS, mat4Mul, quatNormalized } from './math.ts';
 import type { Mat4 } from './math.ts';
 import { MESHOPT_EXTENSIONS, decodeMeshopt } from './meshopt.ts';
+import { DT_INT16, DT_INT32, DT_INT8, DT_UINT16, DT_UINT32, DT_UINT8, decodeDraco } from './draco.ts';
+import type { DracoAttribute, DracoMesh } from './draco.ts';
 
 /** Loosely typed glTF JSON; fields are validated where they are read. */
 export type GltfJson = Record<string, any>;
@@ -96,10 +98,10 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   ...MESHOPT_EXTENSIONS,
   // KTX2 images of Basis Universal data are decoded to pixels and stored as PNG (basis.ts, materials.ts).
   'KHR_texture_basisu',
+  'KHR_draco_mesh_compression',
 ]);
 
 export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
-  KHR_draco_mesh_compression: 'Draco mesh compression',
 };
 
 /**
@@ -325,6 +327,11 @@ export interface AccessorReadOptions {
    * checked against a real vertex count right after (morph targets), so a tiny file cannot ask for a huge array.
    */
   implicitZeros?: boolean;
+  /**
+   * A Draco primitive's decoded accessors (dracoAccessors): an accessor found here takes these bytes, tightly packed
+   * in its own component type, in place of its bufferView, as KHR_draco_mesh_compression requires.
+   */
+  draco?: ReadonlyMap<number, Uint8Array>;
 }
 
 /** glTF sparse storage: `count` elements whose indices and values come from their own buffer views. */
@@ -385,6 +392,11 @@ function accessorInfo(glb: Glb, index: unknown, what: string, options: AccessorR
   }
   const elementSize = size * components;
   const sparse = a.sparse === undefined ? null : sparseInfo(glb, a, where, count, elementSize);
+  const decoded = options.draco?.get(index as number);
+  if (decoded) {
+    const view = new DataView(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+    return { componentType: a.componentType, components, count, normalized, view, byteOffset: 0, stride: elementSize, sparse };
+  }
   if (a.bufferView === undefined) {
     // Implicit zeros are a sparse base or a morph target's unmoved attribute; anywhere else they would only
     // let a tiny file request a huge allocation.
@@ -482,8 +494,10 @@ function chargeAccessor(glb: Glb, info: AccessorInfo, index: unknown, what: stri
 }
 
 /** Reads an unsigned-integer accessor (indices, joints). */
-export function readUintAccessor(glb: Glb, index: unknown, what: string, types: readonly string[]): { data: Uint32Array; count: number; components: number } {
-  const info = accessorInfo(glb, index, what);
+export function readUintAccessor(
+  glb: Glb, index: unknown, what: string, types: readonly string[], options: AccessorReadOptions = {},
+): { data: Uint32Array; count: number; components: number } {
+  const info = accessorInfo(glb, index, what, options);
   const acc = glb.json.accessors[index as number];
   if (!types.includes(acc.type)) glbFail(glb, `accessors[${index}] (${what}) is ${acc.type}, expected ${types.join(' or ')}`);
   if (info.componentType !== 5121 && info.componentType !== 5123 && info.componentType !== 5125) {
@@ -513,6 +527,175 @@ export function readUintAccessor(glb: Glb, index: unknown, what: string, types: 
 export function accessorFormat(glb: Glb, index: number): { componentType: number; normalized: boolean } {
   const a = glb.json.accessors[index];
   return { componentType: a.componentType, normalized: a.normalized === true };
+}
+
+// ---------------------------------------------------------------------------
+// Draco primitives
+
+const DRACO = 'KHR_draco_mesh_compression';
+
+/** Decoded Draco streams of each parsed file, by the extension's bufferView, so primitives sharing one decode it once. */
+const decodedDraco = new WeakMap<Glb, Map<number, DracoMesh>>();
+/** Each Draco primitive's accessor bytes, made once however many nodes place the primitive. */
+const dracoPrimitives = new WeakMap<object, ReadonlyMap<number, Uint8Array>>();
+
+/** Smallest and largest value of each glTF integer component type. */
+const COMPONENT_RANGE: Record<number, [number, number]> = {
+  5120: [-128, 127], 5121: [0, 255], 5122: [-32768, 32767], 5123: [0, 65535], 5125: [0, 0xffffffff],
+};
+/** The largest value of each Draco integer data type, which a normalized attribute divides by. */
+const DRACO_NORMALIZE: Record<number, number> = {
+  [DT_INT8]: 127, [DT_UINT8]: 255, [DT_INT16]: 32767, [DT_UINT16]: 65535, [DT_INT32]: 2147483647, [DT_UINT32]: 0xffffffff,
+};
+
+/**
+ * For a primitive with KHR_draco_mesh_compression: its indices and the attributes the extension names, decoded and
+ * written tightly in each accessor's own component type, keyed by accessor index, for AccessorReadOptions.draco on
+ * every read of the primitive. null for a primitive without the extension. Attributes the extension does not name
+ * are read from their own buffer views, as the extension says.
+ *
+ * The extension allows TRIANGLES and TRIANGLE_STRIP ("the mesh data will be decoded accordingly") and requires the
+ * accessors to "match the decompressed data". A Draco stream holds faces only, so the decompressed data is a
+ * triangle list under either mode: the indices accessor holds 3 × faces indices, and they are drawn as triangles
+ * (primitives.ts). A strip reading would make 3 × faces − 2 triangles that no stream encodes.
+ */
+export function dracoAccessors(glb: Glb, prim: any, where: string): ReadonlyMap<number, Uint8Array> | null {
+  const ext = prim.extensions?.[DRACO];
+  if (ext === undefined) return null;
+  const known = dracoPrimitives.get(prim);
+  if (known) return known;
+  const fail = (msg: string): never => glbFail(glb, `${where} (${DRACO}): ${msg}`);
+  if (typeof ext !== 'object' || ext === null) fail('is not an object');
+  const mode = prim.mode ?? 4;
+  if (mode !== 4 && mode !== 5) fail(`is on a primitive of mode ${mode}; the extension allows TRIANGLES (4) and TRIANGLE_STRIP (5)`);
+  const names = ext.attributes;
+  if (typeof names !== 'object' || names === null || Array.isArray(names)) fail('has no attributes object');
+  const attrs = typeof prim.attributes === 'object' && prim.attributes !== null ? prim.attributes : {};
+  const accessors: any[] = glb.json.accessors ?? [];
+  const accessorOf = (index: unknown, what: string): any => {
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= accessors.length) fail(`${what} refers to missing accessor ${String(index)}`);
+    const a = accessors[index as number];
+    const at = `accessors[${index}] (${what})`;
+    if (typeof a !== 'object' || a === null) fail(`${at} is not an object`);
+    if (typeof a.componentType !== 'number' || !Object.hasOwn(COMPONENT_SIZE, a.componentType)) fail(`${at} has unknown componentType ${a.componentType}`);
+    if (typeof a.type !== 'string' || !Object.hasOwn(TYPE_COMPONENTS, a.type)) fail(`${at} has unknown type ${a.type}`);
+    if (!Number.isInteger(a.count) || a.count < 1 || a.count > MAX_ACCESSOR_COUNT) fail(`${at} has invalid count ${a.count}`);
+    return a;
+  };
+  if (prim.indices === undefined) fail('is on a primitive without indices; the extension decodes indexed triangles, and their count comes from the indices accessor');
+  const indices = accessorOf(prim.indices, 'indices');
+  if (indices.count % 3 !== 0) fail(`needs whole triangles, but the indices accessor has ${indices.count} elements`);
+  const entries = Object.entries(names);
+  if (entries.length === 0) fail('names no attributes');
+  let points = 0;
+  for (const [name, id] of entries) {
+    if (!Number.isInteger(id) || (id as number) < 0) fail(`gives attribute ${name} the id ${String(id)}, not a non-negative integer`);
+    if (!Object.hasOwn(attrs, name)) fail(`names attribute ${name}, which the primitive does not have`);
+    const a = accessorOf(attrs[name], name);
+    if (points === 0) points = a.count;
+    else if (a.count !== points) fail(`attribute ${name} has ${a.count} elements but ${entries[0][0]} has ${points}`);
+  }
+  const mesh = decodedMesh(glb, ext.bufferView, indices.count / 3, points, where, fail);
+  // The accessors' own copies count too: each primitive on a shared stream makes its own.
+  let copies = indices.count * COMPONENT_SIZE[indices.componentType], values = indices.count;
+  for (const [name] of entries) {
+    const a = accessors[attrs[name]];
+    copies += a.count * TYPE_COMPONENTS[a.type] * COMPONENT_SIZE[a.componentType];
+    values += a.count * TYPE_COMPONENTS[a.type];
+  }
+  chargeBytes(glb, copies, `${where} (${DRACO}) accessors`);
+  chargeSteps(glb, values, `${where} (${DRACO}) accessors`);
+  const out = new Map<number, Uint8Array>();
+  out.set(prim.indices, writeIndices(mesh.indices, indices.componentType, fail));
+  for (const [name, id] of entries) {
+    const index = attrs[name] as number;
+    if (out.has(index)) fail(`attribute ${name} uses accessors[${index}], which already holds other decoded data`);
+    const a = mesh.attributes.find((x) => x.uniqueId === id);
+    if (!a) fail(`gives attribute ${name} the id ${id}, which the decoded mesh does not have (it has ${mesh.attributes.map((x) => x.uniqueId).join(', ') || 'none'})`);
+    out.set(index, writeAttribute(a as DracoAttribute, accessors[index], `attribute ${name} (accessors[${index}])`, fail));
+  }
+  dracoPrimitives.set(prim, out);
+  return out;
+}
+
+/** The decoded stream of a bufferView, decoded once per file; every primitive that shares it must agree on its counts. */
+function decodedMesh(glb: Glb, view: unknown, faces: number, points: number, where: string, fail: (msg: string) => never): DracoMesh {
+  let cache = decodedDraco.get(glb);
+  if (!cache) decodedDraco.set(glb, (cache = new Map()));
+  let mesh = cache.get(view as number);
+  if (!mesh) {
+    const bytes = bufferViewBytes(glb, view, `${where} ${DRACO}`);
+    const at = `${where} (${DRACO})`;
+    mesh = decodeDraco(bytes, { faces, points }, fail, {
+      bytes: (n, what) => chargeBytes(glb, n, `${at} ${what}`),
+      steps: (n, what) => chargeSteps(glb, n, `${at} ${what}`),
+    });
+    cache.set(view as number, mesh);
+  }
+  if (mesh.indices.length !== faces * 3) fail(`decodes to ${mesh.indices.length / 3} triangles, but the indices accessor has ${faces}`);
+  if (mesh.points !== points) fail(`decodes to ${mesh.points} points, but the attribute accessors have ${points}`);
+  return mesh;
+}
+
+/** Decoded indices in the indices accessor's unsigned type. */
+function writeIndices(indices: Uint32Array, componentType: number, fail: (msg: string) => never): Uint8Array {
+  const size = componentType === 5121 ? 1 : componentType === 5123 ? 2 : componentType === 5125 ? 4 : 0;
+  if (size === 0) fail(`needs an indices accessor of unsigned byte, short or int, not componentType ${componentType}`);
+  const max = COMPONENT_RANGE[componentType][1];
+  const out = new Uint8Array(indices.length * size);
+  const dv = new DataView(out.buffer);
+  for (let i = 0; i < indices.length; i++) {
+    const v = indices[i];
+    if (v > max) fail(`decodes index ${v}, which the indices accessor's componentType ${componentType} cannot hold`);
+    if (size === 1) out[i] = v;
+    else if (size === 2) dv.setUint16(i * 2, v, true);
+    else dv.setUint32(i * 4, v, true);
+  }
+  return out;
+}
+
+/**
+ * A decoded attribute in its accessor's component type. Floats (quantized, normal and generic attributes) go to a
+ * float accessor as they are, or to a normalized integer one rounded to its grid; integers go to an integer accessor
+ * as they are, if they fit it, or to a float accessor as their value, divided by the Draco type's largest value when
+ * the attribute is normalized.
+ */
+function writeAttribute(a: DracoAttribute, acc: any, what: string, fail: (msg: string) => never): Uint8Array {
+  const components = TYPE_COMPONENTS[acc.type];
+  if (components !== a.components) fail(`${what} is ${acc.type}, but the decoded attribute has ${a.components} components`);
+  const ct = acc.componentType;
+  const values = a.values;
+  const floats = values instanceof Float32Array;
+  const out = new Uint8Array(values.length * COMPONENT_SIZE[ct]);
+  const dv = new DataView(out.buffer);
+  if (ct === 5126) {
+    const unsigned = a.dataType === DT_UINT32;
+    const scale = !floats && a.normalized ? DRACO_NORMALIZE[a.dataType] : 1;
+    if (!floats && scale === undefined) fail(`${what}: the decoded attribute is normalized data type ${a.dataType}, which has no integer range`);
+    for (let k = 0; k < values.length; k++) {
+      let v = floats || !unsigned ? values[k] : values[k] >>> 0;
+      if (!floats && a.normalized) v = Math.max(v / scale, -1);
+      dv.setFloat32(k * 4, v, true);
+    }
+    return out;
+  }
+  const [lo, hi] = COMPONENT_RANGE[ct];
+  if (floats && acc.normalized !== true) fail(`${what} has componentType ${ct} without normalized, but the decoded attribute holds floats`);
+  for (let k = 0; k < values.length; k++) {
+    let v: number;
+    if (floats) {
+      v = Math.round(Math.min(1, Math.max(lo < 0 ? -1 : 0, values[k])) * hi);
+    } else {
+      v = a.dataType === DT_UINT32 ? values[k] >>> 0 : values[k];
+      if (v < lo || v > hi) fail(`${what} has componentType ${ct}, which cannot hold the decoded value ${v}`);
+    }
+    if (ct === 5120) dv.setInt8(k, v);
+    else if (ct === 5121) dv.setUint8(k, v);
+    else if (ct === 5122) dv.setInt16(k * 2, v, true);
+    else if (ct === 5123) dv.setUint16(k * 2, v, true);
+    else dv.setUint32(k * 4, v, true);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

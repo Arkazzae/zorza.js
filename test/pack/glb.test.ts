@@ -72,7 +72,7 @@ test('unsupported features fail with the file and feature named; sparse accessor
     g.scene([]);
     return g.glb();
   };
-  assert.throws(() => parseGlb(withExt(['KHR_draco_mesh_compression']), 'd.glb'), /d\.glb: requires KHR_draco_mesh_compression \(Draco mesh compression\)/);
+  assert.deepEqual(parseGlb(withExt(['KHR_draco_mesh_compression']), 'd.glb').warnings, []);
   // meshopt compression is decoded (test/pack/meshopt-glb.test.ts).
   assert.deepEqual(parseGlb(withExt(['EXT_meshopt_compression', 'KHR_meshopt_compression']), 'm.glb').warnings, []);
   // KTX2 images of Basis Universal data are decoded (test/pack/basis-glb.test.ts).

@@ -137,6 +137,6 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 | `KHR_texture_basisu` | Decodes the KTX2 image (BasisLZ/ETC1S or UASTC) and stores it as a PNG, which gets variants as a PNG does. A PNG, JPEG, or WebP source beside it is preferred and stored as it is. |
 | `KHR_animation_pointer` | Tracks on a texture slot's `KHR_texture_transform` offset, rotation, or scale are packed with their clip and mark the slot in `animatedUv`; other pointers are left out with a warning |
 | Unrecognized optional extensions | Ignored with a warning; supported material properties still apply |
-| Unrecognized `extensionsRequired`, external/data URIs, Draco, images other than PNG/JPEG/WebP/KTX2 | Fails packing, naming the file and feature |
+| Unrecognized `extensionsRequired`, external/data URIs, images other than PNG/JPEG/WebP/KTX2 | Fails packing, naming the file and feature |
 
 Always check stderr warnings from `npx zorzajs pack` (or `tools/pack.ts` in a repo checkout) and `PackContent.warnings` so you notice any degraded material right away.

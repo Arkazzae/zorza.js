@@ -3,10 +3,10 @@
 // mesh (bind) space as glTF requires. Also: triangle-list conversion, flat
 // normals when NORMAL is missing, top-4 skin influences renormalised to 255.
 
-import { GlbError, accessorFormat, chargeBytes, chargeSteps, readFloatAccessor, readUintAccessor } from './glb.ts';
+import { GlbError, accessorFormat, chargeBytes, chargeSteps, dracoAccessors, readFloatAccessor, readUintAccessor } from './glb.ts';
 import { streamBytesPerVertex } from './budget.ts';
 import { vertexAttributeListProblem } from '../asset/pack-format.ts';
-import type { Glb } from './glb.ts';
+import type { AccessorReadOptions, Glb } from './glb.ts';
 import { bakeFrame } from '../core/math/bake-frame.ts';
 import { mat4Det3, normalMatrix, transform3, transformPoint, transformVector } from './math.ts';
 import type { Mat4 } from './math.ts';
@@ -84,10 +84,12 @@ export function extractPrimitive(
   const prim = mesh.primitives[primIndex];
   const where = `meshes[${meshIndex}].primitives[${primIndex}] ('${name}')`;
   if (typeof prim !== 'object' || prim === null) fail(glb, `${where} is not an object`);
-  if (prim.extensions?.KHR_draco_mesh_compression) {
-    fail(glb, `${where} uses Draco mesh compression, which the packer does not support`);
-  }
-  const mode = prim.mode ?? 4;
+  // KHR_draco_mesh_compression: the primitive's indices and named attributes come from its decoded stream.
+  const draco = dracoAccessors(glb, prim, where);
+  const own: AccessorReadOptions = draco ? { draco } : {};
+  // A Draco stream holds faces, so its decoded indices are a triangle list whatever the mode; the extension allows
+  // TRIANGLES and TRIANGLE_STRIP and decodes the mesh "accordingly" (glb.ts, dracoAccessors).
+  const mode = draco ? 4 : prim.mode ?? 4;
   if (mode !== 4 && mode !== 5 && mode !== 6) {
     opts.warn(`${glb.file}: ${where} has non-triangle mode ${mode}; skipped`);
     return null;
@@ -104,7 +106,7 @@ export function extractPrimitive(
     opts.warn(`${glb.file}: ${where} attribute ${key} is ignored${key.startsWith('_') ? ` (keep it with --attribute ${key.slice(1)})` : ''}`);
   }
 
-  const pos = readFloatAccessor(glb, attrs.POSITION, `${where} POSITION`, ['VEC3']);
+  const pos = readFloatAccessor(glb, attrs.POSITION, `${where} POSITION`, ['VEC3'], own);
   const count = pos.count;
   const position = pos.data;
   for (let i = 0; i < position.length; i++) {
@@ -116,7 +118,7 @@ export function extractPrimitive(
 
   let indices: Uint32Array;
   if (prim.indices !== undefined) {
-    indices = readUintAccessor(glb, prim.indices, `${where} indices`, ['SCALAR']).data;
+    indices = readUintAccessor(glb, prim.indices, `${where} indices`, ['SCALAR'], own).data;
     for (let i = 0; i < indices.length; i++) {
       if (indices[i] >= count) fail(glb, `${where} index ${indices[i]} at ${i} is out of range (${count} vertices)`);
     }
@@ -130,25 +132,25 @@ export function extractPrimitive(
 
   let normal: Float32Array | null = null;
   if (attrs.NORMAL !== undefined) {
-    const a = readFloatAccessor(glb, attrs.NORMAL, `${where} NORMAL`, ['VEC3']);
+    const a = readFloatAccessor(glb, attrs.NORMAL, `${where} NORMAL`, ['VEC3'], own);
     sameCount('NORMAL', a.count);
     normal = a.data;
   }
   let tangent: Float32Array | null = null;
   if (attrs.TANGENT !== undefined) {
-    const a = readFloatAccessor(glb, attrs.TANGENT, `${where} TANGENT`, ['VEC4']);
+    const a = readFloatAccessor(glb, attrs.TANGENT, `${where} TANGENT`, ['VEC4'], own);
     sameCount('TANGENT', a.count);
     tangent = a.data;
   }
   let uv0: Float32Array | null = null;
   if (attrs.TEXCOORD_0 !== undefined) {
-    const a = readFloatAccessor(glb, attrs.TEXCOORD_0, `${where} TEXCOORD_0`, ['VEC2']);
+    const a = readFloatAccessor(glb, attrs.TEXCOORD_0, `${where} TEXCOORD_0`, ['VEC2'], own);
     sameCount('TEXCOORD_0', a.count);
     uv0 = a.data;
   }
   let uv1: Float32Array | null = null;
   if (attrs.TEXCOORD_1 !== undefined) {
-    const a = readFloatAccessor(glb, attrs.TEXCOORD_1, `${where} TEXCOORD_1`, ['VEC2']);
+    const a = readFloatAccessor(glb, attrs.TEXCOORD_1, `${where} TEXCOORD_1`, ['VEC2'], own);
     sameCount('TEXCOORD_1', a.count);
     uv1 = a.data;
   }
@@ -156,7 +158,7 @@ export function extractPrimitive(
   let color: Float32Array | null = null;
   if (attrs.COLOR_0 !== undefined) {
     const acc = glb.json.accessors?.[attrs.COLOR_0];
-    const a = readFloatAccessor(glb, attrs.COLOR_0, `${where} COLOR_0`, ['VEC3', 'VEC4']);
+    const a = readFloatAccessor(glb, attrs.COLOR_0, `${where} COLOR_0`, ['VEC3', 'VEC4'], own);
     const ct = acc.componentType;
     if (!(ct === 5126 || ((ct === 5121 || ct === 5123) && acc.normalized === true))) {
       fail(glb, `${where} COLOR_0 has componentType ${ct}${acc.normalized ? ' normalized' : ''}; glTF allows float or normalized unsigned byte or short`);
@@ -187,8 +189,8 @@ export function extractPrimitive(
       if (attrs[`JOINTS_${s}`] === undefined || attrs[`WEIGHTS_${s}`] === undefined) {
         fail(glb, `${where} has JOINTS_${s} or WEIGHTS_${s} without its partner`);
       }
-      const j = readUintAccessor(glb, attrs[`JOINTS_${s}`], `${where} JOINTS_${s}`, ['VEC4']);
-      const w = readFloatAccessor(glb, attrs[`WEIGHTS_${s}`], `${where} WEIGHTS_${s}`, ['VEC4']);
+      const j = readUintAccessor(glb, attrs[`JOINTS_${s}`], `${where} JOINTS_${s}`, ['VEC4'], own);
+      const w = readFloatAccessor(glb, attrs[`WEIGHTS_${s}`], `${where} WEIGHTS_${s}`, ['VEC4'], own);
       sameCount(`JOINTS_${s}`, j.count);
       sameCount(`WEIGHTS_${s}`, w.count);
       sets.push({ j: j.data, w: w.data });
@@ -231,7 +233,7 @@ export function extractPrimitive(
   for (const name of selected) {
     const key = `_${name}`;
     if (attrs[key] === undefined) continue;
-    const a = readFloatAccessor(glb, attrs[key], `${where} ${key}`, ['SCALAR', 'VEC2', 'VEC3', 'VEC4']);
+    const a = readFloatAccessor(glb, attrs[key], `${where} ${key}`, ['SCALAR', 'VEC2', 'VEC3', 'VEC4'], own);
     sameCount(key, a.count);
     for (let i = 0; i < a.data.length; i++) {
       if (!Number.isFinite(a.data[i])) fail(glb, `${where} ${key} has a non-finite value at vertex ${Math.floor(i / a.components)}`);
