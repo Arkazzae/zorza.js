@@ -1,11 +1,12 @@
 #!/bin/sh
 # Reruns the 0.7.2 release evidence that needs no quiet machine (tools/qualify-072.ts): the full GPU manifest at
 # 300 frame intervals, WebGPU first, then WebGL 2; the 51 reference models per backend against the 0.7.1 digests;
-# and the Node suite with the skinned Fox pack. Each group takes the shared heavy lock (/tmp/zorza-heavy.lock.d)
-# for itself and gives it back when it ends; the next waits at least 20 s before asking again. Each group's line
-# prints how long it held the lock and the load.
+# and the Node suite with the skinned Fox pack, in small groups under the shared heavy lock (/tmp/zorza-heavy.lock.d).
+# One hold covers the groups expected to end within --hold seconds (default 300, at most 420); then the lock goes
+# back and the run asks again only after --yield seconds (at least 20). Each group's line prints its time, how long
+# the lock has been held in the current hold and the load.
 #
-#   sh bench/qualify-072.sh [--out .shots/qualify-072] [--steps build,gpu,quality,node] [--yield 30] [--resume]
+#   sh bench/qualify-072.sh [--out .shots/qualify-072] [--steps build,gpu,quality,node] [--hold 300] [--yield 30] [--resume]
 #
 # The summary is <out>/summary.md and summary.json. The reference models and pinned vendors must be in bench/.models
 # and bench/.vendor. When either is missing, QUALIFY_DATA=/path/to/another/checkout/bench copies it from there,

@@ -3,12 +3,13 @@
 //   2. the 51-model reference suite per backend (tools/bench.ts --suite quality) and the two Zorza digests,
 //      against the 0.7.1 digests in docs/development/status-0.7.1.md;
 //   3. the Node suite with the skinned Fox pack the reference suite writes.
-// Every step runs in small groups. Each group takes the machine's shared heavy lock (/tmp/zorza-heavy.lock.d) and
-// gives it up when it ends, also when a command fails, and the next group waits --yield seconds (at least 20) before
-// asking again, so the other waiters, which poll every 10 s, get their turn. No group is planned to need 8 minutes.
+// Every step runs in small groups under the machine's shared heavy lock (/tmp/zorza-heavy.lock.d). One hold covers
+// the groups expected to end within --hold seconds of taking the lock (default 300, at most 420), so no hold comes
+// near 8 minutes; then the lock goes back, also when a command fails, and the run asks again only --yield seconds
+// later (at least 20), so the other waiters, which poll every 10 s, get their turn.
 //
 //   node tools/qualify-072.ts [--steps build,gpu,quality,node] [--frames 300] [--out .shots/qualify-072]
-//     [--yield 30] [--resume] [--dry-run]
+//     [--hold 300] [--yield 30] [--resume] [--dry-run]
 //
 // Nothing here is timed: cold load, heap windows and the render workloads need a quiet machine and are not run.
 // The summary is <out>/summary.json and <out>/summary.md. The GPU groups write under <out>/gpu/<group>/, the
@@ -236,6 +237,7 @@ async function main(): Promise<void> {
     steps: { type: 'string', default: 'build,gpu,quality,node' },
     frames: { type: 'string', default: '300' },
     out: { type: 'string', default: join(ROOT, '.shots', 'qualify-072') },
+    hold: { type: 'string', default: '300' },
     'yield': { type: 'string', default: '30' },
     'quality-chunk': { type: 'string', default: '4' },
     'node-chunks': { type: 'string', default: '10' },
@@ -244,7 +246,7 @@ async function main(): Promise<void> {
   } });
   const steps = new Set(values.steps.split(','));
   for (const s of steps) if (!['build', 'gpu', 'quality', 'node'].includes(s)) throw new Error(`qualify-072: unknown step ${s}`);
-  const yieldMs = Math.max(20, Number(values.yield)) * 1000;
+  const yieldMs = Math.max(20, Number(values.yield)) * 1000, holdMs = Math.min(420, Number(values.hold)) * 1000;
   const out = resolve(values.out);
   const groups = gpuGroups();
   const { MODELS } = await import(pathToFileURL(join(ROOT, 'bench', 'quality', 'models.ts')).href) as { MODELS: readonly { name: string; calibration?: boolean }[] };
@@ -294,53 +296,62 @@ async function main(): Promise<void> {
     lock.holds += earlier.lock.holds;
   }
 
-  /** Runs one group under the lock, taken for the group alone, at least yieldMs after this run last gave it up. */
+  /**
+   * Runs one group under the lock. The current hold continues only if the group is expected to end within holdMs of
+   * taking the lock; otherwise the lock goes back first, and it is asked for again yieldMs after it went back.
+   */
   let released = 0;
-  const group = async (name: string, body: () => Promise<number | null>): Promise<number | null> => {
-    const wait = released + yieldMs - Date.now();
-    if (wait > 0) await sleep(wait);
+  const group = async (name: string, estimateMs: number, body: () => Promise<number | null>): Promise<number> => {
+    if (lock.held && lock.elapsed() + estimateMs > holdMs) {
+      lock.release();
+      released = Date.now();
+    }
+    if (!lock.held) {
+      const wait = released + yieldMs - Date.now();
+      if (wait > 0) await sleep(wait);
+    }
     await lock.acquire(name);
     const t0 = Date.now(), load = loadavg().map(v => Math.round(v * 100) / 100), started = new Date().toISOString();
     let code: number | null = null;
     try {
       code = await body();
     } finally {
-      const held = lock.elapsed();
-      lock.release();
-      released = Date.now();
-      stepLog.push({ name, started, load, ms: held, code });
-      console.log(`qualify-072: ${name}: exit ${code}, lock held ${Math.round(held / 1000)} s${held > 480000 ? ' (over 8 minutes)' : ''}, load ${load.join(' ')}`);
-      writeFileSync(join(out, 'steps.json'), JSON.stringify({ commit, measured, steps: stepLog, lock: { heldMs: lock.heldMs, waitedMs: lock.waitedMs, holds: lock.holds } }, null, 1));
+      const ms = Date.now() - t0, held = lock.elapsed();
+      stepLog.push({ name, started, load, ms, code });
+      console.log(`qualify-072: ${name}: exit ${code}, ${Math.round(ms / 1000)} s; lock held ${Math.round(held / 1000)} s in this hold${held > 480000 ? ' (over 8 minutes)' : ''}; load ${load.join(' ')}`);
+      writeFileSync(join(out, 'steps.json'), JSON.stringify({ commit, measured, steps: stepLog, lock: { heldMs: lock.heldMs + held, waitedMs: lock.waitedMs, holds: lock.holds } }, null, 1));
     }
-    return code;
+    return Date.now() - t0;
   };
+  // The longest time seen per page run, reference model and Node group: a group's estimate.
+  let pageMs = 30000, modelMs = 60000, nodeMs = 180000;
   try {
-    if (steps.has('build')) await group('build (node tools/build.ts)', async () => (await run(process.execPath, ['tools/build.ts'], join(out, 'build.log'))).code);
+    if (steps.has('build')) await group('build (node tools/build.ts)', 60000, async () => (await run(process.execPath, ['tools/build.ts'], join(out, 'build.log'))).code);
 
     if (steps.has('gpu')) {
       for (const g of groups) {
         const dir = join(out, 'gpu', g.name);
         if (values.resume && existsSync(join(dir, 'summary.json'))) continue;
-        await group(`GPU ${g.name}, ${g.runs.length} runs at ${values.frames} frames`, async () => {
-          const r = await run(process.execPath, ['tools/gpu-pass.ts', '--only', g.ids.join(','), '--backend', g.backend, '--frames', values.frames, '--out', dir], join(dir, 'gpu-pass.log'));
-          return r.code;
-        });
+        const ms = await group(`GPU ${g.name}, ${g.runs.length} runs at ${values.frames} frames`, g.runs.length * pageMs, async () =>
+          (await run(process.execPath, ['tools/gpu-pass.ts', '--only', g.ids.join(','), '--backend', g.backend, '--frames', values.frames, '--out', dir], join(dir, 'gpu-pass.log'))).code);
+        pageMs = Math.max(pageMs, ms / g.runs.length);
       }
     }
 
     if (steps.has('quality')) {
       // One build serves every run (the backend is a page parameter), in a group of its own.
       if (!values.resume || !existsSync(join(ROOT, 'bench', '.out', 'build-info.json'))) {
-        await group('reference suite build (tools/bench.ts --build-only)', async () =>
+        await group('reference suite build (tools/bench.ts --build-only)', 180000, async () =>
           (await run(process.execPath, ['tools/bench.ts', '--suite', 'quality', '--build-only'], join(out, 'quality', 'build.log'))).code);
       }
       for (const backend of ['webgpu', 'webgl2'] as const) {
         for (const [k, models] of qualityChunks.entries()) {
           const name = `q072-${backend}-${k}`;
           if (values.resume && existsSync(join(ROOT, 'bench', '.runs', name, 'quality', 'report.json'))) continue;
-          await group(`reference suite ${name}, ${models.length} models`, async () => (await run(process.execPath, ['tools/bench.ts',
+          const ms = await group(`reference suite ${name}, ${models.length} models`, models.length * modelMs, async () => (await run(process.execPath, ['tools/bench.ts',
             '--suite', 'quality', '--zorza-backend', backend, '--models', models.join(','), '--out', name,
             '--tolerance-from', TOLERANCE_RUN, '--skip-build'], join(out, 'quality', `${name}.log`))).code);
+          modelMs = Math.max(modelMs, ms / models.length);
         }
       }
     }
@@ -351,8 +362,8 @@ async function main(): Promise<void> {
       for (const [k, files] of nodeChunks.entries()) {
         const tap = join(out, 'node', `group-${k}.tap`);
         if (values.resume && existsSync(tap) && tapTotals(readFileSync(tap, 'utf8')).tests > 0) continue;
-        await group(`Node suite group ${k + 1}/${nodeChunks.length}, ${files.length} files`, async () =>
-          (await run(process.execPath, ['--test', '--test-concurrency=3', '--test-reporter=tap', ...files], tap, { ...process.env, ZORZA_TEST_PACK: pack })).code);
+        nodeMs = Math.max(nodeMs, await group(`Node suite group ${k + 1}/${nodeChunks.length}, ${files.length} files`, nodeMs, async () =>
+          (await run(process.execPath, ['--test', '--test-concurrency=3', '--test-reporter=tap', ...files], tap, { ...process.env, ZORZA_TEST_PACK: pack })).code));
       }
     }
   } finally {
