@@ -90,7 +90,7 @@ test('Adam7 images smaller than its 8 × 8 tile, where some passes are empty', (
 
 test('a file it cannot read is an Error that says why', () => {
   const ok = encodeTestPng({ width: 4, height: 4, type: 6, depth: 8, pixel: () => [1, 2, 3, 4] });
-  assert.throws(() => decodePngPixels(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), nodeCodecs.inflate), /^Error: png: not a PNG file \(bad signature\)$/);
+  assert.throws(() => decodePngPixels(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), nodeCodecs.inflate), /^GlbError: png: not a PNG file \(bad signature\)$/);
   assert.throws(() => decodePngPixels(ok.subarray(0, 40), nodeCodecs.inflate), /png: chunk IDAT runs past the end of the file|png: the file ends before its IEND chunk/);
   assert.throws(
     () => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, palette: [1, 2, 3, 4, 5, 6], pixel: (x) => [x] }), nodeCodecs.inflate),

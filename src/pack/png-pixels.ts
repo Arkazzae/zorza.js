@@ -7,6 +7,7 @@
 // Reference: PNG (Third Edition), W3C, chapters 7 to 11.
 
 import type { Inflate } from './codecs.ts';
+import { GlbError } from './glb.ts';
 
 export interface RgbaPixels {
   readonly width: number;
@@ -22,33 +23,33 @@ const DEPTHS: Record<number, readonly number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 
 /** Adam7 passes: first column, first row, column step, row step. */
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 
-/** The texels of a PNG file; throws an Error naming what it could not read. */
+/** The texels of a PNG file; throws a GlbError naming what it could not read (the caller adds the file). */
 export function decodePngPixels(png: Uint8Array, inflate: Inflate): RgbaPixels {
-  if (png.length < 8 || SIGNATURE.some((b, i) => png[i] !== b)) throw new Error('png: not a PNG file (bad signature)');
+  if (png.length < 8 || SIGNATURE.some((b, i) => png[i] !== b)) throw new GlbError('png: not a PNG file (bad signature)');
   const dv = new DataView(png.buffer, png.byteOffset, png.byteLength);
   let width = 0, height = 0, depth = 0, type = -1, interlace = 0;
   let palette: Uint8Array | null = null, trns: Uint8Array | null = null;
   const idat: Uint8Array[] = [];
   for (let o = 8; ; ) {
-    if (o + 8 > png.length) throw new Error('png: the file ends before its IEND chunk');
+    if (o + 8 > png.length) throw new GlbError('png: the file ends before its IEND chunk');
     const length = dv.getUint32(o), name = String.fromCharCode(png[o + 4], png[o + 5], png[o + 6], png[o + 7]);
-    if (o + 12 + length > png.length) throw new Error(`png: chunk ${name} runs past the end of the file`);
+    if (o + 12 + length > png.length) throw new GlbError(`png: chunk ${name} runs past the end of the file`);
     const data = png.subarray(o + 8, o + 8 + length);
     if (name === 'IHDR') {
       width = dv.getUint32(o + 8); height = dv.getUint32(o + 12);
       depth = data[8]; type = data[9]; interlace = data[12];
-      if (CHANNELS[type] === undefined) throw new Error(`png: unknown colour type ${type}`);
-      if (!DEPTHS[type].includes(depth)) throw new Error(`png: bit depth ${depth} is not allowed for colour type ${type}`);
-      if (data[10] !== 0 || data[11] !== 0 || interlace > 1) throw new Error('png: unknown compression, filter or interlace method');
-      if (width === 0 || height === 0) throw new Error(`png: size ${width} × ${height}`);
+      if (CHANNELS[type] === undefined) throw new GlbError(`png: unknown colour type ${type}`);
+      if (!DEPTHS[type].includes(depth)) throw new GlbError(`png: bit depth ${depth} is not allowed for colour type ${type}`);
+      if (data[10] !== 0 || data[11] !== 0 || interlace > 1) throw new GlbError('png: unknown compression, filter or interlace method');
+      if (width === 0 || height === 0) throw new GlbError(`png: size ${width} × ${height}`);
     } else if (name === 'PLTE') palette = data;
     else if (name === 'tRNS') trns = data;
     else if (name === 'IDAT') idat.push(data);
     else if (name === 'IEND') break;
     o += 12 + length;
   }
-  if (type < 0) throw new Error('png: no IHDR chunk');
-  if (type === 3 && palette === null) throw new Error('png: a palette image without a PLTE chunk');
+  if (type < 0) throw new GlbError('png: no IHDR chunk');
+  if (type === 3 && palette === null) throw new GlbError('png: a palette image without a PLTE chunk');
   // The IDAT chunks' data, in order, is one zlib stream.
   const stream = new Uint8Array(idat.reduce((n, d) => n + d.length, 0));
   let filled = 0;
@@ -57,7 +58,7 @@ export function decodePngPixels(png: Uint8Array, inflate: Inflate): RgbaPixels {
   try {
     raw = inflate(stream);
   } catch (e) {
-    throw new Error(`png: its image data does not inflate (${(e as Error).message})`);
+    throw new GlbError(`png: its image data does not inflate (${(e as Error).message})`);
   }
 
   const channels = CHANNELS[type], bitsPerPixel = channels * depth, bpp = Math.max(1, bitsPerPixel >> 3);
@@ -68,7 +69,7 @@ export function decodePngPixels(png: Uint8Array, inflate: Inflate): RgbaPixels {
     const pw = Math.ceil((width - x0) / dx), ph = Math.ceil((height - y0) / dy);
     if (pw <= 0 || ph <= 0) continue;
     const stride = Math.ceil((pw * bitsPerPixel) / 8);
-    if (at + ph * (stride + 1) > raw.length) throw new Error('png: its image data is shorter than its size needs');
+    if (at + ph * (stride + 1) > raw.length) throw new GlbError('png: its image data is shorter than its size needs');
     let prev = new Uint8Array(stride), row = new Uint8Array(stride);
     for (let y = 0; y < ph; y++) {
       const filter = raw[at];
@@ -96,7 +97,7 @@ export function decodePngPixels(png: Uint8Array, inflate: Inflate): RgbaPixels {
   function texel(row: Uint8Array, x: number, o: number): void {
     if (type === 3) {
       const i = sample(row, x, 0);
-      if (i * 3 + 2 >= palette!.length) throw new Error(`png: palette index ${i} past its ${palette!.length / 3} entries`);
+      if (i * 3 + 2 >= palette!.length) throw new GlbError(`png: palette index ${i} past its ${palette!.length / 3} entries`);
       rgba[o] = palette![i * 3]; rgba[o + 1] = palette![i * 3 + 1]; rgba[o + 2] = palette![i * 3 + 2];
       rgba[o + 3] = trns !== null && i < trns.length ? trns[i] : 255;
     } else if (type === 0 || type === 4) {
@@ -130,6 +131,6 @@ function unfilter(filter: number, row: Uint8Array, prev: Uint8Array, bpp: number
         row[i] = (row[i] + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255;
       }
       return;
-    default: throw new Error(`png: unknown row filter ${filter}`);
+    default: throw new GlbError(`png: unknown row filter ${filter}`);
   }
 }

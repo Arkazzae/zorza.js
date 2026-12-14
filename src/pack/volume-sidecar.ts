@@ -1,7 +1,7 @@
 import { PACK_MAX_SECTION_BYTES, type SectionCodec, type TocVolume } from '../asset/pack-format.ts';
 import { requireCodec, type PackCodecs } from './codecs.ts';
 import { GlbError } from './glb.ts';
-import { decodePngPixels } from './png-pixels.ts';
+import { decodePngPixels, type RgbaPixels } from './png-pixels.ts';
 import { SECTION_DEFLATE, type SectionInput } from './writer.ts';
 
 export interface VolumeSidecarInput {
@@ -33,7 +33,14 @@ export function volumeSidecar(input: VolumeSidecarInput, codecs: PackCodecs = {}
     && sheetWidth * sheetHeight <= PACK_MAX_SECTION_BYTES / 4)) {
     throw new GlbError(`${file}: slice sheet size does not match the volume dimensions`);
   }
-  const sheet = decodePngPixels(bytes, requireCodec(codecs, 'inflate', `${file}: a PNG density sheet`));
+  const inflate = requireCodec(codecs, 'inflate', `${file}: a PNG density sheet`);
+  let sheet: RgbaPixels;
+  try {
+    sheet = decodePngPixels(bytes, inflate);
+  } catch (e) {
+    // The decoder names what is wrong in the PNG, not which file it is.
+    throw e instanceof GlbError ? new GlbError(`${file}: ${e.message}`) : e;
+  }
   if (sheet.width !== sheetWidth || sheet.height !== sheetHeight) throw new GlbError(`${file}: inconsistent PNG density sheet dimensions`);
   const density = new Uint8Array(count);
   let i = 0;

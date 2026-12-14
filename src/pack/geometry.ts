@@ -20,6 +20,7 @@ import {
   MORPH_FLOATS, customSignature, emptyErrors, generateTangents, normalizeSourceTangents, quantRangesOf, quantizeStreams,
 } from '../asset/vertex-streams.ts';
 import type { QuantErrors, QuantRanges, VertexStreams } from '../asset/vertex-streams.ts';
+import { fail } from '../core/assert.ts';
 import type { SourcePrimitive } from './primitives.ts';
 import { acmr, optimizeVertexCache, reorderVerticesFirstUse } from './vcache.ts';
 
@@ -424,7 +425,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
   // The vertex attributes: the packer groups parts by them (build.ts), so every part has the same ones.
   const signature = customSignature(inputs[0]?.prim.streams.custom);
   for (const p of inputs) {
-    if (customSignature(p.prim.streams.custom) !== signature) throw new Error(`buildMesh: part '${p.prim.name}' has other vertex attributes than the mesh's other parts`);
+    if (customSignature(p.prim.streams.custom) !== signature) fail(`buildMesh: part '${p.prim.name}' has other vertex attributes than the mesh's other parts`);
   }
   const attributes = (inputs[0]?.prim.streams.custom ?? []).map((c) => ({ name: c.name, size: c.size }));
   const customStride = attributes.reduce((n, a) => n + a.size * 4, 0);
@@ -499,7 +500,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     let attributes = 1;
     for (const w of work) {
       const m = w.streams.morph;
-      if (!m || m.targets !== T) throw new Error(`part '${w.input.prim.name}' has ${m ? m.targets : 0} morph targets where its mesh has ${T}`);
+      if (!m || m.targets !== T) fail(`part '${w.input.prim.name}' has ${m ? m.targets : 0} morph targets where its mesh has ${T}`);
       attributes = Math.max(attributes, m.attributes);
     }
     const scales = new Float64Array(T * 3);

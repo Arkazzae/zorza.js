@@ -1,6 +1,7 @@
 // Text output for `pack.ts --stats` and `pack.ts --inspect`.
 
 import { openPack } from '../asset/pack-reader.ts';
+import { fail } from '../core/assert.ts';
 import type { PackStats } from './build.ts';
 
 function pad(s: string | number, n: number): string {
@@ -155,7 +156,7 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
   for (let i = 0; i < toc.sections.length; i++) {
     const s = toc.sections[i];
     const decoded = await pack.section(i);
-    if (decoded.length !== s.rawLength) throw new Error(`section ${i} decoded to ${decoded.length} bytes`);
+    if (decoded.length !== s.rawLength) fail(`section ${i} decoded to ${decoded.length} bytes`);
     out.push(
       `${padL(i, 3)} ${pad(s.name, 44)} ${pad(s.kind, 9)} ${padL(s.offset, 9)} ${padL(s.length, 9)} ${padL(s.rawLength, 9)}  ` +
         `${pad(s.codec, 11)} ${s.crc32.toString(16).padStart(8, '0')}  ok`,

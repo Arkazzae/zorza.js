@@ -22,6 +22,7 @@
 import type { MipLevel } from './mips.ts';
 import { coverageMipChain, coverageMipLevels, dilate } from '../asset/coverage-mips.ts';
 import { impostorTileBasis, impostorTileDirection, type ImpostorGridKind } from '../core/math/impostor-grid.ts';
+import { GlbError } from './glb.ts';
 
 export type { ImpostorGridKind };
 
@@ -149,11 +150,11 @@ export function boundingSphere(parts: readonly ImpostorPart[]): { center: [numbe
 /** Bakes the parts into the two atlases. Throws for a grid or tile outside 1…64 and 4…512, or a model without extent. */
 export function bakeImpostor(parts: readonly ImpostorPart[], options: ImpostorOptions): BakedImpostor {
   const { grid, tile } = options, kind = options.kind ?? 'sphere';
-  if (kind !== 'sphere' && kind !== 'hemisphere') throw new Error(`impostor: grid kind ${String(kind)} is not 'sphere' or 'hemisphere'`);
-  if (!(Number.isInteger(grid) && grid >= 1 && grid <= 64)) throw new Error(`impostor: grid ${grid} is not a whole number from 1 to 64`);
-  if (!(Number.isInteger(tile) && tile >= 4 && tile <= 512 && (tile & (tile - 1)) === 0)) throw new Error(`impostor: tile ${tile} is not a power of two from 4 to 512`);
+  if (kind !== 'sphere' && kind !== 'hemisphere') throw new GlbError(`impostor: grid kind ${String(kind)} is not 'sphere' or 'hemisphere'`);
+  if (!(Number.isInteger(grid) && grid >= 1 && grid <= 64)) throw new GlbError(`impostor: grid ${grid} is not a whole number from 1 to 64`);
+  if (!(Number.isInteger(tile) && tile >= 4 && tile <= 512 && (tile & (tile - 1)) === 0)) throw new GlbError(`impostor: tile ${tile} is not a power of two from 4 to 512`);
   const { center, radius } = boundingSphere(parts);
-  if (!(radius > 0)) throw new Error('impostor: the model has no extent');
+  if (!(radius > 0)) throw new GlbError('impostor: the model has no extent');
   const size = grid * tile, ss = tile * SUPERSAMPLE;
   const color = new Uint8Array(size * size * 4), normal = new Uint8Array(size * size * 4);
   // Per tile, at the supersampled resolution: depth (−Infinity: empty), linear colour, normal, depth.

@@ -30,6 +30,8 @@
 //
 // Reference: the BC7 and BC4/BC5 sections of the Khronos Data Format Specification 1.3.
 
+import { fail } from '../core/assert.ts';
+
 /** How much an alpha error counts against a colour error of the same size. */
 const ALPHA_WEIGHT = 2;
 
@@ -143,10 +145,10 @@ export function encodeBc5(rgba: Uint8Array, width: number, height: number): Uint
 
 function checkImage(rgba: Uint8Array, width: number, height: number, name: string): void {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
-    throw new Error(`${name}: size ${width} × ${height} is not a positive whole number of texels`);
+    fail(`${name}: size ${width} × ${height} is not a positive whole number of texels`);
   }
   if (rgba.length !== width * height * 4) {
-    throw new Error(`${name}: expected ${width * height * 4} bytes (4 per texel of ${width} × ${height}), got ${rgba.length}`);
+    fail(`${name}: expected ${width * height * 4} bytes (4 per texel of ${width} × ${height}), got ${rgba.length}`);
   }
 }
 

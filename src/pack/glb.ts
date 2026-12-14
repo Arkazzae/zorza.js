@@ -2,6 +2,7 @@
 // view and accessor ranges are bounds-checked before any byte is read, and
 // unsupported features fail with an error naming the file and the feature.
 
+import { PackError } from '../asset/pack-format.ts';
 import { mat4FromArray, mat4FromTRS, mat4Mul, quatNormalized } from './math.ts';
 import type { Mat4 } from './math.ts';
 
@@ -16,7 +17,8 @@ export interface Glb {
   warnings: string[];
 }
 
-export class GlbError extends Error {
+/** What the packer refuses in its input: a PackError (ARCHITECTURE §1), whose message names the file and the problem. */
+export class GlbError extends PackError {
   constructor(message: string) {
     super(message);
     this.name = 'GlbError';

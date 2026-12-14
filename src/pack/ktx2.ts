@@ -11,6 +11,7 @@
 
 import { textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../asset/pack-format.ts';
 import type { PackCodecs } from './codecs.ts';
+import { GlbError } from './glb.ts';
 
 export interface Ktx2Texture {
   readonly format: TextureBlockFormat;
@@ -45,10 +46,10 @@ export function ktx2Supercompression(bytes: Uint8Array): number {
 /** The codec each supercompression scheme decompresses with. */
 export const SUPERCOMPRESSION_CODEC: Readonly<Record<number, 'zstdDecompress' | 'inflate'>> = { 2: 'zstdDecompress', 3: 'inflate' };
 
-/** The texture a KTX2 file holds; `file` names it in messages. Throws an Error that says what is wrong with it. */
+/** The texture a KTX2 file holds; `file` names it in messages. Throws a GlbError that says what is wrong with it. */
 export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {}): Ktx2Texture {
   const fail = (message: string): never => {
-    throw new Error(`${file}: ${message}`);
+    throw new GlbError(`${file}: ${message}`);
   };
   if (bytes.length < 80 || IDENTIFIER.some((b, i) => bytes[i] !== b)) fail('not a KTX2 file (bad identifier)');
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

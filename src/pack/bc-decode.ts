@@ -3,6 +3,8 @@
 // reads its blocks the way a device does.
 // BC7 decodes modes 4, 5 and 6 only, the three the encoder uses, and rejects the others.
 
+import { fail } from '../core/assert.ts';
+
 const W4 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
 const W2 = [0, 21, 43, 64];
 
@@ -30,7 +32,7 @@ function interpolate(e0: number, e1: number, w: number): number {
 /** RGBA8 texels of a w × h level from its BC7 blocks. */
 export function decodeBc7(blocks: Uint8Array, width: number, height: number): Uint8Array {
   const bw = Math.ceil(width / 4), bh = Math.ceil(height / 4);
-  if (blocks.length !== bw * bh * 16) throw new Error(`decodeBc7: expected ${bw * bh * 16} bytes, got ${blocks.length}`);
+  if (blocks.length !== bw * bh * 16) fail(`decodeBc7: expected ${bw * bh * 16} bytes, got ${blocks.length}`);
   const out = new Uint8Array(width * height * 4);
   const texel = new Uint8Array(64);
   for (let by = 0; by < bh; by++) {
@@ -68,7 +70,7 @@ export function decodeBc7(blocks: Uint8Array, width: number, height: number): Ui
           for (let c = 0; c < 4; c++) texel[i * 4 + c] = t[c];
         }
       } else {
-        throw new Error(`decodeBc7: block (${bx}, ${by}) uses mode ${mode}; this decoder reads modes 4, 5 and 6`);
+        fail(`decodeBc7: block (${bx}, ${by}) uses mode ${mode}; this decoder reads modes 4, 5 and 6`);
       }
       for (let y = 0; y < 4; y++) {
         for (let x = 0; x < 4; x++) {
@@ -97,7 +99,7 @@ function decodeBc4(blocks: Uint8Array, o: number): number[] {
 /** R and G of a w × h level from its BC5 blocks, as exact values in 0..255, two per texel. */
 export function decodeBc5(blocks: Uint8Array, width: number, height: number): Float64Array {
   const bw = Math.ceil(width / 4), bh = Math.ceil(height / 4);
-  if (blocks.length !== bw * bh * 16) throw new Error(`decodeBc5: expected ${bw * bh * 16} bytes, got ${blocks.length}`);
+  if (blocks.length !== bw * bh * 16) fail(`decodeBc5: expected ${bw * bh * 16} bytes, got ${blocks.length}`);
   const out = new Float64Array(width * height * 2);
   for (let by = 0; by < bh; by++) {
     for (let bx = 0; bx < bw; bx++) {

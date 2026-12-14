@@ -7,6 +7,8 @@
 // light, as sampling an -srgb texture decodes it and rendering to one encodes the result; alpha is always linear.
 // Levels run down to 1 × 1: floor(log2(max(width, height))) + 1 of them (mipCount in src/gpu/resources.ts).
 
+import { fail } from '../core/assert.ts';
+
 export interface MipLevel {
   readonly width: number;
   readonly height: number;
@@ -28,10 +30,10 @@ function toSrgbByte(l: number): number {
 /** Levels 0 (the image itself) to 1 × 1. `srgb`: RGB is sRGB-encoded and filtered in linear light. */
 export function mipChain(rgba: Uint8Array, width: number, height: number, srgb: boolean): MipLevel[] {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
-    throw new Error(`mipChain: size ${width} × ${height} is not a positive whole number of texels`);
+    fail(`mipChain: size ${width} × ${height} is not a positive whole number of texels`);
   }
   if (rgba.length !== width * height * 4) {
-    throw new Error(`mipChain: expected ${width * height * 4} bytes (4 per texel of ${width} × ${height}), got ${rgba.length}`);
+    fail(`mipChain: expected ${width * height * 4} bytes (4 per texel of ${width} × ${height}), got ${rgba.length}`);
   }
   const levels: MipLevel[] = [{ width, height, rgba }];
   // The level above as floats: linear light for sRGB colour, bytes / 255 otherwise.

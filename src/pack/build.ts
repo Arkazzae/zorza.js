@@ -955,7 +955,13 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         }
         if (skipped > 0) warn(`${input.file}: the impostor leaves out ${skipped} skinned part${skipped === 1 ? '' : 's'}`);
         if (parts.length === 0) throw new GlbError(`${input.file}: impostor: the model has no static geometry to bake`);
-        const baked = bakeImpostor(parts, { grid, tile, kind });
+        let baked: ReturnType<typeof bakeImpostor>;
+        try {
+          baked = bakeImpostor(parts, { grid, tile, kind });
+        } catch (e) {
+          // Its checks of the option and of the geometry do not know the input's file.
+          throw e instanceof GlbError ? new GlbError(`${input.file}: ${e.message}`) : e;
+        }
         const deflateRaw = requireCodec(codecs, 'deflateRaw', `${input.file}: PackInput.impostor, whose atlases are PNG images,`);
         const add = (rgba: Uint8Array, suffix: string, usage: 'impostorColor' | 'impostorNormal'): number => {
           const index = images.add(encodeRgbaPng(baked.size, baked.size, rgba, deflateRaw), `${name}#${suffix}`, 'image/png', input.file, warn);
