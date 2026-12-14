@@ -1,9 +1,9 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEngine2D, createPointerEvents2D, type SpritePointerEvent2D } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
-test('2D pointer events use the current camera and CSS scale, retaining each drag until release or cancellation', async () => {
+async function fixture(t: TestContext) {
   const { gl } = createFakeGl();
   const { canvas } = new FakeCanvas(gl, 200, 100);
   const target = new EventTarget(), captures = new Set<number>();
@@ -14,17 +14,23 @@ test('2D pointer events use the current camera and CSS scale, retaining each dra
     releasePointerCapture: (id: number) => captures.delete(id),
   });
   const engine = await createEngine2D(canvas, { backend: 'webgl2', picking: true });
+  t.after(() => engine.destroy());
   const viewport = { width: 200, height: 100 };
   engine.resize(viewport.width, viewport.height, 1.5);
   const camera = engine.createCamera({ x: 8, y: 5, zoom: 2, pixelSnap: true });
-  const scene = engine.createScene({ picking: true });
+  const scene = engine.createScene({ picking: true, spriteCapacity: 2, lineCapacity: 0 });
   const texture = engine.createTexture({ width: 1, height: 1 });
   const a = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
   const b = scene.addSprite({ texture, x: 17, y: 4, width: 4, height: 4 });
   const seen: SpritePointerEvent2D[] = [];
-  const send = (type: string, id: number, x: number): void => {
-    target.dispatchEvent(Object.assign(new Event(type), { pointerId: id, clientX: x, clientY: 150 }));
+  const send = (type: string, id: number, x: number, pointerType = 'mouse'): void => {
+    target.dispatchEvent(Object.assign(new Event(type), { pointerId: id, pointerType, clientX: x, clientY: 150 }));
   };
+  return { canvas, engine, scene, camera, texture, seen, send, captures, viewport, a, b };
+}
+
+test('2D pointer events use the current camera and CSS scale, retaining each drag until release or cancellation', async t => {
+  const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
   await assert.rejects(createPointerEvents2D(canvas, engine, engine.createScene(), camera, () => {}), /picking was not declared/);
   const events = await createPointerEvents2D(canvas, engine, scene, camera, event => seen.push(event), { viewport });
   send('pointerdown', 1, 230);
@@ -53,5 +59,84 @@ test('2D pointer events use the current camera and CSS scale, retaining each dra
   const count = seen.length;
   send('pointermove', 3, 230);
   assert.equal(seen.length, count);
-  engine.destroy();
+});
+
+test('without capture, a release goes only to the current hit, including when there was no intervening move', async t => {
+  const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
+  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => seen.push(e), { viewport, capture: false });
+  t.after(() => events.destroy());
+  send('pointerdown', 1, 230);
+  assert.equal(captures.size, 0);
+  send('pointerup', 1, 330);
+  send('pointerdown', 2, 230);
+  send('pointerup', 2, 270);
+  send('pointerdown', 3, 230);
+  send('pointercancel', 3, 230);
+  assert.deepEqual(seen.map(e => [e.type, e.target, e.hit]), [
+    ['enter', a, a], ['down', a, a], ['leave', a, 0],
+    ['enter', a, a], ['down', a, a], ['leave', a, b], ['enter', b, b], ['up', b, b],
+    ['enter', a, a], ['down', a, a], ['leave', a, 0], ['cancel', a, 0],
+  ]);
+});
+
+test('removing a pressed sprite drops all of its captures and never transfers a drag to a reused slot', async t => {
+  const { canvas, engine, scene, camera, texture, seen, send, captures, viewport, a, b } = await fixture(t);
+  let replacement = 0;
+  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
+    seen.push(e);
+    if (e.type === 'down' && e.pointerId === 2) {
+      scene.remove(e.target);
+      replacement = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
+    }
+  }, { viewport });
+  t.after(() => events.destroy());
+  send('pointerdown', 1, 230);
+  send('pointerdown', 3, 270);
+  send('pointerdown', 2, 230);
+  assert.notEqual(replacement, a);
+  assert.deepEqual([...captures], [3]);
+  seen.length = 0;
+  send('pointermove', 1, 330);
+  send('pointerup', 1, 330);
+  send('pointerup', 2, 330);
+  send('lostpointercapture', 2, 230);
+  send('pointermove', 1, 230);
+  send('pointerup', 3, 330);
+  assert.deepEqual(seen.map(e => [e.type, e.target, e.hit]), [
+    ['enter', replacement, replacement], ['move', replacement, replacement], ['leave', b, 0], ['up', b, 0],
+  ]);
+});
+
+test('event callbacks may remove an upcoming target or the current hit before the next callback', async t => {
+  const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
+  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
+    seen.push(e);
+    if (e.type === 'leave' && e.hit) scene.remove(e.hit);
+    if (e.type === 'up') scene.remove(e.target);
+  }, { viewport });
+  t.after(() => events.destroy());
+  send('pointerdown', 1, 230, 'touch');
+  send('pointermove', 1, 270, 'touch');
+  send('pointerup', 1, 230, 'touch');
+  assert.deepEqual(seen.map(e => [e.type, e.target, e.hit]), [
+    ['enter', a, a], ['down', a, a], ['leave', a, b], ['move', a, 0], ['enter', a, a], ['up', a, a],
+  ]);
+  assert.equal(captures.size, 0);
+});
+
+test('removal during enter suppresses the press, and removal between events ends a captured drag', async t => {
+  const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
+  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
+    seen.push(e);
+    if (e.type === 'enter' && e.target === a) scene.remove(a);
+  }, { viewport });
+  t.after(() => events.destroy());
+  send('pointerdown', 1, 230);
+  send('pointerdown', 2, 270);
+  assert.deepEqual([...captures], [2]);
+  scene.remove(b);
+  send('pointermove', 2, 270);
+  send('pointerup', 2, 270);
+  assert.deepEqual(seen.map(e => [e.type, e.target]), [['enter', a], ['enter', b], ['down', b]]);
+  assert.equal(captures.size, 0);
 });
