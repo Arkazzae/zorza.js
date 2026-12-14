@@ -26,8 +26,9 @@ export interface AtmosphereOptions {
   readonly coverage?: number;
   /** Change in background coverage per second, independently of wind. */
   readonly growth?: number;
-  /** World XZ metres per second at time zero, and metres per second squared. */
+  /** World XZ metres per second at time zero. */
   readonly wind?: readonly [number, number];
+  /** World XZ metres per second squared, constant and uncapped: the wind speed is `wind + acceleration × seconds`. */
   readonly acceleration?: readonly [number, number];
   readonly fronts?: readonly AtmosphereFront[];
   /** World size of the largest noise cells. Zero disables erosion. */
