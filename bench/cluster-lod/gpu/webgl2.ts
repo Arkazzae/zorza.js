@@ -13,7 +13,8 @@
 //   image error   each path camera draws the full mesh, the cuts and the hand-made levels; both level sets are
 //                 compared with the full mesh: mean difference, PSNR, pixels over 8/255, and coverage missing or
 //                 extra outside the silhouette band, ceil(the largest projected error drawn) + 1 pixels wide;
-//   close up      each level alone from four sides at 6 radii, against the full mesh, for both sets;
+//   close up      each level alone from eight sides at 6 radii, four above and four below, against the full
+//                 mesh, for both sets;
 //   frame time    at the first path camera, interleaved rounds (`rounds`, 9) per set: `batches` (3) batches of
 //                 `frames` (10) frames between synchronisations (CPU time per frame), then `frames` frames each
 //                 alone in an EXT_disjoint_timer_query_webgl2 query, which decides when the context has it; a
@@ -25,8 +26,9 @@
 // "levels 0-K"), so the gate also has a row at equal triangle counts.
 // Checks, each with a fault that fails it (`break=`); `keep=1` lists failures in the stats instead of failing:
 //   tau0          lod.ts cannot express τ = 0 (its thresholds are finite heights), where no switch distance is
-//                 finite and every instance draws level 0; that image must equal the full mesh's, close up and on
-//                 the path (level0: cut 0 loses its last cluster);
+//                 finite and every instance draws level 0; that image must equal the full mesh's to the bit close
+//                 up, and in coverage on the path, where colour is compared with a copy of the full mesh instead
+//                 (level0: cut 0 loses its last cluster);
 //   watertight    each cut alone, close up: no pixel the full mesh covers with every sample is left partly open
 //                 outside the band of the cut's projected error; levels whose band leaves fewer than TESTED pixels
 //                 are listed as untested (crack: each cut loses the clusters produced above half its error, as a
@@ -60,9 +62,9 @@ const W = 1920, H = 1080, FOV = 1.0;
 const NEAR = 0.02;
 /** Nearest instance distance of the finest band, in radii, unless D_1 is closer (nearest()). */
 const NEAREST = 4;
-/** Close-up views: distance in radii, elevation. */
-const CLOSE = 6, CLOSE_ELEVATION = 0.6;
-/** Fewest pixels outside the band, over the four close-up views, for a level's hole test to count as made. */
+/** Close-up views: distance in radii, elevation above and below; CLOSE_VIEWS around, half of them below. */
+const CLOSE = 6, CLOSE_ELEVATION = 0.6, CLOSE_VIEWS = 8;
+/** Fewest pixels outside the band, over the close-up views, for a level's hole test to count as made. */
 const TESTED = 1000;
 /** A hand-made level counts as its cut's size within this many triangles: simplify() removes two a collapse. */
 const EQUAL = 2;
@@ -253,10 +255,11 @@ function pathCamera(t: number, count: number, sw: CutSwitches, r: number): Camer
   return { eye, target: eye.map((v, a) => v + FRAME.forward[a]), fovY: FOV, near: NEAR * r, width: W, height: H };
 }
 
-/** Close-up view v of 4 around the solo instance, whose sphere centre is at the origin. */
+/** Close-up view v of CLOSE_VIEWS around the solo instance, whose sphere centre is at the origin; the second half from below. */
 function closeCamera(v: number, r: number): Camera {
-  const az = Math.PI / 4 + v * Math.PI / 2, d = CLOSE * r;
-  const eye = [d * Math.cos(CLOSE_ELEVATION) * Math.cos(az), d * Math.sin(CLOSE_ELEVATION), d * Math.cos(CLOSE_ELEVATION) * Math.sin(az)];
+  const around = CLOSE_VIEWS / 2, az = Math.PI / 4 + (v % around) * 2 * Math.PI / around, d = CLOSE * r;
+  const elevation = v < around ? CLOSE_ELEVATION : -CLOSE_ELEVATION;
+  const eye = [d * Math.cos(elevation) * Math.cos(az), d * Math.sin(elevation), d * Math.cos(elevation) * Math.sin(az)];
   return { eye, target: [0, 0, 0], fovY: FOV, near: NEAR * r, width: W, height: H };
 }
 
@@ -438,6 +441,8 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
   const full = add('full', source.positions, source.normals, source.uvs, source.indices);
   const cutMeshes = cuts.map((c, k) => add(`cut${k}`, dag.positions, dag.normals, dag.uvs, c.indices));
   const handMeshes = hand.map((h, k) => add(`hand${k + 1}`, source.positions, source.normals, source.uvs, h.indices));
+  // A second mesh built from the full mesh's own bytes, the control of the τ = 0 check's colour on the path.
+  const copy = add('full copy', source.positions, source.normals, source.uvs, source.indices);
   result.vertices = {
     full: full.vertices, cuts: cutMeshes.map(m => m.vertices), hand: handMeshes.map(m => m.vertices),
     split: { full: full.split, cuts: cutMeshes.map(m => m.split), hand: handMeshes.map(m => m.split) },
@@ -513,7 +518,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         hideInstances();
         const perLevel = Array.from({ length: L }, () => ({ cut: emptyDifference(), hand: emptyDifference(), band: 0 }));
         let tau0Close = emptyDifference();
-        for (let v = 0; v < 4; v++) {
+        for (let v = 0; v < CLOSE_VIEWS; v++) {
           const view = closeCamera(v, r);
           point(run, view);
           show(run, count, solo[full.mesh]);
@@ -533,25 +538,32 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
           }
         }
         show(run, count, -1);
-        result.closeUp = perLevel.map((p, k) => ({ level: k, triangles: counts[k], band: p.band, cut: summary(p.cut, 4), hand: k > 0 ? summary(p.hand, 4) : null }));
+        result.closeUp = perLevel.map((p, k) => ({ level: k, triangles: counts[k], band: p.band, cut: summary(p.cut, CLOSE_VIEWS), hand: k > 0 ? summary(p.hand, CLOSE_VIEWS) : null }));
         // Holes are only looked for outside the band. Where the band covers a level's whole silhouette (an error near
         // the object's thickness) fewer than TESTED pixels are left and the level is listed as untested on screen.
         const holes = perLevel.map(p => p.cut.holes), tested = perLevel.map(p => p.cut.tested);
         check(`${name} watertight`, holes.every(h => h === 0), {
           holes: holes.join(' '), tested: tested.join(' '),
-          untested: tested.flatMap((t, k) => t < TESTED ? [k] : []).join(' '), views: 4, distanceInRadii: CLOSE,
+          untested: tested.flatMap((t, k) => t < TESTED ? [k] : []).join(' '), views: CLOSE_VIEWS, distanceInRadii: CLOSE,
         });
 
         // τ = 0: no finite switch distance, so every instance draws level 0, which must look exactly like the full mesh.
         const path0 = pathCamera(0, 1, sw, r);
         point(run, path0);
         showSet('full', null);
-        const fullPath = render(run);
+        const fullPath = render(run), noBand = silhouetteBand(fullPath, W, H, 0);
+        for (let i = 0; i < count; i++) show(run, i, handles[i][copy.mesh]);
+        const copyPath = compare(fullPath, render(run), noBand);
         showSet('cuts', new Uint8Array(count));
-        const tau0Path = compare(fullPath, render(run), silhouetteBand(fullPath, W, H, 0));
+        const tau0Path = compare(fullPath, render(run), noBand);
         const tau0 = { closeDiffering: tau0Close.overEight, closeMax: tau0Close.maxChannel, closeMissing: tau0Close.missing + tau0Close.extra,
-          pathMax: tau0Path.maxChannel, pathMissing: tau0Path.missing + tau0Path.extra, pathSum: round(tau0Path.sum, 1), closeSum: round(tau0Close.sum, 1) };
-        check(`${name} tau0`, tau0Close.sum === 0 && tau0Path.sum === 0 && tau0Close.holes === 0 && tau0Path.holes === 0, tau0);
+          closeSum: round(tau0Close.sum, 1), pathMissing: tau0Path.missing + tau0Path.extra, pathSum: round(tau0Path.sum, 1),
+          pathMax: tau0Path.maxChannel, copySum: round(copyPath.sum, 1), copyMax: copyPath.maxChannel };
+        // Close up the cut must equal the full mesh to the bit, and on the path its coverage pixel for pixel. Colour on
+        // the path is reported, not checked: a second mesh of the full mesh's own bytes (the copy) also differs from it
+        // there, at a few pixels of far instances (sphere: 57 summed, at most 11 of 255), and on the tube a mesh of
+        // the source's bytes and order, made from the DAG's arrays, differed by 10 (at most 4) where the copy did not.
+        check(`${name} tau0`, tau0Close.sum === 0 && tau0Close.holes === 0 && tau0Path.missing + tau0Path.extra === 0 && tau0Path.holes === 0, tau0);
         hideInstances();
       }
 
