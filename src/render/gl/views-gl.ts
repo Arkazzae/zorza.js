@@ -234,7 +234,7 @@ export function createGlViews(host: GlViewHost): ViewBackend<GlRenderScene> {
         d.clear = spec.destination === CANVAS && firstCanvas;
         if (spec.destination === CANVAS) firstCanvas = false;
         // A view below full scale resolves into its whole rectangle: its jitter sequence lengthens with the ratio.
-        if (d.taa !== null) d.taa.outputWidth = d.taa.viewScale < 1 ? rect.width : 0;
+        if (d.taa !== null) d.taa.outputWidth = d.taa.viewScale > 0 && d.taa.viewScale < 1 ? rect.width : 0;
         const state = slot.state, dest = d;
         // A view into a texture copies through a framebuffer on its target, made the first time it draws.
         if (dest.texture !== null && state.targetFbo === null) {

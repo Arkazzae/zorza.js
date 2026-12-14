@@ -197,7 +197,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     if (spec.destination === CANVAS) firstCanvas = false;
     // A view below full scale resolves into its whole rectangle: its jitter sequence lengthens with the ratio.
     const taa = slot.r.post.taa;
-    if (taa !== null) taa.outputWidth = taa.viewScale < 1 ? rect.width : 0;
+    if (taa !== null) taa.outputWidth = taa.viewScale > 0 && taa.viewScale < 1 ? rect.width : 0;
     shareLut(r.post, slot.r.post);
     const saved = enterView(stats, slot.history, slot.r.post.taa, t.frame);
     // The view's chunk order in place of the scene's (a single-camera frame's), then back: a sort that reallocates for a

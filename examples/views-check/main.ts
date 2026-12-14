@@ -12,6 +12,9 @@
 //   side by side upscaled  the same at tier low, below full render scale: each view upscales through uv over its
 //                   own rectangle;
 //   cut             a cut in one view restarts its history only;
+//   display fog     a temporal canvas view (temporalScale 1) of a scene with display-space fog, whose colour format is
+//                   not the renderer's: four frames resolve with no GPU error or late compile, and the frame is not
+//                   blank (over 5% of pixels differ from the corner pixel by more than 8 in a channel);
 //   pick            after a DPR change, a pointer over the right view picks through that view's rectangle and mask;
 //   resources       the views' targets follow a canvas resize and go back to the baseline when the list is released.
 // Every frame checks that nothing compiled late and no GPU error came. ?backend=webgl2 runs every case on WebGL 2
@@ -186,6 +189,29 @@ async function main(): Promise<void> {
       const d = diffImages(readCanvas(canvas), fresh, W);
       check('single-camera TAA after views', before === 1 && during === before && after === 0 && d.pixels === 0
         && errors(engine).late === 0 && errors(engine).gpu === 0, { before, during, after, ...d, ...errors(engine) });
+      views.release();
+      scene.destroy();
+    }
+    engine.destroy();
+    canvas.remove();
+  }
+  // display fog: a temporal canvas view draws into targets in the scene's display colour format, and its resolve copies
+  // their depth (a texture that must be made with COPY_SRC on WebGPU).
+  {
+    const { engine, canvas } = await engineAt(W, H);
+    if (engine.caps.taa) {
+      const scene = await engine.createScene(content(false, false), { mergeStatics: false, fog: { space: 'srgb', density: 0.05, color: [0.6, 0.65, 0.7] } });
+      const { a } = cameras(engine);
+      const views = await engine.prepareViews(scene, [{ camera: a, temporalScale: 1 }]);
+      for (let f = 0; f < 4; f++) engine.frameViews(scene, views, f * 16);
+      const p = readCanvas(canvas);
+      let differ = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        if (Math.max(Math.abs(p[i] - p[0]), Math.abs(p[i + 1] - p[1]), Math.abs(p[i + 2] - p[2])) > 8) differ++;
+      }
+      const history = views.temporal(0)?.historyFrames ?? -1;
+      check('display fog temporal view', history > 0 && differ > 0.05 * W * H && errors(engine).late === 0 && errors(engine).gpu === 0,
+        { history, differ, ...errors(engine) });
       views.release();
       scene.destroy();
     }
