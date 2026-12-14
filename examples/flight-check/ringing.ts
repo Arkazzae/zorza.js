@@ -9,16 +9,19 @@ import { backend, destroy, plane } from './shared.ts';
 
 const width = 256, height = 128, frames = 16;
 // Scene units across the view (an orthographic height of 2 at aspect 2) and the edge's x: a third of a raster pixel
-// past a raster pixel boundary at 50% (32 raster pixels per unit), so the upsample reads the edge between texels.
-const units = 4, edge = 0.3 / 32;
+// past a raster pixel boundary at 50% (32 raster pixels per unit), so the upsample reads the edge between texels. A
+// second bright quad in the right half ends at a horizontal edge below the middle (y = level), so the rows the upsample
+// reads are tested too: its profile does not depend on which way up a backend counts its rows or MSAA samples.
+const units = 4, edge = 0.3 / 32, level = -0.25 - 0.3 / 32;
 const unlit = (v: number): MaterialDesc => ({ unlit: true, baseColorFactor: [v, v, v, 1] });
 
 function content(): SceneContent {
   return {
     textures: [{ usage: 'baseColor', target: { width, height } }],
-    meshes: [plane('ground', 2, 1, 0), plane('bright', 1.5, 2, 1), plane('portal', 2, 1, 2)],
+    meshes: [plane('ground', 2, 1, 0), plane('bright', 1.5, 2, 1), plane('portal', 2, 1, 2), plane('floor', 0.625, 1, 1)],
     materials: [unlit(0.2), unlit(16), { unlit: true, baseColorTexture: 0 }],
-    statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, position: [edge - 1.5, 0, 0.1], visibility: 1 }, { mesh: 2, visibility: 2 }],
+    statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, position: [edge - 1.5, 0, 0.1], visibility: 1 }, { mesh: 2, visibility: 2 },
+      { mesh: 3, position: [1.125, level - 1, 0.1], visibility: 1 }],
   };
 }
 
@@ -39,7 +42,10 @@ export async function ringing(): Promise<void> {
     ]);
     // The edge's output pixel and the row through the middle; the grey side starts two output pixels past the edge.
     const at = Math.floor((edge + units / 2) * width / units), row = height >> 1;
-    let grey = 0, darkest = 255, darkestAt = -1, bright = 255;
+    // The horizontal edge's output row (64 output pixels per unit, y down) and a column through the floor's middle.
+    const below = Math.floor((1 - level) * height / 2), column = Math.round((1.125 + units / 2) * width / units);
+    let grey = 0, darkest = 255, darkestAt = -1, bright = 255, above = 255, aboveAt = -1;
+    let profile: number[] = [];
     for (let f = 0; f < frames; f++) {
       await new Promise(requestAnimationFrame);
       engine.frameViews(scene, views, f * 1000 / 60);
@@ -51,6 +57,12 @@ export async function ringing(): Promise<void> {
         if (line[x * 4] < darkest) { darkest = line[x * 4]; darkestAt = x; }
       }
       for (let x = 8; x < at - 1; x++) bright = Math.min(bright, line[x * 4]);
+      const col = read.getImageData(column, 0, 1, height).data;
+      for (let y = 8; y < below - 2; y++) {
+        if (col[y * 4] < above) { above = col[y * 4]; aboveAt = y; }
+      }
+      for (let y = below + 1; y < height - 8; y++) bright = Math.min(bright, col[y * 4]);
+      profile = Array.from({ length: 8 }, (_, k) => col[(below - 5 + k) * 4]);
     }
     const history = views.temporal(0)?.historyFrames ?? -1;
     for (let f = frames; f < frames + 2; f++) {
@@ -58,8 +70,8 @@ export async function ringing(): Promise<void> {
       engine.frameViews(scene, views, f * 1000 / 60);
     }
     const errors = engine.stats.gpuErrors, late = engine.stats.lateCompiles;
-    check('upsampled bright edge keeps its range', history > 0 && grey > 100 && darkest >= grey - 1 && bright === 255 && errors === 0 && late === 0,
-      { grey, darkest, darkestAt, edgeAt: at, bright, history, errors, late });
+    check('upsampled bright edge keeps its range', history > 0 && grey > 100 && Math.min(darkest, above) >= grey - 1 && bright === 255 && errors === 0 && late === 0,
+      { grey, darkest, darkestAt, edgeAt: at, above, aboveAt, edgeRow: below, profile: profile.join(' '), bright, history, errors, late });
     views.release();
   } finally { destroy(engine, canvas); }
 }

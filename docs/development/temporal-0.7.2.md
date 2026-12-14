@@ -76,11 +76,20 @@ The portal probe checks a gate for each scale below full size, on each backend, 
 | WebGPU | 55.81 / 4.54 | 58.03 / 4.45 | 36.67 / 13.76 | 41.16 / 13.93 |
 | WebGL 2 | 56.21 / 3.32 | 58.39 / 4.28 | 27.94 / 2.08 | 36.46 / 2.24 |
 
-At 50% the WebGL 2 figures sit below WebGPU's because of rasterization, not the resolve. Both backends give the same jitter on every frame. The gap already appears on the first frame after a cut, before any history exists. With 4× MSAA off, the two backends give 22.61 and 22.95.
+At 50% the WebGL 2 figures sit below WebGPU's because of rasterization, not the resolve. Both backends give the same jitter on every frame. The gap already appears on the first frame after a cut, before any history exists. With 4× MSAA off, contrast is 22.61 against 22.95, though variance still differs (108.6 against 88.2).
 
 A probe that covered strips of one pixel showed which samples each backend uses. In the engine's top-down image, WebGPU covers the standard pattern (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875). WebGL 2 covers the same pattern mirrored vertically: (0.375, 0.875), (0.875, 0.625), (0.125, 0.375), (0.625, 0.125). Its rows count from the bottom, and the hardware places the samples in its own row order.
 
-The rails are 0.6 raster pixels wide at 50% and run 24.6 pixels across per pixel down. Each sample row therefore meets the rails at its own phase, and mirroring those rows changes the coverage pattern. Mirroring the rails had the same effect on WebGPU: at 50% its contrast fell to 35.83 and its variance to 2.67, close to WebGL 2's figures. The resolve twin is correct, and the 50% gate keeps each backend's own figures.
+The rails are 0.6 raster pixels wide at 50% and run 24.6 pixels across per pixel down. Each sample row therefore meets the rails at its own phase, and mirroring those rows changes the coverage pattern. Mirroring the rails moved WebGPU close to WebGL 2's figures: at 50% its contrast fell to 35.83 and its variance to 2.67. The swap is not exact, since WebGL 2 with mirrored rails gave 38.97 / 2.5, not WebGPU's 41.16 / 13.93. The jitter was not mirrored with the rails, which may explain the rest, but that was not tested.
+
+The [bright-edge probe](../../examples/flight-check/ringing.ts) also has a horizontal edge, where both backends cover the same samples. It shows a second difference, and its cause is still open.
+
+- The two backends give the same current frame at every jitter, and the same first frame after a cut.
+- Once history is blended, WebGPU's edge row takes the current colour alone on the frames where that colour is grey. WebGL 2 keeps the history there.
+- Converged, the WebGL 2 edge sits one output row (half a raster row) higher.
+- The view's depth test rejects nothing there on either backend, and the difference predates the Catmull-Rom upsample.
+
+So one of the two resolves handles history differently at an upscaled edge, and it is not yet known which one. The 50% gate therefore keeps each backend's own figures.
 
 Chrome 158.0.8127.36, Apple Metal 3, DPR 1, 13 December 2026. Each run passed the 17 checks the page had then, with zero GPU errors and late compiles. The entries in each group follow the order **unjittered / 100% / 75% / 50%**. The resolutions are 1920 × 804 and 3840 × 1608.
 
