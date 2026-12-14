@@ -31,10 +31,10 @@ async function settle(draw: () => void, engine: { stats: { gpuErrors: number } }
   return errors;
 }
 
-/** The bed of main.ts: a ramp from just above the water at the bank to 1.14 below it. */
-function bed(x = 0, z = 0) {
+/** The bed of main.ts: a ramp from `top` (just above the water) at the bank to 1.14 below it. */
+function bed(top = 0.06) {
   return buildMesh({ name: 'slope', material: 1,
-    positions: [-4 + x, 0.06, -1 + z, 4 + x, -1.14, -1 + z, 4 + x, -1.14, 8 + z, -4 + x, 0.06, 8 + z],
+    positions: [-4, top, -1, 4, -1.14, -1, 4, -1.14, 8, -4, top, 8],
     uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });
 }
 
@@ -93,6 +93,63 @@ async function trunk(tier: 'low' | 'medium'): Promise<void> {
   } finally { engine.destroy(); canvas.remove(); }
 }
 
+// The perspective mirror scene of main.ts at the origin, 1 km and 10 km out along x and z. The water stops 0.5 short of
+// the wall and the bed lies 0.25 or more below it, so no surface meets the water at a contact line or a grazing shore,
+// where millimetre detail is finer than float32 positions resolve at 10 km. Waves and foam are off: their phase reads
+// absolute positions. The shader must give the same image at all three within the raster's own rounding, which moves
+// an edge by about 0.03 px at 10 km.
+async function far(tier: 'low' | 'medium'): Promise<void> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H; document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+  try {
+    engine.post.toneMapper = 'none';
+    engine.post.directOutput = false;
+    engine.post.dither = 0;
+    const camera = engine.createCamera({ near: 0.05, fovY: Math.PI / 3 });
+    const shots: Uint8ClampedArray[][] = [];
+    let time = 0, errors = 0;
+    for (const offset of [0, 1000, 10000]) {
+      const scene = await engine.createScene({
+        textures: [], materials: [
+          { unlit: true, baseColorFactor: [0.018, 0.202, 0.093, 1] }, { unlit: true, baseColorFactor: [0.45, 0.45, 0.45, 1] },
+          { unlit: true, baseColorFactor: [1, 0, 0, 1] }, { unlit: true, baseColorFactor: [0, 0, 1, 1] },
+        ],
+        meshes: [panel('wall', 4, 3), bed(-0.25), panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
+        statics: [{ mesh: 0, position: [offset, 0, offset - 1] }, { mesh: 1, position: [offset, 0, offset] },
+          { mesh: 2, position: [offset + 1.5, 0.91, offset - 0.99] }, { mesh: 3, position: [offset, 0.65, offset + 2.5] }],
+      }, await createWaterScreen({ bounds: [offset - 4, offset - 0.5, offset + 4, offset + 8], slope: 0, foam: 0,
+        refraction: 0, reflectance: 1, reach: 10 }));
+      lookAt(camera, offset, 2.5, offset + 5, offset, 0, offset + 0.5);
+      const draw = () => { engine.frame(scene, camera, time += 17); errors += engine.stats.gpuErrors; };
+      draw();
+      const mirror = readCanvas(canvas);
+      // The default optics: refraction, absorption and a weak reflection over the bed.
+      scene.setScreenParam('waterPlane', 0, 10, 0.65, 0.0204);
+      draw();
+      const body = readCanvas(canvas);
+      errors += await settle(draw, engine);
+      keep(`${tier} far ${offset} mirror`, mirror);
+      keep(`${tier} far ${offset} body`, body);
+      shots.push([mirror, body]);
+      scene.destroy();
+    }
+    for (const [n, label] of [[1, '1 km'], [2, '10 km']] as const) {
+      for (const [k, kind] of [[0, 'mirror'], [1, 'body']] as const) {
+        let moved = 0, largest = 0;
+        const a = shots[0][k], b = shots[n][k];
+        for (let i = 0; i < a.length; i += 4) {
+          const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+          if (d > 2) moved++;
+          largest = Math.max(largest, d);
+        }
+        // At most 1% of the pixels moved by more than 2 levels: edges of the raster and the hit test's own rounding.
+        check(`${tier} ${kind} at ${label} equals the origin`, moved <= a.length / 400 && errors === 0, { moved, largest, errors });
+      }
+    }
+  } finally { engine.destroy(); canvas.remove(); }
+}
+
 export async function march(): Promise<void> {
   if (query.has('images')) {
     // The images main.ts shows, in page order: single, bent and angled for medium, then for low.
@@ -100,5 +157,6 @@ export async function march(): Promise<void> {
     shown.forEach((c, n) => keep(`shown ${n}`, c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data));
   }
   for (const tier of ['medium', 'low'] as const) await trunk(tier);
+  for (const tier of ['medium', 'low'] as const) await far(tier);
   if (query.has('images')) harness.stats.images = images;
 }

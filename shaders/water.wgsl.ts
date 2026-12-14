@@ -70,7 +70,14 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   let waterPlane = c.params.waterPlane;
   let shore = c.params.shore;
   let nearPoint = sceneWorldAt(c.uv, 1.0);
-  let viewRay = normalize(sceneWorldAt(c.uv, 0.5) - nearPoint);
+  // The view ray's direction from two points far apart on it: the near plane and depth 1e-6, which is near / 1e-6 out
+  // under a perspective camera (50 km at near 0.05) and the far plane under an orthographic one. Unprojected points
+  // round in proportion to their distance from the origin; over this length instead of the near distance, that
+  // rounding turns the direction by about 1e-7 at the origin and at 10 km alike.
+  let span = sceneWorldAt(c.uv, 0.000001) - nearPoint;
+  let spanSquared = dot(span, span);
+  if (!(spanSquared > 1e-12 && spanSquared < 1e30)) { return hdr; }
+  let viewRay = span * inverseSqrt(spanSquared);
   if (viewRay.y >= -0.0001 || nearPoint.y <= waterPlane.x) { return hdr; }
   let surface = nearPoint + viewRay * ((waterPlane.x - nearPoint.y) / viewRay.y);
   if (surface.x < shore.x || surface.z < shore.y || surface.x > shore.z || surface.z > shore.w) { return hdr; }
