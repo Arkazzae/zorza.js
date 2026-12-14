@@ -23,8 +23,10 @@ const views = await engine.prepareViews(scene, [
 ]);
 const plain = await engine.prepareViews(scene, [{ camera: portal, destination: 0, mask: 1 }, { camera, mask: 2 }]);
 let now = 0;
+// Move every frame using integer arguments. Boxing a fractional argument before the caller inlines setPosition
+// can add 14 B/frame to the first measurement alone, enough to conceal a boxed scale in the temporal resolve.
 const draw = (list: typeof views) => (frames: number): void => {
-  for (let n = 0; n < frames; n++) { scene.setPosition(mover, (n & 7) * 0.1, 0, 0); engine.frameViews(scene, list, now += 16); }
+  for (let n = 0; n < frames; n++) { scene.setPosition(mover, n & 1, 0, 0); engine.frameViews(scene, list, now += 16); }
 };
 draw(plain)(16);
 draw(views)(16);

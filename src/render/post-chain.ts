@@ -214,7 +214,9 @@ export function preparePost(
     chain.scale = st.scale;
   } else {
     chain.dynresOn = false;
-    chain.scale = fixedRenderScale(s.renderScale, cfg.maxScale);
+    // A temporal texture view already carries its validated scale. Reading the fractional override through the
+    // inherited settings object here boxes one double per frame on V8. Canvas views still use live post settings.
+    chain.scale = t.copySource && chain.taa ? chain.taa.viewScale : fixedRenderScale(s.renderScale, cfg.maxScale);
   }
   const scale = chain.scale;
   if (scale < st.minSeen) st.minSeen = scale;
