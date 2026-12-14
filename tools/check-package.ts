@@ -54,8 +54,22 @@
 //              Vite merges chunks that esbuild keeps apart, so these figures run
 //              a few percent under an esbuild metafile's and are not what
 //              tools/size.ts reports.
+//   first frame
+//              what each kind of content in FIRST_FRAME_KINDS downloads before
+//              its first frame, on each backend: a Vite page of that content
+//              built against the same package (pages that import the same
+//              names share a build, and the builds run at once through
+//              tools/first-frame-build.ts), its entry and every chunk of the
+//              dynamic imports its kind lists (the backend, the scene, the
+//              texture upload, ...), each with its static imports, as minified
+//              bytes, brotli bytes with the chunk hashes zeroed and sequential
+//              loading rounds, held under tools/first-frame-ceiling.json; and
+//              no chunk a kind fetches may hold a name of a feature in
+//              FIRST_FRAME_FEATURES that its content does not use. Code that
+//              leaves the start for a later chunk is counted here.
+//              test/tools/first-frame-loading.test.ts proves each list.
 //
-//   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep] [--write-ceiling]
+//   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep] [--write-ceiling] [--write-first-frame-ceiling]
 //
 // --out keeps the tarball it checked in that directory: the publish workflow
 // uploads exactly that file and publishes it.
@@ -64,6 +78,9 @@
 // raises a figure, so raising one is a hand edit that review sees. The ceiling
 // holds for the pinned Vite and rolldown on the local package: with another
 // --vite or with --from-npm the starts are reported, not compared.
+// --write-first-frame-ceiling does the same for tools/first-frame-ceiling.json;
+// until that file exists, the first frames are reported and pass. A package
+// from npm is not measured there: the kinds list this tree's dynamic imports.
 //
 // TypeScript and Vite are installed from npm into the temporary directory,
 // so each consumer is tested independently of the repository toolchain.
@@ -1162,6 +1179,541 @@ function checkNodeControl(project: string, vite: string, version: string): Outco
     : { name, ok: false, detail: `a page that imports node:zlib was not found (found ${found.join(', ') || 'nothing'}): the scan of the zorzajs/pack page proves nothing` };
 }
 
+// ---------------------------------------------------------------------------
+// First frame: what each kind of content downloads before its first frame.
+
+/** The committed ceiling on each kind's first frame (FIRST_FRAME_KINDS); it only moves down (--write-first-frame-ceiling). */
+export const FIRST_FRAME_CEILING_FILE = 'tools/first-frame-ceiling.json';
+/** What the first-frame ceiling's brotli figures measure: the files with the content hash of every chunk name zeroed. */
+export const FIRST_FRAME_BROTLI = 'chunk hashes zeroed';
+
+/**
+ * Features whose code a kind of content may only download when it uses them, each with names its code holds that no
+ * other code of the engine does: a chunk that a kind fetches and holds one of them carries that feature to content
+ * that has no use for it. A feature adds its names here and the kinds that use it name it in `uses`.
+ *
+ * Block-compressed textures are two. Their code (the format table of src/gpu/block-formats.ts with the checks and
+ * the uploads that use it) is found by full format names that only the table spells out. Any naming of their
+ * formats is found by the prefixes of the names: the block code has them, and so does a pack reader, which tells the
+ * variants of a pack's textures apart by their format names. Content with neither a block-compressed texture nor a
+ * pack may fetch neither; a pack without variants may name the formats but not fetch their code.
+ */
+export const FIRST_FRAME_FEATURES = {
+  blocks: { what: 'the block-compressed texture code', names: ['bc7-rgba-unorm-srgb', 'etc2-rgb8unorm', 'etc2-rgba8unorm'] },
+  blockNames: { what: 'block-compressed format names', names: ['bc7-rgba-unorm', 'bc5-rg-unorm', 'astc-', 'etc2-', 'eac-rg11unorm'] },
+} as const satisfies Readonly<Record<string, { readonly what: string; readonly names: readonly string[] }>>;
+export type FirstFrameFeature = keyof typeof FIRST_FRAME_FEATURES;
+
+/** A kind of content whose first frame the check measures: a page, and what it loads on each backend. */
+export interface FirstFrameKind {
+  /** Who the kind stands for. */
+  readonly user: string;
+  /** Its backends and where each one's start begins (START_BACKENDS or START_BACKENDS_2D). */
+  readonly backends: Readonly<Record<string, string>>;
+  /**
+   * The page's script, an async main() it calls last: Vite builds it here, and test/tools/first-frame-loading.test.ts
+   * runs it in Node on fakes. Kinds whose pages import the same names share one Vite build, each page an entry of it.
+   */
+  readonly main: string;
+  /** The features of FIRST_FRAME_FEATURES its content uses; the names of every other one are forbidden in what it fetches. */
+  readonly uses: readonly FirstFrameFeature[];
+  /**
+   * For each backend, the engine modules the page imports dynamically up to its first frame, by round: a round is the
+   * imports made together, after every import of the round before arrived. An import of a module the page already
+   * has is not listed. test/tools/first-frame-loading.test.ts holds each list equal to what the page imports.
+   */
+  readonly imports: Readonly<Record<string, readonly (readonly string[])[]>>;
+}
+
+/**
+ * A page's script: its imports, then `body` in an async main() that the script calls last. Nothing waits at the top
+ * level, as in the start's pages: Rolldown lets no later chunk import from an entry that awaits at its top level, so
+ * such an entry splits the start into many chunks (the scene page's WebGPU start: 64 files and 13,501 B more).
+ */
+const pageScript = (imports: string, body: string): string => `${imports}\nasync function main() {\n${body.replace(/^/gm, '  ')}\n}\nmain();\n`;
+/**
+ * A createEngine page that draws the first frame of one scene of a quad, made with buildMesh as an application makes
+ * geometry in code: `body` declares `content` and `options`.
+ */
+const scenePage = (body: string, imports = `import { buildMesh, createEngine } from 'zorzajs';`): string => pageScript(imports, `const canvas = document.querySelector('canvas');
+const engine = await createEngine(canvas);
+const quad = buildMesh({ name: 'quad', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3] });
+${body}
+const scene = await engine.createScene(content, options);
+engine.frame(scene, engine.createCamera(), performance.now());`);
+/** A page that opens the pack `file` (fetched beside it) and draws the first frame of a scene of its first model. */
+const packPage = (file: string): string => pageScript(`import { createEngine, fetchPackStream, placeModel } from 'zorzajs';`, `const canvas = document.querySelector('canvas');
+const engine = await createEngine(canvas);
+const pack = await fetchPackStream(new URL('${file}', document.baseURI).href);
+const content = await pack.content(undefined, { compression: engine.caps });
+const statics = placeModel(content, pack.toc.models[0].name, [0, 0, 0]);
+const scene = await engine.createScene({ meshes: content.meshes, textures: content.textures, materials: content.materials, statics });
+pack.release();
+engine.frame(scene, engine.createCamera(), performance.now());`);
+const GPU_START = ['src/gpu/gpu.ts', 'src/render/webgpu-backend.ts'], GL_START = ['src/render/gl/renderer.ts'];
+const GPU_SCENE = ['src/engine-scene.ts', 'src/render/forward-direct-text.ts'], GL_SCENE = ['src/engine-scene.ts', 'src/render/gl/scene.ts'];
+const HOOKS = ['src/render/hook-streams.ts', 'src/render/hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts', 'src/render/screen-hooks.ts'];
+
+/** The kinds of content whose first frame the check measures, and the ceiling file names. */
+export const FIRST_FRAME_KINDS: Readonly<Record<string, FirstFrameKind>> = {
+  scene: {
+    user: 'a scene whose materials are colours alone: a prototype, a product or CAD viewer, flat-shaded art',
+    backends: START_BACKENDS, uses: [],
+    main: scenePage(`const content = { meshes: [quad], textures: [], materials: [{ name: 'paint', baseColorFactor: [0.8, 0.5, 0.2, 1] }], statics: [{ mesh: 0 }] };
+const options = {};`),
+    imports: { webgpu: [GPU_START, GPU_SCENE], webgl2: [GL_START, GL_SCENE] },
+  },
+  png: {
+    user: 'a scene with image textures, given as PNG or JPEG bytes: most web 3D that loads its own images',
+    backends: START_BACKENDS, uses: [],
+    main: scenePage(`const bytes = new Uint8Array(await (await fetch(new URL('albedo.png', document.baseURI))).arrayBuffer());
+const content = { meshes: [quad], textures: [{ name: 'albedo', usage: 'baseColor', bytes, mime: 'image/png' }], materials: [{ name: 'painted', baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+const options = {};`),
+    imports: { webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
+  },
+  blocks: {
+    user: 'an application with a texture pipeline of its own that gives block-compressed levels (CompressedLevels), as read from KTX2 files',
+    backends: START_BACKENDS, uses: ['blocks', 'blockNames'],
+    main: scenePage(`const family = engine.caps.bc ? 'bc' : engine.caps.astc ? 'astc' : 'etc2';
+const format = { bc: 'bc7-rgba-unorm-srgb', astc: 'astc-4x4-unorm-srgb', etc2: 'etc2-rgba8unorm-srgb' }[family];
+const level = new Uint8Array(await (await fetch(new URL(\`bark-\${family}.bin\`, document.baseURI))).arrayBuffer());
+const content = { meshes: [quad], textures: [{ name: 'bark', usage: 'baseColor', compressed: { format, width: 4, height: 4, levels: [level] } }], materials: [{ name: 'bark', baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+const options = {};`),
+    imports: {
+      webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],
+      webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts', 'src/render/texture-blocks.ts']],
+    },
+  },
+  pack: {
+    user: 'a game that packs its glTF with zorzajs pack, without texture variants, and opens the pack with the reader',
+    backends: START_BACKENDS, uses: ['blockNames'], main: packPage('level.bin'),
+    imports: { webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
+  },
+  'pack-variants': {
+    user: 'a game that packs its glTF with block-compressed variants (zorzajs pack --compress) for devices that sample them',
+    backends: START_BACKENDS, uses: ['blocks', 'blockNames'], main: packPage('level-bc.bin'),
+    imports: {
+      webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],
+      webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts', 'src/render/texture-blocks.ts']],
+    },
+  },
+  taa: {
+    user: 'a scene drawn with temporal antialiasing (engine.post.taa) from its first frame',
+    backends: START_BACKENDS, uses: [],
+    main: scenePage(`engine.post.taa = true;
+const content = { meshes: [quad], textures: [], materials: [{ name: 'paint' }], statics: [{ mesh: 0 }] };
+const options = {};`),
+    imports: {
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/taa-frame.ts'], ['src/render/forward-direct-text.ts']],
+      webgl2: [GL_START, [...GL_SCENE, 'src/render/gl/taa.ts']],
+    },
+  },
+  'screen-depth': {
+    user: 'a scene with a screen hook that reads depth (ScreenHookDesc.depth): distance fog, outlines, water',
+    backends: START_BACKENDS, uses: [],
+    main: scenePage(`const fog = { name: 'distanceFog', depth: true, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { let world = sceneWorldAt(c.uv, sceneDepthAt(c.uv)); return mix(hdr, vec3f(0.6, 0.7, 0.8), clamp(length(world) * 0.05, 0.0, 1.0)); }' };
+const content = { meshes: [quad], textures: [], materials: [{ name: 'paint' }], statics: [{ mesh: 0 }] };
+const options = { screen: fog };`),
+    imports: {
+      webgpu: [GPU_START, ['src/engine-scene.ts', ...HOOKS], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
+      webgl2: [GL_START, GL_SCENE, ['src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', ...HOOKS], ['src/render/gl/screen-depth-pass.ts']],
+    },
+  },
+  gi: {
+    user: 'a scene lit by an irradiance grid baked ahead of time and fetched as data (SceneOptions.irradianceGrid)',
+    backends: START_BACKENDS, uses: [],
+    main: scenePage(`const irradiance = new Float32Array(await (await fetch(new URL('irradiance.bin', document.baseURI))).arrayBuffer());
+const content = { meshes: [quad], textures: [], materials: [{ name: 'wall' }], statics: [{ mesh: 0 }] };
+const options = { irradianceGrid: { bounds: { min: [-2, -2, -2], max: [2, 2, 2] }, size: [2, 2, 2], irradiance } };`),
+    imports: {
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/irradiance-grid-webgpu.ts'], ['src/render/forward-direct-text.ts']],
+      webgl2: [GL_START, GL_SCENE, ['src/render/gl/irradiance-grid.ts']],
+    },
+  },
+  'gi-bake': {
+    user: 'a scene lit by an irradiance grid that zorzajs/gi bakes in the page from the scene it draws',
+    backends: START_BACKENDS, uses: [],
+    main: scenePage(`const gi = createDiffuseGi({
+  bounds: { min: [-2, -2, -2], max: [2, 2, 2] }, size: [2, 2, 2], maxRayDistance: 4,
+  meshes: [{ positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], albedo: [0.8, 0.8, 0.8] }],
+  lights: [{ kind: 'point', position: [0, 0, 1.5], intensity: 10 }],
+});
+const content = { meshes: [quad], textures: [], materials: [{ name: 'wall' }], statics: [{ mesh: 0 }] };
+const options = { irradianceGrid: gi.bake() };`, `import { buildMesh, createEngine } from 'zorzajs';\nimport { createDiffuseGi } from 'zorzajs/gi';`),
+    imports: {
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/irradiance-grid-webgpu.ts'], ['src/render/forward-direct-text.ts']],
+      webgl2: [GL_START, GL_SCENE, ['src/render/gl/irradiance-grid.ts']],
+    },
+  },
+  'sprite-2d': {
+    user: 'a 2D game that draws sprites from images it decodes itself',
+    backends: START_BACKENDS_2D, uses: [],
+    main: pageScript(`import { createEngine2D } from 'zorzajs/2d';`, `const canvas = document.querySelector('canvas');
+const engine = await createEngine2D(canvas);
+const image = await createImageBitmap(await (await fetch(new URL('sprite.png', document.baseURI))).blob());
+const reader = new OffscreenCanvas(image.width, image.height).getContext('2d');
+reader.drawImage(image, 0, 0);
+const texture = engine.createTexture({ width: image.width, height: image.height, data: reader.getImageData(0, 0, image.width, image.height).data });
+const scene = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
+scene.addSprite({ texture, x: 0, y: 0, width: image.width, height: image.height });
+await scene.ready;
+engine.render(scene, engine.createCamera());`),
+    imports: { webgpu: [['src/gpu/gpu.ts'], ['src/2d/webgpu.ts']], webgl2: [['src/2d/webgl2.ts']] },
+  },
+};
+
+/** A kind's figures: minified bytes, brotli bytes with chunk hashes zeroed, and loading rounds, the entry's the first. */
+export interface FirstFrameSize { minified: number; brotli: number; rounds: number }
+/** A measured kind: the figures the ceiling holds, brotli as served, and the files. */
+export interface MeasuredFirstFrame extends FirstFrameSize { served: number; files: string[] }
+/** The first-frame ceiling file: the toolchain, the unit of its brotli figures (FIRST_FRAME_BROTLI), each kind by backend. */
+export interface FirstFrameCeiling { vite: string; rolldown: string; brotli: string; kinds: Record<string, Record<string, FirstFrameSize>> }
+/** The modules of each chunk of a Vite build, by file name, as the plugin of firstFrameConfig writes them. */
+export type ChunkModules = Readonly<Record<string, readonly string[]>>;
+
+/**
+ * The Vite configuration of a build of first-frame pages: Vite's defaults with each page an entry (`pages`, by name,
+ * HTML paths), and a plugin that writes the modules of every chunk next to the manifest (.vite/modules.json), since
+ * the manifest does not say which chunk a module that is not an entry went into. The plugin reads the bundle after it
+ * is written and changes nothing in it: the stock createEngine page builds to the same bytes with it.
+ */
+const firstFrameConfig = (pages: Readonly<Record<string, string>>): string => `import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+export default {
+  build: { rolldownOptions: { input: ${JSON.stringify(pages)} } },
+  plugins: [{
+    name: 'zorza-chunk-modules',
+    writeBundle(options, bundle) {
+      const modules = {};
+      for (const [file, chunk] of Object.entries(bundle)) if (chunk.type === 'chunk') modules[file] = chunk.moduleIds;
+      mkdirSync(join(options.dir, '.vite'), { recursive: true });
+      writeFileSync(join(options.dir, '.vite', 'modules.json'), JSON.stringify(modules));
+    },
+  }],
+};
+`;
+
+/** The module of the package that `source` (a path of the repository, `src/a/b.ts`) builds: `zorzajs/dist/src/a/b.js`. */
+const packageModule = (source: string): string => `zorzajs/${DIST}/${source.replace(/\.ts$/, '.js')}`;
+
+/**
+ * The files a kind loads up to its first frame on one backend, from a Vite build of its page: the page's entry
+ * (`entry`, its key in the manifest) with every chunk it imports statically, then the chunk of each module of
+ * `imports` with its static imports, round by round. Rounds counts the entry's and every round of `imports` that
+ * fetches a file not loaded before. Throws when the manifest has no such entry or a module of `imports` is in no
+ * chunk, so a moved module cannot pass as nothing.
+ */
+export function firstFrameFiles(manifest: ViteManifest, modules: ChunkModules, entry: string, imports: readonly (readonly string[])[]): { files: string[]; rounds: number } {
+  if (manifest[entry]?.isEntry !== true) throw new Error(`the Vite manifest has no entry ${entry}`);
+  const entries = [entry];
+  const keyOf = new Map(Object.entries(manifest).map(([key, chunk]) => [chunk.file, key]));
+  const chunkOf = (source: string): string => {
+    const id = `/node_modules/${packageModule(source)}`;
+    const file = Object.keys(modules).find(f => modules[f]!.some(m => m.replaceAll('\\', '/').endsWith(id)));
+    const key = file === undefined ? undefined : keyOf.get(file);
+    if (key === undefined) throw new Error(`the Vite build has no chunk with ${packageModule(source)}`);
+    return key;
+  };
+  const loaded = new Set<string>();
+  const load = (keys: readonly string[]): boolean => {
+    const before = loaded.size;
+    const todo = [...keys];
+    for (let key = todo.pop(); key !== undefined; key = todo.pop()) {
+      if (loaded.has(key)) continue;
+      const chunk = manifest[key];
+      if (chunk === undefined) throw new Error(`the Vite manifest imports ${key} but does not list it`);
+      loaded.add(key);
+      todo.push(...chunk.imports ?? []);
+    }
+    return loaded.size > before;
+  };
+  let rounds = load(entries) ? 1 : 0;
+  for (const round of imports) if (load(round.map(chunkOf))) rounds++;
+  return { files: [...new Set([...loaded].map(key => manifest[key]!.file))].sort(), rounds };
+}
+
+/** The content hash Vite puts in a script's name: `name-hash.js`, eight characters of the URL-safe base64 alphabet. */
+const FIRST_FRAME_HASH = /^(.*-)[A-Za-z0-9_-]{8}(\.js)$/;
+
+/**
+ * Rewrites a file so that every script name of the build has its content hash zeroed, in place, keeping its length:
+ * the brotli figure then depends on the file's own bytes and on which chunks it names, not on the hashes of chunks it
+ * names. Throws when a script of the build has no hash in its name. The same as the start's hashlessChunks on the
+ * integration line, which replaces it there.
+ */
+export function zeroChunkHashes(manifest: ViteManifest): (code: Buffer) => Buffer {
+  const plain = new Map<string, string>();
+  for (const { file } of Object.values(manifest)) {
+    if (!file.endsWith('.js')) continue;
+    const name = file.slice(file.lastIndexOf('/') + 1);
+    if (!FIRST_FRAME_HASH.test(name)) throw new Error(`the Vite build names the script ${file} without a content hash`);
+    plain.set(name, name.replace(FIRST_FRAME_HASH, '$100000000$2'));
+  }
+  // Longest first: a name that ends another must not be taken out of it.
+  const names = [...plain.keys()].sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
+  if (names.length === 0) return code => code;
+  const any = new RegExp(names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  // latin1 keeps every byte as one character, and the names are ASCII.
+  return code => Buffer.from(code.toString('latin1').replace(any, name => plain.get(name)!), 'latin1');
+}
+
+/**
+ * Minified bytes and brotli bytes at quality 11, each file compressed on its own: with the chunk hashes zeroed
+ * (`brotli`, what the ceiling holds) and as a server sends the file (`served`). The start's startSize on the
+ * integration line, which replaces it there.
+ */
+export function chunkSize(dir: string, files: readonly string[], hashless: (code: Buffer) => Buffer): { minified: number; brotli: number; served: number } {
+  const compressed = (code: Buffer): number => brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+  let minified = 0, brotli = 0, served = 0;
+  for (const file of files) {
+    const code = readFileSync(join(dir, file));
+    minified += code.length;
+    served += compressed(code);
+    brotli += compressed(hashless(code));
+  }
+  return { minified, brotli, served };
+}
+
+const firstFrameBytes = (n: number): string => `${n.toLocaleString('en-US')} B`;
+
+/** A name of a feature (FIRST_FRAME_FEATURES) that a file holds, with the file's bytes. */
+export interface FeatureName { file: string; bytes: number; name: string; feature: FirstFrameFeature }
+
+/** Every name of every feature in FIRST_FRAME_FEATURES that the files hold. */
+export function featureNames(dir: string, files: readonly string[]): FeatureName[] {
+  const found: FeatureName[] = [];
+  for (const file of files) {
+    const code = readFileSync(join(dir, file), 'latin1');
+    for (const [feature, { names }] of Object.entries(FIRST_FRAME_FEATURES)) {
+      for (const name of names) if (code.includes(name)) found.push({ file, bytes: code.length, name, feature: feature as FirstFrameFeature });
+    }
+  }
+  return found;
+}
+
+/** Each name of a feature a kind does not use that a file it fetches holds: the file, its bytes, the name and the feature. */
+export function featureProblems(kind: string, found: readonly FeatureName[], uses: readonly FirstFrameFeature[]): string[] {
+  return found.filter(f => !uses.includes(f.feature)).map(f =>
+    `${f.file} (${firstFrameBytes(f.bytes)}) holds '${f.name}', a name of ${FIRST_FRAME_FEATURES[f.feature].what}, which ${kind} does not use`);
+}
+
+/**
+ * The scan's control: on each backend, each feature some kind uses must have one of its names in what one of those
+ * kinds fetches. Names that no longer find their feature's code would let every other kind pass whatever it fetches.
+ * Returns where that fails, and else the kinds that hold each feature's names.
+ */
+export function featureControl(scanned: readonly { kind: string; backend: string; uses: readonly FirstFrameFeature[]; found: readonly FeatureName[] }[]): { ok: boolean; detail: string } {
+  const problems: string[] = [], seen: string[] = [];
+  for (const [feature, { what, names }] of Object.entries(FIRST_FRAME_FEATURES) as [FirstFrameFeature, (typeof FIRST_FRAME_FEATURES)[FirstFrameFeature]][]) {
+    for (const backend of [...new Set(scanned.map(s => s.backend))]) {
+      const users = scanned.filter(s => s.backend === backend && s.uses.includes(feature));
+      if (users.length === 0) continue;
+      const holders = users.filter(s => s.found.some(f => f.feature === feature)).map(s => s.kind);
+      if (holders.length > 0) seen.push(`${feature} on ${backend} in ${holders.join(', ')}`);
+      else problems.push(`on ${backend}, none of ${users.map(s => s.kind).join(', ')} fetches a name of ${what} (${names.map(n => `'${n}'`).join(', ')}): the names no longer find that code, so the scan proves nothing`);
+    }
+  }
+  return problems.length > 0 ? { ok: false, detail: problems.join('; ') } : { ok: true, detail: `names found: ${seen.join('; ')}` };
+}
+
+/**
+ * Whether one kind's first frame on one backend fits its ceiling: no figure may exceed it, by a byte or a round, and
+ * what to do when it does not or when the ceiling could come down.
+ */
+export function compareFirstFrame(where: string, measured: FirstFrameSize & { served?: number }, ceiling: FirstFrameSize | undefined): { ok: boolean; detail: string } {
+  const served = measured.served === undefined ? '' : `, ${firstFrameBytes(measured.served)} brotli as served`;
+  const rounds = (n: number): string => `${n} round${n === 1 ? '' : 's'}`;
+  if (ceiling === undefined) {
+    return { ok: false, detail: `${firstFrameBytes(measured.minified)} minified, ${firstFrameBytes(measured.brotli)} brotli${served}, ${rounds(measured.rounds)}; ${FIRST_FRAME_CEILING_FILE} has no ceiling for ${where}: add it with --write-first-frame-ceiling` };
+  }
+  const sizes = `${firstFrameBytes(measured.minified)} minified (ceiling ${firstFrameBytes(ceiling.minified)}), ${firstFrameBytes(measured.brotli)} brotli (ceiling ${firstFrameBytes(ceiling.brotli)})${served}, ${rounds(measured.rounds)} (ceiling ${ceiling.rounds})`;
+  const over = [
+    measured.minified > ceiling.minified ? `${firstFrameBytes(measured.minified - ceiling.minified)} minified` : null,
+    measured.brotli > ceiling.brotli ? `${firstFrameBytes(measured.brotli - ceiling.brotli)} brotli` : null,
+    measured.rounds > ceiling.rounds ? rounds(measured.rounds - ceiling.rounds) : null,
+  ].filter(s => s !== null);
+  if (over.length > 0) return { ok: false, detail: `${sizes}: the first frame grew by ${over.join(' and ')}; trim it, the ceiling only moves down` };
+  const lower = measured.minified < ceiling.minified || measured.brotli < ceiling.brotli || measured.rounds < ceiling.rounds;
+  return { ok: true, detail: lower ? `${sizes}; lower the ceiling with node tools/check-package.ts --write-first-frame-ceiling` : sizes };
+}
+
+/**
+ * The ceiling --write-first-frame-ceiling writes: each figure lowered to what was measured, never raised unless the
+ * toolchain or the brotli unit changed; a kind or backend the previous ceiling lacks takes the measurement, and one no
+ * longer measured leaves the file.
+ */
+export function lowerFirstFrameCeiling(previous: FirstFrameCeiling | null, measured: FirstFrameCeiling): FirstFrameCeiling {
+  if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown || previous.brotli !== measured.brotli) return measured;
+  const kinds: Record<string, Record<string, FirstFrameSize>> = {};
+  for (const [kind, backends] of Object.entries(measured.kinds)) {
+    kinds[kind] = {};
+    for (const [backend, size] of Object.entries(backends)) {
+      const old = previous.kinds?.[kind]?.[backend];
+      kinds[kind][backend] = old === undefined ? size
+        : { minified: Math.min(old.minified, size.minified), brotli: Math.min(old.brotli, size.brotli), rounds: Math.min(old.rounds, size.rounds) };
+    }
+  }
+  return { ...measured, kinds };
+}
+
+/** A package from npm is not measured: the kinds list the dynamic imports of this tree's engine, not of that version's. */
+const FIRST_FRAME_FROM_NPM: Outcome = {
+  name: 'first frame', ok: true, detail: `not measured for a package from npm: FIRST_FRAME_KINDS lists the dynamic imports of this tree's engine`,
+};
+
+function readFirstFrameCeiling(): FirstFrameCeiling | null {
+  const path = join(ENGINE_ROOT, FIRST_FRAME_CEILING_FILE);
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as FirstFrameCeiling : null;
+}
+
+/**
+ * The kinds that share a Vite build: those whose pages import the same names have the same chunks but for the page's
+ * own entry, so each build holds the pages of one group as its entries. Kinds that import other names build apart,
+ * so adding a kind never moves another's figures. Groups are named after their first kind.
+ */
+export function firstFrameGroups(kinds: Readonly<Record<string, Pick<FirstFrameKind, 'main'>>>): Record<string, string[]> {
+  const byImports = new Map<string, string[]>();
+  for (const [kind, { main }] of Object.entries(kinds)) {
+    const imports = main.split('\n').filter(line => line.startsWith('import ')).join('\n');
+    byImports.set(imports, [...byImports.get(imports) ?? [], kind]);
+  }
+  return Object.fromEntries([...byImports.values()].map(group => [group[0]!, group]));
+}
+
+/** What tools/first-frame-build.ts reports of each build, in order. */
+interface FirstFrameBuild { outDir: string; status: number | null; output: string; ms: number }
+
+/**
+ * Builds the pages of every kind in FIRST_FRAME_KINDS with the Vite project checkVite installed, one build per group
+ * (firstFrameGroups), the builds at the same time (tools/first-frame-build.ts); measures what each backend loads up
+ * to each kind's first frame, fails a kind that fetches a name of a feature it does not use, and holds the figures
+ * under the ceiling, after writing it when asked. Without a ceiling file it reports the figures and passes.
+ */
+function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): Outcome[] {
+  const name = `Vite ${version}, first frame`, project = join(temp, 'vite');
+  const vite = join(project, 'node_modules', 'vite', 'bin', 'vite.js');
+  if (!existsSync(vite)) return [{ name, ok: false, detail: `no Vite project at ${project}: the Vite checks did not install it` }];
+  let rolldown: string;
+  try {
+    rolldown = (JSON.parse(readFileSync(join(project, 'node_modules', 'rolldown', 'package.json'), 'utf8')) as { version: string }).version;
+  } catch (error) {
+    return [{ name, ok: false, detail: (error as Error).message }];
+  }
+  if (ratchet !== 'report' && rolldown !== ROLLDOWN_VERSION) {
+    return [{ name, ok: false, detail: `Vite ${version} built with rolldown ${rolldown}, not the pinned ${ROLLDOWN_VERSION}` }];
+  }
+  const started = performance.now();
+  const outcomes: Outcome[] = [];
+  const measured: Record<string, Record<string, MeasuredFirstFrame>> = {};
+  const scans: Record<string, Record<string, string[]>> = {};
+  const scanned: { kind: string; backend: string; uses: readonly FirstFrameFeature[]; found: FeatureName[] }[] = [];
+  const groups = Object.entries(firstFrameGroups(FIRST_FRAME_KINDS));
+  const builds = groups.map(([group, kinds]) => {
+    const root = join(project, 'first-frame', group), outDir = join(project, 'out', 'first-frame', group), config = join(root, 'first-frame.config.js');
+    mkdirSync(root, { recursive: true });
+    for (const kind of kinds) {
+      writeFileSync(join(root, `${kind}.html`), page(`${kind}.js`));
+      writeFileSync(join(root, `${kind}.js`), FIRST_FRAME_KINDS[kind]!.main);
+    }
+    writeFileSync(config, firstFrameConfig(Object.fromEntries(kinds.map(kind => [kind, join(root, `${kind}.html`)]))));
+    return { root, config, outDir };
+  });
+  const list = join(project, 'first-frame', 'builds.json');
+  writeFileSync(list, JSON.stringify({ vite, cwd: project, builds }));
+  const r = run(process.execPath, [join(ENGINE_ROOT, 'tools', 'first-frame-build.ts'), list], project, VITE_ENV);
+  let done: FirstFrameBuild[];
+  try {
+    if (r.status !== 0) throw new Error(r.stderr || r.stdout || r.error?.message);
+    done = JSON.parse(r.stdout) as FirstFrameBuild[];
+  } catch (error) {
+    return [{ name, ok: false, detail: `the first-frame builds did not run: ${(error as Error).message}` }];
+  }
+  for (const [index, [group, kinds]] of groups.entries()) {
+    const { outDir, status, output } = done[index]!;
+    if (status !== 0) { outcomes.push({ name: `${name} of ${kinds.join(', ')}`, ok: false, detail: `vite build failed:\n${output}` }); continue; }
+    let manifest: ViteManifest, modules: ChunkModules;
+    try {
+      manifest = JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest;
+      modules = JSON.parse(readFileSync(join(outDir, '.vite', 'modules.json'), 'utf8')) as ChunkModules;
+    } catch (error) {
+      outcomes.push({ name: `${name} of ${kinds.join(', ')}`, ok: false, detail: `the build of ${group} wrote no manifest: ${(error as Error).message}` });
+      continue;
+    }
+    // The kinds of a build fetch mostly the same chunks: each file is measured once (chunkSize) and its figures summed.
+    let sizeOf: (file: string) => { minified: number; brotli: number; served: number };
+    try {
+      const hashless = zeroChunkHashes(manifest), sizes = new Map<string, { minified: number; brotli: number; served: number }>();
+      sizeOf = (file) => sizes.get(file) ?? sizes.set(file, chunkSize(outDir, [file], hashless)).get(file)!;
+    } catch (error) {
+      outcomes.push({ name: `${name} of ${kinds.join(', ')}`, ok: false, detail: (error as Error).message });
+      continue;
+    }
+    for (const kind of kinds) {
+      const { backends, imports, uses } = FIRST_FRAME_KINDS[kind]!;
+      try {
+        measured[kind] = {};
+        scans[kind] = {};
+        for (const [backend, start] of Object.entries(backends)) {
+          const listed = imports[backend] ?? [];
+          // The start is part of the first frame: its backend's module is one of the imports.
+          if (!listed.flat().map(packageModule).includes(start)) throw new Error(`the imports of ${backend} do not list ${start}, where its start begins`);
+          const { files, rounds } = firstFrameFiles(manifest, modules, `${kind}.html`, listed);
+          const size = { minified: 0, brotli: 0, served: 0 };
+          for (const file of files) {
+            const one = sizeOf(file);
+            size.minified += one.minified; size.brotli += one.brotli; size.served += one.served;
+          }
+          measured[kind][backend] = { ...size, rounds, files };
+          const found = featureNames(outDir, files);
+          scans[kind][backend] = featureProblems(kind, found, uses);
+          scanned.push({ kind, backend, uses, found });
+        }
+      } catch (error) {
+        delete measured[kind];
+        outcomes.push({ name: `${name} of ${kind}`, ok: false, detail: (error as Error).message });
+      }
+    }
+  }
+  const previous = readFirstFrameCeiling();
+  if (ratchet === 'write') {
+    // A kind that was not measured would lose its ceiling: lowerFirstFrameCeiling keeps only what it is given.
+    if (Object.keys(measured).length !== Object.keys(FIRST_FRAME_KINDS).length) {
+      return [...outcomes, { name, ok: false, detail: `--write-first-frame-ceiling needs every kind measured; ${FIRST_FRAME_CEILING_FILE} is unchanged` }];
+    }
+    const held = Object.fromEntries(Object.entries(measured).map(([kind, backends]) => [kind,
+      Object.fromEntries(Object.entries(backends).map(([backend, { minified, brotli, rounds }]) => [backend, { minified, brotli, rounds }]))]));
+    const next = lowerFirstFrameCeiling(previous, { vite: version, rolldown, brotli: FIRST_FRAME_BROTLI, kinds: held });
+    writeFileSync(join(ENGINE_ROOT, FIRST_FRAME_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
+    console.log(`check-package: wrote ${FIRST_FRAME_CEILING_FILE}`);
+  }
+  const ceiling = ratchet === 'write' ? readFirstFrameCeiling() : previous;
+  for (const [kind, backends] of Object.entries(measured)) {
+    for (const [backend, size] of Object.entries(backends)) {
+      const what = `${name} of ${kind}, ${backend}`, problems = scans[kind]![backend]!;
+      const figures = `${firstFrameBytes(size.minified)} minified, ${firstFrameBytes(size.brotli)} brotli, ${firstFrameBytes(size.served)} brotli as served, ${size.rounds} rounds, ${size.files.length} files`;
+      let held: { ok: boolean; detail: string };
+      if (ratchet === 'report') held = { ok: true, detail: `${figures} (not compared with ${FIRST_FRAME_CEILING_FILE})` };
+      else if (ceiling === null) held = { ok: true, detail: `${figures} (no ceiling yet)` };
+      else if (ceiling.vite !== version || ceiling.rolldown !== rolldown) {
+        held = { ok: false, detail: `${figures}; ${FIRST_FRAME_CEILING_FILE} was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}: measure it with --write-first-frame-ceiling` };
+      } else if (ceiling.brotli !== FIRST_FRAME_BROTLI) {
+        held = { ok: false, detail: `${figures}; ${FIRST_FRAME_CEILING_FILE} holds brotli as "${ceiling.brotli}", not with ${FIRST_FRAME_BROTLI}: measure it with --write-first-frame-ceiling` };
+      } else held = compareFirstFrame(`${kind}.${backend}`, size, ceiling.kinds?.[kind]?.[backend]);
+      outcomes.push({ name: what, ok: held.ok && problems.length === 0, detail: [held.detail, ...problems].join('; ') });
+    }
+  }
+  outcomes.push({ name: `${name}, scan control`, ...featureControl(scanned) });
+  const none = ratchet === 'compare' && ceiling === null
+    ? `; ${FIRST_FRAME_CEILING_FILE} does not exist yet, so no kind is held to a ceiling: write it with node tools/check-package.ts --write-first-frame-ceiling` : '';
+  const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+  const longest = Math.max(...done.map(b => b.ms));
+  outcomes.push({
+    name, ok: true,
+    detail: `${Object.keys(measured).length} of ${Object.keys(FIRST_FRAME_KINDS).length} kinds measured in ${seconds(performance.now() - started)}, from ${done.length} Vite builds run together (the longest ${seconds(longest)})${none}`,
+  });
+  return outcomes;
+}
+
 function main(): number {
   const { values } = parseArgs({
     options: {
@@ -1173,6 +1725,7 @@ function main(): number {
       keep: { type: 'boolean', default: false },
       out: { type: 'string' },
       'write-ceiling': { type: 'boolean', default: false },
+      'write-first-frame-ceiling': { type: 'boolean', default: false },
     },
   });
   const registryVersion = values['from-npm'];
@@ -1183,6 +1736,10 @@ function main(): number {
   const compared = registryVersion === undefined && values.vite === VITE_VERSION;
   if (values['write-ceiling'] && !compared) {
     console.error(`check-package: --write-ceiling measures the local package with Vite ${VITE_VERSION}, so it cannot be combined with --from-npm or --vite`);
+    return 1;
+  }
+  if (values['write-first-frame-ceiling'] && !compared) {
+    console.error(`check-package: --write-first-frame-ceiling measures the local package with Vite ${VITE_VERSION}, so it cannot be combined with --from-npm or --vite`);
     return 1;
   }
   const ratchet: StartRatchet = !compared ? 'report' : values['write-ceiling'] ? 'write' : 'compare';
@@ -1214,6 +1771,8 @@ function main(): number {
     for (const o of checkCli(consumer, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
     for (const o of checkVite(tarball, temp, values.vite, ratchet)) report(o);
+    const firstFrame: StartRatchet = !compared ? 'report' : values['write-first-frame-ceiling'] ? 'write' : 'compare';
+    for (const o of registryVersion === undefined ? checkFirstFrame(temp, values.vite, firstFrame) : [FIRST_FRAME_FROM_NPM]) report(o);
   } catch (error) {
     report({ name: 'run', ok: false, detail: (error as Error).message });
   } finally {
