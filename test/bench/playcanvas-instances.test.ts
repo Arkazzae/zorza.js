@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  INSTANCE_COLOR_ATTRIBUTE, instanceBlocks, instanceColorChunks, meshRanges, playCanvasInstances, useInstanceColor,
+  INSTANCE_COLOR_ATTRIBUTE, instanceBlocks, instanceColorChunks, instanceFormatDescription, meshRanges, playCanvasInstances, useInstanceColor,
   writeInstanceColors, writeInstanceMatrices,
 } from '../../bench/adapters/playcanvas-instances.ts';
 import { trsToMat4, trsToMat4Columns } from '../../bench/shared/math.ts';
@@ -36,6 +36,16 @@ test('column writer uses the shared TRS arithmetic', () => {
   trsToMat4(trs, 0, mat, 0);
   trsToMat4Columns(trs, 0, columns, 2, 9);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) assert.equal(columns[2 + c * 9 + r], mat[c * 4 + r], `column ${c} row ${r}`);
+});
+
+test('the public instancing format maps the four matrix columns before the color stream', () => {
+  const format = instanceFormatDescription({
+    SEMANTIC_ATTR10: 'ATTR10', SEMANTIC_ATTR11: 'ATTR11', SEMANTIC_ATTR12: 'ATTR12',
+    SEMANTIC_ATTR14: 'ATTR14', SEMANTIC_ATTR15: 'ATTR15', TYPE_FLOAT32: 6,
+  });
+  assert.deepEqual(format, ['ATTR11', 'ATTR12', 'ATTR14', 'ATTR15', 'ATTR10'].map(semantic => ({
+    semantic, components: 4, type: 6,
+  })));
 });
 
 test('instance blocks hold the grouped path matrices and colours, matrices first', () => {
