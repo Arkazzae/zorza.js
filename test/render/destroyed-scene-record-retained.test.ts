@@ -38,7 +38,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         }
         if (fakeGl) fakeGl.calls.length = 0;
         await settle();
-        assert.equal(record.deref(), undefined, 'the destroyed scene record is still reachable');
+        assert.equal(record.deref() === undefined, true, 'the destroyed scene record is still reachable');
         if (views) assert.equal(views.released, true);
       } finally {
         engine.destroy();
