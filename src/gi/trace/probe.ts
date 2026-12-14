@@ -117,7 +117,8 @@ export class ProbeRayQuery {
    * mesh (zero plane distance, inside it), that mesh's primary rays start from the rounded position, so the face
    * passes through their origin: a ray into its front hits it at distance 0 and a ray out through its back passes it.
    * Today's tracer keeps other meshes in double; the records keep them in f32, so the same rule covers a double mesh
-   * whose records differ from its triangles. A double mesh that f32 represents exactly needs no rounding.
+   * whose records differ from its triangles, and its hit at 0 is reported as today's plain hit at the probe. A double
+   * mesh that f32 represents exactly needs no rounding.
    */
   preparePrimary(meshes: readonly DiffuseMesh[], ray: Float64Array): void {
     const scene = this.#probe.scene, query = this.#query, origins = query.origins;
@@ -184,7 +185,9 @@ export class ProbeRayQuery {
     this.triangle = hit[2];
     this.front = hit[3] === 1;
     this.distance = query.hit[0];
-    if (!any && this.#prepared && this.#fromRounded[this.mesh] === 1 && this.distance === 0 && this.front) {
+    // A float32 mesh shades a hit at its rounded origin on the face, as today. A double mesh's probe lies on the
+    // authored face, so its hit at 0 shades at the probe, also as today: only the records needed the rounding.
+    if (!any && this.#prepared && this.#fromRounded[this.mesh] === 1 && this.distance === 0 && this.front && meshes[this.mesh].float32Positions) {
       this.rounded = true;
       this.#setOriginOffset(meshes[this.mesh], this.mesh);
     }

@@ -4,10 +4,10 @@
 // with distances equal at zero and within 1e-4 relative elsewhere; a shadow ray must agree on hit or miss; a replay
 // of a current hit must give the same distance within 1e-4 relative.
 //
-// Two differences follow from the records holding every mesh in f32 and are counted, not failed: a probe on a face of
-// a double mesh that f32 moves starts from the face's record (`moved`, as today for float32 meshes), and a ray from a
-// probe on the edge where two such faces meet may see a face at 0 that the other tracer passes (`edges`). On fixtures
-// whose double meshes f32 represents exactly, both counts are zero and the probe data are equal bit for bit.
+// One difference follows from the records holding every mesh in f32 and is counted, not failed: a ray from a probe
+// on the edge where two faces of double meshes meet, when f32 moves those faces, may see a face at 0 that the other
+// tracer passes (`edges`). On fixtures whose double meshes f32 represents exactly the count is zero and the probe
+// data are equal bit for bit.
 // frame-allocations.test.ts is left out: the mirror allocates.
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -16,16 +16,14 @@ import { DiffuseRayQuery, type DiffuseMesh } from '../../src/gi/geometry.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
 
 interface Tally {
-  closest: number; shadow: number; replay: number; stale: number; triangle: number; moved: number; edges: string[]; disagreements: string[];
+  closest: number; shadow: number; replay: number; stale: number; triangle: number; edges: string[]; disagreements: string[];
 }
 
 const tallies = new Map<string, Tally>();
-/** Largest shading-point shift of a `moved` hit, relative to the probe's largest coordinate (or 1). */
-let shift = 0;
 let current = 'outside a test';
 const tally = (): Tally => {
   let entry = tallies.get(current);
-  if (entry === undefined) tallies.set(current, entry = { closest: 0, shadow: 0, replay: 0, stale: 0, triangle: 0, moved: 0, edges: [], disagreements: [] });
+  if (entry === undefined) tallies.set(current, entry = { closest: 0, shadow: 0, replay: 0, stale: 0, triangle: 0, edges: [], disagreements: [] });
   return entry;
 };
 
@@ -75,11 +73,7 @@ proto.trace = function (this: DiffuseRayQuery, meshes: readonly DiffuseMesh[], r
     return hit;
   }
   counts.closest++;
-  // The core keeps every mesh in f32 and moves a probe that lies on a face of a double mesh onto the face's f32
-  // record, as today's tracer does for float32 meshes only: today reports a plain hit at 0 there, the core a rounded
-  // one, whose shading point moves by the f32 rounding of the probe's position. Measured below as `moved`.
-  const moved = hit && found && !this.rounded && mirror.rounded && !meshes[this.mesh].float32Positions && this.distance === 0;
-  const same = found === hit && (!hit || (mirror.mesh === this.mesh && mirror.front === this.front && (mirror.rounded === this.rounded || moved)
+  const same = found === hit && (!hit || (mirror.mesh === this.mesh && mirror.front === this.front && mirror.rounded === this.rounded
     && (this.distance === 0 || mirror.distance === 0 ? this.distance === mirror.distance : close(this.distance, mirror.distance))
     && (!this.rounded || [0, 1, 2].every(k => close(this.originOffset[k], mirror.originOffset[k])))));
   if (!same) {
@@ -90,14 +84,7 @@ proto.trace = function (this: DiffuseRayQuery, meshes: readonly DiffuseMesh[], r
     const inexact = (h: boolean, q: { mesh: number }): boolean => !h || (!meshes[q.mesh].float32Positions && sceneFor(meshes).exact[q.mesh] === 0);
     const edge = atZero(hit, this) && atZero(found, mirror) && inexact(hit, this) && inexact(found, mirror) && (hit || found);
     (edge ? counts.edges : counts.disagreements).push(`closest ray [${[...before]}]: today ${describe(this, hit)}, core ${describe(mirror, found)}`);
-  } else {
-    if (hit && mirror.triangle !== this.triangle) counts.triangle++;
-    if (moved) {
-      counts.moved++;
-      const o = mirror.originOffset, scale = Math.max(Math.abs(before[0]), Math.abs(before[1]), Math.abs(before[2]), 1);
-      shift = Math.max(shift, Math.hypot(o[0], o[1], o[2]) / scale);
-    }
-  }
+  } else if (hit && mirror.triangle !== this.triangle) counts.triangle++;
   return hit;
 };
 proto.replay = function (this: DiffuseRayQuery, meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, triangle: number, front: boolean, rounded: boolean): void {
@@ -126,18 +113,17 @@ for (const name of files) await import(`./${name}`);
 
 test('the tracing core agrees with today\'s tracer on every solver ray of the GI tests', () => {
   current = 'summary';
-  let closest = 0, shadow = 0, replay = 0, stale = 0, triangle = 0, moved = 0;
+  let closest = 0, shadow = 0, replay = 0, stale = 0, triangle = 0;
   const disagreements: string[] = [], edges = new Set<string>();
   for (const [name, counts] of tallies) {
     if (name === 'summary') continue;
-    closest += counts.closest; shadow += counts.shadow; replay += counts.replay; stale += counts.stale; triangle += counts.triangle; moved += counts.moved;
+    closest += counts.closest; shadow += counts.shadow; replay += counts.replay; stale += counts.stale; triangle += counts.triangle;
     for (const line of counts.disagreements) disagreements.push(`${name}: ${line}`);
     for (const line of counts.edges) edges.add(`${name}: ${line}`);
   }
   console.log(`${files.length} files, ${tallies.size - 1} tests: ${closest} closest rays, ${shadow} shadow rays, ${replay} replays of a current hit (${stale} of a stale one skipped); `
-    + `${triangle} closest hits on another triangle of the same mesh at the same distance; ${moved} hits at 0 on a double mesh `
-    + `moved onto its f32 face by at most ${shift} of the probe's coordinates; ${edges.size} distinct rays along an edge of a double `
-    + `mesh that f32 moves; ${disagreements.length} other disagreements`);
+    + `${triangle} closest hits on another triangle of the same mesh at the same distance; ${edges.size} distinct rays along an edge `
+    + `of a double mesh that f32 moves; ${disagreements.length} other disagreements`);
   for (const line of edges) console.log(`EDGE ${line}`);
   for (const line of disagreements) console.log(`DISAGREE ${line}`);
   assert.ok(closest > 10_000 && shadow > 1000 && replay > 100, 'the mirror saw the solver rays');
