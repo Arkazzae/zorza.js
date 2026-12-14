@@ -69,12 +69,12 @@ The [horizon probe](../../examples/flight-check/horizon.ts) looks along a stripe
 
 ### The rail gate
 
-The portal probe checks a gate for each scale below full size, on each backend, at width 1920. Rail contrast must exceed the figure before the Catmull-Rom upsample by 1. Variance must not exceed that figure, plus 2 at 50%. A sharper resolve therefore cannot pass by aliasing. WebGPU's figures are the bilinear upsample's with the rg11b10ufloat fix described below, which changed them. At 75% the variance half is not checked yet, because the upsample alone raises it on both backends (3.20 against 3.04 on WebGPU, 4.28 against 3.32 on WebGL 2). Stage D measured 1.9 there on both with the portal lookup without jitter added, so that half is switched on with it. Clamping to the range of the 3 × 3 neighbourhood instead of the four texels around the point moved no figure by more than 0.05 (WebGL 2 at 75%: 58.39 / 4.30), so the resolve keeps the four texels it already loads. The figures below come from one build on Chrome 158.0.8127.108, Apple Metal 3, on 14 December 2026, before Catmull-Rom and with it. Each entry is contrast / variance. Point-sampling the current frame instead of filtering it raised WebGPU's contrast at 50% to 49.53, but variance rose to 30.56, so the gate failed. On WebGL 2 point-sampling gave 39.73 / 3.31, which the gate passes, but the bright-edge probe's horizontal edge then swung by 20 levels, and that check failed on both backends.
+The portal probe checks a gate for each scale below full size, on each backend, at width 1920. Rail contrast must exceed the figure before the Catmull-Rom upsample by 1. Variance must not exceed that figure, plus 2 at 50%. A sharper resolve therefore cannot pass by aliasing. WebGPU's figures are the bilinear upsample's with the rg11b10ufloat fix described below, which changed them, measured with its first allowance of 2⁻⁶ before the rebase on 1417913b; the figures with 2⁻⁷ on that base are in its section. At 75% the variance half is not checked yet, because the upsample alone raises it on both backends (3.20 against 3.04 on WebGPU, 4.28 against 3.32 on WebGL 2). Stage D measured 1.9 there on both with the portal lookup without jitter added, so that half is switched on with it. Clamping to the range of the 3 × 3 neighbourhood instead of the four texels around the point moved no figure by more than 0.05 (WebGL 2 at 75%: 58.39 / 4.30), so the resolve keeps the four texels it already loads. The figures below come from one build on Chrome 158.0.8127.108, Apple Metal 3, on 14 December 2026, before Catmull-Rom and with it. Each entry is contrast / variance. Point-sampling the current frame instead of filtering it raised WebGPU's contrast at 50% to 49.53, but variance rose to 30.56, so the gate failed. On WebGL 2 point-sampling gave 39.73 / 3.31, which the gate passes, but the bright-edge probe's horizontal edge then swung by 20 levels, and that check failed on both backends.
 
 | Backend | 75% before | 75% Catmull-Rom | 50% before | 50% Catmull-Rom |
 | --- | --- | --- | --- | --- |
 | WebGPU | 55.81 / 4.54 | 58.03 / 4.45 | 36.67 / 13.76 | 41.16 / 13.93 |
-| WebGPU, with the rg11b10ufloat fix | 55.68 / 3.04 | 58.11 / 3.20 | 36.22 / 6.35 | 40.49 / 7.90 |
+| WebGPU, with the rg11b10ufloat fix at 2⁻⁶ | 55.68 / 3.04 | 58.11 / 3.20 | 36.22 / 6.35 | 40.49 / 7.90 |
 | WebGL 2 | 56.21 / 3.32 | 58.39 / 4.28 | 27.94 / 2.08 | 36.46 / 2.24 |
 
 At 50% WebGL 2's contrast sits below WebGPU's because of rasterization, not the resolve. Both backends give the same jitter on every frame. The gap already appears on the first frame after a cut, before any history exists. With 4× MSAA off, contrast is 22.61 against 22.95, though variance still differs (108.6 against 88.2).
@@ -89,9 +89,30 @@ The [bright-edge probe](../../examples/flight-check/ringing.ts) also has a horiz
 - Once history was blended, WebGPU's edge row took the current colour alone on the frames where that colour was grey, and WebGL 2 kept the history. Over the last four frames WebGPU's edge row swung by 115 levels and WebGL 2's by 6.
 - On such a frame both resolves read the same history luma and the same box luma, but WebGPU's clip factor was 0.001 against WebGL 2's 1.
 
-WebGPU keeps the scene colour in rg11b10ufloat, with 6 mantissa bits for red and green and 5 for blue. A grey it stores keeps red equal to green, but blue may differ by up to 3 · 2⁻⁸ of its luma, so a partly covered edge texel between grey and bright carries a little chroma. History blended from such texels keeps it. Over a neighbourhood of exact greys the YCoCg box has no chroma width, so the clip cut that history away. With the scene colour forced to rgba16float, WebGPU's edge matched WebGL 2's row for row, and its variance at 50% fell from 13.93 to 7.47.
+WebGPU keeps the scene colour in rg11b10ufloat, with 6 mantissa bits for red and green and 5 for blue. A grey it stores once keeps red equal to green, but blue may differ, giving a Co of up to 2⁻⁷ of its luma, so a partly covered edge texel between grey and bright carries a little chroma. History blended from such texels keeps it. Over a neighbourhood of exact greys the YCoCg box has no chroma width, so the clip cut that history away. With the scene colour forced to rgba16float, WebGPU's edge matched WebGL 2's row for row, and its variance at 50% fell from 13.93 to 7.47.
 
-The rg11b10ufloat resolve now handles this rounding before the box test. Rounding blue alone moves chroma along Co = 2 · Cg. The resolve takes back up to 2⁻⁶ of the history's luma along that line (`TAA_RG11B10_CHROMA`). A tint off that line, red against green, is clipped as before. WebGL 2 and an rgba16float scene colour run the unchanged resolve. The edge row now holds still within 7 levels on WebGPU, and the probe's check fails at 115 with the take-back off. taa-check and views-check give the same measured values and screenshots as before. On WebGPU, variance fell from 13.39 to 12.91 at 100%, from 4.45 to 3.20 at 75% and from 13.93 to 7.90 at 50%. Contrast stayed at 63.07 at 100%, rose from 58.03 to 58.11 at 75%, and fell from 41.16 to 40.49 at 50%. The take-back measures the history's chroma against the box before the box's 10⁻⁶ margin, so a grey it takes back lands inside the box and keeps its whole history.
+The rg11b10ufloat resolve now handles this rounding before the box test. Rounding blue alone moves chroma along Co = 2 · Cg. The resolve takes back up to 2⁻⁷ of the history's luma along that line (`TAA_RG11B10_CHROMA`). That is the most one store gives, whether the GPU rounds to nearest or toward zero; `taa-math.ts` derives it. A tint along the same line past it, blue against yellow, is clipped, as is a tint off the line, red against green. WebGL 2 and an rgba16float scene colour run the unchanged resolve.
+
+Some texels go past the bound and are clipped like any colour. These are an MSAA pixel whose samples differ (stored once per sample and again by the resolve: about 2⁻⁶ rounding to nearest, under 3 · 2⁻⁷ toward zero), Catmull-Rom's negative lobes, and the history's own rgba16float steps. The probe runs with 4× MSAA, and its edge row holds still within 7 levels on WebGPU and 6 on WebGL 2. With the take-back off, the check fails at 115 on WebGPU.
+
+Against integration's head (1417913b), the WebGPU rail figures with the Catmull-Rom upsample and this take-back are:
+
+| | Contrast before | Contrast after | Variance before | Variance after |
+| --- | --- | --- | --- | --- |
+| 100% | 63.07 | 63.07 | 13.39 | 13.00 |
+| 75% | 55.81 | 58.06 | 4.54 | 3.21 |
+| 50% | 36.67 | 40.41 | 13.76 | 6.86 |
+
+taa-check, gi-receiver and gi-response give the same measured values and screenshots. views-check and screen-hook-check record no measured values and give the same screenshots. On WebGPU the horizon probe's band changes by 9.61 levels a frame, against 9.96. confluence-check, which has a temporal view at 75%, gives the same measured values; its screenshot changes in 4,781 pixels on WebGPU (by up to 42 levels) and in 778 on WebGL 2 (by up to 4). water-check's temporal case changes on WebGPU alone:
+
+| Scale | Change before | Change after | Off before | Off after |
+| --- | --- | --- | --- | --- |
+| 1 | 0.0827 | 0.0851 | 0.350 | 0.358 |
+| 0.5 | 0.2028 | 0.2035 | 0.704 | 0.715 |
+
+Its limits are a change of 0.4 / scale² and an off of 3 / scale.
+
+The take-back measures the history's chroma against the box before the box's 10⁻⁶ margin, so a grey it takes back lands inside the box and keeps its whole history.
 
 The remaining gap at 50% comes from the mirrored sample pattern, so the 50% gate keeps each backend's own figures.
 
