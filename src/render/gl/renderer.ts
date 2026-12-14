@@ -28,7 +28,7 @@ import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
-  checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer,
+  checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, mipCount, release, releaseScope, type GlBuffer,
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
 import { ALL_VISIBILITY } from '../../scene-contract/views.ts';
@@ -46,7 +46,6 @@ import type { ParticleStats } from '../stats.ts';
 import { lazyViews, type FrameTime, type RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
-import { mipCount } from '../../gpu/texture-levels.ts';
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
 import {

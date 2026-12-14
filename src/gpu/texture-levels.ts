@@ -1,12 +1,6 @@
-// Texture level arithmetic that every start may load: the mip chain of a size, and the types of block-compressed
-// texels (a pack's texture variants). What a block format is, the bytes of its levels, the checks before upload and
-// the fit to a tier's size are block-formats.ts, which only the texture upload's dynamic imports reach; content types
-// and the starts use this module's types alone.
-
-/** Levels of a full mip chain from width × height down to 1 × 1. */
-export function mipCount(width: number, height: number): number {
-  return Math.floor(Math.log2(Math.max(width, height))) + 1;
-}
+// The types of block-compressed texels (a pack's texture variants, TextureDesc.compressed), which content types and the
+// starts use. What a block format is, the bytes of its levels, the checks before upload and the fit to a tier's size
+// are block-formats.ts, which only content with such a texture loads. A mip chain's length is resources.ts mipCount.
 
 /** An ASTC footprint, block width × height in texels (block-formats.ts ASTC_FOOTPRINTS). */
 export type AstcFootprint = '4x4' | '5x4' | '5x5' | '6x5' | '6x6' | '8x5' | '8x6' | '8x8' | '10x5' | '10x6' | '10x8' | '10x10' | '12x10' | '12x12';

@@ -248,6 +248,7 @@ export const LAZY: readonly LazyModule[] = [
   // texture (beside the texture upload), or with a pack whose TOC has variants (the reader's lazy table).
   { path: 'src/gpu/block-formats.ts', why: 'block-compressed texture formats, fetched for content or a pack that has them' },
   { path: 'src/asset/texture-variant-formats.ts', why: 'the block formats of texture variants, fetched for a pack whose TOC has them' },
+  { path: 'src/render/texture-blocks.ts', why: 'block-compressed texture checks, fetched for content that has such a texture' },
   { path: 'src/gpu/block-textures-webgpu.ts', why: 'block-compressed textures on WebGPU, fetched for content that has one' },
   { path: 'src/gpu/block-textures-gl.ts', why: 'block-compressed textures on WebGL 2, fetched for content that has one' },
   { path: 'src/render/texture-sources.ts', why: '3D texture sources and their checks, fetched with the first scene runtime' },

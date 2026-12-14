@@ -20,7 +20,10 @@
 
 import { EngineError } from '../core/assert.ts';
 
-export { mipCount } from './texture-levels.ts';
+/** Levels of a full mip chain from width × height down to 1 × 1: the bit length of the longer side, floor(log2) + 1. */
+export function mipCount(width: number, height: number): number {
+  return 32 - Math.clz32(Math.max(width, height));
+}
 
 /**
  * A WebGL 2 buffer or texture made through this ledger. WebGL objects have no destroy() of their own, so the

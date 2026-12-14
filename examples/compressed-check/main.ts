@@ -3,7 +3,7 @@
 // WebGPU without the other families' features (GpuOptions.disableFeatures), WebGL 2 without their extensions, and the
 // page fails at once, saying so, when the device does not sample the family. The family's pack is loaded by the pack
 // reader as the device samples it (packLevel with the device's compression) and uploaded by the engine:
-// texture-upload.ts on WebGPU; decodeTextures and createGlCompressedTexture (block-textures-gl.ts) on WebGL 2, as
+// texture-upload.ts on WebGPU; decodeTextures and createGlCompressedTexture (texture-blocks.ts) on WebGL 2, as
 // gl/texture-upload.ts does. Every level is then read back texel by texel and compared with
 // bench/gen/compressed-check.ts's expectations:
 //   - bc: the example pack's masked leaf sheet (BC7 sRGB) and normal map (BC5), each level against the reference
@@ -31,7 +31,7 @@ import { acquireGl, createGl, type Gl } from '../../src/gpu/gl.ts';
 import { createGpu } from '../../src/gpu/gpu.ts';
 import { createMipGenerator, type MipGenerator } from '../../src/gpu/mipmaps.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
-import { createGlCompressedTexture, glBlockSupport } from '../../src/gpu/block-textures-gl.ts';
+import { createGlCompressedTexture, glBlockKit } from '../../src/render/texture-blocks.ts';
 import { createGlTexture, createMemory, mipCount, releaseScope, type GpuMemory } from '../../src/gpu/resources.ts';
 import { resolveTexture, type ResolvedTexture } from '../../src/render/content-defaults.ts';
 import { decodeTextures } from '../../src/render/texture-decode.ts';
@@ -237,7 +237,7 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
     },
     async upload(descs, maxSize) {
       const mem = createMemory();
-      const { sources, formats, samples } = await decodeTextures(descs, maxSize, caps.maxTextureSize, glBlockSupport(caps));
+      const { sources, formats, samples } = await decodeTextures(descs, maxSize, caps.maxTextureSize, glBlockKit(caps));
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);

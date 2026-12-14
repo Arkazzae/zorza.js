@@ -1,17 +1,11 @@
 // Decode texture sources only when a scene or edit adds textures.
 
 import { fail } from '../core/assert.ts';
-import { BLOCK_FORMAT_INFO, fitCompressedLevels, type BlockSupport, type BlockUse } from '../gpu/block-formats.ts';
 import type { CompressedLevels } from '../gpu/texture-levels.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import type { TextureDesc, TexturePixels } from '../scene-contract/content-types.ts';
+import type { BlockKit } from './texture-blocks.ts';
 import { fitSize, textureSourceKind } from './texture-sources.ts';
-
-/**
- * What the device lacks to sample a block format (a feature or extension name, for the error), or null when it can.
- * Given by the renderer: block-textures-webgpu.ts gpuBlockSupport, block-textures-gl.ts glBlockSupport.
- */
-export type { BlockSupport };
 
 export function formatFor(t: ResolvedTexture): GPUTextureFormat {
   switch (t.usage) {
@@ -33,29 +27,6 @@ export function formatFor(t: ResolvedTexture): GPUTextureFormat {
   }
 }
 
-/**
- * The block format of a compressed texture (TextureDesc.compressed): checked against its usage, whose use (sRGB colour,
- * linear data or a normal map, sampled as formatFor's format) the format must serve (block-formats.ts), and against
- * what the device offers. Load time.
- */
-export function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
-  const block = t.compressed!.format, wanted = formatFor(t);
-  const use: BlockUse = wanted === 'rg8unorm' ? 'normal' : wanted === 'rgba8unorm-srgb' ? 'srgb' : 'linear';
-  // The formats that serve each use written out (block-formats.ts formatsServing), as a production build drops them.
-  if (!BLOCK_FORMAT_INFO[block].uses.includes(use)) {
-    if (use === 'srgb') {
-      fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs bc7-rgba-unorm-srgb, astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb blocks, got ${block}`);
-    }
-    if (use === 'linear') fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs bc7-rgba-unorm, astc-<W>x<H>-unorm, etc2-rgb8unorm or etc2-rgba8unorm blocks, got ${block}`);
-    fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs bc5-rg-unorm, astc-<W>x<H>-unorm or eac-rg11unorm blocks, got ${block}`);
-  }
-  const missing = blocks(block);
-  if (missing !== null) {
-    fail(`texture ${t.name}: ${block} needs ${missing}, which this device does not offer; give the image instead (a pack reader picks it when told engine.caps)`);
-  }
-  return block;
-}
-
 export interface TextureDecoder { readonly decodeTextures: typeof decodeTextures }
 
 /**
@@ -75,12 +46,18 @@ export interface DecodedTextures {
  * description, then decodes and downsizes as uploadTextures describes. The bitmaps it makes are the caller's to close once uploaded
  * (those that are not the description's own image). `deviceMax` is the device's texture side (WebGPU's
  * maxTextureDimension2D, WebGL 2's MAX_TEXTURE_SIZE): block-compressed levels that cannot start within it fail here,
- * naming the texture, before anything is decoded.
+ * naming the texture, before anything is decoded. `blocks` checks and fits block-compressed descriptions: the
+ * block-format code, which the caller loads only when a description has compressed levels (texture-blocks.ts).
  */
 export async function decodeTextures(
-  descs: readonly ResolvedTexture[], maxSize: number, deviceMax: number, blocks: BlockSupport,
+  descs: readonly ResolvedTexture[], maxSize: number, deviceMax: number, blocks: BlockKit | null,
 ): Promise<DecodedTextures> {
-  const kinds = descs.map(textureSourceKind);
+  // A block-compressed description's levels are checked with its kind, before anything is decoded.
+  const kinds = descs.map((t) => {
+    const kind = textureSourceKind(t);
+    if (kind === 'compressed') (blocks ?? fail(`texture ${t.name}: block-compressed levels need the block-format code, which was not loaded`)).check(t);
+    return kind;
+  });
   // An editable texture (a scene edit writes rectangles to it, RFC 22) is RGBA8 at its image's size on every tier: the
   // rectangles are in its image's texels.
   const editable = descs.map((t) => (t as { readonly editable?: boolean }).editable === true);
@@ -91,9 +68,9 @@ export async function decodeTextures(
   const samples: GPUTextureFormat[] = [];
   const formats = descs.map((t, i) => {
     samples.push(formatFor(t));
-    return kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : samples[i];
+    return kinds[i] === 'compressed' ? blocks!.format(t, samples[i]) : samples[i];
   });
-  const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? fitBlocks(t, maxSize, deviceMax) : null);
+  const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? blocks!.fit(t, maxSize, deviceMax) : null);
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels | CompressedLevels> => {
     const kind = kinds[i];
@@ -130,20 +107,4 @@ export async function decodeTextures(
     return bmp;
   }));
   return { sources, formats, samples };
-}
-
-/**
- * A texture's block-compressed levels from the first that fits both sizes (fitCompressedLevels). The chain stops early
- * when it runs out of levels or the next one is not whole blocks: past the tier's size it uploads as it is, but past
- * the device's limit it fails here, where a decoded image would have shrunk, rather than leave a texture the device
- * refuses (an error after the fact on WebGPU, none at all on WebGL 2).
- */
-function fitBlocks(t: ResolvedTexture, maxSize: number, deviceMax: number): CompressedLevels {
-  const src = t.compressed!, fit = fitCompressedLevels(src, Math.min(maxSize, deviceMax));
-  if (Math.max(fit.width, fit.height) > deviceMax) {
-    const f = BLOCK_FORMAT_INFO[src.format];
-    fail(`texture ${t.name}: its ${src.format} levels cannot start below ${fit.width} × ${fit.height} (the next level is missing or not `
-      + `whole ${f.blockWidth} × ${f.blockHeight} blocks), and this device's textures are at most ${deviceMax} texels a side`);
-  }
-  return fit;
 }

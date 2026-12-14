@@ -430,8 +430,10 @@ async function fillGlScene(
 ): Promise<GlRenderScene> {
   const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
   const gl = host.record.gl;
+  // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
+  const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
   const upload = content.textures.length || content.lightmaps ? await import('./texture-upload.ts') : null;
-  const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder) : { textures: [], formats: [] };
+  const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).

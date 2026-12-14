@@ -681,8 +681,11 @@ async function buildRenderScene(
     m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat));
   const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
+  // The block-compressed texture code only for content that has such a texture, requested before the texture upload
+  // so that both arrive in one round.
+  const blocks = content.textures.some((t) => t.compressed) ? import('./texture-blocks.ts') : null;
   const textures = content.textures.length === 0 ? []
-    : await (await import('./texture-upload.ts')).uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat, decoder);
+    : await import('./texture-upload.ts').then((upload) => upload.uploadScene(r, mem, content, fogSpace, colorFormat, decoder, blocks));
   checkSceneOpen(mem, 'createScene');
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),

@@ -3,11 +3,10 @@ import type { TextureDecoder } from '../texture-decode.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { createGlCompressedTexture, glBlockSupport } from '../../gpu/block-textures-gl.ts';
 import { createGlTexture, mipCount, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import type { ResolvedTexture } from '../content-defaults.ts';
 import type { LightmapSetDesc } from '../../scene-contract/content-types.ts';
-import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
+import { hasBlocks, isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { createGlViewTarget } from './view-target.ts';
 import type { GlSceneHost } from './scene.ts';
 
@@ -29,16 +28,26 @@ const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | '
   'rgba8unorm': ['RGBA8', 'RGBA', 4],
 };
 
-/** Decodes and uploads `descs` (texture-decode.ts decodeTextures), as a build does its content's and a scene edit its own. */
+/** The block-compressed texture code (texture-blocks.ts), which only content that has such a texture loads. */
+export type GlBlocks = typeof import('../texture-blocks.ts');
+
+/**
+ * Decodes and uploads `descs` (texture-decode.ts decodeTextures), as a build does its content's and a scene edit its own.
+ * `blocks` is the block-compressed texture code the caller requested beside this module; without it, it is loaded
+ * here when a description gives compressed levels.
+ */
 export async function uploadGlTextureList(
-  host: GlSceneHost, mem: GpuMemory, descs: readonly ResolvedTexture[], decoder?: Promise<TextureDecoder>,
+  host: GlSceneHost, mem: GpuMemory, descs: readonly ResolvedTexture[], decoder?: Promise<TextureDecoder>, blocks?: Promise<GlBlocks> | null,
 ): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
   const caps = host.record.caps;
   // View targets (TextureDesc.target) have no pixels: a float texture camera views copy their colour into (gl/views-gl.ts).
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
-  const decoded = plain.length === 0 ? { sources: [], formats: [], samples: [] }
-    : await (await (decoder ?? import('../texture-decode.ts'))).decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, glBlockSupport(caps));
+  const [decode, kit] = plain.length === 0 ? [null, null] : await Promise.all([
+    decoder ?? import('../texture-decode.ts'), blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('../texture-blocks.ts') : null,
+  ]);
+  const decoded = decode === null ? { sources: [], formats: [], samples: [] }
+    : await decode.decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, kit === null ? null : kit.glBlockKit(caps));
   try {
     checkSceneOpen(mem, 'scene textures');
     let next = 0;
@@ -57,7 +66,7 @@ export async function uploadGlTextureList(
       const source = sources[i]!, format = formats[i];
       // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it), with
       // the format of the slot their use fills.
-      if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source, samples[i]);
+      if (isCompressed(source)) return kit!.createGlCompressedTexture(host.record, mem, t.name, source, samples[i]);
       const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
       const { width, height } = source;
       const levels = t.mipmaps === false ? 1 : mipCount(width, height);

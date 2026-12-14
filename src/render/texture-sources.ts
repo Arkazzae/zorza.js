@@ -3,7 +3,6 @@
 // the steps that need a browser (decoding, reading a canvas, shrinking) are decodeTextures' (texture-decode.ts).
 
 import { fail } from '../core/assert.ts';
-import { checkCompressedLevels } from '../gpu/block-formats.ts';
 import type { CompressedLevels } from '../gpu/texture-levels.ts';
 import type { TextureDesc, TexturePixels } from '../scene-contract/content-types.ts';
 
@@ -11,11 +10,15 @@ import type { TextureDesc, TexturePixels } from '../scene-contract/content-types
  * How a texture reaches the GPU. 'pixels' (ImageData or TexturePixels): writeTexture, byte for byte. 'canvas':
  * read through createImageBitmap with premultiplyAlpha and colorSpaceConversion 'none', then as a bitmap.
  * 'bitmap': copyExternalImageToTexture. 'bytes': decoded by the browser into a bitmap. 'compressed': block-compressed
- * levels, written as they are.
+ * levels, written as they are; their levels and format are checked with the block-format code (texture-blocks.ts),
+ * which only content that has such a texture loads.
  */
 export type TextureSourceKind = 'pixels' | 'canvas' | 'bitmap' | 'bytes' | 'compressed';
 
-/** The kind of a texture's source; fails, naming the texture, on a description no upload path can take. */
+/**
+ * The kind of a texture's source; fails, naming the texture, on a description no upload path can take. Compressed
+ * levels are checked here for their shape only: decodeTextures checks the levels themselves (BlockKit.check).
+ */
 export function textureSourceKind(t: TextureDesc): TextureSourceKind {
   const where = `texture ${t.name}`;
   const image: unknown = t.image;
@@ -27,7 +30,6 @@ export function textureSourceKind(t: TextureDesc): TextureSourceKind {
     if (typeof compressed !== 'object' || !Array.isArray((compressed as CompressedLevels).levels)) {
       fail(`${where}: compressed must be { format, width, height, levels }`);
     }
-    checkCompressedLevels(where, compressed as CompressedLevels);
     return 'compressed';
   }
   if (image !== undefined && image !== null) {
@@ -73,6 +75,14 @@ function checkPixels(where: string, p: Record<string, unknown>): void {
 /** True for ImageData and TexturePixels (the 'pixels' kind), as opposed to a bitmap or a canvas. */
 export function isPixels(source: object): source is TexturePixels {
   return 'data' in source;
+}
+
+/**
+ * Whether a description gives block-compressed levels (TextureDesc.compressed), from the description alone: what the
+ * renderers decide by, before the texture upload is loaded, whether to load the block-format code beside it.
+ */
+export function hasBlocks(t: TextureDesc): boolean {
+  return t.compressed !== undefined && t.compressed !== null;
 }
 
 /** Whether a source is block-compressed levels (TextureDesc.compressed). */
