@@ -6,6 +6,7 @@ import { fronts } from './fronts.ts';
 import { mist } from './mist.ts';
 import { reflections } from './reflections.ts';
 import { atmosphere } from './atmosphere.ts';
+import { silhouettes } from './silhouette.ts';
 import { W, H, type Capture } from './shared.ts';
 
 const params = new URLSearchParams(location.search);
@@ -59,6 +60,7 @@ async function main(): Promise<void> {
   // The sky fully covers the canvas. ?compact=1 reproduces the default RGB11/11/10 precision loss.
   await run('atmosphere', atmosphere, !params.has('compact'));
   await run('fronts', fronts, true);
+  await silhouettes(backend);
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
   tick();
