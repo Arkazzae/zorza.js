@@ -1,0 +1,211 @@
+// The tracing core's traversal and top tree: the GI tracer's acceptance rules on single triangles, instance maps
+// with distances kept in world units, the stack bound on trees that are as deep as the builder allows at both levels,
+// the nearer-child order, and no allocation while tracing or moving instances.
+import assert from 'node:assert/strict';
+import { Session } from 'node:inspector/promises';
+import test from 'node:test';
+import { buildBottomTree } from '../../src/gi/trace/bottom.ts';
+import { MAX_DEPTH } from '../../src/gi/trace/layout.ts';
+import { TraceScene } from '../../src/gi/trace/scene.ts';
+import { ANY_HIT, ORIGIN_FRONT, PREPARED, prepareOrigins, trace, TraceQuery } from '../../src/gi/trace/traverse.ts';
+import { bruteForce } from '../../bench/gi/trace/brute.ts';
+import { closedRoom, random, torusProxy, type Fixture } from '../../bench/gi/trace/fixtures.ts';
+
+const unit = buildBottomTree([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2]);
+
+function sceneOf(fixture: Fixture): TraceScene {
+  const trees = fixture.meshes.map(mesh => buildBottomTree(mesh.positions, mesh.indices));
+  const scene = new TraceScene(trees, fixture.instances.map(instance => instance.mesh));
+  fixture.instances.forEach((instance, i) => scene.setTransform(i, instance.position, instance.rotation, instance.scale));
+  return scene;
+}
+
+test('one triangle keeps the GI tracer rules: inclusive edges, exclusive limits, a front face through the origin', () => {
+  const scene = new TraceScene([unit], [0]), query = new TraceQuery(scene);
+  const hit = (values: number[], flags: number): number | null => trace(scene, Float64Array.from(values), query, flags) ? query.hit[0] : null;
+  // A −0 direction component along the triangle's edge plane x = 0.
+  assert.equal(hit([0, 0.5, 1, -0, 0, -1, 2, 0], ORIGIN_FRONT), 1);
+  assert.equal(hit([-Number.EPSILON, 0.5, 1, 0, 0, -1, 2, 0], ORIGIN_FRONT), null);
+  assert.equal(hit([0, 0.5, 1, 0, 0, -1, 1, 0], ANY_HIT), null);
+  assert.equal(hit([0, 0.5, 1, 0, 0, -1, 2, 1], ANY_HIT), null);
+  assert.equal(hit([0, 0.5, 1, 0, 0, -1, 1.0000001, 0.9999999], ANY_HIT), 1);
+  // The face's normal is +z. From an origin on it, a ray into the front is a hit at 0; out through the back passes.
+  assert.equal(hit([0.25, 0.25, 0, 0, 0, -1, 2, 0], ORIGIN_FRONT), 0);
+  assert.equal(query.hitWords[3], 1);
+  assert.equal(hit([0.25, 0.25, 0, 0, 0, -1, 2, 0], 0), null);
+  assert.equal(hit([0.25, 0.25, 0, 0, 0, 1, 2, 0], ORIGIN_FRONT), null);
+  assert.equal(hit([0.25, 0.25, 1, 0, 0, -1, 2, 0], 0), 1);
+  assert.equal(query.hitWords[3], 1);
+  assert.equal(hit([0.25, 0.25, -1, 0, 0, 1, 2, 0], 0), 1);
+  assert.equal(query.hitWords[3], 0, 'back face');
+  // A ray in the triangle's own plane has a determinant of exactly zero and no hit.
+  assert.equal(hit([-1, 0.25, 0, 1, 0, 0, 5, 0], 0), null);
+});
+
+test('instances map rays by translation, rotation and scale, and distances stay in world units', () => {
+  const scene = new TraceScene([unit], [0, 0]), query = new TraceQuery(scene), ray = new Float64Array(8);
+  const cast = (x: number, y: number, z: number, dx: number, dy: number, dz: number): boolean => {
+    ray.set([x, y, z, dx, dy, dz, Infinity, 0]);
+    return trace(scene, ray, query, ORIGIN_FRONT);
+  };
+  // Instance 0: the triangle scaled (2, 3, 1), turned a half turn about x (its normal now −z), and moved to z = 5.
+  scene.setTransform(0, [1, 1, 5], [1, 0, 0, 0], [2, 3, 1]);
+  scene.setTransform(1, [100, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+  assert.ok(cast(1.5, 0.5, -2, 0, 0, 1));
+  assert.equal(query.hit[0], 7);
+  assert.deepEqual([...query.hitWords], [0, 0, 0, 1]);
+  // Inside the scaled triangle only: local (0.7, 0.2) maps to world (2.4, 0.4).
+  assert.ok(cast(2.4, 0.4, -2, 0, 0, 1));
+  assert.ok(!cast(2.4, 1.4, -2, 0, 0, 1));
+  // A direction of length 2 halves the distance parameter.
+  assert.ok(cast(1.5, 0.5, -2, 0, 0, 2));
+  assert.equal(query.hit[0], 3.5);
+  // Moving an instance rebuilds the top tree on the next trace.
+  scene.setTransform(0, [1, 1, 9], [1, 0, 0, 0], [2, 3, 1]);
+  assert.ok(scene.dirty);
+  assert.ok(cast(1.5, 0.5, -2, 0, 0, 1));
+  assert.equal(query.hit[0], 11);
+  assert.ok(!scene.dirty);
+  // Mirroring a flat triangle across its own plane leaves it where it was, on the same side.
+  scene.setTransform(0, [1, 1, 9], [1, 0, 0, 0], [2, 3, -1]);
+  assert.ok(cast(1.5, 0.5, -2, 0, 0, 1));
+  assert.deepEqual([query.hit[0], query.hitWords[3]], [11, 1]);
+  // Mirrored across x, its world normal turns from −z to +z, so a ray along +z meets its back.
+  scene.setTransform(0, [1, 1, 9], [1, 0, 0, 0], [-2, 3, 1]);
+  assert.ok(cast(0.5, 0.5, -2, 0, 0, 1));
+  assert.deepEqual([query.hit[0], query.hitWords[3]], [11, 0]);
+  // The rigid form keeps the caller's matrix: a quarter turn about z as GI meshes store it.
+  scene.setRigid(1, [0, 0, 3], [0, -1, 0, 1, 0, 0, 0, 0, 1], true);
+  assert.ok(cast(-0.25, 0.25, 0, 0, 0, 1));
+  assert.equal(query.hitWords[0], 1);
+  assert.equal(query.hit[0], 3);
+  // Prepared origins give the same answer as mapping the origin per ray.
+  prepareOrigins(scene, ray, query);
+  assert.ok(trace(scene, ray, query, ORIGIN_FRONT | PREPARED));
+  assert.equal(query.hit[0], 3);
+});
+
+test('trees as deep as the builder allows at both levels stay within the stack', () => {
+  // 300 walls across the x axis, each 1.2 times farther out and larger than the last: SAH splits a few walls off per
+  // level until the depth bound takes over. The top tree holds 300 copies of that chain, each squashed along x into a
+  // slab and placed the same way, so both levels reach MAX_DEPTH. A ray near the x axis meets both children of most
+  // nodes on its way to the nearest slab's nearest wall, and those walls are too small to hit, so the traversal must
+  // come back for the siblings it pushed at both levels.
+  const count = 300, length = 1.2 ** (count - 1), positions: number[] = [], indices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const x = 1.2 ** i;
+    positions.push(x, -x, -x, x, x, -x, x, 0, x);
+    indices.push(i * 3, i * 3 + 1, i * 3 + 2);
+  }
+  const chain = buildBottomTree(positions, indices);
+  assert.equal(chain.depth, MAX_DEPTH);
+  const scene = new TraceScene([chain], new Array<number>(count).fill(0));
+  for (let i = 0; i < count; i++) {
+    const x = 1.2 ** i;
+    scene.setTransform(i, [x, 0, 0], [0, 0, 0, 1], [1e-25 * x, x / length, x / length]);
+  }
+  scene.commit();
+  assert.equal(scene.topDepth, MAX_DEPTH);
+  const query = new TraceQuery(scene), ray = new Float64Array(8), next = random(5);
+  let hits = 0;
+  for (let n = 0; n < 1000; n++) {
+    // Heights from 1 down to 1.2^-250: the first slab and wall large enough to be hit vary over the whole chain.
+    const height = 1.2 ** (-250 * next()), turn = next() * 2 * Math.PI, tilt = n % 3 === 0 ? 1e-12 * (next() - 0.5) : 0;
+    ray.set([0, height * Math.cos(turn), height * Math.sin(turn), 1, tilt, -tilt, Infinity, 0]);
+    if (n % 4 === 3) ray[6] = 1.2 ** (next() * count);
+    for (const flags of [0, ANY_HIT]) {
+      const found = trace(scene, ray, query, flags), expected = bruteForce(scene, ray, flags);
+      assert.equal(found, expected.hit, `ray ${n}`);
+      if (found && flags === 0) {
+        hits++;
+        assert.deepEqual([query.hitWords[0], query.hitWords[1], query.hit[0]], [expected.instance, expected.record, expected.t], `ray ${n}`);
+      }
+    }
+  }
+  assert.ok(hits > 500, `${hits} hits`);
+});
+
+/** Mean nodes visited per closest-hit ray from inside the closed room and from around the torus. */
+function work(): { room: number; torus: number } {
+  const result = { room: 0, torus: 0 };
+  for (const [name, fixture] of [['room', closedRoom()], ['torus', torusProxy()]] as const) {
+    const scene = sceneOf(fixture), query = new TraceQuery(scene), ray = new Float64Array(8), next = random(11);
+    const rays = 20_000;
+    for (let n = 0; n < rays; n++) {
+      for (let k = 0; k < 3; k++) ray[k] = fixture.min[k] + next() * (fixture.max[k] - fixture.min[k]);
+      const z = next() * 2 - 1, phi = next() * 2 * Math.PI, radial = Math.sqrt(1 - z * z);
+      ray.set([radial * Math.cos(phi), radial * Math.sin(phi), z, Infinity, 0], 3);
+      trace(scene, ray, query, ORIGIN_FRONT);
+    }
+    result[name] = query.counters[0] / rays;
+  }
+  return result;
+}
+
+test('closest hits visit the nearer child first and cull the farther', () => {
+  const visits = work();
+  // Measured with the nearer child first: 14.7 nodes per ray in the room and 16.8 around the torus. Taking the farther
+  // child first finds the same hits after 25.1 nodes around the torus; the room's few small trees barely notice.
+  assert.ok(visits.room < 17, `room: ${visits.room} nodes per ray`);
+  assert.ok(visits.torus < 20, `torus: ${visits.torus} nodes per ray`);
+});
+
+test('instance maps and setters are validated', () => {
+  assert.throws(() => new TraceScene([unit], [1]), /names a mesh outside the scene/);
+  const scene = new TraceScene([unit], [0]);
+  assert.throws(() => scene.setTransform(1, [0, 0, 0], [0, 0, 0, 1], [1, 1, 1]), /index is outside the scene/);
+  assert.throws(() => scene.setTransform(0, [0, NaN, 0], [0, 0, 0, 1], [1, 1, 1]), /position contains an invalid component/);
+  assert.throws(() => scene.setTransform(0, [0, 0, 0], [0, 0, 0, 0], [1, 1, 1]), /nonzero finite quaternion/);
+  assert.throws(() => scene.setTransform(0, [0, 0, 0], [0, 0, 0, 1], [1, 0, 1]), /scale must be finite and nonzero/);
+  assert.throws(() => scene.setRigid(0, [0, 0, 0], [1, 0, 0, 0, 1, 0, 0, 0, Infinity], true), /rotation contains an invalid component/);
+  // No instances: nothing is hit.
+  const empty = new TraceScene([unit], []);
+  assert.equal(trace(empty, Float64Array.from([0, 0, 1, 0, 0, -1, 9, 0]), new TraceQuery(empty), 0), false);
+});
+
+function engineBytes(node: { callFrame: { url: string }; selfSize: number; children: unknown[] }, inEngine = false): number {
+  const here = inEngine || node.callFrame.url.includes('/src/');
+  let bytes = here ? node.selfSize : 0;
+  for (const child of node.children as (typeof node)[]) bytes += engineBytes(child, here);
+  return bytes;
+}
+
+test('tracing, preparing origins and moving instances allocate nothing once warm', async () => {
+  const fixture = closedRoom(), scene = sceneOf(fixture), query = new TraceQuery(scene);
+  const ray = new Float64Array(8), next = random(3), position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1];
+  const rigid = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  const run = (frames: number): void => {
+    for (let frame = 0; frame < frames; frame++) {
+      // A crate moves and turns every frame, which rebuilds the top tree on the next trace.
+      position[0] = -1.5 + 0.1 * (frame & 7); position[1] = 0.5; position[2] = 0.75;
+      rotation[1] = 0.05 * (frame & 3);
+      scene.setTransform(1, position, rotation, scale);
+      scene.setRigid(3, position, rigid, (frame & 1) === 1);
+      for (let n = 0; n < 32; n++) {
+        for (let k = 0; k < 3; k++) ray[k] = fixture.min[k] + next() * (fixture.max[k] - fixture.min[k]);
+        ray[3] = next() - 0.5; ray[4] = next() - 0.5; ray[5] = next() - 0.5; ray[6] = 3 + next(); ray[7] = 0;
+        if (n === 0) prepareOrigins(scene, ray, query);
+        trace(scene, ray, query, n === 0 ? ORIGIN_FRONT | PREPARED : n & 1 ? ANY_HIT : ORIGIN_FRONT);
+      }
+    }
+  };
+  run(20_000);
+  const session = new Session();
+  session.connect();
+  let bytes = -1, windows = 0;
+  try {
+    // Optimizing compiles land on a background thread: measure windows until one samples nothing from the engine.
+    while (bytes !== 0 && windows < 12) {
+      windows++;
+      await session.post('HeapProfiler.startSampling', {
+        samplingInterval: 64, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
+      });
+      run(2000);
+      const { profile } = await session.post('HeapProfiler.stopSampling');
+      bytes = engineBytes(profile.head);
+    }
+  } finally {
+    session.disconnect();
+  }
+  assert.equal(bytes, 0, `engine allocations in the last of ${windows} windows`);
+});
