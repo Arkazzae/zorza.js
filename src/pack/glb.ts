@@ -94,11 +94,12 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_animation_pointer',
   // Compressed buffer views are decoded when read (meshopt.ts, bufferViewBytes below).
   ...MESHOPT_EXTENSIONS,
+  // KTX2 images of Basis Universal data are decoded to pixels and stored as PNG (basis.ts, materials.ts).
+  'KHR_texture_basisu',
 ]);
 
 export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
   KHR_draco_mesh_compression: 'Draco mesh compression',
-  KHR_texture_basisu: 'KTX2/Basis Universal textures',
 };
 
 /**

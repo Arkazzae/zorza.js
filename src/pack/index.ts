@@ -1,6 +1,7 @@
 // zorzajs/pack (experimental in 0.7.2): the asset packer as a library. buildPack turns GLB files into one pack in a
 // browser, a worker or Node, with nothing to configure and no WASM: it decodes PNG textures with its own inflate and
-// compresses sections and impostor atlases with its own deflate, unless the caller gives other codecs (PackCodecs).
+// Zstandard-supercompressed KTX2 levels with its own Zstandard decompressor, and compresses sections and impostor
+// atlases with its own deflate, unless the caller gives other codecs (PackCodecs).
 // The CLI (`zorzajs pack`, tools/pack.ts) runs the same packer with Node's zlib. The pack opens with zorzajs/asset.
 //
 // BuildOptions is exported as PackBuildOptions: zorzajs/geometry already exports a BuildOptions of its own.

@@ -1,7 +1,7 @@
-// The packer without codecs (BuildOptions.codecs absent or partial): its own deflate and inflate (src/pack/deflate.ts,
-// src/pack/inflate.ts) stand in for those the caller leaves out, so every option that needed Node's zlib packs, and
-// the pack reads as the one made with Node's zlib: the same models, meshes, materials, textures and decoded sections.
-// Only the container's bytes differ, where compression differs. A Zstandard KTX2 still needs zstdDecompress.
+// The packer without codecs (BuildOptions.codecs absent or partial): its own deflate, inflate and Zstandard decompressor
+// (src/pack/deflate.ts, src/pack/inflate.ts, src/pack/zstd.ts) stand in for those the caller leaves out, so every
+// option that needed Node's zlib or zstd packs, and the pack reads as the one made with Node's codecs: the same models,
+// meshes, materials, textures and decoded sections. Only the container's bytes differ, where compression differs.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -112,6 +112,7 @@ test('every option that needed Node\'s zlib packs without codecs, and reads as w
     ] }], {}],
     ['volume stored as deflate-raw', [{ file: 'room.glb', bytes: roomGlb(0), volumes: [{ name: 'v', file: 'v.r8', width, height, depth, bytes: density, codec: 'deflate-raw' }] }], {}],
     ['zlib KTX2', [{ file: 'room.glb', bytes: roomGlb(0), textureVariants: [{ image: 0, file: 'z.ktx2', bytes: encodeTestKtx2({ vkFormat: 146, width: 8, height: 8, levels: [encodeBc7(rgba, 8, 8)], scheme: 3 }) }] }], {}],
+    ['Zstandard KTX2', [{ file: 'room.glb', bytes: roomGlb(0), textureVariants: [{ image: 0, file: 'z.ktx2', bytes: encodeTestKtx2({ vkFormat: 146, width: 8, height: 8, levels: [encodeBc7(rgba, 8, 8)], scheme: 2 }) }] }], {}],
   ];
   for (const [what, input, options] of cases) {
     const own = buildPack(input, options), zlib = buildPack(input, { ...options, codecs: nodeCodecs });
@@ -120,20 +121,20 @@ test('every option that needed Node\'s zlib packs without codecs, and reads as w
   }
 });
 
-test('a Zstandard KTX2 variant is still refused without zstdDecompress, before the input is read', () => {
-  // Not a GLB: the refusal must come before the parser would say so.
+test('no option is refused for a missing codec: each reaches the parser without codecs', () => {
+  // Not a GLB: an option that needed a codec the packer lacked would be refused before the parser says so.
   const junk = new Uint8Array([1, 2, 3, 4]);
   const zstd = encodeTestKtx2({ vkFormat: 146, width: 4, height: 4, levels: [encodeBc7(new Uint8Array(4 * 4 * 4), 4, 4)], scheme: 2 });
-  assert.throws(() => buildPack([{ file: 'x.glb', bytes: junk, textureVariants: [{ image: 0, file: 'z.ktx2', bytes: zstd }] }], { codecs: { inflate: nodeCodecs.inflate } }),
-    (e: unknown) => e instanceof GlbError
-      && /^x\.glb: PackInput\.textureVariants z\.ktx2, supercompressed with Zstandard, needs the zstdDecompress codec \(BuildOptions\.codecs\.zstdDecompress\)$/.test(e.message));
-  // Every other option reaches the parser without codecs.
   const options: [Partial<PackInput>, BuildOptions][] = [
     [{}, { compress: ['bc'] }],
     [{ impostor: { grid: 2, tile: 8 } }, {}],
     [{ volumes: [{ name: 'v', file: 'v.png', width: 2, height: 2, depth: 2, bytes: junk }] }, {}],
     [{ volumes: [{ name: 'v', file: 'v.r8', width: 2, height: 2, depth: 2, bytes: new Uint8Array(8), codec: 'deflate-raw' }] }, {}],
     [{ textureVariants: [{ image: 0, file: 'z.ktx2', bytes: encodeTestKtx2({ vkFormat: 146, width: 4, height: 4, levels: [new Uint8Array(16)], scheme: 3 }) }] }, {}],
+    [{ textureVariants: [{ image: 0, file: 'z.ktx2', bytes: zstd }] }, {}],
+    [{ textureVariants: [{ image: 0, file: 'z.ktx2', bytes: zstd }] }, { codecs: { inflate: nodeCodecs.inflate } }],
   ];
-  for (const [input, opts] of options) assert.throws(() => buildPack([{ file: 'x.glb', bytes: junk, ...input }], opts), /^GlbError: x\.glb: not a GLB|x\.glb: not a GLB/, JSON.stringify(Object.keys({ ...input, ...opts })));
+  for (const [input, opts] of options) {
+    assert.throws(() => buildPack([{ file: 'x.glb', bytes: junk, ...input }], opts), (e: unknown) => e instanceof GlbError && /^x\.glb: not a GLB/.test(e.message), JSON.stringify(Object.keys({ ...input, ...opts })));
+  }
 });

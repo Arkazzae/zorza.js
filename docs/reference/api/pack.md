@@ -60,10 +60,11 @@ The CLI also warns about a pack over 16 MiB; `buildPack` does not. Check `bytes.
 
 ## Codecs
 
-The packer compresses and decompresses only through its codecs. Without `options.codecs` it uses its own, written for the packer from RFC 1950 and RFC 1951:
+The packer compresses and decompresses only through its codecs. Without `options.codecs` it uses its own, written for the packer from RFC 1950, RFC 1951 and RFC 8878:
 
 - `deflateRaw` compresses sections (`deflate-raw` in the TOC) where that saves at least 1 % and 32 bytes, and the PNG files of impostor atlases. Sections use `{ level: 9, memLevel: 9 }`, atlases `{ level: 6, memLevel: 8 }`, as in zlib. The packer's compressor reads `level` as its search effort (0 stores the data, 1 to 3 match greedily, 4 to 9 match lazily with longer hash chains) and `memLevel` as the size of its hash table (2^(memLevel + 7) entries) and of its blocks (at most 2^(memLevel + 6) symbols).
 - `inflate` decodes the image data of PNG textures (for `compress`, impostors and PNG density grids) and zlib-supercompressed KTX2 levels.
+- `zstdDecompress` decodes Zstandard-supercompressed KTX2 levels: texture variants, and UASTC textures (`KHR_texture_basisu`). It reads every frame and block kind of RFC 8878 and checks a frame's checksum; it refuses frames that need a dictionary. It is given the size the level should take and refuses data that would decompress to more, before allocating for it. It is slower than Node's native Zstandard, which the CLI uses.
 
 Every decompression is told how many bytes its caller expects (`maxBytes`), from headers the packer has already checked: a PNG's rows from its IHDR (each row a filter byte and its samples, over the seven Adam7 passes for an interlaced image), a KTX2 level's length from its format and size. A codec gives at most that many bytes and refuses data that would give more. The packer then holds the output to exactly that length, so a small file whose data expands beyond its headers is refused with a `GlbError` that names the file, what was decompressed and both sizes, whatever codec is used. PNG images larger than 16,384 texels on a side or 2^26 texels in all are refused before they are decoded.
 
@@ -87,7 +88,7 @@ const pack = buildPack([{ file: 'level.glb', bytes }], { codecs });
 | --- | --- | --- |
 | `deflateRaw` | `(bytes: Uint8Array, settings: DeflateSettings) => Uint8Array` | Raw DEFLATE (RFC 1951): sections, density predictors, impostor atlases |
 | `inflate` | `(bytes: Uint8Array, maxBytes: number) => Uint8Array` | zlib streams (RFC 1950): PNG image data, zlib KTX2 levels. At most `maxBytes` bytes of output; data that would give more is refused. |
-| `zstdDecompress` | `(bytes: Uint8Array, maxBytes: number) => Uint8Array` | Zstandard frames (RFC 8878): Zstandard KTX2 levels. At most `maxBytes` bytes of output; data that would give more is refused. The packer has none of its own: without it, a Zstandard KTX2 variant is refused before any input is read. |
+| `zstdDecompress` | `(bytes: Uint8Array, maxBytes: number) => Uint8Array` | Zstandard frames (RFC 8878): Zstandard KTX2 levels. At most `maxBytes` bytes of output; data that would give more is refused. |
 
 The codecs are synchronous because `buildPack` is.
 
@@ -98,7 +99,7 @@ A file's own bytes do not bound what packing it costs. An accessor without a buf
 - `bytes`: the arrays it allocates for the file. These are the accessors it reads, decoded meshopt views, extracted and placed geometry, and what the mesh builder keeps of every part with the work arrays of its largest. They also include decoded images with their mip chains and block-compressed variants, impostor atlases, density grids and decompressed KTX2 levels.
 - `steps`: the iterations of the loops the file sizes. These cover vertices, indices and texels, the cache optimiser's rescoring, posed clips (60 a second of a clip's duration), the nodes of the hierarchy and an impostor's supersamples.
 
-The counters are cumulative and belong to one file, its GLB together with the volume and KTX2 files it brings. Each input starts afresh. Texture variants are made after every input is read and are charged to the file of the model that first used the image. A scene whose meshes, as its nodes place them, would cost more than the budget is refused before any of them is extracted, and an instanced node at its first instance.
+The counters are cumulative and belong to one file, its GLB together with the volume and KTX2 files it brings. Each input starts afresh. Basis textures count 16 bytes and one step per level-zero texel before decoding. The packer also caps their decoded RGBA8 pixels at 1 GiB per input. Texture variants are made after every input is read and are charged to the file of the model that first used the image. A scene whose meshes, as its nodes place them, would cost more than the budget is refused before any of them is extracted, and an instanced node at its first instance.
 
 The defaults grow with the file:
 

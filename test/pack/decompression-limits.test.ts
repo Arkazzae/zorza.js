@@ -83,7 +83,6 @@ for (const codecs of ['own', 'node'] as const) {
     withinBounds(result, 'ktx2-zlib');
   });
 
-  // The packer has a Zstandard decoder of its own once the Basis lane's is merged; until then only a caller's runs.
   const zstd = codecs === 'node' ? nodeCodecs.zstdDecompress : resolveCodecs().zstdDecompress;
   test(`a Zstandard-supercompressed KTX2 level that floods is refused, quickly and in little memory, with ${label}`,
     { skip: zstd === undefined && 'no Zstandard decoder here' }, async () => {

@@ -16,7 +16,7 @@ export const nodeCodecs = {
   deflateRaw: (bytes: Uint8Array, { level, memLevel }: { level: number; memLevel: number }): Uint8Array =>
     new Uint8Array(zlib.deflateRawSync(bytes, { level, memLevel, windowBits: 15, strategy: zlib.constants.Z_DEFAULT_STRATEGY })),
   inflate,
-  // Node releases without Zstandard (before 22.15 and 23.8) leave it out, and the packer refuses Zstandard KTX2 files.
+  // Node releases without Zstandard (before 22.15 and 23.8) leave it out, so the packer uses its own decoder.
   ...(typeof zlib.zstdDecompressSync === 'function'
     ? { zstdDecompress: (bytes: Uint8Array, maxBytes: number) => new Uint8Array(zlib.zstdDecompressSync(bytes, limit(maxBytes))) }
     : {}),

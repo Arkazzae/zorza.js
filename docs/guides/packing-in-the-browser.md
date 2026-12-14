@@ -55,7 +55,7 @@ canvas.addEventListener('drop', async (event) => {
 
 A pack made in the page reads the same as the pack `npx zorzajs pack` makes from the same file: the same models, meshes, materials, textures, clips and decoded sections, and the same warnings. Its bytes differ where compression differs: the stored sections, their checksums and offsets, and the PNG file (and its hash in the TOC) of an impostor atlas. The packer's own compressor writes smaller sections than Node's zlib at the same settings (1.3 % over the 42 glTF sample models of the quality suite). `examples/pack-in-browser-check` packs three GLBs in Chrome and compares the result with the CLI's, section by section.
 
-The CLI also does what a page does with its own code: it reads and writes files by path, writes one pack per `--group`, and warns about packs over 16 MiB. A texture variant you supply as a KTX2 file supercompressed with Zstandard needs a Zstandard decoder, which the packer does not have yet: pass one as `codecs.zstdDecompress`, or supply the KTX2 file whole or with zlib. Every other input packs in the page as with the CLI.
+The CLI also does what a page does with its own code: it reads and writes files by path, writes one pack per `--group`, and warns about packs over 16 MiB. Every input packs in the page as with the CLI, KTX2 files supercompressed with Zstandard included: the packer decompresses them with its own Zstandard decoder unless you pass one as `codecs.zstdDecompress`.
 
 ## Time and memory
 

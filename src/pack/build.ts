@@ -4,8 +4,8 @@
 // (EXT_mesh_gpu_instancing) are expanded into one baked placement per instance.
 // A model whose clips move plain nodes gets a skeleton made from those nodes.
 //
-// Compression and decompression go through BuildOptions.codecs (codecs.ts), and the packer's own deflate and inflate
-// where the caller gives none; an option that needs a codec neither has is refused before any input is read.
+// Compression and decompression go through BuildOptions.codecs (codecs.ts), and the packer's own deflate, inflate and
+// Zstandard decompressor where the caller gives none.
 //
 // Section order is loading priority (ARCHITECTURE.md §8), since the reader
 // hands sections out as a sequential stream delivers them:
@@ -30,7 +30,7 @@ import type {
   Vec3,
   VertexLayoutName,
 } from '../asset/pack-format.ts';
-import { requireCodec, resolveCodecs, type CodecName, type PackCodecs, type ResolvedCodecs } from './codecs.ts';
+import { resolveCodecs, type PackCodecs, type ResolvedCodecs } from './codecs.ts';
 import { GlbError, chargeBytes, chargeSteps, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
 import type { Glb, NodeInfo, PackBudget } from './glb.ts';
 import {
@@ -55,7 +55,7 @@ import type { BuiltSkeleton } from './skin.ts';
 import { isIdentity as isIdentityUv } from '../core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../asset/texture-transform.ts';
-import { ktx2Supercompression, readKtx2, SCHEMES, SUPERCOMPRESSION_CODEC, type Ktx2Texture } from './ktx2.ts';
+import { readKtx2, type Ktx2Texture } from './ktx2.ts';
 import { buildTextureVariants, imageUses, madeFormat, TEXTURE_COMPRESSION_NAMES, type MipChainBuilder, type TextureCompressionName } from './texture-variants.ts';
 import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
 import { decodePngPixels } from './png-pixels.ts';
@@ -217,9 +217,8 @@ export interface BuildOptions {
   imageFallback?: boolean;
   /**
    * The compression codecs the packer uses (codecs.ts); the CLI passes Node's zlib, and its packs match it byte for
-   * byte. A codec left out is the packer's own: deflateRaw (src/pack/deflate.ts) and inflate (src/pack/inflate.ts),
-   * whose packs read the same and have other bytes. Zstandard has none of its own: a texture variant supercompressed
-   * with Zstandard is refused without zstdDecompress. Default: the packer's own codecs.
+   * byte. A codec left out is the packer's own: deflateRaw (src/pack/deflate.ts), inflate (src/pack/inflate.ts) and
+   * zstdDecompress (src/pack/zstd.ts), whose packs read the same and have other bytes. Default: the packer's own codecs.
    */
   codecs?: PackCodecs;
   /**
@@ -230,23 +229,6 @@ export interface BuildOptions {
    * the file (its GLB and the sidecar files it brings) between a floor and a cap (glb.ts defaultBudget). Default: those.
    */
   budget?: PackBudget;
-}
-
-/**
- * Refuses, before any input is read, an option that needs a codec `codecs` lacks (deflateRaw and inflate are never
- * missing): the decoders those options reach would otherwise fail deep inside, or be caught and turned into a warning
- * and a different pack.
- */
-function refuseMissingCodecs(inputs: readonly PackInput[], codecs: ResolvedCodecs): void {
-  const need = (what: string, names: readonly CodecName[]): void => {
-    for (const name of names) requireCodec(codecs, name, what);
-  };
-  for (const input of inputs) {
-    for (const v of input.textureVariants ?? []) {
-      const scheme = ktx2Supercompression(v.bytes), codec = SUPERCOMPRESSION_CODEC[scheme];
-      if (codec !== undefined) need(`${input.file}: PackInput.textureVariants ${v.file}, supercompressed with ${SCHEMES[scheme]},`, [codec]);
-    }
-  }
 }
 
 interface PendingSection {
@@ -388,7 +370,6 @@ function underJoints(nodes: NodeInfo, skeletons: BuiltSkeleton[]): Uint8Array {
 /** @experimental Builds one pack from GLB files, in a browser, a worker or Node (zorzajs/pack). */
 export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
   const codecs = resolveCodecs(options.codecs);
-  refuseMissingCodecs(inputs, codecs);
   checkBudgetOption(options.budget);
   const warnings: string[] = [];
   // Each warning once, found in a set; past MAX_WARNINGS distinct ones only their number is kept.
@@ -400,7 +381,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     if (warnings.length < MAX_WARNINGS) warnings.push(m);
     else unlisted++;
   };
-  const images = new ImageTable();
+  const images = new ImageTable(codecs);
   // Sections get provisional indices here and are reordered before writing.
   const pending: PendingSection[] = [];
   let currentModel = 0;

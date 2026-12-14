@@ -1,7 +1,9 @@
-// Materials and textures. Images are never decoded: their encoded bytes are
-// stored as they are, de-duplicated by content hash, and tagged with the
-// usages (and so colour spaces) the materials give them. Width and height
-// come from the image header only.
+// Materials and textures. PNG, JPEG and WebP images are never decoded: their
+// encoded bytes are stored as they are, de-duplicated by content hash, and
+// tagged with the usages (and so colour spaces) the materials give them. Width
+// and height come from the image header only. A KTX2 image of Basis Universal
+// data (KHR_texture_basisu) is decoded (basis.ts) and stored as a PNG of its
+// pixels, which then goes the way of any PNG.
 
 import type {
   AddressMode,
@@ -25,8 +27,12 @@ import type {
 import { bakeFor, hasNormalMap, placeMaterialUv, slotRefs, type UvSlot } from '../asset/texture-transform.ts';
 import { placeMaterialSampler } from '../asset/texture-sampler.ts';
 import type { UvPlacement } from '../asset/texture-transform.ts';
-import { GlbError, bufferViewBytes } from './glb.ts';
+import { decodeBasisImage } from './basis.ts';
+import { isKtx2 } from './basis-ktx2.ts';
+import type { ResolvedCodecs } from './codecs.ts';
+import { GlbError, bufferViewBytes, chargeBytes, chargeSteps } from './glb.ts';
 import type { Glb } from './glb.ts';
+import { encodeRgbaPng } from './png-write.ts';
 import { sha256Hex } from './sha256.ts';
 
 export interface ImageRecord {
@@ -37,20 +43,65 @@ export interface ImageRecord {
   width: number;
   height: number;
   usages: TextureUsage[];
+  /** The KTX2 file (KHR_texture_basisu) the image was decoded from; `bytes` are a PNG of its level 0. */
+  ktx2?: Uint8Array;
 }
+
+/**
+ * The decoded pixels (RGBA8 bytes) one GLB's KTX2 images may take together: 1 GiB, four images of 8192 × 8192 or
+ * sixteen of 4096 × 4096. A few kilobytes of KTX2 can hold the largest image the packer decodes (basis-ktx2.ts
+ * MAX_BASIS_TEXELS), so the cap on one image is not enough on its own.
+ */
+export const DECODED_IMAGE_BUDGET = 1024 * 1024 * 1024;
 
 /** Pack-wide image table, shared by every input so identical images are stored once. */
 export class ImageTable {
   images: ImageRecord[] = [];
   byHash = new Map<string, number>();
+  /** The codecs a KTX2 image's levels are decompressed and its PNG compressed with. */
+  private readonly codecs: ResolvedCodecs;
+  /** A hard limit on the decoded pixels, in addition to the GLB work budget. */
+  private readonly decodedBudget: number;
+  private readonly decoded = new Map<string, number>();
 
-  add(bytes: Uint8Array, name: string, declaredMime: unknown, where: string, warn: (m: string) => void): number {
+  constructor(codecs: ResolvedCodecs, decodedBudget = DECODED_IMAGE_BUDGET) {
+    this.codecs = codecs;
+    this.decodedBudget = decodedBudget;
+  }
+
+  /** Refuse more than the hard limit on decoded pixels in one file. */
+  chargeDecoded(file: string, bytes: number, what: string): void {
+    const total = (this.decoded.get(file) ?? 0) + bytes;
+    if (total > this.decodedBudget) {
+      throw new GlbError(`${what}: its ${bytes} bytes of decoded pixels take ${file} to ${total}, more than the ${this.decodedBudget} one file may decode`);
+    }
+    this.decoded.set(file, total);
+  }
+
+  add(bytes: Uint8Array, name: string, declaredMime: unknown, where: string, warn: (m: string) => void, glb?: Glb): number {
     const hash = sha256Hex(bytes).slice(0, 16);
     const existing = this.byHash.get(hash);
     if (existing !== undefined) return existing;
+    if (isKtx2(bytes)) {
+      // Decoded once per file content, charged to the GLB first; the PNG is de-duplicated like any image, the KTX2's
+      // hash maps to it too.
+      const what = `${where}: image '${name}'`;
+      const image = decodeBasisImage(bytes, what, this.codecs, (n) => {
+        if (glb) {
+          // RGBA8 pixels, a possible flipped copy, PNG scanlines and the compressed result.
+          chargeBytes(glb, n * 4, `decoding Basis image '${name}'`);
+          chargeSteps(glb, n / 4, `decoding Basis image '${name}'`);
+        }
+        this.chargeDecoded(where, n, what);
+      });
+      const index = this.add(encodeRgbaPng(image.width, image.height, image.rgba, this.codecs.deflateRaw), name, 'image/png', where, warn);
+      this.images[index].ktx2 ??= bytes;
+      this.byHash.set(hash, index);
+      return index;
+    }
     const sniffed = sniffImage(bytes);
     if (!sniffed) {
-      throw new GlbError(`${where}: image '${name}' is not PNG, JPEG or WebP (the packer stores encoded images only)`);
+      throw new GlbError(`${where}: image '${name}' is not PNG, JPEG, WebP or KTX2 (the packer stores encoded images only)`);
     }
     if (declaredMime !== undefined && declaredMime !== sniffed.mimeType) {
       warn(`${where}: image '${name}' is declared ${String(declaredMime)} but its bytes are ${sniffed.mimeType}`);
@@ -235,12 +286,10 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
   if (!Number.isInteger(ti) || ti < 0 || ti >= textures.length) fail(`refers to missing texture ${ti}`);
   const tex = textures[ti];
   if (typeof tex !== 'object' || tex === null) fail(`texture ${ti} is not an object`);
-  // Prefer the WebP source: smaller downloads, and every WebGPU browser decodes it.
-  let source: unknown = tex.extensions?.EXT_texture_webp?.source ?? tex.source;
-  if (source === undefined) {
-    if (tex.extensions?.KHR_texture_basisu) fail(`texture ${ti} is KTX2/Basis only, which the packer does not support`);
-    fail(`texture ${ti} has no image source`);
-  }
+  // Prefer the WebP source: smaller downloads, and every WebGPU browser decodes it. A KTX2 source (KHR_texture_basisu)
+  // only without another: a PNG, JPEG or WebP fallback is stored as it is, where the KTX2 one is decoded from lossy data.
+  const source: unknown = tex.extensions?.EXT_texture_webp?.source ?? tex.source ?? tex.extensions?.KHR_texture_basisu?.source;
+  if (source === undefined) fail(`texture ${ti} has no image source`);
   const imagesDef: any[] = glb.json.images ?? [];
   if (!Number.isInteger(source) || (source as number) < 0 || (source as number) >= imagesDef.length) {
     fail(`texture ${ti} refers to missing image ${String(source)}`);
@@ -254,7 +303,7 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
   if (packIndex === undefined) {
     const bytes = bufferViewBytes(glb, imageDef.bufferView, `images[${source}]`);
     const name = typeof imageDef.name === 'string' && imageDef.name ? imageDef.name : `image${source}`;
-    packIndex = ctx.images.add(bytes, name, imageDef.mimeType, glb.file, ctx.warn);
+    packIndex = ctx.images.add(bytes, name, imageDef.mimeType, glb.file, ctx.warn, glb);
     ctx.imageIndex.set(source as number, packIndex);
   }
   ctx.images.use(packIndex, usage);

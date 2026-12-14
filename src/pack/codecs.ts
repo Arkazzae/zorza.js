@@ -2,14 +2,14 @@
 // through these functions: the CLI passes Node's zlib (tools/pack/node-codecs.ts), and the packer's output then
 // matches it byte for byte.
 //
-// A codec the caller does not give is the packer's own (resolveCodecs): deflateRaw from deflate.ts and inflate from
-// inflate.ts, so the packer runs in a browser with nothing to configure. Their packs read the same as Node's and have
-// other bytes. Zstandard has no codec of the packer's own: an option that needs a missing codec is refused before any
-// input is read (buildPack), never degraded into a different pack.
+// A codec the caller does not give is the packer's own (resolveCodecs): deflateRaw from deflate.ts, inflate from
+// inflate.ts and zstdDecompress from zstd.ts, so the packer runs in a browser with nothing to configure. Their packs
+// read the same as Node's and have other bytes where compression differs.
 
 import { deflateRaw } from './deflate.ts';
 import { GlbError } from './glb.ts';
 import { inflate } from './inflate.ts';
+import { zstdDecompress } from './zstd.ts';
 
 /**
  * Compression settings in zlib's terms (level 0–9, memLevel 1–9, 15 window bits, the default strategy).
@@ -47,11 +47,16 @@ export interface PackCodecs {
 
 export type CodecName = keyof PackCodecs;
 
-/** The codecs buildPack works with: the caller's, and the packer's own deflateRaw and inflate where it gave none. */
-export type ResolvedCodecs = PackCodecs & Required<Pick<PackCodecs, 'deflateRaw' | 'inflate'>>;
+/** The codecs buildPack works with: the caller's, and the packer's own where it gave none. */
+export type ResolvedCodecs = Required<PackCodecs>;
 
 export function resolveCodecs(codecs: PackCodecs = {}): ResolvedCodecs {
-  return { ...codecs, deflateRaw: codecs.deflateRaw ?? deflateRaw, inflate: codecs.inflate ?? inflate };
+  return {
+    ...codecs,
+    deflateRaw: codecs.deflateRaw ?? deflateRaw,
+    inflate: codecs.inflate ?? inflate,
+    zstdDecompress: codecs.zstdDecompress ?? zstdDecompress,
+  };
 }
 
 /** The codec `name` of `codecs`, or a refusal naming `what` needs it and the missing codec. */

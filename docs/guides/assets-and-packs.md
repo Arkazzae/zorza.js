@@ -35,7 +35,7 @@ npx zorzajs pack --out-dir public/packs \
 | `--no-image-fallback` | Leave out images whose variants cover every use in every family of the pack: smaller, but only for devices with those families |
 | `--inspect <file.bin>` | Print the TOC and verify every section's length and CRC-32 |
 
-Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, KTX2/Basis images inside the glTF, or non-PNG/JPEG/WebP images fail with exit code `1`.
+Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, or images other than PNG/JPEG/WebP and KTX2/Basis fail with exit code `1`. A KTX2/Basis texture (`KHR_texture_basisu`) is decoded and stored as a PNG.
 
 ### Block-compressed textures
 
