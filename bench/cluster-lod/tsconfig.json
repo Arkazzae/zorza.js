@@ -1,1 +1,1 @@
-{ "extends": "../../tsconfig.node.json", "include": ["*.ts", "dag/*.ts", "quality/*.ts", "../../test/cluster-lod/dag.test.ts", "../../test/cluster-lod/quality-*.test.ts"], "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true } }
+{ "extends": "../../tsconfig.node.json", "include": ["*.ts", "dag/*.ts", "quality/*.ts", "gpu/*.ts", "../../test/cluster-lod/dag.test.ts", "../../test/cluster-lod/quality-*.test.ts", "../../test/cluster-lod/gpu-*.test.ts"], "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true } }
