@@ -55,15 +55,17 @@ async function bytesPerUpdate(mesh: MeshInput, levels: number, planned: Tessella
   return { clean, report: `${windows.join(', ')}; ${calls} updates per window, ${triangles} triangles published` };
 }
 
-test('update() with a view nudged inside the hysteresis band allocates nothing', async () => {
+test('update() with a view nudged inside the hysteresis band allocates nothing', async t => {
   const { clean, report } = await bytesPerUpdate({ name: 'ground', ...plane(4, 4, 3, 3) }, 3,
     viewAt(0.4, 1, 8), viewAt(0.4, 1, 8), viewAt(0.401, 1, 8));
+  t.diagnostic(report);
   assert.ok(clean, report);
 });
 
-test('update() with a view moved far enough inside the band that every edge is measured allocates nothing', async () => {
+test('update() with a view moved far enough inside the band that every edge is measured allocates nothing', async t => {
   // A dolly of 3% each way: the plan still fits, but no bound on the change of a projected length clears the band.
   const { clean, report } = await bytesPerUpdate({ name: 'ground', ...plane(4, 4, 1, 1) }, 4,
     viewAt(0.4, 1, 64), viewAt(0.4, 1.03, 64), viewAt(0.4, 0.97, 64));
+  t.diagnostic(report);
   assert.ok(clean, report);
 });

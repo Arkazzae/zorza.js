@@ -76,6 +76,25 @@ test('a level over maxTriangles keeps its longest edges, so detail never drops a
   assert.throws(() => tessellate(quad, { maxTriangles: 7 }), /exceeds/);
 });
 
+test('the cap skips a group of coincident edges that does not fit and splits shorter edges together', () => {
+  const sheet: MeshInput = {
+    name: 'two-sided sheet',
+    positions: [...Array.from(quad.positions), ...Array.from(quad.positions)],
+    indices: [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6],
+  };
+  for (const maxTriangles of [31, 47]) {
+    const mesh = tessellate(sheet, { levels: 4, maxTriangles, projection: view(1) });
+    assert.equal(mesh.indices.length / 3, maxTriangles - 1);
+    assertConforming(mesh);
+  }
+});
+
+test('a midpoint that rounds onto a neighbouring edge does not produce a collapsed child', () => {
+  const y = Math.fround(2.159), up = Math.fround(y + 2 ** -22);
+  const sliver = { name: 'sliver', positions: [1.75, y, 0, 2, y, 0, 1.875, up, 0], indices: [0, 1, 2] };
+  assert.throws(() => tessellate(sliver, { levels: 1, maxEdgeLength: 0.01 }), /collapse or reverse a child triangle/);
+});
+
 test('under perspective the triangle count never drops as the camera approaches a capped mesh', () => {
   const ground = { name: 'ground', ...plane(4, 4, 3, 3) };
   const cam = createCamera({ near: 0.1 });
@@ -135,6 +154,26 @@ test('under perspective the controller publishes only changed geometry and never
     const a = built[k - 1], b = built[k];
     assert.ok(!(equal(a.indices, b.indices) && equal(a.positions, b.positions)), `preparation ${k} repeats the one before it`);
   }
+  controller.destroy();
+});
+
+test('a budgeted check of a large capped plan converges after its view stops changing', async () => {
+  const mesh = { name: 'large ground', ...plane(4, 4, 40, 40) };
+  const options = { levels: 3, maxTriangles: 20_000 };
+  const controller = createTessellationController(mesh, { ...options, prepare: m => m });
+  assert.equal(await controller.update(view(2)), true);
+  const old = controller.current;
+  const target = view(2, 400, 200);
+  target.clipFromLocal[4] = -1;
+  assert.equal(await controller.update(target), false, 'the cap check takes more than one update');
+  assert.equal(controller.current, old);
+  let rebuilt = false;
+  for (let frame = 0; frame < 8 && !rebuilt; frame++) rebuilt = await controller.update(target);
+  assert.ok(rebuilt, 'the fixed view completes the bounded check');
+  const expected = tessellate(mesh, { ...options, projection: target });
+  assert.deepEqual(controller.current!.indices, expected.indices);
+  assert.deepEqual(controller.current!.positions, expected.positions);
+  assert.equal(await controller.update(target), false);
   controller.destroy();
 });
 
@@ -332,6 +371,23 @@ test('a view oscillating across a band edge starts one rebuild, not one per cros
   controller.destroy();
 });
 
+test('a camera reversing across a band edge settles without repeated rebuilds', async () => {
+  const mesh = { name: 'ground', ...plane(4, 4, 3, 3) };
+  const cam = createCamera({ near: 0.1 });
+  const at = (distance: number) => {
+    lookAt(cam, 0.4, -0.7 * distance, distance, 0, 0, 0);
+    updateCamera(cam, 640, 480);
+    return { clipFromLocal: cam.viewProj.slice(), width: 640, height: 480, maxEdgePixels: 8 };
+  };
+  let builds = 0;
+  const controller = createTessellationController(mesh, { levels: 6, prepare: m => { builds++; return m; } });
+  const far = at(6 * 1.06), near = at(6 * 0.94);
+  assert.equal(await controller.update(far), true);
+  for (let frame = 0; frame < 20; frame++) await controller.update(frame % 2 ? far : near);
+  assert.ok(builds <= 3, `${builds} preparations over 20 reversals`);
+  controller.destroy();
+});
+
 test('a rebuild that throws leaves the plan in flight and the published surface alone', { timeout: 5000 }, async () => {
   // At 2^23 a unit edge has no float32 midpoint, so splitting it fails. The other edges split cleanly.
   const far = 2 ** 23;
@@ -358,6 +414,49 @@ test('a rebuild that throws leaves the plan in flight and the published surface 
   await assert.rejects(controller.update(view(90)), /float32 precision/);
   assert.equal(controller.current, 'healthy');
   controller.destroy();
+});
+
+test('a far preparation cannot replace a finer surface once the camera moves near', async () => {
+  const jobs: Job[] = [];
+  const released: string[] = [];
+  const controller = createTessellationController({ name: 'ground', ...plane(4, 4, 3, 3) }, {
+    levels: 6, prepare: slow(jobs), release: value => released.push(value),
+  });
+  const cam = createCamera({ near: 0.1 });
+  const at = (distance: number) => {
+    lookAt(cam, 0.4, -0.7 * distance, distance, 0, 0, 0);
+    updateCamera(cam, 640, 480);
+    return controller.update({ clipFromLocal: cam.viewProj, width: 640, height: 480, maxEdgePixels: 8 });
+  };
+  const middle = at(4);
+  jobs[0].resolve('middle');
+  assert.equal(await middle, true);
+  const triangles = controller.triangles;
+  const far = at(30);
+  const near = at(1);
+  jobs[1].resolve('far');
+  assert.equal(await far, false);
+  assert.equal(controller.current, 'middle');
+  assert.deepEqual(released, ['far']);
+  jobs[2].resolve('near');
+  assert.equal(await near, true);
+  assert.ok(controller.triangles > triangles);
+  controller.destroy();
+});
+
+test('an unchanged view retries both synchronous throws and rejected preparations', async () => {
+  for (const fail of [() => { throw Error('upload'); }, () => Promise.reject(Error('upload'))]) {
+    let calls = 0;
+    const controller = createTessellationController(quad, {
+      prepare: mesh => ++calls === 1 ? fail() : mesh,
+    });
+    const projection = view(100);
+    await assert.rejects(controller.update(projection), /upload/);
+    assert.equal(await controller.update(projection), true);
+    assert.equal(await controller.update(projection), false);
+    assert.equal(calls, 2);
+    controller.destroy();
+  }
 });
 
 test('a steady approach keeps replacing the surface while every update outruns prepare', { timeout: 5000 }, async () => {

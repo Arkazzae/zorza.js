@@ -155,9 +155,8 @@ function outside(p: Float32Array, a: number, b: number, region: NonNullable<Tess
   return false;
 }
 
-// Keep the longest candidates whose half-edges fit in `room` more triangles, so a round cut short is the
-// deepest that fits and detail cannot fall as edges grow. Copies of one edge, its two traversals and
-// coincident charts, share a length and sorted endpoints, so they split together. Other ties go by position.
+// Consider candidates longest first, skipping whole groups that cost more triangles than are left.
+// Copies of one edge, its two traversals and coincident charts, split together. Other ties go by position.
 function keepLongest(
   p: Float32Array, indices: Uint32Array, want: Uint8Array, lengths: Float64Array, candidates: number, room: number,
 ): void {
@@ -175,12 +174,14 @@ function keepLongest(
     lengths[y] - lengths[x] || comparePoints(p, near(x), near(y)) || comparePoints(p, far(x), far(y));
   order.sort(compare);
   want.fill(0);
-  for (let first = 0, used = 0; first < candidates;) {
+  for (let first = 0; first < candidates && room > 0;) {
     let end = first + 1;
     while (end < candidates && compare(order[first], order[end]) === 0) end++;
-    if (used + end - first > room) break;
-    for (let k = first; k < end; k++) want[order[k]] = 1;
-    used += end - first;
+    const cost = end - first;
+    if (cost <= room) {
+      for (let k = first; k < end; k++) want[order[k]] = 1;
+      room -= cost;
+    }
     first = end;
   }
 }
@@ -202,7 +203,8 @@ function extend(src: Float32Array, width: number, ends: Uint32Array, count: numb
 }
 
 function splitLevel(
-  p: Float32Array, n: number, indices: Uint32Array, groups: SubmeshInput[], config: Config, projection?: TessellationProjection,
+  p: Float32Array, n: number, indices: Uint32Array, groups: SubmeshInput[], config: Config,
+  projection: TessellationProjection | undefined, threshold: number,
 ): { level: Level; positions: Float32Array; lengths: Float64Array | null } {
   // A pair of indices below 2^26 packs exactly into the integer part of a JS number.
   if (n >= 2 ** 26) fail('tessellate: too many input vertices');
@@ -210,7 +212,6 @@ function splitLevel(
   const triangles = indices.length / 3, room = maxTriangles - triangles;
   const want = new Uint8Array(indices.length);
   const lengths = projection ? new Float64Array(indices.length) : null;
-  const threshold = projection ? projection.maxEdgePixels ** 2 : 0;
   let candidates = 0;
   for (let i = 0; i < indices.length; i++) {
     const a = indices[i], b = indices[endCorner(i)];
@@ -262,12 +263,30 @@ function splitLevel(
   const count = n + ids.size, pairs = Uint32Array.from(ends);
   const positions = extend(p, 3, pairs, count, true);
   const out = new Uint32Array(3 * emitted);
-  let at = 0;
-  const emit = (a: number, b: number, c: number): void => { out[at++] = a; out[at++] = b; out[at++] = c; };
+  let at = 0, nx = 0, ny = 0, nz = 0;
+  const emit = (a: number, b: number, c: number): void => {
+    if (nx !== 0 || ny !== 0 || nz !== 0) {
+      const u = 3 * a, v = 3 * b, w = 3 * c;
+      const bx = positions[v] - positions[u], by = positions[v + 1] - positions[u + 1], bz = positions[v + 2] - positions[u + 2];
+      const cx = positions[w] - positions[u], cy = positions[w + 1] - positions[u + 1], cz = positions[w + 2] - positions[u + 2];
+      if (nx * (by * cz - bz * cy) + ny * (bz * cx - bx * cz) + nz * (bx * cy - by * cx) <= 0) {
+        fail('tessellate: float32 precision would collapse or reverse a child triangle. Recenter the mesh or reduce levels');
+      }
+    }
+    out[at++] = a; out[at++] = b; out[at++] = c;
+  };
   for (let i = 0; i < indices.length; i += 3) {
     const x = mid[i], y = mid[i + 1], z = mid[i + 2];
     const splits = Number(x > 0) + Number(y > 0) + Number(z > 0);
-    if (!splits) { emit(indices[i], indices[i + 1], indices[i + 2]); continue; }
+    if (!splits) {
+      out[at++] = indices[i]; out[at++] = indices[i + 1]; out[at++] = indices[i + 2];
+      continue;
+    }
+    // A midpoint can remain distinct from both ends but round onto a neighbouring edge of a sliver.
+    const u = 3 * indices[i], v = 3 * indices[i + 1], w = 3 * indices[i + 2];
+    const bx = p[v] - p[u], by = p[v + 1] - p[u + 1], bz = p[v + 2] - p[u + 2];
+    const cx = p[w] - p[u], cy = p[w + 1] - p[u + 1], cz = p[w + 2] - p[u + 2];
+    nx = by * cz - bz * cy; ny = bz * cx - bx * cz; nz = bx * cy - by * cx;
     if (splits === 3) {
       emit(indices[i], x, z); emit(x, indices[i + 1], y); emit(z, y, indices[i + 2]); emit(x, y, z);
       continue;
@@ -289,12 +308,14 @@ function splitLevel(
 }
 
 /** Decide every split for a view, interpolating positions only. `lengths` receives each round's measured lengths. */
-function plan(src: Source, config: Config, projection?: TessellationProjection, lengths?: Float64Array[]): Plan {
+function plan(
+  src: Source, config: Config, projection?: TessellationProjection, lengths?: Float64Array[], pixels = projection?.maxEdgePixels ?? 0,
+): Plan {
   let positions = src.streams.position, count = src.streams.count, indices = src.indices;
   const groups = src.submeshes.map(g => ({ ...g }));
   const levels: Level[] = [];
   for (let round = 0; round < config.levels; round++) {
-    const step = splitLevel(positions, count, indices, groups, config, projection);
+    const step = splitLevel(positions, count, indices, groups, config, projection, pixels * pixels);
     levels.push(step.level);
     if (lengths && step.lengths) lengths.push(step.lengths);
     if (step.level.out === indices) break;
@@ -531,6 +552,21 @@ function build(src: Source, plan: Plan, config: Config, retained: boolean): Mesh
  */
 const walkBudget = 16_384;
 
+const Band = { Fits: 0, Incomplete: 1, Finer: 2, Coarser: 3, Different: 4 } as const;
+type Band = typeof Band[keyof typeof Band];
+
+type View = { clipFromLocal: Float64Array; width: number; height: number; maxEdgePixels: number };
+
+interface CappedCheck {
+  readonly level: Level;
+  readonly view: View;
+  next: number;
+  shortest: number;
+  longest: number;
+  over: number;
+  band: Band;
+}
+
 /**
  * The band check of a controller's plan. Each round the cap did not cut is cut into chunks of consecutive
  * half-edges, which lie close together on the surface. A chunk keeps the view its edges were last measured at and
@@ -539,6 +575,7 @@ const walkBudget = 16_384;
  * a bound per unit length (boundChange). While that bound stays below the slack, the chunk is not measured again.
  */
 interface Check {
+  readonly capped: CappedCheck | undefined;
   /** Round of each chunk. */
   readonly round: Uint8Array;
   /** Chunk c measures half-edges order[first[c]] to order[first[c + 1] - 1]: its eligible ones, least slack first. */
@@ -628,14 +665,14 @@ export function boundChange(
   const gx = (muX + x0 * muW) * ew / (w0 * w1) + (epsX + x1 * epsW) / w1 + (ex + x0 * ew) * muW / (w1 * w1);
   const gy = (muY + y0 * muW) * ew / (w0 * w1) + (epsY + y1 * epsW) / w1 + (ey + y0 * ew) * muW / (w1 * w1);
   const px = 0.5 * width * gx, py = 0.5 * height * gy;
-  out[at] = Math.sqrt(px * px + py * py) * (1 + 1e-9);
+  const bound = Math.sqrt(px * px + py * py);
+  out[at] = Number.isFinite(bound) ? bound * (1 + 1e-9) : Infinity;
 }
 
 /**
- * Measure chunk c under `view`. False when an edge has left the band. Otherwise the view becomes the chunk's
- * reference, with the slack measured now.
+ * Measure chunk c under `view`. If all its edges are still in the band, use the measured slack as the new reference.
  */
-function measureChunk(plan: Plan, check: Check, c: number, view: TessellationProjection, hysteresis: number): boolean {
+function measureChunk(plan: Plan, check: Check, c: number, view: TessellationProjection, hysteresis: number): Band {
   const { indices, mid } = plan.levels[check.round[c]], p = plan.positions, order = check.order;
   const lower = view.maxEdgePixels * (1 - hysteresis), upper = view.maxEdgePixels * (1 + hysteresis);
   const low = lower * lower, high = upper * upper, rounding = roundingPixels(view.width, view.height);
@@ -644,7 +681,8 @@ function measureChunk(plan: Plan, check: Check, c: number, view: TessellationPro
     const i = order[k], a = indices[i], b = indices[endCorner(i)];
     pixelLengthSquared(p, a, b, view);
     const length = measured[0];
-    if (mid[i] ? length <= low : length > high) return false;
+    if (mid[i] && length <= low) return Band.Coarser;
+    if (!mid[i] && length > high) return Band.Finer;
     const x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2];
     const pixels = Math.sqrt(length);
     const slack = ((mid[i] ? pixels - lower : upper - pixels) - rounding) / Math.sqrt(x * x + y * y + z * z);
@@ -652,7 +690,7 @@ function measureChunk(plan: Plan, check: Check, c: number, view: TessellationPro
   }
   for (let i = 0; i < 16; i++) check.matrix[16 * c + i] = view.clipFromLocal[i];
   check.slack[c] = least;
-  return true;
+  return Band.Fits;
 }
 
 // A double's high word, for a rank of its magnitude without a logarithm.
@@ -716,8 +754,13 @@ function makeCheck(plan: Plan, lengths: readonly Float64Array[], hysteresis: num
     }
   }
   const chunks = rounds.length;
+  const last = levels.at(-1);
+  const capped: CappedCheck | undefined = last?.capped ? {
+    level: last, view: { clipFromLocal: new Float64Array(16), width: 0, height: 0, maxEdgePixels: 0 },
+    next: 0, shortest: Infinity, longest: 0, over: 0, band: Band.Incomplete,
+  } : undefined;
   const check: Check = {
-    round: Uint8Array.from(rounds), first: Uint32Array.from(starts), order: order.subarray(0, at), box: Float64Array.from(boxes),
+    capped, round: Uint8Array.from(rounds), first: Uint32Array.from(starts), order: order.subarray(0, at), box: Float64Array.from(boxes),
     slack: new Float64Array(chunks), matrix: new Float64Array(16 * chunks), risk: new Float64Array(chunks),
     width: view.width, height: view.height, maxEdgePixels: view.maxEdgePixels,
   };
@@ -728,12 +771,34 @@ function makeCheck(plan: Plan, lengths: readonly Float64Array[], hysteresis: num
   return check;
 }
 
+function copyView(to: View, from: TessellationProjection): void {
+  for (let i = 0; i < 16; i++) to.clipFromLocal[i] = from.clipFromLocal[i];
+  to.width = from.width;
+  to.height = from.height;
+  to.maxEdgePixels = from.maxEdgePixels;
+}
+
 function sameView(p: TessellationProjection, v: TessellationProjection): boolean {
   if (!p || p.width !== v.width || p.height !== v.height || p.maxEdgePixels !== v.maxEdgePixels) return false;
   const a = p.clipFromLocal, b = v.clipFromLocal;
   if (!a || a.length !== 16) return false;
   for (let i = 0; i < 16; i++) if (a[i] !== b[i]) return false;
   return true;
+}
+
+/** A small reversal towards the preceding view. Compare normalized matrix elements so translations and rotations
+ * both contribute, including when clipFromLocal contains an object's transform. */
+function reverses(previous: View, current: View, next: TessellationProjection, hysteresis: number): boolean {
+  if (previous.width !== next.width || previous.height !== next.height || previous.maxEdgePixels !== next.maxEdgePixels
+    || current.width !== next.width || current.height !== next.height || current.maxEdgePixels !== next.maxEdgePixels) return false;
+  let step = 0, back = 0;
+  for (let i = 0; i < 16; i++) {
+    const a = previous.clipFromLocal[i], b = current.clipFromLocal[i], c = next.clipFromLocal[i];
+    const scale = Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c));
+    step = Math.max(step, Math.abs(b - a) / scale);
+    back = Math.max(back, Math.abs(c - a) / scale);
+  }
+  return step <= 2 * hysteresis && back < step * 0.25;
 }
 
 /** Plans with the same splits make the same geometry. */
@@ -794,9 +859,8 @@ export function createTessellationController<T>(
   if (source.ranges !== undefined) {
     pinRanges(`tessellate: mesh '${source.name}'`, source.ranges, { ...source.streams, position: new Float32Array(0), uv0: null });
   }
-  type View = { clipFromLocal: Float64Array; width: number; height: number; maxEdgePixels: number };
-  type Pending = { plan: Plan; stop: AbortController; result: Promise<boolean> };
-  let active: { plan: Plan; resource: T; triangles: number } | undefined;
+  type Pending = { plan: Plan; stop: AbortController; result: Promise<boolean>; direction: Band };
+  let active: { plan: Plan; resource: T; triangles: number; direction: Band } | undefined;
   // The one preparation in flight, and the newest view that fits neither it nor the surface on screen.
   let pending: Pending | undefined;
   let queued: { result: Promise<boolean>; settle: (value: boolean | Promise<boolean>) => void } | undefined;
@@ -805,37 +869,45 @@ export function createTessellationController<T>(
   // The last validated view, and the answer given for it. Any change of state advances the epoch.
   // A queued request always belongs to this view: every later view either replaces or drops it.
   const last: View = { clipFromLocal: new Float64Array(16), width: 0, height: 0, maxEdgePixels: 0 };
+  const previousView: View = { clipFromLocal: new Float64Array(16), width: 0, height: 0, maxEdgePixels: 0 };
+  let reversal = false;
   let seen = false, answer = idle, answered = -1, epoch = 0;
-  // Half-edges the band check may still measure in this call, and whether a check stopped short of an answer.
-  let budget = 0, incomplete = false;
+  // Half-edges the band check may still measure in this call.
+  let budget = 0;
   const destroyedError = async (): Promise<never> => fail('tessellate: controller is destroyed');
   // How far a shorter edge may overtake the shortest one a capped round split: the whole band, squared.
   const overtake = ((1 + hysteresis) / (1 - hysteresis)) ** 2;
 
-  function fits(plan: Plan, view: View): boolean {
-    if (sameView(view, plan.view!)) return true;
-    const low = (view.maxEdgePixels * (1 - hysteresis)) ** 2;
-    const { positions, levels } = plan;
-    for (let l = 0; l < levels.length; l++) {
-      const { indices, mid, capped } = levels[l];
-      if (!capped) continue;
-      // A round the cap cut short kept its longest edges. It holds while none of them falls out of the band,
-      // no shorter edge overtakes them by more than the band, and the cap would still cut it. That compares
-      // edges across the whole round, so the round is measured whole, under the budget of this call.
-      budget -= indices.length;
-      let shortest = Infinity, longest = 0, over = 0;
-      for (let i = 0; i < indices.length; i++) {
-        const a = indices[i], b = indices[endCorner(i)];
-        if ((config.region && outside(positions, a, b, config.region)) || lengthSquared(positions, a, b) <= config.limit) continue;
-        pixelLengthSquared(positions, a, b, view);
-        const length = measured[0];
-        if (mid[i] && length <= low) return false;
-        if (length > low) over++;
-        if (mid[i]) shortest = Math.min(shortest, length);
-        else longest = Math.max(longest, length);
-      }
-      if (longest > shortest * overtake || over <= config.maxTriangles - indices.length / 3) return false;
+  function checkCapped(check: CappedCheck, positions: Float32Array, view: View): Band {
+    if (!sameView(check.view, view)) {
+      copyView(check.view, view);
+      check.band = Band.Incomplete;
+      check.next = check.over = check.longest = 0;
+      check.shortest = Infinity;
     }
+    if (check.band !== Band.Incomplete) return check.band;
+    const low = (view.maxEdgePixels * (1 - hysteresis)) ** 2;
+    const { indices, mid } = check.level;
+    const end = Math.min(indices.length, check.next + budget);
+    budget -= end - check.next;
+    for (let i = check.next; i < end; i++) {
+      const a = indices[i], b = indices[endCorner(i)];
+      if ((config.region && outside(positions, a, b, config.region)) || lengthSquared(positions, a, b) <= config.limit) continue;
+      pixelLengthSquared(positions, a, b, view);
+      const length = measured[0];
+      if (mid[i] && length <= low) return check.band = Band.Coarser;
+      if (length > low) check.over++;
+      if (mid[i]) check.shortest = Math.min(check.shortest, length);
+      else check.longest = Math.max(check.longest, length);
+    }
+    check.next = end;
+    if (end < indices.length) return Band.Incomplete;
+    if (check.over <= config.maxTriangles - indices.length / 3) return check.band = Band.Coarser;
+    return check.band = check.longest > check.shortest * overtake ? Band.Different : Band.Fits;
+  }
+
+  function fits(plan: Plan, view: View): Band {
+    if (sameView(view, plan.view!)) return Band.Fits;
     const check = plan.check!;
     if (check.width !== view.width || check.height !== view.height || check.maxEdgePixels !== view.maxEdgePixels) {
       check.slack.fill(-1);
@@ -862,14 +934,12 @@ export function createTessellationController<T>(
           pick = c;
         }
       }
-      if (pick < 0) return true;
+      if (pick < 0) return check.capped ? checkCapped(check.capped, plan.positions, view) : Band.Fits;
       const size = check.first[pick + 1] - check.first[pick];
-      if (size > budget) {
-        incomplete = true;
-        return true;
-      }
+      if (size > budget) return Band.Incomplete;
       budget -= size;
-      if (!measureChunk(plan, check, pick, view, hysteresis)) return false;
+      const band = measureChunk(plan, check, pick, view, hysteresis);
+      if (band !== Band.Fits) return band;
       check.risk[pick] = 0;
     }
   }
@@ -893,15 +963,21 @@ export function createTessellationController<T>(
 
   // Plan for the last view and start its preparation. Only called with nothing in flight, so a
   // rebuild that throws rejects its own request and touches nothing else.
-  function start(): Promise<boolean> {
+  function start(direction: Band): Promise<boolean> {
     let next: Plan, mesh: MeshInput;
     try {
       const lengths: Float64Array[] = [];
-      next = plan(source, config, { ...last, clipFromLocal: last.clipFromLocal.slice() }, lengths);
+      let pixels = last.maxEdgePixels;
+      // On a small reversal, carry the threshold to the side of the band we crossed. That keeps
+      // borderline edges from undoing the preceding rebuild and crossing the opposite limit again.
+      if (reversal && direction === Band.Finer && active?.direction === Band.Coarser) pixels *= 1 + hysteresis;
+      if (reversal && direction === Band.Coarser && active?.direction === Band.Finer) pixels *= 1 - hysteresis;
+      next = plan(source, config, { ...last, clipFromLocal: last.clipFromLocal.slice() }, lengths, pixels);
       next.check = makeCheck(next, lengths, hysteresis);
       // The same splits, for instance while a cap holds: keep the surface and recentre its band.
       if (active && sameSplits(next, active.plan)) {
         active.plan = next;
+        active.direction = direction;
         epoch++;
         return idle;
       }
@@ -909,7 +985,7 @@ export function createTessellationController<T>(
     } catch (error) {
       return Promise.reject(error);
     }
-    const entry: Pending = { plan: next, stop: new AbortController(), result: idle };
+    const entry: Pending = { plan: next, stop: new AbortController(), result: idle, direction };
     pending = entry;
     epoch++;
     entry.result = run(entry, mesh);
@@ -921,10 +997,13 @@ export function createTessellationController<T>(
     try {
       resource = await prepare(mesh, entry.stop.signal);
     } catch (error) {
+      // A synchronous throw and a rejected promise invalidate the cached answer at the same point.
+      await null;
       if (pending !== entry) return false;
       pending = undefined;
       epoch++;
-      advance(false);
+      budget = walkBudget;
+      advance(false, active ? fits(active.plan, last) : Band.Different);
       throw error;
     }
     if (pending !== entry) {
@@ -934,33 +1013,45 @@ export function createTessellationController<T>(
     pending = undefined;
     epoch++;
     budget = walkBudget;
-    // The newest view decides. The result is closer to it than the surface on screen unless the view
-    // has returned to that surface.
     const previous = active;
-    const publish = !previous || fits(entry.plan, last) || !fits(previous.plan, last);
-    if (publish) active = { plan: entry.plan, resource, triangles: entry.plan.indices.length / 3 };
-    advance(publish);
+    const nextBand = previous ? fits(entry.plan, last) : Band.Fits;
+    const previousBand = previous && nextBand !== Band.Fits ? fits(previous.plan, last) : Band.Fits;
+    const triangles = entry.plan.indices.length / 3;
+    // A prepared surface outside the newest view's band can still move in the direction it needs.
+    // For example, an old coarsening cannot take detail away when the newest view needs refinement.
+    const publish = nextBand === Band.Fits || (previous !== undefined && nextBand === previousBand
+      && ((nextBand === Band.Finer && triangles > previous.triangles)
+        || (nextBand === Band.Coarser && triangles < previous.triangles)));
+    if (publish) active = { plan: entry.plan, resource, triangles, direction: entry.direction };
+    advance(publish, publish ? nextBand : previousBand);
     if (!publish) release?.(resource);
     else if (previous) release?.(previous.resource);
     return publish;
   }
 
   // Serve the waiting view once nothing is in flight.
-  function advance(published: boolean): void {
+  function advance(published: boolean, band: Band): void {
     const waiting = queued;
     if (!waiting) return;
     queued = undefined;
-    waiting.settle(active && fits(active.plan, last) ? published : start());
+    waiting.settle(band === Band.Fits || band === Band.Incomplete ? published : start(band));
   }
 
-  function decide(): Promise<boolean> {
+  function decide(unchanged: boolean): Promise<boolean> {
     if (pending) {
-      if (fits(pending.plan, last)) { drop(); return pending.result; }
-      if (active && fits(active.plan, last)) { drop(); return idle; }
-      return enqueue();
+      const waiting = fits(pending.plan, last);
+      if (waiting === Band.Fits) { drop(); return pending.result; }
+      const shown = active ? fits(active.plan, last) : Band.Different;
+      if (shown === Band.Fits) { drop(); return idle; }
+      if (shown === Band.Incomplete || waiting === Band.Incomplete) answered = -1;
+      return (unchanged && queued?.result) || enqueue();
     }
-    if (active && fits(active.plan, last)) return idle;
-    return start();
+    const band = active ? fits(active.plan, last) : Band.Different;
+    if (band === Band.Incomplete) {
+      answered = -1;
+      return idle;
+    }
+    return band === Band.Fits ? idle : start(band);
   }
 
   function update(projection: TessellationProjection): Promise<boolean> {
@@ -974,18 +1065,16 @@ export function createTessellationController<T>(
       } catch (error) {
         return Promise.reject(error);
       }
-      const m = projection.clipFromLocal;
-      for (let i = 0; i < 16; i++) last.clipFromLocal[i] = m[i];
-      last.width = projection.width;
-      last.height = projection.height;
-      last.maxEdgePixels = projection.maxEdgePixels;
+      reversal = reverses(previousView, last, projection, hysteresis);
+      copyView(previousView, last);
+      copyView(last, projection);
       seen = true;
     }
     budget = walkBudget;
-    incomplete = false;
-    answer = decide();
+    answered = epoch;
+    answer = decide(unchanged);
     // A check that stopped short goes on at the next call, even for the same view.
-    answered = incomplete ? -1 : epoch;
+    if (answered !== -1) answered = epoch;
     return answer;
   }
 
