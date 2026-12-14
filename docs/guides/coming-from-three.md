@@ -4,14 +4,14 @@ If you already know three.js, this page maps your usual classes and patterns ont
 
 ## Five habits that change
 
-1. **Declare scene content up front.** Instead of calling `scene.add()` one object at a time, pass arrays of meshes, textures, materials, static placements, and lights to `engine.createScene(content)` so every pipeline compiles before frame one.
+1. **Declare the initial scene.** Pass arrays of meshes, textures, materials, static placements, and lights to `engine.createScene(content)`. If you need to add assets later, pass `{ editable: true }` as the second argument. A [scene edit](../reference/api/engine-and-scene.md#scene-edits) publishes its changes together between frames.
 2. **Pick static or dynamic when placing.** Fixed scenery goes in `content.statics` (merged into culled chunks). Moving or spawned things use `scene.spawn(mesh)` (returning an integer handle) and `scene.setTransform(handle, ...)`.
 3. **Bake static groups; attach moving parts.** A `THREE.Group` whose parts never move relative to each other bakes into one mesh via `createModel().build(name)` (1 draw per material). Parts that spin or open on their own become separate meshes joined with `scene.attach(child, parent, { offset })`.
 4. **Colors are linear numbers.** Material factors, lights, tints, and `scene.clearColor` take linear RGB(A). Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core` (`Model.add` converts hex automatically).
 5. **UVs start at the top-left.** Zorza follows glTF and never flips textures vertically. Built-in primitives (`geometry.box`, etc.) already flip V compared to three.js so images look identical; custom UVs ported from three.js need `v = 1 - v`.
 
 > [!TIP]
-> Everything else matches three.js: right-handed `+Y` up, meters, radians, counter-clockwise winding, quaternions `[x, y, z, w]`, and the exact same primitive parameter order and defaults.
+> Both engines use right-handed coordinates with `+Y` up, meters, radians, counter-clockwise winding and quaternions in `[x, y, z, w]` order.
 
 ## Renderer, loop, and camera
 
@@ -36,7 +36,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | --- | --- | --- |
 | `BoxGeometry`, `SphereGeometry`, `CylinderGeometry`, `ConeGeometry`, `CapsuleGeometry`, `PlaneGeometry`, `CircleGeometry`, `RingGeometry`, `TorusGeometry`, `TorusKnotGeometry`, `LatheGeometry`, `TubeGeometry`, `TetrahedronGeometry`, `OctahedronGeometry`, `IcosahedronGeometry`, `DodecahedronGeometry`, `PolyhedronGeometry` | `geometry.box`, `sphere`, `cylinder`, `cone`, `capsule`, `plane`, `circle`, `ring`, `torus`, `torusKnot`, `lathe`, `tube`, `tetrahedron`, `octahedron`, `icosahedron`, `dodecahedron`, `polyhedron` | Identical parameters and defaults (`zorzajs` namespace `geometry.*` or `zorzajs/geometry` bare names) |
 | `new Shape()`, `new Path()` | `geometry.shape()`, `geometry.path()` | Draw with line, Bézier and arc commands. Push openings to `shape.holes`. Each drawing represents one ring. |
-| `ShapeGeometry`, `ExtrudeGeometry` | `geometry.outline(shape)`, `geometry.extrude(shape, options)` | Takes drawn paths, point rings and compatible three.js shapes. Extrusion uses material group 0 for caps and 1 for walls and bevels. Set `bevelEnabled: true` explicitly. A Zorza bevel can extend past the ends of `extrudePath`. Wall UVs follow the perimeter and extrusion distance. |
+| `ShapeGeometry`, `ExtrudeGeometry` | `geometry.outline(shape)`, `geometry.extrude(shape, options)` | Takes drawn paths, point rings and compatible three.js shapes. Use `steps` to subdivide the walls. Pass either `depth` or `extrudePath`. Set `bevelEnabled: true` explicitly. A bevel can extend past the ends of a path. Caps use material group 0, walls and bevels group 1. Wall UVs follow the perimeter and extrusion distance. |
 | `CatmullRomCurve3`, `QuadraticBezierCurve3`, `CubicBezierCurve3` | `geometry.catmullRomCurve`, `quadraticBezierCurve`, `cubicBezierCurve` | Any `{ getPoint(t) }` works with `geometry.tube` |
 | `BufferGeometry` + `setAttribute` + `setIndex` | `buildMesh({ name, positions, normals, uvs, indices })` | Leave out `normals` for smooth area-weighted normals |
 | `BufferGeometryUtils.mergeGeometries` / static `Group` | `createModel().add(...).group(...).build(name)` | Bakes transforms, inverse-transpose normals, mirrors, and per-group materials |
@@ -46,6 +46,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `mesh.scale.set(sx, sy, sz)` | `scene.setScale(h, sx, sy, sz)` (list mesh in `SceneOptions.stretch`) | Statics accept `scale: [sx, sy, sz]` without listing |
 | `mesh.material = otherMat` | `scene.setMaterial(h, materialIndex, submesh?)` | Dynamic instances; zero shader compile |
 | `mesh.visible = false` / `scene.remove(mesh)` | `scene.setVisible(h, false)` / `scene.despawn(h)` | |
+| `scene.add(mesh)` with new geometry | `const edit = scene.edit()`, then `edit.addMeshes(...)`, `edit.addStatics(...)` and `await edit.commit()` | Requires an editable scene. Keep the render loop running until the edit publishes. |
 | `parent.add(child)` (moving) | `scene.attach(child, parent, { offset })` | Also follows skeleton joints |
 | `InstancedMesh` + `setMatrixAt` / `setColorAt` | Multiple `scene.spawn(mesh)` + `scene.transforms` + `scene.markMoved()` / `setTint()` | Matching mesh + material state instances automatically |
 
@@ -65,17 +66,41 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `HemisphereLight(sky, ground, intensity)` | `scene.ambient` (first values in `SceneOptions.ambient`) | Same formula and numbers, colors converted from sRGB ([ambient light](lights-and-shadows.md#ambient-light-hemisphere)) |
 | `FogExp2(color, density)` | `SceneOptions.fog: { color, density }` + `scene.fog` | Use `sceneColorForDisplay` for `WebGLRenderer` colors |
 | `Points` / particle sprites | `SceneOptions.particles` + `scene.particles` | GPU billboard emitters with shapes, bounce, soft fade |
-| `GLTFLoader` | `npx zorzajs pack` + `fetchPackStream` + `placeModel` | Ahead-of-time `.bin` packs |
+| `GLTFLoader` | [`buildPack`](packing-in-the-browser.md) from `zorzajs/pack` (experimental in 0.7.2) + `openPack` from `zorzajs/asset` + `placeModel` | Pack a GLB in the browser, or run `npx zorzajs pack` ahead of time and load the resulting `.bin` with `fetchPackStream`. See [supported glTF features](../reference/gltf-support.md). |
 | `AnimationMixer` | `zorzajs/anim` (`createAnimWorld`, `compileGraph`) | Layered graphs, IK, look-at, spring bones, morph weights |
 | `Raycaster` | `zorzajs/input` (`createPickList`) or `zorzajs/physics` (`world.rayCast`) | |
 | `CSS2DRenderer` | `scene.addInstanceAnchor` + `applyAnchorElements` | Allocation-free 3D-to-CSS projection |
 | `Vector3`, `Quaternion`, `Matrix4`, `Color` | `zorzajs/core` (`vec3`, `quat`, `mat4`, `color`) | Allocation-free `fn(out, a, b)` |
 
-## Example: building a cart
+## From a dropped GLB to a scene
+
+Given a browser `File` called `file` and an existing `engine`, load the model at the origin. `buildPack` is synchronous. For large files, run it in a worker to keep the page responsive.
+
+```ts
+import { placeModel } from 'zorzajs';
+import { openPack } from 'zorzajs/asset';
+import { buildPack } from 'zorzajs/pack';
+
+const bytes = new Uint8Array(await file.arrayBuffer());
+const packed = buildPack([{ file: file.name, bytes }]);
+const pack = await openPack(packed.bytes);
+try {
+  const content = await pack.content();
+  const statics = placeModel(content, pack.toc.models[0].name, [0, 0, 0]);
+  const scene = await engine.createScene({ ...content, statics });
+  engine.start(scene, engine.createCamera({ position: [0, 1, 5] }));
+} finally {
+  pack.release();
+}
+```
+
+## Building a cart and adding another during play
 
 ```ts
 import { createModel, geometry, type MeshDesc, type StaticInstanceDesc } from 'zorzajs';
 
+const wood = 0, paint = 1, metal = 2;
+const materials = [{ name: 'wood' }, { name: 'paint' }, { name: 'metal', metallicFactor: 1 }];
 const cart = createModel();
 cart.add(geometry.box(2, 0.5, 1), {
   position: [0, 0.6, 0],
@@ -93,6 +118,13 @@ const meshes: MeshDesc[] = [cart.build('cart')];
 const statics: StaticInstanceDesc[] = [
   { mesh: 0, position: [4, 0, -2], rotation: [0, 0, 0, 1], scale: 1 },
 ];
+const scene = await engine.createScene({ meshes, materials, statics }, { editable: true });
+engine.start(scene, engine.createCamera({ position: [2, 1, 5] }));
+
+// Later, reuse the existing mesh for a second static placement.
+const edit = scene.edit();
+edit.addStatics([{ mesh: 0, position: [0, 0, -2] }]);
+await edit.commit();
 ```
 
 ## Euler rotations and colors
