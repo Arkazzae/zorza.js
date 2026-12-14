@@ -93,6 +93,48 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
+// The fake WebGPU keeps no texture usage, so this records it and checks every copy into the previous depth: a browser
+// refuses a copy from a texture made without COPY_SRC. Display-space fog gives the scene another colour format than the
+// renderer's, the case where a view's frame drew into targets other than the ones it prepared.
+for (const tier of ['low', 'medium', 'high'] as const) {
+  test(tier + ' a temporal canvas view of a display-fog scene copies its depth from a texture made with COPY_SRC', async () => {
+    const fake = installFakeWebGpu();
+    const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier, fixedDt: 1 / 60 });
+    try {
+      type Texture = { label: string };
+      const device = fake.device() as unknown as {
+        createTexture(d: { usage: number }): Texture;
+        createCommandEncoder(d?: unknown): { copyTextureToTexture(a: { texture: Texture }, b: { texture: Texture }, size: unknown): void };
+      };
+      const usage = new WeakMap<object, number>();
+      const createTexture = device.createTexture.bind(device);
+      device.createTexture = (d) => { const t = createTexture(d); usage.set(t, d.usage); return t; };
+      const copies: { from: string; usage: number }[] = [];
+      const createCommandEncoder = device.createCommandEncoder.bind(device);
+      device.createCommandEncoder = (d) => {
+        const e = createCommandEncoder(d), copy = e.copyTextureToTexture.bind(e);
+        e.copyTextureToTexture = (a, b, size) => {
+          if (b.texture.label === 'taa previous depth') copies.push({ from: a.texture.label, usage: usage.get(a.texture) ?? 0 });
+          copy(a, b, size);
+        };
+        return e;
+      };
+      const scene = await engine.createScene({ ...content(), textures: [], materials: [{ unlit: true }] }, { fog: { space: 'srgb', density: 0.05 } });
+      scene.spawn(0);
+      const views = await engine.prepareViews(scene, [{ camera: engine.createCamera(), temporalScale: 1 }]);
+      for (let i = 1; i <= 4; i++) engine.frameViews(scene, views, 16 * i);
+      assert.ok(views.temporal(0)!.historyFrames > 0, 'the resolve ran');
+      assert.ok(copies.length >= 2, `depth copied every resolved frame (${copies.length})`);
+      for (const c of copies) assert.ok((c.usage & GPUTextureUsage.COPY_SRC) !== 0, `'${c.from}' was made without COPY_SRC`);
+      assert.equal(engine.stats.gpuErrors, 0);
+      views.release();
+      scene.destroy();
+    } finally {
+      engine.destroy(); fake.restore();
+    }
+  });
+}
+
 test('WebGL 2 rejects temporal views before allocating floating-point histories without the extension', async () => {
   const engine = await createEngine(new FakeCanvas(createFakeGl({ extensions: [] }).gl, 64, 48).canvas, { backend: 'webgl2' });
   try {

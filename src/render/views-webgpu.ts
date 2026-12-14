@@ -141,8 +141,10 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   const color: GPURenderPassColorAttachment = { ...r.output.color };
   const output: OutputPass = { ...r.output, bindGroup: null, color, desc: { label: 'output view', colorAttachments: [color] } };
   const view = Object.create(r) as Renderer;
+  // The targets are in the scene's colour format, so they are also what renderFrame takes for a scene whose format is
+  // not the renderer's (display-space fog): the frame draws into the targets made here, depth copy included.
   Object.assign(view, {
-    mem, targets, hdrTargets: targets, displayTargets: null, fpass, post, output, timer,
+    mem, targets, hdrTargets: targets, displayTargets: targets, fpass, post, output, timer,
   });
   if ((temporal || (!toTarget && scene.screen?.values.def.depth)) && post.depth === null && sampleCount > 1) {
     post.depth = await initDepthResolve(r.cache);
