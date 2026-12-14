@@ -188,8 +188,10 @@ node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page
   --url-params "run=time&msaa=4"
 node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/page.html --size 1920x1080 --frames 2 --timeout 900 \
   --url-params "run=time&msaa=4&fixture=terrain&layout=terrain"
-node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/webgl2.html --size 1920x1080 --frames 2 --timeout 900 \
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/webgl2.html --size 1920x1080 --frames 2 --timeout 1200 \
   --url-params "keep=1"
+node tools/shot.ts --root .shots/clod-gpu-dist --page bench/cluster-lod/gpu/webgl2.html --size 1920x1080 --frames 2 --timeout 1200 \
+  --url-params "keep=1&promise=viewCentre"
 ```
 
 The developer-features flag removes Chrome's 100 µs rounding of timestamps. Add `msaa=1` for one sample, and `clusterCull=0` to turn off (c)'s per-cluster frustum test. `break=` sets a deliberate fault. An unknown name, or a fault whose line no longer occurs exactly once in its shader, stops the page with an error. Every fault fails a check:
@@ -308,40 +310,143 @@ This is the case per-instance levels cannot serve: (b) draws all of it at level 
 
 ### C7 on WebGL 2
 
-`webgl2.html` runs the engine's WebGL 2 backend (here ANGLE on Metal, Apple M5) at 1920 × 1080 with 4× MSAA (tier medium). It draws the fixed-error cuts of `cuts.ts` as ordinary meshes and lets the engine's discrete LOD, `src/scene/lod.ts`, pick each instance's cut. For each fixture and τ it places instances three to a level, spread over each level's band of distances, and walks a camera back along a path. At each path camera it draws the full mesh, the cuts and the hand-made levels; one `LodState` picks the level for both sets, so every instance draws the same level index in both.
+`webgl2.html` runs the engine's WebGL 2 backend (here ANGLE on Metal, Apple M5) at 1920 × 1080 with 4× MSAA (tier medium). It draws the fixed-error cuts of `cuts.ts` as ordinary meshes and lets the engine's discrete LOD, `src/scene/lod.ts`, pick each instance's cut. The switch distances come from `switch.ts` under a promise (`promise=`, default `wholeView`). For each fixture and τ the page places instances three to a level, spread over each level's band of distances under that promise, and walks a camera back along a path. At each path camera it draws the full mesh, the cuts and the hand-made levels; one `LodState` picks the level for both sets, so every instance draws the same level index in both. A second `LodState` follows the other promise's thresholds over the same instances, for the cost comparison.
 
-**What lod.ts takes.** lod.ts switches on a sphere's projected height, h = H / tan(fov/2) · r / √(d² − r²), which depends only on the centre's distance d, against two thresholds per level (`switchUp`, and `switchDown` below it for hysteresis). C4's `accepts()` takes a cut whose error e projects to at most τ: e / c · P · √(1 + ρ²) ≤ τ, with c = depth − r the nearest depth, P = H / (2 tan(fov/2)) and ρ = (off-axis distance + r) / c. That depends on where the sphere is in the view, and τ = 0 has no finite threshold, so lod.ts cannot express C4 exactly. `switch.ts` converts on the view axis:
+**What a cut can do on screen.** lod.ts switches on a sphere's projected height, h = H / tan(fov/2) · r / √(d² − r²), against two thresholds per level (`switchUp`, and `switchDown` below it for hysteresis). The height depends only on the centre's distance d, so turning the camera never changes a level. The question is what a cut of error e can do at that distance, wherever the object sits in the view:
 
-- D_k is the distance at which cut k's error projects to exactly τ on the axis: c = D_k − r solves τ²c⁴ − e_k²P²c² − e_k²P²r² = 0, and is at least the near plane.
-- `switchUp[k − 1]` is lod.ts's own height at D_k, and `switchDown[k − 1]` is that over 1.1.
-- On the axis lod.ts then never draws a coarser cut than `accepts()` allows, and at most the 1.1 band finer. Off the axis `accepts()` is stricter and lod.ts is not, so lod.ts switches to a coarser cut earlier there.
-- τ = 0 cannot be given to lod.ts. With no finite switch distance, every instance stays at level 0.
+- A displacement e of a point at view-space p = (x, y, z) moves its image by at most e · P · |p| / z² output pixels, with P = H / (2 tan(fovY/2)). That is the largest singular value of the projection's Jacobian, (P / z) · [[1, 0, −x/z], [0, 1, −y/z]], whose JJᵀ has eigenvalues (P/z)² and (P/z)² · (1 + (x² + y²)/z²). With θ the angle from the view axis it is e · P / (|p| cos²θ).
+- A visible point has 1 / cos²θ = 1 + (x² + y²)/z² of at most K = 1 + tan²(fovY/2) · (1 + aspect²), the value at the corner: 2.24 at 16:9 and 1 rad. Every point of the object's sphere is at least c = d − r from the eye.
+- So the cut lod.ts draws at centre distance d moves no visible point by more than K · e · P / c, at every distance, near field included. This holds for the whole displacement, not only to first order. The segment between a point and its displaced one stays inside the sphere, and inside the frustum when both ends are visible.
+- A numeric check over 200,000 random points of a 16:9 frustum:
+  - the singular value matches the formula to 7 × 10⁻¹⁶;
+  - its largest value comes within 0.998 of K · P / |p|;
+  - finite displacements inside the frustum reach 0.986 of K · e · P / min |p|.
 
-The page measures how far lod.ts's level strays from `accepts()` over the path's instances and over a sweep along the axis, out and back (801 steps per fixture). Each sphere is also moved, at its distance, to the view's centre, top edge, side edge and corner, where `accepts()` is stricter. "Coarser" counts samples where lod.ts drew a coarser cut than `accepts()` allows. Its worst is that cut's projected error by C4's measure, over τ, left out where the moved sphere reaches the near plane and `accepts()` takes level 0. "Finer" counts samples where lod.ts kept a finer cut than needed; the last column is the smallest projected error, over τ, of a cut it left unused. "As placed" pools the path's instances, which stand across the view, with the sweep's spheres on the axis. Default run, four fixtures; the sweep run below gave the same rows at τ = 1 and 8 px:
+**Two conversions.** `switch.ts` names each by what it promises (`SwitchPromise`):
 
-| τ px | Sphere at | Samples | lod.ts coarser | at the near plane | worst, error / τ | levels | lod.ts finer | levels | unused cut, at least error / τ |
-| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | as placed | 3,924 | 23 | 0 | 1.60 | 1 | 254 | 1 | 0.75 |
-| 1 | view centre | 3,924 | 0 | 0 | – | – | 287 | 1 | 0.75 |
-| 1 | top edge | 3,924 | 1,305 | 0 | 4.69 | 1 | 0 | – | – |
-| 1 | side edge | 3,924 | 3,168 | 2 | 573.58 | 2 | 0 | – | – |
-| 1 | corner | 3,924 | 3,355 | 14 | 550.83 | 2 | 0 | – | – |
-| 8 | as placed | 3,924 | 175 | 15 | 64.04 | 2 | 292 | 1 | 0.70 |
-| 8 | view centre | 3,924 | 0 | 0 | – | – | 417 | 1 | 0.70 |
-| 8 | top edge | 3,924 | 2,208 | 6 | 51.08 | 2 | 0 | – | – |
-| 8 | side edge | 3,924 | 3,656 | 127 | 418.63 | 3 | 0 | – | – |
-| 8 | corner | 3,924 | 3,664 | 205 | 463.49 | 3 | 0 | – | – |
+- `wholeView`, the default: c_k = K · e_k · P / τ and D_k = r + max(c_k, near). No visible point of the drawn cut moves more than τ output pixels anywhere in the view.
+- `viewCentre`: D_k is where C4's `accepts()` on the view axis takes cut k. It solves e / c · P · √(1 + (r/c)²) = τ as τ²c⁴ − e²P²c² − e²P²r² = 0. It promises τ at the view's centre and at most K · τ elsewhere. Away from the near field it switches nearer and draws fewer triangles.
+- For both:
+  - `switchUp[k − 1]` is lod.ts's own height at D_k, and `switchDown[k − 1]` is that over 1.1. A cut is never drawn nearer than its switch distance; the hysteresis only keeps finer cuts longer.
+  - Cuts that all reach the near plane switch one part in a million apart, because lod.ts needs strictly descending heights.
+  - τ = 0 cannot be given to lod.ts. With no finite switch distance, every instance stays at level 0.
 
-At the view's centre lod.ts is never coarser than `accepts()`, at any τ from 0.25 to 200 px in the sweep run, and at most one level finer, where the cut it left unused projects to at least 0.69 τ. Off the axis lod.ts switches to a coarser cut earlier, and by more the nearer the switch distances are. A far-field bound for the corner is 1 + tan²(fov/2) · (1 + aspect²) = 2.24 times τ, but the switch distances here are close. D_1 to D_K, in radii:
+`gpu-promise.test.ts` checks both promises where they matter, at visible points:
 
-| Fixture | τ = 1 px | τ = 8 px |
-| --- | --- | --- |
-| Ridge | 7.7, 18.2, 37.7, 68.1, 124.8, 172.4 | 2.1, 3.3, 5.7, 9.4, 16.5, 22.4 |
-| Sphere | 2, 3.3, 6.9, 19.8, 35.4, 65.9 | 1.3, 1.5, 2, 3.5, 5.4, 9.2 |
-| Torus | 2.1, 4, 7.1, 15.2, 27.3, 51.8, 88.9 | 1.3, 1.7, 2, 3, 4.4, 7.4, 12 |
-| Tube | 1.4, 2, 3.9, 7.4, 12.4, 22.7, 38 | 1.1, 1.3, 1.6, 2.1, 2.7, 3.9, 5.7 |
+- **Views.** 3,000 random views per promise: fovY from 0.35 to 1.6 rad, aspect from 0.5 to 2.6, output height from 360 to 2,160. Random spheres, error lists of 2 to 8 cuts, and τ from 0.25 to 100 px.
+- **Placement.** The sphere sits either just beyond a switch distance or anywhere, either in a corner of the view or anywhere in it. lod.ts picks its level coming from far and coming from near, so both ends of the hysteresis band are drawn.
+- **Points checked.** 48 points of the sphere, on its surface and inside it; the point nearest the eye; and the points where the four corner rays enter the sphere. A point is kept only if it is inside the frustum.
+- **Result.** No visible point moves more than τ (whole view) or K · τ (view centre). Out of about 150,000 visible samples per promise, the largest reach 0.999995 τ and 0.9995 K · τ.
+- **Faults.** Each of these fails the test, together with the closed-form and sweep tests in `gpu-switch.test.ts`:
+  - K dropped from the whole-view distance: the first failing trial moves a point 1.155 τ.
+  - The aspect left at 1: 1.193 τ.
+  - The nearest point's depth taken for its distance, which gives √K in place of K: 1.006 τ.
 
-At the nearest of these distances, a sphere moved to the side edge or the corner has its nearest point a fraction of its radius in front of the eye. C4's measure divides by that point's depth twice, once for the error and once in the radial term, so the worst ratio is set by how near the point gets: 574 τ at τ = 1 px, two levels, and up to 908 τ, five levels, at 64 px in the sweep. Where it reaches the near plane `accepts()` takes level 0 and the ratio has no finite value; those samples are counted apart. The instances as placed reach 1.60 τ at τ = 1 px, 64 τ at 8 px and 330 τ at 64 px. So the measured worst is the answer, not the bound: for near objects off the axis, a height that depends only on distance cannot express C4.
+**What `accepts()` measures.** The page also compares lod.ts's level with C4's `accepts()`, over two sets of spheres:
+
+- the path's instances;
+- a sweep along the axis, out and back, with 801 steps per fixture and promise.
+
+Each sphere is also moved, at its distance, to the view's centre, top edge, side edge and corner. The columns:
+
+- **Coarser** counts samples where lod.ts drew a coarser cut than `accepts()` allows. Its worst is that cut's projected error by C4's measure, over τ. Samples where the moved sphere reaches the near plane, so that `accepts()` takes level 0, are left out of the worst and counted apart.
+- **Finer** counts samples where lod.ts kept a finer cut than `accepts()` needs. The last column is the smallest projected error, over τ, of a cut it left unused.
+- **As placed** pools the path's instances, which stand across the view, with the sweep's spheres on the axis.
+
+Default run, four fixtures:
+
+| Promise | τ px | Sphere at | Samples | lod.ts coarser | at the near plane | worst, error / τ | levels | lod.ts finer | levels | unused cut, at least error / τ |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| whole view | 1 | as placed | 3,924 | 8 | 0 | 3.54 | 1 | 2,724 | 2 | 0.40 |
+| whole view | 1 | view centre | 3,924 | 5 | 0 | 1.38 | 1 | 2,747 | 2 | 0.40 |
+| whole view | 1 | top edge | 3,924 | 54 | 0 | 8.50 | 1 | 2,008 | 2 | 0.53 |
+| whole view | 1 | side edge | 3,924 | 286 | 9 | 412.08 | 1 | 527 | 1 | 0.79 |
+| whole view | 1 | corner | 3,924 | 508 | 23 | 349.29 | 1 | 103 | 1 | 0.92 |
+| whole view | 8 | as placed | 3,924 | 133 | 21 | 239.30 | 2 | 2,502 | 2 | 0.40 |
+| whole view | 8 | view centre | 3,924 | 75 | 0 | 9.21 | 1 | 2,595 | 2 | 0.40 |
+| whole view | 8 | top edge | 3,924 | 417 | 30 | 61.66 | 2 | 1,538 | 2 | 0.54 |
+| whole view | 8 | side edge | 3,924 | 1,252 | 168 | 420.28 | 2 | 213 | 1 | 0.81 |
+| whole view | 8 | corner | 3,924 | 1,735 | 233 | 323.57 | 3 | 21 | 1 | 0.95 |
+| view centre | 1 | as placed | 3,924 | 17 | 0 | 3.54 | 1 | 248 | 1 | 0.75 |
+| view centre | 1 | view centre | 3,924 | 0 | 0 | – | – | 270 | 1 | 0.75 |
+| view centre | 1 | top edge | 3,924 | 1,235 | 0 | 4.69 | 1 | 0 | – | – |
+| view centre | 1 | side edge | 3,924 | 3,051 | 2 | 573.58 | 2 | 0 | – | – |
+| view centre | 1 | corner | 3,924 | 3,258 | 15 | 550.83 | 2 | 0 | – | – |
+| view centre | 8 | as placed | 3,924 | 136 | 16 | 239.30 | 2 | 287 | 1 | 0.70 |
+| view centre | 8 | view centre | 3,924 | 0 | 0 | – | – | 376 | 1 | 0.70 |
+| view centre | 8 | top edge | 3,924 | 2,099 | 4 | 51.08 | 2 | 0 | – | – |
+| view centre | 8 | side edge | 3,924 | 3,535 | 123 | 418.63 | 3 | 0 | – | – |
+| view centre | 8 | corner | 3,924 | 3,570 | 200 | 374.25 | 3 | 0 | – | – |
+
+This is C4's measure, not the displacement of visible points:
+
+- It charges the sphere's radial extent, √(1 + ρ²) with ρ = (off-axis distance + r) / c, and divides by the nearest depth c twice.
+- A sphere moved to the side edge or the corner at the nearest switch distances has its nearest point a fraction of its radius in front of the eye. So under either promise the ratio there reaches hundreds of τ: at 1 px on the side edge, 412 τ in whole view and 574 τ in view centre. Where the sphere reaches the near plane the ratio has no finite value; those samples are counted apart.
+- The bound above is what the whole-view promise holds, and the corner check below measures it on screen.
+- With the view-centre conversion, lod.ts is never coarser than `accepts()` at the view's centre and at most one level finer.
+- With the whole-view conversion it is finer there, except in the near field: 5 samples at 1 px and 75 at 8 px. `accepts()` charges √(1 + (r/c)²), which exceeds K once c < r / √(K² − 1), about half the radius at 16:9 and 1 rad. Near the eye, the whole-view distance is therefore the nearer one.
+
+D_1 to D_K, in radii:
+
+| Fixture | τ = 1 px, whole view | τ = 1 px, view centre | τ = 8 px, whole view | τ = 8 px, view centre |
+| --- | --- | --- | --- | --- |
+| Ridge | 15.9, 39.4, 83.2, 151.4, 278.5, 385.2 | 7.7, 18.2, 37.7, 68.1, 124.8, 172.4 | 2.9, 5.8, 11.3, 19.8, 35.7, 49.0 | 2.1, 3.3, 5.7, 9.4, 16.5, 22.4 |
+| Sphere | 2.5, 5.7, 14.0, 43.1, 78.0, 146.4 | 2.0, 3.3, 6.9, 19.8, 35.4, 65.9 | 1.2, 1.6, 2.6, 6.3, 10.6, 19.2 | 1.3, 1.6, 2.0, 3.5, 5.4, 9.2 |
+| Torus | 2.8, 7.5, 14.4, 32.8, 60.0, 114.9, 198.1 | 2.1, 4.0, 7.1, 15.2, 27.3, 51.8, 88.9 | 1.2, 1.8, 2.7, 5.0, 8.4, 15.2, 25.6 | 1.3, 1.7, 2.0, 3.0, 4.4, 7.4, 12.0 |
+| Tube | 1.3, 2.6, 7.2, 15.2, 26.6, 49.7, 83.9 | 1.4, 2.0, 3.9, 7.4, 12.4, 22.7, 38.0 | 1.0, 1.2, 1.8, 2.8, 4.2, 7.1, 11.4 | 1.1, 1.3, 1.6, 2.1, 2.7, 3.9, 5.7 |
+
+**At the view's corner.** The camera sits at the origin. For each promise and each level k from 1, an instance is moved onto the ray through 0.99 of the corner's half-angles, at D_k · (1 + 10⁻⁴), just beyond its own switch distance. lod.ts picks the level coming from far, and the full mesh and the drawn cut are each drawn alone there. By the bound above, the whole-view placements reach 0.997 to 1.000 τ and the view-centre ones 0.30 to 2.24 τ.
+
+The check: outside a band of ceil(τ) + 1 pixels around the full mesh's silhouette, the cut covers no pixel the full mesh leaves empty and leaves none empty that it covers. A covered pixel on the image's edge counts as silhouette. The check is required of the whole-view promise, and the same numbers are reported for the view-centre one.
+
+| Fixture | τ px | Band px | Whole view: off the band, total and by level from 1 | mean difference | pixels over 8/255 | View centre: off the band, total and by level from 1 | mean difference | pixels over 8/255 | View centre: bound / τ, by level from 1 |
+| --- | ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | --- |
+| Ridge | 1 | 2 | 1: 1 0 0 0 0 0 | 0.002 | 605 | 5: 5 0 0 0 0 0 | 0.009 | 1,903 | 2.22 2.24 2.24 2.24 2.24 2.24 |
+| Ridge | 8 | 9 | 14: 14 0 0 0 0 0 | 0.064 | 9,619 | 23: 23 0 0 0 0 0 | 0.152 | 19,546 | 1.67 2.06 2.19 2.23 2.24 2.24 |
+| Sphere | 1 | 2 | 0: 0 0 0 0 0 0 | 0.001 | 413 | 0: 0 0 0 0 0 0 | 0.003 | 874 | 1.55 2.06 2.21 2.24 2.24 2.24 |
+| Sphere | 8 | 9 | 0: 0 0 0 0 0 0 | 0.015 | 3,050 | 0: 0 0 0 0 0 0 | 0.026 | 4,922 | 0.63 1.08 1.60 2.08 2.19 2.23 |
+| Torus | 1 | 2 | 0: 0 0 0 0 0 0 0 | 0.001 | 364 | 0: 0 0 0 0 0 0 0 | 0.002 | 880 | 1.64 2.13 2.21 2.24 2.24 2.24 2.24 |
+| Torus | 8 | 9 | 0: 0 0 0 0 0 0 0 | 0.010 | 3,415 | 5: 0 0 0 0 0 0 5 | 0.019 | 5,230 | 0.69 1.23 1.62 2.00 2.15 2.21 2.23 |
+| Tube | 1 | 2 | 0: 0 0 0 0 0 0 0 | 0.001 | 221 | 0: 0 0 0 0 0 0 0 | 0.003 | 490 | 0.81 1.58 2.12 2.21 2.23 2.24 2.24 |
+| Tube | 8 | 9 | 0: 0 0 0 0 0 0 0 | 0.011 | 1,788 | 0: 0 0 0 0 0 0 0 | 0.018 | 2,281 | 0.30 0.65 1.21 1.64 1.92 2.12 2.19 |
+
+**What the corner check shows.**
+
+- Whole view stays inside the band on the sphere, torus and tube at both τ, at every level.
+- The ridge fails at level 1 in both modes, so the check fails twice in the default run:
+  - whole view: 1 pixel at τ = 1 (band 2) and 14 at τ = 8 (band 9);
+  - view centre: 5 and 23.
+  - All are extra coverage; none is missing.
+- The cause is not identified. A CPU check found no sign that the cut leaves its error. It measures one way, from the cut to the source surface:
+  - at the first corner and first edge midpoint of every level-1 triangle (18,422 points), the distance is at most 0.90 of the error, 0.116;
+  - at 1,500 random points of each cut from 1, it is at most 0.20 to 0.52 of the cut's error;
+  - no triangle of level 1 faces down on this height field.
+- The ridge is the one open mesh. Close up, the same band measure finds extra pixels on its hand-made levels too: 23, 17 and 2 at levels 1 to 3, against 12, 10 and 5 for its cuts. It finds none on the cuts of the three closed fixtures.
+- The `nocorner` fault (whole-view distances without K) turns one of the six corner rows that pass red: the torus at 8 px, with 5 pixels at level 7. It raises the ridge at 8 px from 14 to 38 pixels (36 at level 1, 2 at level 2) and leaves the ridge at 1 px at 1. So the band measure barely separates τ from K · τ on these meshes; on the ridge, the cuts' measured distance to the source is 0.20 to 0.90 of their error. The check that catches the fault on every run is Switch, which works from the errors.
+- What does hold on all four fixtures is the comparison of the two promises: whole view has the lower mean difference on every row, and 1.3 to 3.1 times fewer pixels over 8/255.
+
+**Cost of the whole-view promise.** Both promises' levels are taken over the same instances, which are placed for whole view. The triangles are counted at the timing camera and summed over the path's cameras. The frame times of the two sets of levels come from the same interleaved rounds: medians of 90 frames, nine rounds of ten.
+
+| Fixture | τ px | Levels | Triangles at the timing camera, whole view / view centre | Frame time ms, whole view / view centre | Time ratio | A/A margin | Triangles over the path, whole view / view centre |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Ridge | 1 | all | 109,386 / 76,280 (1.43) | 1.59 / 1.50 | 1.059 | 0.03 | 610,669 / 318,359 (1.92) |
+| Ridge | 1 | 0–4 | 108,239 / 78,288 (1.38) | 1.45 / 1.49 | 0.976 | 0.03 | 703,435 / 393,562 (1.79) |
+| Ridge | 8 | all | 111,690 / 67,059 (1.67) | 1.94 / 1.88 | 1.033 | 0.03 | 569,325 / 279,331 (2.04) |
+| Ridge | 8 | 0–4 | 110,543 / 69,067 (1.60) | 2.06 / 1.89 | 1.088 | 0.042 | 670,008 / 368,208 (1.82) |
+| Sphere | 1 | all | 118,690 / 87,654 (1.35) | 2.92 / 2.82 | 1.035 | 0.03 | 596,180 / 371,474 (1.60) |
+| Sphere | 8 | all | 120,608 / 120,940 (1.00) | 4.84 / 4.92 | 0.985 | 0.036 | 608,190 / 514,526 (1.18) |
+| Torus | 1 | all | 119,946 / 76,044 (1.58) | 2.05 / 1.96 | 1.046 | 0.03 | 535,616 / 299,048 (1.79) |
+| Torus | 8 | all | 126,196 / 118,558 (1.06) | 3.12 / 3.07 | 1.016 | 0.03 | 506,722 / 375,180 (1.35) |
+| Tube | 1 | all | 111,707 / 94,293 (1.18) | 3.04 / 3.01 | 1.011 | 0.03 | 467,839 / 303,342 (1.54) |
+| Tube | 1 | 0–5 | 110,558 / 94,436 (1.17) | 3.23 / 3.35 | 0.964 | 0.032 | 538,271 / 382,226 (1.41) |
+| Tube | 8 | all | 112,282 / 128,857 (0.87) | 4.33 / 4.27 | 1.015 | 0.03 | 491,617 / 459,296 (1.07) |
+| Tube | 8 | 0–5 | 110,558 / 129,000 (0.86) | 4.25 / 4.24 | 1.004 | 0.03 | 553,259 / 602,829 (0.92) |
+
+What the table shows:
+
+- **Triangles.** At 1 px, and on the ridge at both τ, whole view draws 1.17 to 1.67 times the view centre's triangles at the timing camera. At 8 px on the sphere, torus and tube it draws about the same or fewer: 0.86 to 1.06. There the first switch distances fall in the near field (D_1 at 1.0 to 1.2 radii), where `accepts()` is the stricter rule. Over the path whole view draws 1.07 to 2.04 times as many, except the tube's levels 0–5 at 8 px (0.92).
+- **Frame time.** Whole view is slower beyond the row's A/A margin on five of twelve rows, by 3.3% to 8.8%: the ridge at 1 px over all levels, the ridge at 8 px both ways, and the sphere and torus at 1 px. It is faster beyond the margin on one row (the tube at 1 px, levels 0–5, by 3.6%). The other six are within the margin.
+- **Load.** The load average was 43 at the start of the run and 86 at the end, so the times are noisy. The triangle counts are exact.
 
 **Hand-made levels.** Nothing in the engine, its tools or its docs makes discrete levels for a user. So the hand-made levels are the old bench simplifier, `simplify.ts`, run on the whole mesh at each cut's triangle count (`hand.ts`, called as `quality/old.ts` calls it). It keeps open-border and seam vertices, so it stops at 576 triangles on the ridge for cuts of 287 and 144, and at 386 on the tube. On those two fixtures each τ runs twice: over all levels, and over the levels before the first unequal one (ridge 0 to 4, tube 0 to 5), which is the like-for-like row. A count within two triangles is equal, since `simplify()` removes two a collapse.
 
@@ -349,56 +454,64 @@ At the nearest of these distances, a sphere moved to the side edge or the corner
 
 Frame time is the median of 90 frames per set (nine interleaved rounds), each frame alone inside an `EXT_disjoint_timer_query_webgl2` query, after a one-pixel `readPixels` that waits for the GPU. On ANGLE's Metal backend a query around back-to-back frames also counts the queue ahead of it: in a batch of ten, the medians by position grew from 2.5 to 18.75 ms. `gl.finish()` returns before the GPU is done in Chrome, so CPU time around it read 0 to 0.1 ms. The batch clock, ten frames between two `readPixels`, is the cross-check.
 
-The machine was shared and busy: the load average went from 15 to 36 during the default run and from 36 to 25 during the sweep. Absolute times are noisy; the ratios within a run are the result.
+The machine was shared and busy: the load average went from 43 to 86 during the default run. Absolute times are noisy; the ratios within a run are the result. Default run, whole-view promise:
 
 | Fixture | τ px | Levels | Triangles, cuts / hand-made | Mean difference | PSNR dB | Pixels over 8/255 | Off outside the band | Frame time, cuts / hand-made (A/A) | Result |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Ridge | 1 | 0–4 | 108,239 / 108,234 | 0.034 / 0.041 | 49.3 / 48.3 | 12,905 / 20,696 | 0 / 0 | 0.970 (0.972, margin 0.056) | **Pass** |
-| Ridge | 1 | all 7, 5 and 6 unequal | 109,386 / 111,110 | 0.029 / 0.035 | 49.8 / 48.4 | 12,424 / 18,495 | 0 / 0 | 0.985 (0.986, margin 0.03) | **Pass** |
-| Ridge | 8 | 0–4 | 110,543 / 110,538 | 0.586 / 0.792 | 34.5 / 33.2 | 151,521 / 379,039 | 0 / 12 | 1.002 (0.990, margin 0.03) | **Pass** |
-| Ridge | 8 | all 7, 5 and 6 unequal | 112,841 / 114,566 | 0.536 / 0.723 | 34.7 / 33.3 | 153,411 / 356,771 | 0 / 9 | 0.977 (0.973, margin 0.054) | **Pass** |
-| Sphere | 1 | all 7 | 118,690 / 118,690 | 0.021 / 0.051 | 49.9 / 45.7 | 8,828 / 17,924 | 0 / 0 | 0.895 (1.007, margin 0.03) | **Pass** |
-| Sphere | 8 | all 7 | 136,292 / 136,292 | 0.140 / 0.366 | 40.5 / 34.9 | 50,319 / 103,576 | 0 / 0 | 0.930 (1.010, margin 0.03) | **Pass** |
-| Torus | 1 | all 8 | 119,946 / 119,946 | 0.018 / 0.045 | 50.7 / 45.5 | 7,271 / 15,150 | 0 / 0 | 0.895 (1.000, margin 0.03) | **Pass** |
-| Torus | 8 | all 8 | 139,322 / 139,322 | 0.196 / 0.652 | 37.7 / 30.6 | 60,670 / 148,468 | 0 / 18 | 0.967 (1.010, margin 0.03) | **Pass** |
-| Tube | 1 | 0–5 | 110,558 / 110,556 | 0.014 / 0.045 | 53.8 / 47.1 | 3,630 / 13,025 | 0 / 0 | 1.001 (1.018, margin 0.036) | **Pass** |
-| Tube | 1 | all 8, 6 and 7 unequal | 111,707 / 112,484 | 0.013 / 0.050 | 54.1 / 44.1 | 3,410 / 13,154 | 0 / 298 | 1.002 (0.992, margin 0.03) | **Pass** |
-| Tube | 8 | 0–5 | 117,468 / 117,466 | 0.091 / 0.312 | 43.7 / 36.3 | 23,417 / 79,774 | 0 / 0 | 0.945 (1.016, margin 0.032) | **Pass** |
-| Tube | 8 | all 8, 6 and 7 unequal | 119,192 / 119,970 | 0.100 / 0.657 | 43.2 / 31.6 | 24,790 / 222,951 | 0 / 12,881 | 1.008 (1.024, margin 0.048) | **Pass** |
+| Ridge | 1 | 0–4 | 108,239 / 108,234 | 0.009 / 0.010 | 55.8 / 55.5 | 4,439 / 6,153 | 0 / 0 | 1.015 (0.995, margin 0.03) | **Pass** |
+| Ridge | 1 | all 7, 5 and 6 unequal | 109,386 / 111,110 | 0.008 / 0.010 | 55.9 / 55.4 | 4,497 / 5,961 | 0 / 0 | 0.992 (1.006, margin 0.03) | **Pass** |
+| Ridge | 8 | 0–4 | 110,543 / 110,538 | 0.228 / 0.298 | 39.3 / 37.8 | 58,507 / 133,167 | 0 / 0 | 1.008 (1.021, margin 0.042) | **Pass** |
+| Ridge | 8 | all 7, 5 and 6 unequal | 111,690 / 113,414 | 0.203 / 0.262 | 39.7 / 38.2 | 58,680 / 121,703 | 0 / 0 | 0.966 (1.009, margin 0.03) | **Pass** |
+| Sphere | 1 | all 7 | 118,690 / 118,690 | 0.008 / 0.020 | 53.9 / 49.7 | 3,111 / 6,543 | 0 / 0 | 0.860 (0.995, margin 0.03) | **Pass** |
+| Sphere | 8 | all 7 | 120,608 / 120,608 | 0.069 / 0.165 | 45.0 / 39.5 | 27,710 / 50,620 | 0 / 0 | 0.930 (1.018, margin 0.036) | **Pass** |
+| Torus | 1 | all 8 | 119,946 / 119,946 | 0.006 / 0.016 | 55.5 / 50.8 | 2,652 / 6,228 | 0 / 0 | 0.851 (1.015, margin 0.03) | **Pass** |
+| Torus | 8 | all 8 | 126,196 / 126,196 | 0.088 / 0.242 | 42.5 / 36.3 | 31,543 / 65,344 | 0 / 0 | 0.910 (1.012, margin 0.03) | **Pass** |
+| Tube | 1 | 0–5 | 110,558 / 110,556 | 0.006 / 0.016 | 58.4 / 52.0 | 1,252 / 4,444 | 0 / 0 | 0.949 (0.984, margin 0.032) | **Pass** |
+| Tube | 1 | all 8, 6 and 7 unequal | 111,707 / 112,484 | 0.005 / 0.017 | 58.5 / 49.3 | 1,138 / 4,418 | 0 / 14 | 0.989 (1.001, margin 0.03) | **Pass** |
+| Tube | 8 | 0–5 | 110,558 / 110,556 | 0.056 / 0.115 | 46.1 / 41.8 | 14,359 / 25,132 | 0 / 0 | 1.004 (0.998, margin 0.03) | **Pass** |
+| Tube | 8 | all 8, 6 and 7 unequal | 112,282 / 113,060 | 0.059 / 0.141 | 45.9 / 39.5 | 15,250 / 29,461 | 0 / 516 | 1.005 (0.999, margin 0.03) | **Pass** |
 
-Every row passes. On four rows the cuts' frame time is above the hand-made levels' by 0.1% to 0.8%, inside the A/A margin, so "no more frame time" holds within the measurement's noise, not strictly. The τ sweep (0.25, 1, 8, 64 and 200 px, three rounds of ten timed frames per set) passed the image gate on all 30 rows and the time gate on 28. The two that failed are on the ridge: levels 0–4 at 0.25 px, 1.046 against a margin of 0.03, and all levels at 1 px, 1.093 against 0.062. The ridge alone at those two τ, rerun with 15 rounds at load 7 to 8, passed all four rows: levels 0–4 at 0.991 and 0.984, all levels at 0.974 and 0.964, with margins of 0.03 to 0.054. At τ = 200 px on the tube the cuts' mean difference is 0.155 against 0.804 at equal counts. On one sweep row, the ridge's levels 0–4 at 200 px, the cuts have the lower mean difference and fewer pixels over 8/255 (1,404,668 against 2,176,249) but the lower PSNR, 23.3 against 23.6 dB; PSNR is reported, not gated.
+Every gate row passes with the whole-view promise. On four rows the cuts' frame time is above the hand-made levels' by 0.4% to 1.5%, inside the A/A margin, so "no more frame time" holds within the measurement's noise, not strictly. The run as a whole passed 54 checks and failed 2, the ridge's corner checks above. With `promise=viewCentre` (two rounds, load 77 to 72) the page passes the same 54 and fails the same 2.
+
+Earlier runs, with what is now the view-centre conversion:
+
+- The τ sweep (0.25, 1, 8, 64 and 200 px, three rounds of ten timed frames per set) passed the image gate on all 30 rows and the time gate on 28.
+- The two time failures were on the ridge: levels 0–4 at 0.25 px, 1.046 against a margin of 0.03, and all levels at 1 px, 1.093 against 0.062. The ridge alone at those two τ, rerun with 15 rounds at load 7 to 8, passed all four rows: levels 0–4 at 0.991 and 0.984, all levels at 0.974 and 0.964, with margins of 0.03 to 0.054.
+- At τ = 200 px on the tube, the cuts' mean difference was 0.155 against 0.804 at equal counts.
+- On one sweep row, the ridge's levels 0–4 at 200 px, the cuts had the lower mean difference and fewer pixels over 8/255 (1,404,668 against 2,176,249) but the lower PSNR: 23.3 against 23.6 dB. PSNR is reported, not gated.
 
 Absolute times at τ = 1 px, noisy, medians with p10 to p90:
 
-| Fixture | Levels | Full mesh ms | Cuts ms | Hand-made ms | Batch clock, cuts / hand-made |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Ridge | all | 1.49 (1.37–2.13) | 1.30 (1.21–1.67) | 1.32 (1.20–1.53) | 0.986 |
-| Ridge | 0–4 | 1.43 (1.22–2.06) | 1.29 (1.14–1.55) | 1.33 (1.20–1.45) | 0.953 |
-| Sphere | all | 4.68 (4.29–5.11) | 3.66 (3.26–3.93) | 4.09 (3.74–4.40) | 0.957 |
-| Torus | all | 3.66 (3.42–4.22) | 2.63 (2.36–3.17) | 2.94 (2.46–3.23) | 0.989 |
-| Tube | all | 4.00 (3.39–6.38) | 3.43 (3.02–6.03) | 3.42 (3.10–4.12) | 1.025 |
-| Tube | 0–5 | 3.81 (3.38–4.51) | 3.40 (2.74–4.46) | 3.39 (3.09–4.63) | 1.019 |
+| Fixture | Levels | Full mesh ms | Cuts ms | View-centre cuts ms | Hand-made ms | Batch clock, cuts / hand-made |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Ridge | all | 1.73 (1.28–2.13) | 1.59 (1.03–2.04) | 1.50 (1.14–2.06) | 1.60 (1.19–1.85) | 1.047 |
+| Ridge | 0–4 | 1.48 (1.33–2.20) | 1.45 (1.24–2.17) | 1.49 (1.18–2.17) | 1.43 (1.29–2.18) | 1.000 |
+| Sphere | all | 3.90 (3.35–4.44) | 2.92 (2.38–3.25) | 2.82 (2.56–3.33) | 3.40 (3.05–3.87) | 0.911 |
+| Torus | all | 3.12 (2.77–3.48) | 2.05 (1.85–2.30) | 1.96 (1.67–2.22) | 2.41 (2.23–2.77) | 0.923 |
+| Tube | all | 3.35 (2.40–3.95) | 3.04 (2.45–3.25) | 3.01 (2.73–3.45) | 3.08 (2.89–3.64) | 0.994 |
+| Tube | 0–5 | 3.62 (3.27–4.85) | 3.23 (2.96–4.98) | 3.35 (3.00–6.14) | 3.40 (2.93–4.81) | 0.887 |
 
 **The cuts and the levels in use.** Errors are object-space distances; the timing camera is the first path camera.
 
-| Fixture | Radius | Cut triangles and error, from cut 1 | Hand-made triangles | Instances on each level from 0 at the timing camera, τ = 1 px; 8 px |
+| Fixture | Radius | Cut triangles and error, from cut 1 | Hand-made triangles | Instances on each level from 0 at the timing camera, whole view, τ = 1 px; 8 px |
 | --- | ---: | --- | --- | --- |
-| Ridge | 17.259 | 9,211 at 0.116, 4,604 at 0.299, 2,300 at 0.640, 1,149 at 1.17, 287 at 2.16, 144 at 2.99 | 9,210, 4,604, 2,300, 1,148, 576, 576 | 3 3 3 3 4 3 2; 3 3 4 3 3 3 2 |
-| Sphere | 1.106 | 10,236 at 0.000741, 5,116 at 0.00237, 2,558 at 0.00649, 640 at 0.0210, 320 at 0.0384, 160 at 0.0726 | 10,236, 5,116, 2,558, 640, 320, 160 | 3 3 3 3 3 4 2; 4 3 2 4 3 3 2 |
-| Torus | 1.404 | 9,996 at 0.00112, 4,994 at 0.00409, 2,496 at 0.00852, 1,248 at 0.0202, 624 at 0.0374, 312 at 0.0722, 156 at 0.125 | 9,996, 4,994, 2,496, 1,248, 624, 312, 156 | 3 3 3 3 3 4 3 2; 4 3 3 3 3 3 3 2 |
-| Tube | 1.132 | 9,212 at 0.000161, 4,606 at 0.000805, 2,302 at 0.00316, 1,150 at 0.00723, 575 at 0.0131, 287 at 0.0249, 144 at 0.0424 | 9,212, 4,606, 2,302, 1,150, 574, 386, 386 | 3 3 3 4 2 4 3 2; 3 4 3 3 3 3 3 2 |
+| Ridge | 17.259 | 9,211 at 0.116, 4,604 at 0.299, 2,300 at 0.640, 1,149 at 1.17, 287 at 2.16, 144 at 2.99 | 9,210, 4,604, 2,300, 1,148, 576, 576 | 3 3 3 3 4 3 2; 3 3 4 2 4 3 2 |
+| Sphere | 1.106 | 10,236 at 0.000741, 5,116 at 0.00237, 2,558 at 0.00649, 640 at 0.0210, 320 at 0.0384, 160 at 0.0726 | 10,236, 5,116, 2,558, 640, 320, 160 | 3 3 3 3 3 4 2; 3 3 3 4 2 4 2 |
+| Torus | 1.404 | 9,996 at 0.00112, 4,994 at 0.00409, 2,496 at 0.00852, 1,248 at 0.0202, 624 at 0.0374, 312 at 0.0722, 156 at 0.125 | 9,996, 4,994, 2,496, 1,248, 624, 312, 156 | 3 3 3 3 3 4 3 2; 3 4 2 4 2 4 3 2 |
+| Tube | 1.132 | 9,212 at 0.000161, 4,606 at 0.000805, 2,302 at 0.00316, 1,150 at 0.00723, 575 at 0.0131, 287 at 0.0249, 144 at 0.0424 | 9,212, 4,606, 2,302, 1,150, 574, 386, 386 | 3 3 3 4 2 4 3 2; 3 3 3 4 3 3 3 2 |
 
 Close up, each level alone from eight sides at 6 radii, the cut has the lower mean difference at every level of every fixture. The hand-made tube at 386 triangles leaves up to 91,302 pixels open that the full mesh covers, and the torus's at 156 leaves 26; no cut leaves any.
 
-**Checks.** Each has a deliberate fault (`break=`) that fails it. An unknown name stops the page with an error that lists the names.
+**Checks.** Each check has a deliberate fault (`break=`) that fails it. An unknown fault name stops the page with an error that lists the names, and so does an unknown promise. The `level0`, `crack`, `onecut` and `glerror` rows are from the runs before the promise was added; `switch` and `nocorner` were run on this page.
 
 | Check | What it requires | Fault | Fails |
 | --- | --- | --- | --- |
 | τ = 0 | Level 0 everywhere equals the full mesh: to the bit close up, and pixel for pixel in coverage on the path. | `level0`: cut 0 loses its last cluster | τ = 0 and watertight, on all four fixtures |
-| Watertight | Each cut alone, close up, leaves no pixel open that the full mesh covers with every sample, outside the band of its projected error, which also takes in the open border's sliding. Every level of every fixture has at least 17,000 such pixels to test. | `crack`: past a plane at its clusters' mean x, each cut from 1 takes the finer cut's clusters, deciding per cluster rather than per group | Watertight, on all four fixtures at every level from 1, with 74 to 88,784 pixels open per level and none at level 0 |
-| Switch | Every lod.ts level on the path and on the sweep lies between the on-axis `accepts()` levels at h and at 1.1 h, computed from the errors. | `switch`: thresholds that halve per level, whatever the errors | Switch, on all 12 runs |
+| Watertight | Each cut alone, close up, leaves no pixel open that the full mesh covers with every sample, outside the band of its projected error. That band also takes in the open border's sliding. Every level of every fixture has at least 17,000 such pixels to test. | `crack`: past a plane at its clusters' mean x, each cut from 1 takes the finer cut's clusters, deciding per cluster rather than per group | Watertight, on all four fixtures at every level from 1, with 74 to 88,784 pixels open per level and none at level 0 |
+| Switch | For both promises, every lod.ts level on the path and on the sweep lies between the levels that promise allows at h and at 1.1 h, computed from the errors. | `switch`: both promises' thresholds halve per level, whatever the errors | Switch, on all 12 runs: 150 to 376 path samples and 739 to 1,564 of 1,602 sweep samples outside. `nocorner` fails it on all 12 runs too (93 to 166 and 447 to 728) |
+| Corner | At the view's corner, each whole-view level just beyond its switch distance covers what the full mesh covers, outside a band of ceil(τ) + 1 pixels. | `nocorner`: the whole-view distances without K | Corner on 3 of the 8 runs it covers: the ridge at both τ (1 and 38 pixels), which fails without the fault too, and the torus at 8 px (5 pixels) |
 | Levels | At least two cuts, and a hand-made level for each cut from 1. | `onecut`: the cut list ends after cut 0 | Levels, on all four fixtures |
-| Every level drawn | At least two cuts, and every level drawn somewhere on the path. | `switch` | Every level drawn, on all 12 runs |
+| Every level drawn | At least two cuts, and every level drawn somewhere on the path. | `switch` | Every level drawn, on 9 of the 12 runs; the ridge's levels 0–4 at 8 px and the sphere and torus at 1 px still draw every level |
 | GL errors | `gl.getError()` after the pixels and two settle draws 100 ms apart reports nothing. | `glerror`: an invalid call before the first settle draw | GL errors, on all 12 runs |
 
-On the path the colour of level 0 is not compared, because the engine draws two meshes of the same bytes apart at a few pixels of far instances. A second mesh built from the full mesh's own arrays differs from it on the sphere's path by 57 summed over the channels, at most 11 of 255; on the tube a mesh of the source's bytes and order, taken from the DAG's arrays, differs by 10, at most 4, where the copy does not. Close up both are exact.
+On the path the colour of level 0 is not compared, because the engine draws two meshes of the same bytes apart at a few pixels of far instances. A second mesh built from the full mesh's own arrays differs from it on the sphere's path by 57 summed over the channels, at most 11 of 255. On the tube, a mesh of the source's bytes and order, taken from the DAG's arrays, differs by 10, at most 4, where the copy does not. Close up both are exact.
