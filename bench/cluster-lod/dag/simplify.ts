@@ -57,6 +57,8 @@ export interface SimplifyOptions {
 export interface SimplifiedGroup {
   /** Pool vertex triples. Vertices from pool.count on are the new ones below, in order. */
   readonly indices: Uint32Array;
+  /** For each output triangle, the input triangle it is: corners may have moved, their order has not. */
+  readonly faces: Uint32Array;
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly uvs: Float32Array;
@@ -743,10 +745,11 @@ export function simplifyGroup(input: GroupInput, options: SimplifyOptions = {}):
   // Output
 
   const poolOf = new Int32Array(wedges).fill(-1), weldOfPosition = new Int32Array(positions).fill(-1);
-  const indices = new Uint32Array(3 * aliveFaces), added: number[] = [];
+  const indices = new Uint32Array(3 * aliveFaces), sourceFace = new Uint32Array(aliveFaces), added: number[] = [];
   let at = 0, fresh = pool.count;
   for (let f = 0; f < faces; f++) {
     if (!faceAlive[f]) continue;
+    sourceFace[at / 3] = f;
     for (let k = 0; k < 3; k++) {
       const w = faceW[3 * f + k];
       if (wedgePool[w] >= 0) { indices[at++] = wedgePool[w]; continue; }
@@ -787,7 +790,7 @@ export function simplifyGroup(input: GroupInput, options: SimplifyOptions = {}):
     lowerError = bound.lower;
     measureMilliseconds = performance.now() - started;
   }
-  return { indices, positions: positionsOut, normals: normalsOut, uvs: uvsOut, weld: weldOut, error, lowerError, collapses, placements, measureMilliseconds };
+  return { indices, faces: sourceFace, positions: positionsOut, normals: normalsOut, uvs: uvsOut, weld: weldOut, error, lowerError, collapses, placements, measureMilliseconds };
 }
 
 function uvArea(lanes: Float64Array, a: number, b: number, c: number): number {
@@ -796,6 +799,8 @@ function uvArea(lanes: Float64Array, a: number, b: number, c: number): number {
 
 export interface SimplifiedMesh {
   readonly indices: Uint32Array;
+  /** For each output triangle, the input triangle it is. */
+  readonly faces: Uint32Array;
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly uvs: Float32Array;
@@ -834,5 +839,5 @@ export function simplifyMesh(positions: Float32Array, normals: Float32Array, uvs
   outNormals.set(normals); outNormals.set(reduced.normals, 3 * count);
   outUvs.set(uvs); outUvs.set(reduced.uvs, 2 * count);
   const measured = options.measure ? { error: reduced.error, lowerError: reduced.lowerError } : {};
-  return { indices: reduced.indices, positions: outPositions, normals: outNormals, uvs: outUvs, ...measured };
+  return { indices: reduced.indices, faces: reduced.faces, positions: outPositions, normals: outNormals, uvs: outUvs, ...measured };
 }

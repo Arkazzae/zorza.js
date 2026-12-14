@@ -89,6 +89,25 @@ function chords(m: TestMesh, out: SimplifiedMesh, locked: ReadonlySet<number>): 
   return count;
 }
 
+function faceNormal(P: Float32Array, I: Uint32Array, t: number): [number, number, number] {
+  const a = 3 * I[3 * t], b = 3 * I[3 * t + 1], c = 3 * I[3 * t + 2];
+  const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+  return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+}
+
+/**
+ * Output triangles turned a right angle or more away from the input triangle they come from. Each collapse turns a
+ * triangle less than that, but turns add up over many collapses.
+ */
+function turned(m: TestMesh, out: SimplifiedMesh): number {
+  let count = 0;
+  for (let t = 0; t < out.faces.length; t++) {
+    const n = faceNormal(out.positions, out.indices, t), s = faceNormal(m.positions, m.indices, out.faces[t]);
+    if (!(n[0] * s[0] + n[1] * s[1] + n[2] * s[2] > 0)) count++;
+  }
+  return count;
+}
+
 /** Triangles whose face normal points away from the sum of their corner normals. */
 function againstNormals(out: SimplifiedMesh): number {
   const P = out.positions, N = out.normals, I = out.indices;
@@ -209,6 +228,9 @@ test('simplifyMesh: inputs unchanged, input vertices first, the target reached w
     assert.equal(out.uvs.length / 2, vertices);
     assert.ok(vertices > n, `${name}: new vertices placed`);
     assert.ok(out.indices.every(v => v < vertices));
+    // Output triangles keep their input order, so each names the input triangle it comes from.
+    assert.equal(out.faces.length, out.indices.length / 3);
+    assert.ok(out.faces.every((f, t) => f < m.indices.length / 3 && (t === 0 || f > out.faces[t - 1])), `${name}: input triangles in order`);
     const triangles = out.indices.length / 3;
     assert.ok(triangles <= target && triangles >= target - 2, `${name}: ${triangles} triangles for ${target}`);
     assert.equal(topology(out.positions, out.indices).degenerate, 0, `${name}: degenerate triangles`);
@@ -245,7 +267,14 @@ test('simplifyMesh: the link guard keeps a torus reduced to 24 triangles a torus
   assert.ok(broken.euler !== 0 || broken.repeated > 0, 'the link guard prevents something here');
 });
 
-test('simplifyMesh: the flip guard keeps every triangle facing along its normals', () => {
+test('simplifyMesh: the flip guard keeps every triangle on the side of its input normal and of its own normals', () => {
+  for (const name of ['ridge', 'sphere', 'torus', 'tube'] as const) {
+    const m = mesh(name), locked = everyNth(m, 7);
+    assert.equal(turned(m, run(m, 0.1, locked)), 0, `${name}: triangles turned past their input normal`);
+    const unguarded = turned(m, run(m, 0.1, locked, ['flip']));
+    console.log(`${name}: ${unguarded} triangles turn past their input normal without the flip guard, 0 with it`);
+    assert.ok(unguarded > 0, `${name}: the flip guard prevents something here`);
+  }
   for (const name of ['sphere', 'tube'] as const) {
     const m = mesh(name), locked = everyNth(m, 7);
     assert.equal(againstNormals(run(m, 0.1, locked)), 0, `${name}: triangles facing against their normals`);
