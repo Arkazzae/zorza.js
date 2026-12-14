@@ -281,3 +281,13 @@ test('a detailed bevelled outline with holes builds at load time', () => {
   closed('detailed', g);
   assert.ok(elapsed < 3000, `${1072} points took ${elapsed.toFixed(0)} ms`);
 });
+
+test('a very acute corner uses a finite clamped bevel mitre', () => {
+  const mesh = extrude([[0, 0], [10, 0], [0, 1e-7]], {
+    bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.1, bevelSegments: 1,
+  });
+  assert.ok(mesh.positions.every(Number.isFinite));
+  assert.ok(mesh.normals.every(Number.isFinite));
+  assert.deepEqual(openEdges(mesh), []);
+  assert.ok(volume(mesh) > 0);
+});

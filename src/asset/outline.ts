@@ -403,13 +403,12 @@ function mitres(o: Outline): Float64Array {
       const l1 = Math.hypot(x[i] - x[p], y[i] - y[p]), l2 = Math.hypot(x[q] - x[i], y[q] - y[i]);
       const ax = side * (y[i] - y[p]) / l1, ay = side * (x[p] - x[i]) / l1;
       const bx = side * (y[q] - y[i]) / l2, by = side * (x[i] - x[q]) / l2;
-      // Validation leaves no corner that turns straight back, so 1 + a · b > 0.
-      const scale = 1 / (1 + ax * bx + ay * by);
-      let vx = (ax + bx) * scale, vy = (ay + by) * scale;
-      const l = Math.hypot(vx, vy);
-      if (l > Math.SQRT2) { vx *= Math.SQRT2 / l; vy *= Math.SQRT2 / l; }
-      m[2 * i] = vx;
-      m[2 * i + 1] = vy;
+      // Use the bisector length directly. At an acute tip 1 + a · b can round to zero even with a nonzero bisector.
+      const vx = ax + bx, vy = ay + by, bisector = Math.hypot(vx, vy);
+      if (bisector === 0) fail(`extrude: bevel direction at ${r.name}[${j}] is not representable`);
+      const distance = Math.min(2 / bisector, Math.SQRT2);
+      m[2 * i] = distance * (vx / bisector);
+      m[2 * i + 1] = distance * (vy / bisector);
     }
   });
   return m;
