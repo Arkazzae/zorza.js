@@ -31,7 +31,7 @@ If the installed package prints a short code such as `ZEK65WU`, look up the code
 | --- | --- |
 | Colors look washed out or too dark | All material factors, lights, tints, fog, and `clearColor` are **linear** RGB. Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)`. |
 | Textures appear upside down | Zorza uses glTF top-left UV origin (`flipY` is never applied). Built-in `geometry.*` primitives handle this automatically; custom three.js UVs need `v = 1 - v`. |
-| `npx zorzajs pack` refuses a `.glb` | Check the error: external/data URIs, Draco, meshopt, KTX2/Basis, or unsupported `extensionsRequired` are rejected. Re-export as a standard uncompressed GLB with embedded PNG/JPEG/WebP textures. |
+| `npx zorzajs pack` refuses a `.glb` | Check the error: external/data URIs, Draco, KTX2/Basis, or unsupported `extensionsRequired` are rejected. Re-export as a standard GLB with embedded PNG/JPEG/WebP textures (meshopt-compressed buffers are read). A meshopt error names the buffer view whose stream is broken: re-export it. |
 | `npx zorzajs pack` succeeded, but ambient occlusion or a material extension is missing | Check stderr warnings and `PackContent.warnings`. Separate occlusion and metallic-roughness maps must be packed into one ORM image (R=O, G=R, B=M), and unsupported optional extensions are skipped with a warning. A clear coat is drawn on both backends. |
 | 2D canvas procedural textures are black in Linux `tools/shot.ts` | Accelerated 2D canvases read back as transparent black under headless Vulkan/gamescope. Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', ...)`. |
 

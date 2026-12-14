@@ -136,6 +136,6 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 | `KHR_texture_transform`, `EXT_texture_webp` | Keep each slot's texture transform and UV set. Prefer the WebP source when present. |
 | `KHR_animation_pointer` | Tracks on a texture slot's `KHR_texture_transform` offset, rotation, or scale are packed with their clip and mark the slot in `animatedUv`; other pointers are left out with a warning |
 | Unrecognized optional extensions | Ignored with a warning; supported material properties still apply |
-| Unrecognized `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, non-PNG/JPEG/WebP images | Fails packing, naming the file and feature |
+| Unrecognized `extensionsRequired`, external/data URIs, Draco, KTX2/Basis, non-PNG/JPEG/WebP images | Fails packing, naming the file and feature |
 
 Always check stderr warnings from `npx zorzajs pack` (or `tools/pack.ts` in a repo checkout) and `PackContent.warnings` so you notice any degraded material right away.
