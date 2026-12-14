@@ -103,11 +103,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/audio': [
     { to: 'src/core', why: '§3: audio depends on core only' },
-    { to: 'src/gpu', why: '§3: plus gpu for uploads' },
   ],
   'src/input': [
     { to: 'src/core', why: '§3: input depends on core only' },
-    { to: 'src/gpu', why: '§3: plus gpu for uploads' },
     { to: 'src/scene-contract/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type' },
   ],
   'src/fx': [

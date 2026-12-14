@@ -104,6 +104,17 @@ describe('rules on generated trees', () => {
     assert.match(v.find(x => x.file === 'src/text/p.ts')!.message, /no row in the module table/);
   });
 
+  test('direction: audio and input depend on core only, so neither may import the GPU layer', () => {
+    const v = check({
+      'src/core/c.ts': `export const c = 1;\n`,
+      'src/gpu/device.ts': `export const device = 1;\n`,
+      'src/audio/a.ts': `import { c } from '../core/c.ts';\nimport { device } from '../gpu/device.ts';\nexport const a = [c, device];\n`,
+      'src/input/i.ts': `import { c } from '../core/c.ts';\nimport { device } from '../gpu/device.ts';\nexport const i = [c, device];\n`,
+    });
+    assert.deepEqual(brief(v), ['src/audio/a.ts:2 direction', 'src/input/i.ts:2 direction']);
+    assert.match(v[0].message, /src\/audio may not import src\/gpu\/device\.ts \(§3; src\/audio may import: src\/core\)/);
+  });
+
   test('type-only: runtime imports where §3 allows import type only; `import { type A }` stays a runtime import', () => {
     const v = check({
       'src/asset/pack-reader.ts': `export interface Pack { n: number }\nexport const readPack = 1;\n`,
