@@ -59,7 +59,8 @@ src/
   audio/     Web Audio buses, voices, spatializer, music, dialogue, reverb
   input/     frame-snapshotted devices, action maps, look, touch, gestures, picking, replay
   fx/        GPU billboard particles (a WebGPU and a WebGL 2 module)
-  gi/        CPU producer of diffuse irradiance grids (`zorzajs/gi`)
+  gi/        CPU producer of diffuse irradiance grids (`zorzajs/gi`), traced on its own two-level BVH in gi/trace:
+             f32 triangle records and nodes, one buffer each, laid out for a WGSL traversal
   ui/        HTML anchors: instances and world points projected to CSS pixels from a 3D or 2D camera
   engine.ts  renderer orchestration and public engine entry; engine-scene.ts, engine-views.ts and engine-edits.ts
              hold the scene methods, view lists and scene edits it loads by dynamic import on first use
