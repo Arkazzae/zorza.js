@@ -1,6 +1,6 @@
 # Assets and packs
 
-Zorza doesn't parse glTF files in the browser. Instead, you convert prepared `.glb` files into binary `.bin` packs at build time with `npx zorzajs pack` (or `node tools/pack.ts` in a source checkout), then stream them straight to the GPU without HTTP range requests.
+Zorza's renderer doesn't parse glTF files. Instead, you convert prepared `.glb` files into binary `.bin` packs at build time with `npx zorzajs pack` (or `node tools/pack.ts` in a source checkout), then stream them straight to the GPU without HTTP range requests. An editor or an upload form can run the same packer in the page with the experimental `zorzajs/pack` entry: see [Packing in the browser](packing-in-the-browser.md).
 
 ```
 art tools ──▶ prepared .glb ──zorzajs pack──▶ .bin pack (ZRZ1) ──zorzajs/asset──▶ GPU

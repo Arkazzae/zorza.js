@@ -123,18 +123,24 @@ const launchOptions: { when?: string; cpuList?: string } = {};
 // ---------------------------------------------------------------------------
 // small utilities
 
-async function hashTree(dirs: string[], root = ENGINE_ROOT): Promise<string> {
+/** Hash of the files under `paths` (directories, walked in name order, or single files), with their paths. */
+async function hashTree(paths: string[], root = ENGINE_ROOT): Promise<string> {
   const h = createHash('sha256');
+  const add = async (p: string): Promise<void> => { h.update(relative(root, p)); h.update(await readFile(p)); };
   const walk = async (d: string): Promise<void> => {
     const entries = (await readdir(d, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
       const p = join(d, e.name);
       if (e.isDirectory()) await walk(p);
-      else { h.update(relative(root, p)); h.update(await readFile(p)); }
+      else await add(p);
     }
   };
-  for (const d of dirs) await walk(join(root, d));
+  for (const path of paths) {
+    const p = join(root, path);
+    if ((await stat(p).catch(() => null))?.isFile()) await add(p);
+    else await walk(p);
+  }
   return h.digest('hex').slice(0, 16);
 }
 
@@ -1438,8 +1444,9 @@ async function main(): Promise<void> {
   if (suite === 'quality') {
     // Pictures, not timings (bench/quality/suite.ts); not part of `all`, which is the timing suites.
     const { runQualitySuite, zorzaBackend } = await import(pathToFileURL(join(BENCH, 'quality', 'suite.ts')).href);
-    // The packer is under test here too, so its sources are part of the hash; it always runs from the tree.
-    const tree = await hashTree(['src', 'shaders', 'tools/pack']);
+    // The packer is under test here too, so its sources are part of the hash; it always runs from the tree: its core
+    // is src/pack/ (in src), and the CLI is tools/pack.ts with Node's codecs in tools/pack/.
+    const tree = await hashTree(['src', 'shaders', 'tools/pack.ts', 'tools/pack']);
     await runQualitySuite({
       name, models: values.models?.split(','), retries,
       ...(values.res ? resolutions[0] : { width: 1280, height: 960 }),

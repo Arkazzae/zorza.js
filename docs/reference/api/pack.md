@@ -3,7 +3,7 @@
 > [!WARNING]
 > `zorzajs/pack` is experimental in 0.7.2. Its names and options may change in a later minor release. The pack it writes is the stable `ZRZ1` format that `zorzajs/asset` reads.
 
-Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer the CLI runs (`npx zorzajs pack`), as a library: it turns GLB files into one `.bin` pack in a browser, a worker or Node, with nothing to install or configure and no WebAssembly. Open the result with [`openPack`](packs.md) from `zorzajs/asset` or `zorzajs`.
+Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer the CLI runs (`npx zorzajs pack`), as a library: it turns GLB files into one `.bin` pack in a browser, a worker or Node, with nothing to install or configure and no WebAssembly. Open the result with [`openPack`](packs.md) from `zorzajs/asset` or `zorzajs`. The [packing in the browser guide](../../guides/packing-in-the-browser.md) goes from a dropped file to a loaded model, with the limits of time and memory.
 
 ## Exports
 

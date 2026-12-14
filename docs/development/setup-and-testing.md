@@ -18,7 +18,7 @@ npm ci
 | --- | --- |
 | `src/` | Engine modules: `core/`, `gpu/`, `2d/`, `render/`, `scene/`, `anim/`, `asset/`, `audio/`, `input/`, `physics/`, `physics2d/`, `fx/`, `ui/`, `engine.ts`, `index.ts` ([module map](../../ARCHITECTURE.md#3-module-map-and-ownership)) |
 | `shaders/` | WGSL modules (`*.wgsl.ts`) exporting explicitly typed `string` constants |
-| `tools/` | Node CLI tools (`tools/pack/`, `tools/audio/`, etc.; see [Tools reference](../reference/tools.md)) |
+| `tools/` | Node CLI tools (`tools/pack.ts`, `tools/audio/`, etc.; see [Tools reference](../reference/tools.md)); the packer they run is `src/pack/` |
 | `test/` | Unit tests (`test/<area>/<name>.test.ts`) run with `node --test`, plus `test/render/fakes.ts` (fake WebGPU census device) and `test/physics/pile-gate.ts` |
 | `examples/` | Interactive viewer and test pages (`viewer`, `2d`, `physics2d`, `anim`, `audio`, `input`, `lifecycle`, `shared`) |
 | `bench/` | Cross-engine render, physics, and quality suites ([bench/README.md](../../bench/README.md)) |

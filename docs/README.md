@@ -39,6 +39,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Tessellation and height displacement](reference/api/content-and-geometry.md#tessellation-and-height-displacement) | Adaptive subdivision, triangle budgets, height maps and seam handling |
 | [Custom meshes](guides/custom-meshes.md) | `buildMesh` and `buildMeshes`, vertex precision, tangents, skinning, splitting above 65,535 vertices |
 | [Assets and packs](guides/assets-and-packs.md) | glTF to `.bin` packing, streaming loads, merging packs, skinned bounds |
+| [Packing in the browser](guides/packing-in-the-browser.md) | Experimental `zorzajs/pack`: a dropped `.glb` to a model on screen, what differs from the CLI, time and memory |
 
 ### Subsystems and workflows
 

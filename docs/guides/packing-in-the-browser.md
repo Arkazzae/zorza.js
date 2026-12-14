@@ -1,0 +1,72 @@
+# Packing in the browser
+
+> [!WARNING]
+> `zorzajs/pack` is experimental in 0.7.2. Its names and options may change in a later minor release.
+
+`zorzajs/pack` is the asset packer as a library. An editor, a viewer or a game's upload form can turn a `.glb` into a pack in the page and draw it at once, without a build step, a server, WebAssembly or anything to configure. The packer decodes PNG textures and compresses sections with its own inflate and deflate. For packs you ship with a game, keep using `npx zorzajs pack` ([Assets and packs](assets-and-packs.md)): it runs the same packer with Node's zlib. Every option and its CLI flag are in the [Packer API](../reference/api/pack.md).
+
+## From a dropped file to a model on screen
+
+```ts
+import { createEngine, placeModel, type Scene } from 'zorzajs';
+import { openPack } from 'zorzajs/asset';
+import { buildPack, GlbError } from 'zorzajs/pack';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
+const engine = await createEngine(canvas);
+const camera = engine.createCamera({ position: [3, 2, 4] });
+engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+let shown: Scene | null = null;
+
+canvas.addEventListener('dragover', (event) => event.preventDefault());
+canvas.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  const file = event.dataTransfer?.files[0];
+  if (!file) return;
+  let packed;
+  try {
+    packed = buildPack([{ file: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }]);
+  } catch (error) {
+    // The packer names the file and what it cannot use, for example an extension it rejects.
+    if (error instanceof GlbError) { console.error(error.message); return; }
+    throw error;
+  }
+  for (const warning of packed.warnings) console.warn(warning);
+
+  const pack = await openPack(packed.bytes);
+  const content = await pack.content();
+  const scene = await engine.createScene({
+    meshes: content.meshes,
+    textures: content.textures,
+    materials: content.materials,
+    statics: placeModel(content, pack.toc.models[0].name, [0, 0, 0]),
+    lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
+  });
+  engine.stop();
+  shown?.destroy();
+  shown = scene;
+  engine.start(scene, camera);
+});
+```
+
+`buildPack` takes several files at once (`[{ file, bytes }, …]`), one model each, and the options of the CLI: `compress: ['bc']` stores BC7 and BC5 variants beside the PNG textures, `impostor` bakes a distant level, `nodes` keeps nodes a game moves. `packed.bytes` is an ordinary pack: save it (a download link, `showSaveFilePicker`) or upload it, and load it later with `fetchPackStream` like any other.
+
+## What differs from the CLI
+
+A pack made in the page reads the same as the pack `npx zorzajs pack` makes from the same file: the same models, meshes, materials, textures, clips and decoded sections, and the same warnings. Its bytes differ where compression differs: the stored sections, their checksums and offsets, and the PNG file (and its hash in the TOC) of an impostor atlas. The packer's own compressor writes smaller sections than Node's zlib at the same settings (1.3 % over the 42 glTF sample models of the quality suite). `examples/pack-in-browser-check` packs three GLBs in Chrome and compares the result with the CLI's, section by section.
+
+The CLI also does what a page does with its own code: it reads and writes files by path, writes one pack per `--group`, and warns about packs over 16 MiB. A texture variant you supply as a KTX2 file supercompressed with Zstandard needs a Zstandard decoder, which the packer does not have yet: pass one as `codecs.zstdDecompress`, or supply the KTX2 file whole or with zlib. Every other input packs in the page as with the CLI.
+
+## Time and memory
+
+`buildPack` is synchronous: while it runs, the page does not draw or respond. A small model packs in well under a second; large files take longer:
+
+| Input (measured under Node 26 on an Apple M5, the packer's own codecs) | Pack | Time | Memory added |
+| --- | --- | --- | --- |
+| 10 MiB GLB with 2048² PNG textures (BoomBox), no options | 10 MiB | 0.2 s | 4 MiB |
+| 13 MiB GLB of two dense sculptures (a part of the `load` benchmark scene), no options | 8.9 MiB | 1.1 s | 67 MiB |
+| 0.3 MiB GLB that packs into 9.4 MiB (MetalRoughSpheresNoTextures: 123 primitives over 78 accessors) | 9.4 MiB | 2.7 s | 110 MiB |
+| The 10 MiB GLB with `compress: ['bc']` | 16.8 MiB | 16 s | 285 MiB |
+| The 13 MiB GLB with `compress: ['bc']` | 17.7 MiB | 11 s | 309 MiB |
+
+Memory added is the rise of the process's peak resident memory while it packed. The page in `examples/pack-in-browser-check` (three small GLBs, with BC variants and an impostor) packs in about 0.6 s in Chrome. Block compression is the slow part: it decodes every PNG texture to 4 bytes a texel (64 MiB for a 4096² texture) and encodes BC7 or BC5 for each level of its mip chain. For large files, run `buildPack` in a worker of your own and post the pack's bytes back (transfer `packed.bytes.buffer`): the packer uses no DOM and no engine. Each pack section holds at most 1 GiB, and an inflated PNG at most 1 GiB.

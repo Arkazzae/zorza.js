@@ -8,7 +8,7 @@
 | [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs pack`, `inspect`, `audio`) |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
-| [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs |
+| [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs. The packer itself is `src/pack/`, also the `zorzajs/pack` entry |
 | [`shot.ts`](#shotts) | Run a page in Chrome via CDP, capture screenshot & JSON stats |
 | [`bench.ts`](#benchts) | Render, physics, and visual quality benchmark driver |
 | [`bench-physics.ts`](#bench-physicsts) | Standalone Zorza physics phase micro-benchmark |
@@ -87,6 +87,8 @@ node tools/pack.ts --inspect <file.bin>
 
 Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.
 
+`pack.ts` runs the packer of `src/pack/` with Node's zlib (`tools/pack/node-codecs.ts`): its sections are compressed at zlib level 9 and memory level 9, impostor atlases at 6 and 8, and the same inputs give the same bytes. The same packer is the experimental [`zorzajs/pack`](api/pack.md) entry, which runs in a browser, a worker or Node with its own inflate and deflate: a pack it makes has the same content as the CLI's, and other bytes where compression differs ([Packing in the browser](../guides/packing-in-the-browser.md)). A texture variant supplied as a Zstandard-supercompressed KTX2 needs the CLI on a Node release with Zstandard, or a `zstdDecompress` codec of the caller's.
+
 ## `shot.ts`
 
 ```sh
@@ -147,7 +149,7 @@ Builds the publishable npm package into `package/` (or `--out`): type-stripped `
 node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
 ```
 
-Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, and runs the installed pack and audio commands. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
+Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, packs a GLB with the installed `zorzajs/pack` and no codecs (its sections compressed by the packer's own deflate, read back by `zorzajs/asset`, and a refusal with its full text), and runs the installed pack and audio commands. A Vite build of a page that imports only `zorzajs/pack` must import no Node module: Vite's warnings and the bundle are scanned, and the same scan must find `node:zlib` in a control page that imports it. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
 
 ## `chrome-gamescope.sh`
 

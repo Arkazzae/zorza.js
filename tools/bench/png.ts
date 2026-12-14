@@ -4,7 +4,8 @@
 import * as zlib from 'node:zlib';
 import { crc32 as portableCrc32 } from '../../src/asset/pack-format.ts';
 
-// The installed packer also uses this encoder on Node releases without native CRC-32.
+// Node releases without zlib.crc32 take the pack format's portable CRC-32. The packer does not use this file: it
+// writes its PNGs with src/pack/png-write.ts and decodes them with src/pack/png-pixels.ts.
 const { deflateSync, inflateSync, crc32 = portableCrc32 } = zlib;
 
 export interface Rgb8 {

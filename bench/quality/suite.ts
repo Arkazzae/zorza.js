@@ -158,7 +158,7 @@ export interface QualityOptions {
   references?: string[];
   /** The backend Zorza is forced to (default webgpu): the run stops if the engine starts another. */
   zorzaBackend?: ZorzaBackend;
-  /** Hash of the tree being measured (src/, shaders/, tools/pack/), from the caller that built it. */
+  /** Hash of the tree being measured (src/ with the packer's src/pack/, shaders/, tools/pack.ts, tools/pack/), from the caller that built it. */
   engineHash: string;
   engineRoot: string;
   benchDir: string;
