@@ -389,7 +389,7 @@ const scene = await engine.createScene(content, { ...river });
 scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
 ```
 
-Bounds are minimum X, minimum Z, maximum X and maximum Z in world coordinates. The camera looks down onto a horizontal surface. The shader estimates optical thickness from the bed, applies RGB Beer–Lambert attenuation, tests the refracted point against foreground geometry and fades foam with vertical depth. The reflected ray takes at most 24 steps and five bisections. It fades towards the supplied linear sky colour at the screen edge and uses that colour for misses. Increasing `reach` spreads the same samples over a longer distance and can skip small objects.
+Bounds are minimum X, minimum Z, maximum X and maximum Z in world coordinates. The camera looks down onto a horizontal surface. The shader estimates optical thickness from the bed, applies RGB Beer–Lambert attenuation, tests the refracted point against foreground geometry and fades foam with vertical depth. The reflected ray takes at most 24 steps and five bisections. A ray that passes behind a nearer object, such as a post or an overhanging trunk, carries on past it to the surface it reflects. It fades towards the supplied linear sky colour at the screen edge and uses that colour for misses. Increasing `reach` spreads the same samples over a longer distance and can skip small objects.
 
 The four `vec4f` parameters are `shore` (bounds), `waterPlane` (see above), `extinction` (absorption per unit and foam width) and `environment` (sky RGB and wave slope). Zero slope gives a flat mirror normal. Zero foam disables the contact band. The default refraction strength is 0.65 and reflectance is 0.0204.
 

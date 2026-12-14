@@ -3,6 +3,7 @@ import { createEngine, createWaterScreen, lookAt } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { timer } from '../lifecycle/gpu-timer.ts';
+import { march } from './march.ts';
 import { W, H, panel, ppm } from '../weather-check/shared.ts';
 import { waterTaa } from './taa.ts';
 
@@ -163,6 +164,7 @@ async function main(): Promise<void> {
   await run('medium');
   await run('low');
   await waterTaa(backend);
+  await march();
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
   tick();
