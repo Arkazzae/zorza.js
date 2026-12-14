@@ -120,11 +120,22 @@ export function sourceProblem(mesh: ClusterLodMesh): string | null {
     const bx = p[c] - p[a], by = p[c + 1] - p[a + 1], bz = p[c + 2] - p[a + 2];
     if (ay * bz - az * by === 0 && az * bx - ax * bz === 0 && ax * by - ay * bx === 0) return 'degenerate source triangle';
   }
-  const { across, nonManifold, sameDirection } = triangleAdjacency(indices, null);
+  // Triangles over the same three vertices, in either winding.
+  const capacity = capacityFor(triangles), mask = capacity - 1, table = new Int32Array(capacity).fill(-1);
+  const sorted = (t: number, lane: number) => {
+    const a = indices[3 * t], b = indices[3 * t + 1], c = indices[3 * t + 2];
+    const low = Math.min(a, b, c), high = Math.max(a, b, c);
+    return lane === 0 ? low : lane === 2 ? high : a + b + c - low - high;
+  };
   for (let t = 0; t < triangles; t++) {
-    const o = across[3 * t];
-    if (o >= 0 && across[3 * t + 1] === o && across[3 * t + 2] === o) return 'duplicate source triangle';
+    const a = sorted(t, 0), b = sorted(t, 1), c = sorted(t, 2);
+    for (let slot = mix(a, b, c) & mask; ; slot = (slot + 1) & mask) {
+      const other = table[slot];
+      if (other < 0) { table[slot] = t; break; }
+      if (sorted(other, 0) === a && sorted(other, 1) === b && sorted(other, 2) === c) return 'duplicate source triangle';
+    }
   }
+  const { across, nonManifold, sameDirection } = triangleAdjacency(indices, null);
   if (nonManifold > 0) return 'non-manifold source edge';
   if (sameDirection > 0) return 'inconsistent source winding';
   // Corners around one vertex must form a single fan through shared edges.

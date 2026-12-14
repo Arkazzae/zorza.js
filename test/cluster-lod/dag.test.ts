@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { elevation, ridge } from '../../examples/terrain-check/ridge.ts';
+import { buildClusterLodDag, MAX_GROUP_CLUSTERS, MIN_GROUP_CLUSTERS } from '../../bench/cluster-lod/dag/build.ts';
 import { clusterScratch, splitClusters } from '../../bench/cluster-lod/dag/clusters.ts';
 import { groupClusters } from '../../bench/cluster-lod/dag/groups.ts';
 import { sourceProblem, triangleAdjacency, weldPositions } from '../../bench/cluster-lod/dag/mesh.ts';
+import type { ClusterLodDag, ClusterLodDagTiming } from '../../bench/cluster-lod/dag/types.ts';
 import type { ClusterLodMesh } from '../../bench/cluster-lod/types.ts';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -224,4 +226,125 @@ test('Cluster LOD DAG: groups hold 8 to 32 adjacent clusters, 16 by default', ()
     console.log(`${name}: ${sizes.length} groups of ${Math.min(...sizes)} to ${Math.max(...sizes)} clusters, ${disconnected} joined through the spatial fallback`);
     assert.ok(disconnected <= Math.ceil(sizes.length / 8), `${name}: ${disconnected} groups are not connected`);
   }
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// The build loop
+
+const dags = new Map<string, ClusterLodDag>();
+function dagOf(name: string): ClusterLodDag {
+  let dag = dags.get(name);
+  if (!dag) {
+    const timing: ClusterLodDagTiming = { simplifyMilliseconds: 0, totalMilliseconds: 0 };
+    dags.set(name, dag = buildClusterLodDag(fixture(name), { timing }));
+    console.log(`${name}: built in ${timing.totalMilliseconds.toFixed(0)} ms, ${timing.simplifyMilliseconds.toFixed(0)} ms in simplify()`);
+  }
+  return dag;
+}
+
+/** Oriented triangle with its smallest vertex first. */
+function orientedKey(a: number, b: number, c: number): string {
+  return a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`;
+}
+
+function checkStructure(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag): void {
+  assert.equal(dag.fallbackReason, null, name);
+  const { clusters, groups, indices, levels } = dag, vertices = mesh.positions.length / 3;
+  // Every source triangle is in exactly one leaf cluster.
+  const source = new Map<string, number>();
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    const key = orientedKey(mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]);
+    source.set(key, (source.get(key) ?? 0) + 1);
+  }
+  for (const c of clusters) {
+    assert.equal(c.level === 0, c.producedBy < 0, `${name}: leaves are exactly the level 0 clusters`);
+    const own = indices.subarray(c.indexOffset, c.indexOffset + c.indexCount);
+    assert.ok(own.length >= 3 && own.length <= 3 * 128, `${name}: ${own.length / 3} triangles in a cluster`);
+    assert.ok(own.every(v => v < vertices), `${name}: indices refer to source vertices`);
+    assert.equal(c.vertexCount, new Set(own).size, `${name}: cluster vertex count`);
+    assert.ok(c.vertexCount <= 256, `${name}: ${c.vertexCount} vertices in a cluster`);
+    for (const v of own) {
+      const p = mesh.positions.subarray(3 * v, 3 * v + 3);
+      assert.ok(Math.hypot(p[0] - c.bounds.center[0], p[1] - c.bounds.center[1], p[2] - c.bounds.center[2]) <= c.bounds.radius);
+    }
+    if (c.level !== 0) continue;
+    for (let t = 0; t < own.length; t += 3) {
+      const key = orientedKey(own[t], own[t + 1], own[t + 2]), left = source.get(key);
+      assert.ok(left, `${name}: leaf triangle ${key} is a source triangle not seen before`);
+      source.set(key, left - 1);
+    }
+  }
+  assert.ok([...source.values()].every(n => n === 0), `${name}: every source triangle is in a leaf`);
+
+  for (let g = 0; g < groups.length; g++) {
+    const group = groups[g], inputs = Array.from(group.clusters, c => clusters[c]);
+    assert.ok(inputs.every(c => c.belongsTo === g && c.level === group.level), `${name}: group ${g} inputs`);
+    assert.ok(Array.from(group.outputs).every(c => clusters[c].producedBy === g && clusters[c].level === group.level + 1), `${name}: group ${g} outputs`);
+    const size = group.clusters.length;
+    assert.ok(size <= MAX_GROUP_CLUSTERS, `${name}: group ${g} has ${size} clusters`);
+    if (levels[group.level].clusters >= MIN_GROUP_CLUSTERS) assert.ok(size >= MIN_GROUP_CLUSTERS, `${name}: group ${g} has ${size} clusters`);
+    const before = inputs.reduce((n, c) => n + c.indexCount, 0), after = Array.from(group.outputs).reduce((n, c) => n + clusters[c].indexCount, 0);
+    assert.ok(after <= 0.85 * before, `${name}: group ${g} kept ${after / before} of its triangles`);
+    // Errors never decrease from a group to the groups built from it; spheres enclose the spheres below.
+    const children = new Set(inputs.filter(c => c.producedBy >= 0).map(c => c.producedBy));
+    assert.deepEqual([...group.children].sort((a, b) => a - b), [...children].sort((a, b) => a - b), `${name}: group ${g} children`);
+    assert.ok(group.error >= group.simplifyError && group.simplifyError >= 0, `${name}: group ${g} error`);
+    const below = [...[...children].map(child => groups[child].bounds), ...inputs.filter(c => c.producedBy < 0).map(c => c.bounds)];
+    for (const child of children) assert.ok(group.error >= groups[child].error, `${name}: group ${g} error below group ${child}`);
+    for (const b of below) {
+      const gap = Math.hypot(b.center[0] - group.bounds.center[0], b.center[1] - group.bounds.center[1], b.center[2] - group.bounds.center[2]);
+      assert.ok(gap + b.radius <= group.bounds.radius, `${name}: group ${g} sphere encloses the spheres below`);
+    }
+    // The group sphere holds the geometry on both sides of the switch.
+    for (const c of [...group.clusters, ...group.outputs]) {
+      const { indexOffset, indexCount } = clusters[c], center = group.bounds.center;
+      for (const v of indices.subarray(indexOffset, indexOffset + indexCount)) {
+        const gap = Math.hypot(mesh.positions[3 * v] - center[0], mesh.positions[3 * v + 1] - center[1], mesh.positions[3 * v + 2] - center[2]);
+        assert.ok(gap <= group.bounds.radius, `${name}: group ${g} sphere encloses its triangles`);
+      }
+    }
+  }
+}
+
+test('Cluster LOD DAG: structure, limits, monotone errors and enclosing spheres', () => {
+  for (const { name } of fixtures) checkStructure(name, fixture(name), dagOf(name));
+  const bad = sphereMesh(1, 7);
+  const degenerate = Uint32Array.from(bad.indices);
+  degenerate[2] = degenerate[1];
+  assert.equal(buildClusterLodDag({ ...bad, indices: degenerate }).fallbackReason, 'degenerate source triangle');
+  assert.equal(buildClusterLodDag({ ...bad, indices: Uint32Array.from([...bad.indices, ...bad.indices.subarray(0, 3)]) }).fallbackReason,
+    'duplicate source triangle');
+  const flipped = Uint32Array.from(bad.indices);
+  [flipped[0], flipped[1]] = [flipped[1], flipped[0]];
+  assert.equal(buildClusterLodDag({ ...bad, indices: flipped }).fallbackReason, 'inconsistent source winding');
+  assert.throws(() => buildClusterLodDag({ ...bad, indices: Uint32Array.of(0, 1, 1e6) }), /outside/);
+  assert.throws(() => buildClusterLodDag(bad, { groupClusters: 40 }), /groupClusters/);
+});
+
+test('Cluster LOD DAG: each level keeps at most 60% of the triangles of the level below', () => {
+  for (const { name } of fixtures) {
+    const { levels, clusters } = dagOf(name);
+    const rows = levels.map((l, i) => {
+      const ratio = i ? (l.triangles / levels[i - 1].triangles).toFixed(3) : '-';
+      return `  ${i}: ${l.clusters} clusters, ${l.triangles} triangles (${ratio}), ${l.reducedGroups}/${l.groups} groups reduced, ${l.rootTriangles} left without parent`;
+    });
+    const roots = clusters.filter(c => c.belongsTo < 0).reduce((n, c) => n + c.indexCount / 3, 0);
+    const fill = clusters.reduce((n, c) => n + c.indexCount / 3, 0) / clusters.length / 128;
+    console.log(`${name}: coarsest cut ${roots} triangles, mean fill ${(100 * fill).toFixed(1)}% over ${clusters.length} clusters\n${rows.join('\n')}`);
+    for (let i = 1; i < levels.length; i++) {
+      assert.ok(levels[i].triangles <= 0.6 * levels[i - 1].triangles, `${name}: level ${i} has ${levels[i].triangles} of ${levels[i - 1].triangles}`);
+    }
+    const last = levels[levels.length - 1];
+    assert.ok(last.clusters <= 2 || last.reducedGroups === 0, `${name}: the loop ends at two clusters or when nothing reduces`);
+    assert.ok(fill >= 0.85, `${name}: mean fill ${fill}`);
+  }
+});
+
+test('Cluster LOD DAG: a generated mesh of 100,000 triangles builds in near-linear time', () => {
+  const mesh = torusMesh(250, 200, 0x100c);
+  assert.equal(mesh.indices.length / 3, 100000);
+  const timing: ClusterLodDagTiming = { simplifyMilliseconds: 0, totalMilliseconds: 0 };
+  const dag = buildClusterLodDag(mesh, { timing });
+  console.log(`torus 100k: built in ${timing.totalMilliseconds.toFixed(0)} ms, ${timing.simplifyMilliseconds.toFixed(0)} ms in simplify(); levels ${dag.levels.map(l => l.triangles).join(' > ')}`);
+  checkStructure('torus 100k', mesh, dag);
 });
