@@ -58,3 +58,47 @@ test('moving an intact group allocates no steady frame data', async () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /"sampledBytes":0/);
 });
+
+test('nine-slice panels preserve corners and proportionally collapse when narrower than both edges', async () => {
+  const { tools, engine, scene, camera, texture } = await setup();
+  const options = { texture, x: 10, y: 6, width: 60, height: 18, left: 2, right: 3, top: 1, bottom: 2 };
+  const panel = tools.nineSlice(scene, options);
+  assert.equal(panel.handles.length, 9);
+  assert.equal(scene.pick(11.9, 6), panel.handles[0]);
+  assert.equal(scene.pick(12, 6), panel.handles[1]);
+  assert.equal(scene.pick(66, 15), panel.handles[4]);
+  assert.equal(scene.pick(67, 22), panel.handles[8]);
+  engine.render(scene, camera);
+  assert.equal(engine.stats.drawCalls, 1);
+  panel.destroy();
+  const small = tools.nineSlice(scene, { ...options, width: 2.5, height: 1.5 });
+  assert.equal(small.handles.length, 4);
+  assert.equal(scene.pick(10.9, 6.25), small.handles[0]);
+  assert.equal(scene.pick(11.1, 6.75), small.handles[3]);
+  assert.throws(() => tools.nineSlice(scene, { ...options, right: 6 }), /source centre/);
+  engine.destroy();
+});
+
+test('tiling wraps signed atlas offsets, crops edge tiles and never leaks on capacity failure', async () => {
+  const { tools, engine, scene, camera, texture } = await setup(10);
+  const region = { x: 2, y: 1, width: 4, height: 5 };
+  const panel = tools.tile(scene, { texture, region, width: 7, height: 7, offsetX: -1, offsetY: 2 });
+  assert.equal(panel.handles.length, 6);
+  assert.equal(scene.pick(0, 0), panel.handles[0]);
+  assert.equal(scene.pick(1, 0), panel.handles[1]);
+  assert.equal(scene.pick(5, 3), panel.handles[5]);
+  assert.equal(scene.pick(7, 5), 0);
+  const pixels = new Uint8Array(8 * 8 * 4);
+  pixels[(3 * 8 + 5) * 4 + 3] = 255;
+  scene.setHitMask(texture, pixels);
+  assert.equal(scene.pick(0, 0), panel.handles[0]);
+  assert.equal(scene.pick(1, 0), 0);
+  assert.equal(scene.pick(4, 0), panel.handles[1]);
+  assert.throws(() => tools.tile(scene, { texture, width: 2.5, height: 4 }), /safe integers/);
+  assert.throws(() => tools.tile(scene, { texture, width: 128, height: 128 }), /capacity/);
+  engine.render(scene, camera);
+  assert.equal(engine.stats.visibleItems, 6);
+  panel.destroy();
+  engine.destroyTexture(texture);
+  engine.destroy();
+});
