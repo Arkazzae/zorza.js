@@ -96,8 +96,9 @@ function sphereMesh(subdivisions: number, seed: number): ClusterLodMesh {
 
 /**
  * A closed, bumpy torus grid: 2 · around · across triangles, index-welded except that the triangles of the first
- * `band` rings get private vertices. Those are all seam vertices, which the simplifier keeps, so groups inside the
- * band stop while their neighbours keep reducing.
+ * `band` rings get private vertices. Every edge inside the band is then a seam whose triangles disagree on both
+ * wedges, so every band vertex is a point where seams meet, which the simplifier never moves; groups inside the band
+ * stop while their neighbours keep reducing.
  */
 function torusMesh(around: number, across: number, seed: number, band = 0): ClusterLodMesh {
   const random = seeded(seed), height = bumps(random, 8, 5), positions: number[] = [], triangles: number[] = [];
@@ -243,12 +244,14 @@ test('Cluster LOD DAG: groups hold 8 to 32 adjacent clusters, 16 by default', ()
 // The build loop
 
 const dags = new Map<string, ClusterLodDag>();
+const timings = new Map<string, ClusterLodDagTiming>();
 function dagOf(name: string): ClusterLodDag {
   let dag = dags.get(name);
   if (!dag) {
     const timing: ClusterLodDagTiming = { simplifyMilliseconds: 0, totalMilliseconds: 0 };
     dags.set(name, dag = buildClusterLodDag(fixture(name), { timing }));
-    console.log(`${name}: built in ${timing.totalMilliseconds.toFixed(0)} ms, ${timing.simplifyMilliseconds.toFixed(0)} ms in ${timing.simplifyCalls} calls to simplify() for ${dag.groups.length} groups`);
+    timings.set(name, timing);
+    console.log(`${name}: built in ${timing.totalMilliseconds.toFixed(0)} ms, ${timing.simplifyMilliseconds.toFixed(0)} ms in ${timing.simplifyCalls} calls to simplify() for ${dag.groups.length} groups, ${timing.measureMilliseconds?.toFixed(0)} ms of it bounding the error`);
   }
   return dag;
 }
@@ -258,9 +261,34 @@ function orientedKey(a: number, b: number, c: number): string {
   return a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`;
 }
 
+/** Whether two float arrays hold the same bits. */
+function sameBits(a: Float32Array, b: Float32Array): boolean {
+  if (a.length !== b.length) return false;
+  const x = new Uint32Array(a.buffer, a.byteOffset, a.length), y = new Uint32Array(b.buffer, b.byteOffset, b.length);
+  return x.every((v, i) => v === y[i]);
+}
+
 function checkStructure(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag): void {
   assert.equal(dag.fallbackReason, null, name);
-  const { clusters, groups, indices, levels } = dag, vertices = mesh.positions.length / 3;
+  const { clusters, groups, indices, levels, positions } = dag, vertices = positions.length / 3, sourceVertices = mesh.positions.length / 3;
+  // The source vertices lead the vertex arrays unchanged; each reducing group appends its new vertices after them.
+  assert.equal(dag.sourceVertices, sourceVertices, `${name}: source vertex count`);
+  assert.equal(dag.normals.length / 3, vertices, name);
+  assert.equal(dag.uvs.length / 2, vertices, name);
+  assert.ok(sameBits(positions.subarray(0, 3 * sourceVertices), mesh.positions), `${name}: source positions unchanged`);
+  assert.ok(sameBits(dag.normals.subarray(0, 3 * sourceVertices), mesh.normals), `${name}: source normals unchanged`);
+  assert.ok(sameBits(dag.uvs.subarray(0, 2 * sourceVertices), mesh.uvs), `${name}: source UVs unchanged`);
+  const ranges = groups.map(g => [g.firstVertex, g.addedVertices]).sort((a, b) => a[0] - b[0]);
+  let end = sourceVertices;
+  for (const [first, added] of ranges) {
+    assert.equal(first, end, `${name}: group vertex ranges follow each other`);
+    end += added;
+  }
+  assert.equal(end, vertices, `${name}: group vertex ranges cover the added vertices`);
+  levels.forEach((l, i) => {
+    const made = i === 0 ? 0 : groups.filter(g => g.level === i - 1).reduce((n, g) => n + g.addedVertices, 0);
+    assert.equal(l.addedVertices, made, `${name}: level ${i} added vertices`);
+  });
   // Every source triangle is in exactly one leaf cluster.
   const source = new Map<string, number>();
   for (let t = 0; t < mesh.indices.length; t += 3) {
@@ -271,11 +299,11 @@ function checkStructure(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag):
     assert.equal(c.level === 0, c.producedBy < 0, `${name}: leaves are exactly the level 0 clusters`);
     const own = indices.subarray(c.indexOffset, c.indexOffset + c.indexCount);
     assert.ok(own.length >= 3 && own.length <= 3 * 128, `${name}: ${own.length / 3} triangles in a cluster`);
-    assert.ok(own.every(v => v < vertices), `${name}: indices refer to source vertices`);
+    assert.ok(own.every(v => v < vertices), `${name}: indices refer to existing vertices`);
     assert.equal(c.vertexCount, new Set(own).size, `${name}: cluster vertex count`);
     assert.ok(c.vertexCount <= 256, `${name}: ${c.vertexCount} vertices in a cluster`);
     for (const v of own) {
-      const p = mesh.positions.subarray(3 * v, 3 * v + 3);
+      const p = positions.subarray(3 * v, 3 * v + 3);
       assert.ok(Math.hypot(p[0] - c.bounds.center[0], p[1] - c.bounds.center[1], p[2] - c.bounds.center[2]) <= c.bounds.radius);
     }
     if (c.level !== 0) continue;
@@ -296,6 +324,15 @@ function checkStructure(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag):
     if (levels[group.level].clusters >= MIN_GROUP_CLUSTERS) assert.ok(size >= MIN_GROUP_CLUSTERS, `${name}: group ${g} has ${size} clusters`);
     const before = inputs.reduce((n, c) => n + c.indexCount, 0), after = Array.from(group.outputs).reduce((n, c) => n + clusters[c].indexCount, 0);
     assert.ok(after <= 0.85 * before, `${name}: group ${g} kept ${after / before} of its triangles`);
+    // Outputs use the group's input vertices and the vertices it created, nothing else.
+    const usable = new Set<number>();
+    for (const c of inputs) for (const v of indices.subarray(c.indexOffset, c.indexOffset + c.indexCount)) usable.add(v);
+    for (const c of group.outputs) {
+      for (const v of indices.subarray(clusters[c].indexOffset, clusters[c].indexOffset + clusters[c].indexCount)) {
+        assert.ok(usable.has(v) || (v >= group.firstVertex && v < group.firstVertex + group.addedVertices), `${name}: group ${g} output vertex ${v}`);
+      }
+    }
+    assert.ok(group.simplifyError >= group.simplifyLowerError, `${name}: group ${g} error below a distance it reaches`);
     // Errors never decrease from a group to the groups built from it; spheres enclose the spheres below.
     const children = new Set(inputs.filter(c => c.producedBy >= 0).map(c => c.producedBy));
     assert.deepEqual([...group.children].sort((a, b) => a - b), [...children].sort((a, b) => a - b), `${name}: group ${g} children`);
@@ -310,7 +347,7 @@ function checkStructure(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag):
     for (const c of [...group.clusters, ...group.outputs]) {
       const { indexOffset, indexCount } = clusters[c], center = group.bounds.center;
       for (const v of indices.subarray(indexOffset, indexOffset + indexCount)) {
-        const gap = Math.hypot(mesh.positions[3 * v] - center[0], mesh.positions[3 * v + 1] - center[1], mesh.positions[3 * v + 2] - center[2]);
+        const gap = Math.hypot(positions[3 * v] - center[0], positions[3 * v + 1] - center[1], positions[3 * v + 2] - center[2]);
         assert.ok(gap <= group.bounds.radius, `${name}: group ${g} sphere encloses its triangles`);
       }
     }
@@ -346,8 +383,10 @@ test('Cluster LOD DAG: each level keeps at most 60% of the triangles of the leve
       assert.ok(levels[i].triangles <= 0.6 * levels[i - 1].triangles, `${name}: level ${i} has ${levels[i].triangles} of ${levels[i - 1].triangles}`);
     }
     const last = levels[levels.length - 1];
-    assert.ok(last.clusters <= 2 || last.reducedGroups === 0, `${name}: the loop ends at two clusters or when nothing reduces`);
+    assert.ok(last.clusters <= 2, `${name}: the loop reduces to two clusters, not ${last.clusters}`);
     assert.ok(fill >= 0.85, `${name}: mean fill ${fill}`);
+    // One simplification per group: nothing is retried.
+    assert.equal(timings.get(name)!.simplifyCalls, levels.reduce((n, l) => n + l.groups, 0), `${name}: simplify() calls`);
   }
 });
 
@@ -364,28 +403,50 @@ test('Cluster LOD DAG: a generated mesh of 100,000 triangles builds with the sam
 // The selection rule and its cuts
 
 /**
+ * Euler characteristic and number of border loops of a triangle set given by position ids, with each directed edge
+ * used once and a single fan at every vertex. Every edge without its reverse is on a border; following them from
+ * vertex to vertex walks the loops.
+ */
+function topology(directed: Set<number>, W: number, faces: number): { euler: number; loops: number } {
+  const used = new Set<number>(), after = new Map<number, number>();
+  let open = 0;
+  for (const key of directed) {
+    const a = Math.floor(key / W), b = key % W;
+    used.add(a); used.add(b);
+    if (!directed.has(b * W + a)) { after.set(a, b); open++; }
+  }
+  let loops = 0;
+  const seen = new Set<number>();
+  for (const start of after.keys()) {
+    if (seen.has(start)) continue;
+    loops++;
+    for (let v = start; !seen.has(v); v = after.get(v)!) seen.add(v);
+  }
+  return { euler: used.size - (directed.size + open) / 2 + faces, loops };
+}
+
+/**
  * Checks a drawn set against the source by positions, independently of the builder's own weld. Triangles are
  * compared through vertex positions so UV seams are interior. A valid cut:
+ * - has no triangle with two corners at one position;
  * - uses every directed edge at most once, so no edge carries more than two triangles or two same-facing ones;
- * - has exactly the source's open edges: every other edge is matched by its reverse;
- * - has a single fan around every vertex, so no area is covered by two sheets that only meet at vertices.
+ * - has a single fan around every vertex, so no area is covered by two sheets that only meet at vertices;
+ * - has the source's Euler characteristic and number of border loops. Borders may move where the simplifier slides
+ *   them along themselves, but a crack or a T-junction between groups leaves edges without a reverse, which adds a
+ *   border loop or changes the characteristic.
  */
 function cutChecker(mesh: ClusterLodMesh, dag: ClusterLodDag): (drawn: ArrayLike<number>, count: number) => string | null {
-  const ids = new Map<string, number>(), id = new Uint32Array(mesh.positions.length / 3);
+  const ids = new Map<string, number>(), id = new Uint32Array(dag.positions.length / 3);
   for (let v = 0; v < id.length; v++) {
-    const key = Array.from(mesh.positions.subarray(3 * v, 3 * v + 3), x => x + 0).join();
+    const key = Array.from(dag.positions.subarray(3 * v, 3 * v + 3), x => x + 0).join();
     let at = ids.get(key);
     if (at === undefined) ids.set(key, at = ids.size);
     id[v] = at;
   }
   const W = ids.size;
-  const directedOf = (triangles: Iterable<number>) => {
-    const set = new Set<number>(), list = Array.from(triangles);
-    for (let t = 0; t < list.length; t += 3) for (let k = 0; k < 3; k++) set.add(list[t + k] * W + list[t + (k + 1) % 3]);
-    return set;
-  };
-  const sourceDirected = directedOf(Array.from(mesh.indices, v => id[v]));
-  const sourceOpen = new Set([...sourceDirected].filter(key => !sourceDirected.has((key % W) * W + Math.floor(key / W))));
+  const sourceDirected = new Set<number>();
+  for (let t = 0; t < mesh.indices.length; t += 3) for (let k = 0; k < 3; k++) sourceDirected.add(id[mesh.indices[t + k]] * W + id[mesh.indices[t + (k + 1) % 3]]);
+  const source = topology(sourceDirected, W, mesh.indices.length / 3);
   const welded = dag.clusters.map(c => Uint32Array.from(dag.indices.subarray(c.indexOffset, c.indexOffset + c.indexCount), v => id[v]));
   const fanCount = new Uint32Array(W + 1), fanA = new Uint32Array(dag.indices.length), fanB = new Uint32Array(dag.indices.length);
 
@@ -406,13 +467,6 @@ function cutChecker(mesh: ClusterLodMesh, dag: ClusterLodDag): (drawn: ArrayLike
         corners += 3;
       }
     }
-    let open = 0;
-    for (const key of directed) {
-      if (directed.has((key % W) * W + Math.floor(key / W))) continue;
-      if (!sourceOpen.has(key)) return 'an open edge that the source does not have';
-      open++;
-    }
-    if (open !== sourceOpen.size) return `${sourceOpen.size - open} open edges of the source are missing`;
     // Link of every vertex: for each corner w of (w, a, b), the edge a to b. It must be one path or one cycle.
     for (let w = 0; w < W; w++) fanCount[w + 1] += fanCount[w];
     const fill = fanCount.slice(0, W);
@@ -440,7 +494,11 @@ function cutChecker(mesh: ClusterLodMesh, dag: ClusterLodDag): (drawn: ArrayLike
       for (let a = next(start); a >= 0 && steps < edges; a = a === start ? -1 : next(a)) steps++;
       if (steps !== edges) return 'a vertex fan has more than one sheet';
     }
-    return corners ? null : 'nothing drawn';
+    if (!corners) return 'nothing drawn';
+    const { euler, loops } = topology(directed, W, corners / 3);
+    if (loops !== source.loops) return `${loops} border loops where the source has ${source.loops}`;
+    if (euler !== source.euler) return `Euler characteristic ${euler} where the source has ${source.euler}`;
+    return null;
   };
 }
 
@@ -500,7 +558,8 @@ function checkCuts(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag, seed:
     const { view, instance, tau: free } = randomCase(random, mesh);
     let tau = free;
     if (n % 2) {
-      // Bisect τ in log space for the flip of a random group, then perturb it slightly.
+      // Bisect τ in log space for the flip of a random group, then perturb it by up to 10%. Groups of one level on an
+      // even surface have nearly equal errors, so a wider step often passes every switch of the level at once.
       const g = Math.floor(random() * dag.groups.length);
       let low = Math.log(1e-6), high = Math.log(1e9);
       if (selector.select(view, instance, Math.exp(high)).original || !selector.accepted[g]) continue;
@@ -509,7 +568,7 @@ function checkCuts(name: string, mesh: ClusterLodMesh, dag: ClusterLodDag, seed:
         selector.select(view, instance, Math.exp(mid));
         if (selector.accepted[g]) high = mid; else low = mid;
       }
-      tau = Math.exp(high) * Math.exp((random() - 0.5) * 0.5);
+      tau = Math.exp(high) * Math.exp((random() - 0.5) * 0.2);
     }
     tested++;
     const cut = selector.select(view, instance, tau);

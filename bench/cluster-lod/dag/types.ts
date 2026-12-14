@@ -14,11 +14,13 @@ export interface ClusterLodDagOptions {
 }
 
 export interface ClusterLodDagTiming {
-  /** Time spent inside simplify(). */
+  /** Time spent simplifying groups, including the error measurement. */
   simplifyMilliseconds: number;
   totalMilliseconds: number;
-  /** Calls to simplify(), one per group plus retries that lock more vertices. */
+  /** Groups simplified: one call per group formed, including groups that stop. */
   simplifyCalls?: number;
+  /** Part of simplifyMilliseconds spent bounding each group's surface distance. */
+  measureMilliseconds?: number;
 }
 
 export interface ClusterLodDagCluster {
@@ -44,8 +46,17 @@ export interface ClusterLodDagGroup {
   readonly bounds: ClusterLodBounds;
   /** Object-space error: the larger of its own simplification error and that of every group below. */
   readonly error: number;
-  /** Error reported by the simplifier for this group alone. */
+  /**
+   * Error reported by the simplifier for this group alone: at least the two-sided distance between the group's input
+   * triangles and its output triangles, in object units, and at most 1.25 times simplifyLowerError (or a millionth of
+   * the group's extent when that is larger).
+   */
   readonly simplifyError: number;
+  /** A distance actually reached between the group's input and output triangles. */
+  readonly simplifyLowerError: number;
+  /** Vertices created by this group's simplification: firstVertex to firstVertex + addedVertices − 1. */
+  readonly firstVertex: number;
+  readonly addedVertices: number;
   /** Input clusters, replaced by the outputs once this group's error projects to at most τ. */
   readonly clusters: Uint32Array;
   /** Clusters split from the simplified group. */
@@ -65,14 +76,22 @@ export interface ClusterLodDagLevel {
   readonly reducedTriangles: number;
   /** Triangles left without a parent at this level: stopped groups, or the final level. */
   readonly rootTriangles: number;
+  /** Vertices created by the groups whose outputs form this level. 0 at level 0. */
+  readonly addedVertices: number;
 }
 
 export interface ClusterLodDag {
+  /**
+   * Vertex arrays shared by every cluster: the source vertices first, bit for bit, then the vertices created by
+   * simplification, group by group in build order.
+   */
   readonly positions: Float32Array;
   readonly normals: Float32Array;
   readonly uvs: Float32Array;
+  /** Source vertices at the front of the vertex arrays. */
+  readonly sourceVertices: number;
   readonly material: number;
-  /** Concatenated cluster triangles. Every index refers to the source vertex arrays. */
+  /** Concatenated cluster triangles, indexing the vertex arrays above. */
   readonly indices: Uint32Array;
   readonly clusters: readonly ClusterLodDagCluster[];
   readonly groups: readonly ClusterLodDagGroup[];
