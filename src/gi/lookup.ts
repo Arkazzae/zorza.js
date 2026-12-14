@@ -4,7 +4,8 @@ import type { DiffuseGiGrid } from './types.ts';
  * CPU twin of the irradiance-grid receiver for one grid: gridDiffuse and gridVisibility in
  * shaders/irradiance-grid.wgsl.ts and shaders/gl/irradiance-grid.glsl.ts, line for line, in double precision. The
  * header values are the ones packIrradianceGrid uploads: float32 bounds, float32 inverse spacing and inverse
- * distance. The GPU evaluates in float32, so the two agree to float32 rounding, not bit for bit.
+ * distance. The GPU evaluates in float32, so the two agree to float32 rounding, not bit for bit:
+ * bench/gi/receiver (gi-receiver) compares it with every pixel of tilted plates on WebGPU and WebGL 2.
  *
  * It takes typed arrays only, makes no call with a double argument and allocates nothing: see geometry.ts.
  */
