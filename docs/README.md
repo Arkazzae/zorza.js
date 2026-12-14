@@ -85,7 +85,6 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | What each 0.7.2 area offers, its evidence and limits, what is not met, and the release qualification still to run |
 | [0.7.2 rendering plan](development/plan-0.7.2.md) | Dynamic GI, the cluster LOD hierarchy, water, atmosphere, per-view temporal rendering, adaptive displacement, and the packer and decoders added during the cycle |
 | [0.7.1 verification record](development/status-0.7.1.md) | WebGPU and WebGL 2 results, compatibility, experiments and limits |
-| [0.7.1 plan](development/plan-0.7.1.md) | Eclipse workarounds, test scenes and release criteria for WebGPU and WebGL 2 |
 | [0.7.0 status](development/status-0.7.0.md) | [Release notes and upgrade from 0.6.0](development/release-notes-0.7.0.md), [audit](development/audit-0.7.0.md) and verification |
 | [Plan 0.7.0 — worlds as data on the GPU](development/plan-0.7.0.md) | Data textures and colour maps, 2D hooks, blend modes and bloom, shape batches, render targets and capture, fixed-rate stepping, camera fitting, 2D anchors and chunked surfaces. Volumetric media and safe-area framing in 3D. Performance gates against named alternatives, two non-blocking tracks and conditional work |
 | [Qualification](../bench/qualification-070.md) | Run and interpret the 0.7.0 measurements on Linux |

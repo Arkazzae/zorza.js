@@ -1,6 +1,6 @@
 # 0.7.1 verification record
 
-[Release notes](release-notes-0.7.1.md) · [Plan and acceptance criteria](plan-0.7.1.md) · [GPU guide](gpu-testing.md)
+[Release notes](release-notes-0.7.1.md) · [GPU guide](gpu-testing.md)
 
 ## Source and compatibility
 
@@ -10,7 +10,7 @@ The rendering candidate was `489eb927` on `codex/071-rendering`, including dev t
 
 - **Integration.** Kept the input fixes, shader integer and naming checks, IK, UI handle growth, binary painter-order lookup and continuous collision detection fixes from dev. Resolved the package budget conflict using the tighter limits already met here. The source and lockfile use 0.7.1.
 - **Defaults.** Existing packs, ordinary hook layouts and the single-grid call remain valid. Surface frames, hook GI, multiple regions, glass fade, fog lighting cadence and the submission queue are opt-in. The portable compiler and culling fixes apply automatically. Tessellation is a CPU preparation function. The frame loop adds no subdivision work.
-- **Host.** Apple M5, 16 GiB, Metal, Chrome 158.0.8127.36, Node 26.13.0. Timing samples were collected during development. They do not meet the paired-run rule in the plan. There is no FPS, latency or cross-machine speed claim.
+- **Host.** Apple M5, 16 GiB, Metal, Chrome 158.0.8127.36, Node 26.13.0. Timing samples were collected during development. They do not meet the paired-run rule of the [performance gates](plan-0.7.0.md#performance-gates). There is no FPS, latency or cross-machine speed claim.
 
 ## Candidate checks
 
@@ -66,7 +66,21 @@ For each backend, take the SHA-256 of the concatenation of the 51 `zorza.png` fi
 | WebGPU | `0a91d251d1eada08a709277bcede645a3fcdd98fe95e3fc36055fefb4f02256a` |
 | WebGL 2 | `8297c7cbdeb9cdee6e06ad632a0770f2b748a1da065781ee9da362b33a43b9e7` |
 
-Run the commands in [the plan](plan-0.7.1.md#8-implementation-order-and-release-evidence) with the model cache, pinned reference bundles and shader validators installed. These additional commands isolate the high-risk changes. Use `--out` to keep separate GPU runs.
+From a clean checkout with the model cache, pinned reference bundles and shader validators installed, run the [verification rules](../../ARCHITECTURE.md#11-verification-rules):
+
+```sh
+npm run typecheck
+npm run check-architecture
+npm test
+node test/tools/validate-shaders.ts
+node tools/build.ts
+node tools/gpu-pass.ts
+npm run bench -- quality
+node tools/build-package.ts
+node tools/check-package.ts
+```
+
+These additional commands isolate the high-risk changes. Use `--out` to keep separate GPU runs.
 
 ```sh
 node --test test/asset/tessellate.test.ts test/render/hook-bounds.test.ts test/render/edit-statics.test.ts
