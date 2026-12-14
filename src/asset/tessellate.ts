@@ -31,7 +31,10 @@ export interface TessellationOptions {
   readonly region?: readonly [number, number, number, number, number, number];
   /** Optional projected edge limit. Applies together with the local length and region tests. */
   readonly projection?: TessellationProjection;
-  /** Default 1,048,576. Projected builds retain the last complete level on overflow. Static builds throw. */
+  /**
+   * Default 1,048,576. A projected round that would exceed it splits only its longest edges that fit and is
+   * the last. Static builds throw.
+   */
   readonly maxTriangles?: number;
   readonly displacement?: HeightDisplacement;
 }
@@ -64,6 +67,8 @@ function checkProjection(p: TessellationProjection): void {
 
 // Clip to both depth planes *before* projecting. For reverse Z, w-z is the near
 // plane. A sorted pair gives identical arithmetic on either side of a UV seam.
+// What remains of an edge that crosses the near plane can still project to many viewport widths,
+// so every length is clamped to the viewport diagonal: no edge outranks one across the whole view.
 function pixelLengthSquared(p: Float32Array, a: number, b: number, view: TessellationProjection): number {
   let i = a * 3, j = b * 3;
   if (p[i] > p[j] || (p[i] === p[j] && (p[i + 1] > p[j + 1]
@@ -82,22 +87,55 @@ function pixelLengthSquared(p: Float32Array, a: number, b: number, view: Tessell
   if (an < 0) lo = Math.max(lo, an / (an - bn));
   if (bn < 0) hi = Math.min(hi, an / (an - bn));
   if (lo >= hi) return 0;
+  const diagonal = view.width * view.width + view.height * view.height;
   const w0 = (1 - lo) * aw + lo * bw, w1 = (1 - hi) * aw + hi * bw;
-  if (w0 <= 0 || w1 <= 0) return Infinity;
+  if (w0 <= 0 || w1 <= 0) return diagonal;
   const ax = m[0] * x + m[4] * y + m[8] * z + m[12], bx = m[0] * u + m[4] * v + m[8] * s + m[12];
   const ay = m[1] * x + m[5] * y + m[9] * z + m[13], by = m[1] * u + m[5] * v + m[9] * s + m[13];
   const dx = (((1 - hi) * ax + hi * bx) / w1 - ((1 - lo) * ax + lo * bx) / w0) * view.width * 0.5;
   const dy = (((1 - hi) * ay + hi * by) / w1 - ((1 - lo) * ay + lo * by) / w0) * view.height * 0.5;
-  return dx * dx + dy * dy;
+  const length = dx * dx + dy * dy;
+  return length < diagonal ? length : diagonal;
 }
 
-interface Decisions {
-  positions: Float32Array;
-  levels: { indices: Uint32Array; mid: Uint32Array; tested: number }[];
+/** One subdivision round. A controller keeps it to check later views against its decisions. */
+interface Level {
+  /** Triangles entering the round. */
+  readonly indices: Uint32Array;
+  /** The new vertex on each split half-edge, 0 where the edge stays whole. */
+  readonly mid: Uint32Array;
+  /** The endpoints of each new vertex, in vertex order. */
+  readonly ends: Uint32Array;
+  /** Triangles leaving the round, `indices` itself when nothing split. */
+  readonly out: Uint32Array;
+  /** Vertex count after the round. */
+  readonly count: number;
+  /** maxTriangles cut the round short. It split its longest candidates and was the last round. */
+  readonly capped: boolean;
+}
+
+/** Every split for one view. Positions are the only attribute interpolated so far. */
+interface Plan {
+  readonly view: TessellationProjection | undefined;
+  readonly levels: readonly Level[];
+  /** Undisplaced positions. Each round appends its vertices, so an earlier round's are a prefix. */
+  readonly positions: Float32Array;
+  readonly indices: Uint32Array;
+  readonly groups: readonly SubmeshInput[];
+}
+
+/** The corner a half-edge runs to. */
+function endCorner(i: number): number {
+  return i % 3 === 2 ? i - 2 : i + 1;
 }
 
 function equal3(values: Float32Array, a: number, b: number): boolean {
   return values[a] === values[b] && values[a + 1] === values[b + 1] && values[a + 2] === values[b + 2];
+}
+
+/** Lexicographic order of two vertices by position, the order pixelLengthSquared sorts a pair into. */
+function comparePoints(p: Float32Array, a: number, b: number): number {
+  return p[3 * a] - p[3 * b] || p[3 * a + 1] - p[3 * b + 1] || p[3 * a + 2] - p[3 * b + 2];
 }
 
 function lengthSquared(p: Float32Array, a: number, b: number): number {
@@ -113,33 +151,89 @@ function outside(p: Float32Array, a: number, b: number, region: NonNullable<Tess
   return false;
 }
 
+// Keep the longest candidates whose half-edges fit in `room` more triangles, so a round cut short is the
+// deepest that fits and detail cannot fall as edges grow. Copies of one edge, its two traversals and
+// coincident charts, share a length and sorted endpoints, so they split together. Other ties go by position.
+function keepLongest(
+  p: Float32Array, indices: Uint32Array, want: Uint8Array, lengths: Float64Array, candidates: number, room: number,
+): void {
+  const order = new Uint32Array(candidates);
+  for (let i = 0, k = 0; i < want.length; i++) if (want[i]) order[k++] = i;
+  const near = (i: number): number => {
+    const a = indices[i], b = indices[endCorner(i)];
+    return comparePoints(p, a, b) <= 0 ? a : b;
+  };
+  const far = (i: number): number => {
+    const a = indices[i], b = indices[endCorner(i)];
+    return comparePoints(p, a, b) <= 0 ? b : a;
+  };
+  const compare = (x: number, y: number): number =>
+    lengths[y] - lengths[x] || comparePoints(p, near(x), near(y)) || comparePoints(p, far(x), far(y));
+  order.sort(compare);
+  want.fill(0);
+  for (let first = 0, used = 0; first < candidates;) {
+    let end = first + 1;
+    while (end < candidates && compare(order[first], order[end]) === 0) end++;
+    if (used + end - first > room) break;
+    for (let k = first; k < end; k++) want[order[k]] = 1;
+    used += end - first;
+    first = end;
+  }
+}
+
+/** Midpoints appended for `ends`, `width` floats per vertex. */
+function extend(src: Float32Array, width: number, ends: Uint32Array, count: number, position = false): Float32Array {
+  const out = new Float32Array(count * width);
+  out.set(src);
+  let at = src.length;
+  for (let i = 0; i < ends.length; i += 2) {
+    const a = ends[i] * width, b = ends[i + 1] * width;
+    for (let c = 0; c < width; c++) out[at++] = (src[a + c] + src[b + c]) * 0.5;
+    // Do not turn a nonzero edge into a zero-length edge at large coordinate offsets.
+    if (position && (equal3(out, at - 3, a) || equal3(out, at - 3, b))) {
+      fail('tessellate: float32 precision would collapse a split edge. Recenter the mesh or reduce levels');
+    }
+  }
+  return out;
+}
+
 function splitLevel(
-  s: VertexStreams, indices: Uint32Array, groups: SubmeshInput[], limit: number, budget: number, region: TessellationOptions['region'],
-  projection?: TessellationProjection, decisions?: Decisions,
-): Uint32Array {
-  const n = s.count;
+  p: Float32Array, n: number, indices: Uint32Array, groups: SubmeshInput[], config: Config, projection?: TessellationProjection,
+): { level: Level; positions: Float32Array } {
   // A pair of indices below 2^26 packs exactly into the integer part of a JS number.
   if (n >= 2 ** 26) fail('tessellate: too many input vertices');
+  const { limit, region, maxTriangles } = config;
+  const triangles = indices.length / 3, room = maxTriangles - triangles;
+  const want = new Uint8Array(indices.length);
+  const lengths = projection ? new Float64Array(indices.length) : null;
+  const threshold = projection ? projection.maxEdgePixels ** 2 : 0;
+  let candidates = 0;
+  for (let i = 0; i < indices.length; i++) {
+    const a = indices[i], b = indices[endCorner(i)];
+    if ((region && outside(p, a, b, region)) || lengthSquared(p, a, b) <= limit) continue;
+    if (lengths) {
+      const length = pixelLengthSquared(p, a, b, projection!);
+      if (length <= threshold) continue;
+      lengths[i] = length;
+    }
+    want[i] = 1;
+    candidates++;
+  }
+  const capped = candidates > room;
+  if (capped) {
+    if (!lengths) fail(`tessellate: subdivision exceeds maxTriangles (${maxTriangles})`);
+    keepLongest(p, indices, want, lengths, candidates, room);
+  }
   const ids = new Map<number, number>();
   const ends: number[] = [];
   const mid = new Uint32Array(indices.length);
-  const record = decisions && { indices, mid, tested: indices.length };
-  if (record) decisions!.levels.push(record);
-  const offsets = new Uint32Array(indices.length / 3 + 1);
-  let triangles = indices.length / 3;
-  for (let i = 0; i < indices.length; i += 3) {
-    offsets[i / 3] = i + 3 * triangles - indices.length;
-    for (let k = 0; k < 3; k++) {
-      const a = indices[i + k], b = indices[i + (k + 1) % 3];
-      if ((region && outside(s.position, a, b, region)) || lengthSquared(s.position, a, b) <= limit) continue;
-      if (projection && pixelLengthSquared(s.position, a, b, projection) <= projection.maxEdgePixels ** 2) continue;
-      if (++triangles > budget) {
-        if (!projection) fail(`tessellate: subdivision exceeds maxTriangles (${budget})`);
-        // No streams or material ranges have changed yet. The tested prefix alone
-        // exceeded the budget, so it suffices for future hysteresis checks.
-        if (record) { record.tested = i + k + 1; mid[i + k] = 1; }
-        return indices;
-      }
+  const offsets = new Uint32Array(triangles + 1);
+  let emitted = 0;
+  for (let t = 0; t < triangles; t++) {
+    offsets[t] = 3 * emitted++;
+    for (let i = 3 * t; i < 3 * t + 3; i++) {
+      if (!want[i]) continue;
+      const a = indices[i], b = indices[endCorner(i)];
       const key = Math.min(a, b) * n + Math.max(a, b);
       let id = ids.get(key);
       if (id === undefined) {
@@ -147,38 +241,19 @@ function splitLevel(
         ids.set(key, id);
         ends.push(a, b);
       }
-      mid[i + k] = id;
+      mid[i] = id;
+      emitted++;
     }
   }
-  if (ids.size === 0) return indices;
-  offsets[indices.length / 3] = 3 * triangles;
+  if (ids.size === 0) return { level: { indices, mid, ends: new Uint32Array(0), out: indices, count: n, capped }, positions: p };
+  offsets[triangles] = 3 * emitted;
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i], firstIndex = offsets[g.firstIndex / 3];
     groups[i] = { firstIndex, indexCount: offsets[(g.firstIndex + g.indexCount) / 3] - firstIndex, material: g.material };
   }
-  s.count += ids.size;
-  function extend(src: Float32Array, width: number, position = false): Float32Array {
-    const out = new Float32Array(s.count * width);
-    out.set(src);
-    let at = src.length;
-    for (let i = 0; i < ends.length; i += 2) {
-      const a = ends[i] * width, b = ends[i + 1] * width;
-      for (let c = 0; c < width; c++) out[at++] = (src[a + c] + src[b + c]) * 0.5;
-      // Do not turn a nonzero edge into a zero-length edge at large coordinate offsets.
-      if (position && (equal3(out, at - 3, a) || equal3(out, at - 3, b))) {
-        fail('tessellate: float32 precision would collapse a split edge. Recenter the mesh or reduce levels');
-      }
-    }
-    return out;
-  }
-  s.position = extend(s.position, 3, true);
-  s.normal = extend(s.normal, 3);
-  if (s.uv0) s.uv0 = extend(s.uv0, 2);
-  if (s.uv1) s.uv1 = extend(s.uv1, 2);
-  if (s.color) s.color = extend(s.color, 4);
-  if (s.custom) for (const stream of s.custom) stream.values = extend(stream.values, stream.size);
-
-  const out = new Uint32Array(3 * triangles);
+  const count = n + ids.size, pairs = Uint32Array.from(ends);
+  const positions = extend(p, 3, pairs, count, true);
+  const out = new Uint32Array(3 * emitted);
   let at = 0;
   const emit = (a: number, b: number, c: number): void => { out[at++] = a; out[at++] = b; out[at++] = c; };
   for (let i = 0; i < indices.length; i += 3) {
@@ -196,14 +271,30 @@ function splitLevel(
     const ab = mid[i + k], bc = mid[i + j];
     if (!bc) { emit(a, ab, c); emit(ab, b, c); continue; }
     emit(ab, b, bc);
-    if (lengthSquared(s.position, ab, c) < lengthSquared(s.position, a, bc)) {
+    if (lengthSquared(positions, ab, c) < lengthSquared(positions, a, bc)) {
       emit(a, ab, c); emit(ab, bc, c);
     } else {
       emit(a, ab, bc); emit(a, bc, c);
     }
   }
-  fixNormals(s, out);
-  return out;
+  return { level: { indices, mid, ends: pairs, out, count, capped }, positions };
+}
+
+/** Decide every split for a view, interpolating positions only. */
+function plan(src: Source, config: Config, projection?: TessellationProjection): Plan {
+  let positions = src.streams.position, count = src.streams.count, indices = src.indices;
+  const groups = src.submeshes.map(g => ({ ...g }));
+  const levels: Level[] = [];
+  for (let round = 0; round < config.levels; round++) {
+    const step = splitLevel(positions, count, indices, groups, config, projection);
+    levels.push(step.level);
+    if (step.level.out === indices) break;
+    positions = step.positions;
+    count = step.level.count;
+    indices = step.level.out;
+    if (step.level.capped) break;
+  }
+  return { view: projection, levels, positions, indices, groups };
 }
 
 function checkHeight(s: VertexStreams, map: HeightDisplacement): void {
@@ -318,7 +409,8 @@ export function tessellate(input: MeshInput, options: TessellationOptions = {}):
   const { projection } = options;
   if (projection !== undefined) checkProjection(projection);
   const config = readOptions(options);
-  return subdivide(readSource(input, config), config, false, projection);
+  const src = readSource(input, config);
+  return build(src, plan(src, config, projection), config, false);
 }
 
 interface Config {
@@ -373,28 +465,42 @@ function readSource(input: MeshInput, config: Config): Source {
   };
 }
 
-/** `retained` keeps the source intact for later builds and hands the caller arrays of its own. */
-function subdivide(
-  src: Source, config: Config, retained: boolean, projection?: TessellationProjection, decisions?: Decisions,
-): MeshInput {
+/**
+ * Interpolate every attribute along a plan's splits, then displace. `retained` leaves the source and the
+ * plan intact for later builds and hands the caller arrays of its own.
+ */
+function build(src: Source, plan: Plan, config: Config, retained: boolean): MeshInput {
   const base = src.streams;
-  // Rounds replace the arrays they extend, but displacement and normal repair write in place.
-  const s: VertexStreams = retained ? {
-    ...base, position: base.position.slice(), normal: base.normal.slice(),
-    uv0: base.uv0 && base.uv0.slice(), uv1: base.uv1 && base.uv1.slice(), color: base.color && base.color.slice(),
-    custom: base.custom && base.custom.map(c => ({ name: c.name, size: c.size, values: c.values.slice() })),
-  } : base;
-  const groups = src.submeshes.map(g => ({ ...g }));
-  const { levels, limit, maxTriangles, region, displacement } = config;
-  let indices = src.indices;
-  for (let level = 0; level < levels; level++) {
-    const next = splitLevel(s, indices, groups, limit, maxTriangles, region, projection, decisions);
-    if (next === indices) break;
-    indices = next;
+  const s: VertexStreams = {
+    ...base, position: retained ? plan.positions.slice() : plan.positions,
+    custom: base.custom && base.custom.map(c => ({ name: c.name, size: c.size, values: c.values })),
+  };
+  for (const level of plan.levels) {
+    if (level.out === level.indices) continue;
+    const { ends, count } = level;
+    s.count = count;
+    s.normal = extend(s.normal, 3, ends, count);
+    if (s.uv0) s.uv0 = extend(s.uv0, 2, ends, count);
+    if (s.uv1) s.uv1 = extend(s.uv1, 2, ends, count);
+    if (s.color) s.color = extend(s.color, 4, ends, count);
+    if (s.custom) for (const stream of s.custom) stream.values = extend(stream.values, stream.size, ends, count);
+    fixNormals(s, level.out);
   }
-  if (decisions) decisions.positions = s.position.slice();
-  if (retained) indices = indices.slice();
-  if (displacement) displace(s, indices, displacement);
+  if (retained) {
+    // Arrays that no round replaced still belong to the source. Displacement writes positions and normals.
+    if (s.normal === base.normal) s.normal = s.normal.slice();
+    if (s.uv0 && s.uv0 === base.uv0) s.uv0 = s.uv0.slice();
+    if (s.uv1 && s.uv1 === base.uv1) s.uv1 = s.uv1.slice();
+    if (s.color && s.color === base.color) s.color = s.color.slice();
+    if (s.custom) {
+      for (let k = 0; k < s.custom.length; k++) {
+        if (s.custom[k].values === base.custom![k].values) s.custom[k].values = s.custom[k].values.slice();
+      }
+    }
+  }
+  const indices = retained ? plan.indices.slice() : plan.indices;
+  const groups = retained ? plan.groups.map(g => ({ ...g })) : plan.groups;
+  if (config.displacement) displace(s, indices, config.displacement);
   const pinned = src.ranges === undefined ? null : pinRanges(`tessellate: mesh '${src.name}'`, src.ranges, s);
   return {
     name: src.name, positions: s.position, normals: s.normal, indices,
@@ -414,6 +520,19 @@ function sameView(p: TessellationProjection, v: TessellationProjection): boolean
   const a = p.clipFromLocal, b = v.clipFromLocal;
   if (!a || a.length !== 16) return false;
   for (let i = 0; i < 16; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Plans with the same splits make the same geometry. */
+function sameSplits(a: Plan, b: Plan): boolean {
+  if (a.positions.length !== b.positions.length || a.indices.length !== b.indices.length) return false;
+  const x = a.levels.filter(l => l.out !== l.indices), y = b.levels.filter(l => l.out !== l.indices);
+  if (x.length !== y.length) return false;
+  for (let k = 0; k < x.length; k++) {
+    const m = x[k].mid, n = y[k].mid;
+    if (m.length !== n.length) return false;
+    for (let i = 0; i < m.length; i++) if (m[i] !== n[i]) return false;
+  }
   return true;
 }
 
@@ -463,7 +582,6 @@ export function createTessellationController<T>(
     pinRanges(`tessellate: mesh '${source.name}'`, source.ranges, { ...source.streams, position: new Float32Array(0), uv0: null });
   }
   type View = { clipFromLocal: Float64Array; width: number; height: number; maxEdgePixels: number };
-  type Plan = { decisions: Decisions; view: View };
   type Pending = { plan: Plan; stop: AbortController; result: Promise<boolean> };
   let active: { plan: Plan; resource: T; triangles: number } | undefined;
   // The one preparation in flight, and the newest view that fits neither it nor the surface on screen.
@@ -476,20 +594,30 @@ export function createTessellationController<T>(
   const last: View = { clipFromLocal: new Float64Array(16), width: 0, height: 0, maxEdgePixels: 0 };
   let seen = false, answer = idle, answered = -1, epoch = 0;
   const destroyedError = async (): Promise<never> => fail('tessellate: controller is destroyed');
+  // How far a shorter edge may overtake the shortest one a capped round split: the whole band, squared.
+  const overtake = ((1 + hysteresis) / (1 - hysteresis)) ** 2;
 
   function fits(plan: Plan, view: View): boolean {
-    if (sameView(view, plan.view)) return true;
+    if (sameView(view, plan.view!)) return true;
     const low = (view.maxEdgePixels * (1 - hysteresis)) ** 2;
     const high = (view.maxEdgePixels * (1 + hysteresis)) ** 2;
-    const { positions, levels } = plan.decisions;
+    const { positions, levels } = plan;
     for (let l = 0; l < levels.length; l++) {
-      const { indices, mid, tested } = levels[l];
-      for (let i = 0; i < tested; i++) {
-        const a = indices[i], b = indices[i % 3 === 2 ? i - 2 : i + 1];
+      const { indices, mid, capped } = levels[l];
+      // A round the cap cut short kept its longest edges. It holds while none of them falls out of the band,
+      // no shorter edge overtakes them by more than the band, and the cap would still cut it.
+      let shortest = Infinity, longest = 0, over = 0;
+      for (let i = 0; i < indices.length; i++) {
+        const a = indices[i], b = indices[endCorner(i)];
         if ((config.region && outside(positions, a, b, config.region)) || lengthSquared(positions, a, b) <= config.limit) continue;
         const length = pixelLengthSquared(positions, a, b, view);
-        if (mid[i] ? length <= low : length > high) return false;
+        if (mid[i] ? length <= low : !capped && length > high) return false;
+        if (!capped) continue;
+        if (length > low) over++;
+        if (mid[i]) shortest = Math.min(shortest, length);
+        else longest = Math.max(longest, length);
       }
+      if (capped && (longest > shortest * overtake || over <= config.maxTriangles - indices.length / 3)) return false;
     }
     return true;
   }
@@ -511,18 +639,23 @@ export function createTessellationController<T>(
     return result;
   }
 
-  // Subdivide for the last view and start its preparation. Only called with nothing in flight, so a
+  // Plan for the last view and start its preparation. Only called with nothing in flight, so a
   // rebuild that throws rejects its own request and touches nothing else.
   function start(): Promise<boolean> {
-    let view: View, decisions: Decisions, mesh: MeshInput;
+    let next: Plan, mesh: MeshInput;
     try {
-      view = { ...last, clipFromLocal: last.clipFromLocal.slice() };
-      decisions = { positions: new Float32Array(0), levels: [] };
-      mesh = subdivide(source, config, true, view, decisions);
+      next = plan(source, config, { ...last, clipFromLocal: last.clipFromLocal.slice() });
+      // The same splits, for instance while a cap holds: keep the surface and recentre its band.
+      if (active && sameSplits(next, active.plan)) {
+        active.plan = next;
+        epoch++;
+        return idle;
+      }
+      mesh = build(source, next, config, true);
     } catch (error) {
       return Promise.reject(error);
     }
-    const entry: Pending = { plan: { view, decisions }, stop: new AbortController(), result: idle };
+    const entry: Pending = { plan: next, stop: new AbortController(), result: idle };
     pending = entry;
     epoch++;
     entry.result = run(entry, mesh);
@@ -550,7 +683,7 @@ export function createTessellationController<T>(
     // has returned to that surface.
     const previous = active;
     const publish = !previous || fits(entry.plan, last) || !fits(previous.plan, last);
-    if (publish) active = { plan: entry.plan, resource, triangles: mesh.indices.length / 3 };
+    if (publish) active = { plan: entry.plan, resource, triangles: entry.plan.indices.length / 3 };
     advance(publish);
     if (!publish) release?.(resource);
     else if (previous) release?.(previous.resource);

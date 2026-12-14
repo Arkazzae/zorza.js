@@ -37,13 +37,114 @@ test('projected edge ties, viewport dimensions, local constraints and winding', 
   assert.equal(local.indices.length / 3, 4);
 });
 
-test('projected over-budget builds return the previous complete geometry and material ranges', () => {
-  const projection = view(1);
-  const limited = tessellate(quad, { levels: 4, projection, maxTriangles: 31 });
-  assert.deepEqual(limited, tessellate(quad));
-  assert.deepEqual(tessellate(quad, { projection, maxTriangles: 7 }), tessellate(quad, { levels: 0 }));
-  assert.throws(() => tessellate(quad, { projection, maxTriangles: 1 }), /already exceeds/);
+/** Every directed edge inside the unit quad has its reverse, so no split leaves a T-junction. */
+function assertConforming(mesh: MeshInput) {
+  const p = mesh.positions, edges = new Set<string>();
+  const key = (a: number, b: number) => `${p[3 * a]},${p[3 * a + 1]}>${p[3 * b]},${p[3 * b + 1]}`;
+  const each = (visit: (a: number, b: number) => void) => {
+    for (let k = 0; k < mesh.indices.length; k += 3) {
+      for (let j = 0; j < 3; j++) visit(mesh.indices[k + j], mesh.indices[k + (j + 1) % 3]);
+    }
+  };
+  each((a, b) => edges.add(key(a, b)));
+  each((a, b) => {
+    const border = [0, 1].some(c => p[3 * a + c] === p[3 * b + c] && (p[3 * a + c] === 0 || p[3 * a + c] === 1));
+    assert.ok(border || edges.has(key(b, a)), `open edge ${key(a, b)}`);
+  });
+}
+
+test('a level over maxTriangles keeps its longest edges, so detail never drops as edges grow', () => {
+  const capped = (maxEdgePixels: number) => tessellate(quad, { levels: 4, maxTriangles: 31, projection: view(maxEdgePixels) });
+  // The review's case: 100-pixel quad sides at 60 and then 40 pixels. Discarding the over-budget level gave 16 then 8.
+  assert.equal(capped(60).indices.length / 3, 16);
+  assert.ok(capped(40).indices.length / 3 > 16);
+  let previous = 0;
+  for (let px = 150; px >= 1; px *= 0.9) {
+    const mesh = capped(px), triangles = mesh.indices.length / 3;
+    assert.ok(triangles >= previous && triangles <= 31, `${triangles} triangles at ${px.toFixed(1)} pixels after ${previous}`);
+    assert.equal(signedArea(mesh), 1);
+    assertConforming(mesh);
+    assert.deepEqual(mesh.submeshes?.map(g => g.material), [2, 4]);
+    assert.equal(mesh.submeshes![1].firstIndex, mesh.submeshes![0].indexCount);
+    assert.equal(mesh.submeshes![1].firstIndex + mesh.submeshes![1].indexCount, mesh.indices.length);
+    previous = triangles;
+  }
+  assert.ok(previous >= 30);
+  // One triangle short of a full level: the diagonal and three of the four sides split.
+  assert.equal(tessellate(quad, { projection: view(1), maxTriangles: 7 }).indices.length / 3, 7);
+  assert.throws(() => tessellate(quad, { projection: view(1), maxTriangles: 1 }), /already exceeds/);
   assert.throws(() => tessellate(quad, { maxTriangles: 7 }), /exceeds/);
+});
+
+test('under perspective the triangle count never drops as the camera approaches a capped mesh', () => {
+  const ground = { name: 'ground', ...plane(4, 4, 3, 3) };
+  const cam = createCamera({ near: 0.1 });
+  for (const [maxTriangles, maxEdgePixels] of [[300, 10], [1000, 6], [4000, 4]]) {
+    let previous = 0, capped = 0;
+    for (let distance = 40; distance > 0.4; distance *= 0.96) {
+      lookAt(cam, 0.4, -0.7 * distance, distance, 0, 0, 0);
+      updateCamera(cam, 640, 480);
+      const projection = { clipFromLocal: cam.viewProj, width: 640, height: 480, maxEdgePixels };
+      const triangles = tessellate(ground, { levels: 6, maxTriangles, projection }).indices.length / 3;
+      // At the cap an interior edge costs two triangles, so whether the last one fits depends on the parity
+      // of the rounds before it. That one triangle is the only step down allowed.
+      const parity = previous === maxTriangles && triangles === maxTriangles - 1;
+      assert.ok((triangles >= previous || parity) && triangles <= maxTriangles,
+        `${triangles} triangles at distance ${distance.toFixed(2)} after ${previous}, cap ${maxTriangles}`);
+      previous = Math.max(previous, triangles);
+      if (triangles >= maxTriangles - 1) capped++;
+    }
+    assert.ok(capped >= 20, `the cap of ${maxTriangles} binds at ${capped} distances`);
+  }
+});
+
+test('controller neither rebuilds nor republishes while the cap holds and the plan is unchanged', async () => {
+  const built: MeshInput[] = [];
+  const controller = createTessellationController(quad, { levels: 4, maxTriangles: 31, prepare(mesh) { built.push(mesh); return mesh; } });
+  assert.equal(await controller.update(view(60)), true);
+  assert.equal(controller.triangles, 16);
+  assert.equal(await controller.update(view(40)), true);
+  const capped = controller.triangles;
+  assert.ok(capped > 16 && capped <= 31, `${capped} triangles`);
+  for (const px of [36, 30, 20, 10, 4, 1]) assert.equal(await controller.update(view(px)), false, `${px} pixels`);
+  assert.equal(built.length, 2);
+  assert.equal(controller.triangles, capped);
+  controller.destroy();
+});
+
+test('under perspective the controller publishes only changed geometry and never less of it', async () => {
+  const built: MeshInput[] = [];
+  const ground = { name: 'ground', ...plane(4, 4, 3, 3) };
+  const maxTriangles = 600;
+  const controller = createTessellationController(ground, { levels: 6, maxTriangles, prepare(mesh) { built.push(mesh); return mesh; } });
+  const cam = createCamera({ near: 0.1 });
+  let previous = 0;
+  for (let distance = 40; distance > 0.4; distance *= 0.97) {
+    lookAt(cam, 0.4, -0.7 * distance, distance, 0, 0, 0);
+    updateCamera(cam, 640, 480);
+    await controller.update({ clipFromLocal: cam.viewProj, width: 640, height: 480, maxEdgePixels: 8 });
+    const triangles = controller.triangles;
+    const parity = previous === maxTriangles && triangles === maxTriangles - 1;
+    assert.ok((triangles >= previous || parity) && triangles <= maxTriangles,
+      `${triangles} triangles at distance ${distance.toFixed(2)} after ${previous}`);
+    previous = Math.max(previous, triangles);
+  }
+  assert.ok(previous === maxTriangles, `${previous} triangles at the end`);
+  const equal = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.prototype.every.call(a, (v, i) => v === b[i]);
+  for (let k = 1; k < built.length; k++) {
+    const a = built[k - 1], b = built[k];
+    assert.ok(!(equal(a.indices, b.indices) && equal(a.positions, b.positions)), `preparation ${k} repeats the one before it`);
+  }
+  controller.destroy();
+});
+
+test('an edge crossing the near plane measures at most the viewport diagonal', () => {
+  const projection = { clipFromLocal: perspectiveReverseZ(create(), Math.PI / 2, 1, 0.1), width: 200, height: 200, maxEdgePixels: 300 };
+  // Two edges leave the eye plane off axis. Unclamped, the visible part of each projects to 900 pixels.
+  const crossing = { name: 'crossing', positions: [1, 0, 0, 1, 0, -1, 0, 0, -1], indices: [0, 1, 2] };
+  assert.equal(tessellate(crossing, { projection }).indices.length, 3);
+  // Below the 283-pixel diagonal both split, and only they: the third edge is 100 pixels long.
+  assert.equal(tessellate(crossing, { projection: { ...projection, maxEdgePixels: 280 } }).indices.length, 9);
 });
 
 test('projection clips both depth planes and handles a point exactly on the eye plane', () => {
