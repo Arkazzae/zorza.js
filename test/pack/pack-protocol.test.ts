@@ -302,6 +302,32 @@ test('a builder\'s silence counts from its build request and from each batches m
   assert.deepEqual(empty.failed, ['pack worker 0 sent a malformed reply']);
 });
 
+test('the client reads each field of a batches message once: the batch it checks is the batch it sends on', () => {
+  // Fields that answer a valid batch at their first read and a far larger one after: a client that read one twice
+  // would size, or send, what it never checked.
+  const s = scripted(), reads: string[] = [];
+  const once = (name: string, first: unknown, later: unknown): PropertyDescriptor => ({
+    enumerable: true,
+    get: () => { reads.push(name); return reads.filter((n) => n === name).length === 1 ? first : later; },
+  });
+  const checked = batch(), large = batch([['bc7-rgba-unorm', 2048, 2048]]);
+  const item = Object.defineProperties({}, { shapes: once('shapes', checked.shapes, large.shapes), rgba: once('rgba', checked.rgba, large.rgba) });
+  const list = new Proxy([item], {
+    get: (target, key, receiver) => {
+      if (key !== '0' && key !== 'length') return Reflect.get(target, key, receiver);
+      reads.push(key);
+      return reads.filter((n) => n === key).length === 1 ? Reflect.get(target, key, receiver) : key === 'length' ? 2 : large;
+    },
+  });
+  const message = Object.defineProperties({ zorzaPack: PACK_PROTOCOL, type: 'batches', id: s.id }, { batches: once('batches', list, [large, large]) });
+  s.port.reply(message);
+  s.port.reply(request('prepared', s.id));
+  const sent = s.port.last('encode');
+  assert.ok(sent.shapes === checked.shapes && sent.rgba === checked.rgba, 'the batch sent on is the one checked');
+  assert.deepEqual(reads.sort(), ['0', 'batches', 'length', 'rgba', 'shapes']);
+  assert.equal(s.failed.length, 0);
+});
+
 test('the client sizes a batch\'s blocks by its shapes, sends every batch once, and keeps nothing of a reply it does not take', async () => {
   const s = scripted();
   s.port.reply(batches(s.id, [batch(), batch([['etc2-rgb8unorm', 64, 64]])]));
