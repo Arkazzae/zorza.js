@@ -19,14 +19,6 @@ import { parseArgs } from 'node:util';
 export const SOURCE_DIRS: readonly string[] = ['src', 'shaders', 'examples'];
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-// stripTypeScriptTypes still emits an ExperimentalWarning on every process;
-// it is noise for a build tool, so drop exactly that warning.
-const emitWarning = process.emitWarning;
-process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-  if (String(typeof warning === 'string' ? warning : warning.message).includes('stripTypeScriptTypes')) return;
-  (emitWarning as (...args: unknown[]) => void).call(process, warning, ...rest);
-}) as typeof process.emitWarning;
-
 /** One file the build could not produce. `file` is relative to the build root. */
 export class BuildError extends Error {
   file: string;

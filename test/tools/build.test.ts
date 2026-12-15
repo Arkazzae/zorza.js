@@ -10,6 +10,27 @@ import { build, BuildError, BuildFailure, checkModuleSyntax, rewriteSpecifiers, 
 
 const BUILD_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tools', 'build.ts');
 
+test('importing and running the builder leaves Node warning delivery intact', () => {
+  const script = `
+    const original = process.emitWarning;
+    const seen = [];
+    process.on('warning', warning => {
+      if (warning.code === 'BUILD_PROBE') seen.push(warning.message);
+    });
+    const { stripFile } = await import(${JSON.stringify(new URL('../../tools/build.ts', import.meta.url).href)});
+    stripFile('const x: number = 1;', 'x.ts');
+    process.emitWarning('caller uses stripTypeScriptTypes', { code: 'BUILD_PROBE' });
+    process.emitWarning(Object.assign(new Error('stripTypeScriptTypes failed elsewhere'), { code: 'BUILD_PROBE' }));
+    await new Promise(resolve => setImmediate(resolve));
+    console.log(JSON.stringify({ unchanged: original === process.emitWarning, seen }));
+  `;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), {
+    unchanged: true, seen: ['caller uses stripTypeScriptTypes', 'stripTypeScriptTypes failed elsewhere'],
+  });
+});
+
 describe('rewriteSpecifiers', () => {
   const cases: [string, string, string][] = [
     ['named import', `import { a } from './a.ts';`, `import { a } from './a.js';`],
