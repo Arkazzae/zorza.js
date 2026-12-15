@@ -1,17 +1,36 @@
 # Start a game with the CLI
 
-The `init` command is new in 0.7.2. Use Node.js 24 or later. Run the following in the directory that should contain your game.
+The `init` command is planned for 0.7.2. Use Node.js 24 or later. To try the examples without installing a package, [build the playground](../start/playground.md#build-the-site) on `dev` and open `dist/playground/index.html` offline.
+
+## Try the development build
+
+[Build the tarball](../development/release-notes-0.7.2.md#try-a-local-build) on `dev`. Copy the resulting `.tgz` into an empty directory outside the checkout, name the copy `preview.tgz` and run these commands there.
 
 ```sh
-npx zorzajs init moja-gra
-cd moja-gra
+npm init -y
+npm install --no-save ./preview.tgz
+npx --offline zorzajs init my-game
+cd my-game
+npm install ../preview.tgz
+npm run dev
+```
+
+The generated project pins Zorza.js to the CLI version. The development manifest still says 0.7.1, so a plain `npm install` in the new project would fetch the published 0.7.1 package. Install the tarball first as shown above to use the same build for the CLI and the game. Installing the development tools may require network access.
+
+## After 0.7.2 is published on npm
+
+In a fresh directory, use the registry version.
+
+```sh
+npx zorzajs init my-game
+cd my-game
 npm install
 npm run dev
 ```
 
-Choose a template and language by number or name. Press Enter for a spinning cube in JavaScript. Open the localhost URL that Vite prints. Edit `main.js` or `main.ts` to change the scene. The project already resizes the canvas to fit the window. You can try the same examples in the [playground](../start/playground.md).
+## Choose a template
 
-For a local development build, [build the tarball](../development/release-notes-0.7.2.md#try-a-local-build) and install it in an empty directory with `npm install --no-save ./your-build.tgz`. Use `npx --offline zorzajs init my-game` there. Inside `my-game`, run `npm install ../your-build.tgz` so the game uses that same build. Substitute the actual filename in both commands.
+Choose a template and language by number or name. Press Enter for a spinning cube in JavaScript. Open the localhost URL that Vite prints. Edit `main.js` or `main.ts` to change the scene. The project already resizes the canvas to fit the window.
 
 | `--template` | Starting point |
 | --- | --- |
@@ -25,6 +44,8 @@ For a local development build, [build the tarball](../development/release-notes-
 Both character templates use the same collision course. They also accept a gamepad's left stick and A button.
 
 ## Run without prompts
+
+With the local CLI installed or after publication, specify both options to skip the prompts.
 
 ```sh
 npx zorzajs init my-game --template third-person --lang ts

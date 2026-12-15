@@ -2,7 +2,7 @@
 
 [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Release notes](release-notes-0.7.2.md) · [Hardware testing](gpu-testing.md)
 
-**15 December 2026. Source checkpoint `fbadc1ff140919535682d7a5016918a68841b486`.** The package still declares 0.7.1. The release decision, version change, tag and publication are pending.
+**15 December 2026. Development preview for 0.7.2.** The package still declares 0.7.1. The release decision, version change, tag and publication are pending.
 
 ## Evidence checkpoints
 
@@ -13,7 +13,10 @@
 | `8881166a` | CI passed 4/4 jobs. Chrome and Firefox each matched 539 replay digests across 17 scenes. The Mac quality rerun again matched 0.7.1 for all 51 PNGs per backend. Against three.js and Babylon.js, each backend recorded 47 agreements, three reference disagreements and one Zorza difference (`PotOfCoalsAnimationPointer`). |
 | `3b3cd6e2` | CI passed 4/4 jobs and 53/53 installed-package checks. The GPU runner now captures validation errors reported during the final canvas readback. [CI run](https://github.com/Arkazzae/zorza.js/actions/runs/49443256258) |
 | `8031255b` | The focused AMD GI and output run passed 8/8. All three receiver variants passed 25/25 checks, including the limited WebGL 2 profile fixed in `f20bffa5`. |
-| `fbadc1ff` | Current source checkpoint. Type checking, architecture and the local standalone ZIP checks passed here. The other results apply to the revisions shown above. |
+| `fbadc1ff` | Type checking, architecture and the local standalone ZIP checks passed. The one-repetition `static10k` pilot completed 14/14 hardware WebGL 2 launches on AMD. |
+| `cff36f83` | [CI passed 4/4 jobs](https://github.com/Arkazzae/zorza.js/actions/runs/49447738736), including 53/53 installed-package checks. On an AMD Radeon AI Pro R9700 the PNG hashes for all 51 models matched the 0.7.1 reference on WebGPU and all 51 matched on WebGL 2. |
+
+The [playground](../start/playground.md), [project generator](../guides/init.md) and [simple scene entry](../reference/api/simple.md) followed `cff36f83`. They need their own qualification.
 
 Earlier checkpoints through `567b3dab` are listed in the [previous state record](https://github.com/Arkazzae/zorza.js/blob/3b3cd6e2/docs/development/state-0.7.2.md#where-we-are).
 
@@ -46,7 +49,7 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) on one 
 - **Physics.** Recheck energy, locks, thin bodies and joint allocations. Review the [larger peak anchor gap and final body overlap](status-0.7.2.md#physics-diagnostics) alongside the lower angular errors. The five added benchmark scenes have single-seed diagnostics for all 22 supported adapter combinations.
 - **Replays.** At `57af1c49`, [Linux CI](status-0.7.2.md#verification-scope) matched all 539 digests from 17 scenes in Node, Chrome and Firefox. Chrome and Firefox also matched at `8881166a`. Safari remains unverified. Run `node tools/replay-browsers.ts --browsers safari` on a Mac with Safari automation enabled.
 - **Devices.** Phone tests are pending. `tools/shot.ts` supports `--cdp` and `--device android` with adb. After a build, run `node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120` on a connected phone. A fake endpoint or an adb shim provides no hardware evidence. The Android path does not cover iOS.
-- **Cross-engine measurements.** Review PlayCanvas per-instance colour against the grouped control. Verify parity and the hardware renderer before using the [paired analysis](../../tools/bench/cross-engine.ts) for three.js, Babylon.js and PlayCanvas. Run the [WebGL 2 pilot](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host) with `XC_GL_PROFILE=h3` on h3. Through `4c3f61b9`, the renderer checks used recorded data and dry runs. A single-repetition B05 pilot is in progress on the shared Linux host. The full comparison remains open.
+- **Cross-engine measurements.** Review PlayCanvas per-instance colour against the grouped control. Verify parity and the hardware renderer before using the [paired analysis](../../tools/bench/cross-engine.ts) for three.js, Babylon.js and PlayCanvas. Through `4c3f61b9`, the renderer checks used recorded data and dry runs. The [WebGL 2 pilot](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host) at `fbadc1ff` confirmed hardware rendering with `XC_GL_PROFILE=h3`. One repetition leaves all 12 speed comparisons undecided. Image parity and the full comparison remain open.
 
 ## Before release
 

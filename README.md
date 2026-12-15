@@ -26,7 +26,7 @@
 
 **Start with npm.** Run `npm install zorzajs` in your project. You get JavaScript modules and TypeScript declarations. A bundler can drop unused code and load just the renderer your browser needs.
 
-**Create a project with the 0.7.2 CLI.** Run `npx zorzajs init my-game` and choose one of [six templates](docs/guides/init.md) in JavaScript or TypeScript. For a short introduction to boxes, lights and a camera, try the optional [`zorzajs/simple` entry](docs/reference/api/simple.md).
+**Try the 0.7.2 preview.** On `dev`, [build the offline playground](docs/start/playground.md#build-the-site) or [install a local tarball](docs/guides/init.md#try-the-development-build) to try six JavaScript and TypeScript templates and [`zorzajs/simple`](docs/reference/api/simple.md). Once 0.7.2 is on npm, you can start a project from the registry with `npx zorzajs init my-game`.
 
 ## Spin a cube in JavaScript
 

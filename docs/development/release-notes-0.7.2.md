@@ -2,7 +2,7 @@
 
 [Changes for existing scenes](#changes-for-existing-scenes) · [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Previous release](release-notes-0.7.1.md)
 
-**Development preview, 15 December 2026.** These notes cover the working tree at `fbadc1ff`. The package still declares 0.7.1 and the release decision is pending. See the [integration record](state-0.7.2.md) for the checked revisions and open qualification work.
+**Development preview, 15 December 2026.** These notes cover changes planned for 0.7.2 on `dev`. The playground, project generator and simple scene entry came after the `cff36f83` checks. The package still declares 0.7.1 and the release decision is pending. See the [integration record](state-0.7.2.md) for the checked revisions and open qualification work.
 
 ## Try a local build
 
@@ -21,8 +21,8 @@ The [standalone browser modules](../start/standalone.md) can be built and checke
 
 ## Starting a project
 
-- The [playground](../start/playground.md) runs seven examples in a sandboxed frame. Switch between JavaScript and TypeScript, edit the code and search the API or guides. The compiler loads only when you run TypeScript.
-- The [project generator](../guides/init.md) creates a new directory with `npx zorzajs init my-game`. Its six templates use the same code as the corresponding playground examples.
+- Build the [playground](../start/playground.md#build-the-site) locally and open `dist/playground/index.html` offline to try seven examples in a sandboxed frame. Switch between JavaScript and TypeScript, edit the code and search the API or guides. The compiler loads only when you run TypeScript.
+- Try the [project generator with a local tarball](../guides/init.md#try-the-development-build) now. After publication on npm, `npx zorzajs init my-game` will offer the same six templates as the playground.
 - Import `createApp` from [`zorzajs/simple`](../reference/api/simple.md) to create a camera, boxes and a directional light. This optional npm entry also works in the playground. The default engine entry and standalone ZIP keep their existing imports.
 
 ## Changes for existing scenes
