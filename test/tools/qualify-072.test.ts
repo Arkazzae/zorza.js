@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { encodePng } from '../../tools/bench/png.ts';
 import { planGpuPass } from '../../tools/gpu-pass-cases.ts';
-import { completeGpuGroup, completeTap, resumeState, findNonZero, gpuGroups, HeavyLock, pictureDigest, tapTotals } from '../../tools/qualify-072.ts';
+import { completeGpuGroup, completeTap, finished, resumeState, findNonZero, gpuGroups, HeavyLock, pictureDigest, tapTotals, writeSummary } from '../../tools/qualify-072.ts';
 
 test('the GPU groups select every manifest run once, WebGPU before WebGL 2, and keep pages and GI together', () => {
   const groups = gpuGroups();
@@ -96,11 +97,157 @@ test('partial, missing and duplicate records do not complete a qualification gro
   assert.equal(completeTap(full), true);
   assert.equal(completeTap(full.replace('# fail 1', '# fail 0')), false);
   assert.equal(completeTap(full.replace('# todo 0\n', '')), false);
+  assert.equal(completeTap(full + full), false);
   const group = gpuGroups().find(g => g.runs.length > 1)!;
   const [first, ...rest] = group.runs;
   assert.equal(completeGpuGroup({ outcomes: rest, skipped: [first] }, group), true);
   assert.equal(completeGpuGroup({ outcomes: rest, skipped: [] }, group), false);
   assert.equal(completeGpuGroup({ outcomes: [first, ...rest], skipped: [first] }, group), false);
+  assert.equal(completeGpuGroup({ outcomes: [null, ...rest], skipped: [] }, group), false);
+});
+
+function step(name: string, code: number | null = 0) {
+  return { name, code, started: '2026-01-01', ms: 1, load: [0, 0, 0] };
+}
+
+function fixture(t: TestContext, ...selected: string[]) {
+  const out = mkdtempSync(join(tmpdir(), 'qualify-072-result-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const group = gpuGroups().find(g => g.runs.length === 1)!;
+  const input = {
+    id: '8577316ad891', out, commit: 'abc', dirty: '', chromeVersion: 'Chrome', frames: '300',
+    groups: [group], qualityChunks: [['Fox']], nodeChunks: [['fox.test.ts']], selected: new Set(selected),
+    steps: [] as ReturnType<typeof step>[],
+  };
+  const summary = () => {
+    const result = writeSummary(input, out);
+    const report = JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));
+    assert.deepEqual(report.result, result);
+    assert.ok(readFileSync(join(out, 'summary.md'), 'utf8').includes(`(exit ${result.exitCode})`));
+    return report;
+  };
+  const json = (file: string, data: unknown) => writeFileSync(file, JSON.stringify(data));
+  const dir = join(out, 'gpu', group.name);
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(out, 'node'));
+  const run = group.runs[0];
+  return { input, summary, group, run, json, out, dir, gpuTitle: `GPU ${group.name}, 1 runs at 300 frames`,
+    groupFile: join(dir, 'summary.json'), shot: join(dir, `${run.id}-${run.backend}.json`) };
+}
+
+test('a Node-only run reports a GC skip and ignores failures in an unselected stage', t => {
+  const { input, out, summary, gpuTitle } = fixture(t, 'node');
+  input.steps.push(step(gpuTitle, 1), step('Node suite group 1/1, 1 files'));
+  const tap = 'ok 1 - pass\nok 2 - retention # SKIP --expose-gc\n# tests 2\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 1\n# todo 0\n';
+  const file = join(out, 'node/group-0.tap');
+  writeFileSync(file, tap);
+  const { result, node } = summary();
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(result.stages.map((s: { status: string }) => s.status), ['not-selected', 'not-selected', 'not-selected', 'complete']);
+  assert.equal(node.total.skipped, 1);
+  assert.match(result.stages[3].notes[0], /1 skipped/);
+  writeFileSync(file, tap.replace('# pass 1', '# pass 0').replace('# cancelled 0', '# cancelled 1'));
+  assert.equal(summary().result.exitCode, 1);
+  writeFileSync(file, tap.replace('# pass 1', '# pass 0').replace('# fail 0', '# fail 1'));
+  assert.equal(summary().result.exitCode, 1);
+  writeFileSync(file, tap.split('# todo')[0]);
+  assert.equal(summary().result.exitCode, 2);
+});
+
+test('a failed GPU group remains complete on resume and still fails the selected result', t => {
+  const { input, summary, gpuTitle, json, groupFile, group, run, shot } = fixture(t, 'gpu');
+  input.steps.push(step('build (node tools/build.ts)'), step(gpuTitle, 1));
+  const saved = { commit: input.commit, outcomes: [{ ...run, ok: false, error: 'first frame' }], skipped: [] };
+  json(groupFile, saved);
+  json(shot, { ok: false, error: 'first frame' });
+  assert.equal(finished(input.steps, gpuTitle) && completeGpuGroup(saved, group), true);
+  const first = summary();
+  assert.equal(first.result.exitCode, 1);
+  assert.equal(first.gpu.failures[0].error, 'first frame');
+  assert.deepEqual(summary().result, first.result);
+  input.steps.push(step(gpuTitle, null));
+  assert.equal(finished(input.steps, gpuTitle), false);
+  assert.equal(summary().result.exitCode, 1);
+  input.steps.push(step(gpuTitle));
+  assert.equal(summary().result.exitCode, 1);
+});
+
+test('a GPU preflight skip, missing group and broken shot are distinct from a fixture failure', t => {
+  const { input, summary, gpuTitle, json, groupFile, run, shot } = fixture(t, 'gpu');
+  input.steps.push(step('build (node tools/build.ts)'), step(gpuTitle));
+  const missing = summary();
+  assert.equal(missing.result.exitCode, 2);
+  assert.equal(missing.gpu.missingGroups.length, 1);
+  json(groupFile, { commit: input.commit, outcomes: [], skipped: [run] });
+  const skipped = summary();
+  assert.equal(skipped.result.exitCode, 2);
+  assert.equal(skipped.gpu.skipped.length, 1);
+  assert.deepEqual(skipped.gpu.missingGroups, []);
+  assert.deepEqual(skipped.gpu.failures, []);
+  json(groupFile, { commit: input.commit, outcomes: [{ ...run, ok: true }], skipped: [] });
+  writeFileSync(shot, '{');
+  assert.equal(summary().result.exitCode, 2);
+  const valid = { ok: true, page: run.page, frames: 300, gpuErrors: { count: 0 }, frameIntervalMs: { count: 300 } };
+  json(shot, { ...valid, frameIntervalMs: { count: 299 } });
+  assert.equal(summary().result.exitCode, 2);
+  json(shot, { ...valid, gpuErrors: { count: 1 } });
+  assert.equal(summary().result.exitCode, 1);
+  json(shot, { ...valid, adapter: { fallback: true } });
+  assert.equal(summary().result.exitCode, 2);
+  json(shot, valid);
+  assert.equal(summary().result.exitCode, 0);
+  json(shot, { ...valid, stats: { failed: 1 } });
+  assert.equal(summary().result.exitCode, 1);
+  json(shot, valid);
+  input.steps.pop();
+  assert.equal(summary().result.exitCode, 2);
+  input.steps.push(step(gpuTitle, 1));
+  assert.equal(summary().result.exitCode, 1);
+});
+
+test('quality separates an Apple digest difference from incomplete pictures and failed engines', t => {
+  const { input, summary, json, out } = fixture(t, 'quality');
+  input.steps.push(step('reference suite build (tools/bench.ts --build-only)'));
+  const width = 1280, height = 960;
+  const rgb = new Uint8Array(width * height * 3);
+  const hash = createHash('sha256').update(rgb).digest('hex');
+  const png = encodePng({ width, height, rgb });
+  function model(backend: string, referenceOk = true, engineHash = 'unknown (browser code reused from an earlier build; current tree abc)') {
+    const name = `q072-${input.id}-${backend}-0`;
+    const dir = join('bench', '.runs', name, 'quality');
+    mkdirSync(join(out, dir, 'shots/Fox'), { recursive: true });
+    const engines = ['zorza', 'three-webgpu', 'babylon-webgpu'];
+    const images = Object.fromEntries(engines.map(engine => {
+      const shot = join(dir, 'shots/Fox', engine + '.png');
+      writeFileSync(join(out, shot), png);
+      return [engine, { ok: engine !== 'three-webgpu' || referenceOk, hash, shot }];
+    }));
+    input.steps.push(step(`reference suite ${name}, 1 models`));
+    json(join(out, dir, 'report.json'), { meta: { name, zorzaBackend: backend, engines, engineHash, size: { width, height } }, models: [
+      { name: 'Fox', pack: { ok: true }, verdict: { overall: 'differs' }, engines: images },
+    ] });
+    return join(out, dir, 'shots/Fox');
+  }
+  model('webgpu');
+  assert.equal(summary().result.exitCode, 2);
+  const shots = model('webgl2');
+  const complete = summary();
+  assert.equal(complete.result.exitCode, 0);
+  assert.equal(complete.quality.webgpu.same, false);
+  assert.match(complete.result.stages[2].notes[0], /Apple digest/);
+  rgb[0] = 255;
+  writeFileSync(join(shots, 'zorza.png'), encodePng({ width, height, rgb }));
+  assert.equal(summary().result.exitCode, 2);
+  writeFileSync(join(shots, 'zorza.png'), encodePng({ width: 1, height: 1, rgb: Uint8Array.of(0, 0, 0) }));
+  rmSync(join(shots, 'three-webgpu.png'));
+  rmSync(join(shots, 'babylon-webgpu.png'));
+  const broken = summary();
+  assert.equal(broken.result.exitCode, 2);
+  assert.equal(broken.result.stages[2].incomplete.filter((issue: string) => issue.includes('picture for Fox')).length, 3);
+  model('webgl2', true, 'different build');
+  assert.equal(summary().result.exitCode, 2);
+  model('webgl2', false);
+  assert.equal(summary().result.exitCode, 1);
 });
 
 test('a qualification runner cannot reuse a replaced lock', async () => {

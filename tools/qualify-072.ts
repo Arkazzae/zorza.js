@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { decodePng } from './bench/png.ts';
 import { GPU_CASES, planGpuPass, type Backend, type PlannedRun } from './gpu-pass-cases.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -232,6 +233,12 @@ function run(file: string, args: string[], log: string, env: NodeJS.ProcessEnv =
 
 interface Step { name: string; started: string; load: number[]; ms: number; code: number | null }
 
+// A completed failure remains evidence on resume. A later interrupted attempt must never
+// inherit the earlier attempt's completion flag, even if a stale artifact survived.
+export function finished(steps: readonly Step[], name: string): boolean {
+  return Number.isInteger(steps.findLast(step => step.name === name)?.code);
+}
+
 interface RunInputs {
   commit: string;
   frames: string;
@@ -267,7 +274,7 @@ export function resumeState(saved: unknown, inputs: RunInputs): RunState {
 /** A truncated TAP stream never stands in for a finished Node group. */
 export function completeTap(tap: string): boolean {
   const summaries = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'];
-  if (!summaries.every(key => new RegExp(`^# ${key} \\d+$`, 'm').test(tap))) return false;
+  if (!summaries.every(key => tap.match(new RegExp(`^# ${key} \\d+$`, 'gm'))?.length === 1)) return false;
   const totals = tapTotals(tap);
   return totals.tests > 0 && totals.tests === totals.pass + totals.fail + totals.cancelled + totals.skipped + totals.todo;
 }
@@ -275,13 +282,15 @@ export function completeTap(tap: string): boolean {
 /** Hardware preflight skips are terminal outcomes too, but every manifest case must appear exactly once. */
 export function completeGpuGroup(report: any, group: GpuGroup): boolean {
   if (!Array.isArray(report?.outcomes) || !Array.isArray(report.skipped)) return false;
-  const actual = [...report.outcomes, ...report.skipped].map(runKey).sort();
+  const rows = [...report.outcomes, ...report.skipped];
+  if (rows.some(row => !row || typeof row.id !== 'string')) return false;
+  const actual = rows.map(runKey).sort();
   const expected = group.runs.map(runKey).sort();
   return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
 }
 
-function completeQuality(report: any, models: readonly string[]): boolean {
-  if (!Array.isArray(report?.models)) return false;
+function completeQuality(report: any, models: readonly string[], name: string, backend: QualityBackend): boolean {
+  if (!Array.isArray(report?.models) || report.meta?.name !== name || report.meta.zorzaBackend !== backend) return false;
   const actual: string[] = report.models.map((m: { name: string } | null) => m?.name ?? '').sort();
   const expected = [...models].sort();
   return actual.length === expected.length && actual.every((name, i) => name === expected[i]);
@@ -365,7 +374,6 @@ async function main(): Promise<void> {
     writeFileSync(pending, JSON.stringify(checkpoint, null, 1));
     renameSync(pending, path);
   };
-  const finished = (name: string): boolean => stepLog.some(step => step.name === name && step.code !== null);
   writeCheckpoint();
 
   /**
@@ -408,7 +416,7 @@ async function main(): Promise<void> {
         const dir = join(out, 'gpu', g.name);
         const name = `GPU ${g.name}, ${g.runs.length} runs at ${values.frames} frames`;
         const saved = readJson(join(dir, 'summary.json'));
-        if (finished(name) && saved?.commit === commit && completeGpuGroup(saved, g)) continue;
+        if (finished(stepLog, name) && saved?.commit === commit && completeGpuGroup(saved, g)) continue;
         rmSync(join(dir, 'summary.json'), { force: true });
         const ms = await group(name, g.runs.length * pageMs, async () =>
           (await run(process.execPath, ['tools/gpu-pass.ts', '--only', g.ids.join(','), '--backend', g.backend, '--frames', values.frames, '--out', dir], join(dir, 'gpu-pass.log'))).code);
@@ -424,7 +432,7 @@ async function main(): Promise<void> {
           const name = qualityRun(checkpoint.id, backend, k);
           const title = `reference suite ${name}, ${models.length} models`;
           const report = join(ROOT, 'bench', '.runs', name, 'quality', 'report.json');
-          if (finished(title) && completeQuality(readJson(report), models)) continue;
+          if (finished(stepLog, title) && completeQuality(readJson(report), models, name, backend)) continue;
           if (!built) {
             await group('reference suite build (tools/bench.ts --build-only)', 180000, async () =>
               (await run(process.execPath, ['tools/bench.ts', '--suite', 'quality', '--build-only'], join(out, 'quality', 'build.log'))).code);
@@ -446,7 +454,7 @@ async function main(): Promise<void> {
       for (const [k, files] of nodeChunks.entries()) {
         const tap = join(out, 'node', `group-${k}.tap`);
         const title = `Node suite group ${k + 1}/${nodeChunks.length}, ${files.length} files`;
-        if (finished(title) && existsSync(tap) && completeTap(readFileSync(tap, 'utf8'))) continue;
+        if (finished(stepLog, title) && existsSync(tap) && completeTap(readFileSync(tap, 'utf8'))) continue;
         nodeMs = Math.max(nodeMs, await group(title, nodeMs, async () =>
           (await run(process.execPath, ['--test', '--test-concurrency=3', '--test-reporter=tap', ...files], tap, { ...process.env, ZORZA_TEST_PACK: pack })).code));
       }
@@ -456,33 +464,85 @@ async function main(): Promise<void> {
   }
 
   writeCheckpoint();
-  writeSummary({ id: checkpoint.id, out, commit, dirty, frames: values.frames, chromeVersion, groups, qualityChunks, nodeChunks, steps: stepLog });
+  const result = writeSummary({ id: checkpoint.id, out, commit, dirty, frames: values.frames, chromeVersion,
+    groups, qualityChunks, nodeChunks, steps: stepLog, selected: steps });
+  console.log(`qualify-072: selected steps ${result.status}, wrote ${join(out, 'summary.md')}`);
+  process.exitCode = result.exitCode;
 }
 
 // ---- the summary ----
 
 interface SummaryInput {
   id: string; out: string; commit: string; dirty: string; frames: string; chromeVersion: string;
-  groups: GpuGroup[]; qualityChunks: string[][]; nodeChunks: string[][]; steps: Step[];
+  groups: GpuGroup[]; qualityChunks: string[][]; nodeChunks: string[][]; steps: Step[]; selected: ReadonlySet<string>;
 }
 
 const readJson = (file: string): any => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
 
-function writeSummary(s: SummaryInput): void {
-  const finished = (name: string): boolean => s.steps.some(step => step.name === name && step.code !== null);
+function stage(selected: boolean) {
+  return { selected, failures: [] as string[], incomplete: [] as string[], notes: [] as string[] };
+}
+type Stage = ReturnType<typeof stage>;
+
+function status(stage: Stage) {
+  return !stage.selected ? 'not-selected' : stage.failures.length ? 'failed' : stage.incomplete.length ? 'incomplete' : 'complete';
+}
+
+// The suite stores RGB hashes, while the 0.7.1 digest covers the encoded PNG files.
+// Validate this run's pictures independently of the hardware-specific historical digest.
+function matchesPicture(file: string, hash: string): boolean {
+  try {
+    const png = readFileSync(file);
+    if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || png.subarray(-12).toString('hex') !== '0000000049454e44ae426082'
+        || png.readUInt32BE(16) !== 1280 || png.readUInt32BE(20) !== 960) return false;
+    return createHash('sha256').update(decodePng(png).rgb).digest('hex') === hash;
+  } catch { return false; }
+}
+
+export function writeSummary(s: SummaryInput, root = ROOT) {
+  const stages = { build: stage(s.selected.has('build')), gpu: stage(s.selected.has('gpu')),
+    quality: stage(s.selected.has('quality')), node: stage(s.selected.has('node')) };
+  const latest = new Map(s.steps.map(step => [step.name, step]));
+  const recorded = (stage: Stage, name: string): boolean => {
+    const step = latest.get(name);
+    if (step?.code === null) stage.failures.push(`${name} interrupted`);
+    else if (!Number.isInteger(step?.code)) stage.incomplete.push(`Missing exit status for ${name}`);
+    else if (step?.code !== 0) stage.failures.push(`${name} exited with ${step?.code}`);
+    return Number.isInteger(step?.code);
+  };
+  if (stages.build.selected || stages.gpu.selected) {
+    recorded(stages.build.selected ? stages.build : stages.gpu, 'build (node tools/build.ts)');
+  }
+  if (stages.quality.selected) recorded(stages.quality, 'reference suite build (tools/bench.ts --build-only)');
   // GPU: every completed outcome, and what the pass itself does not judge.
   const outcomes: any[] = [], notes: any[] = [];
-  const missingGroups: string[] = [];
+  const missingGroups: string[] = [], skipped: PlannedRun[] = [];
   for (const g of s.groups) {
-    const summary = readJson(join(s.out, 'gpu', g.name, 'summary.json'));
-    if (!finished(`GPU ${g.name}, ${g.runs.length} runs at ${s.frames} frames`) || summary?.commit !== s.commit ||
+    const dir = join(s.out, 'gpu', g.name);
+    const summary = readJson(join(dir, 'summary.json'));
+    if (!recorded(stages.gpu, `GPU ${g.name}, ${g.runs.length} runs at ${s.frames} frames`) || summary?.commit !== s.commit ||
         !completeGpuGroup(summary, g)) { missingGroups.push(g.name); continue; }
+    skipped.push(...summary.skipped);
     for (const o of summary.outcomes) {
-      const report = readJson(o.report) ?? {};
+      const id = `${o.id}-${o.backend}`;
+      const report = readJson(join(dir, id + '.json')) ?? {};
+      const failed = report.stats?.failed;
+      const failure = o.ok === false || report.ok === false || report.gpuErrors?.count > 0 || (Array.isArray(failed) ? failed.length : failed) > 0;
+      if (failure) stages.gpu.failures.push(id);
+      else if (o.ok !== true || report.ok !== true || report.page !== o.page || report.frames !== Number(s.frames) ||
+          report.frameIntervalMs?.count !== Number(s.frames) || report.gpuErrors?.count !== 0) {
+        stages.gpu.incomplete.push(`Missing or invalid shot for ${id}`);
+        continue;
+      }
+      // The shot's adapter probe describes WebGPU even on WebGL pages.
+      if (report.adapter?.fallback === true && (o.started ?? o.backend) === 'webgpu') {
+        stages.gpu.incomplete.push(`Software WebGPU adapter on ${id}`);
+      }
       const late = findNonZero(report.stats, 'lateCompiles');
       const pending = [...findNonZero(report.stats, 'pending'), ...findNonZero(report.stats, 'skipped')];
       outcomes.push({
-        id: o.id, backend: o.backend, ok: o.ok, checks: o.checks, error: o.error, group: g.name, commit: summary.commit,
+        id: o.id, backend: o.backend, ok: !failure,
+        checks: o.checks, error: o.error || report.error || '', group: g.name, commit: summary.commit,
         heapGrowth: report.heap?.growthBytes ?? null, backingGrowth: report.heap?.backingStoreGrowthBytes ?? null,
         gpuErrors: report.gpuErrors?.count ?? null, consoleWarnings: report.console?.warnings?.length ?? null,
         lateCompiles: late, pending, frames: report.pageFrames ?? null, p99: report.frameIntervalMs?.p99 ?? null,
@@ -498,9 +558,14 @@ function writeSummary(s: SummaryInput): void {
     if (o.ok) gpu[o.backend].passed++;
   }
   const planned = s.groups.reduce((n, g) => n + g.runs.length, 0);
+  if (missingGroups.length) stages.gpu.incomplete.push(`${missingGroups.length} missing or invalid groups`);
+  if (skipped.length) stages.gpu.incomplete.push(`${skipped.length} hardware preflight skips`);
+  if (!planned || outcomes.length !== planned) stages.gpu.incomplete.push(`${outcomes.length}/${planned} GPU runs recorded`);
 
   // Reference suite: digests over the union of the runs of each backend.
   const quality: Record<string, unknown> = {};
+  const hashes = new Set<string>();
+  const engines = ['zorza', 'three-webgpu', 'babylon-webgpu'];
   for (const backend of ['webgpu', 'webgl2'] as QualityBackend[]) {
     const files = new Map<string, string>();
     const models: Record<string, { verdict: string; hash: string | null; pack: boolean }> = {};
@@ -509,11 +574,22 @@ function writeSummary(s: SummaryInput): void {
     const derived = { mean: 0, local: 0, models: 0 };
     for (const k of s.qualityChunks.keys()) {
       const name = qualityRun(s.id, backend, k);
-      if (!finished(`reference suite ${name}, ${s.qualityChunks[k].length} models`)) continue;
-      const dir = join(ROOT, 'bench', '.runs', name, 'quality');
+      if (!recorded(stages.quality, `reference suite ${name}, ${s.qualityChunks[k].length} models`)) continue;
+      const dir = join(root, 'bench', '.runs', name, 'quality');
       const report = readJson(join(dir, 'report.json'));
-      if (!completeQuality(report, s.qualityChunks[k])) continue;
-      engineHash ??= report.meta?.engineHash ?? null;
+      if (!completeQuality(report, s.qualityChunks[k], name, backend)) {
+        stages.quality.incomplete.push(`Missing or invalid model report for ${name}`);
+        continue;
+      }
+      const meta = report.meta;
+      if (typeof meta.engineHash !== 'string' || !meta.engineHash.trim() ||
+          meta.size?.width !== 1280 || meta.size?.height !== 960 ||
+          !Array.isArray(meta.engines) || meta.engines.join() !== engines.join()) {
+        stages.quality.incomplete.push(`Invalid engine, size or references for ${name}`);
+      } else {
+        hashes.add(meta.engineHash);
+        engineHash ??= meta.engineHash;
+      }
       used ??= report.tolerance ? { mean: report.tolerance.mean, local: report.tolerance.local, source: report.tolerance.source } : null;
       // Only the pictures this run's reports took: a model without one leaves the digest incomplete.
       for (const m of report.models ?? []) {
@@ -525,30 +601,56 @@ function writeSummary(s: SummaryInput): void {
           derived.models++;
         }
         models[m.name] = { verdict: m.verdict?.overall ?? '?', hash: z?.hash ?? null, pack: m.pack?.ok === true };
-        if (z?.ok && z.shot && existsSync(join(ROOT, z.shot))) files.set(`${m.name}/zorza.png`, join(ROOT, z.shot));
+        const label = `${m.name} on ${backend}`;
+        if (m.pack?.ok === false) stages.quality.failures.push(`Pack failed for ${label}`);
+        else if (m.pack?.ok !== true || !m.verdict?.overall) stages.quality.incomplete.push(`Incomplete comparison for ${label}`);
+        for (const engine of engines) {
+          const rendered = m.engines?.[engine];
+          const image = join(dir, 'shots', m.name, engine + '.png');
+          if (rendered?.ok === false) stages.quality.failures.push(`${engine} failed for ${label}`);
+          else if (rendered?.ok !== true || typeof rendered.shot !== 'string' ||
+              join(root, rendered.shot) !== image || !matchesPicture(image, rendered.hash)) {
+            stages.quality.incomplete.push(`Missing or corrupt ${engine} picture for ${label}`);
+          } else if (engine === 'zorza') files.set(`${m.name}/zorza.png`, image);
+        }
       }
     }
     const expected = s.qualityChunks.flat().length;
     const digest = files.size ? pictureDigest(files) : null;
+    if (!expected || files.size !== expected) stages.quality.incomplete.push(`${backend}: ${files.size}/${expected} pictures`);
+    else if (digest !== DIGESTS_071[backend]) stages.quality.notes.push(`${backend} differs from the 0.7.1 Apple digest. Review on matching hardware.`);
     quality[backend] = {
       pictures: files.size, expected, complete: files.size === expected, digest, digest071: DIGESTS_071[backend],
       same: files.size === expected && digest === DIGESTS_071[backend], engineHash, tolerance: { used, derived }, models,
     };
   }
+  if (hashes.size > 1) stages.quality.incomplete.push('Engine hashes differ between reference groups');
+  // tools/bench.ts labels --skip-build reports with the tree hash and an explicit reuse warning.
+  if ([...hashes].some(h => h.startsWith('unknown'))) stages.quality.notes.push('The reference suite reused a browser build. Review its build log.');
 
   // Node suite.
   const node = { files: s.nodeChunks.flat().length, groups: [] as (TapTotals & { group: number })[], total: { tests: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 } };
   for (const k of s.nodeChunks.keys()) {
     const tap = join(s.out, 'node', `group-${k}.tap`);
     const title = `Node suite group ${k + 1}/${s.nodeChunks.length}, ${s.nodeChunks[k].length} files`;
-    if (!finished(title) || !existsSync(tap)) continue;
+    if (!recorded(stages.node, title) || !existsSync(tap)) continue;
     const raw = readFileSync(tap, 'utf8');
     if (!completeTap(raw)) continue;
     const t = tapTotals(raw);
+    if (t.fail || t.cancelled) stages.node.failures.push(`${title} reported ${t.fail} failed and ${t.cancelled} cancelled`);
     node.groups.push({ group: k, ...t });
     for (const key of ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'] as const) node.total[key] += t[key];
   }
+  if (!s.nodeChunks.length || node.groups.length !== s.nodeChunks.length) {
+    stages.node.incomplete.push(`${node.groups.length}/${s.nodeChunks.length} complete TAP reports`);
+  }
+  if (node.total.skipped || node.total.todo) stages.node.notes.push(`${node.total.skipped} skipped tests, ${node.total.todo} todo`);
 
+  const results = Object.entries(stages).map(([name, entry]) => ({
+    name, status: status(entry), ...(entry.selected ? entry : stage(false)),
+  }));
+  const exitCode = results.some(r => r.status === 'failed') ? 1 : results.some(r => r.status === 'incomplete') ? 2 : 0;
+  const result = { exitCode, status: exitCode === 1 ? 'failed' : exitCode === 2 ? 'incomplete' : 'complete', stages: results };
   const heldMs = s.steps.reduce((n, step) => n + step.ms, 0);
   const loads = s.steps.map(step => step.load[0]);
   const summary = {
@@ -556,8 +658,8 @@ function writeSummary(s: SummaryInput): void {
     finished: new Date().toISOString(),
     load: loads.length ? { min: Math.min(...loads), max: Math.max(...loads), mean: Math.round(loads.reduce((a, b) => a + b, 0) / loads.length * 10) / 10 } : null,
     lock: { heldMs: lock.heldMs, waitedMs: lock.waitedMs, holds: lock.holds, groupMs: heldMs },
-    gpu: { planned, cases: GPU_CASES.length, ran: outcomes.length, byBackend: gpu, missingGroups, failures: outcomes.filter(o => !o.ok), notes, outcomes },
-    quality, node, steps: s.steps,
+    gpu: { planned, cases: GPU_CASES.length, ran: outcomes.length, byBackend: gpu, missingGroups, skipped, failures: outcomes.filter(o => !o.ok), notes, outcomes },
+    quality, node, steps: s.steps, result,
   };
   writeFileSync(join(s.out, 'summary.json'), JSON.stringify(summary, null, 1));
 
@@ -566,10 +668,17 @@ function writeSummary(s: SummaryInput): void {
   const heapTop = outcomes.filter(o => typeof o.heapGrowth === 'number').sort((a, b) => b.heapGrowth - a.heapGrowth).slice(0, 10);
   const md = [
     `# 0.7.2 qualification, first pass`, '',
+    `**Selected steps: ${result.status} (exit ${exitCode}).** Details below include earlier steps from this checkpoint.`, '',
+    ...results.map(r => {
+      const details = [...r.failures, ...r.incomplete, ...r.notes];
+      if (details.length > 4) details.splice(3, details.length, `${details.length - 3} more in summary.json`);
+      return `- **${r.name}** ${r.status}. ${details.join('. ')}`.trimEnd();
+    }), '',
     `Commit \`${s.commit}\`${s.dirty ? ' with uncommitted changes' : ''}. ${s.chromeVersion}, ${summary.cpu}, Node ${process.version}. Finished ${summary.finished}.`,
     `Load average (1 min) at the start of each group: ${summary.load ? `${summary.load.min} to ${summary.load.max}, mean ${summary.load.mean}` : 'n/a'}. Lock held ${Math.round(lock.heldMs / 60000)} min in ${lock.holds} holds; waited ${Math.round(lock.waitedMs / 60000)} min.`, '',
     `## GPU manifest`, '',
-    `${planned} planned runs of ${GPU_CASES.length} cases; ${outcomes.length} ran.${missingGroups.length ? ` Missing groups: ${missingGroups.join(', ')}.` : ''}`, '',
+    `${planned} planned runs of ${GPU_CASES.length} cases; ${outcomes.length} ran.${missingGroups.length && stages.gpu.selected ? ` Missing groups: ${missingGroups.join(', ')}.` : ''}`, '',
+    ...(skipped.length ? [...skipped.map(r => `- Hardware preflight skipped \`${r.id}\` on ${r.backend}.`), ''] : []),
     '| Backend | Passed |', '| --- | ---: |',
     ...Object.entries(gpu).map(([b, r]) => `| ${b} | ${r.passed}/${r.total} |`), '',
     ...(summary.gpu.failures.length ? ['Failures:', '', ...summary.gpu.failures.map((o: any) => `- \`${o.id}\` ${o.backend}: ${o.error}`), ''] : []),
@@ -588,7 +697,7 @@ function writeSummary(s: SummaryInput): void {
     ...s.steps.map(step => `| ${step.name} | ${step.started} | ${step.load.join(', ')} | ${Math.round(step.ms / 1000)} | ${step.code ?? '–'} |`), '',
   ].join('\n');
   writeFileSync(join(s.out, 'summary.md'), md);
-  console.log(`qualify-072: wrote ${join(s.out, 'summary.md')}`);
+  return result;
 }
 
 if (import.meta.main) await main();
