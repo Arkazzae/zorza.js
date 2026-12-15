@@ -1,7 +1,9 @@
+import { Session } from 'node:inspector';
 import { GCProfiler, getHeapStatistics, setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { reportProbeProgress } from './probe-process.ts';
+import { sampledSites } from './sampled-sites.ts';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
@@ -89,12 +91,43 @@ export function measureFrameAllocations(run: (frames: number) => void, limit: nu
     : { settled: false, perFrame: badPerFrame, window: badWindow, windows: window, collections: badCollections };
 }
 
+function sampledRun(run: (frames: number) => void, frames: number): void {
+  run(frames);
+}
+
+/**
+ * Where one more window of the loop allocates, sampled every 64 bytes, for the message of a check that has failed: the
+ * heap statistics its windows read name no allocation. The inspector answers a call from this thread before the call
+ * returns, so the check stays synchronous.
+ */
+function sampledWindow(run: (frames: number) => void, frames: number): string {
+  const session = new Session();
+  session.connect();
+  try {
+    let sites = ', the profiler returned nothing';
+    const options = { samplingInterval: 64, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
+    session.post('HeapProfiler.startSampling', options);
+    sampledRun(run, frames);
+    const inRun = (frame: { functionName: string; url: string }): boolean =>
+      frame.functionName === 'sampledRun' && frame.url.endsWith('/frame-allocations.ts');
+    session.post('HeapProfiler.stopSampling', (error, result) => {
+      if (result) sites = sampledSites(result.profile, inRun) || ', nothing was allocated';
+    });
+    return `; in ${frames} more frames, sampled every 64 B${sites}`;
+  } catch (error) {
+    return `; sampling ${frames} more frames failed: ${error}`;
+  } finally {
+    session.disconnect();
+  }
+}
+
 /** measureFrameAllocations, failing the test with the last unclean window when the loop does not settle. */
 export function checkFrameAllocations(name: string, run: (frames: number) => void, limit: number, options: FrameAllocationOptions = {}): void {
   reportProbeProgress(name);
   const r = measureFrameAllocations(run, limit, options);
   if (!r.settled) {
-    assert.equal(r.collections, 0, `${name}: full collection during a heap-size measurement (window ${r.window} of ${r.windows})`);
-    assert.fail(`${name}: allocated ${r.perFrame.toFixed(2)} B/frame in window ${r.window} of ${r.windows}`);
+    const sites = sampledWindow(run, options.frames ?? 200_000);
+    assert.equal(r.collections, 0, `${name}: full collection during a heap-size measurement (window ${r.window} of ${r.windows})${sites}`);
+    assert.fail(`${name}: allocated ${r.perFrame.toFixed(2)} B/frame in window ${r.window} of ${r.windows}${sites}`);
   }
 }
