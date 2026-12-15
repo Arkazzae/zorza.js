@@ -64,13 +64,27 @@ function checkFloats(what: string, a: number, b: number, c: number, d: number): 
   if (!finiteFloat(a) || !finiteFloat(b) || !finiteFloat(c) || !finiteFloat(d)) fail(`${what}: expected finite float32 values`);
 }
 
+/**
+ * Word 3 of a slot from setTransform's uniform scale: through writeUniformScale on a stretch-capable instance, else as
+ * written, where a negative scale fails as setScale's does (the instance cannot mirror) before anything is written.
+ * Allocation-free.
+ */
+function writeScalarScale(st: SceneState, slot: number, s: number): void {
+  const dyn = st.dyn;
+  if (dyn.st?.capable[slot]) writeUniformScale(dyn, slot, s);
+  else {
+    if (s < 0) checkUniformMeshScale(dyn.mesh[slot], st.internal.arena.names, s, s, s);
+    dyn.transforms[slot * 8 + 3] = s;
+  }
+}
+
 function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
   const dyn = st.dyn, t = dyn.transforms, o = slot * 8;
   const { position, scale } = transform;
   if (position === undefined && rotation === undefined && scale === undefined) return;
+  // The scale first: a refused one leaves the slot as it was.
   if (typeof scale === 'number') {
-    if (dyn.st === null) t[o + 3] = scale;
-    else writeUniformScale(dyn, slot, scale);
+    writeScalarScale(st, slot, scale);
   } else if (scale !== undefined) {
     setDynamicScale(dyn, slot, scale[0], scale[1], scale[2], st.internal.arena.names);
   }
@@ -154,9 +168,11 @@ export function wrapScene(
       if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
       const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
       const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
-      const scale = options?.scale;
-      if (scale !== undefined && typeof scale !== 'number' && s.dyn.st?.listed[index] !== 1) {
-        checkUniformMeshScale(index, s.internal.arena.names, scale[0], scale[1], scale[2]);
+      // The scale's refusal (writeScalarScale, setDynamicScale), before a slot is taken. A number has no components
+      // (scale[k] is undefined), so it stands for all three.
+      const scale = options?.scale as (ArrayLike<number> & number) | undefined;
+      if (scale !== undefined && s.dyn.st?.listed[index] !== 1) {
+        checkUniformMeshScale(index, s.internal.arena.names, scale[0] ?? scale, scale[1] ?? scale, scale[2] ?? scale);
       }
       // An editable scene's material set has slots of its own for the materials edits added (SceneCore.materialSlot).
       const opts = options?.materials === undefined || s.internal.materialSlot === undefined ? options : inMaterialSlots(s.internal, options, options.materials);
@@ -189,10 +205,9 @@ export function wrapScene(
       if (typeof transform === 'number') {
         checkFloats('setTransform', transform, py, pz, scale);
         checkFloats('setTransform', qx, qy, qz, qw);
+        writeScalarScale(st, slot, scale);
         t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
         t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-        if (dyn.st === null) t[o + 3] = scale;
-        else writeUniformScale(dyn, slot, scale);
       } else {
         writeNamedTransform(st, slot, transform, readTransformRotation(transform, st.poseScratch));
         return;

@@ -51,6 +51,8 @@ import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import { createEngine, lookAt as lookAtCamera } from '../../src/engine.ts';
+import type { SceneCore } from '../../src/render/backend.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { evaluateWgsl, translateWgsl } from './wgsl-vector.ts';
 
@@ -747,3 +749,104 @@ test('a scene with stretch: instanced statics on the twin rows with exact chunk 
     fake.restore();
   }
 });
+
+// ---- a negative uniform scale outside SceneOptions.stretch ----
+
+async function engineOn(backend: 'webgpu' | 'webgl2') {
+  if (backend === 'webgpu') {
+    const fake = installFakeWebGpu();
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    return { engine, misuse: fake.misuse, done: () => { engine.destroy(); fake.restore(); } };
+  }
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', onError: () => {} });
+  return { engine, misuse: [] as unknown[], done: () => engine.destroy() };
+}
+
+const negativeMeshes = [boxMesh('a', [-1, 0, -1], [1, 1, 1]), boxMesh('c', [0, 0, 0], [1, 2, 3])];
+const negativeContent = (): SceneContent => ({ meshes: negativeMeshes, textures: [], materials: [{ ...MATERIAL, name: 'm' }], statics: [], lights: [] });
+// A scene without a stretch region (DynamicSet.st null), and one whose region leaves mesh 1 (c) out.
+const UNLISTED = [[{}, 0, 'a'], [{ stretch: ['a'] }, 1, 'c']] as const;
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a negative uniform scale on an instance of a mesh SceneOptions.stretch does not list is refused by every checked entry before it writes; a listed mesh still mirrors`, async () => {
+    const { engine, misuse, done } = await engineOn(backend);
+    try {
+      const content = negativeContent;
+      for (const [options, mesh, name] of UNLISTED) {
+        const scene = await engine.createScene(content(), options);
+        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need the mesh listed in SceneOptions\\.stretch`);
+        const h = scene.spawn(mesh, { position: [1, 2, 3], scale: 2 });
+        const slot = scene.slotOf(h), alive = scene.instancesAlive;
+        const words = () => Array.from(scene.transforms.subarray(slot * 8, slot * 8 + 8));
+        assert.deepEqual(words(), [1, 2, 3, 2, 0, 0, 0, 1]);
+        // The uniform entries.
+        assert.throws(() => scene.setTransform(h, 4, 5, 6, 0, 0, 0, 1, -1), message, 'setTransform, eight numbers and a scale');
+        assert.throws(() => scene.setTransform(h, { position: [4, 5, 6], scale: -1 }), message, 'setTransform, named');
+        assert.throws(() => scene.spawn(mesh, { position: [4, 5, 6], scale: -1 }), message, 'spawn');
+        // The per-axis entries with three equal negatives.
+        assert.throws(() => scene.setScale(h, -1, -1, -1), message, 'setScale');
+        assert.throws(() => scene.setTransformAxes(h, 4, 5, 6, 0, 0, 0, 1, -1, -1, -1), message, 'setTransformAxes');
+        assert.throws(() => scene.setTransform(h, { position: [4, 5, 6], scale: [-1, -1, -1] }), message, 'setTransform, named per-axis');
+        assert.throws(() => scene.spawn(mesh, { scale: [-1, -1, -1] }), message, 'spawn, per-axis');
+        // Each refused before it wrote or spawned anything.
+        assert.deepEqual(words(), [1, 2, 3, 2, 0, 0, 0, 1]);
+        assert.equal(scene.instancesAlive, alive);
+        // Non-negative scales still write word 3.
+        scene.setTransform(h, 4, 5, 6, 0, 0, 0, 1, 3);
+        assert.deepEqual(words(), [4, 5, 6, 3, 0, 0, 0, 1]);
+        scene.setTransform(h, { scale: 0.5 });
+        assert.equal(scene.transforms[slot * 8 + 3], 0.5);
+        scene.destroy();
+      }
+      // A listed mesh mirrors as before: |s| in word 3, the ratios negated, the items on the mirror rows, and back.
+      const scene = await engine.createScene(content(), { stretch: ['a'] });
+      const st = (scene.internal as unknown as SceneCore).dynamic.st!;
+      const h = scene.spawn('a', { scale: -2 }), slot = scene.slotOf(h);
+      assert.equal(scene.transforms[slot * 8 + 3], 2);
+      assert.deepEqual(Array.from(scene.stretch.subarray(slot * 4, slot * 4 + 3)), [-1, -1, -1]);
+      assert.equal(st.mirrored[slot], 1);
+      scene.setTransform(h, 0, 0, 0, 0, 0, 0, 1, 3);
+      assert.deepEqual([scene.transforms[slot * 8 + 3], st.mirrored[slot]], [3, 0]);
+      scene.setTransform(h, { scale: -1 });
+      assert.deepEqual([scene.transforms[slot * 8 + 3], st.mirrored[slot]], [1, 1]);
+      engine.frame(scene, engine.createCamera(), 16);
+      assert.equal(engine.stats.gpuErrors, 0);
+      assert.deepEqual(misuse, []);
+    } finally {
+      done();
+    }
+  });
+}
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a negative uniform scale on a static is a mirror, placed at createScene without SceneOptions.stretch; an edit refuses it`, async () => {
+    const { engine, misuse, done } = await engineOn(backend);
+    try {
+      const statics = [{ mesh: 0, position: [2, 0, 0] as V3, scale: -1 }, { mesh: 0, position: [-2, 0, 0] as V3, scale: -1 }, { mesh: 1 }];
+      const scene = await engine.createScene({ ...negativeContent(), statics }, { editable: true });
+      const rs = scene.internal as unknown as SceneCore, st = rs.dynamic.st;
+      // Mesh 0 gets the mirror rows (stretchMeshes): WebGPU draws the statics there; WebGL 2 spawns them as mirrored
+      // instances, which makes mesh 0 stretch-capable for the game's spawns too (buildStretchPlan, listed.set(twins)).
+      assert.ok(rs.arena.twinGeometry[0] >= 0 && rs.arena.twinGeometry[1] < 0, String(Array.from(rs.arena.twinGeometry)));
+      if (backend === 'webgpu') {
+        assert.equal(st, null);
+        assert.throws(() => scene.spawn(0, { scale: -1 }), /mesh 0 \(a\): unequal or negative components need the mesh listed/);
+      } else {
+        const mirrored = [...rs.dynamic.staticSlot.keys()].filter((s) => rs.dynamic.staticSlot[s] === 1 && st!.mirrored[s] === 1);
+        assert.equal(mirrored.length, 2);
+        const h = scene.spawn(0, { scale: -1 });
+        assert.equal(st!.mirrored[scene.slotOf(h)], 1);
+      }
+      // An edit does not place a static with a negative or per-axis scale yet (edit-statics.ts, edit-gl.ts).
+      const edit = scene.edit();
+      edit.addStatics([{ mesh: 1, scale: -1 }]);
+      await assert.rejects(edit.commit(), /static 3 has a per-axis scale, which an edit does not place yet/);
+      engine.frame(scene, engine.createCamera(), 16);
+      assert.equal(engine.stats.gpuErrors, 0);
+      assert.deepEqual(misuse, []);
+    } finally {
+      done();
+    }
+  });
+}

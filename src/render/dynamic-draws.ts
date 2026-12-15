@@ -1993,11 +1993,12 @@ export function setDynamicScale(set: DynamicSet, h: number, sx: number, sy: numb
 }
 
 /**
- * setTransform's uniform scale on slot h of a set with a stretch region (the scene's setTransform then calls this for
- * word 3). On a stretch-capable instance it sets the largest axis and keeps the ratios, and a negative scale reflects
- * the instance through its origin: |s| goes to word 3 and the ratios are negated, which flips the mirror. The ratios
- * keep a flag (reflected), so writing the same negative scale again changes nothing. Any other instance gets word 3
- * as written, a negative scale included (unsupported, as in a scene without stretch). Allocation-free.
+ * setTransform's uniform scale on slot h of a set with a stretch region. On a stretch-capable instance (the only one
+ * the scene's setTransform passes here: it writes word 3 of any other itself, after refusing a negative scale there,
+ * engine-scene.ts writeScalarScale) it sets the largest axis and keeps the ratios, and a negative scale reflects the
+ * instance through its origin: |s| goes to word 3 and the ratios are negated, which flips the mirror. The ratios keep
+ * a flag (reflected), so writing the same negative scale again changes nothing. Any other instance gets word 3 as
+ * written. Allocation-free.
  */
 export function writeUniformScale(set: DynamicSet, h: number, s: number): void {
   const st = set.st!;

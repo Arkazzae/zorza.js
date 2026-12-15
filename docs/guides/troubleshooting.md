@@ -18,7 +18,7 @@ If the installed package prints a short code such as `ZEK65WU`, look up the code
 | Error / symptom | Cause & fix |
 | --- | --- |
 | `spawn` throws on a mesh that exists in `content.meshes` | Single-placement static meshes are merged into chunk geometry and not uploaded separately. Pass `keepMergedSources: true` in `SceneOptions` or remove the static placement. |
-| `setScale` throws naming a mesh | Per-axis or negative scales require listing that mesh in `SceneOptions.stretch: ['meshName']` (or `true`). |
+| An error starting `setScale:` names a mesh (from `setScale`, `setTransform` or `spawn`) | Per-axis or negative scales require listing that mesh in `SceneOptions.stretch: ['meshName']` (or `true`). |
 | `setMaterial` or `spawn({ materials })` throws about UV mismatch | A material whose glTF transform was baked into a specific mesh's vertices cannot be swapped onto unrelated geometry. |
 | `setTransform` / `setTint` silently does nothing | The handle is dead (already despawned or scene destroyed). Check `scene.isAlive(handle)` or store `scene.handleEpoch(handle)` across long periods of heavy churn. |
 | Direct writes to `scene.transforms` stop working after more spawns | Buffer growth replaces the `Float32Array` view. Always re-read `scene.transforms` (and `scene.stretch` / `scene.joints`) after calling `spawn` or `allocateJoints`. |

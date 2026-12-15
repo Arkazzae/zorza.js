@@ -249,12 +249,16 @@ export interface Scene {
   slotOf(handle: number): number;
   /** Live instances. */
   readonly instancesAlive: number;
-  /** Updates only the supplied fields. Use a scalar scale to keep axis ratios or three components to set new ones. */
+  /**
+   * Updates only the supplied fields. Use a scalar scale to keep axis ratios (the rules of the overload below) or three
+   * components to set new ones (setScale's rules). A refused scale leaves the instance as it was.
+   */
   setTransform(handle: number, transform: InstanceTransform): void;
   /**
    * Position, rotation (unit quaternion) and uniform scale. On an instance of a mesh SceneOptions.stretch lists the scale
    * sets its largest axis and keeps its ratios (setScale), and a negative one reflects it through its origin, drawn as
-   * a mirror. A negative scale on an instance of any other mesh is not supported (it is culled and lit wrongly).
+   * a mirror. On an instance of any other mesh a negative scale throws an EngineError naming the mesh, as setScale does,
+   * and nothing is written. SpawnOptions.scale follows the same rule.
    */
   setTransform(handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setPosition(handle: number, px: number, py: number, pz: number): void;
