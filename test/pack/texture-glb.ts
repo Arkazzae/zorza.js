@@ -1,7 +1,11 @@
 // A small GLB whose three PNG textures give every block family something to encode: colour with alpha, opaque data and
 // a normal map, in sizes that leave partial blocks, short bands and a mip chain down to 1 × 1.
+// The PNG files are written with the packer's own deflate, so the GLB has the same bytes on every machine: Node's zlib
+// gives other bytes with other zlib builds (Homebrew's Node 26.13.0 links zlib 1.2.12, the official 26.13.1 builds
+// Chromium's), and a pack keeps its PNG files as they are.
+import { deflateRaw } from '../../src/pack/deflate.ts';
+import { encodeRgbaPng } from '../../src/pack/png-write.ts';
 import { GltfBuilder } from './fixtures.ts';
-import { rgbaPng } from './png-encode.ts';
 
 /** A w × h RGBA image of ramps and a soft edge, alpha varying unless `opaque`. */
 export function rampPixels(w: number, h: number, salt: number, opaque = false): Uint8Array {
@@ -18,7 +22,7 @@ export function rampPixels(w: number, h: number, salt: number, opaque = false): 
 /** One triangle with a material of three PNG textures: colour 96 × 72 with alpha, data 64 × 100 and a 72 × 72 normal map. */
 export function textureGlb(): Uint8Array {
   const g = new GltfBuilder();
-  const tex = (w: number, h: number, salt: number, opaque: boolean, name: string) => ({ index: g.texture(g.image(rgbaPng(w, h, rampPixels(w, h, salt, opaque)), 'image/png', name)) });
+  const tex = (w: number, h: number, salt: number, opaque: boolean, name: string) => ({ index: g.texture(g.image(encodeRgbaPng(w, h, rampPixels(w, h, salt, opaque), deflateRaw), 'image/png', name)) });
   const material = g.material({
     name: 'm', pbrMetallicRoughness: { baseColorTexture: tex(96, 72, 1, false, 'colour'), metallicRoughnessTexture: tex(64, 100, 2, true, 'data') },
     normalTexture: tex(72, 72, 3, true, 'normal'),
