@@ -380,6 +380,23 @@ test('ETC2 RGBA keeps a block whose texels share one alpha at exactly that alpha
   for (let o = 0; o < blocks.length; o += 16) assert.notEqual(blocks[o + 1] >> 4, 0, `block ${o / 16}`);
 });
 
+test('EAC preserves the selected table, base and selectors for ties, refits and clamped palettes', () => {
+  // Encoded before the search was fused. Reassociating four errors changes the first block, breaking a
+  // neighbour tie downward changes the second, and rounding rather than flooring v / 8 changes the third.
+  const cases = [
+    [[36, 49, 13, 22, 58, 12, 53, 27, 58, 24, 59, 39, 12, 49, 3, 48], '20319b1a45372025e23c0de5a2c9f902', '20319b1a45372025'],
+    [[7, 7, 7, 6, 3, 2, 5, 2, 1, 7, 0, 3, 1, 5, 4, 3], '052da09a6cb10840fe2d424511468300', '051dc52cb4d18a89'],
+    [[2, 1, 7, 6, 0, 2, 4, 0, 4, 7, 3, 7, 0, 7, 1, 3], '072d4cb4a484a0e1fc1dbc7d524265d4', '051d4c34b6c0aaf1'],
+    [[61, 233, 156, 237, 12, 219, 92, 13, 17, 251, 249, 136, 115, 140, 154, 199], '98b24d8db887ccc572b2dfc49c1585e1', '98b24d8db887ccc5'],
+  ] as const;
+  const image = new Uint8Array(64);
+  for (const [values, rg, alpha] of cases) {
+    for (let i = 0; i < 16; i++) image.set([values[i], 255 - values[i], 0, values[i]], i * 4);
+    assert.deepEqual(encodeEacRg11(image, 4, 4), bytes(rg));
+    assert.deepEqual(encodeEtc2Rgba(image, 4, 4).subarray(0, 8), bytes(alpha));
+  }
+});
+
 /** The shader's normal from stored X and Y in 0..1: z reconstructed. */
 function normal(x01: number, y01: number): number[] {
   const x = x01 * 2 - 1, y = y01 * 2 - 1, z = Math.sqrt(Math.max(0, 1 - x * x - y * y));

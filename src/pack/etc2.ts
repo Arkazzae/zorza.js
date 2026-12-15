@@ -1322,6 +1322,20 @@ function buildEacLut(t: number, m: number, eleven: boolean): void {
   eacLutBuilt[(eleven ? 256 : 0) + t * 16 + m] = 1;
 }
 
+/** Only a clamped palette needs sorted texels, including their original summation order for ties. */
+let eacOrdered = false;
+function sortEacValues(): void {
+  for (let i = 0; i < 16; i++) {
+    const v = eacVal[i];
+    let j = i;
+    while (j > 0 && eacSorted[j - 1] > v) {
+      eacSorted[j] = eacSorted[j - 1]; eacKeyS[j] = eacKeyS[j - 1]; eacFracS[j] = eacFracS[j - 1]; j--;
+    }
+    eacSorted[j] = v; eacKeyS[j] = eacKey[i]; eacFracS[j] = eacFrac[i];
+  }
+  eacOrdered = true;
+}
+
 /**
  * The error of base b of table t at multiplier m over the block, read from the table above. A palette that clamps
  * holds 0 (or the top) too, so each value's nearest entry is its unclamped one or that end (summed in ascending order, as
@@ -1341,6 +1355,7 @@ function eacError(b: number, t: number, m: number, eleven: boolean, refit = fals
       eacLs = sd + 16 * at;
       return err;
     }
+    if (!eacOrdered) sortEacValues();
     for (let i = 0; i < 16; i++) {
       const v = eacSorted[i], d = lut[eacKeyS[i] + base] + eacFracS[i];
       let e = d * d;
@@ -1352,6 +1367,7 @@ function eacError(b: number, t: number, m: number, eleven: boolean, refit = fals
   }
   const mods = EAC_ASC[t];
   for (let k = 0; k < 8; k++) { const v = at + mods[k] * scale; eacPal[k] = v < 0 ? 0 : v > top ? top : v; }
+  if (!eacOrdered) sortEacValues();
   let k = 0, err = 0, ls = 0;
   for (let i = 0; i < 16; i++) {
     const v = eacSorted[i];
@@ -1412,89 +1428,86 @@ const EAC_PATIENCE = 3;
 
 /** The base whose value (b, or b · 8 + 4 for R11) is nearest v, within 0..255. */
 function eacBaseNear(v: number, eleven: boolean): number {
-  const b = Math.round(eleven ? (v - 4) / 8 : v);
+  // R11 bases are centred on 8b + 4, with cuts at multiples of eight. Negative results clamp to zero.
+  const b = eleven ? (v / 8) | 0 : Math.round(v);
   return b < 0 ? 0 : b > 255 ? 255 : b;
 }
 
 /** The base eacSearch ended at. */
 let eacFound = 0;
 
-/** eacAround's errors: of base b − 1 (Infinity below 0), b, and b + 1 (Infinity above 255). */
-let eacDown = Infinity, eacMid = Infinity, eacUp = Infinity;
-
-/** eacAround, and eacLs of base b. */
-function eacCentre(b: number, t: number, m: number, eleven: boolean): void {
-  const scale = eleven ? (m === 0 ? 1 : m * 8) : m, top = eleven ? 2047 : 255, step = eleven ? 8 : 1, at = eleven ? b * 8 + 4 : b;
-  if (b === 0 || b === 255 || at - step + EAC_LOW[t] * scale < 0 || at + step + EAC_HIGH[t] * scale > top) {
-    eacDown = b > 0 ? eacError(b - 1, t, m, eleven) : Infinity; eacUp = b < 255 ? eacError(b + 1, t, m, eleven) : Infinity;
-    eacMid = eacError(b, t, m, eleven, true);
-    return;
-  }
-  if (eacLutBuilt[(eleven ? 256 : 0) + t * 16 + m] === 0) buildEacLut(t, m, eleven);
-  const lut = (eleven ? eacLut11 : eacLut8)!, base = (t * 16 + m) * (eleven ? 8192 : 1024) + (eleven ? 4096 : 512) - 2 * at;
-  const s = 2 * step;
-  let e0 = 0, e1 = 0, e2 = 0, sd = 0;
-  for (let i = 0; i < 16; i++) {
-    const k = eacKey[i] + base, f = eacFrac[i], d0 = lut[k + s] + f, d1 = lut[k] + f, d2 = lut[k - s] + f;
-    e0 += d0 * d0; e1 += d1 * d1; e2 += d2 * d2; sd += d1;
-  }
-  eacDown = e0; eacMid = e1; eacUp = e2; eacLs = sd + 16 * at;
-}
-
-function eacAround(b: number, t: number, m: number, eleven: boolean): void {
-  const b0 = b > 0 ? b - 1 : 0, b1 = b < 255 ? b + 1 : 255;
-  eacErrors(b0, b1 - b0 + 1, t, m, eleven);
-  eacDown = b > 0 ? eacRow[0] : Infinity; eacMid = eacRow[b - b0]; eacUp = b < 255 ? eacRow[b + 1 - b0] : Infinity;
-}
-
 /**
- * Table t at multiplier m: from the base that centres the modifiers on `centre`, its least-squares refit, then a
- * descent one base at a time (the centre's and the refit's neighbours, and the descent's next bases, scored three in
- * one pass). Keeps the result if the best; returns its error, the base in eacFound.
+ * Score the centred base and its two neighbours in one pass. Keep the order of the 16 additions in each
+ * accumulator: nearly tied palettes must choose the same bytes. Refit the base, then follow improving neighbours.
  */
 function eacSearch(t: number, m: number, centre: number, eleven: boolean): number {
-  const scale = eleven ? (m === 0 ? 1 : m * 8) : m;
-  let b = eacBaseNear(centre - (scale * (EAC_LOW[t] + EAC_HIGH[t])) / 2, eleven);
-  // The centred base with its neighbours in one pass (eacCentre), then the refit with its own, kept if it is better
-  // (around: eacDown and eacUp hold b's neighbours).
-  eacCentre(b, t, m, eleven);
-  let e = eacMid;
-  const ls = eacBaseNear(eacLs / 16, eleven), cDown = eacDown, cUp = eacUp;
-  let hint = 0, around = true;
-  if (ls !== b) {
-    if (ls === b + 1) { eacMid = cUp; eacUp = ls < 255 ? eacError(ls + 1, t, m, eleven) : Infinity; eacDown = e; }
-    else if (ls === b - 1) { eacMid = cDown; eacDown = ls > 0 ? eacError(ls - 1, t, m, eleven) : Infinity; eacUp = e; }
-    else eacAround(ls, t, m, eleven);
-    hint = ls > b ? 1 : -1;
-    if (eacMid < e) { b = ls; e = eacMid; } else { eacDown = cDown; eacUp = cUp; }
-  }
-  // One step toward where the refit moved (or both ways if it did not), then on while that helps.
-  let dir = 0, first = Infinity;
-  if (hint !== 0) {
-    if (b + hint >= 0 && b + hint <= 255) { first = around ? (hint > 0 ? eacUp : eacDown) : eacError(b + hint, t, m, eleven); if (first < e) dir = hint; }
-    if (dir === 0 && b - hint >= 0 && b - hint <= 255) { first = around ? (hint > 0 ? eacDown : eacUp) : eacError(b - hint, t, m, eleven); if (first < e) dir = -hint; }
+  const scale = eleven ? (m === 0 ? 1 : m * 8) : m, step = eleven ? 8 : 1, s = 2 * step;
+  const low = EAC_LOW[t] * scale, high = EAC_HIGH[t] * scale;
+  let b = eacBaseNear(centre - (low + high) / 2, eleven);
+  const at = eleven ? b * 8 + 4 : b;
+  const row = t * 16 + m;
+  if (eacLutBuilt[(eleven ? 256 : 0) + row] === 0) buildEacLut(t, m, eleven);
+  const lut = (eleven ? eacLut11 : eacLut8)!, offset = row * (eleven ? 8192 : 1024) + (eleven ? 4096 - 8 : 512);
+  // Bases whose entire palette fits. For R11: 0 ≤ 8b + 4 + low and 8b + 4 + high ≤ 2047.
+  const lo = eleven ? (-low + 3) >> 3 : -low, hi = eleven ? (2043 - high) >> 3 : 255 - high;
+  let down = 0, e = 0, up = 0, sum = 0;
+  if (b > lo && b < hi) {
+    const base = offset - b * s;
+    for (let i = 0; i < 16; i += 4) {
+      const k0 = eacKey[i] + base, k1 = eacKey[i + 1] + base, k2 = eacKey[i + 2] + base, k3 = eacKey[i + 3] + base;
+      const f0 = eacFrac[i], f1 = eacFrac[i + 1], f2 = eacFrac[i + 2], f3 = eacFrac[i + 3];
+      const d0 = lut[k0 + s] + f0, d1 = lut[k1 + s] + f1, d2 = lut[k2 + s] + f2, d3 = lut[k3 + s] + f3;
+      const c0 = lut[k0] + f0, c1 = lut[k1] + f1, c2 = lut[k2] + f2, c3 = lut[k3] + f3;
+      const u0 = lut[k0 - s] + f0, u1 = lut[k1 - s] + f1, u2 = lut[k2 - s] + f2, u3 = lut[k3 - s] + f3;
+      down = down + d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
+      e = e + c0 * c0 + c1 * c1 + c2 * c2 + c3 * c3;
+      up = up + u0 * u0 + u1 * u1 + u2 * u2 + u3 * u3;
+      sum = sum + c0 + c1 + c2 + c3;
+    }
+    sum += 16 * at;
   } else {
-    const up = eacUp, down = eacDown;
-    dir = up < e && up <= down ? 1 : down < e ? -1 : 0;
-    first = Math.min(up, down);
+    down = b > 0 ? eacError(b - 1, t, m, eleven) : Infinity;
+    up = b < 255 ? eacError(b + 1, t, m, eleven) : Infinity;
+    e = eacError(b, t, m, eleven, true);
+    sum = eacLs;
+  }
+  const ls = eacBaseNear(sum / 16, eleven);
+  const hint = ls - b;
+  let dir = 0;
+  if (hint !== 0) {
+    // When the refit is one step better, its other neighbour is the base we just left. Only search onward.
+    if (hint === 1 && up < e) { b++; e = up; dir = 1; }
+    else if (hint === -1 && down < e) { b--; e = down; dir = -1; }
+    else if (ls > b + 1 || ls < b - 1) {
+      const left = ls > 0 ? ls - 1 : 0, right = ls < 255 ? ls + 1 : 255;
+      eacErrors(left, right - left + 1, t, m, eleven);
+      if (eacRow[ls - left] < e) {
+        b = ls; e = eacRow[ls - left];
+        down = ls > 0 ? eacRow[0] : Infinity;
+        up = ls < 255 ? eacRow[right - left] : Infinity;
+      }
+    }
+  }
+  if (dir === 0) {
+    // Try the refit's direction first. Without a hint take the better neighbour, preferring up on a tie.
+    if (up < e && (hint > 0 || (hint === 0 && up <= down))) dir = 1;
+    else if (down < e) dir = -1;
+    else if (up < e) dir = 1;
+    if (dir !== 0) { b += dir; e = dir > 0 ? up : down; }
   }
   if (dir !== 0) {
-    b += dir; e = first;
-    // On while that helps, the next three bases at a time (one at a time near 0 and 255).
-    for (let more = true; more;) {
-      const n3 = b + 3 * dir;
-      if (n3 < 0 || n3 > 255) {
-        for (let n = b + dir; n >= 0 && n <= 255; n += dir) { const en = eacError(n, t, m, eleven); if (en >= e) break; b = n; e = en; }
-        break;
-      }
-      eacErrors(dir > 0 ? b + 1 : n3, 3, t, m, eleven);
-      more = false;
-      for (let j = 1; j <= 3; j++) {
-        const en = eacRow[dir > 0 ? j - 1 : 3 - j];
-        if (en >= e) break;
-        b += dir; e = en;
-        if (j === 3) more = true;
-      }
+    for (let n = b + dir; n >= 0 && n <= 255; n += dir) {
+      let en = 0;
+      if (n >= lo && n <= hi) {
+        const base = offset - n * s;
+        for (let i = 0; i < 16; i += 4) {
+          const d0 = lut[eacKey[i] + base] + eacFrac[i], d1 = lut[eacKey[i + 1] + base] + eacFrac[i + 1];
+          const d2 = lut[eacKey[i + 2] + base] + eacFrac[i + 2], d3 = lut[eacKey[i + 3] + base] + eacFrac[i + 3];
+          en = en + d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
+        }
+      } else en = eacError(n, t, m, eleven);
+      if (en >= e) break;
+      b = n; e = en;
     }
   }
   if (e < eacErr) { eacErr = e; eacBase = b; eacMul = m; eacTable = t; }
@@ -1511,10 +1524,9 @@ function eacWiden(t: number, m: number, b: number, e: number, eleven: boolean): 
   // The first nine in one pass (eacErrors), any the moving window reaches past them one at a time.
   const lo = Math.max(0, b - 4), hi = Math.min(255, b + 4);
   eacErrors(lo, hi - lo + 1, t, m, eleven);
-  for (let j = 0; j <= hi - lo; j++) widenRow[j] = eacRow[j];
   for (let n = lo; n <= Math.min(255, b + 4); n++) {
     if (n === b) continue;
-    const en = n <= hi ? widenRow[n - lo] : eacError(n, t, m, eleven);
+    const en = n <= hi ? eacRow[n - lo] : eacError(n, t, m, eleven);
     if (en < e) { e = en; b = n; }
   }
   if (e < eacErr) { eacErr = e; eacBase = b; eacMul = m; eacTable = t; }
@@ -1525,18 +1537,18 @@ function eacWiden(t: number, m: number, b: number, e: number, eleven: boolean): 
  * EAC_WIDEN_WITHIN times the best are widened (the others moved no test image by 0.001 dB; within 1.25, 0.009 dB).
  */
 const EAC_WIDENED = 8, EAC_WIDEN_WITHIN = 1.5;
-const widenRow = new Float64Array(9);
-const widenErr = new Float64Array(EAC_WIDENED), widenT = new Int32Array(EAC_WIDENED), widenM = new Int32Array(EAC_WIDENED), widenB = new Int32Array(EAC_WIDENED);
+// Four bits each for table and multiplier, eight for base. Move them together when inserting by error.
+const widenErr = new Float64Array(EAC_WIDENED), widenCode = new Uint16Array(EAC_WIDENED);
 let widenN = 0;
 
 function keepToWiden(t: number, m: number, e: number): void {
   if (widenN === EAC_WIDENED && e >= widenErr[EAC_WIDENED - 1]) return;
   let i = widenN < EAC_WIDENED ? widenN++ : EAC_WIDENED - 1;
   while (i > 0 && widenErr[i - 1] > e) {
-    widenErr[i] = widenErr[i - 1]; widenT[i] = widenT[i - 1]; widenM[i] = widenM[i - 1]; widenB[i] = widenB[i - 1];
+    widenErr[i] = widenErr[i - 1]; widenCode[i] = widenCode[i - 1];
     i--;
   }
-  widenErr[i] = e; widenT[i] = t; widenM[i] = m; widenB[i] = eacFound;
+  widenErr[i] = e; widenCode[i] = (t << 12) | (m << 8) | eacFound;
 }
 
 /** One EAC block of channel `ch` of px at out[o]: RGBA's 8-bit alpha, or R11 (`eleven`). */
@@ -1548,10 +1560,8 @@ function encodeEacBlock(out: Uint8Array, o: number, ch: number, eleven: boolean)
     eacKey[i] = 2 * whole + (frac >= 0.5 ? 1 : 0); eacFrac[i] = frac;
     if (v < lo) lo = v;
     if (v > hi) hi = v;
-    let j = i;
-    while (j > 0 && eacSorted[j - 1] > v) { eacSorted[j] = eacSorted[j - 1]; eacKeyS[j] = eacKeyS[j - 1]; eacFracS[j] = eacFracS[j - 1]; j--; }
-    eacSorted[j] = v; eacKeyS[j] = eacKey[i]; eacFracS[j] = frac;
   }
+  eacOrdered = false;
   eacErr = Infinity;
   if (lo === hi && !eleven) {
     // One alpha: the base itself, modifier 0 (table 13, index 4).
@@ -1603,10 +1613,11 @@ function encodeEacBlock(out: Uint8Array, o: number, ch: number, eleven: boolean)
       }
     }
     for (let i = 0, n = widenN; i < n && eacErr > exit && widenErr[i] <= widenErr[0] * EAC_WIDEN_WITHIN; i++) {
-      eacWiden(widenT[i], widenM[i], widenB[i], widenErr[i], eleven);
+      const code = widenCode[i], t = code >> 12, m = (code >> 8) & 15;
+      eacWiden(t, m, code & 255, widenErr[i], eleven);
       if (ends && innerLo <= innerHi) {
-        const e = eacSearch(widenT[i], widenM[i], (innerLo + innerHi) / 2, eleven);
-        eacWiden(widenT[i], widenM[i], eacFound, e, eleven);
+        const e = eacSearch(t, m, (innerLo + innerHi) / 2, eleven);
+        eacWiden(t, m, eacFound, e, eleven);
       }
     }
   }
