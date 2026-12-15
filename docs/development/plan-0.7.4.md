@@ -4,18 +4,18 @@
 
 **Draft for the release owner, 15 December 2026.** The reference is 0.7.2 at its release revision. Until that revision exists, the figures below come from the revisions named beside them, and each control is measured again at the release revision before work starts.
 
-This plan has two sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.8.0 plan](plan-0.8.0.md). The heap windows, performance pairs and 4K temporal flight stay with the [0.7.2 release evidence](status-0.7.2.md#release-qualification).
+This plan has three sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.8.0 plan](plan-0.8.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
 
-Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. The [startup](../../tools/start-ceiling.json) and [first-frame](../../tools/first-frame-ceiling.json) ceilings hold through every change and only move down. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
+Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. No change in this plan raises a [startup](../../tools/start-ceiling.json) or [first-frame](../../tools/first-frame-ceiling.json) ceiling. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
 
 ## Delivery sequence
 
 | Step | Work | Evidence needed to move on |
 | --- | --- | --- |
-| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. | One failing check per section, kept with its inputs. |
+| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. Run the six checks of section 11 there too, since 0.7.2 ships without them. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
 | 2. Independent work | Sections 1 to 3 and 5 to 10 in parallel. Each fix starts from its failing check. | The section's gate, on both backends where it draws. |
 | 3. Devices | Section 4, once the release owner names the phones. | A result or a documented limit per device and backend. |
-| 4. Qualify | Source, installed package, GPU manifest, 51 reference models per backend and replays on one clean candidate. | A verification record with the revision of every result. |
+| 4. Qualify | Source, installed package, GPU manifest, 51 reference models per backend, replays and the checks of section 11 on one clean candidate. | A verification record with the revision of every result. |
 
 ## 1. ASTC encoding time
 
@@ -140,6 +140,23 @@ Cutting the sweeps from 32 to 11 lowered Zorza's own step time by 7% in Node and
 
 **Gate.** No blank capture across the twelve starter builds and the 20 workloads on both backends. Every first-frame workload has a recorded time to its first presented frame on both backends and stays under its ceiling.
 
+## 11. Checks carried from 0.7.2
+
+**Problem.** On 15 December 2026 the release owner moved six qualification checks from 0.7.2 to 0.7.4. 0.7.2 ships without them and makes no speed claim. Their criteria are those of the [0.7.2 evidence table](status-0.7.2.md#release-qualification) as of `cb1ca5ab`.
+
+Run each check twice: at the 0.7.2 release revision, which gives 0.7.4 its control, and on the 0.7.4 candidate. Use a quiet machine for everything timed, and keep the noisy runs.
+
+| Check | Procedure and criteria | Added for 0.7.4 |
+| --- | --- | --- |
+| Render workloads | `static10k`, `instances100k`, `skinned200`, `lights500` and `static10k:merge=0` at 1920 × 1080 and 2560 × 1664 on both backends. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor. | Compare 0.7.2 with 0.7.1 first, since that comparison was skipped. Then compare the candidate with 0.7.2. A workload that is slower beyond the noise floor blocks the release. |
+| Cold load | Clean launches per backend, separate from the workloads. | The median is no higher than the 0.7.2 control beyond the A/A noise. |
+| Heap windows | 900 frames for each of five scenes on both backends at 1920 × 1080. At `cff36f83` the post-GC growth of single windows ranged from 19,488 to 86,608 bytes, and one window per case cannot establish a leak. | Run five consecutive windows per case in one page. Warm-up shows in the first window and stops. A leak keeps growing. A case passes when its growth from the second window to the fifth is within the noise of an identical repeat. A case that keeps growing gets heap snapshots from its first and last window, and the record names what retains the memory. |
+| Two-resolution temporal flight | `flight-temporal` at 1920 × 804 and 3840 × 1608. Rail contrast must rise at 100%, 75% and 50% on both backends. Temporal variance may rise by at most 2 at 50% and must hold or fall at the other two scales. | This is also the rail check of [section 3](#3-residual-temporal-trails): run it before and after that change. |
+| GI room | The 702-probe room against a fresh bake after ten updates at 72 probes per frame. Against the pre-tracer tree at `7adbd62d`, the warm bake takes at most 1.00× and the first bake at most 1.05×, with equivalent results. | None. |
+| Combined scene | The [moving cut review](status-0.7.2.md#combined-scene) on both backends, with timestamps and per-pass data kept beside the captures. | Repeat it after sections 3, 5 and 7, which change what a frame draws. |
+
+**Gate.** Every row has a result at the 0.7.2 release revision and on the candidate, with hardware, browser and revision. The record states plainly which speed claims 0.7.4 makes and which it does not.
+
 ## Release checks
 
-Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.7.4 candidate, with the gates of sections 1 to 10 added. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
+Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.7.4 candidate, with the gates of sections 1 to 11 added. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
