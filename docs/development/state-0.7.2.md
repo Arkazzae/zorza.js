@@ -2,7 +2,7 @@
 
 [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Release notes](release-notes-0.7.2.md) · [Hardware testing](gpu-testing.md)
 
-**15 December 2026. Development preview through `89f9761e`.** The package still declares 0.7.1. The release decision, version change, tag and publication are pending.
+**15 December 2026. Development preview through `cc4ce85a`.** The package still declares 0.7.1. The release decision, version change, tag and publication are pending.
 
 ## Evidence checkpoints
 
@@ -13,8 +13,9 @@
 | `cff36f83` | Ten clean 900-frame heap windows on Linux AMD covered five scenes on both backends. |
 | `d00fb4d7` | [CI passed 4/4 jobs](https://github.com/Arkazzae/zorza.js/actions/runs/49450584706), including 54/54 installed-package checks. All 102 model hashes on AMD matched 0.7.1. Separate runs covered the [project generator](../guides/init.md), [offline playground](https://github.com/Arkazzae/zorza.js/blob/d00fb4d7/docs/start/playground.md), GI, cluster LOD, [moving portal cut](status-0.7.2.md#combined-scene), uncapped rendering and cold load. |
 | `ffd8dc22` | Build, type checking and architecture passed after changes to benchmarks, tests, tooling and the [2D guide](../guides/2d.md#draw-a-square-in-javascript). The engine and shader sources match `d00fb4d7`. |
+| `cc4ce85a` | Since `12280297`, adds [pack workers](../reference/api/pack.md#packing-on-workers), publishes a prepared scene edit when no frame comes and refuses a negative uniform or attachment offset scale on an instance that cannot mirror. Removes the offline playground and the unpublished `zorzajs/simple` entry. On Apple M5 with Node 26.13.0, Node passed 3,405 of 3,422 tests with 17 skipped and no failures. Type checks including the cluster LOD benchmark, architecture, the error-code table and offline shader validation passed. The package build and all 55 installed-package checks passed. [CI passed 4/4 jobs](https://github.com/Arkazzae/zorza.js/actions/runs/49560067447). No GPU manifest run or other part of the full qualification was repeated. |
 
-Focused temporal and ASTC checks now cover the corresponding sources at `a26f44aa`. `50dea9e0` applies the exact normalized Brotli startup ceilings. Measured startup and first-frame budgets pass with the source trees in `89f9761e`. Full qualification is still in progress.
+Focused temporal and ASTC checks now cover the corresponding sources at `a26f44aa`. `50dea9e0` applies the exact normalized Brotli startup ceilings. `e315e5e1` lowered both 3D start Brotli ceilings by 54 B and `7b2d5c70` lowered the first-frame ceilings to the measured sizes. `8e58bd52` then raised the 18 3D first-frame rows by 316 B minified for the negative-scale refusal, with the four start bundles unchanged. At `cc4ce85a` all four starts and 20 first-frame entries measure exactly at these ceilings. Full qualification is still in progress.
 
 See the [verification record](status-0.7.2.md#verification-scope) for sample counts, controls and limits. [Earlier integration checkpoints](https://github.com/Arkazzae/zorza.js/blob/d00fb4d7/docs/development/state-0.7.2.md#evidence-checkpoints) include the interim fixes and narrower runs.
 
@@ -28,10 +29,12 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) on one 
 - **Glass, water and atmosphere.** Measure glass roughness 0, 0.5 and 1 across scales and odd viewports. Allow at most three codes from full scale and four between backends. Check depth edges, fallback reflections, light transport and resource counts after teardown. Repeat the [combined scene review](../../examples/confluence-check/README.md#review-a-moving-portal-cut) after rendering changes.
 - **GI and cluster LOD.** The [room bake and WebGPU instance criteria](status-0.7.2.md#gi-and-cluster-lod) passed at `d00fb4d7`. The timings against discrete levels and on terrain are separate diagnostics. Cluster selection and GI proxy cuts stay in the benchmark. Keep the ray count and total triangle budget with each proxy result.
 - **Materials and geometry.** Retain the independent matcap ramp, nonempty coverage and one-code tolerance. Check moving-camera updates on the 84,000-triangle fixture inside a hysteresis band. The target is zero allocation and a median cost at most 10% of rebuilding. Check delayed and failed preparations, convergence, caps and shared edges. Preserve the 0.7.1 extrusion byte fixture and the three.js shape comparison.
+- **Scene edits and negative scale.** Since `63a31225` a prepared scene edit publishes by itself after 50 ms when no frame comes. `80287941` and `df909964` refuse a negative uniform scale, and a negative attachment offset scale, on an instance whose mesh `SceneOptions.stretch` does not list. Node tests cover both. No GPU page has run them. That the refusal allocates nothing rests on reading the code and one manual count. No test in the tree checks it.
 
 ### Packer and package
 
 - **Texture formats.** The [single-thread encoding check](status-0.7.2.md#texture-encoding) passed all seven ETC2/EAC profiles. The revised ASTC encoder preserved the tested bytes. It met the KTX limit in 12/30 PSNR-matched profiles and 8/30 at fixed `medium`. On 15 December 2026 the release owner moved the ASTC time limit to 0.7.4. Test malformed and over-budget inputs, cancellation, alpha-preserving variants, native uploads and fallback images separately.
+- **Pack workers.** The [pack workers check](../../examples/pack-worker-check/README.md) passed when run by hand in Chrome 158, in an opaque-origin frame and a same-origin frame. Its two manifest cases, `pack-worker-check` and `pack-worker-check-origin`, have not run through `tools/gpu-pass.ts`. No other browser or phone has run the page. An independent review of how the workers handle hostile input is in progress.
 - **Startup.** At `d00fb4d7` all four starts met the limits exactly. All [20 first-frame workloads](status-0.7.2.md#first-frame) met the byte and import-round limits. The later 3D WebGPU start at `f052e825` was 42 B over the normalized Brotli ceiling. The import order fix in `89f9761e` restored 4/4 starts and 20/20 first-frame entries under the exact rule in `50dea9e0`. Recheck both tables with the same async entry point and the controls for optional GPU block uploads. Report latency separately.
 
 ### 2D, physics and device coverage
