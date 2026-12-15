@@ -157,15 +157,22 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
       if (hitL) { node = first; continue; }
       if (hitR) { node = (first + 1) | 0; continue; }
     } else if (instance < 0) {
-      // Top leaf: enter its instance. Map the ray and descend to the bottom root.
+      // Top leaf: enter its instance. A prepared origin is already in instance space.
       const k = first, x = k * INSTANCE_DOUBLES, w = k * INSTANCE_WORDS, instanceFlags = instanceWords[w + 2];
-      const px = wox - transforms[x + 9], py = woy - transforms[x + 10], pz = woz - transforms[x + 11];
-      if ((instanceFlags & INSTANCE_IDENTITY) !== 0) {
-        ox = px; oy = py; oz = pz;
+      const identity = (instanceFlags & INSTANCE_IDENTITY) !== 0;
+      if (prepared) {
+        ox = origins[k * 3]; oy = origins[k * 3 + 1]; oz = origins[k * 3 + 2];
       } else {
-        ox = transforms[x] * px + transforms[x + 1] * py + transforms[x + 2] * pz;
-        oy = transforms[x + 3] * px + transforms[x + 4] * py + transforms[x + 5] * pz;
-        oz = transforms[x + 6] * px + transforms[x + 7] * py + transforms[x + 8] * pz;
+        const px = wox - transforms[x + 9], py = woy - transforms[x + 10], pz = woz - transforms[x + 11];
+        if (identity) {
+          ox = px; oy = py; oz = pz;
+        } else {
+          ox = transforms[x] * px + transforms[x + 1] * py + transforms[x + 2] * pz;
+          oy = transforms[x + 3] * px + transforms[x + 4] * py + transforms[x + 5] * pz;
+          oz = transforms[x + 6] * px + transforms[x + 7] * py + transforms[x + 8] * pz;
+        }
+      }
+      if (!identity) {
         dx = transforms[x] * wdx + transforms[x + 1] * wdy + transforms[x + 2] * wdz;
         dy = transforms[x + 3] * wdx + transforms[x + 4] * wdy + transforms[x + 5] * wdz;
         dz = transforms[x + 6] * wdx + transforms[x + 7] * wdy + transforms[x + 8] * wdz;
@@ -175,7 +182,6 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
         nx = ix >= 0 ? 0 : 4; ny = iy >= 0 ? 1 : 5; nz = iz >= 0 ? 2 : 6;
         fx = 4 - nx; fy = 6 - ny; fz = 8 - nz;
       }
-      if (prepared) { ox = origins[k * 3]; oy = origins[k * 3 + 1]; oz = origins[k * 3 + 2]; }
       instance = k;
       mirrored = (instanceFlags & INSTANCE_MIRRORED) !== 0;
       base = size;

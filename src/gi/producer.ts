@@ -352,31 +352,38 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
       lightRay[0] = x; lightRay[1] = y; lightRay[2] = z;
       schedule.surface(lightRay);
     }
-    const offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z))), back = Math.min(offset, 0.5 * distance);
-    const startX = x - back * ray[3] + offset * (lifting ? away[0] : normalX);
-    const startY = y - back * ray[4] + offset * (lifting ? away[1] : normalY);
-    const startZ = z - back * ray[5] + offset * (lifting ? away[2] : normalZ);
+    // The first shadow ray fills the common origin; all subsequent lights use the same lift.
+    let offset = 0;
     for (const light of lights) {
       if (light.intensity === 0) continue;
-      let lx = light.vector[0], ly = light.vector[1], lz = light.vector[2], d = Infinity, attenuation = 1;
+      let lx = light.vector[0], ly = light.vector[1], lz = light.vector[2], d = Infinity, d2 = 0;
       if (light.point) {
         lx -= x; ly -= y; lz -= z;
-        const d2 = lx * lx + ly * ly + lz * lz;
+        d2 = lx * lx + ly * ly + lz * lz;
         d = Math.sqrt(d2);
         if (d <= bias || d >= light.range) continue;
         lx /= d; ly /= d; lz /= d;
+      }
+      const cosine = normalX * lx + normalY * ly + normalZ * lz;
+      if (cosine <= 0) continue;
+      if (offset === 0) {
+        offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
+        const back = Math.min(offset, 0.5 * distance);
+        lightRay[0] = x - back * ray[3] + offset * (lifting ? away[0] : normalX);
+        lightRay[1] = y - back * ray[4] + offset * (lifting ? away[1] : normalY);
+        lightRay[2] = z - back * ray[5] + offset * (lifting ? away[2] : normalZ);
+      }
+      rayCount++;
+      lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
+      if (schedule) schedule.segment(lightRay);
+      if (shadow.blocked(lightRay, light.blocker)) continue;
+      let attenuation = 1;
+      if (light.point) {
         const stabilized = Math.max(d2, 1e-4);
         const ratio = stabilized / (light.range * light.range);
         const cutoff = Math.max(0, 1 - ratio * ratio);
         attenuation = cutoff * cutoff / stabilized;
       }
-      const cosine = normalX * lx + normalY * ly + normalZ * lz;
-      if (cosine <= 0) continue;
-      rayCount++;
-      lightRay[0] = startX; lightRay[1] = startY; lightRay[2] = startZ;
-      lightRay[3] = lx; lightRay[4] = ly; lightRay[5] = lz; lightRay[6] = d - offset;
-      if (schedule) schedule.segment(lightRay);
-      if (shadow.blocked(lightRay, light.blocker)) continue;
       // The engine's dielectric diffuse lobe as the probe sees it (brdfTerms in shaders/pbr.wgsl.ts):
       // (1 − F0)(1 − (1 − V·H)⁵) albedo / π with V = −ray direction, where V·H = √((1 + V·L) / 2).
       const m = 1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 - 0.5 * (ray[3] * lx + ray[4] * ly + ray[5] * lz))));
