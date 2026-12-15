@@ -25,7 +25,6 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
 /** Subpath → the source file it serves. */
 const ENTRIES: Readonly<Record<string, string>> = {
   '.': 'src/index.ts',
-  './simple': 'src/simple/index.ts',
   './2d': 'src/2d/index.ts',
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
@@ -74,10 +73,6 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'WorldStreamer', 'StreamOptions', 'StreamRegionDesc', 'StreamRegionView', 'StreamPolicy', 'StreamSource', 'StreamTarget', 'StreamStats',
       'HeightThresholds', 'EditStreamTarget', 'EditStreamTargetOptions', 'StreamLevelContent', 'StreamPlacement',
     ],
-  },
-  './simple': {
-    values: ['createApp'],
-    types: ['App', 'AppOptions', 'AppBox', 'AppBoxOptions', 'AppSunOptions'],
   },
   './2d': {
     values: ['createEngine2D', 'createPointerEvents2D', 'loadSpriteTools2D', 'Camera2D', 'checkBackendSupport'],
@@ -267,7 +262,7 @@ test('physics shape factories use full dimensions and replace the old exports', 
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/simple/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/pack/index.ts', 'src/materials/index.ts']) {
+  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/pack/index.ts', 'src/materials/index.ts']) {
     const source = parseSource(readFileSync(join(ROOT, file), 'utf8'));
     for (const statement of source.statements) {
       assert.ok(ts.isExportDeclaration(statement) && statement.moduleSpecifier, `${file}: only re-exports belong in this entry`);
@@ -289,7 +284,6 @@ test('the 2D and 3D package entry graphs stay independent', () => {
   const three = [...reach(join(ROOT, ENTRIES['.']))].map(rel);
   assert.ok(two.every(file => !file.startsWith('src/render/') && file !== 'src/engine.ts'));
   assert.ok(three.every(file => !file.startsWith('src/2d/')));
-  assert.ok(three.every(file => !file.startsWith('src/simple/')), 'the simple entry stays opt-in');
   const solver = [...reach(join(ROOT, ENTRIES['./physics2d']))].map(rel);
   assert.ok(solver.every(file => file.startsWith('src/physics2d/') || file.startsWith('src/core/')));
 });

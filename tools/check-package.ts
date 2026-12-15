@@ -467,20 +467,6 @@ export function startWorker(scope: DiffuseGiWorkerScope): void {
 }
 `;
 
-// Releases before the simple entry remain usable with --from-npm.
-const CONSUMER_SIMPLE_TS = `
-import { createApp, type App } from 'zorzajs/simple';
-
-export async function startApp(canvas: HTMLCanvasElement): Promise<App> {
-  const app = await createApp(canvas, { background: '#142033' });
-  const cube = app.box({ color: '#ff5533', size: 1 });
-  app.sun();
-  app.camera({ position: [3, 2, 4] });
-  app.loop(dt => cube.rotateY(dt));
-  return app;
-}
-`;
-
 // Plain Node: import the runtime dependencies of the math and physics checks.
 const NODE_CHECK = `import * as root from 'zorzajs';
 import { createEngine2D } from 'zorzajs/2d';
@@ -657,8 +643,7 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
     .map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`).join('\n');
   writeFileSync(join(consumer, 'readme.ts'), example);
   writeFileSync(join(consumer, 'all-exports.ts'), exports);
-  const simple = manifest.exports['./simple'] === undefined ? '' : CONSUMER_SIMPLE_TS;
-  writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS + simple);
+  writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
   const nodeGi = manifest.exports['./gi/worker'] === undefined ? '' : CONSUMER_NODE_GI_TS;
   writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS + nodeGi);
   const outcomes: Outcome[] = [];
@@ -787,21 +772,15 @@ const conditionsCheck = (entries: readonly string[]): string => `import { Engine
 import { EngineError as CoreError } from 'zorzajs/core';
 import { ${KNOWN_ERROR.call.split('(')[0]} } from '${KNOWN_ERROR.entry}';
 const entries = ${JSON.stringify(entries)};
-if (entries.includes('zorzajs/simple') && typeof (await import('zorzajs/simple')).createApp !== 'function') {
-  throw new Error('zorzajs/simple is missing createApp');
-}
 const resolved = Object.fromEntries(entries.map(s => [s, decodeURIComponent(new URL(import.meta.resolve(s)).pathname).split('/node_modules/zorzajs/').pop()]));
 let error = null;
 try { ${KNOWN_ERROR.call}; } catch (e) { error = { message: String(e?.message), engineError: e instanceof EngineError && e instanceof CoreError }; }
 process.stdout.write(JSON.stringify({ resolved, sameClass: EngineError === CoreError, error }));
 `;
 
-function checkConditions(consumer: string, localBuild: boolean): Outcome {
+function checkConditions(consumer: string): Outcome {
   const manifest = JSON.parse(readFileSync(join(consumer, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as { name: string; exports: Record<string, unknown> };
   const entries = Object.keys(manifest.exports).filter(p => p !== './package.json').map(p => manifest.name + p.slice(1));
-  if (localBuild && !entries.includes('zorzajs/simple')) {
-    return { name: 'conditions', ok: false, detail: 'the installed package has no zorzajs/simple entry' };
-  }
   writeFileSync(join(consumer, 'conditions-check.js'), conditionsCheck(entries));
   const details: string[] = [];
   const problems: string[] = [];
@@ -1907,7 +1886,7 @@ function main(): number {
     report(checkContents(info, join(consumer, 'node_modules', 'zorzajs')));
     report(checkCopies(join(consumer, 'node_modules', 'zorzajs')));
     report(checkNode(consumer));
-    report(checkConditions(consumer, registryVersion === undefined));
+    report(checkConditions(consumer));
     for (const o of checkCli(consumer, registryVersion === undefined, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
     for (const o of checkVite(tarball, temp, values.vite, ratchet, registryVersion === undefined)) report(o);

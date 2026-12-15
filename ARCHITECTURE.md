@@ -48,7 +48,6 @@ src/
              media and their R8 density writes (`volume-density.ts`), the irradiance grid, the atmosphere producer
              (`atmosphere.ts`), screen-space water (`water.ts`), stats; gl/ the WebGL 2 renderer
   scene-contract/   camera, views, shared scene content and edit records, geometry feature bits
-  simple/    optional box scene, camera and canvas lifecycle built on the public engine and core colour helpers
   scene/     safe-area framing, orbit and follow cameras, instance lifecycle flush, attachments,
              picking, LOD, body bindings, scene edits (RFC 22), world streaming (RFC 24)
   anim/      skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
@@ -208,7 +207,7 @@ The TypeScript CLI scripts run directly on Node 24+ (full reference: [docs/refer
 
 ## 10. Public API shape
 
-Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and [`/simple`](docs/reference/api/simple.md), `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/core`, `/gi`, `/gi/worker`, `/pack` and `/materials` as type-stripped JS and `.d.ts` declarations. Only the worker entry registers a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
+Games update engine-owned typed arrays and handles each frame. The npm package `zorzajs` exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry`, `/core`, `/gi`, `/gi/worker`, `/pack` and `/materials` as type-stripped JS and `.d.ts` declarations. Only the worker entry registers a handler on import. `/core` includes `Stepper`, a fixed-rate loop for a caller-owned simulation (rate, tempo, a per-frame step cap, an optional wall-clock budget, pause and single step) that reports steps run, dropped time and the interpolation fraction, and needs no engine.
 
 `scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Signatures: [API reference](docs/reference/api-reference.md) and the one-page [API digest](docs/reference/api-digest.md), which opens with the 0.7.2 and 0.7.1 additions. `Stepper` is in the [modules reference](docs/reference/api/modules.md#fixed-rate-stepping).
 

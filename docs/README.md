@@ -13,7 +13,6 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
 | [Standalone JavaScript](start/standalone.md) | Download a release ZIP, serve it locally and edit `main.js` |
 | [Project generator](guides/init.md) | Create a game from one of six templates |
-| [Simple 3D](reference/api/simple.md) | Start with `createApp`, boxes, a light and a camera |
 | [0.7.2 release notes](development/release-notes-0.7.2.md) | Upgrade from 0.7.1, pack GLB files in the page, read full error messages in development and opt in to water, weather, dynamic GI and per-view temporal rendering |
 | [0.7.1 release notes](development/release-notes-0.7.1.md) | Upgrade from 0.7.0, refine static meshes and opt in to material, lighting and camera features |
 | [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
