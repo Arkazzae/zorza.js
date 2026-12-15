@@ -17,11 +17,11 @@
 | `77358218` | Coupled cone corrections to the anchor reaction. All 59 focused tests passed, including the seven prior failures. Node and Chrome matched 539 replay digests across 17 scenes. |
 | `57af1c49` | The macOS Node suite recorded 3,277 passes, six skips and no failures. The six skipped tests passed separately with `--expose-gc`. All 53 installed-package checks passed. |
 | `4c3f61b9` | On macOS, the combined digest of 51 WebGPU images matched 0.7.1. All six focused GPU runs passed for 2D, worker GI and Confluence. |
-| `06d6f639` and `567b3dab` | The corrected TAA fixture passed 22 checks. The hook fixture now warms its readback context on a painted image. The 16.67 ms first-frame check still fails intermittently. |
+| `06d6f639` and `567b3dab` | The corrected TAA fixture passed 22 checks. The hook fixture now warms its readback context on a painted image. The 16.67 ms first-frame check failed intermittently in paired trials. |
 
 ## Work to verify
 
-Use the [qualification procedure](status-0.7.2.md#release-qualification) on one clean revision. Keep the fixture, camera, inputs, backend and hardware with each result. The earlier full GPU run and the macOS WebGL 2 comparison are still in progress.
+Use the [qualification procedure](status-0.7.2.md#release-qualification) on one clean revision. Keep the fixture, camera, inputs, backend and hardware with each result. At this checkpoint, the earlier full GPU run and the macOS WebGL 2 comparison were in progress.
 
 ### Rendering and geometry
 
