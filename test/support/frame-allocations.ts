@@ -19,8 +19,10 @@ export interface FrameAllocationOptions {
   /** Frames per run and per measured window (default 200 000). */
   readonly frames?: number;
   /** How much of this thread's CPU time windows may take before the loop must have settled, in milliseconds (default
-   * 60 000); four windows run in any case. */
+   * 60 000); `windows` windows run in any case. */
   readonly settleMs?: number;
+  /** Windows that run whatever the deadline unless two clean ones come first (default 4). */
+  readonly windows?: number;
   /** Full runs before the first window (default 2): 0 for a caller that warmed the loop up itself. */
   readonly warmups?: number;
 }
@@ -42,8 +44,8 @@ export interface FrameAllocations {
  * of `frames` are measured until two in a row stay under `limit` bytes a frame. Until V8's optimizing compiles of the
  * loop and what it calls are in (and a deopt may send one back once), a window can allocate what the settled code
  * does not, and when they land depends on the machine's load, so windows go on for up to `settleMs` of CPU time, and
- * four at least. A loop that allocates once settled never has two clean windows in a row and is reported unsettled
- * with its last unclean window.
+ * `windows` (four) at least. A loop that allocates once settled never has two clean windows in a row and is reported
+ * unsettled with its last unclean window.
  */
 export function measureFrameAllocations(run: (frames: number) => void, limit: number, options: FrameAllocationOptions = {}): FrameAllocations {
   const frames = options.frames ?? 200_000;
@@ -63,7 +65,8 @@ export function measureFrameAllocations(run: (frames: number) => void, limit: nu
   profiler.start(); used(); run(1); used(); profiler.stop();
   const deadline = cpuMs() + (options.settleMs ?? 60_000);
   let clean = 0, window = 0, lastPerFrame = 0, badWindow = 0, badPerFrame = 0, badCollections = 0;
-  while (clean < 2 && (window < 4 || cpuMs() < deadline)) {
+  const least = options.windows ?? 4;
+  while (clean < 2 && (window < least || cpuMs() < deadline)) {
     profiler.start();
     const before = used();
     run(frames);
