@@ -117,6 +117,38 @@ test('standalone diffuse GI integrates the illuminated floor in linear normalize
   assert.ok(producer.grid.irradiance.every(Number.isFinite));
 });
 
+test('shadow rays respect the point-light range and skipped lights in a mixed rig', () => {
+  const point = { kind: 'point', position: [0, 1, 0], intensity: 12, color: [1, 0, 0] } as const;
+  const sun = { kind: 'directional', direction: [0, -1, 0], intensity: 2, color: [0, 1, 0] } as const;
+  const disabled = { ...sun, intensity: 0 };
+  const delta = 2 ** -20;
+  const solve = (lights: DiffuseGiOptions['lights']) => {
+    // At probe 0 every floor hit is at the origin, exactly one unit from the point light.
+    const gi = createDiffuseGi({
+      ...options, bounds: { min: [0, 0, 0], max: [0.125, 0.25, 0.125] }, lights, sky: [0, 0, 0.25],
+    });
+    const { rays } = gi.update(1);
+    return { rays, irradiance: gi.grid.irradiance.subarray(0, 18) };
+  };
+  const dark = solve([]);
+  assert.equal(channel(dark.irradiance, 0, 2, 2), 0.25, 'rays leaving the floor return the sky');
+  for (const range of [1 - delta, 1]) {
+    // At the cutoff the light would produce zero even if a shadow ray were incorrectly traced.
+    assert.deepEqual(solve([{ ...point, range }]), dark);
+  }
+  const inside = { ...point, range: 1 + delta };
+  const red = solve([inside]), green = solve([sun]);
+  assert.ok(channel(red.irradiance, 0, 3, 0) > 0);
+  assert.ok(channel(green.irradiance, 0, 3, 1) > 0);
+  const combined = solve([disabled, inside, disabled, sun]);
+  assert.equal(combined.rays, red.rays + green.rays - dark.rays);
+  for (let lobe = 0; lobe < 6; lobe++) {
+    assert.equal(channel(combined.irradiance, 0, lobe, 0), channel(red.irradiance, 0, lobe, 0));
+    assert.equal(channel(combined.irradiance, 0, lobe, 1), channel(green.irradiance, 0, lobe, 1));
+    assert.equal(channel(combined.irradiance, 0, lobe, 2), channel(dark.irradiance, 0, lobe, 2));
+  }
+});
+
 test('grazing light loses the Schlick share of the dielectric diffuse that the engine applies', () => {
   // Elevation 0.2 rad with the same irradiance π: V·H falls for rays seen against the light, so the bounce drops
   // below the overhead case (0.9597-0.9599 of albedo) to about 0.945.

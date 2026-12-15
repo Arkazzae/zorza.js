@@ -101,6 +101,28 @@ test('instances map rays by translation, rotation and scale, and distances stay 
   assert.equal(query.hit[0], 3);
 });
 
+test('prepared rays keep each transformed instance origin and the exclusive distance limits', () => {
+  const scene = new TraceScene([unit], [0, 0]), query = new TraceQuery(scene);
+  scene.setRigid(0, [0, 0, 2], [0, -1, 0, 1, 0, 0, 0, 0, 1], true);
+  scene.setRigid(1, [0, 1, 4], [0, 1, 0, -1, 0, 0, 0, 0, 1], true);
+  // The same oblique ray crosses separate points of the two instances, at distances 2 and 4.
+  const ray = new Float64Array([0.625, 0.25, 6, -0.25, 0, -1, 6, 0]);
+  prepareOrigins(scene, ray, query);
+  for (const flags of [ORIGIN_FRONT, ORIGIN_FRONT | PREPARED]) {
+    ray[7] = 0;
+    assert.ok(trace(scene, ray, query, flags));
+    assert.deepEqual([...query.hitWords], [1, 0, 0, 1]);
+    assert.deepEqual([...query.hit], [2, 0.75, 0.125]);
+    ray[7] = 2;
+    assert.ok(trace(scene, ray, query, flags));
+    assert.deepEqual([...query.hitWords], [0, 0, 0, 1]);
+    assert.deepEqual([...query.hit], [4, 0.25, 0.375]);
+  }
+  ray[6] = 2;
+  ray[7] = 0;
+  assert.ok(!trace(scene, ray, query, ORIGIN_FRONT | PREPARED));
+});
+
 test('trees as deep as the builder allows at both levels stay within the stack', () => {
   // 300 walls across the x axis, each 1.2 times farther out and larger than the last: SAH splits a few walls off per
   // level until the depth bound takes over. The top tree holds 300 copies of that chain, each squashed along x into a
