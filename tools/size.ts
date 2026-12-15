@@ -19,16 +19,18 @@
 // --build-only builds the apps and stops: no browser, no table.
 //
 // Needs bench/.vendor (sh bench/fetch-vendors.sh). Linux needs the CHROME settings of docs/development/gpu-testing.md.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
+import timers from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
-import { connectToChrome } from './cdp.ts';
+import { connectToChrome, type Cdp } from './cdp.ts';
 import { countStart, sizeTable, type Bundler, type SizeRow } from './bench/size.ts';
 import { stripFile } from './build.ts';
 import { ROLLDOWN_VERSION, VITE_VERSION } from './check-package.ts';
@@ -230,6 +232,27 @@ async function buildEsbuild(out: string, ids: readonly string[]): Promise<void> 
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
 
+/** A size row owns one browser and its temporary profile. Chrome can still write after kill() returns. */
+export async function closeSizeBrowser(proc: ChildProcess, profile: string, cdp?: Pick<Cdp, 'send' | 'close'>, remove = rm): Promise<void> {
+  try {
+    if (proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null) {
+      const exited = once(proc, 'exit').then(() => true);
+      const wait = () => Promise.race([exited, timers.setTimeout(3000, false, { ref: false })]);
+      // The DevTools socket can close before the reply.
+      if (cdp) cdp.send('Browser.close').catch(() => {});
+      if (!cdp || !await wait()) {
+        proc.kill('SIGKILL');
+        if (!await wait()) throw new Error(`Chrome did not exit after SIGKILL, kept profile ${profile}`);
+      }
+    }
+  } finally {
+    cdp?.close();
+    proc.stderr?.destroy(); // Chrome's crash handler can outlive it and keep our pipe open.
+  }
+  // A helper can briefly repopulate Default while rm is walking the tree.
+  await remove(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+}
+
 async function measure(out: string, ids: readonly string[], frames: number, bundler: Bundler): Promise<SizeRow[]> {
   const server = createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
@@ -250,8 +273,10 @@ async function measure(out: string, ids: readonly string[], frames: number, bund
         const profile = await mkdtemp(join(tmpdir(), 'zorza-size-'));
         const proc = spawn(CHROME, [...(CHROME_HEADLESS ? ['--headless=new'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
           '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--window-size=1280,720', ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let browser: Cdp | undefined;
         try {
           const { cdp } = await connectToChrome(proc, profile);
+          browser = cdp;
           const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
           const sessionId = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
           const urls: string[] = [];
@@ -287,8 +312,7 @@ async function measure(out: string, ids: readonly string[], frames: number, bund
           rows.push({ engine: app.engine, backend, bundler, start, heap: heap.usedSize, frames: state.frames });
           console.log(`size: ${bundler} ${app.id} ${backend}: ${start.files.length} files, ${start.min} min, ${start.gzip} gzip, ${start.brotli} brotli, heap ${heap.usedSize}${start.external.length ? `, external ${start.external.join(' ')}` : ''}`);
         } finally {
-          proc.kill('SIGKILL');
-          await rm(profile, { recursive: true, force: true });
+          await closeSizeBrowser(proc, profile, browser);
         }
       }
     }
@@ -327,4 +351,4 @@ async function main(): Promise<void> {
   console.log(sizeTable(rows));
 }
 
-main().catch((e: unknown) => { console.error(e); process.exit(1); });
+if (import.meta.main) main().catch((e: unknown) => { console.error(e); process.exit(1); });
