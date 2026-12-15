@@ -83,7 +83,8 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Setup and testing](development/setup-and-testing.md) | Repo layout, coding rules, local checks, and CI workflows |
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
-| [0.8.0 rendering plan](development/plan-0.8.0.md) | Zorza's temporal upscaler, path tracing, lightmap baking, GPU probes, cluster streaming and proposed visibility tests |
+| [0.8.0 performance, developer tools and rendering plan](development/plan-0.8.0.md) | Delivery order for profiling, temporal upscaling, path tracing, lightmap baking, GPU probes, cluster streaming and visibility |
+| [0.8.0 performance tooling plan](development/plan-0.8.0-performance.md) | Timeline and frame inspection, Analyze Scene experiments, asset reports, CI budgets and optimisation trials |
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | What each 0.7.2 area offers, its evidence and limits, what is not met, and the release qualification still to run |
 | [0.7.2 rendering plan](development/plan-0.7.2.md) | Dynamic GI, the cluster LOD hierarchy, water, atmosphere, per-view temporal rendering, adaptive displacement, and the packer and decoders added during the cycle |
 | [0.7.1 verification record](development/status-0.7.1.md) | WebGPU and WebGL 2 results, compatibility, experiments and limits |

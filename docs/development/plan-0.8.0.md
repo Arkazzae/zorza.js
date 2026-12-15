@@ -1,4 +1,6 @@
-# Zorza.js 0.8.0 rendering plan
+# Zorza.js 0.8.0 performance, developer tools and rendering plan
+
+**Start with a slow frame.** A developer should be able to select it in a timeline, inspect the work submitted for that view, test one suspected cause on a repeatable scene and keep the result as a regression check. The [performance tooling plan](plan-0.8.0-performance.md) defines the first deliverables, the proposed API and CLI, and how to verify their cost.
 
 **Draft for review.** The 14 December roadmap calls for an independent FSR 2-class temporal upscaler and a progressive path tracer. Both target WebGPU compute. The shared tracing core also serves lightmap baking and live GI probes. Cluster LOD moves from the benchmark towards an experimental renderer module with streaming and motion vectors.
 
@@ -13,6 +15,9 @@ Keep the 0.7.2 pack reader and startup budget. Load each new subsystem on demand
 | Step | Depends on | Deliverable | Decision |
 | --- | --- | --- | --- |
 | M0 | 0.7.2 control | Reproducible camera tracks, raw frame captures and paired measurement runner | Freeze a control revision, hardware and quality settings before tuning. |
+| P0 | M0 | Timeline profiler, trace export, paired A/B runner and budget checks | Reproduce a known slow frame, attribute delayed GPU results and catch a planted regression before tuning. |
+| P1 | P0 | Frame, memory and visibility inspectors plus Analyze Scene | Reproduce and isolate a known issue. Add overlays for new passes as each lands. |
+| P2 | P1 | Shader and asset analysis, replay and regression dashboard | Link findings to source assets and show matched runs from two revisions. |
 | M1 | M0 | Shared per-view coordinates, history lifetime, depth rules and debug counters | Prove two interleaved views agree with isolated runs. |
 | R1 | M0 | WGSL traversal of the existing GI trees | Compare closest and shadow hits with the TypeScript implementation. |
 | R2 | R1 | Progressive path tracer, lightmap baker and GPU probes | Check convergence, seams, leaks and throughput independently. |
@@ -22,15 +27,25 @@ Keep the 0.7.2 pack reader and startup budget. Load each new subsystem on demand
 | U2 | U1 | Reactive surfaces, prepared views, dynamic resolution and fallback checks | Test each scale transition and view cut independently. |
 | C1 | M1 | Indexed cluster draws, motion, depth and streaming | Compare with discrete LOD at equal image error. |
 | V3 | V2 + C1 | Cone, shadow and terrain trials | Promote each part only on its own evidence. |
-| M2 | U2 + R2 + C1, plus V2 if promoted | Combined flight, compatibility and package checks | Publish supported combinations, actual costs and remaining limits. |
+| M2 | P1 + U2 + R2 + C1, plus V2 if promoted | Combined flight, compatibility and package checks | Publish supported combinations, actual costs, profiler overhead and remaining limits. |
 
-R1 can start as soon as the control is fixed. V1, U1 and C1 can start together after M1. U1 must also run with the ordinary draw list. V2 must run at native resolution without temporal processing. Neither depends on the cluster hierarchy or a new pack format.
+M1 and R1 correctness work can start alongside P0. Record P0 baselines before optimising any path. V1, U1 and C1 can start together after M1. U1 must also run with the ordinary draw list. V2 must run at native resolution without temporal processing. Neither depends on the cluster hierarchy or a new pack format.
 
 | Capability | WebGPU | WebGL 2 |
 | --- | --- | --- |
 | Temporal image | Single-sample compute reconstruction including native resolution | Existing TAA and spatial scaling |
 | Ray queries and lighting | WGSL traversal, progressive preview, baking and GPU probes | TypeScript probes in the app or its worker, display baked lightmaps |
 | Geometry | Indexed cluster draws, optional indirect visibility | Fixed-error cuts from the same DAG, ordinary instancing and CPU visibility |
+
+## P0 to P2. Performance tools
+
+Build the proposed `zorzajs/devtools` entry independently of engine startup. Start with the [existing profiler fixture](../../examples/profiler-check/README.md), CPU and GPU timings, memory accounting and [benchmark suites](../../bench/README.md). Expose the same evidence in the browser and in CI.
+
+- **P0.** Attribute work to its original frame and view. Export bounded traces, compare runs with one change at a time and enforce per-scene budgets. Establish an identical-run noise floor.
+- **P1.** Inspect draws, GPU resources and visibility decisions. Let **Analyze Scene** rank measured changes alongside their image impact. Keep estimates and untested suggestions clearly labelled.
+- **P2.** Add replay for reproducible scenes, shader and asset inspection and a revision dashboard. Ship these independently as they pass their checks.
+
+Use the [optimisation trials](plan-0.8.0-performance.md#optimisation-trials) to prioritise animation, texture residency, resource reuse, shadow scheduling, loading and batching. Require measured benefit before changing defaults.
 
 ## M0 and M1. Shared measurements and view state
 
@@ -131,6 +146,8 @@ Use original, seeded fixtures. Run the same track with visibility and reconstruc
 | [Flight](../../examples/flight-check/) and [Confluence](../../examples/confluence-check/) | Portal rails, HDR edges, water, weather, independent histories and camera cuts |
 
 ### Proposed acceptance criteria
+
+- **Developer tools.** Meet the [tooling checks](plan-0.8.0-performance.md#release-checks). Publish disabled and active overhead separately. Collect reference timings without overlays or frame captures. Verify that CI distinguishes a regression from an incomplete run.
 
 - **Upscaler comparison.** On the same adapter and input sequences, match or beat the pinned reference on image error against an accumulated native image, GPU time and texture memory. Include 1080p output at 2× and 4K at 1.5×. Convert depth and motion conventions in the benchmark adapter. Record conversion cost separately. Keep the existing fallback if the memory budget is exceeded.
 
