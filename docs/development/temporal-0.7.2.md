@@ -69,6 +69,21 @@ node test/render/flight-rail-compare.ts --baseline "$baseline" --candidate "$can
 
 The [release criteria](status-0.7.2.md) require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
 
+### Checking portal trails
+
+Run the [persistence probe](../../examples/flight-trail-check/main.ts) on each backend for both revisions when changing history acceptance or blending. It draws a moving occluder and switches a light off while the wall, cameras and histories stay in place. The portal source and the two-history output are measured separately against a neutral sequence from the same revision, at the same jitter phase.
+
+Use the same probe and shot runner for both builds. Set `target` to the built site directory and `report` to the JSON output path for the revision and backend being captured. For a revision that predates the probe, copy the candidate build's `dist/examples/flight-trail-check/` directory into the baseline site after building it.
+
+```sh
+node "$harness" --root "$target" --page examples/flight-trail-check/index.html \
+  --mode plain --frames 3 --size 1280x720 --url-params "backend=$backend" \
+  --out "${report%.json}.png" > "$report"
+node test/render/flight-trail-compare.ts --baseline "$before" --candidate "$after"
+```
+
+The comparator verifies the captured jitter, raster sizes and neutral repeat. The delayed shutter must match the ordinary shutter in the captures through frame 15 and make a larger RGB difference at frame 16. Compare the total and last-frame absolute RGB error and the largest channel difference over the eight frames after the change. The tool returns 1 for an increase and 2 for incomplete or incompatible captures. Keep the accompanying rail comparison to check static detail as well.
+
 The [perspective probe](../../examples/flight-check/isolation.ts) draws eight transparent frames into a 256 × 144 rectangle. It repeats after another camera has updated shared transforms, cutting that other camera during the sequence. Every RGBA byte matched, including partial alpha. History ages ended at 7 and 2. Releasing both lists left exactly the same tracked bytes as releasing the first.
 
 The [portal probe](../../examples/flight-check/history.ts) compares unjittered output with three temporal source scales at medium quality. The foreground stays at 100%. Over 24 frames, a red object passes behind a nearer green one, and then the destination cuts. No red or green trail appeared on the exposed blue centre line outside the five-pixel filter footprint. The cut reset the source from age 20 to 0 as the foreground reached 22. Flat pixels after the cut differed from the fresh shot by at most zero display steps on WebGPU and one on WebGL 2. A two-pixel vertical overscan keeps the portal silhouette outside the jittered projection while retaining its UV mapping.
