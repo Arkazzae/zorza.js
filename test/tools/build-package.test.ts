@@ -23,6 +23,7 @@ const repo = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as R
 
 const ENTRIES: Readonly<Record<string, string>> = {
   '.': 'src/index.ts',
+  './simple': 'src/simple/index.ts',
   './2d': 'src/2d/index.ts',
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',

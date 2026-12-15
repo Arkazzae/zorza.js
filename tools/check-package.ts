@@ -471,7 +471,21 @@ export function startWorker(scope: DiffuseGiWorkerScope): void {
 }
 `;
 
-// Plain Node: every entry at module load, then the math and a physics step.
+// Releases before the simple entry remain usable with --from-npm.
+const CONSUMER_SIMPLE_TS = `
+import { createApp, type App } from 'zorzajs/simple';
+
+export async function startApp(canvas: HTMLCanvasElement): Promise<App> {
+  const app = await createApp(canvas, { background: '#142033' });
+  const cube = app.box({ color: '#ff5533', size: 1 });
+  app.sun();
+  app.camera({ position: [3, 2, 4] });
+  app.loop(dt => cube.rotateY(dt));
+  return app;
+}
+`;
+
+// Plain Node: import the runtime dependencies of the math and physics checks.
 const NODE_CHECK = `import * as root from 'zorzajs';
 import { createEngine2D } from 'zorzajs/2d';
 import * as anim from 'zorzajs/anim';
@@ -647,7 +661,8 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
     .map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`).join('\n');
   writeFileSync(join(consumer, 'readme.ts'), example);
   writeFileSync(join(consumer, 'all-exports.ts'), exports);
-  writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
+  const simple = manifest.exports['./simple'] === undefined ? '' : CONSUMER_SIMPLE_TS;
+  writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS + simple);
   const nodeGi = manifest.exports['./gi/worker'] === undefined ? '' : CONSUMER_NODE_GI_TS;
   writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS + nodeGi);
   const outcomes: Outcome[] = [];

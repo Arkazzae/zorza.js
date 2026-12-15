@@ -43,6 +43,7 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 | Entry | Contents | Needs renderer? |
 | --- | --- | --- |
 | `zorzajs` | Renderer (`createEngine`, `Engine`, `Scene`, `Camera`, `PostSettings`, anchors, particles), WebGPU check (`checkSupport`), pack reader (`fetchPackStream`, `openPack`, `placeModel`), orbit camera, `geometry.*` primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight`, `EngineError` | Yes |
+| `zorzajs/simple` | [A small 3D scene](../reference/api/simple.md) with `createApp`, boxes, lighting, a camera and automatic resizing | Yes |
 | `zorzajs/2d` | Sprites, RGBA textures, line overlays and an orthographic camera on WebGPU or WebGL 2. [2D renderer](../reference/api/2d.md) | Yes |
 | `zorzajs/anim` | Skeletons, clips, layered graphs, `createAnimWorld`, IK, look-at, spring bones | No |
 | `zorzajs/audio` | `createAudio`, buses, spatial sound, music, dialogue, sprites, reverb | No |
