@@ -3,7 +3,7 @@
 > [!WARNING]
 > Diffuse GI is experimental in 0.7.2. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Known limits in 0.7.2](../development/release-notes-0.7.2.md#experimental-and-known-limits)
 
-Use a world-space probe grid to carry light reflected by opaque surfaces. A coloured wall can tint a nearby diffuse surface while the camera faces away from the wall. The producer traces on the CPU the light that direct lights, emissive meshes and an optional constant sky leave at each probe ray's hit, weighted like the engine's own dielectric diffuse. The `bounces` option adds up to eight further generations of light bounced off that field. The renderer samples the result on WebGPU or WebGL 2. For scenes where a change reaches only part of the grid, `createDynamicDiffuseGi` re-solves only the probes the change can affect ([Spatial updates](../reference/api/gi.md#spatial-updates)).
+Use a world-space probe grid to carry light reflected by opaque surfaces. A colored wall can tint a nearby diffuse surface while the camera faces away from the wall. The producer traces on the CPU the light that direct lights, emissive meshes and an optional constant sky leave at each probe ray's hit, weighted like the engine's own dielectric diffuse. The `bounces` option adds up to eight further generations of light bounced off that field. The renderer samples the result on WebGPU or WebGL 2. For scenes where a change reaches only part of the grid, `createDynamicDiffuseGi` re-solves only the probes the change can affect ([Spatial updates](../reference/api/gi.md#spatial-updates)).
 
 ## Make a scene and bake its first grid
 

@@ -71,7 +71,12 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [API digest](reference/api-digest.md) | Frequently used signatures and defaults |
 | [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
+| [Runtime exports](reference/runtime-exports.md) | Every importable JavaScript value by package entry |
 | [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
+| [Particles API](reference/api/particles.md) | GPU billboard kinds, emitters, bursts, bounce, and sorting |
+| [Physics 3D API](reference/api/physics.md) | `zorzajs/physics` rigid bodies, shapes, joints, queries, CCD, and character controller |
+| [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
+| [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, and `zorzajs/core` (including `Stepper`) |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials`: `matcap`, `toon`, and `rim` portable shader hooks |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
 | [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids, and lit material hooks |
@@ -79,7 +84,6 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Pack reader API](reference/api/packs.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
 | [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWaterScreen` |
 | [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
-| [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
 | [glTF support](reference/gltf-support.md) | Core glTF features and extensions the packer keeps, skips, or rejects |

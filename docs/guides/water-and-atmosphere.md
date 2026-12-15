@@ -32,8 +32,8 @@ scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
 
 ### How it behaves and its limits
 
-- **Single screen hook.** `createWaterScreen` occupies the scene's single screen hook slot and runs in scene-linear colour before temporal resolve, depth of field, and bloom.
-- **Screen-space reflections.** Reflected rays march against resolved opaque depth up to `reach` metres and fade to `sky` at screen edges or misses. For reflections of objects outside the main camera view, render a separate [view target](views-portals-and-temporal.md#portals-and-view-targets).
+- **Single screen hook.** `createWaterScreen` occupies the scene's single screen hook slot and runs in scene-linear color before temporal resolve, depth of field, and bloom.
+- **Screen-space reflections.** Reflected rays march against resolved opaque depth up to `reach` meters and fade to `sky` at screen edges or misses. For reflections of objects outside the main camera view, render a separate [view target](views-portals-and-temporal.md#portals-and-view-targets).
 - **Ordering with transparency.** Blended surfaces, particles, and volumes draw before the water hook, so the water refracts and tints them as if they lay at the bed depth behind them.
 - **No water depth write.** Depth of field blurs the water surface using the depth of the bed underneath.
 - **Single horizontal plane.** The shader assumes a camera looking down onto a horizontal water surface; it does not handle underwater cameras or curved waterfall sheets.
@@ -45,7 +45,7 @@ scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
 When `depth: true` is set, the hook runs at render size right after the forward pass and before TAA, depth of field, bloom, and tone mapping:
 
 - `grade` receives scene-linear radiance.
-- `distort` remaps the UV sampled from the scene colour copy.
+- `distort` remaps the UV sampled from the scene color copy.
 - `display` cannot be declared (display colour does not exist yet at this stage).
 
 Three WGSL helpers become available inside the hook:
@@ -106,7 +106,7 @@ weather.update(seconds, scene);
 
 ## Custom volumetric density boxes
 
-For localised smoke, mist, or light shafts, declare oriented boxes directly in `SceneOptions.volumes` and update their R8 texels at runtime:
+For localized smoke, mist, or light shafts, declare oriented boxes directly in `SceneOptions.volumes` and update their R8 texels at runtime:
 
 ```ts
 const scene = await engine.createScene(content, {

@@ -27,7 +27,7 @@ In a separate test project, replace the path below with the path to that tarball
 npm install --no-save --package-lock=false /path/to/zorzajs-0.7.2.tgz
 ```
 
-The plain JavaScript cube uses the installed package. The README gallery links to six browser examples. [Cube](../../README.md#spin-a-cube-in-javascript) · [Gallery](../../README.md#gallery)
+The plain JavaScript cube uses the installed package, and interactive browser examples live on [zorzajs.vercel.app/examples](https://zorzajs.vercel.app/examples/). [Cube](../../README.md#spin-a-cube-in-javascript) · [Examples](https://zorzajs.vercel.app/examples/)
 
 The [standalone browser modules](../start/standalone.md) can be built and checked locally. When a GitHub release is published, a workflow builds and checks the ZIP and attaches it to that release.
 
@@ -76,7 +76,7 @@ node tools/pack.ts level.glb --compress bc --compress astc --compress etc2 \
 
 The installed command is `npx zorzajs pack`. BC, ASTC LDR and ETC2/EAC variants keep their fallback image by default. `--no-image-fallback` can make the pack unusable on hardware without a suitable format. A supplied ETC2 RGB8 variant cannot stand in for an image whose alpha a material needs. `--budget-bytes` and `--budget-steps` override the default per-input limits for accounted array bytes and loop work. The library equivalents are `budget.bytes` and `budget.steps` on `PackBuildOptions`.
 
-Pack reports keep the first 1,000 distinct warnings in order and suppress repeats of those messages. Every occurrence of a message outside that list increments the omitted count, including repeats. Through `ac7e26c4`, the ASTC and EAC RG11 encoder changes preserved the bytes of the checked vectors. [Texture encoding checks](status-0.7.2.md#texture-encoding)
+Pack reports keep the first 1,000 distinct warnings in order and suppress repeats of those messages. Every occurrence of a message outside that list increments the omitted count, including repeats. The ASTC and EAC RG11 encoder changes preserve the bytes of the checked vectors. [Texture encoding checks](status-0.7.2.md#texture-encoding)
 
 ## Rendering and geometry
 
@@ -118,7 +118,7 @@ Six further limits apply to 0.7.2. Work on each is planned for 0.7.4.
 - The [esbuild application](../../bench/results/060-size.md) of the size benchmark loads more files at startup than its target of at most ten. Through frame 30, Chrome on the Apple M5 loaded 72 files for WebGPU and 68 for WebGL 2 with `d00fb4d7` and the measurement fix `f703f6fd` ([first frame](status-0.7.2.md#first-frame)). The startup and first-frame byte limits are separate and still apply.
 - With per-view temporal rendering, a residual trail can still be visible after a light goes off or an occluder is removed. With the render trees in `a26f44aa`, the four WebGPU light-off and occluder-removal cases reduced the eight-frame trail sum by 1.3% to 39.2% against `d00fb4d7`. The WebGL 2 values were unchanged ([temporal flight and trails](status-0.7.2.md#temporal-flight-and-trails)).
 - No phone test or Safari browser replay result is recorded for 0.7.2. Desktop emulation cannot establish phone support. The JavaScriptCore shell on macOS and Node each matched all 539 replay digests from 17 scenes at `d00fb4d7`.
-- A material cannot have both `clearcoat` and `glass` ([materials](../guides/materials.md#glass-specular-and-the-other-options)). The engine refuses such a material with [`ZEIH9QZ`](../reference/errors.md#zeih9qz). A packed glTF material with a coat over transmission loads without the coat, with a warning.
+- A material cannot have both `clearcoat` and `glass` ([materials](../guides/materials.md#glass-specular-clearcoat-and-vertex-colors)). The engine refuses such a material with [`ZEIH9QZ`](../reference/errors.md#zeih9qz). A packed glTF material with a coat over transmission loads without the coat, with a warning.
 - On WebGPU, the instances a game spawns of a mesh that has a glass or volume-faded static with a per-axis or negative scale can take a per-axis or negative scale without the mesh in `SceneOptions.stretch`. WebGL 2 refuses them, as the option documents. Aligning WebGPU with WebGL 2 is planned for 0.7.4.
 
 Native ASTC and ETC2 depend on GPU support. The tested AMD adapter lacked both formats.

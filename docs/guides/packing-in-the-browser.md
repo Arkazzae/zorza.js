@@ -71,7 +71,7 @@ The CLI also does what a page does with its own code: it reads and writes files 
 
 Memory added is the rise of the process's peak resident memory while it packed. The page in `examples/pack-in-browser-check` (three small GLBs, with BC variants and an impostor) packs in about 0.6 s in Chrome. Block compression is the slow part: it decodes every PNG texture to 4 bytes a texel (64 MiB for a 4096² texture) and encodes BC7 or BC5 for each level of its mip chain. For large files, or with `compress`, pack on workers (below). Each pack section holds at most 1 GiB, and an inflated PNG at most 1 GiB.
 
-A small file can ask for far more than its size: a count with no bytes behind it, nodes that place one mesh thousands of times, a PNG of one flat colour, a clip whose last key is years away. The packer charges each file for what it allocates and loops over, and refuses it with a `GlbError` past its [budget](../reference/api/pack.md#budget). By default the budget grows with the file, from 256 MiB and 8.4 million steps up to 2 GiB and 2^30 steps. A page that packs files from users should set its own, smaller one:
+A small file can ask for far more than its size: a count with no bytes behind it, nodes that place one mesh thousands of times, a PNG of one flat color, a clip whose last key is years away. The packer charges each file for what it allocates and loops over, and refuses it with a `GlbError` past its [budget](../reference/api/pack.md#budget). By default the budget grows with the file, from 256 MiB and 8.4 million steps up to 2 GiB and 2^30 steps. A page that packs files from users should set its own, smaller one:
 
 ```js
 const packed = buildPack([{ file: file.name, bytes }], { budget: { bytes: 160 * 2 ** 20, steps: 2 ** 25 } });

@@ -1,6 +1,6 @@
 # Your first game
 
-Build a small playable scene: a floor, a controllable cube, and a stack of crates you can ram into. Everything in the frame loop stays allocation-free.
+Build a small playable scene: a floor, a controllable cube, and a stack of crates you can ram into.
 
 ## 1. Engine and materials
 

@@ -41,9 +41,9 @@ Models are named from `asset.extras.name`, `extras.name`, default scene `extras.
 
 A decoded image takes 4 bytes per texel in GPU memory, plus a third more for its mips. With `--compress` the packer stores block-compressed copies of each PNG texture beside its image, every mip level included, filtered as the engine would generate it. A device that samples the family uploads these copies as they are, and they stay compressed on the GPU. Other devices load the image.
 
-- `--compress bc`: BC7 for colour and data, BC5 for normal maps, 1 byte per texel each (half of the RG8 a normal map otherwise takes).
+- `--compress bc`: BC7 for color and data, BC5 for normal maps, 1 byte per texel each (half of the RG8 a normal map otherwise takes).
 - `--compress astc`: ASTC in the footprint `--astc-block` gives, from `4x4` (1 byte per texel, the default) to `12x12` (0.89 bits); a normal map keeps its X and Y alone. An image whose sides are not whole blocks of the footprint takes 4 × 4 when they are multiples of 4, and the packer says so.
-- `--compress etc2`: ETC2 RGB8 for colour and data whose every texel is opaque (half a byte per texel), RGBA8 for the rest (1 byte), EAC RG11 for normal maps (1 byte).
+- `--compress etc2`: ETC2 RGB8 for color and data whose every texel is opaque (half a byte per texel), RGBA8 for the rest (1 byte), EAC RG11 for normal maps (1 byte).
 
 ```sh
 npx zorzajs pack level.glb --out public/level-bc.bin --compress bc --stats
@@ -55,7 +55,7 @@ BC encodes fastest; ETC2 and ASTC take several times as long. The CLI encodes on
 npx zorzajs pack hero.glb --texture-variant hero_albedo=hero_albedo.bc7.ktx2 --out public/hero.bin
 ```
 
-ASTC, ETC2 and EAC variants are given the same way, as KTX2 files: ASTC or ETC2 sRGB for colour, linear for data, EAC RG11 or linear ASTC for a normal map. An ASTC normal map is taken only when its level 0 holds the PNG image's X and Y in R and G, since its file does not say which channels hold them; the packer compares the two and says what it found when it refuses one.
+ASTC, ETC2 and EAC variants are given the same way, as KTX2 files: ASTC or ETC2 sRGB for color, linear for data, EAC RG11 or linear ASTC for a normal map. An ASTC normal map is taken only when its level 0 holds the PNG image's X and Y in R and G, since its file does not say which channels hold them; the packer compares the two and says what it found when it refuses one.
 
 ```sh
 npx zorzajs pack hero.glb --texture-variant hero_albedo=hero_albedo.astc8x8.ktx2 --texture-variant hero_orm=hero_orm.astc8x8.ktx2 \

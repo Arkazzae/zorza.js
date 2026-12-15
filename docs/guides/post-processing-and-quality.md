@@ -39,11 +39,11 @@ engine.setColorLut(
 | `taa`, `taaBlend` | `false`, `0.1` | Temporal antialiasing (WebGPU, and WebGL 2 with float colour targets; check `engine.caps.taa`). `taaBlend` sets the current frame's weight; see [Temporal antialiasing](#temporal-antialiasing) below |
 | `dynamicResolution`, `targetGpuMs` | `false`, `14` | Adaptive internal resolution targeting `targetGpuMs` |
 | `renderScale`, `sharpen` | `1`, `0.5` | Fixed internal resolution scale (when `dynamicResolution` is off) and CAS upscaling sharpness (`0–1`) |
-| `directOutput` | `false` | `true` draws straight into the canvas when nothing needs the HDR scene colour (see below); `false` always uses the HDR target and output pass |
+| `directOutput` | `false` | `true` draws straight into the canvas when nothing needs the HDR scene color (see below); `false` always uses the HDR target and output pass |
 
 The output pass samples the scene (with CAS sharpening when upscaled), composites depth of field and bloom, then applies vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, the 3D LUT, grain and dither.
 
-On WebGPU and WebGL 2, a [screen hook](../reference/api/shaders-and-hooks.md#screen-hooks) can move the input samples, grade the HDR mix and adjust the display colour after the LUT. It runs once per canvas view inside the output draw. Views rendered to textures skip this pass.
+On WebGPU and WebGL 2, a [screen hook](../reference/api/shaders-and-hooks.md#screen-hooks) can move the input samples, grade the HDR mix and adjust the display color after the LUT. It runs once per canvas view inside the output draw. Views rendered to textures skip this pass.
 
 ### Temporal antialiasing
 
@@ -57,12 +57,12 @@ With `engine.post.taa = true` (when `engine.caps.taa` is `true`), the projection
 
 Direct output is off by default. Set `engine.post.directOutput = true` to use it. It can save GPU time on simple opaque scenes, but can be significantly slower on alpha-tested foliage on tile-based GPUs, so measure it on your own content first.
 
-When a frame needs nothing from the HDR scene colour, its solids apply exposure, the tone mapper, sRGB and the dither in their own fragments and draw straight into the canvas (multisampled, resolved into the swap-chain texture). The frame then has no HDR target and no output pass. Away from edges the picture matches an HDR path with an `rgba16float` target to 1 step. Against the compact `rg11b10ufloat` target, used where the GPU can render to it, the two differ by up to 3 steps: that target rounds the radiance to 6- and 5-bit mantissas before tone mapping, so here the direct path is the more accurate one. Antialiased edges differ more, because the direct path tone-maps each sample before the resolve averages them, as engines that tone-map in the material do. `stats.direct` shows which path the last frame took.
+When a frame needs nothing from the HDR scene color, its solids apply exposure, the tone mapper, sRGB and the dither in their own fragments and draw straight into the canvas (multisampled, resolved into the swap-chain texture). The frame then has no HDR target and no output pass. Away from edges the picture matches an HDR path with an `rgba16float` target to 1 step. Against the compact `rg11b10ufloat` target, used where the GPU can render to it, the two differ by up to 3 steps: that target rounds the radiance to 6- and 5-bit mantissas before tone mapping, so here the direct path is the more accurate one. Antialiased edges differ more, because the direct path tone-maps each sample before the resolve averages them, as engines that tone-map in the material do. `stats.direct` shows which path the last frame took.
 
-The engine switches to the HDR path for any frame where one of these is on, and switches back when it is off, compiling nothing per frame. The pipelines for both paths compile when the scene loads. Each path makes its colour targets on its first frame (and on resize) and keeps them, and the two share one depth target once the HDR path's exists at the canvas's size. At 1920×1080 with 4× MSAA that is about 66 MB for a game that only draws straight in, 75 MB for one that only uses the HDR path, and 108 MB once it has used both.
+The engine switches to the HDR path for any frame where one of these is on, and switches back when it is off, compiling nothing per frame. The pipelines for both paths compile when the scene loads. Each path makes its color targets on its first frame (and on resize) and keeps them, and the two share one depth target once the HDR path's exists at the canvas's size. At 1920×1080 with 4× MSAA that is about 66 MB for a game that only draws straight in, 75 MB for one that only uses the HDR path, and 108 MB once it has used both.
 
-- Settings: `bloom`, `depthOfField`, `autoExposure`, `vignette`, `grain`, a colour LUT at `lutStrength > 0`, `dynamicResolution`, a `renderScale` below 1, the debug ramp, or `directOutput = false`. The `low` tier, which renders below full size, never draws straight in.
-- Scene: a screen hook, particles, `SceneOptions.lines`, `SceneOptions.editable`, display-space fog (`fog.space: 'srgb'`), any blended, additive, glass, impostor or display-colour material, a rung-2 material shader definition, or a light hook that declares one of the direct path's function names.
+- Settings: `bloom`, `depthOfField`, `autoExposure`, `vignette`, `grain`, a color LUT at `lutStrength > 0`, `dynamicResolution`, a `renderScale` below 1, the debug ramp, or `directOutput = false`. The `low` tier, which renders below full size, never draws straight in.
+- Scene: a screen hook, particles, `SceneOptions.lines`, `SceneOptions.editable`, display-space fog (`fog.space: 'srgb'`), any blended, additive, glass, impostor or display-color material, a rung-2 material shader definition, or a light hook that declares one of the direct path's function names.
 - Frame: camera views and view targets (`frameViews`), the glass split, or a transparent canvas (`EngineOptions.transparent`).
 
 WebGL 2 always draws through the HDR target and output pass.
