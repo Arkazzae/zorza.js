@@ -37,6 +37,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './gi': 'src/gi/index.ts',
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
+  './pack/worker': 'src/pack/worker.ts',
   './materials': 'src/materials/index.ts',
 };
 
@@ -128,9 +129,11 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {
-    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob'],
-    types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings', 'EncodeJob', 'EncodeRunner'],
+    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob', 'createPackWorkers'],
+    types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings', 'EncodeJob', 'EncodeRunner',
+      'PackWorkerPort', 'PackWorkers', 'PackWorkersBuildOptions', 'PackWorkersOptions'],
   },
+  './pack/worker': { values: ['servePack'], types: ['PackWorkerScope'] },
   './materials': {
     values: ['matcap', 'toon', 'rim'],
     types: ['MatcapOptions', 'ToonOptions', 'RimOptions'],
@@ -189,7 +192,7 @@ test('package.json: the exports map on the sources, nothing run at install, no r
   for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
     assert.equal(pkg.scripts?.[script], undefined, `scripts.${script}`);
   }
-  assert.deepEqual(pkg.sideEffects, ['./src/gi/worker.ts']);
+  assert.deepEqual(pkg.sideEffects, ['./src/gi/worker.ts', './src/pack/worker.ts']);
   assert.deepEqual([...pkg.files].sort(), ['shaders', 'src']);
 });
 
@@ -299,14 +302,17 @@ test('the GI producers and worker are independent of both renderer entries', () 
   }
 });
 
-test('the packer entry reaches neither renderer, and no other entry reaches the packer', () => {
+test('the packer entries reach neither renderer, and no other entry reaches the packer', () => {
   const packer = [...reach(join(ROOT, ENTRIES['./pack']))].map(rel);
+  const worker = [...reach(join(ROOT, ENTRIES['./pack/worker']))].map(rel);
+  assert.ok(!packer.includes(ENTRIES['./pack/worker']), 'the importing thread leaves the worker entry unloaded');
+  assert.ok(worker.every(file => packer.includes(file) || file === ENTRIES['./pack/worker']), 'the worker entry loads only what zorzajs/pack does');
   const deviceFree = ['src/gpu/texture-levels.ts', 'src/gpu/block-formats.ts'];
   assert.ok(packer.every(file => !file.startsWith('src/gpu/') || deviceFree.includes(file)), 'only the texture level arithmetic and the block-format table of src/gpu');
   assert.ok(packer.every(file => file !== 'src/engine.ts' && !file.startsWith('src/2d/') && !file.startsWith('shaders/')));
   assert.ok(packer.filter(file => file.startsWith('src/render/')).every(file => file === 'src/render/lines.ts'), 'only the line kinds, as types');
   for (const [entry, file] of Object.entries(ENTRIES)) {
-    if (entry === './pack') continue;
+    if (entry === './pack' || entry === './pack/worker') continue;
     assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/pack/')), `${entry} reaches the packer`);
   }
 });

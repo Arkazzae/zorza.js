@@ -34,6 +34,7 @@
     "./gi": "./src/gi/index.ts",
     "./gi/worker": "./src/gi/worker.ts",
     "./pack": "./src/pack/index.ts",
+    "./pack/worker": "./src/pack/worker.ts",
     "./materials": "./src/materials/index.ts",
     "./package.json": "./package.json"
   },
@@ -41,7 +42,7 @@
     "src",
     "shaders"
   ],
-  "sideEffects": ["./src/gi/worker.ts"],
+  "sideEffects": ["./src/gi/worker.ts", "./src/pack/worker.ts"],
   "engines": {
     "node": ">=24"
   },

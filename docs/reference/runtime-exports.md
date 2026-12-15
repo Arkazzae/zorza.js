@@ -105,7 +105,11 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/pack`
 
-- `GlbError`, `PackError`, `buildPack`, `encodeJob`
+- `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`
+
+## `zorzajs/pack/worker`
+
+- `servePack`
 
 ## `zorzajs/package.json`
 

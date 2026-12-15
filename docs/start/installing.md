@@ -16,7 +16,7 @@ pnpm add zorzajs
 
 The npm package ships compiled JavaScript modules and `.d.ts` declarations. You can use it from plain JavaScript without installing TypeScript. The [spinning cube](../../README.md#spin-a-cube-in-javascript) starts with two files, `index.html` and `main.js`.
 
-The package has no dependencies or install scripts. Bundlers can drop unused modules. The `sideEffects` list keeps the message handler when you import `zorzajs/gi/worker`. The production and development copies share the declarations. See [Error messages](#error-messages).
+The package has no dependencies or install scripts. Bundlers can drop unused modules. The `sideEffects` list keeps the message handler when you import `zorzajs/gi/worker` or `zorzajs/pack/worker`. The production and development copies share the declarations. See [Error messages](#error-messages).
 
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
@@ -54,7 +54,8 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 | `zorzajs/gi` | CPU diffuse-light producer for world-space irradiance grids. [Diffuse GI](../guides/global-illumination.md) | No |
 | `zorzajs/gi/worker` | [Worker entry](../reference/api/gi.md#worker-backed-producers) for an application-supplied GI worker | No |
 | `zorzajs/materials` | Experimental. Ready-made looks as shader hooks: `matcap`, `toon`, `rim`. [Material looks](../reference/api/materials.md) | No |
-| `zorzajs/pack` | Experimental. The asset packer as a library: `buildPack` turns GLB files into a `.bin` pack in a browser, a worker or Node. [Packer API](../reference/api/pack.md) | No |
+| `zorzajs/pack` | Experimental. The asset packer as a library: `buildPack` turns GLB files into a `.bin` pack in a browser, a worker or Node, and `createPackWorkers` packs on workers the application makes. [Packer API](../reference/api/pack.md) | No |
+| `zorzajs/pack/worker` | Experimental. [Worker entry](../reference/api/pack.md#packing-on-workers) for an application-supplied pack worker | No |
 | `zorzajs/core` | Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError` | No |
 
 ```ts

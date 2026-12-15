@@ -1215,7 +1215,7 @@ function checkViteConditions(project: string, vite: string, version: string): Ou
   });
 }
 
-function checkVite(tarball: string, temp: string, version: string, ratchet: StartRatchet, requireGiWorker: boolean): Outcome[] {
+function checkVite(tarball: string, temp: string, version: string, ratchet: StartRatchet, requireWorkers: boolean): Outcome[] {
   const project = join(temp, 'vite');
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'zorza-package-check-vite', version: '0.0.0', private: true, type: 'module' }));
@@ -1261,23 +1261,31 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
   const installed = JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as {
     exports: Record<string, unknown>;
   };
-  if (requireGiWorker || installed.exports['./gi/worker'] !== undefined) outcomes.push(checkGiWorker(project, vite, version));
+  for (const [label, stem, subpath] of WORKER_ENTRIES) {
+    if (requireWorkers || installed.exports[subpath] !== undefined) outcomes.push(checkWorkerEntry(project, vite, version, label, stem, subpath));
+  }
   outcomes.push(...checkViteConditions(project, vite, version));
   outcomes.push(...checkStarts(project, version, starts, ratchet));
   return outcomes;
 }
 
+/** The worker entries: the check's label, the name of its worker module, the package subpath it imports. */
+const WORKER_ENTRIES: readonly (readonly [string, string, string])[] = [
+  ['GI worker', 'gi-worker', './gi/worker'],
+  ['pack worker', 'pack-worker', './pack/worker'],
+];
+
 /** A worker whose only import has a side effect must still register a handler after Vite tree shaking. */
-function checkGiWorker(project: string, vite: string, version: string): Outcome {
-  const name = `Vite ${version}, GI worker`, root = join(project, 'gi-worker'), outDir = join(project, 'out', 'gi-worker');
+function checkWorkerEntry(project: string, vite: string, version: string, label: string, stem: string, subpath: string): Outcome {
+  const name = `Vite ${version}, ${label}`, root = join(project, stem), outDir = join(project, 'out', stem);
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, 'index.html'), page('main.js'));
-  writeFileSync(join(root, 'main.js'), "new Worker(new URL('./gi-worker.js', import.meta.url), { type: 'module' });\n");
-  writeFileSync(join(root, 'gi-worker.js'), "import 'zorzajs/gi/worker';\n");
+  writeFileSync(join(root, 'main.js'), `new Worker(new URL('./${stem}.js', import.meta.url), { type: 'module' });\n`);
+  writeFileSync(join(root, `${stem}.js`), `import 'zorzajs${subpath.slice(1)}';\n`);
   const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], project, VITE_ENV);
   if (r.status !== 0) return { name, ok: false, detail: `vite build failed:\n${r.stderr || r.stdout}` };
   const assets = join(outDir, 'assets');
-  const scripts = existsSync(assets) ? listFiles(assets).filter(f => /^gi-worker-.+\.js$/.test(basename(f))) : [];
+  const scripts = existsSync(assets) ? listFiles(assets).filter(f => basename(f).startsWith(`${stem}-`) && f.endsWith('.js')) : [];
   if (scripts.length !== 1) return { name, ok: false, detail: `expected one worker script, found ${scripts.length}` };
   let handlers = 0;
   try {
