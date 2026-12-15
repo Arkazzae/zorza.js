@@ -104,6 +104,7 @@ The packer, material presets, water, atmosphere and diffuse GI APIs are experime
 - Water sees one layer of opaque depth and writes no depth. Hidden reflectors, transparent overlaps and an underwater camera need other techniques. Depth of field uses the bed depth.
 - Budgeted atmosphere updates may lag the requested time. A completed field uploads the full R8 grid.
 - GI uses rigid proxies with constant albedo and emission per mesh. Thin walls can leak light. Worker failure or timeout sends work back to the main thread.
+- Pack workers trust the size of each batch the builder worker sends: the pool does not hold a batch to `bandTexels`. A builder that misbehaves can send a batch an honest worker cannot encode within `timeoutMs`, and the pool then drops that healthy worker. Work on it is planned for 0.7.4.
 - Reduced temporal scale keeps full-size histories and can soften thin lines. Compare with an unjittered view. Adaptive tessellation rebuilds on the CPU and shares edge decisions within a single mesh.
 - [Cluster LOD](../../bench/cluster-lod/README.md), its whole-view WebGL 2 cuts and the [GI proxy experiment](../../bench/cluster-lod/proxy/README.md) remain in the benchmark. The renderer does not enable them automatically.
 
