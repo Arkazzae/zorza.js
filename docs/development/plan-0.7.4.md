@@ -4,7 +4,7 @@
 
 **Draft for the release owner, 15 December 2026.** The reference is 0.7.2 at its release revision. Until that revision exists, the figures below come from the revisions named beside them, and each control is measured again at the release revision before work starts.
 
-This plan has three sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.8.0 plan](plan-0.8.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day, and two timing comparisons that move with them. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
+This plan has four sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.8.0 plan](plan-0.8.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day, and two timing comparisons that move with them. Sections 12 to 16 come from the 0.7.2 release work: the package size gate, the WebGPU glass limit, allocations the tests do not see, the pack workers' failure handling and a duplicated error link. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
 
 Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. No change in this plan raises a [startup](../../tools/start-ceiling.json) or [first-frame](../../tools/first-frame-ceiling.json) ceiling. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
 
@@ -13,7 +13,7 @@ Speed and quality decide every choice below. The amount of code a design needs i
 | Step | Work | Evidence needed to move on |
 | --- | --- | --- |
 | 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. Run the checks of section 11 there too, since 0.7.2 ships without them. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
-| 2. Independent work | Sections 1 to 3 and 5 to 10 in parallel. Each fix starts from its failing check. | The section's gate, on both backends where it draws. |
+| 2. Independent work | Sections 1 to 3, 5 to 10 and 12 to 16 in parallel. Each fix starts from its failing check. Section 12 lands before any change that moves start or first-frame bytes, section 13 among them. | The section's gate, on both backends where it draws. |
 | 3. Devices | Section 4, once the release owner names the phones. | A result or a documented limit per device and backend. |
 | 4. Qualify | Source, installed package, GPU manifest, 51 reference models per backend, replays and the checks of section 11 on one clean candidate. | A verification record with the revision of every result. |
 
@@ -159,6 +159,78 @@ Run each check twice: at the 0.7.2 release revision, which gives 0.7.4 its contr
 
 **Gate.** Every row has a result at the 0.7.2 release revision and on the candidate, with hardware, browser and revision. The record states plainly which speed claims 0.7.4 makes and which it does not.
 
+## 12. A size gate that a version change cannot move
+
+**Problem.** The [package check](../../tools/check-package.ts) compresses each start and first-frame file with Brotli at quality 11 and compares the sum with a ceiling that holds the last measured figure exactly. At quality 11 one changed byte moves a file's compressed size by tens of bytes either way. The production build writes the errors link, which names the package version, into the coded-error class, so the version reaches the measured files. Against the 0.7.1 manifest at `2796ba0d`, the same tree with the version set to 0.7.2 failed 24 of the 55 package checks: +50 B on both 3D starts, +1 B on both 2D starts, +58 B to +98 B on the 18 3D first-frame rows and +2 B on the two 2D first-frame rows. With chunk hashes zeroed, the version digit was the only byte that differed in the measured files. Minified sizes and import rounds did not move.
+
+The quality-11 change of each file with the version digit set to each value, against 1:
+
+| File | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3D start entry, 136,111 B | +10 | 0 | +50 | +8 | +27 | +2 | +34 | −21 | +3 | +4 |
+| Scene first-frame chunk, 152,555 B | +1 | 0 | +98 | +33 | −26 | +83 | +109 | +67 | +64 | +85 |
+| 2D start entry, 39,696 B | −5 | 0 | +1 | +2 | −5 | −5 | +7 | +11 | +3 | 0 |
+
+- No patch version but 0.7.1 passes both 3D files. Builds at 0.7.0, 0.7.3 and 0.7.9 failed 18, 22 and 18 checks, and one changed byte in the errors path at 0.7.1 put 20 size rows over their ceilings.
+- At quality 9 the same ten digits move each file by at most 1 B.
+- Thirty one-byte edits at spread positions moved the 3D start entry by −60 to +124 B at quality 11 (median +39, 22 grew) and by −2 to +8 B at quality 9 (median +1). On the 2D start entry they moved it by −2 to +26 B against 0 to +5 B.
+- Zeroing the chunk hashes works as written. Quality 11 makes any edit, not only the version, land tens of bytes from where it would otherwise, and an exact ceiling turns that into a pass or a failure by chance.
+
+The work:
+
+- Keep the minified figure exact. It moves only with content.
+- Zero the version in the errors link of the measured files, as the chunk hashes are zeroed, so a version change moves no figure.
+- Gate the Brotli figure at quality 9, where the digit sweep moved each file by at most 1 B. Keep quality 11 as served in the report, beside it and not gated.
+- Measure the ceilings once in the new unit at the 0.7.2 release revision, as the hash-zeroed unit was introduced. They only move down afterwards. The minified ceilings do not change.
+
+**Gate.** With the version set to each of 0.7.0 to 0.7.9, every start and first-frame figure equals its value at the release version. Over the ten values of 30 digits spread across the 3D start entry, the scene first-frame chunk and the 2D start entry, the gated Brotli figure of each file moves by at most 1 B. The minified figures stay exact, and all 55 checks pass at the release revision.
+
+## 13. WebGPU instance scale next to glass
+
+**Problem.** On WebGPU, the instances a game spawns of a mesh that has a glass or volume-faded static with a mirrored or per-axis scale can take a mirrored or per-axis scale without the mesh in `SceneOptions.stretch`. WebGL 2 refuses them, as the option documents. This is one of the [0.7.2 known limits](release-notes-0.7.2.md#experimental-and-known-limits). A draft that aligns WebGPU measured −8 B minified and +3 B Brotli on the WebGPU start, inside the quality-11 noise of section 12.
+
+- Refuse on WebGPU the instance scales WebGL 2 refuses, with the same error code.
+- Land it after section 12, so its start bytes are judged by the gated figure.
+
+**Gate.** Both backends refuse the same calls with the same code and accept them once the mesh is in `SceneOptions.stretch`. Node tests and one GPU page cover a mirrored and a per-axis static, each with glass and with volume fade. The refusal allocates nothing. No start or first-frame figure rises.
+
+## 14. Allocations the tests do not see
+
+**Problem.** The 0.7.2 work found frame allocations that `npm test` does not catch, and allocation checks that tolerate some:
+
+- `checkYUp` in [the 2D scene](../../src/2d/scene.ts) boxes two numbers per call through `Math.abs` when V8 does not inline it.
+- The packed-shapes flow rebuild allocates 16 B a frame.
+- [The 2D shapes test](../../test/2d/shapes.test.ts) allows 8 B a frame.
+- [The effect setters test](../../test/2d/effect-setters.test.ts) decides by a retry on sampled bytes.
+- [The stepper probe](../../test/core/stepper-alloc-probe.ts) and the GI allocation tests keep samplers of their own.
+
+The work:
+
+- Remove the two allocations. `checkYUp` compares against the limit without a call that can box, and the source of the flow rebuild's 16 B is found and removed.
+- Move every allocation check onto [the shared exact probe](../../test/allocations/exact-heap.ts), with no allowance and no retry, and remove the private samplers.
+- Run each check under `npm test` as it is and with `--max-inlined-bytecode-size=100` and with `--max-inlined-bytecode-size-cumulative=0`, the reduced-inlining flags the stepper test already uses.
+
+**Gate.** Every frame-allocation check runs under `npm test` with the three flag sets, allows no byte and retries nothing. Each check fails on the control with the allocation put back. The 2D shapes test, the effect setters test, the stepper probe and the GI tests use the shared probe.
+
+## 15. Pack workers that fail or drip
+
+**Problem.** The pool lets a failed port go but does not drain it. A worker that keeps posting holds memory outside the JS heap until the application ends it, which [the reference](../reference/api/pack.md#packing-on-workers) makes the application's duty in `onWorkerError`. On a Node `MessagePort`, 24,708 messages from a failed worker raised rss by 939 MiB, against 72 MiB when `onWorkerError` closed the port.
+
+Only work re-arms a builder's timer, and each batch message counts at least 20,960 bytes against the inputs' budgets. A builder that sends only minimum batches can therefore hold one build for 1 + (budget ÷ 20,960) silences of `timeoutMs`. At the default 120 s and the 256 MiB budget floor that is 17.8 days.
+
+- **Failed ports.** Decide between draining in the pool and the documented duty by measurement. Repeat the 24,708-message case with the pool dropping every message of a failed port, with no `onWorkerError`. Drain in the pool if that holds rss to the closed-port figure. Otherwise keep the duty, and have the development build warn when a pool is created without `onWorkerError`.
+- **Dripping builders.** Bound a build's total silence by a figure that does not grow with the budget. Measure how long an honest builder takes for an input at the 2 GiB budget cap on one desktop core, and set the bound from it with a margin.
+
+**Gate.** A failed worker that posts 24,708 messages raises rss by at most 72 MiB without application code, or the reference, the release notes and the development warning state the duty. At the default options a builder that drips minimum batches ends its build within the bound, and an honest build at the budget cap completes. Tests on a real `MessageChannel` hold both figures, and the record states the bound.
+
+## 16. One copy of the coded-error link per chunk
+
+**Problem.** The first-frame chunk of the pack workloads, 183,314 B, holds two classes with the same coded-message constructor and the same errors link: `EngineError` from `core/assert.js` and `PackError` from `asset/pack-format.js`. Each carries the link, which names the package version (section 12).
+
+- Have both classes build the coded message through one shared function, so a chunk that holds both holds the link once. Keep both classes, their names and their prototypes.
+
+**Gate.** Each start and first-frame chunk holds the errors link at most once. `EngineError` and `PackError` give the same messages as before in production and development builds. The pack first-frame figures fall, and no start or first-frame figure rises.
+
 ## Release checks
 
-Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.7.4 candidate, with the gates of sections 1 to 11 added. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
+Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.7.4 candidate, with the gates of sections 1 to 16 added. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
