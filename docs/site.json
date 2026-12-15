@@ -17,6 +17,7 @@
           "label": "Scene",
           "pages": [
             "guides/scenes-and-instances",
+            "guides/picking-and-lines",
             "guides/world-streaming-and-edits",
             "guides/views-portals-and-temporal",
             "guides/attachments-and-anchors",

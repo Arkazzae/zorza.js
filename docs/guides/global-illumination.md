@@ -127,7 +127,7 @@ Here `definition` is the GI options object used for a synchronous producer. Call
 
 Serve the worker script from the application's origin. A sandboxed iframe needs a non-opaque origin and a policy that permits the script. The producer uses transferable buffers and works without cross-origin isolation. Each worker builds its own scene and acceleration structures and keeps hits for its assigned probes. The main thread also keeps a scene and hit cache for fallback, so budget memory for both.
 
-The [worker check](../../examples/gi-worker-check/README.md) compares settled images on WebGPU and WebGL 2. See the [API reference](../reference/api/gi.md#worker-backed-producers) for scheduling and failure recovery.
+The [worker check](../../examples/gi-worker-check/README.md) compares settled images on WebGPU and WebGL 2. For a fixed-schedule producer use `createWorkerDiffuseGi`, and for Node workers or custom message channels call `serveDiffuseGi(scope)` from `zorzajs/gi/worker`. See the [API reference](../reference/api/gi.md#worker-backed-producers) for scheduling and failure recovery.
 
 ## Budget and inspect
 

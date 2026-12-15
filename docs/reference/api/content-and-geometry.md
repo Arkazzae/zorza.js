@@ -215,6 +215,8 @@ Cap UVs are `(x, 1 - y)` in outline units. Wall U follows the ring from its firs
 
 `Transform` accepts `position`, `rotation` (`[x, y, z]` or `[x, y, z, order]`), `quaternion` (`[x, y, z, w]`), and `scale` (number or `[sx, sy, sz]`, non-zero). `PartOptions` extends `Transform` with `material` (`number | number[]`), `color` (`0xRRGGBB | '#rrggbb' | '#rgb' | [r,g,b,a?]`), and `flat`. `BuildOptions` accepts `flat` (`false`), `colors` (auto-enabled if any part is colored), and `wideIndices` (`false`).
 
+For distant billboard LODs baked with `npx zorzajs pack --impostor`, `impostorQuad(name, center, radius, material = 0)` (exported from `zorzajs`) builds the unit billboard quad `MeshDesc` enclosing the sphere at `center` with `radius`.
+
 ## Normal maps (`normalMapFromHeight`)
 
 ```ts

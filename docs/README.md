@@ -27,6 +27,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | Guide | Covers |
 | --- | --- |
 | [Scenes and instances](guides/scenes-and-instances.md) | Statics vs. dynamics, spawning, handles, bulk transforms, scale and mirrors, morphs, UV animation, material swaps, teardown |
+| [3D picking, points, and lines](guides/picking-and-lines.md) | Triangle picking (`scene.pick`), multi-view picking (`viewAt`, `toOutputPixels`), and 3D point/line sets (`createLines`, `pickLines`) |
 | [Runtime scene edits and world streaming](guides/world-streaming-and-edits.md) | Staged `scene.edit()` updates, groups, mutable meshes, editable textures, `createWorldStreamer`, and `packLevel` |
 | [Camera views, portals, and temporal rendering](guides/views-portals-and-temporal.md) | Split-screen, view targets, portals, per-view `temporalScale` TAA/upscaling, and camera cuts |
 | [Attachments and anchors](guides/attachments-and-anchors.md) | Parent-child hierarchies, joint attachments, and HTML overlay labels |

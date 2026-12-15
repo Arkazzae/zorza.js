@@ -89,6 +89,12 @@ import 'zorzajs/pack/worker';
 ```
 
 ```ts
+// pack-worker.ts — runs inside each dedicated browser Worker:
+import 'zorzajs/pack/worker';
+// For Node workers or custom message channels, import { servePack } from 'zorzajs/pack/worker' and call servePack(scope).
+```
+
+```ts
 import { createPackWorkers, GlbError } from 'zorzajs/pack';
 
 const workers = Array.from({ length: Math.min(4, navigator.hardwareConcurrency) }, () =>

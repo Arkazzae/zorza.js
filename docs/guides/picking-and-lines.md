@@ -1,0 +1,110 @@
+# 3D picking, points, and lines
+
+Zorza.js provides allocation-free CPU ray picking against 3D meshes, screen-space picking for 3D points and lines, and helpers for mapping pointer coordinates across split-screen or multi-view layouts.
+
+## Triangle picking on 3D meshes
+
+Opt meshes into triangle picking with `SceneOptions.pick`, then reuse a single ray buffer and `MeshHit` record (`createMeshHit`) on pointer events.
+
+```ts
+import { createMeshHit } from 'zorzajs';
+import { rayFromCss } from 'zorzajs/input';
+
+const scene = await engine.createScene(content, {
+  pick: { meshes: ['tile', 'piece'] },
+});
+
+const ray = new Float32Array(6);
+const hit = createMeshHit();
+
+canvas.addEventListener('pointerdown', (e) => {
+  rayFromCss(ray, e.offsetX, e.offsetY, canvas.clientWidth, canvas.clientHeight, camera.invViewProj);
+  if (scene.pick(ray, hit)) {
+    // Dynamic instance: hit.handle > 0; static placement: hit.staticIndex >= 0
+    console.log({
+      handle: hit.handle,
+      staticIndex: hit.staticIndex,
+      distance: hit.t,
+      point: hit.point,
+      normal: hit.normal,
+      uv: hit.uv,
+    });
+  }
+});
+```
+
+### Practical notes
+
+- **Static-layout meshes only.** Listed meshes must use the static vertex layout with no morph targets. The scene builds a compact CPU BVH at load time (`scene.pickBytes` reports its size) and runs zero-allocation queries identically on WebGPU and WebGL 2.
+- **Live transforms.** `scene.pick` sees `setTransform`, `setVisible`, `despawn`, and per-axis/mirrored scales immediately. Both sides of every triangle are tested regardless of material culling; hidden instances are skipped.
+- **Resetting a hit.** A miss resets `hit` automatically (`t = Infinity`, `mesh = -1`). Call `resetMeshHit(hit)` if you need to clear a hit record manually.
+
+## Picking across multiple views
+
+When using split-screen or inset canvas views with `engine.prepareViews`, convert CSS pointer coordinates to output pixels with `toOutputPixels` and find which view lies under the cursor with `viewAt`:
+
+```ts
+import { toOutputPixels, viewAt } from 'zorzajs';
+
+const px = new Float64Array(2);
+
+canvas.addEventListener('pointerdown', (e) => {
+  toOutputPixels(px, e.offsetX, e.offsetY, canvas.clientWidth, canvas.clientHeight, canvas.width, canvas.height);
+  const viewIndex = viewAt(views.views, views, px[0], px[1]);
+  if (viewIndex < 0) return;
+  const activeCamera = views.views[viewIndex]!.camera;
+  // Build a ray from activeCamera and views.rects[viewIndex]
+});
+```
+
+## Drawing and picking 3D points and lines
+
+Enable `SceneOptions.lines: true` to draw world-space point clouds, independent line segments, and connected strips with pixel-accurate sizes at any render scale.
+
+```ts
+import { createPrimitiveHit } from 'zorzajs';
+
+const scene = await engine.createScene(content, { lines: true });
+
+const route = scene.createLines(
+  {
+    kind: 'strip',
+    positions: [0, 0.1, 0, 4, 0.1, 0, 4, 0.1, 3],
+    color: [1, 0.8, 0.2, 1],
+    size: 3,
+  },
+  { pickable: true, label: 'route' },
+);
+
+const waypoints = scene.createLines(
+  {
+    kind: 'points',
+    positions: [0, 0.1, 0, 4, 0.1, 0, 4, 0.1, 3],
+    color: [0.3, 0.9, 0.6, 1],
+    size: 8,
+    round: true,
+  },
+  { pickable: true, label: 'waypoints' },
+);
+
+// Update geometry, transform, or visibility at runtime:
+route.update({ kind: 'strip', positions: nextPositions, size: 3 });
+waypoints.visible = true;
+
+// Pick under a cursor (radius padding in output pixels):
+const lineHit = createPrimitiveHit();
+const view = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+canvas.addEventListener('pointerdown', (e) => {
+  const x = (e.offsetX * canvas.width) / canvas.clientWidth;
+  const y = (e.offsetY * canvas.height) / canvas.clientHeight;
+  if (scene.pickLines(camera, view, x, y, lineHit, 4)) {
+    console.log({ handle: lineHit.handle, kind: lineHit.kind, ordinal: lineHit.ordinal });
+  }
+});
+```
+
+- **Opaque vs. translucent sets.** Sets with alpha `1` draw opaque and write depth; lower alphas draw translucent without writing depth (disable `joins: false` on translucent strips to avoid double-blending at vertices).
+- **glTF lines.** If a packed `.glb` contains `POINTS`, `LINES`, `LINE_STRIP`, or `LINE_LOOP` primitives, read them with `await pack.lines(modelName)` and pass each description straight to `scene.createLines`.
+- **Resetting a hit.** Call `resetPrimitiveHit(lineHit)` to clear a `PrimitiveHit` manually.
+
+See [Mesh picking](../reference/api/engine-and-scene.md#mesh-picking) and [Points and lines](../reference/api/engine-and-scene.md#points-and-lines) for all options and limits.

@@ -11,6 +11,8 @@ Exported from `zorzajs` and `zorzajs/asset` (`src/asset/pack-reader.ts`). Pure T
 | `openPack` | `(buffer: ArrayBuffer \| Uint8Array, options?: OpenPackOptions) => Promise<Pack>` | Opens an in-memory pack (raw sections are zero-copy views). |
 | `placeModel` | `(content: PackContent, model: string, position, rotation = [0,0,0,1], scale = 1) => StaticInstanceDesc[]` | Builds static placements for all static-layout meshes of `model` (`scale`: number or `[sx, sy, sz]`). Skips skinned meshes. |
 | `packLevel` | `(pack: Pack, placements: PackPlacement[], options?: PackContentOptions) => Promise<PackLevel>` | Builds one level of a streamed region (`textures`, `materials`, `meshes`, static `statics`, `textureKeys`, `textureBytes`) from `placements` (`{ model, position, rotation?, scale? }`). Skips skinned meshes. See [Details for `packLevel` and `content()`](#details-for-packlevel-and-content). |
+| `chooseTextureVariant` | `(texture: TocTexture, use: TextureUse, compression: TextureCompression) => TocTextureVariant \| null` | Selects the first block-compressed variant matching `use` and `compression` (`bc`, `astc`, `etc2`), or `null` if none fits. |
+| `reducedToSampled` | `(reduced: ReducedClipData) => ClipData` | Dequantizes a `reduced-q16` animation clip into sampled float tracks. |
 | `PackError` | `class extends Error` | Thrown on corrupt, truncated, checksum-failing, or unsupported packs. |
 
 **Options:** `verify` (default `true`: checks section CRC-32 and vertex index bounds), `onProgress(loaded, total)`, `onSection(index, bytes)`, `init` (`RequestInit` for `fetchPackStream`).
