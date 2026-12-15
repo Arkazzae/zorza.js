@@ -4,8 +4,6 @@ Zorza.js uses glTF 2.0 metallic-roughness PBR with built-in analytic multiple-sc
 
 This guide covers the material object, alpha modes, textures, UV animation, glTF packing, and the three ways to customize shading: hooks, ready-made looks (`zorzajs/materials`), and custom definitions. For creating textures in code, see [Procedural textures](procedural-textures.md). For every field and default, see the [content reference](../reference/api/content-and-geometry.md#material-defaults).
 
-![Rows of spheres showing varying metalness and roughness values in Zorza.js](../assets/gallery/materials.png)
-
 ## The material object
 
 A material is a plain object in `SceneContent.materials`. Every field is optional. A mesh selects its material by index (`buildMesh({ material: 1, ... })`, default `0`), and a static or spawned instance can override it (`materials: [2]`). Content without `materials` receives one default material.

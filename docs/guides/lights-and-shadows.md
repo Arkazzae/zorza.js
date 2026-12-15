@@ -2,8 +2,6 @@
 
 Pass your initial lights in `SceneContent.lights`, then move them or adjust layer brightness per frame without allocating anything.
 
-![Five hundred clustered local lights illuminating rows of columns in Zorza.js](../assets/gallery/lights500.png)
-
 ## Light types
 
 | `kind` | Key fields | Falloff |

@@ -2,8 +2,6 @@
 
 Post-processing settings live on `engine.post`. Change any field whenever you like and the next frame picks it up with zero allocations. Effects you leave off don't run a pass and leave the image bit-identical to the plain output pass.
 
-![A sunlit city block with tone mapping and cascaded shadows in Zorza.js](../assets/gallery/daylight.png)
-
 ## `engine.post` settings
 
 ```ts
