@@ -10,8 +10,8 @@
         "rounds": 3
       },
       "webgl2": {
-        "minified": 328467,
-        "brotli": 108635,
+        "minified": 328465,
+        "brotli": 108633,
         "rounds": 3
       }
     },
@@ -22,8 +22,8 @@
         "rounds": 4
       },
       "webgl2": {
-        "minified": 331585,
-        "brotli": 110014,
+        "minified": 331583,
+        "brotli": 110012,
         "rounds": 4
       }
     },
@@ -34,8 +34,8 @@
         "rounds": 4
       },
       "webgl2": {
-        "minified": 336750,
-        "brotli": 111983,
+        "minified": 336748,
+        "brotli": 111981,
         "rounds": 4
       }
     },
@@ -46,8 +46,8 @@
         "rounds": 4
       },
       "webgl2": {
-        "minified": 354804,
-        "brotli": 117101,
+        "minified": 354802,
+        "brotli": 117099,
         "rounds": 3
       }
     },
@@ -58,8 +58,8 @@
         "rounds": 6
       },
       "webgl2": {
-        "minified": 461027,
-        "brotli": 150688,
+        "minified": 461025,
+        "brotli": 150686,
         "rounds": 5
       }
     },
@@ -70,8 +70,8 @@
         "rounds": 4
       },
       "webgl2": {
-        "minified": 339019,
-        "brotli": 112875,
+        "minified": 339017,
+        "brotli": 112873,
         "rounds": 4
       }
     },
@@ -83,7 +83,7 @@
       },
       "webgl2": {
         "minified": 362365,
-        "brotli": 117977,
+        "brotli": 117981,
         "rounds": 4
       }
     },
@@ -95,7 +95,7 @@
       },
       "webgl2": {
         "minified": 367385,
-        "brotli": 119874,
+        "brotli": 119878,
         "rounds": 4
       }
     },
@@ -106,8 +106,8 @@
         "rounds": 4
       },
       "webgl2": {
-        "minified": 382702,
-        "brotli": 127081,
+        "minified": 382703,
+        "brotli": 127087,
         "rounds": 4
       }
     },
