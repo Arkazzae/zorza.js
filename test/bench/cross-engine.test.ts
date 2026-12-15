@@ -41,6 +41,12 @@ function nineReps(run: string, scene: string, backend: CrossBackend, cost: (engi
 const params = (overrides: Partial<CrossParams> = {}): CrossParams => ({
   run: 'x', commit: '75dea9ac897b7306f982f4ee5e28b19e1aec0c75', scenes: ['static10k'], reps: 9, backends: ['webgpu'], extra: [], ...overrides,
 });
+function matchingImages(backend: CrossBackend) {
+  return CROSS_ROWS[backend].competitors.filter(engine => !engine.includes(':')).map(engine => ({
+    scene: 'static10k', backend, engine, matches: true, evidence: 'look-parity, frames 60/180/420',
+  }));
+}
+
 /** A small alternating noise, the same for every Zorza control row. */
 const noise = (rep: number): number => 1 + (rep % 2 ? 0.01 : -0.01);
 
@@ -128,7 +134,7 @@ test('nine clean pairs give ahead, behind and tie verdicts against a validated A
     if (engine === 'playcanvas-webgpu') return 0.1 * (rep % 2 ? 0.99 : 1.01); // within noise
     return rep < 7 ? 0.08 : 0.2; // seven pairs below Zorza beyond the margin, two above
   };
-  const result = analyse(params(), nineReps('x', 'static10k', 'webgpu', cost));
+  const result = analyse(params(), nineReps('x', 'static10k', 'webgpu', cost), { quality: matchingImages('webgpu') });
   const verdict = (metric: string, competitor: string) => result.comparisons.find(c => c.metric === metric && c.competitor === competitor)!;
   const control = result.controls.find(c => c.metric === 'engine-cpu')!;
   assert.equal(control.calibrated, 0.05);
@@ -152,11 +158,11 @@ test('nine clean pairs give ahead, behind and tie verdicts against a validated A
   assert.equal(result.launches.refused, 0);
   // The WebGL 2 rows have no GPU timer: no GPU busy comparison there.
   const glBatches = nineReps('x', 'static10k', 'webgl2', cost);
-  const gl = analyse(params({ backends: ['webgl2'] }), glBatches, { renderers: PROBED });
+  const gl = analyse(params({ backends: ['webgl2'] }), glBatches, { renderers: PROBED, quality: matchingImages('webgl2') });
   assert.equal(gl.comparisons.some(c => c.metric === 'gpu-busy'), false);
   assert.equal(gl.comparisons.find(c => c.metric === 'engine-cpu' && c.competitor === 'three-webgl')!.verdict, 'ahead');
   // A competitor's WebGL launch counts only with a hardware renderer on record.
-  const software = analyse(params({ backends: ['webgl2'] }), glBatches, { renderers: { ...PROBED, 'three-webgl': 'ANGLE (Mesa, llvmpipe (LLVM 19.1.1 256 bits))' } });
+  const software = analyse(params({ backends: ['webgl2'] }), glBatches, { quality: matchingImages('webgl2'), renderers: { ...PROBED, 'three-webgl': 'ANGLE (Mesa, llvmpipe (LLVM 19.1.1 256 bits))' } });
   assert.equal(software.comparisons.find(c => c.metric === 'engine-cpu' && c.competitor === 'three-webgl')!.verdict, 'undecided');
   assert.match(software.notes.find(n => n.engine === 'three-webgl')!.refused[0], /^software WebGL \(ANGLE \(Mesa, llvmpipe/);
   const unverified = judgeLaunches(glBatches, { renderers: {} });
@@ -209,13 +215,22 @@ test('the command line plans, reports status and writes the analysis from a run 
     assert.equal(run('missing', '--rep', '3', '--scene', 'static10k', '--backend', 'webgpu').stdout, 'parts 1 2\n');
     assert.equal(run('missing', '--rep', '3', '--scene', 'static10k', '--backend', 'webgl2').stdout.split('\n')[1].split(' ')[0], 'both');
     assert.equal(run('status').stdout.split('\n')[0], '162/162 launches kept, 0 given up, 0 missing');
+    const diagnostic = run('analyse', '--json', join(dir, 'diagnostic.json'));
+    assert.equal(diagnostic.status, 0, diagnostic.stderr);
+    const rows = JSON.parse(readFileSync(join(dir, 'diagnostic.json'), 'utf8')).comparisons;
+    assert.ok(rows.some((c: { protocol: string }) => c.protocol === 'win'));
+    assert.ok(rows.every((c: { verdict: string }) => c.verdict === 'undecided'));
+    const images = (commit: string) => writeFileSync(join(state, 'quality.json'), JSON.stringify({ commit, rows: matchingImages('webgpu') }));
+    images('wrong-commit');
+    assert.match(run('analyse').stderr, /must name the measured commit/);
+    images(params().commit);
     const analysed = run('analyse', '--json', join(dir, 'out.json'), '--markdown', join(dir, 'out.md'));
     assert.equal(analysed.status, 0, analysed.stderr);
     const json = JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8'));
     assert.equal(json.comparisons.find((c: { metric: string; competitor: string }) => c.metric === 'engine-cpu' && c.competitor === 'three-webgpu').verdict, 'ahead');
     const markdown = readFileSync(join(dir, 'out.md'), 'utf8');
     assert.match(markdown, /\| static10k \| three\.js \| 0\.1 \| 0\.3 \| 3× \| 9 \/ 0 \/ 0 of 9 \| 5\.0 % \| ahead \|/);
-    assert.match(markdown, /## Where Zorza is behind or tied\n\n- WebGPU static10k, engine cpu, capped against Babylon\.js: \*\*tie within margin\*\*/);
+    assert.match(markdown, /## Comparisons behind, tied or undecided\n\n- WebGPU static10k, engine cpu, capped against Babylon\.js: \*\*tie within margin\*\*/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -227,6 +242,25 @@ test('software, masked and absent renderer labels cannot qualify a WebGL pair', 
   }
   for (const gl of ['WebKit WebGL', 'ANGLE', '', null]) assert.equal(glRendererProblem(gl), 'WebGL renderer not on record');
   assert.equal(glRendererProblem(HARDWARE_GL), null);
+});
+
+test('a timing win needs matching images for this scene, backend and engine, including stock rows', () => {
+  for (const backend of ['webgl2', 'webgpu'] as const) {
+    const engine = CROSS_ROWS[backend].competitors[0];
+    const batches = nineReps('x', 'static10k', backend, row => row === engine ? 0.3 : 0.1);
+    const row = { scene: 'static10k', backend, engine, matches: true, evidence: 'look-parity, frames 60/180/420' };
+    const analyseRow = (quality: typeof row[]) => analyse(params({ backends: [backend] }), batches, { renderers: PROBED, quality })
+      .comparisons.find(c => c.metric === 'engine-cpu' && c.competitor === engine)!;
+    for (const quality of [[], [{ ...row, engine: 'unrelated' }], [{ ...row, scene: 'instances100k' }],
+      [{ ...row, backend: backend === 'webgpu' ? 'webgl2' as const : 'webgpu' as const }]]) {
+      const result = analyseRow(quality);
+      assert.equal(result.protocol, 'win');
+      assert.equal(result.verdict, 'undecided');
+      assert.match(result.note!, /matching image quality is unverified/);
+    }
+    assert.equal(analyseRow([row]).verdict, 'ahead');
+    assert.equal(analyseRow([row, { ...row, matches: false }]).verdict, 'undecided');
+  }
 });
 
 test('a clean paired timing stays diagnostic when image quality differs', () => {

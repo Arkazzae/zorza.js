@@ -448,7 +448,7 @@ export function analyse(params: CrossParams, batches: readonly BatchRecords[], o
           const quality = options.quality?.filter(row => row.scene === scene && row.backend === backend && row.engine === competitor) ?? [];
           const mismatch = quality.find(row => !row.matches);
           const diagnostic = mismatch ? `image quality differs (${mismatch.evidence})`
-            : !quality.some(row => row.matches) && (!CROSS_SCENES.includes(scene) || competitor === BABYLON_SNAPSHOT)
+            : judged.verdict !== 'incomplete' && !quality.some(row => row.matches && row.evidence.trim())
               ? 'matching image quality is unverified for this scene or engine variant' : null;
           const both = a.map((v, i) => (v !== null && other[i] !== null ? [v, other[i]!] : null)).filter((p): p is number[] => p !== null);
           comparisons.push({
@@ -526,7 +526,7 @@ export function renderMarkdown(result: CrossAnalysis): string {
     }
   }
   const notAhead = result.comparisons.filter(c => c.verdict !== 'ahead');
-  lines.push('', '## Where Zorza is behind or tied', '');
+  lines.push('', '## Comparisons behind, tied or undecided', '');
   if (!notAhead.length) lines.push('Nowhere: every comparison is ahead.');
   for (const c of notAhead) {
     const metric = CROSS_METRICS.find(m => m.id === c.metric)!;
