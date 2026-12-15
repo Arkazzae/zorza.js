@@ -123,3 +123,55 @@ test('WebGL 2 draws the box and rejects invalid settings before they change the 
   }
   assert.equal(fake.live.size, 0);
 });
+
+test('JavaScript helpers validate float32 storage and complete triples before changing a live scene', async t => {
+  const gpu = installFakeWebGpu();
+  t.after(() => gpu.restore());
+  for (const options of [null, [], 42, { autoResize: 'false' }]) {
+    await assert.rejects(createApp(gpu.canvas, options as never), { name: 'EngineError' });
+  }
+  assert.equal(gpu.live.size, 0);
+  const app = await createApp(gpu.canvas);
+  t.after(() => app.destroy());
+  const invalid = (fn: () => void) => assert.throws(fn, { name: 'EngineError' });
+  for (const value of [null, false, 1, [], 'blue']) {
+    invalid(() => app.box(value as never));
+    invalid(() => app.sun(value as never));
+    invalid(() => app.camera(value as never));
+    invalid(() => app.loop(value as never));
+  }
+  assert.equal(gpu.pendingFrames(), 0);
+
+  const camera = app.camera();
+  const prior = [...camera.position];
+  app.sun();
+  const lights = app.scene.internal.lights.f32;
+  const before = lights.slice();
+  for (const vector of [null, false, '123', [1, 2], [1, 2, 3, 4], [1, , 3], [1, '2', 3], [1, 2, 1e60]]) {
+    invalid(() => app.box({ position: vector as never }));
+    invalid(() => app.sun({ direction: vector as never }));
+    invalid(() => app.camera({ position: [1, 2, 3], target: vector as never }));
+  }
+  for (const size of [null, '123', Number.MIN_VALUE, 1e60, [1, 2, 3, 4], [1, 2, Number.MIN_VALUE], [1e-30, 1e30, 1]]) {
+    invalid(() => app.box({ size: size as never }));
+  }
+  invalid(() => app.sun({ direction: [1e-200, 0, 0] }));
+  for (const intensity of [1e60, Infinity, NaN, true, '2', null]) invalid(() => app.sun({ intensity: intensity as never }));
+  assert.deepEqual(lights, before);
+  assert.deepEqual([...camera.position], prior);
+  assert.equal(app.scene.instancesAlive, 0);
+
+  const cube = app.box();
+  const slot = app.scene.slotOf(cube.handle);
+  cube.rotateY(0.25);
+  for (const angle of [null, true, '2', Infinity, 1e60]) invalid(() => cube.rotateY(angle as never));
+  invalid(() => cube.setPosition(1, 2, 1e60));
+  cube.rotateY(0.25);
+  const pose = app.scene.transforms.subarray(slot * 8, slot * 8 + 8);
+  assert.deepEqual([...pose.slice(0, 4)], [0, 0, 0, 1]);
+  assert.equal(pose[5], Math.fround(Math.sin(0.25)));
+  cube.rotateY(2e38);
+  invalid(() => cube.rotateY(2e38));
+  cube.rotateY(-2e38);
+  assert.equal(pose[5], 0);
+});

@@ -57,14 +57,33 @@ function hex(color: string | number): number {
   return fail('createApp: expected a colour in #RRGGBB or 0xRRGGBB format');
 }
 
-function finite(v: Triple): boolean {
-  if (!v || v.length !== 3) return false;
-  for (let i = 0; i < 3; i++) if (typeof v[i] !== 'number' || !Number.isFinite(Math.fround(v[i]))) return false;
-  return true;
+function checkOptions(options: object, what: string): void {
+  if (!options || typeof options !== 'object' || Array.isArray(options) || ArrayBuffer.isView(options)) {
+    fail(`${what}: expected an options object`);
+  }
 }
 
-function addBox(scene: Scene, { color = 0xffffff, size = 1, position = [0, 0, 0] }: AppBoxOptions): AppBox {
-  if (typeof size === 'number' ? !(size > 0) : !(size[0] > 0 && size[1] > 0 && size[2] > 0)) {
+function finite32(value: number): boolean {
+  return typeof value === 'number' && Number.isFinite(Math.fround(value));
+}
+
+function finite(v: Triple): boolean {
+  return (Array.isArray(v) || ArrayBuffer.isView(v)) && v.length === 3 && finite32(v[0]) && finite32(v[1]) && finite32(v[2]);
+}
+
+function positiveSize(size: number | Triple): boolean {
+  if (typeof size === 'number') return finite32(size) && Math.fround(size) > 0;
+  if (!finite(size)) return false;
+  // Stretch stores the largest side and the three ratios as separate float32 values.
+  const min = Math.min(...size);
+  return Math.fround(min) > 0 && Math.fround(min / Math.max(...size)) > 0;
+}
+
+function addBox(scene: Scene, options: AppBoxOptions): AppBox {
+  checkOptions(options, 'box');
+  const { color = 0xffffff, size = 1, position = [0, 0, 0] } = options;
+  if (!finite(position)) fail('box: expected a finite position');
+  if (!positiveSize(size)) {
     fail('box: side lengths must be positive');
   }
   const handle = scene.spawn('box', { scale: size, position, tint: rgbaFromHex(hex(color)) });
@@ -72,6 +91,7 @@ function addBox(scene: Scene, { color = 0xffffff, size = 1, position = [0, 0, 0]
   return {
     handle,
     rotateY(radians) {
+      if (!finite32(radians) || !finite32(yaw + radians)) fail('rotateY: expected finite radians and yaw');
       const next = yaw + radians;
       scene.setRotation(handle, 'y', next);
       yaw = next;
@@ -87,7 +107,9 @@ export async function createApp(target: string | HTMLCanvasElement, options: App
     ? (typeof document === 'undefined' ? null : document.querySelector<HTMLCanvasElement>(target))
     : target;
   if (!canvas || typeof canvas.getContext !== 'function') return fail('createApp: expected a canvas or a selector matching a canvas');
+  checkOptions(options, 'createApp');
   const { background, autoResize = true, ...settings } = options;
+  if (typeof autoResize !== 'boolean') fail('createApp: autoResize must be a boolean');
   const clear = background === undefined ? undefined : hex(background);
   const engine = await createEngine(canvas, settings);
   const win = canvas.ownerDocument?.defaultView;
@@ -125,18 +147,25 @@ export async function createApp(target: string | HTMLCanvasElement, options: App
     return {
       engine, scene, resize, destroy,
       box: (opts = {}) => addBox(scene, opts),
-      sun({ direction = [-0.45, -1, -0.35], intensity = 3, color = 0xffffff }: AppSunOptions = {}) {
-        if (!finite(direction) || !Math.hypot(...direction)) fail('sun: expected a finite nonzero direction');
-        if (!Number.isFinite(intensity) || intensity < 0) fail('sun: intensity must be finite and nonnegative');
+      sun(options: AppSunOptions = {}) {
+        checkOptions(options, 'sun');
+        const { direction = [-0.45, -1, -0.35], intensity = 3, color = 0xffffff } = options;
+        if (!finite(direction) || !direction.some(v => Math.fround(v) !== 0)) fail('sun: expected a finite nonzero direction');
+        if (!finite32(intensity) || intensity < 0) fail('sun: intensity must be finite and nonnegative');
         scene.setLight(0, { kind: 'directional', direction, intensity, color: rgbaFromHex(hex(color)) });
       },
-      camera({ position, target } = {}) {
-        if ((position && !finite(position)) || (target && !finite(target))) fail('camera: expected finite position and target');
+      camera(options = {}) {
+        checkOptions(options, 'camera');
+        const { position, target } = options;
+        if ((position !== undefined && !finite(position)) || (target !== undefined && !finite(target))) fail('camera: expected finite position and target');
         if (position) camera.position.set(position);
         if (target) camera.target.set(target);
         return camera;
       },
-      loop(update) { engine.start(scene, camera, update); },
+      loop(update) {
+        if (update !== undefined && typeof update !== 'function') fail('loop: expected an update function');
+        engine.start(scene, camera, update);
+      },
       stop() { engine.stop(); },
     };
   } catch (error) {
