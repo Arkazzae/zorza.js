@@ -253,12 +253,6 @@ interface Mode {
   readonly colour: Uint16Array;
 }
 
-interface RankGrid {
-  readonly grid: Grid;
-  /** A mode's 11-bit index, 6-bit number of weight levels and 9-bit number of colour levels. */
-  readonly entries: Uint32Array;
-}
-
 interface Footprint {
   readonly bw: number;
   readonly bh: number;
@@ -270,8 +264,10 @@ interface Footprint {
   readonly maxColour: Uint16Array;
   /** The modes by grid (the full grid first, then larger grids first), one plane and two. */
   readonly byGrid: readonly { readonly grid: Grid; readonly single: readonly Mode[]; readonly dual: readonly Mode[] }[];
+  /** Indexed by Mode.index, shared by every ranking plan. */
+  readonly modeWeightLevels: Uint8Array;
   /** Legal grids and modes in rank order by colourIndex and plane count, built on first use. */
-  readonly rankGrids: (readonly RankGrid[] | undefined)[];
+  readonly rankPlans: (Uint16Array | undefined)[];
 }
 
 const footprints = new Map<string, Footprint>();
@@ -347,7 +343,10 @@ function footprint(bw: number, bh: number): Footprint {
   })).sort((a, b) => b.grid.count - a.grid.count || b.grid.gw - a.grid.gw);
   const maxColour = new Uint16Array(5 * 19 * 2);
   for (const m of modes) for (let i = 0; i < maxColour.length; i++) maxColour[i] = Math.max(maxColour[i], m.colour[i]);
-  f = { bw, bh, n: bw * bh, modes, partitionings: [null, null, null, null, null], byGrid, maxColour, rankGrids: [] };
+  f = {
+    bw, bh, n: bw * bh, modes, partitionings: [null, null, null, null, null], byGrid, maxColour,
+    modeWeightLevels: Uint8Array.from(modes, (mode) => mode.levels), rankPlans: [],
+  };
   footprints.set(key, f);
   return f;
 }
@@ -1504,27 +1503,39 @@ function startRanking(): void {
   safeEst = Infinity; safeGroup = -1; safeMode = -1; safeLevels = 0;
 }
 
-const RANK_MODE_BITS = 11, RANK_WEIGHT_BITS = 6, RANK_COLOUR_SHIFT = RANK_MODE_BITS + RANK_WEIGHT_BITS;
-const RANK_MODE_MASK = (1 << RANK_MODE_BITS) - 1, RANK_WEIGHT_MASK = (1 << RANK_WEIGHT_BITS) - 1;
-const colourStep = new Float64Array(257);
-for (const levels of COLOUR_LEVELS) colourStep[levels] = 256 / levels;
+const RANK_MODE_BITS = 11, RANK_MODE_MASK = (1 << RANK_MODE_BITS) - 1;
+const colourCode = new Uint8Array(257), colourStep = new Float64Array(COLOUR_LEVELS.length);
+for (let code = 0; code < COLOUR_LEVELS.length; code++) {
+  const levels = COLOUR_LEVELS[code];
+  colourCode[levels] = code;
+  colourStep[code] = 256 / levels;
+}
 
-/** The same legal modes as byGrid, in its original iteration order, with static lookups resolved once per layout. */
-function gridsForRanking(index: number, dual: boolean): readonly RankGrid[] {
+/**
+ * The same legal modes as byGrid, in its original iteration order. Each grid header holds its index and mode
+ * count in one byte each. Then each word holds an 11-bit mode index and an index into COLOUR_LEVELS.
+ * Grids are at most 12 × 12, their modes differ only in weight levels on one plane count, and mode indices are
+ * below 2048. Weight levels are shared across plans in modeWeightLevels.
+ */
+function planForRanking(index: number, dual: boolean): Uint16Array {
   const key = 2 * index + (dual ? 1 : 0);
-  const known = fp.rankGrids[key];
+  const known = fp.rankPlans[key];
   if (known) return known;
-  const grids: RankGrid[] = [];
-  for (const { grid, single, dual: two } of fp.byGrid) {
-    const entries: number[] = [];
+  const entries: number[] = [];
+  for (let grid = 0; grid < fp.byGrid.length; grid++) {
+    const { single, dual: two } = fp.byGrid[grid], header = entries.length;
+    entries.push(0);
     for (const m of dual ? two : single) {
       const cl = m.colour[index];
-      if (cl !== 0) entries.push((cl << RANK_COLOUR_SHIFT) | (m.levels << RANK_MODE_BITS) | m.index);
+      if (cl !== 0) entries.push((colourCode[cl] << RANK_MODE_BITS) | m.index);
     }
-    if (entries.length > 0) grids.push({ grid, entries: Uint32Array.from(entries) });
+    const count = entries.length - header - 1;
+    if (count === 0) entries.pop();
+    else entries[header] = (grid << 8) | count;
   }
-  fp.rankGrids[key] = grids;
-  return grids;
+  const plan = Uint16Array.from(entries);
+  fp.rankPlans[key] = plan;
+  return plan;
 }
 
 /** Offers every legal mode of groups from..to − 1 by its modelled error; returns the least. */
@@ -1534,13 +1545,15 @@ function rank(from: number, to: number): number {
     const g = groups[gi], dual = g.plane2 >= 0, cIndex = colourIndex(g.partitions, g.values, g.mixed);
     const cq = (N * g.chW) / 18, rls = g.roundLoss, residual = g.residual;
     roundingLosses(g);
-    for (const { grid, entries } of gridsForRanking(cIndex, dual)) {
+    const plan = planForRanking(cIndex, dual), modeWeightLevels = fp.modeWeightLevels;
+    for (let k = 0; k < plan.length;) {
+      const header = plan[k++], grid = fp.byGrid[header >>> 8].grid, end = k + (header & 255);
       // Each mode's estimate but the grid's loss, the least first; the loss only when a mode could still rank.
       let count = 0;
-      for (let k = 0; k < entries.length; k++) {
-        const entry = entries[k], mode = entry & RANK_MODE_MASK, cl = entry >>> RANK_COLOUR_SHIFT;
+      for (; k < end; k++) {
+        const entry = plan[k], mode = entry & RANK_MODE_MASK, code = entry >>> RANK_MODE_BITS, cl = COLOUR_LEVELS[code];
         // Weight rounding: as the ideal weights round, on a smaller grid as much of it as reaches a texel.
-        const cStep = colourStep[cl], rl = rls[(entry >>> RANK_MODE_BITS) & RANK_WEIGHT_MASK];
+        const cStep = colourStep[code], rl = rls[modeWeightLevels[mode]];
         const lb = residual + (grid.full ? rl : rl * grid.spread) + cq * cStep * cStep;
         if (cl > safeLevels || (cl === safeLevels && lb < safeEst)) { safeLevels = cl; safeEst = lb; safeGroup = gi; safeMode = mode; }
         if (topCount === FULL_CANDIDATES && lb >= topEst[topCount - 1]) continue;
