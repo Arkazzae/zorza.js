@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { height, radius, validate, variants, width, type Sample, type Variant } from '../../examples/confluence-check/sequence.ts';
+import { height, radius, reflectionColour, validate, variants, width, type Sample, type Variant } from '../../examples/confluence-check/sequence.ts';
 import { decodePng, encodePng } from '../../tools/bench/png.ts';
 
 const backends = ['webgpu', 'webgl2'] as const;
@@ -47,6 +47,13 @@ export function checkPortal(full: Uint8Array, hidden: Uint8Array, frame: number)
   const colour = full[p] - full[p + 2];
   if ((frame < 0 ? colour : -colour) <= 16) throw new Error(`Wrong portal colour at frame ${frame}`);
   return measured;
+}
+
+// Removing only the portal leaves the bed, flash and water in the same frame.
+export function checkReflection(full: Uint8Array, hidden: Uint8Array, frame: number): number {
+  const delta = reflectionColour(full, frame) - reflectionColour(hidden, frame);
+  if ((frame < 0 ? delta : -delta) <= 12) throw new Error(`Wrong portal reflection at frame ${frame}: red minus blue changed by ${delta}`);
+  return delta;
 }
 
 function readSequence(root: string, out: string, review: boolean, backend: string, variant: Variant, histories: string[]): Sample[] {
@@ -103,11 +110,12 @@ function capture(): void {
         const changed = variant === 'full' ? 0 : changedPixels(reference[i], image.rgb, overlay);
         if (changed) writeFileSync(join(dir, 'diff-' + frameName(i)), encodePng({ width, height, rgb: overlay }, 'up'));
         const centre = variant === 'portal' ? checkPortal(reference[i], image.rgb, step.frame) : undefined;
+        const reflection = variant === 'portal' ? checkReflection(reference[i], image.rgb, step.frame) : undefined;
         if (centre !== undefined) {
           centres[i] ??= centre;
           if (Math.abs(centre - centres[i]) > 1) throw new Error(`Backends disagree on portal position at ${step.frame}`);
         }
-        return { ...step, changed, centre };
+        return { ...step, changed, centre, reflection };
       });
       const changes = frames.map(f => f.changed);
       results[backend + '-' + variant] = frames;

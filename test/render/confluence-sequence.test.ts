@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { height, radius, validate, width, type Sample } from '../../examples/confluence-check/sequence.ts';
-import { changedPixels, checkPortal } from './capture-confluence.ts';
+import { changedPixels, checkPortal, checkReflection } from './capture-confluence.ts';
 
 function samples(): Sample[] {
   return Array.from({ length: 17 }, (_, i) => ({
@@ -46,6 +46,14 @@ test('motion is measured on the image and a disabled feature must alter each mat
     assert.equal(changedPixels(scene, hidden), 80);
     assert.equal(checkPortal(scene, hidden, frame), centre);
     assert.throws(() => checkPortal(scene, hidden, frame - 1), /Wrong portal motion/);
+    // The portal itself is right, but the river shows either no reflection or the previous sky.
+    assert.throws(() => checkReflection(scene, hidden, frame), /Wrong portal reflection/);
+    for (let y = 80; y < 102; y++) {
+      for (let x = centre - 20; x < centre + 20; x++) scene[3 * (y * width + x) + (frame < 0 ? 0 : 2)] = 80;
+    }
+    assert.equal(checkReflection(scene, hidden, frame), frame < 0 ? 80 : -80);
+    assert.throws(() => checkReflection(scene, scene, frame), /Wrong portal reflection/);
+    if (frame === -1) assert.throws(() => checkReflection(scene, hidden, 0), /Wrong portal reflection/);
     if (frame === 0) {
       // A missed cut leaves the amber sky at the correct screen position.
       const p = 3 * (24 * width + centre);

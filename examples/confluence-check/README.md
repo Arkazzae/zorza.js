@@ -13,7 +13,13 @@ done
 
 The first row isolates injected diffuse bounce and then water over a displaced bed. The dry control moves the bounds outside the image. The direct-light control sends zero irradiance with the same visibility moments. Both views restart their histories for each comparison. The camera projection selects the bed mesh once before scene creation and a second identical request must reuse it.
 
+At texel centres, the bed's vertex height must match the sloping plane plus the vertical component of the displacement to within 0.00001 world units. The `bed` control expects the original slope.
+
+The dry and wet frames each repeat with the same scene and a fresh history. The volume sampling pattern advances even on a cut. Neither repeat may contribute a single pixel to the eight-step difference mask used for GI and water. A separate weather pair without water or jitter must agree to within one output step before testing the individual fronts and flash.
+
 The second row shows the meeting fronts and local flash, then the frames immediately before and after the portal cut with weather reset and the indirect light moved. Only the portal camera cuts. Its 160 × 96 target receives a 120 × 72 temporal input. The main canvas retains its own history. The sky colours and their reflections make the transition visible.
+
+The direct portal lies around row 31. Its mirror across the horizontal water plane lies around row 91. In the central 40 × 22 pixels of that reflection, the mean red minus blue must fall by more than 32 steps at the cut. In a separate dry pair without jitter, switching the portal must change that same measure by at most one.
 
 The harness checks image differences above eight output steps, GI range counts, weather upload, portal colour and history ages, pipeline errors and final resource counters. The JSON includes per-frame CPU counters in `stats.frames`. Synchronous canvas readbacks, isolated history resets and synthetic colours make this a correctness check. Use a separate workload for performance or artistic comparisons.
 
@@ -40,6 +46,8 @@ Each page renders 17 consecutive steps at 1/60 s and reads each frame back immed
 | `sequence=portal` | Hide the portal surface while still rendering its view |
 
 The runner checks all 238 images, matching the clock, history, jitter and view dimensions across controls and backends. It checks the visible portal against the hidden control and rejects an effect with no visible contribution on any matched frame. The standalone page takes one query value per run, for example `?backend=webgl2&sequence=portal`.
+
+The reflection sample follows the portal horizontally. In `frames.json`, `reflection` for the hidden-portal control records the full frame's mean red minus blue less the control's in that sample. It must exceed 12 before the cut and fall below −12 from the cut onwards.
 
 Keep the output directory together. Each backend and control has a raw shot report and a six-frame contact sheet. The original PNGs are under `<backend>/<control>/00.png` through `16.png`, with the cut at `08.png`. The `diff-` images are derived highlights. `frames.json` contains the frame measurements. Recheck saved reports or run the negative unit tests without launching Chrome.
 

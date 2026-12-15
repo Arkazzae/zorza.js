@@ -7,6 +7,7 @@ import { createDynamicDiffuseGi } from '../../src/gi/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { bytes, plane } from '../flight-check/shared.ts';
 import { GpuObjects } from './gpu-objects.ts';
+import { record, reflectionColour } from './sequence.ts';
 
 const params = new URLSearchParams(location.search);
 const sequence = params.get('sequence');
@@ -64,6 +65,20 @@ async function run() {
     const reused = !await terrain.update(projection);
     check('projected riverbed is reused', reused && terrain.triangles > 2 && terrain.triangles <= 1024,
       { triangles: terrain.triangles, reused });
+    // At texel centres no interpolation is needed. The original plane falls by 1.1 along
+    // its eight-unit width, so only the vertical component of the unit normal moves y.
+    const uv = bed.uvs!, normalY = 8 / Math.hypot(8, 1.1);
+    let samples = 0, worst = 0;
+    for (let i = 0; i < uv.length / 2; i++) {
+      const u = uv[2 * i], x = 8 * u - 0.5, y = 8 * uv[2 * i + 1] - 0.5;
+      if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+      const texel = 8 * y + x;
+      const value = (texel * (texel + 71) % 256) / 255;
+      const offset = sequence === 'bed' ? 0 : (value - 0.5) * 0.25 * normalY;
+      worst = Math.max(worst, Math.abs(bed.positions[3 * i + 1] - (-0.1 - 1.1 * u + offset)));
+      samples++;
+    }
+    check('riverbed heights match the displacement map at texel centres', samples > 32 && worst < 1e-5, { samples, worst });
     const weatherOptions: AtmosphereOptions = {
       position: [0, 1, 0], halfSize: [4, 2, 3], size: { width: 24, height: 16, depth: 24 },
       medium: { scattering: [1, 1, 1], extinction: 0.38 }, cloudBase: 0.3, cloudTop: 2.5,
@@ -112,7 +127,6 @@ async function run() {
     }
     const upload = { firstProbe: 0, probeCount: 0, visibility: gi.grid.visibility, irradiance: gi.grid.irradiance, offsets: gi.grid.offsets };
     if (sequence !== null) {
-      const { record } = await import('./sequence.ts');
       if (sequence === 'water') scene.setScreenParam('shore', 20, 20, 30, 30);
       if (sequence === 'gi') scene.updateIrradianceGrid({ irradiance: new Float32Array(gi.grid.irradiance.length), visibility: gi.grid.visibility });
       harness.stats.sequence = record(sequence, step => {
@@ -131,8 +145,14 @@ async function run() {
       const base = frame('dry, direct only', true);
       scene.updateIrradianceGrid({ irradiance: gi.grid.irradiance, visibility: gi.grid.visibility });
       const lit = frame('dry with bounce', true);
+      // Volume jitter advances even on a cut. A repeat must contribute zero pixels to the
+      // same eight-step difference masks used below for the GI and water measurements.
+      const dryRepeat = diffImages(lit, frame('dry repeat', true), width, 8);
       scene.setScreenParam('shore', -4, -1, 4, 8);
       const wet = frame('river and bounce', true);
+      const wetRepeat = diffImages(wet, frame('river repeat', true), width, 8);
+      check('neither a dry nor a river repeat counts as a changed pixel', dryRepeat.pixels === 0 && wetRepeat.pixels === 0,
+        { dry: dryRepeat.maxDiff, wet: wetRepeat.maxDiff });
       const bounce = diffImages(base, lit, width, 8).pixels, water = diffImages(lit, wet, width, 8).pixels;
       check('GI and water each change the image', bounce > 300 && water > 4000, { bounce, water });
       show('Direct light', base);
@@ -170,8 +190,11 @@ async function run() {
         late += engine.stats.lateCompiles;
         return readCanvas(canvas);
       };
+      let dryAmber = 0, dryBlue = 0;
       try {
         const active = weatherFrame();
+        const noise = diffImages(active, weatherFrame(), width).maxDiff;
+        check('unchanged weather renders the same image without temporal jitter', noise <= 1, { noise });
         const withoutFronts = createAtmosphere({ ...weatherOptions, fronts: [] });
         withoutFronts.update(2, scene);
         const fronts = diffImages(active, weatherFrame(), width, 8).pixels;
@@ -182,6 +205,11 @@ async function run() {
         check('fronts change the canvas independently of growth and wind', initial === field && uploaded === field && fronts > 500,
           { initial, uploaded, fronts });
         check('flash lights the canvas with the same density field', flash > 100, { flash });
+        weather.update(0, scene);
+        dryAmber = reflectionColour(weatherFrame(), 0);
+        lookAt(other, 8, 1, 4, 8, 1, 0);
+        dryBlue = reflectionColour(weatherFrame(), 0);
+        lookAt(other, 0, 1, 4, 0, 1, 0);
       } finally { referenceViews.release(); }
       scene.setScreenParam('shore', -4, -1, 4, 8);
       weather.update(0, scene);
@@ -192,6 +220,9 @@ async function run() {
       lookAt(other, 8, 1, 4, 8, 1, 0);
       views.cut(0);
       const after = frame('blue');
+      const wetAmber = reflectionColour(before, 0), wetBlue = reflectionColour(after, 0);
+      check('the portal colour switch reaches the river but not the dry bed',
+        Math.abs(dryAmber - dryBlue) <= 1 && wetAmber - wetBlue > 32, { dryAmber, dryBlue, wetAmber, wetBlue });
       const target = views.temporal(0)!, output = views.temporal(1)!;
       const p = (30 * width + 160) * 4;
       check('portal cut resets only its history and switches the visible sky',

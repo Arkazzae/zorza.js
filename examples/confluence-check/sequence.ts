@@ -5,6 +5,22 @@ export type Variant = typeof variants[number];
 export const radius = 8;
 export const width = 320, height = 180;
 
+// The portal centre (0, 0.86, -0.94) projects to row 31. Its mirror across the flat water
+// at y = 0 projects to row 91. Stay inside the reflection, far below the direct image.
+export function reflectionColour(rgb: Uint8Array | Uint8ClampedArray, frame: number): number {
+  const stride = rgb.length / (width * height);
+  if (stride !== 3 && stride !== 4) throw new Error('Wrong reflection image size');
+  const centre = width / 2 - 2 * frame;
+  let sum = 0;
+  for (let y = 80; y < 102; y++) {
+    for (let x = centre - 20; x < centre + 20; x++) {
+      const p = (y * width + x) * stride;
+      sum += rgb[p] - rgb[p + 2];
+    }
+  }
+  return sum / (40 * 22);
+}
+
 export function pose(frame: number) {
   return { frame, seconds: (120 + frame) / 60, cameraX: frame / 20, portalX: frame < 0 ? 0 : 8 };
 }
