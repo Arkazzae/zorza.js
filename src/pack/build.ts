@@ -395,15 +395,18 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const codecs = resolveCodecs(options.codecs);
   checkBudgetOption(options.budget);
   const warnings: string[] = [];
-  // Each warning once, found in a set; past MAX_WARNINGS distinct ones only their number is kept.
   const separator = ' in some primitives and ';
+  // Remember only displayed warnings. An omitted message counts on each occurrence.
   const warned = new Set<string>();
   let unlisted = 0;
   const warn = (m: string): void => {
     if (warned.has(m)) return;
+    if (warned.size === MAX_WARNINGS) {
+      unlisted++;
+      return;
+    }
     warned.add(m);
-    if (warnings.length < MAX_WARNINGS) warnings.push(m);
-    else unlisted++;
+    warnings.push(m);
   };
   const images = new ImageTable(codecs);
   // Sections get provisional indices here and are reordered before writing.

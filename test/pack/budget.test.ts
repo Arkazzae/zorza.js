@@ -171,3 +171,16 @@ test('a pack lists at most 1,000 distinct warnings, and says how many more there
   assert.equal(new Set(r.warnings).size, 1001);
   assert.equal(r.warnings[1000], '500 more warnings are not listed; the first 1000 are');
 });
+
+test('the first 1,000 different warnings stay ordered and repeats of omitted warnings count as occurrences', () => {
+  const g = new GltfBuilder();
+  const pos = g.accessor([0, 0, 0, 1, 0, 0, 0, 1, 0], 'VEC3');
+  g.scene([g.node({ mesh: g.mesh({ primitives: [{ attributes: { POSITION: pos } }] }) })]);
+  const first = Array.from({ length: 998 }, (_, i) => `TEST_${i}`);
+  // Check exact string equality even for similar names, before and after the list fills.
+  first.push('TEST_Aa', 'TEST_BB');
+  g.json.extensionsUsed = [first[0], ...first, first.at(-1), 'TEST_omitted', first[0], 'TEST_omitted', 'TEST_later'];
+  const { warnings } = buildPack([{ file: 'w.glb', bytes: g.glb() }], { codecs: nodeCodecs });
+  assert.deepEqual(warnings, [...first.map((name) => `w.glb: ignores extension ${name}`),
+    '3 more warnings are not listed; the first 1000 are']);
+});

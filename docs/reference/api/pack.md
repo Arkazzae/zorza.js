@@ -138,7 +138,9 @@ These numbers come from the 42 glTF sample models of the quality suite, packed w
 x.glb: placing the scene's meshes needs 301990400 bytes, bringing the file's total to 301990400, over its budget of 268435456 bytes (BuildOptions.budget.bytes)
 ```
 
-Some counts have limits of their own, whatever the budget: the vertices that instances or nodes sharing a mesh bake (2^26 in all), the morph targets of a mesh (65,535, what a clip's weights channel can count) and the distinct warnings a pack lists (1,000, then one that says how many more there were).
+Some counts have limits of their own, whatever the budget: the vertices that instances or nodes sharing a mesh bake (2^26 in all), the morph targets of a mesh (65,535, what a clip's weights channel can count) and the distinct warnings a pack lists (1,000).
+
+The pack lists the first 1,000 different warnings in order and ignores every repeat of a listed warning. Once the list is full, the packer keeps no additional warning texts. The final summary counts occurrences of omitted warnings, so each repeat of an omitted warning adds one to that count.
 
 ## Errors
 
