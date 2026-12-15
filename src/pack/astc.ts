@@ -352,6 +352,8 @@ interface Partitionings {
   readonly labels: Uint8Array;
   /** Per partitioning and partition, its texels as a bit set of MASK_WORDS words. */
   readonly masks: Uint32Array;
+  /** Number of texels in each partition, in the same order as the masks. */
+  readonly sizes: Uint8Array;
 }
 
 const MASK_WORDS = 5;
@@ -373,11 +375,15 @@ function partitionings(f: Footprint, count: number): Partitionings {
     seeds.push(seed);
     all.push(...lab);
   }
-  const masks = new Uint32Array(seeds.length * count * MASK_WORDS);
+  const masks = new Uint32Array(seeds.length * count * MASK_WORDS), sizes = new Uint8Array(seeds.length * count);
   for (let k = 0; k < seeds.length; k++) {
-    for (let t = 0; t < f.n; t++) masks[(k * count + all[k * f.n + t]) * MASK_WORDS + (t >> 5)] |= 1 << (t & 31);
+    for (let t = 0; t < f.n; t++) {
+      const partition = k * count + all[k * f.n + t];
+      masks[partition * MASK_WORDS + (t >> 5)] |= 1 << (t & 31);
+      sizes[partition]++;
+    }
   }
-  p = { count, seeds: Uint16Array.from(seeds), labels: Uint8Array.from(all), masks };
+  p = { count, seeds: Uint16Array.from(seeds), labels: Uint8Array.from(all), masks, sizes };
   f.partitionings[count] = p;
   return p;
 }
@@ -666,12 +672,11 @@ function channelVaries(c: number): boolean {
 const PARTITION_MATCHES = 8, PARTITION_KEEP = [0, 0, 2, 2, 1], MATCHES = [0, 0, 8, 8, 4];
 /** Modelled error per texel below which more partitions are not tried (8-bit units squared, weighted). */
 const PARTITION_ENOUGH = 0.25;
-const kc = new Float64Array(MAX * 4), km = new Uint8Array(MAX), kmMasks = new Uint32Array(4 * MASK_WORDS), centre = new Float64Array(16);
+const kc = new Float64Array(MAX * 4), km = new Uint8Array(MAX), kmMasks = new Uint32Array(4 * MASK_WORDS), kmSizes = new Uint8Array(4);
+const centre = new Float64Array(16);
 const matchMiss = new Int32Array(PARTITION_MATCHES), matchIndex = new Int32Array(PARTITION_MATCHES);
 const keepRes = new Float64Array(4), keepIndex = new Int32Array(4), overlap = new Int32Array(16);
 let kept = 0;
-
-const ORDERS3 = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
 
 function popcount(v: number): number {
   v -= (v >>> 1) & 0x55555555;
@@ -716,6 +721,31 @@ function channelsVary(chans: readonly number[]): boolean {
   return false;
 }
 
+/** Count the intersections of the pattern's partitions and the current k-means clusters. */
+function countOverlaps(table: Partitionings, pattern: number, words: number): void {
+  const count = table.count, last = count - 1, base = pattern * count, masks = table.masks;
+  // Each texel appears in one row and one column. The last row and column are determined by their totals,
+  // so only (count − 1)² bitset intersections are needed.
+  for (let i = 0; i < last; i++) {
+    const row = i * 4, bit = (base + i) * MASK_WORDS;
+    let rest = table.sizes[base + i];
+    for (let j = 0; j < last; j++) {
+      const cluster = j * MASK_WORDS;
+      let hits = 0;
+      for (let w = 0; w < words; w++) hits += popcount(masks[bit + w] & kmMasks[cluster + w]);
+      overlap[row + j] = hits;
+      rest -= hits;
+    }
+    overlap[row + last] = rest;
+  }
+  const row = last * 4;
+  for (let j = 0; j < count; j++) {
+    let rest = kmSizes[j];
+    for (let i = 0; i < last; i++) rest -= overlap[i * 4 + j];
+    overlap[row + j] = rest;
+  }
+}
+
 /** k-means in `chans`, the patterns nearest it, their residuals: the best `keep` in keepIndex / keepRes. */
 function matchAndFit(table: Partitionings, f: Format, chans: readonly number[], keep: number): void {
   const count = table.count, words = (N + 31) >> 5, limit = MATCHES[count];
@@ -730,25 +760,16 @@ function matchAndFit(table: Partitionings, f: Format, chans: readonly number[], 
       for (let w = 0; w < words; w++) miss += popcount(table.masks[base + MASK_WORDS + w] ^ kmMasks[MASK_WORDS + w]);
       if (N - miss < miss) miss = N - miss;
     } else {
-      if (N <= 36) {
-        // A small block: count each texel's (partition, cluster) pair.
-        overlap.fill(0);
-        const lab = table.labels, at = k * N;
-        for (let t = 0; t < N; t++) overlap[lab[at + t] * 4 + km[t]]++;
-      } else {
-        for (let i = 0; i < count; i++) {
-          for (let j = 0; j < count; j++) {
-            let o = 0;
-            for (let w = 0; w < words; w++) o += popcount(table.masks[base + i * MASK_WORDS + w] & kmMasks[j * MASK_WORDS + w]);
-            overlap[i * 4 + j] = o;
-          }
-        }
-      }
+      countOverlaps(table, k, words);
       // The numbering that puts most texels in their cluster: all six for three partitions; for four, the largest
       // overlaps first, each partition and cluster used once.
       let hit = 0;
       if (count === 3) {
-        for (const [a0, a1, a2] of ORDERS3) hit = Math.max(hit, overlap[a0] + overlap[4 + a1] + overlap[8 + a2]);
+        hit = Math.max(
+          overlap[0] + overlap[5] + overlap[10], overlap[0] + overlap[6] + overlap[9],
+          overlap[1] + overlap[4] + overlap[10], overlap[1] + overlap[6] + overlap[8],
+          overlap[2] + overlap[4] + overlap[9], overlap[2] + overlap[5] + overlap[8],
+        );
       } else {
         let rows = 0, cols = 0;
         for (let step = 0; step < count; step++) {
@@ -874,7 +895,12 @@ function kMeans(chans: readonly number[], count: number): void {
     for (let k = 0; k < count; k++) for (let d = 0; d < dims; d++) centre[k * 4 + d] = sizes[k] > 0 ? centre[k * 4 + d] / sizes[k] : 0;
   }
   kmMasks.fill(0);
-  for (let t = 0; t < N; t++) kmMasks[km[t] * MASK_WORDS + (t >> 5)] |= 1 << (t & 31);
+  kmSizes.fill(0);
+  for (let t = 0; t < N; t++) {
+    const cluster = km[t];
+    kmMasks[cluster * MASK_WORDS + (t >> 5)] |= 1 << (t & 31);
+    kmSizes[cluster]++;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1332,25 +1358,34 @@ function clamp255(v: number): number {
 // Ranking by the model, then encoding in full
 
 
-/** What the ideal weights w (importance lam) lose when each row (or column) is carried on an axis of ax.g weights. */
-function axisLoss(w: Float64Array, lam: Float64Array, ax: Axis, rows: boolean): number {
+/** What the ideal weights w (importance lam) lose along the rows or columns of this grid. */
+function axisLoss(w: Float64Array, lam: Float64Array, ax: Axis, rows: boolean, uniform: boolean): number {
   const lines = rows ? fp.bh : fp.bw, step = rows ? 1 : fp.bw;
   let loss = 0;
-  for (let l = 0; l < lines; l++) loss += fitAxisLine(w, lam, rows ? l * fp.bw : l, step, ax);
+  for (let l = 0; l < lines; l++) {
+    const base = rows ? l * fp.bw : l;
+    if (uniform && l > 0) solveFactoredAxisLine(w, base, step, ax);
+    else solveAxisLine(w, lam, base, step, ax, false, uniform);
+    loss += fittedLineLoss(w, lam, base, step, ax);
+  }
   return loss;
 }
 
 /** Tridiagonal normal equations of one line, and its solution. */
 const tdDiag = new Float64Array(13), tdOff = new Float64Array(13), tdRhs = new Float64Array(13), lineG = new Float64Array(13);
+const lineImportance = new Float64Array(13);
+/** Coefficients and elimination multipliers reusable across lines of the same axis and uniform importance. */
+const nearCoef = new Float64Array(13), farCoef = new Float64Array(13), lower = new Float64Array(13);
 
 /**
  * Weighted least squares of a line of ax.b texel weights (w[base + s · step], importance lam the same way) carried on
  * ax.g grid weights: along one axis each texel blends the two grid weights either side of it, so the normal equations
- * are tridiagonal. The grid weights, clamped to 0..1, into lineG, what each gathered (Σ lam · share²) into tdDiag;
- * returns the loss with the clamped weights. A texel whose partition barely varies counts at least 2% of the line's
- * most important one: it hardly pulls the grid, but the grid may not run wild there either.
+ * are tridiagonal. Puts the clamped solution into lineG and, when needed for a second axis, the unregularised
+ * diagonal (Σ lam · share²) into lineImportance. Floor each texel's importance at 2% of the largest on its line.
  */
-function fitAxisLine(w: Float64Array, lam: Float64Array, base: number, step: number, ax: Axis): number {
+function solveAxisLine(
+  w: Float64Array, lam: Float64Array, base: number, step: number, ax: Axis, keepImportance: boolean, keepFactor = false,
+): void {
   const { b, g, j, frac } = ax;
   let top = 0;
   for (let s = 0; s < b; s++) top = Math.max(top, lam[base + s * step]);
@@ -1358,28 +1393,50 @@ function fitAxisLine(w: Float64Array, lam: Float64Array, base: number, step: num
   for (let k = 0; k < g; k++) { tdDiag[k] = 0; tdOff[k] = 0; tdRhs[k] = 0; }
   for (let s = 0; s < b; s++) {
     const l = Math.max(floor, lam[base + s * step]), x = w[base + s * step], c = frac[s], a = 1 - c, k = j[s];
-    tdDiag[k] += l * a * a; tdRhs[k] += l * a * x;
-    if (c > 0) { tdDiag[k + 1] += l * c * c; tdOff[k] += l * a * c; tdRhs[k + 1] += l * c * x; }
+    const near = l * a, far = l * c;
+    tdDiag[k] += near * a; tdRhs[k] += near * x;
+    if (c > 0) { tdDiag[k + 1] += far * c; tdOff[k] += near * c; tdRhs[k + 1] += far * x; }
+    if (keepFactor) { nearCoef[s] = near; farCoef[s] = far; }
   }
   // A small ridge keeps a grid weight no texel pulls at 0 (Thomas algorithm, the matrix symmetric).
   const ridge = 1e-9 * top + 1e-12;
+  if (keepImportance) for (let k = 0; k < g; k++) lineImportance[k] = tdDiag[k];
   for (let k = 0; k < g; k++) tdDiag[k] += ridge;
   for (let k = 1; k < g; k++) {
     const m = tdOff[k - 1] / tdDiag[k - 1];
+    if (keepFactor) lower[k] = m;
     tdDiag[k] -= m * tdOff[k - 1];
     tdRhs[k] -= m * tdRhs[k - 1];
   }
+  finishAxisLine(g);
+}
+
+/** Same normal equations as the preceding line. Recompute just the right-hand side from its new texel weights. */
+function solveFactoredAxisLine(w: Float64Array, base: number, step: number, ax: Axis): void {
+  const { b, g, j, frac } = ax;
+  for (let k = 0; k < g; k++) tdRhs[k] = 0;
+  for (let s = 0; s < b; s++) {
+    const x = w[base + s * step], k = j[s];
+    tdRhs[k] += nearCoef[s] * x;
+    if (frac[s] > 0) tdRhs[k + 1] += farCoef[s] * x;
+  }
+  for (let k = 1; k < g; k++) tdRhs[k] -= lower[k] * tdRhs[k - 1];
+  finishAxisLine(g);
+}
+
+function finishAxisLine(g: number): void {
   lineG[g - 1] = tdRhs[g - 1] / tdDiag[g - 1];
   for (let k = g - 2; k >= 0; k--) lineG[k] = (tdRhs[k] - tdOff[k] * lineG[k + 1]) / tdDiag[k];
-  for (let k = 0; k < g; k++) { const v = lineG[k]; lineG[k] = v < 0 ? 0 : v > 1 ? 1 : v; tdDiag[k] = 0; }
+  for (let k = 0; k < g; k++) lineG[k] = clamp01(lineG[k]);
+}
+
+function fittedLineLoss(w: Float64Array, lam: Float64Array, base: number, step: number, ax: Axis): number {
+  const { b, j, frac } = ax;
   let loss = 0;
   for (let s = 0; s < b; s++) {
-    const l = Math.max(floor, lam[base + s * step]), c = frac[s], k = j[s];
+    const c = frac[s], k = j[s];
     const fit = (1 - c) * lineG[k] + (c > 0 ? c * lineG[k + 1] : 0), r = w[base + s * step] - fit;
     loss += lam[base + s * step] * r * r;
-    // What each grid weight gathered, for a second pass across.
-    tdDiag[k] += l * (1 - c) * (1 - c);
-    if (c > 0) tdDiag[k + 1] += l * c * c;
   }
   return loss;
 }
@@ -1388,17 +1445,19 @@ function fitAxisLine(w: Float64Array, lam: Float64Array, base: number, step: num
 function gridLoss(g: Group, gr: Grid): number {
   if (gr.full) return 0;
   let lx = 0, ly = 0;
+  // Each plane uses a single line length for the texels of a one-partition group.
+  const uniform = g.partitions === 1;
   if (gr.gw < fp.bw) {
     lx = g.lossX[gr.gw];
     if (Number.isNaN(lx)) {
-      lx = axisLoss(g.w1, g.lam1, gr.ax, true) + (g.plane2 >= 0 ? axisLoss(g.w2, g.lam2, gr.ax, true) : 0);
+      lx = axisLoss(g.w1, g.lam1, gr.ax, true, uniform) + (g.plane2 >= 0 ? axisLoss(g.w2, g.lam2, gr.ax, true, uniform) : 0);
       g.lossX[gr.gw] = lx;
     }
   }
   if (gr.gh < fp.bh) {
     ly = g.lossY[gr.gh];
     if (Number.isNaN(ly)) {
-      ly = axisLoss(g.w1, g.lam1, gr.ay, false) + (g.plane2 >= 0 ? axisLoss(g.w2, g.lam2, gr.ay, false) : 0);
+      ly = axisLoss(g.w1, g.lam1, gr.ay, false, uniform) + (g.plane2 >= 0 ? axisLoss(g.w2, g.lam2, gr.ay, false, uniform) : 0);
       g.lossY[gr.gh] = ly;
     }
   }
@@ -1525,12 +1584,12 @@ function decimate(gr: Grid, w: Float64Array, lam: Float64Array, out: Float64Arra
   // what each value gathered.
   for (let y = 0; y < bh; y++) {
     if (gw === bw) { for (let x = 0; x < bw; x++) { rowsW[y * gw + x] = w[y * bw + x]; rowsLam[y * gw + x] = lam[y * bw + x]; } continue; }
-    fitAxisLine(w, lam, y * bw, 1, gr.ax);
-    for (let k = 0; k < gw; k++) { rowsW[y * gw + k] = lineG[k]; rowsLam[y * gw + k] = tdDiag[k]; }
+    solveAxisLine(w, lam, y * bw, 1, gr.ax, true);
+    for (let k = 0; k < gw; k++) { rowsW[y * gw + k] = lineG[k]; rowsLam[y * gw + k] = lineImportance[k]; }
   }
   for (let k = 0; k < gw; k++) {
     if (gh === bh) { for (let y = 0; y < bh; y++) out[y * gw + k] = clamp01(rowsW[y * gw + k]); continue; }
-    fitAxisLine(rowsW, rowsLam, k, gw, gr.ay);
+    solveAxisLine(rowsW, rowsLam, k, gw, gr.ay, false);
     for (let l = 0; l < gh; l++) out[l * gw + k] = clamp01(lineG[l]);
   }
 }
