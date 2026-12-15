@@ -34,11 +34,12 @@ export const DEPTH_PASS_FRAME_BINDING = 0;
 export function composeGlScreenDepthPass(def: ScreenHookDef, rangeCompressed: boolean, transparent: boolean): string {
   const decls = glScreenDecls(def);
   const straight = transparent ? '(c.a > 0.0 ? c.rgb / c.a : vec3(0.0))' : 'c.rgb';
+  // screenOrigin is the view's top-left in output pixels (zero for a single camera). sceneTap filters the copy
+  // inside the rendered rectangle, from a uv over the view starting at the top left.
   const base = `${GLSL_HEADER}${rangeCompressed ? '#define RANGE_COMPRESSED\n' : ''}// ---- screen depth pass ${def.name}
 ${FRAME_GLSL}
 uniform highp sampler2D sceneColor;
 uniform highp sampler2D screenDepth;
-// The view's origin in output pixels from the top left (0 for a single-camera frame).
 uniform vec2 screenOrigin;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -55,7 +56,6 @@ vec3 encodeScene(vec3 c) {
 #endif
   return c;
 }
-// The copy at a uv over the view (top left), bilinear, within the rendered rectangle.
 vec4 sceneTap(vec2 uv) {
   vec2 size = vec2(textureSize(sceneColor, 0));
   return textureLod(sceneColor, min(vec2(uv.x, 1.0 - uv.y) * frame.viewport.xy, frame.viewport.xy - 0.5) / size, 0.0);

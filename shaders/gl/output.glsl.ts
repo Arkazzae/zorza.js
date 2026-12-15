@@ -20,6 +20,13 @@ import { editText } from '../edit-text.ts';
 import { FRAME_GLSL, GLSL_HEADER } from './common.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';
 
+// Keep the anchor exports for composition and validation. Hook code imports the anchors directly, so an
+// application using only the stock output shader can omit them from its initial bundle.
+export {
+  GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DISPLAY_ANCHOR, GL_OUTPUT_DOF_TAP, GL_OUTPUT_ENTRY_ANCHOR, GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_GRADE_ANCHOR,
+  GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP,
+} from './output-anchors.ts';
+
 const f = wgslFloat;
 const hues = DEBUG_RAMP_HUES.map(h => `vec3(${h.map(f).join(', ')})`).join(', ');
 
@@ -40,48 +47,11 @@ void main() {
  * was premultiplied after compression.
  */
 export function outputFragmentGlsl(rangeCompressed: boolean, transparent = false): string {
-  const text = opaqueFragmentGlsl(rangeCompressed);
-  return transparent ? editText(text, TRANSPARENT_EDITS, 'output.glsl.ts transparent') : text;
-}
-
-// Where a screen hook (src/render/gl/screen-hooks.ts) is composed into either variant of the fragment stage. Each
-// occurs once in both; a change to one of these lines must keep the anchor, or composing fails at scene load.
-/** main's first declaration: the hook's input, and a distort hook's uv, are made before it. */
-export const GL_OUTPUT_MAIN_ANCHOR: string = '  vec3 hdr;\n';
-/** The full-size test before the texel fetch: a distort hook that moves the pixel takes the filtered tap instead. */
-export const GL_OUTPUT_FETCH_ANCHOR: string = 'all(equal(post.sceneSize.zw, frame.output_.xy))) {\n';
-/** The scene, depth of field and bloom taps at the canvas uv (GL rows: 1 − y). */
-export const GL_OUTPUT_SCENE_TAP: string = '    vec2 tc = vec2(v_uv.x, 1.0 - v_uv.y) * post.sceneUv.xy;\n';
-export const GL_OUTPUT_DOF_TAP: string = '    vec2 u = vec2(v_uv.x, 1.0 - v_uv.y);\n';
-export const GL_OUTPUT_BLOOM_TAP: string = 'textureLod(bloomTex, vec2(v_uv.x, 1.0 - v_uv.y), 0.0)';
-/** After the bloom mix, before the debug ramp, vignette and exposure: grade. */
-export const GL_OUTPUT_GRADE_ANCHOR: string = '  if (debugRampOn) { hdr = debugRamp(v_uv);';
-/** After the LUT, before grain and dither: display. */
-export const GL_OUTPUT_DISPLAY_ANCHOR: string = "  // The pixel's centre counted from the top row, as WebGPU's position is.\n";
-/** main itself: the hook's text and its glue go before it. */
-export const GL_OUTPUT_ENTRY_ANCHOR: string = '\nvoid main() {\n';
-
-const TRANSPARENT_EDITS: readonly (readonly [string, string, number])[] = [
-  [`vec3 sceneTap(vec2 tc) {
-  return decodeScene(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).rgb);
-}`, `// Premultiplied scene colour made straight; black where nothing was drawn.
-vec3 straight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
-
-vec3 sceneTap(vec2 tc) {
-  return decodeScene(straight(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0)));
-}`, 1],
-  ['  vec3 hdr;\n', '  vec3 hdr;\n  float alpha;\n', 1],
-  ['    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy) - outputOrigin, 0).rgb);\n',
-    '    vec4 texel = texelFetch(sceneColor, ivec2(gl_FragCoord.xy) - outputOrigin, 0);\n    hdr = decodeScene(straight(texel));\n    alpha = texel.a;\n', 1],
-  ['    if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }\n',
-    '    if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }\n' +
-    '    alpha = textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).a;\n', 1],
-  ['  if (debugRampOn) { hdr = debugRamp(v_uv); }', '  if (debugRampOn) { hdr = debugRamp(v_uv); alpha = 1.0; }', 1],
-  ['  fragColor = vec4(srgb, 1.0);', '  fragColor = vec4(clamp(srgb, 0.0, 1.0) * alpha, alpha);', 1],
-];
-
-function opaqueFragmentGlsl(rangeCompressed: boolean): string {
-  return `${GLSL_HEADER}${rangeCompressed ? '#define RANGE_COMPRESSED\n' : ''}
+  const fetch = 'texelFetch(sceneColor, ivec2(gl_FragCoord.xy) - outputOrigin, 0)';
+  const tap = transparent ? '    hdr = decodeScene(straight(texel));\n    alpha = texel.a;'
+    : `    hdr = decodeScene(${rangeCompressed ? 'texel' : fetch}.rgb);`;
+  const nativeTap = rangeCompressed || transparent ? `    vec4 texel = ${fetch};\n${tap}` : tap;
+  const text = `${GLSL_HEADER}${rangeCompressed ? '#define RANGE_COMPRESSED\n' : ''}
 ${FRAME_GLSL}
 ${glslBlock(PostStruct, 'post')}
 const uint FLAG_BLOOM = ${FLAG_BLOOM}u;
@@ -122,8 +92,11 @@ vec3 decodeScene(vec3 c) {
 }
 
 // tc: scene texture coordinates (GL rows), clamped to the centre of the last rendered texel as on WebGPU.
-vec3 sceneTap(vec2 tc) {
-  return decodeScene(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).rgb);
+${transparent ? `// Premultiplied scene colour made straight; black where nothing was drawn.
+vec3 straight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
+
+` : ''}vec3 sceneTap(vec2 tc) {
+  return decodeScene(${transparent ? 'straight(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0))' : 'textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).rgb'});
 }
 
 float maxOf(vec3 c) { return max(c.r, max(c.g, c.b)); }
@@ -176,12 +149,12 @@ void main() {
   float expo = displayColor ? 1.0 : frame.exposure.x;
   if ((flags & FLAG_AUTO_EXPOSURE) != 0u) { expo *= texelFetch(exposureState, ivec2(0), 0).y; }
   vec3 hdr;
-  if (all(equal(post.sceneSize.zw, post.sceneSize.xy)) && all(equal(post.sceneSize.zw, frame.output_.xy))) {
-    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy) - outputOrigin, 0).rgb);
+${transparent ? '  float alpha;\n' : ''}  if (all(equal(post.sceneSize.zw, post.sceneSize.xy)) && all(equal(post.sceneSize.zw, frame.output_.xy))) {
+${nativeTap}
   } else {
     vec2 tc = vec2(v_uv.x, 1.0 - v_uv.y) * post.sceneUv.xy;
     if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }
-  }
+${transparent ? '    alpha = textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).a;\n' : ''}  }
   if ((flags & FLAG_DOF) != 0u) {
     // 4 bilinear taps half a texel apart: a 3×3 tent over the half-resolution result (symmetric, so its rows turned
     // over change nothing). Premultiplied, so averaging cannot leak colour.
@@ -194,7 +167,7 @@ void main() {
   if ((flags & FLAG_BLOOM) != 0u) {
     hdr = mix(hdr, textureLod(bloomTex, vec2(v_uv.x, 1.0 - v_uv.y), 0.0).rgb, post.bloom.x);
   }
-  if (debugRampOn) { hdr = debugRamp(v_uv); }
+  if (debugRampOn) { hdr = debugRamp(v_uv);${transparent ? ' alpha = 1.0;' : ''} }
   if ((flags & FLAG_VIGNETTE) != 0u) {
     // 1 at the centre, 1 − vignette in the corners, quartic in the aspect-corrected radius.
     vec2 d = (v_uv - 0.5) * vec2(post.misc.y, 1.0);
@@ -222,7 +195,12 @@ void main() {
     float noise = ign(p) + ign(p + vec2(37.0, 17.0)) - 1.0;
     srgb += noise * (post.grade.w / 255.0);
   }
-  fragColor = vec4(srgb, 1.0);
+  fragColor = vec4(${transparent ? 'clamp(srgb, 0.0, 1.0) * alpha, alpha' : 'srgb, 1.0'});
 }
 `;
+  // The approximate sRGB8 decode is magnified by range expansion. Recover the nearest stored code in highp
+  // on the unfiltered tap only, before a transparent canvas divides the colour by coverage.
+  return rangeCompressed ? editText(text, [[tap, `    vec3 code = roundEven(linearToSrgb(texel.rgb) * 255.0) / 255.0;
+    texel.rgb = mix(pow((code + 0.055) / 1.055, vec3(2.4)), code / 12.92, lessThanEqual(code, vec3(0.04045)));
+${tap}`, 1]], 'sRGB8') : text;
 }

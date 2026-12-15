@@ -1,8 +1,8 @@
 // Screen hooks on WebGL 2 (src/render/screen-hooks.ts, RFC 20 rung 1 `screen`): the hook's WGSL translated to GLSL
-// (gl/wgsl-glsl.ts) and composed into the output pass's fragment stage (shaders/gl/output.glsl.ts) at the anchors that
-// file exports, as the WebGPU renderer composes it into shaders/output.wgsl.ts. One program per hook for the engine's
-// life (the canvas variant and the scene colour's range are the engine's), linked while the first scene that enables
-// it loads; a scene without one draws with the engine's output program, whose text this module never changes.
+// (gl/wgsl-glsl.ts) and composed into the output pass's fragment stage (shaders/gl/output.glsl.ts) at the anchors in
+// shaders/gl/output-anchors.ts, as the WebGPU renderer composes it into shaders/output.wgsl.ts. One program per
+// hook for the engine's life (the canvas variant and the scene colour's range are the engine's), linked while the
+// first scene that enables it loads; a scene without one draws with the engine's unmodified output program.
 //
 // The hook sees what it sees on WebGPU: the canvas uv with its origin at the top left (the output pass's v_uv), the
 // pixel's centre counted from the top row, the canvas size, the frame's time and its parameters, and sceneColorAt(uv)
@@ -17,8 +17,9 @@ import { editText } from '../../../shaders/edit-text.ts';
 import { createGlBuffer, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import {
   GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DISPLAY_ANCHOR, GL_OUTPUT_DOF_TAP, GL_OUTPUT_ENTRY_ANCHOR, GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_GRADE_ANCHOR,
-  GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP, outputFragmentGlsl,
-} from '../../../shaders/gl/output.glsl.ts';
+  GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP,
+} from '../../../shaders/gl/output-anchors.ts';
+import { outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
 import { glslIdentifiers } from './hooks.ts';
@@ -40,10 +41,10 @@ export const GL_SCREEN_ENGINE_NAMES: ReadonlySet<string> = new Set(SCREEN_ENGINE
  */
 export function composeGlScreenHook(base: string, def: ScreenHookDef): string {
   const decls = glScreenDecls(def);
+  // sceneColorAt reads the output pass's scene tap at a canvas uv, on the scene texture's rows.
   const glue = `
 // ---- screen hook ${def.name}
 ${decls.text}
-// The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's rows).
 vec3 sceneColorAt(vec2 uv) { return sceneTap(vec2(uv.x, 1.0 - uv.y) * post.sceneUv.xy); }
 
 ScreenHookIn screenHookIn() {
