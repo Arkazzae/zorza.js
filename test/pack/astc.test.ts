@@ -6,6 +6,7 @@
 // alphas, levels that do not fill their blocks, and determinism.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import {
   ASTC_FOOTPRINTS, astcBlockMode, astcEndpoints, astcFloat16, astcInfill, astcPartition, colourUnquant, decodeAstc, decodeAstcBlock, inspectAstcBlock,
@@ -580,6 +581,26 @@ test('ASTC repeats a level\'s own texels into the blocks it does not fill, and d
 test('ASTC gives the same bytes for the same pixels', () => {
   const img = leafSheet(32);
   assert.deepEqual(encodeAstc(img, 32, 32, { srgb: true }), encodeAstc(img, 32, 32, { srgb: true }));
+});
+
+test('ASTC keeps the reference blocks when cached footprints and colour layouts are interleaved', () => {
+  const width = 19, height = 13, image = new Uint8Array(width * height * 4);
+  const colors = [[248, 32, 96, 255], [24, 230, 52, 48], [16, 44, 218, 180], [180, 122, 18, 255]];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = (y * width + x) * 4, color = colors[((x >> 1) + (y >> 1) * 3) & 3];
+    for (let c = 0; c < 4; c++) image[at + c] = color[c] - ((x + y * (c + 1)) & 7);
+  }
+  // Outputs captured at 8881166a. These include mixed-alpha partitions, dual planes and partially filled blocks.
+  const cases = [
+    [{ block: [4, 4], srgb: true }, 'eea1cd526d3a1bee2a2f9817b3c206559c7180f536d4b3c71e78e8ff2bff3a41'],
+    [{ block: [6, 6], srgb: false }, '9cf470ca466863c5cc50ffa632a7b3145ca046aed605f300934bd24349d654fb'],
+    [{ block: [5, 4], channels: 'rg' }, 'becc7a9397f902b1f79c6e0060c2a134322a36d8d3ebaad9963fa4ddd6b63107'],
+    [{ block: [4, 4], channels: 'rg' }, 'a2cff68a9af98d348123060b80437966a9633885461298c2dc41c077c5c928d1'],
+  ] as const;
+  for (const [options, expected] of [...cases, ...cases]) {
+    const bytes = encodeAstc(image, width, height, options);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, JSON.stringify(options));
+  }
 });
 
 test('encodeAstc rejects sizes, footprints and options that do not fit', () => {
