@@ -4,7 +4,7 @@
 
 **Draft for the release owner, 15 December 2026.** The reference is 0.7.2 at its release revision. Until that revision exists, the figures below come from the revisions named beside them, and each control is measured again at the release revision before work starts.
 
-This plan has three sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.8.0 plan](plan-0.8.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
+This plan has three sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.8.0 plan](plan-0.8.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day, and two timing comparisons that move with them. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
 
 Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. No change in this plan raises a [startup](../../tools/start-ceiling.json) or [first-frame](../../tools/first-frame-ceiling.json) ceiling. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
 
@@ -12,7 +12,7 @@ Speed and quality decide every choice below. The amount of code a design needs i
 
 | Step | Work | Evidence needed to move on |
 | --- | --- | --- |
-| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. Run the six checks of section 11 there too, since 0.7.2 ships without them. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
+| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. Run the checks of section 11 there too, since 0.7.2 ships without them. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
 | 2. Independent work | Sections 1 to 3 and 5 to 10 in parallel. Each fix starts from its failing check. | The section's gate, on both backends where it draws. |
 | 3. Devices | Section 4, once the release owner names the phones. | A result or a documented limit per device and backend. |
 | 4. Qualify | Source, installed package, GPU manifest, 51 reference models per backend, replays and the checks of section 11 on one clean candidate. | A verification record with the revision of every result. |
@@ -142,7 +142,7 @@ Cutting the sweeps from 32 to 11 lowered Zorza's own step time by 7% in Node and
 
 ## 11. Checks carried from 0.7.2
 
-**Problem.** On 15 December 2026 the release owner moved six qualification checks from 0.7.2 to 0.7.4. 0.7.2 ships without them and makes no speed claim. Their criteria are those of the [0.7.2 evidence table](status-0.7.2.md#release-qualification) as of `cb1ca5ab`.
+**Problem.** On 15 December 2026 the release owner moved six qualification checks from 0.7.2 to 0.7.4. 0.7.2 ships without them and makes no speed claim. Their criteria are those of the [0.7.2 evidence table](status-0.7.2.md#release-qualification) as of `cb1ca5ab`. Two timing comparisons named on the 0.7.2 state page move with them for the same reason: the 2D comparison with PixiJS and the cross-engine comparison. They are the last two rows.
 
 Run each check twice: at the 0.7.2 release revision, which gives 0.7.4 its control, and on the 0.7.4 candidate. Use a quiet machine for everything timed, and keep the noisy runs.
 
@@ -154,6 +154,8 @@ Run each check twice: at the 0.7.2 release revision, which gives 0.7.4 its contr
 | Two-resolution temporal flight | `flight-temporal` at 1920 × 804 and 3840 × 1608. Rail contrast must rise at 100%, 75% and 50% on both backends. Temporal variance may rise by at most 2 at 50% and must hold or fall at the other two scales. | This is also the rail check of [section 3](#3-residual-temporal-trails): run it before and after that change. |
 | GI room | The 702-probe room against a fresh bake after ten updates at 72 probes per frame. Against the pre-tracer tree at `7adbd62d`, the warm bake takes at most 1.00× and the first bake at most 1.05×, with equivalent results. | None. |
 | Combined scene | The [moving cut review](status-0.7.2.md#combined-scene) on both backends, with timestamps and per-pass data kept beside the captures. | Repeat it after sections 3, 5 and 7, which change what a frame draws. |
+| 2D against PixiJS | `node bench/render2d/pixi-compare/run.ts --out <directory>` on the final build, on both backends: 16 textures, 17 textures and the label edit. [The page](../../bench/render2d/pixi-compare/README.md) requires every RGB pixel to match before it times a case, discards 12 warm-up pairs and reports 24 measured pairs of CPU time for update and draw submission. | Run it on a quiet machine. Keep the draw calls, transfers and upload bytes of the changed label beside the times. |
+| Cross-engine timing | [`tools/bench/cross-engine.sh`](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host): nine repetitions of the five frame scenes and `particles` at 1920 × 1080 against the benchmark's other engines, with A/A controls, on both backends. Each engine variant's image is verified before its timed comparison. The WebGL 2 pilot at `fbadc1ff` ran one repetition and left all 12 comparisons undecided. | Keep it separate from the comparison with 0.7.1 and 0.7.2 in the first row. An undecided comparison is reported as undecided. |
 
 **Gate.** Every row has a result at the 0.7.2 release revision and on the candidate, with hardware, browser and revision. The record states plainly which speed claims 0.7.4 makes and which it does not.
 
