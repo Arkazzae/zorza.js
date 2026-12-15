@@ -57,6 +57,8 @@ export interface TaaFrame {
   /** Formats whose copy is being made (taaReady). */
   readonly copyLoading: Set<GPUTextureFormat>;
   readonly copyModule: GPUShaderModule;
+  /** A native temporal target uses a separate copy before a downstream view samples its colour. */
+  readonly viewCopy: boolean;
   readonly cache: PipelineCache;
   velocity: GPUTexture | null;
   velocityView: GPUTextureView | null;
@@ -120,7 +122,9 @@ export interface TaaFrame {
 }
 
 /** Creates the passes, the resolve for scene colour `format` (load time; the first scene or frame with TAA on). */
-export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha: number | undefined, format: GPUTextureFormat): Promise<TaaFrame> {
+export async function createTaaFrame(
+  cache: PipelineCache, mem: GpuMemory, alpha: number | undefined, format: GPUTextureFormat, viewCopy?: GPUShaderModule,
+): Promise<TaaFrame> {
   const device = cache.device;
   const module = shaderModule(cache, 'post.taa.velocity', velocityWgsl);
   const velocityLayout = bindGroupLayout(cache, 'post.taa.velocity', [
@@ -140,7 +144,8 @@ export async function createTaaFrame(cache: PipelineCache, mem: GpuMemory, alpha
     }),
   ]);
   const tf: TaaFrame = {
-    device, mem, settings: null, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: module, cache, copyPipelines: new Map(), copyLoading: new Set(),
+    device, mem, settings: null, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: viewCopy ?? module,
+    viewCopy: viewCopy !== undefined, cache, copyPipelines: new Map(), copyLoading: new Set(),
     velocityParams: createBuffer(device, mem, 'taa velocity params', TAA_VELOCITY_PARAMS.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
     velocityData: new Float32Array(TAA_VELOCITY_PARAMS.size >> 2),
     velocity: null, velocityView: null, velocityDesc: null, velocityGroup: null, velocityDepth: null,
@@ -207,12 +212,12 @@ const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
  * Makes the passes and their copy into `format` (the scene colour's) into the post chain's `taa`, as load work:
  * renderer.ts loadTaa, once this module is in.
  */
-export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat): Promise<void> {
+export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat, viewCopy?: GPUShaderModule): Promise<void> {
   if (r.mem.released) return;
   const cache = r.cache;
   beginLoad(cache);
   try {
-    const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format);
+    const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format, viewCopy);
     if (r.mem.released) return;
     await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward)]);
     tf.settings = r.post.settings;
@@ -469,7 +474,7 @@ function drawMovers(
  */
 export async function prepareTaaCopy(tf: TaaFrame, format: GPUTextureFormat): Promise<void> {
   if (tf.copyPipelines.has(format)) return;
-  const [copy] = await Promise.all([renderPipeline(tf.cache, `post.taa.copy.${format}`, {
+  const [copy] = await Promise.all([renderPipeline(tf.cache, `post.taa.copy.${format}${tf.viewCopy ? '.view' : ''}`, {
     layout: pipelineLayout(tf.cache, 'post.taa.copy', [tf.copyLayout]),
     vertex: { module: tf.copyModule, entryPoint: 'vs_fullscreen' },
     fragment: { module: tf.copyModule, entryPoint: format === 'rg11b10ufloat' ? 'fs_copy_rg11b10' : 'fs_copy', targets: [{ format }] },
@@ -511,7 +516,10 @@ export function prepareTaaChain(tf: TaaFrame, device: GPUDevice, mem: GpuMemory,
   if (on) {
     resizeTaaFrame(device, mem, tf, t.width, t.height);
     const blend = s.taaBlend;
-    tf.pass.data[TP_PREV + 2] = blend > 0 && blend <= 1 ? blend : 0.1;
+    const current = blend > 0 && blend <= 1 ? blend : 0.1;
+    // The target copy already reduces spatial aliasing. Trade part of its temporal smoothing for faster response,
+    // since any retained colour can go through a second temporal resolve in the receiving view.
+    tf.pass.data[TP_PREV + 2] = tf.viewCopy ? current + (1 - current) / 9 : current;
   } else if (tf.width !== 0) {
     releaseTaaFrame(mem, tf);
   }

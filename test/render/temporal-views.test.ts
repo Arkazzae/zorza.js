@@ -15,6 +15,51 @@ function content(): SceneContent {
   };
 }
 
+test('only a native WebGPU texture view uses the filtered copy, including at a target offset', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    const device = fake.device() as unknown as GPUDevice;
+    const recorded: string[] = [];
+    const createEncoder = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = createEncoder(...args);
+      const begin = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (desc) => {
+        const pass = begin(desc);
+        if (desc.label === 'taa copy') {
+          const set = pass.setPipeline.bind(pass);
+          pass.setPipeline = (pipeline) => { recorded.push(pipeline.label); set(pipeline); };
+        }
+        return pass;
+      };
+      return encoder;
+    };
+    const scene = await engine.createScene(content());
+    scene.spawn(0, { visibility: 1 });
+    scene.spawn(0, { visibility: 2, materials: [1] });
+    const camera = engine.createCamera(), portal = engine.createCamera();
+    const views = await engine.prepareViews(scene, [
+      { camera: portal, destination: 0, mask: 1, rect: { x: 7, y: 3, width: 25, height: 23 }, temporalScale: 1 },
+      { camera: portal, destination: 0, mask: 1, rect: { x: 32, y: 3, width: 25, height: 23 }, temporalScale: 0.75 },
+      { camera, mask: 2, temporalScale: 1 },
+    ]);
+    engine.frameViews(scene, views, 16);
+    engine.frameViews(scene, views, 32);
+    assert.equal(recorded.length, 6);
+    assert.match(recorded[0], /^post\.taa\.copy\.[^.]+\.view$/);
+    assert.deepEqual(recorded, [
+      recorded[0], recorded[0].replace(/\.view$/, ''), recorded[0].replace(/\.view$/, ''),
+      recorded[0], recorded[0].replace(/\.view$/, ''), recorded[0].replace(/\.view$/, ''),
+    ]);
+    assert.deepEqual([views.temporal(0)!.renderWidth, views.temporal(1)!.renderWidth], [25, 19]);
+    assert.equal(views.temporal(0)!.historyFrames, 1);
+    assert.equal(engine.stats.lateCompiles, 0);
+    views.release();
+    scene.destroy();
+  } finally { engine.destroy(); fake.restore(); }
+});
+
 for (const backend of ['webgpu', 'webgl2'] as const) {
   test(backend + ' temporal views isolate resets, raster sizes and single-camera stats', async () => {
     const fake = backend === 'webgpu' ? installFakeWebGpu() : null;

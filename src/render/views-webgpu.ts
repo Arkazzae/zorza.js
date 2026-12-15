@@ -27,7 +27,7 @@
 // (views run without timestamps).
 
 import { fail } from '../core/assert.ts';
-import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
+import { beginLoad, endLoad, shaderModule } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { createGpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
@@ -157,7 +157,10 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   }
   if (temporal) {
     const { loadTaaFrame } = await import('./taa-frame.ts');
-    await loadTaaFrame(view, scene.colorFormat);
+    const copy = toTarget && spec.temporalScale === 1
+      ? shaderModule(r.cache, 'post.taa.copy.view', (await import('../../shaders/taa-view-copy.wgsl.ts')).default)
+      : undefined;
+    await loadTaaFrame(view, scene.colorFormat, copy);
     if (post.taa !== null) {
       post.taa.viewScale = spec.temporalScale!;
       post.taa.viewProjection = new Float32Array(16);
