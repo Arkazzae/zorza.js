@@ -19,6 +19,12 @@ The plain JavaScript cube uses the installed package. The README gallery links t
 
 The [standalone browser modules](../start/standalone.md) can be built and checked locally. A workflow prepares the ZIP as an asset for future releases on `release.published`.
 
+## Starting a project
+
+- The [playground](../start/playground.md) runs seven examples in a sandboxed frame. Switch between JavaScript and TypeScript, edit the code and search the API or guides. The compiler loads only when you run TypeScript.
+- The [project generator](../guides/init.md) creates a new directory with `npx zorzajs init my-game`. Its six templates use the same code as the corresponding playground examples.
+- Import `createApp` from [`zorzajs/simple`](../reference/api/simple.md) to create a camera, boxes and a directional light. This optional npm entry also works in the playground. The default engine entry and standalone ZIP keep their existing imports.
+
 ## Changes for existing scenes
 
 - **Diagnostics.** The installed package has a `development` export condition. Use `node --conditions=development` or a bundler that selects it for full messages. Production uses [diagnostic codes](../reference/errors.md), including packer errors and warnings. The CLI keeps full messages. Keep one condition throughout a program so that error classes and module state agree. `GlbError` extends `PackError`.

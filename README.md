@@ -20,11 +20,13 @@
   <a href="https://zorza-eclipse.vercel.app/">Play Eclipse</a> · A real-time flight rendered in Zorza.js
 </p>
 
-**[Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials)** · [Try 2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) · [Browse examples](#gallery)
+**[JavaScript & TypeScript playground](docs/start/playground.md)** · [Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials) · [Try 2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) · [Browse examples](#gallery)
 
 **Start from a ZIP.** Download `zorza-standalone.zip` from the assets of a [GitHub release](https://github.com/Arkazzae/zorza.js/releases) that includes it. Extract the folder, serve it over HTTP and edit `main.js`. [Standalone files and local server](docs/start/standalone.md)
 
 **Start with npm.** Run `npm install zorzajs` in your project. You get JavaScript modules and TypeScript declarations. A bundler can drop unused code and load just the renderer your browser needs.
+
+**Create a project with the 0.7.2 CLI.** Run `npx zorzajs init my-game` and choose one of [six templates](docs/guides/init.md) in JavaScript or TypeScript. For a short introduction to boxes, lights and a camera, try the optional [`zorzajs/simple` entry](docs/reference/api/simple.md).
 
 ## Spin a cube in JavaScript
 

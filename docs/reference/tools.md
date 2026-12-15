@@ -5,7 +5,8 @@
 
 | Tool | Purpose |
 | --- | --- |
-| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs pack`, `inspect`, `audio`) |
+| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `audio`) |
+| [`build-playground.ts`](../start/playground.md#build-the-site) | Build the offline editor, examples and searchable guides |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
 | [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs. The packer itself is `src/pack/`, also the `zorzajs/pack` entry |
@@ -28,12 +29,13 @@ Screenshots and benchmarks share the DevTools client in `tools/cdp.ts` and the b
 ## `cli.ts` (`npx zorzajs`)
 
 ```sh
+npx zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]
 npx zorzajs pack <a.glb...> --out <file.bin> [--stats]
 npx zorzajs inspect <file.bin>
 npx zorzajs audio <sprite|manifest|envelope|loudness> ...
 ```
 
-Entry point for the `zorzajs` binary shipped in the npm package. Delegates to `pack.ts` and `tools/audio/`.
+Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts` and `tools/audio/`.
 
 ## `build.ts`
 

@@ -1,0 +1,27 @@
+import { createApp } from 'zorzajs/simple';
+
+const app = await createApp('#canvas', {
+  background: '#14212d',
+});
+
+const colors = [
+  '#00745c', '#039870', '#0fb682',
+  '#35d591', '#66eba6', '#9cf6c1', '#dcffe4',
+];
+
+const layers = colors.map((color, i) =>
+  app.box({
+    color,
+    size: [2, 0.19, 2],
+    position: [0, (i - 3) * 0.31, 0],
+  }),
+);
+
+app.sun({ direction: [-1, -2, -1.5], intensity: 3 });
+app.camera({ position: [3.1, 2.8, 4] });
+
+app.loop((dt: number) => {
+  layers.forEach((box, i) => {
+    box.rotateY(dt * (0.25 + i * 0.11));
+  });
+});

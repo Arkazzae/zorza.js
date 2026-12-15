@@ -1,6 +1,6 @@
 # Start a game with the CLI
 
-Use the CLI from a build that includes `init` (planned for 0.8.0). Run the following in the directory that should contain your game.
+The `init` command is new in 0.7.2. Use Node.js 24 or later. Run the following in the directory that should contain your game.
 
 ```sh
 npx zorzajs init moja-gra
@@ -9,7 +9,9 @@ npm install
 npm run dev
 ```
 
-Choose a template and language by number or name. Press Enter for a spinning cube in JavaScript. Open the localhost URL that Vite prints. Edit `main.js` or `main.ts` to change the scene. The project already resizes the canvas to fit the window.
+Choose a template and language by number or name. Press Enter for a spinning cube in JavaScript. Open the localhost URL that Vite prints. Edit `main.js` or `main.ts` to change the scene. The project already resizes the canvas to fit the window. You can try the same examples in the [playground](../start/playground.md).
+
+For a local development build, [build the tarball](../development/release-notes-0.7.2.md#try-a-local-build) and install it in an empty directory with `npm install --no-save ./your-build.tgz`. Use `npx --offline zorzajs init my-game` there. Inside `my-game`, run `npm install ../your-build.tgz` so the game uses that same build. Substitute the actual filename in both commands.
 
 | `--template` | Starting point |
 | --- | --- |
