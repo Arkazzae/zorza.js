@@ -24,9 +24,8 @@
 //                 depth its first frame made stays (4 bytes a pixel with MSAA, kept until a resize as after depth of
 //                 field): on the HDR way, and on an engine whose TAA-off frame draws straight into the canvas, against
 //                 a control run of the same frames without TAA (the targets the engine keeps, measured, not computed).
-//   pending       cases that wait for 55's next commits on WebGPU are listed in __zorza.stats.pending with their
-//                 reason and do not fail the page; on a backend whose caps.taa is false every case waits except the
-//                 SDR and off cases. Cases failing for a finding 55 has taken carry it as `known` and fail the page.
+//   pending       the known trail limitation is reported separately. A backend without TAA judges the SDR, notice
+//                 and off cases. A case that throws an unexpected error always fails the page.
 // Tier high throughout: at tier low the first frame with TAA on draws without it while the targets are remade with a
 // readable depth; no check here assumes the first frame with TAA on is jittered, they wait for stats.taa instead.
 //   resets        historyFrames 0 on the frame after: engine.cut(), a resize, a render scale change at a fixed output
@@ -62,10 +61,10 @@
 //   transparent   a box moving over a transparent canvas: alpha 0 everywhere beyond 2 px of it now, its earlier places
 //                 included; 255 inside it, 3 px in from its silhouette (nearer, the alpha edge is soft over 2–3 px,
 //                 as colour edges are, because the 3 × 3 alpha range there takes in the background's 0).
-//   views         two half-screen views with TAA against single-camera engines of the half's size: equal to the bit.
-//                 A texture-target view is not jittered: the target drawn with TAA on equals TAA off.
-// Every check that needs TAA also requires that the resolve ran in its engine's last frame (stats.taa non-zero), so no
-// case passes on frames TAA never touched. A case whose API is missing fails with the missing names. ?backend=webgl2
+//   views         each temporal half equals an isolated temporal view of the same size. A texture view without
+//                 temporalScale remains unjittered beside a temporal canvas view. Moving the map must affect the image.
+// Single-camera cases read stats.taa. View lists check each slot's history, jitter and raster size on every frame.
+// A case whose API is missing fails with the missing names. ?backend=webgl2
 // runs every case on WebGL 2. ?report=1 publishes every check with its numbers in __zorza.stats.checks without
 // failing the page, and ?dry=1 runs the cases without the API check (examples/shared/temporal-page.ts). Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/taa-check/index.html --frames 3 [--url-params backend=webgl2]
@@ -73,7 +72,7 @@
 import { box as boxGeometry } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { compileGraph, createAnimWorld, createClip, createSkeleton } from '../../src/anim/index.ts';
-import { createEngine, type Camera, type Engine, type MeshDesc, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createEngine, type Camera, type Engine, type MeshDesc, type Scene, type SceneContent, type SceneOptions, type ViewList } from '../../src/engine.ts';
 import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { TAA_ALPHA, TAA_JITTER_LENGTH, taaJitter } from '../../src/render/taa-math.ts';
@@ -85,13 +84,14 @@ import { proceduralCharacter } from '../shared/procedural-character.ts';
 import { withTargets } from '../shared/scene-morph.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
 import {
-  BACKEND, POST_DEFAULTS, capsOf, cutOf, errorsOf, finish as finishPage, isDirect, known, pending, pendUnlessSupported, missingApi, MissingApi, need, open, postOf, read, reportError, runCase, skipped,
+  BACKEND, POST_DEFAULTS, capsOf, cutOf, errorsOf, finish as finishPage, isDirect, pending, pendUnlessSupported, missingApi, MissingApi, need, open, postOf, read, reportError, runCase, skipped,
   taaStats, tick, type Opened,
 } from '../shared/temporal-page.ts';
 import {
   boxDownsample, countMask, differenceMask, dilate, displayRgbDistance, gradientEnergy, meanAbsError, neighbourhoodRange, RGB_LIMITS,
   shimmer, trailCheck,
 } from '../shared/temporal-measures.ts';
+import { expectViewFrame } from './view-history.ts';
 
 const W = 320, H = 240, K = 4, DT = 1 / 60;
 /** Frames before a cut, and after it (the cut exact cases). A multiple of TAA_JITTER_LENGTH, so jitter indices line up. */
@@ -103,8 +103,7 @@ const fix = (v: number, d = 3): number => +v.toFixed(d);
 const ms = (f: number): number => f * DT * 1000;
 /**
  * Whether the resolve ran in the engine's last frame: stats.taa is zero when it did not, and a frame that ran has a
- * jitter that is never (0, 0) (taaJitter's first point is (0, −1/6)) or a history. Every TAA check requires it, so a
- * case cannot pass on frames TAA never touched.
+ * jitter that is never (0, 0) (taaJitter's first point is (0, −1/6)) or a history. View lists keep this counter parked.
  */
 const ran = (e: Engine): boolean => {
   const s = taaStats(e);
@@ -546,7 +545,7 @@ async function resets(): Promise<void> {
 }
 
 /** Cut at CUT_AT, AFTER frames, against a fresh engine drawing frames CUT_AT… of the same inputs. */
-async function cuts(): Promise<void> {
+async function cuts(supported: boolean): Promise<void> {
   await runCase('cut exact', async () => {
     const a = await moverRun('rigid', W, H, false, 'on'), b = await moverRun('rigid', W, H, false, 'on');
     try {
@@ -559,30 +558,29 @@ async function cuts(): Promise<void> {
         { ...d, historyCut: taaStats(a.o.engine)!.historyFrames, historyFresh: taaStats(b.o.engine)!.historyFrames });
     } finally { closeRun(a); closeRun(b); }
   });
-  await runCase('view cut exact', async () => {
+  if (supported) await runCase('view cut exact', async () => {
     const half = W / 2;
-    const lists = async (r: MoverRun) => {
-      const right = moverCamera(r.o.engine);
-      lookAt(right, 1.5, 1.8, 4.6, 0, 0.6, 0);
-      return r.o.engine.prepareViews(r.scene, [{ camera: r.camera, rect: { x: 0, y: 0, width: half, height: H } }, { camera: right, rect: { x: half, y: 0, width: half, height: H } }]);
-    };
     const runs = [await moverRun('rigid', W, H, false, 'on'), await moverRun('rigid', W, H, false, 'on'), await moverRun('rigid', W, H, false, 'on')];
     try {
       need(runs[0].o.engine, 'taa');
-      const [a, fresh, uncut] = runs, la = await lists(a), lf = await lists(fresh), lu = await lists(uncut);
-      const step = (r: MoverRun, l: typeof la, f: number): void => { r.pose(f); r.o.engine.frameViews(r.scene, l, ms(f)); };
-      for (let f = 0; f < CUT_AT; f++) { step(a, la, f); step(uncut, lu, f); }
+      const [a, fresh, uncut] = runs, la = await splitViews(a), lf = await splitViews(fresh), lu = await splitViews(uncut);
+      for (let f = 0; f < CUT_AT; f++) {
+        drawSplit(a, la, f);
+        drawSplit(uncut, lu, f);
+      }
       la.cut(0);
-      for (let f = CUT_AT; f < CUT_AT + AFTER; f++) { step(a, la, f); step(fresh, lf, f); step(uncut, lu, f); }
+      for (let f = CUT_AT; f < CUT_AT + AFTER; f++) {
+        drawSplit(a, la, f, f - CUT_AT + 1, f + 1);
+        drawSplit(fresh, lf, f, f - CUT_AT + 1, f - CUT_AT + 1);
+        drawSplit(uncut, lu, f);
+      }
       const pa = read(a.o), pf = read(fresh.o), pu = read(uncut.o);
-      const sub = (p: Uint8ClampedArray, x0: number): Uint8ClampedArray => {
-        const out = new Uint8ClampedArray(half * H * 4);
-        for (let y = 0; y < H; y++) out.set(p.subarray((y * W + x0) * 4, (y * W + x0 + half) * 4), y * half * 4);
-        return out;
-      };
-      const cut = diffImages(sub(pa, 0), sub(pf, 0), half), kept = diffImages(sub(pa, half), sub(pu, half), half);
-      check('view cut: the cut view equals a fresh one', cut.pixels === 0 && la.framesSince(0) === AFTER && ran(a.o.engine), { ...cut, framesSince: la.framesSince(0), ran: ran(a.o.engine) });
-      check('view cut: the other view equals a run without the cut', kept.pixels === 0 && ran(a.o.engine), { ...kept, ran: ran(a.o.engine) });
+      const cut = diffImages(cropHalf(pa, 0), cropHalf(pf, 0), half);
+      const kept = diffImages(cropHalf(pa, half), cropHalf(pu, half), half);
+      check('view cut: the cut view equals a fresh one', cut.pixels === 0,
+        { ...cut, historyCut: la.temporal(0)!.historyFrames, historyFresh: lf.temporal(0)!.historyFrames });
+      check('view cut: the other view equals a run without the cut', kept.pixels === 0,
+        { ...kept, historyKept: la.temporal(1)!.historyFrames, historyUncut: lu.temporal(1)!.historyFrames });
       la.release(); lf.release(); lu.release();
     } finally { runs.forEach(closeRun); }
   });
@@ -838,39 +836,64 @@ async function transparentCanvas(): Promise<void> {
   });
 }
 
+function rightEye(c: Camera): void {
+  lookAt(c, 1.5, 1.8, 4.6, 0, 0.6, 0);
+}
+
+function splitViews(r: MoverRun): Promise<ViewList> {
+  const right = moverCamera(r.o.engine), half = W / 2;
+  rightEye(right);
+  return r.o.engine.prepareViews(r.scene, [
+    { camera: r.camera, temporalScale: 1, rect: { x: 0, y: 0, width: half, height: H } },
+    { camera: right, temporalScale: 1, rect: { x: half, y: 0, width: half, height: H } },
+  ]);
+}
+
+function drawSplit(r: MoverRun, list: ViewList, f: number, left = f + 1, right = f + 1): void {
+  r.pose(f);
+  r.o.engine.frameViews(r.scene, list, ms(f));
+  expectViewFrame(list, 0, left);
+  expectViewFrame(list, 1, right);
+}
+
+function cropHalf(p: Uint8ClampedArray, x: number): Uint8ClampedArray {
+  const half = W / 2, out = new Uint8ClampedArray(half * H * 4);
+  for (let y = 0; y < H; y++) out.set(p.subarray((y * W + x) * 4, (y * W + x + half) * 4), y * half * 4);
+  return out;
+}
+
 async function views(): Promise<void> {
   await runCase('views against isolated renders', async () => {
     const half = W / 2, frames = 12;
-    const rightEye = (c: Camera): void => lookAt(c, 1.5, 1.8, 4.6, 0, 0.6, 0);
     const refs: Uint8ClampedArray[] = [];
     for (const side of [0, 1]) {
       const r = await moverRun('rigid', half, H, false, 'on');
       try {
         need(r.o.engine, 'taa');
-        // Views always draw the HDR way (direct-pass.ts): the single-camera references do too.
-        r.o.engine.post.directOutput = false;
         if (side === 1) rightEye(r.camera);
-        for (let f = 0; f < frames; f++) frameAt(r, f);
+        // Keep the same depth history and temporal resolve as a slot in the split list.
+        const one = await r.o.engine.prepareViews(r.scene, [{ camera: r.camera, temporalScale: 1 }]);
+        for (let f = 0; f < frames; f++) {
+          r.pose(f);
+          r.o.engine.frameViews(r.scene, one, ms(f));
+          expectViewFrame(one, 0, f + 1);
+        }
         refs.push(read(r.o));
+        one.release();
       } finally { closeRun(r); }
     }
     const r = await moverRun('rigid', W, H, false, 'on');
     try {
       need(r.o.engine, 'taa');
-      r.o.engine.post.directOutput = false;
-      const right = moverCamera(r.o.engine);
-      rightEye(right);
-      const list = await r.o.engine.prepareViews(r.scene, [{ camera: r.camera, rect: { x: 0, y: 0, width: half, height: H } }, { camera: right, rect: { x: half, y: 0, width: half, height: H } }]);
-      for (let f = 0; f < frames; f++) { r.pose(f); r.o.engine.frameViews(r.scene, list, ms(f)); }
+      const list = await splitViews(r);
+      for (let f = 0; f < frames; f++) drawSplit(r, list, f);
       const p = read(r.o);
-      const sub = (x0: number): Uint8ClampedArray => {
-        const out = new Uint8ClampedArray(half * H * 4);
-        for (let y = 0; y < H; y++) out.set(p.subarray((y * W + x0) * 4, (y * W + x0 + half) * 4), y * half * 4);
-        return out;
-      };
-      const da = diffImages(sub(0), refs[0], half), db = diffImages(sub(half), refs[1], half);
-      check('views: left equals its isolated render', da.pixels === 0, da);
-      check('views: right equals its isolated render', db.pixels === 0 && errorsOf(r.o.engine).gpu === 0 && ran(r.o.engine), { ...db, ...errorsOf(r.o.engine), ran: ran(r.o.engine) });
+      for (const side of [0, 1]) {
+        const d = diffImages(cropHalf(p, side * half), refs[side], half);
+        const errors = errorsOf(r.o.engine);
+        check(`views: ${side ? 'right' : 'left'} equals its isolated render`, d.pixels === 0 && errors.gpu === 0 && errors.late === 0,
+          { ...d, ...errors, historyFrames: list.temporal(side)!.historyFrames });
+      }
       list.release();
     } finally { closeRun(r); }
   });
@@ -887,7 +910,8 @@ async function views(): Promise<void> {
         materials: [...(c.materials ?? []), { name: 'monitor', unlit: true, baseColorTexture: 1, sampler: NEAREST }],
       } as unknown as SceneContent;
     };
-    const shots: Uint8ClampedArray[] = [];
+    const shots: Uint8ClampedArray[] = [], changed: number[] = [];
+    let canvasHistory = -1;
     for (const taaOn of [true, false]) {
       const o = await open(W, H);
       try {
@@ -899,51 +923,61 @@ async function views(): Promise<void> {
         const main = moverCamera(o.engine), map = o.engine.createCamera({ projection: 'orthographic', height: 6, near: 0.1, far: 20 });
         map.up[0] = 0; map.up[1] = 0; map.up[2] = -1;
         lookAt(map, 0, 10, 0, 0, 0, 0);
-        const both = await o.engine.prepareViews(scene, [{ camera: map, destination: 0, mask: 1 }, { camera: main, mask: 3 }]);
-        postOf(o.engine).taa = taaOn;
-        for (let f = 0; f < 4; f++) { mover(f); o.engine.frameViews(scene, both, ms(f)); }
-        // Then TAA off and only the canvas view: the monitor shows the target as the TAA frames left it.
+        const source = { camera: map, destination: 0, mask: 1 };
+        const screen = { camera: main, mask: 3 };
+        const both = await o.engine.prepareViews(scene, [source, taaOn ? { ...screen, temporalScale: 1 } : screen]);
+        for (let f = 0; f < 4; f++) {
+          mover(f);
+          o.engine.frameViews(scene, both, ms(f));
+          expectViewFrame(both, 0, f + 1, false);
+          expectViewFrame(both, 1, f + 1, taaOn);
+        }
+        if (taaOn) canvasHistory = both.temporal(1)!.historyFrames;
+        both.release();
+        // Compare the stored map through an identical unjittered camera, then move only the map camera.
         postOf(o.engine).taa = false;
-        const canvasOnly = await o.engine.prepareViews(scene, [{ camera: main, mask: 3 }]);
+        const canvasOnly = await o.engine.prepareViews(scene, [screen]);
         o.engine.frameViews(scene, canvasOnly, ms(4));
-        shots.push(read(o));
-        both.release(); canvasOnly.release(); scene.destroy();
+        expectViewFrame(canvasOnly, 0, 1, false);
+        const shot = read(o);
+        shots.push(shot);
+        canvasOnly.release();
+        lookAt(map, 2, 10, 0, 2, 0, 0);
+        const moved = await o.engine.prepareViews(scene, [source, screen]);
+        o.engine.frameViews(scene, moved, ms(5));
+        changed.push(diffImages(shot, read(o), W).pixels);
+        moved.release(); scene.destroy();
       } finally { o.close(); }
     }
     const d = diffImages(shots[0], shots[1], W);
-    check('view target not jittered', d.pixels === 0, d);
+    check('view target not jittered', d.pixels === 0 && changed.every(n => n > 0),
+      { ...d, canvasHistory, movedPixelsOn: changed[0], movedPixelsOff: changed[1] });
   });
 }
 
-/**
- * Cases that wait for 55's TAA slice 3 (reported in __zorza.stats.pending, not failing the page): per-view history.
- */
-const SLICE3 = 'TAA slice 3 (55)', BOTH: ('webgpu' | 'webgl2')[] = ['webgpu', 'webgl2'];
-pending(
-  { match: 'views', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
-  { match: 'view cut', reason: `${SLICE3}: per-view history (camera views draw without TAA so far)`, backends: BOTH },
-  { match: 'view target', reason: `${SLICE3}: per-view history; passes until then only because no view runs TAA`, backends: BOTH },
-);
-pending({ match: 'trail', reason: 'known limitation: beside thin silhouettes a few pixels can trail up to 13 steps for a frame (the clip toward the current colour took 0.6.0\'s 29 px down to 4); see release notes', backends: BOTH });
-/** Cases that fail for an engine finding 55 has taken (they fail the page; the reason is in their numbers). */
-known();
+// Keep the known pixel limitation separate from setup failures and all view checks.
+pending({
+  match: 'trail: no trail over flat uncovered pixels',
+  reason: 'known limitation: beside thin silhouettes a few pixels can trail up to 13 steps for a frame (the clip toward the current colour took 0.6.0\'s 29 px down to 4); see release notes',
+});
 
 async function main(): Promise<void> {
   harness.stats.backend = BACKEND;
   // A backend that does not draw TAA (WebGL 2 without float colour targets) still judges what holds without it.
-  await pendUnlessSupported('taa', ['SDR path', 'off costs nothing', 'notice']);
+  const supported = await pendUnlessSupported('taa', ['SDR path', 'off costs nothing', 'notice']);
   await capsAndSupport();
   await noticeIsNoGpuError();
   await offCostsNothing();
   await historyAndCompiles();
   await runtimeEnable();
   await resets();
-  await cuts();
+  await cuts(supported);
   await stable();
   await invalidVelocity('hook');
   await invalidVelocity('morph');
   await morphRigid();
-  await views();
+  if (supported) await views();
+  else skipped.push('temporal views and cuts require TAA support');
   await transparentCanvas();
   await trail();
   await shimmerCase();
