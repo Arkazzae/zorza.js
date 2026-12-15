@@ -71,7 +71,11 @@ export interface PostSettings {
    * Engine.cut starts its history afresh.
    */
   taa: boolean;
-  /** The current frame's weight in the temporal blend, (0, 1] (default 0.1): higher follows motion faster, lower smooths more. */
+  /**
+   * The current frame's base weight in the temporal blend, (0, 1] (default 0.1): higher follows motion faster.
+   * For a native WebGPU temporal view that draws to a texture, the base weight is 9w / (4 + 5w)
+   * before history rejection. It approaches zero with w, maps 0.1 to 0.2 and leaves 1 at 1.
+   */
   taaBlend: number;
   /** Test aid: replace the scene with HDR ramps to check tone mapping and banding (default false). */
   debugRamp: boolean;

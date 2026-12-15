@@ -518,9 +518,9 @@ export function prepareTaaChain(tf: TaaFrame, device: GPUDevice, mem: GpuMemory,
     resizeTaaFrame(device, mem, tf, t.width, t.height);
     const blend = s.taaBlend;
     const current = blend > 0 && blend <= 1 ? blend : 0.1;
-    // The target copy already reduces spatial aliasing. Trade part of its temporal smoothing for faster response,
-    // since any retained colour can go through a second temporal resolve in the receiving view.
-    tf.pass.data[TP_PREV + 2] = tf.viewCopy ? current + (1 - current) / 9 : current;
+    // The target copy already reduces spatial aliasing. Multiply the current-to-history ratio by 9/4 to trade
+    // temporal smoothing for faster response when the result can pass through a receiving view's own resolve.
+    tf.pass.data[TP_PREV + 2] = tf.viewCopy ? 9 * current / (4 + 5 * current) : current;
   } else if (tf.width !== 0) {
     releaseTaaFrame(mem, tf);
   }

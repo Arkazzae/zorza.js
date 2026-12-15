@@ -4,6 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
+import { TP_PREV } from '../../src/render/taa-math.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -21,6 +22,12 @@ test('only a native WebGPU texture view uses the filtered copy, including at a t
   try {
     const device = fake.device() as unknown as GPUDevice;
     const recorded: string[] = [];
+    const weights: number[] = [];
+    const write = device.queue.writeBuffer.bind(device.queue);
+    device.queue.writeBuffer = (buffer, offset, data, dataOffset, size) => {
+      if (buffer.label === 'taa params') weights.push(new Float32Array(data as ArrayBuffer, dataOffset ?? 0)[TP_PREV + 2]!);
+      write(buffer, offset, data, dataOffset, size);
+    };
     const createEncoder = device.createCommandEncoder.bind(device);
     device.createCommandEncoder = (...args) => {
       const encoder = createEncoder(...args);
@@ -48,12 +55,19 @@ test('only a native WebGPU texture view uses the filtered copy, including at a t
     engine.frameViews(scene, views, 32);
     assert.equal(recorded.length, 6);
     assert.match(recorded[0], /^post\.taa\.copy\.[^.]+\.view$/);
-    assert.deepEqual(recorded, [
-      recorded[0], recorded[0].replace(/\.view$/, ''), recorded[0].replace(/\.view$/, ''),
-      recorded[0], recorded[0].replace(/\.view$/, ''), recorded[0].replace(/\.view$/, ''),
-    ]);
+    const ordinary = recorded[0]!.replace(/\.view$/, '');
+    assert.deepEqual(recorded, [recorded[0], ordinary, ordinary, recorded[0], ordinary, ordinary]);
+    assert.deepEqual(weights, [0.2, 0.1, 0.1, 0.2, 0.1, 0.1].map(Math.fround));
     assert.deepEqual([views.temporal(0)!.renderWidth, views.temporal(1)!.renderWidth], [25, 19]);
     assert.equal(views.temporal(0)!.historyFrames, 1);
+    const customWeights = [[0.0001, 0.0002249718785151856], [0.01, 1 / 45], [1, 1]] as const;
+    for (const [index, [custom, target]] of customWeights.entries()) {
+      engine.post.taaBlend = custom;
+      weights.length = 0;
+      engine.frameViews(scene, views, 48 + index * 16);
+      assert.deepEqual(weights, [target, custom, custom].map(Math.fround));
+      assert.equal(views.temporal(0)!.historyFrames, index + 2);
+    }
     assert.equal(engine.stats.lateCompiles, 0);
     views.release();
     scene.destroy();
