@@ -20,6 +20,7 @@ npm ci
 | `shaders/` | WGSL modules (`*.wgsl.ts`) exporting explicitly typed `string` constants |
 | `tools/` | Node CLI tools (`tools/pack.ts`, `tools/audio/`, etc.; see [Tools reference](../reference/tools.md)); the packer they run is `src/pack/` |
 | `test/` | Unit tests (`test/<area>/<name>.test.ts`) run with `node --test`, plus `test/render/fakes.ts` (fake WebGPU census device) and `test/physics/pile-gate.ts` |
+| `docs/` | Documentation ([index](../README.md)). `docs/site.json` lists the package's modules and places every page under `start/`, `guides/` and `reference/` in a module's Guides or API for the website, which reads it at a release tag; `test/docs/site-manifest.test.ts` fails when a page or a package entry is missing from it |
 | `examples/` | Interactive viewer and test pages (`viewer`, `2d`, `physics2d`, `anim`, `audio`, `input`, `lifecycle`, `shared`) |
 | `bench/` | Cross-engine render, physics, and quality suites ([bench/README.md](../../bench/README.md)) |
 | `dist/`, `.shots/`, `package/` | Git-ignored build, screenshot, and npm package outputs |

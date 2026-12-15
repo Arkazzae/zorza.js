@@ -1,0 +1,181 @@
+{
+  "format": 1,
+  "modules": [
+    {
+      "id": "3d",
+      "name": "3D",
+      "import": "zorzajs",
+      "importLine": "import { createEngine } from 'zorzajs';",
+      "summary": "Meshes, PBR materials and glass, clustered lights, cascaded shadows, GPU particles and post-processing. It tries WebGPU first and falls back to WebGL 2.",
+      "source": "docs/start/quick-start.md",
+      "guides": [
+        {
+          "label": "Getting started",
+          "pages": ["start/quick-start", "start/first-game", "start/installing", "start/standalone", "guides/init", "start/requirements", "start/conventions"]
+        },
+        {
+          "label": "Scene",
+          "pages": ["guides/scenes-and-instances", "guides/attachments-and-anchors", "guides/coming-from-three"]
+        },
+        {
+          "label": "Rendering",
+          "pages": [
+            "guides/materials",
+            "guides/materials-and-textures",
+            "guides/procedural-textures",
+            "guides/lights-and-shadows",
+            "guides/fog",
+            "guides/particles",
+            "guides/post-processing-and-quality"
+          ]
+        },
+        {
+          "label": "Shipping",
+          "pages": ["guides/performance", "guides/restrictive-embeds", "guides/troubleshooting"]
+        }
+      ],
+      "api": [
+        { "label": "Overview", "pages": ["reference/api-digest", "reference/api-reference"] },
+        { "label": "Renderer", "pages": ["reference/api/engine-and-scene", "reference/api/particles", "reference/api/streaming"] },
+        { "label": "Reference", "pages": ["reference/runtime-exports", "reference/stats", "reference/errors", "reference/tools"] }
+      ]
+    },
+    {
+      "id": "2d",
+      "name": "2D",
+      "import": "zorzajs/2d",
+      "importLine": "import { createEngine2D } from 'zorzajs/2d';",
+      "summary": "Sprites, lines, shape batches, palettes over data textures and bloom, drawn with WebGPU or WebGL 2. It shares no runtime code with the 3D renderer.",
+      "source": "docs/guides/2d.md",
+      "guides": [{ "pages": ["guides/2d"] }],
+      "api": [{ "pages": ["reference/api/2d"] }]
+    },
+    {
+      "id": "physics",
+      "name": "Physics",
+      "import": "zorzajs/physics",
+      "importLine": "import { World } from 'zorzajs/physics';",
+      "summary": "3D rigid bodies, joints, queries, CCD and a character controller, in TypeScript with no WebAssembly.",
+      "source": "docs/guides/physics.md",
+      "guides": [{ "pages": ["guides/physics", "guides/physics-joints-and-queries"] }],
+      "api": [{ "pages": ["reference/api/physics"] }]
+    },
+    {
+      "id": "physics2d",
+      "name": "Physics 2D",
+      "import": "zorzajs/physics2d",
+      "importLine": "import { World2D } from 'zorzajs/physics2d';",
+      "summary": "Circles and convex polygons with contacts, sensors, queries, CCD and snapshots, in Node or the browser.",
+      "source": "docs/reference/api/physics2d.md",
+      "guides": [{ "pages": [{ "doc": "guides/2d", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/physics2d"] }]
+    },
+    {
+      "id": "anim",
+      "name": "Animation",
+      "import": "zorzajs/anim",
+      "importLine": "import { createAnimWorld } from 'zorzajs/anim';",
+      "summary": "Skeletons, clips, layered state graphs, morph weights, two-bone IK, look-at and spring bones.",
+      "source": "docs/guides/animation.md",
+      "guides": [{ "pages": ["guides/animation"] }],
+      "api": [{ "pages": ["reference/api/modules/anim"] }]
+    },
+    {
+      "id": "audio",
+      "name": "Audio",
+      "import": "zorzajs/audio",
+      "importLine": "import { createAudio } from 'zorzajs/audio';",
+      "summary": "Buses, spatial sound, ducking, snapshots, procedural reverb, music stems and dialogue queues on Web Audio.",
+      "source": "docs/guides/audio.md",
+      "guides": [{ "pages": ["guides/audio"] }],
+      "api": [{ "pages": ["reference/api/modules/audio"] }]
+    },
+    {
+      "id": "input",
+      "name": "Input",
+      "import": "zorzajs/input",
+      "importLine": "import { createInput } from 'zorzajs/input';",
+      "summary": "Keyboard, pointer, gamepad, touch and gestures in one snapshot per frame, with action maps and replay.",
+      "source": "docs/guides/input.md",
+      "guides": [{ "pages": ["guides/input"] }],
+      "api": [{ "pages": ["reference/api/modules/input"] }]
+    },
+    {
+      "id": "gi",
+      "name": "Global illumination",
+      "import": "zorzajs/gi",
+      "status": "experimental",
+      "importLine": "import { createDiffuseGi } from 'zorzajs/gi';",
+      "summary": "Diffuse light bounced off opaque surfaces, traced on the CPU into a world-space probe grid that the renderer samples on WebGPU or WebGL 2.",
+      "source": "docs/guides/global-illumination.md",
+      "guides": [{ "pages": ["guides/global-illumination"] }],
+      "api": [{ "pages": ["reference/api/gi"] }]
+    },
+    {
+      "id": "materials",
+      "name": "Material looks",
+      "import": "zorzajs/materials",
+      "status": "experimental",
+      "importLine": "import { matcap, toon, rim } from 'zorzajs/materials';",
+      "summary": "Ready-made looks as portable shader hooks: matcap, toon and rim. A scene registers the hook and a material names it.",
+      "source": "docs/reference/api/materials.md",
+      "guides": [{ "pages": [{ "doc": "guides/materials", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/materials"] }]
+    },
+    {
+      "id": "asset",
+      "name": "Assets and packs",
+      "import": "zorzajs/asset",
+      "importLine": "import { fetchPackStream } from 'zorzajs/asset';",
+      "summary": "Bake glTF into .bin packs with npx zorzajs pack and stream them straight to the GPU. The renderer itself never parses glTF.",
+      "source": "docs/guides/assets-and-packs.md",
+      "guides": [{ "pages": ["guides/assets-and-packs"] }],
+      "api": [{ "pages": ["reference/api/packs", "reference/pack-format", "reference/gltf-support"] }]
+    },
+    {
+      "id": "pack",
+      "name": "Packer",
+      "import": "zorzajs/pack",
+      "status": "experimental",
+      "importLine": "import { buildPack } from 'zorzajs/pack';",
+      "summary": "The asset packer as a library: buildPack turns GLB files into a .bin pack in a browser, a worker or Node, with no WebAssembly.",
+      "source": "docs/reference/api/pack.md",
+      "guides": [{ "pages": ["guides/packing-in-the-browser"] }],
+      "api": [{ "pages": ["reference/api/pack"] }]
+    },
+    {
+      "id": "geometry",
+      "name": "Geometry",
+      "import": "zorzajs/geometry",
+      "importLine": "import { createModel, tessellate } from 'zorzajs/geometry';",
+      "summary": "Primitives with three.js parameters, 3D curves and multi-part createModel trees, built in code at load time or in Node. tessellate refines a static mesh and displaces it with a height map.",
+      "source": "docs/guides/geometry-in-code.md",
+      "guides": [{ "pages": ["guides/geometry-in-code", "guides/custom-meshes"] }],
+      "api": [{ "pages": ["reference/api/content-and-geometry"] }]
+    },
+    {
+      "id": "core",
+      "name": "Core",
+      "import": "zorzajs/core",
+      "importLine": "import { vec3, quat } from 'zorzajs/core';",
+      "summary": "Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError`. It does not need the renderer.",
+      "source": "docs/start/installing.md",
+      "api": [{ "pages": ["reference/api/modules/core"] }]
+    },
+    {
+      "id": "cluster-lod",
+      "name": "Cluster LOD",
+      "status": "in-development",
+      "summary": "Splits a mesh into clusters of up to 128 triangles, simplifies them level by level into a hierarchy and draws the cut that projected error selects. A benchmark in 0.7.2: nothing in the package depends on it.",
+      "source": "docs/development/cluster-lod-0.7.2.md"
+    }
+  ],
+  "splits": {
+    "reference/api/modules": [
+      { "key": "anim", "heading": "Animation (`zorzajs/anim`, `src/anim/index.ts`)" },
+      { "key": "audio", "heading": "Audio (`zorzajs/audio`, `src/audio/index.ts`)" },
+      { "key": "input", "heading": "Input (`zorzajs/input`, `src/input/index.ts`)" },
+      { "key": "core", "heading": "Core and math (`zorzajs/core`, `src/core/index.ts`)" }
+    ]
+  }
+}
