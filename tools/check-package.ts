@@ -34,6 +34,7 @@
 //              a selected node (--node), and zorzajs/anim and zorzajs look the node up,
 //              pose it through a clip and answer false for stale handles; it refuses
 //              a broken file with the packer's sentence (the bin runs the development copy);
+//   init       the installed local CLI generates a JavaScript project pinned to its own version;
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
 //   vite       a Vite build of a page that imports only createEngine, of one
 //              that imports only createEngine2D, of one that imports only
@@ -791,15 +792,21 @@ const conditionsCheck = (entries: readonly string[]): string => `import { Engine
 import { EngineError as CoreError } from 'zorzajs/core';
 import { ${KNOWN_ERROR.call.split('(')[0]} } from '${KNOWN_ERROR.entry}';
 const entries = ${JSON.stringify(entries)};
+if (entries.includes('zorzajs/simple') && typeof (await import('zorzajs/simple')).createApp !== 'function') {
+  throw new Error('zorzajs/simple is missing createApp');
+}
 const resolved = Object.fromEntries(entries.map(s => [s, decodeURIComponent(new URL(import.meta.resolve(s)).pathname).split('/node_modules/zorzajs/').pop()]));
 let error = null;
 try { ${KNOWN_ERROR.call}; } catch (e) { error = { message: String(e?.message), engineError: e instanceof EngineError && e instanceof CoreError }; }
 process.stdout.write(JSON.stringify({ resolved, sameClass: EngineError === CoreError, error }));
 `;
 
-function checkConditions(consumer: string): Outcome {
+function checkConditions(consumer: string, localBuild: boolean): Outcome {
   const manifest = JSON.parse(readFileSync(join(consumer, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as { name: string; exports: Record<string, unknown> };
   const entries = Object.keys(manifest.exports).filter(p => p !== './package.json').map(p => manifest.name + p.slice(1));
+  if (localBuild && !entries.includes('zorzajs/simple')) {
+    return { name: 'conditions', ok: false, detail: 'the installed package has no zorzajs/simple entry' };
+  }
   writeFileSync(join(consumer, 'conditions-check.js'), conditionsCheck(entries));
   const details: string[] = [];
   const problems: string[] = [];
@@ -913,19 +920,40 @@ console.log(JSON.stringify({ joint: hinge, joints: skeleton.jointCount }));
 
 type InstalledCli = (args: string[], env?: NodeJS.ProcessEnv) => SpawnSyncReturns<string>;
 
-function checkCli(consumer: string, cliNode?: string): Outcome[] {
+function checkCli(consumer: string, localBuild: boolean, cliNode?: string): Outcome[] {
   const node = cliNode ? resolve(cliNode) : process.execPath;
   const version = run(node, ['--version'], consumer);
   const name = `CLI (Node ${version.stdout?.trim() || node})`;
   if (version.status !== 0) return [{ name, ok: false, detail: version.error?.message ?? version.stderr }];
   const installed = join(consumer, 'node_modules', 'zorzajs');
-  const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) as { bin?: Record<string, string> };
+  const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) as { version: string; bin?: Record<string, string> };
   const bin = manifest.bin?.['zorzajs'];
   if (!bin) return [{ name, ok: false, detail: 'the installed package has no zorzajs bin' }];
   const cli: InstalledCli = (args, env) => cliNode
     ? run(node, [join(installed, bin), ...args], consumer, env)
     : run('npm', ['exec', '--offline', '--', 'zorzajs', ...args], consumer, env);
-  return [checkPackCli(consumer, node, cli, name), checkNodePackCli(consumer, node, cli, `${name} selected nodes`), checkAudioCli(consumer, cli, `${name} audio`)];
+  const checks = [checkPackCli(consumer, node, cli, name), checkNodePackCli(consumer, node, cli, `${name} selected nodes`), checkAudioCli(consumer, cli, `${name} audio`)];
+  // --from-npm also tests versions published before init existed.
+  if (localBuild) checks.push(checkInitCli(consumer, cli, `${name} init`, manifest.version));
+  return checks;
+}
+
+function checkInitCli(consumer: string, cli: InstalledCli, name: string, version: string): Outcome {
+  const args = ['init', 'my-game', '--yes'];
+  const init = cli(args);
+  if (init.status !== 0) return { name, ok: false, detail: init.stderr || init.stdout || init.error?.message || 'init failed' };
+  const project = join(consumer, 'my-game');
+  const pkg = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'));
+  const main = join(project, 'main.js');
+  if (pkg.dependencies?.zorzajs !== version || !readFileSync(main, 'utf8').includes('createEngine')) {
+    return { name, ok: false, detail: 'expected the default JavaScript scene and the installed CLI version' };
+  }
+  writeFileSync(main, '// local edit\n');
+  const again = cli(args);
+  if (again.status === 0 || !again.stderr.includes('already exists') || readFileSync(main, 'utf8') !== '// local edit\n') {
+    return { name, ok: false, detail: 'init should refuse an existing project and preserve local edits' };
+  }
+  return { name, ok: true, detail: `created a JavaScript project pinned to ${version} and preserved edits on retry` };
 }
 
 function checkNodePackCli(consumer: string, node: string, cli: InstalledCli, name: string): Outcome {
@@ -1884,8 +1912,8 @@ function main(): number {
     report(checkContents(info, join(consumer, 'node_modules', 'zorzajs')));
     report(checkCopies(join(consumer, 'node_modules', 'zorzajs')));
     report(checkNode(consumer));
-    report(checkConditions(consumer));
-    for (const o of checkCli(consumer, values['cli-node'])) report(o);
+    report(checkConditions(consumer, registryVersion === undefined));
+    for (const o of checkCli(consumer, registryVersion === undefined, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
     for (const o of checkVite(tarball, temp, values.vite, ratchet, registryVersion === undefined)) report(o);
     const firstFrame: StartRatchet = !compared ? 'report' : values['write-first-frame-ceiling'] ? 'write' : 'compare';
