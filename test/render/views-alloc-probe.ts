@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt } from '../../src/engine.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
-import { measureFrameAllocations } from '../support/frame-allocations.ts';
+import { measureFrameAllocations, sampleAllocations } from '../support/frame-allocations.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const fake = installFakeWebGpu({ timestamps: false, width: 96, height: 64 });
@@ -57,11 +57,16 @@ const drawPlain = draw(plain), drawTemporal = draw(views);
 drawPlain(8 * options.frames);
 drawTemporal(8 * options.frames);
 const without = measureFrameAllocations(drawPlain, 64, options);
-assert.ok(without.settled, `views without the resolve did not settle below 64 B/frame (${without.perFrame.toFixed(2)})`);
+if (!without.settled) {
+  assert.fail(`views without the resolve did not settle below 64 B/frame (${without.perFrame.toFixed(2)})${sampleAllocations(drawPlain, options.frames)}`);
+}
 made = 0;
 const temporal = measureFrameAllocations(drawTemporal, without.perFrame + 8, options);
 console.log(`two views: ${without.perFrame.toFixed(2)} B/frame, with temporal resolves ${temporal.perFrame.toFixed(2)} B/frame in window ${temporal.window} of ${temporal.windows}`);
-assert.ok(temporal.settled, `the temporal views' work allocates ${(temporal.perFrame - without.perFrame).toFixed(2)} B/frame`);
+if (!temporal.settled) {
+  const sites = sampleAllocations(drawTemporal, options.frames);
+  assert.fail(`the temporal views' work allocates ${(temporal.perFrame - without.perFrame).toFixed(2)} B/frame${sites}`);
+}
 // The comparison alone cannot see a regression shared by both variants of the frame loop.
 await checkExactHeap('temporal WebGPU views', drawTemporal, options.frames, 8);
 assert.equal(made, 0, 'bind groups made in steady frames');

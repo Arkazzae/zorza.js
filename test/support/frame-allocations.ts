@@ -96,11 +96,11 @@ function sampledRun(run: (frames: number) => void, frames: number): void {
 }
 
 /**
- * Where one more window of the loop allocates, sampled every 64 bytes, for the message of a check that has failed: the
- * heap statistics its windows read name no allocation. The inspector answers a call from this thread before the call
- * returns, so the check stays synchronous.
+ * Where `frames` more frames of the loop allocate, sampled every 64 bytes, for the message of a check that has failed:
+ * the heap statistics measureFrameAllocations reads name no allocation. The inspector answers a call from this thread
+ * before the call returns, so a check stays synchronous.
  */
-function sampledWindow(run: (frames: number) => void, frames: number): string {
+export function sampleAllocations(run: (frames: number) => void, frames: number): string {
   const session = new Session();
   session.connect();
   try {
@@ -126,7 +126,7 @@ export function checkFrameAllocations(name: string, run: (frames: number) => voi
   reportProbeProgress(name);
   const r = measureFrameAllocations(run, limit, options);
   if (!r.settled) {
-    const sites = sampledWindow(run, options.frames ?? 200_000);
+    const sites = sampleAllocations(run, options.frames ?? 200_000);
     assert.equal(r.collections, 0, `${name}: full collection during a heap-size measurement (window ${r.window} of ${r.windows})${sites}`);
     assert.fail(`${name}: allocated ${r.perFrame.toFixed(2)} B/frame in window ${r.window} of ${r.windows}${sites}`);
   }
