@@ -8,7 +8,11 @@ import { MessageChannel } from 'node:worker_threads';
 import { PackError } from '../../src/asset/pack-format.ts';
 import { buildPack } from '../../src/pack/build.ts';
 import { GlbError } from '../../src/pack/glb.ts';
-import { bandRows, PACK_PROTOCOL } from '../../src/pack/protocol.ts';
+import { TEXTURE_BLOCK_FORMATS } from '../../src/asset/texture-variant-formats.ts';
+import { BLOCK_FORMAT_INFO } from '../../src/asset/texture-variant-formats.ts';
+import {
+  BATCH_OVERHEAD_BYTES, bandBlockBytes, bandCount, bandRows, DEFAULT_BAND_TEXELS, MIN_BATCH_TEXELS, PACK_PROTOCOL, shapeWords, SHAPE_WORDS,
+} from '../../src/pack/protocol.ts';
 import { servePack, type PackWorkerScope } from '../../src/pack/worker.ts';
 import { createPackWorkers, type PackWorkerPort } from '../../src/pack/workers.ts';
 import { textureGlb } from './texture-glb.ts';
@@ -39,8 +43,15 @@ function worker(t: TestContext): { ask(message: unknown, until?: string[], trans
 }
 
 const request = (type: string, id: number, fields: Record<string, unknown> = {}): Record<string, unknown> => ({ zorzaPack: PACK_PROTOCOL, type, id, ...fields });
+type BandList = readonly (readonly [string, number, number, ('rgba' | 'rg')?])[];
+/** The shapes of `bands`, format by name, as a batch carries them. */
+const words = (bands: BandList): Uint32Array<ArrayBuffer> =>
+  shapeWords(bands.map(([format, width, height, channels = 'rgba']) => ({ format: format as 'bc7-rgba-unorm', width, height, channels })));
+/** One band's shape words as given, whatever they say. */
+const raw = (format: number, width: number, height: number, channels = 0): Uint32Array<ArrayBuffer> => new Uint32Array([format, width, height, channels]);
+const BC7 = TEXTURE_BLOCK_FORMATS.indexOf('bc7-rgba-unorm');
 const encode = (id: number, fields: Record<string, unknown> = {}): Record<string, unknown> =>
-  request('encode', id, { format: 'bc7-rgba-unorm', width: 4, height: 4, channels: 'rgba', rgba: new Uint8Array(64), ...fields });
+  request('encode', id, { shapes: words([['bc7-rgba-unorm', 4, 4]]), rgba: new Uint8Array(64), ...fields });
 
 /** The refusal `replies` end with: a PackError of the worker, for request `id`. */
 function refused(replies: Reply[], id: number, message: RegExp): void {
@@ -57,15 +68,19 @@ test('a pack worker refuses a request it cannot take with a PackError, and answe
   refused(await w.ask(null), -1, /another protocol version/);
   refused(await w.ask(request('nothing', 2)), 2, /does not know/);
   for (const [k, fields] of [
-    { rgba: new Uint8Array(60) }, { rgba: [0, 0, 0] }, { format: 'bc9-rgba-unorm' }, { format: '__proto__' }, { format: 'constructor' },
-    { width: 0 }, { width: 1.5 }, { width: 16_385, rgba: new Uint8Array(16_385 * 4 * 4) }, { height: -4 }, { channels: 'rgb' },
+    { rgba: new Uint8Array(60) }, { rgba: [0, 0, 0] }, { shapes: [BC7, 4, 4, 0] }, { shapes: new Int32Array([BC7, 4, 4, 0]) },
+    { shapes: raw(TEXTURE_BLOCK_FORMATS.length, 4, 4) }, { shapes: raw(BC7, 0, 4, 0), rgba: new Uint8Array(0) }, { shapes: raw(BC7, 4, 4, 2) },
+    { shapes: raw(BC7, 16_385, 4), rgba: new Uint8Array(16_385 * 4 * 4) }, { shapes: new Uint32Array([BC7, 4, 4]) }, { shapes: new Uint32Array(0) },
   ].entries()) {
-    refused(await w.ask(encode(10 + k, fields)), 10 + k, /texels do not match its size/);
+    refused(await w.ask(encode(10 + k, fields)), 10 + k, /texels do not match its bands/);
   }
   const [ok] = await w.ask(encode(30));
   assert.equal(ok.type, 'blocks');
   assert.equal((ok.blocks as Uint8Array).byteLength, 16);
-  refused(await w.ask(request('redo', 31, { build: 1, band: 0 })), 31, /holds no such build/);
+  // Two bands: a BC7 4 × 4 and an ETC2 RGB 4 × 8, their blocks one after the other.
+  const [two] = await w.ask(encode(40, { shapes: words([['bc7-rgba-unorm', 4, 4], ['etc2-rgb8unorm', 4, 8]]), rgba: new Uint8Array(48 * 4) }));
+  assert.equal((two.blocks as Uint8Array).byteLength, 16 + 16);
+  refused(await w.ask(request('redo', 31, { build: 1, batch: 0 })), 31, /holds no such build/);
   refused(await w.ask(request('build', 32, { inputs: [], options: {}, bandTexels: 0 })), 32, /cannot read/);
   refused(await w.ask(request('build', 33, { inputs: 'x', options: {}, bandTexels: 64 })), 33, /cannot read/);
 });
@@ -73,27 +88,29 @@ test('a pack worker refuses a request it cannot take with a PackError, and answe
 test('a pack worker refuses a redo or finish that does not fit the build it holds, and the build ends with it', async (t) => {
   const w = worker(t);
   let id = 100;
-  /** A build of the texture GLB in BC: its jobs messages, and the bands' blocks encoded on this worker. */
+  /** A build of the texture GLB in BC: its batches, each at least MIN_BATCH_TEXELS texels, encoded on this worker. */
   const build = async (): Promise<{ build: number; blocks: Uint8Array[] }> => {
     const build = id++;
     const replies = await w.ask(request('build', build, { inputs: [{ file: 'm.glb', bytes: GLB }], options: { compress: ['bc'] }, bandTexels: 4096 }), ['prepared', 'error']);
     assert.equal(replies.at(-1)!.type, 'prepared');
     const blocks: Uint8Array[] = [];
-    for (const jobs of replies.slice(0, -1)) {
-      for (const job of jobs.jobs as { format: string; width: number; height: number; channels: string; bands: Uint8Array[] }[]) {
-        const rows = bandRows(job.format as 'bc7-rgba-unorm', job.width, 4096);
-        for (const [b, rgba] of job.bands.entries()) {
-          const [reply] = await w.ask(encode(id++, { format: job.format, width: job.width, height: Math.min(rows, job.height - b * rows), channels: job.channels, rgba }));
-          blocks.push(reply.blocks as Uint8Array);
-        }
+    for (const message of replies.slice(0, -1)) {
+      assert.equal(message.type, 'batches');
+      for (const { shapes, rgba } of message.batches as { shapes: Uint32Array; rgba: Uint8Array }[]) {
+        let texels = 0;
+        for (let i = 0; i < shapes.length; i += SHAPE_WORDS) texels += shapes[i + 1] * shapes[i + 2];
+        assert.ok(texels >= MIN_BATCH_TEXELS && rgba.byteLength === texels * 4, `a batch of ${texels} texels`);
+        const [reply] = await w.ask(encode(id++, { shapes, rgba }));
+        blocks.push(reply.blocks as Uint8Array);
       }
     }
     return { build, blocks };
   };
 
   let b = await build();
-  for (const band of [-1, 1.5, b.blocks.length, '0']) {
-    refused(await w.ask(request('redo', id, { build: b.build, band })), id++, /did not cut/);
+  assert.ok(b.blocks.length >= 4, `${b.blocks.length} batches`);
+  for (const batch of [-1, 1.5, b.blocks.length, '0']) {
+    refused(await w.ask(request('redo', id, { build: b.build, batch })), id++, /did not make/);
     // The refusal ended the build.
     refused(await w.ask(request('finish', id, { build: b.build, blocks: b.blocks })), id++, /holds no such build/);
     b = await build();
@@ -105,8 +122,10 @@ test('a pack worker refuses a redo or finish that does not fit the build it hold
   }
   // A redo it can take, then a finish: buildPack's pack. Then the build is over.
   b = await build();
-  const [redone] = await w.ask(request('redo', id++, { build: b.build, band: 3 }));
-  assert.deepEqual(redone.blocks, b.blocks[3]);
+  for (let g = 0; g < b.blocks.length; g++) {
+    const [redone] = await w.ask(request('redo', id++, { build: b.build, batch: g }));
+    assert.deepEqual(redone.blocks, b.blocks[g], `batch ${g}`);
+  }
   const [result] = await w.ask(request('finish', id++, { build: b.build, blocks: b.blocks }));
   assert.equal(result.type, 'result');
   assert.ok(Buffer.from(result.bytes as Uint8Array).equals(Buffer.from(buildPack([{ file: 'm.glb', bytes: GLB }], { compress: ['bc'] }).bytes)));
@@ -129,18 +148,18 @@ class ScriptedPort implements PackWorkerPort {
 }
 
 /** A pool on one scripted port, with a build of `bytes` asked for: the port's first request is that build. */
-function scripted(bytes = GLB): { port: ScriptedPort; failed: Error[]; build: Promise<unknown>; id: number } {
+function scripted(bytes = GLB, budget?: number): { port: ScriptedPort; failed: Error[]; build: Promise<unknown>; id: number } {
   const port = new ScriptedPort(), failed: Error[] = [];
   const packer = createPackWorkers([port], { onWorkerError: (_index, error) => failed.push(error) });
-  const build = packer.build([{ file: 'm.glb', bytes }], { compress: ['bc'] });
+  const build = packer.build([{ file: 'm.glb', bytes }], { compress: ['bc'], ...(budget === undefined ? {} : { budget: { bytes: budget } }) });
   build.catch(() => { /* Read by the test. */ });
   return { port, failed, build, id: port.last('build').id as number };
 }
 
-/** A BC7 4 × 4 level of a jobs message, its one band `band`. */
-const job = (band: Uint8Array = new Uint8Array(64), fields: Record<string, unknown> = {}): Record<string, unknown> =>
-  ({ format: 'bc7-rgba-unorm', width: 4, height: 4, channels: 'rgba', bands: [band], ...fields });
-const jobs = (id: number, texture: number, list: unknown): Record<string, unknown> => request('jobs', id, { texture, jobs: list });
+/** A batch of `bands`, its texels zero or `rgba`: by default one BC7 band of 64 × 64, MIN_BATCH_TEXELS texels. */
+const batch = (bands: BandList = [['bc7-rgba-unorm', 64, 64]], rgba?: Uint8Array): Record<string, unknown> =>
+  ({ shapes: words(bands), rgba: rgba ?? new Uint8Array(bands.reduce((n, [, w, h]) => n + w * h * 4, 0)) });
+const batches = (id: number, list: unknown): Record<string, unknown> => request('batches', id, { batches: list });
 
 /** The refusal of `build`, within a second: a build the client did not end would wait forever. */
 function refusalOf(build: Promise<unknown>): Promise<Error> {
@@ -160,25 +179,33 @@ async function lost(s: ReturnType<typeof scripted>, reason: RegExp): Promise<voi
   assert.equal(s.port.sent.at(-1)!.type, 'close');
 }
 
-test('the client fails a builder whose jobs, prepared, result or error message does not answer its build', async () => {
-  const shared = new Uint8Array(64);
+test('the client fails a builder whose batches, result or error message does not answer its build', async () => {
+  const shared = new Uint8Array(MIN_BATCH_TEXELS * 4);
+  // 1,024 bands of 2 × 2, their shapes as many bytes as their texels: one buffer can be both.
+  const both = new Uint32Array(1024 * SHAPE_WORDS);
+  both.set(words(Array.from({ length: 1024 }, () => ['bc7-rgba-unorm', 2, 2] as const)));
   const cases: [string, (s: ReturnType<typeof scripted>) => unknown][] = [
-    ['another texture', (s) => jobs(s.id, 1, [job()])],
-    ['jobs that are no array', (s) => jobs(s.id, 0, { length: 1 })],
-    ['more jobs than a texture has', (s) => jobs(s.id, 0, Array.from({ length: 136 }, () => job()))],
-    ['a format that is a property of every object', (s) => jobs(s.id, 0, [job(undefined, { format: '__proto__' })])],
-    ['a side past what the packer decodes', (s) => jobs(s.id, 0, [job(new Uint8Array(4 * 16_385 * 4), { width: 16_385 })])],
-    ['a band one texel short', (s) => jobs(s.id, 0, [job(new Uint8Array(60))])],
-    ['a band that is part of a larger buffer', (s) => jobs(s.id, 0, [job(new Uint8Array(128).subarray(64))])],
-    ['a band that is no Uint8Array', (s) => jobs(s.id, 0, [job(new Uint16Array(32) as never)])],
-    ['two bands on one buffer', (s) => jobs(s.id, 0, [job(shared), job(shared)])],
-    ['more bands than the level cuts into', (s) => jobs(s.id, 0, [{ ...job(), bands: [new Uint8Array(64), new Uint8Array(64)] }])],
-    ['a prepared count that is not the textures sent', (s) => request('prepared', s.id, { textures: 1 })],
+    ['batches that are no array', (s) => batches(s.id, { length: 1 })],
+    ['a message of no batch', (s) => batches(s.id, [])],
+    ['a batch that is no object', (s) => batches(s.id, [7])],
+    ['a batch of fewer texels than a batch holds', (s) => batches(s.id, [batch([['bc7-rgba-unorm', 64, 63]])])],
+    ['a format that is no index of the list', (s) => batches(s.id, [{ ...batch(), shapes: raw(TEXTURE_BLOCK_FORMATS.length, 64, 64) }])],
+    ['channels that are neither', (s) => batches(s.id, [{ ...batch(), shapes: raw(BC7, 64, 64, 2) }])],
+    ['a side past what the packer decodes', (s) => batches(s.id, [batch([['bc7-rgba-unorm', 16_385, 1]])])],
+    ['shapes that are no whole number of bands', (s) => batches(s.id, [{ ...batch(), shapes: new Uint32Array([BC7, 64, 64, 0, 0]) }])],
+    ['texels one texel short', (s) => batches(s.id, [batch(undefined, new Uint8Array(MIN_BATCH_TEXELS * 4 - 4))])],
+    ['texels that are part of a larger buffer', (s) => batches(s.id, [batch(undefined, new Uint8Array(MIN_BATCH_TEXELS * 8).subarray(MIN_BATCH_TEXELS * 4))])],
+    ['shapes that are part of a larger buffer', (s) => batches(s.id, [{ ...batch(), shapes: new Uint32Array([0, BC7, 64, 64, 0]).subarray(1) }])],
+    ['shapes that are no Uint32Array', (s) => batches(s.id, [{ ...batch(), shapes: new Int32Array([BC7, 64, 64, 0]) }])],
+    ['shapes that are a plain array', (s) => batches(s.id, [{ ...batch(), shapes: [BC7, 64, 64, 0] }])],
+    ['texels that are no Uint8Array', (s) => batches(s.id, [batch(undefined, new Uint16Array(MIN_BATCH_TEXELS * 2) as never)])],
+    ['two batches on one buffer', (s) => batches(s.id, [batch(undefined, shared), batch(undefined, shared)])],
+    ['shapes and texels on one buffer', (s) => batches(s.id, [{ shapes: both, rgba: new Uint8Array(both.buffer) }])],
     ['a result for a build request', (s) => request('result', s.id, { bytes: new Uint8Array(1), toc: {}, stats: {}, warnings: [] })],
     ['an error whose message is no string', (s) => request('error', s.id, { kind: 'glb', message: 7 })],
     ['an error of no kind', (s) => request('error', s.id, { kind: 'fatal', message: 'x' })],
-    ['a reply to another request', (s) => request('prepared', s.id + 1, { textures: 0 })],
-    ['a reply of another protocol', (s) => ({ ...request('prepared', s.id, { textures: 0 }), zorzaPack: PACK_PROTOCOL + 1 })],
+    ['a reply to another request', (s) => request('prepared', s.id + 1)],
+    ['a reply of another protocol', (s) => ({ ...request('prepared', s.id), zorzaPack: PACK_PROTOCOL + 1 })],
     ['a reply that is no object', () => 'prepared'],
   ];
   for (const [name, reply] of cases) {
@@ -188,39 +215,47 @@ test('the client fails a builder whose jobs, prepared, result or error message d
   }
 });
 
-test('the client fails a builder whose texture messages pass the bound of the inputs, however small each is', async () => {
-  // Each image is an entry of the GLB's JSON: a 40-byte input has at most 22 textures.
-  const s = scripted(new Uint8Array(40));
-  for (let k = 0; k < 23 && !s.port.sent.some((m) => m.type === 'close'); k++) s.port.reply(jobs(s.id, k, []));
-  await lost(s, /sent a malformed reply$/);
-  const t = scripted(new Uint8Array(40));
-  t.port.reply(request('error', t.id, { kind: 'glb', message: 'x.glb: not a GLB' }));
-  const e = await refusalOf(t.build);
+test('the client fails a builder whose batches pass the sum of the inputs\' budgets, over any number of messages', async () => {
+  // A BC7 64 × 64 batch costs its texels, shapes and blocks and 4,096 bytes: 16,384 + 16 + 4,096 + 4,096 = 24,592.
+  const s = scripted(GLB, 100_000);
+  for (let k = 0; k < 4; k++) s.port.reply(batches(s.id, [batch()]));
+  assert.equal(s.failed.length, 0);
+  s.port.reply(batches(s.id, [batch()]));
+  await lost(s, /^pack worker 0 sent batches of 122960 bytes, past the 100000 the inputs' budgets allow$/);
+  // One message of five batches is refused whole.
+  const t = scripted(GLB, 100_000);
+  t.port.reply(batches(t.id, Array.from({ length: 5 }, () => batch())));
+  await lost(t, /^pack worker 0 sent batches of 122960 bytes, past the 100000 the inputs' budgets allow$/);
+  assert.equal(t.port.sent.filter((m) => m.type === 'encode').length, 0);
+  const u = scripted(new Uint8Array(40));
+  u.port.reply(request('error', u.id, { kind: 'glb', message: 'x.glb: not a GLB' }));
+  const e = await refusalOf(u.build);
   assert.ok(e instanceof GlbError);
   assert.equal(e.message, 'x.glb: not a GLB');
-  assert.equal(t.failed.length, 0);
+  assert.equal(u.failed.length, 0);
 });
 
-test('the client sizes a band\'s blocks by its job, sends every band once, and keeps nothing of a reply it does not take', async () => {
+test('the client sizes a batch\'s blocks by its shapes, sends every batch once, and keeps nothing of a reply it does not take', async () => {
   const s = scripted();
-  s.port.reply(jobs(s.id, 0, [job(), job(undefined, { format: 'etc2-rgb8unorm' })]));
-  s.port.reply(request('prepared', s.id, { textures: 1 }));
+  s.port.reply(batches(s.id, [batch(), batch([['etc2-rgb8unorm', 64, 64]])]));
+  s.port.reply(request('prepared', s.id));
   const first = s.port.last('encode');
-  assert.equal(first.format, 'bc7-rgba-unorm');
-  s.port.reply(request('blocks', first.id as number, { blocks: new Uint8Array(16) }));
+  assert.deepEqual(first.shapes, words([['bc7-rgba-unorm', 64, 64]]));
+  s.port.reply(request('blocks', first.id as number, { blocks: new Uint8Array(4096) }));
   const second = s.port.last('encode');
-  assert.equal(second.format, 'etc2-rgb8unorm');
-  // An ETC2 RGB 4 × 4 band is 8 bytes of blocks; 16 is the reply's length, not the job's.
-  s.port.reply(request('blocks', second.id as number, { blocks: new Uint8Array(16) }));
+  assert.deepEqual(second.shapes, words([['etc2-rgb8unorm', 64, 64]]));
+  // An ETC2 RGB 64 × 64 batch is 2,048 bytes of blocks; 4,096 is the reply's length, not the batch's.
+  s.port.reply(request('blocks', second.id as number, { blocks: new Uint8Array(4096) }));
   await lost(s, /sent a malformed reply$/);
   assert.equal(s.port.sent.filter((m) => m.type === 'encode').length, 2);
 
   const ok = scripted();
-  ok.port.reply(jobs(ok.id, 0, [job()]));
-  ok.port.reply(request('prepared', ok.id, { textures: 1 }));
-  ok.port.reply(request('blocks', ok.port.last('encode').id as number, { blocks: new Uint8Array(16).fill(7) }));
+  // Two bands in one batch: 64 × 32 of BC7 and of ETC2 RGB, 2,048 and 1,024 bytes of blocks.
+  ok.port.reply(batches(ok.id, [batch([['bc7-rgba-unorm', 64, 32], ['etc2-rgb8unorm', 64, 32]])]));
+  ok.port.reply(request('prepared', ok.id));
+  ok.port.reply(request('blocks', ok.port.last('encode').id as number, { blocks: new Uint8Array(3072).fill(7) }));
   const finish = ok.port.last('finish');
-  assert.deepEqual(finish.blocks, [new Uint8Array(16).fill(7)]);
+  assert.deepEqual(finish.blocks, [new Uint8Array(3072).fill(7)]);
   // A reply nothing asked for fails the port, even between requests.
   const bytes = new Uint8Array(5);
   ok.port.reply(request('result', finish.id as number, { bytes, toc: {}, stats: {}, warnings: ['w'] }));
@@ -229,4 +264,41 @@ test('the client sizes a band\'s blocks by its job, sends every band once, and k
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(ok.failed.length, 1);
   assert.match(ok.failed[0].message, /^pack worker 0 sent a malformed reply$/);
+});
+
+test('what the client counts for an image\'s batches stays far under what its budget charges, for every format, size and band', (t) => {
+  // Per format, an image of W × H whose variants the packer makes (level 0 whole blocks of the footprint) is charged 48
+  // bytes a texel of level 0 (budget.ts chargeVariants). The client counts each band it is sent at its texels (4 bytes
+  // each), its shape and its blocks, and each batch 4,096 bytes more over at least MIN_BATCH_TEXELS texels: at most this
+  // much a texel of a band. Bands the builder keeps count nothing; here every band counts.
+  const perTexel = 4 + BATCH_OVERHEAD_BYTES / MIN_BATCH_TEXELS;
+  const sides: [number, number][] = [];
+  for (let w = 4; w <= 96; w += 4) for (let h = 4; h <= 96; h += 4) sides.push([w, h]);
+  for (const s of [4, 8, 12, 20, 60]) for (const l of [1020, 1024, 4096, 16_380]) sides.push([s, l], [l, s]);
+  sides.push([2048, 2048], [4096, 1024], [120, 120], [144, 144]);
+  let worst = 0, where = '';
+  for (const format of Object.keys(BLOCK_FORMAT_INFO) as (keyof typeof BLOCK_FORMAT_INFO)[]) {
+    const { blockWidth, blockHeight } = BLOCK_FORMAT_INFO[format];
+    for (const [W, H] of sides) {
+      if (W % blockWidth !== 0 || H % blockHeight !== 0) continue;
+      for (const bandTexels of [1, 4096, DEFAULT_BAND_TEXELS]) {
+        let counted = 0;
+        // Every level of the mip chain, down to 1 × 1 (mips.ts).
+        for (let w = W, h = H; ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
+          const rows = bandRows(format, w, bandTexels);
+          for (let b = 0, n = bandCount(h, rows); b < n; b++) {
+            const tall = Math.min(rows, h - b * rows);
+            counted += w * tall * perTexel + SHAPE_WORDS * 4 + bandBlockBytes(format, w, tall);
+          }
+          if (w === 1 && h === 1) break;
+        }
+        if (counted / (W * H) > worst) {
+          worst = counted / (W * H);
+          where = `${format} ${W} × ${H}, bands of ${bandTexels}`;
+        }
+      }
+    }
+  }
+  t.diagnostic(`the most a texel of level 0 costs the client: ${worst.toFixed(2)} bytes (${where}); the budget charges 48`);
+  assert.ok(worst <= 13, `${worst} bytes a texel (${where})`);
 });

@@ -3,18 +3,17 @@
 // blocks on several workers. No SharedArrayBuffer, no Atomics, and no Worker made here: the application makes the
 // workers and hands over their ports. protocol.ts has the messages.
 //
-// The calling thread routes and never copies pixels: the builder's bands arrive as transferred buffers, each goes on to
-// one port, and each port's blocks come back as its own buffer that goes on to the builder. Nothing is encoded on the
+// The calling thread routes and never copies pixels: the builder's batches of bands arrive as transferred buffers, each
+// goes on to one port, and each port's blocks come back as their own buffer that goes on to the builder. Nothing is encoded on the
 // calling thread: a build whose builder fails, or that has no port left, is refused.
 
 import { PackError } from '../asset/pack-format.ts';
 import type { BuildOptions, PackInput, PackResult, TextureVariantInput } from './build.ts';
 import { defaultBudget, GlbError } from './glb.ts';
 import {
-  BAND_OVERHEAD_BYTES, bandBlockBytes, bandCount, bandRows, DEFAULT_BAND_TEXELS, isJobShape, isOwnBytes, isRecord,
-  MAX_BAND_TEXELS, MAX_TEXTURE_JOBS, PACK_PROTOCOL, TEXTURE_OVERHEAD_BYTES,
+  BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isOwnBytes, isOwnWords, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS,
+  PACK_PROTOCOL,
 } from './protocol.ts';
-import type { TextureBlockFormat } from '../asset/pack-format.ts';
 import type { VolumeSidecarInput } from './volume-sidecar.ts';
 
 type Message = (event: { readonly data: unknown }) => void;
@@ -41,14 +40,15 @@ export interface PackWorkersOptions {
   readonly onWorkerError?: (index: number, error: Error) => void;
   /**
    * Milliseconds a port that holds a request may stay silent before it counts as failed. A builder is silent while it
-   * reads every input and while it decodes each texture (it speaks once a texture), and a port while it encodes one
-   * band. Default 120,000.
+   * reads every input and while it decodes and cuts textures (it speaks once a texture fills a batch), a port while it
+   * encodes one batch. Default 120,000.
    */
   readonly timeoutMs?: number;
   /**
-   * Texels of a band, the unit of encoding work a port takes at a time: whole block rows of a level, as many as fit in
-   * this, at least one. Default 65,536 (an ASTC band takes about 1.5 s on one desktop core). The pack does not depend
-   * on it.
+   * Texels of a band: whole block rows of a level, as many as fit in this, at least one. A batch, the unit of encoding
+   * work a port takes at a time, is a band of at least 4,096 texels, or smaller bands (a level's last, a small level
+   * whole) put together to 4,096 texels or more; the builder encodes the smaller bands left at the end itself. Default
+   * 65,536 (an ASTC band takes about 1.5 s on one desktop core). The pack does not depend on it.
    */
   readonly bandTexels?: number;
 }
@@ -84,7 +84,7 @@ export interface PackWorkers {
 
 /**
  * Packs on application-owned pack workers, one port each. The first idle port of a build runs its first and last
- * parts; every port, that one too once it has cut the textures, encodes bands as they come.
+ * parts; every port, that one too once it has cut the textures, encodes batches of bands as they come.
  * @experimental
  */
 export function createPackWorkers(ports: readonly PackWorkerPort[], options: PackWorkersOptions = {}): PackWorkers {
@@ -95,13 +95,10 @@ export function createPackWorkers(ports: readonly PackWorkerPort[], options: Pac
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
-/** A band of a build: its job's format and channels, its size, the bytes its blocks take, and its data while held here. */
-interface Band {
-  readonly format: TextureBlockFormat;
-  readonly width: number;
-  readonly height: number;
-  readonly channels: 'rgba' | 'rg';
+/** A batch of a build: the bytes its blocks take, and its shapes, texels and blocks while held here. */
+interface Batch {
   readonly bytes: number;
+  shapes: Uint32Array<ArrayBuffer> | null;
   pixels: Uint8Array<ArrayBuffer> | null;
   blocks: Uint8Array<ArrayBuffer> | null;
 }
@@ -110,28 +107,21 @@ interface Build {
   inputs: PackInput[] | null;
   readonly options: BuildOptions;
   readonly transfer: ArrayBuffer[];
-  /** The bytes the inputs' budgets allow, which the bands' pixels and blocks may not pass. */
+  /** The bytes the inputs' budgets allow, which its batches (their texels, shapes and blocks) may not pass. */
   readonly limit: number;
-  /**
-   * The textures it may have: an image of a GLB is an entry of its JSON, two bytes at least, and an impostor adds two
-   * atlases. A builder cannot keep a build going with texture messages past it.
-   */
-  readonly maxTextures: number;
   readonly resolve: (result: PackResult) => void;
   readonly reject: (error: Error) => void;
   settled: boolean;
   builder: Channel | null;
   /** The id of its build request. */
   id: number;
-  /** Jobs messages taken, one a texture. */
-  textures: number;
   prepared: boolean;
   finishing: boolean;
-  bands: Band[];
-  /** Bands with their pixels here, in the order they came, from `next` on. */
+  batches: Batch[];
+  /** Batches with their texels here, in the order they came, from `next` on. */
   ready: number[];
   next: number;
-  /** Bands a failed port held: only the builder can make their pixels again. */
+  /** Batches a failed port held: only the builder can make their texels again. */
   redo: number[];
   done: number;
   declared: number;
@@ -141,7 +131,7 @@ interface Request {
   readonly kind: 'build' | 'encode' | 'redo' | 'finish';
   readonly id: number;
   readonly build: Build;
-  readonly band: number;
+  readonly batch: number;
 }
 
 interface Channel {
@@ -256,7 +246,7 @@ class PackWorkerPool {
       return copy;
     };
     const given = isRecord(rest.budget) ? rest.budget.bytes : undefined;
-    let limit = 0, maxTextures = 0;
+    let limit = 0;
     const sent = inputs.map((input, i): PackInput => {
       if (typeof input !== 'object' || input === null) throw new PackError(`PackWorkers.build: input ${i} is not a PackInput`);
       const { textureVariants, volumes } = input;
@@ -281,9 +271,8 @@ class PackWorkerPool {
           return { ...v, bytes };
         });
       }
-      // What the builder may make of this input (BuildOptions.budget): the bands it sends cannot need more.
+      // What the builder may make of this input (BuildOptions.budget): the batches it sends cannot need more.
       limit += Number.isSafeInteger(given) && (given as number) >= 0 ? given as number : defaultBudget(inputBytes).bytes;
-      maxTextures += Math.floor(copy.bytes.byteLength / 2) + 2;
       return copy;
     });
     // The request as it will be sent, made now: what structured clone refuses is refused here, and moved bytes leave
@@ -301,8 +290,8 @@ class PackWorkerPool {
       for (const v of input.volumes ?? []) transfer.add(v.bytes.buffer as ArrayBuffer);
     }
     return {
-      inputs: request.inputs, options: request.options, transfer: [...transfer], limit, maxTextures, resolve, reject, settled: false, builder: null,
-      id: 0, textures: 0, prepared: false, finishing: false, bands: [], ready: [], next: 0, redo: [], done: 0, declared: 0,
+      inputs: request.inputs, options: request.options, transfer: [...transfer], limit, resolve, reject, settled: false, builder: null,
+      id: 0, prepared: false, finishing: false, batches: [], ready: [], next: 0, redo: [], done: 0, declared: 0,
     };
   }
 
@@ -329,7 +318,7 @@ class PackWorkerPool {
       else if (b.next < b.ready.length) this.#send(channel, 'encode', b, b.ready[b.next++]);
     }
     const builder = b.builder!;
-    if (this.#active === b && b.prepared && !b.finishing && b.done === b.bands.length && builder.request === null && !builder.failed) {
+    if (this.#active === b && b.prepared && !b.finishing && b.done === b.batches.length && builder.request === null && !builder.failed) {
       b.finishing = true;
       this.#send(builder, 'finish', b, -1);
     }
@@ -339,7 +328,7 @@ class PackWorkerPool {
     const id = this.#nextId++;
     b.builder = builder;
     b.id = id;
-    builder.request = { kind: 'build', id, build: b, band: -1 };
+    builder.request = { kind: 'build', id, build: b, batch: -1 };
     this.#arm(builder);
     const inputs = b.inputs;
     b.inputs = null;
@@ -351,24 +340,25 @@ class PackWorkerPool {
     }
   }
 
-  #send(channel: Channel, kind: 'encode' | 'redo' | 'finish', b: Build, band: number): void {
+  #send(channel: Channel, kind: 'encode' | 'redo' | 'finish', b: Build, batch: number): void {
     const id = this.#nextId++;
     let message: unknown, transfer: ArrayBuffer[];
     if (kind === 'encode') {
-      const x = b.bands[band], rgba = x.pixels!;
+      const x = b.batches[batch], shapes = x.shapes!, rgba = x.pixels!;
+      x.shapes = null;
       x.pixels = null;
-      message = { zorzaPack: PACK_PROTOCOL, type: 'encode', id, format: x.format, width: x.width, height: x.height, channels: x.channels, rgba };
-      transfer = [rgba.buffer];
+      message = { zorzaPack: PACK_PROTOCOL, type: 'encode', id, shapes, rgba };
+      transfer = [shapes.buffer, rgba.buffer];
     } else if (kind === 'redo') {
-      message = { zorzaPack: PACK_PROTOCOL, type: 'redo', id, build: b.id, band };
+      message = { zorzaPack: PACK_PROTOCOL, type: 'redo', id, build: b.id, batch };
       transfer = [];
     } else {
-      const blocks = b.bands.map((x) => x.blocks!);
-      for (const x of b.bands) x.blocks = null;
+      const blocks = b.batches.map((x) => x.blocks!);
+      for (const x of b.batches) x.blocks = null;
       message = { zorzaPack: PACK_PROTOCOL, type: 'finish', id, build: b.id, blocks };
       transfer = blocks.map((x) => x.buffer);
     }
-    channel.request = { kind, id, build: b, band };
+    channel.request = { kind, id, build: b, batch };
     this.#arm(channel);
     try {
       channel.port.postMessage(message, transfer);
@@ -394,7 +384,7 @@ class PackWorkerPool {
       case 'error': {
         const { kind, message } = data;
         if ((kind !== 'glb' && kind !== 'pack' && kind !== 'other') || typeof message !== 'string') return false;
-        // A refusal of the input arrives as itself; anything else, and any error encoding a band, fails the port.
+        // A refusal of the input arrives as itself; anything else, and any error encoding a batch, fails the port.
         if (kind === 'other' || request.kind === 'encode') {
           this.#fail(channel, new PackError(`pack worker ${channel.index} failed: ${message}`));
           return true;
@@ -403,25 +393,25 @@ class PackWorkerPool {
         if (live) this.#settle(b, rebuilt(kind, message), null);
         return true;
       }
-      case 'jobs':
-        if (request.kind !== 'build' || (live && !this.#takeJobs(channel, b, data))) return false;
+      case 'batches':
+        if (request.kind !== 'build' || (live && !this.#takeBatches(channel, b, data))) return false;
         if (channel.failed) return true;
-        // Each texture's message shows the builder is working: its silence counts from here.
+        // Each batches message brings work, at least MIN_BATCH_TEXELS texels of it: the builder's silence counts from here.
         this.#arm(channel);
         return true;
       case 'prepared':
-        if (request.kind !== 'build' || (live && data.textures !== b.textures)) return false;
+        if (request.kind !== 'build') return false;
         this.#idle(channel);
         if (live) b.prepared = true;
         return true;
       case 'blocks': {
         if (request.kind !== 'encode' && request.kind !== 'redo') return false;
-        const band = live ? b.bands[request.band] : undefined;
-        // Its length is the job's, never the reply's.
-        if (band === undefined ? !(data.blocks instanceof Uint8Array) : !isOwnBytes(data.blocks, band.bytes)) return false;
+        const batch = live ? b.batches[request.batch] : undefined, blocks = data.blocks;
+        // Its length is the batch's, never the reply's.
+        if (batch === undefined ? !(blocks instanceof Uint8Array) : !isOwnBytes(blocks, batch.bytes)) return false;
         this.#idle(channel);
-        if (band !== undefined && band.blocks === null) {
-          band.blocks = data.blocks as Uint8Array<ArrayBuffer>;
+        if (batch !== undefined && batch.blocks === null) {
+          batch.blocks = blocks as Uint8Array<ArrayBuffer>;
           b.done++;
         }
         return true;
@@ -440,42 +430,38 @@ class PackWorkerPool {
   }
 
   /**
-   * Takes texture `b.textures`'s jobs: each a level the packer encodes, cut into the bands this side computes, each
-   * band its own buffer of exactly its texels. False for any other shape; jobs past the build's memory bound fail the
-   * builder before anything is kept of them.
+   * Takes a batches message: each batch its bands' shapes and their texels, at least MIN_BATCH_TEXELS of them, each its
+   * own buffer of exactly the texels its shapes name. Each field is read once. False for any other shape, and for a
+   * message with no batch; batches past the build's memory bound fail the builder before anything is kept of them.
    */
-  #takeJobs(channel: Channel, b: Build, data: Record<string, unknown>): boolean {
-    const { texture, jobs } = data;
-    if (texture !== b.textures || b.textures >= b.maxTextures || !Array.isArray(jobs) || jobs.length > MAX_TEXTURE_JOBS) return false;
-    const seen = new Set<ArrayBuffer>();
-    let cost = TEXTURE_OVERHEAD_BYTES;
-    for (const job of jobs) {
-      if (!isRecord(job)) return false;
-      const { format, width, height, channels, bands } = job;
-      if (!isJobShape(format, width, height, channels) || !Array.isArray(bands)) return false;
-      const w = width as number, h = height as number, rows = bandRows(format, w, this.#bandTexels), n = bandCount(h, rows);
-      if (bands.length !== n) return false;
-      for (let i = 0; i < n; i++) {
-        const tall = Math.min(rows, h - i * rows), band: unknown = bands[i];
-        if (!isOwnBytes(band, w * tall * 4) || seen.has(band.buffer)) return false;
-        seen.add(band.buffer);
-        cost += band.byteLength + bandBlockBytes(format, w, tall) + BAND_OVERHEAD_BYTES;
-      }
+  #takeBatches(channel: Channel, b: Build, data: Record<string, unknown>): boolean {
+    const list: unknown = data.batches;
+    if (!Array.isArray(list)) return false;
+    const n: number = list.length;
+    if (n === 0) return false;
+    const taken: Batch[] = [], seen = new Set<ArrayBuffer>();
+    let cost = 0;
+    for (let i = 0; i < n; i++) {
+      const item: unknown = list[i];
+      if (!isRecord(item)) return false;
+      const shapes: unknown = item.shapes, pixels: unknown = item.rgba;
+      if (!isOwnWords(shapes)) return false;
+      const size = batchSize(shapes);
+      if (size === null || size.texels < MIN_BATCH_TEXELS || !isOwnBytes(pixels, size.texels * 4)) return false;
+      if (seen.has(shapes.buffer) || seen.has(pixels.buffer) || shapes.buffer === (pixels.buffer as ArrayBuffer)) return false;
+      seen.add(shapes.buffer);
+      seen.add(pixels.buffer);
+      cost += pixels.byteLength + shapes.byteLength + size.bytes + BATCH_OVERHEAD_BYTES;
+      taken.push({ bytes: size.bytes, shapes, pixels, blocks: null });
     }
     if (b.declared + cost > b.limit) {
-      this.#fail(channel, new PackError(`pack worker ${channel.index} sent bands of ${b.declared + cost} bytes, past the ${b.limit} the inputs' budgets allow`));
+      this.#fail(channel, new PackError(`pack worker ${channel.index} sent batches of ${b.declared + cost} bytes, past the ${b.limit} the inputs' budgets allow`));
       return true;
     }
     b.declared += cost;
-    b.textures++;
-    for (const job of jobs as Record<string, unknown>[]) {
-      const format = job.format as TextureBlockFormat, w = job.width as number, h = job.height as number;
-      const channels = job.channels as 'rgba' | 'rg', bands = job.bands as Uint8Array<ArrayBuffer>[], rows = bandRows(format, w, this.#bandTexels);
-      for (let i = 0; i < bands.length; i++) {
-        const tall = Math.min(rows, h - i * rows);
-        b.ready.push(b.bands.length);
-        b.bands.push({ format, width: w, height: tall, channels, bytes: bandBlockBytes(format, w, tall), pixels: bands[i], blocks: null });
-      }
+    for (const x of taken) {
+      b.ready.push(b.batches.length);
+      b.batches.push(x);
     }
     return true;
   }
@@ -493,7 +479,7 @@ class PackWorkerPool {
     if (b !== null && !b.settled) {
       // The builder holds the build between its parts: without it the build cannot end.
       if (b.builder === channel) this.#settle(b, new PackError(`pack workers lost the worker that held the build: ${error.message}`), null);
-      else if (request !== null && request.build === b && request.kind === 'encode') b.redo.push(request.band);
+      else if (request !== null && request.build === b && request.kind === 'encode') b.redo.push(request.batch);
     }
     if (!this.#channels.some((c) => !c.failed)) this.#refuseAll(new PackError('no pack worker is left'));
     this.#pump();
@@ -508,7 +494,7 @@ class PackWorkerPool {
       if (at >= 0) this.#queue.splice(at, 1);
     }
     b.inputs = null;
-    b.bands = [];
+    b.batches = [];
     b.ready = [];
     b.redo = [];
     if (error !== null) b.reject(error);

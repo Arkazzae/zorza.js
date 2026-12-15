@@ -12,10 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
 import { packCheckFiles } from '../../bench/gen/pack-in-browser-check.ts';
 import { PackError } from '../../src/asset/pack-format.ts';
-import { buildPack, type PackInput, type PackResult } from '../../src/pack/build.ts';
+import { buildPack, preparePack, type PackInput, type PackResult } from '../../src/pack/build.ts';
 import { GlbError } from '../../src/pack/glb.ts';
 import { createPackWorkers, type PackWorkerPort, type PackWorkers, type PackWorkersBuildOptions, type PackWorkersOptions } from '../../src/pack/workers.ts';
-import { fakePng, grid, simpleGlb } from './fixtures.ts';
+import { runProbe } from '../support/probe-process.ts';
+import { fakePng, GltfBuilder, grid, simpleGlb } from './fixtures.ts';
+import { rgbaPng } from './png-encode.ts';
 import type { WorkerMode } from './pack-worker-node.ts';
 import { textureGlb } from './texture-glb.ts';
 
@@ -80,7 +82,8 @@ const SETS: [string, PackInput[], PackWorkersBuildOptions][] = [
 const REFERENCE = SETS.map(([, inputs, options]) => buildPack(inputs, options));
 
 // Ports and band sizes: 4,096 texels leave a short last band in most levels (the 96 × 72 colour image's level 0 is
-// bands of 40 and 32 rows in BC, of 42 and 30 in ASTC 6 × 6); one texel makes every block row a band.
+// bands of 40 and 32 rows in BC, of 42 and 30 in ASTC 6 × 6), which waits with the small levels for a batch; one texel
+// makes every block row a band, and every batch bands put together.
 for (const [n, bandTexels] of [[1, 4096], [2, 1], [3, undefined], [7, 4096]] as const) {
   test(`${n} port${n > 1 ? 's' : ''}, bands of ${bandTexels ?? 'the default'} texels: buildPack's pack, byte for byte`, async (t) => {
     const { packer, failed } = await pool(t, honest(n), { bandTexels });
@@ -91,6 +94,112 @@ for (const [n, bandTexels] of [[1, 4096], [2, 1], [3, undefined], [7, 4096]] as 
     assert.deepEqual(failed, []);
   });
 }
+
+/**
+ * A GLB of one mesh whose primitives each have a material of 12 textures, one a slot (colour, data and normal maps), in
+ * turn from `sides`: each texture its own PNG of that size, its texels its own.
+ */
+function texturesGlb(sides: readonly (readonly [number, number])[]): Uint8Array {
+  const g = new GltfBuilder();
+  let next = 0;
+  const tex = (): { index: number } => {
+    const [w, h] = sides[next % sides.length], px = new Uint8Array(w * h * 4);
+    for (let i = 0; i < px.length; i++) px[i] = (next * 31 + i * 7) & 255;
+    next++;
+    return { index: g.texture(g.image(rgbaPng(w, h, px), 'image/png', `t${next}`)) };
+  };
+  const attributes = {
+    POSITION: g.accessor([0, 0, 0, 1, 0, 0, 1, 1, 0], 'VEC3', { minMax: true }), NORMAL: g.accessor([0, 0, 1, 0, 0, 1, 0, 0, 1], 'VEC3'),
+    TANGENT: g.accessor([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1], 'VEC4'), TEXCOORD_0: g.accessor([0, 1, 1, 1, 1, 0], 'VEC2'),
+  };
+  const primitives = [];
+  for (let p = 0; next < sides.length; p++) {
+    const material = g.material({
+      name: `m${p}`,
+      pbrMetallicRoughness: { baseColorTexture: tex(), metallicRoughnessTexture: tex() },
+      normalTexture: tex(), occlusionTexture: tex(), emissiveTexture: tex(), emissiveFactor: [1, 1, 1],
+      extensions: {
+        KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: tex(), clearcoatRoughnessTexture: tex(), clearcoatNormalTexture: tex() },
+        KHR_materials_specular: { specularTexture: tex(), specularColorTexture: tex() },
+        KHR_materials_transmission: { transmissionFactor: 1, transmissionTexture: tex() },
+        KHR_materials_volume: { thicknessFactor: 1, thicknessTexture: tex() },
+      },
+    });
+    primitives.push({ attributes, material });
+  }
+  g.scene([g.node({ name: 'n', mesh: g.mesh({ name: 'm', primitives }) })]);
+  return g.glb();
+}
+
+/** The least budget.bytes, one for every input, with which buildPack takes `inputs`: every charge is made by preparePack. */
+function leastBudget(inputs: PackInput[], options: PackWorkersBuildOptions): number {
+  const fits = (bytes: number): boolean => {
+    try { preparePack(inputs, { ...options, budget: { bytes } }); } catch (e) { if (e instanceof GlbError) return false; throw e; }
+    return true;
+  };
+  let lo = 0, hi = 2 ** 31;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (fits(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+// Thousands of textures too small for a batch, or with no variant at all, and some that fill batches of their own: thin
+// ones, whose narrow levels pay for whole blocks, and ones a band past a batch.
+const MANY = texturesGlb([
+  ...Array.from({ length: 1500 }, () => [1, 1] as const), ...Array.from({ length: 1200 }, () => [4, 4] as const),
+  ...Array.from({ length: 96 }, () => [8, 8] as const), ...[[60, 64], [64, 64], [68, 68], [4, 1024], [1024, 4]].flatMap((s) => [s, s, s] as [number, number][]),
+]);
+
+test('workers never refuse what buildPack takes: thousands of tiny textures, at the least budget buildPack takes, and one byte less', async (t) => {
+  const { packer, failed } = await pool(t, honest(3));
+  const { packer: banded } = await pool(t, honest(2), { bandTexels: 1 });
+  for (const [name, inputs, options] of [
+    ['BC', [{ file: 'many.glb', bytes: MANY }], { compress: ['bc'] }],
+    ['BC, ASTC 4 × 4 and ETC2', [{ file: 'many.glb', bytes: MANY }], { compress: ['bc', 'astc', 'etc2'] }],
+    ['two inputs, the budget tight on one', [{ file: 'many.glb', bytes: MANY }, { file: 'm.glb', bytes: GLB }], { compress: ['etc2'] }],
+  ] as [string, PackInput[], PackWorkersBuildOptions][]) {
+    const bytes = leastBudget(inputs, options), at: PackWorkersBuildOptions = { ...options, budget: { bytes } };
+    const reference = buildPack(inputs, at);
+    t.diagnostic(`${name}: ${reference.stats.textureVariants.length} textures with variants, budget ${bytes} bytes`);
+    same(await packer.build(inputs, at), reference, name);
+    same(await banded.build(inputs, at), reference, `${name}, bands of one block row`);
+    // One byte less: buildPack refuses, and so do the workers, with its GlbError.
+    const under: PackWorkersBuildOptions = { ...options, budget: { bytes: bytes - 1 } };
+    let expected: Error | undefined;
+    try { buildPack(inputs, under); } catch (e) { expected = e as Error; }
+    assert.ok(expected instanceof GlbError, name);
+    const e = await refusal(packer.build(inputs, under));
+    assert.ok(e instanceof GlbError, `${name}: ${e}`);
+    assert.equal(e.message, expected.message, name);
+  }
+  assert.deepEqual(failed, []);
+});
+
+test('a builder cannot make the calling thread hold more than the inputs\' budgets: the heap between full collections', async (t) => {
+  const r = await runProbe(['--expose-gc', fileURLToPath(new URL('./workers-heap-probe.ts', import.meta.url))]);
+  assert.equal(r.status, 0, r.stderr);
+  interface Held { name: string; limit: number; batches: number; counted: number; buffers: number; grew: number; heldRefused: string; pastRefused: string; pastReported: string[] }
+  interface Tiny { refused: string; reported: string[]; grew: number | null }
+  const [astc, many, tiny] = JSON.parse(r.stdout.trim().split('\n').pop()!) as [Held, Held, Tiny];
+  for (const { name, limit, batches, counted, buffers, grew, heldRefused, pastRefused, pastReported } of [astc, many]) {
+    t.diagnostic(`${name}: ${batches} batches, counted ${counted} of ${limit} bytes, the heap grew ${grew} (${(grew / counted * 100).toFixed(1)}% of the count)`);
+    // Every batch held when the heap is measured: at least their buffers, never more than the pool counted.
+    assert.ok(grew >= buffers, `${name}: grew ${grew}, below the batches' own ${buffers} bytes: they were not held`);
+    assert.ok(grew <= counted && counted <= limit, `${name}: grew ${grew}, counted ${counted}, limit ${limit}`);
+    assert.equal(heldRefused, 'pack workers are disposed');
+    // One batch more is refused, its cost the count of every batch with it.
+    const past = new RegExp(`^pack worker 0 sent batches of ${counted + counted / batches} bytes, past the ${limit} the inputs' budgets allow$`);
+    assert.match(pastRefused, /^pack workers lost the worker that held the build: pack worker 0 sent batches of/);
+    assert.equal(pastReported.length, 1);
+    assert.match(pastReported[0], past);
+  }
+  assert.equal(tiny.grew, null);
+  assert.equal(tiny.refused, 'pack workers lost the worker that held the build: pack worker 0 sent a malformed reply');
+  assert.deepEqual(tiny.reported, ['pack worker 0 sent a malformed reply']);
+});
 
 test('builds asked for together run one after another and each gives its own pack', async (t) => {
   const { packer } = await pool(t, honest(3));
@@ -183,8 +292,8 @@ for (const [mode, what, reported] of [
 // A builder that fails ends the build with a PackError: nothing is encoded on the calling thread.
 for (const [mode, what, reported] of [
   ['build-silent', 'stays silent', /^pack worker 0 did not answer within 2000 ms$/],
-  ['build-short-band', 'sends a band one texel short', /^pack worker 0 sent a malformed reply$/],
-  ['build-oversize', 'sends more texels than the budget allows', /^pack worker 0 sent bands of \d+ bytes, past the 4194304 the inputs' budgets allow$/],
+  ['build-short-band', 'sends a batch one texel short', /^pack worker 0 sent a malformed reply$/],
+  ['build-oversize', 'sends more texels than the budget allows', /^pack worker 0 sent batches of \d+ bytes, past the 4194304 the inputs' budgets allow$/],
   ['build-exit', 'exits', /^pack worker 0 closed its port$/],
 ] as const) {
   test(`a builder that ${what} ends the build with a PackError, and the next build runs on another port`, async (t) => {

@@ -6,10 +6,10 @@ import { PackError, type TextureBlockFormat } from '../asset/pack-format.ts';
 import { encodeTexture, finishPack, preparePack, textureJobs, type EncodedTexture, type PackInput, type PreparedPack } from './build.ts';
 import { GlbError } from './glb.ts';
 import {
-  bandBlockBytes, bandCount, bandRows, isJobShape, isRecord, MAX_BAND_TEXELS, ownBytes, PACK_PROTOCOL, type ErrorKind,
-  type JobMessage,
+  bandAt, bandBlockBytes, bandCount, bandRows, batchSize, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS, ownBytes, PACK_PROTOCOL,
+  shapeWords, type BandShape, type BatchMessage, type ErrorKind,
 } from './protocol.ts';
-import { encodeInThread, encodeJob, type VariantLayout } from './texture-variants.ts';
+import { encodeInThread, encodeJob, type EncodeJob, type VariantLayout } from './texture-variants.ts';
 
 type Listener = (event: { readonly data: unknown }) => void;
 
@@ -21,12 +21,17 @@ export interface PackWorkerScope {
   start?(): void;
 }
 
-/** A band of a held build: its texture, its job, its rows and the bytes of its blocks. */
+/** A band of a held build: its texture, its job and its rows. */
 interface HeldBand {
   readonly texture: number;
   readonly job: number;
   readonly y0: number;
   readonly y1: number;
+}
+
+/** A batch of a held build: its bands, in order, and the bytes of their blocks. */
+interface HeldBatch {
+  readonly bands: readonly HeldBand[];
   readonly bytes: number;
 }
 
@@ -37,7 +42,10 @@ interface Held {
   readonly layouts: VariantLayout[];
   /** Per texture, per job: its format and size. */
   readonly jobs: { readonly format: TextureBlockFormat; readonly width: number; readonly height: number }[][];
-  readonly bands: HeldBand[];
+  /** The batches it sent, in order. */
+  readonly batches: HeldBatch[];
+  /** The bands left at the end, too few texels for a batch, and the blocks this worker encoded them to. */
+  readonly kept: { readonly bands: readonly HeldBand[]; readonly blocks: readonly Uint8Array[] };
 }
 
 const NO_TRANSFER: ArrayBuffer[] = [];
@@ -87,12 +95,20 @@ export function servePack(scope: PackWorkerScope): void {
   }
 
   function encode(id: number, data: Record<string, unknown>): void {
-    const { format, width, height, channels, rgba } = data;
-    if (!isJobShape(format, width, height, channels) || !(rgba instanceof Uint8Array) || rgba.byteLength !== (width as number) * (height as number) * 4) {
-      throw new PackError('pack worker received a band whose texels do not match its size');
+    const { shapes, rgba } = data;
+    const size = shapes instanceof Uint32Array ? batchSize(shapes) : null;
+    if (size === null || !(rgba instanceof Uint8Array) || rgba.byteLength !== size.texels * 4) {
+      throw new PackError('pack worker received a batch whose texels do not match its bands');
     }
-    const blocks = ownBytes(encodeJob({ format, rgba, width: width as number, height: height as number, channels: channels as 'rgba' | 'rg' }));
-    if (blocks.byteLength !== bandBlockBytes(format, width as number, height as number)) throw new PackError('pack worker encoded a band to the wrong size');
+    const blocks = new Uint8Array(size.bytes);
+    for (let i = 0, from = 0, at = 0; i < size.bands; i++) {
+      const band = bandAt(shapes as Uint32Array, i)!, n = band.width * band.height * 4;
+      const made = encodeJob({ ...band, rgba: rgba.subarray(from, from + n) });
+      if (made.byteLength !== bandBlockBytes(band.format, band.width, band.height)) throw new PackError('pack worker encoded a band to the wrong size');
+      blocks.set(made, at);
+      from += n;
+      at += made.byteLength;
+    }
     post({ zorzaPack: PACK_PROTOCOL, type: 'blocks', id, blocks }, [blocks.buffer]);
   }
 
@@ -102,27 +118,53 @@ export function servePack(scope: PackWorkerScope): void {
       throw new PackError('pack worker received a build request it cannot read');
     }
     const prepared = preparePack(data.inputs as PackInput[], isRecord(data.options) ? data.options : {});
-    const layouts: VariantLayout[] = [], jobs: Held['jobs'] = [], bands: HeldBand[] = [];
+    const layouts: VariantLayout[] = [], jobs: Held['jobs'] = [], batches: HeldBatch[] = [];
+    // Bands of fewer than MIN_BATCH_TEXELS texels wait here, their texels copied, until together they make a batch.
+    let small: { bands: HeldBand[]; shapes: BandShape[]; rgba: Uint8Array[]; texels: number } = { bands: [], shapes: [], rgba: [], texels: 0 };
     for (let k = 0; k < prepared.textures.length; k++) {
-      // One texture's pixels at a time: its levels are cut into bands that leave with its jobs message.
+      // One texture's pixels at a time: its levels are cut into bands that leave in its batches message.
       const made = textureJobs(prepared, k);
-      const sent: JobMessage[] = [], transfer: ArrayBuffer[] = [];
+      const sent: BatchMessage[] = [], transfer: ArrayBuffer[] = [];
+      const send = (bands: HeldBand[], shapes: BandShape[], parts: Uint8Array[], texels: number): void => {
+        const rgba = new Uint8Array(texels * 4), words = shapeWords(shapes);
+        let at = 0, bytes = 0;
+        for (const part of parts) {
+          rgba.set(part, at);
+          at += part.byteLength;
+        }
+        for (const { format, width, height } of shapes) bytes += bandBlockBytes(format, width, height);
+        sent.push({ shapes: words, rgba });
+        transfer.push(words.buffer, rgba.buffer);
+        batches.push({ bands, bytes });
+      };
       layouts.push(made.layout);
       jobs.push(made.jobs.map(({ format, width, height }) => ({ format, width, height })));
       made.jobs.forEach((job, j) => {
-        const { format, width, height, channels, rgba } = job, rows = bandRows(format, width, bandTexels as number), cut: Uint8Array[] = [];
+        const { format, width, height, channels, rgba } = job, rows = bandRows(format, width, bandTexels as number);
         for (let b = 0, n = bandCount(height, rows); b < n; b++) {
-          const y0 = b * rows, y1 = Math.min(height, y0 + rows), band = new Uint8Array(rgba.subarray(y0 * width * 4, y1 * width * 4));
-          cut.push(band);
-          transfer.push(band.buffer);
-          bands.push({ texture: k, job: j, y0, y1, bytes: bandBlockBytes(format, width, y1 - y0) });
+          const y0 = b * rows, y1 = Math.min(height, y0 + rows), texels = width * (y1 - y0);
+          const band: HeldBand = { texture: k, job: j, y0, y1 }, shape: BandShape = { format, width, height: y1 - y0, channels };
+          const pixels = rgba.subarray(y0 * width * 4, y1 * width * 4);
+          if (texels >= MIN_BATCH_TEXELS) {
+            send([band], [shape], [pixels], texels);
+            continue;
+          }
+          small.bands.push(band);
+          small.shapes.push(shape);
+          small.rgba.push(pixels.slice());
+          small.texels += texels;
+          if (small.texels >= MIN_BATCH_TEXELS) {
+            send(small.bands, small.shapes, small.rgba, small.texels);
+            small = { bands: [], shapes: [], rgba: [], texels: 0 };
+          }
         }
-        sent.push({ format, width, height, channels, bands: cut });
       });
-      post({ zorzaPack: PACK_PROTOCOL, type: 'jobs', id, texture: k, jobs: sent }, transfer);
+      if (sent.length > 0) post({ zorzaPack: PACK_PROTOCOL, type: 'batches', id, batches: sent }, transfer);
     }
-    held = { id, prepared, layouts, jobs, bands };
-    post({ zorzaPack: PACK_PROTOCOL, type: 'prepared', id, textures: prepared.textures.length }, NO_TRANSFER);
+    // Fewer texels than a batch: encoded here, as buildPack would.
+    const kept = { bands: small.bands, blocks: small.bands.map((band, i) => encodeTexture(prepared, band.texture, [{ ...small.shapes[i], rgba: small.rgba[i] }], encodeInThread)[0]) };
+    held = { id, prepared, layouts, jobs, batches, kept };
+    post({ zorzaPack: PACK_PROTOCOL, type: 'prepared', id }, NO_TRANSFER);
   }
 
   /** The build a redo or finish request names: the one this worker holds. */
@@ -132,44 +174,55 @@ export function servePack(scope: PackWorkerScope): void {
   }
 
   function redo(id: number, data: Record<string, unknown>): void {
-    const h = heldFor(data), index = data.band;
-    if (!Number.isSafeInteger(index) || (index as number) < 0 || (index as number) >= h.bands.length) {
-      throw new PackError('pack worker was asked for a band it did not cut');
+    const h = heldFor(data), index = data.batch;
+    if (!Number.isSafeInteger(index) || (index as number) < 0 || (index as number) >= h.batches.length) {
+      throw new PackError('pack worker was asked for a batch it did not make');
     }
-    const band = h.bands[index as number];
-    // The texture's jobs again: the same pixels the first part cut this band from.
-    const job = textureJobs(h.prepared, band.texture).jobs[band.job];
-    const { width } = job;
-    const [made] = encodeTexture(h.prepared, band.texture, [{
-      ...job, height: band.y1 - band.y0, rgba: job.rgba.subarray(band.y0 * width * 4, band.y1 * width * 4),
-    }], encodeInThread);
-    const blocks = ownBytes(made);
-    if (blocks.byteLength !== band.bytes) throw new PackError('pack worker encoded a band to the wrong size');
+    const batch = h.batches[index as number], blocks = new Uint8Array(batch.bytes);
+    let at = 0;
+    for (let i = 0; i < batch.bands.length;) {
+      // A texture's jobs again, once for its bands in a row: the same pixels the first part cut them from.
+      const k = batch.bands[i].texture, { jobs } = textureJobs(h.prepared, k), run: EncodeJob[] = [];
+      for (; i < batch.bands.length && batch.bands[i].texture === k; i++) {
+        const band = batch.bands[i], job = jobs[band.job], { width } = job;
+        run.push({ ...job, height: band.y1 - band.y0, rgba: job.rgba.subarray(band.y0 * width * 4, band.y1 * width * 4) });
+      }
+      for (const made of encodeTexture(h.prepared, k, run, encodeInThread)) {
+        if (at + made.byteLength > blocks.byteLength) throw new PackError('pack worker encoded a band to the wrong size');
+        blocks.set(made, at);
+        at += made.byteLength;
+      }
+    }
+    if (at !== blocks.byteLength) throw new PackError('pack worker encoded a band to the wrong size');
     post({ zorzaPack: PACK_PROTOCOL, type: 'blocks', id, blocks }, [blocks.buffer]);
   }
 
   function finish(id: number, data: Record<string, unknown>): void {
     const h = heldFor(data), blocks = data.blocks;
     held = null;
-    if (!Array.isArray(blocks) || blocks.length !== h.bands.length) throw new PackError('pack worker received the blocks of another build');
-    for (let g = 0; g < h.bands.length; g++) {
-      if (!(blocks[g] instanceof Uint8Array) || (blocks[g] as Uint8Array).byteLength !== h.bands[g].bytes) {
+    if (!Array.isArray(blocks) || blocks.length !== h.batches.length) throw new PackError('pack worker received the blocks of another build');
+    for (let g = 0; g < h.batches.length; g++) {
+      if (!(blocks[g] instanceof Uint8Array) || (blocks[g] as Uint8Array).byteLength !== h.batches[g].bytes) {
         throw new PackError('pack worker received the blocks of another build');
       }
     }
-    // Each level's blocks, its bands joined in order: a level's blocks are stored row by row.
-    let g = 0;
-    const encoded: EncodedTexture[] = h.layouts.map((layout, k) => ({
-      layout,
-      blocks: h.jobs[k].map(({ format, width, height }) => {
-        const level = new Uint8Array(bandBlockBytes(format, width, height));
-        for (let at = 0; at < level.length; g++) {
-          level.set(blocks[g] as Uint8Array, at);
-          at += (blocks[g] as Uint8Array).byteLength;
-        }
-        return level;
-      }),
-    }));
+    // Each level's blocks, its bands put in place: a level's blocks are stored row by row, and a band is whole block
+    // rows, so the blocks of the rows above it come first.
+    const levels = h.jobs.map((js) => js.map(({ format, width, height }) => new Uint8Array(bandBlockBytes(format, width, height))));
+    const place = (band: HeldBand, made: Uint8Array): void => {
+      const { format, width } = h.jobs[band.texture][band.job];
+      levels[band.texture][band.job].set(made, bandBlockBytes(format, width, band.y0));
+    };
+    h.batches.forEach(({ bands }, g) => {
+      let at = 0;
+      for (const band of bands) {
+        const { format, width } = h.jobs[band.texture][band.job], n = bandBlockBytes(format, width, band.y1 - band.y0);
+        place(band, (blocks[g] as Uint8Array).subarray(at, at + n));
+        at += n;
+      }
+    });
+    h.kept.bands.forEach((band, i) => place(band, h.kept.blocks[i]));
+    const encoded: EncodedTexture[] = h.layouts.map((layout, k) => ({ layout, blocks: levels[k] }));
     const { bytes, toc, stats, warnings } = finishPack(h.prepared, encoded);
     const own = ownBytes(bytes);
     post({ zorzaPack: PACK_PROTOCOL, type: 'result', id, bytes: own, toc, stats, warnings }, [own.buffer]);
