@@ -245,6 +245,36 @@ test('a refusal of the input arrives as itself, its class and message those of b
   assert.deepEqual(failed, []);
 });
 
+test('arguments that are no array of PackInput, holes among them, are refused alike by buildPack and the workers', async (t) => {
+  const { packer, failed } = await pool(t, honest(1));
+  const variant = { image: 'colour', file: 'c.ktx2', bytes: new Uint8Array(8) };
+  const volume = { name: 'v', file: 'v.bin', bytes: new Uint8Array(8), width: 1, height: 1, depth: 1 };
+  for (const [name, inputs, message] of [
+    ['inputs that are no array', 'm.glb', 'a build takes an array of PackInput'],
+    ['a hole for an input', [, ONE[0]], 'input 0 is not a PackInput'],
+    ['null for an input', [ONE[0], null], 'input 1 is not a PackInput'],
+    ['bytes that are no Uint8Array', [{ file: 'm.glb', bytes: [1, 2] }], 'input 0 has bytes that are not a Uint8Array'],
+    ['textureVariants that are no array', [{ ...ONE[0], textureVariants: variant }], 'input 0 has textureVariants that are not an array'],
+    ['a hole for a texture variant', [{ ...ONE[0], textureVariants: [, variant] }], 'input 0 has a texture variant 0 that is not an object'],
+    ['null for a texture variant', [{ ...ONE[0], textureVariants: [null] }], 'input 0 has a texture variant 0 that is not an object'],
+    ['a texture variant whose bytes are no Uint8Array', [{ ...ONE[0], textureVariants: [{ ...variant, bytes: 'x' }] }], 'input 0 has a texture variant 0 whose bytes are not a Uint8Array'],
+    ['a hole for a volume', [{ ...ONE[0], volumes: [volume, ,] }], 'input 0 has a volume 1 that is not an object'],
+    ['volumes that are no array', [{ ...ONE[0], volumes: 7 }], 'input 0 has volumes that are not an array'],
+  ] as const) {
+    let sync: unknown;
+    try { buildPack(inputs as never); } catch (e) { sync = e; }
+    assert.ok(sync instanceof PackError && !(sync instanceof GlbError), `${name}: buildPack threw ${String(sync)}`);
+    assert.equal(sync.message, message, name);
+    const e = await refusal(packer.build(inputs as never));
+    assert.ok(e instanceof PackError && !(e instanceof GlbError), `${name}: ${String(e)}`);
+    assert.equal(e.message, message, name);
+  }
+  same(await packer.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'after the refusals');
+  assert.deepEqual(failed, []);
+  const [p] = await ports(t, ['honest']);
+  assert.throws(() => createPackWorkers([p], null as never), (e: unknown) => e instanceof PackError && e.message === 'createPackWorkers takes its options as an object');
+});
+
 test('options the workers cannot take, and arguments that are not a build, are refused with a PackError', async (t) => {
   const { packer } = await pool(t, honest(1));
   for (const [name, inputs, options] of [

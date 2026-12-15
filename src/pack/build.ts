@@ -37,6 +37,7 @@ import type {
 import { resolveCodecs, type PackCodecs, type ResolvedCodecs } from './codecs.ts';
 import { GlbError, chargeBytes, chargeSteps, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
 import type { Glb, NodeInfo, PackBudget } from './glb.ts';
+import { checkInputs } from './build-arguments.ts';
 import {
   budgetLimits, chargeDecode, chargeImpostor, chargeMesh, chargePoses, chargeVariants, chargeVolume, checkBudgetOption, meshCost, refuseBeyond,
 } from './budget.ts';
@@ -477,6 +478,7 @@ function inImage(file: string, name: string, e: unknown): GlbError {
  * planned and charged to their files' budgets. Refuses what buildPack refuses, in the same order.
  */
 export function preparePack(inputs: PackInput[], options: BuildOptions = {}): PreparedPack {
+  checkInputs(inputs);
   const unknownFamily = options.compress?.find((f) => !(TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(f));
   if (unknownFamily !== undefined) throw new GlbError(`BuildOptions.compress has ${JSON.stringify(unknownFamily)}; it takes bc, astc and etc2`);
   if (options.astcBlock !== undefined && !isAstcBlock(options.astcBlock)) {

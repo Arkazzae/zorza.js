@@ -8,13 +8,13 @@
 // calling thread: a build whose builder fails, or that has no port left, is refused.
 
 import { PackError } from '../asset/pack-format.ts';
-import type { BuildOptions, PackInput, PackResult, TextureVariantInput } from './build.ts';
+import { checkInputs } from './build-arguments.ts';
+import type { BuildOptions, PackInput, PackResult } from './build.ts';
 import { defaultBudget, GlbError } from './glb.ts';
 import {
   BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isOwnBytes, isOwnWords, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS,
   PACK_PROTOCOL,
 } from './protocol.ts';
-import type { VolumeSidecarInput } from './volume-sidecar.ts';
 
 type Message = (event: { readonly data: unknown }) => void;
 type Fault = (event: unknown) => void;
@@ -161,6 +161,7 @@ class PackWorkerPool {
     if (!Array.isArray(ports) || ports.length === 0 || new Set(ports).size !== ports.length) {
       throw new PackError('createPackWorkers takes one or more ports, each once');
     }
+    if (typeof options !== 'object' || options === null) throw new PackError('createPackWorkers takes its options as an object');
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS, bandTexels = options.bandTexels ?? DEFAULT_BAND_TEXELS;
     if (typeof timeoutMs !== 'number' || !(timeoutMs >= 1 && timeoutMs <= MAX_TIMEOUT_MS)) {
       throw new PackError(`PackWorkersOptions.timeoutMs ${String(timeoutMs)} is not a number of milliseconds from 1 to ${MAX_TIMEOUT_MS}`);
@@ -229,15 +230,17 @@ class PackWorkerPool {
 
   /** A build of `inputs`: their bytes copied, or moved, into what the build request carries; its memory bound. */
   #prepare(inputs: readonly PackInput[], options: PackWorkersBuildOptions, resolve: Build['resolve'], reject: Build['reject']): Build {
-    if (!Array.isArray(inputs)) throw new PackError('PackWorkers.build takes an array of PackInput');
+    // Each input, and each entry of its lists, read once: what is checked is what is sent.
+    const own = Array.isArray(inputs) ? Array.from(inputs, ownInput) : inputs;
+    checkInputs(own);
+    const list = own as PackInput[];
     if (!isRecord(options)) throw new PackError('PackWorkers.build takes its options as an object');
     const { transferInputs, ...rest } = options as PackWorkersBuildOptions & Pick<BuildOptions, 'encode' | 'codecs'>;
     if (rest.encode !== undefined || rest.codecs !== undefined) {
       throw new PackError('PackBuildOptions.encode and PackBuildOptions.codecs stay with buildPack: pack workers encode with their own encoders and use the packer\'s codecs');
     }
     const move = transferInputs === true, buffers = new Set<ArrayBuffer>();
-    const take = (bytes: unknown, i: number): Uint8Array => {
-      if (!(bytes instanceof Uint8Array)) throw new PackError(`PackWorkers.build: input ${i} has bytes that are not a Uint8Array`);
+    const take = (bytes: Uint8Array, i: number): Uint8Array => {
       if (move) {
         if (!(bytes.buffer instanceof ArrayBuffer)) throw new PackError(`PackWorkers.build: input ${i} has bytes that cannot be moved`);
         buffers.add(bytes.buffer);
@@ -250,30 +253,16 @@ class PackWorkerPool {
     };
     const given = isRecord(rest.budget) ? rest.budget.bytes : undefined;
     let limit = 0;
-    const sent = inputs.map((input, i): PackInput => {
-      if (typeof input !== 'object' || input === null) throw new PackError(`PackWorkers.build: input ${i} is not a PackInput`);
-      const { textureVariants, volumes } = input;
-      if ((textureVariants !== undefined && !Array.isArray(textureVariants)) || (volumes !== undefined && !Array.isArray(volumes))) {
-        throw new PackError(`PackWorkers.build: input ${i} has textureVariants or volumes that are not arrays`);
-      }
+    const sent = list.map((input, i): PackInput => {
       const copy: PackInput = { ...input, bytes: take(input.bytes, i) };
       let inputBytes = copy.bytes.byteLength;
-      if (textureVariants !== undefined) {
-        copy.textureVariants = textureVariants.map((v: TextureVariantInput) => {
-          if (typeof v !== 'object' || v === null) throw new PackError(`PackWorkers.build: input ${i} has a texture variant that is not an object`);
-          const bytes = take(v.bytes, i);
-          inputBytes += bytes.byteLength;
-          return { ...v, bytes };
-        });
-      }
-      if (volumes !== undefined) {
-        copy.volumes = volumes.map((v: VolumeSidecarInput) => {
-          if (typeof v !== 'object' || v === null) throw new PackError(`PackWorkers.build: input ${i} has a volume that is not an object`);
-          const bytes = take(v.bytes, i);
-          inputBytes += bytes.byteLength;
-          return { ...v, bytes };
-        });
-      }
+      const taken = <T extends { bytes: Uint8Array }>(v: T): T => {
+        const bytes = take(v.bytes, i);
+        inputBytes += bytes.byteLength;
+        return { ...v, bytes };
+      };
+      if (input.textureVariants !== undefined) copy.textureVariants = input.textureVariants.map(taken);
+      if (input.volumes !== undefined) copy.volumes = input.volumes.map(taken);
       // What the builder may make of this input (BuildOptions.budget): the batches it sends cannot need more.
       limit += Number.isSafeInteger(given) && (given as number) >= 0 ? given as number : defaultBudget(inputBytes).bytes;
       return copy;
@@ -567,6 +556,17 @@ class PackWorkerPool {
     } catch { /* A closed port may refuse. */ }
     try { port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'close' }, []); } catch { /* The port may be gone. */ }
   }
+}
+
+/** `input` with its own fields, and those of the entries of its lists, read once into objects of its own. */
+function ownInput(input: unknown): unknown {
+  if (!isRecord(input)) return input;
+  const own: Record<string, unknown> = { ...input };
+  for (const key of ['textureVariants', 'volumes']) {
+    const list = own[key];
+    if (Array.isArray(list)) own[key] = Array.from(list, (v: unknown) => (isRecord(v) ? { ...v } : v));
+  }
+  return own;
 }
 
 /** A refusal the worker sent, as the class it was there, with the worker's message as it wrote it. */
