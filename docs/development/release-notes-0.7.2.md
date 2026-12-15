@@ -2,7 +2,7 @@
 
 [Changes for existing scenes](#changes-for-existing-scenes) · [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Previous release](release-notes-0.7.1.md)
 
-**Development preview, 15 December 2026.** The checkout still declares 0.7.1. These notes cover the local integration through `57af1c49`. See the [integration record](state-0.7.2.md) for revisions and outstanding checks.
+**Development preview, 15 December 2026.** These notes cover the working tree at `fbadc1ff`. The package still declares 0.7.1 and the release decision is pending. See the [integration record](state-0.7.2.md) for the checked revisions and open qualification work.
 
 ## Try a local build
 
@@ -15,13 +15,17 @@ node tools/check-package.ts --out .shots/package-072
 
 Install the resulting tarball in a test project with `npm install --no-save --package-lock=false <path-to-tarball>`. Use the actual filename in the output directory. Its version field alone cannot distinguish this build from the published 0.7.1 package.
 
+The plain JavaScript cube uses the installed package. The README gallery links to six browser examples. [Cube](../../README.md#spin-a-cube-in-javascript) · [Gallery](../../README.md#gallery)
+
+The [standalone browser modules](../start/standalone.md) can be built and checked locally. A workflow prepares the ZIP as an asset for future releases on `release.published`.
+
 ## Changes for existing scenes
 
 - **Diagnostics.** The installed package has a `development` export condition. Use `node --conditions=development` or a bundler that selects it for full messages. Production uses [diagnostic codes](../reference/errors.md), including packer errors and warnings. The CLI keeps full messages. Keep one condition throughout a program so that error classes and module state agree. `GlbError` extends `PackError`.
 - **Pack inputs.** Code importing files under `tools/pack/` should move to `zorzajs/pack`. The packer now checks declared sizes and work per input. Invalid compressed data or a budget overrun can fail before conversion. Existing packs can still be opened with `openPack` from `zorzajs/asset`.
 - **Older readers.** A 0.7.1 reader [rejects the entire pack](../reference/pack-format.md#compatibility-for-astc-and-etc2-variants) if it contains an ASTC or ETC2/EAC variant, even when the original image is present. For clients still on 0.7.1, ship images alone or add only BC variants.
 - **GI grids.** Probes inside closed geometry can move by up to 0.45 of the grid spacing per axis. Probes that cannot escape are excluded from interpolation. Pass `offsets: gi.grid.offsets` when calling `scene.updateIrradianceGrid` after moving geometry. Omitting it retains the previous offsets. Precomputed probes with zero distance moments on both X lobes count as inactive. Tracing uses f32 triangle data and rejects non-finite positions, magnitudes of 2¹²⁶ or more and meshes with no remaining triangle of nonzero area.
-- **Rendering.** Rough glass now samples mips built from the rendered rectangle, including offset views. Volume silhouettes use consistent depth texels. Destroyed scenes are released from temporal state and prepared views. At equal depth, the order in which instances enter a draw can affect the visible colour.
+- **Rendering.** Rough glass now samples mips built from the rendered rectangle, including offset views. Volume silhouettes use consistent depth texels. Destroyed scenes are released from temporal state and prepared views. At equal depth, the order in which instances enter a draw can affect the visible colour. At 1:1 scale, the limited WebGL 2 output path recovers the sampled sRGB8 values before range expansion.
 - **Physics.** Hinges on locked bodies solve anchor separation and alignment together. A rotation lock restricts inertia to the free axes before inversion. Hinge alignment impulses leave the free axis alone, which can change replay results even on bodies without locks. An overridden centre of mass shifts inertia from the centroid. Anisotropic bodies regain gyroscopic correction. Character step-up checks respect the slope limit, and mesh colliders reject non-finite vertices.
 - **Cone joints.** Angular corrections also act at the anchor. The [ragdoll diagnostic](status-0.7.2.md#physics-diagnostics) showed lower angular errors alongside a larger peak anchor gap and greater final body overlap. Check settling and contact depth in scenes that rely on these joints.
 - **Local server.** `tools/serve.ts` processes byte ranges on GET requests only. Unknown units and reversed ranges return the full body.
@@ -51,6 +55,8 @@ node tools/pack.ts level.glb --compress bc --compress astc --compress etc2 \
 ```
 
 The installed command is `npx zorzajs pack`. BC, ASTC LDR and ETC2/EAC variants keep their fallback image by default. `--no-image-fallback` can make the pack unusable on hardware without a suitable format. A supplied ETC2 RGB8 variant cannot stand in for an image whose alpha a material needs. `--budget-bytes` and `--budget-steps` override the default per-input limits for accounted array bytes and loop work. The library equivalents are `budget.bytes` and `budget.steps` on `PackBuildOptions`.
+
+Pack reports keep the first 1,000 distinct warnings in order and suppress repeats of those messages. Every occurrence of a message outside that list increments the omitted count, including repeats. The ASTC and EAC RG11 encoder changes preserve the bytes of the checked vectors. [Texture encoding checks](status-0.7.2.md#texture-encoding)
 
 ## Rendering and geometry
 
@@ -83,4 +89,4 @@ The packer, material presets, water, atmosphere and diffuse GI APIs are experime
 - Reduced temporal scale keeps full-size histories and can soften thin lines. Compare with an unjittered view. Adaptive tessellation rebuilds on the CPU and shares edge decisions within a single mesh.
 - [Cluster LOD](../../bench/cluster-lod/README.md), its whole-view WebGL 2 cuts and the [GI proxy experiment](../../bench/cluster-lod/proxy/README.md) remain in the benchmark. The renderer does not enable them automatically.
 
-See [release qualification](status-0.7.2.md#release-qualification) for the outstanding hardware, quality and performance checks.
+The 4K temporal flight and visible ghosting checks remain open. Native ASTC and ETC2 depend on GPU support. The tested AMD adapter lacked both formats, and phone testing is pending. See [release qualification](status-0.7.2.md#release-qualification).

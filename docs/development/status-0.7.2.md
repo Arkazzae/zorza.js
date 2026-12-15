@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.7.2.md) · [Integration record](state-0.7.2.md) · [Plan](plan-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**15 December 2026. Integration through `567b3dab`.** The version field is still 0.7.1. Results below belong to the named revisions. The [release requirements](plan-0.7.2.md#release-evidence) still apply to the final candidate.
+**15 December 2026. Working tree at `fbadc1ff140919535682d7a5016918a68841b486`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](plan-0.7.2.md#release-evidence) for the final candidate.
 
 ## What can be used today
 
@@ -67,6 +67,13 @@ At `9ae49cf0` an ordinary scene took three import rounds and 26 files on WebGPU 
 | `4c3f61b9`, Metal | The combined digest of 51 WebGPU images matched 0.7.1. All six runs of 2D features, worker GI and Confluence passed across WebGPU and WebGL 2. |
 | `06d6f639`, [CI](https://github.com/Arkazzae/zorza.js/actions/runs/49422834387) | The full workflow passed. In a separate Mac test the corrected TAA bindings passed 22/22 checks. Reversing motion in WGSL failed four checks. |
 | `567b3dab`, hook fixture | In paired trials, warming the readback context eliminated the uninitialized `SharedImage` warning, with 2/3 runs passing both before and after the change. On the integrated revision, 3/3 fresh Mac launches passed with one-minute load averages of 3.78–4.17 at launch. Consistently meeting the 16.67 ms first-frame limit under load remains an open issue. |
+| `631435d7`, Apple M5 | 162/162 GPU page runs passed (78 WebGPU, 76 WebGL 2, eight automatic). Some pages reported pending or skipped subchecks. Both combined digests from 51 model PNGs per backend matched 0.7.1. |
+| `8881166a`, [Linux CI](https://github.com/Arkazzae/zorza.js/actions/runs/49439628906) | 4/4 jobs and 53/53 installed-package checks passed. Node reported 3,313 passes and 16 skips. Chrome and Firefox each matched 539 replay digests across 17 scenes. A separate Linux run covered the 16 skipped checks. |
+| `8881166a`, macOS reference suite | The 51 model PNGs on each backend again matched 0.7.1 by combined digest. Against three.js and Babylon.js, each backend recorded 47 agreements, three disagreements between the references and one Zorza difference (`PotOfCoalsAnimationPointer`). The earlier full GPU manifest belongs to `631435d7`. |
+| `b261c425` and `38f55cad` | Two adapter tests covered effective MSAA reporting and the WebGL sample cap. The plain JavaScript cube passed four Chrome smoke runs across WebGPU and WebGL 2, with a Vite installed-package build and a single-file esbuild build. |
+| `3b3cd6e2`, [Linux CI](https://github.com/Arkazzae/zorza.js/actions/runs/49443256258) | 4/4 jobs and 53/53 installed-package checks passed. A separate control triggered a real late GPU validation error and the revised runner exited with status 1. Its diagnostic window covers errors reported through the final canvas readback. |
+| `8031255b`, AMD | 8/8 focused GI and output runs passed. The WebGPU, WebGL 2 and limited WebGL 2 receiver variants each passed 25/25 checks. The sRGB8 recovery in `f20bffa5` applies at 1:1 scale. The paired output-pass timing at 1080p measured a cost on both tested adapters. Full-frame cost and other drivers remain unmeasured. |
+| `fbadc1ff`, local checks | Type checking and architecture passed. The standalone ZIP passed the extracted demo, exports, CPU and declaration checks. The release workflow attaches the checked ZIP on `release.published`. [Standalone workflow](../../.github/workflows/standalone.yml) |
 
 The temporal allocation probe failed at `8d380b9e` and produced a negative baseline in one repeat at `832bf4ab`. The renderer now reuses the validated texture-view scale and skips unchanged clear-colour writes. The probe rejects negative windows and requires two fresh clean windows. At both `77358218` and `57af1c49` the heap sampler recorded zero bytes in 1,000 temporal frames and 3,816 bytes in the positive control.
 
@@ -87,7 +94,25 @@ The physics branch passed 28 fixture tests. Seed-1 analyses completed all 24,000
 
 The development timing run at `cc1a7023` against `94ae80be` had nine clean pairs and nine A/A controls for just 10 of 107 frame metrics. Those ten and the three cold-load metrics were ties. Earlier measurements and their limitations are in the [pre-integration record](https://github.com/Arkazzae/zorza.js/blob/41979141/docs/development/status-0.7.2.md). Keep fixture checks separate from end-to-end results.
 
+### Texture encoding
+
+The P45 rerun at `ac7e26c4` used the original 37 image and format profiles, the single-thread paths and the 3× limit on an AMD Ryzen 9 9900X. The runner verified the source images and inputs before timing. ASTC uses KTX 4.4.2 as its time reference.
+
+| P45 time criterion | `b2e0a88e` | `ac7e26c4` |
+| --- | --- | --- |
+| ETC2/EAC vs BC7/BC5 | 6/7 within 3×. Fur 512 RG11 was 3.50× BC5. | 7/7 within 3×. Fur 512 RG11 was the highest ratio at 2.84× BC5. |
+| ASTC vs KTX, PSNR-matched preset | 12/30 within 3×. The highest ratio was 13.83× for UI at 6 × 6. | 13/30 within 3×, with 17 over. The highest ratio was 12.37× for UI at 6 × 6. |
+| ASTC vs KTX, original fixed `medium` preset | 8/30 within 3×. | 8/30 within 3×, with 22 over. The highest ratio was 22.86× for the first normal map at 6 × 6. |
+
+Every ASTC profile received a verdict. With PSNR matching, leaf, UI, social, photo and grey with alpha exceeded 3× at every footprint. The 4 × 4 mosaic and 8 × 8 grey profiles also exceeded it. At fixed `medium`, 8/10, 7/10 and 7/10 profiles exceeded it at 4 × 4, 6 × 6 and 8 × 8 respectively. P45 remains open for ASTC.
+
+Separate AMD A/B runs checked the optimizations against earlier Zorza encoders. The EAC RG11 change in `8031255b` matched the encoded bytes for 32 inputs and 241,904 blocks. The ASTC series through `ac7e26c4` preserved bytes across 14 tested block sizes. The 30-profile single-thread A/B for the equivalent `42ef37cc` patch against `8881166a` had identical bytes in all 90 pairs. Total CPU time was 68.230 s before and 61.578 s after. For the 88 pairs that met the quiet-run criterion, it was 68.225 s before and 61.573 s after. The ranking cache retained 34,955 B of typed-array data on the P45 profiles and up to 230,975 B when all 490 reachable layouts were populated. Object overhead is separate.
+
 ## Release qualification
+
+Qualification remains open for 4K flight, temporal ghosting, native mobile texture formats and the final candidate run. At `b2e0a88e` against `1417913b`, the Apple flight matrix passed 11/12. At 3840 × 1608 and 100% scale, WebGPU rail variance rose from 12.3914 to 20.6648. The 114/114 automated run covered rails only at width 1920. At `ea86f04a`, the moving-light fixture still showed 10/255 of blue residue on red at frame eight.
+
+The AMD adapter tested at `bda9eada` lacked native ASTC and ETC2. BC and fallback images worked. Mac codec checks passed 8/8 at `b2e0a88e`. Phone tests and Safari replay tests are pending.
 
 Run the source and installed-consumer checks from the same clean candidate. Record the commit, tool versions, hardware and skipped tests. The shader check needs Naga and the GLSL ES validator. A standalone `npm test` can skip fixture-dependent cases.
 
