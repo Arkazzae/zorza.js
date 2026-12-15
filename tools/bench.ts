@@ -57,8 +57,8 @@ import {
 import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoint, type RenderCell } from './bench/render-checkpoint.ts';
 import { measuredInputs } from './bench/measured-inputs.ts';
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
-import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
-import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, WEBGL_RENDERER_PROBE, zorzaBackendParams } from './bench/engines.ts';
+import { benchTreeRequest, coldRows, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
+import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, WEBGL_RENDERER_PROBE, zorzaBackendParams } from './bench/engines.ts';
 import { backendOf, glRendererProblem, type WebGlProfile } from './bench/cross-engine.ts';
 import { h3BrowserConfigured } from './bench/release-070-host.ts';
 import { build } from './build.ts';
@@ -92,7 +92,7 @@ const AA_ENGINES = ['zorza-aa1', 'zorza-aa2', 'zorza-aa3'];
 
 let engineTrees = new Map<string, BenchTree>();
 const treeOf = (engine: string): BenchTree | undefined => engineTrees.get(engine.split(':')[0]);
-const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) || isZorzaBackendRow(engine) || engineTrees.has(engine) ? 'zorza' : engine;
+const engineBuild = (engine: string, trees = engineTrees): string => AA_ENGINES.includes(engine) || isZorzaBackendRow(engine) || trees.has(engine) ? 'zorza' : engine;
 type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: string[]; platform: 'linux' | 'darwin'; rerun?: string; strict: boolean };
 
 /**
@@ -100,10 +100,10 @@ type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: s
  * `babylon-webgpu:snapshot=fast` or `static10k:merge=0`; the full string is
  * the key in the results.
  */
-export function specQuery(engineSpec: string, sceneSpec: string): string {
+export function specQuery(engineSpec: string, sceneSpec: string, trees = engineTrees): string {
   const [engine, ep = ''] = engineSpec.split(':');
   const [scene, sp = ''] = sceneSpec.split(':');
-  return [`engine=${engineBuild(engine)}`, zorzaBackendParams(engine), `scene=${scene}`, ep, sp].filter(Boolean).join('&');
+  return [`engine=${engineBuild(engine, trees)}`, zorzaBackendParams(engine), `scene=${scene}`, ep, sp].filter(Boolean).join('&');
 }
 
 function benchPageUrl(port: number, engine: string, scene: string, width: number, height: number): string {
@@ -528,13 +528,16 @@ async function waitForLaunch(command: string | undefined): Promise<void> {
 }
 
 function browserFlags(width: number, height: number, uncapped: boolean, engine?: string): string[] {
+  // Named trees use the same ANGLE path as the current checkout for their forced WebGL backend.
+  const flagRow = engine && treeOf(engine) && new URLSearchParams(engine.split(':')[1]).get('backend') === 'webgl2'
+    ? 'zorza-webgl2' : engine;
   return [
     ...(CHROME_HEADLESS ? ['--headless=new'] : []), `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
     '--enable-webgpu-developer-features',
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
-    ...chromeFlagsFor(engine, CHROME_FLAGS, process.platform, launchOptions.webglProfile === 'h3'),
+    ...chromeFlagsFor(flagRow, CHROME_FLAGS, process.platform, launchOptions.webglProfile === 'h3'),
   ];
 }
 
@@ -1209,6 +1212,21 @@ async function prepareTreeLoadData(tree: Pick<BenchTree, 'name' | 'root'>): Prom
   return files.map(name => `/data/${relativeDir}/${name}`).join(',');
 }
 
+/** Pack once per checkout. A row keeps its full name for scheduling, URLs and reports. */
+export async function coldPacks(engines: readonly string[], trees = engineTrees, prepare = prepareTreeLoadData): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  const packed = new Map<string, string>();
+  if (!trees.size) return files;
+  for (const engine of engines) {
+    const base = engine.split(':')[0];
+    if (engineBuild(base, trees) !== 'zorza') continue;
+    const tree = trees.get(base) ?? { name: 'zorza', root: ENGINE_ROOT };
+    if (!packed.has(tree.name)) packed.set(tree.name, await prepare(tree));
+    files.set(engine, packed.get(tree.name)!);
+  }
+  return files;
+}
+
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
@@ -1535,19 +1553,12 @@ async function main(): Promise<void> {
     if (suite === 'all') await physics();
     return;
   }
-  const loadEngines = (defaultReleaseRows ? releaseRows(MAC_RELEASE_MANIFEST.coldEngines) : engines).filter(e => !e.includes(':'));
+  const loadEngines = doLoad ? coldRows(defaultReleaseRows ? releaseRows(MAC_RELEASE_MANIFEST.coldEngines) : engines, engineTrees) : [];
   const loadCells = new Map<LoadScene, Map<string, Pick<LoadSpec, 'file' | 'assets'>>>();
-  const alternateLoads = new Map<string, string>();
   if (doLoad) {
     const loadData = await prepareLoadData();
     if (doKtx2) await prepareLoadVariant(loadEngines, loadData);
-    const currentPack = engineTrees.size && loadEngines.some(engine => engineBuild(engine) === 'zorza' && !treeOf(engine))
-      ? await prepareTreeLoadData({ name: 'zorza', root: ENGINE_ROOT }) : null;
-    for (const engine of loadEngines) {
-      const tree = treeOf(engine);
-      if (tree) alternateLoads.set(engine, await prepareTreeLoadData(tree));
-      else if (currentPack && engineBuild(engine) === 'zorza') alternateLoads.set(engine, currentPack);
-    }
+    const alternateLoads = await coldPacks(loadEngines);
     const sizesByFile = new Map<string, Record<string, number>>();
     for (const scene of loadScenes) {
       const cells = new Map<string, Pick<LoadSpec, 'file' | 'assets'>>();
@@ -1640,7 +1651,7 @@ async function main(): Promise<void> {
     if (isLoadScene(cell.scene)) {
       return Number.isFinite(run.firstFrameMs) && run.firstFrameMs > 0 && run.load != null && run.heapAfterLoad != null;
     }
-    const gpu = cell.engine !== 'null' && !isGlEngine(cell.engine);
+    const gpu = cell.engine !== 'null' && backendOf(cell.engine) === 'webgpu';
     const calibrationPresent = [run.calibrationStart, run.calibrationEnd].every(sample =>
       Number.isFinite(calMedian(sample, 'cpuMs')) && calMedian(sample, 'cpuMs') > 0 &&
       (!gpu || Number.isFinite(calMedian(sample, 'gpuMs')) && calMedian(sample, 'gpuMs') > 0));
@@ -1845,7 +1856,8 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   const best = assessLaunches(runs, extra.quietCalibration, extra.strictMerge, extra.gate?.platform === 'darwin');
   const resultsDir = runDirectory(BENCH, name, 'render');
   await mkdir(resultsDir, { recursive: true });
-  const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza' : runs.find(run => run.engineTree)?.engine ?? 'zorza';
+  const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza'
+    : runs.some(run => run.engine === 'zorza-webgl2') ? 'zorza-webgl2' : runs.find(run => run.engineTree)?.engine ?? 'zorza';
   const invalid = extra.quietCalibration || extra.strictMerge ? runs.filter(r => !r.superseded && (!r.ok || isDirty(r))) : [];
   const performanceGate = extra.gate ? await performanceReport(extra.gate, name, resultsDir, runs as GateRun[], referenceEngine, invalid.length > 0) : undefined;
   const aggregated = aggregate(runs);

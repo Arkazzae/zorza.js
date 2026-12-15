@@ -8,7 +8,7 @@ The default run includes 10 rows: `null` (empty-loop floor), `zorza`, `zorza-web
 
 `zorza-webgl2` is the Zorza bundle with the page parameter `backend=webgl2`, so `createEngine` starts forced WebGL 2 (plan-0.6.0 milestone 11; `tools/bench/engines.ts`). Every Zorza row records what it ran in its adapter info (`infoAtStart` in the raw results): `backend` (`engine.backend`), `skippedBackends`, `settings` (the effective quality knobs, the internal render size and scale, and the post settings), `msaa`, `colorFormat` and `engineReports`, the messages the engine gave while it ran, such as a post setting its backend leaves out. A scene the backend cannot draw fails that row at load with the engine's reason. The performance gate counts `zorza-webgl2` as Zorza, not as a competitor, so it adds no cell to the WebGPU comparison. On Linux each launch of a WebGL row, `zorza-webgl2` included, swaps `--use-angle=vulkan` in `CHROME_FLAGS` for `--use-angle=gl`, because Vulkan ANGLE creates no WebGL context. Every launch is its own browser, so WebGPU rows keep the Vulkan flags in the same run.
 
-The cold-load scenes use the engine rows without a parameter suffix. `three-webgl` uses a world-space light grid and float data textures for all 500 moving point lights in `lights500`. It throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
+Cold-load scenes use the engine rows without a parameter suffix. A named `--zorza-tree` checkout also accepts `:backend=webgl2` or `:backend=webgpu` on its own. Frame variants such as `:snapshot=fast` stay out of cold loads. `three-webgl` uses a world-space light grid and float data textures for all 500 moving point lights in `lights500`. It throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
 
 ## Scenes
 
@@ -80,6 +80,14 @@ The frame counters include render and compute passes, direct draws, executed bun
 The heap window forces a GC (`used0`), traces 900 frames through CDP (`v8`, `devtools.timeline`), reads `used1`, then forces another GC (`used2`). Allocated bytes per frame equal `((used1 - used0) + reclaimedByTracedGCs) / 900`, and retained growth equals `(used2 + backing2) - (used0 + backing0)`.
 
 Both cold scenes hand the asset URL to the adapter before device creation and time from navigation start until the first frame finishes on the GPU (`queue.onSubmittedWorkDone()` or WebGL `readPixels`). The driver polls `Runtime.getHeapUsage` every 20 ms for peak JS heap. A full run starts nine fresh Chrome profiles per row. Use `--quick` or `--load-reps` for functional checks. Any uncapped `msPerFrame` below `2 × null` is flagged as near-floor.
+
+For a WebGL 2 cold-load check against a second checkout, set `REF071` to its root. Use `--webgl-profile h3` on the [configured Linux host](#cross-engine-comparison-on-a-shared-linux-host). For WebGPU, select `--engines zorza,v071`. Each checkout packs the same input with its own packer. Both of its backend rows share these files. The raw report keeps the full row name, tree, source hash and pack URLs. A single repetition checks the setup.
+
+```sh
+node tools/bench.ts --suite render --zorza-tree "v071=$REF071" \
+  --engines zorza-webgl2,v071:backend=webgl2 --webgl-profile hardware \
+  --scenes load --res 1920x1080 --load-reps 1 --out cold-gl-check
+```
 
 ```sh
 sh bench/fetch-vendors.sh
@@ -285,7 +293,7 @@ node tools/bench.ts --suite render \
   --census --strict --out f2
 ```
 
-Each phase runs capped and uncapped frames at 1920×1080 and 2560×1664. R1 and R2 use five frame repetitions and F2 uses nine. Each cold row starts nine fresh profiles at each resolution. The R1 gate uses the first five cold pairs to set the margin. Cold load uses engine IDs without parameter suffixes. Bundle measurement runs once per engine and has no screen size.
+Each phase runs capped and uncapped frames at 1920×1080 and 2560×1664. R1 and R2 use five frame repetitions and F2 uses nine. Each cold row starts nine fresh profiles at each resolution. The R1 gate uses the first five cold pairs to set the margin. The release manifest uses cold engine IDs without parameter suffixes. Bundle measurement runs once per engine and has no screen size.
 
 R2 and F2 add `three-webgpu:batch=1` alongside the ordinary Three.js WebGPU path on `static10k` and `static10k:merge=0`. B6 passed all six look comparisons for these two scenes. A focused diagnostic captures both paths with Zorza at both sizes. Use the full backend set on those two scenes for the final R2 report.
 

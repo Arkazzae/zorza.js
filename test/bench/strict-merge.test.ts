@@ -107,8 +107,15 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   assert.match(missingProbe.stderr, /WebGL renderer not on record/);
   await save('cold-gl', [{ ...cold, infoAtStart: { glRenderer: 'llvmpipe' } }]);
   assert.equal(merge('cold-gl', '--strict', '--webgl-profile', 'hardware').status, 2);
-  await save('cold-gl', [{ ...cold, infoAtStart: cold.info }]);
+  const base = { ...cold, engineTree: 'base', engineHash: 'published', infoAtStart: cold.info };
+  await save('cold-gl', [base, { ...cold, engine: 'zorza-webgl2', engineHash: 'candidate', infoAtStart: cold.info }]);
   assert.equal(merge('cold-gl', '--strict', '--webgl-profile', 'hardware').status, 0);
+  const coldReport = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
+  assert.equal(coldReport.meta.referenceEngine, 'zorza-webgl2');
+  assert.equal(coldReport.meta.perEngine[base.engine].tree, 'base');
+  assert.deepEqual(coldReport.meta.perEngine[base.engine].engineHash, ['published']);
+  assert.equal(coldReport.aggregated['load|1920x1080|' + base.engine].firstFrameMs.n, 1);
+  assert.equal(coldReport.aggregated['load|1920x1080|zorza-webgl2'].firstFrameMs.n, 1);
 
   const controls = Array.from({ length: 5 }, (_, rep) => ['zorza', 'zorza-aa1', 'zorza-aa2']
     .map(engine => ({ ...row('static10k', 1, 1), engine, rep }))).flat();
