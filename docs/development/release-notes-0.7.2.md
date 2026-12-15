@@ -2,11 +2,19 @@
 
 [Changes for existing scenes](#changes-for-existing-scenes) · [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Previous release](release-notes-0.7.1.md)
 
-**Development preview, 15 December 2026.** These notes cover changes planned for 0.7.2 on `dev`. The project generator is available in local builds. The package still declares 0.7.1 and the release decision is pending. See the [integration record](state-0.7.2.md) for the checked revisions and open qualification work.
+Start a project from a template, pack GLB files in the page or on workers, read full error messages in development and opt in to water, weather, dynamic GI and per-view temporal rendering. Some fixes change results in existing scenes. Read the [changes for existing scenes](#changes-for-existing-scenes) before you upgrade. The [verification record](status-0.7.2.md) lists the checked revisions, the release qualification and the limits.
+
+## Install
+
+```sh
+npm install zorzajs@0.7.2
+```
+
+If your project already accepts `^0.7.1`, run `npm update zorzajs` and check your lockfile for 0.7.2.
 
 ## Try a local build
 
-From a checkout with development dependencies installed, use Node 24 or later.
+From a clean source checkout with development dependencies installed, use Node 24 or later. The second command keeps the tested tarball in the specified directory.
 
 ```sh
 node tools/build-package.ts
@@ -17,11 +25,11 @@ Install the resulting tarball in a test project with `npm install --no-save --pa
 
 The plain JavaScript cube uses the installed package. The README gallery links to six browser examples. [Cube](../../README.md#spin-a-cube-in-javascript) · [Gallery](../../README.md#gallery)
 
-The [standalone browser modules](../start/standalone.md) can be built and checked locally. A workflow prepares the ZIP as an asset for future releases on `release.published`.
+The [standalone browser modules](../start/standalone.md) can be built and checked locally. When a GitHub release is published, a workflow builds and checks the ZIP and attaches it to that release.
 
 ## Starting a project
 
-Try the [project generator with a local tarball](../guides/init.md#try-the-development-build) now. After publication on npm, `npx zorzajs init my-game` will offer the same six templates in JavaScript and TypeScript.
+`npx zorzajs init my-game` offers six templates in JavaScript and TypeScript. See the [project generator](../guides/init.md), which also shows how to [try it from a source checkout](../guides/init.md#try-the-development-build).
 
 ## Changes for existing scenes
 
