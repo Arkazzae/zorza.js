@@ -1,25 +1,10 @@
 # Start a game with the CLI
 
-The `init` command is planned for 0.7.2. Use Node.js 24 or later. To see scenes running without installing a package, [run the examples locally](../../README.md#run-the-examples-locally) from a clone.
+The `init` command is new in 0.7.2. Use Node.js 24 or later. To see scenes running without installing a package, [run the examples locally](../../README.md#run-the-examples-locally) from a clone.
 
-## Try the development build
+## Create a project
 
-[Build the tarball](../development/release-notes-0.7.2.md#try-a-local-build) on `dev`. Copy the resulting `.tgz` into an empty directory outside the checkout, name the copy `preview.tgz` and run these commands there.
-
-```sh
-npm init -y
-npm install --no-save ./preview.tgz
-npx --offline zorzajs init my-game
-cd my-game
-npm install ../preview.tgz
-npm run dev
-```
-
-The generated project pins Zorza.js to the CLI version. The development manifest still says 0.7.1, so a plain `npm install` in the new project would fetch the published 0.7.1 package. Install the tarball first as shown above to use the same build for the CLI and the game. Installing the development tools may require network access.
-
-## After 0.7.2 is published on npm
-
-In a fresh directory, use the registry version.
+In a fresh directory, run these commands.
 
 ```sh
 npx zorzajs init my-game
@@ -45,7 +30,7 @@ Both character templates use the same collision course. They also accept a gamep
 
 ## Run without prompts
 
-With the local CLI installed or after publication, specify both options to skip the prompts.
+Specify both options to skip the prompts.
 
 ```sh
 npx zorzajs init my-game --template third-person --lang ts
@@ -58,3 +43,18 @@ Choose a new folder name such as `my-game`. The command refuses existing files, 
 ## Share a build
 
 Run `npm run build`. TypeScript projects check types first. Run `npm run preview` to test the result locally, then serve all of `dist/` together over HTTPS. The build uses relative paths so it can also live under a subdirectory. See [Installing](../start/installing.md) for existing projects.
+
+## Try the development build
+
+To try the generator from a source checkout, [build the tarball](../development/release-notes-0.7.2.md#try-a-local-build). Copy the resulting `.tgz` into an empty directory outside the checkout, name the copy `local.tgz` and run these commands there.
+
+```sh
+npm init -y
+npm install --no-save ./local.tgz
+npx --offline zorzajs init my-game
+cd my-game
+npm install ../local.tgz
+npm run dev
+```
+
+The generated project pins Zorza.js to the CLI version, so a plain `npm install` in the new project would fetch the published package of that version. Install the tarball first as shown above to use the same build for the CLI and the game. Installing the development tools may require network access.
