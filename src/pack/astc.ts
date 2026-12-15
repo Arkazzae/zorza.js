@@ -253,6 +253,12 @@ interface Mode {
   readonly colour: Uint16Array;
 }
 
+interface RankGrid {
+  readonly grid: Grid;
+  /** A mode's 11-bit index, 6-bit number of weight levels and 9-bit number of colour levels. */
+  readonly entries: Uint32Array;
+}
+
 interface Footprint {
   readonly bw: number;
   readonly bh: number;
@@ -264,6 +270,8 @@ interface Footprint {
   readonly maxColour: Uint16Array;
   /** The modes by grid (the full grid first, then larger grids first), one plane and two. */
   readonly byGrid: readonly { readonly grid: Grid; readonly single: readonly Mode[]; readonly dual: readonly Mode[] }[];
+  /** Legal grids and modes in rank order by colourIndex and plane count, built on first use. */
+  readonly rankGrids: (readonly RankGrid[] | undefined)[];
 }
 
 const footprints = new Map<string, Footprint>();
@@ -339,7 +347,7 @@ function footprint(bw: number, bh: number): Footprint {
   })).sort((a, b) => b.grid.count - a.grid.count || b.grid.gw - a.grid.gw);
   const maxColour = new Uint16Array(5 * 19 * 2);
   for (const m of modes) for (let i = 0; i < maxColour.length; i++) maxColour[i] = Math.max(maxColour[i], m.colour[i]);
-  f = { bw, bh, n: bw * bh, modes, partitionings: [null, null, null, null, null], byGrid, maxColour };
+  f = { bw, bh, n: bw * bh, modes, partitionings: [null, null, null, null, null], byGrid, maxColour, rankGrids: [] };
   footprints.set(key, f);
   return f;
 }
@@ -1496,6 +1504,29 @@ function startRanking(): void {
   safeEst = Infinity; safeGroup = -1; safeMode = -1; safeLevels = 0;
 }
 
+const RANK_MODE_BITS = 11, RANK_WEIGHT_BITS = 6, RANK_COLOUR_SHIFT = RANK_MODE_BITS + RANK_WEIGHT_BITS;
+const RANK_MODE_MASK = (1 << RANK_MODE_BITS) - 1, RANK_WEIGHT_MASK = (1 << RANK_WEIGHT_BITS) - 1;
+const colourStep = new Float64Array(257);
+for (const levels of COLOUR_LEVELS) colourStep[levels] = 256 / levels;
+
+/** The same legal modes as byGrid, in its original iteration order, with static lookups resolved once per layout. */
+function gridsForRanking(index: number, dual: boolean): readonly RankGrid[] {
+  const key = 2 * index + (dual ? 1 : 0);
+  const known = fp.rankGrids[key];
+  if (known) return known;
+  const grids: RankGrid[] = [];
+  for (const { grid, single, dual: two } of fp.byGrid) {
+    const entries: number[] = [];
+    for (const m of dual ? two : single) {
+      const cl = m.colour[index];
+      if (cl !== 0) entries.push((cl << RANK_COLOUR_SHIFT) | (m.levels << RANK_MODE_BITS) | m.index);
+    }
+    if (entries.length > 0) grids.push({ grid, entries: Uint32Array.from(entries) });
+  }
+  fp.rankGrids[key] = grids;
+  return grids;
+}
+
 /** Offers every legal mode of groups from..to − 1 by its modelled error; returns the least. */
 function rank(from: number, to: number): number {
   let least = Infinity;
@@ -1503,19 +1534,17 @@ function rank(from: number, to: number): number {
     const g = groups[gi], dual = g.plane2 >= 0, cIndex = colourIndex(g.partitions, g.values, g.mixed);
     const cq = (N * g.chW) / 18, rls = g.roundLoss, residual = g.residual;
     roundingLosses(g);
-    for (const { grid, single, dual: two } of fp.byGrid) {
+    for (const { grid, entries } of gridsForRanking(cIndex, dual)) {
       // Each mode's estimate but the grid's loss, the least first; the loss only when a mode could still rank.
-      const list = dual ? two : single;
       let count = 0;
-      for (let k = 0; k < list.length; k++) {
-        const m = list[k], cl = m.colour[cIndex];
-        if (cl === 0) continue;
+      for (let k = 0; k < entries.length; k++) {
+        const entry = entries[k], mode = entry & RANK_MODE_MASK, cl = entry >>> RANK_COLOUR_SHIFT;
         // Weight rounding: as the ideal weights round, on a smaller grid as much of it as reaches a texel.
-        const cStep = 256 / cl, rl = rls[m.levels];
+        const cStep = colourStep[cl], rl = rls[(entry >>> RANK_MODE_BITS) & RANK_WEIGHT_MASK];
         const lb = residual + (grid.full ? rl : rl * grid.spread) + cq * cStep * cStep;
-        if (cl > safeLevels || (cl === safeLevels && lb < safeEst)) { safeLevels = cl; safeEst = lb; safeGroup = gi; safeMode = m.index; }
+        if (cl > safeLevels || (cl === safeLevels && lb < safeEst)) { safeLevels = cl; safeEst = lb; safeGroup = gi; safeMode = mode; }
         if (topCount === FULL_CANDIDATES && lb >= topEst[topCount - 1]) continue;
-        rankLb[count] = lb; rankMode[count] = m.index; count++;
+        rankLb[count] = lb; rankMode[count] = mode; count++;
       }
       if (count === 0) continue;
       // The grid's loss is at least its unclamped least-squares loss (lossBound): skip the grid if that cannot rank.
