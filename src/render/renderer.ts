@@ -67,8 +67,9 @@ import {
   createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
-import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
-import type { ScreenHookDef, ScreenHookDesc, ScreenParamValues } from './screen-hooks.ts';
+import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
+import type { SceneScreen } from './screen-output.ts';
+import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
@@ -421,8 +422,11 @@ export interface RenderScene {
   readonly viewTargets: readonly { readonly index: number; readonly texture: GPUTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it. */
   readonly viewStaticBits: Uint32Array;
-  /** Its screen hook (SceneOptions.screen) in the output pass, with its parameter values and their buffer; else null. */
-  readonly screen: (ScreenOutput & { readonly values: ScreenParamValues; readonly buffer: GPUBuffer | null }) | null;
+  /**
+   * Its screen hook (SceneOptions.screen) with its parameter values and their buffer: in the output pass, or one that
+   * reads depth as its own pass before the temporal resolve (screen-output.ts); else null.
+   */
+  readonly screen: SceneScreen | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -672,12 +676,16 @@ async function buildRenderScene(
   }
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
-  // A screen hook's output pipeline, made once per hook and shared (output-pass.ts screenOutputPipeline).
-  const screenReady = screenDef === null ? null : screenOutputPipeline(r.cache, r.output, screenDef);
+  // A screen hook's output pipeline, made once per hook and shared (screen-output.ts).
+  const screenReady = screenValues === null ? null : import('./screen-output.ts').then(m =>
+    m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat));
   const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
+  // The block-compressed texture code only for content that has such a texture, requested before the texture upload
+  // so that both arrive in one round.
+  const blocks = content.textures.some((t) => t.compressed) ? import('./texture-blocks.ts') : null;
   const textures = content.textures.length === 0 ? []
-    : await (await import('./texture-upload.ts')).uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat, decoder);
+    : await import('./texture-upload.ts').then((upload) => upload.uploadScene(r, mem, content, fogSpace, colorFormat, decoder, blocks));
   checkSceneOpen(mem, 'createScene');
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
@@ -849,17 +857,7 @@ async function buildRenderScene(
       ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,
     },
   });
-  // The screen hook's parameter block (group 1 of its output pipeline), written with the scene's values.
-  let screen: RenderScene['screen'] = null;
-  if (screenDef !== null) {
-    const { pipeline, paramsLayout } = screenPipeline!;
-    const values = screenValues!;
-    const buffer = paramsLayout === null ? null : createBufferWithData(device, mem, 'screen.params', values.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-    const params = paramsLayout === null || buffer === null ? null
-      : device.createBindGroup({ label: `screen.${screenDef.name}`, layout: paramsLayout, entries: [{ binding: 0, resource: { buffer } }] });
-    values.dirty = false;
-    screen = { pipeline, params, values, buffer };
-  }
+  const screen = screenPipeline?.(mem) ?? null;
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter, frameSet,
@@ -1077,8 +1075,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.direct = direct;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
-  if (drawVolumes && !targets.depthReadable) {
+  const screenDepth = scene.screen?.values.def.depth === true && !view?.texture && !output;
+  if ((drawVolumes || screenDepth) && !targets.depthReadable) {
     targets.depthReadable = true;
+    targets.canvasWidth = 0;
+  }
+  // A depth hook's pass (screen-depth-pass.ts) reads a copy of the scene colour, made with the targets.
+  if (screenDepth && !targets.screenHook) {
+    targets.screenHook = true;
     targets.canvasWidth = 0;
   }
   // Temporal antialiasing turned on (never on the direct way): its code loads once (loadTaa), and the frames after draw
@@ -1094,12 +1098,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform: the HDR way's.
-  if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor);
-  // Camera views keep no temporal history yet: their frames are drawn unjittered and unresolved. A texture view keeps
-  // its full size: its colour is copied out as it is, with no output pass to upscale it.
-  if (view !== undefined) {
-    r.post.taaOn = false;
-    if (view.texture !== null) { setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false; }
+  if (!direct) preparePost(device, r.mem, r.post, targets, r.timer, camera, t, stats, displayColor, screenDepth);
+  // A depth hook runs as its own pass in the post chain, before the temporal resolve, at the view's origin.
+  const screenPass = screenDepth ? scene.screen!.depthPass : null;
+  if (screenPass !== null) { screenPass.x = view?.x ?? 0; screenPass.y = view?.y ?? 0; }
+  r.post.screenPass = screenPass;
+  // Without a temporal resolve a texture view copies its colour at full size.
+  if (view !== undefined && view.texture !== null && !r.post.taaOn) {
+    setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false;
   }
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
@@ -1216,6 +1222,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     output.encode(encoder, canvasView(r), targets.sceneView!, output.depth ? targets.depthView! : undefined);
   } else if (view !== undefined && view.texture !== null) {
     // The view's resolved scene colour, scene-linear, into its target: what a later view's material samples.
+    if (r.post.taaOn) executePost(r.post, encoder, targets);
     viewCopySrc.texture = targets.scene!;
     viewCopyDst.texture = view.texture; viewCopyDst.origin.x = view.x; viewCopyDst.origin.y = view.y;
     viewCopySize.width = w; viewCopySize.height = h;
@@ -1349,6 +1356,7 @@ export function finishFrameStats(r: Renderer, clock: { frame: number; frameMs: n
  */
 export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
   if (scene.mem.released) return;
+  if (r.post.taa?.scene === scene) r.post.taa.scene = null;
   releaseBundleBatches(r.fpass);
   r.fpass.late = null;
   r.fpass.lines = null;

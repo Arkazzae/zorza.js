@@ -766,7 +766,7 @@ vec3 transmissionTap(Surface s, vec3 V, float ior) {
       else if (edge < width) { weightExit = smoothstep(0.0, width, edge); }
     }
   }
-  float lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * ior - 2.0, 0.0, 1.0);
+  float lod = log2(float(textureSize(opaqueColor, 0).x)) * s.transmissionRoughness * clamp(2.0 * ior - 2.0, 0.0, 1.0);
   vec3 background = glassBackground(pixel, lod);
   if (weightExit < 1.0) {
     background = mix(glassBackground(gl_FragCoord.xy, lod), background, weightExit);
@@ -781,8 +781,15 @@ vec3 transmissionTap(Surface s, vec3 V, float ior) {
 
 // Both taps include the same optional transport (volume-glass.glsl.ts).
 vec3 glassBackground(vec2 pixel, float lod) {
-  vec2 uv = clamp(pixel, vec2(0.5), frame.viewport.xy - 0.5) / vec2(textureSize(opaqueColor, 0));
-  vec3 background = textureLod(opaqueColor, uv, lod).rgb;
+  vec2 p = clamp(pixel, vec2(0.5), frame.viewport.xy - 0.5);
+  vec2 size = vec2(textureSize(opaqueColor, 0));
+  vec3 background;
+  if (lod >= 1.0 || all(equal(size, frame.viewport.xy))) {
+    background = textureLod(opaqueColor, p / frame.viewport.xy, lod).rgb;
+  } else {
+    background = textureLod(opaqueColor, p / size, 0.0).rgb;
+    if (lod > 0.0) background = mix(background, textureLod(opaqueColor, p / frame.viewport.xy, 1.0).rgb, lod);
+  }
 #ifdef DISPLAY_COLOR
   background = linearizeGlassColor(background);
 #endif

@@ -40,8 +40,18 @@ export interface RenderTargets {
    * temporal antialiasing, which turns it on (and the targets are made again) the first frame it runs.
    */
   depthReadable: boolean;
+  /** Opt-in view history needs to copy the single-sample depth after resolving. */
+  copyDepth?: boolean;
   /** The scene colour is created with COPY_SRC: a camera view copies it into its texture target (views-webgpu.ts). */
   readonly copySource: boolean;
+  /**
+   * A screen hook that reads depth draws with these targets (screen-depth-pass.ts): the scene colour is created with
+   * COPY_SRC and screenCopy, which the hook pass reads while it writes the scene colour, is made beside it.
+   */
+  screenHook?: boolean;
+  /** The copy of the scene colour a depth hook's pass reads (scene format, allocated size), while screenHook. */
+  screenCopy?: GPUTexture | null;
+  screenCopyView?: GPUTextureView | null;
   /** Canvas size the targets were allocated for. */
   canvasWidth: number;
   canvasHeight: number;
@@ -93,7 +103,8 @@ export { allocatedSize };
 export function depthTargetDesc(t: RenderTargets, width: number, height: number, label = 'depth'): GPUTextureDescriptor {
   return {
     label, size: [width, height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | (t.depthReadable ? GPUTextureUsage.TEXTURE_BINDING : 0),
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | (t.depthReadable ? GPUTextureUsage.TEXTURE_BINDING : 0)
+      | (t.copyDepth && t.sampleCount === 1 ? GPUTextureUsage.COPY_SRC : 0),
   };
 }
 
@@ -107,6 +118,8 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   releaseTexture(mem, t.scene);
   if (hadResolvedDepth) releaseTexture(mem, t.sceneDepth);
   releaseTexture(mem, t.opaqueColor);
+  releaseTexture(mem, t.screenCopy ?? null);
+  t.screenCopy = null; t.screenCopyView = null;
   t.sceneDepth = null; t.sceneDepthView = null; t.sceneDepthValid = false;
   t.opaqueColor = null; t.opaqueColorView = null; t.opaqueColorLevel0 = null; t.glassMips = null; t.opaqueColorBytes = 0;
   t.canvasWidth = canvasWidth; t.canvasHeight = canvasHeight;
@@ -117,7 +130,7 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   // Without MSAA a split main pass copies part A's colour into opaqueColor (a pass cannot sample what it draws into).
   const sceneDesc: GPUTextureDescriptor = {
     label: 'scene colour', size: [width, height], format: t.colorFormat,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa && !t.copySource ? 0 : GPUTextureUsage.COPY_SRC),
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa && !t.copySource && !t.screenHook ? 0 : GPUTextureUsage.COPY_SRC),
   };
   const depthDesc = depthTargetDesc(t, width, height);
   const msaaDesc: GPUTextureDescriptor | null = msaa ? {
@@ -130,6 +143,12 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   t.depthView = t.depth.createView();
   t.msaa = msaaDesc ? createTexture(device, mem, msaaDesc, true) : null;
   t.msaaView = t.msaa ? t.msaa.createView() : null;
+  if (t.screenHook) {
+    t.screenCopy = createTexture(device, mem, {
+      label: 'screen hook copy', size: [width, height], format: t.colorFormat, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    }, true);
+    t.screenCopyView = t.screenCopy.createView();
+  }
   t.descs = [msaaDesc, depthDesc, sceneDesc, null, null];
   if (hadResolvedDepth || (!msaa && t.depthReadable)) ensureSceneDepth(device, mem, t);
   if (hadOpaqueColor) ensureOpaqueColor(device, mem, t);
@@ -160,7 +179,7 @@ export function ensureSceneDepth(device: GPUDevice, mem: GpuMemory, t: RenderTar
   }
   const desc: GPUTextureDescriptor = {
     label: 'scene depth (resolved)', size: [t.width, t.height], format: DEPTH_FORMAT,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (t.copyDepth ? GPUTextureUsage.COPY_SRC : 0),
   };
   t.sceneDepth = createTexture(device, mem, desc, true);
   t.sceneDepthView = t.sceneDepth.createView();

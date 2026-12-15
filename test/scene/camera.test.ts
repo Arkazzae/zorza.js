@@ -11,8 +11,8 @@ import { EngineError } from '../../src/core/assert.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { runProbe } from '../support/probe-process.ts';
 
 const EYE = [7, 9, 11], TARGET = [1, 0.5, -2];
 
@@ -181,15 +181,14 @@ test('option checks: an unknown projection or an empty orthographic volume throw
   assert.throws(() => updateCamera(cam, 1), /projection/);
 });
 
-test('updateCamera allocates nothing under either projection, also when V8 inlines less', () => {
+test('updateCamera allocates nothing under either projection, also when V8 inlines less', async () => {
   // In a process of its own with synchronous V8 tiering, so warmup does not race background compilation. The second
   // run limits inlining as a caller that already inlined much does: the orthographic bounds once went to
   // mat4.orthographicReverseZ as arguments there and were boxed, 80 B a frame.
   const script = fileURLToPath(new URL('./camera-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
   for (const extra of [[], ['--max-inlined-bytecode-size=100']]) {
-    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 120_000 });
-    assert.ifError(run.error);
+    const run = await runProbe([...flags, ...extra, script]);
     assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'camera allocation probe failed'}`);
   }
 });

@@ -1,7 +1,7 @@
 // Scene edits (RFC 22) on WebGPU, materials: an added material takes a slot within the room an editable scene's
 // material set has (src/render/edit-webgpu.ts). A fresh build of the same content is the oracle for its blocks and
 // entries; no block of another material moves and no bundle is recorded again.
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
@@ -13,6 +13,10 @@ import type { SceneEdit } from '../../src/scene/edits.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
 import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
+
+// Each test publishes its edits at frames of its own and looks between the prepare and that frame.
+beforeEach(holdEditTimer);
 
 const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],

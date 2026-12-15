@@ -118,9 +118,10 @@ export class ContactSolver {
     this.idx = new Int32Array(capacity * 3);
   }
 
-  /** Builds constraints for the manifolds listed in `manifolds[0..n)`. */
-  prepare(B: BodyStore, K: ContactStore, manifolds: Int32Array, n: number): void {
-    const d = this.data, idx = this.idx, P = this.prm;
+  // Keep the floating point inputs to makeSoft in this small method.
+  // V8 does not always inline it in the much larger prepare loop.
+  private prepareSoftness(): void {
+    const P = this.prm;
     const h = P[P_H], hertz = P[P_HERTZ], zeta = P[P_ZETA], baumgarte = P[P_BAUMGARTE];
     if (hertz > 0) {
       const contactHertz = Math.min(hertz, 0.25 / h);
@@ -133,6 +134,13 @@ export class ContactSolver {
       this.soft.biasRate = baumgarte / h; this.soft.massScale = 1; this.soft.impulseScale = 0;
       this.softStatic.biasRate = baumgarte / h; this.softStatic.massScale = 1; this.softStatic.impulseScale = 0;
     }
+  }
+
+  /** Builds constraints for the manifolds listed in `manifolds[0..n)`. */
+  prepare(B: BodyStore, K: ContactStore, manifolds: Int32Array, n: number): void {
+    if (n === 0) { this.count = 0; return; }
+    this.prepareSoftness();
+    const d = this.data, idx = this.idx;
     const M = K.mdata;
     const pos = B.pos, vel = B.vel, mv = B.invMassVec, iw = B.invInertiaWorld;
     if (n > this.capacity) n = this.capacity;

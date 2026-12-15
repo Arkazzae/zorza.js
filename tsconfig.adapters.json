@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@babylonjs/core": ["./bench/.vendor/node_modules/@babylonjs/core/index.d.ts"],
+      "@babylonjs/loaders/*": ["./bench/.vendor/node_modules/@babylonjs/loaders/*"],
+      "playcanvas": ["./bench/.vendor/node_modules/playcanvas/build/playcanvas.d.ts"]
+    }
+  },
+  "include": [
+    "src/gpu/webgpu-constants.d.ts",
+    "bench/adapters/babylon-webgl.ts",
+    "bench/adapters/babylon-webgpu.ts",
+    "bench/adapters/playcanvas-webgl.ts",
+    "bench/adapters/playcanvas-webgpu.ts"
+  ]
+}

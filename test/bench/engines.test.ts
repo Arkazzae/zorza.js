@@ -4,9 +4,12 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { batchRows } from '../../tools/bench/cross-engine.ts';
 import { buildScene } from '../../bench/shared/scenes.ts';
-import { specQuery } from '../../tools/bench.ts';
-import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from '../../tools/bench/engines.ts';
+import { readColdMetrics, specQuery } from '../../tools/bench.ts';
+import type { Run } from '../../tools/bench/report.ts';
+import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, WEBGL_RENDERER_PROBE, zorzaBackendParams } from '../../tools/bench/engines.ts';
 
 test('zorza-webgl2 is the Zorza bundle with backend=webgl2; zorza and the others are unchanged', () => {
   assert.equal(specQuery('zorza-webgl2', 'static10k'), 'engine=zorza&backend=webgl2&scene=static10k');
@@ -45,4 +48,66 @@ test('viewer-materials is a Zorza-only scene: an empty record that names the vie
   const s = await buildScene('viewer-materials', new URLSearchParams());
   assert.equal(s.viewer, 'materials');
   assert.equal(s.meshes.length + s.statics.count + s.lights.length, 0);
+});
+
+test('h3 keeps Vulkan ANGLE for every WebGL row and query alias', () => {
+  const flags = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'];
+  for (const row of batchRows('webgl2', 0, ['dev:backend=webgl2', 'three-webgl:tier=high'])) {
+    assert.deepEqual(chromeFlagsFor(row, flags, 'linux', true), flags, row);
+  }
+  assert.deepEqual(chromeFlagsFor('dev:backend=webgl2', flags, 'linux'), flags);
+});
+
+test('the renderer probe checks the benchmark canvas and needs the unmasked label', () => {
+  const renderer = 'ANGLE (AMD, Vulkan R9700 RADV)';
+  const probe = (debug: boolean) => runInNewContext(WEBGL_RENDERER_PROBE, {
+    document: { getElementById: (id: string) => id === 'c' ? {
+      getContext: (type: string) => type === 'webgl2' ? {
+        getExtension: (name: string) => name === 'WEBGL_debug_renderer_info' && debug ? { UNMASKED_RENDERER_WEBGL: 1 } : null,
+        getParameter: (key: number) => key === 1 ? renderer : 'WebKit WebGL',
+      } : null,
+    } : null },
+  });
+  assert.equal(probe(true), renderer);
+  assert.equal(probe(false), null);
+});
+
+test('cold WebGL validates the canvas after first-frame and heap readings, even if the adapter reports hardware', async () => {
+  const hardware = 'ANGLE (AMD, Vulkan R9700 RADV)';
+  const metal = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)';
+  const calls: string[] = [];
+  function read(record: Run, renderer: string | null, profile?: 'hardware' | 'h3') {
+    calls.length = 0;
+    return readColdMetrics({
+      async evaluate<T>(expr: string): Promise<T> {
+        calls.push(expr);
+        if (expr === '__bench.load') return { firstFrame: 42.12 } as T;
+        if (expr === '__bench.info') return { glRenderer: hardware, settings: { scale: 1 } } as T;
+        if (expr === '__bench.setup') return {} as T;
+        assert.equal(expr, WEBGL_RENDERER_PROBE);
+        return renderer as T;
+      },
+      async send(method: string) { calls.push(method); return { usedSize: 345, backingStorageSize: 21 }; },
+    }, record, profile);
+  }
+  const measurement = ['__bench.load', 'HeapProfiler.collectGarbage', 'Runtime.getHeapUsage', '__bench.setup', '__bench.info'];
+  for (const engine of ['zorza-webgl2', 'three-webgl', 'base:backend=webgl2']) {
+    const record: Run = { engine };
+    await read(record, metal, 'hardware');
+    assert.deepEqual(calls, [...measurement, WEBGL_RENDERER_PROBE]);
+    assert.equal(record.webglProfile, 'hardware');
+    assert.deepEqual(record.infoAtStart, { glRenderer: metal, settings: { scale: 1 } });
+    assert.deepEqual(record.info, record.infoAtStart);
+    assert.equal(record.firstFrameMs, 42.1);
+    assert.deepEqual(record.heapAfterLoad, { used: 345, backing: 21 });
+    await read(record, hardware, 'h3');
+    for (const bad of [null, 'WebKit WebGL', 'llvmpipe', metal]) {
+      await assert.rejects(read(record, bad, 'h3'), { kind: 'webgl-renderer' });
+      assert.equal(record.infoAtStart.glRenderer, bad);
+    }
+    await read({ engine }, null);
+    assert.deepEqual(calls, measurement);
+  }
+  await read({ engine: 'zorza' }, null, 'h3');
+  assert.deepEqual(calls, measurement);
 });

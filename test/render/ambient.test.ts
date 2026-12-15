@@ -7,7 +7,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import ambientWgsl, { AMBIENT_TEXEL_WGSL, FACE_BASIS } from '../../shaders/ambient.wgsl.ts';
 import forwardWgsl from '../../shaders/forward.wgsl.ts';
@@ -27,6 +26,7 @@ import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-ty
 import { countingDevice, installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { translateWgsl } from './wgsl-vector.ts';
 import { fibonacci, fromHalf, sampleCube, type CubeLevel } from './cube-sampler.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 const f32 = Math.fround;
 /** A reporter for unit tests that never expect a bad record. */
@@ -626,11 +626,10 @@ test('teardown: the cube and its uniform are the scene\'s (12 288 + 48 B), relea
   }
 });
 
-test('no allocation per frame: the check of an unchanged scene, a frame that makes the cube, a bad record already reported', () => {
+test('no allocation per frame: the check of an unchanged scene, a frame that makes the cube, a bad record already reported', async () => {
   // Use synchronous V8 tiering so warmup does not race background compilation.
   const script = fileURLToPath(new URL('./ambient-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 60_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'ambient allocation probe failed');
 });

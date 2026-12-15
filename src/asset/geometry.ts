@@ -15,13 +15,17 @@ export {
   type PlaneOptions, type PolyhedronOptions, type RingOptions, type SphereOptions, type TorusKnotOptions, type TorusOptions, type TubeOptions,
   type Geometry, type GeometryGroup, type Vec2Like,
 } from './primitives.ts';
-export { extrude, outline, type ExtrudeOptions, type OutlineOptions } from './outline.ts';
+export { path, shape, type Path, type OutlineShape } from './shape.ts';
+export { extrude, outline, type ExtrudeOptions, type OutlineOptions, type RingInput, type OutlineInput } from './outline.ts';
 export { catmullRomCurve, cubicBezierCurve, quadraticBezierCurve, type CatmullRomCurve, type Curve, type CurveType, type Vec3Like } from './curves.ts';
 export {
   createModel,
   type BakedMeshInput, type BuildOptions, type ColorLike, type EulerOrder, type GeometryInput, type Model, type PartOptions, type Transform,
 } from './model.ts';
-export { tessellate, type HeightDisplacement, type TessellationOptions } from './tessellate.ts';
+export {
+  createTessellationController, tessellate, type HeightDisplacement, type TessellationOptions, type TessellationProjection,
+  type TessellationController, type TessellationControllerOptions,
+} from './tessellate.ts';
 export { buildMesh, buildMeshes, type MeshInput, type MeshRanges, type SubmeshInput } from './mesh-builder.ts';
 export type { MeshDesc, SubmeshDesc } from '../scene-contract/content-types.ts';
 export type { VertexAttributeInput } from './vertex-attributes.ts';

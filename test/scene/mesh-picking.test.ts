@@ -5,7 +5,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
@@ -14,6 +13,7 @@ import { createMeshHit, createMeshPicker, pickMeshes, type MeshHit, type PickIns
 import { pickBox } from './pick-box.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 /** A world point of the top face at local (x, 1, z): world = position + rotate(q, axes ⊙ local), through mat4. */
 function placeLocal(local: number[], position: number[], q: number[], axes: number[]): number[] {
@@ -299,10 +299,9 @@ test('mesh picking: the BVH finds what testing every triangle in the world finds
   assert.ok(hits > 1000, `only ${hits} hits`);
 });
 
-test('mesh picking allocates nothing per pick', () => {
+test('mesh picking allocates nothing per pick', async () => {
   const script = fileURLToPath(new URL('./mesh-picking-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'mesh picking allocation probe failed');
 });

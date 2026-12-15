@@ -53,8 +53,10 @@ export interface SpriteHookRecord<R extends TextureRecord> {
 
 /** What a scene draws hooks with: an engine that declared hooks loads this module and hands its definitions over. */
 export interface SceneHooks2D {
+  readonly attachFeatures: typeof import('./scene-features.ts')['attachFeatures'];
   readonly definitions: ReadonlyMap<string, SpriteHookDef2D>;
-  readonly createRecord: typeof createSpriteHookRecord;
+  readonly retain: typeof retainHook;
+  readonly release: typeof releaseHook;
   readonly setParam: typeof setSpriteHookParam;
 }
 
@@ -146,4 +148,19 @@ function writeParam(words: Float32Array, field: HookParam2D, count: number, x?: 
 
 function component(value: unknown): boolean {
   return typeof value === 'number' && finite32(value);
+}
+
+export function retainHook<R extends TextureRecord>(
+  definition: SpriteHookBinding2D, source: R, definitions: ReadonlyMap<string, SpriteHookDef2D>,
+  lookup: ReadonlyMap<Texture2D, R>, mem: GpuMemory, backend?: SpriteHookBackend<R>,
+): SpriteHookRecord<R> {
+  const effect = createSpriteHookRecord(definition, source, definitions, lookup);
+  backend?.prepareSpriteHook(mem, effect);
+  for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users++;
+  return effect;
+}
+
+export function releaseHook<R extends TextureRecord>(effect: SpriteHookRecord<R>, mem: GpuMemory, backend?: SpriteHookBackend<R>): void {
+  backend?.releaseSpriteHook(mem, effect);
+  for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users--;
 }

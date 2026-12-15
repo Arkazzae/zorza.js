@@ -12,7 +12,7 @@ const source: DiffuseGiOptions = {
 
 test('offline GI round-trips the producer, including directional moments, and accepts a local probe update', async () => {
   const { bytes, sourceHash } = await bakeGrid(source), producer = createDiffuseGi(source);
-  assert.equal(bytes.length, 80 + 24 * 120 + 32);
+  assert.equal(bytes.length, 84 + 24 * 132 + 32);
   assert.equal(sourceHash, await sourceFingerprint({ ...source, meshes: [{ ...triangle, positions: Float64Array.from(triangle.positions) }] }));
   const loaded = await readBake(bytes, sourceHash);
   assert.deepEqual(loaded, producer.bake());
@@ -26,9 +26,19 @@ test('offline GI round-trips the producer, including directional moments, and ac
   assert.deepEqual(field.data, updated.data);
 });
 
+test('a bake keeps the probes its producer moved out of geometry and whether its field holds the sky', async () => {
+  // A single-sided tetrahedron around the probes at (0, −2, 0.125) and (0, −2, 0.667): both move out of it.
+  const closed = { positions: [-1, -2.5, -0.4, 1, -2.5, -0.4, 0, -1, -0.4, 0, -2, 0.9], indices: [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3], albedo: [0.5, 0.5, 0.5] };
+  const lit: DiffuseGiOptions = { ...source, meshes: [closed], sky: [0.25, 0.5, 0.125] };
+  const { bytes, sourceHash } = await bakeGrid(lit), expected = createDiffuseGi(lit).bake();
+  assert.ok(expected.includesSky && expected.offsets!.some(v => v !== 0));
+  assert.deepEqual(await readBake(bytes, sourceHash), expected);
+  await assert.rejects(readBake(bytes, await sourceFingerprint(source)), /stale/);
+});
+
 test('the bake loader rejects truncated, trailing, unsupported, corrupt and stale files', async () => {
   const { bytes, sourceHash } = await bakeGrid(source);
-  for (const n of [0, 79, 112, bytes.length - 1]) await assert.rejects(readBake(bytes.slice(0, n), sourceHash), /size|length/);
+  for (const n of [0, 83, 115, bytes.length - 1]) await assert.rejects(readBake(bytes.slice(0, n), sourceHash), /size|length/);
   await assert.rejects(readBake(new Uint8Array([...bytes, 0]), sourceHash), /length/);
   const version = bytes.slice();
   version[4]++;
@@ -42,5 +52,6 @@ test('the bake loader rejects truncated, trailing, unsupported, corrupt and stal
     { ...source, meshes: [{ ...triangle, positions: Float32Array.from(triangle.positions) }] },
     { ...source, meshes: [{ ...triangle, emission: [1, 0.5, 0.5] }] },
     { ...source, lights: [] }, { ...source, raysPerProbe: 32 }, { ...source, maxRayDistance: 4 },
+    { ...source, sky: [0, 0, 0] }, { ...source, bounces: 1 },
   ]) await assert.rejects(readBake(bytes, await sourceFingerprint(edited)), /stale/);
 });

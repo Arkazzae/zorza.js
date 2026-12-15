@@ -6,7 +6,7 @@
 </h1>
 
 <p align="center">
-  <strong>A TypeScript game engine for WebGPU and WebGL 2.</strong><br>
+  <strong>A WebGPU and WebGL 2 game engine for JavaScript and TypeScript.</strong><br>
   2D and 3D rendering · Rigid-body physics · No runtime dependencies or WebAssembly
 </p>
 
@@ -20,54 +20,74 @@
   <a href="https://zorza-eclipse.vercel.app/">Play Eclipse</a> · A real-time flight rendered in Zorza.js
 </p>
 
-Build a 3D scene, draw a changing 2D world or use the physics, animation, audio and input modules separately. Zorza tries WebGPU first and falls back to WebGL 2. For the API that matches your installed version, open the documentation at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
+**[Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials)** · [Try 2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) · [Browse examples](#gallery)
 
-## Spin a cube in 15 lines
+**Start from a ZIP.** Download `zorza-standalone.zip` from the assets of a [GitHub release](https://github.com/Arkazzae/zorza.js/releases) that includes it. Extract the folder, serve it over HTTP and edit `main.js`. [Standalone files and local server](docs/start/standalone.md)
+
+**Start with npm.** Run `npm install zorzajs` in your project. You get JavaScript modules and TypeScript declarations. A bundler can drop unused code and load just the renderer your browser needs.
+
+**Start from a template.** Run `npx zorzajs init my-game` and choose one of six JavaScript and TypeScript templates. [Project generator](docs/guides/init.md)
+
+## Spin a cube in JavaScript
+
+To start in an empty directory with Vite, run these commands.
 
 ```sh
+npm init -y
 npm install zorzajs
+npm install --save-dev vite
 ```
 
-Add a `<canvas id="view"></canvas>` to the page and run this in any WebGPU browser:
+Create `index.html`.
+
+```html
+<!doctype html>
+<title>Zorza.js cube</title>
+<canvas id="view" style="width: 100%; height: 75vh"></canvas>
+<script type="module" src="./main.js"></script>
+```
+
+Save this as `main.js` next to it. The same code works in TypeScript.
 
 <!-- first-mesh -->
 
-```ts
+```js
 import { buildMesh, createEngine, geometry } from 'zorzajs';
 
-const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
-const engine = await createEngine(canvas);
-const scene = await engine.createScene({
-  meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-  materials: [{ baseColorFactor: [0.6, 0.12, 0.08, 1], roughnessFactor: 0.4 }],
-  lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
-});
-
-const cube = scene.spawn('cube');
-const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
-engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
+async function main() {
+  const canvas = document.querySelector('#view');
+  if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing canvas#view');
+  const engine = await createEngine(canvas);
+  const scene = await engine.createScene({
+    meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
+    materials: [{ baseColorFactor: [0.6, 0.12, 0.08, 1], roughnessFactor: 0.4 }],
+    lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
+  });
+  const cube = scene.spawn('cube');
+  const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
+  const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+  engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
+}
+main();
 ```
 
-## Why Zorza?
+Run `npx vite` and open the localhost URL it prints. You should see a spinning red cube. [Build for a static host or make a single JavaScript file](docs/start/installing.md#shipping-a-javascript-game).
 
-- **Reusable storage.** Transforms, bounds, joints and particles live in pre-sized typed arrays. Integer handles let you update them in place.
-- **Control over startup.** Declare shader variants at engine or scene creation. Await `scene.ready` before drawing a 2D scene with new variants. Check `engine.stats.lateCompiles` to see whether compilation reached a frame. The [package checks](docs/development/setup-and-testing.md) measure the initial download separately for each renderer and backend.
-- **Data-driven 2D worlds.** Upload a grid of material IDs or temperatures, colour it with a palette and update just the tiles that changed. The [two interactive worlds](examples/2d-worlds/) also show camera controls, labels, minimaps and PNG export.
-- **Code builders or streaming `.bin` packs.** Create meshes directly with `geometry.*`, `createModel`, and `buildMesh`, or bake `.glb` files ahead of time with `npx zorzajs pack` so quantized buffers stream straight to the GPU without browser glTF parsing or HTTP `Range` requests.
-- **Built for restrictive iframes and deterministic replays.** Runs inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no engine-spawned workers). `zorzajs/physics` and `zorzajs/physics2d` replay bit-identically across Node and Chrome with binary snapshots.
+## Gallery
 
-## Modules
+Open a scene in your browser. Drag to orbit in the 3D viewer, or try the controls in the 2D examples.
 
-Import the 3D engine from `zorzajs` and the 2D renderer from `zorzajs/2d`. The [package entries](docs/start/installing.md#package-entries) let you use subsystems independently. Both physics engines also run in Node.
+| [500 lights](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=lights500) | [Daylight](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=daylight) | [Materials](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials) |
+| --- | --- | --- |
+| <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=lights500"><img src="docs/assets/gallery/lights500.png" alt="Coloured pools of light among rows of columns"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=daylight"><img src="docs/assets/gallery/daylight.png" alt="A city block lit by the sun"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials"><img src="docs/assets/gallery/materials.png" alt="Rows of spheres with varying metalness and roughness"></a> |
+| [Water](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=water) | [Particles](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=particles) | [2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) |
+| <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=water"><img src="docs/assets/gallery/water.png" alt="Animated water surfaces and a waterfall"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=particles"><img src="docs/assets/gallery/particles.png" alt="A fire, a cloud of blue sparks and a shower of embers"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/physics2d/"><img src="docs/assets/gallery/physics2d.png" alt="A tower of boxes and moving platforms"></a> |
 
-In 0.7.1, [`tessellate`](docs/reference/api/content-and-geometry.md#tessellation-and-height-displacement) in `zorzajs/geometry` can refine part of a static mesh and displace it with a height map. Run it at load time to give the mesh a new silhouette that also appears in its shadow. For finer details, a [material hook](docs/reference/api/engine-and-scene.md#portable-shader-hooks) can adjust the UVs shared by the material's maps.
+### Run the examples locally
 
-[Diffuse global illumination](docs/reference/api/gi.md) and [volumetric media](docs/reference/api/engine-and-scene.md#volumetric-media) remain experimental. The [verification record](docs/development/status-0.7.1.md) covers the tested configurations and limits.
-
-## Try the examples locally
-
-Runs straight from a clone on Node.js 24+:
+From a clone on Node.js 24 or later, run the following commands.
 
 ```sh
 git clone https://github.com/Arkazzae/zorza.js.git
@@ -76,15 +96,41 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials` and swap `?scene=` to try any of the 26 built-in scenes (such as `glass`, `water`, `particles`, `instances100k`, `lights500`, or `daylight`, with optional `&tier=low|medium|high|ultra`). The [2D renderer](examples/2d/) and [2D physics playground](examples/physics2d/) run on the same server.
+Open [the viewer](http://localhost:4180/examples/viewer/index.html?scene=materials). Change `?scene=` to `glass`, `water`, `particles` or `instances100k`. Add `&tier=low` to try another quality setting. The [2D renderer](examples/2d/) and [2D physics playground](examples/physics2d/) use the same server.
+
+## Features and status
+
+Zorza tries WebGPU first and falls back to WebGL 2. Import 3D from `zorzajs` and 2D from `zorzajs/2d`. Both physics engines also run in Node.
+
+| Area | Where to start | Status |
+| --- | --- | --- |
+| Rendering | [3D scenes](docs/guides/scenes-and-instances.md), [2D worlds](docs/guides/2d.md), [materials](docs/guides/materials.md) | [Backend requirements and limits](docs/start/requirements.md) |
+| Physics, animation, audio and input | [Independent package entries](docs/start/installing.md#package-entries) | Included in npm |
+| Lighting and atmosphere | [Diffuse GI](docs/reference/api/gi.md), [volumetric media](docs/reference/api/engine-and-scene.md#volumetric-media) | Experimental |
+| GLB conversion | [Packer](docs/reference/api/pack.md) | CLI included, in-browser packer experimental |
+
+- **Reusable storage.** Transforms, bounds, joints and particles live in pre-sized typed arrays. Integer handles let you update them in place.
+- **Control over startup.** Declare shader variants at engine or scene creation. Await `scene.ready` before drawing a 2D scene with new variants. Check `engine.stats.lateCompiles` to see whether compilation reached a frame. The [package checks](docs/development/setup-and-testing.md) measure the initial download separately for each renderer and backend.
+- **Data-driven 2D worlds.** Upload a grid of material IDs or temperatures, colour it with a palette and update just the tiles that changed. The [two interactive worlds](examples/2d-worlds/) also show camera controls, labels, minimaps and PNG export.
+- **Code builders or streaming `.bin` packs.** Create meshes directly with `geometry.*`, `createModel`, and `buildMesh`, or bake `.glb` files ahead of time with `npx zorzajs pack` so quantized buffers stream straight to the GPU without browser glTF parsing or HTTP `Range` requests.
+- **Built for restrictive iframes and deterministic replays.** Runs inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no engine-spawned workers). `zorzajs/physics` and `zorzajs/physics2d` replay bit-identically across Node and Chrome with binary snapshots.
+- **Surface detail.** Refine a static mesh and its shadow at load time with [`tessellate`](docs/reference/api/content-and-geometry.md#tessellation-and-height-displacement). A [material hook](docs/reference/api/engine-and-scene.md#portable-shader-hooks) can adjust the UVs shared by the material's maps.
 
 ## Docs
 
-[Documentation index](docs/README.md) · [0.7.1 release notes and upgrade guide](docs/development/release-notes-0.7.1.md)
+Open the [documentation index](docs/README.md) at the [tag](https://github.com/Arkazzae/zorza.js/tags) matching your installed version. See the [0.7.2 upgrade notes](docs/development/release-notes-0.7.2.md) for changes since [0.7.1](docs/development/release-notes-0.7.1.md).
 
 - [Installing](docs/start/installing.md) · [Quick start](docs/start/quick-start.md) · [Your first game](docs/start/first-game.md) · [Conventions](docs/start/conventions.md) · [Requirements](docs/start/requirements.md)
-- [2D and Physics 2D](docs/guides/2d.md) · [Coming from three.js](docs/guides/coming-from-three.md) · [Benchmarks](bench/README.md)
-- [API digest](docs/reference/api-digest.md) · [API reference](docs/reference/api-reference.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+- [2D and Physics 2D](docs/guides/2d.md) · [Coming from three.js](docs/guides/coming-from-three.md)
+- [API digest](docs/reference/api-digest.md) · [API reference](docs/reference/api-reference.md)
+
+## Benchmarks
+
+Read the [measurements](bench/results/README.md) alongside the [test setups](bench/README.md). Frame times depend on the scene, hardware, backend and adapter. The [3D rendering tests](bench/render.md) describe differences in transform inputs and antialiasing. Compare [physics step times](bench/physics/README.md) alongside settling and constraint error.
+
+## Engine development
+
+[Architecture](ARCHITECTURE.md) · [Verification record](docs/development/status-0.7.2.md) · [Contributing](CONTRIBUTING.md)
 
 ## License
 

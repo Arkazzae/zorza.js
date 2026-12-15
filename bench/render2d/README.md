@@ -72,6 +72,15 @@ The feature runner measures 72 capped frames per fresh launch after 24 warm-up f
 
 The feature runner (`bench/render2d/features.ts`) labels its independent-control reports `aaProtocol: "independent-cd"`. It uses A/B for calibration and C/D for validation and nine-group replay. A strict Mac launch requires idle GPU telemetry in addition to the CPU, thermal and power checks. Resume accepts only saved launches that satisfy the same protocol and checks. Earlier Linux reports with three controls used A/B and A/C, and retain their original supplementary results.
 
+## Physics pose sync
+
+```sh
+node bench/render2d/pose-sync.ts --reps 9 --frames 300
+node bench/render2d/pose-sync.ts --check
+```
+
+The script steps 5,000 `zorzajs/physics2d` bodies and syncs them to 5,000 sprites with the per-sprite loop the 2D guide used to recommend (`world.writePose`, then `scene.setSpritePose` with Y and the angle negated by hand) and with the two bulk calls (`world.writePoses`, then `scene.setSpritePosesYUp`). It runs in Node, since neither path touches the GPU. The variants alternate their order between repetitions, each repetition checks that both wrote identical quad bits, and the report gives the median milliseconds per synced frame and their ratio. `--check` runs three frames of each and checks parity only. Use `--bodies` to change the count.
+
 ## Archive and review feature decisions
 
 The standalone evaluator reads existing feature JSON files. It does not launch Chrome or modify the qualification queue. Use the queue output directory or list explicit artifacts. Passing the full candidate commit ID checks that all supplied timing rows measure the intended candidate.

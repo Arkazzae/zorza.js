@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { acmr, optimizeVertexCache, reorderVerticesFirstUse } from '../../tools/pack/vcache.ts';
+import { acmr, optimizeVertexCache, reorderVerticesFirstUse } from '../../src/pack/vcache.ts';
 import { grid, mulberry32 } from './fixtures.ts';
 
 /** Triangles as rotation-normalised keys (winding preserved), sorted as a multiset. */

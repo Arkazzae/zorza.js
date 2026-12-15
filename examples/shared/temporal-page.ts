@@ -164,8 +164,8 @@ export function reportError(e: unknown): void {
 export const REPORT = new URLSearchParams(location.search).get('report') === '1';
 
 /**
- * A check that waits for engine work not landed yet: matched by the start of its name (a case's name too, which a case
- * that threw records), on the listed backends (default both), except names starting with an entry of `except`. A
+ * A check that waits for engine work not landed yet: matched by the start of its name (including a missing API on an
+ * unsupported backend), on the listed backends (default both), except names starting with an entry of `except`. A
  * pending check does not count as passed or failed: finish() lists it in __zorza.stats.pending with its reason and
  * numbers, and one that passes all the same in __zorza.stats.pendingPassed, so the list can shrink as the work lands.
  */
@@ -225,6 +225,8 @@ export function finish(): void {
   harness.stats.checks = checks.map((c) => ({ name: c.name, pass: c.pass, ...c.measured }));
   const waiting: Record<string, unknown>[] = [], passedAnyway: string[] = [];
   for (let i = checks.length - 1; i >= 0; i--) {
+    // A renderer or fixture exception is not evidence for a pending pixel check.
+    if ('error' in checks[i].measured) continue;
     const p = pendingFor(checks[i].name);
     if (p === undefined) continue;
     const [c] = checks.splice(i, 1);

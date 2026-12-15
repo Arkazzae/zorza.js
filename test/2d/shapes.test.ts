@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { SHAPE_FLOATS, ShapeBatch } from '../../src/2d/shapes.ts';
+import { measureFrameAllocations } from '../support/frame-allocations.ts';
 
 test('2D shape batches retain one fixed backing store across 600 rebuilt frames', () => {
   const batch = new ShapeBatch({ capacity: 5, layer: 7, blend: 'add', crisp: true });
@@ -76,18 +77,18 @@ test('shape pushes and packed debug lines stay below the heap probe resolution f
     batch.pushArrow(frame % 448, 10, 0, 0, style);
     batch.uploaded();
   }
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc') as () => void;
-  for (let frame = 0; frame < 1_200; frame++) rebuild(frame);
-  gc();
-  gc();
-  const frames = 600, before = process.memoryUsage().heapUsed;
-  for (let frame = 0; frame < frames; frame++) rebuild(frame);
-  const bytesPerFrame = (process.memoryUsage().heapUsed - before) / frames;
-  t.diagnostic(`heap growth ${bytesPerFrame.toFixed(3)} bytes per frame before collection`);
+  let frame = 0;
+  for (; frame < 1_200; frame++) rebuild(frame);
+  // Windows of 600 frames, measured by the shared helper until two in a row stay under 8 B a frame with no collection.
+  // A window takes a tenth of a second or more, and an optimizing compile that a background thread finishes meanwhile
+  // charges its code objects to the heap once, several kB, more than one window's margin; a real allocation grows the
+  // heap in every window. (The window counts what collections inside it freed as well, and its heap reads cost a few
+  // hundred bytes where process.memoryUsage's took 3.5 kB of the 4.8 kB.)
+  const r = measureFrameAllocations(frames => { for (const end = frame + frames; frame < end; frame++) rebuild(frame); }, 8, { frames: 600, warmups: 0 });
+  t.diagnostic(`heap growth ${r.perFrame.toFixed(3)} bytes per frame in window ${r.window} of ${r.windows}`);
   assert.equal(batch.count, count + 1);
   assert.equal(batch.dropped, 0);
-  assert.ok(bytesPerFrame < 8, `steady-state heap grew ${bytesPerFrame.toFixed(3)} bytes per frame`);
+  assert.ok(r.settled, `steady-state heap grew ${r.perFrame.toFixed(3)} bytes per frame in window ${r.window} of ${r.windows}`);
 });
 
 test('packed fractional arrows keep scalar records and capacity behavior', () => {

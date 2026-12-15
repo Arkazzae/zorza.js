@@ -7,14 +7,15 @@ import { test } from 'node:test';
 import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
 import type { PackToc, TocTexture } from '../../src/asset/pack-format.ts';
 import { chooseTextureVariant, openPack, packLevel } from '../../src/asset/pack-reader.ts';
-import { checkCompressedLevels } from '../../src/gpu/texture-levels.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import type { BuildOptions, PackInput, PackResult } from '../../tools/pack/build.ts';
-import { mipChain } from '../../tools/pack/mips.ts';
-import { formatStats, inspectPack } from '../../tools/pack/report.ts';
-import { neededFormats } from '../../tools/pack/texture-variants.ts';
-import { encodeBc5, encodeBc7 } from '../../tools/pack/bc.ts';
-import { decodeBc5, decodeBc7 } from '../../tools/pack/bc-decode.ts';
+import { checkCompressedLevels } from '../../src/gpu/block-formats.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import type { BuildOptions, PackInput, PackResult } from '../../src/pack/build.ts';
+import { mipChain } from '../../src/pack/mips.ts';
+import { formatStats, inspectPack } from '../../src/pack/report.ts';
+import { neededFormats } from '../../src/pack/texture-variants.ts';
+import { encodeBc5, encodeBc7 } from '../../src/pack/bc.ts';
+import { decodeBc5, decodeBc7 } from '../../src/pack/bc-decode.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 import { encodeTestPng, rgbaPng } from './png-encode.ts';
 
@@ -94,7 +95,7 @@ function glb(salt = 0): Uint8Array {
 }
 
 const INPUTS: PackInput[] = [{ file: 'variants.glb', bytes: glb() }];
-const build = (options: BuildOptions = {}): PackResult => buildPack(INPUTS, options);
+const build = (options: BuildOptions = {}): PackResult => buildPack(INPUTS, { ...options, codecs: nodeCodecs });
 const WITH = build({ compress: ['bc'] });
 const WITHOUT_IMAGES = build({ compress: ['bc'], imageFallback: false });
 
@@ -234,6 +235,21 @@ test('a streamed level loads variants as content does, and keys a variant apart 
   assert.equal(editable.textureKeys[leaf(editable)], plain.textureKeys[leaf(plain)]);
 });
 
+test('streamed variants key each format separately and account only for the levels the sampler uploads', async () => {
+  const pack = await openPack(build({ compress: ['bc', 'astc'] }).bytes);
+  const placements = [{ model: 'variants', position: [0, 0, 0] }];
+  const full = await packLevel(pack, placements, { compression: { bc: true } });
+  const i = full.textures.findIndex((t) => t.name === 'leaf');
+  assert.equal(full.textureBytes[i], 1392);
+  for (const m of pack.toc.materials) if (m.baseColorTexture) m.baseColorTexture.sampler.mipmaps = false;
+  const bc = await packLevel(pack, placements, { compression: { bc: true } });
+  const astc = await packLevel(pack, placements, { compression: { astc: true } });
+  assert.equal(bc.textureBytes[i], 1024);
+  assert.notEqual(bc.textureKeys[i], astc.textureKeys[i]);
+  assert.match(bc.textureKeys[i], /\/base\/bc7-rgba-unorm-srgb$/);
+  assert.match(astc.textureKeys[i], /\/base\/astc-4x4-unorm-srgb$/);
+});
+
 test('a texture marked editable loads its image whatever the device samples; one that cannot is refused at load', async () => {
   const pack = await openPack(WITH.bytes);
   const plainLeaf = (await pack.content()).textures.find((d) => d.name === 'leaf')!;
@@ -253,7 +269,7 @@ test('a texture marked editable loads its image whatever the device samples; one
   await refused(await openPack(WITHOUT_IMAGES.bytes), ['leaf'],
     /^pack: texture 'leaf' is marked editable but was packed without its image \(only as bc7-rgba-unorm-srgb\); repack it without --no-image-fallback$/);
   // Two models whose images share a name: the name is refused, an index is taken.
-  const twins = buildPack([{ file: 'a.glb', bytes: INPUTS[0].bytes }, { file: 'b.glb', bytes: glb(1) }]);
+  const twins = buildPack([{ file: 'a.glb', bytes: INPUTS[0].bytes }, { file: 'b.glb', bytes: glb(1) }], { codecs: nodeCodecs });
   const twinPack = await openPack(twins.bytes);
   const leaves = twinPack.toc.textures.flatMap((t, i) => (t.name === 'leaf' ? [i] : []));
   assert.equal(leaves.length, 2);
@@ -308,6 +324,10 @@ test('the TOC is refused when a variant does not add up: its levels, its size, i
     assert.throws(() => validatePackToc(toc, tocEnd), (e: Error) => e instanceof PackError && message.test(e.message), message.source);
   };
   const p = `pack: TOC textures\\[${leafIndex}\\]`;
+  refused((t) => (t.variants[0].levels = []), /has 0 levels; a 32 × 32 texture has 1 to 6$/);
+  refused((t) => (t.variants[0].levels = [{ offset: 0, length: 1040 }]), /holds 1040 bytes; a 32 × 32 level of bc7-rgba-unorm-srgb takes 1024$/);
+  refused((t) => (t.variants[0].levels[0].length = '1024'), /levels\[0\]\.length: expected an integer/);
+  refused((t) => (t.variants[0].levels[1].offset = 0), /levels\[1\]\.offset: expected an integer/);
   refused((t) => (t.variants[0].levels[1].length -= 16), new RegExp(`${p}\\.variants\\[0\\]\\.levels\\[1\\]: holds 240 bytes; a 16 × 16 level of bc7-rgba-unorm-srgb takes 256$`));
   refused((t, toc) => (t.variants[0].levels[5].offset = toc.sections[t.variants[0].section].rawLength - 8), /levels\[5\]: runs to byte 1400 of a section of 1392$/);
   refused((t) => (t.variants[0].levels[2].offset = 0), new RegExp(`${p}\\.variants\\[0\\]\\.levels\\[2\\]\\.offset`));
@@ -320,6 +340,10 @@ test('the TOC is refused when a variant does not add up: its levels, its size, i
   refused((t) => t.variants.push({ ...t.variants[0] }), /variants\[1\]\.format: bc7-rgba-unorm-srgb is given twice$/);
   refused((t, toc) => (t.variants[0].section = toc.meshes[0].vertices), /variants\[0\]\.section: section \d+ is 'vertices', expected 'image'$/);
   refused((t) => { t.section = -1; delete t.variants; }, new RegExp(`${p}\\.section: is −1 \\(no image\\) but the texture has no variants$`));
+  // A clear coat can use its own normal map even when the base has none.
+  const coat = structuredClone(WITH.toc);
+  texture(coat, 'normal').usages = ['clearcoatNormal'];
+  assert.doesNotThrow(() => validatePackToc(coat, tocEnd));
   // A chain that stops before 1 × 1 is allowed, and so is a texture without variants.
   for (const change of [(t: any) => t.variants[0].levels.splice(2), (t: any) => delete t.variants]) {
     const toc = JSON.parse(JSON.stringify(WITH.toc));

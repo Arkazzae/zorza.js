@@ -8,10 +8,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import type { PackResult } from '../../tools/pack/build.ts';
-import { parseGlb } from '../../tools/pack/glb.ts';
-import { formatStats } from '../../tools/pack/report.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import type { PackResult } from '../../src/pack/build.ts';
+import { parseGlb } from '../../src/pack/glb.ts';
+import { formatStats } from '../../src/pack/report.ts';
 import { GltfBuilder, TETRA_CORNERS as CORNERS, TETRA_FACES as FACES, TETRA_FACE_NORMALS as FACE_NORMALS, applyNormal, applyPoint, grid, tetra } from './fixtures.ts';
 import type { Trs, V3 } from './fixtures.ts';
 
@@ -182,8 +183,8 @@ async function assertGeometry(r: PackResult, spec: SceneSpec): Promise<void> {
 
 /** Packs both forms of the scene, requires identical packs and the expected geometry, and returns the instanced result. */
 async function assertExpands(spec: SceneSpec): Promise<PackResult> {
-  const instanced = buildPack([{ file: 'bolts.glb', bytes: sceneGlb(spec, 'instanced') }]);
-  const plain = buildPack([{ file: 'bolts.glb', bytes: sceneGlb(spec, 'plain') }]);
+  const instanced = buildPack([{ file: 'bolts.glb', bytes: sceneGlb(spec, 'instanced') }], { codecs: nodeCodecs });
+  const plain = buildPack([{ file: 'bolts.glb', bytes: sceneGlb(spec, 'plain') }], { codecs: nodeCodecs });
   // The TOC first: a difference there reads better than a byte offset.
   assert.deepEqual(instanced.toc, plain.toc);
   assert.equal(Buffer.compare(Buffer.from(instanced.bytes), Buffer.from(plain.bytes)), 0, 'same bytes as the scene written as plain nodes');
@@ -288,7 +289,7 @@ test('custom per-instance attributes are ignored with one warning for the file',
   const colours = g.accessor([255, 0, 0, 255, 0, 255, 0, 255], 'VEC4', { componentType: 5121, normalized: true });
   const ids = g.accessor([1, 2], 'SCALAR', { componentType: 5123 });
   g.scene([instanced('a', { _COLOR_0: colours }), instanced('b', { _ID: ids, _COLOR_0: colours }), instanced('c', {})]);
-  const r = buildPack([{ file: 'custom.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'custom.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   const about = r.warnings.filter((w) => /per-instance/.test(w));
   assert.deepEqual(about, [`custom.glb: ${EXT} per-instance attributes _COLOR_0, _ID are ignored (only TRANSLATION, ROTATION and SCALE are baked)`]);
   assert.equal(r.toc.meshes[0].indexCount, 6 * 12);
@@ -303,7 +304,7 @@ test('warnings about the mesh come once for the node, not once per instance', ()
   const translation = Array.from({ length: 40 }, (_, k) => [k * 2, 0, 0]).flat();
   const empty = g.node({ name: 'nothing', extensions: { [EXT]: { attributes: { TRANSLATION: g.accessor([0, 0, 0], 'VEC3') } } } });
   g.scene([g.node({ name: 'row', mesh, extensions: { [EXT]: { attributes: { TRANSLATION: g.accessor(translation, 'VEC3') } } } }), empty]);
-  const r = buildPack([{ file: 'row.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'row.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   assert.deepEqual(r.warnings, [
     "row.glb: meshes[0].primitives[0] ('row') attribute TEXCOORD_2 is ignored",
     `row.glb: node 'nothing' has ${EXT} but no mesh; ignored (the extension defines nothing for such a node)`,
@@ -312,7 +313,7 @@ test('warnings about the mesh come once for the node, not once per instance', ()
 });
 
 test('the stats report says what the expanded instances cost', () => {
-  const r = buildPack([{ file: 'bolts.glb', bytes: sceneGlb({ translation: [[5, 0, 0], [0, 7, 0], [0, 0, 9]], child: { t: [0, -4, 0] } }, 'instanced') }]);
+  const r = buildPack([{ file: 'bolts.glb', bytes: sceneGlb({ translation: [[5, 0, 0], [0, 7, 0], [0, 0, 9]], child: { t: [0, -4, 0] } }, 'instanced') }], { codecs: nodeCodecs });
   const s = r.stats.assets[0].meshes[0];
   const mesh = r.toc.meshes[0];
   // Three of the four parts are instances: 12 unshared vertices of 24 bytes and 12 uint16 indices each.
@@ -326,14 +327,14 @@ test('the stats report says what the expanded instances cost', () => {
   assert.equal(s.rawBytes, 4 * (12 * 24 + 12 * 2));
   const text = formatStats(r.stats);
   assert.match(text, /instancing: 3 instances of 1 nodes expanded into 3 parts: 12 triangles, 36 vertices, 936 B of vertex and index data before compression \(75\.0% of this mesh\), \d+ B of TOC/);
-  const plain = buildPack([{ file: 'bolts.glb', bytes: sceneGlb({ translation: [[5, 0, 0]] }, 'plain') }]);
+  const plain = buildPack([{ file: 'bolts.glb', bytes: sceneGlb({ translation: [[5, 0, 0]] }, 'plain') }], { codecs: nodeCodecs });
   assert.doesNotMatch(formatStats(plain.stats), /instancing/);
 });
 
 test('what cannot be baked, or breaks the specification, fails with the file and the node named', () => {
   const base: SceneSpec = { translation: [[1, 0, 0], [2, 0, 0]], rotation: [[0, 0, 0, 1], [0, 0, 0, 1]], scale: [[1, 1, 1], [1, 1, 1]] };
   const pack = (edit: (g: GltfBuilder, node: any) => void, spec: SceneSpec = base): PackResult =>
-    buildPack([{ file: 'bad.glb', bytes: sceneGlb(spec, 'instanced', edit) }]);
+    buildPack([{ file: 'bad.glb', bytes: sceneGlb(spec, 'instanced', edit) }], { codecs: nodeCodecs });
   const attrs = (node: any): Record<string, number> => node.extensions[EXT].attributes;
   // Errors raised while reading an accessor name the accessor first and the node inside it.
   const where = /^bad\.glb: .*nodes\[0\] \('bolt'\) EXT_mesh_gpu_instancing/;
@@ -394,7 +395,7 @@ test('an expansion over the vertex limit fails before the copies are made', () =
   const rotation = g.accessor(Array.from({ length: 1025 * 4 }, (_, i) => (i % 4 === 3 ? 127 : 0)), 'VEC4', { componentType: BYTE, normalized: true });
   g.scene([g.node({ name: 'field', mesh, extensions: { [EXT]: { attributes: { ROTATION: rotation } } } })]);
   assert.throws(
-    () => buildPack([{ file: 'field.glb', bytes: g.glb() }]),
+    () => buildPack([{ file: 'field.glb', bytes: g.glb() }], { codecs: nodeCodecs }),
     /field\.glb: EXT_mesh_gpu_instancing expands to over 67108864 vertices \(reached at node 'field' with 1025 instances\)/,
   );
 
@@ -406,7 +407,7 @@ test('an expansion over the vertex limit fails before the copies are made', () =
     const ids = h.accessor([1], 'SCALAR');
     h.json.accessors[ids].count = 1e9;
     h.scene([h.node({ name: 'ghost', mesh, extensions: { [EXT]: { attributes: { _ID: ids } } } })]);
-    return buildPack([{ file: 'ghost.glb', bytes: h.glb() }]);
+    return buildPack([{ file: 'ghost.glb', bytes: h.glb() }], { codecs: nodeCodecs });
   };
   const m = tetra([0, 1, 2, 3]);
   assert.throws(

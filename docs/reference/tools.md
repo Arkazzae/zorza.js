@@ -5,13 +5,16 @@
 
 | Tool | Purpose |
 | --- | --- |
-| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs pack`, `inspect`, `audio`) |
+| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `audio`) |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
-| [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs |
+| [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs. The packer itself is `src/pack/`, also the `zorzajs/pack` entry |
 | [`shot.ts`](#shotts) | Run a page in Chrome via CDP, capture screenshot & JSON stats |
+| [`gpu-pass.ts`](#gpu-passts) | Run the GPU page manifest locally or on a Chrome target |
+| [`qualify-072.ts`](#qualify-072ts) | Collect resumable release qualification evidence |
 | [`bench.ts`](#benchts) | Render, physics, and visual quality benchmark driver |
 | [`bench-physics.ts`](#bench-physicsts) | Standalone Zorza physics phase micro-benchmark |
+| [`replay-browsers.ts`](#replay-browsersts) | Compare physics replays across Node and browsers |
 | [`check-architecture.ts`](#check-architecturets) | Enforce import map, erasable TS, zero runtime dependencies, and determinism |
 | [`npm run typecheck`](#type-checking) | Strict type-checking of browser and Node code |
 | [`build-package.ts`](#build-packagets) | Build the publishable npm package into `package/` |
@@ -25,12 +28,13 @@ Screenshots and benchmarks share the DevTools client in `tools/cdp.ts` and the b
 ## `cli.ts` (`npx zorzajs`)
 
 ```sh
+npx zorzajs init <name> [--template <template>] [--lang js|ts] [--yes]
 npx zorzajs pack <a.glb...> --out <file.bin> [--stats]
 npx zorzajs inspect <file.bin>
 npx zorzajs audio <sprite|manifest|envelope|loudness> ...
 ```
 
-Entry point for the `zorzajs` binary shipped in the npm package. Delegates to `pack.ts` and `tools/audio/`.
+Entry point for the `zorzajs` binary shipped in the npm package. See the [project generator](../guides/init.md) for templates and defaults. The other commands delegate to `pack.ts` and `tools/audio/`.
 
 ## `build.ts`
 
@@ -64,9 +68,11 @@ URLs: `http://localhost:4180/examples/viewer/index.html` (`plain`) or `http://lo
 
 ## `pack.ts`
 
+Both `node tools/pack.ts` and the installed `npx zorzajs pack` command print full messages. The installed command runs from `dist/dev/tools/cli.js`. For a script that imports [`zorzajs/pack`](api/pack.md#errors), use `node --conditions=development pack-level.mjs` to print the same text. With the default condition the script gets codes, values and links to the [error table](errors.md).
+
 ```sh
 node tools/pack.ts <a.glb> [--node <name>|#<index> ...] [--attribute <name> ...] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> ...] [b.glb...] --out <file.bin>
-    [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
+    [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback] [--budget-bytes <n>] [--budget-steps <n>]
 node tools/pack.ts --out-dir <dir> --group <name> <a.glb...> [--group <name> <b.glb...>] [--stats] ...
 node tools/pack.ts --inspect <file.bin>
 ```
@@ -79,13 +85,20 @@ node tools/pack.ts --inspect <file.bin>
 - `--node <name>` or `--node '#<index>'`: select a node in the `.glb` before it, by unique name or glTF node index. The node becomes a joint that the game can pose and query per placement (`TocModel.nodes`). Repeat the flag to select more nodes. The order of the flags sets the model-local ids.
 - `--attribute <name>`: keep the application vertex attribute `_<name>` of the `.glb` before it as the mesh attribute `<name>` (`TocMesh.attributes`), which shader hooks and materials read by name. Its values are stored as `float32` beside their vertices, through welding and seam splits. Parts with and without it become separate meshes, named with `@<name>`. Repeat the flag to keep more attributes; the order of the flags sets each mesh's order. A name no primitive has fails, and unselected application attributes are skipped with a warning.
 - `--impostor <grid>x<tile>[:hemisphere]`: bake the `.glb` before it as an impostor for its distant level (`TocModel.impostor`, [pack format](pack-format.md#impostors)). For example, `--impostor 8x64` draws it from 8 × 8 directions over the sphere into tiles of 64 texels, and `:hemisphere` uses directions above its horizon only, as for trees and buildings. Static and rigidly animated geometry is baked at rest, skinned geometry is left out with a warning, and only PNG base colour textures are read.
-- `--compress bc`: store BC7 and BC5 [texture variants](pack-format.md#texture-variants) beside each PNG texture, with their mip chains: BC7 sRGB for colour, BC7 for linear data, BC5 for normal maps. An image that cannot get one (a JPEG, sides that are not multiples of 4) keeps its image and is named in a warning.
-- `--texture-variant <image>=<file.ktx2>`: after a `.glb`, give one of its images a pre-encoded variant, by glTF image name (`image<index>` when it has none) or `#<index>`. The KTX2 file holds BC7 (sRGB or linear) or BC5 levels, whole or supercompressed with Zstandard or zlib. It is stored as given, in place of the variant `--compress` would make. Repeat the flag for more images or formats.
+- `--compress bc|astc|etc2`: store [texture variants](pack-format.md#texture-variants) of that family beside each PNG texture, with their mip chains. `bc`: BC7 sRGB for colour, BC7 for linear data, BC5 for normal maps. `astc`: ASTC sRGB for colour, linear for data and normal maps (X and Y alone), in the footprint of `--astc-block`. `etc2`: ETC2 RGB8 sRGB or linear for an image whose every texel is opaque, RGBA8 otherwise, EAC RG11 for normal maps. Repeat the flag for more families in one pack, which every device downloads whole: deliver [one family per pack](pack-format.md#one-family-per-pack). An image that cannot get one (a JPEG, sides that are not multiples of 4) keeps its image and is named in a warning.
+- `--astc-block <w>x<h>`: the footprint of `--compress astc`, one of ASTC's 14 from `4x4` (the default, 8 bits per texel) to `12x12` (0.89). An image whose sides are not whole blocks of it takes `4x4` when they are multiples of 4, with a warning that says so: of the footprints, only `4x4` and `8x8` divide power-of-two sides, so `6x6`, `10x10` and the others apply to images whose sides are multiples of them.
+- `--threads <n>`: encode the variants on `n` threads (default: the machine's, `os.availableParallelism()`), in worker threads that cut each mip level into bands of block rows. The pack's bytes are the same for any `n`. A worker that stops ends the command within a quarter of a second, one that does not start within 10 s or holds a band for 60 s without an answer ends it then, with an error naming the image, the level and the block rows.
+- `--texture-variant <image>=<file.ktx2>`: after a `.glb`, give one of its images a pre-encoded variant, by glTF image name (`image<index>` when it has none) or `#<index>`. The KTX2 file holds the levels of one [variant format](pack-format.md#texture-variants), sRGB or linear, whole or supercompressed with Zstandard or zlib: BC7 or BC5 (`VK_FORMAT_BC7_*_BLOCK` 145 and 146, `BC5_UNORM_BLOCK` 141), ETC2 RGB8 or RGBA8 (147, 148, 151, 152), EAC RG11 (`EAC_R11G11_UNORM_BLOCK` 155), or ASTC LDR in any of its 14 footprints (`ASTC_4x4_UNORM_BLOCK` 157 to `ASTC_12x12_SRGB_BLOCK` 184), its level 0 whole blocks of the format. It is stored as given, in place of the variant `--compress` would make. It must serve a use of its image (sRGB colour, linear data or a normal map), and an image takes one variant per use in each family. A KTX2 file does not say which channels hold a normal map's X and Y, and ASTC encoders commonly store them where the shader does not read them (it reads X from R and Y from G), so an ASTC variant of a normal map is taken only when its image is a PNG of the same size and its level 0, decoded, is within 26 on average in each of R and G, and 128 at worst (in steps of 1/255), of the image's R and G; otherwise it is refused, saying what it found. Our own encoder's normal maps stay within this at every footprint on the maps we measured (at most 20 in a channel, a fine map at 12 × 12), while one with X or Y in another channel comes to 35 or more in that channel; give BC5 or EAC RG11, or let the image load, for one that is refused. Every block of an ASTC file is read, and a file with a block that needs HDR or is an illegal encoding is refused, naming the level and the block: a device shows such a block as magenta on one backend and decodes it as HDR or NaN on another. Repeat the flag for more images or formats. With `--stats` and `--inspect`, a pack whose variants are in more than one family says so: a device downloads them all, so deliver [one family per pack](pack-format.md#one-family-per-pack).
 - `--volume <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file>` attaches a named density grid to the preceding `.glb`. Density volumes are not qualified in 0.7.0 ([Volumetric media](api/engine-and-scene.md#volumetric-media)). Use raw R8 bytes or a `.png` of opaque grayscale tiles, ordered left to right and then down. Raw bytes use x-fastest order, then y, then z. The codec defaults to the packer's size-based choice.
-- `--no-image-fallback`: leave out the image of a texture that has a variant for every way its materials sample it. The pack is smaller, but a device without those formats cannot load it. Needs `--compress` or `--texture-variant`.
+- `--no-image-fallback`: leave out the image of a texture that has a variant for every way its materials sample it, in every family the pack holds. The pack is smaller, but a device without those families cannot load it. Needs `--compress` or `--texture-variant`.
+- `--budget-bytes <n>`, `--budget-steps <n>`: what packing each input may cost, in bytes of arrays and steps of loops, in place of the defaults, which grow with the input's size (1,024 a byte, from 256 MiB to 2 GiB and from 2^23 to 2^30 steps). A file past either is refused and named, with what asked for how much ([budget](api/pack.md#budget)).
 - `--inspect <file.bin>`: print header, TOC, and models, verifying every section length and CRC-32.
 
+Textures stored as KTX2 files of Basis Universal data (`KHR_texture_basisu`: BasisLZ/ETC1S, or UASTC whole or supercompressed with Zstandard or zlib) are decoded by the packer's own decoders. Level 0 is stored as a PNG the packer writes, which then gets mip levels and `--compress` variants like any PNG texture. When the texture also names a PNG, JPEG, or WebP source, the packer stores that image as it is and does not read the KTX2 file: the fallback carries the pixels without a second lossy step. One-channel textures decode to red and two-channel textures to red and green, as a normal map's X and Y, which the engine's shaders read. A cube map, texture array, 3D texture, animation, or file larger than 8192 × 8192 texels (16384 on a side) is refused, naming the GLB and the image, and so is an image that would take one GLB's decoded KTX2 images past 1 GiB of RGBA8 pixels together.
+
 Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.
+
+`pack.ts` runs the packer of `src/pack/` with Node's zlib (`tools/pack/node-codecs.ts`): its sections are compressed at zlib level 9 and memory level 9, impostor atlases at 6 and 8, and the same inputs give the same bytes. The same packer is the experimental [`zorzajs/pack`](api/pack.md) entry, which runs in a browser, a worker or Node with its own inflate and deflate: a pack it makes has the same content as the CLI's, and other bytes where compression differs ([Packing in the browser](../guides/packing-in-the-browser.md)). Zstandard-supercompressed KTX2 levels are read with Node's Zstandard where the release has it, and with the packer's own decompressor otherwise.
 
 ## `shot.ts`
 
@@ -93,11 +106,44 @@ Exit codes: `0` success, `1` refused input (prints the file and feature), `2` us
 node tools/shot.ts --page <path-in-dist> [--out <png>] [--frames 300] [--mode opaque|origin|plain]
                    [--size 1920x1080] [--dpr 1] [--url-params "a=1&b=2"] [--timeout 60]
                    [--root dist] [--ranges media|all] [--headful]
+                   [--device android[:<serial>] | --cdp <endpoint>]
 ```
 
 Serves `--root`, launches Chrome via CDP, waits for `globalThis.__zorza.ready`, runs `--frames`, saves a screenshot of the largest canvas (default `.shots/<page>-<mode>.png`), and prints one JSON object (`ok`, `error`, `adapter`, `frameIntervalMs`, `stats`, `heap.growthBytes`, `requests`, `gpuErrors`, `console`, `exceptions`, `screenshot`).
 
 Exits `0` if `ok === true`, else `1` (failing on exceptions, console errors, GPU errors, `__zorza.error`, stalled frames for 5 s, or timeout). Set `SHOT_DEBUG=1` for stderr diagnostics.
+
+With `--device android`, the page runs in Chrome on a phone over USB. Use `android:<serial>` to choose among several phones. The runner finds `adb` on `PATH` or under `ANDROID_HOME`, keeps the phone awake while plugged in, starts Chrome when needed, and sets up the DevTools forward and page-server reverse.
+
+With `--cdp <endpoint>` (`9222`, `host:9222`, or the browser's `ws://` or `wss://` address), the runner attaches to a Chrome already listening for DevTools. It opens and closes its own tabs, keeps the browser viewport unless you give `--size` or `--dpr`, and refuses `--headful`, `--opaque-fallback` and `--timing-health`.
+
+A remote report adds `target`, `chrome.endpoint`, `viewport` and `device` when available. Device facts include the GPU vendor and renderer, supported compression families, WebGL 2 float readback, engine limits and display. An Android report adds the model, system version, battery and thermal readings. The runner restores its forwards, reverses and screen settings on exit. Rollback failures appear in `cleanupFailed`.
+
+### Android and DevTools targets
+
+Connect an Android phone over USB, turn on USB debugging, and approve this computer on the phone. Check that `adb devices -l` lists the serial as `device`. Unlock the phone and leave Chrome available. The runner refuses an existing reverse mapping instead of replacing it. Failed cases retain the JSON error and any device facts collected before it.
+
+For a Chrome already running on this computer, launch it with a separate user data directory and a loopback debugging port, then pass that port to `--cdp`. The browser must be able to reach the page server at its own `localhost`. Android gets that route through adb automatically. This runner covers Chrome and Android. A physical phone and Safari on iOS require separate hardware verification.
+
+## `gpu-pass.ts`
+
+```sh
+node tools/build.ts
+node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120
+node tools/gpu-pass.ts --only compressed-check --cdp 9222 --dry-run
+```
+
+`--only compressed-check` selects the BC, ASTC, ETC2 and fallback cases on both backends. `--case-timeout` replaces each selected case's default timeout in seconds. Remote targets use the regular Chrome pass. Each case keeps the screenshot and device report emitted by `shot.ts`. A dry run prints the plan without opening a browser or contacting adb.
+
+## `qualify-072.ts`
+
+```sh
+node tools/qualify-072.ts --dry-run
+sh bench/qualify-072.sh --out .shots/qualify-072
+sh bench/qualify-072.sh --out .shots/qualify-072 --resume
+```
+
+The runner records GPU results, reference model quality, and the Node suite. Resume checks the commit, Chrome version, and group plan in `steps.json` before using completed groups. See the [0.7.2 qualification guide](../../bench/qualification-072.md) for the shared lock, the separate cross-engine timing report and the treatment of archived logs.
 
 ## `bench.ts`
 
@@ -116,6 +162,19 @@ node tools/bench-physics.ts [--scene name] [--steps n] [--json] [--options '<Wor
 ```
 
 Runs Zorza's physics module standalone in Node (240-step JIT warmup copy, then timed run) across 6 scenes (`pour`, `bin`, `columns`, `pen`, `resting`, `rays`), reporting active vs. settled wall/CPU medians, per-phase timings (`World.setClock`), and deterministic `World.counters`.
+
+## `replay-browsers.ts`
+
+```sh
+node tools/replay-browsers.ts --browsers chrome,firefox --json replay.json
+node tools/replay-browsers.ts --browsers safari --scenes joint-,snapshot
+```
+
+The runner checks Node against [the recorded hashes](../../test/physics/replay-hashes.json), then checks the selected browsers against Node. It compares all 17 scenes by default. A scene name or prefix selects a subset. Each comma-separated prefix must match a scene, including on a partial write. Use `--browsers ''` for the Node check alone. The first mismatch triggers a second run at every step to locate the first difference. A mismatch, a missing browser or a timeout fails the command. Set `--timeout` in seconds per browser (default 110).
+
+Chrome runs headless with GPU acceleration disabled. Set `CHROME` to override the executable. Firefox needs GeckoDriver on the path or in `GECKODRIVER`. Set `FIREFOX` to select the binary. Safari needs Remote Automation enabled and a configured `safaridriver`.
+
+After an intentional change to solver results, use `node tools/replay-browsers.ts --write --scenes joint-ragdoll` to update the selected record. Check the diff and run the comparison again. A write runs only Node.
 
 ## `check-architecture.ts`
 
@@ -139,7 +198,7 @@ The pinned compiler checks `src/`, `shaders/` and `examples/` with the browser c
 node tools/build-package.ts [--out <dir>]
 ```
 
-Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js`, `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. Verifies every export target and fails if any declaration embeds a multiline WGSL string. Requires TypeScript 6.0+.
+Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js` in production form (error codes, shader text without comments), `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. A development copy of the library modules and the CLI goes to `dist/dev/` as `build.ts` writes them, with messages as written, and every entry names it under the `development` export condition, between `types` and `default`. Verifies every export target, fails if any declaration embeds a multiline WGSL string, and fails if an import crosses between the development copy and the other files. Requires TypeScript 6.0+.
 
 ## `check-package.ts`
 
@@ -147,7 +206,7 @@ Builds the publishable npm package into `package/` (or `--out`): type-stripped `
 node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
 ```
 
-Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, and runs the installed pack and audio commands. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
+Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, packs a GLB with the installed `zorzajs/pack` and no codecs (its sections compressed by the packer's own deflate, read back by `zorzajs/asset`, and a refusal with its code and values by default and its full text in development), and runs the installed pack and audio commands. A Vite build of a page that imports only `zorzajs/pack` must import no Node module: Vite's warnings and the bundle are scanned, and the same scan must find `node:zlib` in a control page that imports it. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
 
 ## `chrome-gamescope.sh`
 

@@ -141,6 +141,12 @@ export { checkSupport, isWebGPUAvailable, type WebGPUStatus, type WebGPUSupport 
 
 /** One camera view of Engine.prepareViews. */
 export interface CameraView {
+  /**
+   * Opt into an independent temporal resolve for this view. Omit for an unjittered view, even with Engine.post.taa.
+   * Use 1 for TAA. Texture views also accept 0.5–1 for temporal upscaling to their destination rectangle.
+   * Canvas views keep the engine's render scale. WebGL 2 requires floating-point colour targets.
+   */
+  readonly temporalScale?: number;
   readonly camera: Camera;
   /** CANVAS (−1, the default) or a view target: the scene's TextureDesc.target textures, numbered 0, 1, … in content order. */
   readonly destination?: number;
@@ -157,7 +163,9 @@ export interface ViewList {
   readonly rects: readonly ViewRect[];
   /** Frames view `index` has drawn since the list was made, the view was cut or its rectangle changed size. */
   framesSince(index: number): number;
-  /** A camera cut in view `index`: its history (frames, and TAA history once TAA is drawn) starts again; the others keep theirs. */
+  /** Last temporal solve for this view, or null when disabled. Live values in raster pixels. */
+  temporal(index: number): Readonly<Stats['taa'] & { renderWidth: number; renderHeight: number }> | null;
+  /** A camera cut in view `index`: its frame count and any temporal history restart and the others keep theirs. */
   cut(index: number): void;
   /** Releases the views' targets and passes. Safe twice; a released list cannot draw. */
   release(): void;
@@ -241,12 +249,16 @@ export interface Scene {
   slotOf(handle: number): number;
   /** Live instances. */
   readonly instancesAlive: number;
-  /** Updates only the supplied fields. Use a scalar scale to keep axis ratios or three components to set new ones. */
+  /**
+   * Updates only the supplied fields. Use a scalar scale to keep axis ratios (the rules of the overload below) or three
+   * components to set new ones (setScale's rules). A refused scale leaves the instance as it was.
+   */
   setTransform(handle: number, transform: InstanceTransform): void;
   /**
    * Position, rotation (unit quaternion) and uniform scale. On an instance of a mesh SceneOptions.stretch lists the scale
    * sets its largest axis and keeps its ratios (setScale), and a negative one reflects it through its origin, drawn as
-   * a mirror. A negative scale on an instance of any other mesh is not supported (it is culled and lit wrongly).
+   * a mirror. On an instance of any other mesh a negative scale throws an EngineError naming the mesh, as setScale does,
+   * and nothing is written. SpawnOptions.scale follows the same rule, and so does an attachment's offset (attach).
    */
   setTransform(handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setPosition(handle: number, px: number, py: number, pz: number): void;
@@ -279,7 +291,9 @@ export interface Scene {
    * each axis scale divided by the slot's word 3 (transforms[slot * 8 + 3]), which must be the largest |axis scale|:
    * ratios in [−1, 1], negative on a mirrored axis (writeScale splits a scale). Unchecked, as `transforms` is: a ratio
    * beyond 1 can let the cull drop a visible part. Write, then call markStretched. Empty in a scene without
-   * SceneOptions.stretch; replaced when spawning grows storage.
+   * SceneOptions.stretch, unless a static drawn as an instance has a per-axis or negative scale: on WebGL 2 any such
+   * static, on WebGPU one with a glass or volume-faded material; their slots hold their ratios. Replaced when spawning
+   * grows storage.
    */
   readonly stretch: Float32Array;
   /** Uploads the ratios of slots [firstSlot, firstSlot + count) and counts them as moved; a slot whose mirror changed is re-sorted. */
@@ -402,12 +416,17 @@ export interface Scene {
   /**
    * Attaches `child` to `parent` (handles) with a local offset, or to a joint of the animated instance
    * that skins `parent` (options.joint). The resolver then writes the child's transform every frame
-   * its parent moves. False (nothing done) when either handle is dead.
+   * its parent moves. False (nothing done) when either handle is dead. When SceneOptions.stretch does
+   * not list the child's mesh, an offset with factors per axis or a negative scale throws an
+   * EngineError (setScale's rule for that mesh) and nothing is attached.
    */
   attach(child: number, parent: number, options?: AttachOptions): boolean;
   /** Detaches a child where it is (its world transform does not change). */
   detach(child: number): boolean;
-  /** Replaces the child's local transform. Omitted components take their identity values. */
+  /**
+   * Replaces the child's local transform, with attach's rules for the offset. Omitted components take their identity
+   * values. False (nothing done) for a dead or unattached child.
+   */
   setAttachmentOffset(child: number, offset: InstanceTransform | ArrayLike<number>): boolean;
   /** Parent handle of an attached child, else 0. */
   parentOf(child: number): number;
@@ -511,9 +530,11 @@ export interface Scene {
   /**
    * Opens an edit of the scene's content (RFC 22, docs/design/22-scene-editing.md): stage additions, replacements,
    * vertex updates, texture region writes and releases, then commit() it. The engine prepares a committed edit during
-   * play and publishes it between frames, one edit a frame, in commit order across the engine's scenes. One edit of a
-   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if
-   * its operations are incompatible with the scene or backend.
+   * play and publishes it between frames, one at a time in commit order across the engine's scenes: at the next frame's
+   * publish point, or, when no frame comes within 50 ms of its prepare (an application that draws on demand), by
+   * itself, so commit() resolves without a frame and the next frame draws the change. One edit of a scene is open at a
+   * time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if its operations are
+   * incompatible with the scene or backend.
    */
   edit(): SceneEdit;
   /**
@@ -666,7 +687,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
   const scenes = new Set<Scene>();
-  /** The edits of every editable scene, published one a frame in commit order (RFC 22), once one was created. */
+  /** The edits of every editable scene, published one at a time in commit order (RFC 22), once one was created. */
   let editing: { readonly edits: typeof import('./engine-edits.ts'); readonly queue: EditQueue } | null = null;
   let running = false, raf = 0;
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
@@ -707,7 +728,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (st === null || scene.destroyed) return;
     }
     const t1 = performance.now();
-    // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22).
+    // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22). Without frames the
+    // queue's own timer publishes it, through the same call (src/scene/edits.ts PUBLISH_WITHOUT_FRAME_MS).
     if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     // The removal point, then children follow their parents, before anything is uploaded. A frame

@@ -48,3 +48,21 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
   assert.throws(() => registerHooks(registry, [{ ...old, surfaceFrame: true }], names), /other source or options/);
   assert.throws(() => checkHookDesc({ ...desc, wgsl: 'fn adjustUv(u: UvHookIn) -> vec3f { return u.view; }' }, names), /rock: 1:.*adjustUv must/);
 });
+
+test('the surface frame carries the camera\'s right and up axes, the view matrix\'s first two rows, on both backends', () => {
+  const wgsl = `fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.cameraRight * 0.5 + s.cameraUp * 0.25; return o; }
+fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * dot(s.cameraUp, l.direction); }`;
+  const def = { id: 1, ...checkHookDesc({ name: 'axes', surfaceFrame: true, wgsl }, names) };
+  const text = hookForwardWgsl(forwardModuleWgsl(0), def);
+  const axes = 'vec3f(frame.view[0][0], frame.view[1][0], frame.view[2][0]), vec3f(frame.view[0][1], frame.view[1][1], frame.view[2][1])';
+  assert.match(text, /struct SurfaceHookIn \{[^}]*tangent: vec4f, cameraRight: vec3f, cameraUp: vec3f \}/);
+  // The surface function's input and the light function's surface, each built once.
+  assert.equal(text.split(`hookTangent(in, s0.ng), ${axes})`).length - 1, 2);
+  const o = optionsOf(0, 0, 0, false);
+  const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), def);
+  assert.equal(fragment.split('hookTangent(s0.ng), vec3(frame.view[0][0], frame.view[1][0], frame.view[2][0]), vec3(frame.view[0][1], frame.view[1][1], frame.view[2][1]))').length - 1, 2);
+  // The UV stage sees them too; without surfaceFrame the fields do not exist.
+  const uv = { id: 2, ...checkHookDesc({ ...desc, wgsl: `${parallax}\nfn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base *= s.cameraUp; return o; }` }, names) };
+  assert.ok(hookForwardWgsl(forwardModuleWgsl(0), uv).includes(`hookTangent(in, ng), ${axes}));`));
+  assert.throws(() => checkHookDesc({ name: 'plain', wgsl }, names), /cameraRight/);
+});

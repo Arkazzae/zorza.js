@@ -18,21 +18,23 @@ import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { checkOpen, createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
-import { TAA_ALPHA, TAA_PARAMS, TP_PREV, TP_RECT, TP_REPROJECT } from './taa-math.ts';
+import { TAA_ALPHA, TAA_PARAMS, TAA_RG11B10_CHROMA, TP_PREV, TP_RECT, TP_REPROJECT } from './taa-math.ts';
 
 export { taaJitter, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH } from './taa-math.ts';
 
 const FRAGMENT = 2;
 /** History and output: scene-linear colour with alpha (coverage for a transparent canvas). */
 export const TAA_HISTORY_FORMAT: GPUTextureFormat = 'rgba16float';
-/** Floats of the uniform: rect, prev, reproject. */
+/** Floats of the uniform: rect, prev, reproject, source. */
 const PARAM_FLOATS = TAA_PARAMS.size >> 2;
 
 export interface TaaPass {
   readonly device: GPUDevice;
-  readonly pipeline: GPURenderPipeline;
+  /** The resolve by scene colour format (prepareTaaResolve). */
+  readonly pipelines: Map<GPUTextureFormat, GPURenderPipeline>;
   readonly layout: GPUBindGroupLayout;
   readonly sampler: GPUSampler;
+  previousDepth: GPUTextureView | null;
   readonly params: GPUBuffer;
   readonly data: Float32Array;
   /** Allocated size of the history (the scene target's). */
@@ -62,6 +64,8 @@ interface TaaBinding {
 export interface TaaInputs {
   /** Scene colour, single-sample (an MSAA scene already resolved), rgba16float or rg11b10ufloat. */
   readonly color: GPUTextureView;
+  /** Its format (default rgba16float), whose resolve prepareTaaResolve made. */
+  readonly format?: GPUTextureFormat;
   /** Scene depth, reverse-Z, single-sample (texture_depth_2d). */
   readonly depth: GPUTextureView;
   /** rg16float, pixels of the scene target, current minus previous, y down, unjittered; x ≥ TAA_INVALID_VELOCITY: none. */
@@ -75,35 +79,56 @@ export interface TaaInputs {
   readonly reset: boolean;
 }
 
-/** Creates the pipeline and the uniform (load time; TAA on). `alpha`: the current frame's weight (default TAA_ALPHA). */
-export async function initTaaPass(cache: PipelineCache, mem: GpuMemory, options: { readonly alpha?: number } = {}): Promise<TaaPass> {
+/**
+ * Creates the resolve for the scene colour `format` and the uniform (load time; TAA on). `alpha`: the current frame's
+ * weight (default TAA_ALPHA).
+ */
+export async function initTaaPass(
+  cache: PipelineCache, mem: GpuMemory, options: { readonly alpha?: number; readonly format?: GPUTextureFormat } = {},
+): Promise<TaaPass> {
   const device = cache.device;
-  const module = shaderModule(cache, 'post.taa', taaWgsl);
-  const texture = (binding: number, sampleType: GPUTextureSampleType = 'float'): GPUBindGroupLayoutEntry =>
-    ({ binding, visibility: FRAGMENT, texture: { sampleType, viewDimension: '2d' } });
-  const layout = bindGroupLayout(cache, 'post.taa', [
-    { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
-    texture(1, 'unfilterable-float'), texture(2, 'depth'), texture(3, 'unfilterable-float'), texture(4),
-    { binding: 5, visibility: FRAGMENT, sampler: { type: 'filtering' } },
-  ]);
-  const pipeline = await renderPipeline(cache, 'post.taa', {
-    layout: pipelineLayout(cache, 'post.taa', [layout]),
-    vertex: { module, entryPoint: 'vs_fullscreen' },
-    fragment: { module, entryPoint: 'fs_taa', targets: [{ format: TAA_HISTORY_FORMAT }] },
-    primitive: { topology: 'triangle-list' },
-  });
+  const layout = taaLayout(cache);
+  const pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+  await prepareTaaResolve(cache, pipelines, options.format ?? 'rgba16float');
   const alpha = options.alpha ?? TAA_ALPHA;
   if (!(alpha > 0 && alpha <= 1)) fail(`initTaaPass: alpha ${alpha} is not in (0, 1]`);
   const data = new Float32Array(PARAM_FLOATS);
   data[TP_PREV + 2] = alpha;
   checkOpen(mem, 'taa params');
   return {
-    device, pipeline, layout, data,
+    device, pipelines, layout, data, previousDepth: null,
     sampler: device.createSampler({ label: 'taa history', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),
     params: createBuffer(device, mem, 'taa params', PARAM_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
     width: 0, height: 0, textures: [null, null], views: [null, null], passes: [null, null], write: 0, valid: false, prevWidth: 0, prevHeight: 0,
     groups: [null, null], bound: [null, null],
   };
+}
+
+function taaLayout(cache: PipelineCache): GPUBindGroupLayout {
+  const texture = (binding: number, sampleType: GPUTextureSampleType = 'float'): GPUBindGroupLayoutEntry =>
+    ({ binding, visibility: FRAGMENT, texture: { sampleType, viewDimension: '2d' } });
+  return bindGroupLayout(cache, 'post.taa', [
+    { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } },
+    // The current colour is filtered by the upscaling resolve of a view below full scale (taa.wgsl.ts): rgba16float or
+    // rg11b10ufloat, both filterable.
+    texture(1), texture(2, 'depth'), texture(3, 'unfilterable-float'), texture(4),
+    { binding: 5, visibility: FRAGMENT, sampler: { type: 'filtering' } }, texture(6, 'depth'),
+  ]);
+}
+
+/**
+ * Makes the resolve for a scene colour format into `pipelines` (load time), once: rg11b10ufloat's allows its rounding
+ * of a grey in chroma (TAA_RG11B10_CHROMA), the others share one without.
+ */
+export async function prepareTaaResolve(cache: PipelineCache, pipelines: Map<GPUTextureFormat, GPURenderPipeline>, format: GPUTextureFormat): Promise<void> {
+  if (pipelines.has(format)) return;
+  const module = shaderModule(cache, 'post.taa', taaWgsl), compact = format === 'rg11b10ufloat';
+  pipelines.set(format, await renderPipeline(cache, compact ? 'post.taa.rg11b10ufloat' : 'post.taa', {
+    layout: pipelineLayout(cache, 'post.taa', [taaLayout(cache)]),
+    vertex: { module, entryPoint: 'vs_fullscreen' },
+    fragment: { module, entryPoint: 'fs_taa', targets: [{ format: TAA_HISTORY_FORMAT }], ...(compact ? { constants: { CHROMA: TAA_RG11B10_CHROMA } } : {}) },
+    primitive: { topology: 'triangle-list' },
+  }));
 }
 
 /** (Re)allocates the history for the scene target's allocated size; the next frame starts afresh. Load or resize time. */
@@ -151,7 +176,7 @@ export function encodeTaaPass(pass: TaaPass, encoder: GPUCommandEncoder, inputs:
   pass.device.queue.writeBuffer(pass.params, 0, d.buffer, d.byteOffset, d.byteLength);
   const group = groupFor(pass, w, inputs);
   const p = encoder.beginRenderPass(desc);
-  p.setPipeline(pass.pipeline);
+  p.setPipeline(pass.pipelines.get(inputs.format ?? 'rgba16float')!);
   p.setBindGroup(0, group);
   p.setScissorRect(0, 0, Math.min(rw, pass.width), Math.min(rh, pass.height));
   p.draw(3);
@@ -171,6 +196,7 @@ function groupFor(pass: TaaPass, w: 0 | 1, inputs: TaaInputs): GPUBindGroup {
     label: `taa resolve ${w}`, layout: pass.layout, entries: [
       { binding: 0, resource: { buffer: pass.params } }, { binding: 1, resource: inputs.color }, { binding: 2, resource: inputs.depth },
       { binding: 3, resource: inputs.velocity }, { binding: 4, resource: history }, { binding: 5, resource: pass.sampler },
+      { binding: 6, resource: pass.previousDepth ?? inputs.depth },
     ],
   });
   pass.groups[w] = group;

@@ -104,6 +104,36 @@ test('untyped updates reject coercible values without changing the last upload',
   assert.deepEqual([packed.first, packed.end], previousRange);
 });
 
+test('probe offsets pack in float 30 as whole steps of 1/254 of the spacing, and an update without them keeps them', () => {
+  // Spacings 2, 4 and 8. Probe 1 moves 3 steps on x, −5 on y and half a spacing (127 steps) on z. Probe 2 moves 0.01 on
+  // x, 1.27 steps, which rounds to 1, and −0 on y.
+  const source = samples(), offsets = new Float32Array(24);
+  offsets.set([3 * 2 / 254, -5 * 4 / 254, 4, 0.01, -0, 0], 3);
+  const packed = packIrradianceGrid({ ...source, offsets });
+  const code = (p: number) => packed.data[16 + p * 32 + 30];
+  assert.deepEqual([code(0), code(1), code(2)], [0, 3 - 5 * 256 + 127 * 65536, 1]);
+  assert.ok(Object.is(code(0), 0) && packed.data.every((v, i) => i < 16 || (i - 16) % 32 !== 31 || v === 0));
+  packed.write({ irradiance: source.irradiance, visibility: source.visibility });
+  assert.equal(code(1), 3 - 5 * 256 + 127 * 65536);
+  const moved = new Float32Array(24);
+  moved[3] = -2 * 2 / 254;
+  const update = { irradiance: source.irradiance, visibility: source.visibility, offsets: moved, firstProbe: 1, probeCount: 1 };
+  packed.write(update);
+  assert.deepEqual([code(1), code(2)], [-2, 1]);
+  const latest = packed.data.slice();
+  for (const invalid of [NaN, Infinity, 1.01, -1.01]) {
+    moved[3] = invalid;
+    assert.throws(() => packed.write(update), /within half a probe spacing/);
+  }
+  assert.throws(() => packed.write({ ...update, offsets: new Float32Array(23) }), /three floats per probe/);
+  assert.throws(() => packIrradianceGrid({ ...source, offsets: new Float32Array(3) }), /three floats per probe/);
+  assert.deepEqual(packed.data, latest);
+  // A grid without offsets has every probe at its lattice point, also in storage that held offsets.
+  const storage = latest.slice();
+  packIrradianceGrid(source, storage);
+  for (let p = 0; p < 8; p++) assert.ok(Object.is(storage[16 + p * 32 + 30], 0));
+});
+
 test('irradiance grid bounds, capacity and optional visibility are checked', () => {
   const source = samples();
   assert.throws(() => packIrradianceGrid({ ...source, size: [1, 2, 2] }), /every axis/);

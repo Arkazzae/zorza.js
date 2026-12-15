@@ -5,14 +5,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, markDirty, markDirtyRange, prepareDynamic, setDynamicTint, spawnDynamic,
+  createDynamicSet, despawnDynamic, liveSlot, markDirty, markDirtyRange, prepareDynamic, rewriteDynamic, setDynamicTint, spawnDynamic,
 } from '../../src/render/dynamic-draws.ts';
+import { createAttachments } from '../../src/scene/attachments.ts';
+import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { INSTANCE_BYTES, INSTANCE_FLOATS, I_TINT, I_TRANSFORM, TRANSFORM_BYTES } from '../../src/render/instance-layout.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import type { MeshArena } from '../../src/render/meshes.ts';
 import type { MaterialSet } from '../../src/render/materials.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
+import { fakeContent as fakeArena, fakeMaterials } from './fakes.ts';
 
 const g = globalThis as Record<string, unknown>;
 g.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
@@ -171,6 +174,95 @@ test('spawn fails at load for meshes that were merged away or have too many subm
   (arena.uploaded as Uint8Array)[1] = 1;
   (arena.submeshCount as Uint16Array)[1] = 300;
   assert.throws(() => spawnDynamic(set, arena, materials, 1), /255/);
+});
+
+test('dynamic set: the same spawns, removals, material changes and frames give every draw the same order', () => {
+  // The engine does not fix the order of the instances inside an instanced draw (where two interpenetrate, it decides
+  // which shows at equal depth), but the calls alone decide it: two sets given the same calls list their instances in
+  // the same order, frame after frame. Both backends list through this code (engine-scene.ts spawns, lifecycle.ts
+  // releases, both renderers call prepareDynamicAt), so on either one the same calls draw the same image.
+  const { arena } = fakeArena([1, 2, 1, 3], [2, 6]);
+  const materials = fakeMaterials();
+  const att = createAttachments();
+  const play = (): { frames: number[][][]; reordered: boolean; reused: number; grew: boolean } => {
+    const { device } = fakeDevice();
+    // Room for 8 instances: the spawns grow it, and the list is rebuilt then.
+    const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 8, 8);
+    let seed = 0x5eed;
+    const next = (n: number): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor(seed / 2 ** 32 * n); };
+    const live: number[] = [], frames: number[][][] = [];
+    let reordered = false, reused = 0, made = 0;
+    for (let f = 0; f < 60; f++) {
+      for (let k = next(6); k > 0; k--) {
+        const mesh = next(4), slot = spawnDynamic(set, arena, materials, mesh, next(5) === 0 ? { materials: [next(2) === 0 ? 2 : 4] } : undefined);
+        if (slot < made) reused++; else made = slot + 1;
+        set.transforms[slot * 8] = next(9) - 4; set.transforms[slot * 8 + 2] = -next(5);
+        markDirty(set, slot);
+        live.push(set.handles[slot]);
+      }
+      for (let k = next(4); k > 0 && live.length > 0; k--) despawnDynamic(set, live.splice(next(live.length), 1)[0]);
+      // Another material on a live instance's first submesh: its item moves to that state's draw.
+      if (live.length > 0 && next(3) === 0) {
+        const slot = liveSlot(set, live[next(live.length)]);
+        rewriteDynamic(set, arena, materials, slot, { materials: [next(2) === 0 ? 2 : 4] });
+      }
+      flushRemovals(set, arena, att);
+      prepareDynamic(set, arena, frustum(), 0, 0, 10);
+      const draws: number[][] = [];
+      for (let d = 0; d < set.list.count; d++) {
+        const o = d * DRAW_FIELDS, first = set.list.data[o + D_FIRST_INSTANCE], n = set.list.data[o + D_INSTANCE_COUNT];
+        const slots = Array.from(set.drawOrder.subarray(first, first + n), it => set.recordsU32[it * INSTANCE_FLOATS + I_TRANSFORM]);
+        if (slots.some((s, i) => i > 0 && s < slots[i - 1])) reordered = true;
+        draws.push([set.list.data[o + D_GEOMETRY], ...slots]);
+      }
+      frames.push(draws);
+    }
+    return { frames, reordered, reused, grew: set.capacity > 8 };
+  };
+  const first = play(), second = play();
+  assert.ok(first.reordered && first.reused > 20 && first.grew, `the calls reorder draws (${first.reordered}), reuse slots (${first.reused}) and grow the set (${first.grew})`);
+  assert.ok(first.frames.flat().length > 200, 'draws in every frame');
+  for (let f = 0; f < first.frames.length; f++) assert.deepEqual(second.frames[f], first.frames[f], `frame ${f}: every draw in the same order`);
+});
+
+test('dynamic set: hiding, moving and culling instances keep the order of the rest of their draw', () => {
+  // The order inside an instanced draw is not spawn order and the engine does not fix it (docs/guides/
+  // scenes-and-instances.md): a spawn into an earlier draw moves the first instance of each later draw to its end.
+  // Only spawns, removals and material changes move it, never visibility, transforms or the camera.
+  const { device } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  // Room for every item, so no growth rebuilds the list in spawn order.
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 16, 32);
+  // Mesh 0 and mesh 1 spawned in turn, each placed apart along x: mesh 1's opaque draw (geometry 1) comes after mesh
+  // 0's, so every spawn of mesh 0 reorders it.
+  const spawned: number[] = [];
+  for (let i = 0; i < 8; i++) for (const mesh of [0, 1]) {
+    const h = spawnDynamic(set, arena, materials, mesh);
+    set.transforms[h * 8] = i - 4;
+    set.transforms[h * 8 + 1] = mesh;
+    markDirty(set, h);
+    if (mesh === 1) spawned.push(h);
+  }
+  const drawOf = (planes: Float32Array): number[] => {
+    prepareDynamic(set, arena, planes, 0, 0, 10);
+    const o = 1 * DRAW_FIELDS, first = set.list.data[o + D_FIRST_INSTANCE], n = set.list.data[o + D_INSTANCE_COUNT];
+    assert.equal(set.list.data[o + D_GEOMETRY], 1);
+    return Array.from(set.drawOrder.subarray(first, first + n), it => set.recordsU32[it * INSTANCE_FLOATS + I_TRANSFORM]);
+  };
+  const before = drawOf(frustum());
+  assert.deepEqual([...before].sort((x, y) => x - y), spawned, 'every instance of mesh 1 in its draw');
+  assert.notDeepEqual(before, spawned, 'not in spawn order');
+  const hidden = new Set([before[3], before[6]]);
+  for (const h of hidden) set.visible[h] = 0;
+  for (const h of [before[0], before[4], before[7]]) { set.transforms[h * 8 + 2] = -3; markDirty(set, h); }
+  // Behind both cameras: culled.
+  hidden.add(before[5]);
+  set.transforms[before[5] * 8 + 2] = 40;
+  markDirty(set, before[5]);
+  const view = mat4.lookAt(mat4.create(), [3, 4, 12], [0, 1, 0], [0, 1, 0]);
+  const turned = mat4.frustumPlanes(new Float32Array(24), mat4.mul(mat4.create(), mat4.perspectiveReverseZ(mat4.create(), Math.PI / 2, 1, 0.1), view));
+  assert.deepEqual(drawOf(turned), before.filter(h => !hidden.has(h)), 'the order of the instances still drawn');
+  assert.equal(set.culled, 2, 'both items of the instance behind the camera');
 });
 
 test('dynamic set: the cull keeps exactly the scattered instances whose spheres touch the frustum', () => {

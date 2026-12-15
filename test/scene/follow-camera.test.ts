@@ -5,11 +5,11 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCamera, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createFollowCamera, resetFollowCamera, updateFollowCamera, type ObstructionQuery } from '../../src/scene/follow-camera.ts';
 import { World, boxShape, cameraObstruction, heightfield, triangleMesh } from '../../src/physics/index.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 const yaw = (radians: number): number[] => [0, 0, 0, 0, Math.sin(radians / 2), 0, Math.cos(radians / 2)];
 const at = (x: number, y: number, z: number, q = yaw(0)): number[] => [x, y, z, q[3], q[4], q[5], q[6]];
@@ -141,11 +141,10 @@ test('options are checked', () => {
   fails(() => cameraObstruction(new World(), { radius: -0.1 }), /^cameraObstruction: radius is -0.1/);
 });
 
-test('following and probing allocate nothing per frame, against boxes, triangle meshes and heightfields', () => {
+test('following and probing allocate nothing per frame, against boxes, triangle meshes and heightfields', async () => {
   // In a process of its own with synchronous V8 tiering, so warmup does not race background compilation.
   const script = fileURLToPath(new URL('./follow-camera-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'follow camera allocation probe failed');
 });

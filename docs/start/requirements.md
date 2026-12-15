@@ -39,7 +39,7 @@ Beyond WebGPU, Zorza uses a handful of standard browser APIs:
 
 ### Optional WebGPU features
 
-The engine requests optional adapter features when available and exposes them on `engine.caps`, but never requires them. `timestamp-query` enables GPU timings in `engine.stats` and GPU-time dynamic resolution (without it, GPU timings report `0` and dynamic resolution watches missed display refreshes). `rg11b10ufloat-renderable` lets the HDR scene target use 32 bits per pixel instead of `rgba16float`. `float32-filterable` and BC/ASTC/ETC2 texture compression are also requested and reported.
+The engine requests optional adapter features when available and exposes them on `engine.caps`, but never requires them. `timestamp-query` enables GPU timings in `engine.stats` and GPU-time dynamic resolution (without it, GPU timings report `0` and dynamic resolution watches missed display refreshes). `rg11b10ufloat-renderable` lets the HDR scene target use 32 bits per pixel instead of `rgba16float`. `float32-filterable` and BC/ASTC/ETC2 texture compression are also requested and reported; a pack's variants in a family the device samples load compressed (`engine.caps.bc`, `.astc`, `.etc2`, which WebGL 2 reports from its compressed texture extensions too).
 
 Device creation asks for the adapter's real buffer and texture size limits, while bind-group layouts stay inside WebGPU's default limits.
 

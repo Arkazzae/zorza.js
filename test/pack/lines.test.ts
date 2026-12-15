@@ -1,14 +1,15 @@
-// Points and lines from glTF primitives (tools/pack/lines.ts): modes 0 to 3 kept as point sets, segment lists and
+// Points and lines from glTF primitives (src/pack/lines.ts): modes 0 to 3 kept as point sets, segment lists and
 // strips with the file's own vertices, indices and ordinals; positions in model space; COLOR_0 as linear RGBA.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { packLines, type LinesDesc } from '../../src/render/lines.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import { parseGlb } from '../../tools/pack/glb.ts';
-import { extractLines } from '../../tools/pack/lines.ts';
-import { inspectPack } from '../../tools/pack/report.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { parseGlb } from '../../src/pack/glb.ts';
+import { extractLines } from '../../src/pack/lines.ts';
+import { inspectPack } from '../../src/pack/report.ts';
 import { GltfBuilder, grid, simpleGlb } from './fixtures.ts';
 import { rgbaPng } from './png-encode.ts';
 
@@ -85,7 +86,7 @@ function routeGlb(): Uint8Array {
 }
 
 test('points, segments, a strip and a loop round-trip through a pack and draw as the same geometry made in code', async () => {
-  const r = buildPack([{ file: 'route.glb', bytes: routeGlb() }]);
+  const r = buildPack([{ file: 'route.glb', bytes: routeGlb() }], { codecs: nodeCodecs });
   // Only lines: the model has no meshes, and that is not a warning.
   assert.deepEqual(r.warnings, []);
   const toc = r.toc.models[0];
@@ -114,7 +115,7 @@ test('points, segments, a strip and a loop round-trip through a pack and draw as
   // After a model with an image, whose section loads after every model's geometry: the line sets' sections move
   // ahead of it, and their TOC entries with them.
   const tile = simpleGlb({ ...grid(1), name: 'tile', image: rgbaPng(4, 4, new Uint8Array(64).fill(200)) });
-  const both = await openPack(buildPack([{ file: 'tile.glb', bytes: tile }, { file: 'route.glb', bytes: routeGlb() }]).bytes);
+  const both = await openPack(buildPack([{ file: 'tile.glb', bytes: tile }, { file: 'route.glb', bytes: routeGlb() }], { codecs: nodeCodecs }).bytes);
   assert.deepEqual(await both.lines('route'), sets);
   const report = await inspectPack(r.bytes, 'route.bin');
   assert.match(report, /  lines 'route#1': segments, 4 vertices, 4 indices, bounds \[10\.000, 0\.000, 0\.000\] – \[11\.000, 1\.000, 0\.000\]\n/);
@@ -128,14 +129,14 @@ test('lines on an instanced node are baked per instance; packs without lines kee
   const mesh = g.mesh({ name: 'post', primitives: [{ attributes: { POSITION: g.accessor([0, 0, 0, 0, 2, 0], 'VEC3', { minMax: true }) }, mode: 1 }] });
   g.json.extensionsUsed = ['EXT_mesh_gpu_instancing'];
   g.scene([g.node({ name: 'posts', mesh, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: translations } } } })]);
-  const r = buildPack([{ file: 'posts.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'posts.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   assert.deepEqual(r.toc.models[0].lines?.map((l) => [l.name, l.boundsMin[0]]), [['posts[0]', 0], ['posts[1]', 5]]);
-  const plain = buildPack([{ file: 'tri.glb', bytes: glbBytes(4, [0, 0, 0, 1, 0, 0, 0, 1, 0]) }]);
+  const plain = buildPack([{ file: 'tri.glb', bytes: glbBytes(4, [0, 0, 0, 1, 0, 0, 0, 1, 0]) }], { codecs: nodeCodecs });
   assert.ok(!('lines' in plain.toc.models[0]));
 });
 
 test('a TOC whose lines do not add up is refused', () => {
-  const r = buildPack([{ file: 'route.glb', bytes: routeGlb() }]);
+  const r = buildPack([{ file: 'route.glb', bytes: routeGlb() }], { codecs: nodeCodecs });
   const tocEnd = r.toc.sections[0].offset;
   assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), tocEnd));
   const refused = (change: (l: any, toc: any) => void, message: RegExp, which = 1): void => {

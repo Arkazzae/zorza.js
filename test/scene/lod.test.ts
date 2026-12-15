@@ -2,12 +2,12 @@
 // per object and view, under perspective and orthographic cameras with the same thresholds.
 
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createCamera, lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import { createLodPolicy, createLodState, LOD_UNSET, projectedHeight, selectLevel, selectLevels } from '../../src/scene/lod.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 /** Three levels: below 200 px level 0 gives way to 1 (back above 240), below 60 px level 1 to 2 (back above 72). */
 const policy = createLodPolicy({ switchDown: [200, 60], switchUp: [240, 72] });
@@ -110,10 +110,9 @@ test('selectLevels chooses as projectedHeight and selectLevel do', () => {
   }
 });
 
-test('choosing levels allocates nothing', () => {
+test('choosing levels allocates nothing', async () => {
   const script = fileURLToPath(new URL('./lod-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 120_000 });
-  assert.ifError(run.error);
+  const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'level of detail allocation probe failed');
 });

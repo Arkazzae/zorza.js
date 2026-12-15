@@ -35,6 +35,10 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
   './gi': 'src/gi/index.ts',
+  './gi/worker': 'src/gi/worker.ts',
+  './pack': 'src/pack/index.ts',
+  './pack/worker': 'src/pack/worker.ts',
+  './materials': 'src/materials/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -72,7 +76,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './2d': {
-    values: ['createEngine2D', 'Camera2D', 'checkBackendSupport'],
+    values: ['createEngine2D', 'createPointerEvents2D', 'loadSpriteTools2D', 'Camera2D', 'checkBackendSupport'],
     types: [
       'Engine2D', 'EngineOptions2D', 'Stats2D', 'Scene2D', 'SpriteOptions2D', 'LineOptions2D', 'Texture2D', 'Point2D',
       'Backend', 'BackendPreference', 'BackendFailure', 'BackendSupport', 'WebGL2Support', 'WebGL2Status',
@@ -110,17 +114,29 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './geometry': {
     values: [
       'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',
-      'tetrahedron', 'octahedron', 'icosahedron', 'dodecahedron', 'outline', 'extrude', 'catmullRomCurve', 'quadraticBezierCurve', 'cubicBezierCurve',
+      'tetrahedron', 'octahedron', 'icosahedron', 'dodecahedron', 'outline', 'extrude', 'path', 'shape', 'catmullRomCurve', 'quadraticBezierCurve', 'cubicBezierCurve',
       'createModel', 'buildMesh', 'buildMeshes',
     ],
     types: [
-      'Geometry', 'GeometryGroup', 'OutlineOptions', 'ExtrudeOptions', 'Curve', 'CatmullRomCurve', 'CurveType', 'Model', 'GeometryInput', 'PartOptions', 'BuildOptions', 'Transform',
+      'Geometry', 'GeometryGroup', 'OutlineOptions', 'ExtrudeOptions', 'Path', 'OutlineShape', 'Curve', 'CatmullRomCurve', 'CurveType', 'Model', 'GeometryInput', 'PartOptions', 'BuildOptions', 'Transform',
       'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc',
     ],
   },
   './gi': {
-    values: ['createDiffuseGi'],
-    types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3'],
+    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi'],
+    types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3',
+      'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi'],
+  },
+  './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
+  './pack': {
+    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob', 'createPackWorkers'],
+    types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings', 'EncodeJob', 'EncodeRunner',
+      'PackWorkerPort', 'PackWorkers', 'PackWorkersBuildOptions', 'PackWorkersOptions'],
+  },
+  './pack/worker': { values: ['servePack'], types: ['PackWorkerScope'] },
+  './materials': {
+    values: ['matcap', 'toon', 'rim'],
+    types: ['MatcapOptions', 'ToonOptions', 'RimOptions'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
@@ -176,7 +192,7 @@ test('package.json: the exports map on the sources, nothing run at install, no r
   for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
     assert.equal(pkg.scripts?.[script], undefined, `scripts.${script}`);
   }
-  assert.equal(pkg.sideEffects, false);
+  assert.deepEqual(pkg.sideEffects, ['./src/gi/worker.ts', './src/pack/worker.ts']);
   assert.deepEqual([...pkg.files].sort(), ['shaders', 'src']);
 });
 
@@ -249,7 +265,7 @@ test('physics shape factories use full dimensions and replace the old exports', 
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts']) {
+  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts', 'src/pack/index.ts', 'src/materials/index.ts']) {
     const source = parseSource(readFileSync(join(ROOT, file), 'utf8'));
     for (const statement of source.statements) {
       assert.ok(ts.isExportDeclaration(statement) && statement.moduleSpecifier, `${file}: only re-exports belong in this entry`);
@@ -275,12 +291,48 @@ test('the 2D and 3D package entry graphs stay independent', () => {
   assert.ok(solver.every(file => file.startsWith('src/physics2d/') || file.startsWith('src/core/')));
 });
 
-test('the GI producer is independent of the renderer and both renderer entries', () => {
+test('the GI producers and worker are independent of both renderer entries', () => {
   const producer = [...reach(join(ROOT, ENTRIES['./gi']))].map(rel);
-  assert.ok(producer.every(file => file.startsWith('src/gi/') || file.startsWith('src/core/')));
+  const worker = [...reach(join(ROOT, ENTRIES['./gi/worker']))].map(rel);
+  assert.ok([...producer, ...worker].every(file => file.startsWith('src/gi/') || file.startsWith('src/core/')));
+  assert.ok(!producer.includes(ENTRIES['./gi/worker']), 'the importing thread leaves the worker entry unloaded');
   for (const entry of ['.', './2d']) {
     assert.ok([...reach(join(ROOT, ENTRIES[entry]))].map(rel).every(file =>
-      !/^src\/gi\/(index|geometry)\.ts$/.test(file)));
+      !file.startsWith('src/gi/')));
+  }
+});
+
+test('the packer entries reach neither renderer, and no other entry reaches the packer', () => {
+  const packer = [...reach(join(ROOT, ENTRIES['./pack']))].map(rel);
+  const worker = [...reach(join(ROOT, ENTRIES['./pack/worker']))].map(rel);
+  assert.ok(!packer.includes(ENTRIES['./pack/worker']), 'the importing thread leaves the worker entry unloaded');
+  assert.ok(worker.every(file => packer.includes(file) || file === ENTRIES['./pack/worker']), 'the worker entry loads only what zorzajs/pack does');
+  const deviceFree = ['src/gpu/texture-levels.ts', 'src/gpu/block-formats.ts'];
+  assert.ok(packer.every(file => !file.startsWith('src/gpu/') || deviceFree.includes(file)), 'only the texture level arithmetic and the block-format table of src/gpu');
+  assert.ok(packer.every(file => file !== 'src/engine.ts' && !file.startsWith('src/2d/') && !file.startsWith('shaders/')));
+  assert.ok(packer.filter(file => file.startsWith('src/render/')).every(file => file === 'src/render/lines.ts'), 'only the line kinds, as types');
+  for (const [entry, file] of Object.entries(ENTRIES)) {
+    if (entry === './pack' || entry === './pack/worker') continue;
+    assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/pack/')), `${entry} reaches the packer`);
+  }
+});
+
+test('the materials entry loads only core at run time, and no other entry reaches it', () => {
+  // Type-only imports are erased: what an application loads with zorzajs/materials is its own module and core's.
+  const runtime = new Set<string>();
+  const queue = [join(ROOT, ENTRIES['./materials'])];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    if (runtime.has(file)) continue;
+    runtime.add(file);
+    for (const r of findImports(parseSource(readFileSync(file, 'utf8')))) {
+      if (!r.typeOnly && (r.specifier.startsWith('./') || r.specifier.startsWith('../'))) queue.push(resolve(dirname(file), r.specifier));
+    }
+  }
+  assert.deepEqual([...runtime].map(rel).filter(f => !f.startsWith('src/materials/')), ['src/core/assert.ts']);
+  for (const [entry, file] of Object.entries(ENTRIES)) {
+    if (entry === './materials') continue;
+    assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/materials/')), `${entry} reaches the materials entry`);
   }
 });
 

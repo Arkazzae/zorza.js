@@ -19,10 +19,12 @@ updateCamera(cam, 800 / 600);
 const view = { x: 0, y: 0, width: 800, height: 600 };
 const picker = createLinePicker(), hit = createPrimitiveHit();
 let hits = 0;
+// Windows of 50 000 picks: one that allocated the limit's 4 B would show as 200 kB, and the settled windows read
+// 0.003-0.013 B a pick, so a quarter of the default 200 000 picks measures as well in a quarter of the time.
 checkFrameAllocations('pickLineSets', frames => {
   for (let k = 0; k < frames; k++) {
     sets[k % 3].world[12] = (k & 15) * 0.01;
     if (pickLineSets(picker, lines, cam, view, (k * 13) % 800, (k * 7) % 600, hit, 1)) hits++;
   }
-}, 4);
+}, 4, { frames: 50_000 });
 if (hits === 0) throw new Error('the probe never hit anything');

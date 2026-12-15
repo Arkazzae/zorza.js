@@ -4,6 +4,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
+import type { TextureSampledAs } from '../gpu/texture-levels.ts';
 import { createBufferWithData, createTexture } from '../gpu/resources-webgpu.ts';
 import type { ResolvedMaterial, ResolvedTexture } from './content-defaults.ts';
 import type { TextureDesc } from '../scene-contract/content-types.ts';
@@ -11,7 +12,7 @@ import type { FogSpace } from './fog.ts';
 import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures,
-  materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, sampledFormat, samplerKey,
+  materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
   withCapacity, type MaterialHook, type MaterialSet, type SamplerState,
 } from './materials.ts';
 
@@ -131,7 +132,8 @@ export function makeMaterialGroup(
     const t = textures[index] ?? fail(`material ${i} (${m.name}): texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
     const target = textureDescs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
-    if (!target && sampledFormat(t.format) !== fallback.format) {
+    // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
+    if (!target && ((t as TextureSampledAs).sampledAs ?? t.format) !== fallback.format) {
       fail(`texture ${textureDescs[index]?.name} (${textureDescs[index]?.usage}, ${t.format}) cannot be used as ${usage} (${fallback.format})`);
     }
     return t;

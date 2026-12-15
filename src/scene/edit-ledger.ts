@@ -23,11 +23,8 @@ import { FEATURE_COLORS, FEATURE_SECONDARY_UV, geometryFeatures } from '../scene
 import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc } from '../scene-contract/content-types.ts';
 import { meshAttributes } from '../scene-contract/edit-plan.ts';
 import type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
+import { BASE_SLOTS, EXTRA_SLOTS, FAMILY_COLOR, FAMILY_DATA, FAMILY_NORMAL } from './material-slots.ts';
 
-/** Texture format families: a material's base slots take a texture of their family only (texture-decode.ts formatFor). */
-const FAMILY_COLOR = 0;
-const FAMILY_NORMAL = 1;
-const FAMILY_DATA = 2;
 const FAMILY_NAMES = ['an sRGB colour texture (baseColor, emissive or specular)', 'a normal texture', 'a linear data texture (orm, transmission or thickness)'];
 
 const FAMILY_OF: Readonly<Record<string, number>> = {
@@ -35,11 +32,6 @@ const FAMILY_OF: Readonly<Record<string, number>> = {
   normal: FAMILY_NORMAL,
   orm: FAMILY_DATA, transmission: FAMILY_DATA, thickness: FAMILY_DATA,
 };
-
-/** The four slots every material's bind group samples, with the family each needs (materials-webgpu.ts createMaterialSet). */
-const BASE_SLOTS = [
-  ['baseColorTexture', FAMILY_COLOR], ['normalTexture', FAMILY_NORMAL], ['ormTexture', FAMILY_DATA], ['emissiveTexture', FAMILY_COLOR],
-] as const;
 
 const GROUP_MAX = 0x7fffffff;
 
@@ -541,34 +533,11 @@ function familyOf(d: TextureDesc, where: string): number {
   return f;
 }
 
-/** The texture slots of a material's nested records, as [record, field]: with BASE_SLOTS, every texture it names. */
-const EXTRA_SLOTS = [['specular', 'texture'], ['specular', 'colorTexture'], ['glass', 'transmissionTexture'], ['glass', 'thicknessTexture']] as const;
-
 function extraSlots(d: MaterialDesc): [string, number | undefined][] {
   const slots: [string, number | undefined][] = EXTRA_SLOTS.map(([record, field]) => [`${record}.${field}`, (d[record] as Record<string, number | undefined> | undefined)?.[field]]);
   // The textures a material's hook samples (MaterialDesc.hookTextures), by the names the hook gives them.
   for (const [name, t] of Object.entries(d.hookTextures ?? {})) slots.push([`hookTextures.${name}`, t]);
   return slots;
-}
-
-/**
- * The material with every texture index it names mapped through `f`, for content whose textures take other indices in
- * the scene (a streamed region's own list of textures). The slots are the ledger's own, so nothing is missed.
- */
-export function mapMaterialTextures(d: MaterialDesc, f: (index: number) => number): MaterialDesc {
-  const out: Record<string, unknown> = { ...d };
-  for (const [slot] of BASE_SLOTS) {
-    const t = d[slot];
-    if (t !== undefined && t !== null) out[slot] = f(t);
-  }
-  for (const [record, field] of EXTRA_SLOTS) {
-    const r = d[record] as Record<string, unknown> | undefined;
-    const t = r?.[field] as number | undefined | null;
-    if (t === undefined || t === null) continue;
-    out[record] = { ...(out[record] as Record<string, unknown>), [field]: f(t) };
-  }
-  if (d.hookTextures !== undefined) out.hookTextures = Object.fromEntries(Object.entries(d.hookTextures).map(([name, t]) => [name, f(t)]));
-  return out as unknown as MaterialDesc;
 }
 
 function texturesOf(d: MaterialDesc): number[] {

@@ -5,14 +5,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_MORPH, MODULE_SPECULAR, MODULE_STRETCH } from '../../shaders/forward.wgsl.ts';
 import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
+import { createWaterScreen } from '../../src/render/water.ts';
+import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
+import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
+import { composeGlScreenDepthPass } from '../../src/render/gl/screen-depth-pass.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
+import taaWgsl from '../../shaders/taa.wgsl.ts';
+import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
+import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
+import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import { volumeMarchWgsl, volumeCompositeWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
 import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { outputFragmentGlsl, OUTPUT_VERTEX_GLSL } from '../../shaders/gl/output.glsl.ts';
+import { TAA_FRAGMENT_GLSL } from '../../shaders/gl/taa.glsl.ts';
+import { TAA_VELOCITY_FRAGMENT_GLSL } from '../../shaders/gl/taa-velocity.glsl.ts';
+import { MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_FRAGMENT_GLSL, taaMoversVertexGlsl } from '../../shaders/gl/taa-movers.glsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_COVERAGE_GLSL, VOLUME_VERTEX_GLSL } from '../../shaders/gl/volume.glsl.ts';
 import { volumeForwardGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
+import { batchShader } from '../../src/2d/features-webgpu-shaders.ts';
+import { batchFragment, batchVertex } from '../../src/2d/features-gl-shaders.ts';
 import { quadShader } from '../../src/2d/quad-webgpu-variants.ts';
 import { quadVertex, quadFragment } from '../../src/2d/quad-gl-variants.ts';
 import { SHAPE_GL_FRAGMENT, SHAPE_GL_VERTEX } from '../../src/2d/shape-gl-shaders.ts';
@@ -20,12 +33,19 @@ import { SHAPE_WGSL } from '../../src/2d/shape-webgpu-shaders.ts';
 import { FEATURE_GLASS } from '../../src/render/materials.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { glVertexLayout } from '../../src/render/gl/vertex.ts';
+import { matcap, rim, toon } from '../../src/materials/index.ts';
+import { checkHookDesc, hookForwardWgsl } from '../../src/render/hooks.ts';
+import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
+import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
+import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 
 export interface ShaderModule { id: string; wgsl: string }
 export interface ShaderProgram { id: string; vertex: string; fragment: string }
 
 export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderProgram[] } {
   const wgsl = [
+    { id: 'quad-textures', wgsl: batchShader(false) },
+    { id: 'quad-textures-emissive', wgsl: batchShader(true) },
     { id: 'quad-stock', wgsl: quadShader(false) },
     { id: 'quad-emissive', wgsl: quadShader(true) },
     { id: 'shapes', wgsl: SHAPE_WGSL },
@@ -33,6 +53,11 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     { id: 'forward-morph-stretch-fog', wgsl: forwardModuleWgsl(MODULE_EXTENDED | MODULE_MORPH | MODULE_STRETCH | MODULE_FOG) },
     { id: 'forward-grid', wgsl: irradianceGridWgsl(forwardModuleWgsl(0)) },
     { id: 'forward-volume-glass', wgsl: volumeGlassWgsl(forwardModuleWgsl(MODULE_GLASS | MODULE_SPECULAR), false) },
+    { id: 'taa', wgsl: taaWgsl },
+    { id: 'taa-velocity', wgsl: velocityWgsl },
+    { id: 'taa-movers', wgsl: velocityDrawWgsl },
+    // The native target copy specializes both fragment entry points of the camera velocity module.
+    { id: 'taa-view-copy', wgsl: temporalViewCopy(velocityWgsl) },
     { id: 'output', wgsl: outputWgsl },
     { id: 'output-transparent', wgsl: OUTPUT_TRANSPARENT_WGSL },
   ];
@@ -40,12 +65,21 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
   const glass = optionsOf(FEATURE_GLASS, 0, 2, false, 1);
   const attributes = glVertexLayout('static').glsl;
   const glsl = [
+    { id: 'quad-textures', vertex: batchVertex(false), fragment: batchFragment(false, false) },
+    { id: 'quad-textures-sdr', vertex: batchVertex(false), fragment: batchFragment(false, true) },
+    { id: 'quad-textures-emissive', vertex: batchVertex(true), fragment: batchFragment(true, false) },
+    { id: 'quad-textures-emissive-sdr', vertex: batchVertex(true), fragment: batchFragment(true, true) },
     { id: 'quad-stock', vertex: quadVertex(false), fragment: quadFragment(false) },
     { id: 'quad-emissive-sdr', vertex: quadVertex(true), fragment: quadFragment(true, undefined, true) },
     { id: 'shapes', vertex: SHAPE_GL_VERTEX, fragment: SHAPE_GL_FRAGMENT },
     { id: 'forward-stock', vertex: forwardVertexGlsl(stock, attributes), fragment: forwardFragmentGlsl(stock) },
     { id: 'forward-grid', vertex: forwardVertexGlsl(stock, attributes), fragment: irradianceGridGlsl(forwardFragmentGlsl(stock)) },
     { id: 'forward-volume-glass', vertex: forwardVertexGlsl(glass, attributes), fragment: volumeForwardGlsl(forwardFragmentGlsl(glass), true, false) },
+    { id: 'taa', vertex: OUTPUT_VERTEX_GLSL, fragment: TAA_FRAGMENT_GLSL },
+    { id: 'taa-velocity', vertex: OUTPUT_VERTEX_GLSL, fragment: TAA_VELOCITY_FRAGMENT_GLSL },
+    { id: 'taa-movers', vertex: taaMoversVertexGlsl(0, attributes), fragment: TAA_MOVERS_FRAGMENT_GLSL },
+    { id: 'taa-movers-skinned-morph-stretch', vertex: taaMoversVertexGlsl(MOVER_SKINNED | MOVER_MORPH | MOVER_STRETCH,
+      glVertexLayout('skinned').glsl), fragment: TAA_MOVERS_FRAGMENT_GLSL },
     { id: 'output', vertex: OUTPUT_VERTEX_GLSL, fragment: outputFragmentGlsl(false) },
     { id: 'output-transparent-sdr', vertex: OUTPUT_VERTEX_GLSL, fragment: outputFragmentGlsl(true, true) },
     { id: 'volume-coverage', vertex: VOLUME_VERTEX_GLSL, fragment: VOLUME_COVERAGE_GLSL },
@@ -60,6 +94,14 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
       { id: `volume-local-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeMarchGlsl(sdr, true, true, true) },
       { id: `volume-composite-${mode}`, vertex: VOLUME_VERTEX_GLSL, fragment: volumeCompositeGlsl(sdr, true) });
   }
+  // zorzajs/materials: the ready-made looks composed into the forward shaders they draw with (the matcap unlit).
+  for (const [hook, features, word] of [[toon(), 0, 0], [rim(), 0, 0], [matcap(), MODULE_EXTENDED, UNLIT | TEX_BASE]] as const) {
+    const def = { id: 1, ...checkHookDesc(hook, new Set(HOOK_ENGINE_NAMES)) };
+    const o = optionsOf(word, 0, 0);
+    const { vertex, fragment } = hookForwardGlsl(forwardVertexGlsl(o, attributes), forwardFragmentGlsl(o), def);
+    wgsl.push({ id: `forward-preset-${hook.name}`, wgsl: hookForwardWgsl(forwardModuleWgsl(features), def) });
+    glsl.push({ id: `forward-preset-${hook.name}`, vertex, fragment });
+  }
   return { wgsl, glsl };
 }
 
@@ -68,9 +110,16 @@ function validate(command: string, args: string[], label: string): void {
   if (result.status !== 0) throw new Error(`${label}: ${result.error?.message ?? [result.stdout, result.stderr].filter(Boolean).join('\n').trim()}`);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'zorza-shaders-'));
   const { wgsl, glsl } = shaderValidationCases();
+  const water = await createWaterScreen({ bounds: [-1, -1, 1, 1] });
+  const hook = checkScreenHookDesc(water.screen, new Set(SCREEN_ENGINE_NAMES));
+  // The water hook reads depth, so the engine draws it as a pass of its own before the temporal resolve.
+  wgsl.push({ id: 'screen-depth-water', wgsl: composeScreenDepthPass(hook, false) },
+    { id: 'screen-depth-water-transparent', wgsl: composeScreenDepthPass(hook, true) });
+  glsl.push({ id: 'screen-depth-water', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenDepthPass(hook, false, false) },
+    { id: 'screen-depth-water-transparent-sdr', vertex: OUTPUT_VERTEX_GLSL, fragment: composeGlScreenDepthPass(hook, true, true) });
   try {
     for (const shader of wgsl) {
       const file = join(dir, `${shader.id}.wgsl`);
@@ -88,4 +137,4 @@ function main(): void {
   console.log(`Validated ${wgsl.length} WGSL modules and compiled and linked ${glsl.length} GLSL ES programs.`);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

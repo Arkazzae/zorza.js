@@ -64,11 +64,35 @@ function checkFloats(what: string, a: number, b: number, c: number, d: number): 
   if (!finiteFloat(a) || !finiteFloat(b) || !finiteFloat(c) || !finiteFloat(d)) fail(`${what}: expected finite float32 values`);
 }
 
+/**
+ * setTransform's uniform scale `s` for live slot `slot`: a negative one fails as setScale's does when the slot cannot
+ * mirror (its mesh is not listed in SceneOptions.stretch). The callers ask before they write anything, so a refused
+ * scale leaves the slot as it was. Allocation-free.
+ */
+function refuseNegativeScale(st: SceneState, slot: number, s: number): void {
+  if (s < 0 && !st.dyn.st?.capable[slot]) checkUniformMeshScale(st.dyn.mesh[slot], st.internal.arena.names, s, s, s);
+}
+
+/**
+ * The uniform scale of an attachment offset (attach, setAttachmentOffset) for child handle `child`, under
+ * refuseNegativeScale's rule, since the resolver writes it, times the parent's scale, to the child's word 3. A dead
+ * child, and with `attached` an unattached one, is let through, so attach and setOffset still return their false.
+ * Allocation-free.
+ */
+function refuseNegativeOffset(st: SceneState, child: number, offset: InstanceTransform | ArrayLike<number> | undefined, attached: boolean): void {
+  const slot = liveSlot(st.dyn, child);
+  if (!offset || slot < 0 || attached && !(st.att.rowOf[slot] >= 0)) return;
+  const s = 'length' in offset ? offset[3] : offset.scale;
+  if (typeof s === 'number') refuseNegativeScale(st, slot, s);
+}
+
 function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
   const dyn = st.dyn, t = dyn.transforms, o = slot * 8;
   const { position, scale } = transform;
   if (position === undefined && rotation === undefined && scale === undefined) return;
+  // The scale first: a refused one leaves the slot as it was.
   if (typeof scale === 'number') {
+    refuseNegativeScale(st, slot, scale);
     if (dyn.st === null) t[o + 3] = scale;
     else writeUniformScale(dyn, slot, scale);
   } else if (scale !== undefined) {
@@ -154,9 +178,11 @@ export function wrapScene(
       if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
       const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
       const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
-      const scale = options?.scale;
-      if (scale !== undefined && typeof scale !== 'number' && s.dyn.st?.listed[index] !== 1) {
-        checkUniformMeshScale(index, s.internal.arena.names, scale[0], scale[1], scale[2]);
+      // The scale's refusal (refuseNegativeScale, setDynamicScale), before a slot is taken. A number has no components
+      // (scale[k] is undefined), so it stands for all three.
+      const scale = options?.scale as (ArrayLike<number> & number) | undefined;
+      if (scale !== undefined && s.dyn.st?.listed[index] !== 1) {
+        checkUniformMeshScale(index, s.internal.arena.names, scale[0] ?? scale, scale[1] ?? scale, scale[2] ?? scale);
       }
       // An editable scene's material set has slots of its own for the materials edits added (SceneCore.materialSlot).
       const opts = options?.materials === undefined || s.internal.materialSlot === undefined ? options : inMaterialSlots(s.internal, options, options.materials);
@@ -189,6 +215,7 @@ export function wrapScene(
       if (typeof transform === 'number') {
         checkFloats('setTransform', transform, py, pz, scale);
         checkFloats('setTransform', qx, qy, qz, qw);
+        refuseNegativeScale(st, slot, scale);
         t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
         t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
         if (dyn.st === null) t[o + 3] = scale;
@@ -345,13 +372,17 @@ export function wrapScene(
       if (st !== null) markJoints(st.internal, first, count);
     },
     attach(child, parent, options) {
-      return st !== null && attach(st.att, st.dyn, child, parent, options);
+      if (st === null) return false;
+      if (options?.keepWorld !== true && liveSlot(st.dyn, parent) >= 0) refuseNegativeOffset(st, child, options?.offset, false);
+      return attach(st.att, st.dyn, child, parent, options);
     },
     detach(child) {
       return st !== null && detach(st.att, st.dyn, child);
     },
     setAttachmentOffset(child, offset) {
-      return st !== null && setOffset(st.att, st.dyn, child, offset);
+      if (st === null) return false;
+      refuseNegativeOffset(st, child, offset, true);
+      return setOffset(st.att, st.dyn, child, offset);
     },
     parentOf(child) {
       return st !== null ? parentOf(st.att, st.dyn, child) : 0;

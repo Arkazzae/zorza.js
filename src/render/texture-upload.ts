@@ -5,10 +5,15 @@ import type { TextureDecoder } from './texture-decode.ts';
 import { checkSceneOpen } from './backend.ts';
 import { fail } from '../core/assert.ts';
 import { mipCount, type GpuMemory } from '../gpu/resources.ts';
-import { createCompressedTexture, createTexture } from '../gpu/resources-webgpu.ts';
+import { createTexture } from '../gpu/resources-webgpu.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
-import { isCompressed, isPixels, texelBytes, texelSize } from './texture-sources.ts';
+import type { FogSpace } from './fog.ts';
+import type { Renderer } from './renderer.ts';
+import { hasBlocks, isCompressed, isPixels, texelBytes, texelSize } from './texture-sources.ts';
+
+/** The block-compressed texture code (texture-blocks.ts), which only content that has such a texture loads. */
+export type TextureBlocks = typeof import('./texture-blocks.ts');
 
 /**
  * Decodes (when needed), downsizes to `maxSize`, uploads and mips every
@@ -27,15 +32,18 @@ import { isCompressed, isPixels, texelBytes, texelSize } from './texture-sources
  */
 export async function uploadTextures(
   device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
-  targetFormat: GPUTextureFormat | null = null, decoder?: Promise<TextureDecoder>,
+  targetFormat: GPUTextureFormat | null = null, decoder?: Promise<TextureDecoder>, blocks?: Promise<TextureBlocks> | null,
 ): Promise<GPUTexture[]> {
-  const bc = device.features.has('texture-compression-bc');
   // View targets (TextureDesc.target) have no pixels to decode: a texture of the scene colour's format that camera
   // views copy their resolved colour into (views-webgpu.ts), cleared to transparent black.
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
-  const { sources, formats } = plain.length === 0 ? { sources: [], formats: [] }
-    : await (await (decoder ?? import('./texture-decode.ts'))).decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
+  // The block-format code, for block-compressed levels only: as the caller requested it beside this module, or now.
+  const [decode, kit] = plain.length === 0 ? [null, null] : await Promise.all([
+    decoder ?? import('./texture-decode.ts'), blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('./texture-blocks.ts') : null,
+  ]);
+  const { sources, formats, samples } = decode === null ? { sources: [], formats: [], samples: [] }
+    : await decode.decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, kit === null ? null : kit.webGpuBlockKit(device));
   try {
     checkSceneOpen(mem, 'scene textures');
     const encoder = device.createCommandEncoder({ label: 'texture mips' });
@@ -44,8 +52,9 @@ export async function uploadTextures(
       if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
       const i = next++;
       const source = sources[i], format = formats[i];
-      // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are.
-      if (isCompressed(source)) return createCompressedTexture(device, mem, t.name, source);
+      // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are, with the format
+      // of the slot their use fills.
+      if (isCompressed(source)) return kit!.createCompressedTexture(device, mem, t.name, source, samples[i]);
       const { width, height } = source;
       const levels = t.mipmaps === false ? 1 : mipCount(width, height);
       const texture = createTexture(device, mem, {
@@ -69,6 +78,19 @@ export async function uploadTextures(
       if (source !== plain[i].image && !isPixels(source) && !isCompressed(source)) source.close();
     }
   }
+}
+
+/**
+ * A scene's textures (uploadTextures) with a renderer's device, mip generator and texture size: what a scene build
+ * calls once it loaded this module, having requested, for content with block-compressed levels, texture-blocks.ts
+ * beside it. Short, as the start that calls it carries its name.
+ */
+export function uploadScene(
+  r: Pick<Renderer, 'device' | 'mips' | 'knobs'>, mem: GpuMemory, content: { readonly textures: readonly ResolvedTexture[] },
+  fogSpace: FogSpace | null, colorFormat: GPUTextureFormat, decoder: Promise<TextureDecoder> | undefined, blocks: Promise<TextureBlocks> | null,
+): Promise<GPUTexture[]> {
+  // A scene with display-space fog has no scene colour for view targets to take (createViewTarget).
+  return uploadTextures(r.device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat, decoder, blocks);
 }
 
 /** A view target's texture (TextureDesc.target): sampled by materials, written by copies of a view's scene colour. */

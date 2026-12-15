@@ -163,10 +163,12 @@ async function prepareMeshes(
   const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
   // Each slot's hook as the edit leaves it: a slot this edit gives a material has its hook, not the one a released
-  // material had there, and a slot no live material holds has none.
-  const hooks = materials?.tables.hookOf ?? scene.materials.hookOf;
-  const live = (i: number): boolean => edits.materials[i] !== undefined || (materials?.indices.includes(i) ?? false);
-  const hookOf = hooks === undefined ? undefined : Uint8Array.from(all, (_, i) => (live(i) ? hooks[i] : 0));
+  // material had there, and a slot no live material holds has none. The others keep the set's, which names the engine's
+  // unjitter hook for a material the scene's descriptions give none (view-unjitter.ts).
+  const hooks = scene.materials.hookOf;
+  const added = (i: number): boolean => materials?.indices.includes(i) ?? false;
+  const hookOf = hooks === undefined ? undefined
+    : Uint8Array.from(all, (_, i) => (added(i) ? materials!.tables.hookOf[i] : edits.materials[i] !== undefined ? hooks[i] : 0));
   const variants = forwardVariantsFor({ meshes: descs, materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf);
   beginLoad(r.cache);
   try {
@@ -464,7 +466,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     const made = added.descs.length > 0 ? await uploadTextures(r.device, mem, r.mips, added.descs, r.knobs.textureMaxSize) : [];
     signal.throwIfAborted();
     let uploadBytes = updates.bytes;
-    for (const t of made) uploadBytes += uploadedTextureBytes(t.format, t.width, t.height, t.mipLevelCount);
+    for (const t of made) uploadBytes += uploadedTextureBytes(t, t.format, t.width, t.height);
     const textures = made.map((texture, k) => ({ index: added.indices[k], texture, desc: added.descs[k] }));
     // The rectangles written to editable textures: to one this edit adds, now; to a live one, at the publish point.
     const writes = prepareTextureWrites(r, scene, plan, textures);

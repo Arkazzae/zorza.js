@@ -31,7 +31,8 @@ import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { tablePages, tablePipelines } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { fakeMaterials, frustum, installFakeWebGpu } from './fakes.ts';
 import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
@@ -141,7 +142,7 @@ async function morphedPatch(): Promise<{ mesh: MeshDesc; expect: (w: number[]) =
   };
   const s = Math.SQRT1_2;
   g.scene([g.node({ mesh: g.mesh({ name: 'patch', primitives: [prim], weights: [0, 0] }), rotation: [s, 0, 0, s], scale: [2, 2, 2], translation: [1, 2, 3] })]);
-  const r = buildPack([{ file: 'patch.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'patch.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   const pack = await openPack(r.bytes);
   const content = await pack.content();
   // Model space: rotate 90° about x ((x, y, z) → (x, −z, y)), scale 2, move.

@@ -1,17 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runProbe } from '../support/probe-process.ts';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), 'alloc-scenes.ts');
 
-test('stepping running scenes does not allocate or grow the heap', () => {
+test('stepping running scenes does not allocate or grow the heap', async () => {
   // Synchronous optimisation makes when V8 optimises depend on the number of
   // steps run, not on how busy the machine is, so other load cannot change the result.
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', env: { ...process.env, WARMUP: '3000', WINDOWS: '6', STEPS_PER_WINDOW: '250' }, timeout: 600000 });
-  assert.equal(run.status, 0, run.stderr || String(run.error));
+  const run = await runProbe([...flags, script], { env: { WARMUP: '3000', WINDOWS: '6', STEPS_PER_WINDOW: '250' } });
+  assert.equal(run.status, 0, run.stderr || run.signal || 'physics allocation probe failed');
   const results = JSON.parse(run.stdout.trim().split('\n').pop()!) as Record<string, { windows: number[]; stepsPerWindow: number; discarded: number; retained: number }>;
   for (const [name, r] of Object.entries(results)) {
     assert.ok(r.windows.length >= 3, `${name}: only ${r.windows.length} windows without a collection (${r.discarded} discarded)`);

@@ -5,6 +5,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine } from '../../src/engine.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
 
 const quad = (name: string, material = 0) => buildMesh({
   name, material, positions: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1],
@@ -16,6 +17,8 @@ const completionStatus = 0x91b1;
 
 for (const destroy of [false, true]) {
   test(`WebGPU: ${destroy ? 'destroy stops the waiting prepare' : 'an aborted sliced prepare releases the next edit'}`, async t => {
+    // The edit is looked at prepared, then published by the frame drawn here.
+    holdEditTimer(t);
     const fake = installFakeWebGpu();
     const engine = await createEngine(fake.canvas, { tier: 'high' });
     t.after(() => { engine.destroy(); fake.restore(); });

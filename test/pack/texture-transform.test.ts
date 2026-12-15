@@ -6,9 +6,10 @@ import { UNORM16_MAX, octDecodeSnorm16, validatePackToc } from '../../src/asset/
 import type { PackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import { formatStats } from '../../tools/pack/report.ts';
-import type { PackResult } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { formatStats } from '../../src/pack/report.ts';
+import type { PackResult } from '../../src/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
 // A unit quad facing +Z. u = x and v = 1 − y, so the tangent is +X, the bitangent (along falling v) +Y and the handedness +1.
@@ -51,7 +52,7 @@ function quadGlb(o: QuadOptions): Uint8Array {
 }
 
 const tt = (t: Record<string, unknown>): Record<string, unknown> => ({ extensions: { KHR_texture_transform: t } });
-const pack = (bytes: Uint8Array): PackResult => buildPack([{ file: 'quad.glb', bytes }]);
+const pack = (bytes: Uint8Array): PackResult => buildPack([{ file: 'quad.glb', bytes }], { codecs: nodeCodecs });
 /** The stats' counts of materials by where their placement is applied. */
 const counts = (r: PackResult): Record<string, number> => {
   const { baked, folded, shader, refused } = r.stats.assets[0].textureTransforms;
@@ -348,7 +349,7 @@ test('a later model retains its alternate UV section when the writer moves image
     emissiveTexture: { index: t.emissive, texCoord: 1 },
   }) });
   for (const order of ['priority', 'input'] as const) {
-    const result = buildPack([{ file: 'ordinary.glb', bytes: ordinary }, { file: 'mixed.glb', bytes: mixed }], { order });
+    const result = buildPack([{ file: 'ordinary.glb', bytes: ordinary }, { file: 'mixed.glb', bytes: mixed }], { order, codecs: nodeCodecs });
     const pack = await openPack(result.bytes);
     const mesh = await pack.mesh(1);
     assert.ok(mesh.secondaryUv);

@@ -30,6 +30,20 @@ export function parseBenchTrees(
   return trees;
 }
 
+/** A named checkout can select its backend on cold loads. Other variants only describe frame workloads. */
+export function coldRows(engines: readonly string[], trees: ReadonlyMap<string, BenchTree>): string[] {
+  return engines.filter(engine => {
+    const split = engine.indexOf(':');
+    if (split < 0) return true;
+    const name = engine.slice(0, split), params = engine.slice(split + 1);
+    if (!new URLSearchParams(params).has('backend')) return false;
+    if (!trees.has(name) || (params !== 'backend=webgl2' && params !== 'backend=webgpu')) {
+      throw new Error(`Unsupported cold row ${engine}. Use zorza-webgl2 or NAME:backend=webgl2 with --zorza-tree NAME=PATH.`);
+    }
+    return true;
+  });
+}
+
 /** JS relative imports keep the same tree prefix. Only engine modules use the alternate output. */
 export function benchTreeRequest(
   pathname: string, trees: ReadonlyMap<string, BenchTree>, output: string,

@@ -4,6 +4,7 @@
 // state. Scene construction is excluded from the step timings.
 
 import { buildPhysicsScene, type PScene } from './scenes.ts';
+import { characterCourse, ragdollErrors, surfaceChecks } from './coverage.ts';
 import { measureOverlaps, solidOf, type OverlapSummary } from './overlap.ts';
 import type { PairMotion } from './pair-motion.ts';
 import { rayAccuracyProbe, type RayAccuracy } from './ray-accuracy.ts';
@@ -33,6 +34,10 @@ export interface PhysicsAdapter {
   build(scene: PScene, settings: Settings): void;
   /** Adds scene body i (one with a spawnStep) to the running world. Scenes that need it are unsupported without it. */
   spawn?(i: number): void;
+  /** A scene the adapter cannot represent faithfully must be marked unsupported. */
+  unsupported?(scene: PScene): string | null;
+  moveCharacter?(dx: number, dy: number, dz: number): void;
+  characterState?(out: Float64Array): void;
   step(): void;
   /** Casts `count` rays (origin xyz, unit dir xyz per ray in `rays`), writes the closest hit distance (or −1) per ray. */
   castRays(rays: Float64Array, count: number, maxDist: number, hits: Float64Array): void;
@@ -65,6 +70,8 @@ export interface RunResult {
   awakeAtEnd: number;
   dynamicBodies: number;
   supported: boolean;
+  /** False for unsupported scenes and short diagnostic runs. */
+  complete: boolean;
   note?: string;
 }
 
@@ -77,7 +84,12 @@ function poseHash(a: PhysicsAdapter, scene: PScene): string {
   for (let i = 0; i < scene.bodies.length; i++) {
     if (!scene.bodies[i].dynamic) continue;
     a.pose(i, pose);
+    if (!pose.every(Number.isFinite)) throw new Error(`non-finite pose for body ${i}`);
     for (let k = 0; k < 7; k++) { f[0] = pose[k]; h ^= u[0]; h = Math.imul(h, 0x01000193) >>> 0; }
+  }
+  if (scene.character) {
+    a.characterState!(pose);
+    for (let k = 0; k < 4; k++) { f[0] = pose[k]; h ^= u[0]; h = Math.imul(h, 0x01000193) >>> 0; }
   }
   return h.toString(16).padStart(8, '0');
 }
@@ -90,6 +102,19 @@ function rotateY(q: Float64Array): [number, number, number] {
 
 function evaluate(a: PhysicsAdapter, scene: PScene): Record<string, unknown> {
   const pose = new Float64Array(7);
+  if (scene.check === 'surface') return surfaceChecks(a, scene, false);
+  if (scene.check === 'ragdoll') {
+    const rotations = new Float64Array(4 * scene.bodies.length);
+    let lost = 0;
+    for (let i = 0; i < scene.bodies.length; i++) {
+      if (!scene.bodies[i].dynamic) continue;
+      a.pose(i, pose);
+      if (!pose.every(Number.isFinite)) throw new Error(`non-finite pose for body ${i}`);
+      rotations.set(pose.subarray(3), 4 * i);
+      if (pose[1] < -1) lost++;
+    }
+    return { lostThroughFloor: lost, ...ragdollErrors(scene, rotations) };
+  }
   if (scene.check === 'stack') {
     // Stands: the top element is within `drift` of its start sideways, the stack lost less than
     // two elements of height (sinking and interpenetration included) and nothing tilted past 10°.
@@ -144,6 +169,9 @@ function evaluate(a: PhysicsAdapter, scene: PScene): Record<string, unknown> {
 
 /** Why this adapter cannot run this scene, or null. */
 function unsupportedReason(a: PhysicsAdapter, scene: PScene): string | null {
+  const reason = a.unsupported?.(scene);
+  if (reason) return reason;
+  if (scene.character && (!a.moveCharacter || !a.characterState)) return 'no supported character controller';
   if (scene.rays && !a.supports.rays) return 'no ray-cast query';
   if (scene.joints.length && !a.supports.joints) return 'no ball joints';
   if (scene.name === 'disc-ccd' && !a.supports.ccd) return 'no continuous-collision option';
@@ -158,17 +186,26 @@ function spawnSchedule(scene: PScene): Map<number, number[]> {
   return m;
 }
 
-export function runScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1): RunResult {
-  const scene = buildPhysicsScene(sceneName, seed);
+function sceneWithSteps(name: string, seed: number, steps?: number): { scene: PScene; complete: boolean } {
+  const scene = buildPhysicsScene(name, seed);
+  if (steps === undefined) return { scene, complete: true };
+  if (!Number.isSafeInteger(steps) || steps < 1 || steps > scene.steps) throw new Error(`steps must be an integer in 1..${scene.steps}`);
+  if (scene.bodies.some(b => (b.spawnStep ?? 0) >= steps)) throw new Error('steps must include every scheduled spawn');
+  return { scene: { ...scene, steps }, complete: steps === scene.steps };
+}
+
+export function runScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1, steps?: number): RunResult {
+  const { scene, complete } = sceneWithSteps(sceneName, seed, steps);
   const dynamicBodies = scene.bodies.filter(b => b.dynamic).length;
   const base = { engine: a.id, version: a.version, scene: sceneName, settings, steps: scene.steps, dynamicBodies };
   const unsupported = unsupportedReason(a, scene);
   if (unsupported) {
-    return { ...base, effective: {}, stepMs: [], rayMs: null, rayHits: 0, buildMs: 0, firstStepMs: 0, checks: {}, hash: '', awakeAtEnd: 0, supported: false, note: unsupported };
+    return { ...base, effective: {}, stepMs: [], rayMs: null, rayHits: 0, buildMs: 0, firstStepMs: 0, checks: {}, hash: '', awakeAtEnd: 0, supported: false, complete: false, note: unsupported };
   }
   const spawns = spawnSchedule(scene);
   const t0 = now();
   a.build(scene, settings);
+  const course = scene.character && characterCourse(a, scene.character);
   const t1 = now();
   const stepMs = new Array<number>(scene.steps);
   const rayMs = scene.rays ? new Array<number>(scene.steps) : null;
@@ -178,8 +215,10 @@ export function runScene(a: PhysicsAdapter, sceneName: string, settings: Setting
     // Bodies joining before this step: scene set-up, not step time.
     for (const i of spawns.get(s) ?? []) a.spawn!(i);
     const a0 = now();
+    course?.move();
     a.step();
     const a1 = now();
+    course?.observe();
     stepMs[s] = a1 - a0;
     if (s === 0) firstStepMs = a1 - a0;
     if (scene.rays && rayMs) {
@@ -194,8 +233,9 @@ export function runScene(a: PhysicsAdapter, sceneName: string, settings: Setting
   for (let i = 0; i < scene.bodies.length; i++) if (scene.bodies[i].dynamic && a.awake(i)) awakeAtEnd++;
   const result: RunResult = {
     ...base, effective: a.describe(settings), stepMs, rayMs, rayHits, buildMs: t1 - t0, firstStepMs,
-    checks: evaluate(a, scene), hash: poseHash(a, scene), awakeAtEnd, supported: true,
+    checks: course?.result() ?? evaluate(a, scene), hash: poseHash(a, scene), awakeAtEnd, supported: true, complete,
   };
+  if (!complete) delete result.checks.pass;
   a.dispose();
   return result;
 }
@@ -220,6 +260,8 @@ export interface SettleResult {
   /** Settings in force (adapter describe()). */
   effective: Record<string, unknown>;
   supported: boolean;
+  /** False for unsupported scenes and short diagnostic runs. */
+  complete: boolean;
   note?: string;
   steps: number;
   dynamicBodies: number;
@@ -268,11 +310,17 @@ function rotateOffset(v: readonly number[], q: ArrayLike<number>, inverse = fals
 }
 
 /** Overlaps of the scene as defined: each group of bodies that join together, at their initial poses, with the static bodies. */
+function skipConnected(scene: PScene): ((a: number, b: number) => boolean) | undefined {
+  const n = scene.bodies.length;
+  const pairs = new Set(scene.joints.filter(j => j.noContact).map(j => Math.min(j.a, j.b) * n + Math.max(j.a, j.b)));
+  return pairs.size ? (i, j) => pairs.has(Math.min(i, j) * n + Math.max(i, j)) : undefined;
+}
+
 export function initialOverlaps(scene: PScene): OverlapSummary {
   const groups = [...new Set(scene.bodies.filter(b => b.dynamic).map(b => b.spawnStep ?? 0))];
   const total = measureOverlaps([], []);
   for (const g of groups) {
-    const r = measureOverlaps(scene.bodies.map(b => (!b.dynamic || (b.spawnStep ?? 0) === g ? solidOf(b.shape, [...b.p, ...b.q]) : null)), scene.bodies.map(b => b.dynamic));
+    const r = measureOverlaps(scene.bodies.map(b => (b.shape.kind !== 'heightfield' && b.shape.kind !== 'mesh' && (!b.dynamic || (b.spawnStep ?? 0) === g) ? solidOf(b.shape, [...b.p, ...b.q]) : null)), scene.bodies.map(b => b.dynamic), skipConnected(scene));
     total.pairsExamined += r.pairsExamined;
     for (const k of ['0.1mm', '0.5mm', '1mm'] as const) { total.over[k] += r.over[k]; total.flatOver[k] += r.flatOver[k]; }
     total.flatMaxDepth = Math.max(total.flatMaxDepth, r.flatMaxDepth);
@@ -296,21 +344,22 @@ function rotationAngle(a: Float64Array, o: number, b: Float64Array): number {
   return 2 * Math.atan2(Math.hypot(x, y, z), Math.abs(w));
 }
 
-export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1, diagnostics?: 'phases' | 'pairs'): SettleResult {
-  const scene = buildPhysicsScene(sceneName, seed);
+export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1, diagnostics?: 'phases' | 'pairs', stepLimit?: number): SettleResult {
+  const { scene, complete } = sceneWithSteps(sceneName, seed, stepLimit);
   const n = scene.bodies.length, steps = scene.steps;
   const dyn = scene.bodies.map(b => b.dynamic);
   const dynamicBodies = dyn.filter(Boolean).length;
   const lastSpawnStep = Math.max(0, ...scene.bodies.map(b => b.spawnStep ?? 0));
   const res: SettleResult = {
-    engine: a.id, scene: sceneName, seed, settings, effective: {}, supported: true, steps, dynamicBodies, lastSpawnStep,
+    engine: a.id, scene: sceneName, seed, settings, effective: {}, supported: true, complete, steps, dynamicBodies, lastSpawnStep,
     allAsleep: [], awake: [], maxLinear: [], maxAngular: [], maxDv: [], firstImpact: -1, lastImpact: -1, asleepFrom: -1, restFrom: -1,
     awakeAtEnd: 0, finalMaxLinear: 0, finalMaxAngular: 0, lost: { throughFloor: 0, sunkIntoFloor: 0, throughWall: 0, overWall: 0, fellOff: 0 },
     overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: initialOverlaps(scene), checks: {}, peakJointGapMm: null, hash: '',
   };
   const why = unsupportedReason(a, scene);
-  if (why) return { ...res, supported: false, note: why };
+  if (why) return { ...res, supported: false, complete: false, note: why };
   a.build(scene, settings);
+  const course = scene.character && characterCourse(a, scene.character);
   res.effective = a.describe(settings);
   const sample = diagnostics ? a.instrument?.(diagnostics === 'pairs') : undefined;
   const work: StepDiagnostics[] = [];
@@ -318,7 +367,7 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
     const b = scene.bodies[i];
     return rotateOffset(j.anchor.map((v, k) => v - b.p[k]), b.q, true);
   }));
-  let peakGap = 0;
+  let peakGap = 0, peakSwingError = 0, peakTwistError = 0;
   const spawns = spawnSchedule(scene);
   const alive = scene.bodies.map(b => !b.spawnStep);
   const seen = new Int32Array(n);
@@ -332,13 +381,16 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   const rayProbe = scene.rays ? rayAccuracyProbe(scene, a.castRays.bind(a)) : undefined;
   for (let s = 0; s < steps; s++) {
     for (const i of spawns.get(s) ?? []) { a.spawn!(i); alive[i] = true; }
+    course?.move();
     a.step();
+    course?.observe();
     if (sample) work.push(sample());
     let awake = 0, maxLin = 0, maxAng = 0, maxDv = 0;
     for (let i = 0; i < n; i++) {
       if (!dyn[i] || !alive[i]) continue;
       if (a.awake(i)) awake++;
       a.pose(i, pose);
+      if (!pose.every(Number.isFinite)) throw new Error(`non-finite pose for body ${i} at step ${s}`);
       if (seen[i] > 0) {
         const vx = (pose[0] - P[3 * i]) / dt, vy = (pose[1] - P[3 * i + 1]) / dt, vz = (pose[2] - P[3 * i + 2]) / dt;
         maxLin = Math.max(maxLin, Math.hypot(vx, vy, vz));
@@ -363,6 +415,11 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
       });
       peakGap = Math.max(peakGap, Math.hypot(gap[0][0] - gap[1][0], gap[0][1] - gap[1][1], gap[0][2] - gap[1][2]));
     }
+    if (scene.check === 'ragdoll') {
+      const { swingError, twistError } = ragdollErrors(scene, Q);
+      peakSwingError = Math.max(peakSwingError, swingError);
+      peakTwistError = Math.max(peakTwistError, twistError);
+    }
     rayProbe?.observe(s, P);
     res.allAsleep.push(s >= lastSpawnStep && awake === 0 ? 1 : 0);
     res.awake.push(awake);
@@ -377,6 +434,7 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   res.finalMaxLinear = res.maxLinear[steps - 1];
   res.finalMaxAngular = res.maxAngular[steps - 1];
   const solids = scene.bodies.map((b, i) => {
+    if (b.shape.kind === 'heightfield' || b.shape.kind === 'mesh') return null;
     if (!b.dynamic) return solidOf(b.shape, [...b.p, ...b.q]);
     a.pose(i, pose);
     return solidOf(b.shape, pose);
@@ -384,12 +442,18 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   if (c) {
     for (let i = 0; i < n; i++) {
       if (!dyn[i]) continue;
-      const loss = classifyBodyLoss(solids[i], c, crossY[i]);
+      const loss = classifyBodyLoss(solids[i]!, c, crossY[i]);
       if (loss) res.lost[loss]++;
     }
   }
-  res.overlapsAtEnd = measureOverlaps(solids, dyn);
-  res.checks = evaluate(a, scene);
+  res.overlapsAtEnd = measureOverlaps(solids, dyn, skipConnected(scene));
+  if (scene.check === 'surface') {
+    const checks = surfaceChecks(a, scene, true);
+    res.lost.throughFloor = checks.below;
+    res.lost.fellOff = checks.outside;
+    res.checks = checks;
+  } else res.checks = course?.result() ?? evaluate(a, scene);
+  if (scene.check === 'ragdoll') Object.assign(res.checks, { peakSwingError, peakTwistError });
   res.peakJointGapMm = anchors.length ? peakGap * 1000 : null;
   res.rayAccuracy = rayProbe?.accuracy;
   if (work.length) {
@@ -409,6 +473,7 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
     }
     res.work = total;
   }
+  if (!complete) delete res.checks.pass;
   res.hash = poseHash(a, scene);
   a.dispose();
   return res;

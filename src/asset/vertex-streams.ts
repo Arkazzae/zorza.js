@@ -1,5 +1,5 @@
 // Float vertex streams and their encoding into the §5 vertex layouts, shared by
-// the packer (tools/pack/) and the mesh builder (mesh-builder.ts), so a mesh
+// the packer (src/pack/) and the mesh builder (mesh-builder.ts), so a mesh
 // built in code is quantised by the same code as a packed one: normals
 // normalised (zero ones repaired from the faces), source tangents
 // orthonormalised or tangents generated from uv0, skin influences reduced to

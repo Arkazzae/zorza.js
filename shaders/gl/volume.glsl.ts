@@ -116,7 +116,11 @@ vec2 packDepth(float depth) {
 
 void main() {
   vec2 uv = gl_FragCoord.xy / volume.size.zw;
-  float stopDepth = texelFetch(opaqueDepth, ivec2(uv * volume.size.xy), 0).r;
+  // Select in top-down coordinates like WebGPU, then flip the selected depth texel to GL's rows.
+  vec2 marchPixel = vec2(gl_FragCoord.x, volume.size.w - gl_FragCoord.y);
+  ivec2 fullPixel = (ivec2(marchPixel * 2.0) * ivec2(volume.size.xy) - 1) / ivec2(volume.size.zw * 2.0);
+  fullPixel.y = int(volume.size.y) - 1 - fullPixel.y;
+  float stopDepth = texelFetch(opaqueDepth, fullPixel, 0).r;
   vec3 origin = unproject(uv, 1.0);
   vec3 rayDirection = normalize(unproject(uv, 0.5) - origin);
   vec3 boxOrigin = (volume.worldToBox * vec4(origin, 1.0)).xyz;
@@ -133,8 +137,7 @@ void main() {
   int count = int(volume.march.x);
   if (volume.chord.w > 0.0) count = int(clamp(ceil(length(boxDirection * volume.chord.xyz) * (hit.y - entry)), volume.chord.w, volume.march.x));
   float ds = (exit - entry) / float(count);
-  vec2 noisePixel = vec2(gl_FragCoord.x, volume.size.w - gl_FragCoord.y);
-  float dither = fract(52.9829189 * fract(dot(noisePixel, vec2(0.06711056, 0.00583715)) + volume.march.z));
+  float dither = fract(52.9829189 * fract(dot(marchPixel, vec2(0.06711056, 0.00583715)) + volume.march.z));
   vec3 scatter = vec3(0.0);
   float transmittance = 1.0;
   // The emissive-only integral telescopes while keeping the general path's sample positions.

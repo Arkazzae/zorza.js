@@ -30,7 +30,8 @@ import {
 import { createMaterialSet, type MaterialDefaults } from '../../src/render/materials-webgpu.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
@@ -295,7 +296,7 @@ async function morphedQuad(): Promise<MeshDesc> {
     targets: [{ POSITION: g.accessor([0, 0, 0.2, 0, 0, 0.4, 0, 0, 0.1, 0, 0, 0.3], 'VEC3') }],
   };
   g.scene([g.node({ mesh: g.mesh({ name: 'morphed', primitives: [prim], weights: [0] }) })]);
-  const content = await (await openPack(buildPack([{ file: 'morphed.glb', bytes: g.glb() }]).bytes)).content();
+  const content = await (await openPack(buildPack([{ file: 'morphed.glb', bytes: g.glb() }], { codecs: nodeCodecs }).bytes)).content();
   assert.ok(content.meshes[0].morph !== undefined);
   return content.meshes[0];
 }

@@ -28,9 +28,12 @@ export interface SceneStyles2D {
   readonly shapeBlends: number;
   /** colorMapSamples bits (color-map.ts) of the colour-mapped source formats. */
   readonly maps: number;
+  /** Feature bits (scene-features.ts) of the scene's other declarations; zero for a stock scene. */
+  readonly features?: number;
 }
 
-export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R>, SpriteHookBackend<R> {
+export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R> {
+  readonly hookBackend?: SpriteHookBackend<R>;
   readonly backend: Backend;
   readonly bloomMode: BloomMode2D;
   readonly bloomRadius: number;
@@ -70,8 +73,8 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
    */
   prepareStyles(styles: SceneStyles2D): Promise<void> | null;
   /**
-   * Clears the canvas to the scene's colour and draws its prepared batches; the first `upload` bytes of
-   * scene.upload changed since the last draw of this scene. `frame` is the number this frame will have.
+   * Clears the canvas to the scene's colour and draws its prepared batches; the `upload` bytes starting at
+   * scene.firstUpload in the quad stream changed since the last draw of this scene. `frame` is the number this frame will have.
    * Returns additional bytes uploaded for shape and emission records.
    */
   draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R, pixelWorld?: number): number;

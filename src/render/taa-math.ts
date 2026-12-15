@@ -25,6 +25,7 @@
 // jitter is not in them.
 
 import * as mat4 from '../core/math/mat4.ts';
+import { F_SHADOW_ATLAS } from './frame-uniforms.ts';
 import { defineStruct, f32Index } from './struct-layout.ts';
 
 /**
@@ -95,19 +96,72 @@ export const TAA_PARAMS = defineStruct('TaaParams', [
   ['prev', 'vec4f'],
   // Last frame's view-projection times this frame's inverse, both unjittered: background reprojection.
   ['reproject', 'mat4x4f'],
+  // Optional lower-resolution input (width, height) and its projection jitter in top-down pixels.
+  ['source', 'vec4f'],
 ]);
+export const TP_SOURCE = f32Index(TAA_PARAMS, 'source');
 export const TP_RECT = f32Index(TAA_PARAMS, 'rect');
 export const TP_PREV = f32Index(TAA_PARAMS, 'prev');
 export const TP_REPROJECT = f32Index(TAA_PARAMS, 'reproject');
+
+/**
+ * View scale 0 denotes the engine's single-camera path. Only fixed sub-native texture views
+ * offset their sample footprint. Source dimensions identify any view with a depth history.
+ */
+export function taaSource(data: Float32Array, clock: TaaClock, width: number, height: number, upscale: boolean): void {
+  data[TP_SOURCE] = width; data[TP_SOURCE + 1] = height;
+  data[TP_SOURCE + 2] = upscale ? clock.jitterX : 0; data[TP_SOURCE + 3] = upscale ? clock.jitterY : 0;
+}
+
+/**
+ * The frame block's jitter (frame-uniforms.ts), the vec4f after shadowAtlas: an index both resolves reach from a constant
+ * the start chunks already export, so its name costs no byte there.
+ */
+export const F_JITTER = F_SHADOW_ATLAS + 4;
 
 /** Weight of the current frame in the blend. */
 export const TAA_ALPHA = 0.1;
 /** Deviations either side of the mean the history may stay within. */
 export const TAA_GAMMA = 1.0;
+/**
+ * The scene colour format's rounding of blue apart from red and green, as Co per unit of the history's luma, that the
+ * clip takes back before it tests the box. Over a neighbourhood of exact greys the box has no chroma width, and the
+ * clip cut a history of rounded greys away entirely, leaving the current colour alone at a still edge. A tint off the
+ * line below (red against green) is clipped as before. Formats that round every channel alike (rgba16float and WebGL
+ * 2's) keep a grey grey and take back none.
+ *
+ * The bound, for a grey g in the binade [2^e, 2^(e+1)) stored once in rg11b10ufloat, rounded to nearest or toward
+ * zero (the GPU's conversion may do either; taa-velocity.wgsl.ts): red and green keep 6 mantissa bits and land on the
+ * grid of step 2^(e-6), equal; blue keeps 5 and lands on the grid of step 2^(e-5), every point of which is on red's.
+ * Rounded the same way, red and blue end less than one blue step apart, so R - B is 0 or 2^(e-6), and chroma moves
+ * only along Co = 2 · Cg (Co = (R - B) / 2, Cg = Co / 2 when R = G). With every channel at least 2^e the luma is too,
+ * so Co ≤ 2^(e-7) ≤ 2⁻⁷ · luma. The worst grey, B = 2^e and R = G = 2^e + 2^(e-6), reaches 2⁻⁷ · 256 / 259. History
+ * holds blends of such texels (the blend over frames, a bilinear tap), and a blend with positive
+ * weights keeps Co within 2⁻⁷ of its luma, both being linear. The copy back into the scene colour (fs_copy_rg11b10)
+ * rounds again, but nothing reads it into history: the next frame draws its scene colour afresh, and the resolve
+ * reads its own rgba16float history.
+ *
+ * Past the bound, and not taken back (the clip handles the excess as for any colour): an MSAA pixel whose samples
+ * differ, stored once per sample and again by the multisample resolve (about 2⁻⁶ rounding to nearest, more toward
+ * zero); Catmull-Rom's negative lobes; the rgba16float history's own steps. examples/flight-check's still edge (4×
+ * MSAA, Catmull-Rom at 50%) holds with 2⁻⁷.
+ */
+export const TAA_RG11B10_CHROMA = 2 ** -7;
 /** A velocity x at or above this marks a pixel without a valid previous position. */
 export const TAA_INVALID_VELOCITY = 1e4;
-/** Length of the jitter sequence. */
+/** Length of the jitter sequence at native size, where the resolve outputs as many pixels as it rasterizes. */
 export const TAA_JITTER_LENGTH = 8;
+
+/**
+ * Length of the jitter sequence for a resolve that rasterizes `render` pixels across and outputs `display`:
+ * ceil(8 × (display / render)²), so every output pixel still sees about eight sample phases (8 at native size, 18 at
+ * 1.5×, 32 at 2×). The ratio is the widths' only, the same on both backends. Whole pixel counts keep the result exact
+ * where the ratio is a whole or half number. Never below 8.
+ */
+export function taaJitterLength(display: number, render: number): number {
+  if (!(render > 0) || !(display > render)) return TAA_JITTER_LENGTH;
+  return Math.ceil(TAA_JITTER_LENGTH * display * display / (render * render));
+}
 
 function halton(index: number, base: number): number {
   let f = 1, r = 0;
@@ -118,9 +172,12 @@ function halton(index: number, base: number): number {
   return r;
 }
 
-/** The sub-pixel offset of frame `frame`, in pixels within (−0.5, 0.5), into out[0..2): Halton (2, 3), from its second point. */
-export function taaJitter(frame: number, out: Float32Array | Float64Array): void {
-  const i = (frame % TAA_JITTER_LENGTH) + 1;
+/**
+ * The sub-pixel offset of frame `frame` of a sequence `length` long (taaJitterLength), in pixels within (−0.5, 0.5),
+ * into out[0..2): Halton (2, 3), from its second point. A longer sequence starts with the same points.
+ */
+export function taaJitter(frame: number, out: Float32Array | Float64Array, length = TAA_JITTER_LENGTH): void {
+  const i = (frame % length) + 1;
   out[0] = halton(i, 2) - 0.5;
   out[1] = halton(i, 3) - 0.5;
 }
@@ -139,6 +196,14 @@ export interface TaaClock {
   scene: object | null;
   camera: object | null;
   ortho: boolean;
+  /** Prepared views also reset on a changed lens or off-axis projection. */
+  viewProjection?: Float32Array;
+  /**
+   * Width of the image the resolve reconstructs when it is wider than the render rectangle (a texture view below full
+   * scale: views-webgpu.ts and gl/views-gl.ts set it each frame); 0 or absent, the render rectangle's. Sets the jitter
+   * sequence's length (taaJitterLength).
+   */
+  outputWidth?: number;
   /** Last frame's render rectangle: another size (render scale, dynamic resolution, resize) starts afresh. */
   renderWidth: number;
   renderHeight: number;
@@ -167,7 +232,7 @@ export interface TaaCamera {
 
 /**
  * A frame's start: the history starts afresh for another scene, camera, projection or render rectangle (and on
- * `reset`), this frame's jitter, the jittered projection, view-projection and inverse (a translation of NDC by the
+ * `reset`), this frame's jitter (from a sequence taaJitterLength(outputWidth, rw) long), the jittered projection, view-projection and inverse (a translation of NDC by the
  * jitter after the projection), and the reprojection from this frame's unjittered NDC to last frame's. The Camera is
  * not changed. prevViewProj stays last frame's until taaEndFrame. Allocation-free.
  */
@@ -176,8 +241,12 @@ export function taaBeginFrame(c: TaaClock, scene: object, camera: TaaCamera, rw:
   if (c.scene !== scene || c.camera !== camera || c.ortho !== ortho || c.renderWidth !== rw || c.renderHeight !== rh) {
     c.reset = true; c.scene = scene; c.camera = camera; c.ortho = ortho; c.renderWidth = rw; c.renderHeight = rh;
   }
+  if (c.viewProjection) {
+    for (let k = 0; k < 16; k++) if (c.viewProjection[k] !== proj[k]) { c.reset = true; break; }
+    c.viewProjection.set(proj);
+  }
   if (c.reset) c.frames = 0;
-  taaJitter(c.frames % TAA_JITTER_LENGTH, c.jitter);
+  taaJitter(c.frames, c.jitter, taaJitterLength(c.outputWidth || rw, rw));
   c.jitterX = c.jitter[0]; c.jitterY = c.jitter[1];
   // Row 0 += jx · row 3, row 1 += jy · row 3, with the jitter in NDC (y up).
   const jx = 2 * c.jitterX / rw, jy = -2 * c.jitterY / rh, out = c.proj;
@@ -207,6 +276,8 @@ export interface TaaFrame {
   readonly velocity: Float32Array;
   /** Last frame's view-projection times this frame's inverse view-projection, both without jitter (column-major). */
   readonly reproject: ArrayLike<number>;
+  /** The scene colour format's rounding of blue: TAA_RG11B10_CHROMA for rg11b10ufloat, else 0 (the default). */
+  readonly chroma?: number;
 }
 
 export interface TaaHistory {
@@ -261,7 +332,7 @@ export function taaResolve(frame: TaaFrame, history: TaaHistory | null, reset: b
       const h = bilinear(history.color, width, history.renderWidth, history.renderHeight, px, py);
       // 4: clip toward the current colour.
       const mean = m1.map((s) => s / 9), dev = m2.map((s, k) => Math.sqrt(Math.max(s / 9 - mean[k] * mean[k], 0)));
-      const hy = clipToBox(toYCoCg(h[0], h[1], h[2]), mean, dev, toYCoCg(cr, cg, cb));
+      const hy = clipToBox(toYCoCg(h[0], h[1], h[2]), mean, dev, toYCoCg(cr, cg, cb), frame.chroma ?? 0);
       const hc = fromYCoCg(hy[0], hy[1], hy[2]);
       const ha = Math.min(Math.max(h[3], amin), amax);
       // 5: blend, each side weighted by 1 / (1 + luma).
@@ -285,15 +356,21 @@ function fromYCoCg(y: number, co: number, cg: number): [number, number, number] 
 
 /**
  * `h` moved along the segment to the current colour `c` until it is inside the box mean ± TAA_GAMMA · dev widened to
- * hold `c` (per channel; `c` is inside by construction, so the segment always meets the box).
+ * hold `c` (per channel; `c` is inside by construction, so the segment always meets the box), after its chroma past the
+ * box along Co = 2 · Cg is taken back by up to `chroma` of its luma (TAA_RG11B10_CHROMA).
  */
-function clipToBox(h: number[], mean: number[], dev: number[], c: number[]): number[] {
+function clipToBox(y: number[], mean: number[], dev: number[], c: number[], chroma: number): number[] {
   let t = 1;
+  const rangeLo = [0, 1, 2].map((k) => Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]));
+  const rangeHi = [0, 1, 2].map((k) => Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]));
+  const lo = rangeLo.map((v) => v - 1e-6), hi = rangeHi.map((v) => v + 1e-6);
+  const past = (k: number): number => y[k] - Math.min(Math.max(y[k], rangeLo[k]), rangeHi[k]);
+  const spare = chroma * Math.max(y[0], 0), back = Math.min(Math.max(0.8 * past(1) + 0.4 * past(2), -spare), spare);
+  const h = [y[0], y[1] - back, y[2] - back * 0.5];
   for (let k = 0; k < 3; k++) {
-    const lo = Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]) - 1e-6, hi = Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]) + 1e-6;
     const d = h[k] - c[k];
-    if (d > 0 && h[k] > hi) t = Math.min(t, (hi - c[k]) / d);
-    else if (d < 0 && h[k] < lo) t = Math.min(t, (lo - c[k]) / d);
+    if (d > 0 && h[k] > hi[k]) t = Math.min(t, (hi[k] - c[k]) / d);
+    else if (d < 0 && h[k] < lo[k]) t = Math.min(t, (lo[k] - c[k]) / d);
   }
   return [c[0] + (h[0] - c[0]) * t, c[1] + (h[1] - c[1]) * t, c[2] + (h[2] - c[2]) * t];
 }

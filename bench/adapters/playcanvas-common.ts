@@ -5,11 +5,18 @@
 //   statics    merged per 16 m chunk × material (the same grouping the
 //              Batcher's static batch groups with maxAabbSize 16 would give),
 //              per-mesh-instance frustum culling (default);
-//   instances  hardware instancing (MeshInstance.setInstancing with a dynamic
-//              vertex buffer of mat4s, default instancing format), one draw
-//              per mesh × palette colour (24): the default instancing format
-//              has no per-instance colour, so instances are grouped by colour
-//              with one material each; culling off (each spans the scene);
+//   instances  hardware instancing (MeshInstance.setInstancing), one draw per
+//              mesh (4) like three's InstancedMesh with instanceColor and
+//              Babylon's thin instances with a colour buffer: a custom
+//              instancing VertexFormat (the default format's matrix semantics
+//              plus a colour) and per-material shader chunks that multiply the
+//              albedo by it (playcanvas-instances.ts); the format is
+//              non-interleaved so a frame uploads only the matrices (ranged
+//              VertexBuffer.unlock) and the colour once, as the other two keep
+//              colour in a static buffer; culling off (each spans the scene).
+//              instances=grouped keeps the earlier path for A/B and image
+//              checks: the default instancing format, one draw per mesh ×
+//              palette colour (24) with the colour in each draw's material;
 //   skinned    one entity + SkinInstance per character with its own bone
 //              GraphNodes (shared Mesh and Skin), bones driven with
 //              setLocalRotation; PlayCanvas syncs the hierarchy, builds the
@@ -22,9 +29,9 @@
 // Colours are given in sRGB (PlayCanvas linearises material and light colours).
 // Camera: TONEMAP_NEUTRAL, GAMMA_SRGB; device antialias (MSAA 4×); anisotropy 8.
 
+import type * as PC from 'playcanvas';
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
-import { CameraFrame } from 'playcanvas/build/playcanvas/src/extras/render-passes/camera-frame.js';
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import { POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, postBlurPixels } from '../shared/post-scene.ts';
@@ -38,33 +45,40 @@ import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import { bindPlayCanvasS5 } from './playcanvas-s5.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import { playCanvasIntensity, useSchlickFresnel, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
+import {
+  instanceBlocks, instanceFormatDescription, meshRanges, playCanvasInstances, useInstanceColor, writeInstanceColors,
+  writeInstanceMatrices, type MeshRange, type PlayCanvasInstances,
+} from './playcanvas-instances.ts';
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
-export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): Adapter {
-  let app: any;
-  let device: any;
-  let camera: any;
-  let loadedRoot: any;
+export function createPlayCanvasAdapter(pc: typeof PC, backend: 'webgpu' | 'webgl2'): Adapter {
+  // init owns the app until destroy. The harness calls build, load and render inside this interval.
+  let app: PC.AppBase | null;
+  let device: PC.GraphicsDevice;
+  let camera: PC.Entity;
+  let loadedRoot: PC.Entity;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindPlayCanvasS5> | undefined;
   let arrays: FrameArrays;
-  let groups: { vb: any; data: Float32Array; ids: Int32Array }[] = [];
-  let boneNodes: any[] = [];
-  let lights: any[] = [];
+  let groups: { vb: PC.VertexBuffer; data: Float32Array; ids: Int32Array }[] = [];
+  let colorDraws: { vb: PC.VertexBuffer; data: Float32Array; range: MeshRange; matrixBytes: number }[] = [];
+  let boneNodes: PC.GraphNode[] = [];
+  let lights: PC.Entity[] = [];
   let lightsMove = false;
   const notes: string[] = [];
   let merge = true;
   let stockPunctual = false;
+  let instanceMode: PlayCanvasInstances = 'color';
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
-  let postFrame: CameraFrame | null = null;
+  let postFrame: PC.CameraFrame | null = null;
   let sharedOptics: { render(): void; destroy(): void } | null = null;
   let drawCallsLast = 0;
 
-  const srgbColor = (c: readonly number[]): any => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
+  const srgbColor = (c: readonly number[]): PC.Color => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
 
   function releasePost(): void {
     sharedOptics?.destroy();
@@ -73,7 +87,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     postFrame = null;
   }
 
-  function material(color: readonly number[], roughness: number, metallic: number, map: any, alpha?: MaterialData['alpha'], emissive?: MaterialData['emissive']): any {
+  function material(color: readonly number[], roughness: number, metallic: number, map: PC.Texture | null, alpha?: MaterialData['alpha'], emissive?: MaterialData['emissive']): PC.StandardMaterial {
     const m = new pc.StandardMaterial();
     m.diffuse = srgbColor(color);
     m.useMetalness = true;
@@ -99,7 +113,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     return m;
   }
 
-  function meshOf(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array, extra?: (mesh: any) => void): any {
+  function meshOf(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array, extra?: (mesh: PC.Mesh) => void): PC.Mesh {
     const mesh = new pc.Mesh(device);
     mesh.setPositions(positions);
     mesh.setNormals(normals);
@@ -109,16 +123,16 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     mesh.update(pc.PRIMITIVE_TRIANGLES);
     return mesh;
   }
-  const fromData = (m: MeshData, extra?: (mesh: any) => void): any => meshOf(m.positions, m.normals, m.uvs, m.indices, extra);
+  const fromData = (m: MeshData, extra?: (mesh: PC.Mesh) => void): PC.Mesh => meshOf(m.positions, m.normals, m.uvs, m.indices, extra);
 
-  function addRender(meshInstances: any[], parent?: any, castShadows = false, receiveShadows = false): any {
+  function addRender(meshInstances: PC.MeshInstance[], parent?: PC.Entity, castShadows = false, receiveShadows = false): PC.Entity {
     const e = new pc.Entity();
     e.addComponent('render', { meshInstances, castShadows, receiveShadows });
-    (parent ?? app.root).addChild(e);
+    (parent ?? app!.root).addChild(e);
     return e;
   }
 
-  function addLight(position: ArrayLike<number>, color: readonly number[], intensity: number, range: number, parent = app.root): any {
+  function addLight(position: ArrayLike<number>, color: readonly number[], intensity: number, range: number, parent = app!.root): PC.Entity {
     const e = new pc.Entity();
     e.addComponent('light', {
       type: 'omni', color: srgbColor(color), intensity: playCanvasIntensity(intensity, stockPunctual), range,
@@ -135,17 +149,17 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       fov: (fovY * 180) / Math.PI, nearClip: near, farClip: far, clearColor: new pc.Color(0, 0, 0, 1),
       toneMapping: pc.TONEMAP_NEUTRAL, gammaCorrection: pc.GAMMA_SRGB,
     });
-    app.root.addChild(camera);
+    app!.root.addChild(camera);
   }
 
   function addShadowLights(spec: ShadowLighting): void {
     const { sun, spots, enabled, cascades, distance, resolution, split } = spec;
-    const lighting = app.scene.lighting;
+    const lighting = app!.scene.lighting;
     lighting.shadowsEnabled = enabled;
     lighting.shadowAtlasResolution = resolution * 2;
     lighting.atlasSplit = [2];
     const shared = { castShadows: enabled, shadowResolution: resolution, shadowType: pc.SHADOW_PCF3_32F, shadowBias: 0.03, normalOffsetBias: 0.04 };
-    const orient = (light: any, dir: readonly [number, number, number]): void => {
+    const orient = (light: PC.Entity, dir: readonly [number, number, number]): void => {
       const target = new pc.Vec3(...dir).add(light.getPosition());
       light.lookAt(target);
       light.rotateLocal(90, 0, 0);
@@ -155,7 +169,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       ...shared, type: 'directional', color: srgbColor(sun.color), intensity: sun.intensity,
       numCascades: cascades, shadowDistance: distance, cascadeDistribution: split, cascadeBlend: 0,
     });
-    app.root.addChild(directional);
+    app!.root.addChild(directional);
     orient(directional, sun.direction);
     for (const spot of spots) {
       const light = new pc.Entity('spot');
@@ -164,26 +178,25 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         range: spot.range, falloffMode: pc.LIGHTFALLOFF_INVERSESQUARED,
         innerConeAngle: spot.inner * 180 / Math.PI, outerConeAngle: spot.outer * 180 / Math.PI,
       });
-      app.root.addChild(light);
+      app!.root.addChild(light);
       light.setPosition(...spot.position);
       orient(light, spot.direction);
     }
   }
 
-  async function loadEntity(url: string, timings: LoadTimings): Promise<any> {
+  async function loadEntity(url: string, timings: LoadTimings): Promise<PC.Entity> {
     // The prefetched bytes go in through a blob URL (PlayCanvas's documented way to load in-memory files).
     const buffer = await (prefetched ?? fetchGlb(url));
     timings.fetched ??= performance.now();
     const blobUrl = URL.createObjectURL(new Blob([buffer]));
-    const asset: any = await new Promise((ok, fail) => app.assets.loadFromUrlAndFilename(blobUrl, 'load.glb', 'container', (err: unknown, a: unknown) => (err ? fail(err) : ok(a))))
+    const asset = await new Promise<PC.Asset<'container'>>((ok, fail) => app!.assets.loadFromUrlAndFilename(blobUrl, 'load.glb', 'container', (err, a) => (err ? fail(err) : ok(a!))))
       .finally(() => URL.revokeObjectURL(blobUrl));
     timings.parsed = performance.now();
-    const entity = asset.resource.instantiateRenderEntity({ castShadows: false, receiveShadows: false });
+    const entity = asset.resource!.instantiateRenderEntity({ castShadows: false, receiveShadows: false });
     if (!stockPunctual) {
-      type LoadedMaterial = { enableGGXSpecular: boolean; update(): void };
-      const renders: { meshInstances: { material: LoadedMaterial }[] | null }[] = entity.findComponents('render');
-      const materials = new Set<LoadedMaterial>();
-      for (const render of renders) for (const instance of render.meshInstances ?? []) materials.add(instance.material);
+      const renders = entity.findComponents('render');
+      const materials = new Set<PC.StandardMaterial>();
+      for (const render of renders) for (const instance of render.meshInstances ?? []) materials.add(instance.material as PC.StandardMaterial);
       for (const material of materials) {
         material.enableGGXSpecular = true;
         material.update();
@@ -199,6 +212,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
       stockPunctual = o.params.get('punctual') === 'stock';
+      instanceMode = playCanvasInstances(o.params);
       if (o.params.has('ktx2')) pc.basisInitialize({
         glueUrl: '/bench/decoders/basis/basis_transcoder.js',
         wasmUrl: '/bench/decoders/basis/basis_transcoder.wasm',
@@ -240,13 +254,13 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         notes.push('post: Schlick grazing reflectance of one, including the effects-off control');
       }
       if (s.ibl) {
-        await addPlayCanvasSky(pc, device, app.scene, s.ibl);
+        await addPlayCanvasSky(pc, device, app!.scene, s.ibl);
         notes.push('IBL: shared HDR panorama baked once during setup');
       }
       if (s.fog) {
-        app.scene.fog.type = pc.FOG_EXP2;
-        app.scene.fog.density = s.fog.density;
-        app.scene.fog.color = srgbColor(s.fog.color);
+        app!.scene.fog.type = pc.FOG_EXP2;
+        app!.scene.fog.density = s.fog.density;
+        app!.scene.fog.color = srgbColor(s.fog.color);
         notes.push(describeFog(s.fog));
       }
       if (s.ambient) {
@@ -260,7 +274,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }));
       const materials = s.materials.map(m => material(m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null, m.alpha, m.emissive));
       // Statics.
-      const addStaticRender = (mesh: any, material: number): any => {
+      const addStaticRender = (mesh: PC.MeshInstance, material: number): PC.Entity => {
         const receive = !!s.shadowLighting?.enabled;
         const cast = receive && material !== s.shadowLighting?.groundMaterial;
         return addRender([mesh], undefined, cast, receive);
@@ -271,19 +285,21 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         }
         notes.push('statics merged per 16 m chunk × material (same grouping as zorza), per-mesh-instance frustum culling');
       } else {
-        const meshes = new Map<number, any>();
+        const meshes = new Map<number, PC.Mesh>();
         for (let i = 0; i < s.statics.count; i++) {
           const mi = s.statics.mesh[i];
           if (!meshes.has(mi)) meshes.set(mi, fromData(s.meshes[mi]));
           const material = s.statics.material[i];
-          const e = addStaticRender(new pc.MeshInstance(meshes.get(mi), materials[material]), material);
+          const e = addStaticRender(new pc.MeshInstance(meshes.get(mi)!, materials[material]), material);
           const t = s.statics.trs, o = i * 8;
           e.setLocalPosition(t[o], t[o + 1], t[o + 2]); e.setLocalScale(t[o + 3], t[o + 3], t[o + 3]); e.setLocalRotation(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
         }
         notes.push('merge=0: one entity per static');
       }
-      // Instances: per mesh × palette colour, hardware instancing.
+      // Instances: hardware instancing, one draw per mesh with a per-instance colour (instances=grouped:
+      // one draw per mesh × palette colour).
       groups = [];
+      colorDraws = [];
       if (s.churn) {
         const format = pc.VertexFormat.getDefaultInstancingFormat(device);
         const data = new Float32Array(CHURN_COUNT * 16);
@@ -296,7 +312,38 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           (first, count) => vb.unlock(first * matrixBytes, count * matrixBytes)));
         notes.push('churn: handle-indexed live rows, compacted hardware instance draw count and updated matrix range');
       }
-      if (s.instances) {
+      if (s.instances && instanceMode === 'color') {
+        const inst = s.instances;
+        const description = instanceFormatDescription(pc);
+        const meshCache = new Map<number, PC.Mesh>(), instanced = new Map<number, PC.StandardMaterial>();
+        let uploadBytes = 0;
+        for (const range of meshRanges(inst)) {
+          const blocks = instanceBlocks(range.count);
+          const format = new pc.VertexFormat(device, description, range.count);
+          // The per-frame upload range assumes the five blocks lie back to back in the description's order.
+          format.elements.forEach((element: { offset: number }, k: number) => {
+            if (element.offset !== k * blocks.columnFloats * 4) throw new Error(`playcanvas adapter: instance block ${k} at byte ${element.offset}, expected ${k * blocks.columnFloats * 4}`);
+          });
+          const data = new Float32Array(blocks.floats);
+          writeInstanceColors(inst, range, data);
+          const vb = new pc.VertexBuffer(device, format, range.count, { usage: pc.BUFFER_DYNAMIC, data });
+          const baseIndex = inst.materialOfMesh[range.mesh];
+          let mat = instanced.get(baseIndex);
+          if (!mat) {
+            const base = s.materials[baseIndex];
+            mat = material(base.color, base.roughness, base.metallic, null, base.alpha, base.emissive);
+            useInstanceColor(pc, device, mat);
+            instanced.set(baseIndex, mat);
+          }
+          if (!meshCache.has(range.mesh)) meshCache.set(range.mesh, fromData(s.meshes[range.mesh]));
+          const mi = new pc.MeshInstance(meshCache.get(range.mesh)!, mat);
+          mi.setInstancing(vb, false);
+          addRender([mi]);
+          colorDraws.push({ vb, data, range, matrixBytes: blocks.matrixBytes });
+          uploadBytes += blocks.matrixBytes;
+        }
+        notes.push(`hardware instancing, ${colorDraws.length} draws (one per mesh), per-instance colour in a custom non-interleaved instancing format read by the material's shader chunks, colour uploaded once, ${uploadBytes} bytes of matrices uploaded every frame (ranged VertexBuffer.unlock), no per-instance culling`);
+      } else if (s.instances) {
         const inst = s.instances;
         const format = pc.VertexFormat.getDefaultInstancingFormat(device);
         const byKey = new Map<string, number[]>();
@@ -306,7 +353,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           if (!list) { list = []; byKey.set(key, list); }
           list.push(i);
         }
-        const meshCache = new Map<number, any>();
+        const meshCache = new Map<number, PC.Mesh>();
         for (const [key, list] of byKey) {
           const [m, p] = key.split('|').map(Number);
           if (!meshCache.has(m)) meshCache.set(m, fromData(s.meshes[m]));
@@ -314,12 +361,12 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           const mat = material([base.color[0] * col[0], base.color[1] * col[1], base.color[2] * col[2]], base.roughness, base.metallic, null);
           const data = new Float32Array(list.length * 16);
           const vb = new pc.VertexBuffer(device, format, list.length, { usage: pc.BUFFER_DYNAMIC, data });
-          const mi = new pc.MeshInstance(meshCache.get(m), mat);
+          const mi = new pc.MeshInstance(meshCache.get(m)!, mat);
           mi.setInstancing(vb, false);
           addRender([mi]);
           groups.push({ vb, data, ids: Int32Array.from(list) });
         }
-        notes.push(`hardware instancing, ${groups.length} draws (mesh × palette colour; the default instancing format has no per-instance colour), whole buffers re-uploaded every frame, no per-instance culling`);
+        notes.push(`instances=grouped: hardware instancing in the default instancing format, ${groups.length} draws (mesh × palette colour, the colour in each draw's material), ${inst.count * 64} bytes of matrices uploaded every frame, no per-instance culling`);
       }
       // Skinned characters.
       boneNodes = [];
@@ -330,7 +377,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           me.setVertexStream(pc.SEMANTIC_BLENDINDICES, m.joints!, 4, undefined, pc.TYPE_UINT8, false, !device.isWebGL2 ? false : false);
           me.setVertexStream(pc.SEMANTIC_BLENDWEIGHT, m.weights!, 4);
         });
-        const ibp: any[] = [], names: string[] = [];
+        const ibp: PC.Mat4[] = [], names: string[] = [];
         for (let j = 0; j < sk.jointCount; j++) { ibp.push(new pc.Mat4().set(Array.from(sk.inverseBind.subarray(j * 16, j * 16 + 16)))); names.push(`b${j}`); }
         const skin = new pc.Skin(device, ibp, names);
         mesh.skin = skin;
@@ -340,8 +387,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           const p = sk.placement;
           root.setLocalPosition(p[c * 4], p[c * 4 + 1], p[c * 4 + 2]);
           root.setLocalEulerAngles(0, (p[c * 4 + 3] * 180) / Math.PI, 0);
-          app.root.addChild(root);
-          const list: any[] = [];
+          app!.root.addChild(root);
+          const list: PC.GraphNode[] = [];
           for (let j = 0; j < sk.jointCount; j++) {
             const b = new pc.GraphNode(`b${j}`);
             b.setLocalPosition(sk.restTranslation[j * 3], sk.restTranslation[j * 3 + 1], sk.restTranslation[j * 3 + 2]);
@@ -365,9 +412,9 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       if (s.lights.length > 64) {
         // PlayCanvas clusters at most lighting.maxLights (default 255) visible lights and silently
         // drops the rest, so it must be raised for this scene.
-        app.scene.lighting.maxLights = s.lights.length + 1;
-        app.scene.lighting.maxLightsPerCell = 255;
-        app.scene.lighting.cells = new pc.Vec3(24, 4, 24);
+        app!.scene.lighting.maxLights = s.lights.length + 1;
+        app!.scene.lighting.maxLightsPerCell = 255;
+        app!.scene.lighting.cells = new pc.Vec3(24, 4, 24);
         notes.push(`clustered lighting: maxLights ${s.lights.length + 1} (default 255 would drop lights), grid 24×4×24 cells over the lights' bounds, up to 255 lights per cell`);
       }
       const swaps = s.materialSwaps;
@@ -390,8 +437,9 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         if (backend !== 'webgpu') throw new Error('S6 shared optics currently requires WebGPU');
         const colorTexture = new pc.Texture(device, { width, height, format: pc.PIXELFORMAT_RGBA16F, mipmaps: false });
         const depthTexture = s.post.dof ? new pc.Texture(device, { width, height, format: pc.PIXELFORMAT_DEPTH, mipmaps: false }) : null;
-        const target = new pc.RenderTarget({ colorBuffer: colorTexture, depthBuffer: depthTexture, depth: true, samples: 1 });
-        const outputCamera = camera.camera;
+        // PlayCanvas accepts null for the absent depth texture. Its declaration only lists undefined.
+        const target = new pc.RenderTarget({ colorBuffer: colorTexture, depthBuffer: depthTexture!, depth: true, samples: 1 });
+        const outputCamera = camera.camera!;
         const { toneMapping, gammaCorrection } = outputCamera;
         const releaseTarget = (): void => {
           outputCamera.renderTarget = null;
@@ -406,8 +454,10 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           outputCamera.gammaCorrection = pc.GAMMA_NONE;
           const color: GPUTextureView = colorTexture.impl.gpuTexture.createView();
           const depth: GPUTextureView | undefined = depthTexture?.impl.gpuTexture.createView({ aspect: 'depth-only' });
-          const gpu: GPUDevice = device.wgpu, context: GPUCanvasContext = device.gpuContext;
-          const present = await createOpticalPresentation(gpu, device.canvasConfig.format, width, height, s.post,
+          // These backend handles are private in the pinned release. Indexed access checks the field names.
+          const gpu: GPUDevice = (device as PC.WebgpuGraphicsDevice)['wgpu'],
+            context = (device as PC.WebgpuGraphicsDevice).gpuContext as GPUCanvasContext;
+          const present = await createOpticalPresentation(gpu, (device as PC.WebgpuGraphicsDevice)['canvasConfig'].format, width, height, s.post,
             { mode: 'forward-z', near: s.near, far: s.far });
           sharedOptics = {
             render() {
@@ -423,7 +473,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         }
         notes.push('shared optics, single-sample HDR');
       } else if (s.post?.bloom || s.post?.dof || linearBlend) {
-        postFrame = new CameraFrame(app, camera.camera);
+        postFrame = new pc.CameraFrame(app!, camera.camera!);
         postFrame.rendering.samples = device.samples;
         postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
         if (s.closedFormParticles) {
@@ -454,7 +504,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }
       if (s.anchors) {
         const matrix = new pc.Mat4();
-        drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.mul2(camera.camera.projectionMatrix, camera.camera.viewMatrix).data);
+        drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.mul2(camera.camera!.projectionMatrix, camera.camera!.viewMatrix).data);
       }
     },
     sync(frame: number, pose: CameraPose) {
@@ -463,6 +513,15 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       closedParticles?.sync(frame);
       camera.setPosition(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+      if (colorDraws.length) {
+        // Every instance moves every frame: rewrite and upload the four column blocks, not the colour block.
+        const src = arrays.instanceTrs;
+        for (let k = 0; k < colorDraws.length; k++) {
+          const d = colorDraws[k];
+          writeInstanceMatrices(src, d.range, d.data);
+          d.vb.unlock(0, d.matrixBytes);
+        }
+      }
       if (groups.length) {
         const src = arrays.instanceTrs;
         for (let k = 0; k < groups.length; k++) {
@@ -481,8 +540,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }
     },
     render() {
-      app.update(1 / 60);
-      app.render();
+      app!.update(1 / 60);
+      app!.render();
       sharedOptics?.render();
       drawLabels?.();
       // AppBase.tick (bypassed: the harness owns the loop) would move this counter into app.stats.
@@ -490,15 +549,16 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       device._drawCallsPerFrame = 0;
     },
     async flush() {
-      if (backend === 'webgpu') await device.wgpu.queue.onSubmittedWorkDone();
+      if (backend === 'webgpu') await (device as PC.WebgpuGraphicsDevice)['wgpu'].queue.onSubmittedWorkDone();
       else {
-        const gl = device.gl;
+        const gl = (device as PC.WebglGraphicsDevice).gl;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       }
     },
     info(): AdapterInfo {
       return {
-        drawCalls: drawCallsLast, triangles: app?.stats?.frame?.triangles,
+        // AppStats exposes no triangle count. primitiveCount includes lines and points in profiler builds.
+        drawCalls: drawCallsLast, triangles: undefined,
         msaa: sharedOptics ? 1 : device?.samples, hdrTarget: postFrame !== null || sharedOptics !== null,
         toneMapping: sharedOptics ? 'shared Neutral output' : postFrame ? 'TONEMAP_NEUTRAL (CameraFrame)' : 'TONEMAP_NEUTRAL (in shader)',
         lightPath: 'clustered (world-space cell grid)',
@@ -519,7 +579,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     },
     async load(url: string, timings: LoadTimings, content: LoadedScene) {
       const entity = await loadEntity(url, timings);
-      app.root.addChild(entity);
+      app!.root.addChild(entity);
       for (const l of content.lights) addLight(l.position, l.light.color, l.light.intensity, l.light.range);
       setupCamera(content.fovY, content.near, content.far);
       arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
@@ -534,9 +594,9 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       return () => {
         if (loadedRoot) {
           loadedRoot.enabled = false;
-          app.root.removeChild(loadedRoot);
+          app!.root.removeChild(loadedRoot);
         }
-        app.root.addChild(entity);
+        app!.root.addChild(entity);
         entity.enabled = true;
         loadedRoot = entity;
         if (!camera) setupCamera(content.fovY, content.near, content.far);

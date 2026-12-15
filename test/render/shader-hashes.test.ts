@@ -32,6 +32,10 @@
 // text: a thin caster's shadow (a foliage card's on the next card) was spread under half its darkness, and the casters'
 // slope bias, now none on WebGPU, pushed a caster nearly edge-on to the light out of reach. undoShadowKernel
 // (shadow-kernel-lines.ts) puts the blocks of before back first. The shadow texts did not change.
+//
+// The jitter slot (2026-12-14, src/render/frame-uniforms.ts) named the frame block's reserved vec4 for what it now holds,
+// the temporal resolve's jitter, one line in every text that declares the block. undoJitterSlot (jitter-slot-lines.ts)
+// puts the old name back first, so every hash below is the one of before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -48,6 +52,7 @@ import { undoAmbient, undoCustomEnvironment } from './ambient-lines.ts';
 import { undoShadowKernel } from './shadow-kernel-lines.ts';
 import { undoLocalLightWalk } from './light-walk-lines.ts';
 import { undoOrthographic } from './view-lines.ts';
+import { undoJitterSlot } from './jitter-slot-lines.ts';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 
@@ -106,7 +111,7 @@ function forwardModules(stretch = false, fog = false): Map<string, string> {
     for (const s of stretch ? [0, MODULE_STRETCH] : [0]) {
       const features = (f & MODULE_MORPH || s ? f | s | MODULE_EXTENDED : f) | (fog ? MODULE_FOG : 0);
       const name = forwardModuleName(features);
-      out.set(name, undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(forwardModuleWgsl(features), name), name), name), name));
+      out.set(name, undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(forwardModuleWgsl(features), name), name), name), name), name));
     }
   }
   return out;
@@ -116,7 +121,7 @@ test('module texts: every forward and shadow module hashes as the fixture says',
   assert.equal(forwardModules().size, 12);
   const texts = forwardModules(true);
   assert.equal(texts.size, 20);
-  assert.equal(texts.get('forward'), undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(forwardWgsl, 'forward'), 'forward'), 'forward'), 'forward'));
+  assert.equal(texts.get('forward'), undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(forwardWgsl, 'forward'), 'forward'), 'forward'), 'forward'), 'forward'));
   texts.set('shadow.depth', shadowDepthWgsl).set('shadow.depth.morph', shadowDepthMorphWgsl).set('shadow.tile', shadowTileWgsl);
   texts.set('shadow.depth.stretch', shadowDepthStretchWgsl).set('shadow.depth.morph.stretch', shadowDepthMorphStretchWgsl);
   assert.deepEqual([...texts.keys()].sort(), Object.keys(FIXTURE).sort());
@@ -224,7 +229,7 @@ test('module texts: the animated base placement and the ambient cube edit disjoi
       for (const fog of [0, MODULE_FOG]) {
         const features = (f & MODULE_MORPH || s ? f | s | MODULE_EXTENDED : f) | fog;
         const name = forwardModuleName(features);
-        const text = undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(forwardModuleWgsl(features | MODULE_BASE_UV), name), name), name), name);
+        const text = undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(forwardModuleWgsl(features | MODULE_BASE_UV), name), name), name), name), name);
         assert.equal(text.split(replacement).length, 2, name);
         const a = undoAmbient(text.split(replacement).join(anchor), name);
         const b = undoAmbient(text, name).split(replacement).join(anchor);

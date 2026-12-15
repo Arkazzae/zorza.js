@@ -110,6 +110,35 @@ test('fixed joint holds a cantilever under load', () => {
   void weight;
 });
 
+test('a fixed joint holds a thin rod lying along a diagonal, up to length over width 1e4', () => {
+  // A rod's inverse inertia has eigenvalues near (1, e, e) with e = 2·(w/L)²:
+  // positive definite, but from L/w 1200 (along (1, 1, 1)) the determinant test
+  // of 38795c5f called its angular block singular, dropped a real direction and
+  // the rod flew off (anchor gap 1e162 m). The solve before that commit holds it
+  // at 1.4e-5 rad and 4.2e-6 m along (1, 1, 1), 1.0e-5 rad and 3.1e-6 m along (1, 2, 3).
+  for (const dir of [[1, 1, 1], [1, 2, 3]]) {
+    const l = Math.hypot(dir[0], dir[1], dir[2]), n = dir.map(v => v / l);
+    // Shortest rotation from +z (the rod's length) to n.
+    const q = [-n[1], n[0], 0, 1 + n[2]], ql = Math.hypot(...q);
+    for (const aspect of [100, 1200, 1400, 3000, 1e4]) {
+      const w = new World({ enableSleep: false });
+      const post = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [0, 3, 0] });
+      const rod = w.createBody({ shape: S.boxShape(1 / aspect, 1 / aspect, 1), position: [n[0] / 2, 3 + n[1] / 2, n[2] / 2], rotation: q.map(v => v / ql) });
+      const j = w.createJoint({ type: 'fixed', bodyA: post, bodyB: rod, anchor: [0, 3, 0] });
+      const q0 = [0, 0, 0, 1], qq = [0, 0, 0, 1];
+      w.getRotation(rod, q0);
+      let turn = 0, gap = 0;
+      run(w, 240, () => {
+        w.getRotation(rod, qq);
+        turn = Math.max(turn, 2 * Math.acos(Math.min(1, Math.abs(q0[0] * qq[0] + q0[1] * qq[1] + q0[2] * qq[2] + q0[3] * qq[3]))));
+        gap = Math.max(gap, anchorError(w, j));
+      });
+      assert.ok(turn < 1e-4, `along ${dir}, L/w ${aspect}: relative rotation ${turn} rad`);
+      assert.ok(gap < 1e-4, `along ${dir}, L/w ${aspect}: anchor gap ${gap} m`);
+    }
+  }
+});
+
 test('distance joint keeps its length; spring oscillates at its frequency', () => {
   const w = new World({ enableSleep: false });
   const anchor = w.staticBody();
@@ -192,4 +221,47 @@ test('a joint breaks above its force threshold and reports it', () => {
   assert.equal(breaks, 1);
   assert.ok(!w.isJointBroken(j1) && w.isJointBroken(j2));
   assert.ok(pos(w, heavy)[1] < 0.9, 'the heavy box fell');
+});
+
+test('a cone joint corrects an existing swing or twist violation without motion', () => {
+  // A contact can leave the orientation outside a limit with zero relative
+  // velocity. The speculative velocity rows alone cannot undo that error.
+  const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
+  const a = w.staticBody(), b = w.createBody({ shape: S.sphereShape(0.1) });
+  const j = w.createJoint({ type: 'cone', bodyA: a, bodyB: b, anchor: [0, 0, 0], axis: [1, 0, 0],
+    coneAngle: 0.4, twistLower: -0.2, twistUpper: 0.3 });
+  const q = new Float64Array(4), v = new Float64Array(3);
+  const violations = [
+    axisAngle(0, 1, 0, 1.1), [0, 1, 0, 0], axisAngle(1, 0, 0, 1.2), axisAngle(1, 0, 0, -0.9),
+  ];
+  for (const rotation of violations) {
+    w.setTransform(b, [0, 0, 0], rotation);
+    run(w, 60);
+    w.getRotation(b, q);
+    const swing = Math.acos(Math.max(-1, 1 - 2 * (q[1] ** 2 + q[2] ** 2))), twist = w.getJointValue(j);
+    assert.ok(swing <= 0.400001, `swing ${swing}`);
+    assert.ok(twist >= -0.200001 && twist <= 0.300001, `twist ${twist}`);
+    w.getAngularVelocity(b, v);
+    assert.equal(Math.hypot(...v), 0);
+  }
+});
+
+test('cone swing and twist return within limits without pulling a long arm off its pivot', () => {
+  for (const swing of [true, false]) {
+    const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
+    const a = w.staticBody(), b = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: swing ? [1, 0, 0] : [0, 1, 0] });
+    const j = w.createJoint({ type: 'cone', bodyA: a, bodyB: b, anchor: [0, 0, 0], axis: [1, 0, 0],
+      coneAngle: 0.4, twistLower: -0.2, twistUpper: 0.3 });
+    // Rotate around the pivot. Initially only the angular row is violated.
+    const s = Math.sin(1.1), c = Math.cos(1.1);
+    w.setTransform(b, swing ? [c, s, 0] : [0, c, s], swing ? axisAngle(0, 0, 1, 1.1) : axisAngle(1, 0, 0, 1.1));
+    let peak = anchorError(w, j);
+    assert.ok(peak < 1e-12);
+    run(w, 300, () => { peak = Math.max(peak, anchorError(w, j)); });
+    const q = new Float64Array(4);
+    w.getRotation(b, q);
+    const angle = swing ? Math.acos(1 - 2 * (q[1] ** 2 + q[2] ** 2)) : w.getJointValue(j);
+    assert.ok(Math.abs(angle - (swing ? 0.4 : 0.3)) < 1e-6, `final angle ${angle} rad`);
+    assert.ok(peak < 1e-5, `peak gap ${peak} m`);
+  }
 });

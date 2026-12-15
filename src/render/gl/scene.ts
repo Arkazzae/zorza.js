@@ -18,6 +18,7 @@ import type { TextureDecoder } from '../texture-decode.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
+import type { TextureSampledAs } from '../../gpu/texture-levels.ts';
 import {
   createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
@@ -37,7 +38,7 @@ import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '..
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
   FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, sampledFormat, samplerKey, type MaterialHook, type MaterialSet,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -265,7 +266,8 @@ export function makeGlMaterialGroup(
     if (texture === undefined || format === undefined) fail(`material ${m.name}: texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
     const target = descs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
-    if (!target && sampledFormat(format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
+    // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
+    if (!target && ((texture as TextureSampledAs).sampledAs ?? format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
     return texture;
   };
   return {
@@ -428,8 +430,10 @@ async function fillGlScene(
 ): Promise<GlRenderScene> {
   const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
   const gl = host.record.gl;
+  // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
+  const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
   const upload = content.textures.length || content.lightmaps ? await import('./texture-upload.ts') : null;
-  const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder) : { textures: [], formats: [] };
+  const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials-webgpu.ts createMaterialSet).
@@ -548,10 +552,14 @@ async function fillGlScene(
   // Morph targets: the deltas in a table, the blocks in another that grows with them (before the statics spawn, so
   // theirs are written with their weights).
   const morph = morphStorage?.createGlMorph(host, mem, content, arena, dynamic) ?? null;
+  // The statics of a mesh with twins spawn on its stretch rows, stretch-capable, so their axes and mirrors apply. Then
+  // the list is SceneOptions.stretch's again: it alone makes the game's spawns stretch-capable, as on WebGPU (none
+  // with 'static'), and an unlisted mesh's spawns draw on its own rows. The statics keep their rows and ratios.
+  const own = listed.slice();
+  listed.set(twins);
   if (instancedStatics.length > 0) spawnStatics(dynamic, arena, materials, content.statics, instancedStatics);
   if (merged.length > 0) spawnMergedStatics(dynamic, arena, materials, merged, content.meshes.length, placing.plan!.chunkCasts, placing.plan!.chunkVisibility, placing.mergedAt);
-  // Spawned statics retain their per-slot ratios. Future user spawns use ordinary rows, including overrides.
-  if (opts.stretch === 'static') listed.fill(0);
+  listed.set(own);
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).

@@ -7,7 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EngineError } from '../../src/core/assert.ts';
-import { blockBytes, createMemory, mipCount, type BlockFormat, type CompressedLevels } from '../../src/gpu/resources.ts';
+import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
+import { createMemory, mipCount } from '../../src/gpu/resources.ts';
+import type { BlockFormat, CompressedLevels } from '../../src/gpu/texture-levels.ts';
 import type { MipGenerator } from '../../src/gpu/mipmaps.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc, TextureImage, TexturePixels, TextureUsage } from '../../src/scene-contract/content-types.ts';
 import type { ResolvedTexture } from '../../src/render/content-defaults.ts';
@@ -45,6 +47,11 @@ test('source kinds: pixels in memory, ImageData, canvases, bitmaps and bytes', (
   assert.equal(textureSourceKind(desc('baseColor', { width: 4, height: 4, getContext: () => null })), 'canvas');
   assert.equal(textureSourceKind(desc('baseColor', { width: 4, height: 4, close() {} })), 'bitmap');
   assert.equal(textureSourceKind({ name: 'png', usage: 'baseColor', colorSpace: 'srgb', bytes: new Uint8Array([1]), mime: 'image/png' }), 'bytes');
+});
+
+test('a compressed source without a list of levels is refused before a block upload', () => {
+  const malformed = { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4 } as CompressedLevels;
+  throwsNaming(() => textureSourceKind(compressed('baseColor', malformed)), 'c.baseColor', /compressed must be/);
 });
 
 test('pixels are checked at load, and every failure names the texture', () => {
@@ -175,7 +182,7 @@ test('pixels upload byte for byte in the format of their usage, with the mip cha
 
 /** Block-compressed levels of `format`, `width` × `height`, `count` levels, each byte its level's number. */
 function blocks(format: BlockFormat, width: number, height: number, count = mipCount(width, height)): CompressedLevels {
-  const levels = Array.from({ length: count }, (_, i) => new Uint8Array(blockBytes(Math.max(1, width >> i), Math.max(1, height >> i))).fill(i + 1));
+  const levels = Array.from({ length: count }, (_, i) => new Uint8Array(blockLevelBytes(format, Math.max(1, width >> i), Math.max(1, height >> i))).fill(i + 1));
   return { format, width, height, levels };
 }
 
@@ -210,8 +217,8 @@ test('compressed textures fail at load, naming the texture: a format the usage c
     assert.equal(rec.textures.length, 0, 'nothing created');
   };
   const bc = ['texture-compression-bc'];
-  await fails(bc, compressed('normal', blocks('bc7-rgba-unorm', 8, 8)), /normal \(linear\) needs bc5-rg-unorm blocks, got bc7-rgba-unorm/);
-  await fails(bc, compressed('baseColor', blocks('bc7-rgba-unorm', 8, 8)), /baseColor \(srgb\) needs bc7-rgba-unorm-srgb blocks/);
+  await fails(bc, compressed('normal', blocks('bc7-rgba-unorm', 8, 8)), /normal \(linear\) needs bc5-rg-unorm, astc-<W>x<H>-unorm or eac-rg11unorm blocks, got bc7-rgba-unorm$/);
+  await fails(bc, compressed('baseColor', blocks('bc7-rgba-unorm', 8, 8)), /baseColor \(srgb\) needs bc7-rgba-unorm-srgb, astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb blocks, got bc7-rgba-unorm$/);
   await fails([], compressed('baseColor', blocks('bc7-rgba-unorm-srgb', 8, 8)), /needs texture-compression-bc, which this device does not offer/);
   const short = blocks('bc7-rgba-unorm-srgb', 8, 8);
   await fails(bc, compressed('baseColor', { ...short, levels: [short.levels[0].subarray(1)] }), /level 0/);

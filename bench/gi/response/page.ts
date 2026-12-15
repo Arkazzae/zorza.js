@@ -2,7 +2,7 @@
 // The emitter, baffles and moving partition are in the transport proxy. The camera only sees the white wall.
 import { createEngine, type HookDesc, type Scene, type SceneContent } from '../../../src/index.ts';
 import { box, buildMesh } from '../../../src/asset/geometry.ts';
-import { createDiffuseGi, type DiffuseGiGrid } from '../../../src/gi/index.ts';
+import { createDiffuseGi, createDynamicDiffuseGi, type DiffuseGiGrid } from '../../../src/gi/index.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { bakeGrid, readBake, sourceFingerprint } from '../bake.ts';
 import { roomSource } from '../room-source.ts';
@@ -131,7 +131,7 @@ async function main() {
     while (producer.pendingProbes > 0) {
       const solve = performance.now(), step = producer.update(budget), solved = performance.now();
       live.updateIrradianceGrid({ firstProbe: step.start, probeCount: step.count,
-        irradiance: producer.grid.irradiance, visibility: producer.grid.visibility });
+        irradiance: producer.grid.irradiance, visibility: producer.grid.visibility, offsets: producer.grid.offsets });
       const submitted = performance.now(), rgb = await draw(live);
       steps.push({ ...step, solveMs: solved - solve, submitMs: submitted - solved, renderCpuMs: engine.stats.cpuMs.total, rgb });
     }
@@ -141,7 +141,8 @@ async function main() {
     const changed = steps.findIndex(step => !close(step.rgb, previous)) + 1;
     const fresh = createDiffuseGi(roomSource(state, rays)).bake();
     check('scheduled solution agrees with a fresh bake: ' + state.name,
-      producer.grid.irradiance.every((v, k) => v === fresh.irradiance[k]) && producer.grid.visibility.every((v, k) => v === fresh.visibility[k]),
+      producer.grid.irradiance.every((v, k) => v === fresh.irradiance[k]) && producer.grid.visibility.every((v, k) => v === fresh.visibility[k])
+      && producer.grid.offsets!.every((v, k) => v === fresh.offsets![k]),
       { count: steps.length, bytes: caps.uploadBytes - before });
     outcomes.push({ state: state.name, rgb, expected, staticRms: rms(staticRgb, expected), atlasRms: rms(atlasRgb, expected),
       scheduledRms: rms(rgb, expected), firstResponse: changed, settled, wallMs, uploaded: caps.uploadBytes - before, steps });
@@ -153,6 +154,55 @@ async function main() {
     { visible, closed, sealed, staleRed: staticRgb[3], atlasRed: atlasRgb[3] });
   check('each change refreshed one complete field within budget', work.every(s => s.count <= budget)
     && caps.uploadBytes - initialBytes === (states.length - 1) * caps.probes * 128, { bytes: caps.uploadBytes - initialBytes });
+  // Reuse the restored receiver and replay all transitions with invalid irradiance suppressed.
+  const scheduled = { createAndBakeMs: ready - start, ...caps };
+  const dynamic = createDynamicDiffuseGi({ ...source, stale: 'dark' });
+  dynamic.bake();
+  const upload = { firstProbe: 0, probeCount: 0, irradiance: dynamic.grid.irradiance, visibility: dynamic.grid.visibility,
+    offsets: dynamic.grid.offsets };
+  function apply(limit: number) {
+    const step = dynamic.update(limit);
+    for (let r = 0; r < step.rangeCount; r++) {
+      upload.firstProbe = step.starts[r];
+      upload.probeCount = step.counts[r];
+      live.updateIrradianceGrid(upload);
+    }
+    return step;
+  }
+  const spatial = [];
+  for (let i = 1; i < states.length; i++) {
+    const state = states[i], before = caps.uploadBytes;
+    dynamic.setLight(0, { kind: 'point', ...state.light });
+    dynamic.setMeshTransform(5, state.partitionPosition);
+    dynamic.setMeshTransform(6, state.shutterPosition);
+    const pending = dynamic.pendingProbes;
+    const suppressed = apply(0).changed;
+    const interim = await draw(live);
+    let solves = 0, queries = 0, frames = 0, cpuMs = 0;
+    let rgb = interim;
+    while (dynamic.pendingProbes) {
+      const t0 = performance.now(), step = apply(budget);
+      cpuMs += performance.now() - t0;
+      solves += step.count;
+      queries += step.rays;
+      frames++;
+      rgb = await draw(live);
+    }
+    const uploaded = caps.uploadBytes - before;
+    const fresh = createDiffuseGi(roomSource(state, rays)).bake();
+    check('spatial update matches a full recomputation of ' + state.name,
+      close(rgb, outcomes[i].rgb) && solves === pending && suppressed === pending && frames === Math.ceil(pending / budget)
+      && uploaded === (solves + suppressed) * 128
+      && dynamic.grid.irradiance.every((v, k) => v === fresh.irradiance[k])
+      && dynamic.grid.visibility.every((v, k) => v === fresh.visibility[k])
+      && dynamic.grid.offsets!.every((v, k) => v === fresh.offsets![k]), { pending, solves, uploaded, frames });
+    spatial.push({ state: state.name, pending, interim, rgb, solves, queries, frames, cpuMs, uploaded });
+  }
+  // Closing the shutter once left valid only the probes sealed inside the partition. The producer now moves those out
+  // of it, so they see the room and the shutter re-queues them too: every probe is pending, as with the partition.
+  check('zero-budget invalidation blocks stale red bounce before the next solve',
+    spatial[0].interim[3] <= 3 && Math.max(...spatial[1].interim) <= 3,
+    { throughPartition: spatial[0].interim[3], throughShutter: Math.max(...spatial[1].interim), pending: spatial[1].pending });
   check('no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { gpuErrors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });
   harness.stats.backend = engine.backend;
@@ -160,7 +210,7 @@ async function main() {
     rays, budget, fingerprint, initialBakeMs: baked - started, outcomes,
     static: { fileBytes: bytes.length, readMs: decoded - decode, rgb: staticRgb, ...staticCaps },
     atlas: { encodeMs: packed - pack, rgb: atlasRgb, clipped: tile.clipped, residentBytes: tile.bytes, uploadBytes: tile.bytes },
-    scheduled: { createAndBakeMs: ready - start, ...caps },
+    scheduled, spatial,
   };
   harness.stats.checks = checks;
   finishChecks();

@@ -1,24 +1,25 @@
 {
   "vite": "8.4.0",
   "rolldown": "1.3.4",
+  "brotli": "chunk hashes zeroed",
   "starts": {
     "webgpu": {
-      "minified": 367076,
-      "brotli": 114960
+      "minified": 364896,
+      "brotli": 113351
     },
     "webgl2": {
-      "minified": 233163,
-      "brotli": 78031
+      "minified": 229557,
+      "brotli": 76436
     }
   },
   "starts2d": {
     "webgpu": {
-      "minified": 54869,
-      "brotli": 19963
+      "minified": 53322,
+      "brotli": 19827
     },
     "webgl2": {
-      "minified": 49299,
-      "brotli": 17645
+      "minified": 47875,
+      "brotli": 17562
     }
   }
 }

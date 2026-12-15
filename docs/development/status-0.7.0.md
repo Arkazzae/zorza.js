@@ -206,7 +206,7 @@ These fixes change public API, output or error codes since `30991bf7`. [Error ta
 
 - **Diffuse GI** has a public `zorzajs/gi` entry outside the 13 milestones. The release plan classifies it as experimental in 0.7.0 (`2f951959`).
 - **Volumes** and their four extensions stay in the package with the label “not qualified in 0.7.0” (`82c1d273`). The separate diagnostic suite measures the base rows once for the record. The current media only emit light, so changing sun transmittance cannot speed up those scenes. Potential savings come from the depth-aware upsample (about 0.7 ms), fixed march cost (about 0.6 ms) and readable depth store (about 0.2 ms). [Skipping empty space](../../bench/results/070-m11-brick-skip/README.md) slowed this cloud down.
-- **Design-only deliverables:** [Prism](plan-0.7.0-cluster-lod.md), [volumetric simulation](plan-0.7.0-fluids.md) and [geospatial scenes](plan-0.7.0-geospatial.md). Tracks G and P have not started.
+- **Design-only deliverables:** [cluster LOD](plan-0.7.0-cluster-lod.md), [volumetric simulation](plan-0.7.0-fluids.md) and [geospatial scenes](plan-0.7.0-geospatial.md). Tracks G and P have not started.
 - **Not in the 0.7.0 plan:** several items deferred from 0.6.0. They are shadow-side culling for single-sided materials, trimming the instance fetch, the direct-to-canvas regression on Apple, and the character controller skipping mesh colliders.
 
 ## Housekeeping after the release

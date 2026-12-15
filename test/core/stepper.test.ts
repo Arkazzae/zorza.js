@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { Stepper } from '../../src/core/index.ts';
 import { runStepperTraces, stepSeconds } from '../support/stepper-traces.ts';
+import { runProbe } from '../support/probe-process.ts';
 
 test('fixed-rate traces and a physics2d replay pass in Node', () => {
   runStepperTraces();
@@ -90,12 +90,11 @@ test('a step observes the fraction of unconsumed time, even if it throws', () =>
   assert.equal(failing.fraction, 0.25);
 });
 
-test('stepper frame loops allocate no sampled bytes even with reduced V8 inlining', () => {
+test('stepper frame loops allocate no sampled bytes even with reduced V8 inlining', async () => {
   const script = fileURLToPath(new URL('./stepper-alloc-probe.ts', import.meta.url));
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
   for (const extra of [[], ['--max-inlined-bytecode-size=100'], ['--max-inlined-bytecode-size-cumulative=0']]) {
-    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 60_000 });
-    assert.ifError(run.error);
+    const run = await runProbe([...flags, ...extra, script]);
     assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'stepper allocation probe failed'}`);
   }
 });

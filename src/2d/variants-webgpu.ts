@@ -16,8 +16,9 @@ import { SHAPE_WGSL } from './shape-webgpu-shaders.ts';
 import { SHAPE_BYTES } from './shapes.ts';
 import { spriteHookArguments, type SpriteHookDef2D, type SpriteHookRecord } from './sprite-hook-record.ts';
 import type { SceneStyles2D } from './renderer.ts';
-import type { DrawScene } from './scene.ts';
+import { QUAD_BYTES, type DrawScene } from './scene.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
+import type { GpuFeatures2D } from './features-webgpu.ts';
 
 interface QuadKind2D {
   readonly key: string;
@@ -36,7 +37,7 @@ function blend2D(mode: number): GPUBlendState {
 }
 
 type MapSample2D = 'float' | 'uint';
-type PipelinePair = { canvas: GPURenderPipeline; target: GPURenderPipeline | null; bloom: GPURenderPipeline | null };
+type PipelinePair = import('./features-webgpu.ts').PipelinePair2D;
 
 /** A colour map's read: the palette lookup of the data texel under the item. */
 function mapRead(integer: boolean): QuadRead2D {
@@ -176,6 +177,45 @@ export async function createGpuVariants2D(base: GpuBase2D) {
     return { values, camera, group, pipelines, make };
   }
 
+  // A scene's features (scene-features.ts) load with the first scene that declares one.
+  let features: GpuFeatures2D | undefined, loadingFeatures: Promise<GpuFeatures2D> | undefined;
+  function loadFeatures(): Promise<GpuFeatures2D> {
+    if (!loadingFeatures) {
+      loadingFeatures = import('./features-webgpu.ts').then(module => {
+        if (mem.released) throw base.destroyed();
+        if (gpu.lost) throw base.lost();
+        return features = module.createGpuFeatures2D({ base, compile, blend: blend2D, emissionBuffer });
+      });
+      loadingFeatures.catch(() => { loadingFeatures = undefined; });
+    }
+    return loadingFeatures;
+  }
+
+  function prepareStyles(styles: SceneStyles2D): Promise<void> | null {
+    const { blends, emission, shapeBlends, maps } = styles;
+    if (styles.features && !features) return loadFeatures().then(() => prepareStyles(styles) ?? undefined);
+    const waits: Promise<void>[] = [];
+    beginLoad(cache);
+    try {
+      compileQuads(blends, emission, 'plain', waits);
+      if (maps & MAP_FLOAT) compileQuads(blends, emission, 'float', waits);
+      if (maps & MAP_UINT) compileQuads(blends, emission, 'uint', waits);
+      if (hooks && hookDefs) for (const definition of hookDefs.values()) compileHook(definition, blends, emission, waits);
+      if (shapeBlends) {
+        const state = shape ??= setupShapes();
+        for (let mode = 0; mode < 3; mode++) {
+          if ((shapeBlends & (1 << mode)) !== 0 && !state.pipelines[mode]) {
+            compile(`shape ${mode}`, output => state.make(output, mode), pair => { state.pipelines[mode] = pair; }, waits);
+          }
+        }
+      }
+      if (styles.features) features!.prepare(blends, emission, waits);
+    } finally {
+      endLoad(cache);
+    }
+    return waits.length ? Promise.all([...waits, shaderChecks(cache)]).then(() => undefined) : null;
+  }
+
   // The stock quads' twins for targets and bloom, and each hook's stock variant. An engine that declares none of
   // them compiles nothing more than 0.6.0 did.
   if ((targets && format !== rgba) || bloom || hookDefs?.size) {
@@ -199,38 +239,22 @@ export async function createGpuVariants2D(base: GpuBase2D) {
     prepareSpriteHook(scope: GpuBase2D['mem'], hook: SpriteHookRecord<GpuTextureRecord>): void { hooks!.prepare(scope, hook); },
     writeSpriteHook(hook: SpriteHookRecord<GpuTextureRecord>): void { hooks!.write(hook); },
     releaseSpriteHook(scope: GpuBase2D['mem'], hook: SpriteHookRecord<GpuTextureRecord>): void { hooks!.release(scope, hook); },
-    prepareStyles({ blends, emission, shapeBlends, maps }: SceneStyles2D): Promise<void> | null {
-      const waits: Promise<void>[] = [];
-      beginLoad(cache);
-      try {
-        compileQuads(blends, emission, 'plain', waits);
-        if (maps & MAP_FLOAT) compileQuads(blends, emission, 'float', waits);
-        if (maps & MAP_UINT) compileQuads(blends, emission, 'uint', waits);
-        if (hooks && hookDefs) for (const definition of hookDefs.values()) compileHook(definition, blends, emission, waits);
-        if (shapeBlends) {
-          const state = shape ??= setupShapes();
-          for (let mode = 0; mode < 3; mode++) {
-            if ((shapeBlends & (1 << mode)) !== 0 && !state.pipelines[mode]) {
-              compile(`shape ${mode}`, output => state.make(output, mode), pair => { state.pipelines[mode] = pair; }, waits);
-            }
-          }
-        }
-      } finally {
-        endLoad(cache);
-      }
-      return waits.length ? Promise.all([...waits, shaderChecks(cache)]).then(() => undefined) : null;
-    },
+    prepareStyles,
     draw(
       scene: DrawScene<GpuTextureRecord, GPUBuffer>, projection: Float32Array, upload: number, frameNumber: number,
       target?: GpuTextureRecord, pixelWorld = 1,
     ): number {
       queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
-      if (upload > 0) queue.writeBuffer(scene.buffer, 0, scene.upload.buffer, 0, upload);
+      if (upload > 0) {
+        const start = scene.firstUpload * QUAD_BYTES;
+        queue.writeBuffer(scene.buffer, start, scene.upload.buffer, start, upload);
+      }
       let extraUpload = 0;
-      const shapes = scene.shapeStream;
+      const shapes = scene.shapeStream, batching = scene.features;
+      if (batching && upload > 0) extraUpload += features!.upload(scene);
       if (scene.uploadEmission && upload > 0) {
-        const emissiveBytes = scene.visible * 4;
-        queue.writeBuffer(scene.emissionBuffer!, 0, scene.uploadEmission.buffer, 0, emissiveBytes);
+        const start = scene.firstUpload * 4, emissiveBytes = scene.uploadCount * 4;
+        queue.writeBuffer(scene.emissionBuffer!, start, scene.uploadEmission.buffer, start, emissiveBytes);
         extraUpload += emissiveBytes;
       }
       if (shapes) {
@@ -255,7 +279,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       if (timing) passDesc.timestampWrites = target ? undefined : glowFrame ? beginBloomTiming : timing;
       const pass = encoder.beginRenderPass(passDesc);
       const base = glowFrame ? basePipelines.bloom! : target ? basePipelines.target! : basePipelines.canvas;
-      if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchEffect) {
+      if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchEffect && !batching) {
         pass.setPipeline(base);
         pass.setBindGroup(0, frameGroup);
         pass.setVertexBuffer(0, scene.buffer);
@@ -285,7 +309,9 @@ export async function createGpuVariants2D(base: GpuBase2D) {
             const mode = scene.batchBlend?.[i] ?? 0;
             const texture = scene.batchTexture[i]!, effect = scene.batchEffect?.[i];
             const index = mode + (emissive ? 3 : 0);
-            const pair = effect?.kind === 'hook' ? hookStyles.get(effect.definition)![index]
+            // A batch that binds several textures reads them by slot; one of a single texture draws as in a stock scene.
+            const several = batching !== null && batching.slotCounts[i] > 1;
+            const pair = several ? features!.batched[index] : effect?.kind === 'hook' ? hookStyles.get(effect.definition)![index]
               : effect?.kind === 'map' ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles[index];
             const chosen = pair ? (glowFrame ? pair.bloom! : target ? pair.target! : pair.canvas) : base;
             if (current !== chosen) {
@@ -293,11 +319,12 @@ export async function createGpuVariants2D(base: GpuBase2D) {
               pass.setBindGroup(0, frameGroup);
               pass.setVertexBuffer(0, scene.buffer);
               if (emissive) pass.setVertexBuffer(1, emissive);
+              if (several) pass.setVertexBuffer(emissive ? 2 : 1, batching.itemBuffer);
               current = chosen;
             }
             const start = scene.batchStart[i];
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-            pass.setBindGroup(1, effect?.kind === 'hook' ? hooks!.group(effect)
+            pass.setBindGroup(1, several ? features!.group(scene, i) : effect?.kind === 'hook' ? hooks!.group(effect)
               : effect?.kind === 'map' ? colorMaps.group(effect) : texture.group!);
             pass.draw(6, end - start, 0, start);
           }

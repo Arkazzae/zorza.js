@@ -18,9 +18,12 @@ ${TAA_PARAMS.wgsl}
 @group(0) @binding(3) var velocityTex: texture_2d<f32>;
 @group(0) @binding(4) var historyTex: texture_2d<f32>;
 @group(0) @binding(5) var linearSampler: sampler;
+@group(0) @binding(6) var previousDepth: texture_depth_2d;
 
 const GAMMA: f32 = ${float(TAA_GAMMA)};
 const INVALID: f32 = ${float(TAA_INVALID_VELOCITY)};
+// The scene colour format's rounding of blue, per unit of luma (taa-math.ts TAA_RG11B10_CHROMA for rg11b10ufloat, else 0).
+override CHROMA: f32 = 0.0;
 
 fn toYCoCg(c: vec3f) -> vec3f {
   return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
@@ -36,19 +39,63 @@ fn luma(c: vec3f) -> f32 {
 
 @fragment
 fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
-  let p = vec2i(v.position.xy);
-  let hi = vec2i(taa.rect.xy) - 1;
-  let c = textureLoad(currentTex, p, 0);
+  // A low-resolution raster is jittered in source pixels. Gather at the output pixel's
+  // projected centre, clamping the footprint to the active raster, including odd widths.
+  let view = taa.source.x > 0.0;
+  let size = select(taa.rect.xy, taa.source.xy, view);
+  let scale = size / taa.rect.xy;
+  let pos = v.position.xy * scale + taa.source.zw;
+  let hi = vec2i(size) - 1;
+  let p = clamp(vec2i(pos), vec2i(0), hi);
+  var c = textureLoad(currentTex, p, 0);
+  if (any(size != taa.rect.xy)) {
+    // A view below full scale: Catmull-Rom at the projected centre, in nine bilinear taps (the two inner texels of each
+    // axis share one tap at w2 / (w1 + w2), as their weights have one sign), each tap held to the raster's texel centres
+    // (clamp to edge). Its negative lobes would ring around a highlight and take scene-linear colour below zero, so the
+    // result keeps to the range of the four texels around the point.
+    let a = vec2i(floor(pos - 0.5));
+    let b = clamp(a + 1, vec2i(0), hi);
+    let l = clamp(a, vec2i(0), hi);
+    let f = fract(pos - 0.5);
+    let q0 = textureLoad(currentTex, l, 0);
+    let q1 = textureLoad(currentTex, vec2i(b.x, l.y), 0);
+    let q2 = textureLoad(currentTex, vec2i(l.x, b.y), 0);
+    let q3 = textureLoad(currentTex, b, 0);
+    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    let w3 = f * f * (-0.5 + 0.5 * f);
+    let w12 = w1 + w2;
+    let ta = vec2f(a) + 0.5;
+    let edge = size - 0.5;
+    let inv = 1.0 / vec2f(textureDimensions(currentTex));
+    let tx = vec3f(clamp(ta.x - 1.0, 0.5, edge.x), clamp(ta.x + w2.x / w12.x, 0.5, edge.x), clamp(ta.x + 2.0, 0.5, edge.x)) * inv.x;
+    let ty = vec3f(clamp(ta.y - 1.0, 0.5, edge.y), clamp(ta.y + w2.y / w12.y, 0.5, edge.y), clamp(ta.y + 2.0, 0.5, edge.y)) * inv.y;
+    let wx = vec3f(w0.x, w12.x, w3.x);
+    let wy = vec3f(w0.y, w12.y, w3.y);
+    var cr = vec4f(0.0);
+    for (var j = 0; j < 3; j++) {
+      for (var i = 0; i < 3; i++) {
+        cr += textureSampleLevel(currentTex, linearSampler, vec2f(tx[i], ty[j]), 0.0) * (wx[i] * wy[j]);
+      }
+    }
+    c = clamp(cr, min(min(q0, q1), min(q2, q3)), max(max(q0, q1), max(q2, q3)));
+  }
   if (taa.prev.w > 0.5) {
     return c;
   }
-  // 1–2: neighbourhood moments in YCoCg, alpha range, the nearest neighbour's velocity (reverse-Z: largest depth).
+  // 1–2: neighbourhood moments in YCoCg, alpha range, the nearest neighbour's velocity (reverse-Z: largest depth), and
+  // the depths of the centre and its four neighbours (a view's depth test).
   var m1 = vec3f(0.0);
   var m2 = vec3f(0.0);
   var amin = 3.0e38;
   var amax = -3.0e38;
   var nearest = -1.0;
+  var farthest = 1.0;
   var vel = vec2f(0.0);
+  var dc = 0.0;
+  var dx0 = vec2f(0.0);
+  var dy0 = vec2f(0.0);
   for (var dy = -1; dy <= 1; dy++) {
     for (var dx = -1; dx <= 1; dx++) {
       let q = clamp(p + vec2i(dx, dy), vec2i(0), hi);
@@ -59,12 +106,19 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
       amin = min(amin, s.a);
       amax = max(amax, s.a);
       let d = textureLoad(depthTex, q, 0);
+      farthest = min(farthest, d);
+      if (dy == 0) {
+        if (dx == 0) { dc = d; } else if (dx < 0) { dx0.x = d; } else { dx0.y = d; }
+      } else if (dx == 0) {
+        if (dy < 0) { dy0.x = d; } else { dy0.y = d; }
+      }
       if (d > nearest) {
         nearest = d;
         vel = textureLoad(velocityTex, q, 0).xy;
       }
     }
   }
+  vel /= scale; // History and background reprojection use output pixels.
   if (nearest <= 0.0) {
     // Background: the point at infinity this pixel shows, through the camera's own motion.
     let ndc = vec2f(v.position.x / taa.rect.x * 2.0 - 1.0, 1.0 - v.position.y / taa.rect.y * 2.0);
@@ -81,16 +135,39 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   if (vel.x >= INVALID || prev.x < 0.0 || prev.y < 0.0 || prev.x > taa.prev.x || prev.y > taa.prev.y) {
     return c;
   }
+  var alpha = taa.prev.z;
+  if (view) {
+    // Reproject centre depth through the previous lens. XY motion includes movers.
+    // Reject mismatched surfaces, and trust thin silhouettes less at depth discontinuities.
+    let ndc = v.position.xy / taa.rect.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
+    let clip = taa.reproject * vec4f(ndc, dc, 1.0);
+    let old = textureLoad(previousDepth, clamp(vec2i(prev * scale), vec2i(0), hi), 0);
+    // Last frame sampled the surface under another jitter, up to a raster pixel away on each axis, so its depth may
+    // differ by the surface's own step to a neighbour on each axis: the smaller step where depth runs through the
+    // centre (a slope), none at a ridge or a silhouette, whose far side is another surface.
+    let sx = dx0 - dc;
+    let sy = dy0 - dc;
+    let slope = select(0.0, min(abs(sx.x), abs(sx.y)), sx.x * sx.y < 0.0) + select(0.0, min(abs(sy.x), abs(sy.y)), sy.x * sy.y < 0.0);
+    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) { return c; }
+    // The neighbourhood's depth range beyond what that slope spans across it.
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); }
+  }
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
   let h = textureSampleLevel(historyTex, linearSampler, clamp(prev / taa.rect.zw, lo, uvHi), 0.0);
-  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it (taa-math.ts step 4).
+  // 4: clip toward the pixel's own colour, into mean ± GAMMA · deviation widened to hold it, after taking back what the
+  // scene colour format's rounding of blue can explain of the history's chroma past the box (taa-math.ts step 4).
   let mean = m1 / 9.0;
   let dev = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let cy = toYCoCg(c.rgb);
-  let boxLo = min(mean - GAMMA * dev, cy) - 1.0e-6;
-  let boxHi = max(mean + GAMMA * dev, cy) + 1.0e-6;
-  let hy = toYCoCg(h.rgb);
+  let rangeLo = min(mean - GAMMA * dev, cy);
+  let rangeHi = max(mean + GAMMA * dev, cy);
+  let boxLo = rangeLo - 1.0e-6;
+  let boxHi = rangeHi + 1.0e-6;
+  var hy = toYCoCg(h.rgb);
+  let past = hy.yz - clamp(hy.yz, rangeLo.yz, rangeHi.yz);
+  let spare = CHROMA * max(hy.x, 0.0);
+  hy = vec3f(hy.x, hy.yz - clamp(dot(past, vec2f(0.8, 0.4)), -spare, spare) * vec2f(1.0, 0.5));
   let d = hy - cy;
   var t = 1.0;
   for (var k = 0; k < 3; k++) {
@@ -103,7 +180,6 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
   let hc = fromYCoCg(cy + d * t);
   let ha = clamp(h.a, amin, amax);
   // 5: blend, each side weighted by 1 / (1 + luma).
-  let alpha = taa.prev.z;
   let wc = alpha / (1.0 + luma(c.rgb));
   let wh = (1.0 - alpha) / (1.0 + luma(hc));
   return vec4f(c.rgb * wc + hc * wh, c.a * wc + ha * wh) / (wc + wh);

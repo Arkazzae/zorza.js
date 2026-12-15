@@ -178,8 +178,19 @@ function withVertexHook(
   return v;
 }
 
+/** hooks.ts CAMERA_AXES: the camera's right and up axes, the first two rows of the frame's view matrix. */
+const CAMERA_AXES = 'vec3(frame.view[0][0], frame.view[1][0], frame.view[2][0]), vec3(frame.view[0][1], frame.view[1][1], frame.view[2][1])';
+
 /** A forward program's vertex and fragment texts with the hook composed in (forward.glsl.ts's, without it). */
 export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef): { vertex: string; fragment: string } {
+  // hooks.ts hookForwardWgsl: the base colour of a view target sampled where the unjittered frame would. The jitter's y
+  // points down the raster and window y up, so it goes against dFdy.
+  if (def.unjitter === true) {
+    return {
+      vertex, fragment: editText(fragment, [['  baseTex = texture(baseColorTex, uv);\n',
+        '  baseTex = texture(baseColorTex, uv + dFdx(uv) * frame.jitter.x - dFdy(uv) * frame.jitter.y);\n', 1]], 'hooks: the unjittered base colour'),
+    };
+  }
   const problem = glHookProblem(def);
   if (problem !== null) fail(`hook '${def.name}' has ${problem}, which the WebGL 2 renderer does not draw yet`);
   let v = vertex;
@@ -211,7 +222,7 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   });
   // What a surface or light hook sees of the fragment's surface s0 (hooks.ts hookText's surfaceIn).
   const inputs = `v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''}`;
-  const frame = def.surfaceFrame ? ', frame.camera.xyz, viewDirection(v_world), s0.ng, hookTangent(s0.ng)' : '';
+  const frame = def.surfaceFrame ? `, frame.camera.xyz, viewDirection(v_world), s0.ng, hookTangent(s0.ng), ${CAMERA_AXES}` : '';
   const frameGlue = !def.surfaceFrame ? '' : `
 vec4 hookTangent(vec3 ng) {
   vec3 t = v_tangent.xyz - ng * dot(v_tangent.xyz, ng);
@@ -222,7 +233,7 @@ vec4 hookTangent(vec3 ng) {
   const uvGlue = !def.adjustUv ? '' : `
 vec2 hookUv() {
   vec3 ng = normalize(v_normal) * (gl_FrontFacing ? 1.0 : -1.0);
-  return ${hook.name('adjustUv')}(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(v_world), ng, hookTangent(ng)));
+  return ${hook.name('adjustUv')}(UvHookIn(${inputs}, frame.camera.xyz, viewDirection(v_world), ng, hookTangent(ng), ${CAMERA_AXES}));
 }
 `;
   const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${inputs}${frame})`;

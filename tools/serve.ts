@@ -113,20 +113,23 @@ const plainMediaType = (path: string): string => PLAIN_TYPES[extension(path)] ??
 
 type Range = { whole: true } | { unsatisfiable: true } | { first: number; last: number };
 
-// One range only; a list of ranges gets the whole body. The header is `unit = first - last` with
+// One range only; a list of ranges gets the whole body. The header is `bytes = first - last` with
 // optional spaces around each part, split by hand: one pattern for all of it
-// (^\s*[A-Za-z]+\s*=\s*(\d*)\s*-\s*(\d*)\s*$) backtracks for time quadratic in the header's
+// (^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$) backtracks for time quadratic in the header's
 // length, because a run of spaces can belong to the \s* on either side of an empty \d*.
+// RFC 9110 §14.2 lets a server ignore a header it cannot use, so any other unit, and a range
+// whose last position comes before its first (invalid by §14.1.1), also get the whole body.
 export function rangeFor(header: string | undefined, length: number): Range {
   if (length === 0 || header === undefined || header.includes(',')) return { whole: true };
   const eq = header.indexOf('=');
   const dash = eq < 0 ? -1 : header.indexOf('-', eq + 1);
   if (dash < 0) return { whole: true };
   const unit = header.slice(0, eq).trim(), first = header.slice(eq + 1, dash).trim(), last = header.slice(dash + 1).trim();
-  if (!/^[A-Za-z]+$/.test(unit) || !/^[0-9]*$/.test(first) || !/^[0-9]*$/.test(last)) return { whole: true };
+  if (unit.toLowerCase() !== 'bytes' || !/^[0-9]*$/.test(first) || !/^[0-9]*$/.test(last)) return { whole: true };
   if (!first && !last) return { unsatisfiable: true };
   const from = first ? Number(first) : null;
   const to = last ? Number(last) : null;
+  if (from !== null && to !== null && to < from) return { whole: true };
   if (from !== null) return from < length ? { first: from, last: to === null ? length - 1 : Math.min(to, length - 1) } : { unsatisfiable: true };
   return to !== null && to > 0 ? { first: Math.max(0, length - to), last: length - 1 } : { unsatisfiable: true };
 }
@@ -237,12 +240,13 @@ export async function startServer(options: ServeOptions): Promise<ServeHandle> {
       JSON.stringify({ status, title: titles[status] ?? 'Error', ...(detail ? { detail } : {}) }), head);
   }
 
-  // A served file: ranges for media types only, or for every file when allRanges.
+  // A served file: ranges for media types only, or for every file when allRanges. Only a GET
+  // reads Range (RFC 9110 §14.2), so a HEAD gets the whole file's headers.
   function asset(req: IncomingMessage, res: ServerResponse, headers: Record<string, string | string[]>, type: string, bytes: Buffer): Sent {
     const head = req.method === 'HEAD';
     const media = allRanges || type.startsWith('audio/') || type.startsWith('video/');
     const rangeHeader = req.headers.range;
-    const range: Range = media && req.headers['if-range'] === undefined ? rangeFor(rangeHeader, bytes.length) : { whole: true };
+    const range: Range = media && req.method === 'GET' && req.headers['if-range'] === undefined ? rangeFor(rangeHeader, bytes.length) : { whole: true };
     let status = 200;
     let body = bytes;
     if ('unsatisfiable' in range) {

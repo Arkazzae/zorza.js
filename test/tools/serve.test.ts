@@ -17,7 +17,9 @@ test('rangeFor reads one byte range', () => {
 
 test('rangeFor answers the whole body when there is no single well-formed range', () => {
   for (const header of [undefined, '', 'bytes', 'bytes=', 'bytes=5', 'bytes=0-1,5-6', '=0-5', 'by tes=0-5', 'by-tes=0-5', 'bytes2=0-5',
-    'bytes==0-5', 'bytes=1 2-5', 'bytes=0-5-6', 'bytes=a-5', 'bytes=0-b', 'bytes=0x10-20', 'bytes=1.5-2', 'bytes=+1-2', 'bytes=0–5']) {
+    'bytes==0-5', 'bytes=1 2-5', 'bytes=0-5-6', 'bytes=a-5', 'bytes=0-b', 'bytes=0x10-20', 'bytes=1.5-2', 'bytes=+1-2', 'bytes=0–5',
+    // A unit other than bytes must be ignored (RFC 9110 §14.2), and a last position before the first is invalid (§14.1.1).
+    'ziemniaki=0-10', 'items=0-5', 'none=0-5', 'bytesx=0-5', 'bytes=500-100', 'bytes=1-0', 'bytes=2000-1000']) {
     assert.deepEqual(rangeFor(header, 1000), WHOLE, String(header));
   }
   assert.deepEqual(rangeFor('bytes=0-99', 0), WHOLE);
@@ -54,6 +56,49 @@ test('rangeFor takes time linear in the header', () => {
   assert.deepEqual(rangeFor(shapes[0](1000), 1000), WHOLE);
   assert.deepEqual(rangeFor(shapes[1](1000), 1000), WHOLE);
   assert.deepEqual(rangeFor(shapes[2](1000), 1000), { first: 1, last: 999 });
+});
+
+test('the server answers the whole file for a range it must ignore', async () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  // Plain mode serves ranges for every file, so package.json stands in for a media file.
+  const server = await startServer({ root, mode: 'plain', port: 0 });
+  try {
+    const whole = await (await fetch(server.pageUrl('package.json'))).arrayBuffer();
+    assert.ok(whole.byteLength > 100);
+    const part = await fetch(server.pageUrl('package.json'), { headers: { Range: 'bytes=10-19' } });
+    assert.equal(part.status, 206);
+    assert.equal((await part.arrayBuffer()).byteLength, 10);
+    for (const range of ['bytes=100-10', 'ziemniaki=0-10']) {
+      const response = await fetch(server.pageUrl('package.json'), { headers: { Range: range } });
+      assert.equal(response.status, 200, range);
+      assert.equal(response.headers.get('content-range'), null, range);
+      assert.equal((await response.arrayBuffer()).byteLength, whole.byteLength, range);
+    }
+  } finally { await server.close(); }
+});
+
+test('a HEAD request ignores its Range header', async () => {
+  // RFC 9110 §14.2: GET is the only method for which range handling is defined, and a server
+  // must ignore Range on any other. Plain mode serves ranges for every file, so package.json
+  // stands in for a media file.
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const server = await startServer({ root, mode: 'plain', port: 0 });
+  try {
+    const plain = await fetch(server.pageUrl('package.json'), { method: 'HEAD' });
+    const length = plain.headers.get('content-length');
+    assert.equal(plain.status, 200);
+    assert.ok(Number(length) > 100, `content-length ${length}`);
+    for (const range of ['bytes=0-9', 'bytes=-5', 'bytes=999999-']) {
+      const r = await fetch(server.pageUrl('package.json'), { method: 'HEAD', headers: { Range: range } });
+      assert.equal(r.status, 200, `${range}: status ${r.status}, Content-Range ${r.headers.get('content-range')}`);
+      assert.equal(r.headers.get('content-range'), null, range);
+      assert.equal(r.headers.get('content-length'), length, range);
+    }
+    // GET keeps its ranges.
+    const part = await fetch(server.pageUrl('package.json'), { headers: { Range: 'bytes=0-9' } });
+    assert.equal(part.status, 206);
+    assert.equal((await part.arrayBuffer()).byteLength, 10);
+  } finally { await server.close(); }
 });
 
 test('only opt-in plain local responses isolate the browser clock', async () => {

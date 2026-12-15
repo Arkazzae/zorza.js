@@ -1,13 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { editText } from '../../shaders/edit-text.ts';
+import { countShaderAnchor, editText } from '../../shaders/edit-text.ts';
+import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
+import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import * as forward from '../../shaders/forward.wgsl.ts';
 import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { impostorForwardGlsl } from '../../shaders/gl/impostor-draw.glsl.ts';
 import { linesGlsl } from '../../shaders/gl/lines.glsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
+import { undoJitterSlot } from './jitter-slot-lines.ts';
 import {
   FEATURE_CLEARCOAT, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
   FEATURE_IMPOSTOR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_STRETCH, TEX_ALL, TEX_ORM,
@@ -18,6 +21,20 @@ test('shader edits check literal and regex counts before replacing, including ca
   assert.equal(editText('a b a', [['a', '$1', [1, 2]]], 'probe'), '$1 b $1');
   assert.throws(() => editText('a1 a2', [[/a\d/g, 'b', 1]], 'probe'), /expects 1 of .* the text has 2/);
   assert.throws(() => editText('a b', [['c', 'd', 1]], 'probe'), /expects 1 of .* the text has 0/);
+});
+
+test('the native temporal copy edits both colour formats and leaves camera velocity alone', () => {
+  const read = 'textureLoad(resolvedTex, vec2i(v.position.xy), 0)';
+  const filtered = 'copyViewPixel(vec2i(v.position.xy))';
+  const binding = '@group(0) @binding(2) var resolvedTex';
+  const view = temporalViewCopy(velocityWgsl);
+  assert.equal(view.split(binding)[0], velocityWgsl.split(binding)[0]);
+  assert.equal(countShaderAnchor(view, read), 0);
+  for (const entry of ['fs_copy', 'fs_copy_rg11b10']) {
+    const body = view.split('fn ' + entry + '(')[1].split('}')[0];
+    assert.equal(countShaderAnchor(body, filtered), 1, entry);
+  }
+  assert.throws(() => temporalViewCopy(velocityWgsl.replace(read, 'vec4f(0.0)')), /expects 2 of .* the text has 1/);
 });
 
 test('forward shader composition preserves every stock module family and its combinations', async () => {
@@ -39,7 +56,8 @@ test('forward shader composition preserves every stock module family and its com
         for (const placement of [0, MODULE_PLACED, MODULE_BASE_UV, MODULE_PLACED | MODULE_BASE_UV]) {
           for (const uv of [0, MODULE_SECONDARY_UV]) {
             const features = geometry | fog | material | placement | uv;
-            digest.update(forward.forwardModuleName(features)).update('\0').update(forward.forwardModuleWgsl(features)).update('\0');
+            const name = forward.forwardModuleName(features);
+            digest.update(name).update('\0').update(undoJitterSlot(forward.forwardModuleWgsl(features), name)).update('\0');
             variants++;
           }
         }
@@ -47,16 +65,17 @@ test('forward shader composition preserves every stock module family and its com
     }
   }
   for (const fog of [0, MODULE_FOG, MODULE_DISPLAY_COLOR, MODULE_FOG | MODULE_DISPLAY_COLOR]) {
-    digest.update(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog)).update('\0');
+    digest.update(undoJitterSlot(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog), 'impostor')).update('\0');
     variants++;
   }
   assert.equal(variants, 1284);
-  assert.equal(digest.digest('hex'), 'fe71b2271e6a62581022194511ca3fee29f82cf0c851fbbf994882b9fa22d018');
+  // Exact glass uses capture size for LOD and a distinct coordinate for level zero.
+  assert.equal(digest.digest('hex'), '66adf37ba89c3a647630de5e26cea60371b593bcd55dd2e26d07b7da9df19167');
 });
 
 test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
   const digest = createHash('sha256');
-  const hash = (text: string): void => { digest.update(text).update('\0'); };
+  const hash = (text: string): void => { digest.update(undoJitterSlot(text, 'glsl')).update('\0'); };
   for (const range of [false, true]) {
     for (const [fog, display] of [[false, false], [true, false], [false, true], [true, true]]) {
       for (const shape of ['square', 'round', 'segment'] as const) {
@@ -80,5 +99,6 @@ test('GLSL line, irradiance and impostor variants match the reviewed composition
       }
     }
   }
-  assert.equal(digest.digest('hex'), '6f5cc2a4e9f8252e17d6ec8d502aade5e29ed4b3adc091b8924386c181940e5e');
+  // The exact-glass sampling block remains guarded in fragments that carry its inactive source.
+  assert.equal(digest.digest('hex'), 'de5f2f04dce58d527fda71a9c03876c4dd3ad18a5e302b7707b13238aad680d5');
 });

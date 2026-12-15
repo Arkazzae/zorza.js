@@ -141,26 +141,13 @@ export class ShapeBatch implements ShapeBatch2D {
     this.#dropped = 0;
   }
 
+  readonly #one = new Float64Array(4);
+
   #append(x0: number, y0: number, x1: number, y1: number, kind: number, width: number, head: number, style?: ShapeStyle2D): boolean {
     this.#checkOpen();
-    if (this.#count === this.capacity) {
-      this.#dropped++;
-      return false;
-    }
-    const color = style?.color ?? WHITE;
-    const r = color[0], g = color[1], b = color[2], a = color[3];
-    if (!(r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1 && a >= 0 && a <= 1)) {
-      fail('2D shape color: expected RGBA components in [0, 1]');
-    }
-    const emission = style?.emission ?? 0;
-    if (!finite32(emission) || emission < 0) fail('2D shape emission: expected a finite non-negative strength');
-    if (emission > 0 && !this.#emissionAllowed) fail('2D scene: emission was not declared');
-    const data = this.records, i = this.#count++ * SHAPE_FLOATS;
-    data[i] = x0; data[i + 1] = y0; data[i + 2] = x1; data[i + 3] = y1;
-    data[i + 4] = width; data[i + 5] = kind + this.#crisp; data[i + 6] = head; data[i + 7] = emission;
-    data[i + 8] = r; data[i + 9] = g; data[i + 10] = b; data[i + 11] = a;
-    this.#dirty = true;
-    return true;
+    const data = this.#one;
+    data[0] = x0; data[1] = y0; data[2] = x1; data[3] = y1;
+    return this.#write(data, 1, style, kind, width, head, 0, false) !== 0;
   }
 
   pushSegment(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D): boolean {
@@ -170,29 +157,29 @@ export class ShapeBatch implements ShapeBatch2D {
   }
 
   pushSegments(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, flipY = false): number {
-    this.#checkOpen();
-    if (!Number.isInteger(count) || count < 0 || count > Math.floor(data.length / 4)) {
-      fail('2D packed segments: count exceeds the coordinate buffer');
-    }
-    const width = stroke(style), cap = capCode(style?.cap), y = flipY ? -1 : 1;
-    const available = Math.min(count, this.capacity - this.#count);
-    for (let i = 0; i < available * 4; i += 4) {
-      const x0 = data[i], y0 = data[i + 1] * y, x1 = data[i + 2], y1 = data[i + 3] * y;
-      checkBounds(x0, y0, x1, y1, width);
-      this.#append(x0, y0, x1, y1, cap, width, 0, style);
-    }
-    this.#dropped += count - available;
-    return available;
+    return this.#packed(data, count, style, undefined, flipY, false);
   }
 
   pushArrows(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, headLength?: number, flipY = false): number {
+    return this.#packed(data, count, style, headLength, flipY, true);
+  }
+
+  #packed(data: Float32Array | Float64Array, count: number, style: ShapeStyle2D | undefined, headLength: number | undefined,
+    flipY: boolean, arrows: boolean): number {
     this.#checkOpen();
     if (!Number.isInteger(count) || count < 0 || count > Math.floor(data.length / 4)) {
-      fail('2D packed arrows: count exceeds the coordinate buffer');
+      if (arrows) fail('2D packed arrows: count exceeds the coordinate buffer');
+      fail('2D packed segments: count exceeds the coordinate buffer');
     }
     const width = stroke(style), head = headLength ?? 0;
     if (headLength !== undefined && !extent(head)) fail('2D arrow: expected a positive head length');
-    const margin = 3 * width + head;
+    const margin = arrows ? 3 * width + head : width;
+    return this.#write(data, count, style, arrows ? ARROW : capCode(style?.cap), width, head, margin, flipY);
+  }
+
+  #write(data: Float32Array | Float64Array, count: number, style: ShapeStyle2D | undefined, kind: number,
+    width: number, head: number, margin: number, flipY: boolean): number {
+    const shape = kind + this.#crisp;
     const available = Math.min(count, this.capacity - this.#count);
     if (available === 0) {
       this.#dropped += count;
@@ -207,13 +194,13 @@ export class ShapeBatch implements ShapeBatch2D {
     const target = this.records;
     if (data.buffer === target.buffer && data.byteOffset < (this.#count + available) * SHAPE_BYTES &&
       data.byteOffset + available * 4 * data.BYTES_PER_ELEMENT > this.#count * SHAPE_BYTES) {
-      fail('2D packed arrows: coordinates overlap shape storage');
+      fail('2D packed shapes: coordinates overlap shape storage');
     }
-    const y = flipY ? -1 : 1, shape = ARROW + this.#crisp;
+    const y = flipY ? -1 : 1;
     // Keep fractional coordinates in the typed-array loop to avoid boxing them at each call.
     for (let offset = 0; offset < available * 4; offset += 4) {
       const x0 = data[offset], y0 = data[offset + 1] * y, x1 = data[offset + 2], y1 = data[offset + 3] * y;
-      checkBounds(x0, y0, x1, y1, margin);
+      if (data !== this.#one) checkBounds(x0, y0, x1, y1, margin);
       const i = this.#count++ * SHAPE_FLOATS;
       target[i] = x0; target[i + 1] = y0; target[i + 2] = x1; target[i + 3] = y1;
       target[i + 4] = width; target[i + 5] = shape; target[i + 6] = head; target[i + 7] = emission;

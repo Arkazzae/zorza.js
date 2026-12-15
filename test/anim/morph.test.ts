@@ -10,7 +10,8 @@ import {
   accumulatePose, additiveDelta, applyAdditive, blendPose, clipMask, compileGraph, createAnimWorld, createClip, createCursors, createMask,
   createPose, createSkeleton, restPose, sampleClip, type JointSink,
 } from '../../src/anim/index.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 
 /** One root joint and `weights` morph weights. */
@@ -182,7 +183,7 @@ test('through the pack: a weights animation on a mesh without a skin plays on it
   const output = g.accessor([0, 0, 1, 0.5, 0.5, 1], 'SCALAR');
   g.animation({ name: 'pulse', samplers: [{ input, output, interpolation: 'LINEAR' }], channels: [{ sampler: 0, target: { node, path: 'weights' } }] });
   g.scene([node]);
-  const pack = await openPack(buildPack([{ file: 'pulse.glb', bytes: g.glb() }]).bytes);
+  const pack = await openPack(buildPack([{ file: 'pulse.glb', bytes: g.glb() }], { codecs: nodeCodecs }).bytes);
   const toc = pack.toc.meshes[0];
   assert.ok(toc.morph && toc.morph.skeleton >= 0);
   const sk = createSkeleton(await pack.skeleton(toc.morph.skeleton));
@@ -217,7 +218,7 @@ test('several models in one pack: a morphed mesh and its weights clip name their
     samplers: [{ input: b.accessor([0, 1], 'SCALAR', { minMax: true }), output: b.accessor([0, 1], 'SCALAR') }],
   });
   b.scene([node]);
-  const pack = await openPack(buildPack([{ file: 'box.glb', bytes: a.glb() }, { file: 'face.glb', bytes: b.glb() }]).bytes);
+  const pack = await openPack(buildPack([{ file: 'box.glb', bytes: a.glb() }, { file: 'face.glb', bytes: b.glb() }], { codecs: nodeCodecs }).bytes);
   const toc = pack.toc;
   assert.equal(toc.skeletons.length, 2);
   const weights = toc.skeletons.findIndex((s) => s.model === 1);

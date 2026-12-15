@@ -11,7 +11,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../tools/bench/png.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export const ROOMS = 8;
 export const ROOM = 10;
@@ -113,7 +114,7 @@ export function roomGlb(k: number, far = false): Uint8Array {
 export function roomPacks(n = ROOMS): Uint8Array[] {
   return Array.from({ length: n }, (_, k) => buildPack([
     { file: `room${k}.glb`, bytes: roomGlb(k) }, { file: `room${k}-far.glb`, bytes: roomGlb(k, true) },
-  ], { compress: ['bc'] }).bytes);
+  ], { compress: ['bc'], codecs: nodeCodecs }).bytes);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

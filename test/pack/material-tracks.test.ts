@@ -17,8 +17,9 @@ import { createSkeleton } from '../../src/anim/skeleton.ts';
 import type { TextureSlot } from '../../src/scene-contract/content-types.ts';
 import { buildMaterialTables, FEATURE_DISPERSION, setTextureTransform, type MaterialSet } from '../../src/render/materials.ts';
 import { MATERIAL_FLOATS, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_TRANSMISSION_OFFSET, MS_FACTOR, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SPECULAR } from '../../src/render/material-layout.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import { parseTexturePointer } from '../../tools/pack/pointer.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { parseTexturePointer } from '../../src/pack/pointer.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
 const POSITIONS = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
@@ -116,7 +117,7 @@ test('pointers: the texture transforms of the pack\'s slots, and nothing else', 
 });
 
 test('the packer: a clip of its own for material channels (skeleton −1), targets, no bake of a moved slot; other pointers named', () => {
-  const r = buildPack([{ file: 'pond.glb', bytes: glb() }]);
+  const r = buildPack([{ file: 'pond.glb', bytes: glb() }], { codecs: nodeCodecs });
   const toc = r.toc;
   assert.equal(toc.clips.length, 1);
   const c = toc.clips[0];
@@ -132,7 +133,7 @@ test('the packer: a clip of its own for material channels (skeleton −1), targe
   assert.ok(r.warnings.some((w) => /animates \/materials\/0\/emissiveFactor, which the pack does not animate/.test(w)), r.warnings.join('\n'));
   assert.ok(r.warnings.some((w) => /texture transform of material 2, which no part of the model is drawn with/.test(w)), r.warnings.join('\n'));
   // Without the tracks the same rotation is baked, as before, and the clip and its targets are gone.
-  const still = buildPack([{ file: 'pond.glb', bytes: glb(false, false) }]).toc;
+  const still = buildPack([{ file: 'pond.glb', bytes: glb(false, false) }], { codecs: nodeCodecs }).toc;
   assert.deepEqual(still.materials.find((m) => m.name === 'water')!.uvBake?.texCoord, 0);
   assert.equal(still.clips.length, 0);
   assert.ok(!JSON.stringify(still).includes('targets'));
@@ -142,7 +143,7 @@ test('the packer: a clip of its own for material channels (skeleton −1), targe
 test('no allocation: sampling into a scene\'s materials every frame', async () => {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
-  const pack = await openPack(buildPack([{ file: 'pond.glb', bytes: glb() }]).bytes);
+  const pack = await openPack(buildPack([{ file: 'pond.glb', bytes: glb() }], { codecs: nodeCodecs }).bytes);
   const content = await pack.content();
   const entry = content.models.get('pond')!;
   const t = buildMaterialTables(content.materials, content.textures.length);
@@ -163,7 +164,7 @@ test('no allocation: sampling into a scene\'s materials every frame', async () =
 });
 
 test('round trip: the reader marks the moved slots, and the tracks sample the file\'s keys', async () => {
-  const pack = await openPack(buildPack([{ file: 'pond.glb', bytes: glb() }]).bytes);
+  const pack = await openPack(buildPack([{ file: 'pond.glb', bytes: glb() }], { codecs: nodeCodecs }).bytes);
   const content = await pack.content();
   const entry = content.models.get('pond')!;
   const water = content.materials.findIndex((m) => m.name === 'water');
@@ -207,7 +208,7 @@ test('round trip: the reader marks the moved slots, and the tracks sample the fi
 });
 
 test('a constant moment: tracks at the file\'s static transform write, through setTextureTransform, the floats the build wrote', async () => {
-  const pack = await openPack(buildPack([{ file: 'pond.glb', bytes: glb() }]).bytes);
+  const pack = await openPack(buildPack([{ file: 'pond.glb', bytes: glb() }], { codecs: nodeCodecs }).bytes);
   const content = await pack.content();
   const entry = content.models.get('pond')!;
   const t = buildMaterialTables(content.materials, content.textures.length);
@@ -225,7 +226,7 @@ test('a constant moment: tracks at the file\'s static transform write, through s
 });
 
 test('with a skeleton: material channels join the animation\'s clip, which the joint sampler reads as before', async () => {
-  const r = buildPack([{ file: 'pond.glb', bytes: glb(true) }]);
+  const r = buildPack([{ file: 'pond.glb', bytes: glb(true) }], { codecs: nodeCodecs });
   const slide = r.toc.clips.find((c) => c.name === 'slide')!;
   assert.ok(slide.skeleton >= 0);
   assert.equal(slide.encoding, 'sampled-f32');
@@ -279,7 +280,7 @@ test('glass: a shared image keeps linear data, and each scale variant gets both 
     ],
   });
   g.json.extensionsRequired = ['KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_ior', 'KHR_materials_dispersion', 'KHR_animation_pointer'];
-  const r = buildPack([{ file: 'glass.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'glass.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   assert.equal(r.warnings.length, 0, r.warnings.join('\n'));
   assert.equal(r.toc.materials.length, 2);
   assert.deepEqual(r.toc.materials.map(m => m.glass?.thicknessScale), [[2, 3, 4], undefined]);
@@ -320,7 +321,7 @@ test('dispersion is optional, must be non-negative and applies to transmissive v
     const attributes = { POSITION: g.accessor(POSITIONS, 'VEC3', { minMax: true }) };
     const mesh = g.mesh({ primitives: [{ attributes, material, indices: g.accessor(INDICES, 'SCALAR', { componentType: 5123 }) }] });
     g.scene([g.node({ mesh })]);
-    return buildPack([{ file: 'volume.glb', bytes: g.glb() }]);
+    return buildPack([{ file: 'volume.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   }
   assert.deepEqual(packed(0).bytes, packed().bytes, 'zero dispersion leaves ordinary packs unchanged');
   assert.throws(() => packed(-1), /dispersion must be non-negative/);

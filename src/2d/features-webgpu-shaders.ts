@@ -1,0 +1,32 @@
+// WGSL of the quads a scene's features draw (features-webgpu.ts): the stock quads (quad-webgpu-variants.ts) reading one
+// of up to 16 textures, chosen by the slot in the low bits of the quad's item word. With a single mip level and the
+// nearest sampler, textureSampleLevel at level 0 reads the texel textureSample reads; unlike it, it may sit in the
+// branch of a slot that varies from quad to quad.
+
+import { editText } from '../../shaders/edit-text.ts';
+import { quadShader } from './quad-webgpu-variants.ts';
+import { BATCH_TEXTURES } from './scene-features.ts';
+
+function slotRead(): string {
+  let bindings = '', cases = '';
+  for (let slot = 0; slot < BATCH_TEXTURES; slot++) {
+    bindings += `@group(1) @binding(${slot}) var source${slot}: texture_2d<f32>;\n`;
+    if (slot) cases += `    case ${slot}u: { return textureSampleLevel(source${slot}, nearest, uv, 0.0); }\n`;
+  }
+  return `${bindings}
+fn sampleSlot(slot: u32, uv: vec2f) -> vec4f {
+  switch slot {
+${cases}    default: { return textureSampleLevel(source0, nearest, uv, 0.0); }
+  }
+}`;
+}
+
+/** Quads whose batch binds several textures: each reads the one its slot names. */
+export function batchShader(emission: boolean): string {
+  const read = { source: slotRead(), color: 'let color = sampleSlot(in.slot, in.uv) * in.tint;', sampler: true, glow: '' };
+  return editText(quadShader(emission, read), [
+    ['@location(3) tint: vec4f,', '@location(3) tint: vec4f,\n  @location(5) item: u32,', 1],
+    [',\n}\n\n@vertex', ',\n  @location(5) @interpolate(flat) slot: u32,\n}\n\n@vertex', 1],
+    [/(return Vertex\(.*)\);/, '$1, item & 31u);', 1],
+  ], 'WebGPU batched quads');
+}

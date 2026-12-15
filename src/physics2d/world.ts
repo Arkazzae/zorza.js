@@ -329,6 +329,23 @@ export class World2D {
     return out;
   }
 
+  /**
+   * Writes the poses of the first `count` bodies as consecutive x, y, angle triples, the values writePose gives each,
+   * so a caller syncs many bodies without a call per body. Allocates nothing.
+   */
+  writePoses<T extends { [index: number]: number; readonly length: number }>(bodies: ArrayLike<number>, out: T, count = bodies.length): T {
+    if (!Number.isInteger(count) || count < 0 || count > bodies.length || count * 3 > out.length) {
+      fail('2D physics: pose count exceeds the bodies or the output');
+    }
+    const b = this.#store.bodies, slots = this.#store.bodySlots;
+    for (let i = 0, k = 0; i < count; i++, k += 3) {
+      const o = slots.require(bodies[i]) * BODY_STRIDE;
+      const x = b[o + B.localX], y = b[o + B.localY], cos = b[o + B.cos], sin = b[o + B.sin];
+      out[k] = b[o + B.x] - cos * x + sin * y; out[k + 1] = b[o + B.y] - sin * x - cos * y; out[k + 2] = b[o + B.angle];
+    }
+    return out;
+  }
+
   writeVelocity<T extends { [index: number]: number }>(handle: number, out: T): T {
     const b = this.#store.bodies, o = this.#store.bodySlots.require(handle) * BODY_STRIDE;
     out[0] = b[o + B.vx]; out[1] = b[o + B.vy]; out[2] = b[o + B.omega];

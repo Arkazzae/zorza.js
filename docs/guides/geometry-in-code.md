@@ -68,7 +68,25 @@ const platform = geometry.extrude(
 const mesh = createModel().add(platform, { rotation: [-Math.PI / 2, 0, 0], material: [stone, trim] }).build('platform');
 ```
 
-Group 0 holds both caps and group 1 holds the walls, so `model.add` takes one material for each. Walls face out of the solid on the outer ring and into each opening on a hole, with sharp edges between them. Cap UVs are the point in world units (`u = x`, `v = 1 - y`), so a texture repeats every unit. Wall UVs run `u` along the ring from its first point and use `v = 1 - z`. `buildMesh` stores UVs as 16-bit values over the mesh's own UV range, so the step is that range divided by 65,535. For a 1,000-unit outline that is about 0.015 of a repeat, and on an extrusion the walls' `u` reaches the length of the longest ring. To stretch one image across a whole map, scale the `uvs` array into `[0, 1]` yourself, which also keeps the step small.
+For curved outlines, draw one outer ring with `geometry.shape()` and each hole with `geometry.path()`. Both take line, Bézier and elliptic arc commands. Raise `curveSegments` to retain more points on curved edges.
+
+```ts
+const ring = geometry.shape().absarc(0, 0, 3, 0, 2 * Math.PI);
+ring.holes.push(geometry.path().absarc(0, 0, 1, 0, 2 * Math.PI, true));
+
+const rim = geometry.extrude(ring, {
+  depth: 0.6,
+  steps: 2,
+  bevelEnabled: true,
+  bevelThickness: 0.1,
+  bevelSize: 0.08,
+  curveSegments: 16,
+});
+```
+
+For an extrusion that bends, supply a 3D curve as `extrudePath` in place of `depth`. Increase `steps` so the wall follows the curve. Use a cross-section narrow enough to follow the tightest bend without overlapping itself.
+
+Group 0 holds both caps and group 1 holds the walls and bevels, so `model.add` takes one material for each. Walls face out of the solid on the outer ring and into each opening on a hole, with sharp edges between them. Cap UVs are the point in world units (`u = x`, `v = 1 - y`), so a texture repeats every unit. Wall UVs run `u` along the ring from its first point and `v` along the extrusion from its start, flipped. `buildMesh` stores UVs as 16-bit values over the mesh's own UV range, so the step is that range divided by 65,535. For a 1,000-unit outline that is about 0.015 of a repeat, and on an extrusion the walls' `u` reaches the length of the longest ring. To stretch one image across a whole map, scale the `uvs` array into `[0, 1]` yourself, which also keeps the step small.
 
 Vertex `k` of `outline` is the `k`-th point you passed, outer ring first and then each hole, with closing points left out, so per-point data such as colors lines up with your input. Rings that cannot form an outline throw an `EngineError` that names the ring and point. That includes fewer than three points, a repeated neighbour, no area, crossing or touching edges, and holes outside the outer ring or inside each other. For example: `outline: the edge from holes[0][2] to holes[0][3] touches the edge from outer[5] to outer[6]`. Triangulation cost grows with the square of the point count, so build large outlines while loading or during an explicit edit.
 

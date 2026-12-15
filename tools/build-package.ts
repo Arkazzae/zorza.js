@@ -18,6 +18,15 @@
 // with the browser options from tsconfig.json, then the
 // same specifier rewrite (tsc keeps `.ts` in declaration output) and the
 // `/// <reference path>` directives of the sources (tsc drops those).
+//
+// Development copy: the library modules a package entry reaches, a second time under dist/dev/ in the form of
+// tools/build.ts (type stripping only: messages as written, shader comments kept), for the "development" export
+// condition that dev servers set. The production files and their declarations are the same with or without it; the
+// copy has no declarations of its own, and its modules import only one another, so one app never loads both.
+//
+// The CLI (the bin, `npx zorzajs`) is a developer's tool and prints full messages: it lives in the development copy
+// alone, dist/dev/tools/ beside the library modules it loads, and the modules only it reaches (src/pack/report.ts) have
+// no production form.
 import ts from 'typescript';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -35,6 +44,10 @@ const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const PACKAGE_DIR = 'package';
 /** The directory inside the package that holds the built files, mirroring the repository (dist/src, dist/shaders). */
 export const DIST = 'dist';
+/** The directory of the development copy (dist/dev/src, dist/dev/shaders), mirroring the repository the same way. */
+export const DEV_DIST = `${DIST}/dev`;
+/** The export condition that selects the development copy; it sits between "types" and "default". */
+export const DEVELOPMENT_CONDITION = 'development';
 const CLI_ENTRY = 'tools/cli.ts';
 /** Files written from the repository root into the package (README.md has its relative links rewritten for npm). */
 export const ROOT_FILES: readonly string[] = ['README.md', 'LICENSE'];
@@ -83,6 +96,7 @@ export interface RepoManifest {
   name: string;
   version: string;
   exports: Record<string, string>;
+  sideEffects?: false | readonly string[];
   [field: string]: unknown;
 }
 
@@ -113,6 +127,24 @@ export function jsPathOf(source: string): string {
   return `${DIST}/${source.slice(0, -3)}.js`;
 }
 
+/** The development copy of one source of the library or the CLI: `src/a/b.ts` → `dist/dev/src/a/b.js`. */
+export function devJsPathOf(source: string): string {
+  if (!/^(src|shaders|tools)\//.test(source)) throw new Error(`not a module of the package: ${source}`);
+  return `${DEV_DIST}/${jsPathOf(source).slice(DIST.length + 1)}`;
+}
+
+/**
+ * How an import from `file` of the package to `target` crosses between the development copy and the rest, or null when
+ * it stays on one side. A crossing would load parts of both copies in one app: two EngineError classes, two of every
+ * module's state.
+ */
+export function copyCrossing(file: string, target: string): string | null {
+  const from = file.startsWith(`${DEV_DIST}/`), to = target.startsWith(`${DEV_DIST}/`);
+  if (from && !to) return `leaves the development copy for ${target}`;
+  if (!from && to) return `names ${target} of the development copy`;
+  return null;
+}
+
 /** The declarations of one source: `src/a/b.ts` → `dist/src/a/b.d.ts`; a `.d.ts` source keeps its name. */
 export function declarationPathOf(source: string): string {
   return source.endsWith('.d.ts') ? `${DIST}/${source}` : `${DIST}/${source.slice(0, -3)}.d.ts`;
@@ -120,9 +152,10 @@ export function declarationPathOf(source: string): string {
 
 /**
  * The package.json npm receives: the identity fields of the repository's, the exports map on the built
- * files with "types" before "default" (TypeScript takes the first condition that matches), the CLI bin, no scripts,
- * no dependencies, and no "engines" (the repository's `node >=24` is for its tools; the package is
- * JavaScript that needs no particular Node).
+ * files with "types" first (TypeScript takes the first condition that matches, so the development copy shares the
+ * declarations), then "development" on the development copy, then "default" on the production files, the CLI bin in
+ * the development copy, no scripts, no dependencies, and no "engines" (the repository's `node >=24` is for its tools;
+ * the package is JavaScript that needs no particular Node).
  */
 export function publishedManifest(repo: RepoManifest): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -132,13 +165,18 @@ export function publishedManifest(repo: RepoManifest): Record<string, unknown> {
   out.types = `./${declarationPathOf(entries['.'])}`;
   const exports: Record<string, unknown> = {};
   for (const [subpath, source] of Object.entries(entries)) {
-    exports[subpath] = { types: `./${declarationPathOf(source)}`, default: `./${jsPathOf(source)}` };
+    exports[subpath] = { types: `./${declarationPathOf(source)}`, [DEVELOPMENT_CONDITION]: `./${devJsPathOf(source)}`, default: `./${jsPathOf(source)}` };
   }
   exports['./package.json'] = './package.json';
   out.exports = exports;
-  out.bin = { zorzajs: `./${jsPathOf(CLI_ENTRY)}` };
+  out.bin = { zorzajs: `./${devJsPathOf(CLI_ENTRY)}` };
   out.files = [DIST];
-  out.sideEffects = false;
+  out.sideEffects = repo.sideEffects
+    ? repo.sideEffects.flatMap(source => {
+      const path = source.replace(/^\.\//, '');
+      return [`./${jsPathOf(path)}`, `./${devJsPathOf(path)}`];
+    })
+    : false;
   return out;
 }
 
@@ -168,7 +206,7 @@ export function reachedFiles(root: string, entries: readonly string[]): string[]
     const file = queue.shift()!;
     const code = readFileSync(join(root, file), 'utf8');
     const specs = findImports(parseSource(code)).map(r => r.specifier);
-    for (const m of code.matchAll(REFERENCE)) specs.push(m[1]);
+    if (file.endsWith('.ts')) for (const m of code.matchAll(REFERENCE)) specs.push(m[1]);
     for (const spec of specs) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
       add(resolve(join(root, dirname(file)), spec), file, spec);
@@ -212,11 +250,14 @@ export interface PackageResult {
   outDir: string;
   /** The published package.json as written. */
   manifest: Record<string, unknown>;
-  /** Source files (relative) the entries reach. */
+  /** Source files (relative) the entries or the CLI reach. */
   sources: string[];
   /** Files written under the output directory, relative, POSIX, sorted. */
   files: string[];
+  /** The production JavaScript (dist/src, dist/shaders). */
   jsBytes: number;
+  /** The JavaScript of the development copy (dist/dev), the CLI's included. */
+  developmentBytes: number;
   declarationBytes: number;
   ms: number;
 }
@@ -279,7 +320,11 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
     if (!/^(tools|src|shaders)\//.test(s)) throw new Error(`the CLI reaches ${s}, which is outside tools/, src/ and shaders/`);
   }
   const sources = [...new Set([...librarySources, ...cliSources])].sort();
-  const declarationSources = sources.filter(s => !s.startsWith('tools/'));
+  // The production files and their declarations hold what the entries reach; the development copy holds that and
+  // what the CLI reaches.
+  const productionSources = new Set(librarySources);
+  const declarationSources = librarySources;
+  const developmentSources = new Set(sources.filter(s => !s.endsWith('.d.ts')));
 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
@@ -291,16 +336,22 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   for (const source of sources) {
     if (source.endsWith('.d.ts')) continue; // declarations only; copied with the others below
     try {
-      const isBin = source === CLI_ENTRY;
-      // The library ships in its production form: error codes in place of its messages, shader text without its
-      // comments (tools/production.ts).
       const text = await readFile(join(root, source), 'utf8');
-      const library = source.startsWith('src/') || source.startsWith('shaders/');
-      const js = rewriteSpecifiers(stripFile(library ? productionModule(text, source, index, repo.version) : text, source));
-      const target = join(outDir, jsPathOf(source));
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, js, { mode: isBin ? 0o755 : 0o644 });
-      modules.push({ file: source, code: js, target });
+      if (productionSources.has(source)) {
+        // The library ships in its production form: error codes in place of its messages, shader text without its
+        // comments (tools/production.ts).
+        const js = rewriteSpecifiers(stripFile(productionModule(text, source, index, repo.version), source));
+        const target = join(outDir, jsPathOf(source));
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, js, { mode: 0o644 });
+        modules.push({ file: source, code: js, target });
+      }
+      // The development copy: the module as tools/build.ts writes it, with every message as written.
+      const dev = rewriteSpecifiers(stripFile(text, source));
+      const devTarget = join(outDir, devJsPathOf(source));
+      await mkdir(dirname(devTarget), { recursive: true });
+      await writeFile(devTarget, dev, { mode: source === CLI_ENTRY ? 0o755 : 0o644 });
+      modules.push({ file: devJsPathOf(source), code: dev, target: devTarget });
     } catch (error) {
       if (!(error instanceof BuildError)) throw error;
       errors.push(error);
@@ -337,22 +388,26 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
     }
   }
 
-  // What was written must be exactly what the sources map to, and every relative specifier must
-  // name a file of the package.
+  // What was written must be exactly what the sources map to, every relative specifier must
+  // name a file of the package, and the development copy and the rest must not name each other's files.
   const files = listFiles(outDir).sort();
   const expected = new Set<string>(['package.json', ...ROOT_FILES]);
-  for (const s of sources) if (!s.endsWith('.d.ts')) expected.add(jsPathOf(s));
+  for (const s of productionSources) if (!s.endsWith('.d.ts')) expected.add(jsPathOf(s));
+  for (const s of developmentSources) expected.add(devJsPathOf(s));
   for (const s of declarationSources) expected.add(declarationPathOf(s));
   const extra = files.filter(f => !expected.has(f));
   const missing = [...expected].filter(f => !files.includes(f));
   if (extra.length > 0 || missing.length > 0) {
     throw new Error(`the package does not match its sources:${extra.map(f => `\n  unexpected ${f}`).join('')}${missing.map(f => `\n  missing ${f}`).join('')}`);
   }
-  let jsBytes = 0, declarationBytes = 0;
+  let jsBytes = 0, developmentBytes = 0, declarationBytes = 0;
   const problems: string[] = [];
+  const inDevelopment = (path: string): boolean => path.startsWith(`${DEV_DIST}/`);
   for (const file of files.filter(f => f.endsWith('.js') || f.endsWith('.d.ts'))) {
     const code = await readFile(join(outDir, file), 'utf8');
-    if (file.endsWith('.d.ts')) declarationBytes += Buffer.byteLength(code); else jsBytes += Buffer.byteLength(code);
+    if (file.endsWith('.d.ts')) declarationBytes += Buffer.byteLength(code);
+    else if (inDevelopment(file)) developmentBytes += Buffer.byteLength(code);
+    else jsBytes += Buffer.byteLength(code);
     for (const spec of leftoverTsSpecifiers(code)) problems.push(`${file}: '${spec}' still ends in .ts`);
     if (file.endsWith('.d.ts')) {
       for (const name of multilineLiteralTypes(code)) {
@@ -364,18 +419,20 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
     if (file.endsWith('.d.ts')) for (const m of code.matchAll(REFERENCE)) specs.push(m[1]);
     for (const spec of specs) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) {
-        if (file.startsWith(`${DIST}/tools/`) && spec.startsWith('node:') && isBuiltin(spec)) continue;
+        if (file.startsWith(`${DEV_DIST}/tools/`) && spec.startsWith('node:') && isBuiltin(spec)) continue;
         problems.push(`${file}: '${spec}' is not a relative specifier (the package has no dependencies)`);
         continue;
       }
       const target = toPosix(relative(outDir, resolve(join(outDir, dirname(file)), spec)));
       const resolved = file.endsWith('.d.ts') && target.endsWith('.js') ? `${target.slice(0, -3)}.d.ts` : target;
+      const crossing = copyCrossing(file, resolved);
       if (!expected.has(resolved)) problems.push(`${file}: '${spec}' names no file of the package`);
+      else if (crossing !== null) problems.push(`${file}: '${spec}' ${crossing}`);
     }
   }
   if (problems.length > 0) throw new Error(`the package has broken files:\n  ${problems.join('\n  ')}`);
 
-  return { outDir, manifest, sources, files, jsBytes, declarationBytes, ms: Math.round(performance.now() - started) };
+  return { outDir, manifest, sources, files, jsBytes, developmentBytes, declarationBytes, ms: Math.round(performance.now() - started) };
 }
 
 async function main(): Promise<number> {
@@ -384,7 +441,7 @@ async function main(): Promise<number> {
     const r = await buildPackage({ root: ENGINE_ROOT, outDir: values.out });
     const kB = (n: number): string => `${(n / 1024).toFixed(0)} kB`;
     console.log(`build-package: ${r.manifest.name}@${r.manifest.version}: ${r.sources.length} sources -> ${r.files.length} files `
-      + `(${kB(r.jsBytes)} JavaScript, ${kB(r.declarationBytes)} declarations; TypeScript ${ts.version}) `
+      + `(${kB(r.jsBytes)} JavaScript, ${kB(r.developmentBytes)} development copy, ${kB(r.declarationBytes)} declarations; TypeScript ${ts.version}) `
       + `-> ${relative(process.cwd(), r.outDir) || '.'} (${r.ms} ms)`);
     return 0;
   } catch (error) {

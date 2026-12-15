@@ -1,16 +1,22 @@
 // The start ratchet in tools/check-package.ts: which files a backend's start loads
-// in a Vite build manifest, how a measured start compares with its ceiling, and
+// in a Vite build manifest, how its bytes are measured apart from the hashes in
+// chunk names, how a measured start compares with its ceiling, and
 // how --write-ceiling lowers the committed ceiling without raising it, for the
-// createEngine page and the createEngine2D page.
+// createEngine page and the createEngine2D page. Then the checks of the
+// development copy: imports that cross between it and the production files, and
+// what Node and a bundle must show with the development condition and without it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorCode, errorTable } from '../../tools/error-codes.ts';
 import {
-  BROTLI_SLACK, compareStart, lowerCeiling, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_CEILING_FILE, START_PAGES,
-  startFiles, VITE_VERSION, type StartCeiling, type ViteManifest,
+  bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, hashlessChunks, KNOWN_ERROR,
+  knownProductionMessage, lowerCeiling, nodeSpecifiers, PACK_REFUSAL, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_BROTLI, START_CEILING_FILE,
+  START_PAGES, startFiles, startSize, VITE_VERSION, type ConditionRun, type StartCeiling, type ViteManifest,
 } from '../../tools/check-package.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -98,8 +104,95 @@ describe('the files of each start', () => {
   });
 });
 
+describe('the start measure', () => {
+  // One start file that names six chunks loaded later, as two builds write it: every byte alike but the hashes.
+  const LATER = ['taa', 'post', 'shadow', 'views', 'gl-taa', 'edit'];
+  const HASHES = [
+    ['DkP3x9aB', 'B1x2y3z4', 'C_aQ-9fL', 'x7Yw0PqR', 'Zm4-kT_e', 'h2JvN8sU'],
+    ['Qe81LmZt', 'u-0RkV3c', 'W9d_iYb2', 'a5GfHx7n', 'oC6pTz1M', 'S3jEw-4_'],
+  ];
+  const body = (n: number): string => Array.from({ length: n }, (_, i) => `function f${i}(a,b){return a*${i % 97}+b>>${i % 5}}`).join(';');
+  const build = (hashes: readonly string[], extra = ''): { manifest: ViteManifest; start: string } => ({
+    manifest: {
+      'index.html': { file: 'assets/index-Aa0_Bb1-.js', isEntry: true },
+      ...Object.fromEntries(LATER.map((name, i) => [`_${name}.js`, { file: `assets/${name}-${hashes[i]}.js` }])),
+    },
+    start: `${LATER.map((name, i) => `const ${name.replace('-', '')}=()=>import("./${name}-${hashes[i]}.js")`).join(';')};${body(300)}${extra}`,
+  });
+  const measure = (b: { manifest: ViteManifest; start: string }): { minified: number; brotli: number; served: number } => {
+    const dir = mkdtempSync(join(tmpdir(), 'zorza-start-'));
+    try {
+      mkdirSync(join(dir, 'assets'));
+      writeFileSync(join(dir, 'assets', 'index-Aa0_Bb1-.js'), b.start);
+      return startSize(dir, ['assets/index-Aa0_Bb1-.js'], hashlessChunks(b.manifest));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('two builds that differ only in the hashes of chunks loaded later measure alike', () => {
+    const [a, b] = HASHES.map(h => measure(build(h)));
+    assert.equal(a!.minified, b!.minified);
+    assert.equal(a!.brotli, b!.brotli);
+    // The hashes are paid for as served, and not in the figure the ceiling holds.
+    assert.ok(a!.served > a!.brotli && b!.served > b!.brotli, `${a!.served} and ${b!.served} as served, ${a!.brotli} without hashes`);
+  });
+
+  test('a byte added to the start still shows, whatever the hashes', () => {
+    const base = measure(build(HASHES[0]!));
+    for (const hashes of HASHES) {
+      const grown = measure(build(hashes, ';f0(1,2)'));
+      assert.equal(grown.minified, base.minified + 8);
+      assert.ok(grown.brotli > base.brotli, `${grown.brotli} against ${base.brotli}`);
+    }
+  });
+
+  test('a chunk the start newly names shows too', () => {
+    const base = measure(build(HASHES[0]!));
+    const b = build(HASHES[0]!, ';const more=()=>import("./more-Tt5_Uu6-.js")');
+    const more = measure({ manifest: { ...b.manifest, '_more.js': { file: 'assets/more-Tt5_Uu6-.js' } }, start: b.start });
+    assert.ok(more.minified > base.minified && more.brotli > base.brotli);
+  });
+
+  test('every hash is zeroed in place: the length holds, and nothing else moves', () => {
+    const b = build(HASHES[0]!);
+    const plain = hashlessChunks(b.manifest)(Buffer.from(b.start)).toString('latin1');
+    assert.equal(plain.length, b.start.length);
+    for (const hash of HASHES[0]!) assert.ok(!plain.includes(hash), hash);
+    assert.ok(plain.includes('import("./gl-taa-00000000.js")') && plain.includes('import("./taa-00000000.js")'));
+    let restored = plain;
+    LATER.forEach((name, i) => { restored = restored.replace(`./${name}-00000000.js`, `./${name}-${HASHES[0]![i]}.js`); });
+    assert.equal(restored, b.start);
+  });
+
+  test('bytes that are not text pass through untouched', () => {
+    const b = build(HASHES[0]!);
+    const code = Buffer.concat([Buffer.from([0xff, 0xc3, 0x28, 0x00]), Buffer.from('"é ż 界"'), Buffer.from('import("./taa-DkP3x9aB.js")')]);
+    const plain = hashlessChunks(b.manifest)(code);
+    assert.equal(plain.length, code.length);
+    assert.deepEqual(plain.subarray(0, code.length - 27), code.subarray(0, code.length - 27));
+    assert.equal(plain.subarray(code.length - 27).toString(), 'import("./taa-00000000.js")');
+  });
+
+  test('a script named without a hash is refused, and files that are not scripts are left out', () => {
+    assert.throws(() => hashlessChunks({ 'index.html': { file: 'assets/index.js', isEntry: true } }), /names the script assets\/index\.js without a content hash/);
+    assert.throws(() => hashlessChunks({ 'a.js': { file: 'assets/a-short.js' } }), /without a content hash/);
+    const style = hashlessChunks({ 'a.css': { file: 'assets/a-DkP3x9aB.css' } });
+    assert.equal(style(Buffer.from('url(a-DkP3x9aB.css)')).toString(), 'url(a-DkP3x9aB.css)');
+  });
+});
+
 describe('the ceiling', () => {
   const ceiling = { minified: 400_000, brotli: 120_000 };
+
+  test('the as-served figure is reported beside the two that are compared', () => {
+    const r = compareStart('webgl2', { minified: 400_000, brotli: 120_000, served: 120_431 }, ceiling);
+    assert.equal(r.ok, true);
+    assert.ok(r.detail.endsWith('120,000 B brotli (ceiling 120,000 B), 120,431 B brotli as served'), r.detail);
+    // It is not compared: a start over the ceiling only as served passes, and one under it only as served fails.
+    assert.equal(compareStart('webgl2', { minified: 400_000, brotli: 120_000, served: 130_000 }, ceiling).ok, true);
+    assert.equal(compareStart('webgl2', { minified: 400_000, brotli: 121_000, served: 119_000 }, ceiling).ok, false);
+  });
 
   test('a start at its ceiling passes and asks for nothing', () => {
     const r = compareStart('webgpu', ceiling, ceiling);
@@ -121,13 +214,17 @@ describe('the ceiling', () => {
     assert.match(r.detail, /grew by 1 B minified; trim it, the ceiling only moves down/);
   });
 
-  test('brotli passes within the slack between brotli builds and fails beyond it', () => {
-    const slack = Math.floor(ceiling.brotli * BROTLI_SLACK);
-    assert.ok(slack > 0 && slack < 1000);
-    assert.equal(compareStart('webgpu', { minified: 400_000, brotli: ceiling.brotli + slack }, ceiling).ok, true);
-    const r = compareStart('webgpu', { minified: 400_000, brotli: ceiling.brotli + slack + 1 }, ceiling);
+  test('one extra Brotli byte fails even when the minified start shrinks', () => {
+    const r = compareStart('starts2d.webgl2', { minified: 399_999, brotli: 120_001 }, ceiling);
     assert.equal(r.ok, false);
-    assert.match(r.detail, new RegExp(`grew by ${slack + 1} B brotli`));
+    assert.match(r.detail, /grew by 1 B brotli/);
+  });
+
+  test('the WebGPU start fails on a 42-byte increase with chunk hashes zeroed', () => {
+    const previous = { minified: 364_896, brotli: 113_355 };
+    const r = compareStart('webgpu', { minified: 364_896, brotli: 113_397, served: 114_372 }, previous);
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /grew by 42 B brotli/);
   });
 
   test('a backend without a ceiling fails and still reports what it measured', () => {
@@ -159,6 +256,28 @@ describe('the ceiling', () => {
     assert.deepEqual(lowered.starts2d, { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } });
   });
 
+  test('--write-ceiling takes brotli as measured from a ceiling held in another unit, and still only lowers minified', () => {
+    // A ceiling written before the unit was recorded holds brotli as served, hashes included: larger than the measure
+    // for the same files, so a minimum would keep it as room the start does not have.
+    const served: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4',
+      starts: { webgpu: { minified: 100, brotli: 50 }, webgl2: { minified: 90, brotli: 40 } },
+      starts2d: { webgpu: { minified: 30, brotli: 12 }, webgl2: { minified: 25, brotli: 10 } },
+    };
+    const measured: StartCeiling = {
+      vite: '8.4.0', rolldown: '1.3.4', brotli: START_BROTLI,
+      starts: { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 95, brotli: 41 } },
+      starts2d: { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } },
+    };
+    const converted = lowerCeiling(served, measured);
+    assert.equal(converted.brotli, START_BROTLI);
+    assert.deepEqual(converted.starts, { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 90, brotli: 41 } });
+    assert.deepEqual(converted.starts2d, { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } });
+    // Once both are in the unit, brotli only moves down again.
+    const again = lowerCeiling(converted, { ...measured, starts: { webgpu: { minified: 99, brotli: 49 }, webgl2: { minified: 90, brotli: 39 } } });
+    assert.deepEqual(again.starts, { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 90, brotli: 39 } });
+  });
+
   test('--write-ceiling takes the measurement whole when there is no ceiling or the toolchain changed', () => {
     const measured: StartCeiling = {
       vite: '8.5.0', rolldown: '1.4.0', starts: { webgpu: { minified: 120, brotli: 60 } }, starts2d: { webgpu: { minified: 40, brotli: 15 } },
@@ -184,7 +303,8 @@ describe('the ceiling', () => {
     const committed = JSON.parse(await readFile(join(ROOT, START_CEILING_FILE), 'utf8')) as StartCeiling;
     assert.equal(committed.vite, VITE_VERSION);
     assert.equal(committed.rolldown, ROLLDOWN_VERSION);
-    assert.deepEqual(Object.keys(committed).sort(), ['rolldown', 'starts', 'starts2d', 'vite']);
+    assert.equal(committed.brotli, START_BROTLI, 'the brotli figures are held with chunk hashes zeroed');
+    assert.deepEqual(Object.keys(committed).sort(), ['brotli', 'rolldown', 'starts', 'starts2d', 'vite']);
     for (const { field, backends } of Object.values(START_PAGES)) {
       assert.deepEqual(Object.keys(committed[field]).sort(), Object.keys(backends).sort(), field);
       for (const size of Object.values(committed[field])) {
@@ -194,5 +314,113 @@ describe('the ceiling', () => {
     for (const backend of Object.keys(START_BACKENDS_2D)) {
       assert.ok(committed.starts2d[backend]!.minified < committed.starts[backend]!.minified, `the 2D start of ${backend} is smaller than the 3D one`);
     }
+  });
+});
+
+describe('the development copy', () => {
+  const code = errorCode(KNOWN_ERROR.template);
+  const link = `https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#${code.toLowerCase()}`;
+
+  test('every entry lists the shared declarations, then the development copy, then the production files', () => {
+    assert.deepEqual(ENTRY_CONDITIONS, ['types', 'development', 'default']);
+  });
+
+  test('the known error is a message of the sources, with its values in place', () => {
+    const sites = [...errorTable(ROOT).values()].find(list => list[0]!.template === KNOWN_ERROR.template);
+    assert.ok(sites, KNOWN_ERROR.template);
+    assert.ok(sites.some(s => s.file === 'src/asset/primitives.ts'));
+    assert.equal(KNOWN_ERROR.template.replace(/\{(\d)\}/g, (_, i: string) => KNOWN_ERROR.values[Number(i)]!), KNOWN_ERROR.text);
+    assert.equal(KNOWN_ERROR.template.split(/\{\d+\}/).sort((a, b) => b.length - a.length)[0], KNOWN_ERROR.fragment);
+  });
+
+  test('an import across the development copy, either way, or to no module, is reported', () => {
+    const files = {
+      'dist/src/index.js': `export * from './core/assert.js';\nexport const x = () => import('../shaders/a.wgsl.js');\n`,
+      'dist/src/core/assert.js': 'export class EngineError extends Error {}\n',
+      'dist/shaders/a.wgsl.js': 'export default "";\n',
+      'dist/dev/src/index.js': `export * from './core/assert.js';\nexport const x = () => import('../shaders/a.wgsl.js');\n`,
+      'dist/dev/src/core/assert.js': 'export class EngineError extends Error {}\n',
+      'dist/dev/shaders/a.wgsl.js': 'export default "";\n',
+      'dist/tools/cli.js': `import { readFile } from 'node:fs/promises';\nimport '../src/core/assert.js';\n`,
+    };
+    assert.deepEqual(copyImportProblems(files), []);
+    assert.deepEqual(copyImportProblems({ ...files, 'dist/dev/src/index.js': `export * from '../../src/core/assert.js';\n` }), [
+      `dist/dev/src/index.js: '../../src/core/assert.js' leaves the development copy for dist/src/core/assert.js`,
+    ]);
+    assert.deepEqual(copyImportProblems({ ...files, 'dist/src/index.js': `const w = new URL('../dev/shaders/a.wgsl.js', import.meta.url);\n` }), [
+      `dist/src/index.js: '../dev/shaders/a.wgsl.js' names dist/dev/shaders/a.wgsl.js of the development copy`,
+    ]);
+    assert.deepEqual(copyImportProblems({ ...files, 'dist/dev/src/index.js': `import('./gone.js');\n` }), [
+      `dist/dev/src/index.js: './gone.js' names no module of the package`,
+    ]);
+  });
+
+  const entries = (prefix: string): Record<string, string> => ({ zorzajs: `${prefix}/src/index.js`, 'zorzajs/geometry': `${prefix}/src/asset/geometry.js` });
+  const development: ConditionRun = { resolved: entries('dist/dev'), sameClass: true, error: { message: KNOWN_ERROR.text, engineError: true } };
+  const production: ConditionRun = { resolved: entries('dist'), sameClass: true, error: { message: `${code} sphere|radius|NaN ${link}`, engineError: true } };
+
+  test('Node with the development condition loads the copy and says the text; without it, the production files and the code', () => {
+    assert.match(production.error!.message, knownProductionMessage());
+    assert.deepEqual(conditionProblems(development, true), []);
+    assert.deepEqual(conditionProblems(production, false), []);
+    assert.deepEqual(conditionProblems(production, true), [
+      'zorzajs loads dist/src/index.js, not the development copy',
+      'zorzajs/geometry loads dist/src/asset/geometry.js, not the development copy',
+      `sphere(Number.NaN) says "${production.error!.message}", not "${KNOWN_ERROR.text}"`,
+    ]);
+    assert.deepEqual(conditionProblems(development, false), [
+      'zorzajs loads dist/dev/src/index.js, not the production files',
+      'zorzajs/geometry loads dist/dev/src/asset/geometry.js, not the production files',
+      `sphere(Number.NaN) says "${KNOWN_ERROR.text}", not ${code} with sphere|radius|NaN and the link`,
+    ]);
+  });
+
+  test('one copy loaded part way, two classes, or no EngineError is reported', () => {
+    const mixed = { ...development, resolved: { ...development.resolved, 'zorzajs/core': 'dist/src/core/index.js' } };
+    assert.deepEqual(conditionProblems(mixed, true), ['zorzajs/core loads dist/src/core/index.js, not the development copy']);
+    assert.deepEqual(conditionProblems({ ...development, sameClass: false }, true), ['zorzajs and zorzajs/core export different EngineError classes']);
+    assert.deepEqual(conditionProblems({ ...development, error: { message: KNOWN_ERROR.text, engineError: false } }, true), [
+      'sphere(Number.NaN) threw something other than the EngineError of zorzajs and zorzajs/core',
+    ]);
+    assert.deepEqual(conditionProblems({ ...production, error: null }, false), ['sphere(Number.NaN) did not throw']);
+    assert.deepEqual(conditionProblems({ ...production, error: { message: `${code} sphere|radius|NaN`, engineError: true } }, false), [
+      `sphere(Number.NaN) says "${code} sphere|radius|NaN", not ${code} with sphere|radius|NaN and the link`,
+    ]);
+  });
+
+  test('a bundle with the development condition has the text and no code; one without has the code and not the text', () => {
+    const devBundle = 'function r(e,n,r){return Number.isFinite(r)||t(`${e}: ${n} is ${r}, not a finite number`),r}';
+    const shipped = 'function r(e,n,r){return Number.isFinite(r)||t(`' + code + ' ${e}|${n}|${r}`),r}class E extends Error{constructor(e){super(/^ZE[0-9A-Z]{5}( |$)/.test(e)?`${e} https://x/errors.md#${e.slice(0,7).toLowerCase()}`:e)}}';
+    assert.deepEqual(bundleProblems(devBundle, true), []);
+    assert.deepEqual(bundleProblems(shipped, false), []);
+    assert.deepEqual(bundleProblems(shipped, true), [
+      `the text "${KNOWN_ERROR.fragment}" is missing`, `it holds error codes (${code}), so production modules are in it`, 'it holds the link of the production EngineError',
+    ]);
+    assert.deepEqual(bundleProblems(devBundle, false), [`it holds the text "${KNOWN_ERROR.fragment}"`, `the code ${code} is missing`]);
+  });
+});
+
+describe('the packer entry', () => {
+  test('a Node module a page imports is found in Vite\'s warnings, which is all Vite 8 leaves of it', () => {
+    // Vite 8.4.0 with rolldown 1.3.4, building a page that imports node:zlib and fs (the bundle holds an empty stub).
+    const log = '[plugin rolldown:vite-resolve] Module "node:zlib" has been externalized for browser compatibility, imported by "/p/main.js". '
+      + 'See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.\n'
+      + '[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "/p/main.js".\n';
+    assert.deepEqual(externalizedModules(log), ['node:zlib', 'fs']);
+    assert.deepEqual(externalizedModules('vite v8.4.0 building for production...\n'), []);
+  });
+
+  test('a bundle\'s node: modules are found in imports, exports and dynamic imports, and nowhere else', () => {
+    const js = 'import{a}from"node:fs";export*from\'node:zlib\';const m=import(`node:child_process`);const t="a node: module";';
+    assert.deepEqual(nodeSpecifiers(js), ['node:fs', 'node:zlib', 'node:child_process']);
+    assert.deepEqual(nodeSpecifiers('const s="nodes";function node(){}'), []);
+  });
+
+  test('the Node check expects the file and length in both builds', async () => {
+    const glb = await readFile(join(ROOT, 'src', 'pack', 'glb.ts'), 'utf8');
+    assert.ok(glb.includes('`not a GLB (only ${bytes.length} bytes)`'), 'src/pack/glb.ts still says it');
+    assert.equal(PACK_REFUSAL.text, 'x.glb: not a GLB (only 4 bytes)');
+    const table = errorTable(ROOT);
+    for (const t of PACK_REFUSAL.templates) assert.ok(table.get(errorCode(t))?.some(site => site.file === 'src/pack/glb.ts'));
   });
 });

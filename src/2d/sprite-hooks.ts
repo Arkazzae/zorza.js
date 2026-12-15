@@ -1,9 +1,10 @@
+import { attachFeatures } from './scene-features.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, sameType, type FnDecl, type StructDecl } from '../gpu/hooks/wgsl-subset.ts';
 import {
-  checkedHookFormat, createSpriteHookRecord, setSpriteHookParam, type HookParam2D, type SceneHooks2D, type SpriteHookDef2D,
+  checkedHookFormat, retainHook, releaseHook, setSpriteHookParam, type HookParam2D, type SceneHooks2D, type SpriteHookDef2D,
   type SpriteHookDesc2D, type SpriteHookParamType2D,
 } from './sprite-hook-record.ts';
 
@@ -20,7 +21,7 @@ function checkName(name: string): void {
 
 /** The scene's side of the declared hooks (scene.ts): their records load with the declarations. */
 export function sceneHooks(definitions: ReadonlyMap<string, SpriteHookDef2D>): SceneHooks2D {
-  return { definitions, createRecord: createSpriteHookRecord, setParam: setSpriteHookParam };
+  return { definitions, attachFeatures, retain: retainHook, release: releaseHook, setParam: setSpriteHookParam };
 }
 
 export function checkSpriteHooks(descs: readonly SpriteHookDesc2D[]): ReadonlyMap<string, SpriteHookDef2D> {

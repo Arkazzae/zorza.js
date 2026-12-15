@@ -57,8 +57,10 @@ import {
 import { completeFrameMetrics, hashArtifact, hashServedTree, openRenderCheckpoint, type RenderCell } from './bench/render-checkpoint.ts';
 import { measuredInputs } from './bench/measured-inputs.ts';
 import { verifyReleaseVendors } from './bench/release-070-vendors.ts';
-import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
-import { chromeFlagsFor, isGlEngine, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
+import { benchTreeRequest, coldRows, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
+import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, WEBGL_RENDERER_PROBE, zorzaBackendParams } from './bench/engines.ts';
+import { backendOf, glRendererProblem, type WebGlProfile } from './bench/cross-engine.ts';
+import { h3BrowserConfigured } from './bench/release-070-host.ts';
 import { build } from './build.ts';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -90,7 +92,7 @@ const AA_ENGINES = ['zorza-aa1', 'zorza-aa2', 'zorza-aa3'];
 
 let engineTrees = new Map<string, BenchTree>();
 const treeOf = (engine: string): BenchTree | undefined => engineTrees.get(engine.split(':')[0]);
-const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) || isZorzaBackendRow(engine) || engineTrees.has(engine) ? 'zorza' : engine;
+const engineBuild = (engine: string, trees = engineTrees): string => AA_ENGINES.includes(engine) || isZorzaBackendRow(engine) || trees.has(engine) ? 'zorza' : engine;
 type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: string[]; platform: 'linux' | 'darwin'; rerun?: string; strict: boolean };
 
 /**
@@ -98,10 +100,10 @@ type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: s
  * `babylon-webgpu:snapshot=fast` or `static10k:merge=0`; the full string is
  * the key in the results.
  */
-export function specQuery(engineSpec: string, sceneSpec: string): string {
+export function specQuery(engineSpec: string, sceneSpec: string, trees = engineTrees): string {
   const [engine, ep = ''] = engineSpec.split(':');
   const [scene, sp = ''] = sceneSpec.split(':');
-  return [`engine=${engineBuild(engine)}`, zorzaBackendParams(engine), `scene=${scene}`, ep, sp].filter(Boolean).join('&');
+  return [`engine=${engineBuild(engine, trees)}`, zorzaBackendParams(engine), `scene=${scene}`, ep, sp].filter(Boolean).join('&');
 }
 
 function benchPageUrl(port: number, engine: string, scene: string, width: number, height: number): string {
@@ -118,23 +120,29 @@ const QUICK: Frames = { shot: 180, cpu: 300, gpu: 150, heap: 900 };
 
 /** The build being measured (engine tree hash and build time), stamped on every run record. */
 const currentBuild: BenchBuild = { engineHash: '?', builtAt: '?' };
-const launchOptions: { when?: string; cpuList?: string } = {};
+const launchOptions: { when?: string; cpuList?: string; webglProfile?: WebGlProfile } = {};
 
 // ---------------------------------------------------------------------------
 // small utilities
 
-async function hashTree(dirs: string[], root = ENGINE_ROOT): Promise<string> {
+/** Hash of the files under `paths` (directories, walked in name order, or single files), with their paths. */
+async function hashTree(paths: string[], root = ENGINE_ROOT): Promise<string> {
   const h = createHash('sha256');
+  const add = async (p: string): Promise<void> => { h.update(relative(root, p)); h.update(await readFile(p)); };
   const walk = async (d: string): Promise<void> => {
     const entries = (await readdir(d, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
       const p = join(d, e.name);
       if (e.isDirectory()) await walk(p);
-      else { h.update(relative(root, p)); h.update(await readFile(p)); }
+      else await add(p);
     }
   };
-  for (const d of dirs) await walk(join(root, d));
+  for (const path of paths) {
+    const p = join(root, path);
+    if ((await stat(p).catch(() => null))?.isFile()) await add(p);
+    else await walk(p);
+  }
   return h.digest('hex').slice(0, 16);
 }
 
@@ -520,13 +528,16 @@ async function waitForLaunch(command: string | undefined): Promise<void> {
 }
 
 function browserFlags(width: number, height: number, uncapped: boolean, engine?: string): string[] {
+  // Named trees use the same ANGLE path as the current checkout for their forced WebGL backend.
+  const flagRow = engine && treeOf(engine) && new URLSearchParams(engine.split(':')[1]).get('backend') === 'webgl2'
+    ? 'zorza-webgl2' : engine;
   return [
     ...(CHROME_HEADLESS ? ['--headless=new'] : []), `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
     '--enable-webgpu-developer-features',
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
-    ...chromeFlagsFor(engine, CHROME_FLAGS, process.platform),
+    ...chromeFlagsFor(flagRow, CHROME_FLAGS, process.platform, launchOptions.webglProfile === 'h3'),
   ];
 }
 
@@ -623,7 +634,7 @@ async function waitReady(p: Page, timeoutMs: number, onPoll?: () => Promise<void
   }
 }
 
-async function heapUsage(p: Page, gc: boolean): Promise<{ used: number; backing: number }> {
+async function heapUsage(p: Pick<Page, 'send'>, gc: boolean): Promise<{ used: number; backing: number }> {
   if (gc) await p.send('HeapProfiler.collectGarbage');
   const h = await p.send('Runtime.getHeapUsage');
   return { used: h.usedSize, backing: h.backingStorageSize ?? 0 };
@@ -805,6 +816,9 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     record.setup = state.setup; record.infoAtStart = state.info; record.canvas = state.canvas;
     const softwareGl = softwareGlRenderer(state.info);
     if (softwareGl) throw new InvalidRun('software', `WebGL draws on a software renderer (${softwareGl}): its timings say nothing about this machine`);
+    if (launchOptions.webglProfile && backendOf(spec.engine) === 'webgl2') {
+      await verifyRenderer(p, record, launchOptions.webglProfile);
+    }
     record.crossOriginIsolated = state.coi; record.gpuTimer = state.gpuTimer;
     if (state.canvas?.width !== spec.width || state.canvas?.height !== spec.height) throw new Error(`canvas is ${state.canvas?.width}x${state.canvas?.height}, not ${spec.width}x${spec.height}`);
     probe.mark('reference');
@@ -1048,6 +1062,30 @@ interface LoadSpec {
   assets: Record<string, number>;
 }
 
+/** Use the active canvas, even when the adapter has already supplied a renderer label. */
+async function verifyRenderer(p: Pick<Page, 'evaluate'>, record: Run, profile: WebGlProfile): Promise<void> {
+  record.webglProfile = profile;
+  const glRenderer = await p.evaluate(WEBGL_RENDERER_PROBE);
+  record.infoAtStart = { ...record.infoAtStart, glRenderer };
+  const problem = glRendererProblem(glRenderer, profile);
+  if (problem) throw new InvalidRun('webgl-renderer', problem);
+}
+
+/** The page has flushed its first frame. Read both cold measurements before probing the renderer. */
+export async function readColdMetrics(p: Pick<Page, 'evaluate' | 'send'>, record: Run, profile?: WebGlProfile): Promise<void> {
+  const load = await p.evaluate('__bench.load');
+  record.heapAfterLoad = await heapUsage(p, true);
+  record.load = load;
+  record.firstFrameMs = round(load.firstFrame, 1);
+  record.setup = await p.evaluate('__bench.setup');
+  record.info = await p.evaluate('__bench.info');
+  if (profile && backendOf(record.engine) === 'webgl2') {
+    record.infoAtStart = record.info;
+    await verifyRenderer(p, record, profile);
+    record.info = record.infoAtStart;
+  }
+}
+
 async function runLoad(spec: LoadSpec, port: number, referenceSmMHz?: SmClocks): Promise<Run> {
   const { engine, scene, rep, width, height, shotFile, file, assets } = spec;
   const probe = trackMachine(referenceSmMHz);
@@ -1071,14 +1109,8 @@ async function runLoad(spec: LoadSpec, port: number, referenceSmMHz?: SmClocks):
       await sleep(20);
     });
     probe.mark('setup');
-    const load = await p.evaluate('__bench.load');
-    const after = await heapUsage(p, true);
-    record.load = load;
-    record.firstFrameMs = round(load.firstFrame, 1);
     record.peakHeapBytes = peak; record.heapSamples = samples;
-    record.heapAfterLoad = after;
-    record.setup = await p.evaluate('__bench.setup');
-    record.info = await p.evaluate('__bench.info');
+    await readColdMetrics(p, record, launchOptions.webglProfile);
     record.shot = { file: relative(ENGINE_ROOT, shotFile), ...(await screenshot(p, width, height, shotFile)) };
     await checkHealth(p, 'after the first frame');
     record.errors = p.errors.slice(0, 20);
@@ -1180,6 +1212,21 @@ async function prepareTreeLoadData(tree: Pick<BenchTree, 'name' | 'root'>): Prom
   return files.map(name => `/data/${relativeDir}/${name}`).join(',');
 }
 
+/** Pack once per checkout. A row keeps its full name for scheduling, URLs and reports. */
+export async function coldPacks(engines: readonly string[], trees = engineTrees, prepare = prepareTreeLoadData): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  const packed = new Map<string, string>();
+  if (!trees.size) return files;
+  for (const engine of engines) {
+    const base = engine.split(':')[0];
+    if (engineBuild(base, trees) !== 'zorza') continue;
+    const tree = trees.get(base) ?? { name: 'zorza', root: ENGINE_ROOT };
+    if (!packed.has(tree.name)) packed.set(tree.name, await prepare(tree));
+    files.set(engine, packed.get(tree.name)!);
+  }
+  return files;
+}
+
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
@@ -1194,6 +1241,7 @@ async function main(): Promise<void> {
       retries: { type: 'string', default: '2' }, 'inject-fault': { type: 'string' },
       strict: { type: 'boolean', default: false }, requeue: { type: 'string', default: '1' }, 'quiet-wait': { type: 'string', default: '300' },
       'all-modes-every-res': { type: 'boolean', default: false }, 'macos-release': { type: 'boolean', default: false },
+      'webgl-profile': { type: 'string' },
       probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
       merge: { type: 'string' },
       suite: { type: 'string' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
@@ -1230,6 +1278,14 @@ async function main(): Promise<void> {
     if (rerun && gateMode !== 'release') throw new Error('--gate-rerun requires --gate release');
     gate = { mode: gateMode, marginsFile, columns, platform, rerun, strict: values.strict };
   }
+  const webglProfile = values['webgl-profile'];
+  if (webglProfile !== undefined && webglProfile !== 'hardware' && webglProfile !== 'h3') {
+    throw new Error('--webgl-profile expects hardware or h3');
+  }
+  if (webglProfile === 'h3' && (process.platform !== 'linux' || !h3BrowserConfigured(CHROME_FLAGS, CHROME_HEADLESS))) {
+    throw new Error('--webgl-profile h3 requires windowed Linux Chrome with Vulkan ANGLE and WebGPU enabled');
+  }
+  launchOptions.webglProfile = webglProfile;
   launchOptions.when = values['launch-when'];
   launchOptions.cpuList = values.cpus;
   if (values.cpus !== undefined) {
@@ -1321,6 +1377,11 @@ async function main(): Promise<void> {
     const replaced: Run[] = [];
     for (const src of sources) {
       const list = (JSON.parse(await readRunInput(BENCH, src, 'render', 'raw/runs.json')) as Run[]).map((r): Run => ({ ...r, source: src }));
+      if (webglProfile) for (const r of list) {
+        if (!r.ok || r.scene === 'bundle' || backendOf(r.engine) !== 'webgl2') continue;
+        const problem = glRendererProblem(r.infoAtStart?.glRenderer, webglProfile);
+        if (problem) throw new StopRun(`${src} ${r.engine} ${r.scene}: ${problem}`);
+      }
       for (const key of new Set(list.map(r => `${r.engine}|${r.scene}`))) {
         const prev = chosen.get(key);
         if (prev) replaced.push(...prev.map(r => ({ ...r, engine: `${r.engine}@${r.source}` })));
@@ -1438,8 +1499,9 @@ async function main(): Promise<void> {
   if (suite === 'quality') {
     // Pictures, not timings (bench/quality/suite.ts); not part of `all`, which is the timing suites.
     const { runQualitySuite, zorzaBackend } = await import(pathToFileURL(join(BENCH, 'quality', 'suite.ts')).href);
-    // The packer is under test here too, so its sources are part of the hash; it always runs from the tree.
-    const tree = await hashTree(['src', 'shaders', 'tools/pack']);
+    // The packer is under test here too, so its sources are part of the hash; it always runs from the tree: its core
+    // is src/pack/ (in src), and the CLI is tools/pack.ts with Node's codecs in tools/pack/.
+    const tree = await hashTree(['src', 'shaders', 'tools/pack.ts', 'tools/pack']);
     await runQualitySuite({
       name, models: values.models?.split(','), retries,
       ...(values.res ? resolutions[0] : { width: 1280, height: 960 }),
@@ -1463,6 +1525,12 @@ async function main(): Promise<void> {
       b = await launchChrome(width, height, false, undefined, engine);
       const p = await openPage(b, `${benchPageUrl(server.port, engine, scene, width, height)}${values.params ? '&' + values.params : ''}`, width, height);
       await waitReady(p, 300000);
+      if (webglProfile && backendOf(engine) === 'webgl2') {
+        const renderer = await p.evaluate(WEBGL_RENDERER_PROBE);
+        console.log(`bench: WebGL renderer: ${renderer ?? ''}`);
+        const problem = glRendererProblem(renderer, webglProfile);
+        if (problem) throw new StopRun(problem);
+      }
       await p.evaluate('__bench.run(30).then(() => 0)');
       for (const e of values.eval ?? []) console.log(`${e} =>`, JSON.stringify(await p.evaluate(e).catch((err: Error) => `ERROR ${err.message}`), null, 1)?.slice(0, 4000));
       await p.evaluate('__bench.run(5).then(() => 0)');
@@ -1485,19 +1553,12 @@ async function main(): Promise<void> {
     if (suite === 'all') await physics();
     return;
   }
-  const loadEngines = (defaultReleaseRows ? releaseRows(MAC_RELEASE_MANIFEST.coldEngines) : engines).filter(e => !e.includes(':'));
+  const loadEngines = doLoad ? coldRows(defaultReleaseRows ? releaseRows(MAC_RELEASE_MANIFEST.coldEngines) : engines, engineTrees) : [];
   const loadCells = new Map<LoadScene, Map<string, Pick<LoadSpec, 'file' | 'assets'>>>();
-  const alternateLoads = new Map<string, string>();
   if (doLoad) {
     const loadData = await prepareLoadData();
     if (doKtx2) await prepareLoadVariant(loadEngines, loadData);
-    const currentPack = engineTrees.size && loadEngines.some(engine => engineBuild(engine) === 'zorza' && !treeOf(engine))
-      ? await prepareTreeLoadData({ name: 'zorza', root: ENGINE_ROOT }) : null;
-    for (const engine of loadEngines) {
-      const tree = treeOf(engine);
-      if (tree) alternateLoads.set(engine, await prepareTreeLoadData(tree));
-      else if (currentPack && engineBuild(engine) === 'zorza') alternateLoads.set(engine, currentPack);
-    }
+    const alternateLoads = await coldPacks(loadEngines);
     const sizesByFile = new Map<string, Record<string, number>>();
     for (const scene of loadScenes) {
       const cells = new Map<string, Pick<LoadSpec, 'file' | 'assets'>>();
@@ -1562,7 +1623,7 @@ async function main(): Promise<void> {
       queue: values['checkpoint-queue-pin'], candidate: measuredInputs(ENGINE_ROOT), engineHash,
       trees: [...engineTrees.values()].map(tree => ({ name: tree.name, revision: revision(tree.root), engineHash: tree.build?.engineHash })),
       host: hostname(), platform: process.platform, os: release(), node: process.version, arch: process.arch, cpu: cpus()[0]?.model,
-      frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus,
+      frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus, webglProfile,
       chrome: { path: CHROME, version: command(CHROME, ['--version']),
         binary: await hashArtifact(CHROME.includes(sep) ? CHROME : command('which', [CHROME])) },
       vendorLock: await hashArtifact(join(VENDOR, 'package-lock.json')),
@@ -1580,6 +1641,9 @@ async function main(): Promise<void> {
     if (run.engineHash !== board.engineHash || run.chrome?.version !== ref.chrome.version || run.chrome.cpuList !== values.cpus ||
       JSON.stringify(run.chrome.flags) !== JSON.stringify(browserFlags(cell.width, cell.height, cell.mode === 'uncapped', cell.engine)) ||
       m?.platform !== 'darwin' || m.linux) return false;
+    const profile = launchOptions.webglProfile;
+    if (profile && backendOf(cell.engine) === 'webgl2' &&
+        (run.webglProfile !== profile || glRendererProblem(run.infoAtStart?.glRenderer, profile))) return false;
     // Superseded attempts can still seed visual repeatability and the update floor, so pin their identity too.
     if (!clean) return true;
     if (m.limits !== null || !hasMacLoadTelemetry(m.idleGpuPercent, m.foreignCpu?.cores) ||
@@ -1587,7 +1651,7 @@ async function main(): Promise<void> {
     if (isLoadScene(cell.scene)) {
       return Number.isFinite(run.firstFrameMs) && run.firstFrameMs > 0 && run.load != null && run.heapAfterLoad != null;
     }
-    const gpu = cell.engine !== 'null' && !isGlEngine(cell.engine);
+    const gpu = cell.engine !== 'null' && backendOf(cell.engine) === 'webgpu';
     const calibrationPresent = [run.calibrationStart, run.calibrationEnd].every(sample =>
       Number.isFinite(calMedian(sample, 'cpuMs')) && calMedian(sample, 'cpuMs') > 0 &&
       (!gpu || Number.isFinite(calMedian(sample, 'gpuMs')) && calMedian(sample, 'gpuMs') > 0));
@@ -1792,7 +1856,8 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   const best = assessLaunches(runs, extra.quietCalibration, extra.strictMerge, extra.gate?.platform === 'darwin');
   const resultsDir = runDirectory(BENCH, name, 'render');
   await mkdir(resultsDir, { recursive: true });
-  const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza' : runs.find(run => run.engineTree)?.engine ?? 'zorza';
+  const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza'
+    : runs.some(run => run.engine === 'zorza-webgl2') ? 'zorza-webgl2' : runs.find(run => run.engineTree)?.engine ?? 'zorza';
   const invalid = extra.quietCalibration || extra.strictMerge ? runs.filter(r => !r.superseded && (!r.ok || isDirty(r))) : [];
   const performanceGate = extra.gate ? await performanceReport(extra.gate, name, resultsDir, runs as GateRun[], referenceEngine, invalid.length > 0) : undefined;
   const aggregated = aggregate(runs);

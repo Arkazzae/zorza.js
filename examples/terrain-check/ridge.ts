@@ -1,4 +1,4 @@
-// Original generated inputs for the public terrain and the optional bench/prism comparison.
+// Original generated inputs for the public terrain and the optional bench/cluster-lod comparison.
 // One metre per unit, +Y up, the camera looks toward -Z. Elevation is signed little-endian millimetres.
 import { buildMesh, type MeshDesc, type SceneContent } from '../../src/engine.ts';
 

@@ -49,6 +49,7 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
 | `frame(scene, camera, nowMs, update?)` | `void` | Advances the clock and renders one frame. A stale or invalid timestamp contributes zero wall-clock time and preserves the last valid timestamp |
 | `caps.viewTargetMaxSize` | `number` | Maximum width or height of a camera view target in pixels. Zero means the device cannot render one. The field is optional in the shared `Caps` type and present on both 3D backends. |
+| `caps.bc`, `caps.astc`, `caps.etc2` | `boolean` | The block-compressed texture families the device samples: BC7 and BC5 (WebGPU's `texture-compression-bc`; WebGL 2's `EXT_texture_compression_bptc` and `EXT_texture_compression_rgtc`), ASTC (`texture-compression-astc`; `WEBGL_compressed_texture_astc`), ETC2 and EAC (`texture-compression-etc2`; `WEBGL_compressed_texture_etc`). WebGPU guarantees `bc`, or both `astc` and `etc2`; WebGL 2 promises none. Pass `engine.caps` as a pack's `compression` to load its [variants](../pack-format.md#texture-variants), and choose [one pack per family](../pack-format.md#one-family-per-pack) by them. On WebGL 2 an extension is enabled when a texture needs it |
 | `prepareViews(scene, views)` | `Promise<ViewList>` | Check the ordered camera views and allocate their targets and passes. Call during loading. |
 | `frameViews(scene, list, nowMs, update?)` | `void` | Advance the clock, run the update and publish scene edits once, then draw each camera from that snapshot. |
 | `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
@@ -70,7 +71,11 @@ A target takes positive integer dimensions and either `baseColor` or `emissive` 
 
 Number targets from zero in their order among the scene's target textures. Give the first view `destination: 0` and a visibility mask that excludes the screen sampling it. Draw the consuming camera afterwards with the default canvas destination. A view's `rect` uses output pixels from the top left of its destination. Release the list with `list.release()` when finished.
 
-Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. A view list does not run temporal antialiasing and preserves the single-camera history between calls to `frame`. When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. See the [portal and split-screen checks](../../../examples/views-check/main.ts).
+Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. Views draw without jitter by default and preserve single-camera history between calls to `frame`. Set `temporalScale: 1` on an individual camera view to enable its own TAA. On a texture view, values from 0.5 to 1 select a fixed raster scale and reconstruct the full destination rectangle before a later camera samples it. A canvas view keeps the engine's render scale. Check `engine.caps.taa` first. The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [temporal rendering and its costs](../../development/temporal-0.7.2.md).
+
+When a list has a temporal view, `prepareViews` makes every opaque material whose base colour is a target sample it without that frame's jitter, so a portal stays as sharp as the view that drew it. Masked, blended, additive, glass and impostor materials, a target in the emissive slot, and meshes with morph targets or a secondary UV set still sample it jittered. `prepareViews` refuses such a material when it also names a `hook`, animates its base colour placement (`animatedUv`) or reads a `secondaryUv` set.
+
+When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. See the [portal and split-screen checks](../../../examples/views-check/main.ts).
 
 ### Backends
 
@@ -126,9 +131,9 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `despawn`, `isAlive`, `slotOf` | `(h) => boolean \| number` | Kill handle (flushed end of update); liveness check; transform slot (`-1` if dead) |
 | `handleEpoch`, `isAliveSince` | `(h) => number`, `(h, epoch) => boolean` | Wrap-safe handle liveness check |
 | `instancesAlive`, `maxInstances`, `generationLimit` | `number` | Live count, handle split cap, reuses before wrap |
-| `setTransform` | `(h, { position?, euler?, quaternion?, scale? }) => void` | Updates the supplied fields. Supply Euler angles in radians (optional fourth element for order, default XYZ) or a unit quaternion in xyzw order. A scalar scale preserves axis ratios. A three-component scale follows `setScale` rules. |
+| `setTransform` | `(h, { position?, euler?, quaternion?, scale? }) => void` | Updates the supplied fields. Supply Euler angles in radians (optional fourth element for order, default XYZ) or a unit quaternion in xyzw order. A scalar scale preserves axis ratios and follows the rules of the overload below. A three-component scale follows `setScale` rules. A refused scale leaves the instance as it was. |
 | `syncBody` | `(instance, world, body, interpolate = true) => boolean` | Copies a 3D physics body's origin and orientation and preserves mesh scale. Returns false if either handle is dead. Pass false for the current fixed-step pose. |
-| `setTransform` | `(h, px, py, pz, qx, qy, qz, qw, scale) => void` | Pose + uniform scale (preserves proportions on stretched meshes) |
+| `setTransform` | `(h, px, py, pz, qx, qy, qz, qw, scale) => void` | Pose + uniform scale (preserves proportions on stretched meshes). A negative scale mirrors an instance of a mesh `stretch` lists. For any other mesh it throws an `EngineError` naming the mesh, as `setScale` does, and nothing is written |
 | `setRotation` | `(h, axis, radians) => void` | Sets absolute orientation around the given axis (`'x'`, `'y'`, or `'z'`), preserving position and scale |
 | `setPosition`, `setScale`, `setTransformAxes` | `(h, ...)` | Position only; per-axis/mirror scale (requires `stretch`); full pose + per-axis scale |
 | `transforms`, `markMoved` | `Float32Array`, `(first, count) => void` | Bulk 8-float slots (`px, py, pz, s, qx, qy, qz, qw`); re-read after spawns |
@@ -145,7 +150,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `setMorphWeights` | `(h, weights, offset = 0) => void` | Update morph target weights (uploads changed blocks only) |
 | `setLight`, `setLightPosition`, `setLightDirection`, `setLayerIntensity` | `(index, ...)` | Runtime light updates (`layer` 0–7) |
 | `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
-| `attach`, `detach`, `setAttachmentOffset`, `parentOf` | hierarchy management | `offset` accepts `{ position?, euler?, quaternion?, scale? }` or a packed array. `setAttachmentOffset` replaces the local transform. Max depth `MAX_ATTACH_DEPTH` (`8`) |
+| `attach`, `detach`, `setAttachmentOffset`, `parentOf` | hierarchy management | `offset` accepts `{ position?, euler?, quaternion?, scale? }` or a packed array. `setAttachmentOffset` replaces the local transform. When `stretch` does not list the child's mesh, offset factors per axis or a negative offset scale throw, as `setScale` does; a dead or unattached child still returns `false`. Max depth `MAX_ATTACH_DEPTH` (`8`) |
 | `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor`, `anchors` | HTML anchor management | See [Anchors](#anchors) |
 | `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh in `SceneOptions.pick` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
 | `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
@@ -155,7 +160,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `edit` | `() => SceneEdit` | Opens an edit of an editable scene (`SceneOptions.editable`): stage what to add, replace, write and release, then `commit()`. See [Scene edits](#scene-edits) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
 
-`SpawnOptions` accepts the same pose fields as `setTransform`. For example, `scene.spawn('crate', { position: [0, 2, 0], euler: [0, 1, 0] })` creates an oriented crate two units above the origin. Appearance and rendering options are `{ materials?, tint?, user?, fields?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`, where `user` gives the three values hooks read (default 0, 0, 0) and `fields` the instance fields by name (the others take their defaults; a reused slot starts from them too). `AttachOptions` accepts `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`. Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
+`SpawnOptions` accepts the same pose fields as `setTransform`, with its scale rules: a refused scale spawns nothing. For example, `scene.spawn('crate', { position: [0, 2, 0], euler: [0, 1, 0] })` creates an oriented crate two units above the origin. Appearance and rendering options are `{ materials?, tint?, user?, fields?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`, where `user` gives the three values hooks read (default 0, 0, 0) and `fields` the instance fields by name (the others take their defaults; a reused slot starts from them too). `AttachOptions` accepts `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`. Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
 
 Instance setters reject components that cannot be stored as finite float32 values. Writes through the bulk arrays are unchecked.
 
@@ -219,7 +224,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `textures` | Default none. Names of up to 8 textures the hook samples, each a `texture_2d<f32>` of that name, with `hookSampler`, the material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook. Each material that names the hook gives them (`MaterialDesc.hookTextures`), white where it gives none. They share the fragment stage's sampled textures with the engine's, 16 on most devices: the engine's shaders take 9 (11 with `KHR_materials_specular`), so a hook's material takes 7 (or 5); `createScene` refuses a material past that, naming it |
 | `instance` | Default none. The instance fields the hook reads (`SceneOptions.instanceFields`), by name and type: the first fields of the scene's layout, in its order. The hook reads them as `v.instance.<name>` and `s.instance.<name>` |
 
-With `surfaceFrame: true` the fragment inputs also expose world-space `eye`, `view` (towards the active eye, constant camera back axis for orthographic views), `geometricNormal` before the normal map, and `tangent`. Reconstruct the bitangent with `cross(s.geometricNormal, s.tangent.xyz) * s.tangent.w`. The handedness accounts for mirrored placement and back faces. Back faces reverse all three frame axes. The frame uses the primary mesh chart. A collapsed tangent projects to zero.
+With `surfaceFrame: true` the fragment inputs also expose world-space `eye`, `view` (towards the active eye, constant camera back axis for orthographic views), `geometricNormal` before the normal map, `tangent`, and `cameraRight` and `cameraUp`, the active camera's unit right and up axes (the first two rows of its view matrix, the same for every fragment of the view). `cameraRight`, `cameraUp` and the camera's back axis make its view frame: `dot(n, s.cameraRight)` and `dot(n, s.cameraUp)` are a world normal's view-space x and y. Reconstruct the bitangent with `cross(s.geometricNormal, s.tangent.xyz) * s.tangent.w`. The handedness accounts for mirrored placement and back faces. Back faces reverse all three frame axes. The frame uses the primary mesh chart. A collapsed tangent projects to zero.
 
 An optional `fn adjustUv(u: UvHookIn) -> vec2f` receives these fields together with `world`, `uv`, `time`, `user` and the declared parameters, attributes and instance data. It runs once per fragment before the stock colour, normal, ORM and emissive samples. They keep the input UV gradients. The surface and light functions still receive the original UV. This prototype requires one common primary placement and rejects alpha masks, independent placements and secondary material UVs. Geometry, shadows and silhouette stay unchanged.
 
@@ -304,7 +309,7 @@ const dissolve = {
 
 ### Screen hooks
 
-A screen hook distorts, grades or recolours the image in the existing output draw. Use the same [portable WGSL subset](#portable-shader-hooks) on WebGPU and WebGL 2. The engine translates it to GLSL ES on WebGL 2. Set `SceneOptions.screen` when creating the scene.
+A screen hook distorts, grades or recolours the image in the existing output draw. A hook that reads depth runs as a draw of its own earlier in the frame instead (see [Depth in a screen hook](#depth-in-a-screen-hook)). Use the same [portable WGSL subset](#portable-shader-hooks) on WebGPU and WebGL 2. The engine translates it to GLSL ES on WebGL 2. Set `SceneOptions.screen` when creating the scene.
 
 ```ts
 import type { ScreenHookDesc } from 'zorzajs';
@@ -325,25 +330,84 @@ scene.setScreenParam('strength', 4);
 | --- | --- |
 | `name` | Unique among screen hooks in the engine for its life: a later scene may give it again only with the same source and parameters, and shares its pipeline |
 | `wgsl` | Any of `fn distort(c: ScreenHookIn) -> vec2f`, `fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f` and `fn display(c: ScreenHookIn, color: vec3f) -> vec3f`, with any helper functions, structs and constants |
+| `depth` | Optional boolean, defaults to false. Enables [view depth and projection](#depth-in-a-screen-hook) and moves the hook before the temporal resolve, depth of field and bloom. A hook with depth cannot declare `display`. |
 | `params` | Default none. Parameters the scene sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 16 floats with each parameter inside one `vec4f`. The hook reads them as `c.params.<name>` |
 
-The output pass runs the declared functions in this order.
+The output pass runs the declared functions of a hook without depth in this order.
 
 1. `distort` returns the UV for the scene sample, its sharpening neighbourhood, depth of field and bloom. Vignette, grain and dither stay in place. Later hook functions still receive the original `c.uv`.
 2. `grade` receives HDR colour after the bloom mix and returns it before vignette, exposure and tone mapping. With display-space fog (`fog.space: 'srgb'`), the forward pass already writes display colour, so `createScene` rejects a hook that declares `grade`.
 3. `display` receives sRGB colour after tone mapping and the colour LUT. Grain and dither follow it.
 
-`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A view that renders into a texture copies its resolved scene-linear colour directly to the target, skipping post-processing and the screen hook.
+`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A texture view copies scene-linear colour into the target after any requested temporal resolve. It skips lens effects, tone mapping and the screen hook.
 
 `ScreenHookIn.uv` spans the current view from the top left. `size` is the view's output size in pixels. `pixel` is the pixel centre measured from the top left of the **canvas**, including any view offset. The hook also receives `time` in seconds and `params` when declared.
 
-`sceneColorAt(uv)` samples the current view's scene colour with bilinear filtering, before the output pass mixes in depth of field and bloom. It returns straight colour on a transparent canvas. Screen hooks have no scene depth input.
+`sceneColorAt(uv)` samples the current view's scene colour with bilinear filtering, before the output pass mixes in depth of field and bloom. It returns straight colour on a transparent canvas.
 
 The engine compiles the hook's output pipeline or program while the scene loads. Names used by the output shader are reserved. On WebGPU, `createScene` reports shader compilation errors relative to the hook source.
+
+#### Depth in a screen hook
+
+Set `screen.depth` to `true` for these three functions. A hook's depth flag, parameters and source form one pipeline identity. Canvas views read their own rectangle. Texture views skip this hook.
+
+A hook with depth does not run in the output pass. It runs in a draw of its own at render size, after the forward pass and before the temporal resolve, depth of field and bloom. The draw writes the scene colour that those stages and the output pass then read. The hook's functions therefore mean something different from the order above.
+
+- `grade` receives the scene radiance at render size, before the temporal resolve, depth of field, bloom, vignette, exposure and tone mapping.
+- `distort` returns the UV at which that draw reads the scene, before the same stages. Depth of field and bloom are applied to the result and do not follow the moved UV.
+- `uv` and `size` keep their meaning. `pixel` stays a position in output pixels from the top left of the canvas: the view's offset plus the render pixel's centre scaled to the output size.
+- `createScene` rejects a hook with depth that declares `display`, because `display` runs on display colour after all of those stages.
+
+With temporal antialiasing on, the hook sees the frame's jittered matrices and depth, and the temporal resolve accumulates its result with the rest of the scene. The draw reads a copy of the scene colour: one render target of the scene colour's size and format, counted in `stats.targetBytes`. It is made with the scene targets the first time a scene with such a hook draws, and stays with them, through resizes, until the engine or view is destroyed. Scenes and engines without a hook that reads depth allocate no copy and run no extra draw.
+
+| Function | Contract |
+| --- | --- |
+| `sceneDepthAt(uv: vec2f) -> f32` | Read the nearest depth texel within the rendered rectangle, clamped to its edge. UV starts at the top left. The near plane is 1. Clear is 0. |
+| `sceneWorldAt(uv: vec2f, depth: f32) -> vec3f` | Unproject using the current view's inverse view-projection. Check for clear before treating the result as geometry. |
+| `sceneProject(world: vec3f) -> vec4f` | Return homogeneous screen coordinates. Reject `w <= 0`, then divide XYZ by W for top-left UV and reverse Z. Reject coordinates outside the unit cube before tracing a hit. |
+
+Depth comes from the forward pass after depth-writing surfaces. Everything the forward pass composites without writing depth is already in the colour the hook reads: blended surfaces, particles and volumetric media. The hook takes that colour as belonging to the depth behind it. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings and run in the output pass as before.
+
+#### Water over an opaque bed
+
+> [!WARNING]
+> Screen-space water is experimental in 0.7.2. Its options, defaults and appearance may change in a minor release, and the limits below apply.
+
+`createWaterScreen` is experimental. Supply an open bed, banks and opaque obstacles. The helper loads its shader on demand and returns both scene options. It uses the one available screen hook and requires scene-linear colour.
+
+```ts
+import { createWaterScreen } from 'zorzajs';
+
+const river = await createWaterScreen({
+  bounds: [-3, -18, 3, 10],
+  height: 0.4,
+  reach: 18,
+  absorption: [0.58, 0.16, 0.09],
+  sky: [0.32, 0.51, 0.74],
+  foam: 0.12,
+  slope: 0.035,
+});
+const scene = await engine.createScene(content, { ...river });
+// Change height, ray length, refraction and normal-incidence reflectance together.
+scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
+```
+
+Bounds are minimum X, minimum Z, maximum X and maximum Z in world coordinates. The camera looks down onto a horizontal surface. The shader estimates optical thickness from the bed, applies RGB Beer–Lambert attenuation, tests the refracted point against foreground geometry and fades foam with vertical depth. Through water deeper than ln 1024 (6.93) over the smallest absorption coefficient, every channel keeps under 1/1024 of the bed's light, so the shader counts no longer path. The reflected ray is cut to its part in front of the camera, inside the view and within `reach`, and marched across the screen in at most 24 steps. They grow from the point of contact to a twelfth of the view's diagonal and fall in the same places at any `reach`. A crossing is bisected to a quarter of a pixel and counts as a hit when the ray lies behind the surface by no more than the depth that the ray and the surface change over that last interval. A ray that passes behind a nearer object, such as a post or an overhanging trunk, carries on past it to the surface it reflects. A surface narrower on screen than the step at its distance can be missed. Where the reflection's share of a pixel (the Fresnel term times the part not covered by foam) is under 1/32, as when looking steeply down at the default reflectance, the sky colour stands in for the march, which fades in up to 1/16. That moves a pixel by at most 0.034 of the difference between the reflected surface and the sky. The reflection fades towards the supplied linear sky colour at the screen edge and uses that colour for misses. `reach` only limits how far a ray looks: surfaces within it reflect the same at any value.
+
+The four `vec4f` parameters are `shore` (bounds), `waterPlane` (see above), `extinction` (absorption per unit and foam width) and `environment` (sky RGB and wave slope). Zero slope gives a flat mirror normal. Zero foam disables the contact band. The default refraction strength is 0.65 and reflectance is 0.0204.
+
+Use the [water control](../../../examples/water-check/main.ts) for the mirrored marker, perspective, bed slope, resolution and per-view tests, and [its temporal case](../../../examples/water-check/taa.ts) for water under temporal antialiasing at full and half render scale. It also draws one scene at the origin, at 1 km and at 10 km, and the three images agree to within 1% of their pixels. A mirror scene at `reach` 10 and 1000, and absorbing water at `reach` 0.05 and 1000, give identical images. A single depth layer cannot resolve an underwater camera, overlapping transparent surfaces, curved waterfall sheets or a hidden reflector. Output alpha is unchanged. For a reflection that must show objects outside the main view use a separate camera and a view texture.
+
+The water is a [hook with depth](#depth-in-a-screen-hook), so it runs before the temporal resolve, depth of field and bloom, and those stages treat it as part of the scene. This has two limits:
+
+- Blended surfaces, particles and volumetric media are drawn before the water and are part of the colour it reads. The water treats them as bed: it tints and refracts them as if they lay at the depth of the bed behind them.
+- The water writes no depth. Depth of field therefore blurs the water surface by the depth of the bed under it, not by the depth of the surface.
 
 ### Scene edits
 
 A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the edit publishes whole between two frames. `commit()` resolves then, with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`, `slices`, `longestSliceMs`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
+
+A prepared edit publishes at the next frame's publish point, before the frame's removals and draws. An application that draws on demand (an editor, a configurator) need not draw frames to get there. When no frame comes within 50 ms of the edit's prepare, the edit publishes by itself, still between two frames. `await edit.commit()` then resolves, and the next `engine.frame` draws the change. A game that draws at least every 50 ms publishes each edit at a frame, one edit a frame.
 
 ```ts
 const scene = await engine.createScene(content, { editable: true });
@@ -434,6 +498,46 @@ The pass clips the march at opaque scene depth, lights it with the scene's ambie
 For narrow point or spot lights in deep fog, try `localLights: true, localLightSteps: 24` on that box. The optional integer `localLightSteps` (1–64) sets the number of local lighting samples over each visible ray. Each sample represents the midpoint of an equal interval. The renderer averages those intervals across the density steps they overlap. A ray that becomes opaque early can stop before spending the full budget. Raising this count improves narrow beams at the cost of more light evaluations. It leaves the density march, directional shadows, resolution and temporal filter unchanged.
 
 Omit `localLightSteps` to retain the tier’s original cadence, which reuses a jittered density sample for several steps. A local light still has no volume shadow map. Very small lights can remain unresolved at the volume buffer’s half or quarter resolution.
+
+### Shared atmosphere
+
+`createAtmosphere` is an experimental producer for the existing volumetric pass. A single world-aligned density box spans ground fog and the cloud layer, so a ray crosses the base and top using one extinction coefficient and sun direction. The [two-front check](../../../examples/weather-check/fronts.ts) separates transmission, the sun and a moving flash into colour channels for measurement.
+
+```ts
+import { createAtmosphere } from 'zorzajs';
+
+const weather = createAtmosphere({
+  position: [0, 40, 0], halfSize: [100, 50, 100],
+  size: { width: 48, height: 32, depth: 48 },
+  medium: { scattering: [1, 0.98, 0.95], extinction: 0.06, anisotropy: 0.3 },
+  cloudBase: 22, cloudTop: 80, fog: 0.06, detailSize: 36,
+  coverage: 0.12, growth: 0.01, wind: [1.5, 0], acceleration: [-0.05, 0],
+  fronts: [
+    { center: [-50, 0], radius: 65, velocity: [2, 0], coverage: 0.8 },
+    { center: [50, 0], radius: 65, velocity: [-2, 0], coverage: 0.9 },
+  ],
+  sun: { kind: 'directional', direction: [0.4, -1, 0], intensity: 4, castShadows: true },
+  flash: { start: 25, duration: 0.3, velocity: [8, 0, 0],
+    light: { kind: 'point', position: [18, 40, 0], range: 25, intensity: 600 } },
+  localLightSteps: 24,
+});
+const scene = await engine.createScene({ ...content, lights: [...weather.lights, ...(content.lights ?? [])] },
+  { volumes: [weather.volume] });
+
+// Before engine.frame, including after a seek
+weather.update(seconds, scene);
+```
+
+All horizontal pairs are XZ. Front centres move by `(wind + velocity) × t + acceleration × t² / 2` in metres. The acceleration is constant and nothing caps it, so the wind speed is `wind + acceleration × t` at any time: the values above give −178.5 m/s after an hour. Use it for a sequence of known length, and for a long session leave it at zero or wrap the time you pass to `update`. Coverage grows independently as `clamp(coverage + growth × t, 0, 1)`. Up to two circular fronts reduce the remaining clear fraction with a smooth radial falloff. Ground fog does not depend on coverage. Its density is `fog` at the bottom of the box and falls to zero at cloud base. Cloud density fades in and out over the bottom and top quarters of the layer. Positive `detailSize` adds two octaves of erosion carried by the wind. Wind, acceleration, growth, fog, coverage and detail all default to zero.
+
+In this example, background coverage reaches 1 at 88 seconds and hides both fronts. Their circles leave the box by 168 seconds. At about 5,030 seconds the wind exceeds 250 m/s, moving the noise more than one grid cell per 60 Hz update. Double-precision drift can begin to merge adjacent grid coordinates at about 1.2 billion seconds.
+
+`update(seconds, scene?, volumeIndex = 0, flashIndex = 1)` seeks directly from time zero and returns density bytes submitted. Omit the scene to compute the CPU field only. A destroyed scene receives nothing and counts zero bytes. Keep the sun first among directional lights and reserve the supplied point slot for the optional flash. The point intensity follows a squared sine pulse, zero outside the interval. Use separate volumes for local spray. The ordinary volume pass handles opaque depth, tier-dependent directional shadows and optional local light sampling. Check `scene.volumeCaps?.receiveShadows` for cascade support.
+
+- Query `coverageAt(x, z)` for the continuous horizontal field or `densityAt(x, y, z)` for the shaped density inside the box. `transmittance(from, to, steps = 64)` clips the world segment to the volume and computes Beer–Lambert attenuation with 1–256 midpoint samples. These CPU queries exclude solid geometry, lighting, texture quantisation and temporal filtering.
+- The grid is limited to 128 texels per axis and 262,144 cells total. The first update per scene uploads the entire R8 field, as does each field whose quantised density changed. A stationary field skips the transfer, and an update that repeats the time with no field in progress does no work. Treat the owned light and volume slots as exclusive.
+- Without `budget`, the update that changes the time regenerates every cell on the CPU. With detail and two fronts in Node on an Apple M5 under load, that took about 7 ms for 64³ and 2.5 ms for 48 × 32 × 48. Set `budget` to a number of cells, or to `true` for 12,288, to bound that work. Each update then generates at most that many cells into a second buffer and replaces `volume.density` only when the field is complete, so a scene never receives a partial field. With `budget: true` one update took about 0.35 ms for 64³ and 0.45 ms for 48 × 32 × 48, excluding the upload. A field in progress is finished before a newer time starts, so under a steadily advancing time a field is published every `ceil(cells / budget)` updates. `fieldTime` reports the time of the published field, and `pendingCells` the cells left in the one in progress. At 60 updates per second with `budget: true`, the field trails the requested time by 0.35–0.7 s for 64³ and 0.08–0.17 s for 48 × 32 × 48. The flash and the CPU queries follow the requested time.
+- The box clips all fog and cloud at its faces. This approximation uses one scattering medium and a fixed sun descriptor. Separate volumes retain the renderer's overlap and shadow limitations. The cloud coverage controls and flash are optional, and the engine allocates no weather resources without a volume.
 
 ## Camera and Orbit camera
 

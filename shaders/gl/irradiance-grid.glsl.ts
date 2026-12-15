@@ -32,12 +32,23 @@ float gridVisibility(int base, vec3 delta, float inverseDistance) {
   return visibility * visibility * visibility;
 }
 
-vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
+// WebGL 2 twin of irradiance-grid.wgsl.ts gridOffset.
+vec3 gridOffset(float encoded) {
+  float z = round(encoded / 65536.0);
+  float rest = encoded - z * 65536.0;
+  float y = round(rest / 256.0);
+  return vec3(rest - y * 256.0, y, z) / 254.0;
+}
+
+// WebGL 2 twin of irradiance-grid.wgsl.ts gridDiffuse: E/π, and in alpha the share of the ambient it replaces.
+vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
   vec3 lo = gridRecord(0).xyz;
-  if (any(lessThan(p, lo)) || any(greaterThan(p, gridRecord(3).xyz))) return vec3(0);
+  vec4 hi = gridRecord(3);
+  vec4 inverseRecord = gridRecord(1);
+  if (any(lessThan(p, lo - inverseRecord.w)) || any(greaterThan(p, hi.xyz + inverseRecord.w))) return vec4(0);
   vec4 info = gridRecord(2);
   ivec3 dims = ivec3(info.xyz);
-  vec3 inverseSpacing = gridRecord(1).xyz;
+  vec3 inverseSpacing = inverseRecord.xyz;
   float maxInverseSpacing = max(max(inverseSpacing.x, inverseSpacing.y), inverseSpacing.z);
   vec3 q = clamp((p - lo) * inverseSpacing, vec3(0), vec3(dims - 1));
   ivec3 cell = min(ivec3(q), dims - 2);
@@ -46,12 +57,17 @@ vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
   vec3 weights = n * n;
   vec3 result = vec3(0);
   float validWeight = 0.0;
+  float absent = 0.0;
   for (int c = 0; c < 8; c++) {
     ivec3 corner = ivec3(c & 1, (c >> 1) & 1, c >> 2);
     ivec3 probe = cell + corner;
     vec3 w = mix(1.0 - t, t, notEqual(corner, ivec3(0)));
     int base = 4 + 8 * (probe.x + dims.x * (probe.y + dims.y * probe.z));
-    vec3 delta = p - lo - vec3(probe) / inverseSpacing;
+    // A probe inside geometry publishes zero moments: leave it out of the interpolation and of the weight floor.
+    vec4 inside = gridRecord(base + 6);
+    if (inside.x == 0.0 && inside.y == 0.0) { absent += w.x * w.y * w.z; continue; }
+    // A moved probe sees the point from its own position; the trilinear weights stay those of the lattice.
+    vec3 delta = p - lo - (vec3(probe) + gridOffset(gridRecord(base + 7).z)) / inverseSpacing;
     // Keep probes on the receiving side of the surface, with a continuous fade near the tangent plane.
     float front = smoothstep(-0.1, 0.0, -dot(ng, delta) * maxInverseSpacing);
     if (front == 0.0) continue;
@@ -61,20 +77,24 @@ vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
     result += rgb * weight;
     validWeight += weight;
   }
-  return result / max(validWeight, 0.125);
+  float least = max(0.125 * (1.0 - absent), 1e-6);
+  vec3 light = result / max(validWeight, least);
+  if (hi.w == 0.0) return vec4(light, 0.0);
+  vec3 outside = max(max(lo - p, p - hi.xyz), vec3(0.0));
+  return vec4(light, min(1.0, validWeight / least)) * (1.0 - smoothstep(0.0, inverseRecord.w, max(outside.x, max(outside.y, outside.z))));
 }
 `;
 
 /** WebGL 2 twin of irradiance-grid.wgsl.ts gridSet. */
 function gridSet(): string {
   const local = editText(GRID, [
-    ['vec3 gridDiffuse(', 'vec3 gridCellDiffuse(int start, ', 1],
+    ['vec4 gridDiffuse(', 'vec4 gridCellDiffuse(int start, ', 1],
     [/gridRecord\(([0-3])\)/g, 'gridRecord(start + $1)', 4],
     ['int base = 4 +', 'int base = start + 4 +', 1],
   ], 'irradiance grid set');
   return local + /* glsl */`
-vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
-  vec3 sum = vec3(0);
+vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
+  vec4 sum = vec4(0);
   float total = 0.0;
   float coverage = 0.0;
   int count = int(gridRecord(0).w);
@@ -91,7 +111,7 @@ vec3 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
     total += weight;
     coverage += fade;
   }
-  if (total <= 0.0) return vec3(0);
+  if (total <= 0.0) return vec4(0);
   return (sum / total) * min(1.0, coverage);
 }
 `;
@@ -103,8 +123,9 @@ export function irradianceGridGlsl(text: string, multiple = false): string {
   const shade = 'vec3 shadeSurface(';
   return editText(text, [
     [shade, (multiple ? gridSet() : GRID) + shade, 1],
-    [branch, `  vec3 gridLight = lightmapped ? vec3(0) : gridDiffuse(P, N, s.ng);
-  if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight, vec3(0))))`, 1],
-    [ambient, editText(ambient, [['.rgb;', '.rgb + gridLight;', 1]], 'irradiance ambient'), 1],
+    [branch, `  vec4 gridLight = lightmapped ? vec4(0) : gridDiffuse(P, N, s.ng);
+  if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight.rgb, vec3(0))))`, 1],
+    // Alpha is 0 unless the grid holds the sky, and x × (1 − 0) + y keeps the bits of x + y.
+    [ambient, editText(ambient, [['.rgb;', '.rgb * (1.0 - gridLight.a) + gridLight.rgb;', 1]], 'irradiance ambient'), 1],
   ], 'irradiance grid');
 }

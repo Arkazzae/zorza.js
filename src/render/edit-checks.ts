@@ -9,7 +9,7 @@ import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { validateMaterial } from './materials.ts';
-import { blockFormatFor, formatFor } from './texture-decode.ts';
+import { formatFor } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
 import { textureSourceKind } from './texture-sources.ts';
@@ -32,9 +32,10 @@ export const EDIT_DESC_CHECKS = {
       fail(`texture ${index}: a texture an edit adds or replaces cannot be a view target (TextureDesc.target) yet`);
     }
     const t = resolveTexture(desc, index);
-    // The device's support for a block format is checked when the edit is prepared.
-    if (textureSourceKind(t) === 'compressed') blockFormatFor(t, () => null);
-    else formatFor(t);
+    // Block-compressed levels, their format against the usage and the device's support for it are checked when the
+    // edit is prepared, with the block-format code, which only an edit that adds such a texture loads.
+    textureSourceKind(t);
+    formatFor(t);
   },
   material(desc: MaterialDesc, index: number, textureCount: number): void {
     // A portable hook is resolved against the hooks the scene registered when it was built (hooks.ts), which an edit's

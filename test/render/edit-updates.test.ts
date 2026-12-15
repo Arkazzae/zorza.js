@@ -1,7 +1,7 @@
 // Scene edits (RFC 22) on WebGPU, vertex updates of mutable meshes (src/render/edit-updates.ts): only the changed runs
 // of vertices go up, written at the publish point into the place the mesh's rows draw from, and the bounds, the
 // shadow views and picking's copy follow. A hook that reads a changed vertex attribute gets the run in its stream.
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh, type MeshRanges } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
@@ -9,6 +9,10 @@ import type { HookDesc } from '../../src/render/hooks.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
+
+// Each test publishes its edits at frames of its own and looks between the prepare and that frame.
+beforeEach(holdEditTimer);
 
 async function settle(): Promise<void> {
   for (let k = 0; k < 4; k++) await new Promise((r) => setImmediate(r));

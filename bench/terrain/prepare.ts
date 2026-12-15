@@ -4,14 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { buildMesh, openPack } from '../../src/index.ts';
 import { albedo, elevation, ridge, side, textureSize } from '../../examples/terrain-check/ridge.ts';
 import { encodePng } from '../../tools/bench/png.ts';
-import { writePack } from '../../tools/pack/writer.ts';
+import { writePack } from '../../src/pack/writer.ts';
 import { rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { bakeGrid } from '../gi/bake.ts';
-import { buildPrism } from '../prism/builder.ts';
-import { digest, fingerprint } from '../prism/inputs.ts';
-import { encodePrismArchive } from '../prism/offline.ts';
-import { options, packedRidge, packRidge } from '../prism/prepare.ts';
+import { buildClusterLod } from '../cluster-lod/builder.ts';
+import { digest, fingerprint } from '../cluster-lod/inputs.ts';
+import { encodeClusterLodArchive } from '../cluster-lod/offline.ts';
+import { options, packedRidge, packRidge } from '../cluster-lod/prepare.ts';
 import { encodeRaw, type Asset, type Manifest } from './assets.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export function probeSource(src: ReturnType<typeof ridge>) {
   return {
@@ -48,7 +49,7 @@ export async function withAlbedo(base: Awaited<ReturnType<typeof openPack>>, ima
       baseColorTexture: { texture: 0, texCoord: 0, sampler, transform: null } }],
     textures: [{ name: 'moss', width: size, height: size, section, hash: (await digest(image)).slice(0, 16),
       usages: ['baseColor'], colorSpace: 'srgb', mimeType: 'image/png' }],
-  });
+  }, nodeCodecs);
 }
 
 async function prepare(root: string) {
@@ -73,7 +74,7 @@ async function prepare(root: string) {
   const grid = await bakeGrid(probeSource(src));
   const geometry = await save('ridge.raw', 'float32le position/normal/uv/tangent, u32le indices', encodeRaw(src));
   const gi = await save('ridge.zgib', 'ZGIB v1, linear E/pi and visibility', grid.bytes);
-  const hierarchy = await save('ridge.prism', 'd1476870 audit archive', encodePrismArchive(packed, buildPrism(packed, options)));
+  const hierarchy = await save('ridge.clusterlod', 'd1476870 audit archive', encodeClusterLodArchive(packed, buildClusterLod(packed, options)));
   const heights = new Int16Array(samples.buffer);
   const manifest: Manifest = { source, packed: await fingerprint(mesh), giFingerprint: grid.sourceHash,
     samples: await save('ridge.i16', 'i16le millimetres', samples), geometry, gi, hierarchy, tiers };
@@ -85,7 +86,7 @@ async function prepare(root: string) {
     uv: '+U along +X, +V along +Z, repeat, row 0 at V=0', ...manifest,
   };
   await writeFile(join(out, 'manifest.json'), JSON.stringify(info, null, 2));
-  for (const name of ['page', 'assets', 'load', '../gi/bake', '../prism/inputs', '../prism/full-cut', '../prism/archive', '../prism/geometry']) {
+  for (const name of ['page', 'assets', 'load', '../gi/bake', '../cluster-lod/inputs', '../cluster-lod/full-cut', '../cluster-lod/archive', '../cluster-lod/geometry']) {
     const path = new URL('./' + name + '.ts', import.meta.url);
     const target = join(out, name + '.js');
     await mkdir(join(target, '..'), { recursive: true });

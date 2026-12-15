@@ -6,12 +6,31 @@
 // fixed step is 1/60 s. Bodies with a spawnStep join the world during the run.
 
 import { createRng } from '../shared/rng.ts';
+import { axisAngle, boundingRadius, centredCompound, MeshBuilder, qmul, qrot, randomRotation, rockPoints, shapeVolume, type V3 } from './geometry.ts';
 
 export type PShape =
   // Sharp boxes request zero corner radius from adapters that otherwise round them.
   | { kind: 'box'; hx: number; hy: number; hz: number; sharp?: true }
   | { kind: 'cylinder'; r: number; hh: number } // axis +Y
-  | { kind: 'sphere'; r: number };
+  | { kind: 'sphere'; r: number }
+  // A segment along +Y of half length hh, inflated by r.
+  | { kind: 'capsule'; r: number; hh: number }
+  // Convex hull of points (x, y, z triples) in the body frame. The scenes use centrally symmetric sets
+  // in general position, so the centre of mass is the body origin.
+  | { kind: 'hull'; points: number[] }
+  // Several convex shapes on one body, placed so the centre of mass (uniform density) is the body origin.
+  | { kind: 'compound'; children: PChild[] }
+  // Static only: cols × rows height samples, sample (i, k) at body-frame (i·cell, heights[k·cols + i], k·cell).
+  | { kind: 'heightfield'; cols: number; rows: number; cell: number; heights: number[] }
+  // Static only: triangles (index triples into vertex triples), counter-clockwise seen from their front.
+  | { kind: 'mesh'; vertices: number[]; indices: number[] };
+
+/** A compound's child: a convex shape at a pose in the body frame. */
+export interface PChild {
+  shape: PShape;
+  p: [number, number, number];
+  q: [number, number, number, number];
+}
 
 export interface PBody {
   shape: PShape;
@@ -37,10 +56,45 @@ export interface Container {
 }
 
 export interface PJoint {
-  /** Ball (point-to-point) joint between bodies a and b at a world anchor. */
+  /** Ball (point-to-point) joint between bodies a and b at a world anchor, unless `type` says otherwise. */
   a: number;
   b: number;
   anchor: [number, number, number];
+  /**
+   * hinge: b turns about the world `axis` through the anchor only, its angle relative to a (right-handed
+   * about the axis, zero as built) within [lower, upper]. cone: b's copy of `axis` stays within `cone`
+   * of a's, and b twists about it by at most ±twist. Absent: a ball joint.
+   */
+  type?: 'hinge' | 'cone';
+  axis?: [number, number, number];
+  lower?: number;
+  upper?: number;
+  cone?: number;
+  twist?: number;
+  /** The two bodies do not collide with each other (they overlap at the joint by design). */
+  noContact?: true;
+}
+
+/** A character controller walking a path (scene `character`). */
+export interface CharacterSpec {
+  /** Capsule radius and half height of its straight part; start position of its centre. */
+  radius: number;
+  halfHeight: number;
+  position: [number, number, number];
+  /** Steepest walkable slope (rad), highest step climbed (m), gap kept to surfaces (m), walking speed (m/s). */
+  maxSlope: number;
+  stepHeight: number;
+  skin: number;
+  speed: number;
+  /** Horizontal distance (m) at which a waypoint counts as reached. */
+  reach: number;
+  /**
+   * Waypoints in order. The character walks towards each one; a plain waypoint must be reached. A `push`
+   * waypoint lies beyond something the character must not get onto (a ledge higher than the step
+   * height, a slope steeper than the limit): it walks towards it for `seconds`, its feet must stay
+   * below `maxFootY` meanwhile, and then it takes the next waypoint.
+   */
+  path: { x: number; z: number; push?: { seconds: number; maxFootY: number }; climb?: number }[];
 }
 
 export interface RaySpec {
@@ -61,7 +115,7 @@ export interface PScene {
   friction: number;
   restitution: number;
   /** Which outcome checks apply. */
-  check: 'none' | 'stack' | 'tunnel' | 'chain';
+  check: 'none' | 'stack' | 'tunnel' | 'chain' | 'surface' | 'ragdoll' | 'character';
   /** Stack scenes: element height (for sag and collapse thresholds) and the allowed sideways drift of the top. */
   element?: { height: number; drift: number };
   /** Disc scene: plate centre x and half thickness. */
@@ -70,6 +124,8 @@ export interface PScene {
   link?: { halfLength: number };
   /** Settling scenes: the container, for the lost-body count of the settle analysis. */
   container?: Container;
+  /** Scene `character`: the controller and its path. */
+  character?: CharacterSpec;
 }
 
 export const STEP = 1 / 60;
@@ -280,12 +336,296 @@ function chain20(): PScene {
   return { ...base, name: 'chain20', bodies, joints, steps: 600, watch, check: 'chain', link: { halfLength: half } };
 }
 
-export const PHYSICS_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'] as const;
+
+// ---------------------------------------------------------------------------
+// Coverage scenes: level geometry, compounds, jointed ragdolls and a character
+// controller, with every shape kind the engines share. Density 500 kg/m³ for the
+// piles (wood), 1,000 kg/m³ for the ragdolls.
+
+const box = (hx: number, hy: number, hz: number): PShape => ({ kind: 'box', hx, hy, hz });
+
+/** Four sizes each of boxes, spheres, capsules and rocks (convex hulls), scaled by `s`. */
+function mixedPalette(s: number): PShape[][] {
+  const rng = createRng(4242);
+  return [
+    [[0.25, 0.15, 0.2], [0.2, 0.2, 0.2], [0.3, 0.1, 0.15], [0.15, 0.25, 0.15]].map(([x, y, z]) => box(x * s, y * s, z * s)),
+    [0.15, 0.2, 0.25, 0.3].map((r): PShape => ({ kind: 'sphere', r: r * s })),
+    [[0.12, 0.2], [0.15, 0.15], [0.1, 0.3], [0.18, 0.1]].map(([r, hh]): PShape => ({ kind: 'capsule', r: r * s, hh: hh * s })),
+    [[0.25, 0.18, 0.22], [0.2, 0.2, 0.2], [0.3, 0.15, 0.2], [0.18, 0.25, 0.2]].map(([a, b, c]): PShape => ({ kind: 'hull', points: rockPoints(rng, a * s, b * s, c * s, 7) })),
+  ];
+}
+
+/** Body k of a mixed pile: the kinds take turns, the size and the orientation are drawn. */
+function mixedBody(palette: PShape[][], k: number, rng: () => number, p: [number, number, number]): PBody {
+  const shape = palette[k % 4][Math.floor(rng() * 4)];
+  return { shape, dynamic: true, mass: 500 * shapeVolume(shape), p, q: randomRotation(rng) };
+}
+
+/** Terrain: 128 × 128 samples 0.5 m apart, centred on the origin. */
+export const TERRAIN = { samples: 128, cell: 0.5 };
+
+/**
+ * Heights of the terrain: a bowl with rolling hills, a function of x plus a function of z, so every
+ * cell's four corners lie in one plane and both triangulations of a cell describe the same surface.
+ */
+export function terrainHeight(x: number, z: number): number {
+  const half = ((TERRAIN.samples - 1) * TERRAIN.cell) / 2;
+  const f = 5 * (x / half) ** 2 + 0.6 * Math.sin(0.31 * x + 0.4) + 0.3 * Math.sin(0.83 * x + 1.9);
+  const g = 5 * (z / half) ** 2 + 0.6 * Math.sin(0.27 * z + 2.2) + 0.3 * Math.sin(0.91 * z + 0.7);
+  return f + g;
+}
+
+/**
+ * 8. terrain: 800 bodies (boxes, spheres, capsules and rocks, 200 each, in four sizes up to 0.4 m
+ * across their bounds) dropped in two layers of 20 × 20, 1.2 m apart, onto a heightfield of
+ * 127 × 127 cells (63.5 m square, a bowl with hills); 900 steps.
+ */
+function terrain(seed = 1): PScene {
+  const n = TERRAIN.samples, cell = TERRAIN.cell, half = ((n - 1) * cell) / 2;
+  const heights: number[] = [];
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) heights.push(terrainHeight(-half + i * cell, -half + k * cell));
+  const bodies: PBody[] = [{ shape: { kind: 'heightfield', cols: n, rows: n, cell, heights }, dynamic: false, p: [-half, 0, -half], q: ID, mass: 0 }];
+  // Highest terrain within `r` of (x, z): cells are planar, so their corner samples bound them.
+  const top = (x: number, z: number, r: number): number => {
+    let h = -Infinity;
+    for (let k = Math.floor((z - r + half) / cell); k <= Math.ceil((z + r + half) / cell); k++) {
+      for (let i = Math.floor((x - r + half) / cell); i <= Math.ceil((x + r + half) / cell); i++) h = Math.max(h, heights[k * n + i]);
+    }
+    return h;
+  };
+  const palette = mixedPalette(1);
+  const rng = createRng(seedOf(808, seed));
+  let k = 0;
+  for (let layer = 0; layer < 2; layer++) for (let iz = 0; iz < 20; iz++) for (let ix = 0; ix < 20; ix++) {
+    const x = (ix - 9.5) * 1.2, z = (iz - 9.5) * 1.2;
+    bodies.push(mixedBody(palette, k++, rng, [x, top(x, z, 0.6) + 0.6 + layer * 1.2, z]));
+  }
+  return { ...base, name: 'terrain', bodies: shuffled(bodies, seed), steps: 900, check: 'surface' };
+}
+
+/**
+ * The trimesh level, 40 m square: a floor of 120 × 120 quads with a bowl (11 m radius, 3 m deep) in
+ * the middle, three ramps (6 m long, 8 m wide, rising to 3 m at a wall, 26.6°), a flight of eight
+ * steps (0.3 m by 0.75 m) down from another wall, and walls 8 m high around it: 34,758 triangles.
+ */
+export function trimeshLevel(): { vertices: number[]; indices: number[] } {
+  const m = new MeshBuilder();
+  const R = 11, D = 3;
+  m.grid(120, 120, (u, v) => {
+    const x = -20 + 40 * u, z = -20 + 40 * v, r = Math.hypot(x, z);
+    return [x, r < R ? -D * (1 - (r / R) ** 2) : 0, z];
+  }, [0, 1, 0]);
+  // Ramps: d points from the level's centre to the ramp's wall, t along the wall.
+  for (const d of [[-1, 0], [1, 0], [0, -1]] as const) {
+    const t = [d[1], -d[0]];
+    const at = (s: number, w: number, y: number): V3 => [d[0] * (20 - 6 * s) + t[0] * (-4 + 8 * w), y, d[1] * (20 - 6 * s) + t[1] * (-4 + 8 * w)];
+    m.grid(18, 24, (s, w) => at(s, w, 3 * (1 - s)), [0, 1, 0]);
+    for (const w of [0, 1]) m.triangle(at(0, w, 0), at(1, w, 0), at(0, w, 3), [t[0] * (w ? 1 : -1), 0, t[1] * (w ? 1 : -1)]);
+  }
+  // Stairs down from the +z wall towards the bowl.
+  const rise = 0.3, run = 0.75, steps = 8;
+  for (let j = 0; j < steps; j++) {
+    const top = rise * (steps - j), zHi = 20 - run * j, zLo = zHi - run;
+    m.grid(16, 2, (u, v) => [-4 + 8 * u, top, zLo + run * v], [0, 1, 0]);
+    m.grid(16, 1, (u, v) => [-4 + 8 * u, top - rise * v, zLo], [0, 0, -1]);
+    for (const x of [-4, 4]) {
+      m.triangle([x, 0, zLo], [x, 0, zHi], [x, top, zHi], [x, 0, 0]);
+      m.triangle([x, 0, zLo], [x, top, zHi], [x, top, zLo], [x, 0, 0]);
+    }
+  }
+  // Walls, facing inwards.
+  for (const d of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+    const t = [d[1], -d[0]];
+    m.grid(40, 8, (u, v) => [d[0] * 20 + t[0] * (40 * u - 20), 8 * v, d[1] * 20 + t[1] * (40 * u - 20)], [-d[0], 0, -d[1]]);
+  }
+  return { vertices: m.vertices, indices: m.indices };
+}
+
+/**
+ * 9. trimesh: 600 bodies (the terrain's mix at 0.8 scale) dropped onto the upper halves of the three
+ * ramps (160 each, five layers) and onto the stairs (120, three layers), 0.9 m apart; they slide,
+ * roll and tumble into the bowl of the trimesh level; 900 steps.
+ */
+function trimesh(seed = 1): PScene {
+  const level = trimeshLevel();
+  const bodies: PBody[] = [{ shape: { kind: 'mesh', vertices: level.vertices, indices: level.indices }, dynamic: false, p: [0, 0, 0], q: ID, mass: 0 }];
+  const palette = mixedPalette(0.8);
+  const rng = createRng(seedOf(909, seed));
+  let k = 0;
+  for (const d of [[-1, 0], [1, 0], [0, -1]] as const) {
+    const t = [d[1], -d[0]];
+    for (let layer = 0; layer < 5; layer++) for (let a = 0; a < 4; a++) for (let b = 0; b < 8; b++) {
+      const fromWall = 0.75 + 0.9 * a, along = -3.15 + 0.9 * b;
+      // Ramp height at the body's wall side (higher), plus its bound, its rise over the bound, and a gap.
+      const y = 3 * (1 - Math.max(0, fromWall - 0.4) / 6) + 0.6 + layer * 0.9;
+      bodies.push(mixedBody(palette, k++, rng, [d[0] * (20 - fromWall) + t[0] * along, y, d[1] * (20 - fromWall) + t[1] * along]));
+    }
+  }
+  for (let layer = 0; layer < 3; layer++) for (let a = 0; a < 5; a++) for (let b = 0; b < 8; b++) {
+    const fromWall = 0.45 + 0.9 * a, x = -3.15 + 0.9 * b;
+    // Top of the highest step within 0.4 m of the body.
+    const top = 0.3 * (8 - Math.floor(Math.max(0, fromWall - 0.4) / 0.75));
+    bodies.push(mixedBody(palette, k++, rng, [x, top + 0.45 + layer * 0.9, 20 - fromWall]));
+  }
+  return { ...base, name: 'trimesh', bodies: shuffled(bodies, seed), steps: 900, check: 'surface' };
+}
+
+/**
+ * 10. compound: 300 compound bodies (L and T shapes of two boxes, tables of a top and four legs,
+ * 100 each; density 500 kg/m³) dropped in seven layers of 7 × 7, 1.2 m apart, into pile1000's pen;
+ * 1,200 steps.
+ */
+function compoundPile(seed = 1): PScene {
+  const bodies: PBody[] = [staticBox(10, 0.5, 10, 0, -0.5, 0)];
+  bodies.push(staticBox(0.25, 2, 5.25, 5.25, 2, 0), staticBox(0.25, 2, 5.25, -5.25, 2, 0), staticBox(5.25, 2, 0.25, 0, 2, 5.25), staticBox(5.25, 2, 0.25, 0, 2, -5.25));
+  const part = (shape: PShape, x: number, y: number, z: number): PChild => ({ shape, p: [x, y, z], q: ID });
+  const shapes = [
+    centredCompound([part(box(0.3, 0.075, 0.075), 0, 0, 0), part(box(0.075, 0.225, 0.075), -0.225, 0.3, 0)]),
+    centredCompound([part(box(0.3, 0.075, 0.075), 0, 0.3, 0), part(box(0.075, 0.225, 0.075), 0, 0, 0)]),
+    centredCompound([part(box(0.4, 0.03, 0.25), 0, 0.43, 0), ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([sx, sz]) => part(box(0.025, 0.2, 0.025), 0.35 * sx, 0.2, 0.2 * sz))]),
+  ];
+  const rng = createRng(seedOf(1010, seed));
+  for (let k = 0; k < 300; k++) {
+    const layer = Math.floor(k / 49), x = (k % 7) - 3, z = Math.floor((k % 49) / 7) - 3;
+    const shape = shapes[k % 3];
+    bodies.push({ shape, dynamic: true, mass: 500 * shapeVolume(shape), p: [x * 1.2, 1 + layer * 1.2, z * 1.2], q: qmul(yaw(rng() * 2 * Math.PI), tilt(rng, 0.3)) });
+  }
+  return { ...base, name: 'compound', bodies: shuffled(bodies, seed), steps: 1200, container: { floorTop: 0, floorHalf: 10, wall: { innerHalf: 5, outerHalf: 5.5, top: 4 } } };
+}
+
+/** A ragdoll standing at the origin (feet), facing −z: the dimensions of the engine's own ragdoll builder. */
+function ragdollTemplate(): { parts: PChild[]; joints: { a: number; b: number; anchor: V3; type: 'hinge' | 'cone'; axis: V3; lower?: number; upper?: number; cone?: number; twist?: number }[] } {
+  const side: [number, number, number, number] = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+  const cap = (r: number, hh: number): PShape => ({ kind: 'capsule', r, hh });
+  const parts: PChild[] = [
+    { shape: box(0.16, 0.1, 0.1), p: [0, 1.0, 0], q: ID }, // 0 pelvis
+    { shape: box(0.18, 0.22, 0.11), p: [0, 1.33, 0], q: ID }, // 1 torso
+    { shape: { kind: 'sphere', r: 0.11 }, p: [0, 1.68, 0], q: ID }, // 2 head
+    { shape: cap(0.05, 0.11), p: [-0.34, 1.47, 0], q: side }, // 3 upper arm, left
+    { shape: cap(0.045, 0.1), p: [-0.62, 1.47, 0], q: side }, // 4 forearm, left
+    { shape: cap(0.05, 0.11), p: [0.34, 1.47, 0], q: side }, // 5 upper arm, right
+    { shape: cap(0.045, 0.1), p: [0.62, 1.47, 0], q: side }, // 6 forearm, right
+    { shape: cap(0.07, 0.16), p: [-0.09, 0.69, 0], q: ID }, // 7 thigh, left
+    { shape: cap(0.055, 0.16), p: [-0.09, 0.27, 0], q: ID }, // 8 shin, left
+    { shape: cap(0.07, 0.16), p: [0.09, 0.69, 0], q: ID }, // 9 thigh, right
+    { shape: cap(0.055, 0.16), p: [0.09, 0.27, 0], q: ID }, // 10 shin, right
+  ];
+  const cone = (a: number, b: number, anchor: V3, axis: V3, c: number, twist: number) => ({ a, b, anchor, type: 'cone' as const, axis, cone: c, twist });
+  const hinge = (a: number, b: number, anchor: V3, axis: V3, lower: number, upper: number) => ({ a, b, anchor, type: 'hinge' as const, axis, lower, upper });
+  return {
+    parts,
+    joints: [
+      cone(0, 1, [0, 1.1, 0], [0, 1, 0], 0.5, 0.4), // spine
+      cone(1, 2, [0, 1.56, 0], [0, 1, 0], 0.6, 0.8), // neck
+      cone(1, 3, [-0.2, 1.47, 0], [-1, 0, 0], 1.4, 0.8), // shoulders
+      cone(1, 5, [0.2, 1.47, 0], [1, 0, 0], 1.4, 0.8),
+      // Elbows bend the forearms forwards (−z), knees bend the shins back (+z).
+      hinge(3, 4, [-0.5, 1.47, 0], [0, -1, 0], 0, 2.4),
+      hinge(5, 6, [0.5, 1.47, 0], [0, 1, 0], 0, 2.4),
+      cone(0, 7, [-0.09, 0.92, 0], [0, -1, 0], 1.0, 0.4), // hips
+      cone(0, 9, [0.09, 0.92, 0], [0, -1, 0], 1.0, 0.4),
+      hinge(7, 8, [-0.09, 0.48, 0], [1, 0, 0], -2.4, 0),
+      hinge(9, 10, [0.09, 0.48, 0], [1, 0, 0], -2.4, 0),
+    ],
+  };
+}
+
+/**
+ * 11. ragdolls: 40 ragdolls (11 parts, 81 kg; cone-twist joints at the spine, neck, shoulders and
+ * hips, hinges with limits at the elbows and knees; jointed parts do not collide) dropped in two
+ * layers of 5 × 4 with random headings and up to 0.5 rad of tilt onto a flight of 19 steps
+ * (0.2 m by 0.5 m, 10 m wide) from a 4 m platform to the ground; 900 steps.
+ */
+function ragdolls(seed = 1): PScene {
+  const bodies: PBody[] = [staticBox(20, 0.5, 20, 0, -0.5, 0), staticBox(1.5, 2, 5, -6.5, 2, 0)];
+  const stepTop = (j: number): number => 3.8 - 0.2 * j;
+  for (let j = 0; j < 19; j++) bodies.push(staticBox(0.25, stepTop(j) / 2, 5, -4.75 + 0.5 * j, stepTop(j) / 2, 0));
+  const surface = (x: number): number => (x < -5 ? 4 : x >= 4.5 ? 0 : stepTop(Math.floor((x + 5) / 0.5)));
+  const { parts, joints: tj } = ragdollTemplate();
+  const pelvis: V3 = [0, 1, 0];
+  // Every part lies within `reach` of the pelvis centre, so ragdolls 2·reach apart cannot overlap.
+  const reach = Math.max(...parts.map(p => Math.hypot(p.p[0] - pelvis[0], p.p[1] - pelvis[1], p.p[2] - pelvis[2]) + boundingRadius(p.shape)));
+  const gap = 2 * reach + 0.05;
+  const rng = createRng(seedOf(1111, seed));
+  const joints: PJoint[] = [];
+  for (let layer = 0; layer < 2; layer++) for (let k = 0; k < 4; k++) for (let i = 0; i < 5; i++) {
+    const cx = (i - 2) * gap, cz = (k - 1.5) * gap;
+    let ground = 0;
+    for (let x = cx - reach; x <= cx + reach; x += 0.05) ground = Math.max(ground, surface(x));
+    const c: V3 = [cx, ground + reach + 0.1 + layer * gap, cz];
+    const heading = rng() * 2 * Math.PI, lean = rng() * 0.5, dir = rng() * 2 * Math.PI;
+    const R = qmul(axisAngle(Math.cos(dir), 0, Math.sin(dir), lean), yaw(heading));
+    const first = bodies.length;
+    for (const p of parts) {
+      const o = qrot(R, [p.p[0] - pelvis[0], p.p[1] - pelvis[1], p.p[2] - pelvis[2]]);
+      bodies.push({ shape: p.shape, dynamic: true, mass: 1000 * shapeVolume(p.shape), p: [c[0] + o[0], c[1] + o[1], c[2] + o[2]], q: qmul(R, p.q) });
+    }
+    for (const j of tj) {
+      const o = qrot(R, [j.anchor[0] - pelvis[0], j.anchor[1] - pelvis[1], j.anchor[2] - pelvis[2]]);
+      joints.push({ ...j, a: first + j.a, b: first + j.b, anchor: [c[0] + o[0], c[1] + o[1], c[2] + o[2]], axis: qrot(R, j.axis), noContact: true });
+    }
+  }
+  return { ...base, name: 'ragdolls', bodies, joints, steps: 900, check: 'ragdoll', container: { floorTop: 0, floorHalf: 20 } };
+}
+
+/**
+ * 12. character: each engine's own character controller (capsule 0.3 m radius, 1.8 m tall; slopes up
+ * to 0.8 rad, steps up to 0.3 m, 1 cm skin, 4 m/s) walks a course of static boxes for 25 s: through
+ * 36 loose obstacles (24 crates of 10 kg, 12 balls of 2 kg), up six 0.25 m steps onto a 1.5 m
+ * platform, down a 30° ramp, into a 0.6 m ledge it must not climb, round it, into a 60° slope it
+ * must not climb, and up a 30° ramp onto a second 1.5 m platform.
+ */
+function character(seed = 1): PScene {
+  const bodies: PBody[] = [staticBox(30, 0.5, 30, 0, -0.5, 0)];
+  // Six steps of 0.25 m by 0.4 m from x = −2, then a platform at 1.5 m to x = 4.4.
+  for (let j = 0; j < 6; j++) bodies.push(staticBox(0.2, 0.125 * (j + 1), 2, -1.8 + 0.4 * j, 0.125 * (j + 1), 0));
+  bodies.push(staticBox(2, 0.75, 2, 2.4, 0.75, 0));
+  // A ramp at `angle` from (x0, y0) to (x1, 0) or up from (x0, 0): a 0.2 m slab whose top face is the slope.
+  const ramp = (xLow: number, xHigh: number, h: number, z: number, halfZ: number, up: boolean): PBody => {
+    const len = Math.hypot(xHigh - xLow, h), a = Math.atan2(h, xHigh - xLow) * (up ? 1 : -1);
+    const n = [-Math.sin(a), Math.cos(a)];
+    const mx = (xLow + xHigh) / 2, my = h / 2;
+    return { shape: box(len / 2, 0.1, halfZ), dynamic: false, p: [mx - 0.1 * n[0], my - 0.1 * n[1], z], q: [0, 0, Math.sin(a / 2), Math.cos(a / 2)], mass: 0 };
+  };
+  const run30 = 1.5 / Math.tan(Math.PI / 6), run60 = 2 / Math.tan(Math.PI / 3);
+  bodies.push(ramp(4.4, 4.4 + run30, 1.5, 0, 2, false)); // down from the platform
+  bodies.push(staticBox(1, 0.3, 2, 12, 0.3, 0)); // the 0.6 m ledge
+  bodies.push(ramp(15, 15 + run60, 2, 3, 1, true), staticBox(0.7, 1, 1, 15 + run60 + 0.7, 1, 3)); // the 60° slope and the block behind it
+  bodies.push(ramp(14, 14 + run30, 1.5, 7, 2, true), staticBox(2.2, 0.75, 2, 14 + run30 + 2.2, 0.75, 7)); // the 30° ramp up and the platform
+  // Obstacles between x = −17 and −7, at least 0.7 m apart (centres), on the ground.
+  const rng = createRng(seedOf(1212, seed));
+  const placed: number[][] = [];
+  while (placed.length < 36) {
+    const c = [-17 + 10 * rng(), -2.5 + 5 * rng()];
+    if (placed.every(o => Math.hypot(o[0] - c[0], o[1] - c[1]) > 0.7)) placed.push(c);
+  }
+  placed.forEach((c, k) => bodies.push(k < 24
+    ? { shape: box(0.2, 0.2, 0.2), dynamic: true, mass: 10, p: [c[0], 0.2, c[1]], q: yaw(rng() * Math.PI) }
+    : { shape: { kind: 'sphere', r: 0.2 }, dynamic: true, mass: 2, p: [c[0], 0.2, c[1]], q: ID }));
+  const spec: CharacterSpec = {
+    radius: 0.3, halfHeight: 0.6, position: [-20, 0.95, 0], maxSlope: 0.8, stepHeight: 0.3, skin: 0.01, speed: 4, reach: 0.5,
+    path: [
+      { x: -4, z: 0 },
+      { x: 2.4, z: 0, climb: 1.5 },
+      { x: 9, z: 0 },
+      { x: 12, z: 0, push: { seconds: 1.5, maxFootY: 0.3 } },
+      { x: 10, z: 3 },
+      { x: 14, z: 3 },
+      { x: 17, z: 3, push: { seconds: 1.5, maxFootY: 0.6 } },
+      { x: 13, z: 7 },
+      { x: 19, z: 7, climb: 1.5 },
+    ],
+  };
+  return { ...base, name: 'character', bodies, steps: 1500, check: 'character', character: spec };
+}
+
+export const COVERAGE_SCENES = ['terrain', 'trimesh', 'compound', 'ragdolls', 'character'] as const;
+export const PHYSICS_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20', ...COVERAGE_SCENES] as const;
 /** Scenes that settle into a pile: the settle analysis (phases, sleep, residual overlap) runs on these. */
 export const SETTLE_SCENES = ['pile1000', 'cylinders200', 'pour', 'bin', 'rest2000'] as const;
 
 /** Scenes that take a seed (the others ignore it). */
-export const SEEDED_SCENES = ['pile1000', 'cylinders200', 'pour', 'bin'] as const;
+export const SEEDED_SCENES = ['pile1000', 'cylinders200', 'pour', 'bin', ...COVERAGE_SCENES] as const;
 
 export function buildPhysicsScene(name: string, seed = 1): PScene {
   switch (name) {
@@ -300,6 +640,11 @@ export function buildPhysicsScene(name: string, seed = 1): PScene {
     case 'disc-ccd': return disc(true);
     case 'rays1000': return rays1000();
     case 'chain20': return chain20();
+    case 'terrain': return terrain(seed);
+    case 'trimesh': return trimesh(seed);
+    case 'compound': return compoundPile(seed);
+    case 'ragdolls': return ragdolls(seed);
+    case 'character': return character(seed);
     default: throw new Error(`unknown physics scene ${name}`);
   }
 }

@@ -10,8 +10,9 @@ import { VERTEX_OFFSET_POSITION, dequantizeUnorm16, validatePackToc, vertexStrid
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { attributeValues, attributesOf } from '../../src/asset/vertex-attributes.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import type { PackResult } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import type { PackResult } from '../../src/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
@@ -56,7 +57,7 @@ function glb(nodes: Prim[][]): Uint8Array {
   return g.glb();
 }
 
-const pack = (bytes: Uint8Array, attributes?: string[]): PackResult => buildPack([{ file: 'attrs.glb', bytes, ...(attributes ? { attributes } : {}) }]);
+const pack = (bytes: Uint8Array, attributes?: string[]): PackResult => buildPack([{ file: 'attrs.glb', bytes, ...(attributes ? { attributes } : {}) }], { codecs: nodeCodecs });
 
 /** Each vertex's position (dequantised) and the values of `name`, as 'x,y,z|v,…' strings, sorted. */
 function pairs(m: MeshDesc, name: string): string[] {

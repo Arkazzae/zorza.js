@@ -14,6 +14,10 @@ The broad phase maintains two height-balanced AABB trees (static and moving). In
 
 The default `contactMode: 'rigid'` solver solves each manifold as a block with `10 µm` slop, `maxPushVelocity = 1 m/s`, an adaptive relax pass (to strip out push momentum), and a bottom-up support pass so tall and heavy stacks don't sink (`'soft'` and `'ngs'` are optional). It includes 2D centroid friction, rolling and spinning resistance, restitution above `0.2 m/s` (with the approach speed read from the bodies' velocities between substeps, [P3](#toward-piles-that-come-to-rest-piece-p3)), gyroscopic torque, island sleeping, speculative plus sweep CCD (`ccd: true`), 7 breakable/motorized joint types, scene queries (`QueryFilter`, 4,096-event ring), `CharacterController`, builders, `writeTransforms` (7 f32/body), `writeMatrices` (3×4), and `debugDraw`.
 
+Hinges retain only the warm-start torque perpendicular to the current hinge axis. A rotation lock first restricts the world inertia tensor to the free axes. Inverting that smaller tensor accounts for the lock's reaction torque. When either body locks an axis, the hinge solver eliminates the three anchor rows from the two alignment rows with a Schur complement. This keeps nearly parallel rows from passing large impulses back and forth. Position projection applies both torques in one rotation.
+
+[The locked-hinge regressions](../../test/physics/hinge-energy.test.ts) preserve the two largest final deviations from a seed-1 sweep of 1,500 pairs, with masses from 1 to 1,000 kg, gravity and sleeping disabled, and 600 fixed steps. Case 1397 uses masses 365.6044 and 5.3756 kg and lock masks 35 and 15. Solving the blocks independently let the anchor gap reach 0.289 m, axis tilt reach 0.866 rad, and peak kinetic energy grow by 5.28%. The test bounds peak separation at 1 mm, tilt at 0.001 rad and energy gain at 0.1%.
+
 ### Handles (`#handles`)
 
 Body, collider, and joint handles use the §15 generation-checked integer format (`< 2³⁰`, never `0`). One split (`handleSplit(max(maxBodies, maxColliders, maxJoints) - 1)`) gives 13 slot bits and `generationLimit = 131,071` at defaults. Public calls validate handles in O(1); dead handles are safe no-ops on reads and writes and throw `EngineError` on dependent creation (`addCollider`, `createJoint`). Destroying a body kills its colliders and joints without emitting `EVENT_JOINT_BREAK`.
@@ -26,6 +30,10 @@ Unlike scene instances (FIFO), physics reuses free slots **LIFO** to keep iterat
 > `tools/check-architecture.ts` enforces strict determinism on every file in `src/physics/` with zero exceptions: only `+ - * /`, `Math.sqrt`, and exact ECMA-262 Math operations are allowed (native trig functions, `**`, `Math.random`, `Date`, `performance`, and `crypto` are rejected).
 
 `src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `test/physics/determinism.test.ts` checks repeated runs and a restore mid-pour in Node.
+
+[The replay suite](../../tools/replay/scenes.ts) exercises 3D and 2D stacks, piles, continuous collision, rays, snapshot restoration, joints, the character controller, water and the fixed stepper. It records digests at step zero and every ten steps. On 14 December 2026 Node 26.13.0 and headless Chrome 158.0.8127.108 agreed on all 539 digests in 17 scenes. The hinge correction changed two recorded sequences, `joint-ragdoll` and `snapshot`. Run [the comparison](../reference/tools.md#replay-browsersts) to check another build or browser.
+
+[The determinism test](../../test/physics/engine-independence.test.ts) checks the imported runtime code, including shared core modules, for host-dependent operations, ambiguous literals and unreviewed sorts. A triangle mesh now rejects non-finite vertex coordinates before building its hierarchy.
 
 On 12 December 2026 Linux replays on h3 compared the trees at `e06f34ca` and `38e18926` separately under Node 26.13.0 and Chrome 158.0.8127.107. The earlier Apple M5 run used `383c7f38` and Chrome 158.0.8127.36. The 11 [benchmark scenes](../../bench/physics/scenes.ts) used the default engine settings and their full step counts. Node generated the seed-1 inputs once, including all ray directions and signed zeros, so both runtimes started with identical numbers. This isolates differences in the solver from native trigonometry in the scene generator.
 
@@ -47,7 +55,7 @@ Measured on desktop Linux (Node 26.11.1, mean ms/step at defaults):
 
 Measured before piece P3, which leaves every final pose in this table unchanged except `rays1000`'s (274 bodies awake at the end instead of 280). Bundle size is `179.6 KiB` minified / `68.2 KiB` gzip (compared to Rapier `1,624 KiB`, Havok `656 KiB`, Jolt `933 KiB`).
 
-Current limits: dense poured piles don't settle yet ([P3](#toward-piles-that-come-to-rest-piece-p3)); `pile1000` mean step time trails Havok/Rapier by 2.4–3.6× (`solver.ts#solve` is ~40% of V8 self-time, tracked in [Plan 0.5.0](../archive/plan-0.5.0.md)); `shapeCast` and `closestPoint` skip triangle meshes and heightfields; and world capacities are fixed at construction (`maxBodies` default 4,096, max `2²⁴`).
+Current limits: dense poured piles don't settle yet ([P3](#toward-piles-that-come-to-rest-piece-p3)); `pile1000` mean step time trails Havok/Rapier by 2.4–3.6× (`solver.ts#solve` is ~40% of V8 self-time, tracked in Plan 0.5.0); `shapeCast` and `closestPoint` skip triangle meshes and heightfields; and world capacities are fixed at construction (`maxBodies` default 4,096, max `2²⁴`).
 
 In the benchmark suite's own scenes, `pour` has 186/200 discs awake at 20 s (≈ `9 ms/step`; deepest overlap 0.98 mm, 63 pairs > 0.1 mm) and `bin` 258/1,000 boxes (≈ `12.5 ms/step`; 1.63 mm, 29 pairs, 14 boxes over the wall as before). Before P3 these scenes left 0.71 mm and 47 pairs, 1.44 mm and 22 (piece 1 alone: `pour` 1.15 mm and 30 pairs, `bin` unchanged), single-run differences that the 12-seed medians don't show. Over 12 gate seeds, `pour` never sleeps (on 2 its heap sleeps and 1–3 discs rocking in place on their rims stay awake) and `bin` stays awake on 3.
 

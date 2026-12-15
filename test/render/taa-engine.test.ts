@@ -13,7 +13,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -47,7 +48,9 @@ test('taa: nothing at a stock start; a scene created with it on loads its passes
     plain.destroy();
     engine.post.taa = true;
     const scene = await engine.createScene(content());
-    for (const name of ['post.taa', 'post.taa.velocity']) assert.ok(labels.includes(name), `${name}: ${labels.join()}`);
+    // The resolve made for the scene colour format alone: rg11b10ufloat here, which the fake device renders.
+    for (const name of ['post.taa.rg11b10ufloat', 'post.taa.velocity']) assert.ok(labels.includes(name), `${name}: ${labels.join()}`);
+    assert.ok(!labels.includes('post.taa'), labels.join());
     assert.ok(labels.some((l) => l.startsWith('post.taa.copy.')), 'the copy into the scene colour format');
     engine.frame(scene, camera, 16);
     assert.equal(engine.stats.lateCompiles, 0);
@@ -273,7 +276,7 @@ async function morphedQuad(): Promise<MeshDesc> {
     targets: [{ POSITION: g.accessor([0, 0, 0.2, 0, 0, 0.4, 0, 0, 0.1, 0, 0, 0.3], 'VEC3') }],
   };
   g.scene([g.node({ mesh: g.mesh({ name: 'morphed', primitives: [prim], weights: [0] }) })]);
-  return (await (await openPack(buildPack([{ file: 'morphed.glb', bytes: g.glb() }]).bytes)).content()).meshes[0];
+  return (await (await openPack(buildPack([{ file: 'morphed.glb', bytes: g.glb() }], { codecs: nodeCodecs }).bytes)).content()).meshes[0];
 }
 
 test('taa: morph instances draw their velocity under the morph draw group, from last frame\'s blocks copied with the transforms', async () => {

@@ -3,8 +3,9 @@
 // descriptors freely.
 //
 // Every GPU object that holds memory and has a destroy() (buffers, textures,
-// query sets) is created here and nowhere else (a test scans the sources), each
-// into a GpuMemory scope that records it with the bytes it added. The engine
+// query sets) is created here, in resources-webgpu.ts or in the block-compressed
+// textures' block-textures-webgpu.ts and block-textures-gl.ts, and nowhere else
+// (a test scans the sources), each into a GpuMemory scope that records it with the bytes it added. The engine
 // has the root scope; each scene has a child scope, whose bytes also count in
 // the root. releaseScope destroys what a scope still holds and takes its bytes
 // back out of every counter, so a released scene leaves the counters exactly
@@ -18,11 +19,11 @@
 // framebuffers and samplers hold no counted memory and are deleted by the renderer that made them.
 
 import { EngineError } from '../core/assert.ts';
-import { checkCompressedLevels, type BlockFormat, type CompressedLevels } from './texture-levels.ts';
 
-export {
-  BLOCK_FORMATS, blockBytes, checkCompressedLevels, fitCompressedLevels, mipCount, type BlockFormat, type CompressedLevels,
-} from './texture-levels.ts';
+/** Levels of a full mip chain from width × height down to 1 × 1: the bit length of the longer side, floor(log2) + 1. */
+export function mipCount(width: number, height: number): number {
+  return 32 - Math.clz32(Math.max(width, height));
+}
 
 /**
  * A WebGL 2 buffer or texture made through this ledger. WebGL objects have no destroy() of their own, so the
@@ -203,13 +204,6 @@ export function releaseTexture(mem: GpuMemory, texture: GPUTexture | null): void
 // The same ledger for the compatibility backend. Constants come from the context, never from the
 // WebGL2RenderingContext global, so the module still loads in Node.
 
-/** Bytes a compressed texture occupies: the sum of its levels. */
-export function compressedBytes(src: CompressedLevels): number {
-  let bytes = 0;
-  for (const level of src.levels) bytes += level.byteLength;
-  return bytes;
-}
-
 /**
  * A WebGL buffer of `size` bytes bound to `target` (ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, UNIFORM_BUFFER) and
  * left bound there. Its default usage is DYNAMIC_DRAW. Readback buffers can specify STREAM_READ.
@@ -273,48 +267,6 @@ export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureD
     destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
   };
   return record(mem, texture, counter === 'target' ? COUNT_TARGET : counter === 'buffer' ? COUNT_BUFFER : COUNT_TEXTURE, bytes);
-}
-
-/**
- * The GL internal format of a block format, from its extension (EXT_texture_compression_bptc for BC7,
- * EXT_texture_compression_rgtc for BC5), or null when the context does not offer it.
- */
-export function glBlockFormat(gl: WebGL2RenderingContext, format: BlockFormat): GLenum | null {
-  if (format === 'bc5-rg-unorm') {
-    const rgtc = gl.getExtension('EXT_texture_compression_rgtc');
-    return rgtc === null ? null : rgtc.COMPRESSED_RED_GREEN_RGTC2_EXT;
-  }
-  const bptc = gl.getExtension('EXT_texture_compression_bptc');
-  if (bptc === null) return null;
-  return format === 'bc7-rgba-unorm-srgb' ? bptc.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT : bptc.COMPRESSED_RGBA_BPTC_UNORM_EXT;
-}
-
-/**
- * The WebGL 2 counterpart of createCompressedTexture: immutable storage of the block format (texStorage2D) with every
- * level of `src` written by compressedTexSubImage2D, left bound to TEXTURE_2D on the active unit. Throws an
- * EngineError when the context lacks the format's extension.
- */
-export function createGlCompressedTexture(owner: GlOwner, mem: GpuMemory, label: string, src: CompressedLevels): GlTexture {
-  checkOpen(mem, label);
-  checkCompressedLevels(label, src);
-  const gl = owner.gl, internalFormat = glBlockFormat(gl, src.format);
-  if (internalFormat === null) {
-    const extension = src.format === 'bc5-rg-unorm' ? 'EXT_texture_compression_rgtc' : 'EXT_texture_compression_bptc';
-    throw new EngineError(`${label}: this WebGL 2 context cannot sample ${src.format} textures (no ${extension})`);
-  }
-  const handle = gl.createTexture();
-  if (handle === null) throw new EngineError(`${label}: WebGL could not create a texture (context lost?)`);
-  gl.bindTexture(gl.TEXTURE_2D, handle);
-  gl.texStorage2D(gl.TEXTURE_2D, src.levels.length, internalFormat, src.width, src.height);
-  for (let i = 0; i < src.levels.length; i++) {
-    const w = Math.max(1, src.width >> i), h = Math.max(1, src.height >> i);
-    gl.compressedTexSubImage2D(gl.TEXTURE_2D, i, 0, 0, w, h, internalFormat, src.levels[i]);
-  }
-  const texture: GlTexture = {
-    label, gl, handle, width: src.width, height: src.height, layers: 1,
-    destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
-  };
-  return record(mem, texture, COUNT_TEXTURE, compressedBytes(src));
 }
 
 /**

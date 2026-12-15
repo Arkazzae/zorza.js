@@ -1,8 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
-import { DiffuseMesh, DiffuseRayQuery, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
+import { DiffuseMesh, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
+import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
+import { torusProxy } from '../../bench/gi/trace/fixtures.ts';
 
 const floor: DiffuseGiMesh = {
   positions: [-80, 0, -80, -80, 0, 80, 80, 0, -80, 80, 0, 80],
@@ -19,8 +23,8 @@ function channel(data: Float32Array, probe: number, lobe: number, color: number)
 }
 
 test('GI ray traversal preserves parallel bounds and strict ray distances across rigid transforms', () => {
-  const mesh = new DiffuseMesh({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] });
-  const ray = new DiffuseRayQuery(), meshes = [mesh];
+  const input: DiffuseGiMesh = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [1, 1, 1] };
+  const mesh = new DiffuseMesh(input), meshes = [mesh], scene = new ProbeScene(meshes, [input]), ray = new ProbeRayQuery(scene);
   const trace = (values: number[], any: boolean) => ray.trace(meshes, Float64Array.from(values), any);
   assert.ok(trace([0, 0.5, 1, -0, 0, -1, 2, 0], false));
   assert.equal(ray.distance, 1);
@@ -29,21 +33,24 @@ test('GI ray traversal preserves parallel bounds and strict ray distances across
   assert.ok(!trace([0, 0.5, 1, 0, 0, -1, 2, 1], true));
 
   mesh.setTransform([1, 0, 0], [0, 0, 1, 1]);
+  scene.sync();
   assert.ok(trace([0.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   mesh.setTransform([2, 0, 0]);
+  scene.sync();
   assert.ok(trace([1.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   mesh.setTransform([2, 0, 0], [0, 0, 0, -1]);
+  scene.sync();
   assert.ok(!trace([1.75, 0.25, 1, 0, 0, -1, 2, 0], true));
   assert.ok(trace([2.25, 0.25, 1, 0, 0, -1, 2, 0], true));
 });
 
 test('a rounded local origin stays on the face even for a grazing ray', () => {
   const localY = 12345.68;
-  const mesh = new DiffuseMesh({
+  const input: DiffuseGiMesh = {
     positions: Float32Array.from([-2, localY, -2, -2, localY, 2, 2, localY, -2]),
     indices: [0, 1, 2], position: [0, -localY, 0], albedo: [1, 1, 1],
-  });
-  const primary = new DiffuseRayQuery(1), meshes = [mesh];
+  };
+  const meshes = [new DiffuseMesh(input)], primary = new ProbeRayQuery(new ProbeScene(meshes, [input]), 1);
   const ray = new Float64Array([-1, 0, -1, 1, -1e-12, 0, 20, 0]);
   primary.preparePrimary(meshes, ray);
   assert.ok(primary.trace(meshes, ray, false));
@@ -108,6 +115,38 @@ test('standalone diffuse GI integrates the illuminated floor in linear normalize
     assert.ok(second >= first * first && second <= first);
   }
   assert.ok(producer.grid.irradiance.every(Number.isFinite));
+});
+
+test('shadow rays respect the point-light range and skipped lights in a mixed rig', () => {
+  const point = { kind: 'point', position: [0, 1, 0], intensity: 12, color: [1, 0, 0] } as const;
+  const sun = { kind: 'directional', direction: [0, -1, 0], intensity: 2, color: [0, 1, 0] } as const;
+  const disabled = { ...sun, intensity: 0 };
+  const delta = 2 ** -20;
+  const solve = (lights: DiffuseGiOptions['lights']) => {
+    // At probe 0 every floor hit is at the origin, exactly one unit from the point light.
+    const gi = createDiffuseGi({
+      ...options, bounds: { min: [0, 0, 0], max: [0.125, 0.25, 0.125] }, lights, sky: [0, 0, 0.25],
+    });
+    const { rays } = gi.update(1);
+    return { rays, irradiance: gi.grid.irradiance.subarray(0, 18) };
+  };
+  const dark = solve([]);
+  assert.equal(channel(dark.irradiance, 0, 2, 2), 0.25, 'rays leaving the floor return the sky');
+  for (const range of [1 - delta, 1]) {
+    // At the cutoff the light would produce zero even if a shadow ray were incorrectly traced.
+    assert.deepEqual(solve([{ ...point, range }]), dark);
+  }
+  const inside = { ...point, range: 1 + delta };
+  const red = solve([inside]), green = solve([sun]);
+  assert.ok(channel(red.irradiance, 0, 3, 0) > 0);
+  assert.ok(channel(green.irradiance, 0, 3, 1) > 0);
+  const combined = solve([disabled, inside, disabled, sun]);
+  assert.equal(combined.rays, red.rays + green.rays - dark.rays);
+  for (let lobe = 0; lobe < 6; lobe++) {
+    assert.equal(channel(combined.irradiance, 0, lobe, 0), channel(red.irradiance, 0, lobe, 0));
+    assert.equal(channel(combined.irradiance, 0, lobe, 1), channel(green.irradiance, 0, lobe, 1));
+    assert.equal(channel(combined.irradiance, 0, lobe, 2), channel(dark.irradiance, 0, lobe, 2));
+  }
 });
 
 test('grazing light loses the Schlick share of the dielectric diffuse that the engine applies', () => {
@@ -312,9 +351,37 @@ test('geometry, budgets and grids are bounded and validated', () => {
   assert.throws(() => createDiffuseGi({ ...options, raysPerProbe: 4 }), /rays per probe/);
   assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 0, 0] }] }), /degenerate/);
   assert.throws(() => createDiffuseGi({ ...options, meshes: [{ ...floor, indices: [0, 1.5, 2] }] }), /mesh index/);
+  // The tracing core keeps f32 edges between vertices, finite below 2^126; a mesh that f32 collapses to no area at all
+  // has nothing to trace.
+  const reaching = (x: number): DiffuseGiMesh => ({ ...floor, positions: [x, ...Array.from(floor.positions).slice(1)] });
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [reaching(2 ** 126)] }), /GI mesh positions must be finite and below 2\^126 in magnitude/);
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [reaching(Number.NaN)] }), /GI mesh positions must be finite/);
+  assert.deepEqual(createDiffuseGi({ ...options, meshes: [reaching(-(2 ** 125))] }).grid.size, options.size);
+  const speck: DiffuseGiMesh = { positions: [1e7, 1e7, 1e7, 1e7 + 1e-4, 1e7, 1e7, 1e7, 1e7 + 1e-4, 1e7], indices: [0, 1, 2], albedo: [1, 1, 1] };
+  assert.throws(() => createDiffuseGi({ ...options, meshes: [speck] }), /Trace mesh has no triangle with area/);
   const producer = createDiffuseGi(options);
   assert.throws(() => producer.setLight(5, options.lights[0]), /light index/);
   assert.throws(() => producer.update(-1), /nonnegative/);
   const result = producer.update(0);
   assert.deepEqual(result, { start: 0, count: 0, complete: false, rays: 0 });
+});
+
+test('a producer keeps under 128 bytes per triangle of a 32,768-triangle mesh', t => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const torus = torusProxy().meshes[0], triangles = torus.indices.length / 3, kept: unknown[] = [];
+  const retained = (mesh: DiffuseGiMesh): number => {
+    gc(); gc();
+    const before = process.memoryUsage();
+    kept.push(createDiffuseGi({ ...options, size: [2, 2, 2], raysPerProbe: 16, meshes: [mesh] }));
+    gc(); gc();
+    const after = process.memoryUsage();
+    return after.heapUsed + after.arrayBuffers - before.heapUsed - before.arrayBuffers;
+  };
+  const small = retained(floor), large = retained({ positions: torus.positions, indices: torus.indices, albedo: [0.5, 0.5, 0.5] });
+  const perTriangle = (large - small) / triangles;
+  t.diagnostic(`${perTriangle.toFixed(1)} bytes per triangle`);
+  // The double tracer the core replaced kept 127.7: its double v0, e1 and e2, the normals and its tree.
+  assert.ok(perTriangle < 128, `${perTriangle.toFixed(1)} bytes per triangle`);
+  assert.equal(kept.length, 2);
 });

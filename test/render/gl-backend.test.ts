@@ -7,8 +7,12 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
-import { blockBytes, mipCount } from '../../src/gpu/resources.ts';
+import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
+import { mipCount } from '../../src/gpu/resources.ts';
 import { EngineError } from '../../src/core/assert.ts';
+import type { SceneCore } from '../../src/render/backend.ts';
+import { variantWord } from '../../src/render/forward-pipelines.ts';
+import { FEATURE_MIRROR, FEATURE_STRETCH } from '../../src/render/materials.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const panel = buildMesh({
@@ -51,19 +55,22 @@ test('webgl2: a frame draws the dynamic set instanced, mirrors clockwise, depth 
 
   const gl = fake.gl;
   const draws = fake.named('drawElementsInstanced');
-  // The plain static and the three spawned share a variant and a material: one draw; the mirrored static another.
-  assert.deepEqual(draws.map(d => d[5]).sort(), [1, 4]);
+  // Three draws: the plain static on the mesh's stretch rows (it has twins for its mirrored static), the three spawned
+  // on its own rows (SceneOptions.stretch does not list it), and the mirrored static on the mirror rows.
+  assert.deepEqual(draws.map(d => d[5]).sort(), [1, 1, 3]);
   for (const d of draws) assert.deepEqual(d.slice(1, 5), [gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0]);
   const firsts = fake.named('uniform1ui').filter(c => (c[1] as { uniform: string }).uniform === 'firstInstance').map(c => c[2]);
-  assert.deepEqual(firsts, [0, draws[0][5]], 'each draw starts where the one before ended');
+  assert.deepEqual(firsts, [0, draws[0][5], (draws[0][5] as number) + (draws[1][5] as number)], 'each draw starts where the one before ended');
   const order = fake.calls.map(c => c[0]);
-  const mirrored = draws.findIndex(d => d[5] === 1), cw = fake.calls.findIndex(c => c[0] === 'frontFace' && c[1] === gl.CW);
-  assert.ok(cw >= 0 && cw < fake.calls.indexOf(draws[mirrored]), 'the mirrored draw turns its front faces clockwise first');
+  // The front face in force at each draw: clockwise for the mirrored static only, which turns it first.
+  let front: unknown = gl.CCW;
+  const faces = fake.calls.flatMap(c => c[0] === 'frontFace' ? (front = c[1], []) : c[0] === 'drawElementsInstanced' ? [[c[5], front]] : []);
+  assert.deepEqual(faces.filter(([, f]) => f === gl.CW), [[1, gl.CW]], 'the mirrored draw turns its front faces clockwise first');
   assert.ok(fake.named('depthFunc').some(c => c[1] === gl.GEQUAL));
   assert.ok(fake.named('clearBufferfv').some(c => c[1] === gl.DEPTH && (c[3] as Float32Array)[0] === 0), 'depth cleared to 0 (far)');
   assert.equal(fake.named('drawArrays').length, 1, 'the output pass: one triangle over the canvas');
   assert.ok(order.lastIndexOf('drawElementsInstanced') < order.indexOf('drawArrays'));
-  assert.equal(engine.stats.drawCalls, 2);
+  assert.equal(engine.stats.drawCalls, 3);
   assert.equal(engine.stats.dynamicVisible, 5);
   assert.equal(engine.stats.triangles, 10);
   assert.equal(engine.stats.gpuErrors, 0);
@@ -72,6 +79,39 @@ test('webgl2: a frame draws the dynamic set instanced, mirrors clockwise, depth 
   assert.deepEqual(fake.misuse, []);
   assert.deepEqual([...fake.live].map(o => o.kind), [], 'every GL object deleted');
   assert.deepEqual([engine.stats.bufferBytes, engine.stats.textureBytes, engine.stats.targetBytes], [0, 0, 0]);
+});
+
+test('webgl2: an instance of a mesh with a mirrored static, which SceneOptions.stretch does not list, draws as a plain instance: its own rows and variant, counter-clockwise, ratios 1', async () => {
+  const { fake, engine } = await start();
+  const scene = await engine.createScene(content(), { dynamicCapacity: 8 });
+  const rs = scene.internal as unknown as SceneCore, dyn = rs.dynamic, st = dyn.st!;
+  const h = scene.spawn('panel', { position: [-3, 0, 0], scale: 2 }), slot = scene.slotOf(h), it = dyn.firstItem[slot];
+  assert.deepEqual([st.capable[slot], st.mirrored[slot]], [0, 0]);
+  assert.deepEqual(Array.from(st.ratios.subarray(slot * 4, slot * 4 + 3)), [1, 1, 1]);
+  assert.equal(dyn.itemGeometry[it], rs.arena.firstGeometry[0], 'the mesh\'s own rows');
+  assert.equal(variantWord(dyn.features!, dyn.itemVariant[it]) & (FEATURE_STRETCH | FEATURE_MIRROR), 0, 'the plain variant');
+  assert.throws(() => scene.setScale(h, -2, 2, 2), /mesh 0 \(panel\): unequal or negative components need the mesh listed in SceneOptions\.stretch/);
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 12, 0, 0, 0);
+  engine.frame(scene, camera, 0);
+  const pipelines = engine.stats.pipelines;
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  // Each draw with the front face in force: the instance counter-clockwise, the mirrored static clockwise.
+  const gl = fake.gl;
+  let front: unknown = gl.CCW;
+  const draws: [number, unknown][] = [];
+  for (const c of fake.calls) {
+    if (c[0] === 'frontFace') front = c[1];
+    else if (c[0] === 'drawElementsInstanced') draws.push([c[5] as number, front]);
+  }
+  assert.deepEqual(draws.filter(([, f]) => f === gl.CW).length, 1, 'the mirrored static');
+  assert.equal(engine.stats.dynamicVisible, 3);
+  assert.equal(engine.stats.pipelines, pipelines, 'no program linked as the frames draw');
+  assert.equal(engine.stats.lateCompiles, 0);
+  assert.equal(engine.stats.gpuErrors, 0);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
 });
 
 test('webgl2: a resize between frames replaces the scene target; the old one is deleted and the bytes follow', async () => {
@@ -134,7 +174,7 @@ test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: stati
 });
 
 test('webgl2: block-compressed textures upload level by level with the BPTC and RGTC extensions, and fail at load without', async () => {
-  const levels = Array.from({ length: mipCount(8, 8) }, (_, i) => new Uint8Array(blockBytes(Math.max(1, 8 >> i), Math.max(1, 8 >> i))).fill(i + 1));
+  const levels = Array.from({ length: mipCount(8, 8) }, (_, i) => new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', Math.max(1, 8 >> i), Math.max(1, 8 >> i))).fill(i + 1));
   const texels = { name: 'texels', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } } as const;
   const withBlocks = (): SceneContent => ({ ...content(), textures: [texels] });
   {
@@ -163,7 +203,7 @@ test('webgl2: past MAX_TEXTURE_SIZE, block-compressed levels that cannot shrink 
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc'], maxTextureSize: 64 });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} });
   // One level, 128 × 4: half of it (64 × 2) is not whole blocks, so the chain cannot start within the context's 64.
-  const wide = { name: 'wide', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 128, height: 4, levels: [new Uint8Array(blockBytes(128, 4))] } } as const;
+  const wide = { name: 'wide', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 128, height: 4, levels: [new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', 128, 4))] } } as const;
   await assert.rejects(engine.createScene({ ...content(), textures: [wide] }),
     (e: unknown) => e instanceof EngineError && /texture wide: .*cannot start below 128 × 4.*at most 64 texels a side/.test(e.message));
   // Joint rows of 1 024 texels, 3 a joint: 64 rows hold 21 845 joints.

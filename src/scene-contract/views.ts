@@ -48,6 +48,8 @@ export interface ViewRect {
 }
 
 export interface ViewDesc {
+  /** Optional independent TAA, at a fixed raster scale for texture destinations. */
+  readonly temporalScale?: number;
   /** CANVAS or a texture target's index. */
   readonly destination: number;
   /** Where in the destination the view draws (default: all of it). */

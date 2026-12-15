@@ -4,6 +4,19 @@ Frequently used calls and their defaults. For parameter tables and the full modu
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
+## Working with 0.7.2
+
+| Task | Entry point and contract |
+| --- | --- |
+| [Pack GLB files in the page](api/pack.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
+| [Draw water over a bed](api/engine-and-scene.md#water-over-an-opaque-bed) | **Experimental.** `await createWaterScreen({ bounds, ... })` returns `{ screen, screenParams }`. Spread both into `createScene`'s options and supply the bed and banks as opaque geometry. |
+| [Drive fog and clouds from time](api/engine-and-scene.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |
+| [Update GI as meshes move](api/gi.md#spatial-updates) | **Experimental.** `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
+| [Resolve a view on its own](api/engine-and-scene.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
+| [Subdivide for the camera](api/content-and-geometry.md#camera-adaptive-subdivision) | Pass `projection` to `tessellate`, or create `createTessellationController(mesh, options)` once and call `await controller.update(projection)` outside rendering. `controller.current` is the last prepared resource. |
+| [Read depth in a screen hook](api/engine-and-scene.md#depth-in-a-screen-hook) | Set `depth: true` on the `ScreenHookDesc` for `sceneDepthAt`, `sceneWorldAt` and `sceneProject`. The hook then runs before the temporal resolve, depth of field and bloom, and cannot declare `fn display`. |
+| [See full error messages](../start/installing.md#error-messages) | The `development` export condition loads the development copy, whose errors carry their full text. The Vite dev server sets it; for Node use `node --conditions=development`. |
+
 ## Working with 0.7.1
 
 | Task | Entry point and contract |
@@ -11,6 +24,8 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | [Refine a static mesh](api/content-and-geometry.md#tessellation-and-height-displacement) | Call `tessellate(input, options)` from `zorzajs/geometry` before `buildMesh` or `buildMeshes`. Use `region` and `maxEdgeLength` to limit subdivision. The optional height map affects the entire mesh. |
 | [Adjust material UVs](api/engine-and-scene.md#portable-shader-hooks) | **Experimental.** Set `surfaceFrame: true` on a hook to get the active view and tangent frame. Define `adjustUv` to move shared PBR samples together. |
 | [Limit work in flight](api/engine-and-scene.md#gpu-completion-and-pacing) | **Experimental.** In your own loop, call `await engine.prepareFrameQueue?.()` once. When `queue.trySubmit` returns `null`, the draw did not run. |
+| [Pick a sprite](api/2d.md#picking-and-pointer-events) | Declare `picking: true` on the 2D engine and scene. Use `scene.pick(x, y)` in world space or attach `createPointerEvents2D` to a canvas. |
+| [Draw a label](api/2d.md#text) | Create an engine with `text: true`, a font with `createFont` and a scene with `textCapacity`. Update `addText` handles with `setText` or `setTextNumber`. Enable `batchTextures` to combine adjacent textures. |
 | [Draw a changing grid](api/2d.md#data-textures-and-colour-maps) | Use `createEngine2D` from `zorzajs/2d`. Declare `colorMaps` on the scene. For a single texture use `writeTextureRegion`. For a tiled world use `createChunkedSurface`, `markDirty` and `flush`. |
 | [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapeBatches` on each scene that uses them. Await `scene.ready` before drawing or capturing. |
 | [Render offscreen](api/2d.md#render-targets-and-capture) | `createRenderTarget` returns a texture. Pass it to `render` as the destination and sample it in a later pass. Use `resizeRenderTarget` to replace its storage and `capture` to read pixels. |
@@ -35,7 +50,8 @@ Engine.createEnvironment(source: EnvironmentSource, options?: { size?, rotation?
 Engine.createCamera({ position?, target?, projection? = 'perspective' | 'orthographic', fovY?, height? = 10, near?, far? = 1000 });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
 Engine.caps.viewTargetMaxSize  // 3D view target side limit in pixels, 0 when unsupported
-Engine.prepareViews(scene, views): Promise<ViewList>
+Engine.prepareViews(scene, views: CameraView[]): Promise<ViewList>   // CameraView { camera, destination? = CANVAS, rect?, mask?, temporalScale?: 1 | 0.5–1 (texture views) }
+ViewList.framesSince(i);  temporal(i) -> { historyFrames, jitterX, jitterY, renderWidth, renderHeight } | null;  cut(i);  release()
 Engine.frameViews(scene, list, nowMs, update?)  // one update per list
 Engine.cut()  // restart single-camera TAA after a shot change
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
@@ -62,7 +78,7 @@ MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]
   unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
   wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv?; animatedUv?; baseColorUv? }
 TextureDesc { name?; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
-  & ({ image: TextureImage } | { bytes: Uint8Array; mime: string } | { compressed: CompressedLevels { format: 'bc7-rgba-unorm-srgb' | 'bc7-rgba-unorm' | 'bc5-rg-unorm'; width; height; levels: Uint8Array[] } })
+  & ({ image: TextureImage } | { bytes: Uint8Array; mime: string } | { compressed: CompressedLevels { format: 'bc7-rgba-unorm-srgb' | 'bc7-rgba-unorm' | 'bc5-rg-unorm' | `astc-${WxH}-unorm[-srgb]` | 'etc2-rgb8unorm[-srgb]' | 'etc2-rgba8unorm[-srgb]' | 'eac-rg11unorm'; width; height; levels: Uint8Array[] } })
 normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels
 LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
   { kind: 'directional'; direction } | { kind: 'point'; position; range } |
@@ -94,6 +110,13 @@ Scene.pickLines(camera, viewport { x, y, width, height }, cx, cy, hit = createPr
 HookDesc { name; wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut' and/or 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn'; maxDisplacement (vertex); castShadows? = false; params?: { [name]: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' } (≤ 12 floats); attributes?: { [mesh attribute]: 'f32' | … | 'vec4f' } (≤ 4); instance?: { [field]: … } (a prefix of SceneOptions.instanceFields); textures?: string[] (≤ 8; MaterialDesc.hookTextures) }   // MaterialDesc.hook, hookParams; both backends
 ShaderDesc { name; wgsl: 'fn vertex(v: MaterialVertexIn) -> MaterialVertexOut' and 'fn fragment(f: MaterialFragmentIn) -> vec4f' (and 'fn coverage(f: MaterialFragmentIn) -> f32' when masked); maxDisplacement; compat: 'omit' | hook name; blend? = 'opaque' | 'mask' | 'premultiplied'; cull? = 'back' | 'none'; castShadows? = false; fog? = true; varyings?: { [name]: 'f32' | … | 'vec4f' } (≤ 8); params?; textures? }   // MaterialDesc.shader, hookParams, hookTextures; WebGL 2 draws compat (a hook, or nothing for 'omit')
 Scene.setHookParam(material, name, x, y?, z?, w?)   // a hook parameter of everything drawn with the material
+ScreenHookDesc { name; wgsl: 'fn distort(c: ScreenHookIn) -> vec2f', 'fn grade(c, hdr) -> vec3f' and/or 'fn display(c, color) -> vec3f'; depth? = false; params? (≤ 16 floats) }   // SceneOptions.screen, screenParams; Scene.setScreenParam(name, x, y?, z?, w?)
+  // depth: true adds sceneDepthAt(uv), sceneWorldAt(uv, depth), sceneProject(world); runs before TAA, DoF and bloom; no display
+createWaterScreen({ bounds: [minX, minZ, maxX, maxZ], height? = 0, reach? = 24, absorption? = [0.58, 0.16, 0.09], sky? = [0.32, 0.51, 0.74], foam? = 0.12,
+  slope? = 0.035, refraction? = 0.65, reflectance? = 0.0204 }): Promise<{ screen, screenParams }>   // experimental; spread into SceneOptions
+createAtmosphere({ position, halfSize, size, medium, cloudBase, cloudTop, sun, fog? = 0, coverage? = 0, growth? = 0, wind? = [0, 0], acceleration? = [0, 0],
+  fronts? (≤ 2), detailSize?, flash?, localLightSteps?, budget?: cells | true (12,288) }): Atmosphere   // experimental; SceneOptions.volumes: [volume]
+Atmosphere: volume, lights, update(seconds, scene?, volumeIndex = 0, flashIndex = 1) -> bytes, fieldTime, pendingCells, coverageAt(x, z), densityAt(x, y, z), transmittance(from, to, steps = 64)
 createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
 sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage
 
@@ -103,7 +126,9 @@ geometry.cone(r=1, h=1, rs=32, hs=1, open=false, ...);  capsule(r=1, h=1, cap=4,
 geometry.circle(r=1, seg=32, ...);  ring(ir=0.5, or=1, ts=32, ps=1, ...);  torus(r=1, tube=0.4, rs=12, ts=48, ...);  torusKnot(r=1, tube=0.4, ...)
 geometry.lathe(pts, seg=12, ...);  tube(curve, ts=64, r=1, rs=8, closed=false);  tetrahedron|octahedron|icosahedron|dodecahedron(r=1, detail=0)
 geometry.polyhedron(verts, idx, r=1, detail=0);  catmullRomCurve(pts, closed?, type?, tension?);  quadraticBezierCurve;  cubicBezierCurve
-geometry.tessellate(input: MeshInput, { levels=1, maxEdgeLength?, region?, maxTriangles=1048576, displacement? }?): MeshInput
+geometry.tessellate(input: MeshInput, { levels=1, maxEdgeLength?, region?, maxTriangles=1048576, displacement?, projection?: { clipFromLocal, width, height, maxEdgePixels } }?): MeshInput
+geometry.createTessellationController(input, { ...tessellate options without projection, prepare(mesh, signal), release?(resource), hysteresis? = 0.1 })
+  -> { current, triangles, update(projection): Promise<boolean>, destroy() }   // validates on creation; call update outside rendering
 geometry.outline(outer, { holes? });  extrude(outer, { holes?, depth=1 })  // [x, y] rings, either winding; extrude groups: 0 caps, 1 walls
 createModel(): Model  // .add(geom|model, { position?, rotation?, quaternion?, scale?, material?, color?, flat? }), .group(xform), .build(name, opts?), .toMeshInput(name, opts?)
 buildMesh({ name, positions, indices, normals?, uvs?, colors?, tangents?, lightmapUvs?, material?|submeshes?, joints?, weights?, wideIndices? }): MeshDesc
@@ -113,12 +138,22 @@ buildMeshes(input): MeshDesc[]  // splits > 65,535 vertices into uint16 chunks
 fetchPackStream(url, opts?) | openPack(buf, opts?) | openPackStream(stream, opts?) -> Promise<Pack>
 Pack: content(models?, { compression?: engine.caps, editable?: [texture] }), mesh(ref), skeleton(i), clip(i), reducedClip(i), section(i), release(idx?), done, toc;  placeModel(content, name, pos, rot?, scale?)
 packLevel(pack, [{ model, position, rotation?, scale? }], contentOptions?): Promise<{ textures, materials, meshes, statics, textureKeys, textureBytes }>;  PackContent.textureSources: TOC texture per texture
+// zorzajs/pack (experimental): buildPack([{ file, bytes, nodes?, attributes?, impostor?, textureVariants?, volumes? }],
+//   { order? = 'priority' | 'input', smallImageBytes? = 262144, nodeAnimation? = true, compress?: ['bc'], imageFallback? = true, codecs? }?) -> { bytes, toc, stats, warnings }
+//   PackCodecs { deflateRaw?, inflate?, zstdDecompress? };  GlbError extends PackError
+
+// Diffuse GI (zorzajs/gi, experimental)
+createDiffuseGi({ bounds: { min, max }, size, maxRayDistance, meshes, lights, raysPerProbe? = 64, sky? = [0, 0, 0], bounces? = 0 (≤ 8) }): DiffuseGi
+DiffuseGi: grid { irradiance, visibility, offsets, includesSky? }, bake(), update(maxProbes = 8, out?), setMeshTransform(i, position, rotation?), setLight(i, light), setSky(rgb), setMeshEmission(i, rgb), pendingProbes
+createDynamicDiffuseGi({ ...createDiffuseGi options, stale? = 'keep' | 'dark' }): update(maxProbes = 8) -> { count, rays, complete, changed, rangeCount, starts, counts };  isProbeValid(i)
+Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, visibility?, offsets? } | { gridId, weight });  irradianceGridCaps   // SceneOptions.irradianceGrid
 
 // 2D
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
 //                   engine.createScene(), createTexture(), createCamera(), render(scene, camera);
 //                   scene.addSprite({ texture, x?, y?, width?, height?, angle?, ... }), setSpritePose(h, x, y, angle = 0)
-// zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out)
+//                   setSpritePosesYUp(handles, poses, count, scale?, originX?, originY?): y-up poses, flipped for you
+// zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out), writePoses(bodies, out, count?)
 
 // Standalone modules
 // zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError

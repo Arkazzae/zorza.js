@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { PACK_VERSION, alignUp, crc32, encodePackHeader } from '../../src/asset/pack-format.ts';
 import type { PackToc } from '../../src/asset/pack-format.ts';
 import { openPack, openPackStream, placeModel } from '../../src/asset/pack-reader.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng, grid, mulberry32 } from '../pack/fixtures.ts';
 
 function model(name: string, n: number, imageSalt: number, imageBytes = 0): { file: string; bytes: Uint8Array } {
@@ -27,7 +28,7 @@ function model(name: string, n: number, imageSalt: number, imageBytes = 0): { fi
 let cached: Uint8Array | null = null;
 function samplePack(): Uint8Array {
   // Two models; one image large enough to sort last; enough geometry for several deflated sections.
-  cached ??= buildPack([model('crate', 12, 1, 300_000), model('mug', 6, 2)]).bytes;
+  cached ??= buildPack([model('crate', 12, 1, 300_000), model('mug', 6, 2)], { codecs: nodeCodecs }).bytes;
   return cached;
 }
 

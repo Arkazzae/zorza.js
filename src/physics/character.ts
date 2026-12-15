@@ -179,9 +179,11 @@ export class CharacterController {
     let down = up + this.skin;
     if (w.shapeCast(this.shape, p, ROT, 0, -1, 0, down + this.skin, h, this.filter)) {
       // An edge may support the rounded bottom while its normal is slanted.
-      // Bound the actual surface height before allowing that landing.
+      // A matching face normal instead means we would be stepping up a steep slope.
       const feet = sy - this.shape.boundingRadius - this.skin;
-      if (h.normal[1] < 0.1 || h.point[1] > feet + this.stepHeight + 1e-6) { p[0] = sx; p[1] = sy; p[2] = sz; return; }
+      if (h.normal[1] < 0.1 || h.point[1] > feet + this.stepHeight + 1e-6 || (h.normal[1] < this.cosSlope && this.onSlope())) {
+        p[0] = sx; p[1] = sy; p[2] = sz; return;
+      }
       down = Math.max(0, h.distance - this.skin);
       if (h.normal[1] >= this.cosSlope) this.setGround(h.normal); else this.grounded = true;
     } else { p[0] = sx; p[1] = sy; p[2] = sz; return; }

@@ -1,12 +1,13 @@
-// The documented GI frame allocates nothing once warm: a rigid mesh and a light that move every frame, a budgeted
+// The documented GI frame allocates nothing once warm: a rigid mesh, its emission, a light and the sky that change every frame, a budgeted
 // update into a caller-owned record, and the ranged upload of the solved probes into both backends' receivers
-// through one reused descriptor. The V8 heap sampler counts allocations of every lifetime, so an object that a
+// through one reused descriptor, with the probe offsets. In the spatial scene the moving relay holds a probe, which the
+// producer moves out of it and places again at each pose. The V8 heap sampler counts allocations of every lifetime, so an object that a
 // minor collection frees still shows up; a positive control proves the sampler is on during each window.
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import test from 'node:test';
 import { box } from '../../src/asset/primitives.ts';
-import { createDiffuseGi } from '../../src/gi/index.ts';
+import { createDiffuseGi, createDynamicDiffuseGi } from '../../src/gi/index.ts';
 import type { Gl } from '../../src/gpu/gl.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createGlIrradianceGrid } from '../../src/render/gl/irradiance-grid.ts';
@@ -58,6 +59,18 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
     lights: [{ kind: 'point', position: [1, 1, 0], intensity: 30, range: 8 }],
   });
   const grid = producer.bake();
+  // A spatial producer with bounce generations, changed every 32 frames so that its direct solves and its gathers
+  // both run inside each measured window.
+  const spatial = createDynamicDiffuseGi({
+    bounds: { min: [-2, 0, -2], max: [2, 2, 2] }, size: [4, 3, 4], raysPerProbe: 32, maxRayDistance: 6, bounces: 2,
+    meshes: [
+      { ...relay, position: [-1.2, 0.95, 0], albedo: [0.85, 0.18, 0.08], emission: [0.35, 0.04, 0.015] },
+      { ...floor, position: [0, -0.05, 0], albedo: [0.65, 0.65, 0.65] },
+    ],
+    lights: [{ kind: 'point', position: [1, 1, 0], intensity: 30, range: 8 }], sky: [0.3, 0.45, 0.8],
+  });
+  spatial.bake();
+  let gathered = 0;
   const device = Object.assign(countingDevice().device, { limits: { maxStorageBufferBindingSize: 1 << 27, maxBufferSize: 1 << 28 } });
   const webgpu = createGpuIrradianceGrid(device, createMemory(), grid);
   const webgl = createGlIrradianceGrid(fakeGl(), createMemory(), grid);
@@ -70,14 +83,18 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
     { kind: 'point', position: [1, 1, 1.3], intensity: 30, range: 8 },
     { kind: 'directional', direction: [-0.3, -1, 0.2], intensity: 2, color: [1, 0.9, 0.8] },
   ] as const;
+  const skies = [[0.3, 0.45, 0.8], [0.32, 0.44, 0.78]];
+  const glows = [[0.35, 0.04, 0.015], [0.3, 0.06, 0.02]];
   const solved = { start: 0, count: 0, complete: false, rays: 0 };
-  const upload = { irradiance: grid.irradiance, visibility: grid.visibility, firstProbe: 0, probeCount: 0 };
+  const upload = { irradiance: grid.irradiance, visibility: grid.visibility, offsets: grid.offsets, firstProbe: 0, probeCount: 0 };
   let frame = 0, uploads = 0;
   const run = (frames: number): void => {
     for (const end = frame + frames; frame < end; frame++) {
       const k = frame & 1;
       producer.setMeshTransform(0, positions[k], rotations[k]);
       producer.setLight(0, lights[k]);
+      producer.setSky(skies[k]);
+      producer.setMeshEmission(0, glows[k]);
       producer.update(8, solved);
       if (solved.count > 0) {
         upload.firstProbe = solved.start; upload.probeCount = solved.count;
@@ -85,9 +102,18 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
         webgl.update(upload);
         uploads++;
       }
+      // The same values for 32 frames, so the setters run every frame but change the scene only then.
+      const j = (frame >> 5) & 1;
+      spatial.setMeshTransform(0, positions[j], rotations[j]);
+      spatial.setLight(0, lights[j]);
+      spatial.setSky(skies[j]);
+      spatial.setMeshEmission(0, glows[j]);
+      const step = spatial.update(16);
+      if (step.complete && step.count > 0) gathered++;
     }
   };
   run(5 * WINDOW);
+  assert.ok(spatial.grid.offsets!.some(v => v !== 0), 'the spatial producer moved a probe out of the relay');
 
   // Optimizing compiles land on a background thread, so a window may still run code that boxes doubles; measure
   // windows until one samples nothing from the engine.
@@ -114,4 +140,5 @@ test('a moving GI scene solves and uploads its probes without allocating once wa
   }
   assert.equal(bytes, 0, `engine allocations in the last of ${windows} windows of ${WINDOW} frames`);
   assert.ok(webgpu.caps.uploadBytes > 0 && webgl.caps.uploadBytes > 0);
+  assert.ok(gathered > 0, 'the spatial producer finished its bounce generations between changes');
 });

@@ -22,12 +22,27 @@ fn gridVisibility(base: u32, delta: vec3f, inverseDistance: f32) -> f32 {
   return visibility * visibility * visibility;
 }
 
-fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
+// How far a moved probe sits from its lattice point, in probe spacings: steps of 1/254 per axis, packed exactly in one
+// float as x + 256y + 65536z. Zero for a probe at its lattice point.
+fn gridOffset(encoded: f32) -> vec3f {
+  let z = round(encoded / 65536.0);
+  let rest = encoded - z * 65536.0;
+  let y = round(rest / 256.0);
+  return vec3f(rest - y * 256.0, y, z) / 254.0;
+}
+
+// E/π, and in alpha the share of the ambient it replaces: 0 unless the grid holds the sky (hi.w 1). Such a grid
+// reaches one probe spacing (inverseRecord.w) past its bounds, fading out to the ambient there, and replaces less of it
+// where the weight floor dims its light, so the ambient fills exactly what the floor takes away. The floor is 1/8 of
+// the weight of the corners that are not inside geometry.
+fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
   let lo = probes[0].xyz;
-  if (any(p < lo) || any(p > probes[3].xyz)) { return vec3f(0); }
+  let hi = probes[3];
+  let inverseRecord = probes[1];
+  if (any(p < lo - inverseRecord.w) || any(p > hi.xyz + inverseRecord.w)) { return vec4f(0); }
   let info = probes[2];
   let dims = vec3u(info.xyz);
-  let inverseSpacing = probes[1].xyz;
+  let inverseSpacing = inverseRecord.xyz;
   let maxInverseSpacing = max(max(inverseSpacing.x, inverseSpacing.y), inverseSpacing.z);
   let q = clamp((p - lo) * inverseSpacing, vec3f(0), vec3f(dims - vec3u(1)));
   let cell = min(vec3u(q), dims - vec3u(2));
@@ -36,12 +51,17 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
   let weights = n * n;
   var result = vec3f(0);
   var validWeight = 0.0;
+  var absent = 0.0;
   for (var c = 0u; c < 8u; c++) {
     let corner = vec3u(c & 1u, (c >> 1u) & 1u, c >> 2u);
     let probe = cell + corner;
     let w = select(vec3f(1) - t, t, corner != vec3u(0));
     let base = 4u + 8u * (probe.x + dims.x * (probe.y + dims.y * probe.z));
-    let delta = p - lo - vec3f(probe) / inverseSpacing;
+    // A probe inside geometry publishes zero moments: leave it out of the interpolation and of the weight floor.
+    let inside = probes[base + 6u];
+    if (inside.x == 0.0 && inside.y == 0.0) { absent += w.x * w.y * w.z; continue; }
+    // A moved probe sees the point from its own position; the trilinear weights stay those of the lattice.
+    let delta = p - lo - (vec3f(probe) + gridOffset(probes[base + 7u].z)) / inverseSpacing;
     // Keep probes on the receiving side of the surface, with a continuous fade near the tangent plane.
     let front = smoothstep(-0.1, 0.0, -dot(ng, delta) * maxInverseSpacing);
     if (front == 0.0) { continue; }
@@ -51,7 +71,11 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
     result += rgb * weight;
     validWeight += weight;
   }
-  return result / max(validWeight, 0.125);
+  let least = max(0.125 * (1.0 - absent), 1e-6);
+  let light = result / max(validWeight, least);
+  if (hi.w == 0.0) { return vec4f(light, 0.0); }
+  let outside = max(max(lo - p, p - hi.xyz), vec3f(0.0));
+  return vec4f(light, min(1.0, validWeight / least)) * (1.0 - smoothstep(0.0, inverseRecord.w, max(outside.x, max(outside.y, outside.z))));
 }
 `;
 
@@ -63,8 +87,8 @@ function gridSet(): string {
     ['let base = 4u +', 'let base = start + 4u +', 1],
   ], 'irradiance grid set');
   return local + /* wgsl */`
-fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
-  var sum = vec3f(0.0);
+fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
+  var sum = vec4f(0.0);
   var total = 0.0;
   var coverage = 0.0;
   let count = u32(probes[0].w);
@@ -81,7 +105,7 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec3f {
     total += weight;
     coverage += fade;
   }
-  if (total <= 0.0) { return vec3f(0.0); }
+  if (total <= 0.0) { return vec4f(0.0); }
   return (sum / total) * min(1.0, coverage);
 }
 `;
@@ -91,9 +115,10 @@ export function irradianceGridWgsl(text: string, multiple = false): string {
   const branch = '  if (!lightmapped && frame.time.w == 0.0)';
   const ambient = 'indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;';
   return (multiple ? gridSet() : GRID) + editText(text, [
-    [branch, `  var gridLight = vec3f(0.0);
+    [branch, `  var gridLight = vec4f(0.0);
   if (!lightmapped) { gridLight = gridDiffuse(P, N, s.ng); }
-  if (!lightmapped && frame.time.w == 0.0 && all(gridLight == vec3f(0.0)))`, 1],
-    [ambient, editText(ambient, [['.rgb;', '.rgb + gridLight;', 1]], 'irradiance ambient'), 1],
+  if (!lightmapped && frame.time.w == 0.0 && all(gridLight.rgb == vec3f(0.0)))`, 1],
+    // Alpha is 0 unless the grid holds the sky, and x × (1 − 0) + y keeps the bits of x + y.
+    [ambient, editText(ambient, [['.rgb;', '.rgb * (1.0 - gridLight.a) + gridLight.rgb;', 1]], 'irradiance ambient'), 1],
   ], 'irradiance grid');
 }

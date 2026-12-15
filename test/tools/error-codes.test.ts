@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, transformErrorClass, transformErrors } from '../../tools/error-codes.ts';
+import { ERRORS_DOC, PACKER, errorCode, errorSites, errorTable, errorsDoc, transformErrorClass, transformErrors, transformWarningLink } from '../../tools/error-codes.ts';
 import { productionModule } from '../../tools/production.ts';
 
 const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
@@ -53,6 +53,15 @@ test('a message written in place becomes its code and its values, in order; the 
   assert.ok(before.some((l, k) => moved(l) && after[k].length !== l.length));
 });
 
+test('a TOC refusal keeps its path and codes its message, including the list of supported texture formats', () => {
+  const file = 'src/asset/pack-format.ts';
+  const src = "fail('textures[0].format', 'expected a block format (bc7-rgba-unorm-srgb, etc2-rgba8unorm)');";
+  const { code, sites } = transformErrors(src, file);
+  assert.deepEqual(sites.map((s) => s.template), ['expected a block format (bc7-rgba-unorm-srgb, etc2-rgba8unorm)']);
+  assert.match(code, /^fail\('textures\[0\]\.format', `ZE[A-Z0-9]{5}`/);
+  assert.doesNotMatch(code, /bc7-rgba|etc2-rgba/);
+});
+
 test('the coded message evaluates to the code and the values; braces in the text are kept apart from placeholders', () => {
   const src = "import { fail } from './a.ts';\nexport function g(n: number): void { fail(`{x} is ${n}`); }\n";
   const sites = errorSites(src, 'src/g.ts');
@@ -80,6 +89,84 @@ test('a transformed module is transformed again to itself; EngineError links a c
   assert.ok(linked.includes('${message} https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#${message.slice(0, 7).toLowerCase()}'));
   assert.throws(() => transformErrorClass('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
   assert.equal(productionModule(assertTs, 'src/core/assert.ts', { anchors: [], outside: [] }, '0.7.0'), linked);
+});
+
+const PACKER_SOURCE = `import { GlbError } from './glb.ts';
+export function p(glb: Glb, file: string, n: number, r: { fail(m: string): never }, warn: (m: string) => void, warnings: string[], codecs: PackCodecs, ok: boolean, msg: string): void {
+  const fail = (msg: string): never => { throw new GlbError(\`\${file}: \${msg}\`); };
+  if (n < 1) fail(\`only \${n} bytes\`);
+  if (n < 2) glbFail(glb, \`count \${n} is wrong\`);
+  if (n < 3) r.fail('the stream ends early');
+  if (n < 4) warn(\`\${file}: \${n} parts \${ok ? 'are kept' : 'are left out'}\`);
+  if (n < 5) warnings.push(\`\${file}: ignores \${n}\`);
+  if (n < 6) requireCodec(codecs, 'zstd', \`the indices of mesh \${n}\`);
+  if (n < 7) fail(ok ? 'too big' : \`too small: \${n}\`);
+  const where = \`node '\${n}'\`, path = \`meshes[\${n}]\`;
+  if (n < 8) fail(msg);
+  fail(\`\${where} and \${path}\`);
+}
+`;
+
+test("in the packer's modules the transform also knows GlbError, its fail helpers and callbacks, warnings, phrases and conditionals", () => {
+  assert.deepEqual(PACKER, ['src/pack/']);
+  const sites = errorSites(PACKER_SOURCE, 'src/pack/p.ts').map(({ site }) => [site.template, site.kind]);
+  assert.deepEqual(sites, [
+    ['{0}: {1}', 'error'],
+    ['only {0} bytes', 'error'],
+    ['count {0} is wrong', 'error'],
+    ['the stream ends early', 'error'],
+    ['{0}: {1} parts {2}', 'warning'],
+    ['are kept', 'phrase'],
+    ['are left out', 'phrase'],
+    ['{0}: ignores {1}', 'warning'],
+    ['the indices of mesh {0}', 'phrase'],
+    ['too big', 'error'],
+    ['too small: {0}', 'error'],
+    // A phrase is coded where it has text; the glTF path in `path` stays a value.
+    ["node '{0}'", 'phrase'],
+    ['{0} and {1}', 'error'],
+  ]);
+  // Elsewhere only the engine's forms are sites: fail(m), no GlbError and no conditional.
+  assert.deepEqual(errorSites(PACKER_SOURCE, 'src/asset/p.ts').map(({ site }) => site.template), ['only {0} bytes', '{0} and {1}']);
+  const once = transformErrors(PACKER_SOURCE, 'src/pack/p.ts').code;
+  assert.equal(transformErrors(once, 'src/pack/p.ts').code, once);
+  assert.equal(once.split('\n').length, PACKER_SOURCE.split('\n').length);
+  assert.ok(once.includes('fail(msg)'));
+});
+
+test('a packer message evaluates to its code and values, a phrase in a value to its own code, a prefix around them', () => {
+  const src = "export function f(file, n, ok) {\n  const fail = (msg) => { throw new GlbError(`${file}: ${msg}`); };\n  fail(`holds a ${ok ? '3D texture' : 'cube map'} of ${n} levels`);\n}\n";
+  const code = transformErrors(src, 'src/pack/k.js').code.replace('export ', '');
+  class GlbError extends Error {}
+  const run = (ok: boolean): string => {
+    try { new Function('GlbError', `${code}; f('x.ktx2', 5, ${ok});`)(GlbError); } catch (e) { return (e as Error).message; }
+    return '';
+  };
+  const c = (t: string): string => errorCode(t);
+  assert.equal(run(true), `${c('{0}: {1}')} x.ktx2|${c('holds a {0} of {1} levels')} ${c('3D texture')}|5`);
+  assert.equal(run(false), `${c('{0}: {1}')} x.ktx2|${c('holds a {0} of {1} levels')} ${c('cube map')}|5`);
+});
+
+test("buildPack's warn adds the link to a coded warning on its own line; the rest of the module stays", () => {
+  const build = 'export function buildPack() {\n  const warnings = [];\n  const warn = (m) => {\n    if (!warnings.includes(m)) warnings.push(m);\n  };\n  warn(`ZEABCDE x.glb|3`);\n  warn(`not coded`);\n  return {\n    warnings,\n  }.warnings;\n}\n';
+  const linked = transformWarningLink(build, '0.7.2');
+  assert.equal(linked.split('\n').length, build.split('\n').length);
+  assert.deepEqual(new Function(`${linked.replace('export ', '')}; return buildPack();`)(), [
+    'ZEABCDE x.glb|3 https://github.com/Arkazzae/zorza.js/blob/v0.7.2/docs/reference/errors.md#zeabcde', 'not coded',
+  ]);
+  assert.throws(() => transformWarningLink(build.replace('    warnings,', '    warnings: [],')), /no longer reads/);
+  assert.equal(productionModule(build, 'src/pack/build.ts', { anchors: [], outside: [] }, '0.7.2'), transformWarningLink(transformErrors(build, 'src/pack/build.ts').code, '0.7.2'));
+});
+
+test('the errors page lists warnings and phrases under their own headings, and says where a value holds a message', () => {
+  const table = new Map<string, ReturnType<typeof errorSites>[number]['site'][]>();
+  for (const { site } of errorSites(PACKER_SOURCE, 'src/pack/p.ts')) table.set(site.code, [...(table.get(site.code) ?? []), site]);
+  const doc = errorsDoc(table);
+  const section = (heading: string): string => doc.split(`\n## ${heading}\n`)[1].split('\n## ')[0];
+  assert.ok(section('Warnings').includes(errorCode('{0}: ignores {1}')) && !section('Warnings').includes(errorCode('only {0} bytes')));
+  assert.ok(section('Phrases').includes(errorCode('the indices of mesh {0}')) && section('Phrases').includes(errorCode("node '{0}'")));
+  assert.ok(doc.split('\n## Warnings\n')[0].includes(errorCode('only {0} bytes')));
+  assert.match(doc, /\| \{0\}: \{1\} \(if the last value starts with a code, it is the message: look that code up\) \|/);
 });
 
 test('moving an error keeps its code and earlier release codes remain resolvable', () => {

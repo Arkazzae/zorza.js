@@ -157,7 +157,8 @@ struct Result {
 
 @fragment fn march(@builtin(position) pixel: vec4f) -> Result {
   let uv = pixel.xy / volume.size.zw;
-  let fullPixel = vec2i(uv * volume.size.xy);
+  // The integer ratio selects the nearest full-resolution texel, with ties towards the top left.
+  let fullPixel = (vec2i(pixel.xy * 2.0) * vec2i(volume.size.xy) - 1) / vec2i(volume.size.zw * 2.0);
   let stopDepth = sceneDepth(fullPixel);
   let origin = unproject(uv, 1.0);
   let rayDirection = normalize(unproject(uv, 0.5) - origin);

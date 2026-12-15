@@ -4,12 +4,13 @@
 import { strict as assert } from 'node:assert';
 import { Session } from 'node:inspector/promises';
 import { test, type TestContext } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
+import { getHeapCodeStatistics, setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { createEngine2D, type Engine2D } from '../../src/2d/engine.ts';
 import type { Scene2D } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { sampledSites } from '../support/sampled-sites.ts';
 
 const spriteHooks = [{
   name: 'water',
@@ -71,8 +72,9 @@ function replaceBinding(scene: Scene2D, replaced: number, frame: number): void {
 }
 
 /**
- * Samples what 600 animated frames allocate, and the same frames replacing a binding instead, once a short probe of
- * the setter loop reads zero; returns how many frames the setters animated in all.
+ * Samples what 600 animated frames allocate once a short probe of the setter loop reads zero, at most three times
+ * until one reads under the limit, then what 600 frames replacing a binding allocate instead; returns how many frames
+ * the setters animated in all.
  */
 async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }: Rig): Promise<number> {
   let animated = 0;
@@ -92,7 +94,7 @@ async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }:
     async function stopSampling() { return (await session.post('HeapProfiler.stopSampling')).profile; }
     async function sampled(run: () => void): Promise<Profile> {
       await session.post('HeapProfiler.startSampling', {
-        samplingInterval: 512, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
+        samplingInterval: 64, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
       });
       run();
       return stopSampling();
@@ -102,32 +104,42 @@ async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }:
       if (node.callFrame.functionName === name) return bytes(node);
       return node.children.reduce((sum, child) => sum + attributed(child, name), 0);
     }
-    // Optimised code compiles on a background thread and installs between turns, so the warm-up yields until a short
-    // probe of the setter loop reads zero: a loaded machine only takes more rounds, and a real allocation never reads
-    // zero, so it still fails below.
-    for (let round = 0; round < 40; round++) {
-      animateFrames(1_250);
-      await new Promise(resolve => setTimeout(resolve, 2));
-      if (attributed((await sampled(() => animateFrames(200))).head, 'animateFrames') === 0) break;
+    // On failure, the allocating frames under the setter loop name the culprit.
+    let sites = '';
+    // Only TurboFan code of the setters allocates nothing: the interpreter, Sparkplug and Maglev box the range's
+    // doubles, 14 to 26 B a call. TurboFan compiles on a background thread, and a probe that reads zero shows only that
+    // the code running then does not allocate: a window can still start with a compile pending or running, or on code
+    // deoptimised since (the second test starts on setters the first one's objects deoptimised). Below TurboFan the
+    // window is charged per call; a compile that finishes during it is installed at the main thread's next interrupt
+    // check, and the profiler charges its code objects, several kB once, to whichever frame took the check, an empty
+    // setter included. A real allocation recurs on every call of every window, so a window over the limit is measured
+    // again after another warm-up, three windows at most. Sampling every 64 B keeps a window's reading close to what it
+    // allocated, so only an allocation within that noise of the limit can read under it once.
+    const frames = 600, calls = frames * 3, attempts = 3;
+    let observed = Infinity;
+    for (let attempt = 1; attempt <= attempts && observed >= calls * 2; attempt++) {
+      // The warm-up yields until a short probe of the setter loop reads zero: a loaded machine only takes more rounds.
+      for (let round = 0; round < 40; round++) {
+        animateFrames(1_250);
+        await new Promise(resolve => setTimeout(resolve, 2));
+        if (attributed((await sampled(() => animateFrames(200))).head, 'animateFrames') === 0) break;
+      }
+      gc();
+      const code = getHeapCodeStatistics().code_and_metadata_size;
+      const profile = await sampled(() => animateFrames(frames));
+      const codeChange = getHeapCodeStatistics().code_and_metadata_size - code;
+      observed = attributed(profile.head, 'animateFrames');
+      t.diagnostic(`setters: ${observed} sampled B over ${calls} calls (attempt ${attempt} of ${attempts}, code ${codeChange < 0 ? '' : '+'}${codeChange} B meanwhile)`);
+      sites = sampledSites(profile, frame => frame.functionName === 'animateFrames');
+      if (observed) t.diagnostic(`setters allocated${sites}`);
     }
-    gc();
-    const frames = 600;
-    const profile = await sampled(() => {
-      animateFrames(frames);
+    const control = attributed((await sampled(() => {
       replaceFrames(frames);
       gc();
-    });
-    // On failure, the allocating frames under the setter loop name the culprit.
-    const dump = (node: Profile['head'], depth: number, inside: boolean): void => {
-      const here = inside || node.callFrame.functionName === 'animateFrames';
-      if (here && bytes(node)) t.diagnostic(`${' '.repeat(depth)}${node.callFrame.functionName}:${node.callFrame.lineNumber + 1} self ${node.selfSize} B`);
-      for (const child of node.children) dump(child, depth + 1, here);
-    };
-    const observed = attributed(profile.head, 'animateFrames'), control = attributed(profile.head, 'replaceFrames');
-    t.diagnostic(`setters: ${observed} sampled B over ${frames * 3} calls, binding replacement: ${control} B`);
-    if (observed) dump(profile.head, 0, false);
+    })).head, 'replaceFrames');
+    t.diagnostic(`binding replacement: ${control} B`);
     assert.ok(control > 64 * 1024, 'the probe must see what replacing a binding allocates');
-    assert.ok(observed < frames * 3 * 2, 'setters must stay below 2 sampled bytes per call');
+    assert.ok(observed < calls * 2, `setters must stay below 2 sampled bytes per call${sites}`);
     return animated;
   } finally {
     session.disconnect();

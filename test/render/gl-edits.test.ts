@@ -14,6 +14,7 @@ import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
 
 const quad = (name: string, x: number, material = 0): MeshDesc => buildMesh({
   name, positions: [x - 1, -1, 0, x + 1, -1, 0, x + 1, 1, 0, x - 1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0], material,
@@ -25,8 +26,8 @@ const content = (): SceneContent => ({
   statics: [{ mesh: 0 }],
 });
 
-async function start(): Promise<{ fake: FakeGl; engine: Awaited<ReturnType<typeof createEngine>> }> {
-  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+async function start(extensions: string[] = []): Promise<{ fake: FakeGl; engine: Awaited<ReturnType<typeof createEngine>> }> {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', ...extensions] });
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   return { fake, engine: await createEngine(canvas.canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} }) };
 }
@@ -79,6 +80,24 @@ test('webgl2: a level goes in as one edit and out as a group; the next level tak
   engine.destroy();
 });
 
+test('webgl2: an application that draws no frame: the commit of a mesh and its static resolves, and the next frame draws them', async () => {
+  const { fake, engine } = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  const gl = scene.internal as unknown as GlRenderScene;
+  const edit = scene.edit();
+  const mesh = edit.addMeshes([quad('level', 3)]);
+  edit.addStatics([{ mesh, position: [0, 0, 2] }]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timed out'>((resolve) => { timer = setTimeout(() => resolve('timed out'), 1000); });
+  const won = await Promise.race([edit.commit().then((report) => report.revision), timeout]);
+  clearTimeout(timer);
+  assert.equal(won, 1, 'published without a frame');
+  assert.equal(gl.dynamic.staticSlot.reduce((n, v) => n + v, 0), 2, 'the build\'s static and the edit\'s');
+  engine.frame(scene, engine.createCamera(), 16);
+  assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});
+
 test('webgl2: past its count the material set grows, its parameter table with it', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });
@@ -118,7 +137,8 @@ test('webgl2: meshes past a full vertex buffer go into a larger one at the publi
   engine.destroy();
 });
 
-test('webgl2: an edit discarded after its prepare leaves the bytes the draws read; the replaced range is freed only at the publish point', async () => {
+test('webgl2: an edit discarded after its prepare leaves the bytes the draws read; the replaced range is freed only at the publish point', async (t) => {
+  holdEditTimer(t);
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 }, camera = engine.createCamera();
@@ -251,5 +271,21 @@ test('webgl2: a vertex update of an attribute a hook reads writes the run into t
   assert.equal(report.uploadBytes, 4);
   assert.equal(engine.stats.lateCompiles, 0);
   assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});
+
+test('webgl2: an edit that adds a block-compressed texture counts the bytes of every level it wrote', async () => {
+  const { fake, engine } = await start(['WEBGL_compressed_texture_etc', 'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc']);
+  const scene = await engine.createScene(content(), { editable: true });
+  engine.frame(scene, engine.createCamera(), 0);
+  // ETC2 RGBA8 at 16 × 8: levels of 128, 32, 16, 16 and 16 bytes; BC7 at 8 × 8: 64, 16, 16, 16.
+  const etc = [128, 32, 16, 16, 16].map((n) => new Uint8Array(n)), bc = [64, 16, 16, 16].map((n) => new Uint8Array(n));
+  const report = await publish(engine, scene, (e) => e.addTextures([
+    { name: 'etc', usage: 'baseColor', compressed: { format: 'etc2-rgba8unorm-srgb', width: 16, height: 8, levels: etc } },
+    { name: 'bc', usage: 'orm', compressed: { format: 'bc7-rgba-unorm', width: 8, height: 8, levels: bc } },
+    pixels('plain', 4),
+  ]), { t: 0 });
+  assert.equal(fake.named('compressedTexSubImage2D').length, 9);
+  assert.equal(report.uploadBytes, (128 + 32 + 16 * 3) + (64 + 16 * 3) + 4 * 4 * 4);
   engine.destroy();
 });

@@ -13,6 +13,18 @@ export interface DiffuseGiGrid {
   /** x-fast, six (mean distance, second moment) pairs, normalized to maxRayDistance. */
   readonly visibility: Float32Array;
   readonly maxRayDistance: number;
+  /**
+   * x-fast, three world-space floats per probe: how far the producer moved a probe it found inside geometry from its
+   * lattice point, toward the outside, at most 0.45 of a probe spacing on each axis. Zero for a probe at its lattice
+   * point. The receiver reads each probe's visibility from there and keeps the trilinear weights of the lattice.
+   * The producer always sets it; a grid without it has every probe at its lattice point.
+   */
+  readonly offsets?: Float32Array;
+  /**
+   * True when the producer was given a sky: the field holds the sky's light, so the receiver replaces the scene's
+   * ambient diffuse with it instead of adding the sky a second time.
+   */
+  readonly includesSky?: boolean;
 }
 
 /** @experimental */
@@ -52,6 +64,16 @@ export interface DiffuseGiOptions {
   readonly raysPerProbe?: number;
   readonly meshes: readonly DiffuseGiMesh[];
   readonly lights: readonly DiffuseGiLight[];
+  /**
+   * Linear RGB radiance of a ray that leaves the scene, the same in every direction. A ray leaves the scene when it
+   * finds no surface within maxRayDistance. Defaults to black.
+   */
+  readonly sky?: ArrayLike<number>;
+  /**
+   * Generations of bounced light after the direct one, from 0 (default, one bounce of direct light) to 8. Each
+   * generation lights every hit by albedo × the previous generation's field there, as the receiver reads it.
+   */
+  readonly bounces?: number;
 }
 
 /** @experimental */
@@ -77,6 +99,10 @@ export interface DiffuseGi {
   /** Replace the rigid pose and invalidate the grid. Omitted rotation retains the current orientation. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
   setLight(index: number, light: DiffuseGiLight): void;
+  /** Replace the sky radiance and invalidate the grid. Allocates nothing, so it can run every frame. */
+  setSky(radiance: ArrayLike<number>): void;
+  /** Replace a mesh's emission, linear outgoing radiance, and invalidate the grid. Allocates nothing. */
+  setMeshEmission(index: number, emission: ArrayLike<number>): void;
   /**
    * Solve one contiguous range, up to 8 probes by default. Cursor wraps between calls. Without `out` the result is a
    * new object, a convenience for occasional calls; a frame loop passes a record made once and allocates nothing.
@@ -84,4 +110,35 @@ export interface DiffuseGi {
   update(maxProbes?: number, out?: DiffuseGiUpdateTarget): DiffuseGiUpdate;
   /** Recompute the whole grid for the latest scene and return its stable payload. */
   bake(): DiffuseGiGrid;
+}
+
+/** @experimental */
+export interface DynamicDiffuseGiOptions extends DiffuseGiOptions {
+  /** Keep the last solve while a probe is stale (default), or black out the stale irradiance until it is replaced. */
+  readonly stale?: 'keep' | 'dark';
+}
+
+/** Reused on every update. Consume the first rangeCount entries of both arrays before calling update again.
+ * @experimental */
+export interface DynamicDiffuseGiUpdate extends Omit<DiffuseGiUpdate, 'start'> {
+  /** Total probes to upload, including any blackouts. count only counts solves. */
+  readonly changed: number;
+  readonly rangeCount: number;
+  /** Sorted non-overlapping spans suitable for whole-grid uploads. */
+  readonly starts: Uint16Array;
+  readonly counts: Uint16Array;
+}
+
+/** One-bounce probe field with automatic spatial invalidation. @experimental */
+export interface DynamicDiffuseGi extends Omit<DiffuseGi, 'update' | 'setMeshTransform' | 'setSky' | 'setMeshEmission'> {
+  /** Replace the rigid pose and invalidate intersecting primary and shadow paths at either pose. */
+  setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
+  /** Replace the sky radiance and invalidate the probes with a ray that left the scene. An unchanged sky does nothing. */
+  setSky(radiance: ArrayLike<number>): void;
+  /** Replace a mesh's emission and invalidate the probes with a ray that hit its lit side. Unchanged does nothing. */
+  setMeshEmission(index: number, emission: ArrayLike<number>): void;
+  /** False before the first solve and after a potentially relevant change, even if stale irradiance was retained. */
+  isProbeValid(index: number): boolean;
+  /** Solve at most maxProbes pending probes (default 8). Zero only publishes pending blackouts. */
+  update(maxProbes?: number): DynamicDiffuseGiUpdate;
 }

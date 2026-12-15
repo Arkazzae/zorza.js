@@ -5,14 +5,21 @@
 //   node tools/shot.ts --page examples/viewer/index.html [--out .shots/viewer.png]
 //     [--frames 300] [--mode opaque|origin|plain] [--size 1920x1080] [--dpr 1]
 //     [--url-params "scene=materials&tier=high&shot=1"] [--timeout 60] [--root dist]
-//     [--ranges media|all] [--headful]
+//     [--ranges media|all] [--headful] [--device android[:<serial>] | --cdp <endpoint>]
+//
+// --cdp runs the page in a Chrome that already listens for remote debugging (127.0.0.1:9222, or its
+// ws://…/devtools/browser/… address); --device android runs it in the Chrome of a phone attached over adb
+// (tools/device/adb.ts), which loads the page from this machine through adb reverse. Either way the tool opens and
+// closes its own tabs only, never the browser, and the result gains `target` and `device` (tools/device/remote.ts):
+// what the device is, what each backend offers there, and for a phone its battery and thermal state before and after.
+// A remote page keeps the browser's own viewport unless --size or --dpr is given.
 //
 // Allocation diagnostics use --mode plain --heap-sampling 512 [--allocation-warmup 120].
 // The report attributes sampled bytes to engine source stacks and checks a positive control.
 //
 // The page must expose (ARCHITECTURE §7):
 //   globalThis.__zorza = { ready, error, frame, stats }
-// and may add `gpuErrors: string[]` or `stats.gpuErrors: number`, and `backend` (copied to the report).
+// and may add `gpuErrors: string[]` or `stats.gpuErrors: number | string[]`, and `backend` (copied to the report).
 //
 // Chrome flags: on macOS no GPU flag is needed. Plain --headless=new on Chrome 158 uses
 // the Metal adapter (measured: same adapter with and without --enable-gpu,
@@ -35,6 +42,9 @@ import { trackMachine } from './bench/machine.ts';
 import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
+import { gpuErrorReport } from './shot-errors.ts';
+import type { AndroidDevice } from './device/adb.ts';
+import { browserFacts, connectEndpoint, deviceReport, openTarget, parseTarget, type DeviceReport, type OpenTarget } from './device/remote.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -86,8 +96,11 @@ async function main(): Promise<number> {
       out: { type: 'string' },
       frames: { type: 'string', default: '300' },
       mode: { type: 'string', default: 'opaque' },
-      size: { type: 'string', default: '1920x1080' },
-      dpr: { type: 'string', default: '1' },
+      // 1920x1080 at 1 unless the target is remote (which keeps its own viewport unless either is given).
+      size: { type: 'string' },
+      dpr: { type: 'string' },
+      device: { type: 'string' },
+      cdp: { type: 'string' },
       'url-params': { type: 'string', default: '' },
       timeout: { type: 'string', default: '60' },
       root: { type: 'string', default: join(ENGINE_ROOT, 'dist') },
@@ -105,9 +118,12 @@ async function main(): Promise<number> {
   const allocationInterval = values['heap-sampling'] === undefined ? null : Number(values['heap-sampling']);
   const allocationWarmup = Number(values['allocation-warmup']);
   const frames = Number(values.frames);
-  const dpr = Number(values.dpr);
+  const remote = values.device !== undefined || values.cdp !== undefined;
+  // A remote browser keeps its own viewport (a phone's screen and pixel ratio) unless the caller sets one.
+  const overrideViewport = !remote || values.size !== undefined || values.dpr !== undefined;
+  const dpr = Number(values.dpr ?? '1');
   const timeoutMs = Number(values.timeout) * 1000;
-  const size = /^(\d+)x(\d+)$/.exec(values.size);
+  const size = /^(\d+)x(\d+)$/.exec(values.size ?? '1920x1080');
   const root = resolve(values.root);
   const page = (values.page ?? '').replace(/^\/+/, '');
   const out = resolve(values.out ?? join(ENGINE_ROOT, '.shots', `${sanitize(page)}-${mode}.png`));
@@ -118,22 +134,32 @@ async function main(): Promise<number> {
   };
   const consoleEntries: ConsoleEntry[] = [];
   const exceptions: ConsoleEntry[] = [];
+  const pageGpuErrors: unknown[] = [];
+  let checkPageErrors: (() => Promise<void>) | undefined;
   let server: ServeHandle | null = null;
-  let chrome: { proc: ChildProcess; cdp: Cdp; stderr: () => string } | null = null;
+  let chrome: { cdp: Cdp; stderr: () => string; close(): Promise<void> } | null = null;
   let profile = '';
+  let device: AndroidDevice | null = null;
   const machine = values['timing-health'] ? trackMachine() : null;
 
   const cleanup = async (): Promise<void> => {
     if (chrome) {
-      const proc = chrome.proc;
-      chrome.cdp.send('Browser.close').catch(() => {});
-      await Promise.race([new Promise(ok => proc.once('exit', ok)), sleep(3000)]);
-      if (proc.exitCode === null) proc.kill('SIGKILL');
-      // A Chrome helper can inherit stderr and outlive the browser on macOS.
-      proc.stderr?.destroy();
+      const browser = chrome;
       chrome = null;
+      await browser.close();
     }
     if (profile) { await rm(profile, { recursive: true, force: true }).catch(() => {}); profile = ''; }
+    if (device) {
+      const phone = device;
+      device = null;
+      if (result.device) result.device.thermal.after = await phone.snapshot().catch(() => null);
+      // Forwards, reverses and the screen setting go before the server, newest first.
+      const failed = await phone.close();
+      if (failed.length) {
+        result.cleanupFailed = failed;
+        process.stderr.write(`shot: could not undo on Android device ${phone.serial}: ${failed.join('; ')}\n`);
+      }
+    }
     if (server) { await server.close().catch(() => {}); server = null; }
   };
   const onSignal = (): void => { void cleanup().then(() => process.exit(130)); };
@@ -153,15 +179,50 @@ async function main(): Promise<number> {
     if (values.ranges !== 'media' && values.ranges !== 'all') throw new Error('--ranges must be media or all');
     if (!(await stat(join(root, page)).catch(() => null))?.isFile()) throw new Error(`${join(root, page)} does not exist (run node tools/build.ts first?)`);
     const width = Number(size[1]), height = Number(size[2]);
+    const target = parseTarget(values.device, values.cdp);
+    if (target.kind !== 'local') {
+      // These change how this machine starts Chrome or measure this machine, not the remote browser.
+      if (values.headful) throw new Error('--headful starts a local Chrome; a remote target shows its own window');
+      if (values['opaque-fallback']) throw new Error('--opaque-fallback needs Chrome flags, which a running remote browser cannot take');
+      if (values['timing-health']) throw new Error('--timing-health measures this machine, not the remote target');
+    }
 
     const opaqueFallback = values['opaque-fallback'] === true;
     if (opaqueFallback && (mode !== 'opaque' || page !== 'examples/2d-opaque-fallback/index.html')) {
       throw new Error('--opaque-fallback requires the 2d-opaque-fallback page in opaque mode');
     }
+    let opened: OpenTarget | null = null;
+    if (target.kind !== 'local') {
+      result.target = { kind: target.kind, ...(target.kind === 'cdp' ? { endpoint: target.endpoint } : { serial: target.serial ?? null }) };
+      opened = await openTarget(target, phone => { device = phone; });
+      if (opened.device) result.target.serial = opened.device.serial;
+    }
     server = await startServer({ root, mode, port: 0, ranges: values.ranges, isolatedClock: values['isolated-clock'] });
+    // The phone's localhost:<port> becomes this machine's server, so the page URL is the same on both.
+    await opened?.device?.reverse(server.port);
     const pageUrl = server.pageUrl(page, values['url-params']);
     const url = opaqueFallback ? pageUrl.replace('http://localhost:', 'http://opaque.test:') : pageUrl;
     result.url = url;
+
+    // The tabs this run opens: the only ones it closes in a browser it did not start.
+    const ourTargets = new Set<string>();
+    if (opened) {
+      const browser = await connectEndpoint(opened.endpoint);
+      chrome = {
+        cdp: browser.cdp, stderr: () => '',
+        async close() {
+          for (const targetId of ourTargets) await browser.cdp.send('Target.closeTarget', { targetId }, undefined, 2000).catch(() => {});
+          browser.cdp.close();
+        },
+      };
+      result.chrome = { version: browser.product, flags: null, endpoint: browser.endpoint };
+      const before = opened.device ? await opened.device.snapshot() : null;
+      // A page of the run's own origin: a secure context, as WebGPU needs.
+      const facts = await browserFacts(browser.cdp, `http://localhost:${server.port}/_serve/stats`);
+      result.device = deviceReport(opened.android, facts, browser.product, before);
+      // The facts tab's requests are not the page's.
+      server.resetStats();
+    }
 
     const flags = [
       // Chrome's normal desktop autoplay policy, stated so headless cannot differ.
@@ -175,12 +236,25 @@ async function main(): Promise<number> {
         '--no-proxy-server', '--host-resolver-rules=MAP opaque.test 127.0.0.1',
       ] : []),
     ];
-    profile = await mkdtemp(join(tmpdir(), 'zorza-shot-'));
-    const headful = values.headful || !CHROME_HEADLESS;
-    await machine?.start();
-    chrome = await launchChrome(flags, profile, headful);
-    const cdp = chrome.cdp;
-    result.chrome = { version: (await cdp.send('Browser.getVersion')).product, flags: [...(headful ? [] : ['--headless=new']), ...flags] };
+    if (!opened) {
+      profile = await mkdtemp(join(tmpdir(), 'zorza-shot-'));
+      const headful = values.headful || !CHROME_HEADLESS;
+      await machine?.start();
+      const local = await launchChrome(flags, profile, headful);
+      chrome = {
+        cdp: local.cdp, stderr: local.stderr,
+        async close() {
+          const proc = local.proc;
+          local.cdp.send('Browser.close').catch(() => {});
+          await Promise.race([new Promise(ok => proc.once('exit', ok)), sleep(3000)]);
+          if (proc.exitCode === null) proc.kill('SIGKILL');
+          // A Chrome helper can inherit stderr and outlive the browser on macOS.
+          proc.stderr?.destroy();
+        },
+      };
+      result.chrome = { version: (await local.cdp.send('Browser.getVersion')).product, flags: [...(headful ? [] : ['--headless=new']), ...flags] };
+    }
+    const cdp = chrome!.cdp;
 
     // Every target (page, frames, workers) is attached paused, gets its log
     // domains enabled, and only then runs, so load-time errors are never lost.
@@ -235,6 +309,7 @@ async function main(): Promise<number> {
     });
 
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    ourTargets.add(targetId);
     pageSession = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
     sessions.set(pageSession, { type: 'shell', targetId, url: 'about:blank' });
     const ps = (m: string, p: Record<string, unknown> = {}): Promise<any> => cdp.send(m, p, pageSession);
@@ -242,9 +317,11 @@ async function main(): Promise<number> {
     await ps('Runtime.enable');
     await ps('Log.enable');
     await ps('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    // A tab in the background gets no animation frames.
+    if (opened) await ps('Page.bringToFront');
     // Headless windows keep some browser chrome, so --window-size alone gives a shorter
     // viewport; the metrics override makes the viewport exactly --size at --dpr.
-    await ps('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
+    if (overrideViewport) await ps('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
     if (mode === 'plain') sessions.set(pageSession, { type: 'page', targetId, url });
     const navigated = Date.now();
     machine?.mark('cpu');
@@ -275,6 +352,17 @@ async function main(): Promise<number> {
       if (!where) throw new Error('page context disappeared');
       await cdp.send('HeapProfiler.collectGarbage', {}, where.sessionId);
       return cdp.send('Runtime.getHeapUsage', {}, where.sessionId);
+    };
+    // Error handlers can run while collecting the heap or reading back the canvas.
+    // A failing page can also end the run before the normal stats snapshot.
+    checkPageErrors = async () => {
+      const report = await evaluate(`(() => {
+        const s = globalThis.__zorza;
+        return s && { error: s.error == null ? null : String(s.error), gpuErrors: s.gpuErrors, statErrors: s.stats?.gpuErrors };
+      })()`);
+      if (!report) throw new Error('page context disappeared during readback');
+      pageGpuErrors.push(report.gpuErrors, report.statErrors);
+      if (report.error) throw new Error(`page reported __zorza.error during readback: ${report.error}`);
     };
     const state = (): Promise<{ ready: boolean; error: string | null; frame: number | null } | null> =>
       evaluate('(() => { const s = globalThis.__zorza; return s ? { ready: !!s.ready, error: s.error == null ? null : String(s.error), frame: typeof s.frame === "number" ? s.frame : null } : null; })()').catch(() => null);
@@ -310,6 +398,12 @@ async function main(): Promise<number> {
       }
     }
     result.devicePixelRatio = await evaluate('devicePixelRatio');
+    if (!overrideViewport) {
+      // The browser's own viewport: what the page ran at.
+      result.size = await evaluate('({ width: innerWidth, height: innerHeight })');
+      result.dpr = result.devicePixelRatio;
+      result.viewport = 'device';
+    }
     result.adapter = await evaluate(ADAPTER_PROBE).catch(() => null);
 
     if (allocationInterval !== null) {
@@ -358,7 +452,10 @@ async function main(): Promise<number> {
       if (s?.error) throw new Error(`page reported __zorza.error during the run: ${s.error}`);
       if (await evaluate('globalThis.__zorzaShot.done')) break;
       if (s?.frame !== lastFrame) { lastFrame = s?.frame ?? lastFrame; stalledSince = Date.now(); }
-      if (Date.now() - stalledSince > 5000) throw new Error(`__zorza.frame stopped advancing at ${lastFrame} (does the page render every frame?)`);
+      if (Date.now() - stalledSince > 5000) {
+        if (opened) throw new Error(`__zorza.frame stopped advancing at ${lastFrame} (does the page render every frame? A phone must stay on and unlocked, with the run's tab in front)`);
+        throw new Error(`__zorza.frame stopped advancing at ${lastFrame} (does the page render every frame?)`);
+      }
       if (Date.now() > runDeadline) throw new Error(`run of ${frames} frames did not finish in time (at __zorza.frame ${lastFrame})`);
       await sleep(200);
     }
@@ -385,13 +482,14 @@ async function main(): Promise<number> {
     };
 
     const page_ = await evaluate(`JSON.stringify({ stats: globalThis.__zorza.stats ?? null, gpuErrors: globalThis.__zorza.gpuErrors ?? null, frame: globalThis.__zorza.frame,
-        backend: globalThis.__zorza.backend ?? null },
+        backend: globalThis.__zorza.backend ?? null, error: globalThis.__zorza.error == null ? null : String(globalThis.__zorza.error) },
       (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'bigint' ? Number(v) : v)`);
     const reported = JSON.parse(page_);
     // The backend a page reports (__zorza.backend), e.g. { selected: 'webgl2', skipped: [...] }; the adapter above is WebGPU's.
     if (reported.backend !== null) result.backend = reported.backend;
     result.stats = reported.stats;
     result.pageFrames = reported.frame - startFrame;
+    pageGpuErrors.push(reported.gpuErrors, reported.stats?.gpuErrors);
 
     const heapAfter = await heap();
     // ArrayBuffer and typed-array memory lives in backing stores outside usedSize,
@@ -421,12 +519,18 @@ async function main(): Promise<number> {
     result.screenshot = { path: relative(process.cwd(), out) || out, ...pngSize(png), clipCss: { x: clip.x, y: clip.y, width: clip.width, height: clip.height } };
     // Files are served with Cache-Control: no-store, so `repeated` shows every file fetched twice.
     result.requests = { untilReady: loadRequests, duringRun: summarizeRequests() };
+    if (reported.error) throw new Error(`page reported __zorza.error during readback: ${reported.error}`);
   } catch (error) {
     result.error = (error as Error).message;
   } finally {
+    if (machine) {
+      await machine.finish(profile);
+      result.machine = machine.data;
+    }
+    // One final read after all measurements, preserving the first failure if the page disappeared.
+    try { await checkPageErrors?.(); } catch (error) { result.error ??= (error as Error).message; }
     const gpuMessages = consoleEntries.filter(e => GPU_ERROR.test(e.text)).map(e => e.text);
-    const statCount = typeof result.stats?.gpuErrors === 'number' ? result.stats.gpuErrors : 0;
-    result.gpuErrors = { count: Math.max(statCount, gpuMessages.length), messages: gpuMessages };
+    result.gpuErrors = gpuErrorReport(gpuMessages, ...pageGpuErrors);
     result.console = { errors: consoleEntries.filter(e => e.level === 'error'), warnings: consoleEntries.filter(e => e.level === 'warning') };
     result.exceptions = exceptions;
     if (!result.error && exceptions.length) result.error = `${exceptions.length} uncaught exception(s)`;
@@ -437,10 +541,6 @@ async function main(): Promise<number> {
       if (stderr) process.stderr.write(stderr.slice(-6000) + '\n');
     }
     result.ok = !result.error;
-    if (machine) {
-      await machine.finish(profile);
-      result.machine = machine.data;
-    }
     await cleanup();
   }
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');

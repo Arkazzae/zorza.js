@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { glbFromGltf } from '../../bench/quality/glb-from-gltf.ts';
-import { bufferViewBytes, parseGlb } from '../../tools/pack/glb.ts';
+import { bufferViewBytes, parseGlb } from '../../src/pack/glb.ts';
 
 const BIN = Uint8Array.from({ length: 30 }, (_, i) => i * 7);
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);

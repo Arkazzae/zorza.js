@@ -23,6 +23,7 @@
 // not as a post-process), MSAA 4× (antialias: true), anisotropy 8, no
 // environment texture, no shadows.
 
+import type * as Babylon from '@babylonjs/core';
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addBabylonHemisphere, addBabylonSky } from '../shared/adapt-lighting.ts';
@@ -39,13 +40,14 @@ import { bindBabylonS5 } from './babylon-s5.ts';
 import { bindBabylonSway, type BabylonSway } from './babylon-sway.ts';
 import { createOpticalPresentation } from '../shared/optical-present.ts';
 
-export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
-  let engine: any;
-  let scene: any;
-  let camera: any;
-  let postPipeline: any;
+export function createBabylonAdapter(B: typeof Babylon, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: Babylon.Scene) => Promise<unknown>) | null): Adapter {
+  // Only init and destroy change the engine. All scene and rendering calls run between them.
+  let engine: Babylon.Engine | Babylon.WebGPUEngine | null;
+  let scene: Babylon.Scene;
+  let camera: Babylon.TargetCamera;
+  let postPipeline: Babylon.DefaultRenderingPipeline | null;
   // S6 distort=1: the distortion's PostProcess and the phase its onApply sets.
-  let hazePost: any = null;
+  let hazePost: Babylon.PostProcess | null = null;
   let hazePhaseValue = 0;
   let sharedOptics: { render(): void; destroy(): void } | null = null;
   let drawLabels: (() => void) | undefined;
@@ -53,27 +55,27 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindBabylonS5> | undefined;
   let sway: BabylonSway | undefined;
-  let target: any;
+  let target: Babylon.Vector3;
   let arrays: FrameArrays;
-  let instanced: { mesh: any; first: number; count: number; matrices: Float32Array }[] = [];
-  let bones: any[] = [];
-  let scratchQ: any;
-  let lights: any[] = [];
+  let instanced: { mesh: Babylon.Mesh; first: number; count: number; matrices: Float32Array }[] = [];
+  let bones: Babylon.Bone[] = [];
+  let scratchQ: Babylon.Quaternion;
+  let lights: Babylon.PointLight[] = [];
   let lightsMove = false;
   const notes: string[] = [];
   let merge = true;
   // 'fast' | 'standard' | '' — WebGPU snapshot rendering (Babylon's recommended fast path for
   // mostly-static WebGPU scenes): the frame's command list is recorded once and replayed.
   let snapshot = '';
-  let snapshotHelper: any = null;
+  let snapshotHelper: Babylon.SnapshotRenderingHelper | null = null;
   let streamSnapshot = false;
   let stagedLoads = 0;
   let recordStreamSnapshot = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
-  let materials: any[] = [];
+  let materials: Babylon.PBRMaterial[] = [];
   let drawCallsLast = 0, drawCallsTotal = 0;
-  let particleSystems: any[] = [];
+  let particleSystems: Babylon.GPUParticleSystem[] = [];
 
   function releasePost(): void {
     sharedOptics?.destroy();
@@ -87,7 +89,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     }
   }
 
-  function pbr(desc: MaterialData, map: any): any {
+  function pbr(desc: MaterialData, map: Babylon.RawTexture | null): Babylon.PBRMaterial {
     const { name, color, roughness, metallic, alpha } = desc;
     const m = new B.PBRMaterial(name, scene);
     m.albedoColor = new B.Color3(color[0], color[1], color[2]);
@@ -113,7 +115,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     return m;
   }
 
-  function meshOf(name: string, positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array, extra?: (vd: any) => void): any {
+  function meshOf(name: string, positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array, extra?: (vd: Babylon.VertexData) => void): Babylon.Mesh {
     const mesh = new B.Mesh(name, scene);
     const vd = new B.VertexData();
     vd.positions = positions; vd.normals = normals; vd.uvs = uvs; vd.indices = indices;
@@ -122,10 +124,10 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     mesh.isPickable = false;
     return mesh;
   }
-  const fromData = (name: string, m: MeshData, extra?: (vd: any) => void): any => meshOf(name, m.positions, m.normals, m.uvs, m.indices, extra);
+  const fromData = (name: string, m: MeshData, extra?: (vd: Babylon.VertexData) => void): Babylon.Mesh => meshOf(name, m.positions, m.normals, m.uvs, m.indices, extra);
 
-  function makeScene(): any {
-    const next = new B.Scene(engine);
+  function makeScene(): Babylon.Scene {
+    const next = new B.Scene(engine!);
     next.useRightHandedSystem = true;
     next.clearColor = new B.Color4(0, 0, 0, 1);
     next.ambientColor = new B.Color3(0, 0, 0);
@@ -140,7 +142,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     return next;
   }
 
-  function makeCamera(next: any, fovY: number, near: number, far: number): any {
+  function makeCamera(next: Babylon.Scene, fovY: number, near: number, far: number): Babylon.TargetCamera {
     const nextCamera = new B.TargetCamera('camera', new B.Vector3(0, 1, 5), next);
     nextCamera.fov = fovY; nextCamera.minZ = near; nextCamera.maxZ = far;
     nextCamera.fovMode = B.Camera.FOVMODE_VERTICAL_FIXED;
@@ -152,15 +154,15 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     target = new B.Vector3(0, 0, 0);
   }
 
-  function addShadowLights(spec: ShadowLighting, casters: readonly any[]): void {
+  function addShadowLights(spec: ShadowLighting, casters: readonly Babylon.Mesh[]): void {
     const { sun, spots, enabled, cascades, distance, resolution, split } = spec;
-    const color = (light: any, rgb: readonly [number, number, number], intensity: number): void => {
+    const color = (light: Babylon.Light, rgb: readonly [number, number, number], intensity: number): void => {
       light.diffuse = new B.Color3(...rgb);
       light.specular = new B.Color3(...rgb);
       light.intensity = intensity;
       light.shadowEnabled = enabled;
     };
-    const configure = (generator: any): void => {
+    const configure = (generator: Babylon.ShadowGenerator): void => {
       generator.usePercentageCloserFiltering = true;
       generator.filteringQuality = B.ShadowGenerator.QUALITY_HIGH;
       generator.bias = 0.00004;
@@ -207,20 +209,20 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       for (const mesh of scene.meshes) mesh.alwaysSelectAsActiveMesh = true;
       snapshotHelper = new B.SnapshotRenderingHelper(scene);
     } else {
-      engine.snapshotRenderingMode = B.Constants.SNAPSHOTRENDERING_STANDARD;
+      engine!.snapshotRenderingMode = B.Constants.SNAPSHOTRENDERING_STANDARD;
     }
   }
 
   function enableSnapshot(): void {
     if (snapshotHelper) snapshotHelper.enableSnapshotRendering();
-    else engine.snapshotRendering = true;
+    else engine!.snapshotRendering = true;
   }
 
   function clearStreamSnapshot(): void {
     // Cancel callbacks from the previous scene before its recorder can touch the shared engine.
     snapshotHelper?.dispose();
     snapshotHelper = null;
-    engine.snapshotRendering = false;
+    engine!.snapshotRendering = false;
     recordStreamSnapshot = false;
   }
 
@@ -265,7 +267,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       arrays = a;
       scene = makeScene();
       if (s.fog) {
-        const fog = babylonFog(s.fog, engine.useExactSrgbConversions === true);
+        const fog = babylonFog(s.fog, engine!.useExactSrgbConversions === true);
         scene.fogMode = B.Scene.FOGMODE_EXP2;
         scene.fogDensity = fog.density;
         scene.fogColor = new B.Color3(...fog.color);
@@ -285,8 +287,8 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       });
       materials = s.materials.map(m => pbr(m, m.map !== undefined ? textures[m.map] : null));
       // Statics.
-      const casters: any[] = [];
-      const registerShadowMesh = (mesh: any, material: number): void => {
+      const casters: Babylon.Mesh[] = [];
+      const registerShadowMesh = (mesh: Babylon.Mesh, material: number): void => {
         if (s.shadowLighting?.enabled) {
           mesh.receiveShadows = true;
           if (material !== s.shadowLighting.groundMaterial) casters.push(mesh);
@@ -303,11 +305,11 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         }
         notes.push('statics merged per 16 m chunk × material (same grouping as zorza), frozen world matrices, per-mesh frustum culling');
       } else {
-        const sources = new Map<number, any>();
+        const sources = new Map<number, Babylon.Mesh>();
         for (let i = 0; i < s.statics.count; i++) {
           const mi = s.statics.mesh[i];
-          let mesh: any;
-          if (!sources.has(mi)) { mesh = fromData(`static${i}`, s.meshes[mi]); sources.set(mi, mesh); } else mesh = sources.get(mi).clone(`static${i}`);
+          let mesh: Babylon.Mesh;
+          if (!sources.has(mi)) { mesh = fromData(`static${i}`, s.meshes[mi]); sources.set(mi, mesh); } else mesh = sources.get(mi)!.clone(`static${i}`);
           mesh.material = materials[s.statics.material[i]];
           registerShadowMesh(mesh, s.statics.material[i]);
           const t = s.statics.trs, o = i * 8;
@@ -360,7 +362,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         const m = s.meshes[sk.mesh];
         const base = fromData('body', m, vd => {
           vd.matricesIndices = Float32Array.from(m.joints!);
-          vd.matricesWeights = m.weights;
+          vd.matricesWeights = m.weights!;
         });
         base.material = materials[sk.material];
         base.numBoneInfluencers = 4;
@@ -368,7 +370,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         for (let c = 0; c < sk.count; c++) {
           const mesh = c === 0 ? base : base.clone(`body${c}`);
           const skeleton = new B.Skeleton(`skel${c}`, `skel${c}`, scene);
-          const list: any[] = [];
+          const list: Babylon.Bone[] = [];
           for (let j = 0; j < sk.jointCount; j++) {
             const r = sk.restTranslation;
             const bone = new B.Bone(`b${j}`, skeleton, sk.parents[j] >= 0 ? list[sk.parents[j]] : null, B.Matrix.Translation(r[j * 3], r[j * 3 + 1], r[j * 3 + 2]));
@@ -449,7 +451,8 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
           sys.start();
           particleSystems.push(sys);
         }
-        const platform = particleSystems[0]._platform;
+        // Indexed access keeps the private field names visible to the compiler on a version change.
+        const platform = particleSystems[0]['_platform'];
         const platformName = B.ComputeShaderParticleSystem && platform instanceof B.ComputeShaderParticleSystem ? 'ComputeShaderParticleSystem (compute shader update)'
           : B.WebGL2ParticleSystem && platform instanceof B.WebGL2ParticleSystem ? 'WebGL2ParticleSystem (transform feedback update)' : 'unknown platform';
         notes.push(`particles: ${ps.count} GPUParticleSystem (${platformName}), capacity ${ps.capacity}, emitRateControl (slots = emitRate × maxLifeTime, each particle lives its own life, dead slots culled in the vertex shader); ConeParticleEmitter angle 2 × spread, radius 1, spawn point only, radiusRange 1 (directions uniform in tan θ, not in solid angle); emitPower = speed range; gravity; size and colour gradients over life (colour in gamma, ${stops + 1} stops); BLENDMODE_ADD; billboard ALL; useConstantAnimationDeltaTime + updateSpeed ${updateSpeed.toFixed(6)} = 1/60 s per frame; explicit Euler step per frame`);
@@ -490,11 +493,11 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
           if (s.post.dof) target.createDepthStencilTexture(0, false, false, 1, B.Constants.TEXTUREFORMAT_DEPTH32_FLOAT);
           outputCamera.outputRenderTarget = target;
           imageProcessing.applyByPostProcess = true;
-          const gpu: GPUDevice = engine._device, context: GPUCanvasContext = engine._context;
-          const color: GPUTextureView = target.getInternalTexture()._hardwareTexture.underlyingResource.createView();
-          const depth: GPUTextureView | undefined = target.depthStencilTexture?._hardwareTexture.underlyingResource.createView({ aspect: 'depth-only' });
+          const gpu: GPUDevice = (engine as Babylon.WebGPUEngine)._device, context: GPUCanvasContext = (engine as Babylon.WebGPUEngine)['_context'];
+          const color: GPUTextureView = target.getInternalTexture()!._hardwareTexture!.underlyingResource.createView();
+          const depth: GPUTextureView | undefined = target.depthStencilTexture?._hardwareTexture!.underlyingResource.createView({ aspect: 'depth-only' });
           // Babylon WebGPU stores camera render targets with the opposite Y orientation.
-          const present = await createOpticalPresentation(gpu, engine._options.swapChainFormat, width, height, s.post,
+          const present = await createOpticalPresentation(gpu, (engine as Babylon.WebGPUEngine)._options.swapChainFormat!, width, height, s.post,
             { mode: 'forward-z', near: s.near, far: s.far }, true);
           sharedOptics = {
             render() {
@@ -561,11 +564,11 @@ void main(void) {
         }
         hazePhaseValue = hazePhase(0);
         hazePost = new B.PostProcess('haze', 'haze', {
-          uniforms: ['phase'], size: 1, camera, samplingMode: B.Texture.BILINEAR_SAMPLINGMODE, engine,
+          uniforms: ['phase'], size: 1, camera, samplingMode: B.Texture.BILINEAR_SAMPLINGMODE, engine: engine!,
           shaderLanguage: wgsl ? B.ShaderLanguage.WGSL : B.ShaderLanguage.GLSL,
         });
         hazePost.samples = 4;
-        hazePost.onApply = (effect: any) => { effect.setFloat('phase', hazePhaseValue); };
+        hazePost.onApply = (effect: Babylon.Effect) => { effect.setFloat('phase', hazePhaseValue); };
         notes.push('distort: one PostProcess on the camera (4× MSAA input) reading the scene at the shifted uv, its phase a uniform set each frame');
       }
       if (s.anchors) {
@@ -587,7 +590,7 @@ void main(void) {
       closedParticles?.sync(frame);
       sway?.sync(frame);
       hazePhaseValue = hazePhase(frame);
-      if (swapMaterials && snapshot && engine.snapshotRendering) engine.snapshotRenderingReset();
+      if (swapMaterials && snapshot && engine!.snapshotRendering) engine!.snapshotRenderingReset();
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       target.set(pose.target[0], pose.target[1], pose.target[2]);
       camera.setTarget(target);
@@ -610,9 +613,9 @@ void main(void) {
     },
     render(frame: number) {
       if (snapshot && frame === 2 && backend === 'webgpu' && !streamSnapshot) enableSnapshot();
-      engine.beginFrame();
+      engine!.beginFrame();
       scene.render();
-      engine.endFrame();
+      engine!.endFrame();
       sharedOptics?.render();
       if (recordStreamSnapshot && stagedLoads === 0) {
         recordStreamSnapshot = false;
@@ -621,13 +624,13 @@ void main(void) {
       }
       drawLabels?.();
       // The counter accumulates until fetched; read per frame for info().
-      drawCallsLast = engine._drawCalls ? engine._drawCalls.current - drawCallsTotal : 0;
+      drawCallsLast = engine!._drawCalls ? engine!._drawCalls.current - drawCallsTotal : 0;
       drawCallsTotal += drawCallsLast;
     },
     async flush() {
-      if (backend === 'webgpu') await engine._device.queue.onSubmittedWorkDone();
+      if (backend === 'webgpu') await (engine as Babylon.WebGPUEngine)._device.queue.onSubmittedWorkDone();
       else {
-        const gl = engine._gl;
+        const gl = (engine as Babylon.Engine)._gl;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       }
     },
@@ -635,7 +638,7 @@ void main(void) {
       return {
         drawCalls: drawCallsLast, triangles: scene ? scene.getActiveIndices() / 3 : undefined,
         activeMeshes: scene?.getActiveMeshes?.().length,
-        ...(streamSnapshot ? { streamSnapshotActive: engine.snapshotRendering === true } : {}),
+        ...(streamSnapshot ? { streamSnapshotActive: engine!.snapshotRendering === true } : {}),
         ...(churn ? { churn: churn.stats() } : {}),
         ...(closedParticles ? { closedFormParticles: closedParticles.work() } : {}),
         msaa: sharedOptics ? 1 : (postPipeline?.samples ?? 4), hdrTarget: !!postPipeline || sharedOptics !== null,
@@ -644,8 +647,8 @@ void main(void) {
         ...(particleSystems.length ? {
           particles: {
             // Slots drawn (live and dead), and the particle clock (s) of the first system.
-            slots: particleSystems.reduce((n: number, p: any) => n + p.getActiveCount(), 0),
-            time: particleSystems[0]._actualFrame,
+            slots: particleSystems.reduce((n: number, p: Babylon.GPUParticleSystem) => n + p.getActiveCount(), 0),
+            time: particleSystems[0]['_actualFrame'],
           },
         } : {}),
         notes,
@@ -683,7 +686,10 @@ void main(void) {
           pl.diffuse = new B.Color3(...l.light.color); pl.specular = new B.Color3(...l.light.color);
           pl.intensity = l.light.intensity; pl.range = l.light.range; pl.radius = 0;
         }
-        for (const m of next.materials) { if (m.useGLTFLightFalloff !== undefined) { m.useGLTFLightFalloff = true; m.usePhysicalLightFalloff = false; } }
+        type LoadedMaterial = Babylon.Material & Partial<Pick<Babylon.PBRMaterial, 'useGLTFLightFalloff' | 'usePhysicalLightFalloff'>>;
+        for (const m of next.materials as LoadedMaterial[]) {
+          if (m.useGLTFLightFalloff !== undefined) { m.useGLTFLightFalloff = true; m.usePhysicalLightFalloff = false; }
+        }
         for (const mesh of next.meshes) { mesh.freezeWorldMatrix?.(); mesh.isPickable = false; }
         const nextCamera = makeCamera(next, content.fovY, content.near, content.far);
         // Compile every effect and upload every texture before the first frame (Babylon's load-screen practice).

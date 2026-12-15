@@ -57,7 +57,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         const count = ['solid', 'cutout'].includes(hook.name) ? 1 : 0;
         for (const text of found) {
           assert.equal(text.split('gridDiffuse(P, N, s.ng)').length - 1, count, hook.name);
-          assert.equal(text.split('.rgb + gridLight;').length - 1, count, hook.name);
+          assert.equal(text.split('+ gridLight.rgb;').length - 1, count, hook.name);
         }
       }
       scene.destroy();

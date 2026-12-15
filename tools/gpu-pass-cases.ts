@@ -1,6 +1,7 @@
 // Browser coverage for release checks. Keep this explicit: documentation wording and feature queries do not select tests.
 export type Backend = 'webgpu' | 'webgl2' | 'auto';
 type Choice = Backend | 'both';
+type Mode = 'opaque' | 'plain' | 'origin';
 
 export interface GpuCase {
   id: string;
@@ -10,11 +11,13 @@ export interface GpuCase {
   timeout?: number;
   prepare?: readonly [string, ...string[]];
   smoke?: boolean;
+  /** Override the runner's site mode for this fixture. */
+  mode?: Mode;
   /** Build the source GI fixtures into an isolated copy of the development site. */
   gi?: boolean;
 }
 
-const example = (id: string, backend: Choice, options: Partial<Pick<GpuCase, 'params' | 'timeout' | 'prepare' | 'smoke'>> = {},
+const example = (id: string, backend: Choice, options: Partial<Pick<GpuCase, 'params' | 'timeout' | 'prepare' | 'smoke' | 'mode'>> = {},
   page = id): GpuCase => ({ id, page: `examples/${page}/index.html`, backend, ...options });
 
 export const GPU_CASES: readonly GpuCase[] = [
@@ -22,6 +25,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('2d-check', 'both', { smoke: true }),
   example('2d-shape-check', 'both', { smoke: true }),
   example('2d-target-check', 'both'),
+  example('2d-features-check', 'both'),
   example('2d-data-check', 'both', { smoke: true }),
   example('2d-hook-check', 'both', { smoke: true }),
   example('2d-bloom-check', 'both'),
@@ -33,6 +37,19 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('dof-check-gl', 'webgl2'),
   example('exposure-check', 'webgpu'),
   example('compressed-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/compressed-check.ts', 'dist/examples/compressed-check'] }),
+  ...['astc', 'etc2', 'fallback'].map(name => example('compressed-' + name, 'both', {
+    params: name === 'fallback' ? 'fallback=1' : 'family=' + name,
+    prepare: ['bench/gen/compressed-check.ts', 'dist/examples/compressed-check'],
+  }, 'compressed-check')),
+  example('identical-meshes-check', 'both'),
+  example('material-presets-check', 'both'),
+  example('glass-scale-check', 'both'),
+  example('pack-in-browser-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-in-browser-check'] }),
+  // Pack workers in the default opaque-origin frame (blob: module workers) and in a frame with its own origin.
+  example('pack-worker-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-worker-check'], timeout: 120 }),
+  example('pack-worker-check-origin', 'auto', {
+    mode: 'origin', prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-worker-check'], timeout: 120,
+  }, 'pack-worker-check'),
   example('stream-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/stream-check.ts', 'dist/examples/stream-check'] }),
   example('rooms-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/rooms-check.ts', 'dist/examples/rooms-check'] }),
   example('stream-nodes-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/platformer-door.ts', 'dist/examples/stream-nodes-check'] }),
@@ -42,6 +59,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('hook-check', 'auto'),
   example('hook-render-check', 'both'),
   example('stretch-hook-check', 'both'),
+  example('mirror-static-check', 'both'),
   example('parallax-check', 'both'),
   example('tessellation-check', 'both'),
   example('terrain-check', 'both'),
@@ -56,6 +74,9 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('refraction-check', 'both'),
   example('volume-light-check', 'both'),
   example('weather-check', 'both'),
+  example('water-check', 'both'),
+  example('confluence-check', 'both'),
+  example('flight-temporal', 'both', { params: 'native=1&width=1920', timeout: 120 }, 'flight-check'),
   example('light-hook-check', 'both'),
   example('screen-hook-check', 'both'),
   example('screen-stack-check', 'both'),
@@ -87,6 +108,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   ...['shadow', 'locals', 'glass', 'fade', 'thin', 'churn', 'taa'].map(flag =>
     example(`volume-${flag}`, 'both', { params: `${flag}=1` }, 'volume-check')),
   example('volume-sdr', 'webgl2', { params: 'sdr=1' }, 'volume-check'),
+  example('gi-worker-check', 'both', { mode: 'origin' }),
   { id: 'gi-room', page: 'bench/gi/index.html', backend: 'both', params: 'mode=gi', gi: true },
   { id: 'gi-receiver', page: 'bench/gi/receiver/index.html', backend: 'both', gi: true, smoke: true },
   { id: 'gi-crossing', page: 'bench/gi/crossing/index.html', backend: 'both', gi: true },
@@ -101,6 +123,7 @@ export interface PlannedRun {
   params: string;
   timeout: number;
   prepare?: GpuCase['prepare'];
+  mode?: Mode;
   gi?: boolean;
 }
 
@@ -110,11 +133,11 @@ export function planGpuPass(only?: readonly string[], smoke = false): PlannedRun
     if (!GPU_CASES.some(entry => matches(entry, name))) throw new Error(`Unknown GPU case ${name}`);
   }
   const plan = GPU_CASES.filter(entry => (!smoke || entry.smoke) && (!only || only.some(name => matches(entry, name))))
-    .flatMap(({ id, page, backend, params, timeout = 180, prepare, gi }) =>
+    .flatMap(({ id, page, backend, params, timeout = 180, prepare, gi, mode }) =>
       (backend === 'both' ? ['webgpu', 'webgl2'] as const : [backend]).map(backend => {
         const query = new URLSearchParams(params);
         if (backend !== 'auto') query.set('backend', backend);
-        return { id, page, backend, params: query.toString(), timeout, prepare, gi };
+        return { id, page, backend, params: query.toString(), timeout, prepare, gi, mode };
       }));
   if (!plan.length) throw new Error('No GPU cases match the requested selection');
   return plan;

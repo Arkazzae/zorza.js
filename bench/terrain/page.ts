@@ -1,7 +1,7 @@
 import { buildMesh, createEngine, createSceneStreamTarget, createWorldStreamer, lookAt, updateCamera, type PackLevel } from '../../src/index.ts';
 import { fail, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { readBake } from '../gi/bake.ts';
-import { digest } from '../prism/inputs.ts';
+import { digest } from '../cluster-lod/inputs.ts';
 import { inputsFor, type Manifest, type Mode } from './assets.ts';
 import { fetchAsset, loader, optionalTree, type Transfer } from './load.ts';
 

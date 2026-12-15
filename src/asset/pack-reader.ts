@@ -33,10 +33,11 @@ import {
   packFileLength,
   parsePackToc,
   skeletonSectionLayout,
+  textureVariantFormat,
   tocEndOf,
 } from './pack-format.ts';
 import type {
-  PackHeader, PackToc, ReducedClipFields, TextureBlockFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
+  PackHeader, PackToc, ReducedClipFields, TextureVariantFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
   TocTextureRef, TocTextureVariant,
 } from './pack-format.ts';
 import { normalFrameTurns, placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
@@ -513,8 +514,8 @@ export interface PackContent {
 }
 
 /**
- * The block-compressed texture families a device samples, as engine.caps reports them: `bc` for BC7 and BC5. Those
- * left out count as absent.
+ * The block-compressed texture families a device samples, as engine.caps reports them: `bc` for BC7 and BC5, `astc`
+ * for ASTC, `etc2` for ETC2 and EAC. Those left out count as absent.
  */
 export interface TextureCompression {
   readonly bc?: boolean;
@@ -523,23 +524,22 @@ export interface TextureCompression {
 }
 
 /** What a texture is sampled as: sRGB colour (base colour, emissive, specular), linear data (ORM and the like), or a normal map's X and Y. */
-export type TextureUse = 'srgb' | 'linear' | 'normal';
-
-/** Per use, the formats that serve it in order of preference, each with the family a device must sample. */
-const VARIANTS_FOR: Record<TextureUse, readonly { format: TextureBlockFormat; family: keyof TextureCompression }[]> = {
-  srgb: [{ format: 'bc7-rgba-unorm-srgb', family: 'bc' }],
-  linear: [{ format: 'bc7-rgba-unorm', family: 'bc' }],
-  normal: [{ format: 'bc5-rg-unorm', family: 'bc' }],
-};
+export type TextureUse = TextureVariantFormat['uses'][number];
 
 /**
  * The variant of `texture` to load for `use` on a device that samples `compression`, or null when none serves: then
- * the image is loaded (or, in a pack stored without one, the texture cannot be).
+ * the image is loaded (or, in a pack stored without one, the texture cannot be). Families are tried in the order
+ * bc, astc, etc2, and in a family the variant whose format serves the use (one at most: validatePackToc): BC7 sRGB,
+ * ASTC sRGB or ETC2 sRGB for sRGB colour; BC7, ASTC or ETC2 linear for data; BC5, ASTC linear or EAC RG11 for a normal
+ * map. A variant's family and uses come from its format's name (textureVariantFormat); one no format names serves none.
  */
 export function chooseTextureVariant(texture: TocTexture, use: TextureUse, compression: TextureCompression): TocTextureVariant | null {
-  for (const { format, family } of VARIANTS_FOR[use]) {
+  for (const family of ['bc', 'astc', 'etc2'] as const) {
     if (compression[family] !== true) continue;
-    const v = texture.variants?.find((variant) => variant.format === format);
+    const v = texture.variants?.find((variant) => {
+      const f = textureVariantFormat(variant.format);
+      return f !== null && f.family === family && f.uses.includes(use);
+    });
     if (v !== undefined) return v;
   }
   return null;
@@ -553,11 +553,7 @@ function variantFormats(texture: TocTexture): string {
 /** The families a device must sample for `texture`'s variants, quoted, for the same message. */
 function variantFamilies(texture: TocTexture): string {
   const families = new Set<string>();
-  for (const v of texture.variants ?? []) {
-    for (const use of ['srgb', 'linear', 'normal'] as const) {
-      for (const f of VARIANTS_FOR[use]) if (f.format === v.format) families.add(`'${f.family}'`);
-    }
-  }
+  for (const v of texture.variants ?? []) families.add(`'${textureVariantFormat(v.format)?.family}'`);
   return [...families].join(' or ');
 }
 

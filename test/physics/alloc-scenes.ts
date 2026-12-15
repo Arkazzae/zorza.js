@@ -4,8 +4,9 @@
 // steps, and the heap retained after collecting.
 // Prints one JSON object: { scene: { windows: bytes per window, stepsPerWindow, discarded, retained } }.
 import { GCProfiler } from 'node:v8';
-import { LOCK_RX, LOCK_RY, LOCK_RZ } from '../../src/physics/store.ts';
+import { LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ } from '../../src/physics/store.ts';
 import { World, S, ground, table, discStack, axisAngle, rng } from './helpers.ts';
+import { reportProbeProgress } from '../support/probe-process.ts';
 
 declare const gc: () => void;
 
@@ -53,6 +54,36 @@ export function scenes(): Scene[] {
     }
     out.push({ name: `floating bodies (${kind})`, world: w });
   }
+  {
+    // Joints on locked bodies take the singular-block solves (zero rows, rank 2 and rank 1).
+    const w = new World({ enableSleep: false });
+    const kinds = ['ball', 'fixed', 'cone', 'hinge', 'slider', 'distance', 'spring'] as const;
+    for (let k = 0; k < kinds.length; k++) {
+      const x = 5 * k;
+      let prev = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [x, 4, 0] });
+      for (let i = 0; i < 4; i++) {
+        const b = w.createBody({ shape: S.boxShape(0.5, 0.1, 0.1), position: [x + 0.5 * i + 0.25, 4 - 0.1 * i, 0], planar: 'xy', angularVelocity: [0, 0, 1] });
+        const type = kinds[k], anchor = [x + 0.5 * i, 4 - 0.1 * i, 0];
+        if (type === 'distance' || type === 'spring') {
+          w.createJoint({ type, bodyA: prev, bodyB: b, anchorA: anchor, anchorB: [anchor[0] + 0.5, anchor[1], 0] });
+        } else if (type === 'slider' || type === 'hinge') {
+          w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: type === 'hinge' ? [0, 0, 1] : [1, -0.2, 0],
+            lower: -0.3, upper: 0.3, enableMotor: true, motorSpeed: 0.5, maxMotorForce: 5 });
+        } else if (type === 'cone') {
+          // A planar body can swing about Z or twist about Z depending on the joint axis.
+          w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: i % 2 ? [1, 0, 0] : [0, 0, 1],
+            coneAngle: 0.4, twistLower: -0.2, twistUpper: 0.3 });
+        } else w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: [0, 0, 1] });
+        prev = b;
+      }
+    }
+    const held = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [-2.6, 4.5, 0.35] });
+    const spinner = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-2, 4, 0], locks: LOCK_TX | LOCK_TY | LOCK_TZ, angularVelocity: [1, 2, 3] });
+    w.createJoint({ type: 'ball', bodyA: held, bodyB: spinner, anchor: [-2.6, 4.5, 0.35] });
+    const upright = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-4, 4, 0], locks: LOCK_RX | LOCK_RY });
+    w.createJoint({ type: 'fixed', bodyA: held, bodyB: upright, anchor: [-3.5, 4, 0] });
+    out.push({ name: 'joints on locked bodies', world: w });
+  }
   return out;
 }
 
@@ -67,6 +98,7 @@ if (typeof gc === 'function') {
     const w = sc.world;
     let i = 0;
     for (; i < warm; i++) { sc.tick?.(w, i); w.step(1 / 60); }
+    reportProbeProgress(`${sc.name}: warmed up on ${warm} steps`);
     gc(); gc();
     const start = process.memoryUsage().heapUsed;
     const out: number[] = [];
@@ -81,6 +113,7 @@ if (typeof gc === 'function') {
       const collections = profiler.stop()?.statistics.length ?? 0;
       if (collections > 0) discarded++;
       else out.push(h1 - h0);
+      reportProbeProgress(`${sc.name}: window ${k + 1}, ${h1 - h0} B${collections > 0 ? ', discarded' : ''}`);
     }
     gc(); gc();
     results[sc.name] = { windows: out, stepsPerWindow: per, discarded, retained: process.memoryUsage().heapUsed - start };

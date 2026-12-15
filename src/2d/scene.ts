@@ -9,6 +9,8 @@ import {
 import type { Pixels2D, TextureFormat2D } from './texture-formats.ts';
 import { finite32 } from './camera.ts';
 import { blendCode, type BlendMode2D, type ShapeBatch, type ShapeBatch2D, type ShapeBatchOptions2D } from './shapes.ts';
+import type { PickIndex2D, PickSource2D } from './pick-index.ts';
+import type { SceneFeatures2D, SceneTables2D } from './scene-features.ts';
 
 // One quad per sprite or line: two position axes plus origin, a UV rectangle and a linear straight-alpha tint.
 export const QUAD_FLOATS = 14;
@@ -69,6 +71,10 @@ export interface SceneOptions2D {
   colorMaps?: readonly TextureFormat2D[];
   /** Clear color in linear RGB. Presentation is opaque. */
   clearColor?: readonly [r: number, g: number, b: number];
+  /** Let adjacent sprites and lines on different textures share a draw, up to 16 textures in each. */
+  batchTextures?: boolean;
+  /** Index visible sprites for world-space queries. Requires picking on the engine. */
+  picking?: boolean;
 }
 
 /** Item handles are scoped to this scene. Higher layers draw later, then insertion order breaks ties. */
@@ -80,9 +86,24 @@ export interface Scene2D {
    */
   readonly ready: Promise<void>;
   readonly shapeBatches: readonly ShapeBatch2D[];
+  /** Topmost visible sprite under the point, or zero. */
+  pick(x: number, y: number): number;
+  /** Writes hits topmost first up to the output's length. Returns the number written. */
+  pickAll(x: number, y: number, out: Uint32Array): number;
+  /** Like pickAll, testing rectangles against quads without hit masks. */
+  pickRect(minX: number, minY: number, maxX: number, maxY: number, out: Uint32Array): number;
+  setPickable(handle: number, pickable: boolean): void;
+  setHitMask(texture: Texture2D, data: Uint8Array | Uint8ClampedArray | null, threshold?: number): void;
   addSprite(options: SpriteOptions2D): number;
   /** Places the pivot and sets its clockwise angle in radians, preserving the sprite's current size. */
   setSpritePose(handle: number, x: number, y: number, angle?: number): void;
+  /**
+   * Places the pivot from a y-up pose, such as a `zorzajs/physics2d` body's: (x, y) with +Y up and a counterclockwise
+   * angle, scaled by `scale` world units per unit and offset by the world point (originX, originY).
+   */
+  setSpritePoseYUp(handle: number, x: number, y: number, angle?: number, scale?: number, originX?: number, originY?: number): void;
+  /** setSpritePoseYUp for the first `count` sprites, from consecutive x, y, angle triples. Allocates nothing. */
+  setSpritePosesYUp(handles: ArrayLike<number>, poses: ArrayLike<number>, count: number, scale?: number, originX?: number, originY?: number): void;
   setSpriteTransform(handle: number, x: number, y: number, width: number, height: number, angle?: number): void;
   setSpriteRegion(handle: number, x: number, y: number, width: number, height: number): void;
   setSpriteColorMap(handle: number, colorMap: ColorMap2D): void;
@@ -148,11 +169,22 @@ function checkSprite(x: number, y: number, width: number, height: number, angle:
   }
 }
 
-function checkRegion(texture: Texture2D, x: number, y: number, width: number, height: number): void {
-  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(width) || !Number.isInteger(height) ||
-    x < 0 || y < 0 || width < 1 || height < 1 || x + width > texture.width || y + height > texture.height) {
-    fail('2D sprite: pixel region lies outside the texture');
+// finite32 by comparisons alone: once a frame, this runs before V8 optimizes it, where Math.fround boxes its result.
+const F32_LIMIT = 2 ** 128 - 2 ** 103;
+
+function checkYUp(scale: number, originX: number, originY: number): void {
+  if (!(scale > 0 && scale < F32_LIMIT && Math.abs(originX) < F32_LIMIT && Math.abs(originY) < F32_LIMIT)) {
+    fail('2D sprite: expected a finite positive scale and a finite origin');
   }
+}
+
+export function validRegion(texture: Texture2D, x: number, y: number, width: number, height: number, min = 1): boolean {
+  return Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(width) && Number.isInteger(height) &&
+    x >= 0 && y >= 0 && width >= min && height >= min && x + width <= texture.width && y + height <= texture.height;
+}
+
+function checkRegion(texture: Texture2D, x: number, y: number, width: number, height: number): void {
+  if (!validRegion(texture, x, y, width, height)) fail('2D sprite: pixel region lies outside the texture');
 }
 
 function checkLine(x0: number, y0: number, x1: number, y1: number, width: number): void {
@@ -170,7 +202,7 @@ function culled(q: Float32Array, o: number, x0: number, y0: number, x1: number, 
 
 type EffectDefinition = ColorMap2D | SpriteHookBinding2D;
 type SpriteEffect<R extends TextureRecord> = ColorMapRecord<R> | SpriteHookRecord<R>;
-type EffectBackend<R extends TextureRecord> = ColorMapBackend<R> & SpriteHookBackend<R>;
+type EffectBackend<R extends TextureRecord> = ColorMapBackend<R> & { readonly hookBackend?: SpriteHookBackend<R> };
 
 interface RetainedEffect<R extends TextureRecord> {
   readonly definition: EffectDefinition;
@@ -202,6 +234,11 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   batchCount = 0;
   quadBatches = 0;
   visible = 0;
+  /** Changed range of the gathered stream, in whole quads. */
+  firstUpload = 0;
+  uploadCount = 0;
+  /** What the scene declared beyond the stock items (scene-features.ts), once it has loaded; null in a stock scene. */
+  features: SceneFeatures2D<R, B> | null = null;
   #destroyed = false;
   #ready = READY;
   #compiled = true;
@@ -219,7 +256,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #layers: Int32Array;
   // A negative ordinal marks a hidden item; its magnitude preserves creation order.
   readonly #creation: Float64Array;
-  #hidden = 0;
+  styles: SceneFeatures2D<R, B> | null = null;
   readonly #blendModes: number;
   readonly #mapFormats: readonly TextureFormat2D[];
   readonly #effectBackend?: EffectBackend<R>;
@@ -228,7 +265,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   #effectCache?: WeakMap<EffectDefinition, WeakMap<R, RetainedEffect<R>>>;
   readonly #blends: Uint8Array | null;
   readonly #emissions: Float32Array | null;
-  readonly #sortedShapes: number[] | null;
   readonly #quads: Float32Array;
   readonly #spriteLayout: Float64Array; // pivotX, pivotY, width, height per slot
   readonly #textures: (R | null)[];
@@ -239,6 +275,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly #lineCapacity: number;
   #spriteCount = 0;
   #serial = 0;
+  pickIndex: PickIndex2D | null = null;
+  readonly #pose = new Float64Array(3);
 
   constructor(
     mem: GpuMemory, buffer: B, clear: ClearColor2D, spriteCapacity: number, lineCapacity: number,
@@ -267,9 +305,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#hooks = hooks;
     this.#blends = blendModes === 1 ? null : new Uint8Array(capacity);
     this.#emissions = emissionBuffer === null ? null : new Float32Array(capacity);
-    this.#sortedShapes = shapeStream
-      ? Array.from(shapeStream.batches.keys()).sort((a, b) => shapeStream.batches[a].layer - shapeStream.batches[b].layer || a - b)
-      : null;
     this.#slots = createIndexPool(capacity);
     this.#handles = new Uint32Array(capacity);
     this.#generations = new Uint32Array(capacity);
@@ -317,27 +352,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (this.#compiled) return;
     if (this.#compileFailed) throw this.#compileError;
     fail('2D scene: its pipelines are still compiling; await scene.ready before rendering it');
-  }
-
-  get drawCalls(): number {
-    let count = this.quadBatches;
-    const batches = this.shapeStream?.batches;
-    if (batches) for (let i = 0; i < batches.length; i++) if (batches[i].count) count++;
-    return count;
-  }
-
-  get visibleShapes(): number {
-    let count = 0;
-    const batches = this.shapeStream?.batches;
-    if (batches) for (let i = 0; i < batches.length; i++) count += batches[i].count;
-    return count;
-  }
-
-  get droppedShapes(): number {
-    let count = 0;
-    const batches = this.shapeStream?.batches;
-    if (batches) for (let i = 0; i < batches.length; i++) count += batches[i].dropped;
-    return count;
   }
 
   #checkBlend(blend: BlendMode2D): number {
@@ -388,19 +402,36 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#dirty = true;
   }
 
-  #allocate(texture: R, layer: number, blend: number, emission: number): number {
+  #allocate(texture: R, layer: number, blend: number, emission: number, ordinal = ++this.#serial): number {
     const slot = acquire(this.#slots);
     if (slot < 0) fail('2D scene capacity exceeded');
     const generation = nextGeneration(this.#generations[slot], this.#genLimit);
     this.#generations[slot] = generation;
     this.#handles[slot] = (generation << this.#slotBits) | slot;
     this.#layers[slot] = layer;
-    this.#creation[slot] = ++this.#serial;
+    this.#creation[slot] = ordinal;
     if (this.#blends) this.#blends[slot] = blend;
     if (this.#emissions) this.#emissions[slot] = emission;
     this.#textures[slot] = texture;
     texture.users++;
     this.#insert(slot, this.#slots.count - 1);
+    return slot;
+  }
+
+  #noPicking(): never {
+    this.#checkOpen();
+    return fail('2D picking was not declared on this scene');
+  }
+
+  pick: Scene2D['pick'] = this.#noPicking;
+  pickAll: Scene2D['pickAll'] = this.#noPicking;
+  pickRect: Scene2D['pickRect'] = this.#noPicking;
+  setPickable: Scene2D['setPickable'] = this.#noPicking;
+  setHitMask: Scene2D['setHitMask'] = this.#noPicking;
+
+  #spriteSlot(handle: number): number {
+    const slot = this.#slot(handle);
+    if (!this.#spriteLayout[slot * 4 + 2]) fail('2D scene: expected a sprite handle');
     return slot;
   }
 
@@ -424,11 +455,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
 
   #writeSprite(slot: number, x: number, y: number, width: number, height: number, angle: number): void {
-    const layout = slot * 4, px = this.#spriteLayout[layout], py = this.#spriteLayout[layout + 1];
+    const layout = slot * 4;
     this.#spriteLayout[layout + 2] = width; this.#spriteLayout[layout + 3] = height;
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const xx = c * width, xy = s * width, yx = -s * height, yy = c * height;
-    this.#writeQuad(slot, x - px * xx - py * yx, y - px * xy - py * yy, xx, xy, yx, yy);
+    this.setSpritePose(this.#handles[slot], x, y, angle);
   }
 
   #retainEffect(definition: EffectDefinition, texture: R): RetainedEffect<R> {
@@ -449,9 +478,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
         // An engine that declared no hooks did not load their records.
         const hooks = this.#hooks;
         if (!hooks) fail(`2D sprite hook: unknown hook '${definition.name}'`);
-        effect = hooks.createRecord(definition, texture, hooks.definitions, this.#textureLookup);
-        this.#effectBackend?.prepareSpriteHook(this.mem, effect);
-        for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users++;
+        effect = hooks.retain(definition, texture, hooks.definitions, this.#textureLookup, this.mem, this.#effectBackend?.hookBackend);
       }
       retained = { definition, source: texture, effect, users: 0 };
       bySource.set(texture, retained);
@@ -468,8 +495,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       effect.palette.users--;
       if (effect.emission) effect.emission.users--;
     } else {
-      this.#effectBackend?.releaseSpriteHook(this.mem, effect);
-      for (let i = 1; i < effect.textures.length; i++) effect.textures[i].users--;
+      this.#hooks!.release(effect, this.mem, this.#effectBackend?.hookBackend);
     }
     this.#effectCache!.get(retained.definition)!.delete(retained.source);
   }
@@ -529,7 +555,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const effect = this.#effectOf(handle);
     if (effect?.kind !== 'hook') fail('2D sprite: expected a sprite drawn through a hook');
     this.#hooks!.setParam(effect, name, x, y, z, w);
-    this.#effectBackend?.writeSpriteHook(effect);
+    this.#effectBackend?.hookBackend?.writeSpriteHook(effect);
   }
 
   #effectOf(handle: number): SpriteEffect<R> | undefined {
@@ -548,23 +574,57 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
 
   setSpritePose(handle: number, x: number, y: number, angle = 0): void {
-    const slot = this.#slot(handle), layout = slot * 4;
-    if (this.#textures[slot] === this.#white) fail('2D scene: expected a sprite handle');
-    const width = this.#spriteLayout[layout + 2], height = this.#spriteLayout[layout + 3];
-    checkSprite(x, y, width, height, angle, this.#spriteLayout[layout], this.#spriteLayout[layout + 1]);
-    this.#writeSprite(slot, x, y, width, height, angle);
+    this.#singlePose(handle, x, y, angle, 0, 0, 0);
+  }
+
+  setSpritePoseYUp(handle: number, x: number, y: number, angle = 0, scale = 1, originX = 0, originY = 0): void {
+    checkYUp(scale, originX, originY);
+    this.#singlePose(handle, x, y, angle, scale, originX, originY);
+  }
+
+  #singlePose(handle: number, x: number, y: number, angle: number, scale: number, originX: number, originY: number): void {
+    const pose = this.#pose;
+    pose[0] = x; pose[1] = y; pose[2] = angle;
+    this.#placePose(handle, pose, 0, scale, originX, originY);
+  }
+
+  setSpritePosesYUp(handles: ArrayLike<number>, poses: ArrayLike<number>, count: number, scale = 1, originX = 0, originY = 0): void {
+    if (!Number.isInteger(count) || count < 0 || count > handles.length || count * 3 > poses.length) {
+      fail('2D sprite: pose count exceeds the handles or the poses');
+    }
+    checkYUp(scale, originX, originY);
+    for (let i = 0; i < count; i++) this.#placePose(handles[i], poses, i * 3, scale, originX, originY);
+  }
+
+  // Every number crosses this call tagged as the caller gave it (handles, offsets and the caller's scale and origin):
+  // #writeSprite's arithmetic is inline, as a double handed to a call that is not inlined is boxed.
+  #placePose(handle: number, poses: ArrayLike<number>, at: number, scale: number, originX: number, originY: number): void {
+    const slot = this.#spriteSlot(handle), l = slot * 4, layout = this.#spriteLayout, q = this.#quads;
+    const px = layout[l], py = layout[l + 1], width = layout[l + 2], height = layout[l + 3];
+    // A zero origin becomes -0, which addition leaves every value alone: there the bits are those of x * scale and
+    // -(y * scale), the negation a caller would write by hand.
+    // A scale of zero is the ordinary screen-space setter.
+    const x = scale ? poses[at] * scale + (originX || -0) : poses[at];
+    const y = scale ? (originY || -0) - poses[at + 1] * scale : poses[at + 1];
+    const angle = scale ? -poses[at + 2] : poses[at + 2];
+    // The size and pivot were checked when set; this is what checkSprite adds for a position and an angle.
+    if (!Number.isFinite(Math.fround(Math.abs(x) + width + height)) || !Number.isFinite(Math.fround(Math.abs(y) + width + height)) ||
+      !Number.isFinite(angle)) checkSprite(x, y, width, height, angle, px, py);
+    const c = Math.cos(angle), s = Math.sin(angle), o = slot * QUAD_FLOATS;
+    const xx = c * width, xy = s * width, yx = -s * height, yy = c * height;
+    q[o] = x - px * xx - py * yx; q[o + 1] = y - px * xy - py * yy; q[o + 2] = xx; q[o + 3] = xy; q[o + 4] = yx; q[o + 5] = yy;
+    this.pickIndex?.moved(slot);
+    this.#dirty = true;
   }
 
   setSpriteTransform(handle: number, x: number, y: number, width: number, height: number, angle = 0): void {
-    const slot = this.#slot(handle);
-    if (this.#textures[slot] === this.#white) fail('2D scene: expected a sprite handle');
+    const slot = this.#spriteSlot(handle);
     checkSprite(x, y, width, height, angle, this.#spriteLayout[slot * 4], this.#spriteLayout[slot * 4 + 1]);
     this.#writeSprite(slot, x, y, width, height, angle);
   }
 
   setSpriteRegion(handle: number, x: number, y: number, width: number, height: number): void {
-    const slot = this.#slot(handle), texture = this.#textures[slot]!;
-    if (texture === this.#white) fail('2D scene: expected a sprite handle');
+    const slot = this.#spriteSlot(handle), texture = this.#textures[slot]!;
     checkRegion(texture, x, y, width, height);
     this.#writeRegion(slot, texture, x, y, width, height);
   }
@@ -622,7 +682,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (typeof visible !== 'boolean') fail('2D visibility: expected a boolean');
     if (visible === (ordinal > 0)) return;
     this.#creation[slot] = -ordinal;
-    this.#hidden += visible ? -1 : 1;
     this.#dirty = true;
   }
 
@@ -644,7 +703,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   remove(handle: number): void {
     const slot = this.#slot(handle), texture = this.#textures[slot]!;
     this.#removeFromOrder(slot);
-    if (this.#creation[slot] < 0) this.#hidden--;
+    this.pickIndex?.removed(slot);
+    this.#spriteLayout[slot * 4 + 2] = 0;
     this.#handles[slot] = 0;
     this.#textures[slot] = null;
     texture.users--;
@@ -658,20 +718,58 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#dirty = true;
   }
 
+  // Text (text-scene.ts) builds a label from sprite slots through these. A label's glyphs order by its serial plus a
+  // fraction each, so a label that grows keeps its glyphs together in painter order.
+  /** A sprite slot on `texture`, ordered by `ordinal` within `layer`; its record is written through `records`. */
+  addGlyph(texture: R, layer: number, ordinal: number): number {
+    if (this.#spriteCount >= this.#spriteCapacity) fail('2D scene sprite capacity exceeded');
+    this.#spriteCount++;
+    return this.#handles[this.#allocate(texture, layer, 0, 0, ordinal)];
+  }
+
+  nextOrdinal(): number { return ++this.#serial; }
+
+  slotOf(handle: number): number { return this.#slot(handle); }
+
+  /** Quad records by slot. A caller that writes them calls touch. */
+  get records(): Float32Array { return this.#quads; }
+
+  touch(): void { this.#dirty = true; }
+
+  retexture(slot: number, texture: R): void {
+    const previous = this.#textures[slot]!;
+    if (previous === texture) return;
+    previous.users--;
+    texture.users++;
+    this.#textures[slot] = texture;
+    this.#dirty = true;
+  }
+
   referencesTexture(texture: R): boolean {
     return texture.users > 0 && this.#textures.includes(texture);
   }
 
+  /** Scene-local views are lent to the lazy gatherer and spatial index. */
+  tables(): SceneTables2D<R> & PickSource2D {
+    const scene = this;
+    return {
+      quads: this.#quads, order: this.#order, layers: this.#layers, creation: this.#creation, textures: this.#textures,
+      blends: this.#blends, emissions: this.#emissions, handles: this.#handles, lookup: this.#textureLookup, white: this.#white,
+      get count() { return scene.#slots.count; }, get effects() { return scene.#effects; },
+      checkOpen: () => this.#checkOpen(), spriteSlot: handle => this.#spriteSlot(handle),
+    };
+  }
+
+  /** `zoom` and `ratio` (backing pixels per CSS pixel) place a text scene's glyphs on the device pixel grid. */
+  prepare(x0: number, y0: number, x1: number, y1: number, zoom?: number, ratio?: number): boolean;
   prepare(x0: number, y0: number, x1: number, y1: number): boolean {
     const bounds = this.#bounds;
     if (!this.#dirty && bounds[0] === x0 && bounds[1] === y0 && bounds[2] === x1 && bounds[3] === y1) return false;
     bounds[0] = x0; bounds[1] = y0; bounds[2] = x1; bounds[3] = y1;
     this.#dirty = false;
-    if (this.#hidden || this.#blends || this.uploadEmission || this.#sortedShapes || this.#effects) {
-      this.#gatherStyled(x0, y0, x1, y1);
-    } else {
-      this.#gatherQuads(x0, y0, x1, y1);
-    }
+    if (this.styles) this.styles.gather(x0, y0, x1, y1);
+    else this.#gatherQuads(x0, y0, x1, y1);
+    this.uploadCount = this.visible;
     return true;
   }
 
@@ -680,7 +778,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     let visible = 0, batches = 0, previous: R | null = null;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i], o = slot * QUAD_FLOATS;
-      if (culled(q, o, x0, y0, x1, y1)) continue;
+      if (this.#creation[slot] < 0 || culled(q, o, x0, y0, x1, y1)) continue;
       const texture = this.#textures[slot]!;
       if (texture !== previous) {
         this.batchStart[batches] = visible;
@@ -695,63 +793,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.visible = visible;
   }
 
-  #gatherStyled(x0: number, y0: number, x1: number, y1: number): void {
-    const q = this.#quads, sortedShapes = this.#sortedShapes;
-    const visibility = this.#hidden ? this.#creation : null;
-    const shapeBatches = this.shapeStream?.batches;
-    const blendModes = this.#blends, effects = this.#effects, batchEffects = this.batchEffect;
-    let previousEffect: SpriteEffect<R> | null = null;
-    let visible = 0, batches = 0, quads = 0, shapes = 0, previous: R | null = null, previousBlend = 0;
-    for (let i = 0; i < this.#slots.count; i++) {
-      const slot = this.#order[i], o = slot * QUAD_FLOATS;
-      if (visibility && visibility[slot] < 0) continue;
-      if (sortedShapes && shapeBatches) {
-        while (shapes < sortedShapes.length && shapeBatches[sortedShapes[shapes]].layer <= this.#layers[slot]) {
-          this.batchStart[batches] = visible;
-          this.batchTexture[batches] = null;
-          if (batchEffects) batchEffects[batches] = null;
-          this.batchShape![batches++] = sortedShapes[shapes++] + 1;
-          previous = null;
-        }
-      }
-      if (culled(q, o, x0, y0, x1, y1)) continue;
-      const texture = this.#textures[slot]!;
-      const blend = blendModes?.[slot] ?? 0;
-      const effect = effects?.[slot]?.effect ?? null;
-      if (texture !== previous || blend !== previousBlend || effect !== previousEffect) {
-        this.batchStart[batches] = visible;
-        this.batchTexture[batches] = texture;
-        if (batchEffects) batchEffects[batches] = effect;
-        if (this.batchBlend) this.batchBlend[batches] = blend;
-        if (this.batchShape) this.batchShape[batches] = 0;
-        batches++;
-        quads++;
-        previous = texture;
-        previousEffect = effect;
-        previousBlend = blend;
-      }
-      if (this.uploadEmission) this.uploadEmission[visible] = this.#emissions![slot];
-      const start = visible++ * QUAD_FLOATS;
-      for (let j = 0; j < QUAD_FLOATS; j++) this.upload[start + j] = q[o + j];
-    }
-    if (sortedShapes) {
-      while (shapes < sortedShapes.length) {
-        this.batchStart[batches] = visible;
-        this.batchTexture[batches] = null;
-        if (batchEffects) batchEffects[batches] = null;
-        this.batchShape![batches++] = sortedShapes[shapes++] + 1;
-      }
-    }
-    this.batchTexture.fill(null, batches, this.batchCount);
-    batchEffects?.fill(null, batches, this.batchCount);
-    this.quadBatches = quads;
-    this.batchCount = batches;
-    this.visible = visible;
-  }
-
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.pickIndex = this.styles = this.features = null;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i], effect = this.#effects?.[slot];
       this.#textures[slot]!.users--;

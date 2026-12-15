@@ -15,9 +15,8 @@
 //              matrices in render();
 //   lights     PointLight with decay 2 and distance = range (the same falloff
 //              as zorza); WebGPU: ClusteredLighting addon for many lights;
-//   particles  (WebGPU only) simulated on the CPU every frame, the usual three
-//              way (three has no particle system): a ring of spawn records per
-//              fountain, every live particle's position, size and colour
+//   particles  (WebGPU only) the adapter evaluates a CPU ring of spawn records per
+//              fountain. Every live particle's position, size and colour are
 //              written into two instanced attributes, drawn as one instanced
 //              Sprite (Sprite.count) with a SpriteNodeMaterial reading them.
 // Colour: NeutralToneMapping (Khronos PBR Neutral), sRGB output, MSAA 4×

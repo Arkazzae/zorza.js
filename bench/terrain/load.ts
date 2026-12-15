@@ -1,6 +1,6 @@
 import { buildMesh, openPack, openPackStream, packLevel, type MeshDesc, type PackLevel, type TexturePixels } from '../../src/index.ts';
 import { ridge } from '../../examples/terrain-check/ridge.ts';
-import { fingerprint, readTree } from '../prism/inputs.ts';
+import { fingerprint, readTree } from '../cluster-lod/inputs.ts';
 import { cache, decodeRaw, verify, type Asset, type Manifest, type Mode } from './assets.ts';
 
 type Read = (name: string, signal: AbortSignal) => Promise<Response>;
@@ -23,7 +23,7 @@ export async function optionalTree(manifest: Manifest, mesh: MeshDesc, read: Rea
   if (!asset) return null;
   try {
     const bytes = await fetchAsset(asset, manifest.source, signal, read, []);
-    return await readTree(mesh, bytes, { revision: '1', source: manifest.packed, files: { 'ridge.prism': asset } });
+    return await readTree(mesh, bytes, { revision: '1', source: manifest.packed, files: { 'ridge.clusterlod': asset } });
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof Error) return null;

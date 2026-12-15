@@ -1,7 +1,7 @@
 // Benchmark-only streams. No additions to the engine's pack format.
 import { buildMesh, type MeshDesc } from '../../src/index.ts';
 import { ridge, side } from '../../examples/terrain-check/ridge.ts';
-import { digest, type FileInfo } from '../prism/inputs.ts';
+import { digest, type FileInfo } from '../cluster-lod/inputs.ts';
 
 export type Mode = 'raw' | 'height' | 'pack' | 'stream';
 export interface Asset extends FileInfo {

@@ -8,7 +8,8 @@
 // run, every stale handle checked, the draw list compared with a fresh set
 // holding the final live instances, and (with --timings) per-phase CPU ms.
 
-import { PerformanceObserver } from 'node:perf_hooks';
+import { GCProfiler } from 'node:v8';
+import { reportProbeProgress } from '../support/probe-process.ts';
 import {
   createDynamicSet, despawnDynamic, liveSlot, markDirty, prepareDynamic, setDynamicTint, spawnDynamic, SLOT_INFO, S_GEN, type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
@@ -177,15 +178,17 @@ function run(n: number, churn: number): void {
   for (let f = 0; f < n; f++) frame(churn);
 }
 run(WARMUP, CHURN);
+reportProbeProgress(`warmed up: ${WARMUP} frames`);
 const sizesBefore = sizes(set), buffersBefore = counts.buffers, rebuildsBefore = set.rebuilds;
 const bytesBefore = counts.bytes, recordBytesBefore = counts.recordBytes, transformBytesBefore = counts.transformBytes, writesBefore = counts.writes;
 phase.fill(0);
-let gcs = 0;
-const obs = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
-obs.observe({ entryTypes: ['gc'] });
 gc();
 await new Promise((r) => setTimeout(r, 20));
-gcs = 0;
+// The profiler records each collection as it ends, on the main thread, so the count holds the run's collections and
+// no other. (Performance entries arrive later, from the event loop: on a loaded machine the 20 ms timer can fire
+// before the entry of the collection above is delivered, and that collection was counted as one in the run.)
+const profiler = new GCProfiler();
+profiler.start();
 const heapBefore = process.memoryUsage().heapUsed;
 if (timings) {
   // FRAMES frames per variant, in blocks of 40 (the first 5 of each block are not counted).
@@ -199,9 +202,7 @@ if (timings) {
   }
 } else run(FRAMES, CHURN);
 const heapAfter = process.memoryUsage().heapUsed;
-await new Promise((r) => setTimeout(r, 50));
-const gcsDuringRun = gcs;
-obs.disconnect();
+const gcsDuringRun = profiler.stop()?.statistics.length ?? 0;
 const sizesAfter = sizes(set), buffersAfter = counts.buffers;
 const bytesRun = counts.bytes - bytesBefore, recordBytesRun = counts.recordBytes - recordBytesBefore;
 const transformBytesRun = counts.transformBytes - transformBytesBefore, writesRun = counts.writes - writesBefore;

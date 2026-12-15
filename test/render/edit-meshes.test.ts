@@ -1,7 +1,7 @@
 // Scene edits (RFC 22) on WebGPU, meshes: an added mesh is written into a vertex and an index range of the arena's
 // pages (src/render/edit-webgpu.ts, arena-pages.ts) and takes an arena index of its own, past the build's merged
 // meshes; spawn and meshIndex take its content index. A fresh build of the same mesh is the oracle for its tables.
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
@@ -11,6 +11,10 @@ import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE, I_TINT } from '../../src/render/instance-layout.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
+
+// Each test publishes its edits at frames of its own and looks between the prepare and that frame.
+beforeEach(holdEditTimer);
 
 const quad = (name: string, x: number): MeshDesc =>
   buildMesh({ name, positions: [x - 1, -1, 0, x + 1, -1, 0, x + 1, 1, 0, x - 1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0] });

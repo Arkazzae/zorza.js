@@ -150,7 +150,7 @@ export function finite(fn: string, name: string, v: number): number {
 }
 
 /** A segment count rounded down, at least `min`. */
-function count(fn: string, name: string, v: number, min = 1): number {
+export function count(fn: string, name: string, v: number, min = 1): number {
   finite(fn, name, v);
   const n = Math.floor(v);
   if (n < min) fail(`${fn}: ${name} is ${v}; it needs at least ${min}`);

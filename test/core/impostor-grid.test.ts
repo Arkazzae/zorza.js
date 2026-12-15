@@ -10,7 +10,7 @@ import {
   decodeImpostorDirection, encodeImpostorDirection, impostorBlend, impostorHitPosition, impostorParallaxUv, impostorTileBasis, impostorTileDirection,
   impostorTileUv, selectImpostorTiles, type ImpostorGridKind,
 } from '../../src/core/math/impostor-grid.ts';
-import { bakeImpostor, tileBasis, type ImpostorPart } from '../../tools/pack/impostor.ts';
+import { bakeImpostor, tileBasis, type ImpostorPart } from '../../src/pack/impostor.ts';
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;

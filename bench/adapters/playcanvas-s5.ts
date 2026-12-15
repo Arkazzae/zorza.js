@@ -1,7 +1,8 @@
+import type * as PC from 'playcanvas';
 import { PLUME_EMITTERS, s5Binding, type ClosedFormParticles, type S5Binding } from '../shared/closed-form-particles.ts';
 import { S5_CORNERS, S5_INDICES, s5Batches, s5GLSL, s5WGSL } from './s5-shaders.ts';
 
-export function bindPlayCanvasS5(pc: any, device: any, addRender: (meshes: any[]) => unknown, spec: ClosedFormParticles): S5Binding {
+export function bindPlayCanvasS5(pc: typeof PC, device: PC.GraphicsDevice, addRender: (meshes: PC.MeshInstance[]) => unknown, spec: ClosedFormParticles): S5Binding {
   const materials = [false, true].map(control => {
     const glsl = s5GLSL(control, spec.soft, 'playcanvas');
     const wgsl = s5WGSL(control, spec.soft, 'playcanvas');

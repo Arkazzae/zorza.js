@@ -2,12 +2,16 @@
 // texture is RGBA8 at its image's size on every tier; a rectangle goes up at the publish point, rows tightly packed
 // (a 32 × 32 patch is 4096 bytes, no alignment added), and the mip texels it changed are drawn again; the texture and
 // the groups that bind it stay. A failed or aborted edit writes nothing.
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
+
+// Each test publishes its edits at frames of its own and looks between the prepare and that frame.
+beforeEach(holdEditTimer);
 
 const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],

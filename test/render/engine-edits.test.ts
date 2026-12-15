@@ -1,14 +1,17 @@
 // Scene edits (RFC 22) through the engine on WebGL 2's call-recording context (test/gpu/fake-gl.ts): a scene created
 // with SceneOptions.editable opens edits on the engine's queue and reaches the backend's prepareEdit; one without it
 // refuses; destroying the scene fails its queued edits. A field the backend does not apply yet is refused by name;
-// the appliers come with their own tests (edit-*.test.ts on WebGPU, gl-edits.test.ts on WebGL 2).
+// the appliers come with their own tests (edit-*.test.ts on WebGPU, gl-edits.test.ts on WebGL 2). On both backends,
+// an error a listener throws when an edit publishes without a frame reaches EngineOptions.onError.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { SceneCore } from '../../src/render/backend.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
+import { sceneEditors } from '../../src/scene/scene-editors.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from './fakes.ts';
 
 const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
@@ -89,6 +92,28 @@ test('the game\'s references leave out the statics WebGL 2 spawned into the dyna
   assert.deepEqual(count(), [1, 1]);
   engine.destroy();
 });
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a listener's error at a publication without a frame goes to EngineOptions.onError; the commit resolves`, async (t) => {
+    const errors: string[] = [];
+    const onError = (message: string): void => { errors.push(message); };
+    let engine: Awaited<ReturnType<typeof createEngine>>;
+    if (backend === 'webgpu') {
+      const fake = installFakeWebGpu();
+      t.after(() => fake.restore());
+      engine = await createEngine(fake.canvas, { tier: 'high', onError });
+    } else {
+      engine = await createEngine(new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas, { backend: 'webgl2', onError });
+    }
+    t.after(() => engine.destroy());
+    const scene = await engine.createScene(content(), { editable: true });
+    sceneEditors.get(scene)!.onPublished(() => { throw new Error('a listener failed'); });
+    const edit = scene.edit();
+    edit.addStatics([{ mesh: 0, position: [2, 0, 0] }]);
+    assert.equal((await edit.commit()).revision, 1);
+    assert.deepEqual(errors, ['a listener failed']);
+  });
+}
 
 test('a bad description throws at the call that stages it, with createScene\'s message, and the edit stays as it was', async () => {
   const engine = await start();

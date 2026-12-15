@@ -11,7 +11,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../tools/bench/png.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 export const STREAM_GRID = 6;
 export const STREAM_TILE = 20;
@@ -115,7 +116,7 @@ export function tileGlb(k: number, far = false): Uint8Array {
 export function tilePacks(n = STREAM_GRID): Uint8Array[] {
   return Array.from({ length: n * n }, (_, k) => buildPack([
     { file: `tile${k}.glb`, bytes: tileGlb(k) }, { file: `tile${k}-far.glb`, bytes: tileGlb(k, true) },
-  ], { compress: ['bc'] }).bytes);
+  ], { compress: ['bc'], codecs: nodeCodecs }).bytes);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

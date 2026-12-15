@@ -10,7 +10,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 
@@ -97,7 +98,7 @@ test('webgl2: a packed mesh\'s application attribute fills the hook\'s stream as
     },
     indices: g.accessor(indices, 'SCALAR', { componentType: 5123 }),
   }] }) })]);
-  const packed = (await (await openPack(buildPack([{ file: 'reed.glb', bytes: g.glb(), attributes: ['bend'] }]).bytes)).content()).meshes[0];
+  const packed = (await (await openPack(buildPack([{ file: 'reed.glb', bytes: g.glb(), attributes: ['bend'] }], { codecs: nodeCodecs }).bytes)).content()).meshes[0];
   assert.deepEqual(packed.attributes?.map((a) => a.name), ['bend']);
   const built = buildMesh({ name: 'reed', positions, normals, uvs, indices, attributes: [{ name: 'bend', size: 1, values: bend }] });
   const a = await uploads(packed), b = await uploads(built);

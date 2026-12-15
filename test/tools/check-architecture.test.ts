@@ -104,6 +104,17 @@ describe('rules on generated trees', () => {
     assert.match(v.find(x => x.file === 'src/text/p.ts')!.message, /no row in the module table/);
   });
 
+  test('direction: audio and input depend on core only, so neither may import the GPU layer', () => {
+    const v = check({
+      'src/core/c.ts': `export const c = 1;\n`,
+      'src/gpu/device.ts': `export const device = 1;\n`,
+      'src/audio/a.ts': `import { c } from '../core/c.ts';\nimport { device } from '../gpu/device.ts';\nexport const a = [c, device];\n`,
+      'src/input/i.ts': `import { c } from '../core/c.ts';\nimport { device } from '../gpu/device.ts';\nexport const i = [c, device];\n`,
+    });
+    assert.deepEqual(brief(v), ['src/audio/a.ts:2 direction', 'src/input/i.ts:2 direction']);
+    assert.match(v[0].message, /src\/audio may not import src\/gpu\/device\.ts \(§3; src\/audio may import: src\/core\)/);
+  });
+
   test('type-only: runtime imports where §3 allows import type only; `import { type A }` stays a runtime import', () => {
     const v = check({
       'src/asset/pack-reader.ts': `export interface Pack { n: number }\nexport const readPack = 1;\n`,
@@ -358,6 +369,24 @@ describe('mutation check: each kind of violation in a copy of this repository is
     // The WebGPU device's start: the engine's entry asks for the adapter only (gpu/backend.ts).
     const device = mutate([['src/gpu/backend.ts', '', `import { destroyGpu } from './gpu.ts';\nexport const destroyFn = destroyGpu;\n`]]).filter(x => x.rule === 'lazy');
     assert.ok(device.some(x => x.file === 'src/engine.ts' && x.message.includes('loads src/gpu/backend.ts → src/gpu/gpu.ts through static imports')), brief(device).join('\n'));
+  });
+  test("lazy: an export of the package's main entry that reaches an opt-in module, or WebGPU's own device code", () => {
+    const main = (JSON.parse(readFileSync(join(copy, 'package.json'), 'utf8')) as { exports: Record<string, string> }).exports['.'];
+    assert.equal(main, './src/index.ts', 'the main entry the plants below go into');
+    // An export whose module reaches the edit ledger through another, as createSceneStreamTarget's did before 0.7.2.
+    const ledger = mutate([
+      ['src/scene/ledger-view.ts', '', `import { ledgerFromContent } from './edit-ledger.ts';\nexport const ledgerView = ledgerFromContent;\n`],
+      ['src/index.ts', '', `export { ledgerView } from './scene/ledger-view.ts';\n`],
+    ]).filter(x => x.rule === 'lazy');
+    assert.deepEqual(brief(ledger), ['src/index.ts:1 lazy']);
+    assert.match(ledger[0].message, /loads src\/scene\/ledger-view\.ts → src\/scene\/edit-ledger\.ts through static imports \(scene edits \(RFC 22\)/);
+    // The entry loads before a backend is chosen, so the WebGPU device stays out of it as it stays out of engine.ts.
+    // gpu.ts brings WebGPU's resources with it, a second module of that backend's own.
+    const device = mutate([['src/index.ts', '', `export { destroyGpu } from './gpu/gpu.ts';\n`]]).filter(x => x.rule === 'lazy');
+    assert.deepEqual(device.map(x => `${x.file}:${x.line} ${x.message.split(' through')[0]}`), [
+      'src/index.ts:1 loads src/gpu/gpu.ts', 'src/index.ts:1 loads src/gpu/gpu.ts → src/gpu/resources-webgpu.ts',
+    ]);
+    assert.match(device[0].message, /\(the WebGPU device's start loads only where that backend starts/);
   });
   test('backend: a 2D backend that loads the other backend\'s shading language', () => {
     has(mutate([['src/2d/webgpu.ts', '', `import { SHAPE_GL_VERTEX } from './shape-gl-shaders.ts';\nexport const shapeVertex = SHAPE_GL_VERTEX;\n`]]), 'src/2d/webgpu.ts:1 backend');

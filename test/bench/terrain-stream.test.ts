@@ -6,12 +6,15 @@ import { buildMesh, createEngine, createSceneStreamTarget, createWorldStreamer, 
   type StreamLevelContent } from '../../src/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
 
 const pool = buildMesh({ name: 'pool', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
 const tile = buildMesh({ name: 'bank', positions: [-2, 0, 0, 2, 0, 0, 2, 1, 0, -2, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
-  test(backend + ' terrain: reusing a streamed mesh slot preserves every visible triangle', async () => {
+  test(backend + ' terrain: reusing a streamed mesh slot preserves every visible triangle', async (t) => {
+    // Each swap publishes at a frame the loop draws, which then counts the triangles.
+    holdEditTimer(t);
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const canvas = gpu?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
     const engine = await createEngine(canvas, { backend, tier: 'medium' });

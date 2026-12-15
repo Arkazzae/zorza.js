@@ -1,4 +1,4 @@
-// Baked impostors (tools/pack/impostor.ts): a cube with a colour per face, seen from the grid's directions, lands in
+// Baked impostors (src/pack/impostor.ts): a cube with a colour per face, seen from the grid's directions, lands in
 // the tiles that look at each face, with its depth and its model-frame normal; a hemisphere grid looks only from
 // above; uncovered texels take their neighbours' colour but no coverage; the mip chain stops at tiles of 4 texels and
 // keeps each tile's alpha-tested coverage; a masked texture cuts holes.
@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import {
   bakeImpostor, decodeHemiOctahedral, decodeOctahedral, encodeHemiOctahedral, encodeOctahedral, impostorMipChain, impostorMipLevels, tileDirection,
   type ImpostorMaterial, type ImpostorPart,
-} from '../../tools/pack/impostor.ts';
-import { mipChain } from '../../tools/pack/mips.ts';
+} from '../../src/pack/impostor.ts';
+import { mipChain } from '../../src/pack/mips.ts';
 
 const FACES: { normal: [number, number, number]; color: [number, number, number] }[] = [
   { normal: [1, 0, 0], color: [1, 0, 0] }, { normal: [-1, 0, 0], color: [0, 1, 0] }, { normal: [0, 1, 0], color: [0, 0, 1] },

@@ -7,8 +7,9 @@ import { UNORM16_MAX } from '../../src/asset/pack-format.ts';
 import type { TocSampler } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import type { PackResult } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import type { PackResult } from '../../src/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
 const POSITIONS = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
@@ -53,7 +54,7 @@ function glb(mats: Mat[]): Uint8Array {
   return g.glb();
 }
 
-const pack = (bytes: Uint8Array): PackResult => buildPack([{ file: 'samplers.glb', bytes }]);
+const pack = (bytes: Uint8Array): PackResult => buildPack([{ file: 'samplers.glb', bytes }], { codecs: nodeCodecs });
 const tocSampler = (u: string, v: string, mag: string, min: string, mip: string, mipmaps: boolean): TocSampler =>
   ({ addressModeU: u, addressModeV: v, magFilter: mag, minFilter: min, mipmapFilter: mip, mipmaps } as TocSampler);
 

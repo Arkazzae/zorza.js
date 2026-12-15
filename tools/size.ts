@@ -19,16 +19,18 @@
 // --build-only builds the apps and stops: no browser, no table.
 //
 // Needs bench/.vendor (sh bench/fetch-vendors.sh). Linux needs the CHROME settings of docs/development/gpu-testing.md.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path';
+import timers from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
-import { connectToChrome } from './cdp.ts';
+import { connectToChrome, type Cdp } from './cdp.ts';
 import { countStart, sizeTable, type Bundler, type SizeRow } from './bench/size.ts';
 import { stripFile } from './build.ts';
 import { ROLLDOWN_VERSION, VITE_VERSION } from './check-package.ts';
@@ -230,6 +232,58 @@ async function buildEsbuild(out: string, ids: readonly string[]): Promise<void> 
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
 
+/** A size row owns one browser and its temporary profile. Chrome can still write after kill() returns. */
+export async function closeSizeBrowser(proc: ChildProcess, profile: string, cdp?: Pick<Cdp, 'send' | 'close'>, remove = rm): Promise<void> {
+  try {
+    if (proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null) {
+      const exited = once(proc, 'exit').then(() => true);
+      const wait = () => Promise.race([exited, timers.setTimeout(3000, false, { ref: false })]);
+      // The DevTools socket can close before the reply.
+      if (cdp) cdp.send('Browser.close').catch(() => {});
+      if (!cdp || !await wait()) {
+        proc.kill('SIGKILL');
+        if (!await wait()) throw new Error(`Chrome did not exit after SIGKILL, kept profile ${profile}`);
+      }
+    }
+  } finally {
+    cdp?.close();
+    proc.stderr?.destroy(); // Chrome's crash handler can outlive it and keep our pipe open.
+  }
+  // A helper can briefly repopulate Default while rm is walking the tree.
+  await remove(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+}
+
+/**
+ * Stop at the requested frame, even when the next animation callback is already queued. Signal the end of the
+ * download window on the same DevTools session as the requests, before the next timer, heap sample or screenshot.
+ * Injecting this in Chrome keeps the instrument out of the measured app and every bundler's byte counts.
+ */
+export async function watchSizeStart(cdp: Pick<Cdp, 'on' | 'send'>, sessionId: string, frames: number) {
+  if (!Number.isSafeInteger(frames) || frames < 1) throw new Error('--frames expects a positive integer');
+  const start = { urls: [] as string[], complete: false };
+  const name = '__sizeReached';
+  cdp.on(e => {
+    if (e.sessionId !== sessionId || start.complete) return;
+    if (e.method === 'Network.requestWillBeSent' && e.params.request) start.urls.push(e.params.request.url);
+    if (e.method === 'Runtime.bindingCalled' && e.params.name === name) start.complete = true;
+  });
+  await cdp.send('Runtime.enable', {}, sessionId);
+  await cdp.send('Runtime.addBinding', { name }, sessionId);
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const next = requestAnimationFrame.bind(globalThis);
+    let stopped = false;
+    globalThis.requestAnimationFrame = callback => next(time => {
+      if (stopped) return;
+      if ((globalThis.__size?.frames ?? 0) < ${frames}) callback.call(globalThis, time);
+      if (globalThis.__size?.frames === ${frames}) {
+        stopped = true;
+        globalThis.${name}('');
+      }
+    });
+  })()` }, sessionId);
+  return start;
+}
+
 async function measure(out: string, ids: readonly string[], frames: number, bundler: Bundler): Promise<SizeRow[]> {
   const server = createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
@@ -250,17 +304,16 @@ async function measure(out: string, ids: readonly string[], frames: number, bund
         const profile = await mkdtemp(join(tmpdir(), 'zorza-size-'));
         const proc = spawn(CHROME, [...(CHROME_HEADLESS ? ['--headless=new'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
           '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--window-size=1280,720', ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let browser: Cdp | undefined;
         try {
           const { cdp } = await connectToChrome(proc, profile);
+          browser = cdp;
           const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
           const sessionId = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
-          const urls: string[] = [];
-          cdp.on((e: { method: string; sessionId?: string; params: { request?: { url: string } } }) => {
-            if (e.sessionId === sessionId && e.method === 'Network.requestWillBeSent' && e.params.request) urls.push(e.params.request.url);
-          });
           await cdp.send('Network.enable', {}, sessionId);
           await cdp.send('Network.setCacheDisabled', { cacheDisabled: true }, sessionId);
           await cdp.send('Page.enable', {}, sessionId);
+          const capture = await watchSizeStart(cdp, sessionId, frames);
           const base = `http://127.0.0.1:${port}/${app.id}/`;
           await cdp.send('Page.navigate', { url: `${base}index.html?backend=${backend}` }, sessionId);
           const evaluate = async (expression: string): Promise<unknown> => (await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
@@ -269,10 +322,11 @@ async function measure(out: string, ids: readonly string[], frames: number, bund
           for (let i = 0; i < 600; i++) {
             state = await evaluate('globalThis.__size ?? null') as PageState | null;
             if (state?.error) throw new Error(`${app.id} ${backend}: ${state.error}`);
-            if (state && state.frames >= frames) break;
+            if (state && capture.complete && state.frames >= frames) break;
             await new Promise((r) => setTimeout(r, 100));
           }
-          if (!state || state.frames < frames) throw new Error(`${app.id} ${backend}: drew ${state?.frames ?? 0} frames in 60 s`);
+          if (!state || !capture.complete) throw new Error(`${app.id} ${backend}: no frame boundary after 60 s (drew ${state?.frames ?? 0})`);
+          if (state.frames !== frames) throw new Error(`${app.id} ${backend}: expected ${frames} frames, recorded ${state.frames}`);
           if (state.backend !== backend) throw new Error(`${app.id}: asked for ${backend}, ran ${state.backend}`);
           await cdp.send('HeapProfiler.enable', {}, sessionId);
           await cdp.send('HeapProfiler.collectGarbage', {}, sessionId);
@@ -281,14 +335,13 @@ async function measure(out: string, ids: readonly string[], frames: number, bund
           const shot = (await cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId)) as { data: string };
           await mkdir(join(out, '..', 'shots'), { recursive: true });
           await writeFile(join(out, '..', 'shots', `${app.id}-${backend}${bundler === 'esbuild' ? '' : `-${bundler}`}.png`), Buffer.from(shot.data, 'base64'));
-          const start = countStart(urls, base, 'index.html', (p) => {
+          const start = countStart(capture.urls, base, 'index.html', (p) => {
             try { return readFileSync(join(out, app.id, p)); } catch { return null; }
           });
           rows.push({ engine: app.engine, backend, bundler, start, heap: heap.usedSize, frames: state.frames });
           console.log(`size: ${bundler} ${app.id} ${backend}: ${start.files.length} files, ${start.min} min, ${start.gzip} gzip, ${start.brotli} brotli, heap ${heap.usedSize}${start.external.length ? `, external ${start.external.join(' ')}` : ''}`);
         } finally {
-          proc.kill('SIGKILL');
-          await rm(profile, { recursive: true, force: true });
+          await closeSizeBrowser(proc, profile, browser);
         }
       }
     }
@@ -305,6 +358,8 @@ async function main(): Promise<void> {
     frames: { type: 'string', default: '30' }, out: { type: 'string', default: join(ROOT, 'bench', '.runs', 'size') }, only: { type: 'string' },
     bundler: { type: 'string', default: 'esbuild' }, 'build-only': { type: 'boolean', default: false },
   } });
+  const frames = Number(values.frames);
+  if (!Number.isSafeInteger(frames) || frames < 1) throw new Error('--frames expects a positive integer');
   const ids = values.only ? values.only.split(',') : APP_LIST.map((a) => a.id);
   const bundlers = values.bundler!.split(',') as Bundler[];
   for (const b of bundlers) if (!(b in BUILDERS)) throw new Error(`--bundler takes ${Object.keys(BUILDERS).join(', ')}, or several with commas, not ${b}`);
@@ -314,7 +369,7 @@ async function main(): Promise<void> {
     // esbuild's apps stay where a run without --bundler has always put them.
     const apps = join(out, bundler === 'esbuild' ? 'apps' : `apps-${bundler}`);
     await BUILDERS[bundler](apps, ids);
-    if (!values['build-only']) rows.push(...await measure(apps, ids, Number(values.frames), bundler));
+    if (!values['build-only']) rows.push(...await measure(apps, ids, frames, bundler));
   }
   if (values['build-only']) return;
   const chrome = await new Promise<string>((r) => { const p = spawn(CHROME, ['--version']); let s = ''; p.stdout.on('data', (d) => { s += d; }); p.on('close', () => r(s.trim())); p.on('error', () => r('unknown')); });
@@ -322,9 +377,9 @@ async function main(): Promise<void> {
   const tools: Record<string, string> = {};
   for (const name of [...new Set(bundlers.flatMap((b) => (b === 'vite' ? ['vite', 'rolldown'] : b === 'rollup' ? ['rollup', 'esbuild'] : ['esbuild'])))]) tools[name] = vendored(name) ?? '?';
   const built = Object.entries(tools).map(([name, version]) => `${name} ${version}`).join(', ');
-  await writeFile(join(out, 'report.json'), JSON.stringify({ chrome, frames: Number(values.frames), tools, rows }, null, 2));
+  await writeFile(join(out, 'report.json'), JSON.stringify({ chrome, frames, tools, rows }, null, 2));
   await writeFile(join(out, 'report.md'), `# Minimal-app downloads\n\n${chrome}; ${built}. Bytes a page downloads until it has drawn ${values.frames} frames (each file once; gzip -9, brotli 11), and the JS heap after a forced collection.\n\n${sizeTable(rows)}`);
   console.log(sizeTable(rows));
 }
 
-main().catch((e: unknown) => { console.error(e); process.exit(1); });
+if (import.meta.main) main().catch((e: unknown) => { console.error(e); process.exit(1); });

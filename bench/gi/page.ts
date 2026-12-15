@@ -211,7 +211,8 @@ async function main() {
             const solved = performance.now();
             scene.updateIrradianceGrid({ firstProbe: update.start,
               irradiance: producer.grid.irradiance.subarray(update.start * 18, (update.start + update.count) * 18),
-              visibility: producer.grid.visibility.subarray(update.start * 12, (update.start + update.count) * 12) });
+              visibility: producer.grid.visibility.subarray(update.start * 12, (update.start + update.count) * 12),
+              offsets: producer.grid.offsets!.subarray(update.start * 3, (update.start + update.count) * 3) });
             const submitted = performance.now();
             const rgb = probesOf(draw(scene, now));
             steps.push({ first: update.start, count: update.count, rays: update.rays, solveMs: solved - t,
@@ -272,7 +273,8 @@ async function main() {
             const update = producer.update(updateBudget);
             scene.updateIrradianceGrid({ firstProbe: update.start,
               irradiance: producer.grid.irradiance.subarray(update.start * 18, (update.start + update.count) * 18),
-              visibility: producer.grid.visibility.subarray(update.start * 12, (update.start + update.count) * 12) });
+              visibility: producer.grid.visibility.subarray(update.start * 12, (update.start + update.count) * 12),
+              offsets: producer.grid.offsets!.subarray(update.start * 3, (update.start + update.count) * 3) });
           }
           engine.frame(scene, camera, now);
         }, () => gpuQueue.onSubmittedWorkDone(), () => probesOf(readCanvas(canvas)));

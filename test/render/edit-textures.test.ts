@@ -3,11 +3,11 @@
 // backends refused every edit: an edit publishes on the frame after its prepare and not before; destroying the scene
 // discards a prepared edit; the report counts the bytes the prepare uploaded. A fresh build of the edited content is
 // the oracle for the resident bytes.
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
-import { blockBytes } from '../../src/gpu/texture-levels.ts';
+import { blockLevelBytes } from '../../src/gpu/block-formats.ts';
 import type { SceneCore } from '../../src/render/backend.ts';
 import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { checkApplied } from '../../src/render/edit-apply.ts';
@@ -22,6 +22,10 @@ const emptyPlan = (): EditPlan => ({
 });
 import type { RenderScene } from '../../src/render/renderer.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
+
+// Each test publishes its edits at frames of its own and looks between the prepare and that frame.
+beforeEach(holdEditTimer);
 
 const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
@@ -36,7 +40,7 @@ function content(textures: TextureDesc[] = [pixels('base', 2)]): SceneContent {
 
 /** A BC7 sRGB texture of 8 × 8 texels and its four levels (8, 4, 2, 1), of zeroed blocks. */
 function bc7(name: string): TextureDesc {
-  const levels = [8, 4, 2, 1].map((s) => new Uint8Array(blockBytes(s, s)));
+  const levels = [8, 4, 2, 1].map((s) => new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', s, s)));
   return { name, usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } };
 }
 

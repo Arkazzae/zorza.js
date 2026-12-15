@@ -1,5 +1,11 @@
 # Camera histories and quality switching
 
+## Native temporal views in 0.7.2
+
+Run with `?native=1&backend=webgpu&width=1920` or `?native=1&backend=webgl2&width=3840`. Both backends accept either width. The [native comparison](history.ts) tests one renderer, two camera histories, a scene-linear portal and 100%, 75% and 50% source raster scales. The [perspective probe](isolation.ts) compares RGBA pixels with a camera alone and after a moving second view. The [horizon probe](horizon.ts) checks that a still temporal view keeps its history on a ground running to the horizon. See [measurement details and limits](../../docs/development/temporal-0.7.2.md). Peak target accounting at 3840 × 1608 can exceed 1 GB.
+
+## Original 0.7.1 comparisons
+
 These experiments use generated geometry, an image decoded from a local canvas and public Zorza APIs. They do not change the renderer. Run them explicitly on a device with enough memory. The largest case accounts for almost 1 GB of render targets before browser surfaces and driver allocations.
 
 ```sh
@@ -14,7 +20,7 @@ for backend in webgpu webgl2; do
 done
 ```
 
-The page completes all the comparisons before it reports ready. `--frames 3` just lets the harness collect the result. The two widths use 1920 × 804 and 3840 × 1608 physical pixels regardless of browser window size. The inputs are synthetic. They do not estimate the cost of the full Eclipse scene.
+The page completes all the comparisons before it reports ready. `--frames 3` just lets the harness collect the result. The two widths use 1920 × 804 and 3840 × 1608 physical pixels regardless of browser window size. The inputs are synthetic. They do not estimate the cost of a full scene.
 
 **Run environment.** Chrome 158.0.8127.36 on Apple Metal 3 at DPR 1, 12 December 2026. The working tree was based on `c3d5b112` for quality and `72c32253` for camera histories, both with pending rendering changes. SHA-256 of `cat examples/flight-check/*.ts` in alphabetical order was `9b4094b9977120ed4b11399f2819be04d04c23676cfaafd620f8164e4a1d0a71`. Both sizes passed 9 checks each on each backend. Quality switching passed 19 on each. There were no reported GPU errors or late compiles. The timings are single-run diagnostics. They do not meet the paired release performance gates.
 
@@ -37,7 +43,7 @@ Each renderer first draws once to acquire readable depth. A red bar then moves b
 
 MB are decimal `stats.targetBytes`. The JSON also includes buffers and asset textures in `resident`, important because the two backends account for view textures differently. Browser compositing surfaces and the 2D inspection canvas are excluded. Wall times are medians over frames 2–23 including canvas composition and two row readbacks. GPU times are medians of available samples tagged above frame 3. WebGPU uses the engine's frame-tagged timestamps. The native WebGPU view list disables timers for its slots, leaving the portal GPU time unknown. WebGL 2 uses `EXT_disjoint_timer_query_webgl2` around the draw. Independent layer timers can overlap and exclude the 2D composite. Do not add them to estimate frame duration.
 
-**Decision.** Retain the single-scene portal. The independent solves made a camera-specific cut possible without resetting the other view. The extra history storage and unstable thin details weigh against adopting this prototype. Two devices cannot share the same renderer's GPU assets, and display-space layering does not preserve HDR through a three-dimensional portal. A native per-view resolve still needs per-slot velocity buffers, jitter, timestamp coverage and image comparisons with actual perspective geometry.
+**Decision.** Retain the single-scene portal. The independent solves made a camera-specific cut possible without resetting the other view. The extra history storage and unstable thin details weigh against adopting this prototype. Two devices cannot share the same renderer's GPU assets, and display-space layering does not preserve HDR through a three-dimensional portal. The 0.7.2 experiment above carries the history and resolve into the native renderer.
 
 ## Quality changes
 
@@ -46,7 +52,7 @@ MB are decimal `stats.targetBytes`. The JSON also includes buffers and asset tex
 - **Clone** prepares a second renderer on a cloned canvas, decodes the texture for every scene load and retires the previous renderer before drawing the replacement.
 - **Staged** shares one decoded bitmap, prepares the replacement offscreen, verifies its first frame and then retires the previous renderer. The same-tier return from 4K uses `engine.resize`, preserving the device and scene. For the other changes the previous and candidate render targets are resident together during validation.
 
-The fixture uses a real diffuse grid, a parallax surface hook, a screen overlay, camera pose and focus settings. The application owns the playhead, pause and audio controls. Its gain, playhead and the Prism selection flag appear in the overlay. This tests state retention without opening an audio device or running a terrain selector. The scene and overlay probes must match when repeated. Cancellation after upload must leave the preceding scene usable. Retained bytes after both returns to Ultra must match initial residency exactly.
+The fixture uses a real diffuse grid, a parallax surface hook, a screen overlay, camera pose and focus settings. The application owns the playhead, pause and audio controls. Its gain, playhead and the cluster LOD selection flag appear in the overlay. This tests state retention without opening an audio device or running a terrain selector. The scene and overlay probes must match when repeated. Cancellation after upload must leave the preceding scene usable. Retained bytes after both returns to Ultra must match initial residency exactly.
 
 | Backend | Clone / staged peak tracked MB | Median first verified frame ms, clone / staged | 4K → Ultra during playback, clone / resize ms | Paused, clone / resize ms |
 | --- | ---: | ---: | ---: | ---: |

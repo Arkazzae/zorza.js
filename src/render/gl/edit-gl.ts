@@ -29,7 +29,7 @@ import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
-import { despawnDynamic, forgetMesh, refreshMeshRecords, spawnStatics } from '../dynamic-draws.ts';
+import { despawnDynamic, forgetMesh, liveSlot, refreshMeshRecords, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
@@ -302,7 +302,8 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan): Promise<GlPre
     signal.throwIfAborted();
     let uploadBytes = updates.bytes;
     const textures = up.textures.map((texture, k) => {
-      uploadBytes += uploadedTextureBytes(up.formats[k], texture.width, texture.height, 1);
+      // Every level of a block-compressed texture, as its upload recorded them; the base level of any other.
+      uploadBytes += uploadedTextureBytes(texture, up.formats[k], texture.width, texture.height);
       return { index: added.indices[k], texture, format: up.formats[k], desc: added.descs[k] };
     });
     // The rectangles written to editable textures: to one this edit adds or replaces, now; to a live one, at the publish point.
@@ -513,7 +514,12 @@ async function prepareGlMeshes(
     // The programs the scene's materials, and this edit's, draw the added meshes with (a kind the scene had none of).
     const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
     materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
-    await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback)],
+    // Each live slot's hook as the set holds it, as on WebGPU (edit-webgpu.ts): a hooked material's words on the added
+    // meshes get its custom programs, the engine's unjitter hook's among them (view-unjitter.ts). This edit's own
+    // materials name none (prepareMaterials refuses a hook).
+    const hooks = scene.materials.hookOf!;
+    const hookOf = Uint8Array.from(all, (_, i) => (edits.materials[i] !== undefined && !(materials?.indices.includes(i) ?? false) ? hooks[i] : 0));
+    await compileVariants(scene, host, plan.cancellation.signal, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback, hookOf)],
       `scene edit: meshes ${first} to ${first + descs.length - 1}`);
   }
   plan.cancellation.signal.throwIfAborted();
@@ -622,6 +628,11 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   for (const i of plan.removeStatics) {
     const h = edits.staticHandles.get(i);
     if (h === undefined) continue;
+    // A spawn of the mesh that takes the slot keeps its items (itemsMatch), and one of a mesh SceneOptions.stretch
+    // does not list would keep a mirror's: they go back to the stretch rows, which draw it at ratios 1. The slot is
+    // released before the next draw (flushRemovals), so nothing draws it unmirrored.
+    const slot = liveSlot(scene.dynamic, h), st = scene.dynamic.st;
+    if (st !== null && slot >= 0 && st.mirrored[slot] !== 0) setDynamicScale(scene.dynamic, slot, 1, 1, 1);
     despawnDynamic(scene.dynamic, h);
     edits.staticHandles.delete(i);
   }

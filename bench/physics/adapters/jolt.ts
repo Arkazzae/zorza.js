@@ -7,6 +7,7 @@
 // ball joints = PointConstraint; ray casts = NarrowPhaseQuery.CastRay with a
 // closest-hit collector.
 
+import { perpendicular } from '../geometry.ts';
 import type { PhysicsAdapter, Settings } from '../runner.ts';
 import type { PBody, PScene, PShape } from '../scenes.ts';
 
@@ -16,6 +17,8 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
   let ids: any[] = [];
   let collisionSteps = 1;
   let rayObjs: any = null;
+  let character: any, update: any, velocity: any;
+  const shapes = new Map<string, any>();
   const L_STATIC = 0, L_MOVING = 1;
   let makeBody: (b: PBody) => any = () => null;
   let current: PScene | null = null;
@@ -50,22 +53,87 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
       if (settings.slop) ps.mPenetrationSlop = settings.slop;
       system.SetPhysicsSettings(ps);
       collisionSteps = settings.collision ?? 1;
-      const cache = new Map<string, any>();
+      const cache = shapes;
+      const create = (settings: any): any => {
+        const result = settings.Create();
+        if (!result.IsValid()) throw new Error(`Jolt shape: ${result.GetError().c_str()}`);
+        const shape = result.Get();
+        shape.AddRef();
+        result.Clear();
+        J.destroy(settings);
+        return shape;
+      };
       const shapeOf = (s: PShape): any => {
         const key = JSON.stringify(s);
         let sh = cache.get(key);
         if (!sh) {
-          sh = s.kind === 'box' ? new J.BoxShape(new J.Vec3(s.hx, s.hy, s.hz), s.sharp ? 0 : Math.min(0.05, 0.5 * Math.min(s.hx, s.hy, s.hz)), null)
-            : s.kind === 'cylinder' ? new J.CylinderShape(s.hh, s.r, Math.min(0.0005, 0.5 * s.hh), null)
-              : new J.SphereShape(s.r, null);
-          sh.AddRef();
+          if (s.kind === 'hull') {
+            const h = new J.ConvexHullShapeSettings();
+            h.mMaxConvexRadius = 0;
+            const v = new J.Vec3();
+            for (let i = 0; i < s.points.length; i += 3) {
+              v.Set(s.points[i], s.points[i + 1], s.points[i + 2]);
+              h.mPoints.push_back(v);
+            }
+            J.destroy(v);
+            sh = create(h);
+          } else if (s.kind === 'heightfield') {
+            if (s.cols !== s.rows) throw new Error('Jolt requires a square heightfield');
+            const h = new J.HeightFieldShapeSettings();
+            h.mSampleCount = s.cols;
+            h.mScale.Set(s.cell, 1, s.cell);
+            h.mBitsPerSample = 8;
+            h.mHeightSamples.reserve(s.heights.length);
+            for (const y of s.heights) h.mHeightSamples.push_back(y);
+            sh = create(h);
+          } else if (s.kind === 'mesh') {
+            const list = new J.TriangleList();
+            list.reserve(s.indices.length / 3);
+            const points = [new J.Vec3(), new J.Vec3(), new J.Vec3()];
+            for (let i = 0; i < s.indices.length; i += 3) {
+              for (let k = 0; k < 3; k++) {
+                const v = s.indices[i + k] * 3;
+                points[k].Set(s.vertices[v], s.vertices[v + 1], s.vertices[v + 2]);
+              }
+              const t = new J.Triangle(...points, 0, 0);
+              list.push_back(t);
+              J.destroy(t);
+            }
+            const m = new J.MeshShapeSettings(list);
+            for (const v of points) J.destroy(v);
+            J.destroy(list);
+            m.Sanitize();
+            sh = create(m);
+          } else if (s.kind === 'compound') {
+            const c = new J.StaticCompoundShapeSettings();
+            for (const part of s.children) {
+              const p = new J.Vec3(...part.p), q = new J.Quat(...part.q);
+              c.AddShapeShape(p, q, shapeOf(part.shape), 0);
+              J.destroy(p); J.destroy(q);
+            }
+            sh = create(c);
+          } else {
+            sh = s.kind === 'box' ? new J.BoxShape(new J.Vec3(s.hx, s.hy, s.hz), s.sharp ? 0 : Math.min(0.05, 0.5 * Math.min(s.hx, s.hy, s.hz)), null)
+              : s.kind === 'cylinder' ? new J.CylinderShape(s.hh, s.r, Math.min(0.0005, 0.5 * s.hh), null)
+                : s.kind === 'capsule' ? new J.CapsuleShape(s.hh, s.r, null)
+                  : new J.SphereShape(s.r, null);
+            sh.AddRef();
+          }
           cache.set(key, sh);
         }
         return sh;
       };
+      const group = scene.joints.some(j => j.noContact) ? new J.GroupFilterTable(scene.bodies.length) : null;
+      if (group) for (const j of scene.joints) if (j.noContact) group.DisableCollision(j.a, j.b);
+      const indices = group && new Map(scene.bodies.map((b, i) => [b, i]));
       makeBody = (b: PBody): any => {
         const cs = new J.BodyCreationSettings(shapeOf(b.shape), new J.RVec3(b.p[0], b.p[1], b.p[2]), new J.Quat(b.q[0], b.q[1], b.q[2], b.q[3]),
           b.dynamic ? J.EMotionType_Dynamic : J.EMotionType_Static, b.dynamic ? L_MOVING : L_STATIC);
+        if (group) {
+          cs.mCollisionGroup.SetGroupFilter(group);
+          cs.mCollisionGroup.SetGroupID(1);
+          cs.mCollisionGroup.SetSubGroupID(indices.get(b));
+        }
         cs.mFriction = scene.friction;
         cs.mRestitution = scene.restitution;
         if (b.dynamic) {
@@ -83,11 +151,39 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
       // Bodies with a spawn step join the world later (spawn()).
       ids = scene.bodies.map(b => (b.spawnStep ? null : makeBody(b)));
       for (const j of scene.joints) {
-        const c = new J.PointConstraintSettings();
+        const c = j.type === 'hinge' ? new J.HingeConstraintSettings()
+          : j.type === 'cone' ? new J.SwingTwistConstraintSettings() : new J.PointConstraintSettings();
         c.mSpace = J.EConstraintSpace_WorldSpace;
-        c.mPoint1 = new J.RVec3(j.anchor[0], j.anchor[1], j.anchor[2]);
-        c.mPoint2 = new J.RVec3(j.anchor[0], j.anchor[1], j.anchor[2]);
+        if (j.type === 'cone') {
+          c.mPosition1.Set(...j.anchor); c.mPosition2.Set(...j.anchor);
+          c.mTwistAxis1.Set(...j.axis!); c.mTwistAxis2.Set(...j.axis!);
+          const normal = perpendicular(...j.axis!);
+          c.mPlaneAxis1.Set(...normal); c.mPlaneAxis2.Set(...normal);
+          c.mNormalHalfConeAngle = j.cone; c.mPlaneHalfConeAngle = j.cone;
+          c.mTwistMinAngle = -j.twist!; c.mTwistMaxAngle = j.twist;
+        } else {
+          c.mPoint1.Set(...j.anchor); c.mPoint2.Set(...j.anchor);
+          if (j.type === 'hinge') {
+            c.mHingeAxis1.Set(...j.axis!); c.mHingeAxis2.Set(...j.axis!);
+            const normal = perpendicular(...j.axis!);
+            c.mNormalAxis1.Set(...normal); c.mNormalAxis2.Set(...normal);
+            c.mLimitsMin = j.lower; c.mLimitsMax = j.upper;
+          }
+        }
         system.AddConstraint(c.Create(ids[j.a], ids[j.b]));
+        J.destroy(c);
+      }
+      if (scene.character) {
+        const spec = scene.character, c = new J.CharacterVirtualSettings();
+        c.mShape = new J.CapsuleShape(spec.halfHeight, spec.radius, null);
+        c.mCharacterPadding = spec.skin; c.mMaxSlopeAngle = spec.maxSlope; c.mMass = 70;
+        const p = new J.RVec3(...spec.position), q = new J.Quat(0, 0, 0, 1);
+        character = new J.CharacterVirtual(c, p, q, system);
+        J.destroy(c); J.destroy(p); J.destroy(q);
+        update = new J.ExtendedUpdateSettings();
+        update.mWalkStairsStepUp.Set(0, spec.stepHeight, 0);
+        update.mStickToFloorStepDown.Set(0, -spec.stepHeight, 0);
+        velocity = new J.Vec3();
       }
       rayObjs = {
         ray: new J.RRayCast(), settings: new J.RayCastSettings(), collector: new J.CastRayClosestHitCollisionCollector(),
@@ -95,6 +191,15 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
         obj: new J.DefaultObjectLayerFilter(jolt.GetObjectLayerPairFilter(), L_MOVING),
         body: new J.BodyFilter(), shape: new J.ShapeFilter(),
       };
+    },
+    moveCharacter(dx, dy, dz) {
+      velocity.Set(dx * 60, dy * 60, dz * 60);
+      character.SetLinearVelocity(velocity);
+      character.ExtendedUpdate(1 / 60, system.GetGravity(), update, rayObjs.bp, rayObjs.obj, rayObjs.body, rayObjs.shape, jolt.GetTempAllocator());
+    },
+    characterState(out) {
+      const p = character.GetPosition();
+      out[0] = p.GetX(); out[1] = p.GetY(); out[2] = p.GetZ(); out[3] = character.IsSupported() ? 1 : 0;
     },
     step() { jolt.Step(1 / 60, collisionSteps); },
     castRays(rays, count, maxDist, hits) {
@@ -118,6 +223,12 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
       const ps = system.GetPhysicsSettings();
       return { velocitySteps: ps.mNumVelocitySteps, positionSteps: ps.mNumPositionSteps, collisionSteps, penetrationSlop: ps.mPenetrationSlop };
     },
-    dispose() { if (jolt) J.destroy(jolt); jolt = null; },
+    dispose() {
+      if (character) { J.destroy(character); J.destroy(update); J.destroy(velocity); character = null; }
+      for (const shape of shapes.values()) shape.Release();
+      shapes.clear();
+      if (jolt) J.destroy(jolt);
+      jolt = null;
+    },
   };
 }

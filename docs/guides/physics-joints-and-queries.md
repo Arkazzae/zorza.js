@@ -81,7 +81,7 @@ Every body gets speculative contacts automatically. For fast or thin objects lik
 
 ## Character controller
 
-`CharacterController` moves a kinematic capsule with collide-and-slide, slope limits, ledge stepping, and ground snapping. It sweeps with `shapeCast`, so it collides with boxes and rounded shapes but passes through triangle-mesh and heightfield colliders: give walkable geometry box or convex colliders. Create one like this:
+`CharacterController` moves a kinematic capsule with collide-and-slide, slope limits, ledge stepping, and ground snapping. Ledge stepping respects the slope limit even when each individual step up a ramp would fit within `stepHeight`. It sweeps with `shapeCast`, so it collides with boxes and rounded shapes but passes through triangle-mesh and heightfield colliders: give walkable geometry box or convex colliders. Create one like this:
 
 ```ts
 import { CharacterController } from 'zorzajs/physics';
@@ -112,6 +112,10 @@ Setup helpers exported from `zorzajs/physics`: `stack`, `pyramid`, `chain`, `rag
 To visualize colliders, contacts, or joints, call `debugDraw(world, outLines, outColors, DEBUG_SHAPES | DEBUG_CONTACTS | DEBUG_JOINTS | DEBUG_AABBS, maxTriangles = 2000)`. It writes `(x0, y0, z0, x1, y1, z1)` line segments into `outLines` and optional `0xRRGGBB` colors into `outColors`, returning the segment count.
 
 ## Determinism, snapshots, and replays
+
+Keep the same engine build throughout a replay. The 0.7.2 changes to hinges, cone joints and locked joints can change existing trajectories. A hinge now carries its previous alignment impulse only in the two directions perpendicular to its current axis. This prevents a turning hinge from gaining energy as if it had a motor. On bodies with locked axes, the solver corrects hinge alignment and anchor separation together. A tilted body with a rotation lock responds to impulses according to its inertia about the remaining free axes. Cone joints now correct existing swing and twist violations even after relative motion stops. The solver applies a reaction at the anchor during the same rotation. A long arm may need more iterations to reach the angular limit. Attaching a collider also refreshes gyroscopic correction when it changes the body's inertia.
+
+Use the [browser replay runner](../reference/tools.md#replay-browsersts) to check these cases against the recorded simulation and another JavaScript engine.
 
 `src/physics/` sticks strictly to exact IEEE-754 arithmetic, `Math.sqrt`, and its own double-precision trig (enforced by `tools/check-architecture.ts`). Given identical starting numbers and engine versions, a simulation replays bit-for-bit identically across machines, Node, and Chrome.
 

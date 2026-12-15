@@ -9,14 +9,16 @@ import { Camera2D, checkBounds, finite32, placeCameraOrigin, screenOffset,
 import {
   checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
 } from './texture-formats.ts';
-import type { SceneHooks2D, SpriteHookDesc2D } from './sprite-hook-record.ts';
-import type { Renderer2D, RendererOptions2D } from './renderer.ts';
-import { bloomConfig, checkBloomControls, type BloomMode2D, type BloomOptions2D } from './bloom-options.ts';
+import type { Optional2D } from './optional.ts';
+import type { SpriteHookDesc2D } from './sprite-hook-record.ts';
+import type { Renderer2D } from './renderer.ts';
+import type { BloomMode2D, BloomOptions2D } from './bloom-options.ts';
 import { buildChunkedSurface, type ChunkedSurface2D, type ChunkedSurfaceOptions2D } from './chunked-surface.ts';
 import { blendCode, SHAPE_BYTES, ShapeBatch } from './shapes.ts';
 import { colorMapSamples, MAP_FLOAT, MAP_UINT } from './color-map.ts';
-import { DrawScene, QUAD_BYTES, validColor, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
+import { DrawScene, QUAD_BYTES, validColor, validRegion, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
+import type { TextEngine2D, TextSceneOptions2D } from './text-types.ts';
 
 export interface EngineOptions2D {
   /**
@@ -34,6 +36,10 @@ export interface EngineOptions2D {
   spriteHooks?: readonly SpriteHookDesc2D[];
   /** Opt into render targets and capture, whose pipelines then compile at engine creation. */
   renderTargets?: boolean;
+  /** Opt into fonts and text items (`createFont`, a scene's `textCapacity`), whose code then loads at engine creation. */
+  text?: boolean;
+  /** Load the sprite picking index for scenes that declare picking. */
+  picking?: boolean;
 }
 
 export interface PixelLayout2D {
@@ -114,25 +120,13 @@ export interface Engine2D {
   destroy(): void;
 }
 
-function checkPixelRegion(texture: Texture2D, x: number, y: number, width: number, height: number): void {
-  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(width) || !Number.isInteger(height) ||
-    x < 0 || y < 0 || width < 1 || height < 1 || x + width > texture.width || y + height > texture.height) {
-    fail('2D texture: upload region lies outside the texture');
-  }
-}
-
+export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D & { text: true }): Promise<TextEngine2D>;
+export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions2D): Promise<Engine2D>;
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
-  const declarations = options.spriteHooks;
-  const hookChecks = declarations === undefined || (Array.isArray(declarations) && declarations.length === 0)
-    ? undefined : await import('./sprite-hooks.ts');
-  const definitions = hookChecks?.checkSpriteHooks(declarations!);
-  const hooks = definitions && hookChecks!.sceneHooks(definitions);
-  const renderTargets = options.renderTargets ?? false;
-  if (typeof renderTargets !== 'boolean') fail('2D engine: renderTargets must be a boolean');
-  const rendererOptions: RendererOptions2D = {
-    timestamps: options.timestamps, spriteHookDefinitions: definitions, renderTargets,
-    bloom: options.bloom === undefined ? undefined : bloomConfig(options.bloom),
-  };
+  const { text = false, picking = false, renderTargets = false, spriteHooks, bloom } = options;
+  const optional = text !== false || picking !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
+    ? await (await import('./optional.ts')).loadOptions(options) : undefined;
+  const rendererOptions = optional?.rendererOptions ?? { timestamps: options.timestamps };
   const opened = await openBackend(canvas, 'createEngine2D', {
     backend: options.backend, powerPreference: options.powerPreference, onError: options.onError, srgbView: true,
     glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
@@ -140,11 +134,9 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   // Only the selected renderer is loaded.
   try {
     if (opened.gpu) {
-      return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped,
-        renderTargets, hooks);
+      return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped, optional);
     }
-    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped,
-      renderTargets, hooks);
+    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, optional);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
     if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
@@ -164,7 +156,7 @@ function variantKeys(blends: number, emission: boolean, shapeBlends: number, map
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  renderTargets: boolean, hooks?: SceneHooks2D,
+  { targets, bloom, hooks, textModule, pickModule }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -173,11 +165,10 @@ function engineOn<R extends TextureRecord, B>(
   const last = { frame: 0, drawCalls: 0, passCount: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
   let cssWidth = canvas.width, cssHeight = canvas.height;
-  let idleCapture: R | undefined;
-  // The variants that engine creation compiled (alpha quads; each hook's alpha quads) or a scene declared, and the
-  // readiness of scenes whose declarations are still compiling, by the keys each declared first.
+  // The stock alpha pipeline is ready. Bits 21 to 26 cover texture batches by blend and emission.
   let declared = 1;
   const declaring = new Map<Promise<void>, number>();
+  let attachFeatures = hooks?.attachFeatures;
 
   function checkOpen(): void {
     if (destroyed) fail('2D engine was destroyed');
@@ -251,9 +242,10 @@ function engineOn<R extends TextureRecord, B>(
     return out;
   }
 
-  function checkTargets(): void {
+  function missingTargets(): never {
+    checkOpen();
     // On both backends, so a game that runs on one runs on the other: only WebGPU compiles target pipelines.
-    if (!renderTargets) fail('2D render targets and capture were not declared at engine creation');
+    fail('2D render targets and capture were not declared at engine creation');
   }
 
   function onDestroy(scene: DrawScene<R, B>): void { scenes.delete(scene); }
@@ -297,10 +289,26 @@ function engineOn<R extends TextureRecord, B>(
     const x = origin[0], y = origin[1];
     projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
     projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
-    const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom);
-    const upload = changed ? scene.visible * QUAD_BYTES : 0;
+    const changed = scene.prepare(-x / zoom, -y / zoom, (width - x) / zoom, (height - y) / zoom, zoom, pixelsX / width);
+    const upload = changed ? scene.uploadCount * QUAD_BYTES : 0;
     const pixelWorld = scene.shapeStream ? width / (pixelsX * zoom) : undefined;
     return upload + renderer.draw(scene, projection, upload, last.frame + 1, target, pixelWorld);
+  }
+
+  const stats = {
+    get gpuPassMs() { return renderer.gpuPassMs; },
+    get gpuSamples() { return renderer.gpuSamples; },
+    get gpuSampleFrame() { return renderer.gpuSampleFrame; },
+    get bufferBytes() { return mem.bufferBytes; },
+    get textureBytes() { return mem.textureBytes; },
+    get targetBytes() { return mem.targetBytes; },
+    get lateCompiles() { return renderer.lateCompiles; },
+    get gpuErrors() { return renderer.gpuErrors; },
+    get fallbackAdapter() { return renderer.software; },
+  } as Stats2D;
+  // Expose the mutable frame counters as live, read-only properties.
+  for (const key of Object.keys(last) as (keyof typeof last)[]) {
+    Object.defineProperty(stats, key, { enumerable: true, get: () => last[key] });
   }
 
   const engine: Engine2D = {
@@ -309,30 +317,12 @@ function engineOn<R extends TextureRecord, B>(
     setBloom(strength, radius = renderer.bloomRadius) {
       checkOpen();
       if (renderer.bloomMode === 'off') fail('2D bloom was not declared at engine creation');
-      checkBloomControls(strength, radius);
+      bloom!.checkBloomControls(strength, radius);
       renderer.configureBloom(strength, radius);
     },
     textureFormats: textureFormats2D,
     skippedBackends: Object.freeze(skipped.slice()),
-    stats: {
-      get frame() { return last.frame; },
-      get drawCalls() { return last.drawCalls; },
-      get passCount() { return last.passCount; },
-      get visibleItems() { return last.visibleItems; },
-      get droppedShapes() { return last.droppedShapes; },
-      get textureUploadBytes() { return last.textureUploadBytes; },
-      get instanceUploadBytes() { return last.instanceUploadBytes; },
-      get cpuMs() { return last.cpuMs; },
-      get gpuPassMs() { return renderer.gpuPassMs; },
-      get gpuSamples() { return renderer.gpuSamples; },
-      get gpuSampleFrame() { return renderer.gpuSampleFrame; },
-      get bufferBytes() { return mem.bufferBytes; },
-      get textureBytes() { return mem.textureBytes; },
-      get targetBytes() { return mem.targetBytes; },
-      get lateCompiles() { return renderer.lateCompiles; },
-      get gpuErrors() { return renderer.gpuErrors; },
-      get fallbackAdapter() { return renderer.software; },
-    },
+    stats,
     get lost() { return renderer.lost; },
     createCamera(cameraOptions) {
       checkOpen();
@@ -340,10 +330,16 @@ function engineOn<R extends TextureRecord, B>(
     },
     createScene({
       spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapeBatches, colorMaps,
-    } = {}) {
+      batchTextures = false, picking = false, textCapacity, glyphCapacity,
+    }: TextSceneOptions2D = {}) {
       checkOpen();
+      if (typeof batchTextures !== 'boolean') fail('2D scene: batchTextures must be a boolean');
+      if (typeof picking !== 'boolean') fail('2D scene: picking must be a boolean');
+      if (picking && !pickModule) fail('2D picking was not declared at engine creation');
+      if (!textSystem && (textCapacity ?? glyphCapacity) !== undefined) fail('2D text was not declared at engine creation');
+      const glyphs = textSystem?.glyphs(textCapacity, glyphCapacity) ?? 0;
       const maps = colorMapSamples(colorMaps);
-      const capacity = spriteCapacity + lineCapacity;
+      const capacity = spriteCapacity + lineCapacity + glyphs;
       if (!Number.isInteger(spriteCapacity) || !Number.isInteger(lineCapacity) || spriteCapacity < 0 ||
         lineCapacity < 0 || (capacity < 1 && !shapeBatches?.length) ||
         capacity + (shapeBatches?.length ?? 0) > MAX_HANDLE_SLOTS || capacity * QUAD_BYTES > renderer.maxBufferBytes) {
@@ -353,45 +349,56 @@ function engineOn<R extends TextureRecord, B>(
       if (!validColor(r, g, b, 1)) fail('2D clear color: expected RGB components in [0, 1]');
       let blendMask = 1, shapeBlendMask = 0, shapeBytes = 0;
       if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
-      if (shapeBatches) {
+      const offsets = shapeBatches?.length ? new Uint32Array(shapeBatches.length) : null;
+      if (shapeBatches && offsets) {
         const maximum = Math.min(renderer.maxBufferBytes, 0x7fff_ffff);
-        for (const { capacity } of shapeBatches) {
+        for (let i = 0; i < shapeBatches.length; i++) {
+          const { capacity, blend = 'alpha' } = shapeBatches[i];
+          offsets[i] = shapeBytes;
           shapeBytes += capacity * SHAPE_BYTES;
           if (!Number.isSafeInteger(capacity) || capacity < 0 || shapeBytes > maximum) fail('2D shape batches exceed the buffer limit');
+          shapeBlendMask |= 1 << blendCode(blend);
         }
       }
       const sceneMem = createMemory(mem);
       try {
-        const batches = shapeBatches?.length ? Object.freeze(shapeBatches.map(options => new ShapeBatch(options, emission))) : null;
-        const offsets = batches && new Uint32Array(batches.length);
-        if (batches && offsets) {
-          let offset = 0;
-          for (let i = 0; i < batches.length; i++) {
-            offsets[i] = offset;
-            offset += batches[i].capacity * SHAPE_BYTES;
-            shapeBlendMask |= 1 << batches[i].code;
-          }
-        }
+        const batches = offsets && Object.freeze(shapeBatches!.map(options => new ShapeBatch(options, emission)));
         const shapeStream = batches && offsets
           ? { batches, offsets, buffer: renderer.createQuadBuffer(sceneMem, Math.max(4, shapeBytes)) } : null;
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
-        const scene = new DrawScene(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity, lineCapacity, textures, renderer.white, onDestroy,
-          blendMask, emissionBuffer, shapeStream, renderer, hooks, maps ? Object.freeze(colorMaps!.slice()) : undefined);
+        const scene = new (glyphs ? textSystem!.Scene : DrawScene)(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity + glyphs, lineCapacity,
+          textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer, hooks,
+          maps ? Object.freeze(colorMaps!.slice()) : undefined);
+        if (picking) pickModule!.attachPicking(scene);
+        if (glyphs) textSystem!.attach(scene, spriteCapacity, textCapacity!, glyphs);
         // Last, so a failed check above leaves no compilation behind. A scene whose variants were all declared by the
         // engine or by scenes that are ready is ready now; any other waits for them, on either backend, even where
         // the backend has nothing to compile (WebGL 2 blends by GL state).
-        const keys = variantKeys(blendMask, emission, shapeBlendMask, maps), fresh = keys & ~declared;
-        const waits: Promise<void>[] = [];
+        const keys = variantKeys(blendMask, emission, shapeBlendMask, maps) |
+          (batchTextures ? blendMask << (emission ? 24 : 21) : 0);
+        const fresh = keys & ~declared, waits: Promise<void>[] = [];
         declaring.forEach((first, done) => { if (first & keys) waits.push(done); });
         if (fresh) {
-          // A driver can finish a pipeline after its engine was destroyed or its device was lost.
-          const done = Promise.resolve(renderer.prepareStyles({ blends: blendMask, emission, shapeBlends: shapeBlendMask, maps })).then(checkOpen);
+          const done = Promise.resolve(renderer.prepareStyles({
+            blends: blendMask, emission, shapeBlends: shapeBlendMask, maps, features: Number(batchTextures),
+          })).then(checkOpen);
           declared |= fresh;
           declaring.set(done, fresh);
-          // A failed compilation leaves its variants undeclared, for the next scene that needs them to try again.
           done.then(() => declaring.delete(done), () => { declaring.delete(done); declared &= ~fresh; });
           waits.push(done);
+        }
+        if (keys !== 1 || hooks) {
+          // The scene's features load once per engine, and attach to each scene that declares them.
+          const attach = (): void => {
+            if (!scene.destroyed) attachFeatures!(scene, renderer, { textures: batchTextures });
+          };
+          if (attachFeatures) attach();
+          else waits.push(import('./scene-features.ts').then(module => {
+            checkOpen();
+            attachFeatures = module.attachFeatures;
+            attach();
+          }));
         }
         if (waits.length) scene.compileWith(waits.length === 1 ? waits[0] : Promise.all(waits).then(() => undefined));
         scenes.add(scene);
@@ -424,25 +431,8 @@ function engineOn<R extends TextureRecord, B>(
         throw error;
       }
     },
-    createRenderTarget(width, height) {
-      checkOpen();
-      checkTargets();
-      checkSize(width, height, canvasLimit);
-      const record = renderer.makeTexture(width, height, true);
-      const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; }, format: 'rgba8' as const });
-      textures.set(handle, record);
-      return handle;
-    },
-    resizeRenderTarget(target, width, height) {
-      checkOpen();
-      const record = ownedTarget(target);
-      checkSize(width, height, canvasLimit);
-      if (record.width === width && record.height === height) return;
-      const next = renderer.makeTexture(width, height, true);
-      renderer.releaseTexture(record);
-      next.users = record.users;
-      Object.assign(record, next);
-    },
+    createRenderTarget: missingTargets,
+    resizeRenderTarget: missingTargets,
     writeTexture(texture, data) {
       checkOpen();
       const record = owned(texture);
@@ -454,7 +444,7 @@ function engineOn<R extends TextureRecord, B>(
       checkOpen();
       const record = owned(texture), format = record.format ?? 'rgba8', bytes = textureFormatInfo(format).bytesPerTexel;
       const stride = layout?.bytesPerRow ?? width * bytes, offset = layout?.offset ?? 0;
-      checkPixelRegion(record, x, y, width, height);
+      if (!validRegion(record, x, y, width, height)) fail('2D texture: upload region lies outside the texture');
       checkTexturePixelLayout(data, width, height, format, stride, offset);
       write(record, data, x, y, width, height, bytes, stride, offset);
     },
@@ -502,51 +492,27 @@ function engineOn<R extends TextureRecord, B>(
       last.instanceUploadBytes = drawTo(drawScene, camera, destination?.width ?? cssWidth, destination?.height ?? cssHeight, pixelsX, pixelsY, destination);
       last.frame++;
       last.cpuMs = performance.now() - started;
-      last.drawCalls = drawScene.drawCalls;
+      last.drawCalls = drawScene.quadBatches;
       last.passCount = renderer.passCount;
-      last.visibleItems = drawScene.visible + drawScene.visibleShapes;
-      last.droppedShapes = drawScene.droppedShapes;
+      last.visibleItems = drawScene.visible;
+      last.droppedShapes = 0;
+      drawScene.styles?.countShapes(last);
       last.textureUploadBytes = textureUploadBytes;
       textureUploadBytes = 0;
     },
-    async capture(scene, camera, { width, height, out }) {
-      checkOpen();
-      checkTargets();
-      const drawScene = ownedScene(scene);
-      drawScene.checkCompiled();
-      checkSize(width, height, canvasLimit);
-      if (Math.ceil(width / 64) * 256 * height > renderer.maxBufferBytes) fail('2D capture: readback exceeds the GPU buffer limit');
-      const bytes = width * height * 4;
-      if (out !== undefined && (!(out instanceof Uint8Array) || out.byteLength < bytes)) fail('2D capture: output buffer is too small');
-      const result = out ?? new Uint8Array(bytes);
-      let target = idleCapture;
-      idleCapture = undefined;
-      if (target && (target.width !== width || target.height !== height)) {
-        renderer.releaseTexture(target);
-        target = undefined;
-      }
-      target ??= renderer.makeTexture(width, height, true);
-      let reusable = false;
-      try {
-        drawTo(drawScene, camera, cssWidth || width, cssHeight || height, width, height, target);
-        await renderer.readTexture(target, result);
-        reusable = true;
-        return result;
-      } finally {
-        if (!destroyed) {
-          if (reusable && idleCapture === undefined) idleCapture = target;
-          else renderer.releaseTexture(target);
-        }
-      }
-    },
+    async capture() { return missingTargets(); },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       for (const scene of scenes) scene.destroy();
       textures.clear();
-      idleCapture = undefined;
+      clearTargets?.();
       renderer.destroy();
     },
   };
+  const clearTargets = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, ownedTarget, ownedScene,
+    (scene, camera, width, height, target) => drawTo(scene, camera, cssWidth || width, cssHeight || height, width, height, target));
+  // Installs createFont and destroyFont.
+  const textSystem = textModule?.attachText(engine as TextEngine2D, textures, limit, checkOpen);
   return engine;
 }

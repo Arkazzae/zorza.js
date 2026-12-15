@@ -18,6 +18,8 @@
 // in, as WebGPU's requestMover does (taa-frame.ts).
 // History starts afresh as on WebGPU: the first frame, another scene, camera, projection or render rectangle, a cut,
 // and a return after it was off (its targets and table copies are freed while off). Per frame nothing is allocated.
+// The renderer's canvas resolve and every temporal view's draw with one set of programs (GlTaaShared), each with its
+// own uniforms, targets and table copies.
 
 import { EngineError } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
@@ -45,8 +47,8 @@ import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ 
 import type { PostSettings } from '../post-settings.ts';
 import type { Stats } from '../stats.ts';
 import {
-  MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
-  taaBeginFrame, taaEndFrame, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
+  F_JITTER, MV_BLOCKS, MV_COUNTS, MV_CURRENT, MV_HOOK, MV_JITTERED, MV_PREVIOUS, MV_RECT, TAA_MOVERS_VIEW, TAA_PARAMS, TAA_VELOCITY_PARAMS,
+  taaBeginFrame, taaEndFrame, taaSource, TP_PREV, TP_RECT, TP_REPROJECT, VEL_INV_VIEW_PROJ, VEL_PREV_VIEW_PROJ, VEL_RECT, type TaaClock,
 } from '../taa-math.ts';
 
 /** What encode reads of the renderer's scene targets (gl/renderer.ts Targets). */
@@ -68,6 +70,9 @@ const MOVER_UNITS = [UNIT_PREV_BLOCKS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNI
 
 /** The loaded TAA: its clock (taa-math.ts), programs, uniforms and targets, and what the renderer calls each frame. */
 export interface GlTaa extends TaaClock {
+  /** 0 for a single camera, otherwise this view's fixed input scale. */
+  viewScale: number;
+  snapshot(scene: GlRenderScene): void;
   /** Before the frame uniform's upload: the jitter into `f` and the stats, or (`on` false) zero stats and, turned off, its targets freed. */
   begin(scene: object, camera: Camera, rw: number, rh: number, f: Float32Array, st: Stats['taa'], on: boolean): void;
   /**
@@ -84,7 +89,11 @@ export interface GlTaa extends TaaClock {
    * resolves once they are in, rejects if one fails to link.
    */
   forScene(scene: object): Promise<void>;
-  /** Deletes its programs, sampler, framebuffers and targets (`lost`: the context is gone, so only the memory counts). */
+  releaseScene(scene: GlRenderScene): void;
+  /**
+   * Deletes its framebuffers and targets, and the programs and sampler if no other resolve of the renderer uses them
+   * (`lost`: the context is gone, so only the memory counts).
+   */
   destroy(lost: boolean): void;
 }
 
@@ -97,6 +106,8 @@ interface Targets {
   velocityFbo: WebGLFramebuffer | null;
   depth: GlTexture | null;
   depthFbo: WebGLFramebuffer | null;
+  previousDepth: GlTexture | null;
+  previousDepthFbo: WebGLFramebuffer | null;
   /** The velocity over the depth copy: where the movers draw, depth-tested. */
   moversFbo: WebGLFramebuffer | null;
   /** The history to write next; whether the other holds a resolved frame, and that frame's rectangle. */
@@ -107,28 +118,89 @@ interface Targets {
 }
 
 /**
- * Links the programs and makes the uniforms (load time: the first scene or frame with TAA on, gl/renderer.ts
- * loadPost). The four programs are handed to the driver together and checked once it has finished them
- * (programsSettled), so with KHR_parallel_shader_compile it compiles them on its threads while the page goes on.
- * `report` takes a movers' program that a frame asked for and that failed to link (its draws keep the camera's motion).
- * Resolves to null, having made nothing, when `cancelled` answers true once they settle (the renderer destroyed or
- * its context lost meanwhile).
+ * The programs and history sampler that every resolve of one renderer (its canvas's and each temporal view's) links
+ * from the same text, and the movers' programs made on demand: one set per renderer's GlPrograms, deleted with the
+ * last resolve that uses it.
  */
-export async function createGlTaa(
-  owner: GlOwner, mem: GpuMemory, settings: PostSettings, programs: GlPrograms, report: (message: string) => void, cancelled: () => boolean,
-): Promise<GlTaa | null> {
+interface GlTaaShared {
+  users: number;
+  /** The last user has gone, or the link failed or was given up: the next resolve links a set afresh. */
+  dropped: boolean;
+  ready: Promise<void>;
+  /** Whether each resolve waiting for the link no longer wants it: once none does, the link is given up. */
+  readonly waiting: (() => boolean)[];
+  velocity: WebGLProgram | null;
+  resolve: WebGLProgram | null;
+  sampler: WebGLSampler | null;
+  /** The movers' programs by kind (0–7), and those of vertex-hooked draws by hook id × 4 + layout and stretch bits. */
+  readonly movers: (MoverProgram | null)[];
+  readonly hooks: Map<number, MoverProgram>;
+  /**
+   * The programs being made or tried, by key: a kind (0–7), or HOOKED + hook id × 4 + layout and stretch bits. Settled
+   * entries stay, so a program that failed to link is not tried again each frame.
+   */
+  readonly making: Map<number, Promise<void>>;
+  /** The scenes whose kinds have been asked for (forScene, or begin for a scene first seen in a frame). */
+  readonly seen: WeakSet<GlRenderScene>;
+  /** Where a movers' program a frame asked for and that failed to link is reported (its draws keep the camera's motion). */
+  readonly report: (message: string) => void;
+}
+
+const shared = new WeakMap<GlPrograms, GlTaaShared>();
+
+/** The renderer's set, counting one more user: linked by its first user, the others waiting for the same link. */
+function shareGlTaa(owner: GlOwner, programs: GlPrograms, report: (message: string) => void, cancelled: () => boolean): GlTaaShared {
+  let s = shared.get(programs);
+  if (s === undefined || s.dropped) {
+    s = {
+      users: 0, dropped: false, ready: Promise.resolve(), waiting: [cancelled], velocity: null, resolve: null, sampler: null,
+      movers: [null, null, null, null, null, null, null, null], hooks: new Map(), making: new Map(), seen: new WeakSet(), report,
+    };
+    shared.set(programs, s);
+    s.ready = linkGlTaa(owner, programs, s);
+  } else if (s.velocity === null) {
+    s.waiting.push(cancelled);
+  }
+  s.users++;
+  return s;
+}
+
+/** One user fewer; the last deletes the programs and the sampler (`lost`: they died with the context). */
+function leaveGlTaa(owner: GlOwner, programs: GlPrograms, s: GlTaaShared, lost: boolean): void {
+  if (--s.users > 0) return;
+  s.dropped = true;
+  if (shared.get(programs) === s) shared.delete(programs);
+  if (lost) return;
+  const gl = owner.gl;
+  gl.deleteProgram(s.velocity);
+  gl.deleteProgram(s.resolve);
+  gl.deleteSampler(s.sampler);
+  for (const p of [...s.movers, ...s.hooks.values()]) if (p !== null) gl.deleteProgram(p.program);
+}
+
+/**
+ * Links the velocity, resolve and plain movers' programs (load time) and makes the sampler. The four programs are
+ * handed to the driver together and checked once it has finished them (programsSettled), so with
+ * KHR_parallel_shader_compile it compiles them on its threads while the page goes on. Makes nothing, dropping the set,
+ * when the context is lost meanwhile or no resolve waiting for it wants it any more (the renderer destroyed, the view
+ * lists released); a failure drops the set too, so the next resolve tries again.
+ */
+async function linkGlTaa(owner: GlOwner, programs: GlPrograms, s: GlTaaShared): Promise<void> {
   const gl = owner.gl;
   const started: StartedProgram[] = [];
   const made: WebGLProgram[] = [];
+  const unwanted = (): boolean => owner.lost || s.waiting.every((cancelled) => cancelled());
   try {
     started.push(startProgram(gl, 'taa velocity', OUTPUT_VERTEX_GLSL, TAA_VELOCITY_FRAGMENT_GLSL));
     started.push(startProgram(gl, 'taa resolve', OUTPUT_VERTEX_GLSL, TAA_FRAGMENT_GLSL));
     started.push(startMover(gl, programs, 0), startMover(gl, programs, MOVER_SKINNED));
-    await programsSettled(gl, programs.parallel, started, cancelled);
-    if (cancelled()) {
+    await programsSettled(gl, programs.parallel, started, unwanted);
+    if (unwanted()) {
       // A lost context's objects are gone with it.
-      if (!owner.lost) for (const s of started) dropProgram(gl, s);
-      return null;
+      if (!owner.lost) for (const x of started) dropProgram(gl, x);
+      s.dropped = true;
+      if (shared.get(programs) === s) shared.delete(programs);
+      return;
     }
     // Finished in the order started, each taken off `started` (a failing one is deleted by finishProgram).
     const ready = (block: string, samplers: readonly string[]): WebGLProgram => {
@@ -139,16 +211,14 @@ export async function createGlTaa(
       gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, block), GL_TAA_BINDING);
       return program;
     };
-    const velocityProgram = ready(TAA_VELOCITY_PARAMS.name, TAA_VELOCITY_GL_SAMPLERS);
-    const resolveProgram = ready(TAA_PARAMS.name, TAA_GL_SAMPLERS);
-    const moverPrograms: (MoverProgram | null)[] = [null, null, null, null, null, null, null, null];
+    const velocity = ready(TAA_VELOCITY_PARAMS.name, TAA_VELOCITY_GL_SAMPLERS);
+    const resolve = ready(TAA_PARAMS.name, TAA_GL_SAMPLERS);
+    const movers: MoverProgram[] = [];
     for (const kind of [0, MOVER_SKINNED]) {
       const p = finishMover(gl, started.shift()!, kind, null);
       made.push(p.program);
-      moverPrograms[kind] = p;
+      movers.push(p);
     }
-    // Its velocity, resolve and plain movers' programs (stats.pipelines); a scene's other kinds count as they link.
-    programs.linked += 4;
     gl.useProgram(null);
     const sampler = gl.createSampler();
     if (sampler === null) throw new EngineError('WebGL could not create the TAA history sampler (context lost?)');
@@ -156,14 +226,50 @@ export async function createGlTaa(
     gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const velocityParams = createGlBuffer(owner, mem, 'taa velocity params', TAA_VELOCITY_PARAMS.size, gl.UNIFORM_BUFFER);
-    const resolveParams = createGlBuffer(owner, mem, 'taa params', TAA_PARAMS.size, gl.UNIFORM_BUFFER);
-    const moversParams = createGlBuffer(owner, mem, 'taa movers view', TAA_MOVERS_VIEW.size, gl.UNIFORM_BUFFER);
-    return buildGlTaa(owner, mem, settings, programs, velocityProgram, resolveProgram, moverPrograms, sampler, velocityParams, resolveParams, moversParams, report);
+    s.velocity = velocity; s.resolve = resolve; s.sampler = sampler;
+    s.movers[0] = movers[0]; s.movers[MOVER_SKINNED] = movers[1];
+    s.waiting.length = 0;
+    // Its velocity, resolve and plain movers' programs (stats.pipelines); a scene's other kinds count as they link.
+    programs.linked += 4;
   } catch (error) {
+    s.dropped = true;
+    if (shared.get(programs) === s) shared.delete(programs);
     for (const p of made) gl.deleteProgram(p);
-    for (const s of started) dropProgram(gl, s);
+    for (const x of started) dropProgram(gl, x);
     gl.useProgram(null);
+    throw error;
+  }
+}
+
+/**
+ * A resolve with the renderer's TAA programs (linked by the first, load time: the first scene or frame with TAA on,
+ * gl/renderer.ts loadPost, or a temporal view's preparation) and its own uniforms and targets. Resolves to null,
+ * having made nothing, when `cancelled` answers true once the programs are in (the renderer destroyed, its context
+ * lost or the view list released meanwhile).
+ */
+export async function createGlTaa(
+  owner: GlOwner, mem: GpuMemory, settings: PostSettings, programs: GlPrograms, report: (message: string) => void, cancelled: () => boolean,
+): Promise<GlTaa | null> {
+  const s = shareGlTaa(owner, programs, report, cancelled);
+  try {
+    await s.ready;
+  } catch (error) {
+    leaveGlTaa(owner, programs, s, owner.lost);
+    throw error;
+  }
+  if (cancelled() || owner.lost || s.velocity === null) {
+    leaveGlTaa(owner, programs, s, owner.lost);
+    return null;
+  }
+  const buffers: GlBuffer[] = [];
+  try {
+    for (const [label, size] of [['taa velocity params', TAA_VELOCITY_PARAMS.size], ['taa params', TAA_PARAMS.size], ['taa movers view', TAA_MOVERS_VIEW.size]] as const) {
+      buffers.push(createGlBuffer(owner, mem, label, size, owner.gl.UNIFORM_BUFFER));
+    }
+    return buildGlTaa(owner, mem, settings, programs, s, buffers[0], buffers[1], buffers[2]);
+  } catch (error) {
+    for (const b of buffers) release(mem, b);
+    leaveGlTaa(owner, programs, s, owner.lost);
     throw error;
   }
 }
@@ -214,11 +320,12 @@ function finishMover(gl: WebGL2RenderingContext, s: StartedProgram, kind: number
 }
 
 function buildGlTaa(
-  owner: GlOwner, mem: GpuMemory, settings: PostSettings, programs: GlPrograms, velocityProgram: WebGLProgram, resolveProgram: WebGLProgram,
-  moverPrograms: (MoverProgram | null)[], sampler: WebGLSampler, velocityParams: GlBuffer, resolveParams: GlBuffer, moversParams: GlBuffer,
-  report: (message: string) => void,
+  owner: GlOwner, mem: GpuMemory, settings: PostSettings, programs: GlPrograms, s: GlTaaShared, velocityParams: GlBuffer,
+  resolveParams: GlBuffer, moversParams: GlBuffer,
 ): GlTaa {
   const gl = owner.gl;
+  const velocityProgram = s.velocity!, resolveProgram = s.resolve!, sampler = s.sampler!;
+  const moverPrograms = s.movers, hookPrograms = s.hooks, making = s.making, seen = s.seen;
   const velocityData = new Float32Array(TAA_VELOCITY_PARAMS.size >> 2), resolveData = new Float32Array(TAA_PARAMS.size >> 2);
   const moversData = new Float32Array(TAA_MOVERS_VIEW.size >> 2);
   // Last frame's transform, joint and morph block tables (copies taken before this frame's upload), where the transforms
@@ -226,15 +333,6 @@ function buildGlTaa(
   const prev: { transforms: GlTexture | null; joints: GlTexture | null; blocks: GlTexture | null; stretchBase: number } = {
     transforms: null, joints: null, blocks: null, stretchBase: -1,
   };
-  /** The programs of vertex-hooked draws, by hook id × 4 + layout and stretch bits. */
-  const hookPrograms = new Map<number, MoverProgram>();
-  /**
-   * The programs being made or tried, by key: a kind (0–7), or HOOKED + hook id × 4 + layout and stretch bits. Settled entries stay,
-   * so a program that failed to link is not tried again each frame.
-   */
-  const making = new Map<number, Promise<void>>();
-  /** The scenes whose kinds have been asked for (forScene, or begin for a scene first seen in a frame). */
-  const seen = new WeakSet<GlRenderScene>();
   let destroyed = false;
   /**
    * Makes the program of `key` as load work: started at once from a scene's load, after the current task from a frame
@@ -246,18 +344,18 @@ function buildGlTaa(
     if (p !== undefined) return p;
     p = (async (): Promise<void> => {
       if (deferred) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-      if (destroyed || owner.lost) return;
-      const s = startMover(gl, programs, kind, hook);
-      await programsSettled(gl, programs.parallel, [s], () => destroyed || owner.lost);
-      if (destroyed || owner.lost) { if (!owner.lost) dropProgram(gl, s); return; }
-      const q = finishMover(gl, s, kind, hook);
+      if (s.dropped || owner.lost) return;
+      const started = startMover(gl, programs, kind, hook);
+      await programsSettled(gl, programs.parallel, [started], () => s.dropped || owner.lost);
+      if (s.dropped || owner.lost) { if (!owner.lost) dropProgram(gl, started); return; }
+      const q = finishMover(gl, started, kind, hook);
       gl.useProgram(null);
       programs.linked++;
       if (hook === null) moverPrograms[kind] = q;
       else hookPrograms.set(key - HOOKED, q);
     })();
     making.set(key, p);
-    if (deferred) p.catch((error: unknown) => report(`engine.post: a temporal antialiasing program could not link, so its draws keep the camera's motion (${error instanceof Error ? error.message : String(error)})`));
+    if (deferred) p.catch((error: unknown) => s.report(`engine.post: a temporal antialiasing program could not link, so its draws keep the camera's motion (${error instanceof Error ? error.message : String(error)})`));
     return p;
   };
   /** The program of a kind, or null while it is made (asked for here when no scene asked for it as it loaded). */
@@ -307,7 +405,7 @@ function buildGlTaa(
   let moversScene: GlRenderScene | null = null;
   const t: Targets = {
     width: 0, height: 0, history: [null, null], historyFbo: [null, null], velocity: null, velocityFbo: null, depth: null, depthFbo: null,
-    moversFbo: null, write: 0, valid: false, prevWidth: 0, prevHeight: 0,
+    previousDepth: null, previousDepthFbo: null, moversFbo: null, write: 0, valid: false, prevWidth: 0, prevHeight: 0,
   };
 
   /** A texture of the allocated size with a framebuffer that writes it (`attachment`). */
@@ -327,10 +425,10 @@ function buildGlTaa(
 
   /** Frees the targets: the next frame that resolves starts afresh. */
   const free = (lost: boolean): void => {
-    if (!lost) for (const f of [...t.historyFbo, t.velocityFbo, t.depthFbo, t.moversFbo]) if (f !== null) gl.deleteFramebuffer(f);
-    for (const x of [...t.history, t.velocity, t.depth]) release(mem, x);
+    if (!lost) for (const f of [...t.historyFbo, t.velocityFbo, t.depthFbo, t.previousDepthFbo, t.moversFbo]) if (f !== null) gl.deleteFramebuffer(f);
+    for (const x of [...t.history, t.velocity, t.depth, t.previousDepth]) release(mem, x);
     t.history = [null, null]; t.historyFbo = [null, null]; t.velocity = null; t.velocityFbo = null; t.depth = null; t.depthFbo = null;
-    t.moversFbo = null;
+    t.previousDepth = null; t.previousDepthFbo = null; t.moversFbo = null;
     t.width = 0; t.height = 0; t.valid = false;
   };
 
@@ -345,6 +443,7 @@ function buildGlTaa(
     [t.velocity, t.velocityFbo] = target('taa velocity', gl.RG16F, 4, gl.COLOR_ATTACHMENT0, gl.NEAREST);
     // Depth is not filterable: read with texelFetch, and NEAREST so the texture is complete.
     [t.depth, t.depthFbo] = target('taa scene depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
+    if (taa.viewScale) [t.previousDepth, t.previousDepthFbo] = target('taa previous depth', gl.DEPTH_COMPONENT32F, 4, gl.DEPTH_ATTACHMENT, gl.NEAREST);
     t.moversFbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.velocity.handle, 0);
@@ -463,9 +562,25 @@ function buildGlTaa(
     proj: new Float32Array(16), viewProj: new Float32Array(16), invViewProj: new Float32Array(16),
     scratch: new Float32Array(16), prevViewProj: new Float32Array(16), reproject: new Float32Array(16),
 
+    viewScale: 0, outputWidth: 0,
+    snapshot(glScene) {
+      const m = moversData;
+      const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;
+      prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
+      prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
+      m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
+      // The copy's stretch region: where last frame's upload left it, unknown for another scene.
+      m[MV_COUNTS + 3] = glScene === moversScene ? prev.stretchBase : -1;
+      const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
+      if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
+      m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
+      moversScene = glScene;
+    },
+
     begin(scene, camera, rw, rh, f, st, on) {
       if (!on) {
         st.historyFrames = st.jitterX = st.jitterY = 0;
+        f[F_JITTER] = f[F_JITTER + 1] = 0;
         // Turned off: its targets and table copies go, and the next frame with it on starts afresh.
         if (!settings.taa && t.width !== 0) {
           free(owner.lost);
@@ -478,6 +593,9 @@ function buildGlTaa(
       f.set(taa.viewProj, F_VIEW_PROJ);
       f.set(taa.proj, F_PROJ);
       f.set(taa.invViewProj, F_INV_VIEW_PROJ);
+      // The jitter in raster pixels, for a material that samples a view target (view-unjitter.ts): non-zero only from
+      // here to encode, after the frame's upload, so a later view of the frame without a resolve reads 0.
+      f[F_JITTER] = taa.jitterX; f[F_JITTER + 1] = taa.jitterY;
       st.historyFrames = taa.frames; st.jitterX = taa.jitterX; st.jitterY = taa.jitterY;
       // The velocity pass: the rectangle, the jitter in NDC, this frame's unjittered inverse and last frame's view-projection.
       const d = velocityData;
@@ -493,22 +611,20 @@ function buildGlTaa(
       m[MV_RECT] = rw; m[MV_RECT + 1] = rh;
       // A scene first seen here (TAA turned on after it loaded): its kinds are made after this frame.
       if (!seen.has(glScene)) askScene(glScene, true);
-      const transforms = glScene.dynamic.stores.tables[STORE_TRANSFORMS].texture, joints = glScene.jointTable.texture;
-      prev.transforms = snapshot(transforms, prev.transforms, 'taa previous transforms');
-      prev.joints = snapshot(joints, prev.joints, 'taa previous joints');
-      m[MV_COUNTS] = transforms.width * transforms.height; m[MV_COUNTS + 1] = joints.width * joints.height;
-      // The copy's stretch region: where last frame's upload left it, unknown for another scene.
-      m[MV_COUNTS + 3] = glScene === moversScene ? prev.stretchBase : -1;
-      const blocks = glScene.morph === null ? null : glScene.morph.blocks.texture;
-      if (blocks !== null) prev.blocks = snapshot(blocks, prev.blocks, 'taa previous morph blocks', gl.RGBA32UI);
-      m[MV_BLOCKS] = blocks === null ? 0 : blocks.width * blocks.height;
-      moversScene = glScene;
+      if (!taa.viewScale) taa.snapshot(glScene);
       taaEndFrame(taa, camera);
     },
 
     encode(drawFbo, sceneFbo, scene, rw, rh) {
+      // The frame uploaded its jitter (begin): the next frame drawn with the renderer's uniform starts from 0.
+      if (frame !== null) frame[F_JITTER] = frame[F_JITTER + 1] = 0;
       fit(scene.width, scene.height);
       // The single-sample scene depth over the rendered rectangle (under MSAA the context picks the sample: gl/dof.ts).
+      if (t.previousDepthFbo && t.valid && !taa.reset) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.depthFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.previousDepthFbo);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.depthFbo);
       gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
@@ -523,6 +639,11 @@ function buildGlTaa(
       bindUnit(0, t.depth!.handle, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (moversScene !== null) drawMovers(moversScene, rw, rh);
+      const up = taa.viewScale > 0 && taa.viewScale < 1;
+      if (taa.viewScale) taaSource(resolveData, taa, rw, rh, up);
+      if (up) {
+        rw = scene.width; rh = scene.height;
+      }
       gl.viewport(0, 0, rw, rh);
       // The resolve into the history to write, reading the other.
       const w = t.write, fresh = taa.reset || !t.valid || rw !== t.prevWidth || rh !== t.prevHeight;
@@ -538,16 +659,19 @@ function buildGlTaa(
       gl.bindBuffer(gl.UNIFORM_BUFFER, resolveParams.handle);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, resolveData);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, GL_TAA_BINDING, resolveParams.handle);
-      bindUnit(0, scene.color!.handle, null);
+      // LINEAR for the upscaling resolve's filtered taps (taa.glsl.ts); texelFetch ignores it. RGBA16F and SRGB8_ALPHA8
+      // filter in WebGL 2 without an extension.
+      bindUnit(0, scene.color!.handle, sampler);
       bindUnit(1, t.depth!.handle, null);
       bindUnit(2, t.velocity!.handle, null);
       bindUnit(3, t.history[w === 0 ? 1 : 0]!.handle, sampler);
+      bindUnit(4, (t.previousDepth ?? t.depth)!.handle, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       // Back into the scene colour.
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.historyFbo[w]);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFbo);
       gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      for (let unit = 3; unit >= 0; unit--) bindUnit(unit, null, null);
+      for (let unit = 4; unit >= 0; unit--) bindUnit(unit, null, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.useProgram(null);
       t.write = w === 0 ? 1 : 0; t.valid = true; t.prevWidth = rw; t.prevHeight = rh;
@@ -561,16 +685,17 @@ function buildGlTaa(
       await Promise.all(askScene(scene as GlRenderScene, false));
     },
 
+    releaseScene(scene) {
+      if (taa.scene === scene) taa.scene = null;
+      if (moversScene === scene) moversScene = null;
+    },
+
     destroy(lost) {
+      if (destroyed) return;
       destroyed = true;
+      taa.scene = moversScene = null;
       free(lost);
       if (!lost) {
-        gl.deleteProgram(velocityProgram);
-        gl.deleteProgram(resolveProgram);
-        gl.deleteSampler(sampler);
-      }
-      if (!lost) {
-        for (const p of [...moverPrograms, ...hookPrograms.values()]) if (p !== null) gl.deleteProgram(p.program);
         gl.deleteFramebuffer(copyRead);
         gl.deleteFramebuffer(copyDraw);
       }
@@ -578,6 +703,7 @@ function buildGlTaa(
       release(mem, velocityParams);
       release(mem, resolveParams);
       release(mem, moversParams);
+      leaveGlTaa(owner, programs, s, lost);
     },
   };
   return taa;

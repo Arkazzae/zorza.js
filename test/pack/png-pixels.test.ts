@@ -1,15 +1,18 @@
-// PNG decoding for the packer's compressed texture variants (tools/pack/png-pixels.ts): every colour type and bit
+// PNG decoding for the packer's compressed texture variants (src/pack/png-pixels.ts): every colour type and bit
 // depth, the five row filters, Adam7, tRNS, and the files it refuses. PNGs come from test/pack/png-encode.ts.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodePngPixels } from '../../tools/pack/png-pixels.ts';
+import { crc32, deflateSync } from 'node:zlib';
+import { inflate } from '../../src/pack/inflate.ts';
+import { decodePngPixels } from '../../src/pack/png-pixels.ts';
 import { mulberry32 } from './fixtures.ts';
 import { encodeTestPng, type TestPng } from './png-encode.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 
 /** Decodes `png` and compares every texel with `expect(x, y)`. */
 function check(spec: TestPng, expect: (x: number, y: number) => number[]): void {
-  const { width, height, rgba } = decodePngPixels(encodeTestPng(spec));
+  const { width, height, rgba } = decodePngPixels(encodeTestPng(spec), nodeCodecs.inflate);
   assert.deepEqual([width, height], [spec.width, spec.height]);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -89,16 +92,66 @@ test('Adam7 images smaller than its 8 × 8 tile, where some passes are empty', (
 
 test('a file it cannot read is an Error that says why', () => {
   const ok = encodeTestPng({ width: 4, height: 4, type: 6, depth: 8, pixel: () => [1, 2, 3, 4] });
-  assert.throws(() => decodePngPixels(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])), /^Error: png: not a PNG file \(bad signature\)$/);
-  assert.throws(() => decodePngPixels(ok.subarray(0, 40)), /png: chunk IDAT runs past the end of the file|png: the file ends before its IEND chunk/);
+  assert.throws(() => decodePngPixels(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), nodeCodecs.inflate), /^GlbError: png: not a PNG file \(bad signature\)$/);
+  assert.throws(() => decodePngPixels(ok.subarray(0, 40), nodeCodecs.inflate), /png: chunk IDAT runs past the end of the file|png: the file ends before its IEND chunk/);
   assert.throws(
-    () => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, palette: [1, 2, 3, 4, 5, 6], pixel: (x) => [x] })),
+    () => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, palette: [1, 2, 3, 4, 5, 6], pixel: (x) => [x] }), nodeCodecs.inflate),
     /png: palette index 2 past its 2 entries/,
   );
-  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, pixel: () => [0] })), /png: a palette image without a PLTE chunk/);
-  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 6, depth: 8, pixel: () => [1, 2, 3, 4], filter: () => 7 })), /png: unknown row filter 7/);
+  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 3, depth: 8, pixel: () => [0] }), nodeCodecs.inflate), /png: a palette image without a PLTE chunk/);
+  assert.throws(() => decodePngPixels(encodeTestPng({ width: 4, height: 1, type: 6, depth: 8, pixel: () => [1, 2, 3, 4], filter: () => 7 }), nodeCodecs.inflate), /png: unknown row filter 7/);
   // A colour type and depth the format does not allow.
   const bad = encodeTestPng({ width: 4, height: 1, type: 2, depth: 8, pixel: () => [1, 2, 3] });
   bad[24] = 4;
-  assert.throws(() => decodePngPixels(bad), /png: bit depth 4 is not allowed for colour type 2/);
+  assert.throws(() => decodePngPixels(bad, nodeCodecs.inflate), /png: bit depth 4 is not allowed for colour type 2/);
+});
+
+test('the header is checked before the image data: IHDR first, once and 13 bytes, and an image the packer decodes', () => {
+  const ok = encodeTestPng({ width: 4, height: 4, type: 6, depth: 8, pixel: () => [1, 2, 3, 4] });
+  // The chunks after the signature, as written: IHDR (25 bytes with length, name and CRC), then the rest.
+  const ihdr = ok.subarray(8, 33), rest = ok.subarray(33);
+  const join = (...parts: Uint8Array[]): Uint8Array => Uint8Array.from(parts.flatMap((p) => [...p]));
+  const text = Uint8Array.of(0, 0, 0, 1, 0x74, 0x45, 0x58, 0x74, 0x61, 0, 0, 0, 0);
+  const refuses = (png: Uint8Array, message: RegExp): void => { assert.throws(() => decodePngPixels(png, nodeCodecs.inflate), message); };
+  refuses(join(ok.subarray(0, 8), text, ihdr, rest), /^GlbError: png: its first chunk is tEXt, not IHDR$/);
+  refuses(join(ok.subarray(0, 8), ihdr, ihdr, rest), /^GlbError: png: a second IHDR chunk$/);
+  const long = join(ok.subarray(0, 8), Uint8Array.of(0, 0, 0, 14), ihdr.subarray(4, 21), Uint8Array.of(0), ihdr.subarray(21), rest);
+  refuses(long, /^GlbError: png: its IHDR chunk holds 14 bytes, not 13$/);
+  const sized = (width: number, height: number): Uint8Array => {
+    const png = ok.slice(), dv = new DataView(png.buffer);
+    dv.setUint32(16, width); dv.setUint32(20, height);
+    return png;
+  };
+  refuses(sized(16_385, 4), /^GlbError: png: 16385 × 4 is larger than the packer decodes \(16384 texels on a side, 67108864 in all\)$/);
+  refuses(sized(16_384, 4_097), /^GlbError: png: 16384 × 4097 is larger than the packer decodes/);
+  // The largest it decodes passes the header and fails only on its image data.
+  refuses(sized(16_384, 4_096), /png: its image data/);
+});
+
+/** A 4 × 4 RGBA8 PNG whose IDAT holds `idat`; its header gives 4 rows of 1 + 16 bytes. */
+function rgba4x4(idat: Uint8Array): Uint8Array {
+  const chunk = (name: string, data: Uint8Array): number[] => {
+    const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+    dv.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) out[4 + i] = name.charCodeAt(i);
+    out.set(data, 8);
+    dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return [...out];
+  };
+  const ihdr = Uint8Array.of(0, 0, 0, 4, 0, 0, 0, 4, 8, 6, 0, 0, 0);
+  return Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', ihdr), ...chunk('IDAT', idat), ...chunk('IEND', new Uint8Array(0))]);
+}
+
+test('image data must inflate to exactly the rows its header gives: more or fewer bytes are refused, by either inflate', () => {
+  const rows = (n: number): Uint8Array => rgba4x4(new Uint8Array(deflateSync(new Uint8Array(n))));
+  for (const [name, codec] of [['the packer\'s inflate', inflate], ['Node\'s', nodeCodecs.inflate]] as const) {
+    assert.deepEqual(decodePngPixels(rows(68), codec).rgba, new Uint8Array(64), name);
+    assert.throws(() => decodePngPixels(rows(69), codec),
+      /^GlbError: png: its image data \(\d+ bytes\) for 4 × 4 texels does not inflate to the 68 bytes they take \(.+\)$/, name);
+    assert.throws(() => decodePngPixels(rows(1 << 20), codec), /does not inflate to the 68 bytes they take/, name);
+    assert.throws(() => decodePngPixels(rows(67), codec), /^GlbError: png: its image data \(\d+ bytes\) for 4 × 4 texels inflates to 67 bytes; they take 68$/, name);
+  }
+  // An inflate that ignores the limit is still held to the header's size.
+  const careless = (bytes: Uint8Array): Uint8Array => nodeCodecs.inflate(bytes, 1 << 20);
+  assert.throws(() => decodePngPixels(rows(100), careless), /inflates to 100 bytes; they take 68$/);
 });

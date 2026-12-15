@@ -14,7 +14,7 @@ import type { ColorMapRecord } from './color-map.ts';
 import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
 import { createQuadPipeline, type QuadPipeline2D } from './quad.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
-import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
+import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
 import type { GpuVariants2D } from './variants-webgpu.ts';
 
 export interface GpuTextureRecord extends TextureRecord {
@@ -177,9 +177,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         else waitingMaps.delete(map);
       },
       // A hook is declared at engine creation, which loaded the variants.
-      prepareSpriteHook(scope, hook) { variants!.prepareSpriteHook(scope, hook); },
-      writeSpriteHook(hook) { variants!.writeSpriteHook(hook); },
-      releaseSpriteHook(scope, hook) { variants!.releaseSpriteHook(scope, hook); },
+      hookBackend: variants,
       prepareStyles(styles) {
         if (variants) return variants.prepareStyles(styles);
         // The first scene that declares a variant loads them, and is ready once they are loaded and compiled.
@@ -189,7 +187,10 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         if (variants) return variants.draw(scene, projection, upload, frame, target, pixelWorld);
         // Without variants a scene draws stock quads on the canvas: anything else was declared and loaded them.
         queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
-        if (upload > 0) queue.writeBuffer(scene.buffer, 0, scene.upload.buffer, 0, upload);
+        if (upload > 0) {
+          const start = scene.firstUpload * QUAD_BYTES;
+          queue.writeBuffer(scene.buffer, start, scene.upload.buffer, start, upload);
+        }
         const encoder = device.createCommandEncoder();
         attachment.view = context.getCurrentTexture().createView(viewDesc);
         attachment.clearValue = scene.clear;

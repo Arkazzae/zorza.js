@@ -149,9 +149,9 @@ node tools/build.ts
 node tools/gpu-pass.ts --only gi-room,gi-receiver,gi-receiver-limited,gi-crossing,gi-response --frames 3
 ```
 
-[The offline helper](bake.ts) writes a standalone ZGIB v1 file outside the public pack. Its 80-byte little-endian header holds the four-byte magic, version and header length (two u16), XYZ dimensions and lobe count (four u8), maximum ray distance and XYZ min and max bounds (seven f32), rays per probe and payload bytes (two u32) and 32 bytes of source SHA-256. All irradiance precedes all visibility. X changes fastest, with lobes +X, −X, +Y, −Y, +Z, −Z. Each probe contributes 18 f32 values of linear RGB E/π and 12 f32 values of first-hit mean and second moment normalized by the maximum distance and its square. A SHA-256 of header and payload fills the last 32 bytes. A 13 × 6 × 9 room occupies 84,352 bytes.
+[The offline helper](bake.ts) writes a standalone ZGIB v2 file outside the public pack. Its 84-byte little-endian header holds the four-byte magic, version and header length (two u16), XYZ dimensions and lobe count (four u8), maximum ray distance and XYZ min and max bounds (seven f32), rays per probe and payload bytes (two u32), 32 bytes of source SHA-256 and a u32 of flags, bit 0 set when the field holds the sky. All irradiance precedes all visibility, and all visibility precedes all probe offsets. X changes fastest, with lobes +X, −X, +Y, −Y, +Z, −Z. Each probe contributes 18 f32 values of linear RGB E/π, 12 f32 values of first-hit mean and second moment normalized by the maximum distance and its square, and 3 f32 values of world-space offset from its lattice point, zero unless the producer moved it out of geometry. A SHA-256 of header and payload fills the last 32 bytes. A 13 × 6 × 9 room occupies 92,780 bytes. Version 1 files, without offsets or flags, are rejected.
 
-Supply `readBake(bytes, expectedSourceHash)` with a hash from an independent current-level manifest. Compute it with `sourceFingerprint(options)` during preparation. It includes geometry values and topology, Float32 coplanarity mode, poses, surface properties, lights, bounds, ray settings and version. A vertex edit with unchanged counts invalidates the file. Bump the version if transport or layout changes. The trailer detects corruption. Neither hash authenticates an untrusted file. The result can feed `irradianceGrid` directly or one entry in a grid set. The file carries no BVH or ray cache. A changing level needs a live producer with its own source geometry.
+Supply `readBake(bytes, expectedSourceHash)` with a hash from an independent current-level manifest. Compute it with `sourceFingerprint(options)` during preparation. It includes geometry values and topology, Float32 coplanarity mode, poses, surface properties, lights, the sky, bounce generations, bounds, ray settings and version. A vertex edit with unchanged counts invalidates the file. Bump the version if transport or layout changes. The trailer detects corruption. Neither hash authenticates an untrusted file. The result can feed `irradianceGrid` directly or one entry in a grid set. The file carries no BVH or ray cache. A changing level needs a live producer with its own source geometry.
 
 ### Diagnostic results
 
@@ -168,3 +168,81 @@ Each field ran separately. Bytes cover peak probe storage only. The live produce
 The [crossing](crossing/page.ts) joined two 4,032-probe fields with weights 0.5 and 1. Across 23 positions the identity hook and stock frames agreed pixel for pixel on each backend. The centre stayed within one sRGB code of the analytical blend. In the overlap, reconstructed red plus blue deviated from 0.25 by at most 0.00438 on WebGPU and 0.00259 on WebGL 2. Storage peaked at 1,032,352 and 1,036,288 bytes respectively. Replacing 2,016 probes and toggling both grids off and on added 258,112 bytes to the initial 1,032,352-byte upload. Both exteriors reached zero.
 
 Keep the producer experimental. These controls use opaque proxies. Thin leaves, alpha cutouts, wind deformation and missing surfaces can let light through or block too much. A static bake cannot respond to a moving sun or changing canopy. Scheduled solves respond to supplied rigid poses and lights, with intermediate frames mixing probe ages. Full-flight cost and fidelity still need matched measurements.
+
+## Spatial invalidation
+
+`node tools/gpu-pass.ts --only gi-response --frames 8 --out .shots/gi-072` runs the five changes again with `createDynamicDiffuseGi`, 192 rays per probe and a 72-probe update budget. The receiver first gets a zero-solve update with `stale: 'dark'`, then all solved ranges. The response JSON includes interim and final patch colours, query counts and CPU time for the solves and submissions in `stats.response.spatial`.
+
+On both WebGPU and WebGL 2 the partition queued 702 probes and traced 57,754 queries. Closing the shutter also queued 702 and traced 41,945. The 48 probes inside the partition move out of it and see the room, so the shutter re-queues them too; before probes moved out of geometry it queued 684, leaving 18 of those sealed probes valid, and traced 31,153, while the partition traced 47,438. The interim red signal behind each blocker was zero. Both required ten solve updates. All five final fields matched a full solve exactly, including the visibility moments and probe offsets, and the rendered patches matched the original scheduled control within one output code. Each blackout cost an additional 128 bytes per affected probe, bringing each transition to 179,712 bytes. In this room the conservative bounds save little work and suppression visibly darkens the room during convergence. Keep the previous irradiance when continuity matters more than stale light. These checks cover one rigid proxy and do not establish a performance win.
+
+## Cornell reference gate
+
+`test/gi/cornell-reference.test.ts` holds the producer to a brute-force path trace of a Cornell-style room. The error must fall with each of the three fixes: the sky on a miss, bounces from the published field and emission at a hit. [The room and the reference](cornell-reference.ts) are in this folder, and [the bench](cornell.ts) runs the same comparison at high sample counts:
+
+```sh
+node bench/gi/cornell.ts --samples 16384 --out /path/to/scratch
+```
+
+The room is 2 × 2 × 2, with a red and a green wall, two white blocks and a panel in the back wall glowing (2.5, 2, 1.25). It is open at +z to a sky of (0.4, 0.5, 0.7), and a sun of intensity 3 comes in through the opening. 5 × 5 × 5 probes start 1/64 inside the walls, and the producer traces 1,024 rays per probe. The reference estimates each lobe's E/π along stratified cosine-weighted paths on the producer's tracing core. It lights a hit by the sun through the engine's dielectric diffuse lobe, samples the panel by area and uses Russian roulette. Errors are relative to the mean lobe over all 125 probes, six lobes and three channels. RMS−ref takes the reference's own error out of the RMS.
+
+The run used Node 26.13.0 on an Apple M5 with 10 cores, at `e45c2e37`, with the producer at `3c2bccef`. Other lanes' work kept the machine busy: the one-minute load average fell from 39 to 19 during the run, and the run took 259 s. The reference used 16,384 first directions per lobe and seed. Seeds 1 and 2 differ by 0.61% RMS and 2.34% at most, so their average errs by about 0.31% RMS and 1.17% at most.
+
+| Configuration | RMS | Max | Bias | RMS−ref |
+| --- | ---: | ---: | ---: | ---: |
+| none | 91.50% | 252.61% | −82.35% | 91.50% |
+| +sky | 58.90% | 245.47% | −52.10% | 58.90% |
+| +sky+bounces (8) | 23.35% | 204.05% | −14.74% | 23.34% |
+| +sky+bounces+emission | 2.13% | 10.66% | −0.73% | 2.11% |
+| Reference's own error | 0.31% | 1.17% | | |
+
+The remaining 2.1% builds up in three steps:
+
+- **Rays.** The direct solve differs from the reference's one-vertex paths by 1.17% RMS and 7.73% at most. The final error is 11.2%, 7.5%, 4.5%, 3.1% and 2.1% at 64, 128, 256, 512 and 1,024 rays per probe.
+- **Gathers.** Holding each bounce count to the reference's paths of at most bounces + 1 vertices isolates the gathers. That error rises from 1.17% at 0 bounces to 2.05% at 8, with a bias of −0.53%, so the gathers read the field slightly low. Part of it is the probe spacing: a 9 × 9 × 9 grid over the same bounds measures 1.81% instead of 2.11% at the 125 shared lattice points. A bake runs every generation, so no update lag is involved.
+- **Truncation.** Paths longer than nine vertices, beyond 8 bounces, carry 0.20% of the field. They take the RMS from 2.05% to 2.13% and the bias from −0.53% to −0.73%. At 0 to 8 bounces the final error is 50.1%, 23.0%, 11.9%, 6.7%, 4.1%, 2.9%, 2.4%, 2.2% and 2.1%.
+
+The reference lights a hit by the sun through the engine's lobe, as the producer does. Lighting it through albedo/π instead moves the reference by 2.13% RMS, with a bias of +1.34%, and the producer would measure 3.42% against that Lambert reference.
+
+The test runs at 256 rays per probe with 64 directions per lobe and seed. It measures 91.6%, 59.1%, 24.4% and 8.1% for the four steps, and its two seeds differ by 13.4%. Its ceiling of 10% bounds the producer's error and the reference's noise together. It also checks the reference against the view factor of an open box and the series of a glowing closed room.
+
+### Edges
+
+With inset 0 the walls lie on the grid's bounds, and 32 probes sit on an edge or corner. Shadow rays for hits at these probes start on the open side of the adjoining faces. The [edge tests](../../test/gi/edge-leak.test.ts) compare the direct solve with independent triangle intersections, including all 125 probes of the Cornell room. They also check that the floor stays dark at the edge and corner when the sun is behind the walls.
+
+The [reference gate](../../test/gi/cornell-reference.test.ts) measures the 32 edge and corner probes at 256 rays per probe and 1,024 reference directions per lobe and seed. The two seeds differ by 3.63% RMS. The gate requires every step to cut the error by more than that seed disagreement, the final error to stay at or below 15% and the direct solve to stay at or below 4%.
+
+| Configuration | Edge and corner RMS |
+| --- | ---: |
+| none | 87.07% |
+| +sky | 68.62% |
+| +sky+bounces | 19.59% |
+| +sky+bounces+emission | 12.34% |
+| Direct solve against one-vertex paths | 3.13% |
+
+Restoring the old shadow-ray start with the same reference raises the final error to 83.48% and the direct error to 63.47%. The edge and corner probes in this gate have a common open side across their adjoining walls. The separate edge tests cover rounded and rotated surfaces.
+
+### Not covered
+
+- Probes moved out of geometry. No probe lies inside a block here.
+- Point lights and double-sided meshes. The reference handles directional lights only.
+- Float32 positions and rounded probe origins. Every coordinate here is exact in float32.
+- The six-lobe basis away from the axes. Every surface but the tall block faces along an axis, where the receiver's blend reads one lobe exactly.
+- The dynamic producer, its schedule and partial updates. The gate bakes.
+- A grid without a sky whose walls lie past its bounds. The receiver reads nothing there.
+- The GPU receiver.
+
+## Application-owned workers
+
+Run `node bench/gi/workers.ts --rounds 9 --budget 32 --rays 192` to compare the synchronous producer with 1, 2 and 4 Node workers on the 702-probe room. Startup and warm-up stay outside the samples. Each worker case alternates its order with the synchronous baseline and verifies the irradiance, visibility and offsets byte for byte. The benchmark discards the run if a worker fails because the fallback solves on the main thread.
+
+The report gives wall-clock `bake()` throughput in converged probes per second. It also reports time spent inside `update()` calls during a full re-solve after changing the sky, including dispatch and collection, normalized to the requested probe budget. Time between calls and delivery of host events are outside the `update()` timer. The paired median ratio compares that time with the synchronous solve of the same field.
+
+An Apple M5 development run before the settlement race fix used Node 26.13.0 and nine pairs per worker count. The one-minute load average fell from 26.6 to 25.5.
+
+| Workers | Warm probes/s, synchronous / workers | Worker update / synchronous update | First bake with startup, synchronous / workers |
+| ---: | ---: | ---: | ---: |
+| 1 | 64,188 / 62,069 | 3.72% | 61 / 133 ms |
+| 2 | 49,232 / 102,736 | 3.43% | 56 / 162 ms |
+| 4 | 47,714 / 150,281 | 8.96% | 36 / 155 ms |
+
+Each startup column is one observation with a fresh producer in the same process, including producer construction and worker startup where applicable. After the runs each worker's V8 isolate reported 9.89–11.35 MB of used heap and 6.03–6.44 MB of external memory. Those totals include the Node runtime and imported modules along with the solver.

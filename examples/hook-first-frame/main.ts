@@ -4,8 +4,8 @@
 // repeat of the same pose, so nothing in it (pipelines, uploads, shadow maps) arrives late; the frame shows the mesh
 // and its shadow (it differs from the same pose with the sun's shadows off); and it fits one frame at 60 Hz.
 // The pose is the hook's `phase` parameter, set before each frame, so any frame can show it again. Times are from
-// engine.frame's call to the canvas read back (which waits for the GPU), at tier medium, with the read back's own
-// first use paid before; the first frame's and the warmed repeats' go to the report (harness stats).
+// engine.frame's call through synchronous canvas readback at tier medium. A 2D sample warms the readback context
+// without rendering a scene. The report includes the first frame and its warmed repeats.
 //
 // Measured on an Apple M5 (on battery, other load): the first frame 7–10 ms (2–2.6 ms of it on the CPU), warmed
 // repeats 0.9–1 ms (0.1 ms CPU). Nothing compiles in it; the rest is first use (the JIT on the frame's code, the
@@ -17,7 +17,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { check, diffImages, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { check, diffImages, finishChecks, harness } from '../lifecycle/harness.ts';
+import { createFrameReader } from './read-frame.ts';
 
 const W = 320, H = 240, WARM = 60;
 
@@ -61,17 +62,16 @@ async function main(): Promise<void> {
   document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
   try {
+    const readFrame = createFrameReader(canvas.width, canvas.height);
     // The time from engine.frame's call to the image read back (which waits for the GPU), and its CPU part.
     const frameAt = (scene: Awaited<ReturnType<typeof engine.createScene>>, camera: ReturnType<typeof engine.createCamera>, phase: number, now: number): { pixels: Uint8ClampedArray; ms: number; cpuMs: number } => {
       scene.setHookParam(1, 'phase', phase);
       const t0 = performance.now();
       engine.frame(scene, camera, now);
       const t1 = performance.now();
-      const pixels = readCanvas(canvas);
+      const pixels = readFrame(canvas);
       return { pixels, ms: performance.now() - t0, cpuMs: t1 - t0 };
     };
-    // The read back's own first use (its 2D canvas) is not the engine's: one read of the empty canvas first.
-    readCanvas(canvas);
     const scene = await engine.createScene(content(true), { hooks: [WAVE], mergeStatics: false } as SceneOptions);
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);

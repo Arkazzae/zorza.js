@@ -9,17 +9,17 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `ALL_VISIBILITY`, `ANCHOR_FIELDS`, `A_DEPTH`, `A_VISIBLE`, `A_X`, `A_Y`, `CANVAS`, `DEFAULT_MAX_INSTANCES`
 - `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`, `addWorldAnchor`, `anchorOffset`, `applyAnchorElements`
 - `applyOrbit`, `attachOrbit`, `bindAnchorElement`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAnchorElements`
-- `createAnchors`, `createBodyBindings`, `createEngine`, `createFollowCamera`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`
-- `createPrimitiveHit`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `focusOrbit`, `frameBounds`
-- `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isAnchorAlive`, `isWebGPUAvailable`, `lookAt`, `lutFromImage`
-- `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`, `openPackStream`, `packLevel`
-- `parseRgbe`, `placeModel`, `projectAnchors2D`, `rebindAnchorElement`, `removeAnchor`, `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`
-- `sceneColorForDisplay`, `setAnchorPosition`, `spriteCell`, `stopOrbit`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `updateOrbit`
-- `viewAt`, `writeScale`
+- `createAnchors`, `createAtmosphere`, `createBodyBindings`, `createEngine`, `createFollowCamera`, `createMeshHit`, `createModel`, `createOrbit`
+- `createPostSettings`, `createPrimitiveHit`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWaterScreen`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`
+- `focusOrbit`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isAnchorAlive`, `isWebGPUAvailable`
+- `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`
+- `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `projectAnchors2D`, `rebindAnchorElement`, `removeAnchor`, `resetFollowCamera`
+- `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `setAnchorPosition`, `spriteCell`, `stopOrbit`, `toOutputPixels`, `updateCamera`
+- `updateFollowCamera`, `updateOrbit`, `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 
-- `Camera2D`, `checkBackendSupport`, `createEngine2D`
+- `Camera2D`, `checkBackendSupport`, `createEngine2D`, `createPointerEvents2D`, `loadSpriteTools2D`
 
 ## `zorzajs/anim`
 
@@ -58,13 +58,17 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs/geometry`
 
 - `box`, `buildMesh`, `buildMeshes`, `capsule`, `catmullRomCurve`, `circle`, `cone`, `createModel`
-- `cubicBezierCurve`, `cylinder`, `dodecahedron`, `extrude`, `icosahedron`, `lathe`, `octahedron`, `outline`
-- `plane`, `polyhedron`, `quadraticBezierCurve`, `ring`, `sphere`, `tessellate`, `tetrahedron`, `torus`
-- `torusKnot`, `tube`
+- `createTessellationController`, `cubicBezierCurve`, `cylinder`, `dodecahedron`, `extrude`, `icosahedron`, `lathe`, `octahedron`
+- `outline`, `path`, `plane`, `polyhedron`, `quadraticBezierCurve`, `ring`, `shape`, `sphere`
+- `tessellate`, `tetrahedron`, `torus`, `torusKnot`, `tube`
 
 ## `zorzajs/gi`
 
-- `createDiffuseGi`
+- `createDiffuseGi`, `createDynamicDiffuseGi`, `createWorkerDiffuseGi`, `createWorkerDynamicDiffuseGi`
+
+## `zorzajs/gi/worker`
+
+- `serveDiffuseGi`
 
 ## `zorzajs/input`
 
@@ -94,6 +98,18 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `pushInputEvent`, `radialDeadZone`, `rayFromCamera`, `rayFromCss`, `rayFromNdc`, `rayFromPointer`, `raycastBoxes`, `raycastObbs`
 - `raycastPlanes`, `raycastSpheres`, `readSafeArea`, `recordingBytes`, `resetHit`, `setBox`, `setObb`, `setSphere`
 - `virtualModifierOf`
+
+## `zorzajs/materials`
+
+- `matcap`, `rim`, `toon`
+
+## `zorzajs/pack`
+
+- `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`
+
+## `zorzajs/pack/worker`
+
+- `servePack`
 
 ## `zorzajs/package.json`
 

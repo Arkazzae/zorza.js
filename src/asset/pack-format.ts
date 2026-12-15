@@ -1,5 +1,5 @@
 // Pack format (*.bin, magic 'ZRZ1'): constants, header and TOC types, vertex layouts and the
-// quantisation helpers shared by the Node packer (tools/pack/) and the runtime
+// quantisation helpers shared by the packer (src/pack/) and the runtime
 // reader (src/asset/pack-reader.ts). Pure: no DOM, no node: imports.
 //
 // File layout (little-endian), ARCHITECTURE.md §8. Files are named *.bin
@@ -20,6 +20,7 @@
 // soon as its bytes have arrived (a host may not honour HTTP range requests).
 
 import { roundStep } from '../core/math/round-step.ts';
+import type { BlockFormat } from '../gpu/texture-levels.ts';
 
 export const PACK_MAGIC = 0x315a525a; // bytes 'Z' 'R' 'Z' '1' read as a little-endian u32
 export const PACK_VERSION = 1;
@@ -480,7 +481,7 @@ export interface TocModel {
   boundsMin: Vec3;
   boundsMax: Vec3;
   /**
-   * Nodes the pack author selected (tools/pack PackInput.nodes), in selection order: an entry's position is its
+   * Nodes the pack author selected (src/pack PackInput.nodes), in selection order: an entry's position is its
    * model-local id. Each is a joint of the model's skeleton, posed per placement by the ordinary pose evaluation.
    * Present only when nodes were selected; a model without keeps its static bake.
    */
@@ -488,14 +489,14 @@ export interface TocModel {
   /** The model's points and lines (glTF primitive modes 0 to 3), each a set the game draws. Absent when it has none. */
   lines?: TocLines[];
   /**
-   * The model baked as an impostor for its distant level (tools/pack/impostor.ts, PackInput.impostor): written only
+   * The model baked as an impostor for its distant level (src/pack/impostor.ts, PackInput.impostor): written only
    * for a model the pack author asked one for, so other packs keep their bytes.
    */
   impostor?: TocImpostor;
 }
 
 /**
- * Points or lines of a model (tools/pack/lines.ts): a glTF primitive of mode 0 to 3, its positions baked into model
+ * Points or lines of a model (src/pack/lines.ts): a glTF primitive of mode 0 to 3, its positions baked into model
  * space. Drawn and picked as one set (src/render/lines.ts LinesDesc): point k is entry k of the draw, segment k the
  * entries 2k and 2k + 1, a strip's segment k the entries k and k + 1.
  */
@@ -659,7 +660,7 @@ export interface TocMesh {
    * Morph targets of the mesh (glTF primitive targets), present only on a mesh that has them, so packs
    * without morph targets are unchanged. A mesh with targets holds the primitives of one glTF mesh on one
    * node (they share its weights) and nothing else. boundsMin/boundsMax then cover every shape the
-   * weights can give it (MorphBounds in tools/pack/geometry.ts).
+   * weights can give it (MorphBounds in src/pack/geometry.ts).
    */
   morph?: TocMorph;
 }
@@ -702,15 +703,51 @@ export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
 
 /**
- * A block format a texture variant stores, by its WebGPU name: BC7 for RGBA colour (sRGB) or data (linear), BC5 for
- * the X and Y of a normal map (src/gpu/resources.ts BlockFormat).
+ * A block format a texture variant stores, by its WebGPU name (src/gpu/block-formats.ts BLOCK_FORMAT_INFO): BC7 for
+ * RGBA colour (sRGB) or data (linear) and BC5 for the X and Y of a normal map; ASTC in any of its 14 footprints for
+ * colour or data, its linear formats also for a normal map; ETC2 RGB8 or RGBA8 for colour or data and EAC RG11 for a
+ * normal map.
  */
-export type TextureBlockFormat = 'bc7-rgba-unorm' | 'bc7-rgba-unorm-srgb' | 'bc5-rg-unorm';
-export const TEXTURE_BLOCK_FORMATS: readonly TextureBlockFormat[] = ['bc7-rgba-unorm', 'bc7-rgba-unorm-srgb', 'bc5-rg-unorm'];
+export type TextureBlockFormat = BlockFormat;
 
-/** Bytes of a w × h level of a block format: 16 per 4 × 4 block, a block at an edge or larger than the level counted whole. */
-export function textureLevelBytes(width: number, height: number): number {
-  return Math.ceil(width / 4) * Math.ceil(height / 4) * 16;
+/** What the reader and the validator need to know about a variant's format (textureVariantFormat). */
+export interface TextureVariantFormat {
+  readonly family: 'bc' | 'astc' | 'etc2';
+  /** The uses it serves: sRGB colour, linear data, a normal map's X and Y (one linear ASTC format serves both). */
+  readonly uses: readonly ('srgb' | 'linear' | 'normal')[];
+  readonly srgb: boolean;
+  readonly blockWidth: number;
+  readonly blockHeight: number;
+  readonly blockBytes: number;
+}
+
+/** Every valid variant format name: BC7 and BC5, ETC2 RGB8 and RGBA8 and EAC RG11, ASTC in its 14 footprints. */
+const VARIANT_FORMAT = /^(?:bc7-rgba-unorm(?:-srgb)?|bc5-rg-unorm|etc2-rgba?8unorm(?:-srgb)?|eac-rg11unorm|astc-(4x4|5x[45]|6x[56]|8x[568]|10x(?:5|6|8|10)|12x1[02])-unorm(?:-srgb)?)$/;
+const SRGB_USE = ['srgb'] as const, LINEAR_USE = ['linear'] as const, NORMAL_USE = ['normal'] as const, DATA_USES = ['linear', 'normal'] as const;
+
+/**
+ * What a variant's format is, derived from its name, or null for a name that is no variant format: the family is the
+ * prefix (eac is ETC2's), sRGB the suffix, the footprint in an ASTC name and 4 × 4 otherwise, a block 8 bytes for ETC2
+ * RGB8 and 16 for every other, and the uses follow from family and colour space. The reader needs no table of the
+ * formats for this (src/gpu/block-formats.ts holds it; a test holds this rule to it).
+ */
+export function textureVariantFormat(name: unknown): TextureVariantFormat | null {
+  const m = typeof name === 'string' ? VARIANT_FORMAT.exec(name) : null;
+  if (m === null) return null;
+  const n = name as string, srgb = n.endsWith('-srgb');
+  const family = n.startsWith('bc') ? 'bc' : n.startsWith('astc') ? 'astc' : 'etc2';
+  const [blockWidth, blockHeight] = m[1] === undefined ? [4, 4] : m[1].split('x').map(Number);
+  const uses = srgb ? SRGB_USE : n.startsWith('bc5') || n.startsWith('eac') ? NORMAL_USE : family === 'astc' ? DATA_USES : LINEAR_USE;
+  return { family, uses, srgb, blockWidth, blockHeight, blockBytes: n.startsWith('etc2-rgb8') ? 8 : 16 };
+}
+
+/**
+ * Bytes of a w × h level of a block format: whole blocks of its footprint (4 × 4 for BC and ETC2, up to 12 × 12 for
+ * ASTC), a block at an edge or larger than the level counted whole.
+ */
+export function textureLevelBytes(format: TextureBlockFormat, width: number, height: number): number {
+  const f = textureVariantFormat(format)!;
+  return Math.ceil(width / f.blockWidth) * Math.ceil(height / f.blockHeight) * f.blockBytes;
 }
 
 /** Levels of a full mip chain of a w × h texture (sides 1 to 2³¹ − 1), down to 1 × 1: floor(log2(max side)) + 1. */
@@ -725,14 +762,14 @@ export interface TocTextureLevel {
 }
 
 /**
- * A copy of a texture prepared offline in a format the device samples as it is (tools/pack/bc.ts): its mip chain,
- * largest level first, in one 'image' section. Level i is max(1, width >> i) × max(1, height >> i) texels and takes
- * textureLevelBytes of them; the chain may stop before 1 × 1.
+ * A copy of a texture prepared offline in a format the device samples as it is (src/pack/bc.ts, or given as a KTX2
+ * file): its mip chain, largest level first, in one 'image' section. Level i is max(1, width >> i) × max(1, height >> i)
+ * texels and takes textureLevelBytes of them; the chain may stop before 1 × 1.
  */
 export interface TocTextureVariant {
   format: TextureBlockFormat;
   section: number;
-  /** Size of level 0, in texels: multiples of 4. */
+  /** Size of level 0, in texels: whole blocks of the format (multiples of 4 for BC and ETC2, of the footprint for ASTC). */
   width: number;
   height: number;
   levels: TocTextureLevel[];
@@ -753,8 +790,9 @@ export interface TocTexture {
   /** Content hash used for de-duplication (first 16 hex digits of SHA-256). */
   hash: string;
   /**
-   * Block-compressed copies, one per format, for the reader to load in place of the image on a device that samples
-   * that format (chooseTextureVariant). Absent in a pack packed without them.
+   * Block-compressed copies for the reader to load in place of the image on a device that samples their family
+   * (chooseTextureVariant). Each serves at least one of the texture's uses, no format appears twice, and within one
+   * family at most one variant serves each use (validatePackToc). Absent in a pack packed without them.
    */
   variants?: TocTextureVariant[];
 }
@@ -1549,20 +1587,31 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     const used = arr(t.usages, `${p}.usages`).map((u, j) => oneOf(u, `${p}.usages[${j}]`, TEXTURE_USAGES));
     str(t.hash, `${p}.hash`);
     const formats = new Set<string>();
+    // Per family and use, the variant that serves it.
+    const serving = new Map<string, string>();
     for (let j = 0; j < variants.length; j++) {
       const pv = `${p}.variants[${j}]`;
       const v = obj(variants[j], pv);
-      const format = oneOf(v.format, `${pv}.format`, TEXTURE_BLOCK_FORMATS);
+      const f = textureVariantFormat(v.format) ?? fail(`${pv}.format`, `expected a block format (bc7-rgba-unorm, bc7-rgba-unorm-srgb, bc5-rg-unorm, `
+        + 'etc2-rgb8unorm, etc2-rgb8unorm-srgb, etc2-rgba8unorm, etc2-rgba8unorm-srgb, eac-rg11unorm, or astc-<W>x<H>-unorm and '
+        + `astc-<W>x<H>-unorm-srgb for the footprints 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10, 12x12), got ${JSON.stringify(v.format)}`);
+      const format = v.format as TextureBlockFormat;
       if (formats.has(format)) fail(`${pv}.format`, `${format} is given twice`);
       formats.add(format);
-      // A variant serves a use the texture has: sRGB colour, linear data, or a normal map's X and Y (the base's or the coat's).
+      // A variant serves a use the texture has: sRGB colour unless the texture is linear only, linear data unless it is
+      // sRGB only, a normal map's X and Y (the base's or the coat's) when it is one.
       const normalMap = used.includes('normal') || used.includes('clearcoatNormal');
-      if (format === 'bc7-rgba-unorm-srgb' ? colorSpace === 'linear' : format === 'bc7-rgba-unorm' ? colorSpace === 'srgb' : !normalMap) {
-        fail(`${pv}.format`, `${format} does not serve a texture used as ${used.join(', ')}`);
+      const uses = f.uses.filter((u) => (u === 'srgb' ? colorSpace !== 'linear' : u === 'linear' ? colorSpace !== 'srgb' : normalMap));
+      if (uses.length === 0) fail(`${pv}.format`, `${format} does not serve a texture used as ${used.join(', ')}`);
+      for (const u of uses) {
+        const other = serving.get(`${f.family} ${u}`);
+        if (other !== undefined) fail(`${pv}.format`, `${format} and ${other} both serve its ${u} use; a family has one variant per use`);
+        serving.set(`${f.family} ${u}`, format);
       }
       const section = sectionKind(v.section, `${pv}.section`, 'image');
-      const width = int(v.width, `${pv}.width`, 4, 1 << 16), height = int(v.height, `${pv}.height`, 4, 1 << 16);
-      if (width % 4 !== 0 || height % 4 !== 0) fail(pv, `level 0 is ${width} × ${height}, not a whole number of 4 × 4 blocks`);
+      const bw = f.blockWidth, bh = f.blockHeight;
+      const width = int(v.width, `${pv}.width`, bw, 1 << 16), height = int(v.height, `${pv}.height`, bh, 1 << 16);
+      if (width % bw !== 0 || height % bh !== 0) fail(pv, `level 0 is ${width} × ${height}, not a whole number of ${bw} × ${bh} blocks`);
       const levels = arr(v.levels, `${pv}.levels`);
       const most = textureLevelCount(width, height);
       if (levels.length < 1 || levels.length > most) fail(`${pv}.levels`, `has ${levels.length} levels; a ${width} × ${height} texture has 1 to ${most}`);
@@ -1572,7 +1621,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
         const l = obj(levels[k], pl);
         const offset = int(l.offset, `${pl}.offset`, end, section.rawLength);
         const length = int(l.length, `${pl}.length`, 0, section.rawLength);
-        const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(w, h);
+        const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(format, w, h);
         if (length !== want) fail(pl, `holds ${length} bytes; a ${w} × ${h} level of ${format} takes ${want}`);
         if (offset + length > section.rawLength) fail(pl, `runs to byte ${offset + length} of a section of ${section.rawLength}`);
         end = offset + length;

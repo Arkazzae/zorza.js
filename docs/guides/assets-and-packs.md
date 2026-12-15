@@ -1,6 +1,6 @@
 # Assets and packs
 
-Zorza doesn't parse glTF files in the browser. Instead, you convert prepared `.glb` files into binary `.bin` packs at build time with `npx zorzajs pack` (or `node tools/pack.ts` in a source checkout), then stream them straight to the GPU without HTTP range requests.
+Zorza's renderer doesn't parse glTF files. Instead, you convert prepared `.glb` files into binary `.bin` packs at build time with `npx zorzajs pack` (or `node tools/pack.ts` in a source checkout), then stream them straight to the GPU without HTTP range requests. An editor or an upload form can run the same packer in the page with the experimental `zorzajs/pack` entry: see [Packing in the browser](packing-in-the-browser.md).
 
 ```
 art tools ──▶ prepared .glb ──zorzajs pack──▶ .bin pack (ZRZ1) ──zorzajs/asset──▶ GPU
@@ -31,24 +31,59 @@ npx zorzajs pack --out-dir public/packs \
 | `--no-node-animation` | Bake node-animated models at rest pose as static scenery |
 | `--node <name>` or `--node '#<index>'` | After a `.glb`, keep that node addressable per placement, such as a door hinge or an empty camera mount ([selected model nodes](attachments-and-anchors.md#selected-model-nodes)) |
 | `--compress bc` | Store BC7/BC5 copies of PNG textures with their mip chains ([block-compressed textures](#block-compressed-textures)) |
-| `--texture-variant <image>=<file.ktx2>` | After a `.glb`, use a pre-encoded KTX2 file (BC7 or BC5) as one image's variant |
-| `--no-image-fallback` | Leave out images whose variants cover every use: smaller, but only for devices with those formats |
+| `--texture-variant <image>=<file.ktx2>` | After a `.glb`, use a pre-encoded KTX2 file (BC7, BC5, ASTC, ETC2 or EAC RG11) as one image's variant |
+| `--no-image-fallback` | Leave out images whose variants cover every use in every family of the pack: smaller, but only for devices with those families |
 | `--inspect <file.bin>` | Print the TOC and verify every section's length and CRC-32 |
 
-Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis images inside the glTF, or non-PNG/JPEG/WebP images fail with exit code `1`.
+Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, or images other than PNG/JPEG/WebP and KTX2/Basis fail with exit code `1`. A KTX2/Basis texture (`KHR_texture_basisu`) is decoded and stored as a PNG.
 
 ### Block-compressed textures
 
-A decoded image takes 4 bytes per texel in GPU memory, plus a third more for its mips. With `--compress bc` the packer stores a block-compressed copy of each PNG texture beside its image: BC7 for colour and data (1 byte per texel) and BC5 for normal maps (1 byte per texel, half of the RG8 a normal map otherwise takes). Every mip level is included, filtered as the engine would generate it. A device that samples BC formats uploads these copies as they are, and they stay compressed on the GPU. Other devices load the image.
+A decoded image takes 4 bytes per texel in GPU memory, plus a third more for its mips. With `--compress` the packer stores block-compressed copies of each PNG texture beside its image, every mip level included, filtered as the engine would generate it. A device that samples the family uploads these copies as they are, and they stay compressed on the GPU. Other devices load the image.
+
+- `--compress bc`: BC7 for colour and data, BC5 for normal maps, 1 byte per texel each (half of the RG8 a normal map otherwise takes).
+- `--compress astc`: ASTC in the footprint `--astc-block` gives, from `4x4` (1 byte per texel, the default) to `12x12` (0.89 bits); a normal map keeps its X and Y alone. An image whose sides are not whole blocks of the footprint takes 4 × 4 when they are multiples of 4, and the packer says so.
+- `--compress etc2`: ETC2 RGB8 for colour and data whose every texel is opaque (half a byte per texel), RGBA8 for the rest (1 byte), EAC RG11 for normal maps (1 byte).
 
 ```sh
-npx zorzajs pack level.glb --out public/level.bin --compress bc --stats
+npx zorzajs pack level.glb --out public/level-bc.bin --compress bc --stats
 ```
 
-Encoding takes about a second per 1024 × 1024 texture. Variants add to the pack: the `NormalTangentTest` sample is 1.6 MiB plain and 3.1 MiB with variants. `--no-image-fallback` then leaves out the images the variants replace (1.5 MiB). Use it only when every target device samples BC formats, such as desktop browsers. JPEG sources and images whose sides are not multiples of 4 keep their image only. To give them, or any image, a variant from your own encoder, pass a KTX2 file with `--texture-variant`:
+BC encodes fastest; ETC2 and ASTC take several times as long. The CLI encodes on the machine's threads (`--threads` sets how many), with the same bytes for any number. Variants add to the pack: the `NormalTangentTest` sample is 1.6 MiB plain and 3.1 MiB with BC variants. `--no-image-fallback` then leaves out the images the variants replace (1.5 MiB); a device that samples none of the pack's families cannot load it. JPEG sources and images whose sides are not multiples of 4 keep their image only. To give them, or any image, a variant from your own encoder, pass a KTX2 file with `--texture-variant`:
 
 ```sh
 npx zorzajs pack hero.glb --texture-variant hero_albedo=hero_albedo.bc7.ktx2 --out public/hero.bin
+```
+
+ASTC, ETC2 and EAC variants are given the same way, as KTX2 files: ASTC or ETC2 sRGB for colour, linear for data, EAC RG11 or linear ASTC for a normal map. An ASTC normal map is taken only when its level 0 holds the PNG image's X and Y in R and G, since its file does not say which channels hold them; the packer compares the two and says what it found when it refuses one.
+
+```sh
+npx zorzajs pack hero.glb --texture-variant hero_albedo=hero_albedo.astc8x8.ktx2 --texture-variant hero_orm=hero_orm.astc8x8.ktx2 \
+  --texture-variant hero_normal=hero_normal.eac.ktx2 --out public/hero-astc.bin
+```
+
+#### Which family for which devices
+
+Desktop and laptop GPUs sample BC. Phones and tablets sample ASTC and ETC2, not BC, and without a variant they decode each image to RGBA8, at four to eight times the memory. WebGPU guarantees BC, or both ASTC and ETC2; WebGL 2 guarantees neither. A device downloads every variant in a pack, so build one pack per family from the same `.glb`, and one without variants for devices that sample none of them:
+
+```sh
+npx zorzajs pack forest.glb --compress bc --no-image-fallback --out public/levels/forest-bc.bin
+npx zorzajs pack forest.glb --compress astc --astc-block 8x8 --no-image-fallback --out public/levels/forest-astc.bin
+npx zorzajs pack forest.glb --compress etc2 --no-image-fallback --out public/levels/forest-etc2.bin
+npx zorzajs pack forest.glb --out public/levels/forest-images.bin
+```
+
+- `bc` for desktops and laptops.
+- `astc` for phones and tablets: 4 × 4 is closest to BC7 in quality at the same size, and 8 × 8 takes a quarter of its memory (2 bits per texel) where a texture allows the loss. Of ASTC's footprints only 4 × 4 and 8 × 8 divide power-of-two sides; the others, such as 6 × 6 (3.56 bits per texel), apply to textures whose sides are multiples of them, and a power-of-two texture packed with one takes 4 × 4, with a warning.
+- `etc2` for phones without ASTC: ETC2 and EAC are part of OpenGL ES 3.0, the API under a phone's WebGL 2.
+- The pack without variants for everything else. Since the family packs only go to devices that sample them, they can leave their images out.
+
+The app picks the pack from `engine.caps`, in the order the reader prefers the families ([one family per pack](../reference/pack-format.md#one-family-per-pack)):
+
+```ts
+const family = engine.caps.bc ? 'bc' : engine.caps.astc ? 'astc' : engine.caps.etc2 ? 'etc2' : 'images';
+const pack = await fetchPackStream(new URL(`levels/forest-${family}.bin`, document.baseURI).href);
+const level = await packLevel(pack, placements, { compression: engine.caps });
 ```
 
 ### How special glTF features pack

@@ -16,7 +16,7 @@ import { usesHooks } from '../../src/render/hook-tools.ts';
 const LAZY = [
   'src/render/hooks.ts', 'src/gpu/hooks/wgsl-subset.ts', 'src/render/screen-hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts',
   'src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', 'src/gpu/hooks/wgsl-glsl.ts', 'src/render/hook-engine-names.ts',
-  'src/gpu/hooks/glsl-reserved.ts',
+  'src/gpu/hooks/glsl-reserved.ts', 'src/render/screen-depth-pass.ts', 'src/render/gl/screen-depth-pass.ts',
 ];
 
 // The bench's vendored esbuild (sh bench/fetch-vendors.sh), as the bundle census uses it.

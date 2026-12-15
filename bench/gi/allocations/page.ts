@@ -46,7 +46,8 @@ async function main() {
   if (producer !== null) {
     for (let first = 0; first < probeCount; first += budget) {
       ranges.push({ firstProbe: first, irradiance: producer.grid.irradiance.subarray(first * 18, (first + budget) * 18),
-        visibility: producer.grid.visibility.subarray(first * 12, (first + budget) * 12) });
+        visibility: producer.grid.visibility.subarray(first * 12, (first + budget) * 12),
+        offsets: producer.grid.offsets!.subarray(first * 3, (first + budget) * 3) });
     }
   }
   const updateResult = { start: 0, count: 0, complete: false, rays: 0 };

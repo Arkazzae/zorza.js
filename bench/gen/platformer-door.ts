@@ -9,7 +9,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { DOOR_HALF, DOOR_H, LEAF_T, WALL_Z } from '../../examples/platformer-room/room.ts';
 
 /** The leaf's colour (linear). */
@@ -92,7 +93,7 @@ export function doorGlb(): Uint8Array {
 
 /** The door's pack, its hinge selected. */
 export function doorPack(): Uint8Array {
-  return buildPack([{ file: 'door.glb', bytes: doorGlb(), nodes: ['DoorHinge'] }]).bytes;
+  return buildPack([{ file: 'door.glb', bytes: doorGlb(), nodes: ['DoorHinge'] }], { codecs: nodeCodecs }).bytes;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

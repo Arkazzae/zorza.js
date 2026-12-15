@@ -1,4 +1,4 @@
-// buildMesh against the packer: the same arrays, written into a GLB, packed by tools/pack (buildPack) and read
+// buildMesh against the packer: the same arrays, written into a GLB, packed by src/pack (buildPack) and read
 // back by the pack reader (openPack), give the same vertex bytes as buildMesh gives them directly.
 //
 // What is compared, per fixture: the dequantisation box and uv0 range (offset and scale, exactly), the vertex
@@ -14,7 +14,8 @@ import { test } from 'node:test';
 import { buildMesh, type MeshInput } from '../../src/asset/mesh-builder.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { buildPack } from '../../tools/pack/build.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { GltfBuilder, fakePng, mulberry32 } from '../pack/fixtures.ts';
 
 /** A bumpy sheet of separate triangles (every corner its own vertex), with every attribute a test may want. */
@@ -80,7 +81,7 @@ function glbOf(s: Sheet, opts: { tangents: boolean; colors: boolean; uv1: boolea
 }
 
 async function packed(glb: Uint8Array): Promise<{ mesh: MeshDesc; scale: number[]; uvScale: number[] }> {
-  const r = buildPack([{ file: 'sheet.glb', bytes: glb }]);
+  const r = buildPack([{ file: 'sheet.glb', bytes: glb }], { codecs: nodeCodecs });
   const pack = await openPack(r.bytes);
   assert.equal(pack.toc.meshes.length, 1);
   const t = pack.toc.meshes[0];

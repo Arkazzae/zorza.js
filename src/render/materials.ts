@@ -6,7 +6,6 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
-import type { BlockFormat } from '../gpu/texture-levels.ts';
 import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
 import { FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
@@ -452,16 +451,6 @@ export function materialSamplerState(m: MaterialDesc, where = `material ${m.name
 /** One string per distinct sampler state: materials with equal keys use one GPUSampler. */
 export function samplerKey(s: SamplerState): string {
   return `${s.addressModeU}|${s.addressModeV}|${s.magFilter}|${s.minFilter}|${s.mipmapFilter}`;
-}
-
-/** The uncompressed format each block format samples as: what a slot of that format accepts (createMaterialSet). */
-export const BLOCK_SAMPLES_AS: Readonly<Record<BlockFormat, GPUTextureFormat>> = {
-  'bc7-rgba-unorm-srgb': 'rgba8unorm-srgb', 'bc7-rgba-unorm': 'rgba8unorm', 'bc5-rg-unorm': 'rg8unorm',
-};
-
-/** The format a texture of `format` is sampled as: itself, or a block format's uncompressed equivalent. */
-export function sampledFormat(format: GPUTextureFormat): GPUTextureFormat {
-  return BLOCK_SAMPLES_AS[format as BlockFormat] ?? format;
 }
 
 /**

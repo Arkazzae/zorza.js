@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import { VERTEX_OFFSET_COLOR, VERTEX_OFFSET_UV, validatePackToc, type PackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { buildPack } from '../../tools/pack/build.ts';
-import { GlbError } from '../../tools/pack/glb.ts';
+import { buildPack } from '../../src/pack/build.ts';
+import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { GlbError } from '../../src/pack/glb.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 
 const QUAD = { positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], indices: [0, 1, 2, 0, 2, 3] };
@@ -46,7 +47,7 @@ function colorsByPosition(mesh: MeshDesc): Map<string, number[]> {
 }
 
 async function packed(glb: Uint8Array): Promise<{ toc: PackToc; warnings: string[]; mesh: MeshDesc; json: string }> {
-  const r = buildPack([{ file: 'c.glb', bytes: glb }]);
+  const r = buildPack([{ file: 'c.glb', bytes: glb }], { codecs: nodeCodecs });
   const pack = await openPack(r.bytes);
   const content = await pack.content();
   const tocBytes = r.bytes.subarray(32, 32 + new DataView(r.bytes.buffer, r.bytes.byteOffset).getUint32(16, true));
@@ -87,10 +88,10 @@ test('COLOR_0 that the core spec does not allow is refused, naming the primitive
     [{ values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], type: 'VEC3', componentType: 5120, normalized: true }, /COLOR_0 has componentType 5120 normalized/],
     [{ values: [0, 1, 0, 1, 0, 1, 0, 1], type: 'VEC2' }, /COLOR_0\) is VEC2, expected VEC3 or VEC4/],
   ];
-  for (const [color, message] of bad) assert.throws(() => buildPack([{ file: 'c.glb', bytes: quads([{ color }]) }]), (e: unknown) => e instanceof GlbError && message.test(e.message));
-  assert.throws(() => buildPack([{ file: 'c.glb', bytes: quads([{ color: { values: [0, 0, NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0], type: 'VEC3' } }]) }]), /COLOR_0 has a non-finite value/);
+  for (const [color, message] of bad) assert.throws(() => buildPack([{ file: 'c.glb', bytes: quads([{ color }]) }], { codecs: nodeCodecs }), (e: unknown) => e instanceof GlbError && message.test(e.message));
+  assert.throws(() => buildPack([{ file: 'c.glb', bytes: quads([{ color: { values: [0, 0, NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0], type: 'VEC3' } }]) }], { codecs: nodeCodecs }), /COLOR_0 has a non-finite value/);
   // Out of range float colours are clamped, with a warning.
-  const r = buildPack([{ file: 'c.glb', bytes: quads([{ color: { values: [2, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0], type: 'VEC3' } }]) }]);
+  const r = buildPack([{ file: 'c.glb', bytes: quads([{ color: { values: [2, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0], type: 'VEC3' } }]) }], { codecs: nodeCodecs });
   assert.ok(r.warnings.some((w) => /2 COLOR_0 components lie outside \[0, 1\]; clamped/.test(w)), r.warnings.join('\n'));
 });
 
@@ -120,13 +121,13 @@ test('parts of a mesh without COLOR_0 are white; TEXCOORD_1 gives way to COLOR_0
     "c.glb: mesh 'c': TEXCOORD_1 of 'q1' is not kept as lightmap UV: COLOR_0 takes that slot in this mesh, which therefore cannot take a lightmap",
   ]);
   // The stats say what the colours cost in precision.
-  const s = buildPack([{ file: 'c.glb', bytes: quads([{ color }]) }]).stats.assets[0].meshes[0];
+  const s = buildPack([{ file: 'c.glb', bytes: quads([{ color }]) }], { codecs: nodeCodecs }).stats.assets[0].meshes[0];
   assert.equal(s.hasColor, true);
   assert.ok(s.errors.color > 0 && s.errors.color <= 0.5 / 255 + 1e-9);
 });
 
 test('the TOC field: optional, a boolean, never together with a lightmap UV', async () => {
-  const r = buildPack([{ file: 'c.glb', bytes: quads([{ color: { values: new Array(12).fill(1), type: 'VEC3' } }]) }]);
+  const r = buildPack([{ file: 'c.glb', bytes: quads([{ color: { values: new Array(12).fill(1), type: 'VEC3' } }]) }], { codecs: nodeCodecs });
   const toc = JSON.parse(JSON.stringify(r.toc));
   const tocEnd = 1 << 30;
   const sections = toc.sections.map((s: any, i: number) => ({ ...s, offset: tocEnd + i * 1024 }));
@@ -165,7 +166,7 @@ test('KHR_materials_unlit reaches the MaterialDesc: base colour only, no warning
   });
   g.json.extensionsUsed = ['KHR_materials_unlit'];
   g.scene([g.node({ mesh: g.mesh({ primitives: [prim(material, 0), prim(lit, 2)] }) })]);
-  const r = buildPack([{ file: 'u.glb', bytes: g.glb() }]);
+  const r = buildPack([{ file: 'u.glb', bytes: g.glb() }], { codecs: nodeCodecs });
   assert.equal(r.toc.materials[0].unlit, true);
   assert.ok(!r.warnings.some((w) => /'flat'.*sampler/.test(w)), r.warnings.join('\n'));
   const content = await (await openPack(r.bytes)).content();

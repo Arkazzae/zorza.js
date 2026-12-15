@@ -2,7 +2,7 @@
 
 Quick fixes for the most common setup, rendering, asset, and sandbox errors.
 
-If the installed package prints a short code such as `ZEK65WU`, look up the code in the [error table](../reference/errors.md) for your package version. Read the values after the code in order, starting at `{0}`. For an older package, open its [release tag](https://github.com/Arkazzae/zorza.js/tags) and navigate to `docs/reference/errors.md`.
+If the installed package prints a short code such as `ZEK65WU`, look up the code in the [error table](../reference/errors.md) for your package version. Read the values after the code in order, starting at `{0}`. For an older package, open its [release tag](https://github.com/Arkazzae/zorza.js/tags) and navigate to `docs/reference/errors.md`. Production builds print codes. The Vite dev server and `node --conditions=development` load the package's development copy, which prints the full message ([Error messages](../start/installing.md#error-messages)).
 
 ## WebGPU & startup errors
 
@@ -18,7 +18,7 @@ If the installed package prints a short code such as `ZEK65WU`, look up the code
 | Error / symptom | Cause & fix |
 | --- | --- |
 | `spawn` throws on a mesh that exists in `content.meshes` | Single-placement static meshes are merged into chunk geometry and not uploaded separately. Pass `keepMergedSources: true` in `SceneOptions` or remove the static placement. |
-| `setScale` throws naming a mesh | Per-axis or negative scales require listing that mesh in `SceneOptions.stretch: ['meshName']` (or `true`). |
+| An error starting `setScale:` names a mesh (from `setScale`, `setTransform`, `spawn`, `attach` or `setAttachmentOffset`) | Per-axis or negative scales require listing that mesh in `SceneOptions.stretch: ['meshName']` (or `true`). |
 | `setMaterial` or `spawn({ materials })` throws about UV mismatch | A material whose glTF transform was baked into a specific mesh's vertices cannot be swapped onto unrelated geometry. |
 | `setTransform` / `setTint` silently does nothing | The handle is dead (already despawned or scene destroyed). Check `scene.isAlive(handle)` or store `scene.handleEpoch(handle)` across long periods of heavy churn. |
 | Direct writes to `scene.transforms` stop working after more spawns | Buffer growth replaces the `Float32Array` view. Always re-read `scene.transforms` (and `scene.stretch` / `scene.joints`) after calling `spawn` or `allocateJoints`. |
@@ -31,7 +31,7 @@ If the installed package prints a short code such as `ZEK65WU`, look up the code
 | --- | --- |
 | Colors look washed out or too dark | All material factors, lights, tints, fog, and `clearColor` are **linear** RGB. Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)`. |
 | Textures appear upside down | Zorza uses glTF top-left UV origin (`flipY` is never applied). Built-in `geometry.*` primitives handle this automatically; custom three.js UVs need `v = 1 - v`. |
-| `npx zorzajs pack` refuses a `.glb` | Check the error: external/data URIs, Draco, meshopt, KTX2/Basis, or unsupported `extensionsRequired` are rejected. Re-export as a standard uncompressed GLB with embedded PNG/JPEG/WebP textures. |
+| `npx zorzajs pack` refuses a `.glb` | Check the error: external/data URIs, or unsupported `extensionsRequired` are rejected. Re-export as a standard GLB with embedded PNG/JPEG/WebP textures (meshopt-compressed buffers, Draco-compressed primitives and KTX2/Basis textures are read). A KTX2/Basis error names the image: a cube map, texture array, 3D texture or animation is refused. A meshopt error names the buffer view whose stream is broken, a Draco error the primitive. Re-export it. |
 | `npx zorzajs pack` succeeded, but ambient occlusion or a material extension is missing | Check stderr warnings and `PackContent.warnings`. Separate occlusion and metallic-roughness maps must be packed into one ORM image (R=O, G=R, B=M), and unsupported optional extensions are skipped with a warning. A clear coat is drawn on both backends. |
 | 2D canvas procedural textures are black in Linux `tools/shot.ts` | Accelerated 2D canvases read back as transparent black under headless Vulkan/gamescope. Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', ...)`. |
 

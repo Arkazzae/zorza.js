@@ -29,7 +29,7 @@ vec3 volumeSegment(vec3 color, vec2 pixel, float depth, bool behind) {
 // the two #endif that close the fog.
 const FOG_END = '#endif\n#endif\n';
 const ADDITIVE_ALPHA = '#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COMPRESSED)';
-const BACKGROUND = 'vec3 background = textureLod(opaqueColor, uv, lod).rgb;';
+const BACKGROUND = '#ifdef DISPLAY_COLOR\n  background = linearizeGlassColor(background);';
 
 export function volumeForwardGlsl(fragment: string, glass: boolean, additive: boolean): string {
   const foreground = additive ? 'color *= volumeFront(gl_FragCoord.xy, eyeDepth(gl_FragCoord.z), false).a;'
@@ -38,7 +38,7 @@ export function volumeForwardGlsl(fragment: string, glass: boolean, additive: bo
   if (glass) {
     edits.push(
       ['vec3 transmissionTap(', `${VOLUME_TRANSPORT_GLSL}\nvec3 transmissionTap(`, 1],
-      [BACKGROUND, `${BACKGROUND}\n  background = volumeSegment(background, pixel, eyeDepth(gl_FragCoord.z), true);`, 1],
+      [BACKGROUND, `background = volumeSegment(background, pixel, eyeDepth(gl_FragCoord.z), true);\n${BACKGROUND}`, 1],
     );
   } else {
     edits.push(

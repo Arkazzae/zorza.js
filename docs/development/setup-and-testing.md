@@ -18,7 +18,7 @@ npm ci
 | --- | --- |
 | `src/` | Engine modules: `core/`, `gpu/`, `2d/`, `render/`, `scene/`, `anim/`, `asset/`, `audio/`, `input/`, `physics/`, `physics2d/`, `fx/`, `ui/`, `engine.ts`, `index.ts` ([module map](../../ARCHITECTURE.md#3-module-map-and-ownership)) |
 | `shaders/` | WGSL modules (`*.wgsl.ts`) exporting explicitly typed `string` constants |
-| `tools/` | Node CLI tools (`tools/pack/`, `tools/audio/`, etc.; see [Tools reference](../reference/tools.md)) |
+| `tools/` | Node CLI tools (`tools/pack.ts`, `tools/audio/`, etc.; see [Tools reference](../reference/tools.md)); the packer they run is `src/pack/` |
 | `test/` | Unit tests (`test/<area>/<name>.test.ts`) run with `node --test`, plus `test/render/fakes.ts` (fake WebGPU census device) and `test/physics/pile-gate.ts` |
 | `examples/` | Interactive viewer and test pages (`viewer`, `2d`, `physics2d`, `anim`, `audio`, `input`, `lifecycle`, `shared`) |
 | `bench/` | Cross-engine render, physics, and quality suites ([bench/README.md](../../bench/README.md)) |
@@ -62,11 +62,25 @@ The workflow runs four jobs on Ubuntu with Node 26 for pushes and pull requests 
 | Job | Checks |
 | --- | --- |
 | `commits` | Validates the PR title and each commit with `.githooks/commit-msg`. Runs the Node tests, architecture checker, both type checks and the example build. |
-| `package` | Builds the npm package and checks installed consumers and the startup limits for both backends in 2D and 3D. |
+| `package` | Builds the npm package and checks installed consumers, the startup limits for both backends in 2D and 3D, and what each kind of content downloads before its first frame. |
 | `shaders` | Validates WGSL and links GLSL ES programs with CPU tools. |
 | `browser-smoke` | Runs the [software GPU fixtures](gpu-testing.md) in Chrome and Firefox. Firefox runs the WebGPU suite even when Chrome's independent canvas preflight reports a blank readback. |
 
 A startup measurement counts the page entry, the selected backend's dynamic entry and their static imports. The package check measures minified bytes and per-file Brotli bytes under Vite. Run `node tools/check-package.ts --write-ceiling` to lower the limits in `tools/start-ceiling.json` after a size reduction. Vite merges chunks, so its counts can differ from the esbuild results in `tools/size.ts`.
+
+A first-frame measurement counts what one kind of content downloads before its first frame. Code that leaves the start for a later chunk still counts there. A kind is a small Vite page in `FIRST_FRAME_KINDS` in `tools/check-package.ts`, built against the same package. The page entry and the chunks of every dynamic import the content triggers are counted, each with its static imports. Those imports include the backend, the scene runtime, the texture upload and the block-format code. The kinds are:
+
+- a scene without textures, and one with PNG textures;
+- a scene with block-compressed levels that the application gives;
+- a pack without texture variants and a pack with block-compressed variants;
+- a scene with TAA, with a screen hook that reads depth, and with an irradiance grid fetched as data or baked by `zorzajs/gi`;
+- a 2D sprite drawn from an image.
+
+Each page is as small as its user's own page. The 3D scenes make their quad with `buildMesh`, as an application makes geometry in code, so their figures include `buildMesh`. The pack pages include the pack reader and `placeModel`, and the baked grid includes `zorzajs/gi`. Each page runs in an `async function main()` that it calls last. A page that awaits at its top level splits the start into many more chunks under Rolldown, so the kinds don't. Kinds whose pages import the same names share one Vite build, with each page as an entry. The builds run at the same time (`tools/first-frame-build.ts`).
+
+Each kind is measured on each backend in minified bytes, Brotli bytes with the chunk hashes zeroed, and loading rounds. A round is the requests that can only start after the previous ones arrived, and the entry is the first. `tools/first-frame-ceiling.json` records each figure, and a kind fails when a figure grows by one byte or one round. A kind also fails when a chunk it fetches holds a name of a feature in `FIRST_FRAME_FEATURES` that its content doesn't use. For now that means the block-compressed texture code, which only content with such textures may fetch. The reader of a pack without variants can name the formats. The check also inspects Vite’s module list for each downloaded chunk, including shared static imports. Only pages with compressed textures may fetch the format table or block upload modules. A compressed page must load the table to prove the check can see it. Run `node tools/check-package.ts --write-first-frame-ceiling` to lower the file to what was measured. It never raises a figure, so a raise is a hand edit that review sees. Until the file exists, the check reports the figures and passes.
+
+To add a kind, add its page to `FIRST_FRAME_KINDS` and name the user it stands for and the features it uses. For each backend, list the engine modules its page imports dynamically, round by round. `test/tools/first-frame-loading.test.ts` runs the page in Node on fake WebGPU and WebGL 2 devices and fails when the list leaves out an import, names one the page doesn't make or puts one in another round. The failure prints what the page imported. Then write its ceiling with `--write-first-frame-ceiling`. A new package entry that applications use before their first frame gets its own kind the same way: one more entry in `FIRST_FRAME_KINDS`, whose page imports the new entry. A page that imports names no other kind imports gets a Vite build of its own, so it moves no other kind's figures. To keep a new feature's code away from content that doesn't use it, add the feature to `FIRST_FRAME_FEATURES` with names that only its code holds. Every kind that uses the feature names it in `uses`.
 
 ### `.github/workflows/publish.yml`
 

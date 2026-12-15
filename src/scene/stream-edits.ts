@@ -6,7 +6,7 @@
 //   2. the groups of the levels replaced or hidden are released: their statics go, and every asset only they owned;
 //   3. each new level's textures, materials, meshes and statics are added under its group.
 //
-// One batch is in flight at a time (the edit queue publishes one edit a frame); what arrives meanwhile goes in the
+// One batch is in flight at a time (the edit queue publishes one edit at a time); what arrives meanwhile goes in the
 // next. A step given up (its AbortSignal) aborts its batch, which is never published, and the batch's other steps are
 // staged again in the next one. A batch that fails fails each of its steps, which keep the levels they drew.
 //
@@ -20,7 +20,7 @@
 
 import { EngineError, fail } from '../core/assert.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
-import { mapMaterialTextures } from './edit-ledger.ts';
+import { mapMaterialTextures } from './material-slots.ts';
 import type { EditIndices } from '../scene-contract/edit-plan.ts';
 import type { EditReport, SceneEdit, SceneEditor } from './edits.ts';
 import type { StreamTarget } from './streaming.ts';
@@ -114,7 +114,7 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
   const placements = new Map<number, StreamPlacement>();
   const shared = new Map<string, number>();
   const retained = { meshes: new Set<number>(), textures: new Set<number>(), materials: new Set<number>() };
-  /** Steps waiting for the next batch, and the batch in flight (one at a time: the queue publishes one edit a frame). */
+  /** Steps waiting for the next batch, and the batch in flight (one at a time: the queue publishes one edit at a time). */
   let queued: Step[] = [];
   let flight: Batch | null = null;
   let scheduled = false;

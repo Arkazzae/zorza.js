@@ -1,0 +1,11 @@
+# Zorza and PixiJS 8.22 comparison
+
+Run `sh bench/fetch-vendors.sh` if the pinned PixiJS build is missing. Then run `node bench/render2d/pixi-compare/run.ts --out <directory>`. The runner launches a local Chrome page for each backend. `--backend webgpu` or `--backend webgl2` selects one. The output has the browser receipts, a side-by-side image for each backend, and the machine and load data.
+
+Both engines render 270 moving, partially overlapping sprites in painter order. One case repeats 16 distinct textures and the next repeats 17. A third case draws 100 eight-digit labels from one prebuilt bitmap atlas and changes one digit. The texture colors, glyph bitmaps, positions, painter order, camera, canvas size and phase changes come from the same fixture. Zorza uses its public 2D engine and bitmap text API. PixiJS uses its public sprite, bitmap font and bitmap text APIs. [PixiJS renderer API](https://pixijs.download/v8.22.0/docs/rendering.html), [PixiJS BitmapFont API](https://pixijs.download/v8.22.0/docs/text.BitmapFont.html).
+
+Before timing a case, the page compares every RGB pixel in both phases with zero tolerance and requires the phase change to alter visible pixels. The sprite cases also verify 1,024 seeded world-space point queries against an independent topmost-rectangle reference. The query timings cover the public hit-test functions without browser event dispatch. [PixiJS EventBoundary API](https://pixijs.download/v8.22.0/docs/events.EventBoundary.html).
+
+CPU timings cover each update plus draw submission. Each sample averages eight alternating updates. The page alternates which renderer runs first, discards 12 warm-up pairs and reports 24 measured pairs. The counts come from separate warmed frames instrumented after timing. They report native draw calls and logical buffer and texture transfers at the browser graphics API boundary. Calls that allocate storage without transferring source data are excluded. Presentation draws are included. Initial texture and font creation are outside the warmed measurements.
+
+The local run is a short diagnostic on the tested browser and adapter. The browser receipt records the paired measurements and validates the rendered output before any timings are reported.

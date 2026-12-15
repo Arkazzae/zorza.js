@@ -23,6 +23,10 @@ export function createHavokAdapter(factory: (opts?: Record<string, unknown>) => 
   return {
     id: 'havok', version: '1.3.14',
     supports: { rays: true, ccd: false, joints: true, cylinder: 'native cylinder' },
+    unsupported(scene) {
+      if (scene.check === 'ragdoll') return 'the Havok HP interface exposes angular axis limits but no circular swing cone';
+      return null;
+    },
     async init() { HK = await factory(factoryOptions); },
     build(scene: PScene, _settings: Settings) {
       world = ok(HK.HP_World_Create());
@@ -34,9 +38,39 @@ export function createHavokAdapter(factory: (opts?: Record<string, unknown>) => 
         const key = JSON.stringify(s);
         let sh = cache.get(key);
         if (!sh) {
-          sh = s.kind === 'box' ? ok(HK.HP_Shape_CreateBox([0, 0, 0], [0, 0, 0, 1], [2 * s.hx, 2 * s.hy, 2 * s.hz]))
-            : s.kind === 'cylinder' ? ok(HK.HP_Shape_CreateCylinder([0, -s.hh, 0], [0, s.hh, 0], s.r))
-              : ok(HK.HP_Shape_CreateSphere([0, 0, 0], s.r));
+          switch (s.kind) {
+            case 'box': sh = ok(HK.HP_Shape_CreateBox([0, 0, 0], [0, 0, 0, 1], [2 * s.hx, 2 * s.hy, 2 * s.hz])); break;
+            case 'cylinder': sh = ok(HK.HP_Shape_CreateCylinder([0, -s.hh, 0], [0, s.hh, 0], s.r)); break;
+            case 'capsule': sh = ok(HK.HP_Shape_CreateCapsule([0, -s.hh, 0], [0, s.hh, 0], s.r)); break;
+            case 'sphere': sh = ok(HK.HP_Shape_CreateSphere([0, 0, 0], s.r)); break;
+            case 'compound':
+              sh = ok(HK.HP_Shape_CreateContainer());
+              for (const c of s.children) ok(HK.HP_Shape_AddChild(sh, shapeOf(c.shape), [c.p, c.q, [1, 1, 1]]));
+              break;
+            default: {
+              // Havok samples are contiguous along z and centered on the body.
+              const data = s.kind === 'heightfield'
+                ? s.heights.map((_, i) => s.heights[(i % s.rows) * s.cols + Math.floor(i / s.rows)])
+                : s.kind === 'hull' ? s.points : s.vertices;
+              const p = HK._malloc(data.length * 4);
+              const idx = s.kind === 'mesh' ? HK._malloc(s.indices.length * 4) : 0;
+              try {
+                HK.HEAPF32.set(data, p / 4);
+                if (s.kind === 'heightfield') {
+                  const terrain = ok(HK.HP_Shape_CreateHeightField(s.cols, s.rows, [s.cell, 1, s.cell], p));
+                  sh = ok(HK.HP_Shape_CreateContainer());
+                  const offset = [(s.cols - 1) * s.cell / 2, 0, (s.rows - 1) * s.cell / 2];
+                  ok(HK.HP_Shape_SetMaterial(terrain, material));
+                  ok(HK.HP_Shape_AddChild(sh, terrain, [offset, [0, 0, 0, 1], [1, 1, 1]]));
+                  ok(HK.HP_Shape_Release(terrain));
+                } else if (s.kind === 'hull') sh = ok(HK.HP_Shape_CreateConvexHull(p, data.length / 3));
+                else {
+                  HK.HEAPU32.set(s.indices, idx / 4);
+                  sh = ok(HK.HP_Shape_CreateMesh(p, data.length / 3, idx, s.indices.length / 3));
+                }
+              } finally { HK._free(p); if (idx) HK._free(idx); }
+            }
+          }
           HK.HP_Shape_SetMaterial(sh, material);
           cache.set(key, sh);
         }

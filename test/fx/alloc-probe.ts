@@ -5,6 +5,7 @@
 
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { measureFrameAllocations } from '../support/frame-allocations.ts';
+import { reportProbeProgress } from '../support/probe-process.ts';
 import { createEngine, lookAt, type ParticleKindDesc } from '../../src/engine.ts';
 import type { ParticleSystem } from '../../src/fx/particles.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
@@ -46,6 +47,7 @@ const camera = engine.createCamera();
 lookAt(camera, 0, 2, 8, 0, 1, 0);
 // One real frame for the targets, then the particle frame alone (the fake's command encoders record and allocate).
 engine.frame(scene, camera, 16);
+reportProbeProgress('engine and scene ready');
 const fx = scene.internal.effects as ParticleSystem;
 const time = { time: 0, dt: 1 / 60, frame: 0 };
 const nullPass = { setPipeline() {}, setBindGroup() {}, draw() {} } as unknown as GPURenderPassEncoder;
@@ -77,6 +79,7 @@ const run = (n: number): void => {
   for (const end = frame + n; frame < end; frame++) { step(frame); spawned += engine.stats.particles.spawned; }
 };
 run(4 * frames);
+reportProbeProgress(`warmed up: ${4 * frames} frames`);
 gc(); gc();
 const before = process.memoryUsage().heapUsed;
 const settled = measureFrameAllocations(run, 32, { frames, warmups: 0, settleMs: 30_000 });

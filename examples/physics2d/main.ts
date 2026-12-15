@@ -33,15 +33,16 @@ async function main(): Promise<void> {
     }
   }
   const disc = engine.createTexture({ width: 32, height: 32, data: pixels });
-  const draws: { body: number; sprite: number }[] = [];
+  // Parallel handle arrays: one writePoses and one setSpritePosesYUp place every sprite each frame.
+  const bodies: number[] = [], sprites: number[] = [];
   function box(
     x: number, y: number, w: number, h: number, tint: Color2D,
     type: 'static' | 'kinematic' | 'dynamic', sensor = false, angle = 0,
   ): number {
     const body = world.createBody({ type, position: [x, y], angle });
     world.createCollider(body, { shape: boxShape2D(w, h), sensor, friction: 0.9 });
-    const sprite = scene.addSprite({ texture: white, width: w, height: h, pivotX: 0.5, pivotY: 0.5, tint, layer: sensor ? -1 : 0 });
-    draws.push({ body, sprite });
+    sprites.push(scene.addSprite({ texture: white, width: w, height: h, pivotX: 0.5, pivotY: 0.5, tint, layer: sensor ? -1 : 0 }));
+    bodies.push(body);
     return body;
   }
   box(0, -0.25, 12, 0.5, [0.11, 0.22, 0.29, 1], 'static');
@@ -55,8 +56,9 @@ async function main(): Promise<void> {
   box(4.55, 2.4, 0.01, 3.2, [0.65, 0.74, 0.77, 1], 'static');
   const ball = world.createBody({ position: [2.4, 2.35], ccd: true, gravityScale: 0 });
   world.createCollider(ball, { shape: circleShape2D(0.07), friction: 0.2 });
-  const sprite = scene.addSprite({ texture: disc, width: 0.14, height: 0.14, tint: [0.93, 0.98, 0.33, 1], pivotX: 0.5, pivotY: 0.5 });
-  draws.push({ body: ball, sprite });
+  sprites.push(scene.addSprite({ texture: disc, width: 0.14, height: 0.14, tint: [0.93, 0.98, 0.33, 1], pivotX: 0.5, pivotY: 0.5 }));
+  bodies.push(ball);
+  const bodyHandles = Uint32Array.from(bodies), spriteHandles = Uint32Array.from(sprites);
 
   function launch(): void {
     world.setPose(ball, 2.2, 2.35, 0);
@@ -74,7 +76,7 @@ async function main(): Promise<void> {
   addEventListener('resize', resize);
 
   let previous = -1, hits = 0, enters = 0;
-  const pose = new Float64Array(3);
+  const poses = new Float64Array(bodyHandles.length * 3);
   const stats = { replay, timing, hits: 0, sensorEnters: 0, physicsTicks: 0, lateCompiles: 0, gpuErrors: 0 };
   harness.stats = stats;
   function frame(now: number): void {
@@ -92,11 +94,9 @@ async function main(): Promise<void> {
         hits += world.stats.ccdHits;
         status.textContent = 'Continuous collision caught the projectile';
       }
-      for (let i = 0; i < draws.length; i++) {
-        const item = draws[i];
-        world.writePose(item.body, pose);
-        scene.setSpritePose(item.sprite, pose[0], -pose[1], -pose[2]);
-      }
+      // The camera's zoom does the scaling, so one world unit is one metre here: scale 1, origin 0.
+      world.writePoses(bodyHandles, poses);
+      scene.setSpritePosesYUp(spriteHandles, poses, spriteHandles.length);
       engine.render(scene, camera);
       harness.frame = engine.stats.frame;
       harness.ready = harness.frame >= 6;

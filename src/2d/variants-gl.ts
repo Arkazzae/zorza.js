@@ -15,6 +15,7 @@ import { SHAPE_BYTES, SHAPE_FLOATS } from './shapes.ts';
 import { spriteHookArguments, type SpriteHookDef2D } from './sprite-hook-record.ts';
 import type { TextureFormat2D, TextureFormatInfo2D } from './texture-formats.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
+import type { GlFeatures2D } from './features-gl.ts';
 
 const EMISSION = 4;
 
@@ -161,6 +162,34 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     }, waits);
   }
 
+  // A scene's features (scene-features.ts) load with the first scene that declares one.
+  let features: GlFeatures2D | undefined, loadingFeatures: Promise<GlFeatures2D> | undefined;
+  function loadFeatures(): Promise<GlFeatures2D> {
+    if (!loadingFeatures) {
+      loadingFeatures = import('./features-gl.ts').then(module => {
+        if (mem.released) throw base.destroyed();
+        if (record.lost || gl.isContextLost()) throw base.lost();
+        return features = module.createGlFeatures2D(base, sdr);
+      });
+      loadingFeatures.catch(() => { loadingFeatures = undefined; });
+    }
+    return loadingFeatures;
+  }
+
+  function prepareStyles(styles: SceneStyles2D): Promise<void> | null {
+    const { emission, shapeBlends, maps } = styles;
+    // The scene's programs start once its features have loaded, still counted as started with the scene.
+    if (styles.features && !features) return loadFeatures().then(() => base.inTime(() => prepareStyles(styles)) ?? undefined);
+    const waits: Promise<void>[] = [];
+    if (styles.features) features!.prepare(emission, waits);
+    if (emission) compileEmissive(waits);
+    if (maps & MAP_FLOAT) compileMap('float', emission, waits);
+    if (maps & MAP_UINT) compileMap('uint', emission, waits);
+    if (hooks && emission) for (const state of hooks.values()) compileHook(state.source, true, waits);
+    if (shapeBlends) compileShapes(waits);
+    return waits.length ? Promise.all(waits).then(() => undefined) : null;
+  }
+
   base.owned.push({ destroy() {
     if (!record.lost) {
       for (const framebuffer of targetFrames) gl.deleteFramebuffer(framebuffer);
@@ -201,15 +230,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       if (texture.framebuffer && targetFrames.delete(texture.framebuffer) && !record.lost) gl.deleteFramebuffer(texture.framebuffer);
       if (texture.readback) release(mem, texture.readback);
     },
-    prepareStyles({ emission, shapeBlends, maps }: SceneStyles2D): Promise<void> | null {
-      const waits: Promise<void>[] = [];
-      if (emission) compileEmissive(waits);
-      if (maps & MAP_FLOAT) compileMap('float', emission, waits);
-      if (maps & MAP_UINT) compileMap('uint', emission, waits);
-      if (hooks && emission) for (const state of hooks.values()) compileHook(state.source, true, waits);
-      if (shapeBlends) compileShapes(waits);
-      return waits.length ? Promise.all(waits).then(() => undefined) : null;
-    },
+    prepareStyles,
     draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection: Float32Array, upload: number, frame: number,
       destination?: GlTextureRecord, pixelWorld = 1): number {
       const { quad, camera, framebuffer } = base;
@@ -229,15 +250,20 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
       const baseCamera = glowFrame?.emissive ? cameraSdr : camera;
       gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
-      if (upload > 0) gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.upload, 0, upload / 4);
+      if (upload > 0) {
+        const start = scene.firstUpload * QUAD_BYTES;
+        gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
+      }
       let extraUpload = 0;
       const shapes = scene.shapeStream, emission = scene.emissionBuffer;
       if (emission && upload > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, scene.uploadEmission!, 0, scene.visible);
-        extraUpload += scene.visible * 4;
+        gl.bufferSubData(gl.ARRAY_BUFFER, scene.firstUpload * 4, scene.uploadEmission!, scene.firstUpload, scene.uploadCount);
+        extraUpload += scene.uploadCount * 4;
       }
-      if (scene.batchCount > 0 && !shapes && !emission && !scene.batchBlend && !scene.batchEffect) {
+      const batching = scene.features;
+      if (batching && upload > 0) extraUpload += features!.upload(scene);
+      if (scene.batchCount > 0 && !shapes && !emission && !batching && !scene.batchBlend && !scene.batchEffect) {
         gl.useProgram(baseQuad);
         // Offscreen textures keep the top world row at v=0, just like uploaded textures.
         const y = destination ? -1 : 1;
@@ -292,14 +318,16 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
             const index = emission ? 1 : 0;
             const mapping = map ? mapPrograms[texture.format === 'r16uint' ? 'uint' : 'float'][index] : undefined;
             const hooked = hook ? hooks!.get(hook.definition)!.programs[index] : undefined;
-            const selected = mapping?.program ?? hooked?.program ?? styledQuad;
+            // A batch of several textures reads each quad's by its slot; one of a single texture draws as before.
+            const several = batching !== null && batching.slotCounts[i] > 1 ? features!.batched[index] : undefined;
+            const selected = several?.program ?? mapping?.program ?? hooked?.program ?? styledQuad;
             if (currentProgram !== selected) {
               currentProgram = selected;
               gl.useProgram(selected);
-              const uniform = mapping?.camera ?? hooked?.camera ?? (emission ? emissive!.camera : baseCamera);
+              const uniform = several?.camera ?? mapping?.camera ?? hooked?.camera ?? (emission ? emissive!.camera : baseCamera);
               gl.uniform4f(uniform, projection[0], y * projection[1], projection[2], y * projection[3]);
               if (hooked && hooked.derivativeY !== null) gl.uniform1f(hooked.derivativeY, -y);
-              gl.bindVertexArray(emission ? emissive!.array : quadArray);
+              gl.bindVertexArray(several?.array ?? (emission ? emissive!.array : quadArray));
             }
             const start = scene.batchStart[i];
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
@@ -307,8 +335,9 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
               gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
               gl.vertexAttribPointer(EMISSION, 1, gl.FLOAT, false, 4, start * 4);
             }
+            if (several) features!.bind(scene, i, start);
             // Hook-only quads still have the scene's buffer from the pass setup.
-            if (shapes || emission || !hooked) gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
+            if (shapes || emission || !hooked || batching) gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
             if (map) {
               gl.uniform4fv(mapping!.lookup, map.words);
               gl.activeTexture(gl.TEXTURE1);
@@ -324,7 +353,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
               }
               if (hook.textures.length > 1) gl.activeTexture(gl.TEXTURE0);
             }
-            gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
+            if (!several) gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
             base.pointQuadAttributes(start * QUAD_BYTES);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
           }

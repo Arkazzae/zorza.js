@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { chromeReadbackStatus, outcomeOf } from '../../tools/gpu-pass.ts';
 import { GPU_CASES, planGpuPass } from '../../tools/gpu-pass-cases.ts';
 
@@ -39,6 +41,9 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('refraction-check');
   both('volume-light-check');
   both('weather-check');
+  both('water-check');
+  both('confluence-check');
+  both('flight-temporal', 'native=1&width=1920');
   both('2d-target-loss', 'loss=1');
   both('2d-target-churn', 'churn=1');
   both('2d-hook-disabled', 'disabled=1');
@@ -47,12 +52,38 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('weather-map-orthographic', 'exercise=1&projection=orthographic');
   both('gi-room', 'mode=gi');
   both('gi-crossing');
+  both('gi-worker-check');
   both('gi-response');
   assert.deepEqual(actual('gi-receiver-limited'), [['webgl2', 'limited=1&backend=webgl2']]);
   assert.equal(planGpuPass(['volume-check']).length, 17);
   assert.equal(planGpuPass(['volume-shadow']).length, 2);
   assert.equal(planGpuPass(['rooms-check'])[0].prepare?.[0], 'bench/gen/rooms-check.ts');
   assert.ok(plan.every(run => Number.isSafeInteger(run.timeout) && run.timeout > 0));
+});
+
+test('only the worker examples use origin mode: GI on both release backends, pack workers beside their opaque run', () => {
+  const cases = planGpuPass().filter(run => run.mode !== undefined);
+  assert.deepEqual(cases.map(({ id, backend, mode }) => [id, backend, mode]), [
+    ['pack-worker-check-origin', 'auto', 'origin'],
+    ['gi-worker-check', 'webgpu', 'origin'],
+    ['gi-worker-check', 'webgl2', 'origin'],
+  ]);
+  // Asking for the page runs it in both frames.
+  assert.deepEqual(planGpuPass(['pack-worker-check']).map(({ page, mode }) => [page, mode]), [
+    ['examples/pack-worker-check/index.html', undefined], ['examples/pack-worker-check/index.html', 'origin'],
+  ]);
+  const dryRun = (mode?: string): string[] => execFileSync(process.execPath, [
+    'tools/gpu-pass.ts', '--dry-run', '--only', 'gi-worker-check,gi-receiver',
+    ...(mode ? ['--mode', mode] : []),
+  ], { cwd: new URL('../../', import.meta.url), encoding: 'utf8' }).trim().split('\n');
+  for (const [defaultMode, lines] of [['opaque', dryRun()], ['plain', dryRun('plain')]] as const) {
+    for (const backend of ['webgpu', 'webgl2']) {
+      assert.ok(lines.some(line => line.startsWith(`gi-worker-check examples/gi-worker-check/index.html ${backend} `)
+        && line.endsWith(' mode origin')));
+      assert.ok(lines.some(line => line.startsWith(`gi-receiver bench/gi/receiver/index.html ${backend} `)
+        && line.endsWith(` mode ${defaultMode}`)));
+    }
+  }
 });
 
 test('portable browser smoke requires both backends across 2D and 3D feature checks', () => {
@@ -97,6 +128,35 @@ test('only an independent blank canvas result with a valid GPU copy permits the 
   assert.throws(() => chromeReadbackStatus(0, JSON.stringify({ ok: true, stats: {} })), /preflight failed/);
 });
 
+test('explicit GPU and page errors override a successful exit and readback', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'zorza-late-gpu-'));
+  try {
+    const path = join(temp, 'report.json'), [run] = planGpuPass(['hook-check']);
+    for (const fields of [
+      { gpuErrors: { count: 1, messages: [] } }, { gpuErrors: { count: 0, messages: ['invalid shader'] } },
+      { stats: { gpuErrors: ['bad binding'] } }, { stats: { gpuErrors: 1 } }, { error: 'late page error' },
+    ]) {
+      const report = { ok: true, ...fields, stats: { readback: 'blank-with-valid-gpu-copy', ...fields.stats } };
+      writeFileSync(path, JSON.stringify(report));
+      const result = outcomeOf(run, path, 0);
+      assert.equal(result.ok, false, JSON.stringify(report));
+      assert.match(result.error, /GPU validation error|late page error/);
+      assert.throws(() => chromeReadbackStatus(0, JSON.stringify(report)), /preflight failed/);
+    }
+    // All hook rows passed before the device reported a validation error.
+    writeFileSync(path, JSON.stringify({ ok: true, gpuErrors: { count: 0, messages: [] },
+      stats: { rows: [{ pass: true }], errors: ['invalid buffer'] } }));
+    assert.equal(outcomeOf(run, path, 0).ok, false);
+    assert.match(outcomeOf(run, path, 0).error, /invalid buffer/);
+    // A deliberately rejected operation in a named fixture check isn't an uncaptured error.
+    const clean = { ok: true, gpuErrors: { count: 0, messages: [] },
+      stats: { gpuErrors: [], readback: 'ok', checks: [{ pass: true, error: 'expected refusal' }] } };
+    writeFileSync(path, JSON.stringify(clean));
+    assert.equal(outcomeOf(run, path, 0).ok, true);
+    assert.equal(chromeReadbackStatus(0, JSON.stringify(clean)), 'ok');
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});
+
 test('numeric and named fixture checks report counts and any failure prevents a pass', () => {
   const temp = mkdtempSync(join(tmpdir(), 'zorza-gpu-check-counts-'));
   try {
@@ -114,4 +174,17 @@ test('numeric and named fixture checks report counts and any failure prevents a 
       assert.equal(outcomeOf(run, path, 0).ok, true);
     }
   } finally { rmSync(temp, { recursive: true, force: true }); }
+});
+
+test('a remote dry run can plan all compressed variants without a device and validates its timeout and target', () => {
+  const script = fileURLToPath(new URL('../../tools/gpu-pass.ts', import.meta.url));
+  const run = (...args: string[]) => spawnSync(process.execPath, [script, '--dry-run', '--only', 'compressed-check', ...args], { encoding: 'utf8' });
+  const result = run('--device', 'android:fake-serial', '--case-timeout', '123');
+  assert.equal(result.status, 0, result.stderr);
+  const cases = result.stdout.trim().split('\n');
+  assert.equal(cases.length, 8);
+  assert.ok(cases.every(line => line.includes('timeout 123')));
+  assert.match(run('--device', 'android', '--cdp', '9222').stderr, /Give either --device or --cdp/);
+  assert.match(run('--cdp', '9222', '--browser', 'firefox').stderr, /Remote targets require Chrome/);
+  assert.match(run('--case-timeout', '0').stderr, /--case-timeout expects a positive integer in seconds/);
 });

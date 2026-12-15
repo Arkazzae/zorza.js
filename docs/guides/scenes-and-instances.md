@@ -12,6 +12,8 @@ For parent-child hierarchies and HTML overlay labels, see [Attachments and ancho
 | Batching and culling | Single-placement meshes (≤ 16,384 verts) merge per `chunkSize` (16 m) chunk and material into render bundles. Multi-placement or larger meshes stay instanced. | Per-instance bounding-sphere cull; matching `(mesh, materials, pipeline)` state batches into one instanced draw. |
 | Spawnable? | Merged meshes aren't uploaded separately; pass `keepMergedSources: true` in `SceneOptions` if you also want to spawn them. | Yes |
 
+Where two instances of one mesh interpenetrate, the samples at exactly equal depth go to the one later in their instanced draw: the engine does not fix that order, which may change when instances of other meshes spawn, but the same calls, frame for frame, always give the same order.
+
 Put level geometry in `statics` and anything that moves, spawns, hides, or changes materials in dynamic instances.
 
 ## Spawning and moving things
