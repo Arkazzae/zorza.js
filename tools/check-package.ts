@@ -631,9 +631,16 @@ function checkContents(info: PackInfo, packageDir: string): Outcome {
 function checkTypes(consumer: string, temp: string, versions: readonly string[]): Outcome[] {
   const installedPackage = join(consumer, 'node_modules', 'zorzajs');
   const readme = readFileSync(join(installedPackage, 'README.md'), 'utf8');
-  const example = /<!-- first-mesh -->\r?\n\r?\n```ts\r?\n([\s\S]*?)\r?\n```/.exec(readme)?.[1];
-  if (example === undefined || example.split(/\r?\n/).length >= 20) {
-    throw new Error('the installed README needs a first-mesh TypeScript example under 20 lines');
+  // Older releases checked with --from-npm used a TypeScript-only example.
+  const block = /<!-- first-mesh -->\r?\n\r?\n```(js|ts)\r?\n([\s\S]*?)\r?\n```/.exec(readme);
+  if (!block || block[2].split(/\r?\n/).length >= 20) {
+    throw new Error('the installed README needs a first-mesh example under 20 lines');
+  }
+  const [, language, example] = block;
+  if (language === 'js') {
+    writeFileSync(join(consumer, 'readme.mjs'), example);
+    const syntax = run(process.execPath, ['--check', 'readme.mjs'], consumer);
+    if (syntax.status !== 0) throw new Error(`the README example must run as JavaScript\n${syntax.stderr || syntax.error?.message}`);
   }
   const manifest: { name: string; exports: Record<string, unknown> } = JSON.parse(readFileSync(join(installedPackage, 'package.json'), 'utf8'));
   const exports = Object.keys(manifest.exports).filter(path => path !== './package.json')

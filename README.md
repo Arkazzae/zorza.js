@@ -22,32 +22,52 @@
 
 Build a 3D scene, draw a changing 2D world or use the physics, animation, audio and input modules separately. Zorza tries WebGPU first and falls back to WebGL 2. For the API that matches your installed version, open the documentation at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
 
-## Spin a cube in 15 lines
+## Spin a cube in JavaScript
+
+In an existing browser project, run `npm install zorzajs`. To start in an empty directory with Vite, run these commands.
 
 ```sh
+npm init -y
 npm install zorzajs
+npm install --save-dev vite
 ```
 
-Add a `<canvas id="view"></canvas>` to the page and run this in any WebGPU browser:
+Create `index.html`.
+
+```html
+<!doctype html>
+<title>Zorza.js cube</title>
+<canvas id="view" style="width: 100%; height: 75vh"></canvas>
+<script type="module" src="./main.js"></script>
+```
+
+Save this as `main.js` next to it. The same code works in TypeScript.
 
 <!-- first-mesh -->
 
-```ts
+```js
 import { buildMesh, createEngine, geometry } from 'zorzajs';
 
-const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
-const engine = await createEngine(canvas);
-const scene = await engine.createScene({
-  meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-  materials: [{ baseColorFactor: [0.6, 0.12, 0.08, 1], roughnessFactor: 0.4 }],
-  lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
-});
-
-const cube = scene.spawn('cube');
-const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
-engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
+async function main() {
+  const canvas = document.querySelector('#view');
+  if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing canvas#view');
+  const engine = await createEngine(canvas);
+  const scene = await engine.createScene({
+    meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
+    materials: [{ baseColorFactor: [0.6, 0.12, 0.08, 1], roughnessFactor: 0.4 }],
+    lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
+  });
+  const cube = scene.spawn('cube');
+  const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
+  const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+  engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
+}
+main();
 ```
+
+Run `npx vite` and open the localhost URL it prints. You should see a spinning red cube. [Build for a static host or make a single JavaScript file](docs/start/installing.md#shipping-a-javascript-game).
 
 ## Why Zorza?
 
