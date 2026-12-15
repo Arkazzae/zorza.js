@@ -80,8 +80,10 @@
     send('Ready');
   }
 
+  let program;
   function halt(state) {
     generation++;
+    program = undefined;
     viewport.replaceChildren();
     get('stop').disabled = true;
     get('state').textContent = state;
@@ -112,7 +114,6 @@
     }
     return result.outputText;
   }
-  let program;
   async function run() {
     halt('Starting…');
     const id = generation;
@@ -132,7 +133,9 @@
           output:not(:empty){position:fixed;bottom:10px;left:10px;right:10px;background:#0b0f14dd;padding:8px;pointer-events:none}</style>
         <canvas tabindex="0" aria-label="Interactive example"></canvas><output></output>
         <script nonce="${nonce}">(${sandbox.toString()})()<\/script>`;
-      program = { source, chunks, hint: example.hint ?? '', canvas: source.includes('#view') ? 'view' : 'canvas' };
+      // The starter guides use view, by selector or getElementById. The simple examples use canvas.
+      const canvas = /#canvas\b|\bgetElementById\s*\(\s*['"`]canvas['"`]/.test(source) ? 'canvas' : 'view';
+      program = { source, chunks, hint: example.hint ?? '', canvas };
       viewport.append(frame);
     } catch (error) {
       if (id === generation) { halt('Error'); report(error.message); }
@@ -141,7 +144,12 @@
   addEventListener('message', event => {
     if (!viewport.firstChild || event.source !== viewport.firstChild.contentWindow || event.origin !== 'null') return;
     const { state, error } = event.data ?? {};
-    if (state === 'Ready') event.source.postMessage(program, '*');
+    if (state === 'Ready' && program) {
+      // A sandboxed frame has an opaque origin. Send only once, before the example starts.
+      const pending = program;
+      program = undefined;
+      event.source.postMessage(pending, '*');
+    }
     if (state === 'Running' && get('state').textContent === 'Starting…') get('state').textContent = state;
     if (state === 'Error' && typeof error === 'string') report(error);
   });

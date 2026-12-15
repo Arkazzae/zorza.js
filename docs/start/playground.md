@@ -11,7 +11,9 @@ Start with **Twisting tower**. Change one of the hex colours and press **Run** o
 - **Search docs & API** or `/` finds exports, methods, guide headings and code snippets in this build. Open a guide to switch language on an example or send it to the editor. Snippets can refer to objects or assets introduced earlier in the guide. Check **Read in context** before running one. Signature lists and type-only definitions stay in TypeScript.
 - The version menu links to the original documentation for older tags. It leaves the engine in the preview unchanged.
 
-Each run starts in a fresh sandboxed frame with its own canvas. The editor supports browser modules from the package, except the dedicated GI worker. It blocks network fetches and external scripts in the preview. Use a project for remote assets, workers or third-party imports. Run code you trust. A tight loop can still hang the browser tab.
+Each run starts in a fresh sandboxed frame with its own canvas. Select it with `document.querySelector('canvas')`. The starter guides use the ID `view`, and the simple examples use `canvas`. Add any other HTML elements a guide needs yourself.
+
+The preview runs scripts in a separate, opaque origin. Its content security policy restricts fetches and script loading. **Run only code you trust.** The sandbox does not guarantee network isolation, and a tight loop can still hang the tab. The editor includes the browser modules except the dedicated GI worker. Use a project for remote assets, workers or third-party imports.
 
 ## Build the site
 
