@@ -44,7 +44,7 @@ fn fs_copy(v: FullscreenOut) -> @location(0) vec4f {
   return textureLoad(resolvedTex, vec2i(v.position.xy), 0);
 }
 
-/** x ≥ 0 with its f32 mantissa rounded to nearest (ties away from zero), its low drop bits cleared. */
+// x ≥ 0 with its f32 mantissa rounded to nearest (ties away from zero), its low drop bits cleared.
 fn roundMantissa(x: f32, drop: u32) -> f32 {
   let b = bitcast<u32>(max(x, 0.0));
   return bitcast<f32>((b + (1u << (drop - 1u))) & ~((1u << drop) - 1u));

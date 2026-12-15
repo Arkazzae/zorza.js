@@ -43,7 +43,7 @@ struct VelocityOut {
   @location(5) @interpolate(flat) invalid: u32,
 }
 
-/** Last frame's transform slot (position and scale, rotation), or this frame's past the copy. */
+// Last frame's transform slot (position and scale, rotation), or this frame's past the copy.
 fn prevSlot(f: Fetched) -> array<vec4f, 2> {
   let t = f.inst.transform * 2u;
   if (t + 1u >= velView.regions.x) { return array<vec4f, 2>(f.ps, f.q); }
@@ -81,7 +81,7 @@ fn prevJointRow(j: u32, r: u32) -> vec4f {
   return prev[velView.regions.x + j * 3u + r];
 }
 
-/** This and last frame's skinned position of bind (last frame's joint rows; this frame's past the copy). */
+// This and last frame's skinned position of bind (last frame's joint rows; this frame's past the copy).
 fn skinnedPair(f: Fetched, joints: vec4u, w: vec4f, bind: vec4f) -> array<vec3f, 2> {
   let s = skinRows(f, joints, w);
   let local = vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind));
@@ -93,7 +93,7 @@ fn skinnedPair(f: Fetched, joints: vec4u, w: vec4f, bind: vec4f) -> array<vec3f,
   return array<vec3f, 2>(local, vec3f(dot(p0, bind), dot(p1, bind), dot(p2, bind)));
 }
 
-/** A stretched instance's axis ratios now and last frame (now's when the buffer grew: its region moved). */
+// A stretched instance's axis ratios now and last frame (now's when the buffer grew: its region moved).
 fn ratiosNow(f: Fetched) -> vec3f {
   return transforms[arrayLength(&transforms) / 3u * 2u + f.inst.transform].xyz;
 }
@@ -104,7 +104,7 @@ fn ratiosWas(f: Fetched) -> vec3f {
   return prev[n / 3u * 2u + f.inst.transform].xyz;
 }
 
-/** Whether the instance's morph block (header and active targets with their weights) differs from last frame's. */
+// Whether the instance's morph block (header and active targets with their weights) differs from last frame's.
 fn morphChanged(f: Fetched) -> bool {
   let b = bitcast<u32>(f.inst.posScale.w);
   let h = morphBlocks[b];
@@ -177,7 +177,7 @@ fn vs_velocity_skinned_morph_stretch(v: SkinnedIn, @builtin(instance_index) ii: 
   return velocityVertex(f, ratiosNow(f) * q[0], ratiosWas(f) * q[1], v.uv, true, morphChanged(f));
 }
 
-/** Pixels of the render rectangle, y down, of a clip position. */
+// Pixels of the render rectangle, y down, of a clip position.
 fn pixelOf(c: vec4f) -> vec2f {
   let q = c.xy / c.w;
   return vec2f((q.x * 0.5 + 0.5) * velView.rect.x, (0.5 - q.y * 0.5) * velView.rect.y);
