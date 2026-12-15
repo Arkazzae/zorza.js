@@ -420,7 +420,7 @@ export class JointStore {
         anchorVel(a, b, rA);
         pointMass(a, b);
         sol[0] = -cv[0]; sol[1] = -cv[1]; sol[2] = -cv[2];
-        if (locked) solveSymLocked(sol, 0, K, 0, 0); else solveSym(sol, 0, K, 0);
+        if (locked) solveSymLocked(sol, 0, K, 0, 0, t === JOINT_HINGE && fullHingePointRank(a, b)); else solveSym(sol, 0, K, 0);
         I[o + I_P] += sol[0]; I[o + I_P + 1] += sol[1]; I[o + I_P + 2] += sol[2];
         IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
         applyLinear(a, b, rA);
@@ -697,7 +697,7 @@ export class JointStore {
           const cz = pos[3 * b + 2] + rB[2] - pos[3 * a + 2] - rA[2];
           pointMass(a, b);
           sol[0] = -be * cx; sol[1] = -be * cy; sol[2] = -be * cz;
-          if (locked) solveSymLocked(sol, 0, K, 0, 0); else solveSym(sol, 0, K, 0);
+          if (locked) solveSymLocked(sol, 0, K, 0, 0, t === JOINT_HINGE && fullHingePointRank(a, b)); else solveSym(sol, 0, K, 0);
           IMP[0] = sol[0]; IMP[1] = sol[1]; IMP[2] = sol[2];
           moveLinear(a, b, rA);
         } else if (t === JOINT_SLIDER) {
@@ -957,6 +957,23 @@ function projectConeLimit(a: number, b: number, axis: Float64Array): void {
   moveLinear(a, b, rA, sol, IMP);
 }
 
+// All three translations suffice. A body free to rotate also spans the
+// plane perpendicular to its arm. One free translation with a component
+// along that arm then fills the third direction. Otherwise keep the
+// existing numerical rank test, including for genuinely redundant rows.
+function fullHingePointRank(a: number, b: number): boolean {
+  const x = mv[3 * a] + mv[3 * b] > 0;
+  const y = mv[3 * a + 1] + mv[3 * b + 1] > 0;
+  const z = mv[3 * a + 2] + mv[3 * b + 2] > 0;
+  if (x && y && z) return true;
+  for (let i = 0; i < 2; i++) {
+    const o = 6 * (i === 0 ? a : b), r = i === 0 ? rA : rB;
+    if (iw[o] > 0 && iw[o + 1] > 0 && iw[o + 2] > 0 &&
+      ((x && r[0] !== 0) || (y && r[1] !== 0) || (z && r[2] !== 0))) return true;
+  }
+  return false;
+}
+
 /**
  * A lock can make the point and angular rows of a hinge nearly parallel.
  * Solving the blocks independently then recycles a large impulse between
@@ -974,14 +991,15 @@ function solveLockedHinge(a: number, b: number, project: boolean): void {
   armColumn(a, b, ax, 3, 0);
   armColumn(a, b, ax, 6, 3);
   pointMass(a, b);
+  const fullRank = fullHingePointRank(a, b);
   for (let j = 0; j <= 3; j += 3) {
     sol[0] = arms[j]; sol[1] = arms[j + 1]; sol[2] = arms[j + 2];
-    solveSymLocked(sol, 0, K, 0, 0);
+    solveSymLocked(sol, 0, K, 0, 0, fullRank);
     if (j === 0) Q[0] -= dotArm(0, sol);
     else { Q[1] -= dotArm(0, sol); Q[2] -= dotArm(3, sol); }
   }
   sol[0] = cv[0]; sol[1] = cv[1]; sol[2] = cv[2];
-  solveSymLocked(sol, 0, K, 0, 0);
+  solveSymLocked(sol, 0, K, 0, 0, fullRank);
   const v1 = p1x * rw[0] + p1y * rw[1] + p1z * rw[2] - dotArm(0, sol);
   const v2 = p2x * rw[0] + p2y * rw[1] + p2z * rw[2] - dotArm(3, sol);
   const k11 = Q[0], k12 = Q[1], k22 = Q[2];
@@ -1009,7 +1027,7 @@ function solveLockedHinge(a: number, b: number, project: boolean): void {
   IMP[0] = lx; IMP[1] = ly; IMP[2] = lz;
   if (project) {
     for (let j = 0; j < 3; j++) sol[j] = -cv[j] - arms[j] * l1 - arms[j + 3] * l2;
-    solveSymLocked(sol, 0, K, 0, 0);
+    solveSymLocked(sol, 0, K, 0, 0, fullRank);
   }
 }
 

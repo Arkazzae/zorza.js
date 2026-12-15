@@ -184,8 +184,10 @@ export function solveSym(out: Float64Array, oo: number, s: ArrayLike<number>, so
  * centre, gives a block of rank 2 with no zero row, null along its arm. That
  * block gets the minimum-norm least-squares solution: rows the bodies can
  * satisfy are satisfied, directions they cannot move in get zero.
+ * A coupled hinge may prove that its three point rows are independent
+ * from the available motion of the bodies (`fullRankPoint`).
  */
-export function solveSymLocked(out: Float64Array, oo: number, s: ArrayLike<number>, so: number, definite: number): void {
+export function solveSymLocked(out: Float64Array, oo: number, s: ArrayLike<number>, so: number, definite: number, fullRankPoint = false): void {
   const zx = s[so] === 0, zy = s[so + 1] === 0, zz = s[so + 2] === 0;
   if (!zx && !zy && !zz) {
     if (definite) { solveSym(out, oo, s, so); return; }
@@ -193,16 +195,30 @@ export function solveSymLocked(out: Float64Array, oo: number, s: ArrayLike<numbe
     const a = s[so], d = s[so + 1], f = s[so + 2], b = s[so + 3], c = s[so + 4], e = s[so + 5];
     const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d;
     let det = a * A + b * B + c * C;
-    // Regular: the determinant is not negligible against the diagonal (false
-    // for NaN and for the tiny or negative determinant rounding leaves on a
-    // singular block) and its reciprocal is finite (a subnormal one is not).
-    if (det > SINGULAR * (a * d * f)) {
+    // Keep the relative rank test for ambiguous blocks. With independent
+    // rows a small determinant can come from real mass disparity. Accept
+    // that direction if it clears the roundoff scale of a 3×3 determinant.
+    const trace = a + d + f, scale = trace * trace * trace;
+    if (det > SINGULAR * (a * d * f) || (fullRankPoint && det > Number.EPSILON * scale)) {
+      const refine = fullRankPoint && det < Math.sqrt(Number.EPSILON) * scale;
       det = 1 / det;
       if (det < Infinity) {
         const E = a * f - c * c, F = b * c - a * e, G = a * d - b * b;
         out[oo] = (A * bx + B * by + C * bz) * det;
         out[oo + 1] = (B * bx + E * by + F * bz) * det;
         out[oo + 2] = (C * bx + F * by + G * bz) * det;
+        // Below √ε the cofactor solve can lose half its digits. Subtracting
+        // its response from the angular block then gives a spurious pivot.
+        // Reuse the cofactors for one residual correction, x += K⁻¹(b − Kx).
+        if (refine) {
+          const x = out[oo], y = out[oo + 1], z = out[oo + 2];
+          const rx = bx - (a * x + b * y + c * z);
+          const ry = by - (b * x + d * y + e * z);
+          const rz = bz - (c * x + e * y + f * z);
+          out[oo] += (A * rx + B * ry + C * rz) * det;
+          out[oo + 1] += (B * rx + E * ry + F * rz) * det;
+          out[oo + 2] += (C * rx + F * ry + G * rz) * det;
+        }
         return;
       }
     }

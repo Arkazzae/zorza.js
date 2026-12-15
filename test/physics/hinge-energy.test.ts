@@ -104,7 +104,7 @@ function localAxis(q: number[], axis: number[]): number[] {
 
 // Draw offsets in the seed-7 sweep of 2,100 joints. The generator samples
 // all seven kinds in turn, including a second anchor for distance joints.
-function seed7Hinge(offset: number) {
+function seed7Hinge(offset: number, massFactor = 1) {
   const r = rng(7);
   for (let i = 0; i < offset; i++) r();
   const vec = (scale: number) => [0, 1, 2].map(() => (r() - 0.5) * 2 * scale);
@@ -123,7 +123,7 @@ function seed7Hinge(offset: number) {
   vec(0.3); // second anchor
   const axis = unit(3);
   const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
-  const a = w.createBody({ shape: shapeA, rotation: qa, mass: massA, locks: locksA, linearVelocity: vec(1), angularVelocity: vec(2) });
+  const a = w.createBody({ shape: shapeA, rotation: qa, mass: massA * massFactor, locks: locksA, linearVelocity: vec(1), angularVelocity: vec(2) });
   const b = w.createBody({ shape: shapeB, rotation: qb, mass: massB, locks: locksB, position, linearVelocity: vec(1), angularVelocity: vec(2) });
   const joint = w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, anchor, axis });
   return { w, a: w.slotOf(a), b: w.slotOf(b), joint, xa: localAxis(qa, axis), xb: localAxis(qb, axis) };
@@ -146,6 +146,16 @@ for (const [id, offset] of [[72, 3207], [310, 13830], [450, 20079], [1500, 66882
     const q = w.bodies.rot, u = rotate(q.subarray(4 * a, 4 * a + 4), xa), v = rotate(q.subarray(4 * b, 4 * b + 4), xb);
     const error = Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]);
     assert.ok(gap < 1e-4 && error < 1e-4, `gap ${gap} m, axis difference ${error}`);
+  });
+}
+
+// A 400-tonne body turns about Z. The 2.75 g partner can turn but cannot
+// translate. Their anchor block has full rank despite the mass disparity.
+// The lighter and heavier controls straddle the old relative rank cutoff.
+for (const factor of [0.1, 1, 10]) {
+  test(`seed-7 hinge #2004 keeps the anchor and energy bounded at mass factor ${factor}`, () => {
+    const { w, a, b, joint, xa, xb } = seed7Hinge(89361, factor);
+    checkLockedHinge(w, a, b, joint, xa, xb);
   });
 }
 

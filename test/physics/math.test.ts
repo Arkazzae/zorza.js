@@ -140,6 +140,27 @@ test('solveSym: a regular block gives exactly what Cramer\'s rule gave before', 
   }
 });
 
+test('full-rank hinge point blocks retain a small residual independently of scale', () => {
+  const r = rng(43);
+  for (let i = 0; i < 128; i++) {
+    const q = unitQuat(r), l = 0.2 + 0.8 * r(), x = [r() - 0.5, r() - 0.5, r() - 0.5];
+    for (const factor of [0.5, 2]) {
+      // Choose the small eigenvalue so det / trace³ falls on either side of √ε.
+      const small = factor * Math.sqrt(Number.EPSILON) * (1 + l) ** 3 / l;
+      for (const scale of [1e-30, 1, 1e30]) {
+        const s = spectral(q, [scale, scale * l, scale * small]);
+        const b = mul(s, x), result = new Float64Array(b);
+        solveSymLocked(result, 0, s, 0, 0, true);
+        if (factor > 1) assert.deepEqual(result, solve(s, b));
+        else {
+          const residual = mul(s, result).map((v, j) => v - b[j]);
+          assert.ok(Math.hypot(...residual) < 1e-12 * scale, `scale ${scale}, residual ${residual}`);
+        }
+      }
+    }
+  }
+});
+
 test('solveSymLocked: a block with a zero row solves the other two and leaves that row at zero', () => {
   // A planar-xy body against a static one: diag(im, im, 0) + izz·(r × ez)(r × ez)ᵀ.
   const im = 0.24, izz = 60, rx = 1, ry = 0.5;
