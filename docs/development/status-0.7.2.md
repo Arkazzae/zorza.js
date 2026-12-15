@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**15 December 2026. Development preview at `89f9761e`.** The release decision is pending. Results belong to the named revisions. See the [release requirements](#release-qualification) for the final candidate.
+**15 December 2026. Final candidate `38739c9f`.** It completed the [release qualification](#release-qualification). Its only failures were the four ASTC and ETC2 page runs, which the AMD adapter cannot sample and which passed on Apple M5 at `2796ba0d`. Other results belong to the revisions they name.
 
 ## What can be used today
 
@@ -33,7 +33,7 @@ Both 3D starts are below the `9af929b0` targets of 366,507 and 232,579 minified 
 
 At `f052e825`, 3D WebGPU still started at 364,896 B minified. Normalized Brotli was 113,397 B, 42 B over the 113,355 B ceiling. The package check reported 54/54 under its former 0.2% allowance. `50dea9e0` enforces the exact ceiling. Applying it to the recorded results leaves 3/4 starts and 20/20 first-frame entries within their limits.
 
-At `89f9761e`, moving one import in `src/render/views-webgpu.ts` restored the startup dependency order. The installed-package measurement at `10363b42` used identical `src` and `shaders` trees. It passed all four startup limits exactly and all 20 first-frame byte and import-round limits with the exact Brotli ceiling. 3D WebGPU returned to 364,896 B minified and 113,355 B normalized Brotli. This run passed 54/54 package checks. Full qualification on the final candidate is still in progress.
+At `89f9761e`, moving one import in `src/render/views-webgpu.ts` restored the startup dependency order. The installed-package measurement at `10363b42` used identical `src` and `shaders` trees. It passed all four startup limits exactly and all 20 first-frame byte and import-round limits with the exact Brotli ceiling. 3D WebGPU returned to 364,896 B minified and 113,355 B normalized Brotli. This run passed 54/54 package checks. At `38739c9f` the package passed 55/55 checks with every startup and first-frame figure at its ceiling. The commit that sets the version to 0.7.2 changes one digit of the coded-error link, which moves the Brotli figures by 1 to 98 B. With the release owner's approval, that commit re-records the Brotli ceilings. The minified ceilings are unchanged.
 
 ### First frame
 
@@ -124,7 +124,20 @@ The KTX rerun classified every profile. Measured PSNR and preset selection match
 
 ## Release qualification
 
-The [focused temporal checks](#temporal-flight-and-trails) passed on the matching render trees. The full qualification run on the final candidate remains open. Repeat the strict startup and first-frame checks with the final installed package.
+The final candidate is `38739c9f`. It ran with `tools/qualify-072.ts --steps build,gpu,quality,node --frames 300` on Linux x64 with an AMD Ryzen 9 9900X, an AMD Radeon AI PRO R9700 (RDNA 4, RADV), Chrome 158.0.8127.107 and Node v26.13.0. In the built code, the commit that sets the package version to 0.7.2 changes only the version in the coded-error link, so these results apply to it. The [focused temporal checks](#temporal-flight-and-trails) passed on the matching render trees.
+
+| Check at `38739c9f` | Result |
+| --- | --- |
+| GPU case manifest | 166 runs of 94 cases at 300 frame intervals. WebGPU passed 77/79, WebGL 2 75/77 and automatic backend selection 10/10. The four failures are `compressed-astc` and `compressed-etc2` on both backends. Each page reported that the device lacks `texture-compression-astc` or `texture-compression-etc2` on WebGPU, or `WEBGL_compressed_texture_astc` or `WEBGL_compressed_texture_etc` on WebGL 2. The Radeon does not sample those formats. |
+| ASTC and ETC2 on Apple M5 | At `2796ba0d` the same four runs passed 4/4 on Apple M5 (Metal 3, with WebGL 2 through ANGLE on Metal) in Chrome 159.0.8154.59. Each ran 300 frames with no GPU errors and sampled its format natively, with no fallback. The 14 inputs that `bench/gen/compressed-check.ts` generates for these pages hash identically at `2796ba0d` and `38739c9f`, and no renderer, example or shader file changed between the two. |
+| Reference models | All 51 pictures per backend. Against three.js and Babylon.js each backend had 47 agreements, three reference disagreements (`DispersionTest`, `EnvironmentSpecular` and `EnvironmentOrientation`) and one Zorza difference (`PotOfCoalsAnimationPointer`, [planned for 0.7.4](plan-0.7.4.md#6-the-last-reference-model-that-differs)). The RGB hash of every Zorza picture on both backends matched the 0.7.1 run on the same Radeon, 102 of 102. The combined digests differ from the 0.7.1 Apple digests only because the hardware differs. |
+| Node with the skinned Fox pack | 3,448 tests in 490 files: 3,442 passed, none failed and 6 skipped. The six skipped tests are the record checks that need `--expose-gc`. |
+| Source and package | Type checking, the architecture check, the error-code table and the full `npm test` passed. `npm test` ran 3,448 tests: 3,441 passed, none failed and 7 skipped. The package passed 55/55 checks with every figure at its ceiling, before the version commit re-recorded the [Brotli ceilings](#startup-bytes). Only CI validates shaders, as this machine has no Naga or glslang. |
+| Pack pages | After the pack worker review fixes, `pack-in-browser-check`, `pack-worker-check` and `pack-worker-check-origin` passed 3/3 on the same machine, each at 300 frames with no GPU errors. |
+| Hosted CI | The [push](https://github.com/Arkazzae/zorza.js/actions/runs/49656911626) and [pull-request](https://github.com/Arkazzae/zorza.js/actions/runs/49656922961) runs passed all four jobs. The pull-request browser smoke job passed on its third attempt, after Chrome twice failed to start on the hosted runner ([planned for 0.7.4](plan-0.7.4.md#17-chromes-start-on-the-hosted-runner)). |
+| Pack workers | Two independent adversarial reviews examined the pack workers. The second, at `38739c9f`, found nothing that blocks the release. Five robustness findings, each needing a hostile or faulty worker, are [planned for 0.7.4](plan-0.7.4.md#15-pack-workers-that-fail-or-drip). Worker packs matched `buildPack` byte for byte for BC, ETC2, all 14 ASTC footprints, mixed families, KTX2 variants and the redo path. |
+
+On 15 December 2026 the release owner moved the [two-resolution temporal flight](temporal-0.7.2.md#reproducing-the-comparison), the [GI room check](#gi-and-cluster-lod), the [combined-scene moving-cut review](#combined-scene) and the quiet-machine performance comparison of the five render workloads, cold load and 900-frame heap windows to 0.7.4. Their criteria are in the [0.7.4 plan](plan-0.7.4.md#11-checks-carried-from-072). 0.7.2 makes no speed claim.
 
 On 15 December 2026 the release owner moved residual trails, ASTC encoding time, the esbuild file-count target, phone tests and Safari browser replays, and clear coat with glass on one material to 0.7.4. In 0.7.2 they are [known limits](release-notes-0.7.2.md#experimental-and-known-limits), not release conditions.
 
@@ -149,7 +162,7 @@ Plan the hardware run with `node tools/qualify-072.ts --dry-run`. The wrapper be
 sh bench/qualify-072.sh --steps build,gpu,quality,node --frames 300 --out .shots/qualify-072
 ```
 
-Keep the output directory and its `summary.json` and `summary.md`. Use `--resume` with the same revision, Chrome version, frame count and group plan. Preserve `steps.json` with the reports and inspect failures even when the runner exits successfully. At `d00fb4d7` the [manifest](../../tools/gpu-pass-cases.ts) planned 91 cases and 162 runs (78 WebGPU, 76 WebGL 2 and 8 automatic), including `gi-worker-check` on both backends. Count it again before release.
+Keep the output directory and its `summary.json` and `summary.md`. Use `--resume` with the same revision, Chrome version, frame count and group plan. Preserve `steps.json` with the reports and inspect failures even when the runner exits successfully. At `d00fb4d7` the [manifest](../../tools/gpu-pass-cases.ts) planned 91 cases and 162 runs (78 WebGPU, 76 WebGL 2 and 8 automatic), including `gi-worker-check` on both backends. At `38739c9f` it planned 94 cases and 166 runs (79 WebGPU, 77 WebGL 2 and 10 automatic). Count it again for each candidate.
 
 For a matched comparison, run the following in both the 0.7.1 checkout and the candidate with the same hardware, Chrome, vendors and assets. Keep the original Apple M5 and Metal archive separate from the h3 results.
 
@@ -159,12 +172,4 @@ for backend in webgpu webgl2; do
 done
 ```
 
-Compare all 51 successful Zorza images per backend by model name and `engines.zorza.hash` in each `bench/.runs/ref-<backend>/quality/report.json`. Inspect any changed images and verify both reference engines rendered. The `--previous` option compares the two reference engines only. The 1920-wide temporal rail test uses Apple thresholds. The comparison of contrast and variance against `1417913b` at both widths moved to 0.7.4 with the checks listed below the table.
-
-| Evidence still required on the candidate | Acceptance criteria |
-| --- | --- |
-| Source, package and CI | Repeat CI on the final revision and review any failures or skips. Include Fox via `ZORZA_TEST_PACK`, pinned vendors and explicit GC checks. Compare tarball size with 0.7.1 and recheck all byte limits after any changes. |
-| GPU and images | Complete the manifest at 300 intervals, including GPU errors, late compiles, backing stores and resource lifetimes. Check both backends against 0.7.1 for all 51 models on the final revision. Inspect every changed result. |
-| Review | Confirm API stability and fallbacks with the release owner. Keep publication separate from verification. |
-
-On 15 December 2026 the release owner moved the [two-resolution temporal flight](temporal-0.7.2.md#reproducing-the-comparison), the [GI room check](#gi-and-cluster-lod), the [combined-scene moving-cut review](#combined-scene) and the quiet-machine performance comparison of the five render workloads, cold load and 900-frame heap windows to 0.7.4. Their criteria are in the [0.7.4 plan](plan-0.7.4.md#11-checks-carried-from-072). 0.7.2 makes no speed claim.
+Compare all 51 successful Zorza images per backend by model name and `engines.zorza.hash` in each `bench/.runs/ref-<backend>/quality/report.json`. Inspect any changed images and verify both reference engines rendered. The `--previous` option compares the two reference engines only. The 1920-wide temporal rail test uses Apple thresholds. The comparison of contrast and variance against `1417913b` at both widths moved to 0.7.4 with the checks listed after the record above.
