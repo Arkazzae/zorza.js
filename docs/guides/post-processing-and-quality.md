@@ -2,6 +2,8 @@
 
 Post-processing settings live on `engine.post`. Change any field whenever you like and the next frame picks it up with zero allocations. Effects you leave off don't run a pass and leave the image bit-identical to the plain output pass.
 
+![A sunlit city block with tone mapping and cascaded shadows in Zorza.js](../assets/gallery/daylight.png)
+
 ## `engine.post` settings
 
 ```ts
@@ -34,7 +36,7 @@ engine.setColorLut(
 | `exposureCompensation`, `autoExposureMin`, `autoExposureMax` | `0`, `-4`, `4` | Metering bias and clamp bounds in EV stops |
 | `adaptBrighter`, `adaptDarker` | `3`, `1` | Adaptation speed (`1/s`) |
 | `depthOfField`, `focusDistance`, `aperture`, `maxBlur` | `false`, `5`, `0.05`, `0.02` | Thin-lens DoF (`high` and `ultra` tiers only): focus and entrance pupil in meters, max blur as a fraction of height. Skipped under an orthographic camera |
-| `taa`, `taaBlend` | `false`, `0.1` | Temporal antialiasing (WebGPU, and WebGL 2 with float colour targets; `engine.caps.taa`): the projection jitters by a sub-pixel offset each frame and a resolve blends the frame with its history, reprojected by the camera's motion and by each moving instance's own (its last transform, per-axis scale and, skinned, its last pose; morph targets move it with this frame's weights, and where those changed the frame takes the current sample), before depth of field and bloom. `taaBlend` is the current frame's weight. Its code loads the first time it is on. Turned on after a scene loaded, the programs its moving instances need compile between frames, never inside one, and those instances keep the camera's motion until they are in. `engine.cut()` starts the history afresh, as do a resize, a render-scale change, another scene or camera and a return after it was off. Where a custom vertex hook draws, the frame takes the current sample, since the hook's vertices have no position of last frame; on WebGPU a static's hook (`SceneContent.statics`) does not do this yet and can trail if it moves vertices over time. Mask cut-outs move with the camera's motion only so far, so a moving cut-out can trail. Camera views (`Engine.prepareViews`) are drawn without it so far. Where a moving object uncovers thin, high-contrast geometry (a railing), a faint trace of it can remain on a few pixels for a frame, at most 13 steps of 255. `engine.stats.taa` reports the jitter and the history's frames |
+| `taa`, `taaBlend` | `false`, `0.1` | Temporal antialiasing (WebGPU, and WebGL 2 with float colour targets; check `engine.caps.taa`). `taaBlend` sets the current frame's weight; see [Temporal antialiasing](#temporal-antialiasing) below |
 | `dynamicResolution`, `targetGpuMs` | `false`, `14` | Adaptive internal resolution targeting `targetGpuMs` |
 | `renderScale`, `sharpen` | `1`, `0.5` | Fixed internal resolution scale (when `dynamicResolution` is off) and CAS upscaling sharpness (`0–1`) |
 | `directOutput` | `false` | `true` draws straight into the canvas when nothing needs the HDR scene colour (see below); `false` always uses the HDR target and output pass |
@@ -42,6 +44,14 @@ engine.setColorLut(
 The output pass samples the scene (with CAS sharpening when upscaled), composites depth of field and bloom, then applies vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, the 3D LUT, grain and dither.
 
 On WebGPU and WebGL 2, a [screen hook](../reference/api/engine-and-scene.md#screen-hooks) can move the input samples, grade the HDR mix and adjust the display colour after the LUT. It runs once per canvas view inside the output draw. Views rendered to textures skip this pass.
+
+### Temporal antialiasing
+
+With `engine.post.taa = true` (when `engine.caps.taa` is `true`), the projection jitters by a sub-pixel offset each frame and a resolve pass blends the current frame with reprojected history before depth of field and bloom. Reprojection uses camera motion and each moving instance's previous transform, per-axis scale, and skinning pose (morph targets use current-frame weights and take the current sample where weights changed).
+
+- **On-demand loading & cuts.** TAA code loads the first time it is enabled. Turning it on after a scene loads compiles moving-instance motion programs between frames. Call `engine.cut()` on camera teleports to reset history (resizes, render-scale changes, and scene/camera switches also reset history).
+- **Per-view TAA.** Prepared views (`engine.prepareViews`) draw unjittered by default; set `temporalScale` on a `CameraView` for independent per-view TAA or texture-target upscaling ([Camera views, portals, and temporal rendering](views-portals-and-temporal.md)).
+- **Known limits.** Custom vertex hooks fall back to the current sample (on WebGPU, a moving static vertex hook can still trail). Moving alpha-masked cut-outs reproject with camera motion only and can trail. Uncovering thin high-contrast geometry (such as railings) can leave a faint one-frame trace (up to 13/255). Inspect `engine.stats.taa` for jitter and history age.
 
 ### Drawing straight into the canvas (WebGPU)
 

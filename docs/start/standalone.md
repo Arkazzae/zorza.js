@@ -32,6 +32,9 @@ Each independent file has its own module state and error classes. An error from 
 
 ## Build and check the archive locally
 
+> [!NOTE]
+> Only repository maintainers need this section. End users should download `zorza-standalone.zip` from [GitHub Releases](https://github.com/Arkazzae/zorza.js/releases).
+
 From a checkout with Node 24+, `zip` and `unzip`, use the same compiled package and pinned esbuild version as the release workflow.
 
 ```sh

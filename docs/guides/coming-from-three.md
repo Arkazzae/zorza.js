@@ -1,6 +1,6 @@
 # Coming from three.js
 
-If you already know three.js, this page maps your usual classes and patterns onto Zorza.js. Keep the one-screen [API digest](../reference/api-digest.md) open next to it while porting.
+If you already know three.js, this page maps your usual classes and patterns onto Zorza.js. Keep the [API digest](../reference/api-digest.md) open next to it while porting.
 
 ## Five habits that change
 

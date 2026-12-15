@@ -67,3 +67,5 @@ scene.clearColor.set(fogColor);
 Three.js `ACESFilmicToneMapping` matches Zorza `'aces'` at `scene.exposure = toneMappingExposure / 0.6`, and `NeutralToneMapping` matches `'neutral'`. Because `WebGLRenderer` blends in sRGB while Zorza blends in linear light, dark objects at mid-range look slightly brighter here; dialing density down a notch brings mid-distances closer. Porting from Babylon.js is simpler: Babylon raises visibility to `2.2`, so a Babylon density `ρ` equals `1.483 * ρ` in Zorza.
 
 Scenes without `SceneOptions.fog` pay zero cost; fogged scenes add one `exp()` per fogged fragment and 16 bytes to the frame uniform. Try `examples/viewer/index.html?scene=fog` (or add `&fog=1&fogdensity=0.03&fogcolor=0.35,0.38,0.42` to any scene).
+
+For layered ground fog, volumetric clouds, moving weather fronts, or localised smoke boxes, see [Water, atmosphere, and volumetric media](water-and-atmosphere.md#shared-atmosphere-and-weather).

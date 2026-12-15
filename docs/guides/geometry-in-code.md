@@ -123,3 +123,39 @@ Pass a single `material` index or one per `geometry.groups` entry (triangles out
 Parts that need to move independently at runtime (turrets, doors, spinning wheels) should be built as separate meshes and linked with `scene.attach()` ([Attachments](attachments-and-anchors.md)).
 
 Open `examples/viewer/index.html?scene=primitives` to inspect all primitives and two sample models.
+
+## Tessellation and camera-adaptive subdivision
+
+Use `tessellate` from `zorzajs/geometry` to subdivide a static mesh and displace its vertices with a height map at load time, so the displaced silhouette casts matching shadows.
+
+For meshes that adapt detail to the camera, create a `createTessellationController` once and call `controller.update(projection)` outside rendering:
+
+```ts
+import { updateCamera } from 'zorzajs';
+import { buildMesh, createTessellationController, plane } from 'zorzajs/geometry';
+
+const source = { name: 'ridge', ...plane(3, 2) };
+const controller = createTessellationController(source, {
+  levels: 5,
+  maxTriangles: 2048,
+  hysteresis: 0.1,
+  displacement: {
+    width: 5,
+    height: 1,
+    data: Uint8Array.of(0, 0, 255, 0, 0),
+    scale: 0.8,
+    reference: 0,
+  },
+  prepare: (mesh) => buildMesh(mesh),
+});
+
+updateCamera(camera, width, height);
+await controller.update({ clipFromLocal: camera.viewProj, width, height, maxEdgePixels: 7 });
+const ready = controller.current;
+```
+
+- Pass `wideIndices: true` to `buildMesh` when subdivision exceeds 65,535 vertices.
+- Provide `release` on the controller options when `prepare` uploads GPU resources so superseded levels are freed.
+- Call `controller.destroy()` on teardown.
+
+See [Tessellation and height displacement](../reference/api/content-and-geometry.md#tessellation-and-height-displacement) for all options and triangle-budget rules.

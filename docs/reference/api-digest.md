@@ -4,6 +4,8 @@ Frequently used calls and their defaults. For parameter tables and the full modu
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
+Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#working-with-072) · [Working with 0.7.1](#working-with-071)
+
 ## Working with 0.7.2
 
 | Task | Entry point and contract |

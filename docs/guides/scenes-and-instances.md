@@ -137,3 +137,8 @@ engine.destroy(); // stops the loop, destroys live scenes, frees shared GPU obje
 Both are idempotent. After `scene.destroy()`, dead handles become no-ops and creating calls (`spawn`, `allocateJoints`, `addAnchor`, `engine.frame(scene, ...)`) throw `EngineError`. Destroying the active scene inside `update` cleanly ends the current frame and stops `engine.start()` before the next tick.
 
 To see all of this running live, open `examples/lifecycle/index.html` (`?mode=demo`, `churn`, `shadow`, `anchors`, `teardown`) or the viewer's `scene=stretch`, `scene=uvanim`, and `scene=swap`.
+
+## Next steps
+
+- Need to add, replace, or unload assets and statics while the scene draws? See [Runtime scene edits and world streaming](world-streaming-and-edits.md).
+- Need split-screen, portals, or per-view temporal antialiasing? See [Camera views, portals, and temporal rendering](views-portals-and-temporal.md).
