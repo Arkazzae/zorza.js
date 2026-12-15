@@ -38,7 +38,8 @@ export interface PackWorkerPort {
 export interface PackWorkersOptions {
   /**
    * Called once for each port that fails, with its index in the array passed to createPackWorkers and what happened. An
-   * error it throws goes to the console.
+   * error it throws goes to the console. The pool lets the failed port go but does not close it: terminate that worker
+   * (or close the port) here, since messages a failed worker keeps posting stay queued outside the JS heap until then.
    */
   readonly onWorkerError?: (index: number, error: Error) => void;
   /**
