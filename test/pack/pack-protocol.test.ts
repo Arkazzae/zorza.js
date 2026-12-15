@@ -11,10 +11,11 @@ import { GlbError } from '../../src/pack/glb.ts';
 import { TEXTURE_BLOCK_FORMATS } from '../../src/asset/texture-variant-formats.ts';
 import { BLOCK_FORMAT_INFO } from '../../src/asset/texture-variant-formats.ts';
 import {
-  BATCH_OVERHEAD_BYTES, bandBlockBytes, bandCount, bandRows, DEFAULT_BAND_TEXELS, MIN_BATCH_TEXELS, PACK_PROTOCOL, shapeWords, SHAPE_WORDS,
+  BATCH_OVERHEAD_BYTES, bandBlockBytes, bandCount, bandRows, batchSize, DEFAULT_BAND_TEXELS, MIN_BATCH_TEXELS, ownBytes, PACK_PROTOCOL, shapeWords,
+  SHAPE_WORDS,
 } from '../../src/pack/protocol.ts';
 import { servePack, type PackWorkerScope } from '../../src/pack/worker.ts';
-import { createPackWorkers, type PackWorkerPort } from '../../src/pack/workers.ts';
+import { createPackWorkers, type PackWorkerPort, type PackWorkers } from '../../src/pack/workers.ts';
 import { textureGlb } from './texture-glb.ts';
 
 const GLB = textureGlb();
@@ -68,9 +69,10 @@ test('a pack worker refuses a request it cannot take with a PackError, and answe
   refused(await w.ask(null), -1, /another protocol version/);
   refused(await w.ask(request('nothing', 2)), 2, /does not know/);
   for (const [k, fields] of [
-    { rgba: new Uint8Array(60) }, { rgba: [0, 0, 0] }, { shapes: [BC7, 4, 4, 0] }, { shapes: new Int32Array([BC7, 4, 4, 0]) },
+    { rgba: new Uint8Array(60) }, { rgba: new Uint8Array(68) }, { rgba: [0, 0, 0] }, { shapes: [BC7, 4, 4, 0] }, { shapes: new Int32Array([BC7, 4, 4, 0]) },
     { shapes: raw(TEXTURE_BLOCK_FORMATS.length, 4, 4) }, { shapes: raw(BC7, 0, 4, 0), rgba: new Uint8Array(0) }, { shapes: raw(BC7, 4, 4, 2) },
     { shapes: raw(BC7, 16_385, 4), rgba: new Uint8Array(16_385 * 4 * 4) }, { shapes: new Uint32Array([BC7, 4, 4]) }, { shapes: new Uint32Array(0) },
+    { shapes: new Uint32Array(0), rgba: new Uint8Array(0) },
   ].entries()) {
     refused(await w.ask(encode(10 + k, fields)), 10 + k, /texels do not match its bands/);
   }
@@ -85,10 +87,36 @@ test('a pack worker refuses a request it cannot take with a PackError, and answe
   refused(await w.ask(request('build', 33, { inputs: 'x', options: {}, bandTexels: 64 })), 33, /cannot read/);
 });
 
+test('a pack worker told to close answers nothing after, on a scope whose listener stays', () => {
+  const posted: unknown[] = [], listeners: ((event: { readonly data: unknown }) => void)[] = [];
+  servePack({ postMessage: (message) => { posted.push(message); }, addEventListener: (_type, listener) => { listeners.push(listener); } });
+  const send = (data: unknown): void => listeners[0]({ data });
+  send(encode(1));
+  assert.equal(posted.length, 1, 'it serves before it is told to close');
+  send({ zorzaPack: PACK_PROTOCOL, type: 'close' });
+  send(encode(2));
+  send(request('nothing', 3));
+  assert.equal(posted.length, 1);
+});
+
+test('a pack worker moves only bytes that are their whole buffer: a view of a larger one is copied first', () => {
+  const whole = new Uint8Array(4);
+  assert.equal(ownBytes(whole), whole);
+  for (const view of [new Uint8Array(8).subarray(2, 6), new Uint8Array(new ArrayBuffer(8), 0, 4)]) {
+    const own = ownBytes(view);
+    assert.ok(own !== view && own.byteOffset === 0 && own.buffer.byteLength === 4, `offset ${view.byteOffset}`);
+    assert.deepEqual([...own], [...view]);
+  }
+});
+
 test('a pack worker refuses a redo or finish that does not fit the build it holds, and the build ends with it', async (t) => {
   const w = worker(t);
-  let id = 100;
-  /** A build of the texture GLB in BC: its batches, each at least MIN_BATCH_TEXELS texels, encoded on this worker. */
+  let id = 100, whole = 0, together = 0;
+  /**
+   * A build of the texture GLB in BC: its batches, each at least MIN_BATCH_TEXELS texels, encoded on this worker. A band
+   * of MIN_BATCH_TEXELS or more is a batch alone: the data texture's first band, 64 × 64, among them, which comes while
+   * small bands of a texture before it wait to travel together.
+   */
   const build = async (): Promise<{ build: number; blocks: Uint8Array[] }> => {
     const build = id++;
     const replies = await w.ask(request('build', build, { inputs: [{ file: 'm.glb', bytes: GLB }], options: { compress: ['bc'] }, bandTexels: 4096 }), ['prepared', 'error']);
@@ -98,7 +126,13 @@ test('a pack worker refuses a redo or finish that does not fit the build it hold
       assert.equal(message.type, 'batches');
       for (const { shapes, rgba } of message.batches as { shapes: Uint32Array; rgba: Uint8Array }[]) {
         let texels = 0;
-        for (let i = 0; i < shapes.length; i += SHAPE_WORDS) texels += shapes[i + 1] * shapes[i + 2];
+        for (let i = 0; i < shapes.length; i += SHAPE_WORDS) {
+          const band = shapes[i + 1] * shapes[i + 2];
+          if (band >= MIN_BATCH_TEXELS) assert.equal(shapes.length, SHAPE_WORDS, `a band of ${band} texels goes alone`);
+          if (band === MIN_BATCH_TEXELS) whole++;
+          texels += band;
+        }
+        if (shapes.length > SHAPE_WORDS) together++;
         assert.ok(texels >= MIN_BATCH_TEXELS && rgba.byteLength === texels * 4, `a batch of ${texels} texels`);
         const [reply] = await w.ask(encode(id++, { shapes, rgba }));
         blocks.push(reply.blocks as Uint8Array);
@@ -109,6 +143,7 @@ test('a pack worker refuses a redo or finish that does not fit the build it hold
 
   let b = await build();
   assert.ok(b.blocks.length >= 4, `${b.blocks.length} batches`);
+  assert.ok(whole > 0 && together > 0, `${whole} bands of exactly ${MIN_BATCH_TEXELS} texels, ${together} batches of bands together`);
   for (const batch of [-1, 1.5, b.blocks.length, '0']) {
     refused(await w.ask(request('redo', id, { build: b.build, batch })), id++, /did not make/);
     // The refusal ended the build.
@@ -132,23 +167,36 @@ test('a pack worker refuses a redo or finish that does not fit the build it hold
   refused(await w.ask(request('finish', id, { build: b.build, blocks: b.blocks })), id++, /holds no such build/);
 });
 
-/** A port whose replies the test writes; its postMessage throws at its `throwAt`-th build request. */
+/**
+ * A port whose replies and events the test writes; its postMessage throws at its `throwAt`-th request of type `throwOn`,
+ * and with `sticky` its removeEventListener throws, as a closed port's may.
+ */
 class ScriptedPort implements PackWorkerPort {
   readonly sent: Record<string, unknown>[] = [];
   readonly #listeners = new Map<string, Set<(event: never) => void>>();
   readonly #throwAt: number;
-  #builds = 0;
-  constructor(throwAt = 0) { this.#throwAt = throwAt; }
+  readonly #throwOn: string;
+  readonly #sticky: boolean;
+  #count = 0;
+  constructor(throwAt = 0, { throwOn = 'build', sticky = false } = {}) {
+    this.#throwAt = throwAt;
+    this.#throwOn = throwOn;
+    this.#sticky = sticky;
+  }
   postMessage(message: unknown): void {
-    if ((message as { type?: unknown }).type === 'build' && ++this.#builds === this.#throwAt) throw new Error('the port cannot take it');
+    if ((message as { type?: unknown }).type === this.#throwOn && ++this.#count === this.#throwAt) throw new Error('the port cannot take it');
     this.sent.push(message as Record<string, unknown>);
   }
   addEventListener(type: string, listener: (event: never) => void): void {
     if (!this.#listeners.has(type)) this.#listeners.set(type, new Set());
     this.#listeners.get(type)!.add(listener);
   }
-  removeEventListener(type: string, listener: (event: never) => void): void { this.#listeners.get(type)?.delete(listener); }
-  reply(data: unknown): void { for (const listener of this.#listeners.get('message') ?? []) (listener as (event: { data: unknown }) => void)({ data }); }
+  removeEventListener(type: string, listener: (event: never) => void): void {
+    if (this.#sticky) throw new Error('the port is closed');
+    this.#listeners.get(type)?.delete(listener);
+  }
+  reply(data: unknown): void { this.fire('message', { data }); }
+  fire(type: string, event: unknown): void { for (const listener of [...this.#listeners.get(type) ?? []]) (listener as (event: unknown) => void)(event); }
   get listening(): boolean { return (this.#listeners.get('message')?.size ?? 0) > 0; }
   last(type: string): Record<string, unknown> { return this.sent.findLast((m) => m.type === type)!; }
 }
@@ -192,6 +240,7 @@ test('the client fails a builder whose batches, result or error message does not
   both.set(words(Array.from({ length: 1024 }, () => ['bc7-rgba-unorm', 2, 2] as const)));
   const cases: [string, (s: ReturnType<typeof scripted>) => unknown][] = [
     ['batches that are no array', (s) => batches(s.id, { length: 1 })],
+    ['batches that are a number', (s) => batches(s.id, 7)],
     ['a message of no batch', (s) => batches(s.id, [])],
     ['a batch that is no object', (s) => batches(s.id, [7])],
     ['a batch of fewer texels than a batch holds', (s) => batches(s.id, [batch([['bc7-rgba-unorm', 64, 63]])])],
@@ -213,12 +262,70 @@ test('the client fails a builder whose batches, result or error message does not
     ['a reply to another request', (s) => request('prepared', s.id + 1)],
     ['a reply of another protocol', (s) => ({ ...request('prepared', s.id), zorzaPack: PACK_PROTOCOL + 1 })],
     ['a reply that is no object', () => 'prepared'],
+    ['a band of no width beside a whole one', (s) => batches(s.id, [batch([['bc7-rgba-unorm', 64, 64], ['bc7-rgba-unorm', 0, 4]])])],
+    ['a batch one texel short of a batch', (s) => batches(s.id, [batch([['bc7-rgba-unorm', 4095, 1]])])],
+    ['texels at the start of a larger buffer', (s) => batches(s.id, [batch(undefined, new Uint8Array(new ArrayBuffer(MIN_BATCH_TEXELS * 8), 0, MIN_BATCH_TEXELS * 4))])],
+    ['texels on a SharedArrayBuffer', (s) => batches(s.id, [batch(undefined, new Uint8Array(new SharedArrayBuffer(MIN_BATCH_TEXELS * 4)))])],
+    ['shapes at the start of a larger buffer', (s) => batches(s.id, [{ ...batch(), shapes: Object.assign(new Uint32Array(new ArrayBuffer(32), 0, 4), [BC7, 64, 64, 0]) }])],
+    ['shapes on a SharedArrayBuffer', (s) => batches(s.id, [{ ...batch(), shapes: Object.assign(new Uint32Array(new SharedArrayBuffer(16)), [BC7, 64, 64, 0]) }])],
   ];
   for (const [name, reply] of cases) {
     const s = scripted();
     s.port.reply(reply(s));
     await lost(s, /sent a malformed reply$/).catch((e: Error) => assert.fail(`${name}: ${e.message}`));
   }
+  // A band of more texels than an image has (2^26), though each side is one an image may have, is no band: its batch
+  // is malformed before its texels are looked at (and sending its 268 MB of them is left out here).
+  assert.equal(batchSize(words([['bc7-rgba-unorm', 16_384, 4097]])), null);
+  assert.equal(batchSize(words([['bc7-rgba-unorm', 16_384, 4096]]))?.texels, 2 ** 26);
+});
+
+test('the client fails a builder whose result does not answer its finish as the protocol says', async () => {
+  const cases: [string, Record<string, unknown>][] = [
+    ['bytes that are no Uint8Array', { bytes: [1] }],
+    ['bytes on a SharedArrayBuffer', { bytes: new Uint8Array(new SharedArrayBuffer(1)) }],
+    ['a table of contents that is no object', { toc: null }],
+    ['stats that are no object', { stats: 7 }],
+    ['warnings that are no array', { warnings: 'x' }],
+    ['a warning that is no string', { warnings: ['a pack warning', 7] }],
+  ];
+  for (const [name, fields] of cases) {
+    const s = scripted();
+    s.port.reply(request('prepared', s.id));
+    const finish = s.port.last('finish');
+    s.port.reply(request('result', finish.id as number, { bytes: new Uint8Array(1), toc: {}, stats: {}, warnings: [], ...fields }));
+    await lost(s, /sent a malformed reply$/).catch((e: Error) => assert.fail(`${name}: ${e.message}`));
+  }
+  const s = scripted();
+  s.port.reply(request('prepared', s.id));
+  s.port.reply(request('result', s.port.last('finish').id as number, { bytes: new Uint8Array(1), toc: {}, stats: {}, warnings: ['a pack warning'] }));
+  assert.deepEqual((await s.build as { warnings: string[] }).warnings, ['a pack warning']);
+});
+
+test('an error event, a message that cannot be read and a close each fail their port once, listeners it keeps or not', async () => {
+  for (const [type, reason] of [
+    ['error', /^pack worker 0 raised an error: boom$/],
+    ['messageerror', /^pack worker 0 sent a message that cannot be read$/],
+    ['close', /^pack worker 0 closed its port$/],
+  ] as const) {
+    const s = scripted();
+    s.port.fire(type, { message: 'boom' });
+    await lost(s, reason);
+  }
+  // A port that will not let its listeners go: what it sends after it failed is not taken, nor reported again.
+  const port = new ScriptedPort(0, { sticky: true }), failed: string[] = [];
+  const packer = createPackWorkers([port], { onWorkerError: (_index, error) => failed.push(error.message) });
+  const build = packer.build([{ file: 'm.glb', bytes: GLB }]);
+  build.catch(() => { /* Read below. */ });
+  port.fire('error', { message: 'boom' });
+  port.fire('close', {});
+  port.fire('messageerror', {});
+  port.reply(request('prepared', port.last('build').id as number));
+  assert.equal((await refusalOf(build)).message, 'pack workers lost the worker that held the build: pack worker 0 raised an error: boom');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed, ['pack worker 0 raised an error: boom']);
+  assert.equal(port.sent.filter((m) => m.type === 'close').length, 1);
+  packer.dispose();
 });
 
 test('the client fails a builder whose batches pass the sum of the inputs\' budgets, over any number of messages', async () => {
@@ -233,6 +340,23 @@ test('the client fails a builder whose batches pass the sum of the inputs\' budg
   t.port.reply(batches(t.id, Array.from({ length: 5 }, () => batch())));
   await lost(t, /^pack worker 0 sent batches of 122960 bytes, past the 100000 the inputs' budgets allow$/);
   assert.equal(t.port.sent.filter((m) => m.type === 'encode').length, 0);
+  // Each input brings its budget: two inputs of 50,000 bytes each allow what one of 100,000 does.
+  const port = new ScriptedPort(), failed: string[] = [];
+  const two = createPackWorkers([port], { onWorkerError: (_index, error) => failed.push(error.message) })
+    .build([{ file: 'a.glb', bytes: GLB }, { file: 'b.glb', bytes: GLB }], { budget: { bytes: 50_000 } });
+  two.catch(() => { /* Read below. */ });
+  for (let k = 0; k < 5; k++) port.reply(batches(port.last('build').id as number, [batch()]));
+  await refusalOf(two);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed, ['pack worker 0 sent batches of 122960 bytes, past the 100000 the inputs\' budgets allow']);
+  // An input with no budget given brings the default for its size: 1,024 bytes a byte of a 300 KiB input, 314,572,800,
+  // past the 256 MiB floor. A batch of 2,048 × 2,048 BC7 texels counts 20,975,632: fourteen fit and the fifteenth does
+  // not. (A scripted port moves nothing, so one batch's buffers stand for every message's.)
+  const large = scripted(new Uint8Array(300 << 10)), big = batch([['bc7-rgba-unorm', 2048, 2048]]);
+  for (let k = 0; k < 14; k++) large.port.reply(batches(large.id, [big]));
+  assert.equal(large.failed.length, 0);
+  large.port.reply(batches(large.id, [big]));
+  await lost(large, /^pack worker 0 sent batches of 314634480 bytes, past the 314572800 the inputs' budgets allow$/);
   const u = scripted(new Uint8Array(40));
   u.port.reply(request('error', u.id, { kind: 'glb', message: 'x.glb: not a GLB' }));
   const e = await refusalOf(u.build);
@@ -244,7 +368,7 @@ test('the client fails a builder whose batches pass the sum of the inputs\' budg
 test('a builder\'s silence counts from its build request and from each batches message, and work alone re-arms it', async (t) => {
   // Mocked clocks: performance.now gives the deadlines, setInterval runs the watchdog every min(1,000, timeoutMs) ms.
   let now = 0;
-  t.mock.method(performance, 'now', () => now);
+  const clock = t.mock.method(performance, 'now', () => now);
   t.mock.timers.enable({ apis: ['setInterval'] });
   const advance = async (ms: number): Promise<void> => {
     now += ms;
@@ -295,6 +419,10 @@ test('a builder\'s silence counts from its build request and from each batches m
     }
     assert.deepEqual(drip.failed, [stops ? SILENT : 'pack worker 0 sent batches of 104880 bytes, past the 100000 the inputs\' budgets allow']);
     assert.ok(lived <= (1 + Math.floor(100_000 / 20_960)) * 100, `${lived} ms`);
+    // The watchdog stops once no port holds a request: after one more check, nothing reads the clock.
+    const reads = clock.mock.callCount();
+    await advance(1000);
+    assert.ok(clock.mock.callCount() - reads <= 1, `the watchdog read the clock ${clock.mock.callCount() - reads} times after the build ended`);
   }
   const empty = start();
   empty.port.reply(batches(empty.id, []));
@@ -431,6 +559,61 @@ test('a port that throws as it is sent a build request ends that build alone: ev
   }
 });
 
+test('a port that answers its encode request with a prepared message fails, and its batch is made again on the builder', async () => {
+  const ports = [new ScriptedPort(), new ScriptedPort()], failed: string[] = [];
+  const packer = createPackWorkers(ports, { onWorkerError: (_index, error) => failed.push(error.message) });
+  const build = packer.build([{ file: 'm.glb', bytes: GLB }]);
+  build.catch(() => { /* Disposed below. */ });
+  const id = ports[0].last('build').id as number;
+  ports[0].reply(batches(id, [batch()]));
+  ports[1].reply(request('prepared', ports[1].last('encode').id as number));
+  ports[0].reply(request('prepared', id));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed, ['pack worker 1 sent a malformed reply']);
+  assert.equal(ports[0].sent.at(-1)!.type, 'redo');
+  packer.dispose();
+});
+
+test('a late reply to a build that has ended is checked all the same: blocks of another kind fail their port', async () => {
+  const ports = [new ScriptedPort(), new ScriptedPort()], failed: string[] = [];
+  const packer = createPackWorkers(ports, { onWorkerError: (_index, error) => failed.push(error.message) });
+  const build = packer.build([{ file: 'm.glb', bytes: GLB }]);
+  const id = ports[0].last('build').id as number;
+  ports[0].reply(batches(id, [batch()]));
+  const encoding = ports[1].last('encode').id as number;
+  ports[0].reply(request('error', id, { kind: 'pack', message: 'the pack is refused' }));
+  assert.equal((await refusalOf(build)).message, 'the pack is refused');
+  ports[1].reply(request('blocks', encoding, { blocks: 'blocks' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed, ['pack worker 1 sent a malformed reply']);
+  packer.dispose();
+});
+
+test('the client reads each input once: the bytes it checks are the bytes it sends', () => {
+  const port = new ScriptedPort();
+  const packer = createPackWorkers([port]);
+  let reads = 0;
+  const input = { file: 'm.glb', get bytes() { return ++reads === 1 ? GLB : new Uint8Array(1); } };
+  packer.build([input]).catch(() => { /* Disposed below. */ });
+  assert.equal(reads, 1);
+  assert.deepEqual((port.last('build').inputs as { bytes: Uint8Array }[])[0].bytes, GLB);
+  packer.dispose();
+});
+
+test('a port that throws as it is sent a finish request ends that build alone, and the build waiting starts at once', async () => {
+  // The failure comes back into the pool from inside its own loop; the build waiting starts when that loop runs again.
+  const ports = [new ScriptedPort(1, { throwOn: 'finish' }), new ScriptedPort()], failed: string[] = [];
+  const packer = createPackWorkers(ports, { onWorkerError: (_index, error) => failed.push(error.message) });
+  const first = packer.build([{ file: 'm.glb', bytes: GLB }]), second = packer.build([{ file: 'm.glb', bytes: GLB }]);
+  second.catch(() => { /* Disposed below. */ });
+  ports[0].reply(request('prepared', ports[0].last('build').id as number));
+  assert.equal((await refusalOf(first)).message, 'pack workers lost the worker that held the build: pack worker 0 refused a message: the port cannot take it');
+  assert.equal(ports[1].sent.at(-1)?.type, 'build', 'the build waiting started');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed, ['pack worker 0 refused a message: the port cannot take it']);
+  packer.dispose();
+});
+
 test('an error a build, redo or finish request causes on its worker refuses that build alone: the port stays and takes the next', async () => {
   for (const at of ['build', 'redo', 'finish'] as const) {
     const ports = [new ScriptedPort(), new ScriptedPort()], failed: Error[] = [];
@@ -476,4 +659,11 @@ test('an onWorkerError that throws reaches the console, not the program: the poo
   next.catch(() => { /* Disposed below. */ });
   assert.equal(ports[1].sent.at(-1)!.type, 'build');
   packer.dispose();
+  // It runs once the pool has taken the failure in: a listener that disposes the pool finds the build refused already,
+  // for its own reason.
+  const port = new ScriptedPort();
+  const pool: PackWorkers = createPackWorkers([port], { onWorkerError: () => pool.dispose() });
+  const build = pool.build([{ file: 'm.glb', bytes: GLB }]);
+  port.reply('prepared');
+  assert.equal((await refusalOf(build)).message, 'pack workers lost the worker that held the build: pack worker 0 sent a malformed reply');
 });

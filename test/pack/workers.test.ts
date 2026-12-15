@@ -290,6 +290,10 @@ test('an option of the wrong kind is refused alike by buildPack and the workers,
     const name = `${key}: ${String(options === null ? null : typeof options === 'object' ? JSON.stringify(options, (_k, v) => (typeof v === 'bigint' ? `${v}n` : v)) : options)}`;
     let expected: unknown = null, reference: PackResult | null = null;
     try { reference = buildPack(ONE, options as never); } catch (e) { expected = e; }
+    // Of these values only a number is an option's kind (smallImageBytes's), and only objects some others' (codecs, budget).
+    if (['options', 'order', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback'].includes(key) || (key === 'smallImageBytes' && typeof (options as { smallImageBytes: unknown }).smallImageBytes !== 'number')) {
+      assert.ok(expected !== null, `${name}: buildPack took it`);
+    }
     if (expected !== null) {
       assert.ok(expected instanceof PackError, `${name}: buildPack threw ${String(expected)}`);
       const e = await refusal(packer.build(ONE, options as never));
@@ -325,6 +329,7 @@ test('options the workers cannot take, and arguments that are not a build, are r
   assert.throws(() => createPackWorkers([]), PackError);
   assert.throws(() => createPackWorkers([p], { timeoutMs: 0 }), PackError);
   assert.throws(() => createPackWorkers([p], { bandTexels: 0.5 }), PackError);
+  assert.throws(() => createPackWorkers([p], { bandTexels: 1.5 }), PackError);
   assert.throws(() => createPackWorkers([p], { onWorkerError: 1 as never }), PackError);
   assert.throws(() => createPackWorkers([p, p]), PackError);
 });
