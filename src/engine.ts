@@ -258,7 +258,7 @@ export interface Scene {
    * Position, rotation (unit quaternion) and uniform scale. On an instance of a mesh SceneOptions.stretch lists the scale
    * sets its largest axis and keeps its ratios (setScale), and a negative one reflects it through its origin, drawn as
    * a mirror. On an instance of any other mesh a negative scale throws an EngineError naming the mesh, as setScale does,
-   * and nothing is written. SpawnOptions.scale follows the same rule.
+   * and nothing is written. SpawnOptions.scale follows the same rule, and so does an attachment's offset (attach).
    */
   setTransform(handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setPosition(handle: number, px: number, py: number, pz: number): void;
@@ -414,12 +414,17 @@ export interface Scene {
   /**
    * Attaches `child` to `parent` (handles) with a local offset, or to a joint of the animated instance
    * that skins `parent` (options.joint). The resolver then writes the child's transform every frame
-   * its parent moves. False (nothing done) when either handle is dead.
+   * its parent moves. False (nothing done) when either handle is dead. When SceneOptions.stretch does
+   * not list the child's mesh, an offset with factors per axis or a negative scale throws an
+   * EngineError (setScale's rule for that mesh) and nothing is attached.
    */
   attach(child: number, parent: number, options?: AttachOptions): boolean;
   /** Detaches a child where it is (its world transform does not change). */
   detach(child: number): boolean;
-  /** Replaces the child's local transform. Omitted components take their identity values. */
+  /**
+   * Replaces the child's local transform, with attach's rules for the offset. Omitted components take their identity
+   * values. False (nothing done) for a dead or unattached child.
+   */
   setAttachmentOffset(child: number, offset: InstanceTransform | ArrayLike<number>): boolean;
   /** Parent handle of an attached child, else 0. */
   parentOf(child: number): number;

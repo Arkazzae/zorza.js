@@ -820,6 +820,82 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
 }
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a negative offset scale on an attached child whose mesh SceneOptions.stretch does not list is refused before it writes; a listed child mirrors`, async () => {
+    const { engine, misuse, done } = await engineOn(backend);
+    try {
+      const camera = engine.createCamera();
+      let now = 0;
+      for (const [options, mesh, name] of UNLISTED) {
+        const scene = await engine.createScene(negativeContent(), options);
+        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need the mesh listed in SceneOptions\\.stretch`);
+        const parent = scene.spawn(mesh, { position: [1, 2, 3] }), child = scene.spawn(mesh);
+        assert.throws(() => scene.attach(child, parent, { offset: { position: [0, 1, 0], scale: -1 } }), message, 'attach, named offset');
+        assert.throws(() => scene.attach(child, parent, { offset: [0, 1, 0, -2, 0, 0, 0, 1] }), message, 'attach, eight numbers');
+        // Three components are factors per axis, negative ones included: attach's own refusal, not setScale's.
+        assert.throws(() => scene.attach(child, parent, { offset: { scale: [-2, -2, -2] } }),
+          new RegExp(`attach: offset factors per axis \\(-1, -1, -1\\) need the child's mesh ${mesh} listed`), 'attach, three components');
+        assert.equal(scene.parentOf(child), 0);
+        assert.ok(scene.attach(child, parent, { offset: { position: [0, 1, 0], scale: 2 } }));
+        assert.throws(() => scene.setAttachmentOffset(child, { scale: -1 }), message, 'setAttachmentOffset, named');
+        assert.throws(() => scene.setAttachmentOffset(child, [0, 1, 0, -1, 0, 0, 0, 1]), message, 'setAttachmentOffset, eight numbers');
+        assert.throws(() => scene.setAttachmentOffset(child, { scale: [-2, -2, -2] }),
+          new RegExp(`setAttachmentOffset: offset factors per axis \\(-1, -1, -1\\) need the child's mesh ${mesh} listed`), 'setAttachmentOffset, three components');
+        // The offset attach set is the one the resolver applies.
+        engine.frame(scene, camera, (now += 16));
+        const o = scene.slotOf(child) * 8;
+        assert.deepEqual(Array.from(scene.transforms.subarray(o, o + 4)), [1, 3, 3, 2]);
+        scene.destroy();
+      }
+      // A listed child under a plain parent: a negative offset scale mirrors it (its ratios negated, word 3 positive).
+      const scene = await engine.createScene(negativeContent(), { stretch: ['a'] });
+      const st = (scene.internal as unknown as SceneCore).dynamic.st!;
+      const parent = scene.spawn('c'), child = scene.spawn('a');
+      assert.ok(scene.attach(child, parent, { offset: { scale: -2 } }));
+      engine.frame(scene, camera, (now += 16));
+      const slot = scene.slotOf(child);
+      assert.deepEqual([scene.transforms[slot * 8 + 3], st.mirrored[slot]], [2, 1]);
+      assert.deepEqual(Array.from(scene.stretch.subarray(slot * 4, slot * 4 + 3)), [-1, -1, -1]);
+      assert.equal(engine.stats.gpuErrors, 0);
+      assert.deepEqual(misuse, []);
+    } finally {
+      done();
+    }
+  });
+}
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: attach and setAttachmentOffset with a negative offset scale still return false for a dead or unattached child, throwing nothing`, async () => {
+    const { engine, done } = await engineOn(backend);
+    try {
+      for (const [options, mesh] of UNLISTED) {
+        const scene = await engine.createScene(negativeContent(), options);
+        const parent = scene.spawn(mesh), child = scene.spawn(mesh), dead = scene.spawn(mesh);
+        assert.ok(scene.despawn(dead));
+        const negative = { offset: { scale: -1 } }, packed = [0, 0, 0, -1, 0, 0, 0, 1];
+        // A dead child or parent: attach does nothing and returns false, whatever the offset.
+        assert.equal(scene.attach(dead, parent, negative), false);
+        assert.equal(scene.attach(dead, parent, { offset: packed }), false);
+        assert.equal(scene.attach(child, dead, negative), false);
+        // An unattached child, live or dead: setAttachmentOffset is a no-op that returns false.
+        assert.equal(scene.setAttachmentOffset(child, { scale: -1 }), false);
+        assert.equal(scene.setAttachmentOffset(child, packed), false);
+        assert.equal(scene.setAttachmentOffset(dead, { scale: -1 }), false);
+        assert.equal(scene.parentOf(child), 0);
+        // keepWorld reads no offset, so a negative one beside it is not looked at.
+        assert.ok(scene.attach(child, parent, { keepWorld: true, offset: { scale: -1 } }));
+        assert.equal(scene.parentOf(child), parent);
+        // A child attached once, then despawned: setAttachmentOffset returns false again.
+        assert.ok(scene.despawn(child));
+        assert.equal(scene.setAttachmentOffset(child, { scale: -1 }), false);
+        scene.destroy();
+      }
+    } finally {
+      done();
+    }
+  });
+}
+
+for (const backend of ['webgpu', 'webgl2'] as const) {
   test(`${backend}: a negative uniform scale on a static is a mirror, placed at createScene without SceneOptions.stretch; an edit refuses it`, async () => {
     const { engine, misuse, done } = await engineOn(backend);
     try {

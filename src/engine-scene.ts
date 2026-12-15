@@ -65,17 +65,25 @@ function checkFloats(what: string, a: number, b: number, c: number, d: number): 
 }
 
 /**
- * Word 3 of a slot from setTransform's uniform scale: through writeUniformScale on a stretch-capable instance, else as
- * written, where a negative scale fails as setScale's does (the instance cannot mirror) before anything is written.
+ * setTransform's uniform scale `s` for live slot `slot`: a negative one fails as setScale's does when the slot cannot
+ * mirror (its mesh is not listed in SceneOptions.stretch). The callers ask before they write anything, so a refused
+ * scale leaves the slot as it was. Allocation-free.
+ */
+function refuseNegativeScale(st: SceneState, slot: number, s: number): void {
+  if (s < 0 && !st.dyn.st?.capable[slot]) checkUniformMeshScale(st.dyn.mesh[slot], st.internal.arena.names, s, s, s);
+}
+
+/**
+ * The uniform scale of an attachment offset (attach, setAttachmentOffset) for child handle `child`, under
+ * refuseNegativeScale's rule, since the resolver writes it, times the parent's scale, to the child's word 3. A dead
+ * child, and with `attached` an unattached one, is let through, so attach and setOffset still return their false.
  * Allocation-free.
  */
-function writeScalarScale(st: SceneState, slot: number, s: number): void {
-  const dyn = st.dyn;
-  if (dyn.st?.capable[slot]) writeUniformScale(dyn, slot, s);
-  else {
-    if (s < 0) checkUniformMeshScale(dyn.mesh[slot], st.internal.arena.names, s, s, s);
-    dyn.transforms[slot * 8 + 3] = s;
-  }
+function refuseNegativeOffset(st: SceneState, child: number, offset: InstanceTransform | ArrayLike<number> | undefined, attached: boolean): void {
+  const slot = liveSlot(st.dyn, child);
+  if (!offset || slot < 0 || attached && !(st.att.rowOf[slot] >= 0)) return;
+  const s = 'length' in offset ? offset[3] : offset.scale;
+  if (typeof s === 'number') refuseNegativeScale(st, slot, s);
 }
 
 function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
@@ -84,7 +92,9 @@ function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTr
   if (position === undefined && rotation === undefined && scale === undefined) return;
   // The scale first: a refused one leaves the slot as it was.
   if (typeof scale === 'number') {
-    writeScalarScale(st, slot, scale);
+    refuseNegativeScale(st, slot, scale);
+    if (dyn.st === null) t[o + 3] = scale;
+    else writeUniformScale(dyn, slot, scale);
   } else if (scale !== undefined) {
     setDynamicScale(dyn, slot, scale[0], scale[1], scale[2], st.internal.arena.names);
   }
@@ -168,7 +178,7 @@ export function wrapScene(
       if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
       const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
       const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
-      // The scale's refusal (writeScalarScale, setDynamicScale), before a slot is taken. A number has no components
+      // The scale's refusal (refuseNegativeScale, setDynamicScale), before a slot is taken. A number has no components
       // (scale[k] is undefined), so it stands for all three.
       const scale = options?.scale as (ArrayLike<number> & number) | undefined;
       if (scale !== undefined && s.dyn.st?.listed[index] !== 1) {
@@ -205,9 +215,11 @@ export function wrapScene(
       if (typeof transform === 'number') {
         checkFloats('setTransform', transform, py, pz, scale);
         checkFloats('setTransform', qx, qy, qz, qw);
-        writeScalarScale(st, slot, scale);
+        refuseNegativeScale(st, slot, scale);
         t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
         t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
+        if (dyn.st === null) t[o + 3] = scale;
+        else writeUniformScale(dyn, slot, scale);
       } else {
         writeNamedTransform(st, slot, transform, readTransformRotation(transform, st.poseScratch));
         return;
@@ -360,13 +372,17 @@ export function wrapScene(
       if (st !== null) markJoints(st.internal, first, count);
     },
     attach(child, parent, options) {
-      return st !== null && attach(st.att, st.dyn, child, parent, options);
+      if (st === null) return false;
+      if (options?.keepWorld !== true && liveSlot(st.dyn, parent) >= 0) refuseNegativeOffset(st, child, options?.offset, false);
+      return attach(st.att, st.dyn, child, parent, options);
     },
     detach(child) {
       return st !== null && detach(st.att, st.dyn, child);
     },
     setAttachmentOffset(child, offset) {
-      return st !== null && setOffset(st.att, st.dyn, child, offset);
+      if (st === null) return false;
+      refuseNegativeOffset(st, child, offset, true);
+      return setOffset(st.att, st.dyn, child, offset);
     },
     parentOf(child) {
       return st !== null ? parentOf(st.att, st.dyn, child) : 0;
