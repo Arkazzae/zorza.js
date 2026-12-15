@@ -10,11 +10,18 @@ import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/scree
 import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
 import { composeGlScreenDepthPass } from '../../src/render/gl/screen-depth-pass.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
+import taaWgsl from '../../shaders/taa.wgsl.ts';
+import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
+import velocityDrawWgsl from '../../shaders/taa-velocity-draw.wgsl.ts';
+import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import { volumeMarchWgsl, volumeCompositeWgsl } from '../../shaders/volume.wgsl.ts';
 import { volumeGlassWgsl } from '../../shaders/volume-glass.wgsl.ts';
 import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { outputFragmentGlsl, OUTPUT_VERTEX_GLSL } from '../../shaders/gl/output.glsl.ts';
+import { TAA_FRAGMENT_GLSL } from '../../shaders/gl/taa.glsl.ts';
+import { TAA_VELOCITY_FRAGMENT_GLSL } from '../../shaders/gl/taa-velocity.glsl.ts';
+import { MOVER_MORPH, MOVER_SKINNED, MOVER_STRETCH, TAA_MOVERS_FRAGMENT_GLSL, taaMoversVertexGlsl } from '../../shaders/gl/taa-movers.glsl.ts';
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_COVERAGE_GLSL, VOLUME_VERTEX_GLSL } from '../../shaders/gl/volume.glsl.ts';
 import { volumeForwardGlsl } from '../../shaders/gl/volume-glass.glsl.ts';
 import { batchShader } from '../../src/2d/features-webgpu-shaders.ts';
@@ -46,6 +53,11 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     { id: 'forward-morph-stretch-fog', wgsl: forwardModuleWgsl(MODULE_EXTENDED | MODULE_MORPH | MODULE_STRETCH | MODULE_FOG) },
     { id: 'forward-grid', wgsl: irradianceGridWgsl(forwardModuleWgsl(0)) },
     { id: 'forward-volume-glass', wgsl: volumeGlassWgsl(forwardModuleWgsl(MODULE_GLASS | MODULE_SPECULAR), false) },
+    { id: 'taa', wgsl: taaWgsl },
+    { id: 'taa-velocity', wgsl: velocityWgsl },
+    { id: 'taa-movers', wgsl: velocityDrawWgsl },
+    // The native target copy specializes both fragment entry points of the camera velocity module.
+    { id: 'taa-view-copy', wgsl: temporalViewCopy(velocityWgsl) },
     { id: 'output', wgsl: outputWgsl },
     { id: 'output-transparent', wgsl: OUTPUT_TRANSPARENT_WGSL },
   ];
@@ -63,6 +75,11 @@ export function shaderValidationCases(): { wgsl: ShaderModule[]; glsl: ShaderPro
     { id: 'forward-stock', vertex: forwardVertexGlsl(stock, attributes), fragment: forwardFragmentGlsl(stock) },
     { id: 'forward-grid', vertex: forwardVertexGlsl(stock, attributes), fragment: irradianceGridGlsl(forwardFragmentGlsl(stock)) },
     { id: 'forward-volume-glass', vertex: forwardVertexGlsl(glass, attributes), fragment: volumeForwardGlsl(forwardFragmentGlsl(glass), true, false) },
+    { id: 'taa', vertex: OUTPUT_VERTEX_GLSL, fragment: TAA_FRAGMENT_GLSL },
+    { id: 'taa-velocity', vertex: OUTPUT_VERTEX_GLSL, fragment: TAA_VELOCITY_FRAGMENT_GLSL },
+    { id: 'taa-movers', vertex: taaMoversVertexGlsl(0, attributes), fragment: TAA_MOVERS_FRAGMENT_GLSL },
+    { id: 'taa-movers-skinned-morph-stretch', vertex: taaMoversVertexGlsl(MOVER_SKINNED | MOVER_MORPH | MOVER_STRETCH,
+      glVertexLayout('skinned').glsl), fragment: TAA_MOVERS_FRAGMENT_GLSL },
     { id: 'output', vertex: OUTPUT_VERTEX_GLSL, fragment: outputFragmentGlsl(false) },
     { id: 'output-transparent-sdr', vertex: OUTPUT_VERTEX_GLSL, fragment: outputFragmentGlsl(true, true) },
     { id: 'volume-coverage', vertex: VOLUME_VERTEX_GLSL, fragment: VOLUME_COVERAGE_GLSL },

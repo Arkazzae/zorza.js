@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { editText } from '../../shaders/edit-text.ts';
+import { countShaderAnchor, editText } from '../../shaders/edit-text.ts';
+import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
+import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import * as forward from '../../shaders/forward.wgsl.ts';
 import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
@@ -19,6 +21,20 @@ test('shader edits check literal and regex counts before replacing, including ca
   assert.equal(editText('a b a', [['a', '$1', [1, 2]]], 'probe'), '$1 b $1');
   assert.throws(() => editText('a1 a2', [[/a\d/g, 'b', 1]], 'probe'), /expects 1 of .* the text has 2/);
   assert.throws(() => editText('a b', [['c', 'd', 1]], 'probe'), /expects 1 of .* the text has 0/);
+});
+
+test('the native temporal copy edits both colour formats and leaves camera velocity alone', () => {
+  const read = 'textureLoad(resolvedTex, vec2i(v.position.xy), 0)';
+  const filtered = 'copyViewPixel(vec2i(v.position.xy))';
+  const binding = '@group(0) @binding(2) var resolvedTex';
+  const view = temporalViewCopy(velocityWgsl);
+  assert.equal(view.split(binding)[0], velocityWgsl.split(binding)[0]);
+  assert.equal(countShaderAnchor(view, read), 0);
+  for (const entry of ['fs_copy', 'fs_copy_rg11b10']) {
+    const body = view.split('fn ' + entry + '(')[1].split('}')[0];
+    assert.equal(countShaderAnchor(body, filtered), 1, entry);
+  }
+  assert.throws(() => temporalViewCopy(velocityWgsl.replace(read, 'vec4f(0.0)')), /expects 2 of .* the text has 1/);
 });
 
 test('forward shader composition preserves every stock module family and its combinations', async () => {
