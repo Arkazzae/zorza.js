@@ -1,6 +1,6 @@
 # Start a game with the CLI
 
-The `init` command is planned for 0.7.2. Use Node.js 24 or later. To try the examples without installing a package, [build the playground](../start/playground.md#build-the-site) on `dev` and open `dist/playground/index.html` offline.
+The `init` command is planned for 0.7.2. Use Node.js 24 or later. To see scenes running without installing a package, [run the examples locally](../../README.md#run-the-examples-locally) from a clone.
 
 ## Try the development build
 

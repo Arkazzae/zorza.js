@@ -14,24 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0 # Include stable tags in the documentation menu.
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 26
-      - run: npm ci --ignore-scripts
-      - name: Build browser examples and the playground
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+      - name: Build browser examples
         run: |
-          test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node tools/build.ts
           test -s dist/examples/viewer/main.js
-          version=$(node -p "require('./bench/vendor-package.json').dependencies.esbuild")
-          npm install --prefix "$RUNNER_TEMP/bundler" --ignore-scripts --no-audit --no-fund "esbuild@$version"
-          node tools/build-playground.ts --tag "$RELEASE_TAG" --esbuild "$RUNNER_TEMP/bundler/node_modules/.bin/esbuild"
-          test -s dist/playground/data.js
           cat > dist/index.html <<'HTML'
           <!doctype html>
           <html lang="en">

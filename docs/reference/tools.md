@@ -6,7 +6,6 @@
 | Tool | Purpose |
 | --- | --- |
 | [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs init`, `pack`, `inspect`, `audio`) |
-| [`build-playground.ts`](../start/playground.md#build-the-site) | Build the offline editor, examples and searchable guides |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
 | [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs. The packer itself is `src/pack/`, also the `zorzajs/pack` entry |

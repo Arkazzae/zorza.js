@@ -11,7 +11,7 @@
 | `94ae80be` | Published 0.7.1 reference for API, image and startup comparisons. |
 | `631435d7` | The earlier Apple M5 GPU manifest passed 162/162 page runs. Some pages reported pending or skipped subchecks. The final-readback error checks came later. |
 | `cff36f83` | Ten clean 900-frame heap windows on Linux AMD covered five scenes on both backends. |
-| `d00fb4d7` | [CI passed 4/4 jobs](https://github.com/Arkazzae/zorza.js/actions/runs/49450584706), including 54/54 installed-package checks. All 102 model hashes on AMD matched 0.7.1. Separate runs covered the [project generator](../guides/init.md), [offline playground](../start/playground.md), GI, cluster LOD, [moving portal cut](status-0.7.2.md#combined-scene), uncapped rendering and cold load. |
+| `d00fb4d7` | [CI passed 4/4 jobs](https://github.com/Arkazzae/zorza.js/actions/runs/49450584706), including 54/54 installed-package checks. All 102 model hashes on AMD matched 0.7.1. Separate runs covered the [project generator](../guides/init.md), [offline playground](https://github.com/Arkazzae/zorza.js/blob/d00fb4d7/docs/start/playground.md), GI, cluster LOD, [moving portal cut](status-0.7.2.md#combined-scene), uncapped rendering and cold load. |
 | `ffd8dc22` | Build, type checking and architecture passed after changes to benchmarks, tests, tooling and the [2D guide](../guides/2d.md#draw-a-square-in-javascript). The engine and shader sources match `d00fb4d7`. |
 
 Focused temporal and ASTC checks now cover the corresponding sources at `a26f44aa`. `50dea9e0` applies the exact normalized Brotli startup ceilings. Measured startup and first-frame budgets pass with the source trees in `89f9761e`. Full qualification is still in progress.

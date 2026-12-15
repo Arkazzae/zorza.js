@@ -20,13 +20,13 @@
   <a href="https://zorza-eclipse.vercel.app/">Play Eclipse</a> · A real-time flight rendered in Zorza.js
 </p>
 
-**[JavaScript & TypeScript playground](docs/start/playground.md)** · [Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials) · [Try 2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) · [Browse examples](#gallery)
+**[Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials)** · [Try 2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) · [Browse examples](#gallery)
 
 **Start from a ZIP.** Download `zorza-standalone.zip` from the assets of a [GitHub release](https://github.com/Arkazzae/zorza.js/releases) that includes it. Extract the folder, serve it over HTTP and edit `main.js`. [Standalone files and local server](docs/start/standalone.md)
 
 **Start with npm.** Run `npm install zorzajs` in your project. You get JavaScript modules and TypeScript declarations. A bundler can drop unused code and load just the renderer your browser needs.
 
-**Try the 0.7.2 preview.** On `dev`, [build the offline playground](docs/start/playground.md#build-the-site) or [install a local tarball](docs/guides/init.md#try-the-development-build) to try six JavaScript and TypeScript templates and [`zorzajs/simple`](docs/reference/api/simple.md). Once 0.7.2 is on npm, you can start a project from the registry with `npx zorzajs init my-game`.
+**Try the 0.7.2 preview.** On `dev`, [install a local tarball](docs/guides/init.md#try-the-development-build) to try six JavaScript and TypeScript templates and [`zorzajs/simple`](docs/reference/api/simple.md). Once 0.7.2 is on npm, you can start a project from the registry with `npx zorzajs init my-game`.
 
 ## Spin a cube in JavaScript
 
