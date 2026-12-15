@@ -81,11 +81,11 @@ At `b2e0a88e` against `1417913b`, the Apple flight matrix passed 11/12. At 3840 
 
 On Apple M5, Chrome 158.0.8127.108 and Metal, the `9eab37c0` test build passed 12/12 rail comparisons across both backends, both widths and all three scales, plus 114/114 page checks. Its `src/render` and `shaders` trees match `a26f44aa` exactly. At 3840 × 1608 and 100% WebGPU scale, variance fell from 20.665 on `d00fb4d7` to 11.745, below the historical maximum of 12.391. Contrast fell from 71.207 to 64.508 and stayed above the historical minimum of 62.769.
 
-Compared with `d00fb4d7`, all four WebGPU light-off and occluder-removal cases reduced the eight-frame trail sum, peak and last-frame residual. The sum fell by 1.3% to 39.2%, depending on the case. The four WebGL 2 controls gave identical values for all 12 measures. A residual trail can still be visible. On 15 December 2026 the release owner moved residual trails to 0.7.4. The final candidate still needs the two-resolution flight and moving-cut review.
+Compared with `d00fb4d7`, all four WebGPU light-off and occluder-removal cases reduced the eight-frame trail sum, peak and last-frame residual. The sum fell by 1.3% to 39.2%, depending on the case. The four WebGL 2 controls gave identical values for all 12 measures. A residual trail can still be visible. On 15 December 2026 the release owner moved residual trails, the two-resolution flight and the moving-cut review to 0.7.4.
 
 ### Combined scene
 
-The [moving portal review](../../examples/confluence-check/README.md#review-a-moving-portal-cut) at `d00fb4d7` covered 238 frames at 1920 × 1080. Each backend supplied 17 frames from −8 to +8 for the full scene and each of six controls, disabling bed displacement, GI, water, fronts, flash or the portal one at a time. Manual inspection of frames −1, 0 and +1 and the surrounding sequence showed the portal and its reflection switching from orange to blue in the same frame. The old colour was absent in subsequent frames. The separate [moving-light and occlusion checks](#release-qualification) can still show a residual trail. On 15 December 2026 the release owner moved residual trails to 0.7.4.
+The [moving portal review](../../examples/confluence-check/README.md#review-a-moving-portal-cut) at `d00fb4d7` covered 238 frames at 1920 × 1080. Each backend supplied 17 frames from −8 to +8 for the full scene and each of six controls, disabling bed displacement, GI, water, fronts, flash or the portal one at a time. Manual inspection of frames −1, 0 and +1 and the surrounding sequence showed the portal and its reflection switching from orange to blue in the same frame. The old colour was absent in subsequent frames. The separate [moving-light and occlusion checks](#release-qualification) can still show a residual trail. On 15 December 2026 the release owner moved residual trails and the repeat of this review to 0.7.4.
 
 ### Physics diagnostics
 
@@ -159,14 +159,12 @@ for backend in webgpu webgl2; do
 done
 ```
 
-Compare all 51 successful Zorza images per backend by model name and `engines.zorza.hash` in each `bench/.runs/ref-<backend>/quality/report.json`. Inspect any changed images and verify both reference engines rendered. The `--previous` option compares the two reference engines only. The 1920-wide temporal rail test uses Apple thresholds. Compare contrast and variance against `1417913b` on the same host at both widths.
+Compare all 51 successful Zorza images per backend by model name and `engines.zorza.hash` in each `bench/.runs/ref-<backend>/quality/report.json`. Inspect any changed images and verify both reference engines rendered. The `--previous` option compares the two reference engines only. The 1920-wide temporal rail test uses Apple thresholds. The comparison of contrast and variance against `1417913b` at both widths moved to 0.7.4 with the checks listed below the table.
 
 | Evidence still required on the candidate | Acceptance criteria |
 | --- | --- |
 | Source, package and CI | Repeat CI on the final revision and review any failures or skips. Include Fox via `ZORZA_TEST_PACK`, pinned vendors and explicit GC checks. Compare tarball size with 0.7.1 and recheck all byte limits after any changes. |
 | GPU and images | Complete the manifest at 300 intervals, including GPU errors, late compiles, backing stores and resource lifetimes. Check both backends against 0.7.1 for all 51 models on the final revision. Inspect every changed result. |
-| Temporal views | Run `flight-temporal` at 1920 × 804 and 3840 × 1608. Rail contrast must rise at 100%, 75% and 50% on both backends. Temporal variance may rise by at most 2 at 50% and must hold or fall at the other two scales. |
-| GI | Verify the 702-probe room against a fresh bake after ten updates at 72 probes per frame. Relative to the pre-tracer tree, warm bake time must be at most 1.00× and first bake time at most 1.05× with equivalent results. |
-| Combined scene | Repeat the [moving cut review](#combined-scene) on both backends after rendering changes. Keep timestamps and per-pass data with the captures. |
-| Performance | On a quiet machine, run the five render workloads, cold load and 900-frame heap windows separately. Retain noisy runs. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor. |
 | Review | Confirm API stability and fallbacks with the release owner. Keep publication separate from verification. |
+
+On 15 December 2026 the release owner moved the [two-resolution temporal flight](temporal-0.7.2.md#reproducing-the-comparison), the [GI room check](#gi-and-cluster-lod), the [combined-scene moving-cut review](#combined-scene) and the quiet-machine performance comparison of the five render workloads, cold load and 900-frame heap windows to 0.7.4. Their criteria are in the [plan](plan-0.7.2.md#release-evidence). 0.7.2 makes no speed claim.

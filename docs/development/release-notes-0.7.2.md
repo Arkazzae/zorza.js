@@ -106,4 +106,6 @@ Five further limits apply to 0.7.2. Work on each is planned for 0.7.4.
 - No phone test or Safari browser replay result is recorded for 0.7.2. Desktop emulation cannot establish phone support. The JavaScriptCore shell on macOS and Node each matched all 539 replay digests from 17 scenes at `d00fb4d7`.
 - A material cannot have both `clearcoat` and `glass` ([materials](../guides/materials.md#glass-specular-and-the-other-options)). The engine refuses such a material with [`ZEIH9QZ`](../reference/errors.md#zeih9qz). A packed glTF material with a coat over transmission loads without the coat, with a warning.
 
-Native ASTC and ETC2 depend on GPU support. The tested AMD adapter lacked both formats. The 4K temporal flight remains open. See [release qualification](status-0.7.2.md#release-qualification).
+Native ASTC and ETC2 depend on GPU support. The tested AMD adapter lacked both formats.
+
+The 0.7.2 qualification leaves out the timing and long-run checks: the performance comparison of five render workloads, cold load, the 900-frame heap windows, the two-resolution temporal flight, the GI room check and the combined-scene review. They are planned for 0.7.4. This release makes no speed claim. See [release qualification](status-0.7.2.md#release-qualification).

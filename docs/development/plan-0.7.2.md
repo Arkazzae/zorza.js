@@ -86,6 +86,8 @@ Keep the existing package readable and the 0.7.1 default path stable. Choose eff
 
 ## Release evidence
 
+On 15 December 2026 the release owner moved these checks to 0.7.4: the five render workloads, cold load and 900-frame heap windows with the paired-run rule for speed claims, the temporal view comparison at 1920 × 804 and 3840 × 1608 with the gate in [section 5](#5-temporal-rendering-and-upscaling), the 702-probe room check and bake time limits in [section 1](#1-dynamic-diffuse-gi), and the combined-scene inspection of moving footage. They are no longer conditions of the 0.7.2 release, and 0.7.2 makes no speed claim. The bullets below keep their original text.
+
 - Run Node tests with the skinned Fox fixture, type checking, architecture validation, the offline shader corpus, the package build and all installed-consumer checks. Compare minified and compressed startup bytes with the previous release. Explain every increase and keep optional code lazy.
 - Measure startup bytes minified and as Brotli with every chunk hash zeroed, since start files name each other by content hash and a lazy chunk's change otherwise moves the served size. Compare both with `tools/start-ceiling.json` without slack. A lazily loaded module may not import from a module the start holds unless a build shows the start unchanged. Return the 3D starts to their size at `9af929b0`, 366,507 and 232,579 B minified and below 0.7.1, before release by moving what the render core gained into lazily loaded modules.
 - Run the full GPU case list at 300 intervals on WebGPU and WebGL 2. Count the current manifest, including new cases. Capture unexpected errors, late compiles, backing stores and resource lifetimes. Compare all 51 reference models per backend with 0.7.1.
