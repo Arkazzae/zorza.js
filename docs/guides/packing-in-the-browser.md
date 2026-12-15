@@ -59,7 +59,7 @@ The CLI also does what a page does with its own code: it reads and writes files 
 
 ## Time and memory
 
-`buildPack` is synchronous: while it runs, the page does not draw or respond. A small model packs in well under a second; large files take longer:
+`buildPack` is synchronous: while it runs, the page does not draw or respond. A small model packs in well under a second; large files take longer (to keep the page running, [pack on workers](#packing-on-workers)):
 
 | Input (measured under Node 26 on an Apple M5, the packer's own codecs) | Pack | Time | Memory added |
 | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ The CLI also does what a page does with its own code: it reads and writes files 
 | The 10 MiB GLB with `compress: ['bc']` | 16.8 MiB | 16 s | 285 MiB |
 | The 13 MiB GLB with `compress: ['bc']` | 17.7 MiB | 11 s | 309 MiB |
 
-Memory added is the rise of the process's peak resident memory while it packed. The page in `examples/pack-in-browser-check` (three small GLBs, with BC variants and an impostor) packs in about 0.6 s in Chrome. Block compression is the slow part: it decodes every PNG texture to 4 bytes a texel (64 MiB for a 4096² texture) and encodes BC7 or BC5 for each level of its mip chain. For large files, run `buildPack` in a worker of your own and post the pack's bytes back (transfer `packed.bytes.buffer`): the packer uses no DOM and no engine. Each pack section holds at most 1 GiB, and an inflated PNG at most 1 GiB.
+Memory added is the rise of the process's peak resident memory while it packed. The page in `examples/pack-in-browser-check` (three small GLBs, with BC variants and an impostor) packs in about 0.6 s in Chrome. Block compression is the slow part: it decodes every PNG texture to 4 bytes a texel (64 MiB for a 4096² texture) and encodes BC7 or BC5 for each level of its mip chain. For large files, or with `compress`, pack on workers (below). Each pack section holds at most 1 GiB, and an inflated PNG at most 1 GiB.
 
 A small file can ask for far more than its size: a count with no bytes behind it, nodes that place one mesh thousands of times, a PNG of one flat colour, a clip whose last key is years away. The packer charges each file for what it allocates and loops over, and refuses it with a `GlbError` past its [budget](../reference/api/pack.md#budget). By default the budget grows with the file, from 256 MiB and 8.4 million steps up to 2 GiB and 2^30 steps. A page that packs files from users should set its own, smaller one:
 
@@ -78,3 +78,51 @@ const packed = buildPack([{ file: file.name, bytes }], { budget: { bytes: 160 * 
 ```
 
 That keeps one file under 160 MiB of arrays and 33.5 million loop iterations. Measured under Node 26, a step of block compression takes about 0.3 µs (BoomBox's BC variants: 50 million steps in 16 s) and a step of geometry about 0.1 µs (MetalRoughSpheresNoTextures: 31 million steps in 2.7 s), so such a file takes about 10 s at most. That budget packs every glTF sample model of the quality suite without options: the most any needed was 149 MiB and 31.5 million steps (MetalRoughSpheres and MetalRoughSpheresNoTextures). BC variants of large textures, or an impostor, need more: the [reference](../reference/api/pack.md#budget) lists what the sample models needed. Catch the `GlbError` and show its message, which names the file, what asked for how much, and the option to raise.
+
+## Packing on workers
+
+`createPackWorkers` runs the same build on workers the page makes, and spreads the block encoding over all of them, so the page keeps drawing and answering while it packs. Put the worker entry in a module of your own, beside the code that starts it (with Vite, `new URL('./pack-worker.ts', import.meta.url)` bundles it):
+
+```ts
+// pack-worker.ts
+import 'zorzajs/pack/worker';
+```
+
+```ts
+import { createPackWorkers, GlbError } from 'zorzajs/pack';
+
+const workers = Array.from({ length: Math.min(4, navigator.hardwareConcurrency) }, () =>
+  new Worker(new URL('./pack-worker.ts', import.meta.url), { type: 'module' }));
+const packer = createPackWorkers(workers, { onWorkerError: (index, error) => console.warn(`pack worker ${index}`, error) });
+
+async function pack(file: File) {
+  try {
+    return await packer.build([{ file: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }], { compress: ['bc'] });
+  } catch (error) {
+    if (error instanceof GlbError) { console.error(error.message); return null; }
+    throw error;
+  }
+}
+```
+
+`build` resolves to the pack `buildPack` makes of the same inputs and options, byte for byte, with the same warnings, and refuses an input with the same `GlbError`. It copies the input bytes; `transferInputs: true` moves them instead and leaves your buffers empty. A worker that fails is reported through `onWorkerError` and its work is done again by another; if the worker that holds the build fails, or none is left, `build` is refused with a `PackError`. Nothing falls back to the page's thread. When the page is done packing, call `packer.dispose()` and terminate the workers; a new pool needs new workers.
+
+Measured once under Node 26 on an Apple M5 (10 cores, load average 5), the 10 MiB GLB of the table above with `compress: ['bc']` took 8.7 s with `buildPack`, 8.8 s on one worker thread and 4.2 s on four, with the same bytes; the main thread's longest stall during the worker builds was 41 ms. In headless Chrome 158, the three GLBs of `examples/pack-worker-check` with ETC2 variants took 516 ms in the page and 290 ms on four workers, and the page's thread stalled at most 3 ms.
+
+Nothing here needs `SharedArrayBuffer` or cross-origin isolation, and the engine makes no worker, so a page under a strict CSP packs on workers too. A page in an opaque-origin iframe (sandboxed without `allow-same-origin`) can start workers from `blob:` URLs only, and Chrome refuses a module worker from a `blob:` URL there. Start each as a classic `blob:` script that imports the worker entry by its absolute URL and holds the messages that arrive before the entry serves, as `examples/pack-worker-check` does:
+
+```ts
+const entry = new URL('./pack-worker.js', import.meta.url).href; // the built worker module
+const source = `const held = [], hold = (event) => held.push(event.data);
+addEventListener('message', hold);
+import(${JSON.stringify(entry)}).then(() => {
+  removeEventListener('message', hold);
+  for (const data of held) dispatchEvent(new MessageEvent('message', { data }));
+}, (error) => setTimeout(() => { throw error; }));`;
+const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+```
+
+The page's CSP must allow `blob:` in `worker-src` and the entry's URL in `script-src`, and the entry and its modules must be served with `Access-Control-Allow-Origin`, since every request from an opaque origin is cross-origin.
+
+Memory moves with the work. `buildPack` holds one texture's decoded pixels at a time; on workers, the worker that builds decodes every texture in turn and hands its levels to the page in bands, which wait there until a worker is free: at the worst every texture's levels at once, up to about 5.3 bytes a texel of each texture's largest level for each variant format, and the blocks that come back. The page refuses a build whose bands pass the inputs' [budget](../reference/api/pack.md#budget). A worker that stays silent for `timeoutMs` (two minutes by default) counts as failed: the worker that builds is silent while it reads the files and while it decodes each texture, so raise it for very large inputs on slow devices. The [Packer API](../reference/api/pack.md#packing-on-workers) has the options and the rules.
+

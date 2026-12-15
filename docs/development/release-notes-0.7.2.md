@@ -50,7 +50,9 @@ import { buildPack } from 'zorzajs/pack'
 const packed = buildPack([{ file: 'level.glb', bytes }])
 ```
 
-`buildPack` is synchronous. Use a worker for large inputs. The built-in codecs handle meshopt buffer views (EXT and KHR), Draco geometry and Basis Universal textures (ETC1S and UASTC), including Zstandard-compressed KTX2 levels. The library supplies its own inflate, deflate and SHA-256. The CLI uses Node's zlib, so compressed bytes can differ.
+`buildPack` is synchronous. The built-in codecs handle meshopt buffer views (EXT and KHR), Draco geometry and Basis Universal textures (ETC1S and UASTC), including Zstandard-compressed KTX2 levels. The library supplies its own inflate, deflate and SHA-256. The CLI uses Node's zlib, so compressed bytes can differ.
+
+To pack without blocking the page, [pack on workers](../reference/api/pack.md#packing-on-workers). Create dedicated workers that import `zorzajs/pack/worker` and pass them to `createPackWorkers` from `zorzajs/pack`. `await packer.build(inputs, options)` returns the pack `buildPack` makes, byte for byte, and spreads block encoding across every worker. It needs no `SharedArrayBuffer`, and the engine creates no worker, so it runs under a strict CSP and in an opaque-origin iframe. Input bytes are copied unless `transferInputs` moves them. A failed worker is reported through `onWorkerError` and its band is encoded again. Call `dispose()` and terminate the workers when done.
 
 To add variants for different GPU families from a source checkout, repeat `--compress`.
 

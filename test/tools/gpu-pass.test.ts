@@ -61,11 +61,16 @@ test('release coverage fixes backend choices and independently schedules exercis
   assert.ok(plan.every(run => Number.isSafeInteger(run.timeout) && run.timeout > 0));
 });
 
-test('only the GI worker example uses origin mode on both release backends', () => {
+test('only the worker examples use origin mode: GI on both release backends, pack workers beside their opaque run', () => {
   const cases = planGpuPass().filter(run => run.mode !== undefined);
   assert.deepEqual(cases.map(({ id, backend, mode }) => [id, backend, mode]), [
+    ['pack-worker-check-origin', 'auto', 'origin'],
     ['gi-worker-check', 'webgpu', 'origin'],
     ['gi-worker-check', 'webgl2', 'origin'],
+  ]);
+  // Asking for the page runs it in both frames.
+  assert.deepEqual(planGpuPass(['pack-worker-check']).map(({ page, mode }) => [page, mode]), [
+    ['examples/pack-worker-check/index.html', undefined], ['examples/pack-worker-check/index.html', 'origin'],
   ]);
   const dryRun = (mode?: string): string[] => execFileSync(process.execPath, [
     'tools/gpu-pass.ts', '--dry-run', '--only', 'gi-worker-check,gi-receiver',

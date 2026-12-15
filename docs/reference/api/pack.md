@@ -3,7 +3,7 @@
 > [!WARNING]
 > `zorzajs/pack` is experimental in 0.7.2. Its names and options may change in a later minor release. The pack it writes is the stable `ZRZ1` format that `zorzajs/asset` reads.
 
-Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer the CLI runs (`npx zorzajs pack`), as a library: it turns GLB files into one `.bin` pack in a browser, a worker or Node, with nothing to install or configure and no WebAssembly. Open the result with [`openPack`](packs.md) from `zorzajs/asset` or `zorzajs`. The [packing in the browser guide](../../guides/packing-in-the-browser.md) goes from a dropped file to a loaded model, with the limits of time and memory.
+Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer the CLI runs (`npx zorzajs pack`), as a library: it turns GLB files into one `.bin` pack in a browser, a worker or Node, with nothing to install or configure and no WebAssembly. Open the result with [`openPack`](packs.md) from `zorzajs/asset` or `zorzajs`. `createPackWorkers` runs the same build on workers the application makes, each importing `zorzajs/pack/worker`, so the page's thread keeps running ([packing on workers](#packing-on-workers)). The [packing in the browser guide](../../guides/packing-in-the-browser.md) goes from a dropped file to a loaded model, with the limits of time and memory.
 
 ## Exports
 
@@ -18,8 +18,14 @@ Import `buildPack` from `zorzajs/pack` (`src/pack/index.ts`). It is the packer t
 | `PackBudget` | interface | `{ bytes?, steps? }`: what packing one input file may cost (`PackBuildOptions.budget`, below). |
 | `encodeJob` | `(job: EncodeJob) => Uint8Array` | The blocks of one mip level, by the packer's encoder of its format: what a runner given as `PackBuildOptions.encode` calls, in whatever thread it runs (below). |
 | `EncodeJob`, `EncodeRunner` | types | One level to encode, `{ format, rgba, width, height, channels, name?, level? }` (the image's name and the level, for messages), and a function that encodes a list of them (below). |
+| `createPackWorkers` | `(ports: readonly PackWorkerPort[], options?: PackWorkersOptions) => PackWorkers` | Packs on application-owned workers: `build(inputs, options?)` resolves to the pack `buildPack` makes ([packing on workers](#packing-on-workers)). |
+| `PackWorkers` | interface | `{ build(inputs: readonly PackInput[], options?: PackWorkersBuildOptions): Promise<PackResult>; dispose(): void }`. |
+| `PackWorkerPort` | interface | A browser `Worker` or `MessagePort` fits: `postMessage(message, transfer)`, `addEventListener` and `removeEventListener` for `'message'`, `'error'`, `'messageerror'` and `'close'`, and an optional `start()`. |
+| `PackWorkersOptions`, `PackWorkersBuildOptions` | interfaces | The pool's options (`onWorkerError`, `timeoutMs`, `bandTexels`) and a build's: `PackBuildOptions` without `encode` and `codecs`, with `transferInputs` (below). |
 | `GlbError` | `class extends PackError` | The packer's refusal of an input. The [error message](#errors) identifies the file and the problem. |
 | `PackError` | `class extends Error` | The class `zorzajs/asset` throws. `GlbError` extends it. |
+
+The worker entry `zorzajs/pack/worker` (`src/pack/worker.ts`) exports `servePack(scope: PackWorkerScope): void`, which serves a pool over `scope`: a dedicated worker's own scope, which importing the entry in one serves, or a port with `postMessage(message, transfer)`, `addEventListener('message', listener)` and optional `removeEventListener` and `start()`.
 
 The types nested in these (a model's stats, a pre-encoded texture variant, a density volume) have no exported names in 0.7.2. Reach them through the exported ones, for example `PackStats['assets'][number]` or `NonNullable<PackInput['volumes']>[number]`.
 
@@ -55,7 +61,45 @@ Each input becomes one model, named after the first `extras.name` of the GLB's `
 
 The encoders take seconds a megapixel, and `buildPack` is synchronous. `encode` lets the caller run the encoding elsewhere: it receives the jobs of an image, one per mip level of each variant, and returns their blocks in order, as `encodeJob` gives them. Blocks are encoded each on its own and stored row by row, so a runner may cut a level into bands of whole block rows (the last band keeping the level's last rows), encode the bands on other threads and join their blocks in order: the bytes are the same.
 
-The CLI runs the jobs on Node worker threads (`tools/pack/encode-threads.ts`): the calling thread hands out the bands, blocks on `Atomics.wait` until a worker answers, and takes the blocks with `receiveMessageOnPort`. It waits a quarter of a second at a time and looks at the workers between waits, so a worker that stops, never starts or never answers ends the command with an error instead of a hang. A browser has no way for a blocked thread to take a message, so a runner there needs `buildPack` in a worker and the blocks passed back through shared memory, which only a cross-origin-isolated page has; without one, leave `encode` out.
+The CLI runs the jobs on Node worker threads (`tools/pack/encode-threads.ts`): the calling thread hands out the bands, blocks on `Atomics.wait` until a worker answers, and takes the blocks with `receiveMessageOnPort`. It waits a quarter of a second at a time and looks at the workers between waits, so a worker that stops, never starts or never answers ends the command with an error instead of a hang. A browser has no way for a blocked thread to take a message: there, leave `encode` out and pack on workers (below), which spreads the same bands over workers with messages alone.
+
+## Packing on workers
+
+`createPackWorkers(ports, options?)` builds on dedicated workers that the application makes and owns, one port each. Each worker imports `zorzajs/pack/worker`, which serves the worker's own scope (`servePack(scope)` serves another port, such as a `MessagePort` handed to a worker). Neither side needs `SharedArrayBuffer`, `Atomics` or cross-origin isolation, and the engine makes no `Worker`, so packing on workers works under a strict CSP and in an opaque-origin iframe. Such an iframe starts workers from `blob:` URLs only, and Chrome refuses a module worker from a `blob:` URL there: make each one a classic `blob:` script that imports the worker entry by its absolute URL with `import()` and holds the messages that arrive before the entry serves, as the [guide](../../guides/packing-in-the-browser.md#packing-on-workers) and `examples/pack-worker-check` show.
+
+```ts
+// pack-worker.ts
+import 'zorzajs/pack/worker';
+```
+
+```ts
+import { createPackWorkers } from 'zorzajs/pack';
+
+const workers = Array.from({ length: 4 }, () => new Worker(new URL('./pack-worker.ts', import.meta.url), { type: 'module' }));
+const packer = createPackWorkers(workers, { onWorkerError: (index, error) => console.warn(`pack worker ${index}`, error) });
+const packed = await packer.build([{ file: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }], { compress: ['bc'] });
+// When the page is done packing:
+packer.dispose();
+for (const worker of workers) worker.terminate();
+```
+
+The first idle port of a build is its builder. It reads every input as `buildPack` does, then takes the textures one at a time: it decodes the image, makes its mip chains and cuts each level into bands of whole block rows, every band its own buffer, which it transfers to the calling thread in one message a texture. The calling thread queues the bands and gives each to whichever port is free; the builder takes bands too once it has cut its last texture. Each band's blocks come back as their own buffer, go to the builder in band order, and the builder writes the pack, whose bytes are transferred to the caller. The calling thread routes buffers and copies no pixel. Builds asked for together run one after another.
+
+`build()` resolves to the pack `buildPack` makes of the same inputs and options, byte for byte, with the same `toc`, `stats` and `warnings`, for any number of ports and any band size. A `GlbError` or `PackError` of the build (an input it refuses, a budget, an option) rejects it as itself, with the message `buildPack` throws.
+
+| `PackWorkersOptions` | Default | Meaning |
+| --- | --- | --- |
+| `onWorkerError` | none | `(index, error) => void`, called once for each port that fails, with its index in `ports` and a `PackError` saying what happened. |
+| `timeoutMs` | 120,000 | How long a port that holds a request may stay silent before it counts as failed. A builder is silent while it reads the inputs and while it decodes each texture (it speaks once a texture); a port, while it encodes one band. |
+| `bandTexels` | 65,536 | Texels a band holds: whole block rows of a level, as many as fit, at least one. The pack does not depend on it. An ASTC band of 65,536 texels takes about 1.5 s on one desktop core. |
+
+A build takes `PackBuildOptions` without `encode` and `codecs`: they are functions, which a message cannot carry, so a build that has them is refused with a `PackError`; the workers encode with the packer's encoders and compress with its own codecs. `transferInputs` (default `false`) moves the inputs' bytes to the builder instead of copying them: the whole `ArrayBuffer` under each input's `bytes`, and those of its texture variants and volumes, is transferred, and the caller's buffers are detached (left with no bytes) when `build()` returns.
+
+A port fails when it throws anything but a `GlbError` or `PackError`, sends a reply that does not answer its request as the protocol says (a malformed message, blocks of another length than the band's, bands past the bound below), raises an error event, closes, or stays silent past `timeoutMs`. It is reported once, told to stop, and not used again; the band it held is encoded again on the builder, and the pack is the same. A build whose builder fails, or that has no port left, is refused with a `PackError`: nothing is encoded on the calling thread. A browser `Worker` has no close event, so one that the page terminates in the middle of a request is noticed after `timeoutMs`; one that throws is noticed at once.
+
+The calling thread checks every count, size and index of a reply before it sizes or indexes anything by it; the length of a band's blocks comes from the band's job, never from the reply. A build holds its bands until ports take them, all of its textures' bands at the worst, where `buildPack` holds one texture's pixels at a time. It refuses a builder whose bands, with their blocks, pass the sum of the inputs' budgets ([`budget`](#budget)), which a builder's own charges for the same images keep it under.
+
+`dispose()` refuses the running build and those waiting with a `PackError` and tells every worker to stop serving its port: a pack worker serves one pool, so a new pool needs new workers, as it does after a port fails. Terminating the workers is the application's. The pool's watchdog timer does not keep a Node process alive.
 
 ## `PackResult`
 

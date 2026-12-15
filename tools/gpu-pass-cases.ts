@@ -45,6 +45,11 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('material-presets-check', 'both'),
   example('glass-scale-check', 'both'),
   example('pack-in-browser-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-in-browser-check'] }),
+  // Pack workers in the default opaque-origin frame (blob: module workers) and in a frame with its own origin.
+  example('pack-worker-check', 'auto', { prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-worker-check'], timeout: 120 }),
+  example('pack-worker-check-origin', 'auto', {
+    mode: 'origin', prepare: ['bench/gen/pack-in-browser-check.ts', 'dist/examples/pack-worker-check'], timeout: 120,
+  }, 'pack-worker-check'),
   example('stream-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/stream-check.ts', 'dist/examples/stream-check'] }),
   example('rooms-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/rooms-check.ts', 'dist/examples/rooms-check'] }),
   example('stream-nodes-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/platformer-door.ts', 'dist/examples/stream-nodes-check'] }),
