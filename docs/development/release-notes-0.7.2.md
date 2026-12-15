@@ -99,13 +99,14 @@ The packer, material presets, water, atmosphere and diffuse GI APIs are experime
 - Reduced temporal scale keeps full-size histories and can soften thin lines. Compare with an unjittered view. Adaptive tessellation rebuilds on the CPU and shares edge decisions within a single mesh.
 - [Cluster LOD](../../bench/cluster-lod/README.md), its whole-view WebGL 2 cuts and the [GI proxy experiment](../../bench/cluster-lod/proxy/README.md) remain in the benchmark. The renderer does not enable them automatically.
 
-Five further limits apply to 0.7.2. Work on each is planned for 0.7.4.
+Six further limits apply to 0.7.2. Work on each is planned for 0.7.4.
 
 - [ASTC encoding](status-0.7.2.md#texture-encoding) can exceed its target of 3× the KTX 4.4.2 reference time. With the `a26f44aa` encoder, single-threaded on an AMD Ryzen 9 9900X, 18 of 30 profiles exceeded it with the PSNR-matched preset, up to 11.87× for UI at 6 × 6. This affects how long packing with ASTC variants takes, not how a pack loads.
 - The [esbuild application](../../bench/results/060-size.md) of the size benchmark loads more files at startup than its target of at most ten. Through frame 30, Chrome on the Apple M5 loaded 72 files for WebGPU and 68 for WebGL 2 with `d00fb4d7` and the measurement fix `f703f6fd` ([first frame](status-0.7.2.md#first-frame)). The startup and first-frame byte limits are separate and still apply.
 - With per-view temporal rendering, a residual trail can still be visible after a light goes off or an occluder is removed. With the render trees in `a26f44aa`, the four WebGPU light-off and occluder-removal cases reduced the eight-frame trail sum by 1.3% to 39.2% against `d00fb4d7`. The WebGL 2 values were unchanged ([temporal flight and trails](status-0.7.2.md#temporal-flight-and-trails)).
 - No phone test or Safari browser replay result is recorded for 0.7.2. Desktop emulation cannot establish phone support. The JavaScriptCore shell on macOS and Node each matched all 539 replay digests from 17 scenes at `d00fb4d7`.
 - A material cannot have both `clearcoat` and `glass` ([materials](../guides/materials.md#glass-specular-and-the-other-options)). The engine refuses such a material with [`ZEIH9QZ`](../reference/errors.md#zeih9qz). A packed glTF material with a coat over transmission loads without the coat, with a warning.
+- On WebGPU, the instances a game spawns of a mesh that has a glass or volume-faded static with a per-axis or negative scale can take a per-axis or negative scale without the mesh in `SceneOptions.stretch`. WebGL 2 refuses them, as the option documents. Aligning WebGPU would grow its startup bundle past its byte limit.
 
 Native ASTC and ETC2 depend on GPU support. The tested AMD adapter lacked both formats.
 
