@@ -136,7 +136,7 @@ engine.destroy(); // stops the loop, destroys live scenes, frees shared GPU obje
 
 Both are idempotent. After `scene.destroy()`, dead handles become no-ops and creating calls (`spawn`, `allocateJoints`, `addAnchor`, `engine.frame(scene, ...)`) throw `EngineError`. Destroying the active scene inside `update` cleanly ends the current frame and stops `engine.start()` before the next tick.
 
-To see all of this running live, open `examples/lifecycle/index.html` (`?mode=demo`, `churn`, `shadow`, `anchors`, `teardown`) or the viewer's `scene=stretch`, `scene=uvanim`, and `scene=swap`.
+Browse interactive 3D scenes on [zorzajs.vercel.app/examples](https://zorzajs.vercel.app/examples/) or edit one live in the [Playground](https://zorzajs.vercel.app/playground/).
 
 ## Next steps
 

@@ -122,7 +122,7 @@ Pass a single `material` index or one per `geometry.groups` entry (triangles out
 
 Parts that need to move independently at runtime (turrets, doors, spinning wheels) should be built as separate meshes and linked with `scene.attach()` ([Attachments](attachments-and-anchors.md)).
 
-Open `examples/viewer/index.html?scene=primitives` to inspect all primitives and two sample models.
+Explore procedural geometry live on [zorzajs.vercel.app/examples](https://zorzajs.vercel.app/examples/) or in the [Playground](https://zorzajs.vercel.app/playground/).
 
 ## Tessellation and camera-adaptive subdivision
 
