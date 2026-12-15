@@ -288,10 +288,12 @@ export class ProbeRayQuery {
    */
   closest(meshes: readonly DiffuseMesh[], ray: Float64Array): boolean {
     const query = this.#query;
-    this.distance = ray[6];
-    this.mesh = -1;
     this.rounded = false;
-    if (!trace(this.#scene, ray, query, this.#closest)) return false;
+    if (!trace(this.#scene, ray, query, this.#closest)) {
+      this.distance = ray[6];
+      this.mesh = -1;
+      return false;
+    }
     const hit = query.hitWords;
     this.mesh = hit[0];
     this.record = hit[1];

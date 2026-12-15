@@ -354,7 +354,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
     }
     // The first shadow ray fills the common origin; all subsequent lights use the same lift.
     let offset = 0;
-    for (const light of lights) {
+    for (let i = 0; i < lights.length; i++) {
+      const light = lights[i];
       if (light.intensity === 0) continue;
       let lx = light.vector[0], ly = light.vector[1], lz = light.vector[2], d = Infinity, d2 = 0;
       if (light.point) {
