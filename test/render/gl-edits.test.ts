@@ -14,6 +14,7 @@ import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
 
 const quad = (name: string, x: number, material = 0): MeshDesc => buildMesh({
   name, positions: [x - 1, -1, 0, x + 1, -1, 0, x + 1, 1, 0, x - 1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0], material,
@@ -136,7 +137,8 @@ test('webgl2: meshes past a full vertex buffer go into a larger one at the publi
   engine.destroy();
 });
 
-test('webgl2: an edit discarded after its prepare leaves the bytes the draws read; the replaced range is freed only at the publish point', async () => {
+test('webgl2: an edit discarded after its prepare leaves the bytes the draws read; the replaced range is freed only at the publish point', async (t) => {
+  holdEditTimer(t);
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 }, camera = engine.createCamera();

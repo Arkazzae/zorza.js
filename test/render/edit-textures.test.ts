@@ -3,7 +3,7 @@
 // backends refused every edit: an edit publishes on the frame after its prepare and not before; destroying the scene
 // discards a prepared edit; the report counts the bytes the prepare uploaded. A fresh build of the edited content is
 // the oracle for the resident bytes.
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
@@ -22,6 +22,10 @@ const emptyPlan = (): EditPlan => ({
 });
 import type { RenderScene } from '../../src/render/renderer.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
+
+// Each test publishes its edits at frames of its own and looks between the prepare and that frame.
+beforeEach(holdEditTimer);
 
 const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],

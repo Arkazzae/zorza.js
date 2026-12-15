@@ -17,6 +17,7 @@ import {
   createEditQueue, createSceneEditor, publishEdits, PUBLISH_WITHOUT_FRAME_MS, type EditApplier, type EditQueue, type SceneEditor, type SceneEditorOptions,
 } from '../../src/scene/edits.ts';
 import { INSTANCE_FLOATS, I_MATERIAL } from '../../src/render/instance-layout.ts';
+import { holdEditTimer } from '../support/edit-timer.ts';
 
 function mesh(name: string, materials: readonly number[], extra: Partial<MeshDesc> = {}): MeshDesc {
   return {
@@ -235,7 +236,8 @@ test('a texture two groups claimed outlives the first group\'s release (a shared
 // ---------------------------------------------------------------------------
 // Staging and the queue
 
-test('an edit publishes between frames: the plan, the revision, the ledger and listeners change together', async () => {
+test('an edit publishes between frames: the plan, the revision, the ledger and listeners change together', async (context) => {
+  holdEditTimer(context);
   const r = rig([{ mesh: 0, group: 1 }, { mesh: 1, group: 1 }, { mesh: 1, group: 2 }]);
   const heard: EditPlan[] = [];
   r.editor.onPublished(plan => heard.push(plan));
@@ -320,7 +322,8 @@ test('a replacement of a mesh the edit adds is folded into the addition', async 
   assert.deepEqual(plan.replaceMeshes, []);
 });
 
-test('edits queue: the second prepares only after the first published, and stages on what the first adds', async () => {
+test('edits queue: the second prepares only after the first published, and stages on what the first adds', async (t) => {
+  holdEditTimer(t);
   const r = rig();
   const a = r.editor.edit();
   const rock = a.addMeshes([mesh('rock', [0])]);
@@ -394,7 +397,8 @@ test('an aborted edit\'s indices stay unused and are named when something refers
   assert.equal(r.applier.prepares[0].plan.addMeshes.first, 3);
 });
 
-test('abort cancels a committed edit until it publishes: queued, preparing or prepared; what builds on it fails, naming it', async () => {
+test('abort cancels a committed edit until it publishes: queued, preparing or prepared; what builds on it fails, naming it', async (t) => {
+  holdEditTimer(t);
   const r = rig();
   // Preparing: the commit rejects at once, and the prepare is discarded when it settles.
   const a = r.editor.edit();
@@ -479,7 +483,8 @@ test('destroying the scene during preparation fails its edits and discards the p
   assert.equal((await doneY).revision, 1);
 });
 
-test('destroying the scene with a prepared edit discards it at once', async () => {
+test('destroying the scene with a prepared edit discards it at once', async (t) => {
+  holdEditTimer(t);
   const r = rig();
   const e = r.editor.edit();
   const done = e.commit();
@@ -493,7 +498,8 @@ test('destroying the scene with a prepared edit discards it at once', async () =
   assert.deepEqual(r.applier.published, []);
 });
 
-test('a release that a dynamic instance takes up while preparing fails the edit; a retry after the despawn publishes', async () => {
+test('a release that a dynamic instance takes up while preparing fails the edit; a retry after the despawn publishes', async (t) => {
+  holdEditTimer(t);
   const r = rig();
   const e = r.editor.edit();
   e.release({ meshes: [1] });
@@ -588,7 +594,8 @@ test('releasing an index nothing reserved says it does not exist', () => {
   assert.throws(() => e.release({ meshes: [999] }), /release: mesh 999 does not exist; the scene has 3 mesh indices/);
 });
 
-test('an error from countLive at the publish point fails the edit, discards it and moves the queue on', async () => {
+test('an error from countLive at the publish point fails the edit, discards it and moves the queue on', async (t) => {
+  holdEditTimer(t);
   let boom = false;
   const queue = createEditQueue(), applier = fakeApplier();
   const editor = createSceneEditor(queue, ledgerFromContent(content()), applier, { countLive() { if (boom) throw new Error('countLive'); } });
@@ -693,7 +700,8 @@ test('an application that draws no frame: a committed edit that adds a mesh and 
   assert.equal(r.editor.published.meshes[rock]!.desc.name, 'rock');
 });
 
-test('the timer that publishes a prepared edit without a frame does not keep the process alive', async () => {
+test('the timer that publishes a prepared edit without a frame does not keep the process alive', async (t) => {
+  holdEditTimer(t);
   const r = rig();
   const e = r.editor.edit();
   e.addMeshes([mesh('rock', [0])]);
@@ -873,7 +881,8 @@ test('a listener that throws at a publication without a frame: onError hears it,
   assert.equal(errors.length, 2);
 });
 
-test('a listener that throws does not stall the queue or keep the plan from the others', async () => {
+test('a listener that throws does not stall the queue or keep the plan from the others', async (t) => {
+  holdEditTimer(t);
   const r = rig(), heard: number[] = [];
   r.editor.onPublished(() => { throw new Error('listener'); });
   r.editor.onPublished(plan => { heard.push(plan.revision); });
@@ -1118,7 +1127,8 @@ test('the report carries the bytes the backend\'s prepare wrote; an applier that
   assert.equal((await plainDone).uploadBytes, 0);
 });
 
-test('a failed or aborted edit reports no bytes: its commit rejects, and the prepared bytes are not read', async () => {
+test('a failed or aborted edit reports no bytes: its commit rejects, and the prepared bytes are not read', async (t) => {
+  holdEditTimer(t);
   const r = rig();
   let read = 0;
   const counted: EditApplier<string> = { ...r.applier, uploadBytes: () => { read++; return 1; } };
