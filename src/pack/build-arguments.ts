@@ -1,9 +1,37 @@
 // The checks buildPack (build.ts preparePack) and PackWorkers.build (workers.ts) make of a build's arguments before they
-// read anything else, so the two refuse the same arguments with the same PackError where a property read would throw a
-// TypeError: inputs that are no array of PackInput, a hole in one of its arrays (a missing entry, as null is), bytes
-// that are no Uint8Array. A module of its own and light: the pack workers' client imports it.
+// read anything else, so the two refuse the same arguments with the same error where a property read or a call would
+// throw a TypeError: inputs that are no array of PackInput, a hole in one of its arrays (a missing entry, as null is),
+// bytes that are no Uint8Array, an option of the wrong kind. A module of its own and light: the pack workers' client
+// imports it.
 
 import { PackError } from '../asset/pack-format.ts';
+import { BLOCK_FORMAT_INFO, TEXTURE_BLOCK_FORMATS } from '../asset/texture-variant-formats.ts';
+import type { BuildOptions } from './build.ts';
+import { GlbError, type PackBudget } from './glb.ts';
+
+/**
+ * A family of block formats the packer can make: 'bc' is BC7 and BC5, which desktop GPUs sample; 'astc' ASTC and 'etc2'
+ * ETC2 and EAC, which phones sample.
+ */
+export type TextureCompressionName = 'bc' | 'astc' | 'etc2';
+export const TEXTURE_COMPRESSION_NAMES: readonly TextureCompressionName[] = ['bc', 'astc', 'etc2'];
+
+/** The footprints of the ASTC formats the packer encodes, as "WxH". */
+const ASTC_BLOCKS = TEXTURE_BLOCK_FORMATS.flatMap((f) => (BLOCK_FORMAT_INFO[f].family === 'astc' ? [`${BLOCK_FORMAT_INFO[f].blockWidth}x${BLOCK_FORMAT_INFO[f].blockHeight}`] : []));
+
+/** `value` as a string, or its type when it has none (an object without a prototype). */
+function text(value: unknown): string {
+  try { return String(value); } catch { return typeof value; }
+}
+
+/** `value` as a message shows it: as JSON where it has a JSON form, else as text. */
+function shown(value: unknown): string {
+  try {
+    const json = JSON.stringify(value);
+    if (json !== undefined) return json;
+  } catch { /* A BigInt, or a cycle. */ }
+  return text(value);
+}
 
 /** Whether `value` is an object a field may be read from. */
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -36,6 +64,58 @@ export function checkInputs(inputs: unknown): void {
         if (!object) throw new PackError(`input ${i} has a volume ${j} that is not an object`);
         throw new PackError(`input ${i} has a volume ${j} whose bytes are not a Uint8Array`);
       }
+    }
+  }
+}
+
+/**
+ * The options of a build, each read once, as an object of their own: refused when they are not BuildOptions (not an
+ * object, or an option of another kind than its own, as BuildOptions describes each). `compress` names other than its
+ * families and an `astcBlock` that is not an ASTC footprint are refused with a GlbError, as they always were; everything
+ * else with a PackError.
+ */
+export function checkBuildOptions(options: unknown): BuildOptions {
+  if (!isObject(options)) throw new PackError('a build takes its options as an object');
+  const { order, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget } = options as Record<keyof BuildOptions, unknown>;
+  if (order !== undefined && order !== 'priority' && order !== 'input') throw new PackError(`BuildOptions.order ${shown(order)} is neither "priority" nor "input"`);
+  if (smallImageBytes !== undefined && !(typeof smallImageBytes === 'number' && smallImageBytes >= 0)) {
+    throw new PackError(`BuildOptions.smallImageBytes ${shown(smallImageBytes)} is not a number of bytes`);
+  }
+  if (nodeAnimation !== undefined && typeof nodeAnimation !== 'boolean') throw new PackError(`BuildOptions.nodeAnimation ${shown(nodeAnimation)} is not true or false`);
+  if (compress !== undefined) {
+    if (!Array.isArray(compress)) throw new PackError(`BuildOptions.compress ${shown(compress)} is not an array of families: bc, astc and etc2`);
+    for (let i = 0; i < compress.length; i++) {
+      const family: unknown = compress[i];
+      if (!(TEXTURE_COMPRESSION_NAMES as readonly unknown[]).includes(family)) throw new GlbError(`BuildOptions.compress has ${shown(family)}; it takes bc, astc and etc2`);
+    }
+  }
+  if (astcBlock !== undefined && !(Array.isArray(astcBlock) && astcBlock.length === 2 && typeof astcBlock[0] === 'number' &&
+      typeof astcBlock[1] === 'number' && ASTC_BLOCKS.includes(`${astcBlock[0]}x${astcBlock[1]}`))) {
+    throw new GlbError(`BuildOptions.astcBlock ${shown(astcBlock)} is not an ASTC footprint: 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12`);
+  }
+  if (encode !== undefined && typeof encode !== 'function') throw new PackError('BuildOptions.encode is not a function');
+  if (imageFallback !== undefined && typeof imageFallback !== 'boolean') throw new PackError(`BuildOptions.imageFallback ${shown(imageFallback)} is not true or false`);
+  if (codecs !== undefined) {
+    if (!isObject(codecs)) throw new PackError('BuildOptions.codecs is not an object');
+    for (const name of ['deflateRaw', 'inflate', 'zstdDecompress'] as const) {
+      const codec: unknown = codecs[name];
+      if (codec !== undefined && typeof codec !== 'function') throw new PackError(`BuildOptions.codecs.${name} is not a function`);
+    }
+  }
+  checkBudgetOption(budget);
+  const own: Record<string, unknown> = { order, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget };
+  for (const key of Object.keys(own)) if (own[key] === undefined) delete own[key];
+  return own as BuildOptions;
+}
+
+/** Refuses, before any input is read, a budget option whose numbers are not non-negative integers. */
+export function checkBudgetOption(budget: unknown): asserts budget is PackBudget | undefined {
+  if (budget === undefined) return;
+  if (!isObject(budget)) throw new PackError(`BuildOptions.budget ${text(budget)} is not an object`);
+  for (const key of ['bytes', 'steps'] as const) {
+    const v = budget[key];
+    if (v !== undefined && !(Number.isSafeInteger(v) && (v as number) >= 0)) {
+      throw new PackError(`BuildOptions.budget.${key} ${text(v)} is not a non-negative integer`);
     }
   }
 }

@@ -8,7 +8,7 @@
 // calling thread: a build whose builder fails, or that has no port left, is refused.
 
 import { PackError } from '../asset/pack-format.ts';
-import { checkInputs } from './build-arguments.ts';
+import { checkBuildOptions, checkInputs } from './build-arguments.ts';
 import type { BuildOptions, PackInput, PackResult } from './build.ts';
 import { defaultBudget, GlbError } from './glb.ts';
 import {
@@ -234,8 +234,8 @@ class PackWorkerPool {
     const own = Array.isArray(inputs) ? Array.from(inputs, ownInput) : inputs;
     checkInputs(own);
     const list = own as PackInput[];
-    if (!isRecord(options)) throw new PackError('PackWorkers.build takes its options as an object');
-    const { transferInputs, ...rest } = options as PackWorkersBuildOptions & Pick<BuildOptions, 'encode' | 'codecs'>;
+    // buildPack's options, checked as it checks them: an option it refuses never reaches a worker.
+    const rest = checkBuildOptions(options), transferInputs = isRecord(options) ? options.transferInputs : undefined;
     if (rest.encode !== undefined || rest.codecs !== undefined) {
       throw new PackError('PackBuildOptions.encode and PackBuildOptions.codecs stay with buildPack: pack workers encode with their own encoders and use the packer\'s codecs');
     }
@@ -395,13 +395,15 @@ class PackWorkerPool {
       case 'error': {
         const { kind, message } = data;
         if ((kind !== 'glb' && kind !== 'pack' && kind !== 'other') || typeof message !== 'string') return false;
-        // A refusal of the input arrives as itself; anything else, and any error encoding a batch, fails the port.
-        if (kind === 'other' || request.kind === 'encode') {
+        // Any error encoding a batch fails the port: the batch is made again on the builder. A refusal of the build
+        // arrives as itself; any other error of a build, redo or finish request, which that request caused, refuses
+        // the build alone: the port answered, and stays.
+        if (request.kind === 'encode') {
           this.#fail(channel, new PackError(`pack worker ${channel.index} failed: ${message}`));
           return true;
         }
         this.#idle(channel);
-        if (live) this.#settle(b, rebuilt(kind, message), null);
+        if (live) this.#settle(b, kind === 'other' ? new PackError(`pack worker ${channel.index} failed: ${message}`) : rebuilt(kind, message), null);
         return true;
       }
       case 'batches':

@@ -343,3 +343,33 @@ test('a port that throws as it is sent a build request ends that build alone: ev
     assert.equal(failed[0][0], 0);
   }
 });
+
+test('an error a build, redo or finish request causes on its worker refuses that build alone: the port stays and takes the next', async () => {
+  for (const at of ['build', 'redo', 'finish'] as const) {
+    const ports = [new ScriptedPort(), new ScriptedPort()], failed: Error[] = [];
+    const packer = createPackWorkers(ports, { onWorkerError: (_index, error) => failed.push(error) });
+    const first = packer.build([{ file: 'm.glb', bytes: GLB }]);
+    first.catch(() => { /* Read below. */ });
+    const id = ports[0].last('build').id as number;
+    if (at !== 'build') {
+      // One batch, on port 1, which fails: the builder is asked to make it again, and then to finish.
+      ports[0].reply(batches(id, [batch()]));
+      ports[0].reply(request('prepared', id));
+      ports[1].reply(request('error', ports[1].last('encode').id as number, { kind: 'other', message: 'broke' }));
+      if (at === 'finish') ports[0].reply(request('blocks', ports[0].last('redo').id as number, { blocks: new Uint8Array(4096) }));
+    }
+    const asked = ports[0].sent.at(-1)!;
+    assert.equal(asked.type, at);
+    ports[0].reply(request('error', asked.id as number, { kind: 'other', message: 'options.compress?.find is not a function' }));
+    const e = await refusalOf(first);
+    assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
+    assert.equal(e.message, 'pack worker 0 failed: options.compress?.find is not a function');
+    await new Promise((resolve) => setImmediate(resolve));
+    // Only the encode port that failed is reported; port 0 takes the next build.
+    assert.deepEqual(failed.map((x) => x.message), at === 'build' ? [] : ['pack worker 1 failed: broke']);
+    const next = packer.build([{ file: 'm.glb', bytes: GLB }]);
+    next.catch(() => { /* Disposed below. */ });
+    assert.equal(ports[0].sent.at(-1)!.type, 'build');
+    packer.dispose();
+  }
+});

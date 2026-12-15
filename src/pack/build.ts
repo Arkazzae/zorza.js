@@ -37,9 +37,9 @@ import type {
 import { resolveCodecs, type PackCodecs, type ResolvedCodecs } from './codecs.ts';
 import { GlbError, chargeBytes, chargeSteps, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
 import type { Glb, NodeInfo, PackBudget } from './glb.ts';
-import { checkInputs } from './build-arguments.ts';
+import { checkBuildOptions, checkInputs } from './build-arguments.ts';
 import {
-  budgetLimits, chargeDecode, chargeImpostor, chargeMesh, chargePoses, chargeVariants, chargeVolume, checkBudgetOption, meshCost, refuseBeyond,
+  budgetLimits, chargeDecode, chargeImpostor, chargeMesh, chargePoses, chargeVariants, chargeVolume, meshCost, refuseBeyond,
 } from './budget.ts';
 import { buildMesh } from './geometry.ts';
 import type { MeshBuildStats, PartInput } from './geometry.ts';
@@ -62,7 +62,7 @@ import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../asset/texture-transform.ts';
 import { readKtx2, type Ktx2Texture } from './ktx2.ts';
 import {
-  checkAstcBlocks, checkAstcNormal, encodeInThread, imageUses, isAstcBlock, planVariants, TEXTURE_COMPRESSION_NAMES, variantJobs, variantName,
+  checkAstcBlocks, checkAstcNormal, encodeInThread, imageUses, planVariants, TEXTURE_COMPRESSION_NAMES, variantJobs, variantName,
   variantsOf, type EncodeJob, type EncodeRunner, type MipChainBuilder, type TextureCompressionName, type VariantLayout, type VariantPlan,
 } from './texture-variants.ts';
 import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
@@ -477,15 +477,11 @@ function inImage(file: string, name: string, e: unknown): GlbError {
  * The first part of a build: every input read and every section made, except the block-compressed variants, which are
  * planned and charged to their files' budgets. Refuses what buildPack refuses, in the same order.
  */
-export function preparePack(inputs: PackInput[], options: BuildOptions = {}): PreparedPack {
+export function preparePack(inputs: PackInput[], buildOptions: BuildOptions = {}): PreparedPack {
   checkInputs(inputs);
-  const unknownFamily = options.compress?.find((f) => !(TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(f));
-  if (unknownFamily !== undefined) throw new GlbError(`BuildOptions.compress has ${JSON.stringify(unknownFamily)}; it takes bc, astc and etc2`);
-  if (options.astcBlock !== undefined && !isAstcBlock(options.astcBlock)) {
-    throw new GlbError(`BuildOptions.astcBlock ${JSON.stringify(options.astcBlock)} is not an ASTC footprint: 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12`);
-  }
+  // The options, each read once and checked.
+  const options = checkBuildOptions(buildOptions);
   const codecs = resolveCodecs(options.codecs);
-  checkBudgetOption(options.budget);
   const warnings: string[] = [];
   const separator = ' in some primitives and ';
   // Remember only displayed warnings. An omitted message counts on each occurrence.

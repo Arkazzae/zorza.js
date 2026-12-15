@@ -36,12 +36,9 @@ import { GlbError } from './glb.ts';
 import { mipChain, type MipLevel } from './mips.ts';
 import { decodePngPixels } from './png-pixels.ts';
 
-/**
- * A family of block formats the packer can make: 'bc' is BC7 and BC5, which desktop GPUs sample; 'astc' ASTC and 'etc2'
- * ETC2 and EAC, which phones sample.
- */
-export type TextureCompressionName = 'bc' | 'astc' | 'etc2';
-export const TEXTURE_COMPRESSION_NAMES: readonly TextureCompressionName[] = ['bc', 'astc', 'etc2'];
+// The families, with the checks of a build's options (build-arguments.ts), which the pack workers' client loads alone.
+import { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from './build-arguments.ts';
+export { TEXTURE_COMPRESSION_NAMES, type TextureCompressionName };
 
 /** How the packer makes the variants of the families it is asked for (BuildOptions.astcBlock). */
 export interface VariantOptions {

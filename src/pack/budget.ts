@@ -4,23 +4,10 @@
 // counts known up front, at least what those stages allocate and loop over. The estimates follow the code: each
 // constant below names the arrays it stands for.
 
-import { PackError } from '../asset/pack-format.ts';
 import type { VertexStreams } from '../asset/vertex-streams.ts';
 import { chargeBytes, chargeSteps, defaultBudget, type Glb, type PackBudget } from './glb.ts';
 import type { PartInput } from './geometry.ts';
 import { SUPERSAMPLE, type ImpostorPart } from './impostor.ts';
-
-/** Refuses, before any input is read, a budget option whose numbers are not non-negative integers. */
-export function checkBudgetOption(budget: PackBudget | undefined): void {
-  if (budget === undefined) return;
-  if (typeof budget !== 'object' || budget === null) throw new PackError(`BuildOptions.budget ${String(budget)} is not an object`);
-  for (const key of ['bytes', 'steps'] as const) {
-    const v = budget[key];
-    if (v !== undefined && !(Number.isSafeInteger(v) && v >= 0)) {
-      throw new PackError(`BuildOptions.budget.${key} ${String(v)} is not a non-negative integer`);
-    }
-  }
-}
 
 /** The limits of one input of `inputBytes` (its GLB and the sidecar files it brings): the option's, else the defaults. */
 export function budgetLimits(inputBytes: number, option: PackBudget | undefined): { bytes: number; steps: number } {

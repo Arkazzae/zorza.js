@@ -275,6 +275,39 @@ test('arguments that are no array of PackInput, holes among them, are refused al
   assert.throws(() => createPackWorkers([p], null as never), (e: unknown) => e instanceof PackError && e.message === 'createPackWorkers takes its options as an object');
 });
 
+test('an option of the wrong kind is refused alike by buildPack and the workers, and the worker stays in the pool', async (t) => {
+  const { packer, failed } = await pool(t, honest(1));
+  const values: [string, unknown][] = [
+    ['null', null], ['a string', 'bc'], ['a number', 7], ['an object', {}], ['an array-like', { length: 1, 0: 'bc' }], ['a holed array', [, 'bc']],
+    ['a BigInt', 1n], ['an object with no prototype', Object.create(null)],
+  ];
+  const cases: [string, unknown][] = [['options', null], ['options', 'x']];
+  for (const key of ['order', 'smallImageBytes', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback', 'codecs', 'budget']) {
+    for (const [, value] of values) cases.push([key, { [key]: value }]);
+  }
+  cases.push(['codecs', { codecs: { inflate: 'x' } }], ['budget', { budget: { bytes: Object.create(null) } }], ['budget', { budget: { steps: -1 } }]);
+  for (const [key, options] of cases) {
+    const name = `${key}: ${String(options === null ? null : typeof options === 'object' ? JSON.stringify(options, (_k, v) => (typeof v === 'bigint' ? `${v}n` : v)) : options)}`;
+    let expected: unknown = null, reference: PackResult | null = null;
+    try { reference = buildPack(ONE, options as never); } catch (e) { expected = e; }
+    if (expected !== null) {
+      assert.ok(expected instanceof PackError, `${name}: buildPack threw ${String(expected)}`);
+      const e = await refusal(packer.build(ONE, options as never));
+      assert.equal(e.constructor, expected.constructor, name);
+      assert.equal(e.message, expected.message, name);
+    } else if (key === 'encode' || key === 'codecs') {
+      // Functions, which stay with buildPack.
+      assert.match((await refusal(packer.build(ONE, options as never))).message, /^PackBuildOptions.encode and PackBuildOptions.codecs stay with buildPack/, name);
+    } else {
+      same(await packer.build(ONE, options as never), reference!, name);
+    }
+  }
+  // The worker refused nothing itself, failed in nothing, and builds the next build.
+  assert.deepEqual(failed, []);
+  same(await packer.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'after the refusals');
+  assert.throws(() => buildPack(ONE, { compress: 'bc' as never }), (e: unknown) => e instanceof PackError && !(e instanceof GlbError));
+});
+
 test('options the workers cannot take, and arguments that are not a build, are refused with a PackError', async (t) => {
   const { packer } = await pool(t, honest(1));
   for (const [name, inputs, options] of [
