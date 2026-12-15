@@ -68,4 +68,4 @@ Three.js `ACESFilmicToneMapping` matches Zorza `'aces'` at `scene.exposure = ton
 
 Scenes without `SceneOptions.fog` pay zero cost; fogged scenes add one `exp()` per fogged fragment and 16 bytes to the frame uniform. Try `examples/viewer/index.html?scene=fog` (or add `&fog=1&fogdensity=0.03&fogcolor=0.35,0.38,0.42` to any scene).
 
-For layered ground fog, volumetric clouds, moving weather fronts, or localised smoke boxes, see [Water, atmosphere, and volumetric media](water-and-atmosphere.md#shared-atmosphere-and-weather).
+For layered ground fog, volumetric clouds, moving weather fronts, or localized smoke boxes, see [Water, atmosphere, and volumetric media](water-and-atmosphere.md#shared-atmosphere-and-weather).

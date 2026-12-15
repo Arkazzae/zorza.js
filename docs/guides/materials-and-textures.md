@@ -32,7 +32,7 @@ Shading runs in linear HDR. Texture usage sets the default color space: `baseCol
 | `alphaCutoff` | `0.5` | Alpha discard threshold for `'mask'` |
 | `doubleSided` | False | Set to true to disable back-face culling |
 | `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture` | — | Indices into `SceneContent.textures` |
-| `unlit` | — | Draws `baseColor × baseColorTexture × vertexColor × tint` with no lighting or shadows |
+| `unlit` | — | Draws `baseColor × baseColorTexture × vertexColor × tint` without receiving lighting or shadows (opaque and masked surfaces still cast shadows) |
 | `specular` | — | `MaterialSpecular` (`KHR_materials_specular`) |
 | `ior` | `1.5` | Dielectric index of refraction for Fresnel reflectance and transmission (`KHR_materials_ior`) |
 | `glass` | — | `MaterialGlass` (`KHR_materials_transmission`, `volume`, and `dispersion`) |
@@ -65,7 +65,7 @@ For `KHR_texture_transform`, the packer and pack reader automatically pick the c
 
 `MaterialDesc.specular` adjusts dielectric specular strength and color without affecting metals (`factor` default `1`, `colorFactor` linear RGB default `[1, 1, 1]`, optional `texture` reading weight from alpha and `colorTexture` reading color from RGB, both `usage: 'specular'` in `'srgb'`, plus optional shared 2×3 `uv`). Scenes without specular materials compile no extra layouts or pipelines.
 
-Setting `unlit: true` (`KHR_materials_unlit`) skips lighting and shadows while keeping alpha modes, fog, exposure, and tone mapping. Vertex colors (`COLOR_0`) live in `uv.zw` as linear `unorm8` RGBA and multiply into `baseColor` and alpha; they share storage with lightmap UVs, so a mesh can't have both.
+Setting `unlit: true` (`KHR_materials_unlit`) skips receiving lighting and shadows (opaque and masked surfaces still cast shadows) while keeping alpha modes, fog, exposure, and tone mapping. Vertex colors (`COLOR_0`) live in `uv.zw` as linear `unorm8` RGBA and multiply into `baseColor` and alpha; they share storage with lightmap UVs, so a mesh can't have both.
 
 ## Animating a material
 
