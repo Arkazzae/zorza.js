@@ -56,7 +56,7 @@ Three WGSL helpers become available inside the hook:
 | `sceneWorldAt(uv: vec2f, depth: f32) -> vec3f` | Unprojects to world space with the active view's inverse view-projection. Check `depth > 0.0` first. |
 | `sceneProject(world: vec3f) -> vec4f` | Projects world coordinates; reject `w <= 0`, then divide `xyz / w` for top-left UV and reverse-Z. |
 
-See [Depth in a screen hook](../reference/api/engine-and-scene.md#depth-in-a-screen-hook) for MSAA and target-allocation details.
+See [Depth in a screen hook](../reference/api/shaders-and-hooks.md#depth-in-a-screen-hook) for MSAA and target-allocation details.
 
 ## Shared atmosphere and weather
 
@@ -130,4 +130,4 @@ scene.setVolumeMedium(0, { scattering: [0.9, 0.92, 0.95], extinction: 0.08 });
 
 Check `scene.volumeCaps` after `createScene` to see whether the active backend and tier support HDR volume compositing, directional shadow maps, glass transport (`glass: true`), and transparent-surface fading (`volumeFade: true` on materials or particles).
 
-See the [Volumetric media API](../reference/api/engine-and-scene.md#volumetric-media) and [Shared atmosphere API](../reference/api/engine-and-scene.md#shared-atmosphere) for every option and limit.
+See the [Volumetric media API](../reference/api/volumes-and-atmosphere.md#volumetric-media) and [Shared atmosphere API](../reference/api/volumes-and-atmosphere.md#shared-atmosphere) for every option and limit.

@@ -11,12 +11,12 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | Task | Entry point and contract |
 | --- | --- |
 | [Pack GLB files in the page](api/pack.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
-| [Draw water over a bed](api/engine-and-scene.md#water-over-an-opaque-bed) | **Experimental.** `await createWaterScreen({ bounds, ... })` returns `{ screen, screenParams }`. Spread both into `createScene`'s options and supply the bed and banks as opaque geometry. |
-| [Drive fog and clouds from time](api/engine-and-scene.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |
+| [Draw water over a bed](api/shaders-and-hooks.md#water-over-an-opaque-bed) | **Experimental.** `await createWaterScreen({ bounds, ... })` returns `{ screen, screenParams }`. Spread both into `createScene`'s options and supply the bed and banks as opaque geometry. |
+| [Drive fog and clouds from time](api/volumes-and-atmosphere.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |
 | [Update GI as meshes move](api/gi.md#spatial-updates) | **Experimental.** `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
 | [Resolve a view on its own](api/engine-and-scene.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
 | [Subdivide for the camera](api/content-and-geometry.md#camera-adaptive-subdivision) | Pass `projection` to `tessellate`, or create `createTessellationController(mesh, options)` once and call `await controller.update(projection)` outside rendering. `controller.current` is the last prepared resource. |
-| [Read depth in a screen hook](api/engine-and-scene.md#depth-in-a-screen-hook) | Set `depth: true` on the `ScreenHookDesc` for `sceneDepthAt`, `sceneWorldAt` and `sceneProject`. The hook then runs before the temporal resolve, depth of field and bloom, and cannot declare `fn display`. |
+| [Read depth in a screen hook](api/shaders-and-hooks.md#depth-in-a-screen-hook) | Set `depth: true` on the `ScreenHookDesc` for `sceneDepthAt`, `sceneWorldAt` and `sceneProject`. The hook then runs before the temporal resolve, depth of field and bloom, and cannot declare `fn display`. |
 | [See full error messages](../start/installing.md#error-messages) | The `development` export condition loads the development copy, whose errors carry their full text. The Vite dev server sets it; for Node use `node --conditions=development`. |
 
 ## Working with 0.7.1
@@ -24,7 +24,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | Task | Entry point and contract |
 | --- | --- |
 | [Refine a static mesh](api/content-and-geometry.md#tessellation-and-height-displacement) | Call `tessellate(input, options)` from `zorzajs/geometry` before `buildMesh` or `buildMeshes`. Use `region` and `maxEdgeLength` to limit subdivision. The optional height map affects the entire mesh. |
-| [Adjust material UVs](api/engine-and-scene.md#portable-shader-hooks) | **Experimental.** Set `surfaceFrame: true` on a hook to get the active view and tangent frame. Define `adjustUv` to move shared PBR samples together. |
+| [Adjust material UVs](api/shaders-and-hooks.md#portable-shader-hooks) | **Experimental.** Set `surfaceFrame: true` on a hook to get the active view and tangent frame. Define `adjustUv` to move shared PBR samples together. |
 | [Limit work in flight](api/engine-and-scene.md#gpu-completion-and-pacing) | **Experimental.** In your own loop, call `await engine.prepareFrameQueue?.()` once. When `queue.trySubmit` returns `null`, the draw did not run. |
 | [Pick a sprite](api/2d.md#picking-and-pointer-events) | Declare `picking: true` on the 2D engine and scene. Use `scene.pick(x, y)` in world space or attach `createPointerEvents2D` to a canvas. |
 | [Draw a label](api/2d.md#text) | Create an engine with `text: true`, a font with `createFont` and a scene with `textCapacity`. Update `addText` handles with `setText` or `setTextNumber`. Enable `batchTextures` to combine adjacent textures. |
@@ -35,7 +35,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createAnchors`, `addWorldAnchor`, `setAnchorPosition`, `projectAnchors2D` and `removeAnchor` from `zorzajs`. Use a zero z coordinate for 2D. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
 | [Diffuse GI](api/gi.md#overlapping-regions) | **Experimental.** Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
-| [Volumetric media](api/engine-and-scene.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `writeVolume` or `writeVolumeRegion`. |
+| [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `writeVolume` or `writeVolumeRegion`. |
 
 ## Common signatures
 

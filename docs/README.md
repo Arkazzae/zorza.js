@@ -30,8 +30,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Runtime scene edits and world streaming](guides/world-streaming-and-edits.md) | Staged `scene.edit()` updates, groups, mutable meshes, editable textures, `createWorldStreamer`, and `packLevel` |
 | [Camera views, portals, and temporal rendering](guides/views-portals-and-temporal.md) | Split-screen, view targets, portals, per-view `temporalScale` TAA/upscaling, and camera cuts |
 | [Attachments and anchors](guides/attachments-and-anchors.md) | Parent-child hierarchies, joint attachments, and HTML overlay labels |
-| [Materials](guides/materials.md) | The material object and its defaults, alpha modes, textures and placement, glass and specular, and three ways further: hooks, ready-made looks (`zorzajs/materials`), custom definitions |
-| [Materials and textures](guides/materials-and-textures.md) | PBR shading, `MaterialDesc`, alpha and additive modes, specular, unlit, samplers, texture transforms, glTF packing |
+| [Materials and textures](guides/materials.md) | PBR shading, `MaterialDesc`, alpha/additive modes, samplers, UV animation, glass, hooks, `zorzajs/materials`, custom definitions, glTF packing |
 | [Procedural textures](guides/procedural-textures.md) | Canvas, `ImageData`, raw pixel uploads, and `normalMapFromHeight` |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |
 | [Diffuse global illumination](guides/global-illumination.md) | Experimental indirect light with optional sky and further bounces, probe updates and scene integration |
@@ -78,7 +77,8 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids, and lit material hooks |
 | [Packer API](reference/api/pack.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
 | [Pack reader API](reference/api/packs.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
-| [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Experimental density fields, shadows, local light sampling, glass and packs |
+| [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWaterScreen` |
+| [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |

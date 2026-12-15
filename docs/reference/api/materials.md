@@ -3,7 +3,7 @@
 > [!WARNING]
 > `zorzajs/materials` is experimental in 0.7.2. Its names and options may change in a later minor release.
 
-Import `matcap`, `toon` and `rim` from `zorzajs/materials` (`src/materials/index.ts`). Each returns a [shader hook](engine-and-scene.md#portable-shader-hooks) description (`HookDesc`). A scene registers it in `SceneOptions.hooks`, and a material names it in `MaterialDesc.hook`:
+Import `matcap`, `toon` and `rim` from `zorzajs/materials` (`src/materials/index.ts`). Each returns a [shader hook](shaders-and-hooks.md#portable-shader-hooks) description (`HookDesc`). A scene registers it in `SceneOptions.hooks`, and a material names it in `MaterialDesc.hook`:
 
 ```ts
 import { toon } from 'zorzajs/materials';
@@ -116,6 +116,6 @@ const material = { name: 'ghost', baseColorFactor: [0.2, 0.3, 0.4, 1], hook: 'ri
 
 ## What the hooks share
 
-The looks are ordinary hooks, so the rules for [portable shader hooks](engine-and-scene.md#portable-shader-hooks) apply: a hooked material draws with pipelines of its own, compiled while the scene loads, and `createScene` refuses a hook on an additive or glass material, or on a mesh with morph targets or a secondary UV set. A material names one hook, so two looks do not combine on one material.
+The looks are ordinary hooks, so the rules for [portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) apply: a hooked material draws with pipelines of its own, compiled while the scene loads, and `createScene` refuses a hook on an additive or glass material, or on a mesh with morph targets or a secondary UV set. A material names one hook, so two looks do not combine on one material.
 
 The check page `examples/material-presets-check` draws each look on both backends and compares every pixel with these definitions.

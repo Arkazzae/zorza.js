@@ -257,7 +257,7 @@ States: built, experimental, not qualified in 0.7.0 (the code ships and passes i
 | §22 | Editing a built scene (`SceneOptions.editable`) | Built on both backends (`scene.edit()`) | [RFC 22: Scene editing](docs/design/22-scene-editing.md), [Scene edits API](docs/reference/api/engine-and-scene.md#scene-edits) |
 | §23 | Ambient hemisphere light and reflection environments (IBL) | Built (`scene.ambient`, `createEnvironment`, `parseRgbe`) | [Rendering pipeline internals](docs/architecture/rendering-pipeline.md#ambient-light-23-piece-a1), [RFC 23: Environments](docs/design/23-environments.md) |
 | §24 | World streaming (regions and detail levels by view and budget) | Built (`createWorldStreamer`, `createSceneStreamTarget`, `packLevel`) | [RFC 24: World streaming](docs/design/24-world-streaming.md), [World streaming API](docs/reference/api/streaming.md) |
-| — | Volumetric media (`SceneOptions.volumes`, §7) | Not qualified in 0.7.0 | [Volumetric media API](docs/reference/api/engine-and-scene.md#volumetric-media) |
+| — | Volumetric media (`SceneOptions.volumes`, §7) | Not qualified in 0.7.0 | [Volumetric media API](docs/reference/api/volumes-and-atmosphere.md#volumetric-media) |
 | — | Diffuse GI (`zorzajs/gi`, `SceneOptions.irradianceGrid`, §7) | Experimental | [Global illumination guide](docs/guides/global-illumination.md), [Diffuse GI API](docs/reference/api/gi.md) |
 | — | The packer as a library (`zorzajs/pack`, §8) | Experimental | [Packer API](docs/reference/api/pack.md) |
 | — | Ready-made material looks (`zorzajs/materials`, §20 rung 1 hooks) | Experimental | [Material looks API](docs/reference/api/materials.md), [Materials guide](docs/guides/materials.md) |

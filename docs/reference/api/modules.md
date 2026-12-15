@@ -14,7 +14,7 @@ Guide: [Animation](../../guides/animation.md).
 | Low-level events | `AnimEventQueue`, `createEventQueue`, `clearEvents`, `pushAnimEvent` |
 | Procedural rigs | `addTwoBoneIK`, `addLookAt`, `addSpringChain`, `shortestArc`, `rotateJointModel`, `refreshJoint`, `chainPath`, `worldToModel`, `modelToWorld` |
 | Animation data | Use baked clips in the pack. The offline compressor is internal to the toolchain. |
-| Material tracks | `createMaterialTracks(clip, materials, offset?)` and `sampleMaterialTracks(tracks, time, scene)` (`src/anim/material-tracks.ts`): a clip's `KHR_animation_pointer` texture-transform tracks, written through `Scene.setTextureTransform` without allocating ([animating a material](../../guides/materials-and-textures.md#animating-a-material)) |
+| Material tracks | `createMaterialTracks(clip, materials, offset?)` and `sampleMaterialTracks(tracks, time, scene)` (`src/anim/material-tracks.ts`): a clip's `KHR_animation_pointer` texture-transform tracks, written through `Scene.setTextureTransform` without allocating ([animating a material](../../guides/materials.md#animating-a-material)) |
 
 ## Audio (`zorzajs/audio`, `src/audio/index.ts`)
 

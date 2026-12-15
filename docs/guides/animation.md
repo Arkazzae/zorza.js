@@ -130,7 +130,7 @@ if (morph && morph.skeleton >= 0) {
 
 ## Material tracks
 
-Clips can also move a material's texture transform (glTF `KHR_animation_pointer` on a `KHR_texture_transform` offset, rotation or scale). The graph does not sample them: bind them once with `createMaterialTracks(await pack.clip(i), content.models.get(name)!.materials)` and call `sampleMaterialTracks(tracks, time, scene)` next to `world.update`; they write `scene.setTextureTransform`. See [animating a material](materials-and-textures.md#animating-a-material).
+Clips can also move a material's texture transform (glTF `KHR_animation_pointer` on a `KHR_texture_transform` offset, rotation or scale). The graph does not sample them: bind them once with `createMaterialTracks(await pack.clip(i), content.models.get(name)!.materials)` and call `sampleMaterialTracks(tracks, time, scene)` next to `world.update`; they write `scene.setTextureTransform`. See [animating a material](materials.md#animating-a-material).
 
 ## Procedural layers: IK, look-at, and spring bones
 

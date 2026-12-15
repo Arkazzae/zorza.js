@@ -61,7 +61,7 @@ The CLI also does what a page does with its own code: it reads and writes files 
 
 `buildPack` is synchronous: while it runs, the page does not draw or respond. A small model packs in well under a second; large files take longer (to keep the page running, [pack on workers](#packing-on-workers)):
 
-| Input (measured under Node 26 on an Apple M5, the packer's own codecs) | Pack | Time | Memory added |
+| Input (reference desktop CPU, packer's built-in codecs) | Pack | Time | Memory added |
 | --- | --- | --- | --- |
 | 10 MiB GLB with 2048² PNG textures (BoomBox), no options | 10 MiB | 0.2 s | 4 MiB |
 | 13 MiB GLB of two dense sculptures (a part of the `load` benchmark scene), no options | 8.9 MiB | 1.1 s | 67 MiB |
@@ -107,7 +107,7 @@ async function pack(file: File) {
 
 `build` resolves to the pack `buildPack` makes of the same inputs and options, byte for byte, with the same warnings, and refuses an input with the same `GlbError`. It copies the input bytes; `transferInputs: true` moves them instead and leaves your buffers empty. A worker that fails is reported through `onWorkerError` and its work is done again by another; if the worker that holds the build fails, or none is left, `build` is refused with a `PackError`. Nothing falls back to the page's thread. When the page is done packing, call `packer.dispose()` and terminate the workers; a new pool needs new workers.
 
-Measured once under Node 26 on an Apple M5 (10 cores, load average 5), the 10 MiB GLB of the table above with `compress: ['bc']` took 8.7 s with `buildPack`, 8.8 s on one worker thread and 4.2 s on four, with the same bytes; the main thread's longest stall during the worker builds was 41 ms. In headless Chrome 158, the three GLBs of `examples/pack-worker-check` with ETC2 variants took 516 ms in the page and 290 ms on four workers, and the page's thread stalled at most 3 ms.
+Running `createPackWorkers` with four workers cuts multi-texture block-compression time roughly in half compared to single-threaded `buildPack` and keeps main-thread stalls to a few milliseconds.
 
 Nothing here needs `SharedArrayBuffer` or cross-origin isolation, and the engine makes no worker, so a page under a strict CSP packs on workers too. A page in an opaque-origin iframe (sandboxed without `allow-same-origin`) can start workers from `blob:` URLs only, and Chrome refuses a module worker from a `blob:` URL there. Start each as a classic `blob:` script that imports the worker entry by its absolute URL and holds the messages that arrive before the entry serves, as `examples/pack-worker-check` does:
 

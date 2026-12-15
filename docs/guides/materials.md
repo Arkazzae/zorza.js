@@ -1,14 +1,14 @@
-# Materials
+# Materials and textures
 
-A material says how a surface looks: its colour, how rough or metallic it is, which textures it uses, and how it handles transparency. This guide covers the material object and its options, then the three ways to go further: hooks, ready-made looks, and custom definitions.
+Zorza.js uses glTF 2.0 metallic-roughness PBR with built-in analytic multiple-scattering compensation (so rough metals don't darken) and closed-form specular anti-aliasing (so fine normal maps don't shimmer). Both are always on across every tier with no extra texture bindings.
 
-For the formulas behind each factor, the sampler options and packing glTF materials, see [Materials and textures](materials-and-textures.md). For every field, see the [content reference](../reference/api/content-and-geometry.md#material-defaults).
+This guide covers the material object, alpha modes, textures, UV animation, glTF packing, and the three ways to customize shading: hooks, ready-made looks (`zorzajs/materials`), and custom definitions. For creating textures in code, see [Procedural textures](procedural-textures.md). For every field and default, see the [content reference](../reference/api/content-and-geometry.md#material-defaults).
 
 ![Rows of spheres showing varying metalness and roughness values in Zorza.js](../assets/gallery/materials.png)
 
 ## The material object
 
-A material is a plain object in `SceneContent.materials`. Every field is optional. A mesh names its material by index (`buildMesh({ material: 1, … })`, default 0), and a static or a spawned instance can replace it (`materials: [2]`).
+A material is a plain object in `SceneContent.materials`. Every field is optional. A mesh selects its material by index (`buildMesh({ material: 1, ... })`, default `0`), and a static or spawned instance can override it (`materials: [2]`). Content without `materials` receives one default material.
 
 ```ts
 const scene = await engine.createScene({
@@ -18,41 +18,35 @@ const scene = await engine.createScene({
 });
 ```
 
-Content without `materials` gets one material with every default.
+Shading runs in linear HDR. Texture usage sets the default color space: `baseColor`, `emissive`, and `specular` use sRGB; `normal`, `orm`, `transmission`, and `thickness` use linear data. Normal maps are `+Y` (green up), UVs start at the top-left, and roughness clamps at `0.045`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `name` | `material0`, `material1`, … | Shown in error messages |
-| `baseColorFactor` | `[1, 1, 1, 1]` | Linear RGBA. Multiplies the base colour texture |
-| `roughnessFactor` | `1` | 0 is smooth and shiny, 1 is fully rough. Values below 0.045 shade as 0.045 |
-| `metallicFactor` | `0` | 0 is a non-metal, 1 a metal |
-| `emissiveFactor` | `[0, 0, 0]` | Linear RGB light the surface gives off. Values above 1 are allowed |
-| `normalScale` | `1` | Strength of the normal map |
-| `occlusionStrength` | `1` | Strength of the occlusion texture |
-| `alphaMode` | `'opaque'` | See [alpha modes](#alpha-modes) |
-| `alphaCutoff` | `0.5` | The threshold of `'mask'` |
-| `doubleSided` | `false` | `true` draws back faces too |
-| `unlit` | `false` | `true` draws the base colour with no lighting |
-| `fog` | `true` | `false` keeps the scene's fog off this material, for a sky dome |
-
-The base colour is `baseColorFactor` × the base colour texture × the vertex colour × the instance's tint (`scene.setTint`). Alpha is the product of their fourth components.
-
-An unlit material draws that colour with no lighting: no lights, shadows, environment or emissive light reach it. Fog and tone mapping still apply, and it still casts shadows.
+| `name` | `material0`, `material1`, ... | Shown in error messages |
+| `baseColorFactor` | `[1, 1, 1, 1]` | Linear RGBA multiplied with `baseColorTexture`, vertex color, and `scene.setTint` |
+| `roughnessFactor` | `1` | Multiplied by `ormTexture.g`, clamped to `>= 0.045` |
+| `metallicFactor` | `0` | Multiplied by `ormTexture.b` (`0` dielectric, `1` metal) |
+| `emissiveFactor` | `[0, 0, 0]` | Linear RGB multiplied by `emissiveTexture` (HDR values `> 1` allowed) |
+| `normalScale`, `occlusionStrength` | `1`, `1` | Normal map intensity and indirect-light occlusion (`1 + occlusionStrength × (ormTexture.r - 1)`) |
+| `alphaMode`, `alphaCutoff` | `'opaque'`, `0.5` | Transparency mode and `'mask'` discard threshold (see [Alpha modes](#alpha-modes)) |
+| `doubleSided` | `false` | Set `true` to disable back-face culling |
+| `unlit` | `false` | Draws `baseColor × baseColorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
+| `fog` | `true` | Set `false` to skip scene fog (for example, on a sky dome) |
 
 ## Alpha modes
 
 | Mode | What it does | Writes depth | Casts shadows |
 | --- | --- | --- | --- |
 | `'opaque'` | Ignores alpha | Yes | Yes |
-| `'mask'` | Draws where alpha is at least `alphaCutoff` and leaves a hole elsewhere | Yes | Yes, with the same holes |
-| `'blend'` | Mixes the surface with what is behind it by alpha | No | No |
-| `'additive'` | Adds colour × alpha to what is behind it, darkening nothing | No | No |
+| `'mask'` | Draws where alpha `>= alphaCutoff` and discards elsewhere | Yes | Yes (alpha-tested) |
+| `'blend'` | Mixes the surface with what sits behind it by alpha | No (sorted far-to-near) | No |
+| `'additive'` | Adds `color × alpha` without darkening anything | No (sorted with blend) | No |
 
-Blended and additive materials draw after the solid ones, sorted far to near. Use `'mask'` for leaves and fences, `'blend'` for glass panes and fading objects, and `'additive'` with `unlit: true` for fire and sparks.
+Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `baseColorFactor` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
 
-## Textures and their placement
+## Textures, samplers, and placement
 
-Textures go in `SceneContent.textures`. A material points to them by index. Each texture names its `usage`, which decides how it is read:
+Textures go in `SceneContent.textures`, referenced by index from materials. Each texture declares its `usage`:
 
 ```ts
 const content = {
@@ -65,40 +59,78 @@ const content = {
 };
 ```
 
-| Slot | Usage | Read as |
+| Slot | Usage | Format & channels |
 | --- | --- | --- |
-| `baseColorTexture` | `'baseColor'` | sRGB colour, with coverage in alpha |
-| `normalTexture` | `'normal'` | Linear. Red and green hold the tangent-space normal, green up |
-| `ormTexture` | `'orm'` | Linear. Red is occlusion, green roughness, blue metallic |
-| `emissiveTexture` | `'emissive'` | sRGB colour |
+| `baseColorTexture` | `'baseColor'` | sRGB color, alpha coverage |
+| `normalTexture` | `'normal'` | Linear tangent-space XY (green up), Z reconstructed |
+| `ormTexture` | `'orm'` | Linear: **R** occlusion, **G** roughness, **B** metallic |
+| `emissiveTexture` | `'emissive'` | sRGB emission |
 
-A texture's `image` is an `ImageBitmap`, a canvas, an `ImageData` or raw pixels (`{ width, height, data }`). It can also be encoded bytes with their MIME type (`bytes`, `mime`), or compressed levels. The engine makes a full mip chain for an image unless the texture says `mipmaps: false`; compressed levels are used as given. [Procedural textures](procedural-textures.md) shows how to make one in code.
+A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ width, height, data }`), encoded bytes (`bytes`, `mime`), or pre-compressed levels (`compressed`). The engine generates a full mip chain for image sources unless `mipmaps: false`.
 
-Placement:
+- **Samplers.** One sampler serves every texture on a material (`wrap: 'repeat' | 'clamp'`, or explicit `sampler` with `addressModeU`/`V`, `magFilter`, `minFilter`, `mipmapFilter`). Anisotropy uses the tier level (`1`, `4`, `8`, or `16`) when all filters are `'linear'`. Materials with matching textures and sampler state share a bind group.
+- **Static placement.** `uvScaleOffset: [scaleU, scaleV, offsetU, offsetV]` tiles and offsets all slots at zero per-frame cost. `normalUv`, `ormUv`, and `emissiveUv` place individual slots as a 2×3 affine transform `[a, b, c, d, tx, ty]`.
+- **Per-instance UVs.** `scene.setUvTransform` moves scale and offset for a single instance.
+- **Per-material animated UVs.** List slots in `animatedUv` to drive transforms with `scene.setTextureTransform` (see [Animating a material](#animating-a-material)).
 
-- `uvScaleOffset: [scaleU, scaleV, offsetU, offsetV]` tiles and shifts all of a material's textures. It costs nothing per frame.
-- `normalUv`, `ormUv` and `emissiveUv` place one texture relative to the others, as `[a, b, c, d, tx, ty]`.
-- `wrap: 'clamp'` stops textures repeating, and `sampler` sets each axis and filter on its own. One sampler serves all of a material's textures.
-- `animatedUv` lists the textures `scene.setTextureTransform` may move while the scene runs: flowing water, a scrolling sign. See [animating a material](materials-and-textures.md#animating-a-material).
-- `scene.setUvTransform` moves the textures of one instance only.
+## Glass, specular, clearcoat, and vertex colors
 
-## Glass, specular and the other options
+These stock features draw on both WebGPU and WebGL 2:
 
-These options are part of the stock material. Each draws on WebGPU and WebGL 2.
+- **Glass (`glass`, `ior`).** `transmissionFactor` (`0–1`) enables real background refraction reading the opaque scene capture, with `ior` (default `1.5`), `thicknessFactor`, `attenuationColor`, `attenuationDistance`, `dispersion`, and roughness blur.
+- **Specular (`specular`).** Adjusts dielectric reflection strength (`factor`, default `1`) and tint (`colorFactor`, default `[1, 1, 1]`), with optional `texture` (alpha) and `colorTexture` (RGB), both `usage: 'specular'`. Metals are unaffected.
+- **Clearcoat (`clearcoat`).** Adds a clear coat layer with its own roughness and normal map. Cannot be combined with `glass`.
+- **Vertex colors (`COLOR_0`).** Stored in `uv.zw` as linear `unorm8` RGBA and multiplied into base color and alpha. They share storage with lightmap UVs, so a mesh cannot use both.
 
-- `glass` makes a lit material let light through. `transmissionFactor` (0 to 1) is how much. `thicknessFactor`, `attenuationColor` and `attenuationDistance` make it a coloured volume, `dispersion` splits colours, and `roughnessFactor` blurs what is seen through it when `ior` is above 1. See the [glass options](../reference/api/content-and-geometry.md#material-defaults).
-- `ior` is the index of refraction, default 1.5. It sets how strongly a non-metal reflects.
-- `specular` changes the strength (`factor`) and colour (`colorFactor`) of a non-metal's reflection, with optional textures. Metals keep theirs.
-- `clearcoat` adds a clear layer over the material, with its own roughness and normal map. A material cannot have both `clearcoat` and `glass`.
-- Vertex colours from the mesh multiply the base colour and alpha.
+## Animating a material
 
-## Going further
+A material's texture placement can move while the scene runs for every static and dynamic instance drawn with it (flowing water, conveyor belts, scrolling signs). List the slots in `animatedUv`, then update them every frame:
 
-The stock material covers physically based surfaces. For other looks there are three ways, from the smallest change to the largest.
+```ts
+const WATER = 0; // index into content.materials
+const scene = await engine.createScene({
+  meshes,
+  textures: [tWater, tWaves],
+  materials: [
+    {
+      name: 'water',
+      baseColorTexture: 0,
+      normalTexture: 1,
+      uvScaleOffset: [3, 3, 0, 0],
+      normalUv: [1.5, 0, 0, 1.5, 0, 0],
+      animatedUv: ['baseColor', 'normal'],
+    },
+  ],
+  lights,
+});
 
-### Hooks: change the stock material
+// Every frame: pass the full transform from mesh UVs (offsetU, offsetV, rotation, scaleU, scaleV).
+scene.setTextureTransform(WATER, 'baseColor', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
+scene.setTextureTransform(WATER, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
+```
 
-A hook is a short WGSL function the engine adds to its own shader for the materials that name it. The material keeps its lighting, shadows, instancing and batching. A hook can move vertices (`vertex`), change the surface before lighting (`surface`), or replace how each light lights it (`light`).
+`setTextureTransform` applies `T(offset) · R(rotation) · S(scale)` from mesh UVs (rotation in radians about the UV origin; wrap offsets with `% 1`). Always pass the full transform rather than a delta. Unchanged slots write nothing, and the call allocates nothing.
+
+> [!IMPORTANT]
+> Only slots listed in `MaterialDesc.animatedUv` can be moved at runtime so pipelines compile during `createScene` (`lateCompiles === 0`). Passing an unlisted slot throws an `EngineError`.
+
+- **Composition with `setUvTransform`.** On animated materials, instance UVs apply before the material transform so every instance scrolls by the same amount regardless of its own tiling.
+- **Alpha-tested shadows.** An alpha-tested material with animated `baseColor` evaluates shadows at mesh UVs without the animated offset.
+- **glTF `KHR_animation_pointer`.** Packed texture-transform clips are sampled via `zorzajs/anim`:
+
+```ts
+import { createMaterialTracks, sampleMaterialTracks } from 'zorzajs/anim';
+
+const entry = content.models.get('fountain')!;
+const tracks = createMaterialTracks(await pack.clip(entry.clips[0]), entry.materials); // load time
+sampleMaterialTracks(tracks, time % tracks.duration, scene);                           // every frame
+```
+
+## Customizing shading: hooks, looks, and definitions
+
+### Portable shader hooks
+
+A hook injects a short WGSL function (`vertex`, `surface`, or `light`) into the stock shader while keeping lighting, shadows, instancing, and batching. Hooks are translated to GLSL automatically so they draw identically on WebGPU and WebGL 2.
 
 ```ts
 const bands = {
@@ -109,33 +141,41 @@ const bands = {
     return o;
   }`,
 };
-const scene = await engine.createScene({ ...content, materials: [{ name: 'wall', hook: 'bands' }] }, { hooks: [bands] });
+const scene = await engine.createScene(
+  { ...content, materials: [{ name: 'wall', hook: 'bands' }] },
+  { hooks: [bands] },
+);
 ```
 
-Hooks draw the same on WebGPU and WebGL 2. The engine translates them to GLSL for WebGL 2, so they must keep to a portable part of WGSL; `createScene` names the line and column of anything outside it. A hook cannot go on an additive or glass material, or on a mesh with morph targets or a second UV set. See [portable shader hooks](../reference/api/engine-and-scene.md#portable-shader-hooks).
+Hooks cannot be placed on additive or glass materials, or on meshes with morph targets or a secondary UV set. See [portable shader hooks](../reference/api/shaders-and-hooks.md#portable-shader-hooks).
 
-### Ready-made looks: `zorzajs/materials`
+### Ready-made looks (`zorzajs/materials`)
 
-`zorzajs/materials` has three looks built as hooks: `matcap` (the colour from one image of a lit sphere), `toon` (flat tones per light, with an optional hard highlight and rim) and `rim` (a glow at the silhouette).
+`zorzajs/materials` (experimental) ships three portable hook presets: `matcap`, `toon`, and `rim`.
 
 ```ts
 import { toon } from 'zorzajs/materials';
 
-const scene = await engine.createScene({
-  ...content,
-  materials: [{ name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
-}, { hooks: [toon({ bands: 3 })] });
+const scene = await engine.createScene(
+  {
+    ...content,
+    materials: [{ name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
+  },
+  { hooks: [toon({ bands: 3 })] },
+);
 ```
 
-Being hooks, they draw the same on WebGPU and WebGL 2, with the same limits. The entry is experimental. See the [material looks reference](../reference/api/materials.md).
+See the [Material looks API](../reference/api/materials.md).
 
-### Custom definitions: your own program
+### Custom material definitions
 
-A definition replaces the material's shader with your own vertex and fragment programs. It keeps the engine's instancing, batching, draw order, culling and fog, and `shade` lights a surface you describe with the engine's lights, shadows and environment.
+A custom definition replaces the material's vertex and fragment shaders on WebGPU while keeping engine instancing, culling, fog, and `shade(...)` lighting. On WebGL 2, the engine draws the required `compat` fallback (a hook name or `'omit'`).
 
 ```ts
 const flat = {
-  name: 'flat', maxDisplacement: 0, compat: 'omit',
+  name: 'flat',
+  maxDisplacement: 0,
+  compat: 'omit',
   params: { color: 'vec3f' },
   wgsl: `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
     let world = toWorld(v.position);
@@ -145,7 +185,25 @@ const flat = {
     return vec4f(shade(f, MaterialSurface(f.params.color, f.normal, 0.5, 0.0, 1.0, vec3f(0.0))), 1.0);
   }`,
 };
-const scene = await engine.createScene({ ...content, materials: [{ name: 'pillar', shader: 'flat', hookParams: { color: [1, 0.6, 0.2] } }] }, { shaders: [flat] });
+const scene = await engine.createScene(
+  { ...content, materials: [{ name: 'pillar', shader: 'flat', hookParams: { color: [1, 0.6, 0.2] } }] },
+  { shaders: [flat] },
+);
 ```
 
-Custom definitions run on WebGPU only. On WebGL 2 the engine draws `compat` instead: the name of a hook that stands in for the definition, or `'omit'`, which draws nothing there. A material with a definition takes its blending and culling from the definition. It takes no stock textures, no `unlit`, and none of `specular`, `glass` or `clearcoat`; its textures come through `hookTextures`. See [custom material definitions](../reference/api/engine-and-scene.md#custom-material-definitions).
+Custom definitions take their textures through `hookTextures` rather than stock texture slots. See [custom material definitions](../reference/api/shaders-and-hooks.md#custom-material-definitions).
+
+## glTF material handling in `npx zorzajs pack`
+
+See [glTF support](../reference/gltf-support.md) for all packer extension limits. Always check stderr warnings and `PackContent.warnings` for degraded materials.
+
+| glTF feature | Packer behavior |
+| --- | --- |
+| `pbrMetallicRoughness`, `normalTexture`, `occlusionTexture`, `emissiveTexture`, `alphaMode`, `alphaCutoff`, `doubleSided` | Kept |
+| Packed ORM (occlusion + metallicRoughness in one image) | Bound as `ormTexture` |
+| Separate occlusion and metallicRoughness images | Binds metallicRoughness as ORM and drops occlusion with a warning (pack R=O, G=R, B=M first) |
+| `KHR_materials_emissive_strength`, `KHR_materials_unlit`, `KHR_materials_specular`, `KHR_materials_clearcoat` | Mapped directly to `MaterialDesc` |
+| `KHR_materials_ior`, `KHR_materials_transmission`, `KHR_materials_volume`, `KHR_materials_dispersion` | Mapped to `MaterialDesc.ior` and `MaterialDesc.glass` |
+| `KHR_texture_transform`, `EXT_texture_webp`, `KHR_texture_basisu` | Transforms, UV sets, WebP, and KTX2/Basis Universal decoded and preserved |
+| `KHR_animation_pointer` | Texture-transform tracks packed into clips and listed in `animatedUv` |
+| Unrecognized `extensionsRequired` or external/data URIs | Fails packing, naming the file and feature |

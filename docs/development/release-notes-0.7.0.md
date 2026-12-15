@@ -47,7 +47,7 @@ The separate [hardware checks](../../bench/results/070-gpu-preflight.md#full-har
 
 **Diffuse GI is experimental.** The [`zorzajs/gi` producer](../reference/api/gi.md) computes a bounded diffuse irradiance grid on the CPU. Call `scene.updateIrradianceGrid` to copy a range of complete probes, including visibility when present, on either backend. Compared with early development builds, the bounce now includes the dielectric diffuse weight. The producer accepts up to 4,096 probes. Pass `start` and `count` from `gi.update()` to `scene.updateIrradianceGrid` as `firstProbe` and `probeCount`.
 
-**Volumetric media are unqualified in 0.7.0.** The package includes density grids, shadows, local lights, glass interaction and volume packs. Use `scene.writeVolume` to replace the density bytes and `scene.writeVolumeRegion` to write a box of texels. These APIs may change in a later minor version. A 0.6.0 reader cannot read a pack with the new volume section. See the [volume reference](../reference/api/engine-and-scene.md#volumetric-media) and [diagnostic measurements](../../bench/results/070-volume-diagnostics.md).
+**Volumetric media are unqualified in 0.7.0.** The package includes density grids, shadows, local lights, glass interaction and volume packs. Use `scene.writeVolume` to replace the density bytes and `scene.writeVolumeRegion` to write a box of texels. These APIs may change in a later minor version. A 0.6.0 reader cannot read a pack with the new volume section. See the [volume reference](../reference/api/volumes-and-atmosphere.md#volumetric-media) and [diagnostic measurements](../../bench/results/070-volume-diagnostics.md).
 
 ## Follow-up work
 

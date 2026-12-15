@@ -27,7 +27,6 @@
           "label": "Rendering",
           "pages": [
             "guides/materials",
-            "guides/materials-and-textures",
             "guides/procedural-textures",
             "guides/lights-and-shadows",
             "guides/fog",
@@ -43,7 +42,7 @@
       ],
       "api": [
         { "label": "Overview", "pages": ["reference/api-digest", "reference/api-reference"] },
-        { "label": "Renderer", "pages": ["reference/api/engine-and-scene", "reference/api/particles", "reference/api/streaming"] },
+        { "label": "Renderer", "pages": ["reference/api/engine-and-scene", "reference/api/shaders-and-hooks", "reference/api/volumes-and-atmosphere", "reference/api/particles", "reference/api/streaming"] },
         { "label": "Reference", "pages": ["reference/runtime-exports", "reference/stats", "reference/errors", "reference/tools"] }
       ]
     },
