@@ -89,9 +89,5 @@ Triggered by `v*` tags or manual dispatch on `main`. The build job checks that t
 
 After publishing a release candidate to `next`, run `node tools/check-package.ts --from-npm next`. The output names the downloaded version and reports the consumer checks against that tarball.
 
-### `.github/workflows/examples.yml`
-
-Publishing a stable GitHub Release builds the browser examples from that tag and deploys them to GitHub Pages. Select **GitHub Actions** as the Pages source in repository settings. The site opens the viewer by default. Each example is also available under its own `examples/<name>/` path.
-
 > [!NOTE]
 > Before merging renderer or physics changes, run the full hardware checks, benchmarks and image quality suite on the release host. CI covers a smaller set of browser fixtures on software renderers.

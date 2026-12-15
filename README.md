@@ -20,7 +20,7 @@
   <a href="https://zorza-eclipse.vercel.app/">Play Eclipse</a> · A real-time flight rendered in Zorza.js
 </p>
 
-**[Website & Docs](https://zorzajs.vercel.app/)** · **[Playground](https://zorzajs.vercel.app/playground/)** · [Examples](https://zorzajs.vercel.app/examples/) · [Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials) · [Browse gallery](#gallery)
+**[Website & Docs](https://zorzajs.vercel.app/)** · **[Playground](https://zorzajs.vercel.app/playground/)** · **[Examples](https://zorzajs.vercel.app/examples/)** · [Showcase](https://zorzajs.vercel.app/showcase/) · [Browse gallery](#gallery)
 
 **Start from a ZIP.** Download `zorza-standalone.zip` from the assets of a [GitHub release](https://github.com/Arkazzae/zorza.js/releases) that includes it. Extract the folder, serve it over HTTP and edit `main.js`. [Standalone files and local server](docs/start/standalone.md)
 
@@ -77,13 +77,13 @@ Run `npx vite` and open the localhost URL it prints. You should see a spinning r
 
 ## Gallery
 
-Open a scene in your browser. Drag to orbit in the 3D viewer, or try the controls in the 2D examples.
+Browse interactive 3D and 2D examples in the browser on **[zorzajs.vercel.app/examples](https://zorzajs.vercel.app/examples/)**, or open any scene in the **[Playground](https://zorzajs.vercel.app/playground/)**.
 
-| [500 lights](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=lights500) | [Daylight](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=daylight) | [Materials](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials) |
+| 500 lights | Daylight | Materials |
 | --- | --- | --- |
-| <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=lights500"><img src="docs/assets/gallery/lights500.png" alt="Coloured pools of light among rows of columns"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=daylight"><img src="docs/assets/gallery/daylight.png" alt="A city block lit by the sun"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials"><img src="docs/assets/gallery/materials.png" alt="Rows of spheres with varying metalness and roughness"></a> |
-| [Water](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=water) | [Particles](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=particles) | [2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) |
-| <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=water"><img src="docs/assets/gallery/water.png" alt="Animated water surfaces and a waterfall"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/viewer/?scene=particles"><img src="docs/assets/gallery/particles.png" alt="A fire, a cloud of blue sparks and a shower of embers"></a> | <a href="https://arkazzae.github.io/zorza.js/examples/physics2d/"><img src="docs/assets/gallery/physics2d.png" alt="A tower of boxes and moving platforms"></a> |
+| <a href="https://zorzajs.vercel.app/examples/"><img src="docs/assets/gallery/lights500.png" alt="Coloured pools of light among rows of columns"></a> | <a href="https://zorzajs.vercel.app/examples/"><img src="docs/assets/gallery/daylight.png" alt="A city block lit by the sun"></a> | <a href="https://zorzajs.vercel.app/examples/"><img src="docs/assets/gallery/materials.png" alt="Rows of spheres with varying metalness and roughness"></a> |
+| Water | Particles | 2D physics |
+| <a href="https://zorzajs.vercel.app/examples/"><img src="docs/assets/gallery/water.png" alt="Animated water surfaces and a waterfall"></a> | <a href="https://zorzajs.vercel.app/examples/"><img src="docs/assets/gallery/particles.png" alt="A fire, a cloud of blue sparks and a shower of embers"></a> | <a href="https://zorzajs.vercel.app/examples/?dim=2d"><img src="docs/assets/gallery/physics2d.png" alt="A tower of boxes and moving platforms"></a> |
 
 ### Run the examples locally
 
