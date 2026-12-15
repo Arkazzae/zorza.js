@@ -39,7 +39,7 @@ At `89f9761e`, moving one import in `src/render/views-webgpu.ts` restored the st
 
 At `d00fb4d7` all 20 entries met the [limits on bytes and import rounds](../../tools/first-frame-ceiling.json). The installed-package fixture traces an ordinary scene, PNG, direct block uploads, TAA, a depth hook, a GI receiver, a plain pack, a pack with variants, a GI bake and a 2D sprite on each backend. An ordinary scene took three import rounds. Both plain and variant packs took four. The scan required GPU block upload code for direct block uploads and packs with variants and excluded it from plain packs. Display latency needs a separate measurement.
 
-The [esbuild application](../../bench/results/060-size.md) has a separate target of at most ten files. With `d00fb4d7` and the measurement fix later integrated as `f703f6fd`, Apple M5 Chrome loaded 72 files for WebGPU and 68 for WebGL 2 through frame 30. Two runs agreed exactly. The corrected window counted a control import in frame 30 and excluded imports from a later timer and frame 31. The file-count target remains open.
+The [esbuild application](../../bench/results/060-size.md) has a separate target of at most ten files. With `d00fb4d7` and the measurement fix later integrated as `f703f6fd`, Apple M5 Chrome loaded 72 files for WebGPU and 68 for WebGL 2 through frame 30. Two runs agreed exactly. The corrected window counted a control import in frame 30 and excluded imports from a later timer and frame 31. On 15 December 2026 the release owner moved the file-count target to 0.7.4.
 
 ## Verification scope
 
@@ -81,11 +81,11 @@ At `b2e0a88e` against `1417913b`, the Apple flight matrix passed 11/12. At 3840 
 
 On Apple M5, Chrome 158.0.8127.108 and Metal, the `9eab37c0` test build passed 12/12 rail comparisons across both backends, both widths and all three scales, plus 114/114 page checks. Its `src/render` and `shaders` trees match `a26f44aa` exactly. At 3840 × 1608 and 100% WebGPU scale, variance fell from 20.665 on `d00fb4d7` to 11.745, below the historical maximum of 12.391. Contrast fell from 71.207 to 64.508 and stayed above the historical minimum of 62.769.
 
-Compared with `d00fb4d7`, all four WebGPU light-off and occluder-removal cases reduced the eight-frame trail sum, peak and last-frame residual. The sum fell by 1.3% to 39.2%, depending on the case. The four WebGL 2 controls gave identical values for all 12 measures. A residual trail can still be visible. The final candidate still needs the two-resolution flight and moving-cut review.
+Compared with `d00fb4d7`, all four WebGPU light-off and occluder-removal cases reduced the eight-frame trail sum, peak and last-frame residual. The sum fell by 1.3% to 39.2%, depending on the case. The four WebGL 2 controls gave identical values for all 12 measures. A residual trail can still be visible. On 15 December 2026 the release owner moved residual trails to 0.7.4. The final candidate still needs the two-resolution flight and moving-cut review.
 
 ### Combined scene
 
-The [moving portal review](../../examples/confluence-check/README.md#review-a-moving-portal-cut) at `d00fb4d7` covered 238 frames at 1920 × 1080. Each backend supplied 17 frames from −8 to +8 for the full scene and each of six controls, disabling bed displacement, GI, water, fronts, flash or the portal one at a time. Manual inspection of frames −1, 0 and +1 and the surrounding sequence showed the portal and its reflection switching from orange to blue in the same frame. The old colour was absent in subsequent frames. The separate [moving-light and occlusion checks](#release-qualification) remain open.
+The [moving portal review](../../examples/confluence-check/README.md#review-a-moving-portal-cut) at `d00fb4d7` covered 238 frames at 1920 × 1080. Each backend supplied 17 frames from −8 to +8 for the full scene and each of six controls, disabling bed displacement, GI, water, fronts, flash or the portal one at a time. Manual inspection of frames −1, 0 and +1 and the surrounding sequence showed the portal and its reflection switching from orange to blue in the same frame. The old colour was absent in subsequent frames. The separate [moving-light and occlusion checks](#release-qualification) can still show a residual trail. On 15 December 2026 the release owner moved residual trails to 0.7.4.
 
 ### Physics diagnostics
 
@@ -120,13 +120,15 @@ Separate AMD A/B runs checked the optimizations against earlier Zorza encoders. 
 
 Against `d00fb4d7`, all 30 ASTC profiles matched byte for byte. CPU time across 90 pairs was 61.511 s before and 57.659 s after. Across 88 quiet pairs it was 61.505 s before and 57.653 s after. Median CPU time fell in 27/30 profiles. UI at 6 × 6 had a median ratio of 0.93953× across three quiet pairs.
 
-The KTX rerun classified every profile. Measured PSNR and preset selection matched `ac7e26c4`. The 6 × 6 icon moved from 1.43× to 5.63× as the short calibrated KTX time fell. The icon remained exact after decoding. ASTC encoding time remains open.
+The KTX rerun classified every profile. Measured PSNR and preset selection matched `ac7e26c4`. The 6 × 6 icon moved from 1.43× to 5.63× as the short calibrated KTX time fell. The icon remained exact after decoding. On 15 December 2026 the release owner moved ASTC encoding time to 0.7.4.
 
 ## Release qualification
 
-The [focused temporal checks](#temporal-flight-and-trails) passed on the matching render trees. Residual trails, ASTC encoding time and the full qualification run on the final candidate remain open. Repeat the strict startup and first-frame checks with the final installed package.
+The [focused temporal checks](#temporal-flight-and-trails) passed on the matching render trees. The full qualification run on the final candidate remains open. Repeat the strict startup and first-frame checks with the final installed package.
 
-The AMD adapter tested at `bda9eada` lacked native ASTC and ETC2. BC and fallback images worked. Mac codec checks passed 8/8 at `b2e0a88e`. Phone tests and Safari browser replays are pending. The JavaScriptCore shell on macOS and Node each matched all 539 digests from 17 scenes at `d00fb4d7`.
+On 15 December 2026 the release owner moved residual trails, ASTC encoding time, the esbuild file-count target, phone tests and Safari browser replays, and clear coat with glass on one material to 0.7.4. In 0.7.2 they are [known limits](release-notes-0.7.2.md#experimental-and-known-limits), not release conditions.
+
+The AMD adapter tested at `bda9eada` lacked native ASTC and ETC2. BC and fallback images worked. Mac codec checks passed 8/8 at `b2e0a88e`. No phone test or Safari browser replay result is recorded. Both moved to 0.7.4. The JavaScriptCore shell on macOS and Node each matched all 539 digests from 17 scenes at `d00fb4d7`.
 
 Run the source and installed-consumer checks from the same clean candidate. Record the commit, tool versions, hardware and skipped tests. The shader check needs Naga and the GLSL ES validator. A standalone `npm test` can skip fixture-dependent cases.
 
