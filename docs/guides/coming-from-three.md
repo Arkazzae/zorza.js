@@ -58,7 +58,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `MeshBasicMaterial` | `MaterialDesc` with `unlit: true` | |
 | `MeshPhysicalMaterial` specular | `MaterialDesc.specular` (`KHR_materials_specular`) | |
 | `transparent: true` / `alphaTest` / `AdditiveBlending` | `alphaMode: 'blend'` / `'mask'` (`alphaCutoff`) / `'additive'` | |
-| `CanvasTexture(canvas)` | `TextureDesc` with `image: canvas` (`HTMLCanvasElement`, `OffscreenCanvas`, `ImageData`, or `TexturePixels`) | Read once during `createScene` |
+| `CanvasTexture(canvas)` | `TextureDesc` with `image: canvas` (`HTMLCanvasElement`, `OffscreenCanvas`, `ImageData`, or `TexturePixels`) | Read once during `createScene`. A [scene edit](../reference/api/engine-and-scene.md#scene-edits) can change it afterwards: `writeTextureRegion` writes a rectangle of RGBA8 texels to a texture described with `editable: true`, and `replaceTexture` swaps in a new image (both need `SceneOptions.editable`) |
 | `bumpMap` + `bumpScale` | `normalMapFromHeight(height, { strength })` | Load-time Sobel pass; `strength ≈ bumpScale / width` |
 | `texture.repeat`, `texture.offset` | `MaterialDesc.uvScaleOffset: [rx, ry, ox, 1 - ry - oy]` | Per-instance animation: `scene.setUvTransform` + `spriteCell`; per-material animation every frame (water): `animatedUv` + `scene.setTextureTransform` ([animating a material](materials-and-textures.md#animating-a-material)) |
 | `DirectionalLight`, `PointLight`, `SpotLight` | `LightDesc` in `content.lights` + `setLight*` | `range` required on point/spot; `innerAngle`/`outerAngle` are half-angles in radians |

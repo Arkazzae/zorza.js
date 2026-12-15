@@ -364,7 +364,7 @@ export interface MaterialDesc {
    * `baseColorTexture` is the colour atlas (sRGB, straight coverage in alpha) and its `ormTexture` the normal atlas (a
    * linear RGBA texture, usage 'orm': the model-frame normal octahedral in rg, depth toward the viewer in b, coverage in
    * a); it takes no normal or emissive texture; the factors apply as usual. Mask mode only (the coverage meets
-   * `alphaCutoff`); casts no shadow; WebGPU only so far.
+   * `alphaCutoff`); casts no shadow. Supported on both backends (on WebGL 2 by shaders/gl/impostor-draw.glsl.ts).
    */
   readonly impostor?: MaterialImpostor;
   /** Transmission and volume of a lit material. */
