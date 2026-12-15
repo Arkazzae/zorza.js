@@ -28,6 +28,16 @@ A view can render into an offscreen texture target that another material in the 
 3. **Render the target view first.** Point the first view at `destination: 0` (targets are numbered from `0` in their declaration order) and exclude the portal mesh via `mask` so it does not draw itself.
 4. **Render the main camera second.** The consuming view draws to the default canvas destination and sees the freshly rendered target.
 
+```text
+  View 0: portalCam (mask: 1, excludes portal mesh)
+        │  [optional: temporalScale 0.5–1.0]
+        ▼
+  Texture Target 0 (usage: 'baseColor')
+        │  sampled unjittered by opaque portal material
+        ▼
+  View 1: mainCam (destination: CANVAS) ──► Canvas
+```
+
 ```ts
 const limit = engine.caps.viewTargetMaxSize ?? 0;
 const width = 1024;

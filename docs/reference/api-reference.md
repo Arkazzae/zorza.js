@@ -14,7 +14,7 @@ For the export names available from each package entry, see the [runtime export 
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
 | [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs/gi/worker`, `zorzajs` | **Experimental.** Synchronous and worker-backed diffuse GI producers and irradiance grids |
-| [Water and screen depth](api/shaders-and-hooks.md#depth-in-a-screen-hook) | `zorzajs` | Experimental `createWaterScreen`, view depth, world reconstruction and projection |
+| [Shaders, hooks, and water](api/shaders-and-hooks.md) | `zorzajs` | Portable material hooks, custom material definitions, screen hooks, depth hooks, and experimental `createWaterScreen` |
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | `zorzajs` | **Experimental.** Density fields, `createAtmosphere`, shadows, local lights, glass and volume packs |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |

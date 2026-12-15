@@ -13,6 +13,15 @@ Every module in Zorza.js follows the same coordinate, color, handle, and frame-o
 | Joint matrices | Row-major 3×4 (`Float32Array(12)` per joint, 3 rows of `vec4`) |
 | Winding | Counter-clockwise front faces; back faces are culled unless `doubleSided: true` |
 
+```text
+  3D World (right-handed)       UV Space (glTF)         Reverse-Z Depth
+         +Y (up)                (0,0) ────► +U          near plane  z = 1.0
+          │                       │                       │
+          │   -Z (forward)        │   texture             │  depth32float
+          │  /                    ▼                       ▼  (greater-equal)
+          └──────► +X (right)    +V  (1,1)              infinity    z = 0.0
+```
+
 ## Depth and clip space
 
 Zorza uses WebGPU NDC (`z` in `[0, 1]`) with **reverse-Z** and an infinite far plane. The near plane maps to `1.0` and infinity maps to `0.0`, which is why `createCamera(fovY, near)` has no `far` argument. An orthographic camera (`projection: 'orthographic'`) keeps reverse-Z between its `near` (`1.0`) and a finite `far` (`0.0`). The depth buffer is `depth32float`, cleared to `0.0`, with compare function `greater-equal`.

@@ -150,7 +150,7 @@ The codecs are synchronous because `buildPack` is.
 
 ## Budget
 
-A file's own bytes do not bound what packing it costs. An accessor without a buffer view, sparse storage over implicit zeros, an instance count, the nodes that place one mesh, a morph target, a PNG of one flat colour, the last key time of a clip and an impostor's atlas all make the packer allocate and loop in proportion to a number, not to bytes. So the packer charges each input file for its work before doing it, and refuses the file with a `GlbError` when a total would pass that file's budget:
+A file's own bytes do not bound what packing it costs. An accessor without a buffer view, sparse storage over implicit zeros, an instance count, the nodes that place one mesh, a morph target, a PNG of one flat color, the last key time of a clip and an impostor's atlas all make the packer allocate and loop in proportion to a number, not to bytes. So the packer charges each input file for its work before doing it, and refuses the file with a `GlbError` when a total would pass that file's budget:
 
 - `bytes`: the arrays it allocates for the file. These are the accessors it reads, decoded meshopt views, extracted and placed geometry, and what the mesh builder keeps of every part with the work arrays of its largest. They also include decoded images with their mip chains and block-compressed variants, impostor atlases, density grids and decompressed KTX2 levels.
 - `steps`: the iterations of the loops the file sizes. These cover vertices, indices and texels, the cache optimiser's rescoring, posed clips (60 a second of a clip's duration), the nodes of the hierarchy and an impostor's supersamples.

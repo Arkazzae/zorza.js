@@ -52,18 +52,18 @@ Formats have WebGPU's names. Each belongs to a family, which a device samples as
 
 | Family | Format | Block | Bytes per block | Serves |
 | --- | --- | --- | --- | --- |
-| `bc` | `bc7-rgba-unorm-srgb` | 4 × 4 | 16 | sRGB colour: base colour, emissive, specular |
+| `bc` | `bc7-rgba-unorm-srgb` | 4 × 4 | 16 | sRGB color: base color, emissive, specular |
 | `bc` | `bc7-rgba-unorm` | 4 × 4 | 16 | Linear data: occlusion, metallic-roughness, transmission, thickness, clear coat strength and roughness |
 | `bc` | `bc5-rg-unorm` | 4 × 4 | 16 | A normal map's X and Y, the material's or its clear coat's (the shader rebuilds Z) |
-| `astc` | `astc-<W>x<H>-unorm-srgb` | W × H | 16 | sRGB colour |
+| `astc` | `astc-<W>x<H>-unorm-srgb` | W × H | 16 | sRGB color |
 | `astc` | `astc-<W>x<H>-unorm` | W × H | 16 | Linear data, and a normal map's X in R and Y in G |
-| `etc2` | `etc2-rgba8unorm-srgb`, `etc2-rgb8unorm-srgb` | 4 × 4 | 16, 8 | sRGB colour (RGB8 has no alpha: it reads 1) |
+| `etc2` | `etc2-rgba8unorm-srgb`, `etc2-rgb8unorm-srgb` | 4 × 4 | 16, 8 | sRGB color (RGB8 has no alpha: it reads 1) |
 | `etc2` | `etc2-rgba8unorm`, `etc2-rgb8unorm` | 4 × 4 | 16, 8 | Linear data |
 | `etc2` | `eac-rg11unorm` | 4 × 4 | 16 | A normal map's X and Y |
 
 ASTC's footprints W × H are WebGPU's 14: 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 and 12x12, for 8 down to 0.89 bits a texel. The punch-through, R11 and signed ETC2/EAC formats and ASTC HDR serve no texture use and are not taken. The shader reads the same channels from every format, so no format needs a texture swizzle, which WebGL 2 lacks.
 
-A texture has these uses: sRGB colour unless its `colorSpace` is `linear`, linear data unless it is `srgb`, and a normal map when its `usages` include `normal` or `clearcoatNormal`. Each entry of `textures[i].variants` gives:
+A texture has these uses: sRGB color unless its `colorSpace` is `linear`, linear data unless it is `srgb`, and a normal map when its `usages` include `normal` or `clearcoatNormal`. Each entry of `textures[i].variants` gives:
 
 | Field | Contents |
 | --- | --- |
@@ -74,7 +74,7 @@ A texture has these uses: sRGB colour unless its `colorSpace` is `linear`, linea
 
 The reader rejects a TOC whose variants break any of these rules before it reads a section.
 
-The reader picks, for each texture and use, the variant of the first family the device samples, in the order `bc`, `astc`, `etc2` (WebGPU guarantees BC, or both ETC2 and ASTC), and loads the image when no family the device samples has one (`PackContentOptions.compression`, which takes `engine.caps`). A texture used as two things, say a normal map and data, is loaded once per use. The reader carries no table of the formats and loads nothing for variants: it derives what it needs, a format's family, uses, colour space and block, from the name, so a pack with variants opens as early as one without. The engine loads its block-compressed texture code only for a scene or edit that has a `TextureDesc.compressed`, beside the texture upload.
+The reader picks, for each texture and use, the variant of the first family the device samples, in the order `bc`, `astc`, `etc2` (WebGPU guarantees BC, or both ETC2 and ASTC), and loads the image when no family the device samples has one (`PackContentOptions.compression`, which takes `engine.caps`). A texture used as two things, say a normal map and data, is loaded once per use. The reader carries no table of the formats and loads nothing for variants: it derives what it needs, a format's family, uses, color space and block, from the name, so a pack with variants opens as early as one without. The engine loads its block-compressed texture code only for a scene or edit that has a `TextureDesc.compressed`, beside the texture upload.
 
 **How the packer builds variants:**
 
@@ -123,11 +123,11 @@ A model packed with `--impostor <grid>x<tile>` carries `impostor`, the model dra
 | --- | --- |
 | `kind` | `sphere`: tile (i, j) is the model seen from the direction octahedral-decoded at ((i + 0.5) / grid, (j + 0.5) / grid). `hemisphere`: the same grid hemi-octahedral, with +y up, above the horizon only |
 | `grid`, `tile` | Tiles along a side (1–64) and texels along a tile's side (4–512) |
-| `color` | The colour atlas, a texture with usage `impostorColor` (sRGB): base colour times the factor times the vertex colour, with straight coverage in alpha |
+| `color` | The color atlas, a texture with usage `impostorColor` (sRGB): base color times the factor times the vertex color, with straight coverage in alpha |
 | `normal` | The normal atlas, usage `impostorNormal` (linear): the model-frame normal octahedral in RG, depth toward the viewer over the sphere's diameter in B, and coverage in A |
 | `center`, `radius` | The model's bounding sphere. Each tile is an orthographic view fitted to it |
 
-A tile's camera looks along −d, where d is the tile's direction. Its right is the world's +y crossed with d (with +z in place of +y when d is vertical), and its up is d crossed with right. Uncovered texels take the colour and normal of the covered ones nearest them, so filtering pulls in no dark fringe. With `--compress bc`, both atlases get BC7 variants whose mip chains stop while a tile is still 4 texels, so no level mixes tiles. The colour chain keeps each tile's coverage at alpha 0.5 at every level. The image fallback is mipmapped by the engine as any image is. Readers from before impostors ignore the field, but they reject a pack whose textures carry the two impostor usages.
+A tile's camera looks along −d, where d is the tile's direction. Its right is the world's +y crossed with d (with +z in place of +y when d is vertical), and its up is d crossed with right. Uncovered texels take the color and normal of the covered ones nearest them, so filtering pulls in no dark fringe. With `--compress bc`, both atlases get BC7 variants whose mip chains stop while a tile is still 4 texels, so no level mixes tiles. The color chain keeps each tile's coverage at alpha 0.5 at every level. The image fallback is mipmapped by the engine as any image is. Readers from before impostors ignore the field, but they reject a pack whose textures carry the two impostor usages.
 
 ## Inspecting a pack
 

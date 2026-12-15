@@ -46,6 +46,12 @@ See the [Scene edits API](../reference/api/engine-and-scene.md#scene-edits) for 
 
 For open worlds or multi-room levels split into `.bin` packs, `createWorldStreamer` and `createSceneStreamTarget` automate loading, level-of-detail swaps, cancellation, retries, and unloading on top of an editable scene.
 
+```text
+  Camera Pose ─► Policy (distance / height) ─► Async fetch + openPack + packLevel
+                                                        │
+  Live Scene ◄── Atomic Publish (between frames) ◄── Sliced GPU Prepare (budgetMs)
+```
+
 ```ts
 import {
   createSceneStreamTarget,

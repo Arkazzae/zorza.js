@@ -2,6 +2,18 @@
 
 Internals for `src/render/`: shading equations, culling, shadow caching, light clustering, post-processing, and GPU timestamp slots.
 
+```mermaid
+flowchart LR
+  Uploads["Dirty GPU Uploads"] --> Cull["Frustum Cull & Light Clusters"]
+  Cull --> Shadows["Cascaded & Local Shadow Atlas"]
+  Shadows --> Opaque["Forward Opaque & Alpha-Tested"]
+  Opaque --> Split["Part B: Refractive Glass & Blended"]
+  Split --> FX["Particles & Volumetric Media"]
+  FX --> DepthHook["Depth Screen Hook / Water"]
+  DepthHook --> Post["TAA, DoF, Bloom & Output Pass"]
+  Post --> Canvas["Swap-Chain Canvas"]
+```
+
 ## PBR shading (`shaders/pbr.wgsl.ts`, `src/render/brdf.ts`)
 
 Direct shading implements glTF 2.0 Appendix B metallic-roughness PBR (GGX normal distribution with `α = roughness²`, height-correlated Smith visibility, Schlick Fresnel with `f0 = mix(0.04, base, metallic)`, and dielectric-weighted Lambert diffuse). Deliberate clamps keep `roughness ≥ 0.045` (`α ≥ 0.002`), `N·V ≥ 1e-4`, and the visibility denominator `≥ 1e-5`.

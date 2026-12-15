@@ -34,7 +34,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 
 With `surfaceFrame: true` the fragment inputs also expose world-space `eye`, `view` (towards the active eye, constant camera back axis for orthographic views), `geometricNormal` before the normal map, `tangent`, and `cameraRight` and `cameraUp`, the active camera's unit right and up axes (the first two rows of its view matrix, the same for every fragment of the view). `cameraRight`, `cameraUp` and the camera's back axis make its view frame: `dot(n, s.cameraRight)` and `dot(n, s.cameraUp)` are a world normal's view-space x and y. Reconstruct the bitangent with `cross(s.geometricNormal, s.tangent.xyz) * s.tangent.w`. The handedness accounts for mirrored placement and back faces. Back faces reverse all three frame axes. The frame uses the primary mesh chart. A collapsed tangent projects to zero.
 
-An optional `fn adjustUv(u: UvHookIn) -> vec2f` receives these fields together with `world`, `uv`, `time`, `user` and the declared parameters, attributes and instance data. It runs once per fragment before the stock colour, normal, ORM and emissive samples. They keep the input UV gradients. The surface and light functions still receive the original UV. This prototype requires one common primary placement and rejects alpha masks, independent placements and secondary material UVs. Geometry, shadows and silhouette stay unchanged.
+An optional `fn adjustUv(u: UvHookIn) -> vec2f` receives these fields together with `world`, `uv`, `time`, `user` and the declared parameters, attributes and instance data. It runs once per fragment before the stock color, normal, ORM and emissive samples. They keep the input UV gradients. The surface and light functions still receive the original UV. This prototype requires one common primary placement and rejects alpha masks, independent placements and secondary material UVs. Geometry, shadows and silhouette stay unchanged.
 
 [The portable relief shader](../../../examples/parallax-check/parallax.ts) uses one extra linear height texture and two vec4 parameters. It bounds the ray to twelve steps, refines the crossing, clamps to a padded atlas tile when requested and fades at distance, grazing angles and large footprints. It bypasses missing or 1×1 maps, collapsed charts and zero scale. [The two-camera check](../../../examples/parallax-check/main.ts) uses one material without camera writes.
 
@@ -83,16 +83,16 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'pillar
 | `blend` | Default `'opaque'`. `'mask'` draws where `coverage` is at least the material's `alphaCutoff` and discards the rest, in its shadow too. `'premultiplied'` blends the fragment's `(rgb · a, a)`, and its materials draw with the blended ones |
 | `cull` | Default `'back'`. `'none'` draws both faces (`f.front`) |
 | `castShadows` | Default `false`. For opaque and masked definitions: the shadow pass runs the vertex program with the light's view, and a masked definition's coverage |
-| `fog` | Default `true`: in a scene with fog, the fragment's colour is fogged as the engine's materials' colour is |
+| `fog` | Default `true`: in a scene with fog, the fragment's color is fogged as the engine's materials' color is |
 | `varyings` | Default none. Values the vertex program hands the fragment program, interpolated, by name and type, 8 at most |
 | `params`, `textures` | As `HookDesc.params` (12 floats, `f.params.<name>` and `v.params.<name>`) and `HookDesc.textures` (8, with `hookSampler`) |
 
 - `MaterialVertexIn` holds the vertex's `position`, `normal` and `tangent` in the mesh's space after skinning, its `uv` (with the instance's UV transform applied), the frame's `time`, the instance's `user` values and `params`. `MaterialVertexOut` returns `clip`, the `world` position and `normal` the fragment is lit at, and `varyings`.
 - `toWorld(local)`, `toWorldNormal(n)` and `toClip(world)` place a point the way the instance places the mesh. In the shadow pass, `toClip` is the light's.
 - `MaterialFragmentIn` holds `world`, `normal` (facing the viewer), `view`, `front`, `time`, `user`, `tint` (the instance's tint, `Scene.setTint`), `params` and `varyings`. `shade(f, s)` lights a `MaterialSurface` (`base`, `normal`, `roughness`, `metallic`, `occlusion`, `emissive`) with the engine's lights, shadows, environment and ambient.
-- A masked definition's `coverage` runs before its fragment program, on the same `f`, and the fragment is discarded where the coverage is below the material's `alphaCutoff` (default 0.5). The instance's tint applies only where the definition reads it: to cut and colour as the engine's mask materials do, multiply `f.tint.a` into the coverage and `f.tint.rgb` into the colour. In the shadow pass the coverage sees the light's fragment: `view` is its normal and `shade` returns `s.base`, so coverage that should cut the same holes in the shadow must not depend on either.
+- A masked definition's `coverage` runs before its fragment program, on the same `f`, and the fragment is discarded where the coverage is below the material's `alphaCutoff` (default 0.5). The instance's tint applies only where the definition reads it: to cut and color as the engine's mask materials do, multiply `f.tint.a` into the coverage and `f.tint.rgb` into the color. In the shadow pass the coverage sees the light's fragment: `view` is its normal and `shade` returns `s.base`, so coverage that should cut the same holes in the shadow must not depend on either.
 - A material that names a definition takes its blend and cull. It takes no engine textures or extensions. Materials of one definition share pipelines and draws. Values differ per material, and `user` values per instance. A masked definition's materials keep their own `alphaCutoff`.
-- On WebGL 2 a definition's program does not run: `createScene` checks the definition as WebGPU does, then draws each material naming it with its `compat` stand-in. A material hook draws it with the definition's blend, cull and fog, and with the material's `hookParams` and `hookTextures` that the hook declares. `'omit'` draws nothing there: its fragments are discarded, so it leaves no colour, depth or shadow, though its draws are made, and the engine reports it once through `EngineOptions.onError`.
+- On WebGL 2 a definition's program does not run: `createScene` checks the definition as WebGPU does, then draws each material naming it with its `compat` stand-in. A material hook draws it with the definition's blend, cull and fog, and with the material's `hookParams` and `hookTextures` that the hook declares. `'omit'` draws nothing there: its fragments are discarded, so it leaves no color, depth or shadow, though its draws are made, and the engine reports it once through `EngineOptions.onError`.
 - Not yet supported: cull `'front'`, procedural geometry, attributes and instance fields, display-space fog, and definitions in scene edits.
 
 A masked definition that dissolves its mesh, and its shadow with it, as a parameter rises:
@@ -144,14 +144,14 @@ scene.setScreenParam('strength', 4);
 The output pass runs the declared functions of a hook without depth in this order.
 
 1. `distort` returns the UV for the scene sample, its sharpening neighbourhood, depth of field and bloom. Vignette, grain and dither stay in place. Later hook functions still receive the original `c.uv`.
-2. `grade` receives HDR colour after the bloom mix and returns it before vignette, exposure and tone mapping. With display-space fog (`fog.space: 'srgb'`), the forward pass already writes display colour, so `createScene` rejects a hook that declares `grade`.
-3. `display` receives sRGB colour after tone mapping and the colour LUT. Grain and dither follow it.
+2. `grade` receives HDR color after the bloom mix and returns it before vignette, exposure and tone mapping. With display-space fog (`fog.space: 'srgb'`), the forward pass already writes display color, so `createScene` rejects a hook that declares `grade`.
+3. `display` receives sRGB color after tone mapping and the color LUT. Grain and dither follow it.
 
-`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A texture view copies scene-linear colour into the target after any requested temporal resolve. It skips lens effects, tone mapping and the screen hook.
+`engine.frame` applies the hook to the whole canvas. With `engine.frameViews`, each canvas view runs it in its own output rectangle, sharing the scene's parameter values. A texture view copies scene-linear color into the target after any requested temporal resolve. It skips lens effects, tone mapping and the screen hook.
 
-`ScreenHookIn.uv` spans the current view from the top left. `size` is the view's output size in pixels. `pixel` is the pixel centre measured from the top left of the **canvas**, including any view offset. The hook also receives `time` in seconds and `params` when declared.
+`ScreenHookIn.uv` spans the current view from the top left. `size` is the view's output size in pixels. `pixel` is the pixel center measured from the top left of the **canvas**, including any view offset. The hook also receives `time` in seconds and `params` when declared.
 
-`sceneColorAt(uv)` samples the current view's scene colour with bilinear filtering, before the output pass mixes in depth of field and bloom. It returns straight colour on a transparent canvas.
+`sceneColorAt(uv)` samples the current view's scene color with bilinear filtering, before the output pass mixes in depth of field and bloom. It returns straight color on a transparent canvas.
 
 The engine compiles the hook's output pipeline or program while the scene loads. Names used by the output shader are reserved. On WebGPU, `createScene` reports shader compilation errors relative to the hook source.
 
@@ -159,14 +159,14 @@ The engine compiles the hook's output pipeline or program while the scene loads.
 
 Set `screen.depth` to `true` for these three functions. A hook's depth flag, parameters and source form one pipeline identity. Canvas views read their own rectangle. Texture views skip this hook.
 
-A hook with depth does not run in the output pass. It runs in a draw of its own at render size, after the forward pass and before the temporal resolve, depth of field and bloom. The draw writes the scene colour that those stages and the output pass then read. The hook's functions therefore mean something different from the order above.
+A hook with depth does not run in the output pass. It runs in a draw of its own at render size, after the forward pass and before the temporal resolve, depth of field and bloom. The draw writes the scene color that those stages and the output pass then read. The hook's functions therefore mean something different from the order above.
 
 - `grade` receives the scene radiance at render size, before the temporal resolve, depth of field, bloom, vignette, exposure and tone mapping.
 - `distort` returns the UV at which that draw reads the scene, before the same stages. Depth of field and bloom are applied to the result and do not follow the moved UV.
-- `uv` and `size` keep their meaning. `pixel` stays a position in output pixels from the top left of the canvas: the view's offset plus the render pixel's centre scaled to the output size.
-- `createScene` rejects a hook with depth that declares `display`, because `display` runs on display colour after all of those stages.
+- `uv` and `size` keep their meaning. `pixel` stays a position in output pixels from the top left of the canvas: the view's offset plus the render pixel's center scaled to the output size.
+- `createScene` rejects a hook with depth that declares `display`, because `display` runs on display color after all of those stages.
 
-With temporal antialiasing on, the hook sees the frame's jittered matrices and depth, and the temporal resolve accumulates its result with the rest of the scene. The draw reads a copy of the scene colour: one render target of the scene colour's size and format, counted in `stats.targetBytes`. It is made with the scene targets the first time a scene with such a hook draws, and stays with them, through resizes, until the engine or view is destroyed. Scenes and engines without a hook that reads depth allocate no copy and run no extra draw.
+With temporal antialiasing on, the hook sees the frame's jittered matrices and depth, and the temporal resolve accumulates its result with the rest of the scene. The draw reads a copy of the scene color: one render target of the scene color's size and format, counted in `stats.targetBytes`. It is made with the scene targets the first time a scene with such a hook draws, and stays with them, through resizes, until the engine or view is destroyed. Scenes and engines without a hook that reads depth allocate no copy and run no extra draw.
 
 | Function | Contract |
 | --- | --- |
@@ -174,14 +174,14 @@ With temporal antialiasing on, the hook sees the frame's jittered matrices and d
 | `sceneWorldAt(uv: vec2f, depth: f32) -> vec3f` | Unproject using the current view's inverse view-projection. Check for clear before treating the result as geometry. |
 | `sceneProject(world: vec3f) -> vec4f` | Return homogeneous screen coordinates. Reject `w <= 0`, then divide XYZ by W for top-left UV and reverse Z. Reject coordinates outside the unit cube before tracing a hit. |
 
-Depth comes from the forward pass after depth-writing surfaces. Everything the forward pass composites without writing depth is already in the colour the hook reads: blended surfaces, particles and volumetric media. The hook takes that colour as belonging to the depth behind it. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings and run in the output pass as before.
+Depth comes from the forward pass after depth-writing surfaces. Everything the forward pass composites without writing depth is already in the color the hook reads: blended surfaces, particles and volumetric media. The hook takes that color as belonging to the depth behind it. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings and run in the output pass as before.
 
 ### Water over an opaque bed
 
 > [!WARNING]
 > Screen-space water is experimental in 0.7.2. Its options, defaults and appearance may change in a minor release, and the limits below apply.
 
-`createWaterScreen` is experimental. Supply an open bed, banks and opaque obstacles. The helper loads its shader on demand and returns both scene options. It uses the one available screen hook and requires scene-linear colour.
+`createWaterScreen` is experimental. Supply an open bed, banks and opaque obstacles. The helper loads its shader on demand and returns both scene options. It uses the one available screen hook and requires scene-linear color.
 
 ```ts
 import { createWaterScreen } from 'zorzajs';
@@ -213,6 +213,6 @@ Use the [water control](../../../examples/water-check/main.ts) for the mirrored 
 
 The water is a [hook with depth](#depth-in-a-screen-hook), so it runs before the temporal resolve, depth of field and bloom, and those stages treat it as part of the scene. This has two limits:
 
-- Blended surfaces, particles and volumetric media are drawn before the water and are part of the colour it reads. The water treats them as bed: it tints and refracts them as if they lay at the depth of the bed behind them.
+- Blended surfaces, particles and volumetric media are drawn before the water and are part of the color it reads. The water treats them as bed: it tints and refracts them as if they lay at the depth of the bed behind them.
 - The water writes no depth. Depth of field therefore blurs the water surface by the depth of the bed under it, not by the depth of the surface.
 

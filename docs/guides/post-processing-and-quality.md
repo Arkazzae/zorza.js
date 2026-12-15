@@ -41,6 +41,19 @@ engine.setColorLut(
 
 The output pass samples the scene (with CAS sharpening when upscaled), composites depth of field and bloom, then applies vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, the 3D LUT, grain and dither.
 
+```text
+  Forward Pass (HDR)
+        │
+        ▼  [optional: depth screen hook / createWaterScreen]
+        ▼  [optional: TAA resolve]
+        ▼  [optional: Depth of Field & Bloom]
+        ▼  Output Pass:
+           CAS Upscale ─► Vignette ─► Exposure ─► Tone Map ─► sRGB ─► 3D LUT ─► Grain/Dither
+        │
+        ▼  [optional: display screen hook]
+     Canvas
+```
+
 On WebGPU and WebGL 2, a [screen hook](../reference/api/shaders-and-hooks.md#screen-hooks) can move the input samples, grade the HDR mix and adjust the display color after the LUT. It runs once per canvas view inside the output draw. Views rendered to textures skip this pass.
 
 ### Temporal antialiasing
