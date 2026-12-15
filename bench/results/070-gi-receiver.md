@@ -14,7 +14,7 @@ The clear field used linear RGB irradiance divided by π of `[0.25, 0.5, 0.125]`
 
 All 22 package checks passed at `77644de` on macOS with Node 26.13.0 and Vite 8.4.0, including the supported TypeScript consumer configurations and both backend startup budgets. The WebGPU start was 375,434 bytes minified and 116,962 bytes Brotli. The WebGL 2 start was 306,298 bytes minified and 98,805 bytes Brotli. Both compressed sizes pass with the existing 0.2% tolerance.
 
-This fixture isolates interpolation, energy and resource ownership. The dynamic room and matched-quality performance gates are tracked separately. [GI plan](../../docs/development/plan-0.7.0-gi.md)
+This fixture isolates interpolation, energy and resource ownership. The dynamic room and matched-quality performance gates are tracked separately. [GI plan](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-0.7.0-gi.md)
 
 Build a site containing `src`, `shaders`, `examples/lifecycle` and `bench/gi/receiver`. Then run the same page with forced `backend=webgpu` and `backend=webgl2`. Add `limited=1` to the WebGL 2 case to mask float colour targets.
 

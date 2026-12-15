@@ -65,6 +65,6 @@ node bench/gi/formal.ts --work "$m5_gi_root/prepared" --out "$m5_gi_root/results
 
 The runner validates host, power, browser, adapter, source revision and build pins. It alternates launch order and requires the calibration and held-out control series, both room image checks, and clean telemetry on each accepted launch. The decision evaluates total fenced service and independent capped p99 and first-frame gates. This h3 collection did not run that schedule. [Formal collection and resume rules](../gi/README.md#formal-m5-collection)
 
-The M5 image-matched diagnostic at the preceding producer reported foreign CPU use above the strict threshold. [Earlier diagnostic and raw reports](../../docs/development/plan-0.7.0-gi.md#m5-comparison-at-512-rays)
+The M5 image-matched diagnostic at the preceding producer reported foreign CPU use above the strict threshold. [Earlier diagnostic and raw reports](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-0.7.0-gi.md#m5-comparison-at-512-rays)
 
 The raw files behind this report are in the repository's history at commit [`734cc9fe`](https://github.com/Arkazzae/zorza.js/tree/734cc9fef09c4f27a6c1b619a8e006c64dad024d/bench/results), in `bench/results/070-gi-traversal/`.
