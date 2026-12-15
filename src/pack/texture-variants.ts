@@ -21,8 +21,9 @@
 // multiples of 4 (a block-compressed texture is a whole number of 4 × 4 blocks at least). A variant can also be given
 // pre-encoded, as a KTX2 file (ktx2.ts, PackInput.textureVariants); it is stored as given and not made here, but a
 // given ASTC normal map is first compared with its PNG image (checkAstcNormal), since a KTX2 file does not say
-// which channels hold its X and Y. Encoding runs as jobs, one a level (encodeJob), through an EncodeRunner, which a
-// caller may run on several threads.
+// which channels hold its X and Y. A texture's variants are planned and charged before its image is decoded
+// (planVariants), its image is decoded and cut into encode jobs, one a level (variantJobs, encodeJob), and the blocks
+// are put together (variantsOf): a build may encode the jobs in other threads, through an EncodeRunner or pack workers.
 
 import type { TextureBlockFormat, TextureUsage } from '../asset/pack-format.ts';
 import { BLOCK_FORMAT_INFO, type BlockFamily, type BlockUse } from '../asset/texture-variant-formats.ts';
@@ -48,8 +49,6 @@ export interface VariantOptions {
   readonly charge?: (count: number) => void;
   /** ASTC's footprint, [width, height] in texels: one of the 14 (ASTC_FOOTPRINTS). Default [4, 4]. */
   readonly astcBlock?: readonly [number, number];
-  /** Runs the encode jobs (encodeJob); default: one after the other in this thread (encodeInThread). */
-  readonly encode?: EncodeRunner;
 }
 
 /** Whether [w, h] is one of ASTC's 14 2D footprints. */
@@ -179,23 +178,63 @@ export function neededFormats(usages: readonly TextureUsage[], families: readonl
 /** Makes the mip chain of a variant: mipChain's by default; an impostor atlas has its own (impostor.ts impostorMipChain). */
 export type MipChainBuilder = (rgba: Uint8Array, width: number, height: number, srgb: boolean) => MipLevel[];
 
+/** The encoded image a texture's variants are made from. */
+export interface VariantImage {
+  readonly bytes: Uint8Array;
+  readonly mimeType: string;
+  readonly width: number;
+  readonly height: number;
+  readonly name?: string;
+}
+
 /**
- * Variants of an encoded image for `requests`, or why it gets none. A PNG image is decoded with the inflate codec;
- * every level of every variant is one encode job, all run at once through `options.encode`.
+ * A texture's variants as far as they are known before its image is decoded (planVariants): the requests it makes
+ * from its pixels, and why it makes none of the others. Making them takes three steps, which a build may run in other
+ * threads or at other times: variantJobs decodes the image and gives the encode jobs, an EncodeRunner encodes them,
+ * and variantsOf puts the blocks together.
  */
-export function buildTextureVariants(
-  image: { readonly bytes: Uint8Array; readonly mimeType: string; readonly width: number; readonly height: number; readonly name?: string },
+export interface VariantPlan {
+  readonly image: VariantImage;
+  readonly requests: readonly VariantRequest[];
+  /** The requests made from the decoded image; empty when it makes none. */
+  readonly made: readonly VariantRequest[];
+  /** The ASTC footprint its ASTC variants take: the one asked for, or 4 × 4 (null when no footprint fits). */
+  readonly astcBlock: readonly [number, number] | null;
+  readonly skipped: Partial<Record<TextureCompressionName, string>>;
+  readonly warnings: readonly string[];
+  readonly chainOf: MipChainBuilder;
+}
+
+/**
+ * What a plan's jobs make once encoded, without their pixels: each variant's format, family, uses and number of levels,
+ * in the order its jobs come; or, when the image could not be decoded, why (every request then skipped for it).
+ */
+export interface VariantLayout {
+  readonly variants: readonly { readonly format: TextureBlockFormat; readonly family: TextureCompressionName; readonly uses: readonly BlockUse[]; readonly levels: number }[];
+  readonly width: number;
+  readonly height: number;
+  readonly failed: { readonly reason: string } | null;
+}
+
+/**
+ * The variants of an encoded image for `requests`, decided before its pixels are read: the PNG images that are whole
+ * blocks of each family's footprint get theirs made; the others are skipped with the reason. `options.charge` is called
+ * with the number of requests it makes, before anything is decoded.
+ */
+export function planVariants(
+  image: VariantImage,
   requests: readonly VariantRequest[],
-  codecs: PackCodecs,
   chainOf: MipChainBuilder = mipChain,
   options: VariantOptions = {},
-): TextureVariantResult {
+): VariantPlan {
   const warnings: string[] = [], skipped: Partial<Record<TextureCompressionName, string>> = {};
-  const none = (why: string): TextureVariantResult => {
+  const plan = (made: readonly VariantRequest[], astcBlock: readonly [number, number] | null): VariantPlan =>
+    ({ image, requests, made, astcBlock, skipped, warnings, chainOf });
+  const none = (why: string): VariantPlan => {
     for (const r of requests) skipped[r.family] = why;
-    return { variants: [], skipped, warnings };
+    return plan([], null);
   };
-  if (requests.length === 0) return { variants: [], skipped, warnings };
+  if (requests.length === 0) return plan([], null);
   if (image.mimeType !== 'image/png') return none(`a ${image.mimeType.slice(6).toUpperCase()} image; variants are made from PNG images`);
   // Level 0 must be whole blocks: 4 × 4 for BC and ETC2; ASTC's footprint asked for, else 4 × 4, which the packer says.
   const { width: w, height: h } = image, fours = w % 4 === 0 && h % 4 === 0;
@@ -208,44 +247,64 @@ export function buildTextureVariants(
       ? `${w} × ${h} is not a whole number of ${asked[0]} × ${asked[1]} blocks, nor of 4 × 4` : `${w} × ${h} is not a whole number of 4 × 4 blocks`;
     skipped[r.family] = reason;
   }
-  if (made.length === 0) return { variants: [], skipped, warnings };
+  if (made.length === 0) return plan([], astcBlock);
   options.charge?.(made.length);
   if (astcBlock !== null && astcBlock !== asked && made.some((r) => r.family === 'astc')) {
     warnings.push(`${w} × ${h} is not a whole number of ${asked[0]} × ${asked[1]} blocks; its ASTC variants use 4 × 4 blocks`);
   }
+  return plan(made, astcBlock);
+}
+
+/**
+ * The encode jobs of a plan, one a level of each variant, in the order variantsOf takes their blocks, and what they
+ * make. A PNG image is decoded with the inflate codec; one that cannot be decoded gives no jobs and its reason. The
+ * same plan gives the same jobs each time.
+ */
+export function variantJobs(plan: VariantPlan, codecs: PackCodecs): { jobs: EncodeJob[]; layout: VariantLayout } {
+  if (plan.made.length === 0) return { jobs: [], layout: { variants: [], width: 0, height: 0, failed: null } };
   // Resolved outside the try: a missing decoder is a refusal, not a reason to store the image alone.
   const inflate = requireCodec(codecs, 'inflate', 'a block-compressed variant made from a PNG image');
   let pixels;
   try {
-    pixels = decodePngPixels(image.bytes, inflate);
+    pixels = decodePngPixels(plan.image.bytes, inflate);
   } catch (e) {
-    return none((e as Error).message);
+    return { jobs: [], layout: { variants: [], width: 0, height: 0, failed: { reason: (e as Error).message } } };
   }
   const { width, height, rgba } = pixels;
   // ETC2: RGB8 when every texel is opaque.
   let opaque = true;
-  if (made.some((r) => r.family === 'etc2')) for (let i = 3; i < rgba.length && opaque; i += 4) opaque = rgba[i] === 255;
+  if (plan.made.some((r) => r.family === 'etc2')) for (let i = 3; i < rgba.length && opaque; i += 4) opaque = rgba[i] === 255;
   // One variant per format, in the order of the requests, with the uses it serves.
   const wanted: { format: TextureBlockFormat; family: TextureCompressionName; uses: BlockUse[] }[] = [];
-  for (const { family, use } of made) {
-    const format = madeFormat(family, use, opaque, astcBlock ?? undefined)!;
+  for (const { family, use } of plan.made) {
+    const format = madeFormat(family, use, opaque, plan.astcBlock ?? undefined)!;
     const known = wanted.find((k) => k.format === format);
     if (known) known.uses.push(use);
     else wanted.push({ format, family, uses: [use] });
   }
-  // Every level of every variant, encoded together. A normal map's ASTC variant stores X and Y alone, unless it also
-  // serves the image's data.
-  const chains = wanted.map((k) => chainOf(rgba, width, height, BLOCK_FORMAT_INFO[k.format].srgb));
+  // Every level of every variant. A normal map's ASTC variant stores X and Y alone, unless it also serves the image's
+  // data.
+  const chains = wanted.map((k) => plan.chainOf(rgba, width, height, BLOCK_FORMAT_INFO[k.format].srgb));
   const jobs = wanted.flatMap((k, j) => chains[j].map((l, level): EncodeJob => ({
     format: k.format, rgba: l.rgba, width: l.width, height: l.height, channels: k.uses.length === 1 && k.uses[0] === 'normal' ? 'rg' : 'rgba',
-    name: image.name, level,
+    name: plan.image.name, level,
   })));
-  const blocks = (options.encode ?? encodeInThread)(jobs);
+  return { jobs, layout: { variants: wanted.map((k, j) => ({ ...k, levels: chains[j].length })), width, height, failed: null } };
+}
+
+/** The variants of a plan from the blocks of the jobs variantJobs gave (`layout`), in their order. */
+export function variantsOf(plan: VariantPlan, layout: VariantLayout, blocks: readonly Uint8Array[]): TextureVariantResult {
+  if (layout.failed !== null) {
+    const skipped = { ...plan.skipped };
+    for (const r of plan.requests) skipped[r.family] = layout.failed.reason;
+    return { variants: [], skipped, warnings: [...plan.warnings] };
+  }
   let next = 0;
-  const variants = wanted.map((k, j): BuiltVariant => ({
-    format: k.format, family: k.family, uses: k.uses, width, height, levels: chains[j].map(() => blocks[next++]),
+  const variants = layout.variants.map((k): BuiltVariant => ({
+    format: k.format, family: k.family, uses: k.uses, width: layout.width, height: layout.height,
+    levels: Array.from({ length: k.levels }, () => blocks[next++]),
   }));
-  return { variants, skipped, warnings };
+  return { variants, skipped: { ...plan.skipped }, warnings: [...plan.warnings] };
 }
 
 /**

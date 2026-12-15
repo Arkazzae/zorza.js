@@ -4,6 +4,10 @@
 // (EXT_mesh_gpu_instancing) are expanded into one baked placement per instance.
 // A model whose clips move plain nodes gets a skeleton made from those nodes.
 //
+// A build runs in three parts (buildPack runs them in a row): preparePack reads every input up to the texture encode
+// jobs, the jobs are encoded (an EncodeRunner, or pack workers: workers.ts), and finishPack makes the pack from the
+// blocks.
+//
 // Compression and decompression go through BuildOptions.codecs (codecs.ts), and the packer's own deflate, inflate and
 // Zstandard decompressor where the caller gives none.
 //
@@ -14,7 +18,7 @@
 //   'input': model by model in input order (geometry, skeleton, images, clips).
 
 import { PACK_VERSION, vertexAttributeNameProblem } from '../asset/pack-format.ts';
-import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO, formatsServing, type BlockFamily } from '../asset/texture-variant-formats.ts';
+import { BLOCK_FAMILIES, BLOCK_FORMAT_INFO, formatsServing, type BlockFamily, type BlockUse } from '../asset/texture-variant-formats.ts';
 import { customSignature } from '../asset/vertex-streams.ts';
 import type {
   PackToc,
@@ -57,8 +61,8 @@ import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../asset/texture-transform.ts';
 import { readKtx2, type Ktx2Texture } from './ktx2.ts';
 import {
-  buildTextureVariants, checkAstcBlocks, checkAstcNormal, imageUses, isAstcBlock, TEXTURE_COMPRESSION_NAMES, variantName, type EncodeRunner,
-  type MipChainBuilder, type TextureCompressionName,
+  checkAstcBlocks, checkAstcNormal, encodeInThread, imageUses, isAstcBlock, planVariants, TEXTURE_COMPRESSION_NAMES, variantJobs, variantName,
+  variantsOf, type EncodeJob, type EncodeRunner, type MipChainBuilder, type TextureCompressionName, type VariantLayout, type VariantPlan,
 } from './texture-variants.ts';
 import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
 import { decodePngPixels } from './png-pixels.ts';
@@ -387,6 +391,92 @@ function underJoints(nodes: NodeInfo, skeletons: BuiltSkeleton[]): Uint8Array {
 
 /** @experimental Builds one pack from GLB files, in a browser, a worker or Node (zorzajs/pack). */
 export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
+  // The three parts of a build in a row: everything up to the encode jobs, the encoding, and the pack from the blocks.
+  // Each texture is decoded and encoded in turn, so only one texture's pixels are held at a time.
+  const prepared = preparePack(inputs, options);
+  const run = options.encode ?? encodeInThread;
+  return finishPack(prepared, prepared.textures.map((_, k) => {
+    const { jobs, layout } = textureJobs(prepared, k);
+    return { layout, blocks: jobs.length === 0 ? [] : encodeTexture(prepared, k, jobs, run) };
+  }));
+}
+
+/** A texture whose variants the packer makes, between the first part of a build and its encoding. */
+export interface PreparedTexture {
+  readonly plan: VariantPlan;
+  /** The file of the model that first used its image, and the image's name: what a refusal names. */
+  readonly file: string;
+  readonly name: string;
+}
+
+/** The blocks of one prepared texture's jobs, in their order, with what variantJobs said they make. */
+export interface EncodedTexture {
+  readonly layout: VariantLayout;
+  readonly blocks: readonly Uint8Array[];
+}
+
+/** An image of the pack, in order, as the last part of a build sees it: its deferred warnings and its variant slots. */
+interface ImageStep {
+  readonly image: number;
+  /** Warnings about its given variants, emitted in the last part, where the original order of every warning holds. */
+  readonly warnings: string[];
+  /** Index into PreparedPack.textures, or -1 when it has no slot to fill. */
+  readonly texture: number;
+  readonly slots: readonly { family: BlockFamily; use: BlockUse }[];
+  readonly given: readonly (Ktx2Texture & { where: string; file: string })[];
+}
+
+/**
+ * A build between its first part (preparePack) and its last (finishPack): every input read, every section but the
+ * texture variants' added, and the variants each texture needs, planned and charged. Its textures' encode jobs come
+ * from textureJobs. Internal to zorzajs/pack: a pack worker keeps it between the two parts. finishPack takes it once.
+ */
+export interface PreparedPack {
+  readonly textures: readonly PreparedTexture[];
+  readonly codecs: ResolvedCodecs;
+  readonly finish: (encoded: readonly EncodedTexture[]) => PackResult;
+}
+
+/** The encode jobs of texture `k` of a prepared build, and what they make: its image decoded and cut into mip levels. */
+export function textureJobs(prepared: PreparedPack, k: number): { jobs: EncodeJob[]; layout: VariantLayout } {
+  const texture = prepared.textures[k];
+  try {
+    return variantJobs(texture.plan, prepared.codecs);
+  } catch (e) {
+    throw inImage(texture.file, texture.name, e);
+  }
+}
+
+/** The blocks of texture `k`'s jobs, encoded by `run`; what it throws names the file and the image. */
+export function encodeTexture(prepared: PreparedPack, k: number, jobs: readonly EncodeJob[], run: EncodeRunner): Uint8Array[] {
+  const texture = prepared.textures[k];
+  try {
+    return run(jobs);
+  } catch (e) {
+    throw inImage(texture.file, texture.name, e);
+  }
+}
+
+/** The last part of a build: the texture variants from their blocks (one entry per prepared texture), and the pack. */
+export function finishPack(prepared: PreparedPack, encoded: readonly EncodedTexture[]): PackResult {
+  return prepared.finish(encoded);
+}
+
+/** The variant given pre-encoded for `use` in `family`, if any. */
+function givenFor<T extends { format: TocTextureVariant['format'] }>(given: readonly T[], family: BlockFamily, use: string): T | undefined {
+  return given.find((v) => BLOCK_FORMAT_INFO[v.format].family === family && (BLOCK_FORMAT_INFO[v.format].uses as readonly string[]).includes(use));
+}
+
+/** A refusal while making the variants of image `name`, which names the file whose image it is. */
+function inImage(file: string, name: string, e: unknown): GlbError {
+  return e instanceof GlbError ? e : new GlbError(`${file}: image '${name}': ${e instanceof Error ? e.message : String(e)}`);
+}
+
+/**
+ * The first part of a build: every input read and every section made, except the block-compressed variants, which are
+ * planned and charged to their files' budgets. Refuses what buildPack refuses, in the same order.
+ */
+export function preparePack(inputs: PackInput[], options: BuildOptions = {}): PreparedPack {
   const unknownFamily = options.compress?.find((f) => !(TEXTURE_COMPRESSION_NAMES as readonly string[]).includes(f));
   if (unknownFamily !== undefined) throw new GlbError(`BuildOptions.compress has ${JSON.stringify(unknownFamily)}; it takes bc, astc and etc2`);
   if (options.astcBlock !== undefined && !isAstcBlock(options.astcBlock)) {
@@ -1254,10 +1344,9 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   // Block-compressed variants, once every input has added its usages to the images it shares: those given
   // pre-encoded, and those BuildOptions.compress makes for the formats still wanting. Each goes with the model that
   // first used its image and loads among the images. An image whose every use got a variant is left out when asked
-  // (its section is dropped before the sections are ordered).
-  const variantSections: { format: TocTextureVariant['format']; seq: number; width: number; height: number; levels: { offset: number; length: number }[] }[][] = [];
-  const dropped = new Set<number>();
-  const textureVariants: TextureVariantStats[] = [];
+  // (its section is dropped before the sections are ordered). The first part checks the given variants and plans and
+  // charges those it makes; the last part, once their blocks are encoded, stores them and warns, image by image, in
+  // the order the packer always has.
   const families = options.compress ?? [];
   const leaveOut = options.imageFallback === false;
   // The families the pack holds variants in: those asked for and those given. When images are to be left out, every
@@ -1274,10 +1363,13 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     }
     if (m.specular?.texture && !alphaDrawn.has(m.specular.texture.texture)) alphaDrawn.set(m.specular.texture.texture, 'specular');
   }
+  const steps: ImageStep[] = [];
+  const toEncode: PreparedTexture[] = [];
   if (families.length > 0 || givenVariants.length > 0) {
     for (let i = 0; i < images.images.length; i++) {
       const img = images.images[i], given = givenVariants[i] ?? [];
       const uses = imageUses(img.usages);
+      const later = { warnings: [] as string[] };
       for (let g = 0; g < given.length; g++) {
         const v = given[g], f = BLOCK_FORMAT_INFO[v.format];
         const drawn = alphaDrawn.get(i);
@@ -1312,7 +1404,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           throw new GlbError(`${v.where}: image '${img.name}' already has ${a(given[other].format)} variant, from ${given[other].file}, for the same use; a family has one variant per use`);
         }
         if (img.width > 0 && img.height > 0 && v.width * img.height !== v.height * img.width) {
-          warn(`${v.where}: ${v.width} × ${v.height} is not the shape of image '${img.name}' (${img.width} × ${img.height}); devices that load it sample it stretched`);
+          later.warnings.push(`${v.where}: ${v.width} × ${v.height} is not the shape of image '${img.name}' (${img.width} × ${img.height}); devices that load it sample it stretched`);
         }
       }
       // The variants it should have: one per use in each family asked for or given for it, or in each of the pack's
@@ -1320,28 +1412,43 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const own = new Set(given.map((v) => BLOCK_FORMAT_INFO[v.format].family));
       const active = leaveOut ? packFamilies : BLOCK_FAMILIES.filter((f) => (families as readonly string[]).includes(f) || own.has(f));
       const slots = active.flatMap((family) => uses.map((use) => ({ family, use })));
-      if (slots.length === 0) continue;
-      const givenFor = (family: BlockFamily, use: string): (typeof given)[number] | undefined =>
-        given.find((v) => BLOCK_FORMAT_INFO[v.format].family === family && (BLOCK_FORMAT_INFO[v.format].uses as readonly string[]).includes(use));
+      if (slots.length === 0) {
+        steps.push({ image: i, warnings: later.warnings, texture: -1, slots, given });
+        continue;
+      }
       // What the packer makes: each slot no given variant fills, in a family it was asked to make.
       const requests = slots.flatMap(({ family, use }) =>
-        (families as readonly string[]).includes(family) && givenFor(family, use) === undefined ? [{ family: family as TextureCompressionName, use }] : []);
+        (families as readonly string[]).includes(family) && givenFor(given, family, use) === undefined ? [{ family: family as TextureCompressionName, use }] : []);
       // An impostor atlas's chain stops while a tile is 4 texels and keeps its alpha-tested coverage.
       const grid = impostorGrid.get(i);
       const chain: MipChainBuilder | undefined = grid === undefined ? undefined
         : (rgba, w, _h, srgb) => impostorMipChain(rgba, w, grid, img.usages.includes('impostorColor') ? IMPOSTOR_CUTOFF : 0, srgb);
-      let built: ReturnType<typeof buildTextureVariants>;
+      let plan: VariantPlan;
       try {
-        built = buildTextureVariants(img, requests, codecs, chain, {
-          astcBlock: options.astcBlock, encode: options.encode,
+        plan = planVariants(img, requests, chain, {
+          astcBlock: options.astcBlock,
           charge: (count) => chargeVariants(modelFiles[imageModel[i]], img.width, img.height, count, `block compression of image '${img.name}'`),
         });
       } catch (e) {
         // A refusal past the input loop still names the file whose image it is.
-        throw e instanceof GlbError ? e : new GlbError(`${modelFiles[imageModel[i]].file}: image '${img.name}': ${e instanceof Error ? e.message : String(e)}`);
+        throw inImage(modelFiles[imageModel[i]].file, img.name, e);
       }
+      steps.push({ image: i, warnings: later.warnings, texture: toEncode.length, slots, given });
+      toEncode.push({ plan, file: modelFiles[imageModel[i]].file, name: img.name });
+    }
+  }
+
+  const finish = (encoded: readonly EncodedTexture[]): PackResult => {
+    const variantSections: { format: TocTextureVariant['format']; seq: number; width: number; height: number; levels: { offset: number; length: number }[] }[][] = [];
+    const dropped = new Set<number>();
+    const textureVariants: TextureVariantStats[] = [];
+    for (const { image: i, warnings: deferred, texture, slots, given } of steps) {
+      const img = images.images[i];
+      for (const m of deferred) warn(m);
+      if (texture < 0) continue;
+      const built = variantsOf(toEncode[texture].plan, encoded[texture].layout, encoded[texture].blocks);
       for (const w of built.warnings) warn(`image '${img.name}': ${w}`);
-      const filled = slots.map(({ family, use }) => givenFor(family, use) ?? built.variants.find((b) => b.family === family && b.uses.includes(use)));
+      const filled = slots.map(({ family, use }) => givenFor(given, family, use) ?? built.variants.find((b) => b.family === family && b.uses.includes(use)));
       // Each variant once, in the order of the slots it fills: a linear ASTC variant may fill data and normal slots.
       const stored = [...new Set(filled.filter((v) => v !== undefined))].map((v) => ({ ...v, given: given.includes(v as (typeof given)[number]) }));
       currentModel = imageModel[i];
@@ -1376,72 +1483,73 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         missing, reason, image,
       });
     }
-  }
 
-  // Loading order, then section indices remapped to it.
-  const order = options.order ?? 'priority';
-  const small = options.smallImageBytes ?? 256 * 1024;
-  const rank = (p: PendingSection): number =>
-    order === 'input' ? 0 : p.group === 'geometry' ? 0 : p.group === 'volume' ? 3 : p.group === 'clip' || p.input.bytes.length <= small ? 1 : 2;
-  const sorted = pending.filter((p) => !dropped.has(p.seq)).sort((a, b) => {
-    const ra = rank(a);
-    const rb = rank(b);
-    if (ra !== rb) return ra - rb;
-    if (ra === 2 && a.input.bytes.length !== b.input.bytes.length) return a.input.bytes.length - b.input.bytes.length;
-    return a.model - b.model || a.seq - b.seq;
-  });
-  const finalIndex = new Int32Array(pending.length);
-  sorted.forEach((p, i) => (finalIndex[p.seq] = i));
-  for (const m of meshes) {
-    m.vertices = finalIndex[m.vertices];
-    if (m.secondaryUv !== undefined) m.secondaryUv = finalIndex[m.secondaryUv];
-    for (const a of m.attributes ?? []) a.section = finalIndex[a.section];
-    m.indices = finalIndex[m.indices];
-    if (m.morph) m.morph.section = finalIndex[m.morph.section];
-  }
-  for (const s of skeletons) s.section = finalIndex[s.section];
-  for (const c of clips) c.section = finalIndex[c.section];
-  for (const v of densityVolumes) v.section = finalIndex[v.section];
-  for (const m of models) {
-    for (const l of m.lines ?? []) {
-      l.positions = finalIndex[l.positions];
-      if (l.colors >= 0) l.colors = finalIndex[l.colors];
-      if (l.indices >= 0) l.indices = finalIndex[l.indices];
+    // Loading order, then section indices remapped to it.
+    const order = options.order ?? 'priority';
+    const small = options.smallImageBytes ?? 256 * 1024;
+    const rank = (p: PendingSection): number =>
+      order === 'input' ? 0 : p.group === 'geometry' ? 0 : p.group === 'volume' ? 3 : p.group === 'clip' || p.input.bytes.length <= small ? 1 : 2;
+    const sorted = pending.filter((p) => !dropped.has(p.seq)).sort((a, b) => {
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      if (ra === 2 && a.input.bytes.length !== b.input.bytes.length) return a.input.bytes.length - b.input.bytes.length;
+      return a.model - b.model || a.seq - b.seq;
+    });
+    const finalIndex = new Int32Array(pending.length);
+    sorted.forEach((p, i) => (finalIndex[p.seq] = i));
+    for (const m of meshes) {
+      m.vertices = finalIndex[m.vertices];
+      if (m.secondaryUv !== undefined) m.secondaryUv = finalIndex[m.secondaryUv];
+      for (const a of m.attributes ?? []) a.section = finalIndex[a.section];
+      m.indices = finalIndex[m.indices];
+      if (m.morph) m.morph.section = finalIndex[m.morph.section];
     }
-  }
-  const textures = images.images.map((img, i) => textureEntry(
-    img,
-    dropped.has(imageSection[i]) ? -1 : finalIndex[imageSection[i]],
-    (variantSections[i] ?? []).map((v) => ({ format: v.format, section: finalIndex[v.seq], width: v.width, height: v.height, levels: v.levels })),
-  ));
-  if (unlisted > 0) warnings.push(`${unlisted} more warnings are not listed; the first ${MAX_WARNINGS} are`);
-  const written = writtenFor(inputs, () => writePack(sorted.map((p) => p.input), {
-    format: 'zorza-pack',
-    version: PACK_VERSION,
-    generator: GENERATOR,
-    models,
-    meshes,
-    materials,
-    textures,
-    skeletons,
-    clips,
-    ...(densityVolumes.length === 0 ? {} : { volumes: densityVolumes }),
-    nodes: [],
-    lights: [],
-    probes: [],
-  }, codecs));
-  return {
-    bytes: written.bytes,
-    toc: written.toc,
-    warnings,
-    stats: {
-      assets,
-      textureVariants,
-      sections: written.sections.map((s) => ({ name: s.name, kind: s.kind, rawLength: s.rawLength, length: s.length, codec: s.codec })),
-      tocLength: written.tocLength,
-      totalBytes: written.bytes.length,
-    },
+    for (const s of skeletons) s.section = finalIndex[s.section];
+    for (const c of clips) c.section = finalIndex[c.section];
+    for (const v of densityVolumes) v.section = finalIndex[v.section];
+    for (const m of models) {
+      for (const l of m.lines ?? []) {
+        l.positions = finalIndex[l.positions];
+        if (l.colors >= 0) l.colors = finalIndex[l.colors];
+        if (l.indices >= 0) l.indices = finalIndex[l.indices];
+      }
+    }
+    const textures = images.images.map((img, i) => textureEntry(
+      img,
+      dropped.has(imageSection[i]) ? -1 : finalIndex[imageSection[i]],
+      (variantSections[i] ?? []).map((v) => ({ format: v.format, section: finalIndex[v.seq], width: v.width, height: v.height, levels: v.levels })),
+    ));
+    if (unlisted > 0) warnings.push(`${unlisted} more warnings are not listed; the first ${MAX_WARNINGS} are`);
+    const written = writtenFor(inputs, () => writePack(sorted.map((p) => p.input), {
+      format: 'zorza-pack',
+      version: PACK_VERSION,
+      generator: GENERATOR,
+      models,
+      meshes,
+      materials,
+      textures,
+      skeletons,
+      clips,
+      ...(densityVolumes.length === 0 ? {} : { volumes: densityVolumes }),
+      nodes: [],
+      lights: [],
+      probes: [],
+    }, codecs));
+    return {
+      bytes: written.bytes,
+      toc: written.toc,
+      warnings,
+      stats: {
+        assets,
+        textureVariants,
+        sections: written.sections.map((s) => ({ name: s.name, kind: s.kind, rawLength: s.rawLength, length: s.length, codec: s.codec })),
+        tocLength: written.tocLength,
+        totalBytes: written.bytes.length,
+      },
+    };
   };
+  return { textures: toEncode, codecs, finish };
 }
 
 /**
