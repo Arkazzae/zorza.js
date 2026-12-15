@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
+import { GCProfiler, getHeapCodeStatistics } from 'node:v8';
 import { measureFrameAllocations } from '../support/frame-allocations.ts';
 import { sampledSites } from '../support/sampled-sites.ts';
 
@@ -20,6 +21,13 @@ function sampledBytes(node: Sample, inFrame = false): number {
   return (active ? node.selfSize : 0) + node.children.reduce((sum, child) => sum + sampledBytes(child, active), 0);
 }
 
+// V8's own code: machine code and bytecode with their metadata, which a compile adds to and a collection takes from.
+// Reading it completes the sweeping a collection left running.
+const codeBytes = (): number => {
+  const code = getHeapCodeStatistics();
+  return code.code_and_metadata_size + code.bytecode_and_metadata_size;
+};
+
 export async function checkExactHeap(name: string, run: RunFrames, frames?: number, observerLimit: number | null = 0.01): Promise<void> {
   const measured = measureFrameAllocations(run, observerLimit ?? 0.01, { settleMs: 3000, frames });
   if (observerLimit !== null) assert.ok(measured.settled, `${name}: global heap grew ${measured.perFrame} B/frame`);
@@ -34,11 +42,19 @@ export async function checkExactHeap(name: string, run: RunFrames, frames?: numb
     const control = sampledBytes((await session.post('HeapProfiler.stopSampling')).profile.head);
     assert.ok(control > 0, 'the same stack records the escaping positive control');
     await session.post('HeapProfiler.startSampling', options);
+    // What V8 did meanwhile, for the message only: the profiler charges a compile's allocations to the frame that was
+    // running, so a red that came with one says so.
+    const collections = new GCProfiler();
+    collections.start();
+    const code = codeBytes();
     sampleFrames(run);
+    const compiled = codeBytes() - code;
+    const collected = collections.stop()?.statistics.length ?? 0;
     const { profile } = await session.post('HeapProfiler.stopSampling');
     const bytes = sampledBytes(profile.head);
     console.log(JSON.stringify({ name, sampledBytes: bytes, positiveControlBytes: control, observerInclusiveBPerFrame: measured.perFrame }));
-    assert.equal(bytes, 0, `${name}: sampled ${bytes} B in 1,000 frames${sampledSites(profile, inSampleFrames)}`);
+    assert.equal(bytes, 0, `${name}: sampled ${bytes} B in 1,000 frames, while V8's code and bytecode changed by `
+      + `${compiled < 0 ? '' : '+'}${compiled} B and it ran ${collected} collection(s)${sampledSites(profile, inSampleFrames)}`);
   } finally {
     session.disconnect();
   }
