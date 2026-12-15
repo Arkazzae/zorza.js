@@ -98,6 +98,18 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   const report = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
   assert.deepEqual(report.runs.map((r: { dirty: string[] }) => r.dirty), [[], []]);
 
+  const cold = { ...row('load', 2, 2), engine: 'base:backend=webgl2', mode: undefined, firstFrameMs: 125,
+    info: { glRenderer: 'ANGLE (Apple, Metal)' } };
+  await save('cold-gl', [cold]);
+  assert.equal(merge('cold-gl', '--strict').status, 0);
+  const missingProbe = merge('cold-gl', '--strict', '--webgl-profile', 'hardware');
+  assert.equal(missingProbe.status, 2);
+  assert.match(missingProbe.stderr, /WebGL renderer not on record/);
+  await save('cold-gl', [{ ...cold, infoAtStart: { glRenderer: 'llvmpipe' } }]);
+  assert.equal(merge('cold-gl', '--strict', '--webgl-profile', 'hardware').status, 2);
+  await save('cold-gl', [{ ...cold, infoAtStart: cold.info }]);
+  assert.equal(merge('cold-gl', '--strict', '--webgl-profile', 'hardware').status, 0);
+
   const controls = Array.from({ length: 5 }, (_, rep) => ['zorza', 'zorza-aa1', 'zorza-aa2']
     .map(engine => ({ ...row('static10k', 1, 1), engine, rep }))).flat();
   await save('drift', [...controls, { ...row('static10k', 1, 1.2), engine: 'null' }]);

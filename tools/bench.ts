@@ -631,7 +631,7 @@ async function waitReady(p: Page, timeoutMs: number, onPoll?: () => Promise<void
   }
 }
 
-async function heapUsage(p: Page, gc: boolean): Promise<{ used: number; backing: number }> {
+async function heapUsage(p: Pick<Page, 'send'>, gc: boolean): Promise<{ used: number; backing: number }> {
   if (gc) await p.send('HeapProfiler.collectGarbage');
   const h = await p.send('Runtime.getHeapUsage');
   return { used: h.usedSize, backing: h.backingStorageSize ?? 0 };
@@ -814,10 +814,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     const softwareGl = softwareGlRenderer(state.info);
     if (softwareGl) throw new InvalidRun('software', `WebGL draws on a software renderer (${softwareGl}): its timings say nothing about this machine`);
     if (launchOptions.webglProfile && backendOf(spec.engine) === 'webgl2') {
-      const glRenderer = await p.evaluate(WEBGL_RENDERER_PROBE);
-      record.infoAtStart = { ...state.info, glRenderer };
-      const problem = glRendererProblem(glRenderer, launchOptions.webglProfile);
-      if (problem) throw new InvalidRun('webgl-renderer', problem);
+      await verifyRenderer(p, record, launchOptions.webglProfile);
     }
     record.crossOriginIsolated = state.coi; record.gpuTimer = state.gpuTimer;
     if (state.canvas?.width !== spec.width || state.canvas?.height !== spec.height) throw new Error(`canvas is ${state.canvas?.width}x${state.canvas?.height}, not ${spec.width}x${spec.height}`);
@@ -1062,6 +1059,30 @@ interface LoadSpec {
   assets: Record<string, number>;
 }
 
+/** Use the active canvas, even when the adapter has already supplied a renderer label. */
+async function verifyRenderer(p: Pick<Page, 'evaluate'>, record: Run, profile: WebGlProfile): Promise<void> {
+  record.webglProfile = profile;
+  const glRenderer = await p.evaluate(WEBGL_RENDERER_PROBE);
+  record.infoAtStart = { ...record.infoAtStart, glRenderer };
+  const problem = glRendererProblem(glRenderer, profile);
+  if (problem) throw new InvalidRun('webgl-renderer', problem);
+}
+
+/** The page has flushed its first frame. Read both cold measurements before probing the renderer. */
+export async function readColdMetrics(p: Pick<Page, 'evaluate' | 'send'>, record: Run, profile?: WebGlProfile): Promise<void> {
+  const load = await p.evaluate('__bench.load');
+  record.heapAfterLoad = await heapUsage(p, true);
+  record.load = load;
+  record.firstFrameMs = round(load.firstFrame, 1);
+  record.setup = await p.evaluate('__bench.setup');
+  record.info = await p.evaluate('__bench.info');
+  if (profile && backendOf(record.engine) === 'webgl2') {
+    record.infoAtStart = record.info;
+    await verifyRenderer(p, record, profile);
+    record.info = record.infoAtStart;
+  }
+}
+
 async function runLoad(spec: LoadSpec, port: number, referenceSmMHz?: SmClocks): Promise<Run> {
   const { engine, scene, rep, width, height, shotFile, file, assets } = spec;
   const probe = trackMachine(referenceSmMHz);
@@ -1085,14 +1106,8 @@ async function runLoad(spec: LoadSpec, port: number, referenceSmMHz?: SmClocks):
       await sleep(20);
     });
     probe.mark('setup');
-    const load = await p.evaluate('__bench.load');
-    const after = await heapUsage(p, true);
-    record.load = load;
-    record.firstFrameMs = round(load.firstFrame, 1);
     record.peakHeapBytes = peak; record.heapSamples = samples;
-    record.heapAfterLoad = after;
-    record.setup = await p.evaluate('__bench.setup');
-    record.info = await p.evaluate('__bench.info');
+    await readColdMetrics(p, record, launchOptions.webglProfile);
     record.shot = { file: relative(ENGINE_ROOT, shotFile), ...(await screenshot(p, width, height, shotFile)) };
     await checkHealth(p, 'after the first frame');
     record.errors = p.errors.slice(0, 20);
@@ -1344,6 +1359,11 @@ async function main(): Promise<void> {
     const replaced: Run[] = [];
     for (const src of sources) {
       const list = (JSON.parse(await readRunInput(BENCH, src, 'render', 'raw/runs.json')) as Run[]).map((r): Run => ({ ...r, source: src }));
+      if (webglProfile) for (const r of list) {
+        if (!r.ok || r.scene === 'bundle' || backendOf(r.engine) !== 'webgl2') continue;
+        const problem = glRendererProblem(r.infoAtStart?.glRenderer, webglProfile);
+        if (problem) throw new StopRun(`${src} ${r.engine} ${r.scene}: ${problem}`);
+      }
       for (const key of new Set(list.map(r => `${r.engine}|${r.scene}`))) {
         const prev = chosen.get(key);
         if (prev) replaced.push(...prev.map(r => ({ ...r, engine: `${r.engine}@${r.source}` })));
@@ -1592,7 +1612,7 @@ async function main(): Promise<void> {
       queue: values['checkpoint-queue-pin'], candidate: measuredInputs(ENGINE_ROOT), engineHash,
       trees: [...engineTrees.values()].map(tree => ({ name: tree.name, revision: revision(tree.root), engineHash: tree.build?.engineHash })),
       host: hostname(), platform: process.platform, os: release(), node: process.version, arch: process.arch, cpu: cpus()[0]?.model,
-      frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus,
+      frames, retries, requeue: values.requeue, headless: CHROME_HEADLESS, chromeFlags: CHROME_FLAGS, cpuList: values.cpus, webglProfile,
       chrome: { path: CHROME, version: command(CHROME, ['--version']),
         binary: await hashArtifact(CHROME.includes(sep) ? CHROME : command('which', [CHROME])) },
       vendorLock: await hashArtifact(join(VENDOR, 'package-lock.json')),
@@ -1610,6 +1630,9 @@ async function main(): Promise<void> {
     if (run.engineHash !== board.engineHash || run.chrome?.version !== ref.chrome.version || run.chrome.cpuList !== values.cpus ||
       JSON.stringify(run.chrome.flags) !== JSON.stringify(browserFlags(cell.width, cell.height, cell.mode === 'uncapped', cell.engine)) ||
       m?.platform !== 'darwin' || m.linux) return false;
+    const profile = launchOptions.webglProfile;
+    if (profile && backendOf(cell.engine) === 'webgl2' &&
+        (run.webglProfile !== profile || glRendererProblem(run.infoAtStart?.glRenderer, profile))) return false;
     // Superseded attempts can still seed visual repeatability and the update floor, so pin their identity too.
     if (!clean) return true;
     if (m.limits !== null || !hasMacLoadTelemetry(m.idleGpuPercent, m.foreignCpu?.cores) ||
