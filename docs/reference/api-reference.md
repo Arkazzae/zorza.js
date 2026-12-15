@@ -23,7 +23,7 @@ For the export names available from each package entry, see the [runtime export 
 | [Pack Reader](api/packs.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |
 | [Physics](api/physics.md) | `zorzajs/physics` | `World`, bodies, colliders, shapes, joints, queries, events, `CharacterController`, builders, `debugDraw` |
 | [Physics 2D](api/physics2d.md) | `zorzajs/physics2d` | `World2D`, XY rigid bodies, shapes, sensors, queries, circle CCD, and replay snapshots |
-| [Animation, Audio, Input, Core](api/modules.md) | `zorzajs/anim`, `/audio`, `/input`, `/core` | Standalone subsystems and the [fixed-rate Stepper](api/modules.md#fixed-rate-stepping) |
+| [Animation, Audio, Input, Core](api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/core` | Standalone subsystems and the [fixed-rate Stepper](api/modules.md#fixed-rate-stepping) |
 
 ## Importing
 

@@ -1,6 +1,6 @@
 # Quick start
 
-Use a [WebGPU browser](requirements.md) and a development server on `localhost` or HTTPS.
+Use a [WebGPU or WebGL 2 browser](requirements.md) and a development server on `localhost` or HTTPS. The engine picks WebGPU when available and falls back to WebGL 2 automatically.
 
 ## 1. Render a spinning crate
 

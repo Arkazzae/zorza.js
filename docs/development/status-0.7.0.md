@@ -18,7 +18,7 @@ The 41-row schedule remains incomplete. The [release notes](release-notes-0.7.0.
 - The WebGL 2 volume correction exposed a packaging bug in nested shader templates. The production tool now processes template ranges in source order. The installed package passed all 24 checks locally with that change. Browser CI and the hardware pass are separate checks.
 - At `5bcba056`, the [Node allocation probes](gpu-testing.md#attaching-allocation-evidence-to-qualification) sampled zero bytes in all 45 runs across the stepper, cameras, anchors, shape batches and the safe-area projection. The smallest positive control recorded 3,072 bytes. A separate [3D WebGL 2 profile](../../bench/results/070-gl-frame.md) in Chrome still recorded samples on engine stacks after 3,000 warm-up frames.
 
-Four audits and three independent reviews of the fix commits fed into the [list of open defects](audit-0.7.0.md). The [low-end performance programme](plan-low-end.md) starts after the tag.
+Four audits and three independent reviews of the fix commits fed into the [list of open defects](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/audit-0.7.0.md). The [low-end performance programme](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-low-end.md) starts after the tag.
 
 ## Startup downloads
 
@@ -45,7 +45,7 @@ The latest work covers the following issues beyond the first integration checks 
 - **2D.** `9816cfcd` through `74f1bd34` defer optional variants and GPU timers, add a separate 2D start ceiling, and align scene readiness across backends. New declarations wait on both backends. A pending compile rejects if the engine is destroyed or the device or context is lost. A stock scene is still ready immediately.
 - **Scenes.** `a7fcf609` and `dd1b40ed` clip bulk marks to valid storage. `7e09077e` cancels edit preparation at the next checkpoint after abort or destruction. Already-issued loads and compilation can still take time to settle.
 - **Physics.** `cd3417f0` preserves contacts across a dense patch of terrain. `65b774f1` lets bodies using CCD move along existing contacts. `383c7f38` avoids a second GJK search for box cores. All 11 scenes in the [Node and Chrome replay](../architecture/physics-and-audio.md) matched, including 33 byte-for-byte snapshot comparisons. P12 tracks one extreme-speed case that crossed thin geometry on both the old and new builds.
-- **Installed package.** `e7d62ed2` restores CLI startup on Node 20.12.0 and 22.0.0. `b99d31c5` fixes the asset URL in the Vite instructions. Chrome loaded one mesh from the production build at both the original and relocated base paths. `e0aab5fd` includes the shared CRC dependencies in the isolated benchmark merge test. See C1–C3 in the [audit](audit-0.7.0.md#installed-package-and-examples).
+- **Installed package.** `e7d62ed2` restores CLI startup on Node 20.12.0 and 22.0.0. `b99d31c5` fixes the asset URL in the Vite instructions. Chrome loaded one mesh from the production build at both the original and relocated base paths. `e0aab5fd` includes the shared CRC dependencies in the isolated benchmark merge test. See C1–C3 in the [audit](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/audit-0.7.0.md#installed-package-and-examples).
 
 At `e0aab5fd` both typechecks and the error table passed. The architecture check found 11 recorded exceptions and zero violations. The suite passed 2,153 tests with one skipped (`ZORZA_TEST_PACK` unset). The engine and tools built at `383c7f38` passed all 24 package checks. Only the size limits and a test fixture changed in the next two commits. Vite 8.4.0 produced the following start sizes in Brotli bytes for a selected backend.
 
@@ -206,7 +206,7 @@ These fixes change public API, output or error codes since `30991bf7`. [Error ta
 
 - **Diffuse GI** has a public `zorzajs/gi` entry outside the 13 milestones. The release plan classifies it as experimental in 0.7.0 (`2f951959`).
 - **Volumes** and their four extensions stay in the package with the label “not qualified in 0.7.0” (`82c1d273`). The separate diagnostic suite measures the base rows once for the record. The current media only emit light, so changing sun transmittance cannot speed up those scenes. Potential savings come from the depth-aware upsample (about 0.7 ms), fixed march cost (about 0.6 ms) and readable depth store (about 0.2 ms). [Skipping empty space](../../bench/results/070-m11-brick-skip/README.md) slowed this cloud down.
-- **Design-only deliverables:** [cluster LOD](plan-0.7.0-cluster-lod.md), [volumetric simulation](plan-0.7.0-fluids.md) and [geospatial scenes](plan-0.7.0-geospatial.md). Tracks G and P have not started.
+- **Design-only deliverables:** [cluster LOD](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-0.7.0-cluster-lod.md), [volumetric simulation](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-0.7.0-fluids.md) and [geospatial scenes](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-0.7.0-geospatial.md). Tracks G and P have not started.
 - **Not in the 0.7.0 plan:** several items deferred from 0.6.0. They are shadow-side culling for single-sided materials, trimming the instance fetch, the direct-to-canvas regression on Apple, and the character controller skipping mesh colliders.
 
 ## Housekeeping after the release

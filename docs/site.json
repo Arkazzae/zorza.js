@@ -15,7 +15,13 @@
         },
         {
           "label": "Scene",
-          "pages": ["guides/scenes-and-instances", "guides/attachments-and-anchors", "guides/coming-from-three"]
+          "pages": [
+            "guides/scenes-and-instances",
+            "guides/world-streaming-and-edits",
+            "guides/views-portals-and-temporal",
+            "guides/attachments-and-anchors",
+            "guides/coming-from-three"
+          ]
         },
         {
           "label": "Rendering",
@@ -25,6 +31,7 @@
             "guides/procedural-textures",
             "guides/lights-and-shadows",
             "guides/fog",
+            "guides/water-and-atmosphere",
             "guides/particles",
             "guides/post-processing-and-quality"
           ]

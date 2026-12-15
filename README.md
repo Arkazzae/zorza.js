@@ -20,7 +20,7 @@
   <a href="https://zorza-eclipse.vercel.app/">Play Eclipse</a> · A real-time flight rendered in Zorza.js
 </p>
 
-**[Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials)** · [Try 2D physics](https://arkazzae.github.io/zorza.js/examples/physics2d/) · [Browse examples](#gallery)
+**[Website & Docs](https://zorzajs.vercel.app/)** · **[Playground](https://zorzajs.vercel.app/playground/)** · [Examples](https://zorzajs.vercel.app/examples/) · [Open the live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/?scene=materials) · [Browse gallery](#gallery)
 
 **Start from a ZIP.** Download `zorza-standalone.zip` from the assets of a [GitHub release](https://github.com/Arkazzae/zorza.js/releases) that includes it. Extract the folder, serve it over HTTP and edit `main.js`. [Standalone files and local server](docs/start/standalone.md)
 
