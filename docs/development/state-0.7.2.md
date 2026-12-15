@@ -2,7 +2,7 @@
 
 [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Release notes](release-notes-0.7.2.md) · [Hardware testing](gpu-testing.md)
 
-**15 December 2026. Development preview through `50dea9e0`.** The package still declares 0.7.1. The release decision, version change, tag and publication are pending.
+**15 December 2026. Development preview through `89f9761e`.** The package still declares 0.7.1. The release decision, version change, tag and publication are pending.
 
 ## Evidence checkpoints
 
@@ -14,7 +14,7 @@
 | `d00fb4d7` | [CI passed 4/4 jobs](https://github.com/Arkazzae/zorza.js/actions/runs/49450584706), including 54/54 installed-package checks. All 102 model hashes on AMD matched 0.7.1. Separate runs covered the [project generator](../guides/init.md), [offline playground](../start/playground.md), GI, cluster LOD, [moving portal cut](status-0.7.2.md#combined-scene), uncapped rendering and cold load. |
 | `ffd8dc22` | Build, type checking and architecture passed after changes to benchmarks, tests, tooling and the [2D guide](../guides/2d.md#draw-a-square-in-javascript). The engine and shader sources match `d00fb4d7`. |
 
-Focused temporal and ASTC checks now cover the corresponding sources at `a26f44aa`. `50dea9e0` applies the exact normalized Brotli startup ceilings. The final combined candidate still needs qualification.
+Focused temporal and ASTC checks now cover the corresponding sources at `a26f44aa`. `50dea9e0` applies the exact normalized Brotli startup ceilings. Measured startup and first-frame budgets pass with the source trees in `89f9761e`. Full qualification is still in progress.
 
 See the [verification record](status-0.7.2.md#verification-scope) for sample counts, controls and limits. [Earlier integration checkpoints](https://github.com/Arkazzae/zorza.js/blob/d00fb4d7/docs/development/state-0.7.2.md#evidence-checkpoints) include the interim fixes and narrower runs.
 
@@ -32,7 +32,7 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) on one 
 ### Packer and package
 
 - **Texture formats.** The [single-thread encoding check](status-0.7.2.md#texture-encoding) passed all seven ETC2/EAC profiles. The revised ASTC encoder preserved the tested bytes. It met the KTX limit in 12/30 PSNR-matched profiles and 8/30 at fixed `medium`. The ASTC time limit remains open. Test malformed and over-budget inputs, cancellation, alpha-preserving variants, native uploads and fallback images separately.
-- **Startup.** At `d00fb4d7` all four starts met the limits exactly. All [20 first-frame workloads](status-0.7.2.md#first-frame) met the byte and import-round limits. The later 3D WebGPU start at `f052e825` was 42 B over the normalized Brotli ceiling under the exact rule in `50dea9e0`. Recheck both tables with the same async entry point and the controls for optional GPU block uploads. Report latency separately.
+- **Startup.** At `d00fb4d7` all four starts met the limits exactly. All [20 first-frame workloads](status-0.7.2.md#first-frame) met the byte and import-round limits. The later 3D WebGPU start at `f052e825` was 42 B over the normalized Brotli ceiling. The import order fix in `89f9761e` restored 4/4 starts and 20/20 first-frame entries under the exact rule in `50dea9e0`. Recheck both tables with the same async entry point and the controls for optional GPU block uploads. Report latency separately.
 
 ### 2D, physics and device coverage
 

@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.7.2.md) · [Integration record](state-0.7.2.md) · [Plan](plan-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**15 December 2026. Development preview at `50dea9e0`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](plan-0.7.2.md#release-evidence) for the final candidate.
+**15 December 2026. Development preview at `89f9761e`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](plan-0.7.2.md#release-evidence) for the final candidate.
 
 ## What can be used today
 
@@ -31,7 +31,9 @@ The installed package at `d00fb4d7` met all four [startup limits](../../tools/st
 
 Both 3D starts are below the `9af929b0` targets of 366,507 and 232,579 minified bytes. `9854158c` lowered the 3D WebGL 2 ceiling after the screen-hook code moved out of the default path. Compare both byte counts without slack.
 
-At `f052e825`, 3D WebGPU still started at 364,896 B minified. Normalized Brotli was 113,397 B, 42 B over the 113,355 B ceiling. The package check reported 54/54 under its former 0.2% allowance. `50dea9e0` enforces the exact ceiling. Applying it to the recorded results leaves 3/4 starts and 20/20 first-frame entries within their limits. The final installed-package run is pending.
+At `f052e825`, 3D WebGPU still started at 364,896 B minified. Normalized Brotli was 113,397 B, 42 B over the 113,355 B ceiling. The package check reported 54/54 under its former 0.2% allowance. `50dea9e0` enforces the exact ceiling. Applying it to the recorded results leaves 3/4 starts and 20/20 first-frame entries within their limits.
+
+At `89f9761e`, moving one import in `src/render/views-webgpu.ts` restored the startup dependency order. The installed-package measurement at `10363b42` used identical `src` and `shaders` trees. It passed all four startup limits exactly and all 20 first-frame byte and import-round limits with the exact Brotli ceiling. 3D WebGPU returned to 364,896 B minified and 113,355 B normalized Brotli. This run passed 54/54 package checks. Full qualification on the final candidate is still in progress.
 
 ### First frame
 
