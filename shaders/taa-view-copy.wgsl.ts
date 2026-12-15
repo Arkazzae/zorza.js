@@ -1,5 +1,4 @@
 import { editText } from './edit-text.ts';
-import velocity from './taa-velocity.wgsl.ts';
 
 // A native temporal view renders into its own tile before copying it into the target. Suppress subpixel coverage
 // changes before another view samples it, without filtering the history itself. The 1/2 centre and four 1/8 taps
@@ -17,7 +16,9 @@ fn copyViewPixel(p: vec2i) -> vec4f {
 `;
 
 const copy = '@fragment\nfn fs_copy(';
-export default editText(velocity, [
-  [copy, tileSample + copy, 1],
-  ['textureLoad(resolvedTex, vec2i(v.position.xy), 0)', 'copyViewPixel(vec2i(v.position.xy))', 2],
-], 'temporal target copy');
+export function temporalViewCopy(base: string): string {
+  return editText(base, [
+    [copy, tileSample + copy, 1],
+    ['textureLoad(resolvedTex, vec2i(v.position.xy), 0)', 'copyViewPixel(vec2i(v.position.xy))', 2],
+  ], 'temporal target copy');
+}

@@ -26,8 +26,9 @@
 // Not yet: particles with more than one view (their simulation steps with each prepare), the timer's per-pass times
 // (views run without timestamps).
 
+import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import { fail } from '../core/assert.ts';
-import { beginLoad, endLoad, shaderModule } from '../gpu/pipeline-cache.ts';
+import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { createGpuTimer } from '../gpu/timestamps.ts';
 import type { Camera } from '../scene-contract/camera.ts';
@@ -157,9 +158,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
   }
   if (temporal) {
     const { loadTaaFrame } = await import('./taa-frame.ts');
-    const copy = toTarget && spec.temporalScale === 1
-      ? shaderModule(r.cache, 'post.taa.copy.view', (await import('../../shaders/taa-view-copy.wgsl.ts')).default)
-      : undefined;
+    const copy = toTarget && spec.temporalScale === 1 ? temporalViewCopy : undefined;
     await loadTaaFrame(view, scene.colorFormat, copy);
     if (post.taa !== null) {
       post.taa.viewScale = spec.temporalScale!;

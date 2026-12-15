@@ -123,7 +123,7 @@ export interface TaaFrame {
 
 /** Creates the passes, the resolve for scene colour `format` (load time; the first scene or frame with TAA on). */
 export async function createTaaFrame(
-  cache: PipelineCache, mem: GpuMemory, alpha: number | undefined, format: GPUTextureFormat, viewCopy?: GPUShaderModule,
+  cache: PipelineCache, mem: GpuMemory, alpha: number | undefined, format: GPUTextureFormat, viewCopy?: (base: string) => string,
 ): Promise<TaaFrame> {
   const device = cache.device;
   const module = shaderModule(cache, 'post.taa.velocity', velocityWgsl);
@@ -144,7 +144,8 @@ export async function createTaaFrame(
     }),
   ]);
   const tf: TaaFrame = {
-    device, mem, settings: null, pass, velocityPipeline, velocityLayout, copyLayout, copyModule: viewCopy ?? module,
+    device, mem, settings: null, pass, velocityPipeline, velocityLayout, copyLayout,
+    copyModule: viewCopy ? shaderModule(cache, 'post.taa.copy.view', viewCopy(velocityWgsl)) : module,
     viewCopy: viewCopy !== undefined, cache, copyPipelines: new Map(), copyLoading: new Set(),
     velocityParams: createBuffer(device, mem, 'taa velocity params', TAA_VELOCITY_PARAMS.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
     velocityData: new Float32Array(TAA_VELOCITY_PARAMS.size >> 2),
@@ -212,7 +213,7 @@ const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
  * Makes the passes and their copy into `format` (the scene colour's) into the post chain's `taa`, as load work:
  * renderer.ts loadTaa, once this module is in.
  */
-export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat, viewCopy?: GPUShaderModule): Promise<void> {
+export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat, viewCopy?: (base: string) => string): Promise<void> {
   if (r.mem.released) return;
   const cache = r.cache;
   beginLoad(cache);
