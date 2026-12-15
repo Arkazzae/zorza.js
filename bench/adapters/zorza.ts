@@ -1,6 +1,6 @@
-// Zorza.js adapter: the engine's public API (src/engine.ts) used the way
-// its examples use it. Statics are merged per 16 m chunk and material and
-// recorded into render bundles (the default); dynamic instances write the
+// Zorza.js adapter. See bench/render.md for internal access during setup,
+// diagnostics and the S5/S6 controls. The engine merges statics per 16 m
+// chunk and material and records them into render bundles. Dynamic instances write the
 // engine's transform array directly, so the scene update fills it in place and
 // sync only marks the range moved. Skinning sends the neutral scene's pose
 // to the animation world during sync. The fk=1 control uses the previous
@@ -28,7 +28,7 @@ import { describeFog } from '../quality/fog.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
 
 async function texture(t: TextureData): Promise<TextureDesc> {
-  const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(t.pixels.buffer, t.pixels.byteOffset, t.pixels.byteLength), t.width, t.height),
+  const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(t.pixels.buffer as ArrayBuffer, t.pixels.byteOffset, t.pixels.byteLength), t.width, t.height),
     { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   return { name: t.name, usage: 'baseColor', colorSpace: t.srgb ? 'srgb' : 'linear', image };
 }
@@ -195,7 +195,7 @@ export function createAdapter(): Adapter {
       engine.resize(o.width, o.height, 1);
       // Everything the competitors do not do is off: no bloom, depth of field, grading, vignette,
       // grain, auto exposure or resolution scaling (most are already off by default).
-      const post = (engine as unknown as { post?: Record<string, unknown> }).post;
+      const post = engine.post;
       if (post) {
         Object.assign(post, {
           toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, autoExposure: false,
@@ -205,12 +205,14 @@ export function createAdapter(): Adapter {
         notes.push(dither === '1'
           ? 'dither=1: Zorza\'s default 8-bit dither kept (±1 LSB triangular, PostSettings.dither 1)'
           : 'dither off (PostSettings.dither 0), as three.js, Babylon.js and PlayCanvas draw by default; zorza:dither=1 keeps Zorza\'s default');
-        notes.push(direct === '1'
+        if (output) notes.push(`S6 shared optics uses single-sample HDR and shared Neutral output. Depth input is ${output.depth ? 'on' : 'off'}.`);
+        else notes.push(direct === '1'
           ? 'direct=1: a frame that needs nothing from the HDR scene colour tone-maps in its solids and draws straight into the canvas (PostSettings.directOutput); info().direct says whether the last frame did'
           : 'direct=0 (default, as the engine): every frame draws the HDR scene colour and the output pass (PostSettings.directOutput off)');
       }
-      const quality = TIERS[tier as Tier];
-      notes.push(`tier ${tier}: MSAA ${quality.msaa}×, anisotropy ${quality.anisotropy}, opaqueColor ${opaqueColor ?? quality.opaqueColor}; ${direct === '1' ? 'straight into the canvas when no setting needs it, else ' : ''}HDR scene colour (${engine.stats.colorFormat}) + PBR Neutral output`);
+      // The tier table has been restored. The backend can also reduce the requested sample count.
+      const quality = engine.knobs ?? TIERS[tier as Tier];
+      notes.push(`tier ${tier} uses MSAA ${engine.stats.msaa ?? quality.msaa}×, anisotropy ${quality.anisotropy}, opaqueColor ${opaqueColor ?? quality.opaqueColor} and scene colour format ${engine.stats.colorFormat}`);
 
       notes.push(mergeStatics ? 'statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)' : 'merge=0: every static drawn on its own (mergeStatics: false)');
       notes.push('dynamic instances culled per instance by bounding sphere on the CPU');
@@ -331,7 +333,6 @@ export function createAdapter(): Adapter {
       if (s.post?.shared) {
         presentOptics = await createOpticalPresentation(device, navigator.gpu.getPreferredCanvasFormat(), sharedWidth, sharedHeight, s.post,
           { mode: 'infinite-reverse-z', near: s.near, far: s.far });
-        notes.push('shared optics, single-sample HDR');
       }
       const churnSpec = s.churn;
       if (churnSpec) {
@@ -473,7 +474,7 @@ export function createAdapter(): Adapter {
         dynamicInstances: st.dynamicInstances, uploadBytes: st.uploadBytes, particles: { ...st.particles },
         gpuBufferBytes: st.bufferBytes, gpuTextureBytes: st.textureBytes, gpuTargetBytes: st.targetBytes,
         msaa: st.msaa, hdrTarget: !st.direct && !st.colorFormat.startsWith('rgba8'), colorFormat: st.colorFormat,
-        toneMapping: st.direct ? 'PBR Neutral (in the material, straight into the canvas)' : 'PBR Neutral (output pass)', direct: st.direct,
+        toneMapping: sharedDepth !== undefined ? 'shared Neutral output' : st.direct ? 'PBR Neutral (in the material, straight into the canvas)' : 'PBR Neutral (output pass)', direct: st.direct,
         // The selected backend and its effective settings (plan-0.6.0 milestone 11: every result names them).
         backend: startedBackend(engine), skippedBackends: (engine.skippedBackends ?? []).map(f => ({ ...f })), ...(glRenderer ? { glRenderer } : {}),
         settings: {
