@@ -179,13 +179,15 @@ export class ProbeSchedule {
     this.#invalidate(this.#surfaces);
   }
 
-  #invalidate(bounds: Float64Array): void {
+  /** An intersecting probe needs a direct solve unless only its listed bounce generations changed. */
+  #invalidate(bounds: Float64Array, generations?: number): void {
     const b = this.#box;
     for (let p = 0, o = 0; p < this.#dirty.length; p++, o += 6) {
       if (this.#dirty[p] || bounds[o] > bounds[o + 3]) continue;
       if (bounds[o] > b[3] || bounds[o + 3] < b[0] || bounds[o + 1] > b[4] ||
           bounds[o + 4] < b[1] || bounds[o + 2] > b[5] || bounds[o + 5] < b[2]) continue;
-      this.#mark(p);
+      if (generations === undefined) this.#mark(p);
+      else this.#flag(p, generations);
     }
   }
 
@@ -227,12 +229,7 @@ export class ProbeSchedule {
       box[a] = at - spacing * 1.01;
       box[a + 3] = at + spacing * 1.01;
     }
-    const s = this.#surfaces;
-    for (let p = 0, o = 0; p < this.#dirty.length; p++, o += 6) {
-      if (this.#dirty[p] || s[o] > s[o + 3]) continue;
-      if (s[o] > box[3] || s[o + 3] < box[0] || s[o + 1] > box[4] || s[o + 4] < box[1] || s[o + 2] > box[5] || s[o + 5] < box[2]) continue;
-      this.#flag(p, generations);
-    }
+    this.#invalidate(this.#surfaces, generations);
   }
 
   /** The gather of the last generation changed the published value. */
@@ -254,16 +251,14 @@ export class ProbeSchedule {
    * pending: a generation reads the sources of the one before, so it waits for them.
    */
   regather(budget: number, gather: (probe: number, generation: number) => void): void {
-    const n = this.#generations.length, queued = this.#queued;
+    const n = this.#generations.length;
     let done = 0;
-    while (this.#result.count + done < budget && this.pending === 0 && queued[0] > 0) {
-      let k = 1;
-      while (queued[k] === 0) k++;
+    while (this.#result.count + done < budget && this.pending === 0 && this.gathers > 0) {
+      const k = this.nextGeneration();
       const bit = 1 << (k - 1);
       while (!(this.#generations[this.#gatherCursor] & bit)) this.#gatherCursor = (this.#gatherCursor + 1) % n;
       const p = this.#gatherCursor;
-      this.#generations[p] &= ~bit;
-      queued[k]--; queued[0]--;
+      this.finishGather(p, k);
       gather(p, k);
       done++;
     }
