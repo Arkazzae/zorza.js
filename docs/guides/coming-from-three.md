@@ -66,7 +66,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `HemisphereLight(sky, ground, intensity)` | `scene.ambient` (first values in `SceneOptions.ambient`) | Same formula and numbers, colors converted from sRGB ([ambient light](lights-and-shadows.md#ambient-light-hemisphere)) |
 | `FogExp2(color, density)` | `SceneOptions.fog: { color, density }` + `scene.fog` | Use `sceneColorForDisplay` for `WebGLRenderer` colors |
 | `Points` / particle sprites | `SceneOptions.particles` + `scene.particles` | GPU billboard emitters with shapes, bounce, soft fade |
-| `GLTFLoader` | [`buildPack`](packing-in-the-browser.md) from `zorzajs/pack` (experimental in 0.7.2) + `openPack` from `zorzajs/asset` + `placeModel` | Pack a GLB in the browser, or run `npx zorzajs pack` ahead of time and load the resulting `.bin` with `fetchPackStream`. See [supported glTF features](../reference/gltf-support.md). |
+| `GLTFLoader` | [`buildPack`](packing-in-the-browser.md) from `zorzajs/pack` (experimental in 0.7.2), or `createPackWorkers` to pack off the page's thread, + `openPack` from `zorzajs/asset` + `placeModel` | Pack a GLB in the browser (on the page's thread, or on workers you create that import `zorzajs/pack/worker`), or run `npx zorzajs pack` ahead of time and load the resulting `.bin` with `fetchPackStream`. See [supported glTF features](../reference/gltf-support.md). |
 | `AnimationMixer` | `zorzajs/anim` (`createAnimWorld`, `compileGraph`) | Layered graphs, IK, look-at, spring bones, morph weights |
 | `Raycaster` | `zorzajs/input` (`createPickList`) or `zorzajs/physics` (`world.rayCast`) | |
 | `CSS2DRenderer` | `scene.addInstanceAnchor` + `applyAnchorElements` | Allocation-free 3D-to-CSS projection |
@@ -74,7 +74,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 
 ## From a dropped GLB to a scene
 
-Given a browser `File` called `file` and an existing `engine`, load the model at the origin. `buildPack` is synchronous. For large files, run it in a worker to keep the page responsive.
+Given a browser `File` called `file` and an existing `engine`, load the model at the origin. `buildPack` is synchronous and holds the page's thread while it packs. For large files, or with `compress`, pack on workers instead: `createPackWorkers` from `zorzajs/pack` takes workers you create (each importing `zorzajs/pack/worker`), and the `build(inputs, options)` of the packer it returns resolves to the same pack, byte for byte ([packing on workers](packing-in-the-browser.md#packing-on-workers)).
 
 ```ts
 import { placeModel } from 'zorzajs';
