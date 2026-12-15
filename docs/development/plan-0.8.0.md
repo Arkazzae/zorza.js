@@ -6,7 +6,7 @@
 
 **New proposal for this cycle.** Evaluate hierarchical visibility and two-phase Hi-Z alongside those commitments. The key integration test is a fast turn through a doorway at half resolution. The room must appear on the first frame it becomes visible, without a trail from the wall. A failed occlusion experiment must leave the upscaler and path tracer usable.
 
-[0.7.2 rendering plan](plan-0.7.2.md#5-temporal-rendering-and-upscaling) · [Temporal measurements](temporal-0.7.2.md) · [Cluster LOD measurements](cluster-lod-0.7.2.md) · [Hardware tests](gpu-testing.md)
+[Temporal measurements](temporal-0.7.2.md) · [Cluster LOD measurements](cluster-lod-0.7.2.md) · [Hardware tests](gpu-testing.md)
 
 Keep the 0.7.2 pack reader and startup budget. Load each new subsystem on demand. Qualify explicit modes first. The intended WebGPU temporal mode replaces TAA even at native scale once it passes the quality, memory and timing checks. Keep TAA available as a fallback. All thresholds below are targets awaiting measurement.
 

@@ -1,8 +1,8 @@
 # 0.7.2 implementation and checks
 
-[Release notes](release-notes-0.7.2.md) · [Integration record](state-0.7.2.md) · [Plan](plan-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
+[Release notes](release-notes-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**15 December 2026. Development preview at `89f9761e`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](plan-0.7.2.md#release-evidence) for the final candidate.
+**15 December 2026. Development preview at `89f9761e`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](#release-qualification) for the final candidate.
 
 ## What can be used today
 
@@ -71,7 +71,7 @@ In the [702-probe room](../../bench/gi/README.md), five changes across three upd
 [Cluster LOD](../../bench/cluster-lod/README.md) remains a benchmark. On the R9700 at `d00fb4d7`, the WebGPU and TypeScript selectors agreed outside the 0.01% threshold band across 1,012,000 cluster decisions from 3,000 camera cases. The band accounted for 6,301 differences. At zero error, all 16 image comparisons matched the full mesh bit for bit.
 
 - **WebGPU instance criteria.** At 1920 × 1080, 4× MSAA and a one-pixel threshold, 100 instances of a million-triangle mesh took 0.5242 ms median GPU time including culling, under half the full mesh's 8.8815 ms. Culling took 0.0556 ms against a 0.5 ms limit. The renderer issued one draw per bucket without waiting for a buffer map.
-- **Other timings.** Discrete levels took 0.4959 ms on those instances. On a separate terrain, clusters took 0.1738 ms against 0.1992 ms for the full mesh, above half. Neither comparison is an [instance criterion](plan-0.7.2.md#2-cluster-lod-hierarchy-and-selection). Each scene had one timing run.
+- **Other timings.** Discrete levels took 0.4959 ms on those instances. On a separate terrain, clusters took 0.1738 ms against 0.1992 ms for the full mesh, above half. Neither comparison is an instance criterion. Each scene had one timing run.
 - **WebGL 2.** Whole-view cuts passed 52/52 checks. All 12 comparisons with hand-built levels met the image and time criteria. Eight matched triangle counts at every level. The other four included two unmatched levels on the ridge or tube. Across the eight matched comparisons, whole-view cuts used 0.857–1.601× the triangles and 0.966–1.086× the GPU time of the view-centre mode.
 - **[GI proxies](../../bench/cluster-lod/proxy/README.md#choosing-a-fraction-at-256-rays).** On eight dense scenes, a cut error of 1/128 of mesh radius met the 0.5 sampling-error margin in 8/8 at 64 rays per probe and 4/8 at 256. At 256 rays, `fraction: 2 ** -9.5` (about 1/724) met it in 8/8. `83fd1ed2` added regression coverage. The 32,768-triangle budget covers the whole scene. Combining the 256-ray sphere, torus and tube would require 36,912 triangles before adding the room. If `coarsened` is true, rebalance or test the returned cut. New geometry and ray counts need their own sweep. Selection is manual and geometry streaming remains outside this cycle.
 
@@ -167,4 +167,4 @@ Compare all 51 successful Zorza images per backend by model name and `engines.zo
 | GPU and images | Complete the manifest at 300 intervals, including GPU errors, late compiles, backing stores and resource lifetimes. Check both backends against 0.7.1 for all 51 models on the final revision. Inspect every changed result. |
 | Review | Confirm API stability and fallbacks with the release owner. Keep publication separate from verification. |
 
-On 15 December 2026 the release owner moved the [two-resolution temporal flight](temporal-0.7.2.md#reproducing-the-comparison), the [GI room check](#gi-and-cluster-lod), the [combined-scene moving-cut review](#combined-scene) and the quiet-machine performance comparison of the five render workloads, cold load and 900-frame heap windows to 0.7.4. Their criteria are in the [plan](plan-0.7.2.md#release-evidence). 0.7.2 makes no speed claim.
+On 15 December 2026 the release owner moved the [two-resolution temporal flight](temporal-0.7.2.md#reproducing-the-comparison), the [GI room check](#gi-and-cluster-lod), the [combined-scene moving-cut review](#combined-scene) and the quiet-machine performance comparison of the five render workloads, cold load and 900-frame heap windows to 0.7.4. Their criteria are in the [0.7.4 plan](plan-0.7.4.md#11-checks-carried-from-072). 0.7.2 makes no speed claim.

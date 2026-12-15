@@ -1,6 +1,6 @@
 # Zorza.js 0.7.2 release notes
 
-[Changes for existing scenes](#changes-for-existing-scenes) · [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Previous release](release-notes-0.7.1.md)
+[Changes for existing scenes](#changes-for-existing-scenes) · [Implementation and checks](status-0.7.2.md) · [Previous release](release-notes-0.7.1.md)
 
 Start a project from a template, pack GLB files in the page or on workers, read full error messages in development and opt in to water, weather, dynamic GI and per-view temporal rendering. Some fixes change results in existing scenes. Read the [changes for existing scenes](#changes-for-existing-scenes) before you upgrade. The [verification record](status-0.7.2.md) lists the checked revisions, the release qualification and the limits.
 
