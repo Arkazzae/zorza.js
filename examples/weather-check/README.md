@@ -68,4 +68,19 @@ aba6d2ae4fb1fbf40346d488b8ce20094f13ba8b43964273c6d5c4d63052880d  examples/volum
 
 The [0.7.2 control](fronts.ts) uses `createAtmosphere` to move two banks together, reverse the wind and separate them again. An orthographic camera samples ground fog, the inside of the cloud and the clear region above it. A red wall measures transmission. The sun contributes green and a moving point contributes blue. TAA is off for the backward seek.
 
-Running `node tools/gpu-pass.ts --only weather-check --frames 3 --out .shots/weather-072` after the build on Apple Metal 3 produced a maximum red error of **1** output step against a separate 1,024-step integral on both WebGPU and WebGL 2. The check accepts up to 8 steps, and also requires the green channel to rise above 40 somewhere in the frames it reads. On each, the flash peaked at 255 with zero blue after it ended. Backward seek restored the saved image exactly. Disabling the lights left no green or blue. Six updates submitted 497,664 bytes from a 48 × 36 × 48 field, then a repeated timestamp submitted zero bytes. This control disables procedural erosion for the analytical comparison. The Node tests separately check advection of world-space detail. Density generation and upload occur before the fixture's frame timer.
+The motion check finds the centre of pixels brighter than half the blue peak at 1.5 and 2.5 seconds. At 40 pixels per metre the two centres should be (180, 90) and (220, 90), within three pixels per axis.
+
+On a device with TAA, four lit frames build history as the point moves. The next frame switches off only that light, keeping the camera and density fixed. The same history must advance for eight more frames. With a black wall, blue must fall to at most one output step from the first dark frame. The red wall can leave a blue trail in the temporal resolve. Both runs record the last lit peak and all eight dark peaks in `stats.blackWallFlash` and `stats.redWallFlash`. The latter measures the trail without requiring it to vanish.
+
+To repeat the comparison, run the page on both backends and inspect the two `trail` arrays. On Apple Metal 3 the red wall left peaks of 24, 17, 15, 14, 13, 12, 11 and 10 after a lit peak of 234 on both paths. The black wall left zero throughout.
+
+```sh
+node tools/build.ts
+mkdir -p .shots
+for backend in webgpu webgl2; do
+  node tools/shot.ts --page examples/weather-check/index.html --url-params "backend=$backend" \
+    --frames 3 --out ".shots/weather-$backend.png" > ".shots/weather-$backend.json"
+done
+```
+
+Running `node tools/gpu-pass.ts --only weather-check --frames 3 --out .shots/weather-072` after the build on Apple Metal 3 produced a maximum red error of **1** output step against a separate 1,024-step integral on both WebGPU and WebGL 2. The check accepts up to 8 steps, and also requires the green channel to rise above 40 somewhere in the frames it reads. With TAA off, the flash peaked at 255 with zero blue after it ended. Backward seek restored the saved image exactly. Disabling the lights left no green or blue. Six updates submitted 497,664 bytes from a 48 × 36 × 48 field, then a repeated timestamp submitted zero bytes. This control disables procedural erosion for the analytical comparison. The Node tests separately check advection of world-space detail. Density generation and upload occur before the fixture's frame timer.
