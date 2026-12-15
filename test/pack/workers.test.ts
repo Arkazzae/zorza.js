@@ -1,0 +1,271 @@
+// Packing on pack workers (src/pack/workers.ts, src/pack/worker.ts) with real worker threads behind MessageChannel
+// ports: the pack buildPack makes, byte for byte, with its warnings and stats, for any number of ports and any band
+// size; refusals that arrive as themselves; ports that fail in every way the contract names, reported, with their band
+// redone; a build that cannot go on refused with a PackError; dispose; and a program that ends with nothing to wait for.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
+import { packCheckFiles } from '../../bench/gen/pack-in-browser-check.ts';
+import { PackError } from '../../src/asset/pack-format.ts';
+import { buildPack, type PackInput, type PackResult } from '../../src/pack/build.ts';
+import { GlbError } from '../../src/pack/glb.ts';
+import { createPackWorkers, type PackWorkerPort, type PackWorkers, type PackWorkersBuildOptions, type PackWorkersOptions } from '../../src/pack/workers.ts';
+import { fakePng, grid, simpleGlb } from './fixtures.ts';
+import type { WorkerMode } from './pack-worker-node.ts';
+import { textureGlb } from './texture-glb.ts';
+
+const WORKER = new URL('./pack-worker-node.ts', import.meta.url);
+const GLB = textureGlb();
+const ONE: PackInput[] = [{ file: 'm.glb', bytes: GLB }];
+
+/** Ports to fresh pack workers, one a mode, once each serves; closed and terminated after the test. */
+async function ports(t: TestContext, modes: readonly WorkerMode[]): Promise<PackWorkerPort[]> {
+  const out: MessagePort[] = [], workers: Worker[] = [];
+  for (const mode of modes) {
+    const { port1, port2 } = new MessageChannel();
+    const worker = new Worker(WORKER, { workerData: { port: port2, mode }, transferList: [port2] });
+    worker.on('error', () => { /* 'encode-throw' ends its worker with an uncaught error, as the test means it to. */ });
+    out.push(port1);
+    workers.push(worker);
+  }
+  t.after(async () => {
+    for (const port of out) port.close();
+    await Promise.all(workers.map((w) => w.terminate()));
+  });
+  await Promise.all(workers.map((w) => new Promise((resolve) => w.once('message', resolve))));
+  return out as unknown as PackWorkerPort[];
+}
+
+/** A pool on fresh workers that records what it reports, disposed after the test. */
+async function pool(t: TestContext, modes: readonly WorkerMode[], options: PackWorkersOptions = {}): Promise<{ packer: PackWorkers; failed: [number, Error][] }> {
+  const failed: [number, Error][] = [];
+  const packer = createPackWorkers(await ports(t, modes), { ...options, onWorkerError: (index, error) => failed.push([index, error]) });
+  t.after(() => packer.dispose());
+  return { packer, failed };
+}
+
+const honest = (n: number): WorkerMode[] => Array.from({ length: n }, () => 'honest');
+
+/** `a` and `b` are the same pack: bytes, table of contents, stats and warnings. */
+function same(a: PackResult, b: PackResult, what: string): void {
+  assert.ok(Buffer.from(a.bytes).equals(Buffer.from(b.bytes)), `${what}: the packs differ`);
+  assert.deepEqual(a.toc, b.toc, what);
+  assert.deepEqual(a.stats, b.stats, what);
+  assert.deepEqual(a.warnings, b.warnings, what);
+}
+
+/** The rejection of `p`. */
+async function refusal(p: Promise<unknown>): Promise<Error> {
+  try { await p; } catch (e) { return e as Error; }
+  assert.fail('no refusal');
+}
+
+const check = packCheckFiles().glbs;
+const SETS: [string, PackInput[], PackWorkersBuildOptions][] = [
+  ['BC', ONE, { compress: ['bc'] }],
+  ['ETC2', ONE, { compress: ['etc2'] }],
+  ['ASTC 6 × 6 (4 × 4 for the image it does not fit)', ONE, { compress: ['astc'], astcBlock: [6, 6] }],
+  ['BC, ASTC 8 × 8 and ETC2', ONE, { compress: ['bc', 'astc', 'etc2'], astcBlock: [8, 8] }],
+  ['an impostor, foliage and a door, ETC2', [
+    { file: 'room.glb', bytes: check['room.glb'], impostor: { grid: 4, tile: 32 } },
+    { file: 'foliage.glb', bytes: check['foliage.glb'] },
+    { file: 'door.glb', bytes: check['door.glb'], nodes: ['DoorHinge'] },
+  ], { compress: ['etc2'] }],
+];
+const REFERENCE = SETS.map(([, inputs, options]) => buildPack(inputs, options));
+
+// Ports and band sizes: 4,096 texels leave a short last band in most levels (the 96 × 72 colour image's level 0 is
+// bands of 40 and 32 rows in BC, of 42 and 30 in ASTC 6 × 6); one texel makes every block row a band.
+for (const [n, bandTexels] of [[1, 4096], [2, 1], [3, undefined], [7, 4096]] as const) {
+  test(`${n} port${n > 1 ? 's' : ''}, bands of ${bandTexels ?? 'the default'} texels: buildPack's pack, byte for byte`, async (t) => {
+    const { packer, failed } = await pool(t, honest(n), { bandTexels });
+    for (let s = 0; s < SETS.length; s++) {
+      const [name, inputs, options] = SETS[s];
+      same(await packer.build(inputs, options), REFERENCE[s], name);
+    }
+    assert.deepEqual(failed, []);
+  });
+}
+
+test('builds asked for together run one after another and each gives its own pack', async (t) => {
+  const { packer } = await pool(t, honest(3));
+  const results = await Promise.all(SETS.map(([, inputs, options]) => packer.build(inputs, options)));
+  results.forEach((r, s) => same(r, REFERENCE[s], SETS[s][0]));
+});
+
+test('transferInputs moves the input bytes: the caller\'s buffers are detached when build() returns, the pack the same', async (t) => {
+  const { packer } = await pool(t, honest(2));
+  const copied = GLB.slice(), moved = GLB.slice();
+  const first = packer.build([{ file: 'm.glb', bytes: copied }], { compress: ['bc'] });
+  // Behind the first build, so still waiting, and already moved.
+  const second = packer.build([{ file: 'm.glb', bytes: moved }], { compress: ['bc'], transferInputs: true });
+  assert.equal(moved.byteLength, 0);
+  assert.equal(copied.byteLength, GLB.byteLength);
+  same(await first, REFERENCE[0], 'copied');
+  same(await second, REFERENCE[0], 'moved');
+  assert.ok(Buffer.from(copied).equals(Buffer.from(GLB)), 'the copied bytes are the caller\'s still');
+});
+
+test('a refusal of the input arrives as itself, its class and message those of buildPack', async (t) => {
+  const { packer, failed } = await pool(t, honest(2));
+  const sync = (inputs: PackInput[], options: PackWorkersBuildOptions): Error => {
+    try { buildPack(inputs, options); } catch (e) { return e as Error; }
+    assert.fail('buildPack took it');
+  };
+  const cases: [string, PackInput[], PackWorkersBuildOptions][] = [
+    ['not a GLB', [{ file: 'x.glb', bytes: new Uint8Array(4) }], {}],
+    ['past its budget', ONE, { compress: ['bc'], budget: { bytes: 1000 } }],
+    ['a budget that is no number', ONE, { budget: { bytes: -1 } }],
+    ['an unknown compression', ONE, { compress: ['pvrtc' as 'bc'] }],
+  ];
+  for (const [name, inputs, options] of cases) {
+    const expected = sync(inputs, options), e = await refusal(packer.build(inputs, options));
+    assert.equal(e.constructor, expected.constructor, name);
+    assert.equal(e.message, expected.message, name);
+    assert.ok(e instanceof PackError, name);
+  }
+  assert.ok((await refusal(packer.build(cases[0][1], {}))) instanceof GlbError);
+  // A PNG the packer cannot decode is a warning, as in buildPack.
+  const broken: PackInput[] = [{ file: 'b.glb', bytes: simpleGlb({ ...grid(1), image: fakePng(8, 8) }) }];
+  same(await packer.build(broken, { compress: ['bc'] }), buildPack(broken, { compress: ['bc'] }), 'an image that is no PNG');
+  assert.deepEqual(failed, []);
+});
+
+test('options the workers cannot take, and arguments that are not a build, are refused with a PackError', async (t) => {
+  const { packer } = await pool(t, honest(1));
+  for (const [name, inputs, options] of [
+    ['encode', ONE, { encode: () => [] }],
+    ['codecs', ONE, { codecs: {} }],
+    ['inputs that are no array', 'm.glb', {}],
+    ['bytes that are no Uint8Array', [{ file: 'm.glb', bytes: [1, 2, 3] }], {}],
+    ['a function in the options', ONE, { compress: ['bc'], budget: { bytes: 1 << 30, extra: () => 0 } }],
+  ] as const) {
+    const e = await refusal(packer.build(inputs as never, options as never));
+    assert.ok(e instanceof PackError && !(e instanceof GlbError), `${name}: ${e}`);
+  }
+  same(await packer.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'after the refusals');
+  const [p] = await ports(t, ['honest']);
+  assert.throws(() => createPackWorkers([]), PackError);
+  assert.throws(() => createPackWorkers([p], { timeoutMs: 0 }), PackError);
+  assert.throws(() => createPackWorkers([p], { bandTexels: 0.5 }), PackError);
+  assert.throws(() => createPackWorkers([p], { onWorkerError: 1 as never }), PackError);
+  assert.throws(() => createPackWorkers([p, p]), PackError);
+});
+
+// A port that encodes one band wrongly fails and is reported; its band is made again on the builder, and the pack is
+// the same. Port 0 builds; the misbehaving port 1 takes the first band while port 0 still cuts.
+for (const [mode, what, reported] of [
+  ['short-blocks', 'sends blocks one byte short', /^pack worker 1 sent a malformed reply$/],
+  ['encode-wrong-id', 'answers another request', /^pack worker 1 sent a malformed reply$/],
+  ['encode-error', 'fails with an error that is no refusal', /^pack worker 1 failed: the encoder broke$/],
+  ['encode-silent', 'stays silent', /^pack worker 1 did not answer within 2000 ms$/],
+  ['encode-exit', 'exits', /^pack worker 1 closed its port$/],
+  ['encode-throw', 'throws', /^pack worker 1 closed its port$/],
+] as const) {
+  test(`a port that ${what} while it encodes a band fails, is reported once, and its band is made again`, async (t) => {
+    const { packer, failed } = await pool(t, ['honest', mode, 'honest'], { timeoutMs: 2000 });
+    same(await packer.build(SETS[3][1], SETS[3][2]), REFERENCE[3], mode);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0][0], 1);
+    assert.ok(failed[0][1] instanceof PackError);
+    assert.match(failed[0][1].message, reported);
+    // The pool goes on without it.
+    same(await packer.build(SETS[0][1], SETS[0][2]), REFERENCE[0], `${mode}, again`);
+  });
+}
+
+// A builder that fails ends the build with a PackError: nothing is encoded on the calling thread.
+for (const [mode, what, reported] of [
+  ['build-silent', 'stays silent', /^pack worker 0 did not answer within 2000 ms$/],
+  ['build-short-band', 'sends a band one texel short', /^pack worker 0 sent a malformed reply$/],
+  ['build-oversize', 'sends more texels than the budget allows', /^pack worker 0 sent bands of \d+ bytes, past the 4194304 the inputs' budgets allow$/],
+  ['build-exit', 'exits', /^pack worker 0 closed its port$/],
+] as const) {
+  test(`a builder that ${what} ends the build with a PackError, and the next build runs on another port`, async (t) => {
+    const { packer, failed } = await pool(t, [mode, 'honest'], { timeoutMs: 2000 });
+    const options: PackWorkersBuildOptions = { compress: ['bc'], budget: { bytes: 4 << 20 } };
+    const e = await refusal(packer.build(ONE, options));
+    assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
+    assert.match(e.message, /^pack workers lost the worker that held the build: pack worker 0 /);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(failed.length, 1);
+    assert.match(failed[0][1].message, reported);
+    same(await packer.build(ONE, options), buildPack(ONE, options), `${mode}, after`);
+  });
+}
+
+test('with no port left a build is refused with a PackError, and so is every build after it', async (t) => {
+  const { packer, failed } = await pool(t, ['build-exit']);
+  assert.match((await refusal(packer.build(ONE, { compress: ['bc'] }))).message, /^pack workers lost the worker that held the build/);
+  const e = await refusal(packer.build(ONE, { compress: ['bc'] }));
+  assert.ok(e instanceof PackError);
+  assert.equal(e.message, 'no pack worker is left');
+  assert.equal(failed.length, 1);
+});
+
+test('dispose during a build refuses it, the builds waiting and every build after it', async (t) => {
+  // Port 1 never answers its band, with a minute to go: the build is still running when dispose comes.
+  const { packer, failed } = await pool(t, ['honest', 'encode-silent'], { timeoutMs: 60_000 });
+  const running = packer.build(SETS[3][1], SETS[3][2]), waiting = packer.build(ONE, {});
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  packer.dispose();
+  for (const p of [running, waiting, packer.build(ONE, {})]) {
+    const e = await refusal(p);
+    assert.ok(e instanceof PackError);
+    assert.equal(e.message, 'pack workers are disposed');
+  }
+  packer.dispose();
+  assert.deepEqual(failed, []);
+  // Disposed as soon as it is asked: the build request is out, and refused.
+  const { packer: other } = await pool(t, honest(1));
+  const asked = other.build(ONE, { compress: ['bc'] });
+  other.dispose();
+  assert.equal((await refusal(asked)).message, 'pack workers are disposed');
+});
+
+test('a second build after a success and after a refusal gives the same pack', async (t) => {
+  const { packer, failed } = await pool(t, honest(2));
+  same(await packer.build(SETS[1][1], SETS[1][2]), REFERENCE[1], 'first');
+  assert.ok((await refusal(packer.build([{ file: 'x.glb', bytes: new Uint8Array(4) }], {}))) instanceof GlbError);
+  same(await packer.build(SETS[1][1], SETS[1][2]), REFERENCE[1], 'after a refusal');
+  same(await packer.build(SETS[2][1], SETS[2][2]), REFERENCE[2], 'another');
+  assert.deepEqual(failed, []);
+});
+
+test('no timer of the pool keeps a Node program alive: it ends with a build done, or waiting on a silent port', (t) => {
+  const pool = fileURLToPath(new URL('../../src/pack/workers.ts', import.meta.url));
+  const fixture = fileURLToPath(new URL('./texture-glb.ts', import.meta.url));
+  const program = (mode: WorkerMode, finish: string) => `
+    import { MessageChannel, Worker } from 'node:worker_threads';
+    import { createPackWorkers } from ${JSON.stringify(pool)};
+    import { textureGlb } from ${JSON.stringify(fixture)};
+    const { port1, port2 } = new MessageChannel();
+    const worker = new Worker(new URL(${JSON.stringify(WORKER.href)}), { workerData: { port: port2, mode: ${JSON.stringify(mode)} }, transferList: [port2] });
+    const packer = createPackWorkers([port1], { timeoutMs: 600_000 });
+    const build = packer.build([{ file: 'm.glb', bytes: textureGlb() }], { compress: ['bc'] });
+    ${finish}
+  `;
+  const cases: [string, string][] = [
+    // A finished build, its pool never disposed: the program ends once the application lets its worker go.
+    [program('honest', `const r = await build; console.log('packed', r.bytes.length); port1.close(); await worker.terminate();`), 'packed'],
+    // A build waiting on a port that never answers, with 10 minutes to go: the program ends once the worker is let go.
+    [program('build-silent', `build.catch(() => {}); setTimeout(() => { console.log('waiting'); port1.unref(); worker.unref(); }, 200);`), 'waiting'],
+  ];
+  const dir = mkdtempSync(join(tmpdir(), 'zorza-pack-workers-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [k, [code, said]] of cases.entries()) {
+    const file = join(dir, `program-${k}.mjs`);
+    writeFileSync(file, code);
+    const started = performance.now();
+    const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`^${said}`));
+    assert.ok(performance.now() - started < 30_000, `ended after ${Math.round(performance.now() - started)} ms`);
+  }
+});

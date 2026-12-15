@@ -14,11 +14,14 @@ import { rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { reachedFiles } from '../../tools/build-package.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import * as source from '../../src/pack/index.ts';
+import type * as worker from '../../src/pack/worker.ts';
+import type * as workers from '../../src/pack/workers.ts';
+import { MessageChannel } from 'node:worker_threads';
 import { fakePng, grid, simpleGlb } from '../pack/fixtures.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-/** What zorzajs/pack loads: its modules under src/ (the engine's among them), and those of the packer alone. */
-const REACHED = reachedFiles(ROOT, ['src/pack/index.ts']).filter((f) => !f.endsWith('.d.ts'));
+/** What zorzajs/pack and zorzajs/pack/worker load: their modules under src/ (the engine's among them), and those of the packer alone. */
+const REACHED = reachedFiles(ROOT, ['src/pack/index.ts', 'src/pack/workers.ts', 'src/pack/worker.ts']).filter((f) => !f.endsWith('.d.ts'));
 const PACKER_FILES = REACHED.filter((f) => f.startsWith('src/pack/'));
 const index = commentIndex(ROOT);
 const production = (code: string, file: string): string => stripFile(productionModule(code, file, index, ERRORS_VERSION), file);
@@ -56,6 +59,8 @@ export function planted(names: string[], file: string): never {
 
 let dir = '';
 let built: typeof source;
+let builtWorker: typeof worker;
+let builtWorkers: typeof workers;
 const table = errorTable();
 const doc = errorsDoc(table);
 const LINK = /^https:\/\/github\.com\/Arkazzae\/zorza\.js\/blob\/(?:main|v[\d.]+)\/docs\/reference\/errors\.md#(ze[0-9a-z]{5})$/;
@@ -69,6 +74,8 @@ before(async () => {
     writeFileSync(target, rewriteSpecifiers(production(readFileSync(join(ROOT, file), 'utf8'), file)));
   }
   built = await import(pathToFileURL(join(dir, 'src/pack/index.js')).href) as typeof source;
+  builtWorker = await import(pathToFileURL(join(dir, 'src/pack/worker.js')).href) as typeof worker;
+  builtWorkers = await import(pathToFileURL(join(dir, 'src/pack/workers.js')).href) as typeof workers;
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -146,5 +153,29 @@ test('the production packer packs the same bytes as the source: coding its messa
     const a = source.buildPack(input, options), b = built.buildPack(input, options);
     assert.ok(Buffer.from(a.bytes).equals(Buffer.from(b.bytes)), `${name}: the packs differ`);
     assert.equal(b.warnings.length, a.warnings.length, name);
+  }
+});
+
+test('a refusal crosses a pack worker\'s port in production as it is thrown there: its class, codes and one link', async () => {
+  const { port1, port2 } = new MessageChannel();
+  builtWorker.servePack(port2 as unknown as worker.PackWorkerScope);
+  const packer = builtWorkers.createPackWorkers([port1 as unknown as workers.PackWorkerPort]);
+  try {
+    for (const [input, options] of [
+      [[{ file: 'x.glb', bytes: new Uint8Array(4) }], {}],
+      [[{ file: 'q.glb', bytes: simpleGlb(grid(1)) }], { budget: { bytes: -1 } }],
+    ] as [source.PackInput[], source.PackBuildOptions][]) {
+      const expected = thrown(() => built.buildPack(input, options));
+      let e: Error | undefined;
+      try { await packer.build(input, options); } catch (caught) { e = caught as Error; }
+      assert.ok(e !== undefined, 'refused');
+      assert.equal(e.constructor, expected.constructor);
+      assert.equal(e.message, expected.message);
+      assert.equal(e.message.match(/https:\/\//g)?.length, expected.message.match(/https:\/\//g)?.length);
+      assert.match(e.message, /^ZE[0-9A-Z]{5} /);
+    }
+  } finally {
+    packer.dispose();
+    port1.close();
   }
 });
