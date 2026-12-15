@@ -11,6 +11,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
 | [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
+| [Standalone JavaScript](start/standalone.md) | Download a release ZIP, serve it locally and edit `main.js` |
 | [0.7.2 release notes](development/release-notes-0.7.2.md) | Upgrade from 0.7.1, pack GLB files in the page, read full error messages in development and opt in to water, weather, dynamic GI and per-view temporal rendering |
 | [0.7.1 release notes](development/release-notes-0.7.1.md) | Upgrade from 0.7.0, refine static meshes and opt in to material, lighting and camera features |
 | [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
