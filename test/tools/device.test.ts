@@ -324,9 +324,12 @@ test('targets and endpoints parse as the tools take them', () => {
   assert.throws(() => parseEndpoint('localhost'), /expected a DevTools address such as 127\.0\.0\.1:9222/);
 });
 
+interface PageErrors { error?: string; gpuErrors?: string[]; statErrors?: number | string[] }
+
 /** Answers what tools/shot.ts asks a browser in plain mode, as a page that renders frames would. */
-function pageBrowser(page: { state?: 'ready' | 'error' | 'never' } = {}): Handler & { closed: string[]; navigated: string[] } {
+function pageBrowser(page: { state?: 'ready' | 'error' | 'never'; atMeasurement?: PageErrors; atCapture?: PageErrors } = {}): Handler & { closed: string[]; navigated: string[] } {
   let targets = 0, frame = 0;
+  let captured = false;
   const closed: string[] = [], navigated: string[] = [];
   const handler = ((command: CdpCommand, peer: Peer) => {
     const p = command.params;
@@ -341,6 +344,7 @@ function pageBrowser(page: { state?: 'ready' | 'error' | 'never' } = {}): Handle
         return { frameId: 'F' };
       case 'Runtime.getHeapUsage': return { usedSize: 1000, totalSize: 2000, backingStorageSize: 0 };
       case 'Page.captureScreenshot':
+        captured = true;
         return { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' };
       case 'Runtime.evaluate': {
         const e = String(p.expression);
@@ -355,7 +359,12 @@ function pageBrowser(page: { state?: 'ready' | 'error' | 'never' } = {}): Handle
         if (e.includes('width: innerWidth, height: innerHeight')) return value({ width: 412, height: 915 });
         if (e.includes('globalThis.__zorzaShot = {') || e.includes('__zorzaShot.started = true') || e === 'globalThis.__zorzaShot.done') return value(true);
         if (e.includes('Array.from(globalThis.__zorzaShot.stamps)')) return value([0, 16.7, 33.4]);
-        if (e.includes('JSON.stringify({ stats:')) return value(JSON.stringify({ stats: { drawCalls: 3 }, gpuErrors: null, frame: frame + 2, backend: { selected: 'webgpu' } }));
+        const errors = captured ? page.atCapture : page.atMeasurement;
+        if (e.includes('JSON.stringify({ stats:')) return value(JSON.stringify({
+          stats: { drawCalls: 3, gpuErrors: errors?.statErrors }, gpuErrors: errors?.gpuErrors ?? null,
+          error: errors?.error, frame: frame + 2, backend: { selected: 'webgpu' },
+        }));
+        if (e.includes('statErrors:')) return value(errors ?? {});
         if (e.includes("querySelectorAll('canvas')")) return value({ x: 0, y: 0, width: 1, height: 1 });
         return { result: { type: 'undefined' } };
       }
@@ -484,6 +493,42 @@ test('an offline or unauthorised phone fails the run before anything is set up o
   const run = await shot(['--page', 'page.html', '--root', root, '--out', out, '--device', 'android'], none.env);
   assert.match(run.json!.error, /adb not found on PATH/);
 });
+
+test('shot.ts keeps GPU diagnostics when a page error ends the run before measurement', async () => {
+  const cdp = await startFakeCdp(pageBrowser({ state: 'error', atMeasurement: { gpuErrors: ['bad pipeline'] } }));
+  try {
+    const { root, out } = pageRoot();
+    const run = await shot(['--page', 'page.html', '--root', root, '--mode', 'plain', '--frames', '2', '--out', out,
+      '--cdp', `127.0.0.1:${cdp.port}`], process.env);
+    assert.equal(run.code, 1);
+    assert.match(run.json?.error, /boom/);
+    assert.deepEqual(run.json?.gpuErrors, { count: 1, messages: ['bad pipeline'] });
+  } finally { await cdp.close(); }
+});
+
+for (const { name, atMeasurement, atCapture, count, message } of [
+  { name: 'GPU messages on the page', atMeasurement: { gpuErrors: ['bad binding'] }, count: 1, message: 'bad binding' },
+  { name: 'GPU messages in stats', atMeasurement: { statErrors: ['bad shader'] }, count: 1, message: 'bad shader' },
+  { name: 'a late GPU counter', atCapture: { statErrors: 2 }, count: 2 },
+  { name: 'a mirrored GPU message', atMeasurement: { gpuErrors: ['bad usage'] }, atCapture: { gpuErrors: ['bad usage'], statErrors: ['bad usage'] }, count: 1, message: 'bad usage' },
+  { name: 'a page error during readback', atCapture: { error: 'invalid frame' }, count: 0 },
+]) {
+  test(`shot.ts rejects ${name} even without a console event`, async () => {
+    const cdp = await startFakeCdp(pageBrowser({ atMeasurement, atCapture }));
+    try {
+      const { root, out } = pageRoot();
+      const run = await shot(['--page', 'page.html', '--root', root, '--mode', 'plain', '--frames', '2', '--out', out,
+        '--cdp', `127.0.0.1:${cdp.port}`], process.env);
+      assert.equal(run.code, 1, JSON.stringify(run.json?.gpuErrors));
+      assert.equal(run.json?.ok, false);
+      assert.match(run.json?.error, count ? /GPU validation error/ : /invalid frame/);
+      assert.equal(run.json?.gpuErrors.count, count);
+      if (message) assert.deepEqual(run.json?.gpuErrors.messages, [message]);
+      assert.equal(run.json?.frameIntervalMs.count, 2);
+      assert.deepEqual(run.json?.stats.gpuErrors, atMeasurement?.statErrors);
+    } finally { await cdp.close(); }
+  });
+}
 
 test('shot.ts --cdp drives a running Chrome without adb and closes only its own tabs', async () => {
   const browser = pageBrowser();

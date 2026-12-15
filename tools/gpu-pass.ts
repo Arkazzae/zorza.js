@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { build } from './build.ts';
 import { parseTarget } from './device/remote.ts';
 import { planGpuPass, type PlannedRun } from './gpu-pass-cases.ts';
+import { gpuErrorReport } from './shot-errors.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -18,6 +19,19 @@ interface Outcome extends PlannedRun { ok: boolean; started: string | null; adap
 function resultCount(value: unknown): number | undefined {
   if (Array.isArray(value)) return value.length;
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+// Firefox supplies the fixture stats directly. Chrome also supplies the combined
+// shot report. Neither a successful exit nor a valid GPU copy overrides an error.
+function reportedError(report: Record<string, unknown>, id?: string): string {
+  if (report.error) return String(report.error);
+  const gpu = report.gpuErrors as { count?: unknown; messages?: unknown } | undefined;
+  const stats = report.stats as { gpuErrors?: unknown; errors?: unknown } | undefined;
+  const { count } = gpuErrorReport(report.gpuErrors, gpu?.count, gpu?.messages, stats?.gpuErrors);
+  if (count) return `${count} GPU validation error(s)`;
+  // Older hook-check builds recorded late uncaptured errors only in this list.
+  if (id === 'hook-check' && Array.isArray(stats?.errors) && stats.errors.length) return `hook checks failed: ${stats.errors[0]}`;
+  return '';
 }
 
 export function outcomeOf(run: PlannedRun, reportPath: string, exitCode: number | null): Outcome {
@@ -29,11 +43,11 @@ export function outcomeOf(run: PlannedRun, reportPath: string, exitCode: number 
   const adapter = j.adapter as { vendor?: string; architecture?: string; fallback?: boolean } | null | undefined;
   const mismatch = run.backend !== 'auto' && started !== null && started !== run.backend;
   const passed = resultCount(stats.passed), failed = resultCount(stats.failed) ?? 0;
-  const error = j.error ?? (mismatch ? `requested ${run.backend}, started ${started}`
+  const error = reportedError(j, run.id) || (mismatch ? `requested ${run.backend}, started ${started}`
     : exitCode !== 0 ? `shot exited with status ${exitCode}` : j.ok !== true ? 'no successful shot report'
       : failed > 0 ? `${failed} fixture check${failed === 1 ? '' : 's'} failed` : '');
   return {
-    ...run, ok: exitCode === 0 && j.ok === true && !mismatch && failed === 0, started,
+    ...run, ok: !error, started,
     adapter: adapter ? `${adapter.vendor ?? ''} ${adapter.architecture ?? ''}${adapter.fallback ? ' (fallback)' : ''}`.trim() : '',
     checks: passed !== undefined ? `${passed}/${passed + failed}` : '',
     error: String(error).split('\n')[0].slice(0, 200),
@@ -44,8 +58,9 @@ export function outcomeOf(run: PlannedRun, reportPath: string, exitCode: number 
 export function chromeReadbackStatus(exitCode: number | null, stdout: string): 'ok' | 'blank-with-valid-gpu-copy' {
   const report = JSON.parse(stdout);
   const state = report.stats?.readback;
-  if (exitCode !== 0 || report.ok !== true || (state !== 'ok' && state !== 'blank-with-valid-gpu-copy')) {
-    throw new Error(`Chrome WebGPU canvas preflight failed: ${report.error ?? 'missing readback evidence'}`);
+  const error = reportedError(report);
+  if (error || exitCode !== 0 || report.ok !== true || (state !== 'ok' && state !== 'blank-with-valid-gpu-copy')) {
+    throw new Error(`Chrome WebGPU canvas preflight failed: ${error || 'missing readback evidence'}`);
   }
   return state;
 }

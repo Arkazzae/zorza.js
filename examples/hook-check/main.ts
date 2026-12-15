@@ -13,7 +13,8 @@
 import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { checkHook } from '../../src/gpu/hooks/wgsl-subset.ts';
 
-const harness = { ready: false, error: null as string | null, frame: 0, stats: {} as Record<string, unknown>, backend: 'webgpu+webgl2' };
+const harness = { ready: false, error: null as string | null, frame: 0, stats: {} as Record<string, unknown>,
+  backend: 'webgpu+webgl2', gpuErrors: [] as string[] };
 Object.assign(globalThis, { __zorza: harness });
 
 const W = 16, H = 16;
@@ -383,7 +384,13 @@ async function main(): Promise<void> {
   if (!adapter) throw new Error('no WebGPU adapter');
   const device = await adapter.requestDevice();
   const errors: string[] = [];
-  device.addEventListener('uncapturederror', (e) => errors.push((e as GPUUncapturedErrorEvent).error.message));
+  device.addEventListener('uncapturederror', (e) => {
+    const message = (e as GPUUncapturedErrorEvent).error.message;
+    harness.gpuErrors.push(message);
+    errors.push(message);
+    // The row verdicts can already be published when the event arrives.
+    if (harness.ready) harness.error ??= `hook checks failed: WebGPU ${message}`;
+  });
   const gl = document.createElement('canvas').getContext('webgl2');
   if (!gl) throw new Error('no WebGL 2');
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('no EXT_color_buffer_float');

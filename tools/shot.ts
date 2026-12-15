@@ -19,7 +19,7 @@
 //
 // The page must expose (ARCHITECTURE §7):
 //   globalThis.__zorza = { ready, error, frame, stats }
-// and may add `gpuErrors: string[]` or `stats.gpuErrors: number`, and `backend` (copied to the report).
+// and may add `gpuErrors: string[]` or `stats.gpuErrors: number | string[]`, and `backend` (copied to the report).
 //
 // Chrome flags: on macOS no GPU flag is needed. Plain --headless=new on Chrome 158 uses
 // the Metal adapter (measured: same adapter with and without --enable-gpu,
@@ -42,6 +42,7 @@ import { trackMachine } from './bench/machine.ts';
 import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
+import { gpuErrorReport } from './shot-errors.ts';
 import type { AndroidDevice } from './device/adb.ts';
 import { browserFacts, connectEndpoint, deviceReport, openTarget, parseTarget, type DeviceReport, type OpenTarget } from './device/remote.ts';
 
@@ -133,6 +134,8 @@ async function main(): Promise<number> {
   };
   const consoleEntries: ConsoleEntry[] = [];
   const exceptions: ConsoleEntry[] = [];
+  const pageGpuErrors: unknown[] = [];
+  let checkPageErrors: (() => Promise<void>) | undefined;
   let server: ServeHandle | null = null;
   let chrome: { cdp: Cdp; stderr: () => string; close(): Promise<void> } | null = null;
   let profile = '';
@@ -350,6 +353,17 @@ async function main(): Promise<number> {
       await cdp.send('HeapProfiler.collectGarbage', {}, where.sessionId);
       return cdp.send('Runtime.getHeapUsage', {}, where.sessionId);
     };
+    // Error handlers can run while collecting the heap or reading back the canvas.
+    // A failing page can also end the run before the normal stats snapshot.
+    checkPageErrors = async () => {
+      const report = await evaluate(`(() => {
+        const s = globalThis.__zorza;
+        return s && { error: s.error == null ? null : String(s.error), gpuErrors: s.gpuErrors, statErrors: s.stats?.gpuErrors };
+      })()`);
+      if (!report) throw new Error('page context disappeared during readback');
+      pageGpuErrors.push(report.gpuErrors, report.statErrors);
+      if (report.error) throw new Error(`page reported __zorza.error during readback: ${report.error}`);
+    };
     const state = (): Promise<{ ready: boolean; error: string | null; frame: number | null } | null> =>
       evaluate('(() => { const s = globalThis.__zorza; return s ? { ready: !!s.ready, error: s.error == null ? null : String(s.error), frame: typeof s.frame === "number" ? s.frame : null } : null; })()').catch(() => null);
     const hasErrors = (): boolean => exceptions.length > 0 || consoleEntries.some(e => e.level === 'error');
@@ -468,13 +482,14 @@ async function main(): Promise<number> {
     };
 
     const page_ = await evaluate(`JSON.stringify({ stats: globalThis.__zorza.stats ?? null, gpuErrors: globalThis.__zorza.gpuErrors ?? null, frame: globalThis.__zorza.frame,
-        backend: globalThis.__zorza.backend ?? null },
+        backend: globalThis.__zorza.backend ?? null, error: globalThis.__zorza.error == null ? null : String(globalThis.__zorza.error) },
       (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'bigint' ? Number(v) : v)`);
     const reported = JSON.parse(page_);
     // The backend a page reports (__zorza.backend), e.g. { selected: 'webgl2', skipped: [...] }; the adapter above is WebGPU's.
     if (reported.backend !== null) result.backend = reported.backend;
     result.stats = reported.stats;
     result.pageFrames = reported.frame - startFrame;
+    pageGpuErrors.push(reported.gpuErrors, reported.stats?.gpuErrors);
 
     const heapAfter = await heap();
     // ArrayBuffer and typed-array memory lives in backing stores outside usedSize,
@@ -504,12 +519,18 @@ async function main(): Promise<number> {
     result.screenshot = { path: relative(process.cwd(), out) || out, ...pngSize(png), clipCss: { x: clip.x, y: clip.y, width: clip.width, height: clip.height } };
     // Files are served with Cache-Control: no-store, so `repeated` shows every file fetched twice.
     result.requests = { untilReady: loadRequests, duringRun: summarizeRequests() };
+    if (reported.error) throw new Error(`page reported __zorza.error during readback: ${reported.error}`);
   } catch (error) {
     result.error = (error as Error).message;
   } finally {
+    if (machine) {
+      await machine.finish(profile);
+      result.machine = machine.data;
+    }
+    // One final read after all measurements, preserving the first failure if the page disappeared.
+    try { await checkPageErrors?.(); } catch (error) { result.error ??= (error as Error).message; }
     const gpuMessages = consoleEntries.filter(e => GPU_ERROR.test(e.text)).map(e => e.text);
-    const statCount = typeof result.stats?.gpuErrors === 'number' ? result.stats.gpuErrors : 0;
-    result.gpuErrors = { count: Math.max(statCount, gpuMessages.length), messages: gpuMessages };
+    result.gpuErrors = gpuErrorReport(gpuMessages, ...pageGpuErrors);
     result.console = { errors: consoleEntries.filter(e => e.level === 'error'), warnings: consoleEntries.filter(e => e.level === 'warning') };
     result.exceptions = exceptions;
     if (!result.error && exceptions.length) result.error = `${exceptions.length} uncaught exception(s)`;
@@ -520,10 +541,6 @@ async function main(): Promise<number> {
       if (stderr) process.stderr.write(stderr.slice(-6000) + '\n');
     }
     result.ok = !result.error;
-    if (machine) {
-      await machine.finish(profile);
-      result.machine = machine.data;
-    }
     await cleanup();
   }
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');

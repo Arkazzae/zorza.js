@@ -123,6 +123,35 @@ test('only an independent blank canvas result with a valid GPU copy permits the 
   assert.throws(() => chromeReadbackStatus(0, JSON.stringify({ ok: true, stats: {} })), /preflight failed/);
 });
 
+test('explicit GPU and page errors override a successful exit and readback', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'zorza-late-gpu-'));
+  try {
+    const path = join(temp, 'report.json'), [run] = planGpuPass(['hook-check']);
+    for (const fields of [
+      { gpuErrors: { count: 1, messages: [] } }, { gpuErrors: { count: 0, messages: ['invalid shader'] } },
+      { stats: { gpuErrors: ['bad binding'] } }, { stats: { gpuErrors: 1 } }, { error: 'late page error' },
+    ]) {
+      const report = { ok: true, ...fields, stats: { readback: 'blank-with-valid-gpu-copy', ...fields.stats } };
+      writeFileSync(path, JSON.stringify(report));
+      const result = outcomeOf(run, path, 0);
+      assert.equal(result.ok, false, JSON.stringify(report));
+      assert.match(result.error, /GPU validation error|late page error/);
+      assert.throws(() => chromeReadbackStatus(0, JSON.stringify(report)), /preflight failed/);
+    }
+    // All hook rows passed before the device reported a validation error.
+    writeFileSync(path, JSON.stringify({ ok: true, gpuErrors: { count: 0, messages: [] },
+      stats: { rows: [{ pass: true }], errors: ['invalid buffer'] } }));
+    assert.equal(outcomeOf(run, path, 0).ok, false);
+    assert.match(outcomeOf(run, path, 0).error, /invalid buffer/);
+    // A deliberately rejected operation in a named fixture check isn't an uncaptured error.
+    const clean = { ok: true, gpuErrors: { count: 0, messages: [] },
+      stats: { gpuErrors: [], readback: 'ok', checks: [{ pass: true, error: 'expected refusal' }] } };
+    writeFileSync(path, JSON.stringify(clean));
+    assert.equal(outcomeOf(run, path, 0).ok, true);
+    assert.equal(chromeReadbackStatus(0, JSON.stringify(clean)), 'ok');
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});
+
 test('numeric and named fixture checks report counts and any failure prevents a pass', () => {
   const temp = mkdtempSync(join(tmpdir(), 'zorza-gpu-check-counts-'));
   try {
