@@ -116,6 +116,30 @@ test('webgpu: a level of a new mesh, a new material and its statics goes in as o
   }
 });
 
+test('webgpu: an application that draws no frame: the commit of a mesh and its static resolves, and the next frame draws them', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }], lights: [SUN] }, { editable: true });
+    const edit = scene.edit();
+    const mesh = edit.addMeshes([quad('level', 4)]);
+    edit.addStatics([{ mesh, position: [100, 0, 100], group: 7 }]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timed out'>((resolve) => { timer = setTimeout(() => resolve('timed out'), 1000); });
+    const won = await Promise.race([edit.commit().then((report) => report.revision), timeout]);
+    clearTimeout(timer);
+    assert.equal(won, 1, 'published without a frame');
+    const gpu = scene.internal, chunk = gpu.edits!.statics.chunks.chunkOfCell.get('6,0,6')!;
+    assert.ok(chunk > 0 && gpu.world.chunkDraws[chunk] > 0);
+    engine.frame(scene, engine.createCamera(), 16);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
 test('webgpu: a mesh the build merged everywhere goes up when a second placement makes it instanced', async () => {
   const fake = installFakeWebGpu();
   try {

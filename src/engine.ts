@@ -519,9 +519,11 @@ export interface Scene {
   /**
    * Opens an edit of the scene's content (RFC 22, docs/design/22-scene-editing.md): stage additions, replacements,
    * vertex updates, texture region writes and releases, then commit() it. The engine prepares a committed edit during
-   * play and publishes it between frames, one edit a frame, in commit order across the engine's scenes. One edit of a
-   * scene is open at a time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if
-   * its operations are incompatible with the scene or backend.
+   * play and publishes it between frames, one at a time in commit order across the engine's scenes: at the next frame's
+   * publish point, or, when no frame comes within 50 ms of its prepare (an application that draws on demand), by
+   * itself, so commit() resolves without a frame and the next frame draws the change. One edit of a scene is open at a
+   * time. Throws unless the scene was created with SceneOptions.editable. A commit rejects if its operations are
+   * incompatible with the scene or backend.
    */
   edit(): SceneEdit;
   /**
@@ -674,7 +676,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
   const scenes = new Set<Scene>();
-  /** The edits of every editable scene, published one a frame in commit order (RFC 22), once one was created. */
+  /** The edits of every editable scene, published one at a time in commit order (RFC 22), once one was created. */
   let editing: { readonly edits: typeof import('./engine-edits.ts'); readonly queue: EditQueue } | null = null;
   let running = false, raf = 0;
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
@@ -715,7 +717,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (st === null || scene.destroyed) return;
     }
     const t1 = performance.now();
-    // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22).
+    // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22). Without frames the
+    // queue's own timer publishes it, through the same call (src/scene/edits.ts PUBLISH_WITHOUT_FRAME_MS).
     if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     // The removal point, then children follow their parents, before anything is uploaded. A frame

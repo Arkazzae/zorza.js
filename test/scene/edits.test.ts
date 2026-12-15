@@ -13,7 +13,9 @@ import {
 import { mapMaterialTextures } from '../../src/scene/material-slots.ts';
 import type { EditPlan, EditStaticDesc, EditTextureDesc } from '../../src/scene-contract/edit-plan.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
-import { createEditQueue, createSceneEditor, publishEdits, type EditApplier, type EditQueue, type SceneEditor } from '../../src/scene/edits.ts';
+import {
+  createEditQueue, createSceneEditor, publishEdits, PUBLISH_WITHOUT_FRAME_MS, type EditApplier, type EditQueue, type SceneEditor, type SceneEditorOptions,
+} from '../../src/scene/edits.ts';
 import { INSTANCE_FLOATS, I_MATERIAL } from '../../src/render/instance-layout.ts';
 
 function mesh(name: string, materials: readonly number[], extra: Partial<MeshDesc> = {}): MeshDesc {
@@ -72,13 +74,14 @@ function fakeApplier(): EditApplier<string> & { prepares: Deferred[]; published:
 
 interface Rig { queue: EditQueue; editor: SceneEditor; applier: ReturnType<typeof fakeApplier>; live: { meshes: number[]; materials: number[] } }
 
-function rig(statics: readonly EditStaticDesc[] = [], queue = createEditQueue()): Rig {
+function rig(statics: readonly EditStaticDesc[] = [], queue = createEditQueue(), options: SceneEditorOptions = {}): Rig {
   const applier = fakeApplier(), live = { meshes: [] as number[], materials: [] as number[] };
   const editor = createSceneEditor(queue, ledgerFromContent(content(statics)), applier, {
     countLive(meshes, materials) {
       for (const [i, n] of live.meshes.entries()) if (n) meshes[i] += n;
       for (const [i, n] of live.materials.entries()) if (n) materials[i] += n;
     },
+    ...options,
   });
   return { queue, editor, applier, live };
 }
@@ -667,6 +670,207 @@ test('the game\'s references are counted over live dynamic slots and their items
   countDynamicReferences(set, null, meshes, materials);
   assert.deepEqual([...meshes], [2, 1], 'without the mask a static\'s slot counts too');
   assert.deepEqual([...materials], [2, 1, 1]);
+});
+
+// ---------------------------------------------------------------------------
+// Publishing without frames (an application that draws on demand)
+
+test('an application that draws no frame: a committed edit that adds a mesh and a static still publishes', async () => {
+  const r = rig();
+  const e = r.editor.edit();
+  const rock = e.addMeshes([mesh('rock', [0])]);
+  e.addStatics([{ mesh: rock }]);
+  const done = e.commit();
+  await flush();
+  r.applier.prepares[0].resolve('p');
+  // No publishEdits: nothing draws. The commit must not wait for a frame that never comes.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timed out'>((resolve) => { timer = setTimeout(() => resolve('timed out'), 1000); });
+  const won = await Promise.race([done.then((report) => report.revision), timeout]);
+  clearTimeout(timer);
+  assert.equal(won, 1);
+  assert.deepEqual(r.applier.published, ['p']);
+  assert.equal(r.editor.published.meshes[rock]!.desc.name, 'rock');
+});
+
+test('the timer that publishes a prepared edit without a frame does not keep the process alive', async () => {
+  const r = rig();
+  const e = r.editor.edit();
+  e.addMeshes([mesh('rock', [0])]);
+  const done = e.commit();
+  await flush();
+  assert.equal(r.queue.timer, null, 'nothing armed while the edit prepares');
+  r.applier.prepares[0].resolve('p');
+  await flush();
+  assert.equal(e.state, 'ready');
+  assert.equal((r.queue.timer as unknown as NodeJS.Timeout).hasRef(), false);
+  publishEdits(r.queue);
+  assert.equal(r.queue.timer, null);
+  await done;
+});
+
+test('a frame that comes before the timer publishes the edit at its publish point, and clears the timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig();
+  const e = r.editor.edit();
+  e.addMeshes([mesh('rock', [0])]);
+  const done = e.commit();
+  await flush();
+  r.applier.prepares[0].resolve('p');
+  await flush();
+  assert.equal(e.state, 'ready');
+  assert.notEqual(r.queue.timer, null, 'armed once prepared');
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS - 1);
+  assert.equal(e.state, 'ready', 'the timer has not fired');
+  assert.equal(r.editor.revision, 0);
+  // The frame's publish point.
+  publishEdits(r.queue);
+  assert.equal(e.state, 'published');
+  assert.equal(r.queue.timer, null);
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS * 4);
+  assert.deepEqual(r.applier.published, ['p'], 'published once');
+  assert.equal((await done).revision, 1);
+});
+
+test('without frames, queued edits publish one at a time in commit order, each its delay after its own prepare', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const queue = createEditQueue();
+  const x = rig([], queue), y = rig([], queue);
+  const a = x.editor.edit();
+  const rock = a.addMeshes([mesh('rock', [0])]);
+  const doneA = a.commit();
+  const b = y.editor.edit();
+  b.addMeshes([mesh('tree', [1])]);
+  const doneB = b.commit();
+  const c = x.editor.edit();
+  c.addStatics([{ mesh: rock }]);
+  const doneC = c.commit();
+  await flush();
+  x.applier.prepares[0].resolve('a');
+  await flush();
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS - 1);
+  assert.equal(a.state, 'ready');
+  t.mock.timers.tick(1);
+  assert.equal(a.state, 'published');
+  assert.equal(queue.timer, null);
+  await flush();
+  // The next edit prepares; no timer runs for it until it is prepared.
+  assert.equal(b.state, 'preparing');
+  assert.equal(queue.timer, null);
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS * 3);
+  assert.equal(b.state, 'preparing');
+  y.applier.prepares[0].resolve('b');
+  await flush();
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS - 1);
+  assert.equal(b.state, 'ready');
+  assert.equal(c.state, 'queued', 'c waits behind b');
+  t.mock.timers.tick(1);
+  assert.equal(b.state, 'published');
+  await flush();
+  x.applier.prepares[1].resolve('c');
+  await flush();
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS);
+  assert.deepEqual([...x.applier.published, ...y.applier.published], ['a', 'c', 'b']);
+  assert.deepEqual([(await doneA).revision, (await doneB).revision, (await doneC).revision], [1, 1, 2]);
+  assert.equal(queue.timer, null);
+});
+
+test('abort and destroy clear the timer of a prepared edit, and nothing publishes later', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig();
+  const e = r.editor.edit();
+  e.addMeshes([mesh('rock', [0])]);
+  const aborted = assert.rejects(e.commit(), /edit 1 was aborted before it was published/);
+  await flush();
+  r.applier.prepares[0].resolve('aborted');
+  await flush();
+  assert.notEqual(r.queue.timer, null);
+  e.abort();
+  assert.equal(r.queue.timer, null);
+  await aborted;
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS * 4);
+  assert.deepEqual(r.applier.published, []);
+  assert.deepEqual(r.applier.discarded, ['aborted']);
+  const f = r.editor.edit();
+  f.addMeshes([mesh('tree', [1])]);
+  const destroyed = assert.rejects(f.commit(), /the scene was destroyed before the edit was published/);
+  await flush();
+  r.applier.prepares[1].resolve('destroyed');
+  await flush();
+  assert.notEqual(r.queue.timer, null);
+  r.editor.destroy();
+  assert.equal(r.queue.timer, null);
+  await destroyed;
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS * 4);
+  assert.deepEqual(r.applier.published, []);
+  assert.deepEqual(r.applier.discarded, ['aborted', 'destroyed']);
+  assert.equal(r.editor.revision, 0);
+});
+
+test('an edit that fails at a publication without a frame rejects its commit, throws nowhere, and the queue moves on', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let boom = false;
+  const queue = createEditQueue(), applier = fakeApplier(), errors: unknown[] = [];
+  const editor = createSceneEditor(queue, ledgerFromContent(content()), applier, {
+    countLive() { if (boom) throw new Error('countLive'); },
+    onError: (e) => { errors.push(e); },
+  });
+  // A release a dynamic instance takes up while it is prepared.
+  const r = rig([], queue);
+  const taken = r.editor.edit();
+  taken.release({ meshes: [1] });
+  const takenDone = assert.rejects(taken.commit(), /edit 1: mesh 1 is drawn by 1 dynamic instance spawned while the edit was prepared/);
+  // The game's count failing at the publish point.
+  const counted = editor.edit();
+  counted.release({ meshes: [1] });
+  const countedDone = assert.rejects(counted.commit(), /countLive/);
+  const last = editor.edit();
+  last.addMeshes([mesh('rock', [0])]);
+  const lastDone = last.commit();
+  await flush();
+  r.applier.prepares[0].resolve('taken');
+  await flush();
+  r.live.meshes[1] = 1;
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS);
+  await takenDone;
+  assert.equal(queue.timer, null);
+  assert.deepEqual(r.applier.discarded, ['taken']);
+  await flush();
+  applier.prepares[0].resolve('counted');
+  await flush();
+  boom = true;
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS);
+  boom = false;
+  await countedDone;
+  assert.equal(queue.timer, null);
+  assert.deepEqual(applier.discarded, ['counted']);
+  await flush();
+  applier.prepares[1].resolve('last');
+  await flush();
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS);
+  assert.equal((await lastDone).revision, 1);
+  assert.deepEqual(errors, [], 'each failure reached its commit');
+});
+
+test('a listener that throws at a publication without a frame: onError hears it, the commit resolves, the next edit publishes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const errors: unknown[] = [];
+  const r = rig([], createEditQueue(), { onError: (e) => { errors.push(e); } });
+  r.editor.onPublished(() => { throw new Error('listener'); });
+  const doneA = r.editor.edit().commit();
+  const doneB = r.editor.edit().commit();
+  await flush();
+  r.applier.prepares[0].resolve('a');
+  await flush();
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS);
+  assert.equal((await doneA).revision, 1);
+  assert.deepEqual(errors.map((e) => (e as Error).message), ['listener']);
+  await flush();
+  r.applier.prepares[1].resolve('b');
+  await flush();
+  t.mock.timers.tick(PUBLISH_WITHOUT_FRAME_MS);
+  assert.equal((await doneB).revision, 2);
+  assert.equal(errors.length, 2);
 });
 
 test('a listener that throws does not stall the queue or keep the plan from the others', async () => {

@@ -46,7 +46,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `mesh.scale.set(sx, sy, sz)` | `scene.setScale(h, sx, sy, sz)` (list mesh in `SceneOptions.stretch`) | Statics accept `scale: [sx, sy, sz]` without listing |
 | `mesh.material = otherMat` | `scene.setMaterial(h, materialIndex, submesh?)` | Dynamic instances; zero shader compile |
 | `mesh.visible = false` / `scene.remove(mesh)` | `scene.setVisible(h, false)` / `scene.despawn(h)` | |
-| `scene.add(mesh)` with new geometry | `const edit = scene.edit()`, then `edit.addMeshes(...)`, `edit.addStatics(...)` and `await edit.commit()` | Requires an editable scene. Keep the render loop running until the edit publishes. |
+| `scene.add(mesh)` with new geometry | `const edit = scene.edit()`, then `edit.addMeshes(...)`, `edit.addStatics(...)` and `await edit.commit()` | Requires an editable scene. The commit resolves once the edit publishes, at the next frame or, when no frame comes, about 50 ms after the edit is prepared. Without a render loop, call `engine.frame()` after it to show the change. |
 | `parent.add(child)` (moving) | `scene.attach(child, parent, { offset })` | Also follows skeleton joints |
 | `InstancedMesh` + `setMatrixAt` / `setColorAt` | Multiple `scene.spawn(mesh)` + `scene.transforms` + `scene.markMoved()` / `setTint()` | Matching mesh + material state instances automatically |
 

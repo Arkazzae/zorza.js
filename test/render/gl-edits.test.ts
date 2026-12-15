@@ -79,6 +79,24 @@ test('webgl2: a level goes in as one edit and out as a group; the next level tak
   engine.destroy();
 });
 
+test('webgl2: an application that draws no frame: the commit of a mesh and its static resolves, and the next frame draws them', async () => {
+  const { fake, engine } = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  const gl = scene.internal as unknown as GlRenderScene;
+  const edit = scene.edit();
+  const mesh = edit.addMeshes([quad('level', 3)]);
+  edit.addStatics([{ mesh, position: [0, 0, 2] }]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timed out'>((resolve) => { timer = setTimeout(() => resolve('timed out'), 1000); });
+  const won = await Promise.race([edit.commit().then((report) => report.revision), timeout]);
+  clearTimeout(timer);
+  assert.equal(won, 1, 'published without a frame');
+  assert.equal(gl.dynamic.staticSlot.reduce((n, v) => n + v, 0), 2, 'the build\'s static and the edit\'s');
+  engine.frame(scene, engine.createCamera(), 16);
+  assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});
+
 test('webgl2: past its count the material set grows, its parameter table with it', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });

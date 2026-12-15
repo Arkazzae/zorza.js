@@ -4,6 +4,8 @@
 // appliers (tools/check-architecture.ts LAZY).
 
 import type { PreparedEdit, RenderBackend, SceneCore } from './render/backend.ts';
+import type { GlBackend } from './render/gl/renderer.ts';
+import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/dynamic-draws.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
@@ -50,6 +52,14 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
     textureSize: (index) => {
       const size = backend.textureSize(internal, index);
       return size === null ? null : { width: size[0], height: size[1] };
+    },
+    // An error of an edit published without a frame that no commit carries (a listener's): EngineOptions.onError,
+    // else the console, as a problem found during a frame that must not throw there.
+    onError: (error) => {
+      const sink = backend.backend === 'webgpu' ? (backend as WebGpuBackend).gpu.onError : (backend as GlBackend).gl.onError;
+      const message = error instanceof Error ? error.message : String(error);
+      if (sink !== null) sink(message);
+      else console.error('[zorza]', message);
     },
   });
 }

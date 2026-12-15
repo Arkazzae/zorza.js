@@ -12,6 +12,11 @@
 //      once more, the backend publishes the prepared edit, the ledger flips to the next revision, listeners hear of it
 //      and the commit resolves. A release that a dynamic instance took up meanwhile fails the edit instead.
 //
+// A frame's publish point is the usual one. An application that draws on demand draws no frame until its edit is in,
+// so the edit at the head arms a timer once it is prepared: unless a frame publishes it first, it publishes itself
+// PUBLISH_WITHOUT_FRAME_MS later, through the same publishEdits, still between two frames. The timer lives exactly
+// while the head is prepared (abort, a failed publish and destroy clear it), and the next edit arms its own.
+//
 // A failed edit (its prepare rejected, its replay found a dependency gone, or a release was taken up) keeps its
 // reservations: `commit` again retries it with the same indices, `abort` gives them up for good. `abort` also cancels
 // a committed edit until it publishes (a request streaming no longer wants): its commit rejects, a prepared edit is
@@ -114,7 +119,10 @@ export interface SceneEdit {
   release(refs: Partial<EditIndices>): void;
   /** Removes a group's statics and frees the assets only it owned that nothing else uses. */
   releaseGroup(group: number): void;
-  /** Queues the edit (or retries a failed one); resolves once it is published between frames. */
+  /**
+   * Queues the edit (or retries a failed one); resolves once it is published between frames: at the next frame's
+   * publish point, or PUBLISH_WITHOUT_FRAME_MS after its prepare when no frame comes first.
+   */
   commit(options?: CommitOptions): Promise<EditReport>;
   /**
    * Gives up the edit unless it has published: an open or failed one, or a committed one, whose commit then rejects
@@ -137,16 +145,24 @@ export interface SceneEditor {
   destroy(): void;
 }
 
+/**
+ * How long a prepared edit waits for a frame's publish point, in ms, before it publishes without one (an application
+ * that draws on demand). A game drawing every frame publishes each edit at its next frame, as it always did.
+ */
+export const PUBLISH_WITHOUT_FRAME_MS = 50;
+
 /** The engine's queue: one per engine, shared by its scenes. */
 export interface EditQueue {
   /** Edits committed and waiting for the head, in commit order. */
   readonly jobs: EditRecord[];
   head: EditRecord | null;
   scheduled: boolean;
+  /** The timer that publishes the head without a frame: set exactly while the head is prepared ('ready'). */
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 export function createEditQueue(): EditQueue {
-  return { jobs: [], head: null, scheduled: false };
+  return { jobs: [], head: null, scheduled: false, timer: null };
 }
 
 export interface SceneEditorOptions {
@@ -154,11 +170,17 @@ export interface SceneEditorOptions {
   readonly countLive?: CountLiveReferences;
   /** The size of a published texture the renderer decoded from bytes (null: not known). */
   readonly textureSize?: (index: number) => { readonly width: number; readonly height: number } | null;
+  /**
+   * Where an error goes that a publication without a frame raised and no commit carries: a listener's, after its edit
+   * published (an edit's own failure rejects its commit). Default: the console.
+   */
+  readonly onError?: (error: unknown) => void;
 }
 
 export function createSceneEditor(queue: EditQueue, initial: EditLedger, applier: EditApplier, options: SceneEditorOptions = {}): SceneEditor {
   const ed: EditorState = {
     queue, applier, checks: options.checks, countLive: options.countLive ?? null, textureSize: null,
+    onError: options.onError ?? ((error) => { console.error('[zorza]', error); }),
     published: initial, revision: 0,
     next: { mesh: initial.meshes.length, texture: initial.textures.length, material: initial.materials.length, static: initial.staticCount },
     open: null, reserved: [], aborted: [], listeners: new Set(), destroyed: false, ids: 0,
@@ -178,13 +200,15 @@ export function createSceneEditor(queue: EditQueue, initial: EditLedger, applier
 }
 
 /**
- * The publish point: publishes the edit at the head of the queue if it is prepared. Called between frames. An error
- * from the game's countLive or the backend fails the edit and is thrown once the queue has moved on; an error from a
- * listener is thrown after every listener has heard of the plan.
+ * The publish point: publishes the edit at the head of the queue if it is prepared. Called between frames, by a frame
+ * or by the head's timer (PUBLISH_WITHOUT_FRAME_MS), whichever comes first. An error from the game's countLive or the
+ * backend fails the edit and is thrown once the queue has moved on; an error from a listener is thrown after every
+ * listener has heard of the plan.
  */
 export function publishEdits(q: EditQueue): void {
   const r = q.head;
   if (r === null || r.state !== 'ready') return;
+  disarm(q);
   const ed = r.editor, plan = r.plan!, prepared = r.prepared;
   q.head = null;
   let taken: string | null;
@@ -236,6 +260,35 @@ function dropPrepared(q: EditQueue, r: EditRecord, prepared: unknown, error: unk
   r.editor.applier.discard(prepared);
 }
 
+/**
+ * Arms the timer of `r`, the head, just prepared: unless a frame's publish point comes first, it publishes `r` itself
+ * PUBLISH_WITHOUT_FRAME_MS from now. It does not keep a Node process alive. An edit that fails there rejects its
+ * commit, which carries the error; a listener's error, after the edit published, goes to the editor's onError.
+ */
+function arm(q: EditQueue, r: EditRecord): void {
+  disarm(q);
+  const timer = setTimeout(() => {
+    if (q.timer === timer) q.timer = null;
+    if (q.head !== r || r.state !== 'ready') return;
+    try {
+      publishEdits(q);
+    } catch (e) {
+      // publishEdits moved the state on before it threw: published (a listener's error) or failed.
+      if ((r.state as EditState) === 'published') r.editor.onError(e);
+    }
+  }, PUBLISH_WITHOUT_FRAME_MS);
+  // A timer handle where there is one (Node); undefined where a test replaced setTimeout with a recorder.
+  (timer as unknown as { unref?: () => void } | undefined)?.unref?.();
+  q.timer = timer;
+}
+
+/** Clears the head's timer: it published, or it will not (aborted, destroyed). */
+function disarm(q: EditQueue): void {
+  if (q.timer === null) return;
+  clearTimeout(q.timer);
+  q.timer = null;
+}
+
 // ---------------------------------------------------------------------------
 // State
 
@@ -264,6 +317,8 @@ interface EditorState {
   /** The reservations of aborted edits, for the same messages. */
   readonly aborted: Reservation[];
   readonly listeners: Set<(plan: EditPlan) => void>;
+  /** SceneEditorOptions.onError. */
+  readonly onError: (error: unknown) => void;
   destroyed: boolean;
   ids: number;
 }
@@ -522,8 +577,9 @@ function abort(r: EditRecord): void {
   if (r.state === 'queued') {
     q.jobs.splice(q.jobs.indexOf(r), 1);
   } else if ((r.state === 'preparing' || ready) && q.head === r) {
-    // A prepare still running is discarded when it settles (start()).
+    // A prepare still running is discarded when it settles (start()); a prepared one takes its timer with it.
     q.head = null;
+    disarm(q);
     schedule(q);
   }
   unreserve(ed, r);
@@ -573,6 +629,7 @@ function start(q: EditQueue, r: EditRecord): void {
       if (r.state !== 'preparing') { ed.applier.discard(prepared); return; }
       r.prepared = prepared;
       r.state = 'ready';
+      arm(q, r);
     },
     (e: unknown) => {
       if (r.state !== 'preparing') return;
@@ -796,6 +853,7 @@ function destroyEditor(ed: EditorState): void {
   const head = q.head;
   if (head !== null && head.editor === ed) {
     q.head = null;
+    disarm(q);
     const ready = head.state === 'ready', prepared = head.prepared;
     // The running prepare stops at its next checkpoint and cleans up its own resources.
     head.plan?.cancellation.abort();
