@@ -10,7 +10,7 @@ Open [the cube](http://127.0.0.1:8000/) and edit `main.js`. Browsers can block m
 
 ## Choose a module
 
-Each JavaScript file below is an independent ES module. Copy the file you need beside your own script and keep the MIT `LICENSE` with your distribution. For editor completion, also copy its matching `.d.ts` file and the entire `types/` directory.
+Each JavaScript file below is an independent ES module. Copy the file you need beside your own script and keep the MIT `LICENSE` with your distribution. For editor completion, also copy its matching `.d.ts` file and the entire `types/` directory. For a renderer in TypeScript 5.x, also [configure `@webgpu/types`](installing.md#typescript-bundlers-and-node).
 
 | File | Equivalent npm import |
 | --- | --- |

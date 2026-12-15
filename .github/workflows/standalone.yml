@@ -46,7 +46,7 @@ jobs:
   # No checkout, dependency installation or code execution from the build in this job.
   attach:
     needs: build
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' && github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -59,9 +59,46 @@ jobs:
       - name: Attach the checked archive to the existing release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
           TAG: ${{ github.event.release.tag_name }}
           SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
-          cd "$RUNNER_TEMP/download"
-          test "$(sha256sum zorza-standalone.zip | cut -d ' ' -f 1)" = "$SHA256"
-          gh release upload "$TAG" zorza-standalone.zip --repo "$GITHUB_REPOSITORY"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          const { GITHUB_REPOSITORY, GITHUB_REF, GITHUB_SHA, RUNNER_TEMP, GH_TOKEN, RELEASE_ID, TAG, SHA256 } = process.env;
+          const name = 'zorza-standalone.zip';
+          const zip = readFileSync(`${RUNNER_TEMP}/download/${name}`);
+          assert.equal(createHash('sha256').update(zip).digest('hex'), SHA256);
+          assert.equal(GITHUB_REF, `refs/tags/${TAG}`);
+          assert.match(GITHUB_SHA, /^[a-f0-9]{40}$/);
+          assert.match(RELEASE_ID, /^\d+$/);
+
+          const repo = `repos/${GITHUB_REPOSITORY}`;
+          const path = `${repo}/releases/${RELEASE_ID}`;
+          const headers = { Authorization: `Bearer ${GH_TOKEN}` };
+          async function request(url, options = {}) {
+            const response = await fetch(url, { redirect: 'error', headers, ...options });
+            assert.ok(response.ok, `GitHub returned ${response.status} for ${url}`);
+            return response.json();
+          }
+          const release = await request(`https://api.github.com/${path}`);
+          assert.equal(String(release.id), RELEASE_ID);
+          assert.equal(release.tag_name, TAG);
+          assert.equal(release.draft, false);
+          // The commits endpoint resolves annotated tags to their commit. A re-run keeps the original event SHA.
+          const commit = await request(`https://api.github.com/${repo}/commits/refs/tags/${encodeURIComponent(TAG)}`);
+          assert.equal(commit.sha, GITHUB_SHA);
+
+          const matches = release.assets.filter(asset => asset.name === name);
+          assert.ok(matches.length <= 1, 'Ambiguous release asset');
+          if (!matches.length) assert.equal(release.immutable, false, 'Release must accept new assets');
+          // Never delete or replace an asset. Even a re-run must prove the digest.
+          const asset = matches[0] ?? await request(`https://uploads.github.com/${path}/assets?name=${name}`, {
+            method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: zip,
+          });
+          assert.equal(asset.name, name);
+          assert.equal(asset.state, 'uploaded');
+          assert.equal(asset.digest, `sha256:${SHA256}`);
+          JS
