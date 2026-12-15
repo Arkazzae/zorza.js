@@ -4,7 +4,7 @@ import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
 import { fixtures } from '../../bench/cluster-lod/gpu/fixtures.ts';
 import { bakeField, type ProbeField } from '../../bench/cluster-lod/proxy/field.ts';
 import { gate, passes } from '../../bench/cluster-lod/proxy/gate.ts';
-import { DEFAULT_PROXY_FRACTION, proxyCut } from '../../bench/cluster-lod/proxy/proxy.ts';
+import { DEFAULT_PROXY_FRACTION, GI_MAX_TRIANGLES, proxyCut, type ProxyMesh } from '../../bench/cluster-lod/proxy/proxy.ts';
 import { placeMesh, SCENES, sceneOptions, sourceSphere, type SceneSpec } from '../../bench/cluster-lod/proxy/scenes.ts';
 import { createDiffuseGi, type DiffuseGiGrid } from '../../src/gi/index.ts';
 
@@ -13,9 +13,9 @@ import { createDiffuseGi, type DiffuseGiGrid } from '../../src/gi/index.ts';
 const RAYS = 64;
 const scene = (name: string) => SCENES.find(s => s.name === name)!;
 const mesh = { sphere: fixtures.sphere(), torus: fixtures.torus() };
-const placed = (spec: SceneSpec, positions: Float32Array, indices: Uint32Array) => {
+const placed = (spec: SceneSpec, positions: Float32Array, indices: Uint32Array, rays = RAYS) => {
   const source = mesh[spec.mesh as 'sphere' | 'torus'];
-  return sceneOptions(spec, placeMesh(positions, indices, sourceSphere(source.positions, source.indices), spec), RAYS);
+  return sceneOptions(spec, placeMesh(positions, indices, sourceSphere(source.positions, source.indices), spec), rays);
 };
 const same = (a: Float32Array, b: Float32Array) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 /** A solver grid as a field: the producer always publishes offsets. */
@@ -60,4 +60,27 @@ test('Cluster LOD proxy gate: the default proxy passes on the 1.5-cell sphere; a
     console.log(`${name}: X/S ${fault.ratios.map(r => r.toFixed(3)).join(' ')}, paired ${fault.paired.worst.toFixed(2)} over ${fault.paired.over}`);
     assert.ok(!passes(fault), `${name} passes the gate`);
   }
+});
+
+test('Cluster LOD proxy gate: the 256-ray wall torus loses its margin when the scene forces a coarser cut', () => {
+  // The smaller fixture lets the public producer bake both the source and the two proxies.
+  const spec = scene('torus on the wall'), rays = 256, fraction = 2 ** -9.5;
+  const source = mesh.torus, dag = buildClusterLodDag(source);
+  const options = placed(spec, source.positions, source.indices, rays);
+  const room = sceneOptions(spec, null, rays);
+  const available = GI_MAX_TRIANGLES - room.meshes.reduce((sum, m) => sum + m.indices.length / 3, 0);
+  const full = fieldOf(createDiffuseGi(options).bake()), empty = bakeField(room);
+  const turns = [1, 2, 3].map(t => bakeField(options, t));
+  const check = (cut: ProxyMesh) => {
+    const proxy = fieldOf(createDiffuseGi(placed(spec, cut.positions, cut.indices, rays)).bake());
+    return gate({ full, proxy, turns, empty });
+  };
+  const fine = proxyCut(dag, { fraction, maxTriangles: available });
+  assert.ok(!fine.coarsened && fine.error <= fine.requestedError);
+  assert.ok(passes(check(fine), 0.5));
+
+  // Reserve the rest for other objects, leaving only enough for the 64-ray cut.
+  const limited = proxyCut(dag, { fraction, maxTriangles: proxyCut(dag).triangles });
+  assert.ok(limited.coarsened && limited.error > limited.requestedError);
+  assert.ok(!passes(check(limited), 0.5));
 });

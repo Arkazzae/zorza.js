@@ -1,6 +1,6 @@
 # GI and ray-tracing proxy (decision C10)
 
-Decision C10 makes one more fixed-error cut of a mesh's cluster DAG its default GI and ray-tracing geometry, with the error set as a fraction of the mesh's radius. A caller-authored proxy stays an override. The GI probes of 0.7.2 trace it; the 0.8.0 path tracer is to reuse it. Cluster LOD stays in `bench/` for 0.7.2, so this directory holds the function, its proof and its numbers. `proxy.ts` imports only the DAG, `gpu/cuts.ts` and `quality/measure.ts`, so it can move into `src/` with them.
+This benchmark tests a fixed-error cut of a mesh's cluster DAG as a proxy for tracing GI rays. The caller passes the selected geometry to the GI producer. Cluster LOD stays in `bench/` for 0.7.2. The renderer does not choose a proxy automatically.
 
 ## What the proxy is
 
@@ -32,11 +32,11 @@ The gate passes when all four X / S are at most 1 and no near probe differs by m
 | torus 4 cells | the same, 2.4 m across at (−2.4, 0.6, 1.2) | probes in the hole and inside the tube |
 | torus on the wall | the same, 1.8 m across, hole facing the room, its back 1 cm into the receiver wall | a concave pocket closed where it meets the wall |
 | tube on the wall | `quality/fixtures.ts` tube, 100,352 triangles, double-sided, about 1 m wide and 2.1 m long, its back end 1 cm into the wall | a thin open shell with probes inside it |
-| sealed torus | the ring on the wall with a 5 cm plate pressed 1 cm into its front and a light inside the hole | expected to fail, since a proxy more than 1 cm inside the surface would open the seal; it did not (Limits) |
+| sealed torus | the ring on the wall with a 5 cm plate pressed 1 cm into its front and a light inside the hole | a proxy more than 1 cm inside the surface could open the seal (see Limits) |
 
 ## Results at 64 rays
 
-At the solver's default of 64 rays per probe, on all eight scenes. One sweep process per mesh (`run.ts sweep`), each at load averages 35 to 60 on the shared machine; the figures are fields, not timings, so load does not change them.
+These results compare fields on all eight dense scenes using the default 64 rays per probe.
 
 **S**, the solver's sampling error, smallest over three turns (relative RMS and worst probe, field and near):
 
@@ -63,6 +63,7 @@ At the solver's default of 64 rays per probe, on all eight scenes. One sweep pro
 | **1/128** | **2,556 (6.5e-3)** | **3,120 (7.7e-3)** | **782 (7.7e-3)** |
 | 1/256 | 5,112 (3.2e-3) | 6,244 (3.5e-3) | 2,388 (3.7e-3) |
 | 1/512 | 10,228 (1.5e-3) | 12,492 (1.8e-3) | 5,418 (1.7e-3) |
+| 1/724 | 12,020 (1.4e-3) | 18,626 (1.3e-3) | 6,266 (1.1e-3) |
 | 1/1024 | 20,468 (6.4e-4) | 24,988 (7.7e-4) | 10,697 (9.4e-4) |
 | 1/2048 | 31,768 at the limit (5.2e-4) | 32,294 at the limit (5.7e-4) | 13,487 (4.6e-4) |
 
@@ -85,31 +86,49 @@ The full four figures, probes moved and activity changes for every cut are in th
 
 ## The default: 1/128
 
-`DEFAULT_PROXY_FRACTION` is 1/128: the largest fraction on the ladder 2^(−k/2), from 1/8 to 1/4096, at which it and every finer one pass with all five figures at most 0.5 on all eight scenes (`run.ts default`). At 1/128 the worst is the 1.5-cell torus, paired 0.41, and the ring on the wall, X / S 0.19. The proxy is 2,556, 3,120 and 782 triangles, 0.8 to 3.1 % of the source.
+`DEFAULT_PROXY_FRACTION` is 1/128: the largest fraction on the ladder 2^(−k/2), from 1/8 to 1/4096, at which it and every finer one pass with all five figures at most 0.5 on all eight scenes at 64 rays per probe (`run.ts default`). At 1/128 the worst is the 1.5-cell torus, paired 0.41, and the ring on the wall, X / S 0.19. The proxy is 2,556, 3,120 and 782 triangles, 0.8 to 3.1 % of the source.
 
 - 1/90.5 passes the gate too, but the 4-cell sphere's paired figure is 0.92 there, with no margin.
 - Above it the gate itself fails: the tube at 1/45.3 and 1/64 (391 triangles, paired 1.73), the ring on the wall at 1/32 (780 triangles, paired 1.85), and the 4-cell torus and 1.5-cell sphere at 1/16. Each time the four figures stay below 1 and one or two near probes change by more than their own sampling error. The four figures alone would have allowed 1/45.3.
 
-**It holds at 64 rays, not at 256.** The gate is relative to the solver's sampling error, which falls as rays rise. At 256 rays, swept on the sphere scenes only, 1/128 fails on the 4-cell sphere: four figures at most 0.37, paired 1.86 with two probes over. Holding at 256 rays takes 1/724 on the spheres, 12,020 triangles for the sphere and, at that fraction, 18,626 for the torus: more than half of a scene's 32,768 for one mesh. A caller that raises `raysPerProbe` should pass a smaller fraction. 1024 rays was not swept.
+## Choosing a fraction at 256 rays
 
-At 256 rays on the sphere scenes:
+At 256 rays per probe the sampling error is smaller. A change in irradiance that passed at 64 rays can now exceed a probe's own sampling error. For these eight dense scenes use `fraction: 2 ** -9.5` (about 1/724 of the radius) at 256 rays. This is the coarsest tested request at which all eight scenes and every finer request pass the 0.5 margin. The literal `1 / 724` gives the same positions and indices on these three DAGs.
 
-| fraction | sphere 1.5 | sphere 0.25 | sphere 4 |
-| --- | --- | --- | --- |
-| 1/64 | 0.13 / 0.39 | 0.03 / 0.08 | **0.53 / 2.92** |
-| 1/128 | 0.09 / 0.39 | 0.02 / 0.09 | **0.37 / 1.86** |
-| 1/256 | 0.07 / 0.26 | 0.02 / 0.07 | 0.08 / 0.24 |
-| 1/512 | 0.05 / 0.21 | 0.01 / 0.04 | **0.16 / 1.29** |
-| 1/724 | 0.05 / 0.21 | 0.01 / 0.01 | 0.07 / 0.22 |
-| 1/1024 | 0.05 / 0.21 | 0.01 / 0.01 | 0.08 / 0.14 |
+Each cell shows the largest of the four X / S ratios and the paired figure at 256 rays. Bold cells exceed 0.5. At 1/128 the four ratios alone would have accepted all eight scenes. The paired figure catches four failures.
+
+| Scene | 1/128 | 1/512 | 1/724 |
+| --- | ---: | ---: | ---: |
+| Sphere 1.5 cells | 0.094 / 0.390 | 0.049 / 0.211 | 0.049 / 0.211 |
+| Sphere 0.25 cells | 0.018 / 0.094 | 0.008 / 0.044 | 0.008 / 0.014 |
+| Sphere 4 cells | **0.366 / 1.865** | **0.157 / 1.285** | 0.069 / 0.222 |
+| Torus 1.5 cells | 0.057 / 0.304 | **0.268 / 0.638** | 0.036 / 0.132 |
+| Torus 4 cells | **0.407 / 1.221** | **0.425 / 1.204** | 0.048 / 0.166 |
+| Torus on the wall | **0.400 / 1.246** | **0.103 / 1.246** | 0.027 / 0.067 |
+| Sealed torus | 0.187 / 0.448 | 0.111 / 0.267 | 0.121 / 0.290 |
+| Tube on the wall | **0.305 / 4.280** | 0.044 / 0.189 | 0.044 / 0.189 |
+
+Use the same `raysPerProbe` when baking the grid. Set `reservedTriangles` to the triangles in other geometry, including the budgets for any remaining objects.
+
+```ts
+if (raysPerProbe !== 64 && raysPerProbe !== 256) throw new RangeError('Sweep this ray count first');
+const fraction = raysPerProbe === 64 ? DEFAULT_PROXY_FRACTION : 2 ** -9.5;
+const cut = proxyCut(dag, { fraction, maxTriangles: GI_MAX_TRIANGLES - reservedTriangles });
+if (cut.coarsened) throw new RangeError('Rebalance the scene budget or validate the coarser cut');
+```
+
+The solver accepts **32,768 triangles across the entire scene**. At 256 rays the sphere, torus and tube use 12,020, 18,626 and 6,266 triangles respectively. Each fits on its own with the room (84 triangles) and an optional plate (12). All three together would need 36,912 before the room. When `coarsened` is true the returned cut exceeds the requested error. The earlier quality result no longer covers it. Rebalance, supply a custom proxy or run the gate on the actual cut and scene before using it. If even the root cut cannot fit, `proxyCut` throws.
+
+The sweep reserves 96 triangles on every scene. Requests from 1/2048 through 1/4096 hit the limit on the sphere and torus, returning 31,768 and 32,294 triangles respectively. Those rows measure the returned geometry. The tube fits throughout.
+
+These fractions are starting points for other scenes. Even reducing the source's triangle count can change the DAG enough to miss the margin. For example, substituting `fixtures.sphere()` from `gpu/fixtures.ts` (20,480 triangles) in the four-cell scene gave a paired figure of 1.995 at 256 rays and the same fraction. Repeat the sweep for new geometry and ray counts. We have no results at 1,024 rays.
 
 ## Limits
 
-- **Probes inside a mesh.** The solver moves a probe that sees mostly back faces past the nearest back face its rays find. Which face is nearest is a discrete choice, so a proxy within 1.8 mm of the surface can send the probe elsewhere. On the 4-cell sphere at 256 rays and 1/512, one probe moved 8 cm from where the full mesh put it, and its irradiance changed by 6 % of a typical probe's against its own sampling error of 4.7 %. That is the failure at 1/512 above; the paired figure catches it, the four figures do not.
-- **Thin open shells.** The double-sided tube fails the gate itself closest to the default: its 391-triangle cut (1/45.3 and 1/64) fails with paired 1.73, its 782-triangle cut passes with 0.18. A shell thinner than the error reached, or a gap narrower than it, can close or open in the proxy; no scene here has one.
-- **Seals and contacts: expected to fail, did not.** The sealed torus was built to fail: a light inside a ring pressed 1 cm into the wall and into a plate, so that a proxy more than 1 cm off the surface would leak it. It passes at every cut, down to 194 triangles with an error of 7.8 cm. Sampled every quarter degree around the ring's axis, no cut lifts the ring off the wall or the plate; the coarsest stays 0.14 cm into the plate. The bound is two-sided, so another mesh can open a contact pressed in less than the error reached; this one does not show it.
+- **Probes inside a mesh.** The solver moves a probe that sees mostly back faces past the nearest back face its rays find. Which face is nearest is a discrete choice, so a proxy within 1.8 mm of the surface can send the probe elsewhere. On the 4-cell sphere at 256 rays and 1/512, one probe moved 8 cm from where the full mesh put it, and its irradiance changed by 6 % of a typical probe's against its own sampling error of 4.7 %. This raises the paired figure from 0.242 at 1/256 to 1.285 at 1/512. The sweep checks every finer request because a finer cut can increase the error at a probe.
+- **Thin open shells.** At 64 rays the double-sided tube fails the gate itself closest to the default: its 391-triangle cut (1/45.3 and 1/64) fails with paired 1.73, its 782-triangle cut passes with 0.18. A shell thinner than the error reached, or a gap narrower than it, can close or open in the proxy; no scene here has one.
+- **Seals and contacts.** The sealed torus passes every cut at 64 rays. At 256 rays the 194-triangle cut fails with a paired figure of 2.336. That measures a change in irradiance. Sampling every quarter degree around the ring's axis found no cut that lifts the ring off the wall or plate. Even the coarsest cut stays 0.14 cm into the plate. A different mesh can open a contact pressed in less than the error reached.
 - **One radius per mesh.** The error is a fraction of the whole mesh's radius, so a large mesh with small parts (a rail, a thin leg) gets an error that is large against those parts.
-- **The scene limit.** 32,768 triangles for all meshes of a scene together; `maxTriangles` takes what is left, and a cut that does not fit is coarsened past the default, which `coarsened` reports.
 - **No bounce generations.** The reference path runs without them, so the probes gather light that the surfaces they see reflect once. Light carried further through the probe field was not measured.
 
 ## For the 0.8.0 path tracer (not built)
@@ -125,8 +144,8 @@ At 256 rays on the sphere scenes:
 ```sh
 node --test "test/cluster-lod/proxy-*.test.ts"
 npx tsc -p bench/cluster-lod
-node bench/cluster-lod/proxy/run.ts sweep --meshes sphere --rays 64,256 --out sphere.json
-node bench/cluster-lod/proxy/run.ts sweep --meshes torus --rays 64 --out torus.json
-node bench/cluster-lod/proxy/run.ts sweep --meshes tube --rays 64 --out tube.json
-node bench/cluster-lod/proxy/run.ts default sphere.json torus.json tube.json
+node bench/cluster-lod/proxy/run.ts sweep --meshes sphere,torus,tube --rays 64,256 --out proxy.json
+node bench/cluster-lod/proxy/run.ts default proxy.json
 ```
+
+Check the lines labelled `with the paired figure`. Both should list eight scenes. The expected fractions are 1/128 for 64 rays and 1/724.1 for 256. The runner reports only the scenes present in the input files.

@@ -1,6 +1,5 @@
-// Decision C10: the default ray-tracing geometry of a mesh is one more fixed-error cut of its cluster DAG, taken at an
-// error that is a fraction of the mesh's bounding radius. The GI probe solver traces it in place of the mesh; the 0.8.0
-// path tracer is to reuse it. A caller-authored proxy stays an override, outside this function.
+// Decision C10: this benchmark uses a fixed-error cut of a mesh's cluster DAG as a GI proxy. The caller
+// selects the cut and passes its geometry to the GI producer. The engine does not select a proxy automatically.
 //
 // The cut is gpu/cuts.ts's: every cluster whose producing group's error is at most the request and whose parent
 // group's error is above it. Group errors never fall from a group to the groups built from it, so the cut is
@@ -15,11 +14,9 @@ import { boundingSphere } from '../quality/measure.ts';
 export const GI_MAX_TRIANGLES = 32_768;
 
 /**
- * The default error, as a fraction of the bounding radius: the largest of the fractions 2^(-k/2) from 1/8 to 1/4096 at
- * which it and every finer one pass the gate with margin 0.5 (gate.ts, passes) in all eight scenes of scenes.ts, at the
- * solver's default 64 rays per probe (run.ts sweep and default; README.md). The gate is relative to the solver's
- * sampling error, which falls as rays rise: at 256 rays this fraction fails on the 4-cell sphere (paired 1.86), and
- * holding there takes about 1/724 on the sphere scenes, the only ones swept at 256.
+ * Largest tested fraction of the bounding radius that passes the 0.5 margin at 64 rays per probe on all eight
+ * dense scenes, including every finer request. At 256 rays pass fraction: 2 ** -9.5 (about 1/724) instead.
+ * See README.md for the sweep and the shared triangle budget. Check coarsened before relying on the bound.
  */
 export const DEFAULT_PROXY_FRACTION = 1 / 128;
 
