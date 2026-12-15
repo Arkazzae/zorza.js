@@ -46,7 +46,8 @@ interface ReferenceGeometry {
 export function compareExtrusions(g: Geometry, reference: ReferenceGeometry) {
   const positions = reference.getAttribute('position').array;
   const { groups } = reference;
-  const indices = Uint32Array.from({ length: positions.length / 3 }, (_, i) => i);
+  const threeVertices = positions.length / 3;
+  const indices = Uint32Array.from({ length: threeVertices }, (_, i) => i);
   const mesh = { positions, indices, groups, normals: new Float32Array(0), uvs: new Float32Array(0) };
   assert.deepEqual(g.groups.map(({ count, materialIndex }) => [count, materialIndex]), groups.map(({ count, materialIndex }) => [count, materialIndex]));
   const a = bounds(g), b = bounds(mesh);
@@ -56,7 +57,7 @@ export function compareExtrusions(g: Geometry, reference: ReferenceGeometry) {
   assert.ok(maxBoundError < 1e-4, `bounds differ by ${maxBoundError}`);
   assert.ok(areaError < 1e-3, `area differs by ${areaError}`);
   assert.ok(volumeError < 1e-3, `volume differs by ${volumeError}`);
-  return { triangles: indices.length / 3, zorzaVertices: g.positions.length / 3, threeVertices: indices.length / 3, maxBoundError, areaError, volumeError };
+  return { triangles: indices.length / 3, zorzaVertices: g.positions.length / 3, threeVertices, maxBoundError, areaError, volumeError };
 }
 
 const median = (a: number[]): number => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
