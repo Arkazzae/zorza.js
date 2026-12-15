@@ -2,7 +2,7 @@
 
 [Changes for existing scenes](#changes-for-existing-scenes) · [Implementation and checks](status-0.7.2.md) · [Plan](plan-0.7.2.md) · [Previous release](release-notes-0.7.1.md)
 
-**Development preview, 15 December 2026.** These notes cover changes planned for 0.7.2 on `dev`. The playground, project generator and simple scene entry came after the `cff36f83` checks. The package still declares 0.7.1 and the release decision is pending. See the [integration record](state-0.7.2.md) for the checked revisions and open qualification work.
+**Development preview, 15 December 2026.** These notes cover changes planned for 0.7.2 on `dev`. The playground, project generator and simple scene entry are available in local builds. The package still declares 0.7.1 and the release decision is pending. See the [integration record](state-0.7.2.md) for the checked revisions and open qualification work.
 
 ## Try a local build
 
@@ -32,7 +32,8 @@ The [standalone browser modules](../start/standalone.md) can be built and checke
 - **Older readers.** A 0.7.1 reader [rejects the entire pack](../reference/pack-format.md#compatibility-for-astc-and-etc2-variants) if it contains an ASTC or ETC2/EAC variant, even when the original image is present. For clients still on 0.7.1, ship images alone or add only BC variants.
 - **GI grids.** Probes inside closed geometry can move by up to 0.45 of the grid spacing per axis. Probes that cannot escape are excluded from interpolation. Pass `offsets: gi.grid.offsets` when calling `scene.updateIrradianceGrid` after moving geometry. Omitting it retains the previous offsets. Precomputed probes with zero distance moments on both X lobes count as inactive. Tracing uses f32 triangle data and rejects non-finite positions, magnitudes of 2¹²⁶ or more and meshes with no remaining triangle of nonzero area.
 - **Rendering.** Rough glass now samples mips built from the rendered rectangle, including offset views. Volume silhouettes use consistent depth texels. Destroyed scenes are released from temporal state and prepared views. At equal depth, the order in which instances enter a draw can affect the visible colour. At 1:1 scale, the limited WebGL 2 output path recovers the sampled sRGB8 values before range expansion.
-- **Physics.** Hinges on locked bodies solve anchor separation and alignment together. A rotation lock restricts inertia to the free axes before inversion. Hinge alignment impulses leave the free axis alone, which can change replay results even on bodies without locks. An overridden centre of mass shifts inertia from the centroid. Anisotropic bodies regain gyroscopic correction. Character step-up checks respect the slope limit, and mesh colliders reject non-finite vertices.
+- **WebGPU temporal textures.** When a view renders to a texture at `temporalScale: 1`, its copy now filters neighbouring pixels before another view samples it. Fine detail can look softer. With `w = taaBlend` in `(0, 1]`, the current frame's base weight before history rejection is `9w / (4 + 5w)`. The default 0.1 gives 0.2 and 1 still gives 1. Canvas output, lower temporal scales and WebGL 2 keep their previous resolve and copy paths.
+- **Physics.** Hinges on locked bodies solve anchor separation and alignment together. A rotation lock restricts inertia to the free axes before inversion. Hinge alignment impulses leave the free axis alone, which can change replay results even on bodies without locks. An overridden centre of mass shifts inertia from the centroid. [Extreme offsets](status-0.7.2.md#physics-diagnostics) can make angular impulse responses unreliable. Anisotropic bodies regain gyroscopic correction. Character step-up checks respect the slope limit, and mesh colliders reject non-finite vertices.
 - **Cone joints.** Angular corrections also act at the anchor. The [ragdoll diagnostic](status-0.7.2.md#physics-diagnostics) showed lower angular errors alongside a larger peak anchor gap and greater final body overlap. Check settling and contact depth in scenes that rely on these joints.
 - **Local server.** `tools/serve.ts` processes byte ranges on GET requests only. Unknown units and reversed ranges return the full body.
 
@@ -62,7 +63,7 @@ node tools/pack.ts level.glb --compress bc --compress astc --compress etc2 \
 
 The installed command is `npx zorzajs pack`. BC, ASTC LDR and ETC2/EAC variants keep their fallback image by default. `--no-image-fallback` can make the pack unusable on hardware without a suitable format. A supplied ETC2 RGB8 variant cannot stand in for an image whose alpha a material needs. `--budget-bytes` and `--budget-steps` override the default per-input limits for accounted array bytes and loop work. The library equivalents are `budget.bytes` and `budget.steps` on `PackBuildOptions`.
 
-Pack reports keep the first 1,000 distinct warnings in order and suppress repeats of those messages. Every occurrence of a message outside that list increments the omitted count, including repeats. The ASTC and EAC RG11 encoder changes preserve the bytes of the checked vectors. [Texture encoding checks](status-0.7.2.md#texture-encoding)
+Pack reports keep the first 1,000 distinct warnings in order and suppress repeats of those messages. Every occurrence of a message outside that list increments the omitted count, including repeats. Through `ac7e26c4`, the ASTC and EAC RG11 encoder changes preserved the bytes of the checked vectors. [Texture encoding checks](status-0.7.2.md#texture-encoding)
 
 ## Rendering and geometry
 
@@ -80,6 +81,8 @@ Pack reports keep the first 1,000 distinct warnings in order and suppress repeat
 
 ## 2D scenes
 
+[Draw a square in JavaScript](../guides/2d.md#draw-a-square-in-javascript) and move it with the mouse and keyboard. The example uses a shape batch and works with 0.7.1.
+
 - Set `text: true` on `createEngine2D`, then reserve `textCapacity` and `glyphCapacity` on the scene for bitmap or canvas fonts. Changing a label uploads the span between the first and last changed quad. A single changed glyph uses 56 bytes plus four each for texture batching and emission when enabled. Atlas uploads count separately. A failed glyph upload throws and the affected atlas rebuilds on demand. Scenes using other fonts can continue rendering. A scene with `batchTextures: true` can batch adjacent sprites and lines across up to 16 textures.
 - Set `picking: true` on both engine and scene for `pick`, `pickAll` and `pickRect`. Use `await createPointerEvents2D(...)` for camera-aware pointer routing. A removed sprite loses its captures. With `capture: false`, releasing over empty space sends no `up` event. Destroy the subscription when done.
 - `await loadSpriteTools2D()` exposes `createGroup`, `nineSlice`, `tile` and `createMask`. A group can rotate, but `setClip` needs axis-aligned children in group space. `setHitMask` affects picking only. `createMask` can share coverage between the drawn texture and picking.
@@ -95,4 +98,4 @@ The packer, material presets, water, atmosphere and diffuse GI APIs are experime
 - Reduced temporal scale keeps full-size histories and can soften thin lines. Compare with an unjittered view. Adaptive tessellation rebuilds on the CPU and shares edge decisions within a single mesh.
 - [Cluster LOD](../../bench/cluster-lod/README.md), its whole-view WebGL 2 cuts and the [GI proxy experiment](../../bench/cluster-lod/proxy/README.md) remain in the benchmark. The renderer does not enable them automatically.
 
-The 4K temporal flight and visible ghosting checks remain open. Native ASTC and ETC2 depend on GPU support. The tested AMD adapter lacked both formats, and phone testing is pending. See [release qualification](status-0.7.2.md#release-qualification).
+The 4K temporal flight, visible ghosting and [ASTC encoding time](status-0.7.2.md#texture-encoding) remain open. Native ASTC and ETC2 depend on GPU support. The tested AMD adapter lacked both formats, and phone testing is pending. See [release qualification](status-0.7.2.md#release-qualification).
