@@ -1,7 +1,7 @@
 # Diffuse global illumination
 
 > [!WARNING]
-> Diffuse GI remains experimental. The 0.7.2 candidate adds opt-in spatial updates for rigid proxies. Matched-quality update cost remains unqualified on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../../development/status-0.7.0.md)
+> Diffuse GI remains experimental. 0.7.2 adds opt-in spatial updates for rigid proxies. Matched-quality update cost remains unqualified on the release machine. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Release status](../../development/status-0.7.0.md)
 
 Import `createDiffuseGi` from `zorzajs/gi`. The producer runs in a browser, worker or Node without an engine or graphics device. Pass the resulting `grid` to an engine scene as `irradianceGrid`.
 
