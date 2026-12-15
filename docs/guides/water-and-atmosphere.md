@@ -5,7 +5,7 @@
 
 Zorza.js provides three opt-in ways to draw environmental effects that interact with scene depth: screen-space water over an opaque bed, a shared weather/cloud atmosphere, and custom 3D volumetric density boxes. Scenes that don't enable them allocate no extra targets and run no extra passes.
 
-![Animated water surfaces and reflections rendered in Zorza.js](../assets/gallery/water.png)
+![Water surface and reflections rendered in Zorza.js](../assets/gallery/water.png)
 
 ## Water over an opaque bed
 

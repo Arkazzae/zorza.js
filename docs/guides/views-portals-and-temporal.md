@@ -34,7 +34,7 @@ const width = 1024;
 const height = 512;
 
 const portalTex = width <= limit && height <= limit
-  ? { name: 'portal', usage: 'emissive' as const, target: { width, height } }
+  ? { name: 'portal', usage: 'baseColor' as const, target: { width, height } }
   : null;
 
 const scene = await engine.createScene({
@@ -43,7 +43,7 @@ const scene = await engine.createScene({
   materials: [
     { name: 'room', baseColorFactor: [0.7, 0.7, 0.7, 1] },
     portalTex
-      ? { name: 'portal', unlit: true, emissiveTexture: 0, emissiveFactor: [1, 1, 1] }
+      ? { name: 'portal', unlit: true, baseColorTexture: 0 }
       : { name: 'portal', unlit: true, baseColorFactor: [0.1, 0.15, 0.2, 1] },
   ],
   statics: [

@@ -26,28 +26,25 @@
 
 <p align="center">
   <a href="https://zorza-eclipse.vercel.app/">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/eclipse-still.jpg">
-      <img src="docs/assets/eclipse.gif" alt="Eclipse — a real-time flight over floating forested islands and a waterfall, rendered in Zorza.js." width="680">
-    </picture>
+    <img src="docs/assets/eclipse-still.jpg" alt="Eclipse: a real-time flight over floating forested islands and a waterfall, rendered in Zorza.js." width="680">
   </a><br>
-  <sub><a href="https://zorza-eclipse.vercel.app/"><strong>Play Eclipse</strong></a> — real-time WebGPU flight demo built with Zorza.js · <a href="https://zorzajs.vercel.app/showcase/">More in Showcase →</a></sub>
+  <sub><a href="https://zorza-eclipse.vercel.app/"><strong>Play Eclipse</strong></a> · Real-time WebGPU flight demo built with Zorza.js · <a href="https://zorzajs.vercel.app/showcase/">More in Showcase →</a></sub>
 </p>
 
 # Zorza.js
 
-> A fast, self-contained 3D & 2D game engine for WebGPU and WebGL 2 — zero runtime dependencies, zero WebAssembly.
+> A fast, self-contained 3D & 2D game engine for WebGPU and WebGL 2. Zero runtime dependencies, zero WebAssembly.
 
-- **WebGPU first, WebGL 2 fallback** — one codebase and one asset pack format across both backends
-- **Tiny startup** — starts in **113 kB** (3D WebGPU), **76 kB** (3D WebGL 2), or **20 kB** (2D, Brotli) with zero dependencies
-- **Modern 3D rendering** — PBR & refractive glass, clustered lighting, cascaded shadows, GPU particles, TAA, portals & world streaming
-- **Standalone 2D renderer** — sprites, shape batches, data textures, palettes, text & bloom (`zorzajs/2d`), sharing zero runtime code with 3D
-- **Built-in deterministic physics** — 3D (`zorzajs/physics`) and 2D (`zorzajs/physics2d`) rigid bodies, joints, queries, CCD & bit-identical replays
-- **Complete game kit** — skeletal animation & IK, spatial Web Audio, unified input & replay, procedural geometry & adaptive tessellation
-- **Zero-hitch runtime** — shaders compile before frame one (`stats.lateCompiles === 0`) and frame loops stay allocation-free
-- **Portal & embed ready** — runs inside opaque-origin sandboxed iframes under strict CSP, with streaming `.bin` packs
+- **WebGPU first, WebGL 2 fallback.** One codebase and one asset pack format across both backends.
+- **Tiny startup.** Starts in **113 kB** (3D WebGPU), **76 kB** (3D WebGL 2), or **20 kB** (2D, Brotli) with zero dependencies.
+- **Modern 3D rendering.** PBR & refractive glass, clustered lighting, cascaded shadows, GPU particles, TAA, portals, and world streaming.
+- **Standalone 2D renderer.** Sprites, shape batches, data textures, palettes, text, and bloom (`zorzajs/2d`), sharing zero runtime code with 3D.
+- **Deterministic physics.** Built-in 3D (`zorzajs/physics`) and 2D (`zorzajs/physics2d`) rigid bodies, joints, queries, CCD, and bit-identical replays.
+- **Complete game kit.** Skeletal animation & IK, spatial Web Audio, unified input & replay, procedural geometry, and adaptive tessellation.
+- **Zero-hitch runtime.** Shaders compile before frame one (`stats.lateCompiles === 0`) and frame loops stay allocation-free.
+- **Portal & embed ready.** Runs inside opaque-origin sandboxed iframes under strict CSP, with streaming `.bin` packs.
 
-Everything is written in clean, tree-shakeable TypeScript — import only what your game needs and let your bundler drop the rest.
+Everything is written in tree-shakeable TypeScript. Import only what your game uses and let your bundler drop the rest.
 
 ## Setup
 
@@ -94,17 +91,14 @@ async function main() {
 main();
 ```
 
-Run `npx vite` — or open the **[live Playground](https://zorzajs.vercel.app/playground/)** to experiment right in your browser.
+Run `npx vite`, or open the **[live Playground](https://zorzajs.vercel.app/playground/)** to experiment right in your browser.
 
 ## Explore
 
 - **Learn:** [Quick start](https://zorzajs.vercel.app/docs/3d/guides/quick-start/) · [Your first game](https://zorzajs.vercel.app/docs/3d/guides/first-game/) · [Coming from three.js](https://zorzajs.vercel.app/docs/3d/guides/coming-from-three/) · [2D & Physics 2D](https://zorzajs.vercel.app/docs/2d/guides/2d/)
 - **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.7.2 Release Notes](docs/development/release-notes-0.7.2.md)
-- **Modules:** `zorzajs` · `zorzajs/2d` · `zorzajs/physics` · `zorzajs/physics2d` · `zorzajs/anim` · `zorzajs/audio` · `zorzajs/input` · `zorzajs/geometry` · `zorzajs/asset` · `zorzajs/core` · plus experimental `zorzajs/gi`, `zorzajs/materials`, and `zorzajs/pack`
+- **Modules:** `zorzajs` · `zorzajs/2d` · `zorzajs/physics` · `zorzajs/physics2d` · `zorzajs/anim` · `zorzajs/audio` · `zorzajs/input` · `zorzajs/geometry` · `zorzajs/asset` · `zorzajs/core` · experimental `zorzajs/gi`, `zorzajs/materials`, `zorzajs/pack`
 - **Benchmarks & Internals:** [Measurements](bench/results/README.md) · [Architecture](ARCHITECTURE.md) · [Markdown docs index](docs/README.md)
-
-<details>
-<summary>Run repository examples locally</summary>
 
 ### Run the examples locally
 
@@ -116,8 +110,6 @@ node tools/serve.ts --mode plain
 ```
 
 Open `http://localhost:4180/examples/viewer/index.html?scene=materials` (Node.js 24+).
-
-</details>
 
 ## Contributing
 

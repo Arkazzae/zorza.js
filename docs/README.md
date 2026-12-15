@@ -77,6 +77,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
 | [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids, and lit material hooks |
 | [Packer API](reference/api/pack.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
+| [Pack reader API](reference/api/packs.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
 | [Volumetric media](reference/api/engine-and-scene.md#volumetric-media) | Experimental density fields, shadows, local light sampling, glass and packs |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
