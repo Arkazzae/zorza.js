@@ -40,8 +40,11 @@ export interface PackWorkersOptions {
   readonly onWorkerError?: (index: number, error: Error) => void;
   /**
    * Milliseconds a port that holds a request may stay silent before it counts as failed. A builder is silent while it
-   * reads every input and while it decodes and cuts textures (it speaks once a texture fills a batch), a port while it
-   * encodes one batch. Default 120,000.
+   * reads every input, while it decodes and cuts textures (it speaks once a texture fills a batch) and while it writes
+   * and deflates the pack, a port while it encodes one batch. Only work re-arms a builder: each of its batch messages
+   * brings 4,096 texels or more and counts 20,960 bytes or more against the inputs' budgets, so until it has cut its
+   * textures it holds a build for at most 1 + (the budgets / 20,960) silences. A port still encoding a batch of an
+   * ended build takes nothing else until it answers, so it can hold up the next build by up to this. Default 120,000.
    */
   readonly timeoutMs?: number;
   /**

@@ -241,6 +241,67 @@ test('the client fails a builder whose batches pass the sum of the inputs\' budg
   assert.equal(u.failed.length, 0);
 });
 
+test('a builder\'s silence counts from its build request and from each batches message, and work alone re-arms it', async (t) => {
+  // Mocked clocks: performance.now gives the deadlines, setInterval runs the watchdog every min(1,000, timeoutMs) ms.
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const advance = async (ms: number): Promise<void> => {
+    now += ms;
+    t.mock.timers.tick(ms);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const start = (budget?: number): { port: ScriptedPort; failed: string[]; build: Promise<unknown>; id: number } => {
+    const port = new ScriptedPort(), failed: string[] = [];
+    const packer = createPackWorkers([port], { timeoutMs: 100, onWorkerError: (_index, error) => failed.push(error.message) });
+    const build = packer.build([{ file: 'm.glb', bytes: GLB }], budget === undefined ? {} : { budget: { bytes: budget } });
+    build.catch(() => { /* Read by the test. */ });
+    return { port, failed, build, id: port.last('build').id as number };
+  };
+  const SILENT = 'pack worker 0 did not answer within 100 ms';
+  // A builder silent from its request fails at the check that reaches its deadline, not before.
+  const quiet = start();
+  await advance(99);
+  assert.deepEqual(quiet.failed, []);
+  await advance(1);
+  assert.deepEqual(quiet.failed, [SILENT]);
+  assert.match((await refusalOf(quiet.build)).message, /^pack workers lost the worker that held the build: pack worker 0 did not answer/);
+  // A batches message re-arms it: its silence counts from there.
+  const busy = start();
+  await advance(50);
+  busy.port.reply(batches(busy.id, [batch()]));
+  await advance(50);
+  assert.deepEqual(busy.failed, [], 'a batches message re-arms the builder');
+  await advance(100);
+  assert.deepEqual(busy.failed, [SILENT]);
+  // A message that brings no work is refused, so nothing but work re-arms a builder: each batches message brings at
+  // least MIN_BATCH_TEXELS texels and costs, at the least, their 16,384 bytes, one shape's 16, 29 blocks of 16 bytes (no
+  // footprint covers 4,096 texels with fewer) and BATCH_OVERHEAD_BYTES: 20,960 bytes of the inputs' budgets. A builder
+  // that drips the cheapest batch there is just inside timeoutMs, two ASTC 12 × 12 bands of 12 × 336 and 8 × 8 (20,976
+  // bytes), holds a build of a 100,000-byte budget for 4 messages and ends at the fifth, within (1 + 4) × 100 ms.
+  assert.equal(MIN_BATCH_TEXELS * 4 + 16 + Math.ceil(MIN_BATCH_TEXELS / 144) * 16 + BATCH_OVERHEAD_BYTES, 20_960);
+  const cheapest = (): Record<string, unknown> => batch([['astc-12x12-unorm', 12, 336], ['astc-12x12-unorm', 8, 8]]);
+  for (const stops of [false, true]) {
+    const drip = start(100_000);
+    let lived = 0;
+    for (let k = 0; k < 5 && drip.failed.length === 0; k++) {
+      await advance(90);
+      lived += 90;
+      if (!stops || k < 4) drip.port.reply(batches(drip.id, [cheapest()]));
+    }
+    while (drip.failed.length === 0) {
+      await advance(10);
+      lived += 10;
+    }
+    assert.deepEqual(drip.failed, [stops ? SILENT : 'pack worker 0 sent batches of 104880 bytes, past the 100000 the inputs\' budgets allow']);
+    assert.ok(lived <= (1 + Math.floor(100_000 / 20_960)) * 100, `${lived} ms`);
+  }
+  const empty = start();
+  empty.port.reply(batches(empty.id, []));
+  await advance(0);
+  assert.deepEqual(empty.failed, ['pack worker 0 sent a malformed reply']);
+});
+
 test('the client sizes a batch\'s blocks by its shapes, sends every batch once, and keeps nothing of a reply it does not take', async () => {
   const s = scripted();
   s.port.reply(batches(s.id, [batch(), batch([['etc2-rgb8unorm', 64, 64]])]));
