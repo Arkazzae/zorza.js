@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S } from './helpers.ts';
+import { World, S, rng } from './helpers.ts';
 import { LOCK_TX, LOCK_TY, LOCK_TZ, LOCK_RX, LOCK_RY, LOCK_RZ } from '../../src/physics/store.ts';
 
 /** Kinetic energy of the bodies (slots): ½·m·v² + ½·ωᵀ·I·ω with ω taken into the body frame. */
@@ -100,6 +100,53 @@ test('a loaded chain retains the corrective part of the warm start', () => {
 
 function localAxis(q: number[], axis: number[]): number[] {
   return rotate([-q[0], -q[1], -q[2], q[3]], axis);
+}
+
+// Draw offsets in the seed-7 sweep of 2,100 joints. The generator samples
+// all seven kinds in turn, including a second anchor for distance joints.
+function seed7Hinge(offset: number) {
+  const r = rng(7);
+  for (let i = 0; i < offset; i++) r();
+  const vec = (scale: number) => [0, 1, 2].map(() => (r() - 0.5) * 2 * scale);
+  const unit = (n: number) => {
+    const v = Array.from({ length: n }, () => r() - 0.5), length = Math.hypot(...v);
+    return v.map(x => x / length);
+  };
+  const mask = () => r() < 0.2 ? 0 : Math.floor(r() * 64);
+  const size = () => 0.1 + 0.9 * r();
+  const box = () => S.boxShape(size(), size(), size());
+  const position = vec(1.5);
+  assert.ok(r() < 0.7, 'both bodies must be dynamic');
+  const locksA = mask(), locksB = mask(), massA = 10 ** (-3 + 9 * r()), massB = 10 ** (-3 + 9 * r());
+  const shapeA = box(), shapeB = box(), qa = unit(4), qb = unit(4);
+  const anchor = position.map(x => x / 2 + (r() - 0.5));
+  vec(0.3); // second anchor
+  const axis = unit(3);
+  const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
+  const a = w.createBody({ shape: shapeA, rotation: qa, mass: massA, locks: locksA, linearVelocity: vec(1), angularVelocity: vec(2) });
+  const b = w.createBody({ shape: shapeB, rotation: qb, mass: massB, locks: locksB, position, linearVelocity: vec(1), angularVelocity: vec(2) });
+  const joint = w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, anchor, axis });
+  return { w, a: w.slotOf(a), b: w.slotOf(b), joint, xa: localAxis(qa, axis), xb: localAxis(qb, axis) };
+}
+
+// Each reached infinite kinetic energy in 600 steps on the reviewed solver.
+// Check the peak energy and final alignment separately: #450 has transient drift.
+for (const [id, offset] of [[72, 3207], [310, 13830], [450, 20079], [1500, 66882]]) {
+  test(`seed-7 hinge #${id} conserves the energy bound and converges`, () => {
+    const { w, a, b, joint, xa, xb } = seed7Hinge(offset);
+    const slots = [a, b], e0 = kinetic(w, slots), anchors = new Float64Array(6);
+    let peak = e0;
+    for (let i = 0; i < 600; i++) {
+      w.fixedStep();
+      peak = Math.max(peak, kinetic(w, slots));
+    }
+    assert.ok(peak <= 1.001 * e0, `energy ×${peak / e0}`);
+    w.getJointAnchors(joint, anchors);
+    const gap = Math.hypot(anchors[3] - anchors[0], anchors[4] - anchors[1], anchors[5] - anchors[2]);
+    const q = w.bodies.rot, u = rotate(q.subarray(4 * a, 4 * a + 4), xa), v = rotate(q.subarray(4 * b, 4 * b + 4), xb);
+    const error = Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]);
+    assert.ok(gap < 1e-4 && error < 1e-4, `gap ${gap} m, axis difference ${error}`);
+  });
 }
 
 // The two largest final regressions in the seed-1 sweep of 1,500 hinge
