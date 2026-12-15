@@ -439,6 +439,25 @@ let fp: Footprint = footprint(4, 4);
 const labels = new Uint8Array(MAX);
 let partitions = 1, partitionSeed = 0;
 
+/** Texel indices in raster order within each partition, shared by every fit of the current pattern. */
+const allTexels = Uint8Array.from({ length: MAX }, (_, i) => i);
+const splitTexels = new Uint8Array(4 * MAX), partitionCounts = new Uint8Array(4);
+let partitionTexels = allTexels;
+
+function indexPartitionTexels(lab: Uint8Array | null, at = 0): void {
+  if (!lab) {
+    partitionCounts[0] = N;
+    partitionTexels = allTexels;
+    return;
+  }
+  partitionCounts.fill(0);
+  for (let t = 0; t < N; t++) {
+    const p = lab[at + t];
+    splitTexels[p * MAX + partitionCounts[p]++] = t;
+  }
+  partitionTexels = splitTexels;
+}
+
 /** One partitioning, format and plane-2 choice, with its ideal lines and weights. */
 interface Group {
   /** The format of every partition (format = formats[0]); with mixed modes they differ. */
@@ -602,11 +621,12 @@ const FORMATS_RG = [F_RG], FORMATS_L = [F_L], FORMATS_LA = [F_LA], FORMATS_RGB =
  * the second on the channel whose own line leaves the rest nearest a line.
  */
 function addGroups(formats: readonly Format[], count: number, seed: number, lab: Uint8Array | null): void {
+  indexPartitionTexels(lab);
   // Every format on one plane; on two the main one (every one for one partition); and the cheapest per partition.
   for (const f of formats) {
     setGroup(groups[groupCount++], f, -1, count, seed, lab);
     if (count > MAX_DUAL_PARTITIONS || (count > 1 && f !== formats[0])) continue;
-    const c = secondPlane(f, count, lab);
+    const c = secondPlane(f, count);
     if (c >= 0) setGroup(groups[groupCount++], f, c, count, seed, lab);
   }
   if (count > 1 && lab && !rgMode && setCheapGroup(groups[groupCount], count, seed, lab)) groupCount++;
@@ -617,7 +637,7 @@ function addGroups(formats: readonly Format[], count: number, seed: number, lab:
  * residual summed over the partitions, from each partition's covariance with that channel left out); −1 when no
  * channel may take it (an alpha that is one value, or a channel that does not vary).
  */
-function secondPlane(f: Format, count: number, lab: Uint8Array | null): number {
+function secondPlane(f: Format, count: number): number {
   let only = -1, choices = 0;
   for (const c of f.planes2) if (!(c === 3 && flatAlpha >= 0) && channelVaries(c)) { only = c; choices++; }
   if (choices <= 1) return only;
@@ -625,17 +645,16 @@ function secondPlane(f: Format, count: number, lab: Uint8Array | null): number {
   const dims = f.kind === 'rgba' ? 4 : 3;
   for (let c = 0; c < 4; c++) planeRes[c] = 0;
   for (let p = 0; p < count; p++) {
-    let n = 0;
+    const n = partitionCounts[p], start = p * MAX, end = start + n;
     covMean.fill(0); covFull.fill(0);
-    for (let t = 0; t < N; t++) {
-      if (lab && lab[t] !== p) continue;
-      n++;
+    for (let i = start; i < end; i++) {
+      const t = partitionTexels[i];
       for (let d = 0; d < dims; d++) covMean[d] += px[t * 4 + d];
     }
     if (n < 2) continue;
     for (let d = 0; d < dims; d++) covMean[d] /= n;
-    for (let t = 0; t < N; t++) {
-      if (lab && lab[t] !== p) continue;
+    for (let i = start; i < end; i++) {
+      const t = partitionTexels[i];
       for (let d = 0; d < dims; d++) {
         const a = px[t * 4 + d] - covMean[d];
         for (let e = d; e < dims; e++) covFull[d * 4 + e] += a * (px[t * 4 + e] - covMean[e]);
@@ -801,7 +820,7 @@ function matchAndFit(table: Partitionings, f: Format, chans: readonly number[], 
     let known = false;
     for (let j = 0; j < kept; j++) if (keepIndex[j] === k) known = true;
     if (known) continue;
-    const r = patternResidual(f, count, table.labels, k * N);
+    const r = patternResidual(f, count, table.labels, k * N, kept === keep ? keepRes[kept - 1] : Infinity);
     if (kept === keep && r >= keepRes[kept - 1]) continue;
     let j = kept < keep ? kept++ : kept - 1;
     while (j > 0 && keepRes[j - 1] > r) { keepRes[j] = keepRes[j - 1]; keepIndex[j] = keepIndex[j - 1]; j--; }
@@ -813,15 +832,15 @@ function matchAndFit(table: Partitionings, f: Format, chans: readonly number[], 
  * What the lines of format f leave off the texels of a partition pattern (labels from `at`): per partition, the
  * weighted variance less its largest eigenvalue, and for luminance what grey cannot hold.
  */
-function patternResidual(f: Format, count: number, lab: Uint8Array, at: number): number {
+function patternResidual(f: Format, count: number, lab: Uint8Array, at: number, limit: number): number {
   const chans = chansOf(f), dims = chans.length;
+  indexPartitionTexels(lab, at);
   let residual = 0;
   for (let p = 0; p < count; p++) {
-    let n = 0;
+    const n = partitionCounts[p], start = p * MAX, end = start + n;
     mean.fill(0);
-    for (let t = 0; t < N; t++) {
-      if (lab[at + t] !== p) continue;
-      n++;
+    for (let i = start; i < end; i++) {
+      const t = partitionTexels[i];
       for (let d = 0; d < dims; d++) {
         const c = chans[d], v = c < 0 ? (px[t * 4] + px[t * 4 + 1] + px[t * 4 + 2]) / 3 : px[t * 4 + c];
         co[t * 4 + d] = v * Math.sqrt(c < 0 ? cw[0] + cw[1] + cw[2] : cw[c]);
@@ -829,12 +848,14 @@ function patternResidual(f: Format, count: number, lab: Uint8Array, at: number):
         if (c < 0) for (let k = 0; k < 3; k++) residual += cw[k] * sq(px[t * 4 + k] - v);
       }
     }
+    // A tie cannot displace an earlier pattern. Every remaining term is non-negative.
+    if (residual >= limit) return residual;
     if (n < 2) continue;
     for (let d = 0; d < dims; d++) mean[d] /= n;
     cov.fill(0);
     let total = 0;
-    for (let t = 0; t < N; t++) {
-      if (lab[at + t] !== p) continue;
+    for (let i = start; i < end; i++) {
+      const t = partitionTexels[i];
       for (let d = 0; d < dims; d++) {
         const a = co[t * 4 + d] - mean[d];
         total += a * a;
@@ -848,6 +869,7 @@ function patternResidual(f: Format, count: number, lab: Uint8Array, at: number):
     let lambda = 0;
     for (let d = 0; d < dims; d++) { let r = 0; for (let e = 0; e < dims; e++) r += cov[d * 4 + e] * axis[e]; lambda += axis[d] * r; }
     residual += Math.max(0, total - lambda);
+    if (residual >= limit) return residual;
   }
   return residual;
 }
@@ -986,8 +1008,7 @@ function sumLam(g: Group): void {
 }
 
 /** Partition p's line in format f (fixed channels first: alpha 255 where f has none, blue 0 for a normal map). */
-function fitPartition(g: Group, p: number, f: Format, plane2: number, lab?: Uint8Array): number {
-  if (lab) g.labels.set(lab.subarray(0, N));
+function fitPartition(g: Group, p: number, f: Format, plane2: number): number {
   g.formats[p] = f;
   g.ends.fill(255, p * 8, p * 8 + 8);
   if (f.kind === 'rg') { g.ends[p * 8 + 2] = 0; g.ends[p * 8 + 6] = 0; }
@@ -995,10 +1016,11 @@ function fitPartition(g: Group, p: number, f: Format, plane2: number, lab?: Uint
 }
 
 /** Partition p's texels: whether R = G = B in all of them, and whether all are opaque (into partGrey, partOpaque). */
-function partitionContent(lab: Uint8Array, p: number): void {
+function partitionContent(p: number): void {
   let grey = true, opaque = true;
-  for (let t = 0; t < N; t++) {
-    if (lab[t] !== p) continue;
+  const start = p * MAX, end = start + partitionCounts[p];
+  for (let i = start; i < end; i++) {
+    const t = partitionTexels[i];
     if (px[t * 4] !== px[t * 4 + 1] || px[t * 4 + 1] !== px[t * 4 + 2]) grey = false;
     if (px[t * 4 + 3] !== 255) opaque = false;
   }
@@ -1016,9 +1038,9 @@ let partGrey = false, partOpaque = false;
 function setCheapGroup(g: Group, count: number, seed: number, lab: Uint8Array): boolean {
   const opaqueBlock = flatAlpha === 255;
   for (let p = 0; p < count; p++) {
-    partitionContent(lab, p);
+    partitionContent(p);
     const grey = partGrey, opaque = partOpaque;
-    partitionMoments(lab, p);
+    partitionMoments(p);
     let best = Infinity, allowed = 0;
     for (const f of MIX_ORDER) {
       if ((f.kind === 'l' || f.kind === 'la') && !grey) continue;
@@ -1026,7 +1048,7 @@ function setCheapGroup(g: Group, count: number, seed: number, lab: Uint8Array): 
       if ((f.kind === 'rgba' || f.kind === 'la') && opaqueBlock) continue;
       mixAllowed[p * 8 + allowed] = f;
       // Mode 10 on one plane has no closed form: its own fit.
-      const r = f === F_RGB_SCALE_A ? fitPartition(g, p, f, -1, lab) : formatResidual(f);
+      const r = f === F_RGB_SCALE_A ? fitPartition(g, p, f, -1) : formatResidual(f);
       mixRes[p * 8 + allowed++] = r;
       if (r < best) best = r;
     }
@@ -1063,8 +1085,8 @@ function setCheapGroup(g: Group, count: number, seed: number, lab: Uint8Array): 
   g.residual = 0;
   for (let p = 0; p < count; p++) {
     const f = g.formats[p];
-    g.residual += fitPartition(g, p, f, -1, lab);
-    chW += f.chW * partitionSize(lab, p);
+    g.residual += fitPartition(g, p, f, -1);
+    chW += f.chW * partitionCounts[p];
   }
   g.values = values; g.mixed = !same; g.chW = chW / N;
   sumLam(g);
@@ -1078,12 +1100,11 @@ const mixRes = new Float64Array(32), mixAllowed: Format[] = new Array<Format>(32
 let moN = 0;
 const moS = new Float64Array(4), moSS = new Float64Array(16);
 
-function partitionMoments(lab: Uint8Array, p: number): void {
-  moN = 0; moS.fill(0); moSS.fill(0);
-  for (let t = 0; t < N; t++) {
-    if (lab[t] !== p) continue;
-    moN++;
-    const o = t * 4;
+function partitionMoments(p: number): void {
+  moN = partitionCounts[p]; moS.fill(0); moSS.fill(0);
+  const start = p * MAX, end = start + moN;
+  for (let i = start; i < end; i++) {
+    const o = partitionTexels[i] * 4;
     for (let c = 0; c < 4; c++) {
       const x = px[o + c];
       moS[c] += x;
@@ -1146,18 +1167,13 @@ function weightOf(c: number): number {
   return c < 0 ? cw[0] + cw[1] + cw[2] : cw[c];
 }
 
-function partitionSize(lab: Uint8Array, p: number): number {
-  let n = 0;
-  for (let t = 0; t < N; t++) if (lab[t] === p) n++;
-  return n;
-}
-
 /**
  * The line of partition p through the format's channels other than `skip`: ideal endpoints into g.ends, weights into
  * g.w1, squared length into g.lam1; returns its residual (weighted).
  */
 function fitLine(g: Group, p: number, skip: number): number {
-  const f = g.formats[p], lab = g.labels;
+  const f = g.formats[p], count = partitionCounts[p], start = p * MAX, end = start + count;
+  if (count === 0) return 0;
   let dims = 0;
   const lum = f.kind === 'l' || f.kind === 'la';
   if (lum) lineCh[dims++] = -1;
@@ -1167,27 +1183,24 @@ function fitLine(g: Group, p: number, skip: number): number {
     if (f.kind !== 'rg' && skip !== 2) lineCh[dims++] = 2;
   }
   if ((f.kind === 'la' || f.kind === 'rgba') && skip !== 3) lineCh[dims++] = 3;
+  // A scale form with alpha on the same plane: RGB through the origin, alpha regressed on the position along it.
+  if (f.origin && lineCh[dims - 1] === 3) return fitScaleAlpha(g, p, count);
   for (let d = 0; d < dims; d++) sw[d] = Math.sqrt(lineCh[d] < 0 ? cw[0] + cw[1] + cw[2] : cw[lineCh[d]]);
-  let count = 0;
   mean.fill(0);
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
-    count++;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     for (let d = 0; d < dims; d++) {
       const c = lineCh[d], v = (c < 0 ? (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3 : px[i * 4 + c]) * sw[d];
       co[i * 4 + d] = v;
       mean[d] += v;
     }
   }
-  if (count === 0) return 0;
-  // A scale form with alpha on the same plane: RGB through the origin, alpha regressed on the position along it.
-  if (f.origin && lineCh[dims - 1] === 3) return fitScaleAlpha(g, p, count);
   // A scale form's line runs through the origin in RGB: its moments there are about 0, not the mean.
   for (let d = 0; d < dims; d++) mean[d] = !f.origin || lineCh[d] === 3 ? mean[d] / count : 0;
   cov.fill(0);
   let total = 0;
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     for (let d = 0; d < dims; d++) {
       const a = co[i * 4 + d] - mean[d];
       total += a * a;
@@ -1201,8 +1214,8 @@ function fitLine(g: Group, p: number, skip: number): number {
   for (let d = 0; d < dims; d++) { if (lineCh[d] === 3) sa += axis[d]; else s += axis[d] / sw[d]; }
   if (s < 0 || (s === 0 && sa < 0)) for (let d = 0; d < dims; d++) axis[d] = -axis[d];
   let tMin = Infinity, tMax = -Infinity, along = 0;
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     let t = 0;
     for (let d = 0; d < dims; d++) t += (co[i * 4 + d] - mean[d]) * axis[d];
     proj[i] = t;
@@ -1218,16 +1231,16 @@ function fitLine(g: Group, p: number, skip: number): number {
     if (c < 0) { e[o] = e[o + 1] = e[o + 2] = a; e[o + 4] = e[o + 5] = e[o + 6] = b; }
     else { e[o + c] = a; e[o + 4 + c] = b; }
   }
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     g.w1[i] = len > 0 ? Math.min(1, Math.max(0, (proj[i] - tMin) / len)) : 0;
     g.lam1[i] = len * len;
   }
   // Residual off the line, plus what a luminance line cannot hold (each texel's colour apart from its grey).
   let residual = Math.max(0, total - along);
   if (lum) {
-    for (let i = 0; i < N; i++) {
-      if (lab[i] !== p) continue;
+    for (let k = start; k < end; k++) {
+      const i = partitionTexels[k];
       const l = (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3;
       for (let c = 0; c < 3; c++) residual += cw[c] * sq(px[i * 4 + c] - l);
     }
@@ -1242,24 +1255,24 @@ function fitLine(g: Group, p: number, skip: number): number {
  * g.lam1; returns the residual of that model.
  */
 function fitScaleAlpha(g: Group, p: number, count: number): number {
-  const lab = g.labels, e = g.ends, o = p * 8;
+  const e = g.ends, o = p * 8, start = p * MAX, end = start + count;
   for (let d = 0; d < 4; d++) { lineCh[d] = d; sw[d] = Math.sqrt(cw[d]); }
   mean.fill(0);
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     for (let d = 0; d < 4; d++) { co[i * 4 + d] = px[i * 4 + d] * sw[d]; mean[d] += co[i * 4 + d]; }
   }
   for (let d = 0; d < 4; d++) mean[d] /= count;
   cov.fill(0);
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     for (let d = 0; d < 4; d++) for (let f = d; f < 4; f++) cov[d * 4 + f] += (co[i * 4 + d] - mean[d]) * (co[i * 4 + f] - mean[f]);
   }
   for (let d = 0; d < 4; d++) for (let f = 0; f < d; f++) cov[d * 4 + f] = cov[f * 4 + d];
   principalAxis(4);
   let tMin = Infinity, tMax = -Infinity;
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     let t = 0;
     for (let d = 0; d < 4; d++) t += (co[i * 4 + d] - mean[d]) * axis[d];
     proj[i] = t;
@@ -1268,8 +1281,8 @@ function fitScaleAlpha(g: Group, p: number, count: number): number {
   }
   const len = tMax - tMin;
   let aa = 0, ab = 0, bb = 0;
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     const w = len > 0 ? (proj[i] - tMin) / len : 0;
     g.w1[i] = w;
     aa += (1 - w) * (1 - w); ab += (1 - w) * w; bb += w * w;
@@ -1277,7 +1290,10 @@ function fitScaleAlpha(g: Group, p: number, count: number): number {
   const det = aa * bb - ab * ab;
   for (let c = 0; c < 4; c++) {
     let ax = 0, bx = 0;
-    for (let i = 0; i < N; i++) if (lab[i] === p) { const w = g.w1[i], x = px[i * 4 + c]; ax += (1 - w) * x; bx += w * x; }
+    for (let k = start; k < end; k++) {
+      const i = partitionTexels[k], w = g.w1[i], x = px[i * 4 + c];
+      ax += (1 - w) * x; bx += w * x;
+    }
     if (Math.abs(det) < 1e-9) { e[o + c] = e[o + 4 + c] = clamp255((ax + bx) / count); continue; }
     e[o + c] = clamp255((bb * ax - ab * bx) / det);
     e[o + 4 + c] = clamp255((aa * bx - ab * ax) / det);
@@ -1285,7 +1301,7 @@ function fitScaleAlpha(g: Group, p: number, count: number): number {
   // Bright end first: swap (and turn the weights round) if the fit ran the other way.
   if (e[o] + e[o + 1] + e[o + 2] > e[o + 4] + e[o + 5] + e[o + 6]) {
     for (let c = 0; c < 4; c++) { const t = e[o + c]; e[o + c] = e[o + 4 + c]; e[o + 4 + c] = t; }
-    for (let i = 0; i < N; i++) if (lab[i] === p) g.w1[i] = 1 - g.w1[i];
+    for (let k = start; k < end; k++) { const i = partitionTexels[k]; g.w1[i] = 1 - g.w1[i]; }
   }
   let num = 0, den = 0;
   for (let c = 0; c < 3; c++) { num += e[o + c] * e[o + 4 + c]; den += e[o + 4 + c] * e[o + 4 + c]; }
@@ -1293,8 +1309,8 @@ function fitScaleAlpha(g: Group, p: number, count: number): number {
   for (let c = 0; c < 3; c++) e[o + c] = scale * e[o + 4 + c];
   let residual = 0, l2 = 0;
   for (let c = 0; c < 4; c++) l2 += cw[c] * sq(e[o + 4 + c] - e[o + c]);
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     const w = g.w1[i];
     for (let c = 0; c < 4; c++) residual += cw[c] * sq(px[i * 4 + c] - (e[o + c] + w * (e[o + 4 + c] - e[o + c])));
     g.lam1[i] = l2;
@@ -1305,12 +1321,12 @@ function fitScaleAlpha(g: Group, p: number, count: number): number {
 /** Fits channel c of partition p on its own (the second plane): ends, weights into g.w2, squared length into g.lam2. */
 function fitPlane2(g: Group, p: number, c: number): void {
   let lo = 255, hi = 0;
-  const lab = g.labels;
-  for (let i = 0; i < N; i++) if (lab[i] === p) { const v = px[i * 4 + c]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  const start = p * MAX, end = start + partitionCounts[p];
+  for (let k = start; k < end; k++) { const v = px[partitionTexels[k] * 4 + c]; if (v < lo) lo = v; if (v > hi) hi = v; }
   const o = p * 8, len = hi - lo;
   g.ends[o + c] = lo; g.ends[o + 4 + c] = hi;
-  for (let i = 0; i < N; i++) {
-    if (lab[i] !== p) continue;
+  for (let k = start; k < end; k++) {
+    const i = partitionTexels[k];
     g.w2[i] = len > 0 ? (px[i * 4 + c] - lo) / len : 0;
     g.lam2[i] = cw[c] * len * len;
   }

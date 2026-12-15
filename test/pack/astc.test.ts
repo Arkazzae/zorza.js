@@ -603,6 +603,27 @@ test('ASTC keeps the reference blocks when cached footprints and colour layouts 
   }
 });
 
+test('ASTC keeps the reference blocks when partition fits cross footprints and formats', () => {
+  const width = 17, height = 13, image = new Uint8Array(width * height * 4);
+  const palette = [[28, 28, 28, 255], [229, 229, 229, 255], [38, 250, 222, 44], [240, 33, 54, 255], [53, 65, 226, 218]];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const [r, g, b, a] = palette[(Math.floor(x / 2) + 2 * Math.floor(y / 3)) % palette.length];
+    const d = (3 * x + 5 * y) & 7;
+    image.set([r + d, g + d, b + d, a === 255 ? a : a + d], (y * width + x) * 4);
+  }
+  // Captured at d00fb4d7. The sequence includes transparent, partial and multi-partition blocks at different strides.
+  const cases = [
+    [{ block: [12, 12], srgb: true }, 'bedf7b0014845b5323bcae6a78fe6d85abef5fa1f5141187fecaee6c934feeb0'],
+    [{ block: [6, 6], srgb: true }, 'ed08c3945d8de4ee670343c3d8f0ddbb0e4ff9be6e31903d44331d8f347f7d31'],
+    [{ block: [6, 6], srgb: false }, '660f437d5de9bcffa720330ff75e020354c6aecf73aeeeba9a295b4def0589ab'],
+    [{ block: [5, 4], channels: 'rg' }, '8bb89d39a40581f1f7796be84ba6be9e476e05a20e9b23c07737b7083930ff88'],
+  ] as const;
+  for (const [options, expected] of [...cases, ...cases]) {
+    const bytes = encodeAstc(image, width, height, options);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, JSON.stringify(options));
+  }
+});
+
 test('encodeAstc rejects sizes, footprints and options that do not fit', () => {
   assert.throws(() => encodeAstc(new Uint8Array(15), 2, 2), /encodeAstc: expected 16 bytes \(4 per texel of 2 × 2\), got 15/);
   assert.throws(() => encodeAstc(new Uint8Array(16), 0, 4), /encodeAstc: size 0 × 4 is not a positive whole number of texels/);
