@@ -27,7 +27,10 @@ export interface DiffuseGiWorkerPort {
 
 /** @experimental */
 export interface DiffuseGiWorkerOptions {
-  /** Called once for each failed port. Its index is the position in the array passed to the factory. */
+  /**
+   * Called once for each failed port. Its index is the position in the array passed to the factory. An error it throws
+   * goes to the console.
+   */
   readonly onWorkerError?: (index: number, error: Error) => void;
   /** Time without a reply, in milliseconds, before local fallback. Defaults to 30 seconds. */
   readonly timeoutMs?: number;
@@ -515,9 +518,18 @@ class WorkerPool {
       for (let p = index; p < this.#total; p += this.#channels.length) this.schedule.invalidate(p, false);
     }
     if (!this.#outstanding) this.#signal();
-    if (this.#reportError) {
+    const report = this.#reportError;
+    if (report) {
       const error = reason instanceof Error ? reason : new EngineError(String(reason));
-      queueMicrotask(() => this.#reportError!(index, error));
+      // An error the application's listener throws has no caller to go to: the console, as the engine sends a
+      // listener's error there.
+      queueMicrotask(() => {
+        try {
+          report(index, error);
+        } catch (e) {
+          console.error('[zorza]', e);
+        }
+      });
     }
   }
 

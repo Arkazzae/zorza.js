@@ -36,7 +36,10 @@ export interface PackWorkerPort {
 
 /** @experimental */
 export interface PackWorkersOptions {
-  /** Called once for each port that fails, with its index in the array passed to createPackWorkers and what happened. */
+  /**
+   * Called once for each port that fails, with its index in the array passed to createPackWorkers and what happened. An
+   * error it throws goes to the console.
+   */
   readonly onWorkerError?: (index: number, error: Error) => void;
   /**
    * Milliseconds a port that holds a request may stay silent before it counts as failed. A builder is silent while it
@@ -490,7 +493,17 @@ class PackWorkerPool {
     channel.request = null;
     this.#disconnect(channel);
     const report = this.#report;
-    if (report !== undefined) queueMicrotask(() => report(channel.index, error));
+    if (report !== undefined) {
+      // The application's listener, after the pool has taken the failure in: an error it throws has no caller to go
+      // to, so it goes to the console, as the engine sends a listener's error there.
+      queueMicrotask(() => {
+        try {
+          report(channel.index, error);
+        } catch (e) {
+          console.error('[zorza]', e);
+        }
+      });
+    }
     const b = this.#active;
     if (b !== null && !b.settled) {
       // The builder holds the build between its parts: without it the build cannot end.

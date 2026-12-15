@@ -268,6 +268,22 @@ test('a malformed reply is reported once and its ranges are recomputed by the fa
   assert.equal(errors.length, 1, 'a later exit does not report the same failure again');
 });
 
+test('an onWorkerError that throws reaches the console, not the program, and the fallback still settles', workerTest, async t => {
+  const logged: unknown[][] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => { logged.push(args); });
+  const ports = workers(t, 1);
+  const gi = createWorkerDiffuseGi(skyOnly, ports, { onWorkerError: () => { throw new RangeError('the listener'); } });
+  const malformed = ports[0].holdNextReply();
+  gi.update(8);
+  const release = await malformed;
+  release(reply => { reply[0] = NaN; });
+  equalGrid(await gi.settle(), createDiffuseGi(skyOnly).bake());
+  await new Promise(resolve => setImmediate(resolve));
+  // Thrown out of its microtask, the error would end the program (here, fail the test as an uncaught exception).
+  assert.deepEqual(logged.map(([tag, e]) => [tag, (e as Error).message]), [['[zorza]', 'the listener']]);
+  await ports[0].worker.terminate();
+});
+
 test('disposing an active GI pool rejects settlement and leaves worker ownership with the caller', workerTest, async t => {
   const ports = workers(t, 1);
   const errors: Error[] = [];

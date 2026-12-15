@@ -95,7 +95,7 @@ The pool sends effective changes to poses, lights, sky and emission to every wor
 
 At a bounce boundary the workers receive values from the previous generation before gathering the next one. When bounces are enabled, a probe keeps its previous published irradiance or its `stale: 'dark'` blackout until its final gather. A direct solve can publish new visibility moments and offsets sooner.
 
-`DiffuseGiWorkerOptions.onWorkerError(index, error)` is called once for a failed port. If a port reports an error, a message cannot be decoded, or a request exceeds `timeoutMs` (30 seconds by default), its work returns to the main-thread producer. The pending field can still settle. Main-thread work can add CPU time to updates during fallback. Port adapters should forward host failures, including premature exit in Node.
+`DiffuseGiWorkerOptions.onWorkerError(index, error)` is called once for a failed port; an error it throws goes to the console. If a port reports an error, a message cannot be decoded, or a request exceeds `timeoutMs` (30 seconds by default), its work returns to the main-thread producer. The pending field can still settle. Main-thread work can add CPU time to updates during fallback. Port adapters should forward host failures, including premature exit in Node.
 
 See the [guide](../../guides/global-illumination.md#solve-on-application-owned-workers) for worker creation and range uploads.
 

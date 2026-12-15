@@ -460,3 +460,20 @@ test('an error a build, redo or finish request causes on its worker refuses that
     packer.dispose();
   }
 });
+
+test('an onWorkerError that throws reaches the console, not the program: the pool takes the next build', async (t) => {
+  const logged: unknown[][] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => { logged.push(args); });
+  const ports = [new ScriptedPort(), new ScriptedPort()];
+  const packer = createPackWorkers(ports, { onWorkerError: (index) => { throw new RangeError(`the listener of ${index}`); } });
+  const first = packer.build([{ file: 'm.glb', bytes: GLB }]);
+  ports[0].reply('prepared');
+  assert.equal((await refusalOf(first)).message, 'pack workers lost the worker that held the build: pack worker 0 sent a malformed reply');
+  await new Promise((resolve) => setImmediate(resolve));
+  // Thrown out of its microtask, the error would end the program (here, fail the test as an uncaught exception).
+  assert.deepEqual(logged.map(([tag, e]) => [tag, (e as Error).message]), [['[zorza]', 'the listener of 0']]);
+  const next = packer.build([{ file: 'm.glb', bytes: GLB }]);
+  next.catch(() => { /* Disposed below. */ });
+  assert.equal(ports[1].sent.at(-1)!.type, 'build');
+  packer.dispose();
+});
