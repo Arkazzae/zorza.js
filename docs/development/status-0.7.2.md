@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.7.2.md) · [Integration record](state-0.7.2.md) · [Plan](plan-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**15 December 2026. Development preview at `a26f44aa59bf362c9a94a461da85de67e85d34cc`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](plan-0.7.2.md#release-evidence) for the final candidate.
+**15 December 2026. Development preview at `50dea9e0`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](plan-0.7.2.md#release-evidence) for the final candidate.
 
 ## What can be used today
 
@@ -31,6 +31,8 @@ The installed package at `d00fb4d7` met all four [startup limits](../../tools/st
 
 Both 3D starts are below the `9af929b0` targets of 366,507 and 232,579 minified bytes. `9854158c` lowered the 3D WebGL 2 ceiling after the screen-hook code moved out of the default path. Compare both byte counts without slack.
 
+At `f052e825`, 3D WebGPU still started at 364,896 B minified. Normalized Brotli was 113,397 B, 42 B over the 113,355 B ceiling. The package check reported 54/54 under its former 0.2% allowance. `50dea9e0` enforces the exact ceiling. Applying it to the recorded results leaves 3/4 starts and 20/20 first-frame entries within their limits. The final installed-package run is pending.
+
 ### First frame
 
 At `d00fb4d7` all 20 entries met the [limits on bytes and import rounds](../../tools/first-frame-ceiling.json). The installed-package fixture traces an ordinary scene, PNG, direct block uploads, TAA, a depth hook, a GI receiver, a plain pack, a pack with variants, a GI bake and a 2D sprite on each backend. An ordinary scene took three import rounds. Both plain and variant packs took four. The scan required GPU block upload code for direct block uploads and packs with variants and excluded it from plain packs. Display latency needs a separate measurement.
@@ -56,7 +58,7 @@ The [earlier record](https://github.com/Arkazzae/zorza.js/blob/d00fb4d7/docs/dev
 
 After `d00fb4d7`, `80fd7aaa` preserved Node warning delivery on builder import, `2f6d8f02` required matching image evidence before issuing a [cross-engine verdict](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host), and `88d9b79d` checked the Babylon.js and PlayCanvas adapters against pinned declarations. Through `ffd8dc22` the changes touched tools, benchmarks, tests and guides. The engine sources and shaders were unchanged.
 
-Changes after `ffd8dc22` need their own qualification. `68780a90` strips comments from production velocity shaders. `66c4a959`, `1107c62d` and `e6c45427` specialize the [native WebGPU temporal texture path](release-notes-0.7.2.md#changes-for-existing-scenes). `faceb273` extends offline shader validation. `a26f44aa` changes the ASTC partition search. Earlier byte, timing and image results apply only to the revisions named.
+The focused results below cover individual changes after `ffd8dc22`. `68780a90` strips comments from production velocity shaders. `66c4a959`, `1107c62d` and `e6c45427` specialize the [native WebGPU temporal texture path](release-notes-0.7.2.md#changes-for-existing-scenes). `faceb273` extends offline shader validation. `a26f44aa` changes the ASTC partition search. Earlier byte, timing and image results apply only to the revisions named.
 
 ### GI and cluster LOD
 
@@ -70,6 +72,14 @@ In the [702-probe room](../../bench/gi/README.md), five changes across three upd
 - **Other timings.** Discrete levels took 0.4959 ms on those instances. On a separate terrain, clusters took 0.1738 ms against 0.1992 ms for the full mesh, above half. Neither comparison is an [instance criterion](plan-0.7.2.md#2-cluster-lod-hierarchy-and-selection). Each scene had one timing run.
 - **WebGL 2.** Whole-view cuts passed 52/52 checks. All 12 comparisons with hand-built levels met the image and time criteria. Eight matched triangle counts at every level. The other four included two unmatched levels on the ridge or tube. Across the eight matched comparisons, whole-view cuts used 0.857–1.601× the triangles and 0.966–1.086× the GPU time of the view-centre mode.
 - **[GI proxies](../../bench/cluster-lod/proxy/README.md#choosing-a-fraction-at-256-rays).** On eight dense scenes, a cut error of 1/128 of mesh radius met the 0.5 sampling-error margin in 8/8 at 64 rays per probe and 4/8 at 256. At 256 rays, `fraction: 2 ** -9.5` (about 1/724) met it in 8/8. `83fd1ed2` added regression coverage. The 32,768-triangle budget covers the whole scene. Combining the 256-ray sphere, torus and tube would require 36,912 triangles before adding the room. If `coarsened` is true, rebalance or test the returned cut. New geometry and ray counts need their own sweep. Selection is manual and geometry streaming remains outside this cycle.
+
+### Temporal flight and trails
+
+At `b2e0a88e` against `1417913b`, the Apple flight matrix passed 11/12. At 3840 × 1608 and 100% scale, WebGPU rail variance rose from 12.3914 to 20.6648. That revision passed 114/114 page checks, with automated rail coverage limited to width 1920. At `ea86f04a`, the moving-light fixture still showed 10/255 of blue residue on red at frame eight.
+
+On Apple M5, Chrome 158.0.8127.108 and Metal, the `9eab37c0` test build passed 12/12 rail comparisons across both backends, both widths and all three scales, plus 114/114 page checks. Its `src/render` and `shaders` trees match `a26f44aa` exactly. At 3840 × 1608 and 100% WebGPU scale, variance fell from 20.665 on `d00fb4d7` to 11.745, below the historical maximum of 12.391. Contrast fell from 71.207 to 64.508 and stayed above the historical minimum of 62.769.
+
+Compared with `d00fb4d7`, all four WebGPU light-off and occluder-removal cases reduced the eight-frame trail sum, peak and last-frame residual. The sum fell by 1.3% to 39.2%, depending on the case. The four WebGL 2 controls gave identical values for all 12 measures. A residual trail can still be visible. The final candidate still needs the two-resolution flight and moving-cut review.
 
 ### Combined scene
 
@@ -94,21 +104,25 @@ The physics branch passed 28 fixture tests. Seed-1 analyses completed all 24,000
 
 ### Texture encoding
 
-The P45 rerun at `ac7e26c4` used the original 37 image and format profiles, the single-thread paths and the 3× limit on an AMD Ryzen 9 9900X. The runner verified the source images and inputs before timing. ASTC uses KTX 4.4.2 as its time reference.
+The P45 reruns used the original 37 image and format profiles, the single-thread paths and the 3× limit on an AMD Ryzen 9 9900X. The runner verified the inputs before timing. ASTC uses KTX 4.4.2 as its time reference. The test build `86212e76` used `d00fb4d7` as the A/B baseline. Its `src/pack/astc.ts` is byte-identical to [the integrated file at `a26f44aa`](https://github.com/Arkazzae/zorza.js/blob/a26f44aa59bf362c9a94a461da85de67e85d34cc/src/pack/astc.ts).
 
-| P45 time criterion | `b2e0a88e` | `ac7e26c4` |
-| --- | --- | --- |
-| ETC2/EAC vs BC7/BC5 | 6/7 within 3×. Fur 512 RG11 was 3.50× BC5. | 7/7 within 3×. Fur 512 RG11 was the highest ratio at 2.84× BC5. |
-| ASTC vs KTX, PSNR-matched preset | 12/30 within 3×. The highest ratio was 13.83× for UI at 6 × 6. | 13/30 within 3×, with 17 over. The highest ratio was 12.37× for UI at 6 × 6. |
-| ASTC vs KTX, original fixed `medium` preset | 8/30 within 3×. | 8/30 within 3×, with 22 over. The highest ratio was 22.86× for the first normal map at 6 × 6. |
+| P45 time criterion | `b2e0a88e` | `ac7e26c4` | Rerun with the `a26f44aa` ASTC encoder |
+| --- | --- | --- | --- |
+| ETC2/EAC vs BC7/BC5 | 6/7 within 3×. Fur 512 RG11 was 3.50× BC5. | 7/7 within 3×. Fur 512 RG11 was the highest ratio at 2.84× BC5. | 7/7 within 3×. Fur 512 RG11 was the highest ratio at 2.83× BC5. |
+| ASTC vs KTX, PSNR-matched preset | 12/30 within 3×. The highest ratio was 13.83× for UI at 6 × 6. | 13/30 within 3×, with 17 over. The highest ratio was 12.37× for UI at 6 × 6. | 12/30 within 3×, with 18 over. The highest ratio was 11.87× for UI at 6 × 6. |
+| ASTC vs KTX, original fixed `medium` preset | 8/30 within 3×. | 8/30 within 3×, with 22 over. The highest ratio was 22.86× for the first normal map at 6 × 6. | 8/30 within 3×, with 22 over. The highest ratio was 23.26× for the first normal map at 8 × 8. |
 
-Every ASTC profile received a verdict. With PSNR matching, leaf, UI, social, photo and grey with alpha exceeded 3× at every footprint. The 4 × 4 mosaic and 8 × 8 grey profiles also exceeded it. At fixed `medium`, 8/10, 7/10 and 7/10 profiles exceeded it at 4 × 4, 6 × 6 and 8 × 8 respectively. P45 remains open for ASTC.
+At `ac7e26c4`, every ASTC profile received a verdict. With PSNR matching, leaf, UI, social, photo and grey with alpha exceeded 3× at every footprint. The 4 × 4 mosaic and 8 × 8 grey profiles also exceeded it. At fixed `medium`, 8/10, 7/10 and 7/10 profiles exceeded it at 4 × 4, 6 × 6 and 8 × 8 respectively.
 
-Separate AMD A/B runs checked the optimizations against earlier Zorza encoders. The EAC RG11 change in `8031255b` matched the encoded bytes for 32 inputs and 241,904 blocks. The ASTC series through `ac7e26c4` preserved bytes across 14 tested block sizes. Across the 37 P45 profiles, output at `ac7e26c4` matched `8881166a` byte for byte. Repeat both byte and timing checks for the new ASTC search.
+Separate AMD A/B runs checked the optimizations against earlier Zorza encoders. The EAC RG11 change in `8031255b` matched the encoded bytes for 32 inputs and 241,904 blocks. The ASTC series through `ac7e26c4` preserved bytes across 14 tested block sizes. Across the 37 P45 profiles, output at `ac7e26c4` matched `8881166a` byte for byte.
+
+Against `d00fb4d7`, all 30 ASTC profiles matched byte for byte. CPU time across 90 pairs was 61.511 s before and 57.659 s after. Across 88 quiet pairs it was 61.505 s before and 57.653 s after. Median CPU time fell in 27/30 profiles. UI at 6 × 6 had a median ratio of 0.93953× across three quiet pairs.
+
+The KTX rerun classified every profile. Measured PSNR and preset selection matched `ac7e26c4`. The 6 × 6 icon moved from 1.43× to 5.63× as the short calibrated KTX time fell. The icon remained exact after decoding. ASTC encoding time remains open.
 
 ## Release qualification
 
-The 4K flight, temporal ghosting, ASTC encoding time and final candidate run remain open. At `b2e0a88e` against `1417913b`, the Apple flight matrix passed 11/12. At 3840 × 1608 and 100% scale, WebGPU rail variance rose from 12.3914 to 20.6648. The 114/114 automated run covered rails only at width 1920. Recheck the new target copy after both occlusion and light changes. At `ea86f04a`, the moving-light fixture still showed 10/255 of blue residue on red at frame eight.
+The [focused temporal checks](#temporal-flight-and-trails) passed on the matching render trees. Residual trails, ASTC encoding time and the full qualification run on the final candidate remain open. Repeat the strict startup and first-frame checks with the final installed package.
 
 The AMD adapter tested at `bda9eada` lacked native ASTC and ETC2. BC and fallback images worked. Mac codec checks passed 8/8 at `b2e0a88e`. Phone tests and Safari browser replays are pending. The JavaScriptCore shell on macOS and Node each matched all 539 digests from 17 scenes at `d00fb4d7`.
 
