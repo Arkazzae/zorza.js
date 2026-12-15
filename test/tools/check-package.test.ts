@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { errorCode, errorTable } from '../../tools/error-codes.ts';
 import {
-  BROTLI_SLACK, bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, hashlessChunks, KNOWN_ERROR,
+  bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, hashlessChunks, KNOWN_ERROR,
   knownProductionMessage, lowerCeiling, nodeSpecifiers, PACK_REFUSAL, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_BROTLI, START_CEILING_FILE,
   START_PAGES, startFiles, startSize, VITE_VERSION, type ConditionRun, type StartCeiling, type ViteManifest,
 } from '../../tools/check-package.ts';
@@ -214,13 +214,17 @@ describe('the ceiling', () => {
     assert.match(r.detail, /grew by 1 B minified; trim it, the ceiling only moves down/);
   });
 
-  test('brotli passes within the slack between brotli builds and fails beyond it', () => {
-    const slack = Math.floor(ceiling.brotli * BROTLI_SLACK);
-    assert.ok(slack > 0 && slack < 1000);
-    assert.equal(compareStart('webgpu', { minified: 400_000, brotli: ceiling.brotli + slack }, ceiling).ok, true);
-    const r = compareStart('webgpu', { minified: 400_000, brotli: ceiling.brotli + slack + 1 }, ceiling);
+  test('one extra Brotli byte fails even when the minified start shrinks', () => {
+    const r = compareStart('starts2d.webgl2', { minified: 399_999, brotli: 120_001 }, ceiling);
     assert.equal(r.ok, false);
-    assert.match(r.detail, new RegExp(`grew by ${slack + 1} B brotli`));
+    assert.match(r.detail, /grew by 1 B brotli/);
+  });
+
+  test('the WebGPU start fails on a 42-byte increase with chunk hashes zeroed', () => {
+    const previous = { minified: 364_896, brotli: 113_355 };
+    const r = compareStart('webgpu', { minified: 364_896, brotli: 113_397, served: 114_372 }, previous);
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /grew by 42 B brotli/);
   });
 
   test('a backend without a ceiling fails and still reports what it measured', () => {

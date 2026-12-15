@@ -129,11 +129,6 @@ export const START_PAGES: Readonly<Record<string, { readonly field: StartField; 
   engine: { field: 'starts', backends: START_BACKENDS, label: 'start of each backend' },
   '2d': { field: 'starts2d', backends: START_BACKENDS_2D, label: '2D start of each backend' },
 };
-/**
- * Brotli may exceed its ceiling by this fraction, since two Node 26 releases can bundle different brotli
- * builds. Minified bytes come from the pinned Vite and rolldown alone and get no slack.
- */
-export const BROTLI_SLACK = 0.002;
 
 /** Paths a published tarball must hold besides the built files: manifest, readme and licence. */
 export const REQUIRED_IN_TARBALL: readonly string[] = ['package.json', ...ROOT_FILES];
@@ -1121,7 +1116,7 @@ export function compareStart(backend: string, measured: StartSize & { served?: n
   const sizes = `${bytes(measured.minified)} minified (ceiling ${bytes(ceiling.minified)}), ${bytes(measured.brotli)} brotli (ceiling ${bytes(ceiling.brotli)})${served}`;
   const over = [
     measured.minified > ceiling.minified ? `${bytes(measured.minified - ceiling.minified)} minified` : null,
-    measured.brotli > Math.floor(ceiling.brotli * (1 + BROTLI_SLACK)) ? `${bytes(measured.brotli - ceiling.brotli)} brotli` : null,
+    measured.brotli > ceiling.brotli ? `${bytes(measured.brotli - ceiling.brotli)} brotli` : null,
   ].filter(s => s !== null);
   if (over.length > 0) return { ok: false, detail: `${sizes}: the start grew by ${over.join(' and ')}; trim it, the ceiling only moves down` };
   const lower = measured.minified < ceiling.minified || measured.brotli < ceiling.brotli;
