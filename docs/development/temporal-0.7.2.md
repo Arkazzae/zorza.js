@@ -43,21 +43,31 @@ The live record from `list.temporal(i)` is null for an unjittered view. On the f
 - Two WebGPU temporal views allocate 50 B a frame, against 47 B for the same views without the resolve and 464 B before the change (`112ad34c`). On WebGL 2 the TAA programs are linked once per renderer and shared, so two views link four programs instead of eight (`3c95bbcf`).
 - `flight-temporal` passed 18 of 18 checks at `bb72e234`.
 
-**Met.** The slope allowance and the longer jitter cycle left the thin-rail contrast in the table at the end unchanged. The release requires it to rise at all three scales on both backends, with temporal variance no higher at 100% and 75% and at most 2 higher at 50%. Three changes meet that: the Catmull-Rom reconstruction in the view upsample, the rg11b10ufloat take-back in the WebGPU resolve, and the [unjittered lookup](#the-portal-lookup-without-jitter) when an opaque material samples a view target under a temporal camera. At 100%, 75% and 50%, rail contrast rises from 63.07, 55.81 and 36.67 to 72.39, 64.51 and 56.14 on WebGPU, and from 64.38, 56.21 and 27.94 to 74.45, 64.12 and 47.31 on WebGL 2. Variance falls at every scale on both backends. `flight-temporal` checks this gate at every scale and passes 30 of 30 checks on each backend. The gate's figures are Apple Metal 3's on Chrome 158. Single-sample temporal views are not part of this release.
+At 1920 × 804, the clamped Catmull-Rom upsample, the rg11b10ufloat take-back and the [unjittered lookup](#the-portal-lookup-without-jitter) increased contrast and reduced variance at all three scales on both backends in the Apple Metal 3 runs below. The in-page rail checks use that host's figures at width 1920. The release comparison measures both widths against the baseline on the same host. Single-sample temporal views are outside this release.
 
 ## Reproducing the comparison
 
+Use separate checkouts for `1417913b` and the candidate. Keep the hardware, browser, launch flags and device pixel ratio the same. From each checkout set `out` to an absolute directory for that revision's results. Set `harness` to the absolute path of the candidate's `tools/shot.ts` in both checkouts.
+
 ```sh
 node tools/build.ts
-mkdir -p .shots
+mkdir -p "$out"
 for backend in webgpu webgl2; do
   for width in 1920 3840; do
-    node tools/shot.ts --page examples/flight-check/index.html --mode plain --frames 3 \
+    node "$harness" --root "$PWD/dist" --page examples/flight-check/index.html --mode plain --frames 3 \
       --url-params "native=1&backend=$backend&width=$width" \
-      --out ".shots/native-$backend-$width.png" > ".shots/native-$backend-$width.json"
+      --out "$out/native-$backend-$width.png" > "$out/native-$backend-$width.json" || exit 1
   done
 done
 ```
+
+From the candidate checkout, compare the two directories of four JSON reports each.
+
+```sh
+node test/render/flight-rail-compare.ts --baseline "$baseline" --candidate "$candidate" > rail-comparison.json
+```
+
+The [release criteria](status-0.7.2.md) require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
 
 The [perspective probe](../../examples/flight-check/isolation.ts) draws eight transparent frames into a 256 × 144 rectangle. It repeats after another camera has updated shared transforms, cutting that other camera during the sequence. Every RGBA byte matched, including partial alpha. History ages ended at 7 and 2. Releasing both lists left exactly the same tracked bytes as releasing the first.
 
