@@ -76,7 +76,7 @@ The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPr
 
 Vite and other bundlers work with their default settings. For a game hosted in a portal's sandboxed iframe, build with a relative base (Vite `base: './'`). See [Restrictive embeds](../guides/restrictive-embeds.md).
 
-The installed-package check with Vite 8.4.0 measured [startup downloads for 0.7.0](../development/status-0.7.0.md#startup-downloads). With Brotli compression a page using `createEngine` downloaded 115.7 kB on WebGPU and 90.7 kB on WebGL 2. A page using `createEngine2D` downloaded 20.0 kB and 17.6 kB respectively. These figures assume the requested backend starts successfully. Automatic fallback can load both backends. Features such as hooks, scene edits and picking load on first use.
+With Vite 8.4.0 and Brotli compression, the 0.7.2 CI startup ceilings (`tools/start-ceiling.json`) hold a page importing `createEngine` to **113.4 kB** on WebGPU and **76.4 kB** on WebGL 2, and a page importing `createEngine2D` to **19.8 kB** on WebGPU and **17.6 kB** on WebGL 2. These figures assume the requested backend starts successfully; automatic fallback can load both backends, while optional features such as hooks, scene edits, and picking load on first use.
 
 Including optional features, the gzip totals were 347.3 kB for `createEngine` and 65.1 kB for `createEngine2D`. The app importing only `createOrbit`, `EngineError` and `vec3` used 0.9 kB. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
 
@@ -91,7 +91,7 @@ EngineError: no mesh named crate
 Without the condition you get the production files, which production builds use. They report a short error code, any values and a link to the matching version's message:
 
 ```
-EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#zew5lec
+EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.7.2/docs/reference/errors.md#zew5lec
 ```
 
 Look up a code in the [error reference](../reference/errors.md). Apart from error messages and shader comments, the two copies are the same code with the same declarations.
