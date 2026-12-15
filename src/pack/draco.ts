@@ -166,12 +166,11 @@
 //     hold more symbols than the mesh reads (the reference accepts that), but
 //     no context more than the mesh has.
 //
-// Features the encoder never wrote, so covered by reading the specification
-// only: sequential compressed indices (connectivity_method 0) and 32-bit
-// uncompressed indices (2^21 points or more; 21-bit varint indices, past
-// 65,535 points, were checked in the census but are too large for a vector),
-// and the prediction-degree traversal of an attribute decoder after the
-// first (121 pairs of encoding and decoding speeds never gave one).
+// The encoder did not produce sequential compressed indices (connectivity
+// method 0) or 32-bit uncompressed indices (2^21 points or more). Hand-built
+// connectivity vectors check both and the transition to varint indices past
+// 65,535 points. The prediction-degree traversal of a later attribute decoder
+// is still checked by reading the specification (121 speed pairs never gave one).
 
 import { DracoReader } from './draco-entropy.ts';
 import type { DracoBudget, Fail } from './draco-entropy.ts';
