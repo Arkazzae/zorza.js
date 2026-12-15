@@ -10,6 +10,7 @@ import { createEngine2D, type Engine2D } from '../../src/2d/engine.ts';
 import type { Scene2D } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { sampledSites } from '../support/sampled-sites.ts';
 
 const spriteHooks = [{
   name: 'water',
@@ -104,11 +105,7 @@ async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }:
       return node.children.reduce((sum, child) => sum + attributed(child, name), 0);
     }
     // On failure, the allocating frames under the setter loop name the culprit.
-    const dump = (node: Profile['head'], depth: number, inside: boolean): void => {
-      const here = inside || node.callFrame.functionName === 'animateFrames';
-      if (here && bytes(node)) t.diagnostic(`${' '.repeat(depth)}${node.callFrame.functionName}:${node.callFrame.lineNumber + 1} self ${node.selfSize} B`);
-      for (const child of node.children) dump(child, depth + 1, here);
-    };
+    let sites = '';
     // Only TurboFan code of the setters allocates nothing: the interpreter, Sparkplug and Maglev box the range's
     // doubles, 14 to 26 B a call. TurboFan compiles on a background thread, and a probe that reads zero shows only that
     // the code running then does not allocate: a window can still start with a compile pending or running, or on code
@@ -133,7 +130,8 @@ async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }:
       const codeChange = getHeapCodeStatistics().code_and_metadata_size - code;
       observed = attributed(profile.head, 'animateFrames');
       t.diagnostic(`setters: ${observed} sampled B over ${calls} calls (attempt ${attempt} of ${attempts}, code ${codeChange < 0 ? '' : '+'}${codeChange} B meanwhile)`);
-      if (observed) dump(profile.head, 0, false);
+      sites = sampledSites(profile, frame => frame.functionName === 'animateFrames');
+      if (observed) t.diagnostic(`setters allocated${sites}`);
     }
     const control = attributed((await sampled(() => {
       replaceFrames(frames);
@@ -141,7 +139,7 @@ async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }:
     })).head, 'replaceFrames');
     t.diagnostic(`binding replacement: ${control} B`);
     assert.ok(control > 64 * 1024, 'the probe must see what replacing a binding allocates');
-    assert.ok(observed < calls * 2, 'setters must stay below 2 sampled bytes per call');
+    assert.ok(observed < calls * 2, `setters must stay below 2 sampled bytes per call${sites}`);
     return animated;
   } finally {
     session.disconnect();

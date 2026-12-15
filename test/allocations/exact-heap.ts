@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
 import { measureFrameAllocations } from '../support/frame-allocations.ts';
+import { sampledSites } from '../support/sampled-sites.ts';
 
 type RunFrames = (frames: number) => void;
 
@@ -12,8 +13,10 @@ function sampleFrames(run: RunFrames, keep?: object[]): void {
 
 type Sample = { callFrame: { functionName: string; url: string }; selfSize: number; children: Sample[] };
 
+const inSampleFrames = (frame: Sample['callFrame']): boolean => frame.functionName === 'sampleFrames' && frame.url.endsWith('/exact-heap.ts');
+
 function sampledBytes(node: Sample, inFrame = false): number {
-  const active = inFrame || (node.callFrame.functionName === 'sampleFrames' && node.callFrame.url.endsWith('/exact-heap.ts'));
+  const active = inFrame || inSampleFrames(node.callFrame);
   return (active ? node.selfSize : 0) + node.children.reduce((sum, child) => sum + sampledBytes(child, active), 0);
 }
 
@@ -32,9 +35,10 @@ export async function checkExactHeap(name: string, run: RunFrames, frames?: numb
     assert.ok(control > 0, 'the same stack records the escaping positive control');
     await session.post('HeapProfiler.startSampling', options);
     sampleFrames(run);
-    const bytes = sampledBytes((await session.post('HeapProfiler.stopSampling')).profile.head);
+    const { profile } = await session.post('HeapProfiler.stopSampling');
+    const bytes = sampledBytes(profile.head);
     console.log(JSON.stringify({ name, sampledBytes: bytes, positiveControlBytes: control, observerInclusiveBPerFrame: measured.perFrame }));
-    assert.equal(bytes, 0, `${name}: sampled ${bytes} B in 1,000 frames`);
+    assert.equal(bytes, 0, `${name}: sampled ${bytes} B in 1,000 frames${sampledSites(profile, inSampleFrames)}`);
   } finally {
     session.disconnect();
   }
