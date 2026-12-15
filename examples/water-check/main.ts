@@ -5,12 +5,18 @@ import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifec
 import { timer } from '../lifecycle/gpu-timer.ts';
 import { march } from './march.ts';
 import { W, H, panel, ppm } from '../weather-check/shared.ts';
+import { refraction, waves } from './optics.ts';
 import { waterTaa } from './taa.ts';
 
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const cosine = Math.sqrt(3) / 2;
 const bed = buildMesh({ name: 'slope', material: 1,
   positions: [-4, 0.06, -1, 4, -1.14, -1, 4, -1.14, 8, -4, 0.06, 8],
+  uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });
+
+// A red square 1 cm above the bed (y = -0.54 - 0.15x), centred at (1.5, -0.755, 1.3).
+const tile = buildMesh({ name: 'tile', material: 2,
+  positions: [1, -0.68, 0.8, 2, -0.83, 0.8, 2, -0.83, 1.8, 1, -0.68, 1.8],
   uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });
 
 async function run(tier: 'low' | 'medium'): Promise<void> {
@@ -28,7 +34,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
         { unlit: true, baseColorFactor: [0.018, 0.202, 0.093, 1] }, { unlit: true, baseColorFactor: [0.45, 0.45, 0.45, 1] },
         { unlit: true, baseColorFactor: [1, 0, 0, 1] }, { unlit: true, baseColorFactor: [0, 0, 1, 1] },
       ],
-      meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
+      meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3), tile],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] }],
     }, await createWaterScreen({ bounds: [-4, -1, 4, 8], slope: 0, refraction: 0, foam: 0, reflectance: 1, reach: 10 }));
     const marker = scene.spawn(2);
@@ -69,14 +75,38 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0.08);
     const bent = frame();
     const front = (108 * W + 160) * 4;
-    check(tier + ' refraction and waves', bent[front + 2] > 245 && bent.some((v, i) => Math.abs(v - foam[i]) > 10),
-      { blue: bent[front + 2] });
-    // Restore the mirror and repeat it in two different output rectangles. This crosses
-    // a real resize and allocates two independent sets of depth attachments.
+    check(tier + ' foreground through waves', bent[front + 2] > 245 && bent[front] < 5,
+      { blue: bent[front + 2], red: bent[front] });
+
+    // A flat surface with no foam or absorption. Only the refraction strength changes between captures.
+    const square = scene.spawn(4);
+    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0);
+    scene.setScreenParam('extinction', 0, 0, 0, 0);
+    scene.setScreenParam('waterPlane', 0, 10, 0, 0);
+    const straight = frame();
+    scene.setScreenParam('waterPlane', 0, 10, 0.85, 0);
+    const shift = refraction(straight, frame());
+    check(tier + ' submerged tile refraction', shift.pass, shift.measured);
+    scene.despawn(square);
+
+    // Mirror only, no refraction. Repeat the flat reference, then compare the reflection at two wave
+    // phases a quarter second apart. A stationary distortion must fail just like a missing ripple.
     scene.setPosition(marker, 1.5, 0.91, -0.99);
     scene.setScreenParam('waterPlane', 0, 10, 0, 1);
-    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0);
     scene.setScreenParam('extinction', 0.58, 0.16, 0.09, 0);
+    const flat = frame(), repeat = frame();
+    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0.08);
+    const first = frame();
+    for (let i = 1; i < 15; i++) {
+      engine.frame(scene, camera, time += 17);
+      errors += engine.stats.gpuErrors; late += engine.stats.lateCompiles;
+    }
+    const ripple = waves(flat, repeat, first, frame());
+    check(tier + ' waves move reflected marker', ripple.pass, ripple.measured);
+
+    // Restore the mirror and repeat it in two different output rectangles. This crosses
+    // a real resize and allocates two independent sets of depth attachments.
+    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0);
     const single = frame();
     engine.resize(W * 2, H, 1);
     const views = await engine.prepareViews(scene, [0, W].map(x => ({
