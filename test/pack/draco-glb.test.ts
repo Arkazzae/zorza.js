@@ -10,6 +10,8 @@ import type { DracoMesh } from '../../src/pack/draco.ts';
 import { bufferViewBytes, dracoAccessors, GlbError, parseGlb } from '../../src/pack/glb.ts';
 import type { PackBudget as Budget } from '../../src/pack/glb.ts';
 import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
+import { encodeTaggedSymbols } from './draco-encode.ts';
+import { f32, header, i32 } from './draco-streams.ts';
 import { GltfBuilder, grid } from './fixtures.ts';
 import { dracoMeshes } from './draco-meshes.ts';
 import type { DracoMeshSpec, DracoValueType } from './draco-meshes.ts';
@@ -311,9 +313,76 @@ test('Draco primitives that break the extension\'s rules fail, naming the file a
   refuses(edit(good, (j) => (j.accessors[prim(j).indices].componentType = 'constructor')), /unknown componentType constructor$/);
   refuses(edit(good, (j) => (j.accessors[prim(j).attributes.NORMAL].type = 'toString')), /unknown type toString$/);
   refuses(edit(good, (j) => (ext(j).attributes.constructor = 0)), /names attribute constructor, which the primitive does not have$/);
-  // A normalized integer accessor takes the floats on its grid; 16-bit normalized texture coordinates pack.
-  const normalizedUv = edit(good, (j) => Object.assign(j.accessors[prim(j).attributes.TEXCOORD_0], { componentType: 5123, normalized: true }));
-  assert.equal(pack(normalizedUv).toc.meshes.length, 1);
+});
+
+test('Draco float UVs round to the nearest normalized uint16 value', () => {
+  const v = vector('cylinder speed 5'), spec = MESHES[v.mesh];
+  const input = model(v, spec, { compressed: true });
+  const uvId = v.ids[spec.attributes.findIndex((a) => a.name === 'TEXCOORD_0')];
+  const uv = decoded(v).attributes.find((a) => a.uniqueId === uvId)!.values;
+  const normalized = edit(input, (j) => {
+    const prim = j.meshes[0].primitives[0];
+    Object.assign(j.accessors[prim.attributes.TEXCOORD_0], { componentType: 5123, normalized: true });
+  });
+  const glb = parseGlb(normalized, 'uv.glb');
+  const prim = glb.json.meshes[0].primitives[0];
+  const bytes = dracoAccessors(glb, prim, 'primitive')!.get(prim.attributes.TEXCOORD_0)!;
+  const values = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const onGrid = Array.from(uv, (u) => Math.min(1, Math.max(0, u)) * UNORM16_MAX);
+  assert.ok(onGrid.some((u) => Math.round(u) !== Math.floor(u)), 'this vector distinguishes rounding from flooring');
+  assert.deepEqual(Array.from(uv, (_, i) => values.getUint16(i * 2, true)), onGrid.map(Math.round));
+  assert.equal(pack(normalized).toc.meshes.length, 1);
+});
+
+test('Draco uint32 and signed normalized attributes convert to float accessor values', () => {
+  const integer = (symbols: number[], min: number, max: number): number[] =>
+    [0, 1, 1, ...encodeTaggedSymbols(symbols, 1), ...i32(min), ...i32(max)];
+  const g = new GltfBuilder();
+  // One sequential triangle with a float POSITION, uint32 values 0, 2^31, 2^32−1 and normalized int8 values −128, −127, 127.
+  const stream = g.bufferView(Uint8Array.from([
+    ...header(0), 1, 3, 1, 0, 1, 2,
+    1, 3,
+    0, 9, 3, 0, 0, 4, 6, 1, 0, 1, 4, 1, 1, 1, 2,
+    0, 1, 1,
+    ...[0, 0, 0, 1, 0, 0, 0, 1, 0].flatMap(f32),
+    ...integer([0, 0xffffffff, 0xfffffffe], -0x80000000, 0x7fffffff),
+    ...integer([255, 2, 508], -128, 127),
+  ]));
+  g.json.accessors = [
+    { componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+    { componentType: 5126, count: 3, type: 'SCALAR' },
+    { componentType: 5126, count: 3, type: 'SCALAR' },
+    { componentType: 5123, count: 3, type: 'SCALAR' },
+  ];
+  const attributes = { POSITION: 0, _WIDE: 1, _SIGNED: 2 };
+  const primitive = { attributes, indices: 3, extensions: { [DRACO]: { bufferView: stream, attributes } } };
+  g.json.extensionsRequired = [DRACO];
+  g.scene([g.node({ mesh: g.mesh({ primitives: [primitive] }) })]);
+  const glb = parseGlb(g.glb(), 'types.glb');
+  const converted = dracoAccessors(glb, glb.json.meshes[0].primitives[0], 'primitive')!;
+  const floats = (index: number): number[] => {
+    const bytes = converted.get(index)!;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return Array.from({ length: 3 }, (_, i) => view.getFloat32(i * 4, true));
+  };
+  assert.deepEqual(floats(1), [0, 0x80000000, Math.fround(0xffffffff)]);
+  assert.deepEqual(floats(2), [-1, -1, 1]);
+});
+
+test('a second Draco primitive sharing the decoded stream must agree with its point count', () => {
+  const v = vector('cylinder speed 5'), spec = MESHES[v.mesh];
+  const input = model(v, spec, { compressed: true });
+  const shared = (extraPoints: number): Uint8Array => edit(input, (j) => {
+    const mesh = j.meshes[0];
+    const second = structuredClone(mesh.primitives[0]);
+    for (const [name, index] of Object.entries<number>(second.attributes)) {
+      const accessor = j.accessors[index];
+      second.attributes[name] = j.accessors.push({ ...accessor, count: accessor.count + extraPoints }) - 1;
+    }
+    mesh.primitives.push(second);
+  });
+  assert.equal(pack(shared(0)).toc.meshes.length, 1);
+  refuses(shared(1), /^d\.glb: meshes\[0\]\.primitives\[1\] .*\(KHR_draco_mesh_compression\): decodes to 93 points, but the attribute accessors have 94$/);
 });
 
 test('a Draco stream that fails to decode fails the file, even with uncompressed data to fall back on', () => {
