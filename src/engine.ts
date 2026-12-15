@@ -291,7 +291,9 @@ export interface Scene {
    * each axis scale divided by the slot's word 3 (transforms[slot * 8 + 3]), which must be the largest |axis scale|:
    * ratios in [−1, 1], negative on a mirrored axis (writeScale splits a scale). Unchecked, as `transforms` is: a ratio
    * beyond 1 can let the cull drop a visible part. Write, then call markStretched. Empty in a scene without
-   * SceneOptions.stretch; replaced when spawning grows storage.
+   * SceneOptions.stretch, unless a static drawn as an instance has a per-axis or negative scale: on WebGL 2 any such
+   * static, on WebGPU one with a glass or volume-faded material; their slots hold their ratios. Replaced when spawning
+   * grows storage.
    */
   readonly stretch: Float32Array;
   /** Uploads the ratios of slots [firstSlot, firstSlot + count) and counts them as moved; a slot whose mirror changed is re-sorted. */
