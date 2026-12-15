@@ -132,11 +132,17 @@ test('a pack worker refuses a redo or finish that does not fit the build it hold
   refused(await w.ask(request('finish', id, { build: b.build, blocks: b.blocks })), id++, /holds no such build/);
 });
 
-/** A port whose replies the test writes. */
+/** A port whose replies the test writes; its postMessage throws at its `throwAt`-th build request. */
 class ScriptedPort implements PackWorkerPort {
   readonly sent: Record<string, unknown>[] = [];
   readonly #listeners = new Map<string, Set<(event: never) => void>>();
-  postMessage(message: unknown): void { this.sent.push(message as Record<string, unknown>); }
+  readonly #throwAt: number;
+  #builds = 0;
+  constructor(throwAt = 0) { this.#throwAt = throwAt; }
+  postMessage(message: unknown): void {
+    if ((message as { type?: unknown }).type === 'build' && ++this.#builds === this.#throwAt) throw new Error('the port cannot take it');
+    this.sent.push(message as Record<string, unknown>);
+  }
   addEventListener(type: string, listener: (event: never) => void): void {
     if (!this.#listeners.has(type)) this.#listeners.set(type, new Set());
     this.#listeners.get(type)!.add(listener);
@@ -301,4 +307,39 @@ test('what the client counts for an image\'s batches stays far under what its bu
   }
   t.diagnostic(`the most a texel of level 0 costs the client: ${worst.toFixed(2)} bytes (${where}); the budget charges 48`);
   assert.ok(worst <= 13, `${worst} bytes a texel (${where})`);
+});
+
+test('a port that throws as it is sent a build request ends that build alone: every build settles, and dispose reaches the rest', async () => {
+  for (const disposeAt of [null, 'third'] as const) {
+    // Port 0 takes the first build and throws at the second; ports 1 and 2 are idle. Four builds are asked for at once.
+    const ports = [new ScriptedPort(2), new ScriptedPort(), new ScriptedPort()], failed: [number, Error][] = [];
+    const packer = createPackWorkers(ports, { onWorkerError: (index, error) => failed.push([index, error]) });
+    const states: string[] = ['pending', 'pending', 'pending', 'pending'];
+    const builds = states.map((_, k) => packer.build([{ file: 'm.glb', bytes: GLB }]).then(
+      (r) => { states[k] = `built ${r.bytes[0]}`; }, (e: Error) => { states[k] = e.message; }));
+    /** Port `p` answers its build request with no batch and its finish with a pack of one byte, `byte`. */
+    const serve = async (p: number, byte: number): Promise<void> => {
+      ports[p].reply(request('prepared', ports[p].last('build').id as number));
+      ports[p].reply(request('result', ports[p].last('finish').id as number, { bytes: new Uint8Array([byte]), toc: {}, stats: {}, warnings: [] }));
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    await serve(0, 1);
+    // The second build went to port 0, which threw: refused. The third went to port 1, and the fourth waits.
+    assert.deepEqual(states.slice(0, 2), ['built 1', 'pack workers lost the worker that held the build: pack worker 0 refused a message: the port cannot take it']);
+    assert.equal(ports[1].sent.filter((m) => m.type === 'build').length, 1);
+    assert.equal(ports[2].sent.filter((m) => m.type === 'build').length, 0, 'no build starts over the one running');
+    if (disposeAt === 'third') {
+      packer.dispose();
+      await Promise.all(builds);
+      assert.deepEqual(states.slice(2), ['pack workers are disposed', 'pack workers are disposed']);
+    } else {
+      await serve(1, 3);
+      assert.equal(states[2], 'built 3');
+      await serve(1, 4);
+      await Promise.all(builds);
+      assert.equal(states[3], 'built 4');
+    }
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0][0], 0);
+  }
 });

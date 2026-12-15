@@ -151,6 +151,9 @@ class PackWorkerPool {
   readonly #queue: Build[] = [];
   #active: Build | null = null;
   #disposed = false;
+  /** Whether #pump runs, and whether a call came while it ran: a call from inside it (a port that fails as it is sent a request) waits for its loop. */
+  #pumping = false;
+  #pumpAgain = false;
   #nextId = 1;
   #watchdog: ReturnType<typeof setInterval> | null = null;
 
@@ -295,8 +298,27 @@ class PackWorkerPool {
     };
   }
 
-  /** Starts the next build on the first idle port, and gives every idle port the work it can take. */
+  /**
+   * Starts the next build on the first idle port, and gives every idle port the work it can take. Never inside itself:
+   * a request that fails its port as it is sent comes back here through #fail, and that call runs after the one going.
+   */
   #pump(): void {
+    if (this.#pumping) {
+      this.#pumpAgain = true;
+      return;
+    }
+    this.#pumping = true;
+    try {
+      do {
+        this.#pumpAgain = false;
+        this.#pumpOnce();
+      } while (this.#pumpAgain);
+    } finally {
+      this.#pumping = false;
+    }
+  }
+
+  #pumpOnce(): void {
     if (this.#disposed) return;
     let b = this.#active;
     while (b === null && this.#queue.length > 0) {
