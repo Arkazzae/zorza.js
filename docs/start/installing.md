@@ -21,7 +21,7 @@ The package has no dependencies or install scripts. Bundlers can drop unused mod
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
 | `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
-| `npm install --save-exact zorzajs@0.7.1` | `"0.7.1"` | Requires 0.7.1 to be available on npm. `npm update` leaves the pin in place. |
+| `npm install --save-exact zorzajs@0.7.2` | `"0.7.2"` | Requires 0.7.2 to be available on npm. `npm update` leaves the pin in place. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
 | `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 

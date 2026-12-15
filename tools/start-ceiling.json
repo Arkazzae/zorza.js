@@ -5,21 +5,21 @@
   "starts": {
     "webgpu": {
       "minified": 364896,
-      "brotli": 113301
+      "brotli": 113351
     },
     "webgl2": {
       "minified": 229557,
-      "brotli": 76386
+      "brotli": 76436
     }
   },
   "starts2d": {
     "webgpu": {
       "minified": 53322,
-      "brotli": 19826
+      "brotli": 19827
     },
     "webgl2": {
       "minified": 47875,
-      "brotli": 17561
+      "brotli": 17562
     }
   }
 }

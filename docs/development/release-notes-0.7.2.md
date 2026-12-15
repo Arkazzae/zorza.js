@@ -21,7 +21,11 @@ node tools/build-package.ts
 node tools/check-package.ts --out .shots/package-072
 ```
 
-Install the resulting tarball in a test project with `npm install --no-save --package-lock=false <path-to-tarball>`. Use the actual filename in the output directory. Its version field alone cannot distinguish this build from the published 0.7.1 package.
+In a separate test project, replace the path below with the path to that tarball. This leaves the project's manifest and lockfile unchanged.
+
+```sh
+npm install --no-save --package-lock=false /path/to/zorzajs-0.7.2.tgz
+```
 
 The plain JavaScript cube uses the installed package. The README gallery links to six browser examples. [Cube](../../README.md#spin-a-cube-in-javascript) · [Gallery](../../README.md#gallery)
 

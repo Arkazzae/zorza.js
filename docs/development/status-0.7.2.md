@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.7.2.md) · [0.7.1 baseline](status-0.7.1.md) · [Hardware procedure](gpu-testing.md)
 
-**15 December 2026. Development preview at `89f9761e`.** The package still declares 0.7.1. The release decision is pending. Results belong to the named revisions. See the [release requirements](#release-qualification) for the final candidate.
+**15 December 2026. Development preview at `89f9761e`.** The release decision is pending. Results belong to the named revisions. See the [release requirements](#release-qualification) for the final candidate.
 
 ## What can be used today
 
