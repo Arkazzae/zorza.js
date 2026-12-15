@@ -4,9 +4,11 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { starterFiles, templates } from '../../tools/init/templates.ts';
+import { FakeDocument, FakeElement, FakeWindow } from '../input/fake-dom.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -92,3 +94,43 @@ test('all twelve entry files type-check against the exported engine and need no 
     }));
   }
 });
+
+for (const template of templates) {
+  test(`init ${template} releases resources if scheduling the first frame fails`, async t => {
+    const { cwd } = workspace(t);
+    mkdirSync(join(cwd, 'node_modules'));
+    symlinkSync(root, join(cwd, 'node_modules/zorzajs'), 'junction');
+    const files = starterFiles('game', template, 'js', version);
+    const entry = join(cwd, 'main.mjs');
+    writeFileSync(entry, files['main.js']);
+
+    const gpu = installFakeWebGpu();
+    const win = new FakeWindow(), doc = new FakeDocument();
+    const canvas = Object.assign(new FakeElement(), gpu.canvas, { doc, clientWidth: 320, clientHeight: 240 });
+    const observers = new Set<Observer>();
+    class Observer {
+      observe() { observers.add(this); }
+      disconnect() { observers.delete(this); }
+    }
+    t.after(() => {
+      gpu.restore();
+      for (const key of ['window', 'document', 'ResizeObserver', 'devicePixelRatio']) Reflect.deleteProperty(globalThis, key);
+    });
+    const message = new Promise<string>(resolve => {
+      const output = { set textContent(text: string) { resolve(text); } };
+      Object.assign(doc, { querySelector: (selector: string) => selector === 'canvas' ? canvas : output });
+    });
+    t.mock.method(console, 'error', () => {});
+    Object.assign(globalThis, {
+      window: win, document: doc, ResizeObserver: Observer, devicePixelRatio: 1,
+      requestAnimationFrame() { throw new Error('first frame unavailable'); },
+    });
+    await import(pathToFileURL(entry).href);
+    assert.equal(await message, 'Error: first frame unavailable');
+    assert.equal(observers.size, 0);
+    for (const target of [canvas, win, doc]) for (const listeners of target.listeners.values()) assert.equal(listeners.size, 0);
+    assert.equal(gpu.contextConfigured(), false);
+    assert.equal(gpu.live.size, 0);
+    assert.deepEqual(gpu.misuse, []);
+  });
+}

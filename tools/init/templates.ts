@@ -73,10 +73,12 @@ const camera = engine.createCamera({ position: [4, 4, 8], target: [0, 1.6, 0] })
 const world = new World();
 world.createBody({ type: 'static', shape: boxShape(8, 1, 8), position: [0, -0.5, 0], restitution: 0.7 });
 const body = world.createBody({ shape: sphereShape(0.5), position: [0, 3, 0], mass: 1, restitution: 0.7 });
-canvas.addEventListener('pointerdown', () => {
+const bounce = () => {
   world.setTransform(body, [0, 0.5, 0]);
   world.setLinearVelocity(body, 0, 7, 0);
-});
+};
+canvas.addEventListener('pointerdown', bounce);
+detachControls = () => canvas.removeEventListener('pointerdown', bounce);
 
 engine.start(scene, camera, dt => {
   world.step(dt);
@@ -138,6 +140,7 @@ for (const [x, z] of [[0, 0], [-2, -2], [2, -3], [2, 2], [-3, 3]]) {
 const hero = new CharacterController(world, { radius: 0.3, halfHeight: 0.6, position: [0, 1, 4] });
 
 const input = createInput({ element: canvas });
+detachControls = () => input.detach();
 const actions = createActionMap(input);
 const move = actions.action('move', { kind: 'axis2', bindings: ['2d(KeyW,KeyS,KeyA,KeyD)', 'PadLStick'] });
 const jump = actions.action('jump', { bindings: ['Space', 'PadA'] });
@@ -179,6 +182,7 @@ export function starterFiles(name: string, template: Template, lang: 'js' | 'ts'
   const { imports, body, hint } = example(template);
   const ts = lang === 'ts';
   const main = `main.${lang}`;
+  const controls = template === 'physics' || template === 'first-person' || template === 'third-person';
   const files: Record<string, string> = {
     '.gitignore': 'node_modules/\ndist/\n',
     'package.json': json({
@@ -214,11 +218,19 @@ async function main() {
   const canvas = document.querySelector('canvas');
   if (!canvas) throw new Error('Missing canvas');
   const engine = await ${template === '2d' ? 'createEngine2D' : 'createEngine'}(canvas);
-  const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  new ResizeObserver(resize).observe(canvas);
+  let observer;${controls ? '\n  let detachControls;' : ''}
+  try {
+    const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+    resize();
+    observer = new ResizeObserver(resize);
+    observer.observe(canvas);
 
-${body.replace(/^(.+)$/gm, '  $1')}
+${body.replace(/^(.+)$/gm, '    $1')}
+  } catch (error) {${controls ? '\n    detachControls?.();' : ''}
+    observer?.disconnect();
+    engine.destroy();
+    throw error;
+  }
 }
 
 main().catch(error => {
