@@ -26,7 +26,6 @@
 // Not yet: particles with more than one view (their simulation steps with each prepare), the timer's per-pass times
 // (views run without timestamps).
 
-import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
@@ -41,6 +40,7 @@ import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from '
 import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination } from './renderer.ts';
 import { initDepthResolve } from './post-depth-pass.ts';
 import { createTargets } from './targets.ts';
+import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 
 /** One camera view: its camera, its destination (CANVAS or a view target's ordinal), rectangle and mask. */
 export interface RenderViewSpec extends ViewDesc {
