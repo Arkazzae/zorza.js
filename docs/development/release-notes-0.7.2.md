@@ -19,11 +19,17 @@ Install the resulting tarball in a test project with `npm install --no-save --pa
 
 - **Diagnostics.** The installed package has a `development` export condition. Use `node --conditions=development` or a bundler that selects it for full messages. Production uses [diagnostic codes](../reference/errors.md), including packer errors and warnings. The CLI keeps full messages. Keep one condition throughout a program so that error classes and module state agree. `GlbError` extends `PackError`.
 - **Pack inputs.** Code importing files under `tools/pack/` should move to `zorzajs/pack`. The packer now checks declared sizes and work per input. Invalid compressed data or a budget overrun can fail before conversion. Existing packs can still be opened with `openPack` from `zorzajs/asset`.
+- **Older readers.** A 0.7.1 reader [rejects the entire pack](../reference/pack-format.md#compatibility-for-astc-and-etc2-variants) if it contains an ASTC or ETC2/EAC variant, even when the original image is present. For clients still on 0.7.1, ship images alone or add only BC variants.
 - **GI grids.** Probes inside closed geometry can move by up to 0.45 of the grid spacing per axis. Probes that cannot escape are excluded from interpolation. Pass `offsets: gi.grid.offsets` when calling `scene.updateIrradianceGrid` after moving geometry. Omitting it retains the previous offsets. Precomputed probes with zero distance moments on both X lobes count as inactive. Tracing uses f32 triangle data and rejects non-finite positions, magnitudes of 2¹²⁶ or more and meshes with no remaining triangle of nonzero area.
 - **Rendering.** Rough glass now samples mips built from the rendered rectangle, including offset views. Volume silhouettes use consistent depth texels. Destroyed scenes are released from temporal state and prepared views. At equal depth, the order in which instances enter a draw can affect the visible colour.
 - **Physics.** Hinges on locked bodies solve anchor separation and alignment together. A rotation lock restricts inertia to the free axes before inversion. Hinge alignment impulses leave the free axis alone, which can change replay results even on bodies without locks. An overridden centre of mass shifts inertia from the centroid. Anisotropic bodies regain gyroscopic correction. Character step-up checks respect the slope limit, and mesh colliders reject non-finite vertices.
 - **Cone joints.** Angular corrections also act at the anchor. The [ragdoll diagnostic](status-0.7.2.md#physics-diagnostics) showed lower angular errors alongside a larger peak anchor gap and greater final body overlap. Check settling and contact depth in scenes that rely on these joints.
 - **Local server.** `tools/serve.ts` processes byte ranges on GET requests only. Unknown units and reversed ranges return the full body.
+
+### TypeScript migration
+
+- **Reading data.** `BlockFormat` now includes ASTC and ETC2/EAC. Extend exhaustive format tables or check for a supported BC format before indexing a BC-only table. Arrays still work with `outline` and `extrude`. Helpers that index rings can accept `readonly Vec2Like[]` or sample the new inputs with `getPoints` for paths and `extractPoints` for shapes.
+- **Mocks and wrappers.** Type a test double by the methods it uses, for example `Pick<ViewList, 'framesSince' | 'cut'>`. Full implementations need `ViewList.temporal`, the picking and Y-up pose methods on `Scene2D`, and `World2D.writePoses`. The experimental `DiffuseGi` interface also requires `setSky` and `setMeshEmission`.
 
 ## Pack a model
 
