@@ -110,7 +110,7 @@ import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
 import {
-  blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, stateKey,
+  blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, signedItemKey, signedStateKey, sortKeys,
   type KeySorter,
 } from './sort.ts';
 
@@ -1285,9 +1285,9 @@ function resizeChain(set: DynamicSet, slot: number, subs: number): void {
   set.itemCount[slot] = subs;
 }
 
-/** Segment of `key`, or −(insertion point + 1). */
-function findSegment(set: DynamicSet, key: number): number {
-  const keys = set.segKey;
+/** Segment of item `it`, or −(insertion point + 1). Read the unsigned key here so only an index crosses the call. */
+function findSegment(set: DynamicSet, it: number): number {
+  const keys = set.segKey, key = set.itemKey[it];
   let lo = 0, hi = set.segCount - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1, k = keys[mid];
@@ -1308,7 +1308,7 @@ function unlistItem(set: DynamicSet, it: number): void {
     return;
   }
   const order = set.sortedSolid, pos = set.itemPos, end = set.segEnd, sc = set.segCount;
-  const s = findSegment(set, set.itemKey[it]);
+  const s = findSegment(set, it);
   // Fill the gap with the segment's last item, then shift every later segment left by one.
   let hole = end[s] - 1;
   if (p !== hole) { const r = order[hole]; order[p] = r; pos[r] = p; }
@@ -1360,9 +1360,9 @@ function listItem(set: DynamicSet, it: number): void {
     }
     return;
   }
-  const key = set.itemKey[it];
-  let s = findSegment(set, key);
+  let s = findSegment(set, it);
   if (s < 0) {
+    const key = set.itemKey[it];
     // A key not seen since the last rebuild: a new, empty segment at its sorted place.
     s = -s - 1;
     if (set.segCount >= set.segKey.length) {
@@ -1557,7 +1557,7 @@ function rewriteRekeyed(set: DynamicSet, arena: MeshArena, materials: MaterialSe
     const key = set.itemKey[it];
     writeItem(set, arena, materials, it, slot, mesh, s, opts);
     // The key holds the alpha class, so an unchanged key is also an unchanged blend flag.
-    if (set.itemKey[it] !== key) relistItem(set, it, key);
+    if (set.itemKey[it] !== key) relistItem(set, it, key | 0);
     markCold(set, it);
   }
   set.cullRadius[slot] = arena.cullRadius[mesh] + slotDisplacement(set, materials, slot);
@@ -1724,10 +1724,10 @@ export function setDynamicUvTransform(
 /** Per submesh of one setDynamicMaterial call: the variant it changes to, or −1 where it keeps its material. */
 const SWAP_VARIANTS = new Int32Array(MAX_SUBMESHES);
 
-/** The sort key of an item: itemKey's, except that a solid of a hook that casts no shadow takes class 3 (sort.ts), out of every depth pass. */
+/** The signed bits of an item's key: signedItemKey's, except that a solid of a hook that casts no shadow takes class 3 (sort.ts), out of every depth pass. */
 function itemKeyOf(materials: MaterialSet, material: number, alpha: number, base: number, group: number, geometry: number, glass: boolean): number {
-  if (materials.noCastOf !== undefined && materials.noCastOf[material] !== 0 && alpha !== ALPHA_BLEND) return stateKey(CLASS_NO_CAST, base, group, geometry);
-  return itemKey(alpha, base, group, geometry, glass);
+  if (materials.noCastOf !== undefined && materials.noCastOf[material] !== 0 && alpha !== ALPHA_BLEND) return signedStateKey(CLASS_NO_CAST, base, group, geometry);
+  return signedItemKey(alpha, base, group, geometry, glass);
 }
 
 /**
@@ -1855,7 +1855,8 @@ export function setDynamicMaterial(
   for (let s = from; s < to; s++, it = set.itemNext[it]) {
     const variant = variants[s - from];
     if (variant < 0) continue;
-    const r = it * INSTANCE_FLOATS, key = set.itemKey[it], was = keyClass(key);
+    // Compare and pass both keys as int32. The Uint32Array store below preserves the unsigned sort order.
+    const r = it * INSTANCE_FLOATS, key = set.itemKey[it] | 0, was = keyClass(key);
     set.itemVariant[it] = variant;
     set.itemBindGroup[it] = group;
     set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
@@ -1951,8 +1952,8 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
     set.itemGeometry[it] = g;
     set.itemVariant[it] = wordIndexOf(table, word, variantHook(table, variant)) * BASE_VARIANTS + baseVariant(variant);
     // The geometry is the key's low 16 bits; class, base variant and bind group stay.
-    set.itemKey[it] = ((key & ~0xffff) | g) >>> 0;
-    relistItem(set, it, key);
+    set.itemKey[it] = (key & ~0xffff) | g;
+    relistItem(set, it, key | 0);
   }
   set.epoch++;
 }

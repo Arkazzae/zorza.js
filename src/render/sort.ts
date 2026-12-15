@@ -30,8 +30,16 @@ export const NO_CAST_KEY = (CLASS_NO_CAST << KEY_CLASS_SHIFT) >>> 0;
 /** The smallest key of the engine's glass: the last solids, drawn in part B of a split main pass (forward-pass.ts). */
 export const GLASS_KEY = ((CLASS_NO_CAST << KEY_CLASS_SHIFT) | (CODE_GLASS << KEY_PIPELINE_SHIFT)) >>> 0;
 
+/**
+ * Carry the bits as int32 between calls. A positive uint32 with bit 31 set can otherwise allocate a boxed
+ * number on V8 when it crosses a call boundary without inlining. Store in Uint32Array before sorting.
+ */
+export function signedStateKey(alphaClass: number, pipeline: number, bindGroup: number, geometry: number): number {
+  return (alphaClass << KEY_CLASS_SHIFT) | (pipeline << KEY_PIPELINE_SHIFT) | (bindGroup << KEY_GEOMETRY_BITS) | geometry;
+}
+
 export function stateKey(alphaClass: number, pipeline: number, bindGroup: number, geometry: number): number {
-  return ((alphaClass << KEY_CLASS_SHIFT) | (pipeline << KEY_PIPELINE_SHIFT) | (bindGroup << KEY_GEOMETRY_BITS) | geometry) >>> 0;
+  return signedStateKey(alphaClass, pipeline, bindGroup, geometry) >>> 0;
 }
 
 /**
@@ -40,8 +48,13 @@ export function stateKey(alphaClass: number, pipeline: number, bindGroup: number
  * CLASS_NO_CAST and code CODE_GLASS, its bind group then deciding alpha mode and cull. Blended glass keeps class 2:
  * it is drawn far to near with the other blended items, and the blend list holds no keys.
  */
+export function signedItemKey(alpha: number, base: number, bindGroup: number, geometry: number, glass: boolean): number {
+  if (glass && alpha !== CLASS_BLEND) { alpha = CLASS_NO_CAST; base = CODE_GLASS; }
+  return signedStateKey(alpha, base, bindGroup, geometry);
+}
+
 export function itemKey(alpha: number, base: number, bindGroup: number, geometry: number, glass: boolean): number {
-  return glass && alpha !== CLASS_BLEND ? stateKey(CLASS_NO_CAST, CODE_GLASS, bindGroup, geometry) : stateKey(alpha, base, bindGroup, geometry);
+  return signedItemKey(alpha, base, bindGroup, geometry, glass) >>> 0;
 }
 
 /** Back-to-front key for blended draws; `distance` in metres, clamped to [0, maxDistance]. */
