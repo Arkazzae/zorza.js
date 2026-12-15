@@ -29,7 +29,7 @@ import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import { fitGlStaticBounds } from './static-plan.ts';
-import { despawnDynamic, forgetMesh, refreshMeshRecords, spawnStatics } from '../dynamic-draws.ts';
+import { despawnDynamic, forgetMesh, liveSlot, refreshMeshRecords, setDynamicScale, spawnStatics } from '../dynamic-draws.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
@@ -628,6 +628,11 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   for (const i of plan.removeStatics) {
     const h = edits.staticHandles.get(i);
     if (h === undefined) continue;
+    // A spawn of the mesh that takes the slot keeps its items (itemsMatch), and one of a mesh SceneOptions.stretch
+    // does not list would keep a mirror's: they go back to the stretch rows, which draw it at ratios 1. The slot is
+    // released before the next draw (flushRemovals), so nothing draws it unmirrored.
+    const slot = liveSlot(scene.dynamic, h), st = scene.dynamic.st;
+    if (st !== null && slot >= 0 && st.mirrored[slot] !== 0) setDynamicScale(scene.dynamic, slot, 1, 1, 1);
     despawnDynamic(scene.dynamic, h);
     edits.staticHandles.delete(i);
   }

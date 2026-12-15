@@ -59,6 +59,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('hook-check', 'auto'),
   example('hook-render-check', 'both'),
   example('stretch-hook-check', 'both'),
+  example('mirror-static-check', 'both'),
   example('parallax-check', 'both'),
   example('tessellation-check', 'both'),
   example('terrain-check', 'both'),

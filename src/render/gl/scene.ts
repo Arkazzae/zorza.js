@@ -552,10 +552,14 @@ async function fillGlScene(
   // Morph targets: the deltas in a table, the blocks in another that grows with them (before the statics spawn, so
   // theirs are written with their weights).
   const morph = morphStorage?.createGlMorph(host, mem, content, arena, dynamic) ?? null;
+  // The statics of a mesh with twins spawn on its stretch rows, stretch-capable, so their axes and mirrors apply. Then
+  // the list is SceneOptions.stretch's again: it alone makes the game's spawns stretch-capable, as on WebGPU (none
+  // with 'static'), and an unlisted mesh's spawns draw on its own rows. The statics keep their rows and ratios.
+  const own = listed.slice();
+  listed.set(twins);
   if (instancedStatics.length > 0) spawnStatics(dynamic, arena, materials, content.statics, instancedStatics);
   if (merged.length > 0) spawnMergedStatics(dynamic, arena, materials, merged, content.meshes.length, placing.plan!.chunkCasts, placing.plan!.chunkVisibility, placing.mergedAt);
-  // Spawned statics retain their per-slot ratios. Future user spawns use ordinary rows, including overrides.
-  if (opts.stretch === 'static') listed.fill(0);
+  listed.set(own);
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
