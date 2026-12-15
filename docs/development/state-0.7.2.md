@@ -39,11 +39,11 @@ Use the [qualification procedure](status-0.7.2.md#release-qualification) on one 
 
 ### 2D, physics and device coverage
 
-- **2D.** Compare one texture, 16 and 17 textures, label edits, groups, clipped panels, masks, camera-aware input and pose sync. Measure upload bytes for a single changed label as well as allocations and draws. Repeat the [PixiJS comparison](../../bench/render2d/pixi-compare/README.md) on the final build.
+- **2D.** Compare one texture, 16 and 17 textures, label edits, groups, clipped panels, masks, camera-aware input and pose sync. Measure upload bytes for a single changed label as well as allocations and draws. On 15 December 2026 the release owner moved the repeat of the timed [PixiJS comparison](../../bench/render2d/pixi-compare/README.md) to 0.7.4.
 - **Physics.** Check energy, locks, thin bodies and joint allocations. Review the [anchor and contact trade-off](status-0.7.2.md#physics-diagnostics) and extreme centre-of-mass offsets. The five added benchmark scenes have single-seed diagnostics for all 22 supported adapter combinations.
 - **Replays.** Node, Chrome, Firefox and the JavaScriptCore shell each matched 539 digests from 17 scenes at `d00fb4d7`. Safari itself remains unverified. On 15 December 2026 the release owner moved Safari browser replays to 0.7.4. They run with `node tools/replay-browsers.ts --browsers safari` on a Mac with Safari automation enabled.
 - **Devices.** No phone test result is recorded. On 15 December 2026 the release owner moved phone tests to 0.7.4. With a connected Android phone and adb, they run with `node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120` after a build. Desktop emulation cannot establish phone support. iOS requires a separate check.
-- **Cross-engine measurements.** The [WebGL 2 pilot](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host) at `fbadc1ff` confirmed hardware rendering with `XC_GL_PROFILE=h3`. One repetition left all 12 comparisons undecided. Verify each engine variant's image before a timed comparison. Keep this separate from the 0.7.1 workloads.
+- **Cross-engine measurements.** The [WebGL 2 pilot](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host) at `fbadc1ff` confirmed hardware rendering with `XC_GL_PROFILE=h3`. One repetition left all 12 comparisons undecided. On 15 December 2026 the release owner moved the timed cross-engine comparison to 0.7.4. It verifies each engine variant's image before timing and stays separate from the 0.7.1 workloads.
 
 ## Before release
 
