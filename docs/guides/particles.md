@@ -2,6 +2,8 @@
 
 Zorza evaluates billboard particles on the GPU. Your CPU code only writes a 32-byte record when a particle spawns; after that, living particles cost zero JavaScript unless you explicitly turn on CPU sorting.
 
+![GPU billboard particles rendered in Zorza.js](../assets/gallery/particles.png)
+
 ## Kinds and emitters
 
 Declare particle **kinds** up front in `SceneOptions.particles` so pipelines compile and ring buffers allocate during `createScene`. At runtime, add, move, burst, and remove **emitters** without allocating:

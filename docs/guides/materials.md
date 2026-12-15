@@ -4,6 +4,8 @@ A material says how a surface looks: its colour, how rough or metallic it is, wh
 
 For the formulas behind each factor, the sampler options and packing glTF materials, see [Materials and textures](materials-and-textures.md). For every field, see the [content reference](../reference/api/content-and-geometry.md#material-defaults).
 
+![Rows of spheres showing varying metalness and roughness values in Zorza.js](../assets/gallery/materials.png)
+
 ## The material object
 
 A material is a plain object in `SceneContent.materials`. Every field is optional. A mesh names its material by index (`buildMesh({ material: 1, … })`, default 0), and a static or a spawned instance can replace it (`materials: [2]`).

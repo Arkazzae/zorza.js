@@ -25,6 +25,18 @@ If the installed package prints a short code such as `ZEK65WU`, look up the code
 | Skinned or morphed mesh pops out of view while still on screen | Animation, IK, springs, or large morph weights pushed vertices outside the mesh's bind/clip culling box. Widen `MeshDesc.boundsMin` and `boundsMax` before `createScene`. |
 | `stats.lateCompiles > 0` | A shader or pipeline compiled after frame 1. Declare fog, particles, stretch meshes, and all materials up front in `createScene`. |
 
+```ts
+// Common scene options that prevent spawn/scale errors:
+const scene = await engine.createScene(content, {
+  keepMergedSources: true,      // allow spawning meshes also placed in content.statics
+  stretch: ['crate', 'door'],   // allow per-axis or negative scales on named meshes
+});
+
+// Always re-read typed-array views after spawn() or allocateJoints() grows buffers:
+const handle = scene.spawn('crate');
+const transforms = scene.transforms;
+```
+
 ## Assets, textures, and colors
 
 | Symptom | Cause & fix |
@@ -50,3 +62,9 @@ If the installed package prints a short code such as `ZEK65WU`, look up the code
 | Asset `fetch()` fails in `tools/serve.ts --mode opaque` | Hard-coded `/assets/...` paths break under launch-keyed bases, and custom headers trigger rejected CORS preflights. Use `new URL('./file.bin', import.meta.url).href` with no custom headers. |
 | `TS` errors on WebGPU types or duplicate declarations | Use TypeScript 5.7.2+ with `"DOM"` in `compilerOptions.lib`. On TypeScript 5.x, install `@webgpu/types` and add `"@webgpu/types"` to `compilerOptions.types`; on TypeScript 6.0+, WebGPU types are built into `lib.dom`, so remove `@webgpu/types`. |
 | `node tools/build.ts` rejects TypeScript syntax | Only erasable TypeScript is allowed inside this repository (no `enum`, `namespace`, parameter properties, or decorators). |
+
+```ts
+// Safe relative URL inside opaque-origin sandbox iframes (no custom headers):
+const packUrl = new URL('./world.bin', import.meta.url).href;
+const pack = await fetchPackStream(packUrl);
+```
