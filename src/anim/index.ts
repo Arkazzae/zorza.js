@@ -10,20 +10,43 @@
 //   material   createMaterialTracks(pack.clip(i), materials), sampleMaterialTracks(tracks, time, scene): a clip's
 //              texture transform tracks (KHR_animation_pointer) written through Scene.setTextureTransform
 
-export * from './skeleton.ts';
-export * from './pose.ts';
-export * from './clip.ts';
+export {
+  createMask, createSkeleton, findJoint, invertRows, isAncestorOrSelf, jointIndex, mulRows, rowsToQuat, trsToRows,
+  type MaskEntry, type Skeleton, type SkeletonInput,
+} from './skeleton.ts';
+export {
+  POSE_FLOATS_PER_JOINT, accumulatePose, accumulatePoseAt, additiveDelta, applyAdditive, applyAdditiveAt, blendPose,
+  blendPoseAt, copyPose, createPose, createPoseIn, normalizePose, poseDistance, restPose, type Pose,
+} from './pose.ts';
+export {
+  ENCODING_REDUCED, ENCODING_SAMPLED, INTERP_CUBIC, INTERP_LINEAR, INTERP_STEP, PATH_MATERIAL_FIRST, PATH_ROTATION,
+  PATH_SCALE, PATH_TRANSLATION, PATH_WEIGHTS, clipMask, createClip, createCursors, createReducedClip, createSampledClip,
+  decodeKey, sampleClip, sampleClipAt, sampleJointChannel, sampleJointChannelAt, seekF32, seekU16, type AnimClip,
+} from './clip.ts';
 export { loadModelAnimations } from './load-model.ts';
 export { modelNodes, nodeJoint, type ModelNodes } from './model-nodes.ts';
-export * from './skinning.ts';
+export { computeModel, computeModelRange, writeSkin, writeSkinChanged } from './skinning.ts';
 export {
   EVENT_CLIP, EVENT_STATE_ENTER, EVENT_STATE_EXIT, createEventQueue, clearEvents, pushEvent as pushAnimEvent, type AnimEventQueue,
 } from './events.ts';
-export * from './graph.ts';
-export * from './ik.ts';
-export * from './look-at.ts';
-export * from './springs.ts';
-export * from './world.ts';
+export {
+  EASE_IN, EASE_IN_OUT, EASE_LINEAR, EASE_OUT, EASE_SMOOTH, FROM_NONE, FROM_SNAPSHOT, PARAM_BOOL, PARAM_FLOAT,
+  PARAM_TRIGGER, advanceGraph, advanceGraphStep, blendGraph, compileGraph, createGraphInstance, crossfade, layerPhase,
+  sampleGraph, startCrossfade, type AnimGraph, type Blend1dDesc, type BlendDesc, type ClipMotionDesc, type ClipSet,
+  type ConditionDesc, type Easing, type EventDesc, type GraphDesc, type GraphInstance, type GraphLayer, type GraphLeaf,
+  type GraphState, type GraphTransition, type LayerDesc, type LayerRuntime, type MotionDesc, type ParamDesc,
+  type ParamType, type RootMotionDesc, type StateDesc, type TransitionDesc,
+} from './graph.ts';
+export { createTwoBoneIK, solveTwoBoneIK, type TwoBoneIK, type TwoBoneIKDesc } from './ik.ts';
+export { createLookAt, solveLookAt, type LookAt, type LookAtDesc } from './look-at.ts';
+export {
+  applySpringChain, createSpringChain, resetSpringChain, stepSpringChain, type SpringChain, type SpringChainDesc,
+  type SpringColliderDesc,
+} from './springs.ts';
+export {
+  createAnimWorld, type AnimInstance, type AnimInstanceOptions, type AnimStats, type AnimTimings, type AnimWorld,
+  type AnimWorldOptions, type JointSink,
+} from './world.ts';
 export {
   createMaterialTracks, sampleMaterialTracks, PATH_TEXTURE_OFFSET, PATH_TEXTURE_ROTATION, PATH_TEXTURE_SCALE,
   type MaterialTracks, type TextureTransformSink,
