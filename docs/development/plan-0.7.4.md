@@ -1,0 +1,145 @@
+# Zorza.js 0.7.4 plan: carried limits, speed and quality
+
+[0.7.2 implementation and checks](status-0.7.2.md) · [0.7.2 known limits](release-notes-0.7.2.md#experimental-and-known-limits) · [0.8.0 plan](plan-0.8.0.md) · [Hardware testing](gpu-testing.md) · [Performance rules](plan-0.7.0.md#performance-gates)
+
+**Draft for the release owner, 15 December 2026.** The reference is 0.7.2 at its release revision. Until that revision exists, the figures below come from the revisions named beside them, and each control is measured again at the release revision before work starts.
+
+This plan has two sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.8.0 plan](plan-0.8.0.md). The heap windows, performance pairs and 4K temporal flight stay with the [0.7.2 release evidence](status-0.7.2.md#release-qualification).
+
+Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. The [startup](../../tools/start-ceiling.json) and [first-frame](../../tools/first-frame-ceiling.json) ceilings hold through every change and only move down. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
+
+## Delivery sequence
+
+| Step | Work | Evidence needed to move on |
+| --- | --- | --- |
+| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. | One failing check per section, kept with its inputs. |
+| 2. Independent work | Sections 1 to 3 and 5 to 10 in parallel. Each fix starts from its failing check. | The section's gate, on both backends where it draws. |
+| 3. Devices | Section 4, once the release owner names the phones. | A result or a documented limit per device and backend. |
+| 4. Qualify | Source, installed package, GPU manifest, 51 reference models per backend and replays on one clean candidate. | A verification record with the revision of every result. |
+
+## 1. ASTC encoding time
+
+**Problem.** With the `a26f44aa` encoder on one thread of an AMD Ryzen 9 9900X, 18 of 30 profiles took more than 3× the KTX 4.4.2 time when KTX ran at the [preset that matches our PSNR](status-0.7.2.md#texture-encoding), up to 11.87× for UI at 6 × 6. At `ac7e26c4`, leaf, UI, social, photo and grey with alpha exceeded the limit at every footprint. The 6 × 6 icon moved from 1.43× to 5.63× only because its short KTX reference time fell.
+
+The [encoder](../../src/pack/astc.ts) has one quality level, and the reference preset follows our PSNR. Lowering quality therefore moves the reference to a faster preset and wins nothing. The time has to fall at the PSNR the encoder reaches today.
+
+- Gate on the PSNR-matched row. The fixed `medium` row compares unequal quality: report it and do not gate on it.
+- Make the reference time long enough to trust. Encode each profile in a loop until both encoders have run for at least 0.25 s, and take the median of nine alternating pairs.
+- Profile before changing code. For each failing profile, record the share of time in partition search, second-plane search, mode ranking, candidate encoding and refinement, and keep the table with the result.
+- Reduce the work per block, since a scalar JavaScript loop will not match the reference's vector arithmetic operation for operation. Make three changes in this order:
+  1. **Reuse identical blocks.** Key each gathered block by its texels and copy the 16 bytes of the first encoding. `encodeBlock` reads the gathered texels and no position, so the bytes should not change. Prove it by encoding an image and a copy with its blocks shuffled.
+  2. **Encode fewer candidates in full.** Each block now encodes its four best-ranked candidates and stops early only when the first is exact. Measure on the P45 images how far the ranking model's estimate lies from the measured error, and stop as soon as the next candidate's estimate cannot beat the best measured error by that margin.
+  3. **Search what gets chosen.** Run the full search over the P45 images and a held-out set. Per footprint, leave out the block modes and partition counts it chose in too few blocks to matter. Tune that threshold on the P45 images and accept it on the held-out set.
+- The profile decides the order of work inside each failing class, not whether the three changes happen.
+- Add an `effort` option only after the default passes. A faster level for development packs is then gated the same way, against the KTX preset its own PSNR matches.
+
+**Gate.** 30 of 30 profiles within 3× on one thread. Decoded PSNR per profile is at least the control's minus 0.05 dB, and no profile's matched KTX preset becomes a faster one. Bytes stay identical across thread counts. ETC2/EAC keeps 7 of 7.
+
+## 2. A start in at most ten files under esbuild
+
+**Problem.** Through frame 30, Chrome on the Apple M5 loaded 72 files for WebGPU and 68 for WebGL 2 at `d00fb4d7`. The target of ten has been open since 0.6.0, when the count was 41. It was 58 at 0.7.0 (`38e18926`). esbuild makes a chunk for every distinct set of entry points that reaches a module, and the engine loads every optional feature through a dynamic import. At 0.6.0, Vite and Rollup placed the same start in 9 to 11 files.
+
+- Route every lazy module's import of a start module through three generated barrels: shared, WebGPU and WebGL 2. A [measure-only build at `5ccb397`](../../bench/results/060-size.md#rollup-and-esbuild) cut the WebGL 2 start from 37 files to 6 and saved 10.4 KB of Brotli, and no module joined the start.
+- No barrel is in the tree today. Generate the barrel lists from the real start graph with a new tool, so they cannot drift. Add a rule to `tools/check-architecture.ts` that refuses a lazy module importing a start module directly.
+- Group the modules that several lazy features share into one chunk per stage, so a feature loads its entry and at most one shared file.
+- Add the esbuild file count per backend to `tools/check-package.ts` as a ceiling that only moves down.
+
+**Gate.** At most ten files per backend through frame 30 under esbuild, in two agreeing runs. All four startup limits and all 20 first-frame byte and import-round limits hold exactly. No module joins the start. File counts under Vite and Rollup do not rise, and Brotli bytes under esbuild do not rise.
+
+## 3. Residual temporal trails
+
+**Problem.** In the [persistence probe](temporal-0.7.2.md#checking-portal-trails) a trail stays visible after a light goes off or an occluder is removed. At `ea86f04a` the moving-light fixture still showed 10/255 of blue on red at frame eight. `a26f44aa` reduced the four WebGPU eight-frame sums by 1.3% to 39.2%. The WebGL 2 values did not change.
+
+**Scope.** This section changes the TAA resolve in [WGSL](../../shaders/taa.wgsl.ts) and [GLSL](../../shaders/gl/taa.glsl.ts), for single-camera and per-view use. That resolve remains WebGL 2's temporal path and WebGPU's fallback in 0.8.0. The 0.8.0 upscaler handles rejection in [its own passes](plan-0.8.0.md#u1-and-u2-zorza-temporal-upscaling).
+
+**Cause to confirm first.** A shading change without motion or a depth change passes the depth test and never reaches the 35% floor. Where the neighbourhood is wide enough to hold the old colour, the clip leaves it alone and it fades only at the default current weight of 0.1, which leaves 0.9⁸ = 43% after eight frames. Capture, per trail case and frame, whether each residual pixel was clipped.
+
+- Detect the change from the neighbourhood, not from the centre sample. Jitter moves the centre sample every frame, while the mean luminance of the 3 × 3 neighbourhood holds still until the shading changes.
+- Keep two values per pixel in a second attachment of the resolve: the previous neighbourhood mean and a response that decays over the following frames. Raise the current weight with the response, so the old colour leaves faster than the base weight allows, and only where the shading changed.
+- Store them as `rg8unorm`, the mean on a logarithmic scale, in two alternating copies like the colour histories. That adds 4 bytes per allocated pixel to today's 24. Both backends can render to the format without an extension.
+- Write both in the resolve pass. Add no pass and no start byte.
+- Dropped before measurement: a higher base weight and a narrower clip for every pixel. Both trade static detail for the trail, and the rail gate measures exactly that trade.
+
+**Gate.** In all four cases on both backends, the largest channel residual at frame eight is at most 2/255 and the eight-frame sum is at most half its `a26f44aa` value. Rail contrast is no lower and rail variance no higher than the 0.7.2 figures at 100%, 75% and 50% and at both widths. The bright-edge, horizon, portal and lookup probes still pass. The added storage is at most 4 bytes per allocated pixel per temporal view, and the record states it.
+
+## 4. Phones and Safari
+
+**Problem.** No phone test and no Safari browser replay has run. Desktop emulation cannot establish phone support. The tested AMD adapter has neither native ASTC nor native ETC2. The Mac codec checks passed 8/8, and no phone GPU has uploaded either format.
+
+- **Android.** `tools/shot.ts` and `tools/gpu-pass.ts` already [drive Chrome on a phone over adb](../reference/tools.md#android-and-devtools-targets), and no phone has been attached. Run `node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120` first, then the GPU manifest on both backends and the 539 replay digests. Devices: _to be named by the release owner, with at least one Adreno and one Mali GPU._
+- Give `tools/bench.ts` the same `--device` transport, so the five render workloads run on a phone with its thermal state in the report.
+- **iOS.** Safari offers no DevTools endpoint, so the existing transports cannot reach it. Add a WebDriver transport to the shot runner that returns the same report. WebGPU needs a secure context and the phone cannot reach the host's `localhost`, so serve the pages over HTTPS with a certificate the phone trusts. Device: _to be named by the release owner._
+- **Safari on macOS.** Run `node tools/replay-browsers.ts --browsers safari` for all 539 digests. Through the WebDriver transport, start both backends on the smoke pages and `compressed-check`.
+- A backend that does not start on a device is recorded as a limit with the adapter and the reason. It is not a pass.
+
+**Gate.** Every named device and Safari has a row with OS, browser, adapter, backend, native formats found, checks passed and digests matched. Native ASTC and ETC2 uploads are each exercised on at least one phone. The record makes no speed claim from a phone without its thermal state.
+
+## 5. Clearcoat over glass
+
+**Problem.** A material with both `clearcoat` and `glass` is refused with [`ZEIH9QZ`](../reference/errors.md#zeih9qz), and a packed glTF coat over transmission loads without its coat.
+
+- Draw the coat as the top layer of the glass material on both backends. Add the coat's GGX highlight and its reflection of the environment. Dim everything beneath it by the coat's Fresnel term: the refracted scene capture, the volume's attenuation and the base specular. This is the layering the opaque path already uses.
+- Keep the refraction ray and the glass blur as they are. The coat is thin and adds no second refraction.
+- Compile the variant only for a scene that declares such a material, and load its text lazily.
+- Remove the refusal and the packer's warning together. The error code stays in the history file.
+
+**Gate.** A fixture of our own sweeps coat strength, coat roughness and glass roughness, with and without a volume. It agrees with three.js and Babylon.js under the [documented tolerance](../../bench/quality/README.md#tolerance-disputed-tiles-and-verdicts), and the backends differ by at most four codes. All 51 reference models keep their 0.7.2 hashes on both backends. The startup ceilings hold.
+
+## 6. The last reference model that differs
+
+**Problem.** `PotOfCoalsAnimationPointer` has been the one Zorza difference among 51 models since before 0.7.0. The [0.7.0 preflight](../../bench/results/070-quality-preflight.md) measured a local difference of 20.58 from Babylon.js and did not isolate the cause. The model has three materials: the coals, a copper pot with a coat, and a heat dome with specular, transmission and volume. The coat and the transmission sit on different materials, so section 5 does not cover it.
+
+- Isolate before changing anything. Render the model with each material in turn replaced by a neutral one, on both backends, against both references. Attribute the difference to one material and then to one input.
+- The records already name three candidates: an occlusion texture the reader dropped, animation pointers to the coat's textures that the packer skips, and the animated thickness of the dome.
+- Fix the cause in the reader or the shader. Changing the tolerance is not a fix.
+
+**Gate.** The model agrees with both references on both backends: 48 agreements and no Zorza difference. The other 50 models keep their hashes, apart from any the same cause affected, and each of those is inspected.
+
+## 7. Blend order at any distance
+
+**Problem.** Blended draws sort by a 30-bit key that divides [4,096 m](../../src/render/dynamic-draws.ts) into equal steps. Every blended item farther away gets the same key and draws in submission order, so distant transparent surfaces blend in the wrong order. Inside the range the steps are 3.8 µm, finer than a float32 distance can express beyond 32 m.
+
+- Take the key from the bit pattern of the float32 squared distance: its 30 highest bits below the sign, inverted for far first. The pattern of a non-negative float orders as the number does.
+- The key then needs no range. Its relative step is the same at one metre and at a thousand kilometres, and the perspective path loses a square root per item.
+- An orthographic view keeps its signed distance along the view axis, clamped at zero behind the camera, and takes its key the same way.
+- Equal keys keep submission order, as now.
+
+**Gate.** A property test over a million pairs from 1 mm to 10⁹ m gives the key order of the distance order whenever the keys differ. A fixture with three overlapping blended quads at 5, 6 and 7 km draws in the right order on both backends and fails on the control. Sorting 100,000 blended items is no slower in paired runs. The 51 reference models and the replay digests are unchanged, and any changed image is inspected.
+
+## 8. Ragdoll anchors with cone limits
+
+**Problem.** `77358218` restored cone limits with a reaction at the anchor. Over [six seeds](status-0.7.2.md#physics-diagnostics) of 900 steps with 440 dynamic bodies, swing and twist errors fell, the median peak anchor gap rose from 2.275 to 6.364 mm and the median deepest final overlap rose from 0.052 to 0.102 mm. The ragdoll workload has [no gap threshold](../../bench/physics/README.md#coverage-checks-and-accuracy).
+
+- Split the gap by stage first. For the worst joints of the six seeds, record the anchor separation after the velocity passes and after the position projection.
+- **Velocity.** [Joints](../../src/physics/joints.ts) solve the point constraint as a 3 × 3 block and the swing cone and twist limits as separate rows in the same Gauss–Seidel passes, so a limit's impulse opens the anchor and a later pass closes it only in part. Solve the point rows and the active limit rows of a cone-twist joint as one block of up to 5 × 5. Clamp the limit rows as inequalities and solve the reduced block again when one of them releases.
+- **Position.** `projectConeLimit` already removes the anchor motion of a cone correction to first order and leaves the nonlinear remainder to the point pass. Solve the anchor and the cone together instead: after each angular step, measure the anchors again and correct both in the same iteration, for up to four iterations or until the anchor residual is under 0.1 mm. Keep the guard that stops a nearly dependent row from being amplified.
+- Give the ragdoll workload a gap threshold in the benchmark.
+
+**Gate.** Over the six seeds, the median peak anchor gap is at most 2.275 mm and the median deepest final overlap at most 0.052 mm. Swing and twist errors are no larger than at `d00fb4d7`. No body passes through the floor. `chain20` keeps its joint-gap criterion against Jolt. The step allocates nothing, and its time on `ragdolls` is no higher in nine pairs. Replay digests change only for scenes with cone-twist joints and are recorded again once.
+
+## 9. The dense 2D pile
+
+**Problem.** In the [0.5.0 dense pile](../../bench/results/050-2d-pile-gate.md) of 64 crates, both engines met the 5 mm limit and Rapier 2D won all nine pairs. At the default 32 sweeps the paired Rapier/Zorza time ratio in Node was 0.31, and Zorza settled to 1.659 mm of overlap against Rapier's 4.830 mm. At 11 sweeps, the lowest cap that met the limit, Zorza settled to 4.964 mm and the ratio was 0.61. The [ordinary pile](../../bench/results/060-physics.md) is 1.06× ahead of Rapier 2D and is the closest of the 2D scenes. The dense gate has not run since 0.5.0.
+
+Cutting the sweeps from 32 to 11 lowered Zorza's own step time by 7% in Node and 20% in Chrome, so the sweep count explains little of it. Preparing the two-point normal matrix once per contact gave 1.03×. Both were measured, and neither closes the gap.
+
+- Run the gate again at the 0.7.2 release revision, at both caps.
+- Profile a step by phase at that revision: broad phase, narrow phase and manifolds, solver preparation, sweeps, integration, islands and sleep. Report nanoseconds per contact for each, and the same phases for an ordinary pile.
+- Rebuild the phase that leads, without limiting the change to what fits the present structure. The work a dense pile does outside its sweeps is the first suspect, because the sweeps explain so little of the time.
+- Change the solver only if the sweeps lead after that. In that case replace sweeping until quiet with a fixed number of substeps, each with one velocity pass over soft normal rows and one relaxing pass, warm started from the last substep.
+
+**Gate.** The dense pile keeps every crate, reports zero dropped data and stays within 5 mm with sleep on and off. Zorza wins at least eight of nine pairs against Rapier 2D with a median above the A/A noise. No other 2D scene of the 0.6.0 comparison is slower than its control. The tick allocates nothing. The 2D replay digests are recorded again once and match across Node, Chrome, Firefox and JavaScriptCore.
+
+## 10. Time to the first picture
+
+**Problem.** At `d00fb4d7` the generator and playground check recorded [seven blank initial captures](status-0.7.2.md#verification-scope), and reading back after readiness took up to 3.8 s. The record does not say whether the engine presented late or the capture came early. The first-frame limits count bytes and import rounds, not time.
+
+- Attribute before fixing. The offline playground has since left the tree, so use the six generator starters in both languages and the 20 first-frame workloads. For each, record the time of the engine's first submitted frame, the time its GPU work finished and the time of the capture, from navigation start.
+- If the engine presents late, give each of the 20 first-frame workloads a ceiling on the time to its first presented frame and remove the cause, whether pipeline compilation, import rounds or uploads. The ceiling starts at the control's median plus the A/A noise and only moves down.
+- If the capture came early, fix its readiness wait and keep the measurement.
+
+**Gate.** No blank capture across the twelve starter builds and the 20 workloads on both backends. Every first-frame workload has a recorded time to its first presented frame on both backends and stays under its ceiling.
+
+## Release checks
+
+Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.7.4 candidate, with the gates of sections 1 to 10 added. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
