@@ -1,5 +1,6 @@
 // PlayCanvas chunks for the shared punctual light convention. Both backends
 // keep the stock material, cluster traversal, Fresnel and tone mapping.
+import type * as PC from 'playcanvas';
 import type { HemisphereLight } from '../shared/lighting.ts';
 
 const glslFalloff = `
@@ -66,7 +67,7 @@ fn getLightSpecular(halfDir: vec3f, reflDir: vec3f, normal: vec3f, viewDir: vec3
 }
 `;
 
-export function useSharedPunctualLighting(pc: any, device: any): void {
+export function useSharedPunctualLighting(pc: typeof PC, device: PC.GraphicsDevice): void {
   const glsl = pc.ShaderChunks.get(device, pc.SHADERLANGUAGE_GLSL);
   glsl.set('falloffInvSquaredPS', glslFalloff);
   glsl.set('lightDiffuseLambertPS', glslLambert);
@@ -78,7 +79,7 @@ export function useSharedPunctualLighting(pc: any, device: any): void {
 }
 
 /** Use the same unit grazing reflectance as the other S6 opaque adapters. */
-export function useSchlickFresnel(pc: any, device: any): void {
+export function useSchlickFresnel(pc: typeof PC, device: PC.GraphicsDevice): void {
   for (const [language, vector] of [[pc.SHADERLANGUAGE_GLSL, 'vec3'], [pc.SHADERLANGUAGE_WGSL, 'vec3f']] as const) {
     const chunks = pc.ShaderChunks.get(device, language);
     const stock: string | undefined = chunks.get('fresnelSchlickPS');
@@ -89,7 +90,7 @@ export function useSchlickFresnel(pc: any, device: any): void {
 }
 
 /** Add the hemisphere to the stock ambient path, including any diffuse IBL. */
-export function useSharedHemisphere(pc: any, device: any, spec: HemisphereLight): void {
+export function useSharedHemisphere(pc: typeof PC, device: PC.GraphicsDevice, spec: HemisphereLight): void {
   const [x, y, z] = spec.direction;
   const norm = Math.hypot(x, y, z);
   const direction = [x / norm, y / norm, z / norm];

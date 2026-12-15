@@ -128,6 +128,8 @@ The adapters differ in these details:
 
 ## How each adapter is set up
 
+After `sh bench/fetch-vendors.sh`, run `node --test test/bench/adapter-types.test.ts` to check the pinned PlayCanvas and Babylon.js versions and compile their WebGPU and WebGL 2 adapters against the installed declarations. For the compiler alone, run `npx --no-install tsc -p tsconfig.adapters.json`. These checks require no browser. Shader hooks and private engine fields still need a runtime check on each backend after a version change.
+
 The table lists the default paths. Each row's `infoAtStart` records its settings and adapter notes.
 
 | Engine | Setup |

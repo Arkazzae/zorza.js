@@ -1,7 +1,8 @@
+import type * as Babylon from '@babylonjs/core';
 import { PLUME_EMITTERS, s5Binding, type ClosedFormParticles, type S5Binding } from '../shared/closed-form-particles.ts';
 import { S5_CORNERS, S5_INDICES, s5Batches, s5GLSL, s5WGSL } from './s5-shaders.ts';
 
-export function bindBabylonS5(B: any, scene: any, spec: ClosedFormParticles, webgpu: boolean): S5Binding {
+export function bindBabylonS5(B: typeof Babylon, scene: Babylon.Scene, spec: ClosedFormParticles, webgpu: boolean): S5Binding {
   const depth = spec.soft
     ? scene.enableDepthRenderer(scene.activeCamera, false, true, B.Texture.NEAREST_SAMPLINGMODE, true)
     : null;
@@ -9,7 +10,7 @@ export function bindBabylonS5(B: any, scene: any, spec: ClosedFormParticles, web
   const depthMap = depth?.getDepthMap();
   const engine = scene.getEngine();
   if (webgpu && depthMap) {
-    const opaqueMeshes = scene.meshes.filter((mesh: any) => mesh.material && !mesh.material.disableDepthWrite);
+    const opaqueMeshes = scene.meshes.filter((mesh: Babylon.AbstractMesh) => mesh.material && !mesh.material.disableDepthWrite);
     // FAST replays the depth renderer's bundle without its usual uniform
     // updates. Refresh the camera matrices on the buffers recorded by its draws.
     depthMap.onBeforeRenderObservable.add(() => {
@@ -19,11 +20,11 @@ export function bindBabylonS5(B: any, scene: any, spec: ClosedFormParticles, web
         for (const subMesh of mesh.subMeshes) {
           const draw = subMesh._getDrawWrapper(depthMap.renderPassId);
           const effect = draw?.effect;
-          const uniforms = effect?.getPipelineContext()?.uniformBuffer;
-          const buffer = draw?.drawContext?.buffers.LeftOver;
+          const uniforms = (effect?.getPipelineContext() as Babylon.WebGPUPipelineContext | undefined)?.uniformBuffer;
+          const buffer = (draw?.drawContext as Babylon.WebGPUDrawContext | undefined)?.buffers.LeftOver;
           if (buffer && uniforms?.setDataBuffer(buffer)) {
-            effect.setMatrix('view', view);
-            effect.setMatrix('viewProjection', viewProjection);
+            effect!.setMatrix('view', view);
+            effect!.setMatrix('viewProjection', viewProjection);
             uniforms.update();
           }
         }

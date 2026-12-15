@@ -9,6 +9,7 @@
 // before the material first compiles (the scene's whenReadyAsync). Snapshot rendering would skip the material binds
 // that set the time, so the scene refuses it.
 
+import type * as Babylon from '@babylonjs/core';
 import { trsToMat4 } from '../shared/math.ts';
 import { SWAY, SWAY_MAX_DISPLACEMENT, swayGroups, swayTime } from '../shared/sway-scene.ts';
 import type { MeshData, Scene } from '../shared/types.ts';
@@ -39,7 +40,7 @@ function swayCode(wgsl: boolean): { CUSTOM_VERTEX_DEFINITIONS: string; CUSTOM_VE
  * the neutral data; the cards' mesh is pushed into `casters` when the scene's shadows are on.
  */
 export function bindBabylonSway(
-  B: any, scene: any, s: Scene, material: any, fromData: (name: string, m: MeshData) => any, webgpu: boolean, casters: any[], snapshot: string,
+  B: typeof Babylon, scene: Babylon.Scene, s: Scene, material: Babylon.PBRMaterial, fromData: (name: string, m: MeshData) => Babylon.Mesh, webgpu: boolean, casters: Babylon.Mesh[], snapshot: string,
 ): BabylonSway {
   if (!webgpu) throw new Error('sway: the Babylon.js row is WebGPU; babylon-webgl is not wired');
   if (snapshot) throw new Error('sway: snapshot rendering replays without the material binds that set the sway time');
@@ -47,18 +48,18 @@ export function bindBabylonSway(
   const state = { time: 0 };
   if (sway.deform) {
     class SwayPlugin extends B.MaterialPluginBase {
-      constructor(m: any) {
+      constructor(m: Babylon.PBRMaterial) {
         // getCustomCode runs inside super(): it reads nothing the constructor sets.
         super(m, 'BenchSway', 200, undefined, true, false, false);
         this.registerForExtraEvents = true;
         this._enable(true);
       }
-      isCompatible(): boolean { return true; }
-      getClassName(): string { return 'BenchSwayPlugin'; }
-      getAttributes(attributes: string[], _scene: unknown, m: any): void { if (m.hasThinInstances) attributes.push('sway'); }
-      getUniforms(): { externalUniforms: string[] } { return { externalUniforms: ['swayTime'] }; }
-      hardBindForSubMesh(_ubo: unknown, _scene: unknown, _engine: unknown, subMesh: any): void { subMesh.effect?.setFloat('swayTime', state.time); }
-      getCustomCode(shaderType: string, shaderLanguage = 0): Record<string, string> | null {
+      override isCompatible(): boolean { return true; }
+      override getClassName(): string { return 'BenchSwayPlugin'; }
+      override getAttributes(attributes: string[], _scene: Babylon.Scene, m: Babylon.AbstractMesh): void { if (m.hasThinInstances) attributes.push('sway'); }
+      override getUniforms(): { externalUniforms: string[] } { return { externalUniforms: ['swayTime'] }; }
+      override hardBindForSubMesh(_ubo: Babylon.UniformBuffer, _scene: Babylon.Scene, _engine: Babylon.AbstractEngine, subMesh: Babylon.SubMesh): void { subMesh.effect?.setFloat('swayTime', state.time); }
+      override getCustomCode(shaderType: string, shaderLanguage = 0): Record<string, string> | null {
         return shaderType === 'vertex' ? swayCode(shaderLanguage === 1) : null;
       }
     }

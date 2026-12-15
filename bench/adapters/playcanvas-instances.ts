@@ -81,8 +81,10 @@ export function writeInstanceMatrices(trs: Float32Array, range: MeshRange, out: 
   for (let i = 0; i < n; i++) trsToMat4Columns(trs, (first + i) * 8, out, i * 4, stride);
 }
 
+type InstanceFormat = Record<'SEMANTIC_ATTR10' | 'SEMANTIC_ATTR11' | 'SEMANTIC_ATTR12' | 'SEMANTIC_ATTR14' | 'SEMANTIC_ATTR15', string>
+  & { TYPE_FLOAT32: number };
 /** The vertex format description, in the order of instanceBlocks. */
-export function instanceFormatDescription(pc: any): { semantic: string; components: number; type: number }[] {
+export function instanceFormatDescription(pc: InstanceFormat): { semantic: string; components: number; type: number }[] {
   return [pc.SEMANTIC_ATTR11, pc.SEMANTIC_ATTR12, pc.SEMANTIC_ATTR14, pc.SEMANTIC_ATTR15, pc.SEMANTIC_ATTR10]
     .map(semantic => ({ semantic, components: 4, type: pc.TYPE_FLOAT32 }));
 }
@@ -124,7 +126,18 @@ fn getAlbedo() {
 }
 
 /** Makes `material` (a StandardMaterial used only by instanced mesh instances) read the instance colour. */
-export function useInstanceColor(pc: any, device: any, material: any): void {
+export function useInstanceColor<Device>(pc: {
+  SHADERLANGUAGE_GLSL: string;
+  SHADERLANGUAGE_WGSL: string;
+  CHUNKAPI_2_8: string;
+  SEMANTIC_ATTR10: string;
+  ShaderChunks: { get(device: Device, language: string): { get(name: string): string | undefined } };
+}, device: Device, material: {
+  shaderChunksVersion: string;
+  getShaderChunks(language: string): { set(name: string, code: string): void };
+  setAttribute(name: string, semantic: string): void;
+  update(): void;
+}): void {
   const chunks = instanceColorChunks(
     pc.ShaderChunks.get(device, pc.SHADERLANGUAGE_GLSL).get('diffusePS'),
     pc.ShaderChunks.get(device, pc.SHADERLANGUAGE_WGSL).get('diffusePS'),
