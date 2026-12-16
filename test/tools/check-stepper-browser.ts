@@ -30,9 +30,9 @@ try {
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking',
     ...(CHROME_HEADLESS ? ['--headless=new'] : []), ...CHROME_FLAGS, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  proc.once('exit', () => proc?.stderr?.destroy());
 
   const { cdp } = await connectToChrome(proc, profile);
+  proc.once('exit', () => proc?.stderr?.destroy());
   const { product } = await cdp.send('Browser.getVersion');
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });

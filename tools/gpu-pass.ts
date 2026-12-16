@@ -8,13 +8,20 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from './build.ts';
+import { BROWSER_DID_NOT_START, startFailureLine } from './cdp.ts';
 import { parseTarget } from './device/remote.ts';
 import { planGpuPass, type PlannedRun } from './gpu-pass-cases.ts';
 import { gpuErrorReport } from './shot-errors.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-interface Outcome extends PlannedRun { ok: boolean; started: string | null; adapter: string; checks: string; error: string; report: string }
+interface Outcome extends PlannedRun {
+  ok: boolean; started: string | null; adapter: string; checks: string; error: string; report: string;
+  /** Chrome did not start: no check ran, so this is not a failed check. */
+  startFailed: boolean;
+  /** How long Chrome took to start, and in how many attempts (tools/cdp.ts), when the report says. */
+  chromeStart: { ms: number; attempts: number } | null;
+}
 
 function resultCount(value: unknown): number | undefined {
   if (Array.isArray(value)) return value.length;
@@ -42,12 +49,15 @@ export function outcomeOf(run: PlannedRun, reportPath: string, exitCode: number 
   const started = typeof backend === 'string' ? backend : backend?.selected ?? null;
   const adapter = j.adapter as { vendor?: string; architecture?: string; fallback?: boolean } | null | undefined;
   const mismatch = run.backend !== 'auto' && started !== null && started !== run.backend;
+  const startFailed = exitCode === BROWSER_DID_NOT_START || j.chromeStart !== undefined;
+  const start = (j.chrome as { start?: { ms?: unknown; attempts?: unknown[] } } | undefined)?.start;
   const passed = resultCount(stats.passed), failed = resultCount(stats.failed) ?? 0;
-  const error = reportedError(j, run.id) || (mismatch ? `requested ${run.backend}, started ${started}`
+  const error = startFailed ? String(j.error || 'Chrome did not start') : reportedError(j, run.id) || (mismatch ? `requested ${run.backend}, started ${started}`
     : exitCode !== 0 ? `shot exited with status ${exitCode}` : j.ok !== true ? 'no successful shot report'
       : failed > 0 ? `${failed} fixture check${failed === 1 ? '' : 's'} failed` : '');
   return {
-    ...run, ok: !error, started,
+    ...run, ok: !error, started, startFailed,
+    chromeStart: typeof start?.ms === 'number' ? { ms: start.ms, attempts: start.attempts?.length ?? 1 } : null,
     adapter: adapter ? `${adapter.vendor ?? ''} ${adapter.architecture ?? ''}${adapter.fallback ? ' (fallback)' : ''}`.trim() : '',
     checks: passed !== undefined ? `${passed}/${passed + failed}` : '',
     error: String(error).split('\n')[0].slice(0, 200),
@@ -63,6 +73,10 @@ export function chromeReadbackStatus(exitCode: number | null, stdout: string): '
     throw new Error(`Chrome WebGPU canvas preflight failed: ${error || 'missing readback evidence'}`);
   }
   return state;
+}
+
+function startText(ms: number, attempts: number): string {
+  return `${(ms / 1000).toFixed(1)} s${attempts > 1 ? ` (attempt ${attempts})` : ''}`;
 }
 
 async function main(): Promise<void> {
@@ -108,6 +122,16 @@ async function main(): Promise<void> {
     const probe = spawnSync(process.execPath, [join(ROOT, 'tools/shot.ts'), '--page', 'examples/webgpu-readback-check/index.html',
       '--mode', 'plain', '--frames', '2', '--out', join(values.out, 'chrome-webgpu-preflight.png')], { cwd: ROOT, encoding: 'utf8' });
     writeFileSync(join(values.out, 'chrome-webgpu-preflight.json'), probe.stdout ?? '');
+    if (probe.status === BROWSER_DID_NOT_START) {
+      if (probe.stderr) console.error(probe.stderr.trimEnd());
+      const report = JSON.parse(probe.stdout || '{}') as { error?: string };
+      console.log(startFailureLine('Chrome WebGPU preflight', report.error ?? 'Chrome did not start'));
+      console.log(`gpu-pass: Chrome did not start for the preflight; no page ran (${commit})`);
+      process.exitCode = BROWSER_DID_NOT_START;
+      return;
+    }
+    const preflightStart = (JSON.parse(probe.stdout || '{}') as { chrome?: { start?: { ms?: number; attempts?: unknown[] } } }).chrome?.start;
+    if (preflightStart?.ms !== undefined) console.log(`Chrome WebGPU preflight: Chrome started in ${startText(preflightStart.ms, preflightStart.attempts?.length ?? 1)}`);
     try {
       skipChromeWebGpu = chromeReadbackStatus(probe.status, probe.stdout ?? '') === 'blank-with-valid-gpu-copy';
     } catch (error) {
@@ -157,22 +181,28 @@ async function main(): Promise<void> {
       const o = outcomeOf(run, reportPath, result?.status ?? null);
       outcomes.push(o);
       if (!o.ok && result?.stderr) console.error(result.stderr.trimEnd());
-      console.log(`${o.ok ? 'ok  ' : 'FAIL'} ${run.id} ${run.backend}${o.started ? ` (started ${o.started})` : ''}${o.checks ? ` checks ${o.checks}` : ''}${o.error ? ` — ${o.error}` : ''}`);
+      if (o.startFailed) console.log(startFailureLine(`${run.id} ${run.backend}`, o.error));
+      else console.log(`${o.ok ? 'ok  ' : 'FAIL'} ${run.id} ${run.backend}${o.started ? ` (started ${o.started})` : ''}${o.checks ? ` checks ${o.checks}` : ''}`
+        + `${o.chromeStart ? ` chrome start ${startText(o.chromeStart.ms, o.chromeStart.attempts)}` : ''}${o.error ? ` — ${o.error}` : ''}`);
     }
   } finally {
     if (giRoot) rmSync(giRoot, { recursive: true, force: true });
   }
-  const failed = outcomes.filter((o) => !o.ok).length;
+  const failed = outcomes.filter((o) => !o.ok && !o.startFailed).length;
+  const notStarted = outcomes.filter((o) => o.startFailed).length;
   writeFileSync(join(values.out!, 'summary.json'), JSON.stringify({ commit, browser: values.browser, target, outcomes, skipped }, null, 1));
   const tableCell = (value: string): string => value.replace(/[&\\|<>]/g, c => `&#${c.charCodeAt(0)};`);
   const md = [
-    `${values.browser} GPU page pass at ${commit}: ${outcomes.length - failed}/${outcomes.length} runs passed. ${skipped.length} skipped after canvas preflight.`, '',
+    `${values.browser} GPU page pass at ${commit}: ${outcomes.length - failed - notStarted}/${outcomes.length} runs passed, ${failed} failed, `
+      + `${notStarted} did not start the browser. ${skipped.length} skipped after canvas preflight.`, '',
     '| Page | Backend | Result | Started | Checks | Adapter | Query |', '|---|---|---|---|---|---|---|',
-    ...outcomes.map((o) => `| \`${o.page}\` | ${o.backend} | ${o.ok ? 'pass' : `**fail**: ${tableCell(o.error)}`} | ${o.started ?? '–'} | ${o.checks || '–'} | ${o.adapter || '–'} | ${tableCell(o.params)} |`),
+    ...outcomes.map((o) => `| \`${o.page}\` | ${o.backend} | ${o.ok ? 'pass' : o.startFailed ? `**did not start**: ${tableCell(o.error)}` : `**fail**: ${tableCell(o.error)}`} | ${o.started ?? '–'} | ${o.checks || '–'} | ${o.adapter || '–'} | ${tableCell(o.params)} |`),
   ].join('\n');
   writeFileSync(join(values.out!, 'summary.md'), md + '\n');
-  console.log(`gpu-pass: ${outcomes.length - failed}/${outcomes.length} passed (${commit}); ${join(values.out!, 'summary.md')}`);
+  console.log(`gpu-pass: ${outcomes.length - failed - notStarted}/${outcomes.length} passed${notStarted ? `, ${notStarted} did not start the browser` : ''} (${commit}); ${join(values.out!, 'summary.md')}`);
+  // A failed check outranks a browser that did not start.
   if (failed > 0) process.exitCode = 1;
+  else if (notStarted > 0) process.exitCode = BROWSER_DID_NOT_START;
 }
 
 if (import.meta.main) await main();

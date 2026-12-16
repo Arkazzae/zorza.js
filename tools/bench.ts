@@ -557,11 +557,13 @@ async function launchChrome(width: number, height: number, uncapped: boolean, be
   const proc = cpuList === undefined
     ? spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] })
     : spawn('taskset', ['--cpu-list', cpuList, CHROME, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
-  // Chrome's crashpad handler outlives the browser and keeps its stderr open (on macOS it is the user's shared
-  // handler, not ours to kill): once the browser exits, close our end, or the pipe keeps this process from exiting.
-  proc.once('exit', () => proc.stderr?.destroy());
   try {
+    // Bounded, not retried: a benchmark launch that did not start fails the run (tools/cdp.ts closes stderr then).
     const { cdp } = await connectToChrome(proc, profile);
+    // Chrome's crashpad handler outlives the browser and keeps its stderr open (on macOS it is the user's shared
+    // handler, not ours to kill): once the browser exits, close our end, or the pipe keeps this process from exiting.
+    proc.once('exit', () => proc.stderr?.destroy());
+    if (proc.exitCode !== null || proc.signalCode !== null) proc.stderr?.destroy();
     const version = (await cdp.send('Browser.getVersion')).product as string;
     const status = cpuList === undefined ? '' : await readFile(`/proc/${proc.pid}/status`, 'utf8').catch(() => '');
     const effectiveCpuList = /^Cpus_allowed_list:[ \t]*(.+)$/m.exec(status)?.[1];

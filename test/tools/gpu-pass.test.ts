@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { BROWSER_DID_NOT_START } from '../../tools/cdp.ts';
 import { chromeReadbackStatus, outcomeOf } from '../../tools/gpu-pass.ts';
 import { GPU_CASES, planGpuPass } from '../../tools/gpu-pass-cases.ts';
 
@@ -106,6 +107,24 @@ test('a successful report still fails when the process failed or a different bac
     assert.equal(outcomeOf(run, path, 1).ok, false);
     assert.equal(outcomeOf(run, path, 0).ok, true);
     assert.equal(outcomeOf(run, path + '.missing', 0).ok, false);
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});
+
+test('a Chrome that did not start is its own outcome, not a failed check, and its start time is kept', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'zorza-gpu-report-'));
+  try {
+    const path = join(temp, 'report.json'), [run] = planGpuPass(['2d-shape-check']);
+    writeFileSync(path, JSON.stringify({ ok: false, error: 'Chrome did not start: no DevToolsActivePort\nstderr', chromeStart: { ok: false } }));
+    const notStarted = outcomeOf(run, path, BROWSER_DID_NOT_START);
+    assert.equal(notStarted.ok, false);
+    assert.equal(notStarted.startFailed, true);
+    assert.equal(notStarted.error, 'Chrome did not start: no DevToolsActivePort');
+    // A shot killed before it wrote a report still says what its exit status means.
+    assert.equal(outcomeOf(run, path + '.missing', BROWSER_DID_NOT_START).startFailed, true);
+    assert.equal(outcomeOf(run, path + '.missing', 1).startFailed, false);
+    writeFileSync(path, JSON.stringify({ ok: true, backend: { selected: 'webgpu' }, chrome: { start: { ms: 1234, attempts: [{ ok: false }, { ok: true }] } } }));
+    assert.deepEqual(outcomeOf(run, path, 0).chromeStart, { ms: 1234, attempts: 2 });
+    assert.equal(outcomeOf(run, path, 0).startFailed, false);
   } finally { rmSync(temp, { recursive: true, force: true }); }
 });
 
