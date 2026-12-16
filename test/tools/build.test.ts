@@ -82,6 +82,53 @@ describe('rewriteSpecifiers', () => {
     assert.deepEqual(found, ['./a.ts']);
   });
 
+  test('disambiguates regex literals after control headers, blocks, declarations, export default, and ${', () => {
+    const cases: [string, string, string][] = [
+      [
+        'if (...) /re/',
+        `if (a && (b || c)) /"import '\\.\\.\\/fake\\.ts'/.test(s); await import('./real.ts');`,
+        `if (a && (b || c)) /"import '\\.\\.\\/fake\\.ts'/.test(s); await import('./real.js');`,
+      ],
+      [
+        'while / for / for await /re/',
+        `while (ok) /'/.test(s); for (;;) /"/.test(s); for await (const x of xs) /'/.test(x); import './real.ts';`,
+        `while (ok) /'/.test(s); for (;;) /"/.test(s); for await (const x of xs) /'/.test(x); import './real.js';`,
+      ],
+      [
+        'statement block and arrow body } /re/',
+        `if (ok) { run(); }\n/"/.test(s);\nconst f = () => {}\n/'/.test(s);\nimport './real.ts';`,
+        `if (ok) { run(); }\n/"/.test(s);\nconst f = () => {}\n/'/.test(s);\nimport './real.js';`,
+      ],
+      [
+        'function and class declarations } /re/',
+        `export default async function f({ a = {} }) {}\n/"/.test(s);\nclass C { m() {} }\n/'/.test(s);\nimport './real.ts';`,
+        `export default async function f({ a = {} }) {}\n/"/.test(s);\nclass C { m() {} }\n/'/.test(s);\nimport './real.js';`,
+      ],
+      [
+        'export default /re/ and template ${/re/}',
+        `const t = \`\${/"/.test(a)}\${/'/.test(b)} \${await import('./a.ts')}\`;\nexport default /"import '\\/fake\\.ts'/;\nimport './b.ts';`,
+        `const t = \`\${/"/.test(a)}\${/'/.test(b)} \${await import('./a.js')}\`;\nexport default /"import '\\/fake\\.ts'/;\nimport './b.js';`,
+      ],
+    ];
+    for (const [label, src, expected] of cases) {
+      assert.equal(rewriteSpecifiers(src), expected, label);
+    }
+  });
+
+  test('does not mistake division after member keywords, call/group parens, or expression braces for a regex', () => {
+    const src = [
+      `const a = obj.return / 2; const m1 = await import('./a.ts'); const b = 4 / 2;`,
+      `const c = obj.if(x) / 2; const m2 = await import('./b.ts'); const d = (x + 1) / 2;`,
+      `const e = { v: 1 } / 2; const h = ok ? { a: 1 } : { b: 2 } / 2; const f = function() {} / 2; const m3 = await import('./c.ts'); const g = 8 / 2;`,
+    ].join('\n');
+    const expected = [
+      `const a = obj.return / 2; const m1 = await import('./a.js'); const b = 4 / 2;`,
+      `const c = obj.if(x) / 2; const m2 = await import('./b.js'); const d = (x + 1) / 2;`,
+      `const e = { v: 1 } / 2; const h = ok ? { a: 1 } : { b: 2 } / 2; const f = function() {} / 2; const m3 = await import('./c.js'); const g = 8 / 2;`,
+    ].join('\n');
+    assert.equal(rewriteSpecifiers(src), expected);
+  });
+
   test('reports every rewritten specifier in its .ts form', () => {
     const found: string[] = [];
     rewriteSpecifiers(`import a from './a.ts';\nexport * from '../b.ts';\nimport('./c.ts');\nnew URL('./d.ts', import.meta.url);`, found);

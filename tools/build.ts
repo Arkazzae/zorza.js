@@ -43,8 +43,11 @@ export class BuildFailure extends Error {
 
 const RELATIVE_TS_SPEC = /^\.{1,2}\/[^\r\n]*\.ts$/;
 const REGEX_PRECEDERS = new Set([
-  'return', 'throw', 'case', 'delete', 'void', 'typeof', 'in', 'instanceof', 'of', 'new', 'yield', 'await', 'else', 'do',
+  'return', 'throw', 'case', 'default', 'delete', 'void', 'typeof', 'in', 'instanceof', 'of', 'new', 'yield', 'await',
+  'else', 'do', 'break', 'continue', 'debugger', 'extends',
 ]);
+const STMT_PAREN_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
+const STMT_START_KEYWORDS = new Set(['export', 'default', 'else', 'do', 'try', 'finally']);
 
 function isIdentStart(c: number): boolean {
   return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
@@ -102,13 +105,30 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
   const n = code.length;
   let out = '', last = 0, i = 0;
   // Track the last three significant tokens (value + whether an identifier) to recognise specifier contexts.
+  type TokenKind = 'id' | 'num' | 'str' | 'punc';
   let t0 = '', t1 = '', t2 = '';
-  let k0: 'id' | 'num' | 'str' | 'punc' = 'punc';
-  const push = (val: string, kind: 'id' | 'num' | 'str' | 'punc'): void => {
-    t2 = t1; t1 = t0; t0 = val; k0 = kind;
-  };
+  let k0: TokenKind = 'punc' as TokenKind;
+  let atStmtStart = true;
+  let afterStmtParen = false;
+  let afterExprBrace = false;
+  let wasTernaryColon = false;
+  let bracketDepth = 0;
+  // Paren, brace and ternary stacks so `/` after `)` or `}` is disambiguated accurately.
+  const stmtParens: boolean[] = [];
+  const exprBraces: boolean[] = [];
+  const pendingBodies: { depth: number; isExpr: boolean }[] = [];
+  const ternaryDepths: number[] = [];
   // Nesting stack for template literal `${ ... }` expressions (counts open `{` per active template).
   const templateDepths: number[] = [];
+  const depth = (): number => stmtParens.length + exprBraces.length + bracketDepth;
+
+  const push = (val: string, kind: 'id' | 'num' | 'str' | 'punc', nextStmtStart = false): void => {
+    const prevT0 = t0;
+    t2 = t1; t1 = t0; t0 = val; k0 = kind;
+    atStmtStart = nextStmtStart || (
+      kind === 'id' && prevT0 !== '.' && (STMT_START_KEYWORDS.has(val) || (val === 'async' && atStmtStart))
+    );
+  };
 
   const scanString = (quote: number): number => {
     let j = i + 1;
@@ -122,19 +142,22 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
     return n;
   };
 
-  const scanTemplateChunk = (start: number): number => {
+  // Advances `i` to the end of a template chunk; returns true when stopping at `${`, false at closing `` ` `` or EOF.
+  const scanTemplateChunk = (start: number): boolean => {
     let j = start;
     while (j < n) {
       const ch = code.charCodeAt(j);
       if (ch === 92) { j += 2; continue; }
-      if (ch === 96) return j + 1;
+      if (ch === 96) { i = j + 1; return false; }
       if (ch === 36 && j + 1 < n && code.charCodeAt(j + 1) === 123) {
         templateDepths.push(0);
-        return j + 2;
+        i = j + 2;
+        return true;
       }
       j++;
     }
-    return n;
+    i = n;
+    return false;
   };
 
   while (i < n) {
@@ -156,8 +179,8 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
         continue;
       }
       const isRegex = k0 === 'punc'
-        ? (t0 !== ')' && t0 !== ']' && t0 !== '}' && t0 !== '++' && t0 !== '--')
-        : (k0 === 'id' && REGEX_PRECEDERS.has(t0));
+        ? (t0 === ')' ? afterStmtParen : t0 === '}' ? !afterExprBrace : (t0 !== ']' && t0 !== '++' && t0 !== '--'))
+        : (k0 === 'id' && t1 !== '.' && REGEX_PRECEDERS.has(t0));
       if (isRegex) {
         let j = i + 1, inClass = false;
         while (j < n) {
@@ -180,8 +203,8 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
     }
     // Template literal
     if (c === 96) {
-      i = scanTemplateChunk(i + 1);
-      push('`', 'str');
+      if (scanTemplateChunk(i + 1)) push('${', 'punc');
+      else push('`', 'str');
       continue;
     }
     // Single or double quoted string
@@ -212,7 +235,11 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
     if (isIdentStart(c)) {
       let j = i + 1;
       while (j < n && isIdentPart(code.charCodeAt(j))) j++;
-      push(code.slice(i, j), 'id');
+      const id = code.slice(i, j);
+      if ((id === 'function' || id === 'class') && t0 !== '.') {
+        pendingBodies.push({ depth: depth(), isExpr: !atStmtStart });
+      }
+      push(id, 'id');
       i = j;
       continue;
     }
@@ -224,10 +251,41 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
       i = j;
       continue;
     }
-    // Braces (track template literal `${ ... }` exits)
+    // Parentheses
+    if (c === 40) {
+      const isStmt = k0 === 'id' && (
+        (t1 !== '.' && STMT_PAREN_KEYWORDS.has(t0)) ||
+        (t0 === 'await' && t1 === 'for' && t2 !== '.')
+      );
+      stmtParens.push(isStmt);
+      push('(', 'punc');
+      i++;
+      continue;
+    }
+    if (c === 41) {
+      afterStmtParen = stmtParens.pop() ?? false;
+      push(')', 'punc', afterStmtParen);
+      i++;
+      continue;
+    }
+    // Braces (track template literal `${ ... }` exits and expression vs block braces)
     if (c === 123) {
       if (templateDepths.length > 0) templateDepths[templateDepths.length - 1]++;
-      push('{', 'punc');
+      const d = depth();
+      let isExpr: boolean;
+      if (pendingBodies.length > 0 && pendingBodies[pendingBodies.length - 1].depth === d) {
+        isExpr = pendingBodies.pop()!.isExpr;
+      } else if (k0 === 'punc') {
+        isExpr = t0 === ':'
+          ? (wasTernaryColon || exprBraces[exprBraces.length - 1] === true)
+          : (t0 !== '' && t0 !== ';' && t0 !== '{' && t0 !== '}' && t0 !== ')' && t0 !== ']' && t0 !== '=>');
+      } else if (k0 === 'id') {
+        isExpr = t1 !== '.' && REGEX_PRECEDERS.has(t0) && t0 !== 'else' && t0 !== 'do';
+      } else {
+        isExpr = false;
+      }
+      exprBraces.push(isExpr);
+      push('{', 'punc', !isExpr);
       i++;
       continue;
     }
@@ -235,16 +293,58 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
       if (templateDepths.length > 0) {
         if (templateDepths[templateDepths.length - 1] === 0) {
           templateDepths.pop();
-          i = scanTemplateChunk(i + 1);
-          push('`', 'str');
+          if (scanTemplateChunk(i + 1)) push('${', 'punc');
+          else push('`', 'str');
           continue;
         }
         templateDepths[templateDepths.length - 1]--;
       }
-      push('}', 'punc');
+      afterExprBrace = exprBraces.pop() ?? false;
+      push('}', 'punc', !afterExprBrace);
       i++;
       continue;
     }
+    // Semicolon (clears any bodyless ambient/overload function header at this depth)
+    if (c === 59) {
+      const d = depth();
+      while (pendingBodies.length > 0 && pendingBodies[pendingBodies.length - 1].depth >= d) pendingBodies.pop();
+      push(';', 'punc', true);
+      i++;
+      continue;
+    }
+    // =>
+    if (c === 61 && i + 1 < n && code.charCodeAt(i + 1) === 62) {
+      push('=>', 'punc');
+      i += 2;
+      continue;
+    }
+    // ?, ?., ??
+    if (c === 63) {
+      const next = i + 1 < n ? code.charCodeAt(i + 1) : 0;
+      if (next === 63) { push('??', 'punc'); i += 2; continue; }
+      const afterDot = i + 2 < n ? code.charCodeAt(i + 2) : 0;
+      if (next === 46 && !(afterDot >= 48 && afterDot <= 57)) { push('?.', 'punc'); i += 2; continue; }
+      ternaryDepths.push(depth());
+      push('?', 'punc');
+      i++;
+      continue;
+    }
+    // :
+    if (c === 58) {
+      const d = depth();
+      if (ternaryDepths.length > 0 && ternaryDepths[ternaryDepths.length - 1] === d) {
+        ternaryDepths.pop();
+        wasTernaryColon = true;
+      } else {
+        wasTernaryColon = false;
+      }
+      push(':', 'punc', !wasTernaryColon && exprBraces[exprBraces.length - 1] !== true);
+      i++;
+      continue;
+    }
+    // Brackets
+    if (c === 91) { bracketDepth++; push('[', 'punc'); i++; continue; }
+    if (c === 93) { if (bracketDepth > 0) bracketDepth--; push(']', 'punc'); i++; continue; }
     // ++ and --
     if ((c === 43 || c === 45) && i + 1 < n && code.charCodeAt(i + 1) === c) {
       push(c === 43 ? '++' : '--', 'punc');
