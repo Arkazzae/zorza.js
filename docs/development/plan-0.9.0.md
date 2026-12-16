@@ -97,7 +97,7 @@ Write original WGSL compute passes from a prose specification and [AMD's FSR 2 d
 | Lightmaps | Use authored UV2 charts and pack atlas layers. Rasterize positions and normals, correct embedded texels, run the same integrator, dilate, blend seams and filter with surface guides. Bake probes for moving receivers. | Match the converged diffuse camera solution. Target a maximum seam step below 1/255 after tone mapping. Load the result on both backends. Automatic UV unwrapping is deferred. |
 | Live GI probes | Run the existing probe queries in compute. Give changing probes more rays within a fixed budget. Preserve the CPU and application-owned worker routes. | Compare probe fields, edge leaks and convergence with [GI fixtures](../../bench/gi/README.md). Target 10× worker ray throughput at equal work. Report transfers and end-to-end update time too. |
 
-Use the full mesh as the accuracy control. Evaluate a fixed-error [cluster proxy](../../bench/cluster-lod/proxy/README.md#for-the-080-path-tracer-not-built) or a caller override separately. Tighten the proxy as sample noise falls. Preserve material sidedness, UVs and scale-adjusted surface error. Reject a proxy whose bias exceeds measured sampling noise.
+Use the full mesh as the accuracy control. Evaluate a fixed-error [cluster proxy](../../bench/cluster-lod/proxy/README.md#for-the-090-path-tracer-not-built) or a caller override separately. Tighten the proxy as sample noise falls. Preserve material sidedness, UVs and scale-adjusted surface error. Reject a proxy whose bias exceeds measured sampling noise.
 
 ## C1. Cluster LOD runtime and streaming
 
