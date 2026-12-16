@@ -89,6 +89,28 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     check(tier + ' submerged tile refraction', shift.pass, shift.measured);
     scene.despawn(square);
 
+    // A red panel straddles the waterline. Its top is above water, so no refraction
+    // can put red pixels above it. A tap displaced by the bed depth can copy the
+    // submerged half there, including a thin fringe from bilinear colour sampling.
+    scene.setPosition(marker, 1.5, 0, 1.3);
+    const centre = W / 2 + 1.5 * ppm, halfWidth = Math.ceil(0.23 * ppm);
+    const top = Math.floor(H / 2 + ((1.3 - 0.5) / 2 - 0.23 * cosine) * ppm);
+    scene.setScreenParam('waterPlane', 0, 10, 0, 0);
+    const reference = frame(); // Keep the coverage of the original antialiased edge.
+    for (const strength of [0.38, 0.65, 0.85]) {
+      scene.setScreenParam('waterPlane', 0, 10, strength, 0);
+      const floating = frame();
+      let fringe = 0;
+      for (let row = H / 3 + 4; row < top; row++) for (let col = centre - halfWidth; col < centre + halfWidth; col++) {
+        const i = (row * W + col) * 4;
+        const excess = floating[i] - floating[i + 1] - Math.max(0, reference[i] - reference[i + 1]);
+        if (excess > 8) fringe++;
+      }
+      const face = ((top + 4) * W + centre) * 4;
+      check(tier + ' floating marker at refraction ' + strength,
+        fringe === 0 && floating[face] > 245 && floating[face + 1] < 5, { fringe, red: floating[face] });
+    }
+
     // Mirror only, no refraction. Repeat the flat reference, then compare the reflection at two wave
     // phases a quarter second apart. A stationary distortion must fail just like a missing ripple.
     scene.setPosition(marker, 1.5, 0.91, -0.99);

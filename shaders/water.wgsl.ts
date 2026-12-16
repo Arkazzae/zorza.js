@@ -125,6 +125,44 @@ fn waterReflection(start: vec3f, ray: vec3f, reach: f32, sky: vec3f, texel: vec2
   return sky;
 }
 
+fn waterBedAt(uv: vec2f, limit: f32) -> bool {
+  if (waterEdge(uv) <= 0.002) { return false; }
+  let depth = sceneDepthAt(uv);
+  return depth > 0.0 && sceneWorldAt(uv, depth).y < limit;
+}
+
+// A displacement computed for the bed can copy a floating object's submerged
+// silhouette into the water behind it. Search along the offset and up to twice
+// as far so the bend eases out as the sample approaches a foreground edge.
+fn waterOffset(uv: vec2f, delta: vec2f, texel: vec2f, limit: f32) -> vec2f {
+  let pixels = length(delta / texel);
+  if (pixels < 0.5) { return delta; }
+  var clear = 0.0;
+  for (var i = 1; i <= 6; i = i + 1) {
+    var end = f32(i) / 3.0;
+    if (!waterBedAt(uv + end * delta, limit)) {
+      // Only refine the interval that crosses the edge.
+      for (var j = 0; j < 6; j = j + 1) {
+        if ((end - clear) * pixels < 0.5) { break; }
+        let mid = 0.5 * (clear + end);
+        if (waterBedAt(uv + mid * delta, limit)) { clear = mid; } else { end = mid; }
+      }
+      return delta * smoothstep(0.0, 2.0, clear - 1.0 / max(pixels, 1.0));
+    }
+    clear = end;
+  }
+  return delta;
+}
+
+// Bilinear colour and resolved MSAA can include a foreground pixel even
+// when the centre depth is clear. Reverse Z makes the largest depth nearest.
+fn waterNearest(uv: vec2f, texel: vec2f, centre: f32) -> f32 {
+  let diagonal = vec2f(texel.x, -texel.y);
+  let a = max(sceneDepthAt(uv - texel), sceneDepthAt(uv + texel));
+  let b = max(sceneDepthAt(uv - diagonal), sceneDepthAt(uv + diagonal));
+  return max(centre, max(a, b));
+}
+
 fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   // A depth texel in uv: the hook runs at render size, which a render scale makes smaller than the view.
   let texel = abs(vec2f(dpdx(c.uv.x), dpdy(c.uv.y)));
@@ -152,6 +190,7 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   ) * c.params.environment.w;
   let normal = normalize(vec3f(ripple.x, 1.0, ripple.y));
   let floorPoint = sceneWorldAt(c.uv, depth);
+  let contact = max(0.0, waterPlane.x - floorPoint.y);
   // Through this much water the least absorbed channel keeps under 1/1024 of the bed's light (ln 1024 = 6.93), so a
   // longer path changes nothing visible. It bounds the optical thickness and the refracted tap where the bed is far
   // or missing; without absorption, at 69 km.
@@ -164,14 +203,16 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   let bent = refract(viewRay, normal, 0.75019);
   let bedClip = sceneProject(surface + bent * path);
   if (waterPlane.z > 0.0 && bedClip.w > 0.0) {
-    let tap = mix(c.uv, bedClip.xy / bedClip.w, waterPlane.z);
-    if (waterEdge(tap) > 0.002) {
-      let sampleDepth = sceneDepthAt(tap);
-      let bed = sceneWorldAt(tap, sampleDepth);
-      if (sampleDepth > 0.0 && bed.y < waterPlane.x) {
-        bottom = sceneColorAt(tap);
-        thickness = min(opaque, length(bed - surface));
-      }
+    // Treat a sample less than half as deep as foreground. Test the
+    // final tap too, since a narrow object may fall between the search steps.
+    let limit = waterPlane.x - 0.5 * contact;
+    let delta = (bedClip.xy / bedClip.w - c.uv) * waterPlane.z;
+    let tap = c.uv + waterOffset(c.uv, delta, texel, limit);
+    let sampleDepth = sceneDepthAt(tap);
+    let bed = sceneWorldAt(tap, sampleDepth);
+    if (waterEdge(tap) > 0.002 && sampleDepth > 0.0 && sceneWorldAt(tap, waterNearest(tap, texel, sampleDepth)).y < limit) {
+      bottom = sceneColorAt(tap);
+      thickness = min(opaque, length(bed - surface));
     }
   }
   let transmittance = exp(-absorption * thickness);
@@ -181,7 +222,6 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   let incidence = clamp(dot(-viewRay, normal), 0.0, 1.0);
   let fresnel = waterPlane.w + (1.0 - waterPlane.w) * pow(1.0 - incidence, 5.0);
   let foamWidth = c.params.extinction.w;
-  let contact = max(0.0, waterPlane.x - floorPoint.y);
   var foam = 0.0;
   if (foamWidth > 0.0 && depth > 0.0) {
     foam = 1.0 - smoothstep(0.0, foamWidth * (1.0 + 0.2 * sin(surface.x * 17.0 + c.time)), contact);
