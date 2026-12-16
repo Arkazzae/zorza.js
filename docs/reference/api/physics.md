@@ -21,7 +21,8 @@ new World(options?: WorldOptions): World
 | `addCollider(b, shape, def?)`, `removeCollider(c)`, `isColliderValid(c)`, `getColliderBody(c)` | collider management | Attach/remove extra colliders (`addCollider` throws on dead body) |
 | `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity` | `(b, out) => boolean` | Writes into `out`; returns `false` (leaving `out` unchanged) if dead |
 | `getMass(b)`, `isAwake(b)` | `number`, `boolean` | `0` / `false` if dead |
-| `setTransform`, `setLinearVelocity`, `setAngularVelocity` | `(b, ...)` | Teleport (wakes body) or set velocity |
+| `setTransform` | `(body, position, rotation?) => void` | Teleports body and wakes its island (`rotation` is an optional unit quaternion) |
+| `setLinearVelocity`, `setAngularVelocity` | `(body, x, y, z) => void` | Sets linear (m/s) or angular (rad/s) velocity directly |
 | `applyForce`, `applyTorque`, `applyImpulse`, `applyAngularImpulse` | `(b, x, y, z, point?)` | Forces apply on next fixed step; impulses apply immediately |
 | `moveKinematic(b, pos, rot \| null, dt)` | `void` | Computes velocities to reach target pose in `dt` s |
 | `setGravityScale`, `setDamping`, `setLocks`, `setBullet`, `wakeBody`, `sleepBody` | body state | Runtime tuning and island sleep control |
