@@ -365,7 +365,8 @@ for (const [mode, what, reported] of [
   ['build-exit', 'exits', /^pack worker 0 closed its port$/],
 ] as const) {
   test(`a builder that ${what} ends the build with a PackError, and the next build runs on another port`, async (t) => {
-    const { packer, failed } = await pool(t, [mode, 'honest'], { timeoutMs: 2000 });
+    // Bands as large as an image, so that the oversized batch, a whole level, is one a builder may cut.
+    const { packer, failed } = await pool(t, [mode, 'honest'], { timeoutMs: 2000, ...(mode === 'build-oversize' ? { bandTexels: 1 << 26 } : {}) });
     const options: PackWorkersBuildOptions = { compress: ['bc'], budget: { bytes: 4 << 20 } };
     const e = await refusal(packer.build(ONE, options));
     assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
@@ -445,4 +446,18 @@ test('no timer of the pool keeps a Node program alive: it ends with a build done
     assert.match(r.stdout, new RegExp(`^${said}`));
     assert.ok(performance.now() - started < 30_000, `ended after ${Math.round(performance.now() - started)} ms`);
   }
+});
+
+test('a builder that sends a band taller than bandTexels cuts fails, and the honest worker that would encode it stays', async (t) => {
+  // One 1024 × 1024 ASTC 4 × 4 band, where bands of 4,096 texels are four block rows of 1,024: on one core it takes far
+  // longer than timeoutMs to encode, which would fail the honest worker that took it.
+  const { packer, failed } = await pool(t, ['build-tall-band', 'honest'], { bandTexels: 4096, timeoutMs: 3000 });
+  const options: PackWorkersBuildOptions = { compress: ['astc'], astcBlock: [4, 4] };
+  const e = await refusal(packer.build(ONE, options));
+  assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
+  assert.match(e.message, /^pack workers lost the worker that held the build: pack worker 0 sent a malformed reply$/);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed.map(([index, error]) => [index, error.message]), [[0, 'pack worker 0 sent a malformed reply']]);
+  same(await packer.build(ONE, options), buildPack(ONE, options), 'on the honest worker');
+  assert.equal(failed.length, 1);
 });

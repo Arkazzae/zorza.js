@@ -144,16 +144,24 @@ export function bandAt(shapes: Uint32Array, i: number): BandShape | null {
 
 /**
  * The texels and the bytes of the blocks of a batch's bands, or null when its shapes are no whole number of bands, none,
- * or a band no level the packer cuts could have. `words` is the length of `shapes`, as the caller read it.
+ * or a band no level the packer cuts could have. `words` is the length of `shapes`, as the caller read it. With
+ * `bandTexels`, also null for a batch no builder cutting bands of that many texels makes (worker.ts build): a band taller
+ * than bandRows, or, in a batch of several bands, a band of MIN_BATCH_TEXELS texels or more or one after the bands
+ * before it reached MIN_BATCH_TEXELS. A batch of several bands therefore stops before MIN_BATCH_TEXELS of them.
  */
-export function batchSize(shapes: Uint32Array, words = shapes.length): { readonly bands: number; readonly texels: number; readonly bytes: number } | null {
+export function batchSize(
+  shapes: Uint32Array, words = shapes.length, bandTexels?: number,
+): { readonly bands: number; readonly texels: number; readonly bytes: number } | null {
   const bands = words / SHAPE_WORDS;
   if (bands < 1 || !Number.isInteger(bands)) return null;
   let texels = 0, bytes = 0;
   for (let i = 0; i < bands; i++) {
     const band = bandAt(shapes, i);
     if (band === null) return null;
-    texels += band.width * band.height;
+    const n = band.width * band.height;
+    if (bandTexels !== undefined && (band.height > bandRows(band.format, band.width, bandTexels) ||
+        (bands > 1 && (n >= MIN_BATCH_TEXELS || texels >= MIN_BATCH_TEXELS)))) return null;
+    texels += n;
     bytes += bandBlockBytes(band.format, band.width, band.height);
   }
   return { bands, texels, bytes };

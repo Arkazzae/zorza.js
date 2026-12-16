@@ -14,6 +14,7 @@ import {
   BATCH_OVERHEAD_BYTES, bandBlockBytes, bandCount, bandRows, batchSize, DEFAULT_BAND_TEXELS, MIN_BATCH_TEXELS, ownBytes, PACK_PROTOCOL, shapeWords,
   SHAPE_WORDS,
 } from '../../src/pack/protocol.ts';
+import { MAX_PNG_TEXELS } from '../../src/pack/png-pixels.ts';
 import { servePack, type PackWorkerScope } from '../../src/pack/worker.ts';
 import { createPackWorkers, type PackWorkerPort, type PackWorkers } from '../../src/pack/workers.ts';
 import { textureGlb } from './texture-glb.ts';
@@ -202,9 +203,9 @@ class ScriptedPort implements PackWorkerPort {
 }
 
 /** A pool on one scripted port, with a build of `bytes` asked for: the port's first request is that build. */
-function scripted(bytes = GLB, budget?: number): { port: ScriptedPort; failed: Error[]; build: Promise<unknown>; id: number } {
+function scripted(bytes = GLB, budget?: number, bandTexels?: number): { port: ScriptedPort; failed: Error[]; build: Promise<unknown>; id: number } {
   const port = new ScriptedPort(), failed: Error[] = [];
-  const packer = createPackWorkers([port], { onWorkerError: (_index, error) => failed.push(error) });
+  const packer = createPackWorkers([port], { bandTexels, onWorkerError: (_index, error) => failed.push(error) });
   const build = packer.build([{ file: 'm.glb', bytes }], { compress: ['bc'], ...(budget === undefined ? {} : { budget: { bytes: budget } }) });
   build.catch(() => { /* Read by the test. */ });
   return { port, failed, build, id: port.last('build').id as number };
@@ -391,8 +392,9 @@ test('the client fails a builder whose batches pass the sum of the inputs\' budg
   assert.deepEqual(failed, ['pack worker 0 sent batches of 122960 bytes, past the 100000 the inputs\' budgets allow']);
   // An input with no budget given brings the default for its size: 1,024 bytes a byte of a 300 KiB input, 314,572,800,
   // past the 256 MiB floor. A batch of 2,048 × 2,048 BC7 texels counts 20,975,632: fourteen fit and the fifteenth does
-  // not. (A scripted port moves nothing, so one batch's buffers stand for every message's.)
-  const large = scripted(new Uint8Array(300 << 10)), big = batch([['bc7-rgba-unorm', 2048, 2048]]);
+  // not. (A scripted port moves nothing, so one batch's buffers stand for every message's.) Bands as large as an image
+  // make the whole level one band.
+  const large = scripted(new Uint8Array(300 << 10), undefined, MAX_PNG_TEXELS), big = batch([['bc7-rgba-unorm', 2048, 2048]]);
   for (let k = 0; k < 14; k++) large.port.reply(batches(large.id, [big]));
   assert.equal(large.failed.length, 0);
   large.port.reply(batches(large.id, [big]));

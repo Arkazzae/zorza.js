@@ -477,7 +477,8 @@ class PackWorkerPool {
       const shapes: unknown = item.shapes, pixels: unknown = item.rgba;
       const words = wholeView(shapes, 'Uint32Array');
       if (words === null) return false;
-      const size = batchSize(shapes as Uint32Array, words.length);
+      // Only bands a builder cutting #bandTexels makes: a taller one would fail the port that encodes it, not this one.
+      const size = batchSize(shapes as Uint32Array, words.length, this.#bandTexels);
       if (size === null || size.texels < MIN_BATCH_TEXELS) return false;
       const texels = wholeView(pixels, 'Uint8Array');
       if (texels === null || texels.bytes !== size.texels * 4) return false;

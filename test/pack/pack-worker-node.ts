@@ -9,7 +9,9 @@ export type WorkerMode =
   /** Encode requests: blocks one byte short; an error that is no refusal; no answer; process.exit; an uncaught throw; a reply to another id. */
   | 'short-blocks' | 'encode-error' | 'encode-silent' | 'encode-exit' | 'encode-throw' | 'encode-wrong-id'
   /** Build requests: no answer; a batch's texels one texel short; a batch larger than the budget allows; process.exit after its first batches. */
-  | 'build-silent' | 'build-short-band' | 'build-oversize' | 'build-exit';
+  | 'build-silent' | 'build-short-band' | 'build-oversize' | 'build-exit'
+  /** Build requests: its first batches message one band of a whole 1024 × 1024 ASTC 4 × 4 level. */
+  | 'build-tall-band';
 
 const { port, mode } = workerData as { port: MessagePort; mode: WorkerMode };
 type Listener = (event: { readonly data: unknown }) => void;
@@ -41,6 +43,13 @@ servePack({
       const [batch, ...rest] = m.batches as { shapes: Uint32Array; rgba: Uint8Array }[];
       const short = batch.rgba.slice(0, batch.rgba.byteLength - 4);
       port.postMessage({ ...m, batches: [{ ...batch, rgba: short }, ...rest] }, [batch.shapes.buffer as ArrayBuffer, short.buffer, ...rest.flatMap((x) => [x.shapes.buffer as ArrayBuffer, x.rgba.buffer as ArrayBuffer])]);
+      return;
+    }
+    if (mode === 'build-tall-band' && m.type === 'batches' && !acted) {
+      acted = true;
+      // One band of a whole 1024 × 1024 level, where bandTexels cuts bands of one block row or a few.
+      const shapes = shapeWords([{ format: 'astc-4x4-unorm', width: 1024, height: 1024, channels: 'rgba' }]), rgba = new Uint8Array(1024 * 1024 * 4);
+      port.postMessage({ ...m, batches: [{ shapes, rgba }] }, [shapes.buffer, rgba.buffer]);
       return;
     }
     if (mode === 'build-oversize' && m.type === 'batches' && !acted) {
