@@ -46,7 +46,6 @@ test('a comment stays where an anchor names it: a string of comments alone, or a
 test("the repository's index names the comment lines its shader edits anchor on", () => {
   const index = commentIndex(new URL('../..', import.meta.url).pathname);
   assert.ok(index.anchors.includes('// Scene (rendered sub-rectangle) → bloom mip 0.'));
-  assert.ok(index.anchors.includes("// The pixel's centre counted from the top row, as WebGPU's position is."));
   assert.ok(index.outside.length > 0 && index.outside.every((t) => t.includes('//')));
 });
 

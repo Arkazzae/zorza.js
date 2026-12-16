@@ -11,6 +11,6 @@ export const GL_OUTPUT_BLOOM_TAP: string = 'textureLod(bloomTex, vec2(v_uv.x, 1.
 /** After the bloom mix, before the debug ramp, vignette and exposure: grade. */
 export const GL_OUTPUT_GRADE_ANCHOR: string = '  if (debugRampOn) { hdr = debugRamp(v_uv);';
 /** After the LUT, before grain and dither: display. */
-export const GL_OUTPUT_DISPLAY_ANCHOR: string = "  // The pixel's centre counted from the top row, as WebGPU's position is.\n";
+export const GL_OUTPUT_DISPLAY_ANCHOR: string = '  vec2 p = vec2(gl_FragCoord.x, (outputTop > 0.0 ? outputTop : frame.output_.y) - gl_FragCoord.y);\n';
 /** main itself: the hook's text and its glue go before it. */
 export const GL_OUTPUT_ENTRY_ANCHOR: string = '\nvoid main() {\n';
