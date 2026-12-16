@@ -154,7 +154,7 @@ const ourDecode = (p: Profile, blocks: Uint8Array) =>
 // ---------------------------------------------------------------------------
 // Encoders
 
-const candidate = (await import('../../src/pack/astc.ts')).encodeAstc as Encode;
+const ours = await import('../../src/pack/astc.ts'), candidate = ours.encodeAstc as Encode;
 const base = values.base ? (await import(pathToFileURL(join(resolve(values.base), 'src/pack/astc.ts')).href)).encodeAstc as Encode : null;
 const encodeWith = (encode: Encode, p: Profile): Uint8Array => encode(p.rgba, p.asset.width, p.asset.height, p.options);
 
@@ -246,9 +246,11 @@ emit(meta);
 
 if (mode === 'check') {
   for (const p of profiles) {
-    const ours = encodeWith(candidate, p), row: Record<string, unknown> = { type: 'check', key: p.key, sha256: sha(ours), quality: ourDecode(p, ours) };
-    if (base) { const b = encodeWith(base, p); row.baseSha256 = sha(b); row.same = Buffer.from(b).equals(ours); row.baseQuality = ourDecode(p, b); }
-    if (ktx) row.ktxDecoded = ktxDecode(p, ktxEncode(p, 'medium'), ours);
+    const blocks = encodeWith(candidate, p), row: Record<string, unknown> = { type: 'check', key: p.key, sha256: sha(blocks), quality: ourDecode(p, blocks) };
+    // The table of repeats: slots visited in all and in the longest lookup (its bound, TABLE_PROBES, is chosen from these).
+    row.probes = ours.astcTableProbes();
+    if (base) { const b = encodeWith(base, p); row.baseSha256 = sha(b); row.same = Buffer.from(b).equals(blocks); row.baseQuality = ourDecode(p, b); }
+    if (ktx) row.ktxDecoded = ktxDecode(p, ktxEncode(p, 'medium'), blocks);
     emit(row);
   }
 } else if (mode === 'ab') {
