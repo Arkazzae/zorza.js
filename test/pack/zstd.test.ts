@@ -447,7 +447,8 @@ test('frames that hold nothing cost next to nothing, whatever their window', () 
   // 300,000 9-byte frames, each an empty last raw block, under a 128 KiB window and under a 1 KiB one. The block
   // literals buffer is made when a block needs it, once per input, so the window costs nothing: allocated per frame,
   // as large as the window up to 128 KiB, the first took 1.5 s on a quiet machine and many times the second. Timed
-  // against each other, best of three, so a loaded machine slows both alike.
+  // against each other, alternately, best of three, in CPU time of this thread: other work on a busy host adds to
+  // neither.
   const frames = (window: number): Uint8Array => {
     const one = [0x28, 0xb5, 0x2f, 0xfd, 0x00, window, 0x01, 0x00, 0x00], n = 300_000, bytes = new Uint8Array(one.length * n);
     for (let i = 0; i < n; i++) bytes.set(one, i * one.length);
@@ -456,12 +457,13 @@ test('frames that hold nothing cost next to nothing, whatever their window', () 
   const wide = frames(0x38), narrow = frames(0x00), best = [Infinity, Infinity];
   for (let round = 0; round < 3; round++) {
     [wide, narrow].forEach((bytes, k) => {
-      const t = performance.now();
+      const t = process.threadCpuUsage();
       assert.equal(zstdDecompress(bytes, 0).length, 0);
-      best[k] = Math.min(best[k], performance.now() - t);
+      const d = process.threadCpuUsage(t);
+      best[k] = Math.min(best[k], (d.user + d.system) / 1000);
     });
   }
-  assert.ok(best[0] < best[1] * 2 + 50, `${best[0].toFixed(0)} ms under a 128 KiB window, ${best[1].toFixed(0)} ms under 1 KiB`);
+  assert.ok(best[0] < best[1] * 2 + 50, `${best[0].toFixed(0)} ms of CPU under a 128 KiB window, ${best[1].toFixed(0)} ms under 1 KiB`);
 });
 
 test('two kinds of stream Node refuses are read on purpose', () => {
