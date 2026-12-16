@@ -264,7 +264,8 @@ The work:
 
 - Run the trial first, on branches that never merge. It compares each convenience with today's call on the same storage, with every check in place.
 - The release owner sees the list of what is given up for convenience, what keeps a raw path and what stays as it is before any module is rewritten.
-- Each module moves its own callers. Old names leave in the last commit, after the sections that edit the same files.
+- One module at a time: the new form, its callers, its documentation and the removal of the names it replaces land together, so both forms never stand side by side. The order is input, audio, physics, 2D and 3D. The part of animation that plays a clip on an object lands with 3D.
+- A stage that does not fit under the size ceilings on its own is joined with the next one.
 
 **Gate.** A loop written as the guide teaches it allocates nothing per frame. 10,000 movers through the bulk form take no longer than today's `setTransform` or `setSpritePose` loop. A removed object, a reused slot or a value another writer changed is never silently wrong. No start or first-frame ceiling rises. A migration page lists every removed or renamed name beside its replacement, and a test compares it with the 0.7.2 export and method list.
 
