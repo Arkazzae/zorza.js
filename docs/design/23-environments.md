@@ -65,7 +65,7 @@ Display fog uses `rgba16float` for working colours. At mid-range sRGB values, th
 | HDR | 38.83 | 42.93 | 64.11 | 68.86 |
 | sRGB | 0.21 | 0.23 | 0.27 | 0.25 |
 
-Both fog modes match the reference at the fully fogged endpoint `(205, 230, 245)`. [Fog API](../reference/api/scene.md#fog)
+Both fog modes match the reference at the fully fogged endpoint `(205, 230, 245)`. [Fog API](../reference/api/scene-options.md#fog)
 
 A1 was verified in `scene=daylight`, a hemisphere over the city of `scene=sun`. A4 extends the quality suite with the same sphere grid and a deterministic 1024×512 Radiance sky.
 

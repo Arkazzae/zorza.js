@@ -89,7 +89,7 @@ engine.start(scene, camera, (dt) => {
 focusOrbit(orbit, x, y, z, r / Math.sin(camera.fovY / 2));
 ```
 
-Left-drag or one finger orbits; right-drag, Shift-drag, or two fingers pan; wheel, middle-drag, or pinch zooms. Turn on `enableKeys: true` for arrow rotation, Shift+arrow pan, and `+`/`-` zoom, and call `stopOrbit(orbit)` to halt momentum. Full field table: [Orbit camera](../reference/api/scene.md#orbit-camera).
+Left-drag or one finger orbits; right-drag, Shift-drag, or two fingers pan; wheel, middle-drag, or pinch zooms. Turn on `enableKeys: true` for arrow rotation, Shift+arrow pan, and `+`/`-` zoom, and call `stopOrbit(orbit)` to halt momentum. Full field table: [Orbit camera](../reference/api/camera-and-views.md#orbit-camera).
 
 ## Touch controls and gestures
 

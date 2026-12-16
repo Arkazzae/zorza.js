@@ -102,4 +102,4 @@ const views = await engine.prepareViews(scene, [
 - **Inspecting history.** `views.framesSince(i)` counts frames since the last resize or cut; `views.temporal(i)` returns `{ historyFrames, jitterX, jitterY, renderWidth, renderHeight }` or `null` if the view is unjittered.
 - **Unjittered portal sampling.** When a view list contains a temporal view, `prepareViews` automatically samples opaque `baseColor` view-target materials without the consuming frame's jitter so portals stay crisp. Masked, blended, additive, glass, emissive-slot, morphed, and secondary-UV materials still sample jittered, and `prepareViews` rejects a `baseColor` target material that also uses a `hook`, `animatedUv`, or `secondaryUv`.
 
-See [Camera views and portals](../reference/api/scene.md#camera-views-and-portals) for the full contract.
+See [Camera views and portals](../reference/api/camera-and-views.md#camera-views-and-portals) for the full contract.

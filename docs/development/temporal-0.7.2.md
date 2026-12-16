@@ -4,7 +4,7 @@ An experimental opt-in gives each prepared view its own TAA resolve on WebGPU an
 
 ## Using it
 
-Assume a [scene with one texture target](../reference/api/scene.md#camera-views-and-portals). Mask 1 excludes the surface sampling that target. Mask 2 includes the surface and foreground. Check the target size against `engine.caps.viewTargetMaxSize` before creating the scene. WebGL 2 needs `EXT_color_buffer_float` for texture views and TAA.
+Assume a [scene with one texture target](../reference/api/camera-and-views.md#camera-views-and-portals). Mask 1 excludes the surface sampling that target. Mask 2 includes the surface and foreground. Check the target size against `engine.caps.viewTargetMaxSize` before creating the scene. WebGL 2 needs `EXT_color_buffer_float` for texture views and TAA.
 
 ```ts
 const list = await engine.prepareViews(scene, [

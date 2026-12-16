@@ -10,7 +10,11 @@ For the export names available from each package entry, see the [runtime export 
 
 | Reference page | Package entry | Covers |
 | --- | --- | --- |
-| [Engine, Scene, Camera, Post, Anchors](api/scene.md) | `zorzajs` | `createEngine`, `checkSupport`, `Engine`, `SceneOptions`, `Scene`, `SpawnOptions`, `AttachOptions`, `Camera`, `Orbit`, `Post`, `Anchors` |
+| [Engine](api/engine.md) | `zorzajs` | `createEngine`, `checkSupport`, `EngineOptions`, `Engine`, backends, GPU completion and pacing |
+| [Scene options](api/scene-options.md) | `zorzajs` | `SceneOptions`, fog |
+| [Scene](api/scene.md) | `zorzajs` | `Scene`, `SpawnOptions`, `AttachOptions`, mesh picking, scene edits, points and lines, simulation helpers |
+| [Camera, views and anchors](api/camera-and-views.md) | `zorzajs` | `Camera`, `Orbit`, follow camera, camera views and portals, `Anchors` |
+| [Post-processing](api/post-processing.md) | `zorzajs` | `Post`, LUT helpers |
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
 | [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs/gi/worker`, `zorzajs` | **Experimental.** Synchronous and worker-backed diffuse GI producers and irradiance grids |
