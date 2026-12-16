@@ -93,6 +93,28 @@ main();
 
 Run `npx vite`, or open the **[live Playground](https://zorzajs.vercel.app/playground/)** to experiment right in your browser.
 
+## Load a GLB model
+
+Pack assets ahead of time with `npx zorzajs pack`, or pack a `.glb` directly in the browser using `zorzajs/pack` (experimental, zero WASM):
+
+```js
+import { placeModel } from 'zorzajs';
+import { openPack } from 'zorzajs/asset';
+import { buildPack } from 'zorzajs/pack';
+
+const bytes = new Uint8Array(await (await fetch('/model.glb')).arrayBuffer());
+const packed = buildPack([{ file: 'model.glb', bytes }]);
+const pack = await openPack(packed.bytes);
+try {
+  const content = await pack.content();
+  const statics = placeModel(content, pack.toc.models[0].name, [0, 0, 0]);
+  const scene = await engine.createScene({ ...content, statics });
+  engine.start(scene, engine.createCamera({ position: [0, 1, 5] }));
+} finally {
+  pack.release();
+}
+```
+
 ## Explore
 
 - **Learn:** [Quick start](https://zorzajs.vercel.app/docs/3d/guides/quick-start/) · [Your first game](https://zorzajs.vercel.app/docs/3d/guides/first-game/) · [Coming from three.js](https://zorzajs.vercel.app/docs/3d/guides/coming-from-three/) · [2D & Physics 2D](https://zorzajs.vercel.app/docs/2d/guides/2d/)
