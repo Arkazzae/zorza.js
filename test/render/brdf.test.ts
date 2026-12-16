@@ -501,6 +501,37 @@ test('half-vector normalisation guards L + V == 0 in WGSL and GLSL PBR/clearcoat
   ] as const) {
     assert.doesNotMatch(src, /\bnormalize\(L \+ V\)/, `${name} still calls unguarded normalize(L + V)`);
   }
+  // brdf, brdfSpecular and coatSpecular take H from the one shared function of their language.
+  for (const [fn, src] of [
+    ['fn brdf(', pbrWgsl], ['fn brdfSpecular(', PBR_SPECULAR_WGSL], ['fn coatSpecular(', forwardModuleWgsl(MODULE_CLEARCOAT)],
+    ['vec3 brdf(', PBR_GLSL], ['vec3 brdfSpecular(', PBR_SPECULAR_GLSL], ['float coatSpecular(', forwardFragmentGlsl(optionsOf(FEATURE_CLEARCOAT, 0, 0))],
+  ] as const) {
+    const body = src.slice(src.indexOf(fn), src.indexOf('\n}\n', src.indexOf(fn)));
+    assert.match(body, /^  (let|vec3) H = halfVector\(L, V\);$/m, fn);
+  }
+  // Without a select: at or above the threshold the max does nothing and H is unit; below it hv · 1e5 is shorter than
+  // 1e-5 · 1e5 = 1 and finite, 0 where L = −V. Checked in f32 for each language's text, over |hv|² down to 0.
+  for (const [lang, src, re] of [
+    ['WGSL', pbrWgsl, /fn halfVector\(L: vec3f, V: vec3f\) -> vec3f \{\n  let hv = L \+ V;\n  return hv \* inverseSqrt\(max\(dot\(hv, hv\), ([\d.e-]+)\)\);\n\}/],
+    ['GLSL', PBR_GLSL, /vec3 halfVector\(vec3 L, vec3 V\) \{\n  vec3 hv = L \+ V;\n  return hv \* inversesqrt\(max\(dot\(hv, hv\), ([\d.e-]+)\)\);\n\}/],
+  ] as const) {
+    const m = re.exec(src);
+    assert.ok(m, `${lang} halfVector is not the guarded normalisation`);
+    const eps = Math.fround(Number(m[1])), f = Math.fround;
+    for (let e = -50; e <= 2; e += 0.25) {
+      for (const dir of [[1, 0, 0], [0.6, -0.8, 0], [1, 1, 1]]) {
+        const s = 10 ** e / Math.hypot(dir[0], dir[1], dir[2]);
+        const hv = dir.map((c) => f(c * s));
+        const d2 = f(f(f(hv[0] * hv[0]) + f(hv[1] * hv[1])) + f(hv[2] * hv[2]));
+        const inv = f(1 / Math.sqrt(Math.max(d2, eps)));
+        const len = Math.hypot(...hv.map((c) => f(c * inv)));
+        assert.ok(Number.isFinite(len) && len <= 1 + 1e-6, `${lang} |hv| 1e${e}: |H| ${len}`);
+        if (d2 >= eps) assert.ok(Math.abs(len - 1) < 1e-6, `${lang} |hv| 1e${e}: |H| ${len}, not unit`);
+      }
+    }
+    const zero = f(0 * f(1 / Math.sqrt(Math.max(0, eps))));
+    assert.equal(zero, 0, `${lang}: L = −V gives H = 0`);
+  }
   // When L == -V, H falls back to 0 so NoH = 0 and VoH = 0; the BRDF stays finite without a specular spike.
   for (const r of [MIN_ROUGHNESS, 0.3, 1]) {
     const a = r * r, ms = energyCompensation(DIELECTRIC_F0, specularAlbedo(1e-4, r));
