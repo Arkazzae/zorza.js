@@ -639,6 +639,11 @@ function destroyedEngine(what: string): never {
   return fail(`${what}: the engine was destroyed`);
 }
 
+/** v when it is finite and above 0, else 1 (a size or pixel ratio from resize). */
+function positiveOrOne(v: number): number {
+  return v > 0 && v < Infinity ? v : 1;
+}
+
 function checkOptions(options: object, what: string): void {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) fail(`${what}: expected an options object`);
 }
@@ -912,10 +917,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     resize(width, height, devicePixelRatio) {
       if (st === null) return;
       const c = st.canvas;
-      cssWidth = Number.isFinite(width) && width > 0 ? width : 1;
-      cssHeight = Number.isFinite(height) && height > 0 ? height : 1;
-      const rawDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
-      const dpr = Math.min(rawDpr, knobs.maxDpr);
+      cssWidth = positiveOrOne(width); cssHeight = positiveOrOne(height);
+      const dpr = Math.min(positiveOrOne(devicePixelRatio), knobs.maxDpr);
       const w = Math.max(1, Math.round(cssWidth * dpr)), h = Math.max(1, Math.round(cssHeight * dpr));
       if (c.width !== w) c.width = w;
       if (c.height !== h) c.height = h;
