@@ -95,7 +95,7 @@ Run `npx vite`, or open the **[live Playground](https://zorzajs.vercel.app/playg
 
 ## Load a GLB model
 
-Pack assets ahead of time with `npx zorzajs pack`, or pack a `.glb` directly in the browser using `zorzajs/pack` (experimental, zero WASM):
+Pack assets ahead of time with `npx zorzajs pack`, or pack a `.glb` directly in the browser using `zorzajs/pack` (experimental, zero WASM — decodes Draco, Meshopt, KTX2 ETC1S/UASTC, Zstd, PNG, and HDR, and encodes BC7/BC5, ASTC, and ETC2 in pure TypeScript with no external `.wasm` files or `wasm-unsafe-eval` CSP exceptions):
 
 ```js
 import { placeModel } from 'zorzajs';
@@ -120,7 +120,7 @@ try {
 - **Learn:** [Quick start](https://zorzajs.vercel.app/docs/3d/guides/quick-start/) · [Your first game](https://zorzajs.vercel.app/docs/3d/guides/first-game/) · [Coming from three.js](https://zorzajs.vercel.app/docs/3d/guides/coming-from-three/) · [2D & Physics 2D](https://zorzajs.vercel.app/docs/2d/guides/2d/)
 - **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.7.2 Release Notes](docs/development/release-notes-0.7.2.md)
 - **Modules:** `zorzajs` · `zorzajs/2d` · `zorzajs/physics` · `zorzajs/physics2d` · `zorzajs/anim` · `zorzajs/audio` · `zorzajs/input` · `zorzajs/geometry` · `zorzajs/asset` · `zorzajs/core` · experimental `zorzajs/gi`, `zorzajs/materials`, `zorzajs/pack`
-- **Benchmarks & Internals:** [Measurements](bench/results/README.md) · [Architecture](ARCHITECTURE.md) · [Markdown docs index](docs/README.md)
+- **Benchmarks & Internals:** [Measurements](bench/results/README.md) · [Architecture](ARCHITECTURE.md) · [Clean-room internals](docs/architecture/clean-room.md) · [Markdown docs index](docs/README.md)
 
 ### Run the examples locally
 
