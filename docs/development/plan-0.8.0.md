@@ -4,7 +4,7 @@
 
 **16 December 2026.** The reference is the 0.7.2 release, tag `v0.7.2` at `14809a5f`. The figures below come from the revisions named beside them, and each control is measured again at the release before its change.
 
-On this day the release owner decided that everything in progress ships as one release, 0.8.0, and that it may break the public API. Records from 15 December call this work 0.7.4. The earlier 0.8.0 roadmap, with the temporal upscaler and the path tracer, is now the [0.9.0 plan](plan-0.9.0.md). The API and documentation rewrite and the image-quality work join this plan as sections of their own once the release owner has approved their scope.
+On this day the release owner decided that everything in progress ships as one release, 0.8.0, and that it may break the public API. Records from 15 December call this work 0.7.4. The earlier 0.8.0 roadmap, with the temporal upscaler and the path tracer, is now the [0.9.0 plan](plan-0.9.0.md). [Section 18](#18-a-clearer-api-without-old-names) is the API and documentation rewrite, and [section 19](#19-image-quality) the image-quality work.
 
 This plan has four sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.9.0 plan](plan-0.9.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day, and two timing comparisons that move with them. Sections 12 to 17 come from the 0.7.2 release work: the package size gate, the WebGPU glass limit, allocations the tests do not see, the pack workers' failure handling, a duplicated error link and Chrome's start on the hosted runner. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
 
@@ -256,6 +256,24 @@ The work:
 
 **Gate.** The record holds the measured start times on the hosted runner and the limit set from them. A Chrome that does not start shows in the job as a failed start, not as a failed test, and Firefox never runs without the Vulkan setup it needs.
 
+## 18. A clearer API, without old names
+
+**Problem.** Instances, bodies, lights, materials, emitters and sounds are plain numbers, so a game cannot read a position back or write `x += 1`. One idea has many words: at least nine calls set a pose. Several features fail unless they were declared when the engine or the scene was created.
+
+**Decision.** On 16 December 2026 the release owner approved objects with one vocabulary for 2D, 3D, animation, physics, audio and input, on the condition that a performance trial decides where convenience may cost time and where the present form stays. Published names need not keep working. The documentation is rewritten in the new form.
+
+- Run the trial first, on branches that never merge. It compares each convenience with today's call on the same storage, with every check in place.
+- The release owner sees the list of what is given up for convenience, what keeps a raw path and what stays as it is before any module is rewritten.
+- Each module moves its own callers. Old names leave in the last commit, after the sections that edit the same files.
+
+**Gate.** A loop written as the guide teaches it allocates nothing per frame. 10,000 movers through the bulk form take no longer than today's `setTransform` or `setSpritePose` loop. A removed object, a reused slot or a value another writer changed is never silently wrong. No start or first-frame ceiling rises. A migration page lists every removed or renamed name beside its replacement, and a test compares it with the 0.7.2 export and method list.
+
+## 19. Image quality
+
+**Scope.** Five candidates: ambient occlusion on indirect light only, reflections captured from the scene with a box correction, diffuse GI built from the scene's own meshes and a directional sky, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`), and shadows that soften with distance. None of them holds the release: each lands when its own gate passes. Screen-space reflections and screen-space GI wait for the temporal work in the [0.9.0 plan](plan-0.9.0.md).
+
+**Gate.** Every effect is off by default. A scene without it compiles the same shader text, draws the same pixels and loads the same bytes, and the 51 reference models keep their hashes on both backends. Each effect is compared with a reference integral or with three.js and Babylon.js, and its record states GPU time per pass and memory per view at 1920 × 1080 and 2560 × 1664.
+
 ## Release checks
 
-Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate, with the gates of sections 1 to 17 added. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
+Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate, with the gates of sections 1 to 18 added, and those of section 19 for each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
