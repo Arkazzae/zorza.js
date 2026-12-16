@@ -1,6 +1,6 @@
 # Volumetric media and atmosphere API
 
-Experimental 3D density boxes (`SceneOptions.volumes`) and the shared weather/cloud producer (`createAtmosphere`). For core engine and scene APIs, see [Engine, Scene, Camera, Post, and Anchors](engine-and-scene.md).
+Experimental 3D density boxes (`SceneOptions.volumes`) and the shared weather/cloud producer (`createAtmosphere`). For core engine and scene APIs, see [Engine, Scene, Camera, Post, and Anchors](scene.md).
 
 ## Volumetric media
 

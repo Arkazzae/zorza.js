@@ -1,6 +1,6 @@
 # Shaders, hooks, and screen effects API
 
-Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks, and experimental screen-space water (`createWaterScreen`). For core engine, scene, camera, and post APIs, see [Engine, Scene, Camera, Post, and Anchors](engine-and-scene.md).
+Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks, and experimental screen-space water (`createWaterScreen`). For core engine, scene, camera, and post APIs, see [Engine, Scene, Camera, Post, and Anchors](scene.md).
 
 ## Portable shader hooks
 

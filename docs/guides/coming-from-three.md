@@ -4,7 +4,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 
 ## Five habits that change
 
-1. **Declare the initial scene.** Pass arrays of meshes, textures, materials, static placements, and lights to `engine.createScene(content)`. If you need to add assets later, pass `{ editable: true }` as the second argument. A [scene edit](../reference/api/engine-and-scene.md#scene-edits) publishes its changes together between frames.
+1. **Declare the initial scene.** Pass arrays of meshes, textures, materials, static placements, and lights to `engine.createScene(content)`. If you need to add assets later, pass `{ editable: true }` as the second argument. A [scene edit](../reference/api/scene.md#scene-edits) publishes its changes together between frames.
 2. **Pick static or dynamic when placing.** Fixed scenery goes in `content.statics` (merged into culled chunks). Moving or spawned things use `scene.spawn(mesh)` (returning an integer handle) and `scene.setTransform(handle, ...)`.
 3. **Bake static groups; attach moving parts.** A `THREE.Group` whose parts never move relative to each other bakes into one mesh via `createModel().build(name)` (1 draw per material). Parts that spin or open on their own become separate meshes joined with `scene.attach(child, parent, { offset })`.
 4. **Colors are linear numbers.** Material factors, lights, tints, and `scene.clearColor` take linear RGB(A). Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core` (`Model.add` converts hex automatically).
@@ -58,7 +58,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `MeshBasicMaterial` | `MaterialDesc` with `unlit: true` | |
 | `MeshPhysicalMaterial` specular | `MaterialDesc.specular` (`KHR_materials_specular`) | |
 | `transparent: true` / `alphaTest` / `AdditiveBlending` | `alphaMode: 'blend'` / `'mask'` (`alphaCutoff`) / `'additive'` | |
-| `CanvasTexture(canvas)` | `TextureDesc` with `image: canvas` (`HTMLCanvasElement`, `OffscreenCanvas`, `ImageData`, or `TexturePixels`) | Read once during `createScene`. A [scene edit](../reference/api/engine-and-scene.md#scene-edits) can change it afterwards: `writeTextureRegion` writes a rectangle of RGBA8 texels to a texture described with `editable: true`, and `replaceTexture` swaps in a new image (both need `SceneOptions.editable`) |
+| `CanvasTexture(canvas)` | `TextureDesc` with `image: canvas` (`HTMLCanvasElement`, `OffscreenCanvas`, `ImageData`, or `TexturePixels`) | Read once during `createScene`. A [scene edit](../reference/api/scene.md#scene-edits) can change it afterwards: `writeTextureRegion` writes a rectangle of RGBA8 texels to a texture described with `editable: true`, and `replaceTexture` swaps in a new image (both need `SceneOptions.editable`) |
 | `bumpMap` + `bumpScale` | `normalMapFromHeight(height, { strength })` | Load-time Sobel pass; `strength ≈ bumpScale / width` |
 | `texture.repeat`, `texture.offset` | `MaterialDesc.uvScaleOffset: [rx, ry, ox, 1 - ry - oy]` | Per-instance animation: `scene.setUvTransform` + `spriteCell`; per-material animation every frame (water): `animatedUv` + `scene.setTextureTransform` ([animating a material](materials.md#animating-a-material)) |
 | `DirectionalLight`, `PointLight`, `SpotLight` | `LightDesc` in `content.lights` + `setLight*` | `range` required on point/spot; `innerAngle`/`outerAngle` are half-angles in radians |

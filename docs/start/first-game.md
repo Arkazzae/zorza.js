@@ -154,6 +154,6 @@ engine.start(scene, camera, createSimulationUpdate({
 }));
 ```
 
-Each piece also works alone in your own loop: `bindings.sync(scene, world)` after `world.step(dt)`, and `updateFollowCamera(rig, camera, pose, dt, obstruction)` with a pose from `world.writePose(playerBody, pose, true)`. See [Simulation helpers](../reference/api/engine-and-scene.md#simulation-helpers).
+Each piece also works alone in your own loop: `bindings.sync(scene, world)` after `world.step(dt)`, and `updateFollowCamera(rig, camera, pose, dt, obstruction)` with a pose from `world.writePose(playerBody, pose, true)`. See [Simulation helpers](../reference/api/scene.md#simulation-helpers).
 
 Next up: add sound effects with [Audio](../guides/audio.md), load glTF models via [Assets and packs](../guides/assets-and-packs.md), or read [Performance rules](../guides/performance.md) before scaling up your update loop.

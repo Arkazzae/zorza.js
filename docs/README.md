@@ -71,7 +71,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [API digest](reference/api-digest.md) | Frequently used signatures and defaults |
 | [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
-| [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
+| [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/scene.md) |
 | [Runtime exports](reference/runtime-exports.md) | Every importable JavaScript value by package entry |
 | [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
 | [Particles API](reference/api/particles.md) | GPU billboard kinds, emitters, bursts, bounce, and sorting |

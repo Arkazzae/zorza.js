@@ -1,6 +1,6 @@
 # Frame profiler check
 
-Run the [ordinary requestAnimationFrame loop](main.ts) with the optional [two-slot queue](../../docs/reference/api/engine-and-scene.md#gpu-completion-and-pacing). The fixture fills the queue in one task, tries a third draw and cancels one wait. A cancelled wait still occupies its slot until completion. The measured section makes at most one attempt per animation callback. A full queue skips that callback. A missing fence falls back to ordinary animation callbacks. Loss or teardown stops the loop.
+Run the [ordinary requestAnimationFrame loop](main.ts) with the optional [two-slot queue](../../docs/reference/api/scene.md#gpu-completion-and-pacing). The fixture fills the queue in one task, tries a third draw and cancels one wait. A cancelled wait still occupies its slot until completion. The measured section makes at most one attempt per animation callback. A full queue skips that callback. A missing fence falls back to ordinary animation callbacks. Loss or teardown stops the loop.
 
 ```sh
 node --test test/frame-queue.test.ts test/render/profiler.test.ts

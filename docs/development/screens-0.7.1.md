@@ -13,7 +13,7 @@ node tools/shot.ts --page examples/screen-stack-check/resolve.html --frames 3
 
 A portal reveals a second camera's image at the same screen locations as the consuming view. The [plane helper](../../examples/screen-stack-check/plane.ts) takes the world position of the top-left corner and two vectors spanning the full width and height in increasing mesh UV order. An oblique plane changes clip W across the image. Keep the transformed corner and basis vectors homogeneous until the fragment shader divides XY by W. Interpolating three already divided points would shear the image.
 
-1. Check `engine.caps.viewTargetMaxSize` and prepare a [view list](../reference/api/engine-and-scene.md#camera-views-and-portals). Render the destination camera into the target first. Exclude the portal surface from its visibility mask.
+1. Check `engine.caps.viewTargetMaxSize` and prepare a [view list](../reference/api/scene.md#camera-views-and-portals). Render the destination camera into the target first. Exclude the portal surface from its visibility mask.
 2. Update the consuming camera after its final pose for the frame. Use the width and height of its canvas view, including when inset. The viewport origin only enters when locating pixels on the full canvas. Use the destination rectangle and full texture size for the top-left UV transform.
 3. Give the panel an unlit material, the target as its base colour map, and `portalHook`. Write its three vec4 parameters, then call `frameViews`. The projection is specific to one consuming camera. Two simultaneous consumers with different projections need separate masked panels and materials.
 

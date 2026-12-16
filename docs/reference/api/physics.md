@@ -59,7 +59,7 @@ new World(options?: WorldOptions): World
 
 ## Camera obstruction
 
-`cameraObstruction(world, { radius?, filter? })` returns an obstruction query for the [follow camera](engine-and-scene.md#follow-camera) in `zorzajs`. The query casts rays from the camera's anchor, so it stops at boxes, rounded shapes, triangle meshes and heightfields alike; `shapeCast` skips the last two. Besides the ray along the arm, four rays fan out from the anchor to points `radius` (default `0.2` m) to either side of the camera's end. They catch a post or a ledge that the line of sight misses but the camera's near plane would clip. The fan starts at the anchor, so a wall right beside the target does not count. `radius: 0` casts the center ray alone.
+`cameraObstruction(world, { radius?, filter? })` returns an obstruction query for the [follow camera](scene.md#follow-camera) in `zorzajs`. The query casts rays from the camera's anchor, so it stops at boxes, rounded shapes, triangle meshes and heightfields alike; `shapeCast` skips the last two. Besides the ray along the arm, four rays fan out from the anchor to points `radius` (default `0.2` m) to either side of the camera's end. They catch a post or a ledge that the line of sight misses but the camera's near plane would clip. The fan starts at the anchor, so a wall right beside the target does not count. `radius: 0` casts the center ray alone.
 
 Set `filter.excludeBody` to the followed body: otherwise a ray starting inside it hits it at once and the camera comes all the way in. Sensors never block. The query reads the world, changes nothing and allocates nothing.
 

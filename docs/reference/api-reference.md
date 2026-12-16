@@ -10,7 +10,7 @@ For the export names available from each package entry, see the [runtime export 
 
 | Reference page | Package entry | Covers |
 | --- | --- | --- |
-| [Engine, Scene, Camera, Post, Anchors](api/engine-and-scene.md) | `zorzajs` | `createEngine`, `checkSupport`, `Engine`, `SceneOptions`, `Scene`, `SpawnOptions`, `AttachOptions`, `Camera`, `Orbit`, `Post`, `Anchors` |
+| [Engine, Scene, Camera, Post, Anchors](api/scene.md) | `zorzajs` | `createEngine`, `checkSupport`, `Engine`, `SceneOptions`, `Scene`, `SpawnOptions`, `AttachOptions`, `Camera`, `Orbit`, `Post`, `Anchors` |
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
 | [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs/gi/worker`, `zorzajs` | **Experimental.** Synchronous and worker-backed diffuse GI producers and irradiance grids |

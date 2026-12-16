@@ -658,7 +658,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const transparent = options.transparent ?? false;
   if (typeof transparent !== 'boolean') fail(`createEngine: transparent must be a boolean, not ${JSON.stringify(transparent)}`);
   // 'auto' unless asked: WebGPU where it starts, else WebGL 2, which draws what WebGPU draws but for the few features it
-  // refuses at load (docs/reference/api/engine-and-scene.md, Backends).
+  // refuses at load (docs/reference/api/scene.md, Backends).
   const preference = options.backend ?? 'auto';
   // WebGPU's renderer (and its WGSL) downloads while the adapter is requested when WebGPU is likely to start: forced, or
   // 'auto' in a browser that has it. WebGL 2's renderer loads only once that backend has started, so a browser

@@ -107,4 +107,4 @@ canvas.addEventListener('pointerdown', (e) => {
 - **glTF lines.** If a packed `.glb` contains `POINTS`, `LINES`, `LINE_STRIP`, or `LINE_LOOP` primitives, read them with `await pack.lines(modelName)` and pass each description straight to `scene.createLines`.
 - **Resetting a hit.** Call `resetPrimitiveHit(lineHit)` to clear a `PrimitiveHit` manually.
 
-See [Mesh picking](../reference/api/engine-and-scene.md#mesh-picking) and [Points and lines](../reference/api/engine-and-scene.md#points-and-lines) for all options and limits.
+See [Mesh picking](../reference/api/scene.md#mesh-picking) and [Points and lines](../reference/api/scene.md#points-and-lines) for all options and limits.

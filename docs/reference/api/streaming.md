@@ -1,6 +1,6 @@
 # World streaming
 
-A world streamer loads the levels of a game's regions as the camera nears them and releases them as it leaves. It swaps a region to a coarser or finer level by a policy. While a region's next level loads, the level it has keeps drawing. Each change publishes between frames, as an edit of an editable scene ([Scene edits](engine-and-scene.md#scene-edits)). The design is [RFC 24](../../design/24-world-streaming.md).
+A world streamer loads the levels of a game's regions as the camera nears them and releases them as it leaves. It swaps a region to a coarser or finer level by a policy. While a region's next level loads, the level it has keeps drawing. Each change publishes between frames, as an edit of an editable scene ([Scene edits](scene.md#scene-edits)). The design is [RFC 24](../../design/24-world-streaming.md).
 
 ```ts
 import { createSceneStreamTarget, createWorldStreamer, distancePolicy, openPack, packLevel, updateCamera } from 'zorzajs';

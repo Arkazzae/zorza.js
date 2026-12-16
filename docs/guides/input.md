@@ -89,7 +89,7 @@ engine.start(scene, camera, (dt) => {
 focusOrbit(orbit, x, y, z, r / Math.sin(camera.fovY / 2));
 ```
 
-Left-drag or one finger orbits; right-drag, Shift-drag, or two fingers pan; wheel, middle-drag, or pinch zooms. Turn on `enableKeys: true` for arrow rotation, Shift+arrow pan, and `+`/`-` zoom, and call `stopOrbit(orbit)` to halt momentum. Full field table: [Orbit camera](../reference/api/engine-and-scene.md#orbit-camera).
+Left-drag or one finger orbits; right-drag, Shift-drag, or two fingers pan; wheel, middle-drag, or pinch zooms. Turn on `enableKeys: true` for arrow rotation, Shift+arrow pan, and `+`/`-` zoom, and call `stopOrbit(orbit)` to halt momentum. Full field table: [Orbit camera](../reference/api/scene.md#orbit-camera).
 
 ## Touch controls and gestures
 
@@ -131,7 +131,7 @@ if (drag.moved) scene.setPosition(crate, startX + drag.offset[0], 0, startZ + dr
 
 Move shapes with `setBox`, `setSphere`, and `setObb`, or cast custom rays with `rayFromCamera`, `rayFromCss`, `rayFromNdc`, and `pick(list, ray, hit, mask)`.
 
-To hit the triangles a scene draws, with the instance and the UV under the pointer, give the same rays to `scene.pick` ([Mesh picking](../reference/api/engine-and-scene.md#mesh-picking)).
+To hit the triangles a scene draws, with the instance and the UV under the pointer, give the same rays to `scene.pick` ([Mesh picking](../reference/api/scene.md#mesh-picking)).
 
 `addPlane` picks both sides of `dot(n, p) + d = 0`. For the surface of a physics `halfSpace`, give `addPlane` the same unit normal and the negative of the half-space offset as `d`.
 

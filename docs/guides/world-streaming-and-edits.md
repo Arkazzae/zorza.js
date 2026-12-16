@@ -40,7 +40,7 @@ await unload.commit();
 - **Mutable meshes:** Build a mesh with `buildMesh({ ..., mutable: true })` and place it with `merge: false` so it stays unmerged. Later, call `edit.updateMesh(meshIndex, rebuiltDesc)` — only changed vertex byte ranges are uploaded.
 - **Editable textures:** Mark a texture with `editable: true` in its description (kept as RGBA8 at full size), then stage rectangular writes with `edit.writeTextureRegion(texIndex, region, rgbaBytes)`.
 
-See the [Scene edits API](../reference/api/engine-and-scene.md#scene-edits) for all `SceneEdit` methods and current limits.
+See the [Scene edits API](../reference/api/scene.md#scene-edits) for all `SceneEdit` methods and current limits.
 
 ## World streaming by camera and budget
 
