@@ -268,7 +268,15 @@ interface Footprint {
   readonly modeWeightLevels: Uint8Array;
   /** Legal grids and modes in rank order by colourIndex and plane count, built on first use. */
   readonly rankPlans: (Uint16Array | undefined)[];
+  /** The most partitions searched (FEW_PARTITIONS). */
+  readonly maxPartitions: number;
 }
+
+/**
+ * Footprints that search at most three partitions: on the P45 images four were chosen in 0.28% of the non-void 4 × 4
+ * blocks and 0.07% at 6 × 6 and 8 × 8. Footprints without such a measurement search four.
+ */
+const FEW_PARTITIONS = new Set(['4x4', '6x6', '8x8']);
 
 const footprints = new Map<string, Footprint>();
 
@@ -345,7 +353,7 @@ function footprint(bw: number, bh: number): Footprint {
   for (const m of modes) for (let i = 0; i < maxColour.length; i++) maxColour[i] = Math.max(maxColour[i], m.colour[i]);
   f = {
     bw, bh, n: bw * bh, modes, partitionings: [null, null, null, null, null], byGrid, maxColour,
-    modeWeightLevels: Uint8Array.from(modes, (mode) => mode.levels), rankPlans: [],
+    modeWeightLevels: Uint8Array.from(modes, (mode) => mode.levels), rankPlans: [], maxPartitions: FEW_PARTITIONS.has(key) ? 3 : 4,
   };
   footprints.set(key, f);
   return f;
@@ -652,7 +660,7 @@ function encodeBlock(out: Uint8Array, o: number): void {
   if (firstGroup && firstMode) encodeCandidate(firstGroup, firstMode);
   if (bestErr > 0) {
     // More partitions while the model's best estimate is not yet small, and two or more while the last count lowered it.
-    for (let count = 2; count <= 4 && estimate > PARTITION_ENOUGH * N; count++) {
+    for (let count = 2; count <= fp.maxPartitions && estimate > PARTITION_ENOUGH * N; count++) {
       // No mode of `count` partitions can rank if even its colour rounding alone, at the finest colour range any such
       // mode has, is past the best estimate so far or the error of the first candidate.
       if (partitionFloor(formats, count) >= Math.min(estimate, bestErr)) break;
