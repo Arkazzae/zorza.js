@@ -50,6 +50,7 @@ import { planStretch } from './stretch.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamicAt, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
+import type { PipelineTable } from './pipeline-table.ts';
 import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
 import { packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
@@ -858,6 +859,13 @@ async function buildRenderScene(
     },
   });
   const screen = screenPipeline?.(mem) ?? null;
+  // The dynamic set's resources under the scene's pipelines and, when the direct path is on, under its own.
+  const dynamicResources = (pipelines: PipelineTable): DrawResources => ({
+    pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
+    drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
+    geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
+    ...(hookStreams !== undefined ? { hookStreams } : {}),
+  });
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter, frameSet,
@@ -867,21 +875,8 @@ async function buildRenderScene(
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readers[i] === 1),
     roughGlass,
-    dynamicResources: {
-      pipelines: scenePipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
-      drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
-      geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
-      ...(hookStreams !== undefined ? { hookStreams } : {}),
-    },
-    direct: directPipelines === null ? null : {
-      frame: directFrame, bundles: directBundles!,
-      resources: {
-        pipelines: directPipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
-        drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
-        geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
-        ...(hookStreams !== undefined ? { hookStreams } : {}),
-      },
-    },
+    dynamicResources: dynamicResources(scenePipelines),
+    direct: directPipelines === null ? null : { frame: directFrame, bundles: directBundles!, resources: dynamicResources(directPipelines) },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
     layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, irradianceGrid, effects: null, lines, screen, viewTargets, viewStaticBits,

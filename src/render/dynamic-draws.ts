@@ -509,6 +509,17 @@ function emptySlotInfo(n: number): Int32Array {
   return a;
 }
 
+/** Doubles the room for segments, keeping those there. */
+function growSegments(set: DynamicSet): void {
+  const k = new Uint32Array(set.segKey.length * 2), e = new Int32Array(set.segKey.length * 2);
+  k.set(set.segKey); e.set(set.segEnd); set.segKey = k; set.segEnd = e;
+}
+
+/** Stretch ratios of 1 on every axis for slots [from, to). */
+function unitRatios(r: Float32Array, from: number, to: number): void {
+  for (let h = from; h < to; h++) { r[h * 4] = 1; r[h * 4 + 1] = 1; r[h * 4 + 2] = 1; }
+}
+
 function identityTransforms(t: Float32Array, from: number, to: number): void {
   for (let h = from; h < to; h++) { t[h * TRANSFORM_FLOATS + 3] = 1; t[h * TRANSFORM_FLOATS + 7] = 1; }
 }
@@ -597,7 +608,7 @@ export function createWebGpuDynamicStores(
 /** The stretch state of a set of `n` slots whose transforms are the first n × 32 B of `buffer` (n × 48 B). */
 function createDynamicStretch(buffer: ArrayBuffer, n: number, source: StretchSource): DynamicStretch {
   const ratios = new Float32Array(buffer, n * TRANSFORM_BYTES, n * STRETCH_FLOATS);
-  for (let h = 0; h < n; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
+  unitRatios(ratios, 0, n);
   return {
     ratios, capable: new Uint8Array(n), mirrored: new Uint8Array(n), reflected: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
@@ -842,7 +853,7 @@ function growStretch(set: DynamicSet, st: DynamicStretch, old: number, capacity:
   set.transforms = transforms;
   const ratios = new Float32Array(buffer, capacity * TRANSFORM_BYTES, capacity * STRETCH_FLOATS);
   ratios.set(st.ratios);
-  for (let h = old; h < capacity; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
+  unitRatios(ratios, old, capacity);
   st.ratios = ratios;
   st.capable = grownU8(st.capable, capacity);
   st.mirrored = grownU8(st.mirrored, capacity);
@@ -1125,7 +1136,7 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
     markFieldsDirty(fl, slot);
   } else if (opts.fields !== undefined) fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
   const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
-  tr[to] = 0; tr[to + 1] = 0; tr[to + 2] = 0; tr[to + 3] = 1; tr[to + 4] = 0; tr[to + 5] = 0; tr[to + 6] = 0; tr[to + 7] = 1;
+  tr.fill(0, to, to + TRANSFORM_FLOATS); tr[to + 3] = 1; tr[to + 7] = 1;
   // Never equal to a transform, so shadow views see the new caster as moved.
   if (set.trackMoves) set.shadowXf[to] = NaN;
   // The slot's morph block (given the first time it holds a mesh with targets), from the weights given or the mesh's.
@@ -1365,10 +1376,7 @@ function listItem(set: DynamicSet, it: number): void {
     const key = set.itemKey[it];
     // A key not seen since the last rebuild: a new, empty segment at its sorted place.
     s = -s - 1;
-    if (set.segCount >= set.segKey.length) {
-      const k = new Uint32Array(set.segKey.length * 2), e = new Int32Array(set.segKey.length * 2);
-      k.set(set.segKey); e.set(set.segEnd); set.segKey = k; set.segEnd = e;
-    }
+    if (set.segCount >= set.segKey.length) growSegments(set);
     for (let e = set.segCount; e > s; e--) { set.segKey[e] = set.segKey[e - 1]; set.segEnd[e] = set.segEnd[e - 1]; }
     set.segKey[s] = key;
     set.segEnd[s] = s === 0 ? 0 : set.segEnd[s - 1];
@@ -2143,10 +2151,7 @@ function rebuildOrder(set: DynamicSet): void {
     set.sortedSolid[k] = it;
     pos[it] = k;
     if (segs === 0 || set.segKey[segs - 1] !== keys[k]) {
-      if (segs >= set.segKey.length) {
-        const nk = new Uint32Array(set.segKey.length * 2), ne = new Int32Array(set.segKey.length * 2);
-        nk.set(set.segKey); ne.set(set.segEnd); set.segKey = nk; set.segEnd = ne;
-      }
+      if (segs >= set.segKey.length) growSegments(set);
       set.segKey[segs++] = keys[k];
     }
     set.segEnd[segs - 1] = k + 1;
