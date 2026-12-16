@@ -262,7 +262,7 @@ marks.visible = false;
 - Sets test depth against the scene's surfaces. A set whose `color` and `colors` alphas are all 1 is opaque: it draws after the opaque and alpha-tested surfaces and writes depth. Any lower alpha makes it translucent: it draws premultiplied after the opaque sets, without writing depth, and before the blended surfaces. Turn `joins` off on a translucent strip, whose joins would blend twice.
 - A segment that crosses the near plane draws only its part in front of the camera.
 - `stats.drawCalls` counts a draw per visible set and shape.
-- A pack's `lines(model)` gives each set of a glTF model's points and lines in the same description (see [Packs](packs.md)).
+- A pack's `lines(model)` gives each set of a glTF model's points and lines in the same description (see [Packs](pack-reader.md)).
 - Both backends draw the same marks, fog included. On WebGL 2's 8-bit profile the colors are written in the target's compressed range, as surfaces are.
 - A bad description throws an `EngineError` that names the set and what is wrong, and an update that throws leaves the set as it was. `createLines` throws in a scene created without `SceneOptions.lines`.
 

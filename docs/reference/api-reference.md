@@ -19,8 +19,8 @@ For the export names available from each package entry, see the [runtime export 
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
 | [Material looks](api/materials.md) | `zorzajs/materials` | **Experimental.** `matcap`, `toon` and `rim`: ready-made looks as portable shader hooks |
-| [Packer](api/pack.md) | `zorzajs/pack`, `zorzajs/pack/worker` | **Experimental.** `buildPack`, `PackInput`, `PackBuildOptions`, `PackResult`, `PackCodecs`, `GlbError`, `createPackWorkers`; the worker entry's `servePack` |
-| [Pack Reader](api/packs.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |
+| [Packer](api/packer.md) | `zorzajs/pack`, `zorzajs/pack/worker` | **Experimental.** `buildPack`, `PackInput`, `PackBuildOptions`, `PackResult`, `PackCodecs`, `GlbError`, `createPackWorkers`; the worker entry's `servePack` |
+| [Pack Reader](api/pack-reader.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |
 | [Physics](api/physics.md) | `zorzajs/physics` | `World`, bodies, colliders, shapes, joints, queries, events, `CharacterController`, builders, `debugDraw` |
 | [Physics 2D](api/physics2d.md) | `zorzajs/physics2d` | `World2D`, XY rigid bodies, shapes, sensors, queries, circle CCD, and replay snapshots |
 | [Animation, Audio, Input, Core](api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/core` | Standalone subsystems and the [fixed-rate Stepper](api/modules.md#fixed-rate-stepping) |

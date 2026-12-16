@@ -225,7 +225,7 @@ The work:
 
 ## 15. Pack workers that fail or drip
 
-**Problem.** The pool lets a failed port go but does not drain it. A worker that keeps posting holds memory outside the JS heap until the application ends it, which [the reference](../reference/api/pack.md#packing-on-workers) makes the application's duty in `onWorkerError`. On a Node `MessagePort`, 24,708 messages from a failed worker raised rss by 939 MiB, against 72 MiB when `onWorkerError` closed the port.
+**Problem.** The pool lets a failed port go but does not drain it. A worker that keeps posting holds memory outside the JS heap until the application ends it, which [the reference](../reference/api/packer.md#packing-on-workers) makes the application's duty in `onWorkerError`. On a Node `MessagePort`, 24,708 messages from a failed worker raised rss by 939 MiB, against 72 MiB when `onWorkerError` closed the port.
 
 Only work re-arms a builder's timer, and each batch message counts at least 20,960 bytes against the inputs' budgets. A builder that sends only minimum batches can therefore hold one build for 1 + (budget ÷ 20,960) silences of `timeoutMs`. At the default 120 s and the 256 MiB budget floor that is 17.8 days.
 

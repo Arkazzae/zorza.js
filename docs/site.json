@@ -137,7 +137,7 @@
       "summary": "Bake glTF into .bin packs with npx zorzajs pack and stream them straight to the GPU. The renderer itself never parses glTF.",
       "source": "docs/guides/assets-and-packs.md",
       "guides": [{ "pages": ["guides/assets-and-packs"] }],
-      "api": [{ "pages": ["reference/api/packs", "reference/pack-format", "reference/gltf-support"] }]
+      "api": [{ "pages": ["reference/api/pack-reader", "reference/pack-format", "reference/gltf-support"] }]
     },
     {
       "id": "pack",
@@ -146,9 +146,9 @@
       "status": "experimental",
       "importLine": "import { buildPack } from 'zorzajs/pack';",
       "summary": "The asset packer as a library: buildPack turns GLB files into a .bin pack in a browser, a worker or Node, with no WebAssembly.",
-      "source": "docs/reference/api/pack.md",
+      "source": "docs/reference/api/packer.md",
       "guides": [{ "pages": ["guides/packing-in-the-browser"] }],
-      "api": [{ "pages": ["reference/api/pack"] }]
+      "api": [{ "pages": ["reference/api/packer"] }]
     },
     {
       "id": "geometry",

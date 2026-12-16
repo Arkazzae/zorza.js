@@ -107,4 +107,4 @@ engine.start(scene, camera, (dt) => {
 - Inspect `streamer.stats` for active loads, cancellations, failures, and `drawnBytes` / `peakDrawnBytes`.
 - Call `streamer.destroy()` when leaving the level to abort pending fetches and unpublished swaps.
 
-See the [World streaming API](../reference/api/streaming.md) and [Pack reader API](../reference/api/packs.md) for every field.
+See the [World streaming API](../reference/api/streaming.md) and [Pack reader API](../reference/api/pack-reader.md) for every field.

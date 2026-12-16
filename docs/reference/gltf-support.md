@@ -26,7 +26,7 @@ The packer converts prepared glTF 2.0 `.glb` files into Zorza `.bin` packs. Thes
 
 ## Extensions
 
-The packer rejects an unsupported extension in `extensionsRequired`. It warns and continues when an unsupported name appears only in `extensionsUsed`. A compressed buffer or primitive can still fail when read. Meshopt buffer views, Draco geometry, decoder scratch arrays and accessor copies all count toward the [budget for their input file](api/pack.md#budget). The default limits grow with file size up to 2 GiB and 2^30 steps. Embedded fallback images can be used when the unsupported image extension is optional.
+The packer rejects an unsupported extension in `extensionsRequired`. It warns and continues when an unsupported name appears only in `extensionsUsed`. A compressed buffer or primitive can still fail when read. Meshopt buffer views, Draco geometry, decoder scratch arrays and accessor copies all count toward the [budget for their input file](api/packer.md#budget). The default limits grow with file size up to 2 GiB and 2^30 steps. Embedded fallback images can be used when the unsupported image extension is optional.
 
 | Extension | Status | What the packer does |
 | --- | --- | --- |
