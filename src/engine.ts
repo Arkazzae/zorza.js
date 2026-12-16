@@ -912,9 +912,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     resize(width, height, devicePixelRatio) {
       if (st === null) return;
       const c = st.canvas;
-      cssWidth = width > 0 ? width : 1; cssHeight = height > 0 ? height : 1;
-      const dpr = Math.min(devicePixelRatio || 1, knobs.maxDpr);
-      const w = Math.max(1, Math.round(width * dpr)), h = Math.max(1, Math.round(height * dpr));
+      cssWidth = Number.isFinite(width) && width > 0 ? width : 1;
+      cssHeight = Number.isFinite(height) && height > 0 ? height : 1;
+      const rawDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+      const dpr = Math.min(rawDpr, knobs.maxDpr);
+      const w = Math.max(1, Math.round(cssWidth * dpr)), h = Math.max(1, Math.round(cssHeight * dpr));
       if (c.width !== w) c.width = w;
       if (c.height !== h) c.height = h;
     },

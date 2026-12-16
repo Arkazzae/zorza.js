@@ -711,7 +711,9 @@ ${bindingsWgsl(1, CLEARCOAT_TEXTURES).trimEnd()}
 fn coatSpecular(N: vec3f, V: vec3f, L: vec3f, NoV: f32, a: f32, k: f32) -> f32 {
   let NoL = dot(N, L);
   if (NoL <= 0.0) { return 0.0; }
-  let H = normalize(L + V);
+  let hv = L + V;
+  let hl2 = dot(hv, hv);
+  let H = select(vec3f(0.0), hv * inverseSqrt(max(hl2, 1e-10)), hl2 > 1e-10);
   let F = DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * schlickWeight(clamp(dot(V, H), 0.0, 1.0));
   return F * D_GGXFiltered(clamp(dot(N, H), 0.0, 1.0), a, k) * V_SmithGGXCorrelated(NoV, NoL, a) * NoL;
 }

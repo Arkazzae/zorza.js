@@ -79,7 +79,9 @@ vec3 brdfTerms(float NoV, float NoL, float NoH, float VoH, float a, float k, vec
 }
 
 vec3 brdf(vec3 N, vec3 V, vec3 L, float NoV, float NoL, float a, float k, vec3 f0, vec3 diffuseColor, vec3 ms) {
-  vec3 H = normalize(L + V);
+  vec3 hv = L + V;
+  float hl2 = dot(hv, hv);
+  vec3 H = hl2 > 1e-10 ? hv * inversesqrt(max(hl2, 1e-10)) : vec3(0.0);
   return brdfTerms(NoV, NoL, clamp(dot(N, H), 0.0, 1.0), clamp(dot(V, H), 0.0, 1.0), a, k, f0, diffuseColor, ms);
 }
 
@@ -122,7 +124,9 @@ vec3 brdfTermsSpecular(float NoV, float NoL, float NoH, float VoH, float a, floa
 }
 
 vec3 brdfSpecular(vec3 N, vec3 V, vec3 L, float NoV, float NoL, float a, float k, vec3 f0, float f90, float d0Max, float s, vec3 diffuseColor, vec3 ms) {
-  vec3 H = normalize(L + V);
+  vec3 hv = L + V;
+  float hl2 = dot(hv, hv);
+  vec3 H = hl2 > 1e-10 ? hv * inversesqrt(max(hl2, 1e-10)) : vec3(0.0);
   return brdfTermsSpecular(NoV, NoL, clamp(dot(N, H), 0.0, 1.0), clamp(dot(V, H), 0.0, 1.0), a, k, f0, f90, d0Max, s, diffuseColor, ms);
 }
 

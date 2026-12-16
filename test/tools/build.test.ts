@@ -64,10 +64,23 @@ describe('rewriteSpecifiers', () => {
     ['new URL without import.meta.url', `new URL('./x.ts', base);`],
     ['plain string that names a .ts file', `const label = './x.ts';`],
     ['identifier ending in from', `const datafrom = './x.ts';`],
+    ['line comment with import', `// import { a } from './a.ts';\nconst x = 1;`],
+    ['block comment with import', `/* export * from './b.ts'; */\nconst x = 1;`],
+    ['string literal containing import', `const msg = "import './c.ts';";`],
+    ['template literal containing import', 'const msg = `import { a } from \'./d.ts\';`;'],
+    ['property access import call', `obj.import('./e.ts');`],
+    ['property access from', `const x = { from: './f.ts' };`],
   ];
   for (const [name, input] of untouched) {
     test(`leaves ${name} alone`, () => assert.equal(rewriteSpecifiers(input), input));
   }
+
+  test('rewrites real import after regex literal and inside template expression', () => {
+    const src = `const re = /['"]/; const s = \`\${await import('./a.ts')}\`; // import './b.ts';`;
+    const found: string[] = [];
+    assert.equal(rewriteSpecifiers(src, found), `const re = /['"]/; const s = \`\${await import('./a.js')}\`; // import './b.ts';`);
+    assert.deepEqual(found, ['./a.ts']);
+  });
 
   test('reports every rewritten specifier in its .ts form', () => {
     const found: string[] = [];

@@ -41,35 +41,221 @@ export class BuildFailure extends Error {
   }
 }
 
-const RELATIVE_TS = String.raw`(\.{1,2}\/[^'"\r\n]*?)\.ts`;
-// The four positions where a module specifier or module URL can appear.
-const PATTERNS: RegExp[] = [
-  // import … from './x.ts'   export … from './x.ts'   export * from './x.ts'
-  new RegExp(String.raw`(\bfrom\s*)(['"])${RELATIVE_TS}\2`, 'g'),
-  // import './x.ts'   (side-effect import)
-  new RegExp(String.raw`(\bimport\s*)(['"])${RELATIVE_TS}\2`, 'g'),
-  // import('./x.ts')   import('./x.ts', { with: … })
-  new RegExp(String.raw`(\bimport\s*\(\s*)(['"])${RELATIVE_TS}\2(?=\s*[,)])`, 'g'),
-  // new URL('./x.ts', import.meta.url)
-  new RegExp(String.raw`(\bnew\s+URL\s*\(\s*)(['"])${RELATIVE_TS}\2(?=\s*,\s*import\.meta\.url\s*\))`, 'g'),
-];
+const RELATIVE_TS_SPEC = /^\.{1,2}\/[^\r\n]*\.ts$/;
+const REGEX_PRECEDERS = new Set([
+  'return', 'throw', 'case', 'delete', 'void', 'typeof', 'in', 'instanceof', 'of', 'new', 'yield', 'await', 'else', 'do',
+]);
+
+function isIdentStart(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+}
+
+function isIdentPart(c: number): boolean {
+  return isIdentStart(c) || (c >= 48 && c <= 57);
+}
+
+function skipWsAndComments(code: string, i: number): number {
+  const n = code.length;
+  while (i < n) {
+    const c = code.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11) { i++; continue; }
+    if (c === 47 && i + 1 < n) {
+      const next = code.charCodeAt(i + 1);
+      if (next === 47) {
+        i += 2;
+        while (i < n && code.charCodeAt(i) !== 10 && code.charCodeAt(i) !== 13) i++;
+        continue;
+      }
+      if (next === 42) {
+        i += 2;
+        while (i + 1 < n && !(code.charCodeAt(i) === 42 && code.charCodeAt(i + 1) === 47)) i++;
+        i = Math.min(i + 2, n);
+        continue;
+      }
+    }
+    break;
+  }
+  return i;
+}
+
+function matchesImportMetaUrlClose(code: string, pos: number): boolean {
+  let i = skipWsAndComments(code, pos);
+  if (code[i] !== ',') return false;
+  for (const expected of ['import', '.', 'meta', '.', 'url', ')']) {
+    i = skipWsAndComments(code, i + (expected === 'import' ? 1 : 0));
+    if (!code.startsWith(expected, i)) return false;
+    if (expected.length > 1 && i + expected.length < code.length && isIdentPart(code.charCodeAt(i + expected.length))) return false;
+    i += expected.length;
+  }
+  return true;
+}
 
 /**
  * Rewrites relative `.ts` specifiers to `.js` in static imports and re-exports,
  * string-literal dynamic `import()`, and `new URL('./x.ts', import.meta.url)`.
- * Bare, absolute and non-`.ts` specifiers are left alone. Each rewritten
- * specifier (in its original `.ts` form) is pushed to `found` when given.
+ * Comments, string literals and template literals are skipped so code-like text
+ * inside them is never altered. Bare, absolute and non-`.ts` specifiers are left
+ * alone. Each rewritten specifier (in its original `.ts` form) is pushed to
+ * `found` when given.
  */
 export function rewriteSpecifiers(code: string, found?: string[]): string {
-  let out = code;
-  for (const pattern of PATTERNS) {
-    out = out.replace(pattern, (match: string, lead: string, quote: string, stem: string) => {
-      if (stem.endsWith('.d')) return match;
-      found?.push(stem + '.ts');
-      return `${lead}${quote}${stem}.js${quote}`;
-    });
+  const n = code.length;
+  let out = '', last = 0, i = 0;
+  // Track the last three significant tokens (value + whether an identifier) to recognise specifier contexts.
+  let t0 = '', t1 = '', t2 = '';
+  let k0: 'id' | 'num' | 'str' | 'punc' = 'punc';
+  const push = (val: string, kind: 'id' | 'num' | 'str' | 'punc'): void => {
+    t2 = t1; t1 = t0; t0 = val; k0 = kind;
+  };
+  // Nesting stack for template literal `${ ... }` expressions (counts open `{` per active template).
+  const templateDepths: number[] = [];
+
+  const scanString = (quote: number): number => {
+    let j = i + 1;
+    while (j < n) {
+      const ch = code.charCodeAt(j);
+      if (ch === 92) { j += 2; continue; }
+      if (ch === quote) return j + 1;
+      if (ch === 10 || ch === 13) return j;
+      j++;
+    }
+    return n;
+  };
+
+  const scanTemplateChunk = (start: number): number => {
+    let j = start;
+    while (j < n) {
+      const ch = code.charCodeAt(j);
+      if (ch === 92) { j += 2; continue; }
+      if (ch === 96) return j + 1;
+      if (ch === 36 && j + 1 < n && code.charCodeAt(j + 1) === 123) {
+        templateDepths.push(0);
+        return j + 2;
+      }
+      j++;
+    }
+    return n;
+  };
+
+  while (i < n) {
+    const c = code.charCodeAt(i);
+    // Whitespace
+    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11) { i++; continue; }
+    // Comments or regex literal or division
+    if (c === 47) {
+      const next = i + 1 < n ? code.charCodeAt(i + 1) : 0;
+      if (next === 47) {
+        i += 2;
+        while (i < n && code.charCodeAt(i) !== 10 && code.charCodeAt(i) !== 13) i++;
+        continue;
+      }
+      if (next === 42) {
+        i += 2;
+        while (i + 1 < n && !(code.charCodeAt(i) === 42 && code.charCodeAt(i + 1) === 47)) i++;
+        i = Math.min(i + 2, n);
+        continue;
+      }
+      const isRegex = k0 === 'punc'
+        ? (t0 !== ')' && t0 !== ']' && t0 !== '}' && t0 !== '++' && t0 !== '--')
+        : (k0 === 'id' && REGEX_PRECEDERS.has(t0));
+      if (isRegex) {
+        let j = i + 1, inClass = false;
+        while (j < n) {
+          const ch = code.charCodeAt(j);
+          if (ch === 92) { j += 2; continue; }
+          if (ch === 91) inClass = true;
+          else if (ch === 93) inClass = false;
+          else if (ch === 47 && !inClass) { j++; break; }
+          else if (ch === 10 || ch === 13) break;
+          j++;
+        }
+        while (j < n && isIdentPart(code.charCodeAt(j))) j++;
+        i = j;
+        push('/', 'str');
+        continue;
+      }
+      i++;
+      push('/', 'punc');
+      continue;
+    }
+    // Template literal
+    if (c === 96) {
+      i = scanTemplateChunk(i + 1);
+      push('`', 'str');
+      continue;
+    }
+    // Single or double quoted string
+    if (c === 39 || c === 34) {
+      const end = scanString(c);
+      const spec = code.slice(i + 1, end - 1);
+      if (end > i + 1 && code.charCodeAt(end - 1) === c && RELATIVE_TS_SPEC.test(spec) && !spec.endsWith('.d.ts')) {
+        let rewrite = false;
+        if ((t0 === 'from' || t0 === 'import') && t1 !== '.') {
+          rewrite = true;
+        } else if (t0 === '(' && t1 === 'import' && t2 !== '.') {
+          const after = code[skipWsAndComments(code, end)];
+          if (after === ',' || after === ')') rewrite = true;
+        } else if (t0 === '(' && t1 === 'URL' && t2 === 'new') {
+          if (matchesImportMetaUrlClose(code, end)) rewrite = true;
+        }
+        if (rewrite) {
+          found?.push(spec);
+          out += code.slice(last, end - 3) + 'js';
+          last = end - 1;
+        }
+      }
+      i = end;
+      push('""', 'str');
+      continue;
+    }
+    // Identifier
+    if (isIdentStart(c)) {
+      let j = i + 1;
+      while (j < n && isIdentPart(code.charCodeAt(j))) j++;
+      push(code.slice(i, j), 'id');
+      i = j;
+      continue;
+    }
+    // Number
+    if (c >= 48 && c <= 57) {
+      let j = i + 1;
+      while (j < n && (isIdentPart(code.charCodeAt(j)) || code.charCodeAt(j) === 46)) j++;
+      push('0', 'num');
+      i = j;
+      continue;
+    }
+    // Braces (track template literal `${ ... }` exits)
+    if (c === 123) {
+      if (templateDepths.length > 0) templateDepths[templateDepths.length - 1]++;
+      push('{', 'punc');
+      i++;
+      continue;
+    }
+    if (c === 125) {
+      if (templateDepths.length > 0) {
+        if (templateDepths[templateDepths.length - 1] === 0) {
+          templateDepths.pop();
+          i = scanTemplateChunk(i + 1);
+          push('`', 'str');
+          continue;
+        }
+        templateDepths[templateDepths.length - 1]--;
+      }
+      push('}', 'punc');
+      i++;
+      continue;
+    }
+    // ++ and --
+    if ((c === 43 || c === 45) && i + 1 < n && code.charCodeAt(i + 1) === c) {
+      push(c === 43 ? '++' : '--', 'punc');
+      i += 2;
+      continue;
+    }
+    // Punctuation
+    push(code[i], 'punc');
+    i++;
   }
-  return out;
+  return last === 0 ? code : out + code.slice(last);
 }
 
 /** Strips types from one file; non-erasable syntax becomes a BuildError naming the file. */

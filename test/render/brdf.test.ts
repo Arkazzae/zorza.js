@@ -14,7 +14,11 @@ import {
 } from '../../src/render/brdf.ts';
 import { directionalAlbedo, evalFit, fitX, ggx, referenceGrid, singleScatterLoss, smithLambda } from '../../tools/brdf-fit.ts';
 import pbrWgsl, { PBR_SPECULAR_WGSL } from '../../shaders/pbr.wgsl.ts';
-import forwardWgsl, { forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
+import forwardWgsl, { MODULE_CLEARCOAT, forwardModuleWgsl, forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
+import { PBR_GLSL, PBR_SPECULAR_GLSL } from '../../shaders/gl/pbr.glsl.ts';
+import { forwardFragmentGlsl } from '../../shaders/gl/forward.glsl.ts';
+import { optionsOf } from '../../src/render/gl/programs.ts';
+import { FEATURE_CLEARCOAT } from '../../src/render/materials.ts';
 
 /**
  * Translates the named WGSL functions (and the module's f32 constants) to JavaScript. Only
@@ -483,5 +487,26 @@ test('KHR_materials_specular white furnace: no light beyond what the glTF dielec
     const NoV = rand(1e-3, 1), NoL = rand(0, 1), NoH = rand(0, 1), VoH = rand(0, 1), a = rand(MIN_ROUGHNESS, 1) ** 2, ms = rand(1, 3);
     const d0 = Math.min(DIELECTRIC_F0 * rand(25, 1e6), 1);
     assert.equal(brdfTermsSpecular(NoV, NoL, NoH, VoH, a, 0, d0, 1, d0, 1, 1, ms), brdfTerms(NoV, NoL, NoH, VoH, a, 0, 1, 0, ms));
+  }
+});
+
+test('half-vector normalisation guards L + V == 0 in WGSL and GLSL PBR/clearcoat shaders', () => {
+  for (const [name, src] of [
+    ['pbr.wgsl', pbrWgsl],
+    ['pbr.wgsl specular', PBR_SPECULAR_WGSL],
+    ['forward.wgsl clearcoat', forwardModuleWgsl(MODULE_CLEARCOAT)],
+    ['pbr.glsl', PBR_GLSL],
+    ['pbr.glsl specular', PBR_SPECULAR_GLSL],
+    ['forward.glsl clearcoat', forwardFragmentGlsl(optionsOf(FEATURE_CLEARCOAT, 0, 0))],
+  ] as const) {
+    assert.doesNotMatch(src, /\bnormalize\(L \+ V\)/, `${name} still calls unguarded normalize(L + V)`);
+  }
+  // When L == -V, H falls back to 0 so NoH = 0 and VoH = 0; the BRDF stays finite without a specular spike.
+  for (const r of [MIN_ROUGHNESS, 0.3, 1]) {
+    const a = r * r, ms = energyCompensation(DIELECTRIC_F0, specularAlbedo(1e-4, r));
+    const v = brdfTerms(1e-4, 0.5, 0, 0, a, 0, DIELECTRIC_F0, 0.5, ms);
+    const vs = brdfTermsSpecular(1e-4, 0.5, 0, 0, a, 0, DIELECTRIC_F0, 1, DIELECTRIC_F0, 1, 0.5, ms);
+    assert.ok(Number.isFinite(v) && v >= 0, `brdfTerms finite at NoH=VoH=0 (r=${r}): ${v}`);
+    assert.ok(Number.isFinite(vs) && vs >= 0, `brdfTermsSpecular finite at NoH=VoH=0 (r=${r}): ${vs}`);
   }
 });

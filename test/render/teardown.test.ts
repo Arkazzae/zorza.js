@@ -631,6 +631,24 @@ test('engine.destroy releases everything, stops the loop, removes its listener, 
   assert.ok(r.engine && a && b && environment && r.camera && r.fake.canvas);
 });
 
+test('engine.resize clamps non-finite and non-positive dimensions and devicePixelRatio', async () => {
+  const r = await rig();
+  try {
+    r.engine.resize(Number.NaN, Number.POSITIVE_INFINITY, Number.NaN);
+    assert.equal(r.fake.canvas.width, 1);
+    assert.equal(r.fake.canvas.height, 1);
+    r.engine.resize(120, 80, -2);
+    assert.equal(r.fake.canvas.width, 120);
+    assert.equal(r.fake.canvas.height, 80);
+    r.engine.resize(-50, 0, 2);
+    assert.equal(r.fake.canvas.width, 2);
+    assert.equal(r.fake.canvas.height, 2);
+    r.engine.destroy();
+  } finally {
+    r.fake.restore();
+  }
+});
+
 for (const lostDeviceNoOps of [false, true]) {
   for (const when of ['at once', 'after the build uploaded its textures'] as const) {
     test(`engine.destroy while a scene loads (${when}; a destroyed device ${lostDeviceNoOps ? 'no-ops, as in a browser' : 'throws'}): createScene rejects, nothing of the scene stays`, async () => {

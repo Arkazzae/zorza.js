@@ -842,7 +842,9 @@ vec3 composeDisplayGlass(Surface s, vec3 surface) {
 float coatSpecular(vec3 N, vec3 V, vec3 L, float NoV, float a, float k) {
   float NoL = dot(N, L);
   if (NoL <= 0.0) { return 0.0; }
-  vec3 H = normalize(L + V);
+  vec3 hv = L + V;
+  float hl2 = dot(hv, hv);
+  vec3 H = hl2 > 1e-10 ? hv * inversesqrt(max(hl2, 1e-10)) : vec3(0.0);
   float F = DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * schlickWeight(clamp(dot(V, H), 0.0, 1.0));
   return F * D_GGXFiltered(clamp(dot(N, H), 0.0, 1.0), a, k) * V_SmithGGXCorrelated(NoV, NoL, a) * NoL;
 }
