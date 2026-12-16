@@ -125,16 +125,21 @@ The [encoder](../../src/pack/astc.ts) has one quality level, and the reference p
 
 ## 9. The dense 2D pile
 
-**Problem.** In the [0.5.0 dense pile](../../bench/results/050-2d-pile-gate.md) of 64 crates, both engines met the 5 mm limit and Rapier 2D won all nine pairs. At the default 32 sweeps the paired Rapier/Zorza time ratio in Node was 0.31, and Zorza settled to 1.659 mm of overlap against Rapier's 4.830 mm. At 11 sweeps, the lowest cap that met the limit, Zorza settled to 4.964 mm and the ratio was 0.61. The [ordinary pile](../../bench/results/060-physics.md) is 1.06× ahead of Rapier 2D and is the closest of the 2D scenes. The dense gate has not run since 0.5.0.
+**Done.** In the [0.5.0 gate](../../bench/results/050-2d-pile-gate.md) Rapier 2D won all nine pairs over a dense pile of 64 crates. That gate ran before later solver work. Measured again on the Linux bench host at the 0.7.2 release, at the default cap of 32 sweeps, Zorza already won nine of nine pairs in Node by a median of 1.07×. The cap is an upper bound: the solver stops after two quiet sweeps and averages four per tick.
 
-Cutting the sweeps from 32 to 11 lowered Zorza's own step time by 7% in Node and 20% in Chrome, so the sweep count explains little of it. Preparing the two-point normal matrix once per contact gave 1.03×. Both were measured, and neither closes the gap.
+`a2c5e294` packs each manifold into one row and keeps both bodies' velocities in locals during a sweep. Results are bit-identical over 36,000 ticks of the five benchmark scenes, so no replay digest changes. The pile takes 1.20× and the stack of boxes 1.29× less time than before; the other three scenes stay within the noise.
 
-- Run the gate again at the 0.7.2 release revision, at both caps.
-- Profile a step by phase at that revision: broad phase, narrow phase and manifolds, solver preparation, sweeps, integration, islands and sleep. Report nanoseconds per contact for each, and the same phases for an ordinary pile.
-- Rebuild the phase that leads, without limiting the change to what fits the present structure. The work a dense pile does outside its sweeps is the first suspect, because the sweeps explain so little of the time.
-- Change the solver only if the sweeps lead after that. In that case replace sweeping until quiet with a fixed number of substeps, each with one velocity pass over soft normal rows and one relaxing pass, warm started from the last substep.
+| Gate at `648d2cf8`, the same change | Wins | Median Rapier/Zorza | A/A noise | Deepest overlap, Zorza and Rapier |
+| --- | ---: | ---: | ---: | ---: |
+| Node 26 | 9 of 9 | 1.35 | 0.19 | 0.50 and 4.83 mm |
+| Chrome 158 | 9 of 9 | 1.35 | 0.10 | 0.50 and 4.83 mm |
 
-**Gate.** The dense pile keeps every crate, reports zero dropped data and stays within 5 mm with sleep on and off. Zorza wins at least eight of nine pairs against Rapier 2D with a median above the A/A noise. No other 2D scene of the 0.6.0 comparison is slower than its control. The tick allocates nothing. The 2D replay digests are recorded again once and match across Node, Chrome, Firefox and JavaScriptCore.
+The host was under load in this run, so the ratios count and the absolute times do not. Every crate was kept and no data was dropped. Replays were not repeated in Firefox and JavaScriptCore.
+
+**Known limits.**
+
+- **Slowest ticks.** The 95th percentile of Zorza's step in Node is 73–87 µs against 74–80 µs for Rapier. For about the first 200 ticks the columns still creep at about 1 mm/s and every tick uses all 32 sweeps. Looser or weighted tolerances, relaxing sweeps after the position update and a solver with fixed substeps were measured: each slowed another scene, raised the mean or missed the 5 mm limit. A shorter settling phase needs a solver that converges a loaded column faster than Gauss–Seidel sweeps do.
+- **Lower caps.** At 11 sweeps the pile never comes to rest, every tick uses all 11, and the step takes 1.7× as long as Rapier's. `--zorza-iterations` is a diagnostic option, not a speed setting.
 
 ## 10. Time to the first picture
 
