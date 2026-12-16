@@ -268,6 +268,14 @@ The work:
 
 **Gate.** The record holds the measured start times on the hosted runner and the limit set from them. A Chrome that does not start shows in the job as a failed start, not as a failed test, and Firefox never runs without the Vulkan setup it needs.
 
+**Result (17 December 2026).** Met, with the limit resting on little data.
+
+- The logs of 64 `browser-smoke` jobs give upper bounds only: from the Node line to Chrome's result a passing run took 12.9 s at the median and 20.0 s at most, the 17 scenes included. Ten jobs had failed to start Chrome, every time at the job's first launch. The limit is 60 s, three times the largest bound.
+- The start time is now printed. The first launch of a job took 7.6 s (run 49930997058) and 4.7 s (run 49931665809), the later ones 0.3 to 1.0 s, none with a retry.
+- A Chrome that does not start exits with status 75 and the annotation "Chrome did not start", after one retry of the start alone. This was shown with a Chrome that fails on purpose; no hosted run has failed this way since.
+- Mesa is set up before every check, and the browser steps run only if the build and Mesa succeeded. The skip itself has not happened on the runner yet.
+- Two more causes of random failures went with it: Xvfb picks its own display, and Chrome's helpers are ended before its profile is removed (3 of 10 replay runs had failed on that).
+
 ## 18. A clearer API, without old names
 
 **Problem.** Instances, bodies, lights, materials, emitters and sounds are plain numbers, so a game cannot read a position back or write `x += 1`. One idea has many words: at least nine calls set a pose. Several features fail unless they were declared when the engine or the scene was created.
