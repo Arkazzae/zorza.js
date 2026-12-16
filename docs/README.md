@@ -102,4 +102,5 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [0.7.4 plan](development/plan-0.7.4.md) | Follow-ups and quality gates planned for 0.7.4 |
 | [0.8.0 plan](development/plan-0.8.0.md) | Delivery order for profiling, temporal upscaling, path tracing, lightmap baking, GPU probes, and cluster streaming |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
+| [Clean-room implementations](architecture/clean-room.md) | Every first-party codec, solver, compiler, and tool with its specification or paper |
 | [Design RFCs](design/README.md) | Module designs (§§16–24) and decision ledger |
