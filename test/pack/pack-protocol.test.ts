@@ -302,6 +302,46 @@ test('the client fails a builder whose result does not answer its finish as the 
   assert.deepEqual((await s.build as { warnings: string[] }).warnings, ['a pack warning']);
 });
 
+test('on a port in this thread, typed arrays with their own length, byteLength, byteOffset or buffer size nothing', async () => {
+  // A same-thread port hands over its objects as they are: an array may carry own properties that shadow the built-in
+  // accessors, or only look like an array. The client reads length, buffer and sizes through the built-ins, so each
+  // reply below is malformed: what it says of itself is not what it is.
+  const lie = <T extends object>(array: T, fields: Record<string, unknown>): T => {
+    for (const [key, value] of Object.entries(fields)) Object.defineProperty(array, key, { value, enumerable: true });
+    return array;
+  };
+  const TEXELS = MIN_BATCH_TEXELS * 4;
+  const cases: [string, (s: ReturnType<typeof scripted>) => void][] = [
+    ['texels of 16 bytes that say they are a batch\'s', (s) => s.port.reply(batches(s.id, [batch(undefined, lie(new Uint8Array(16), { byteLength: TEXELS, buffer: new ArrayBuffer(TEXELS) }))]))],
+    ['texels on a SharedArrayBuffer that name an ArrayBuffer', (s) => s.port.reply(batches(s.id, [batch(undefined, lie(new Uint8Array(new SharedArrayBuffer(TEXELS)), { buffer: new ArrayBuffer(TEXELS) }))]))],
+    ['texels in the middle of a buffer that say they start it', (s) => s.port.reply(batches(s.id, [batch(undefined, lie(new Uint8Array(TEXELS * 2).subarray(TEXELS), { byteOffset: 0, buffer: new ArrayBuffer(TEXELS) }))]))],
+    ['texels that only inherit from Uint8Array', (s) => s.port.reply(batches(s.id, [batch(undefined, Object.create(Uint8Array.prototype, { byteLength: { value: TEXELS }, byteOffset: { value: 0 }, buffer: { value: new ArrayBuffer(TEXELS) } }))]))],
+    ['shapes of two bands that say they are one', (s) => {
+      const two = words([['bc7-rgba-unorm', 64, 64], ['bc7-rgba-unorm', 64, 64]]);
+      s.port.reply(batches(s.id, [{ shapes: lie(two, { length: 4, byteLength: 16, buffer: new ArrayBuffer(16) }), rgba: new Uint8Array(TEXELS) }]));
+    }],
+    ['shapes that only inherit from Uint32Array', (s) => s.port.reply(batches(s.id, [{ ...batch(), shapes: Object.create(Uint32Array.prototype, { length: { value: 4 }, byteLength: { value: 16 }, byteOffset: { value: 0 }, buffer: { value: new ArrayBuffer(16) }, 0: { value: BC7 }, 1: { value: 64 }, 2: { value: 64 }, 3: { value: 0 } }) }]))],
+    ['blocks of 16 bytes that say they are a batch\'s', (s) => {
+      s.port.reply(batches(s.id, [batch()]));
+      s.port.reply(request('prepared', s.id));
+      s.port.reply(request('blocks', s.port.last('encode').id as number, { blocks: lie(new Uint8Array(16), { byteLength: 4096, buffer: new ArrayBuffer(4096) }) }));
+    }],
+    ['a pack on a SharedArrayBuffer that names an ArrayBuffer', (s) => {
+      s.port.reply(request('prepared', s.id));
+      s.port.reply(request('result', s.port.last('finish').id as number, { bytes: lie(new Uint8Array(new SharedArrayBuffer(8)), { buffer: new ArrayBuffer(8) }), toc: {}, stats: {}, warnings: [] }));
+    }],
+  ];
+  for (const [name, reply] of cases) {
+    const s = scripted();
+    try {
+      reply(s);
+    } catch (e) {
+      assert.fail(`${name}: the reply threw in the client: ${String(e)}`);
+    }
+    await lost(s, /sent a malformed reply$/).catch((e: Error) => assert.fail(`${name}: ${e.message}`));
+  }
+});
+
 test('an error event, a message that cannot be read and a close each fail their port once, listeners it keeps or not', async () => {
   for (const [type, reason] of [
     ['error', /^pack worker 0 raised an error: boom$/],

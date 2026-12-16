@@ -12,8 +12,7 @@ import { checkBuildOptions, checkInputs } from './build-arguments.ts';
 import type { BuildOptions, PackInput, PackResult } from './build.ts';
 import { defaultBudget, GlbError } from './glb.ts';
 import {
-  BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isOwnBytes, isOwnWords, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS,
-  PACK_PROTOCOL,
+  BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS, PACK_PROTOCOL, viewOf, wholeView,
 } from './protocol.ts';
 
 type Message = (event: { readonly data: unknown }) => void;
@@ -102,12 +101,17 @@ export function createPackWorkers(ports: readonly PackWorkerPort[], options: Pac
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
-/** A batch of a build: the bytes its blocks take, and its shapes, texels and blocks while held here. */
+/**
+ * A batch of a build: the bytes its blocks take, and its shapes, texels and blocks while held here, each with the
+ * ArrayBuffer under it as the built-in accessors read it (protocol.ts viewOf): what a message moves.
+ */
 interface Batch {
   readonly bytes: number;
-  shapes: Uint32Array<ArrayBuffer> | null;
-  pixels: Uint8Array<ArrayBuffer> | null;
-  blocks: Uint8Array<ArrayBuffer> | null;
+  shapes: Uint32Array | null;
+  pixels: Uint8Array | null;
+  readonly moved: readonly ArrayBuffer[];
+  blocks: Uint8Array | null;
+  blocksBuffer: ArrayBuffer | null;
 }
 
 interface Build {
@@ -366,15 +370,18 @@ class PackWorkerPool {
       x.shapes = null;
       x.pixels = null;
       message = { zorzaPack: PACK_PROTOCOL, type: 'encode', id, shapes, rgba };
-      transfer = [shapes.buffer, rgba.buffer];
+      transfer = [...x.moved];
     } else if (kind === 'redo') {
       message = { zorzaPack: PACK_PROTOCOL, type: 'redo', id, build: b.id, batch };
       transfer = [];
     } else {
       const blocks = b.batches.map((x) => x.blocks!);
-      for (const x of b.batches) x.blocks = null;
+      transfer = b.batches.map((x) => x.blocksBuffer!);
+      for (const x of b.batches) {
+        x.blocks = null;
+        x.blocksBuffer = null;
+      }
       message = { zorzaPack: PACK_PROTOCOL, type: 'finish', id, build: b.id, blocks };
-      transfer = blocks.map((x) => x.buffer);
     }
     channel.request = { kind, id, build: b, batch };
     this.#arm(channel);
@@ -426,22 +433,25 @@ class PackWorkerPool {
         return true;
       case 'blocks': {
         if (request.kind !== 'encode' && request.kind !== 'redo') return false;
-        const batch = live ? b.batches[request.batch] : undefined, blocks = data.blocks;
+        const batch = live ? b.batches[request.batch] : undefined, blocks: unknown = data.blocks;
         // Its length is the batch's, never the reply's.
-        if (batch === undefined ? !(blocks instanceof Uint8Array) : !isOwnBytes(blocks, batch.bytes)) return false;
+        const view = batch === undefined ? viewOf(blocks, 'Uint8Array') : wholeView(blocks, 'Uint8Array');
+        if (view === null || (batch !== undefined && view.bytes !== batch.bytes)) return false;
         this.#idle(channel);
         if (batch !== undefined && batch.blocks === null) {
-          batch.blocks = blocks as Uint8Array<ArrayBuffer>;
+          batch.blocks = blocks as Uint8Array;
+          batch.blocksBuffer = view.buffer;
           b.done++;
         }
         return true;
       }
       case 'result': {
-        const { bytes, toc, stats, warnings } = data;
-        if (request.kind !== 'finish' || !(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer) || !isRecord(toc) ||
+        const { bytes, toc, stats, warnings } = data, view = viewOf(bytes, 'Uint8Array');
+        if (request.kind !== 'finish' || view === null || !isRecord(toc) ||
             !isRecord(stats) || !Array.isArray(warnings) || !warnings.every((w) => typeof w === 'string')) return false;
         this.#idle(channel);
-        if (live) this.#settle(b, null, { bytes, toc, stats, warnings } as unknown as PackResult);
+        // The caller gets the pack's bytes as a Uint8Array of its own over them, whatever the reply's object says of itself.
+        if (live) this.#settle(b, null, { bytes: new Uint8Array(view.buffer, view.offset, view.length), toc, stats, warnings } as unknown as PackResult);
         return true;
       }
       default:
@@ -465,14 +475,17 @@ class PackWorkerPool {
       const item: unknown = list[i];
       if (!isRecord(item)) return false;
       const shapes: unknown = item.shapes, pixels: unknown = item.rgba;
-      if (!isOwnWords(shapes)) return false;
-      const size = batchSize(shapes);
-      if (size === null || size.texels < MIN_BATCH_TEXELS || !isOwnBytes(pixels, size.texels * 4)) return false;
-      if (seen.has(shapes.buffer) || seen.has(pixels.buffer) || shapes.buffer === (pixels.buffer as ArrayBuffer)) return false;
-      seen.add(shapes.buffer);
-      seen.add(pixels.buffer);
-      cost += pixels.byteLength + shapes.byteLength + size.bytes + BATCH_OVERHEAD_BYTES;
-      taken.push({ bytes: size.bytes, shapes, pixels, blocks: null });
+      const words = wholeView(shapes, 'Uint32Array');
+      if (words === null) return false;
+      const size = batchSize(shapes as Uint32Array, words.length);
+      if (size === null || size.texels < MIN_BATCH_TEXELS) return false;
+      const texels = wholeView(pixels, 'Uint8Array');
+      if (texels === null || texels.bytes !== size.texels * 4) return false;
+      if (seen.has(words.buffer) || seen.has(texels.buffer) || words.buffer === texels.buffer) return false;
+      seen.add(words.buffer);
+      seen.add(texels.buffer);
+      cost += texels.bytes + words.bytes + size.bytes + BATCH_OVERHEAD_BYTES;
+      taken.push({ bytes: size.bytes, shapes: shapes as Uint32Array, pixels: pixels as Uint8Array, moved: [words.buffer, texels.buffer], blocks: null, blocksBuffer: null });
     }
     if (b.declared + cost > b.limit) {
       this.#fail(channel, new PackError(`pack worker ${channel.index} sent batches of ${b.declared + cost} bytes, past the ${b.limit} the inputs' budgets allow`));

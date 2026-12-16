@@ -144,10 +144,10 @@ export function bandAt(shapes: Uint32Array, i: number): BandShape | null {
 
 /**
  * The texels and the bytes of the blocks of a batch's bands, or null when its shapes are no whole number of bands, none,
- * or a band no level the packer cuts could have.
+ * or a band no level the packer cuts could have. `words` is the length of `shapes`, as the caller read it.
  */
-export function batchSize(shapes: Uint32Array): { readonly bands: number; readonly texels: number; readonly bytes: number } | null {
-  const bands = shapes.length / SHAPE_WORDS;
+export function batchSize(shapes: Uint32Array, words = shapes.length): { readonly bands: number; readonly texels: number; readonly bytes: number } | null {
+  const bands = words / SHAPE_WORDS;
   if (bands < 1 || !Number.isInteger(bands)) return null;
   let texels = 0, bytes = 0;
   for (let i = 0; i < bands; i++) {
@@ -167,16 +167,49 @@ export function isJobShape(format: unknown, width: unknown, height: unknown, cha
     (width as number) * (height as number) <= MAX_PNG_TEXELS && (channels === 'rgba' || channels === 'rg');
 }
 
-/** Whether `value` is a Uint8Array that is the whole of its own ArrayBuffer, `length` bytes long: what may be moved. */
-export function isOwnBytes(value: unknown, length: number): value is Uint8Array<ArrayBuffer> {
-  return value instanceof Uint8Array && value.buffer instanceof ArrayBuffer && value.byteOffset === 0 &&
-    value.byteLength === length && value.buffer.byteLength === length;
+// The built-in accessors of typed arrays and ArrayBuffers, taken when this module loads. A port in the calling thread
+// hands over its objects as they are, and an array there may carry own properties that shadow these (a length, a
+// byteLength or a buffer of its own) or only inherit from a typed array's prototype; read through these, it is what
+// it is. A structured clone never carries such properties.
+const TYPED_ARRAY = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const getter = (target: object, key: PropertyKey): ((this: unknown) => unknown) | undefined => Object.getOwnPropertyDescriptor(target, key)?.get;
+const arrayKind = getter(TYPED_ARRAY, Symbol.toStringTag)!, arrayLength = getter(TYPED_ARRAY, 'length')!;
+const arrayBuffer = getter(TYPED_ARRAY, 'buffer')!, arrayOffset = getter(TYPED_ARRAY, 'byteOffset')!, arrayBytes = getter(TYPED_ARRAY, 'byteLength')!;
+const bufferBytes = getter(ArrayBuffer.prototype, 'byteLength')!, bufferResizable = getter(ArrayBuffer.prototype, 'resizable');
+const apply = Reflect.apply;
+
+/** A typed array as the built-in accessors read it: its ArrayBuffer, where its bytes start there, its elements and bytes. */
+export interface ArrayView {
+  readonly buffer: ArrayBuffer;
+  readonly offset: number;
+  readonly length: number;
+  readonly bytes: number;
 }
 
-/** Whether `value` is a Uint32Array that is the whole of its own ArrayBuffer: shapes that may be moved. */
-export function isOwnWords(value: unknown): value is Uint32Array<ArrayBuffer> {
-  return value instanceof Uint32Array && value.buffer instanceof ArrayBuffer && value.byteOffset === 0 &&
-    value.buffer.byteLength === value.byteLength;
+/**
+ * `value` read through the built-in accessors when it is a `kind` (of that class or a subclass) on an ArrayBuffer of
+ * fixed length; null for anything else: another kind, an object that only inherits from one, a SharedArrayBuffer or a
+ * resizable ArrayBuffer under it.
+ */
+export function viewOf(value: unknown, kind: 'Uint8Array' | 'Uint32Array'): ArrayView | null {
+  if (typeof value !== 'object' || value === null) return null;
+  try {
+    // Undefined for anything without a typed array's internal slots, whatever its prototype says.
+    if (apply(arrayKind, value, []) !== kind) return null;
+    const buffer = apply(arrayBuffer, value, []) as ArrayBuffer;
+    // Throws for a SharedArrayBuffer.
+    apply(bufferBytes, buffer, []);
+    if (bufferResizable !== undefined && apply(bufferResizable, buffer, []) !== false) return null;
+    return { buffer, offset: apply(arrayOffset, value, []) as number, length: apply(arrayLength, value, []) as number, bytes: apply(arrayBytes, value, []) as number };
+  } catch {
+    return null;
+  }
+}
+
+/** `value` read as viewOf reads it, when it is the whole of its ArrayBuffer: what may be moved. Null otherwise. */
+export function wholeView(value: unknown, kind: 'Uint8Array' | 'Uint32Array'): ArrayView | null {
+  const view = viewOf(value, kind);
+  return view !== null && view.offset === 0 && view.bytes === (apply(bufferBytes, view.buffer, []) as number) ? view : null;
 }
 
 /** `bytes`, or a copy of them when they share their buffer: what a reply may move. */
