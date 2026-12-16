@@ -111,14 +111,17 @@ The [encoder](../../src/pack/astc.ts) has one quality level, and the reference p
 
 ## 8. Ragdoll anchors with cone limits
 
-**Problem.** `77358218` restored cone limits with a reaction at the anchor. Over [six seeds](status-0.7.2.md#physics-diagnostics) of 900 steps with 440 dynamic bodies, swing and twist errors fell, the median peak anchor gap rose from 2.275 to 6.364 mm and the median deepest final overlap rose from 0.052 to 0.102 mm. The ragdoll workload has [no gap threshold](../../bench/physics/README.md#coverage-checks-and-accuracy).
+**Problem.** Over [six seeds](status-0.7.2.md#physics-diagnostics) of 900 steps with 440 dynamic bodies, the median peak anchor gap rose from 2.41 mm at `36ff8fd8` to 6.06 mm at `d00fb4d7`, and the median deepest final overlap rose from 0.050 to 0.102 mm, while swing and twist errors fell. These are figures from the Linux bench host; the medians recorded for 0.7.2 (2.275 and 6.364 mm) did not repeat there. The ragdoll workload has [no gap threshold](../../bench/physics/README.md#coverage-checks-and-accuracy).
 
-- Split the gap by stage first. For the worst joints of the six seeds, record the anchor separation after the velocity passes and after the position projection.
-- **Velocity.** [Joints](../../src/physics/joints.ts) solve the point constraint as a 3 × 3 block and the swing cone and twist limits as separate rows in the same Gauss–Seidel passes, so a limit's impulse opens the anchor and a later pass closes it only in part. Solve the point rows and the active limit rows of a cone-twist joint as one block of up to 5 × 5. Clamp the limit rows as inequalities and solve the reduced block again when one of them releases.
-- **Position.** `projectConeLimit` already removes the anchor motion of a cone correction to first order and leaves the nonlinear remainder to the point pass. Solve the anchor and the cone together instead: after each angular step, measure the anchors again and correct both in the same iteration, for up to four iterations or until the anchor residual is under 0.1 mm. Keep the guard that stops a nearly dependent row from being amplified.
+**Cause.** `ea94b35a` projects the cone limits before the anchors. In all six seeds the worst joint is a hinge, an elbow or a knee: the correction of the shoulder or hip opens it, and its own projection does not close it, because it aligns the axes by turning both bodies about their centres of mass. More passes close the anchors, but the [joint projection](../../src/physics/joints.ts) does not see contacts and pushes a torso into the edge of a step. With coupled hinges and eight passes the gap is 1.44 mm and the overlap 0.142 mm.
+
+- **Hinges.** Solve the axis alignment and the anchor of every hinge as one block in the projection, as locked hinges already do. The warm start of a loaded chain must keep its corrective part.
+- **Contacts.** Correct joints and contacts in one position loop. After each joint pass, correct the contacts of the jointed bodies, so that the last correction before the next substep is a contact's. The [solver](../../src/physics/solver.ts) already has a position pass for contacts in its `ngs` mode.
+- **Time.** Show first that the gate can be met with any number of passes. Then reduce the passes: solve the joints of one ragdoll directly as a tree, in time linear in the number of joints, with loops left to the iterations.
+- Sample the deepest overlap every tenth step of the last 300, on both revisions. The final step alone varied from 0.06 to 2.46 mm between seeds.
 - Give the ragdoll workload a gap threshold in the benchmark.
 
-**Gate.** Over the six seeds, the median peak anchor gap is at most 2.275 mm and the median deepest final overlap at most 0.052 mm. Swing and twist errors are no larger than at `d00fb4d7`. No body passes through the floor. `chain20` keeps its joint-gap criterion against Jolt. The step allocates nothing, and its time on `ragdolls` is no higher in nine pairs. Replay digests change only for scenes with cone-twist joints and are recorded again once.
+**Gate.** Over the six seeds on the bench host, the median peak anchor gap is at most 2.275 mm and the median deepest overlap is no larger than at `36ff8fd8`. Swing and twist errors are no larger than at `d00fb4d7`. No body passes through the floor. `chain20` keeps its joint-gap criterion against Jolt. The step allocates nothing, and its time on `ragdolls` is no higher in nine pairs. Replay digests change only for scenes with hinge or cone-twist joints and are recorded again once.
 
 ## 9. The dense 2D pile
 
