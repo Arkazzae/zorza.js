@@ -77,11 +77,18 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 26
+      # Pinned. apt checks glslang-tools against the archive's signed Release file, cargo checks each crate against
+      # the checksums in the registry index and in naga-cli's Cargo.lock (--locked). Only downloads are retried: apt
+      # through tools/ci-apt-install.sh, cargo by CARGO_NET_RETRY. A validator that is still missing fails here, and
+      # test/tools/validate-shaders.ts fails on a missing one too.
       - name: Install CPU shader validators
+        env:
+          CARGO_NET_RETRY: '5'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends glslang-tools
+          tools/ci-apt-install.sh glslang-tools=15.1.0-2~ubuntu0.24.04.2
           cargo install naga-cli --locked --version 28.0.0
+          command -v glslangValidator naga
+          glslangValidator --version | head -n 1
       - name: Validate WGSL and link GLSL ES programs
         run: node test/tools/validate-shaders.ts
   browser-smoke:
