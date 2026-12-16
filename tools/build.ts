@@ -42,15 +42,39 @@ export class BuildFailure extends Error {
 }
 
 const RELATIVE_TS_SPEC = /^\.{1,2}\/[^\r\n]*\.ts$/;
+// `of` is not here: it is a keyword only in a for header (FOR_PAREN), elsewhere a plain identifier.
 const REGEX_PRECEDERS = new Set([
-  'return', 'throw', 'case', 'default', 'delete', 'void', 'typeof', 'in', 'instanceof', 'of', 'new', 'yield', 'await',
+  'return', 'throw', 'case', 'default', 'delete', 'void', 'typeof', 'in', 'instanceof', 'new', 'yield', 'await',
   'else', 'do', 'break', 'continue', 'debugger', 'extends',
 ]);
 const STMT_PAREN_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
 const STMT_START_KEYWORDS = new Set(['export', 'default', 'else', 'do', 'try', 'finally']);
 
+/** Kinds of an open parenthesis: an expression's, an if/while/with header's, a for header's. */
+const EXPR_PAREN = 0, STMT_PAREN = 1, FOR_PAREN = 2;
+
+/** JavaScript's white space and line terminators, the non-ASCII ones included. */
+function isSpace(c: number): boolean {
+  return c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11 || c === 0xa0 || c === 0xfeff || c === 0x1680
+    || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+}
+
+/** JavaScript's line terminators: they end a line comment and cannot occur in a regex. */
+function isLineEnd(c: number): boolean {
+  return c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
+}
+
+/**
+ * Whether c can start an identifier: ASCII letters, _ and $, a backslash (a \u escape), and any other non-ASCII code
+ * unit that is not white space; outside strings, templates, regexes and comments nothing else of that range is valid.
+ */
 function isIdentStart(c: number): boolean {
-  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36 || c === 92 || (c >= 128 && !isSpace(c));
+}
+
+/** Whether a token makes the next identifier a property or private name: `.x`, `?.x`, `#x`. */
+function isMemberMark(t: string): boolean {
+  return t === '.' || t === '?.' || t === '#';
 }
 
 function isIdentPart(c: number): boolean {
@@ -61,12 +85,12 @@ function skipWsAndComments(code: string, i: number): number {
   const n = code.length;
   while (i < n) {
     const c = code.charCodeAt(i);
-    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11) { i++; continue; }
+    if (isSpace(c)) { i++; continue; }
     if (c === 47 && i + 1 < n) {
       const next = code.charCodeAt(i + 1);
       if (next === 47) {
         i += 2;
-        while (i < n && code.charCodeAt(i) !== 10 && code.charCodeAt(i) !== 13) i++;
+        while (i < n && !isLineEnd(code.charCodeAt(i))) i++;
         continue;
       }
       if (next === 42) {
@@ -114,19 +138,22 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
   let wasTernaryColon = false;
   let bracketDepth = 0;
   // Paren, brace and ternary stacks so `/` after `)` or `}` is disambiguated accurately.
-  const stmtParens: boolean[] = [];
+  const stmtParens: number[] = [];
   const exprBraces: boolean[] = [];
   const pendingBodies: { depth: number; isExpr: boolean }[] = [];
   const ternaryDepths: number[] = [];
   // Nesting stack for template literal `${ ... }` expressions (counts open `{` per active template).
   const templateDepths: number[] = [];
   const depth = (): number => stmtParens.length + exprBraces.length + bracketDepth;
+  // After t0, an expression starts (so `/` opens a regex and `{` an object): a keyword operator, or `of` in a for header.
+  const keywordBeforeExpression = (): boolean => k0 === 'id' && !isMemberMark(t1)
+    && (REGEX_PRECEDERS.has(t0) || (t0 === 'of' && stmtParens[stmtParens.length - 1] === FOR_PAREN));
 
   const push = (val: string, kind: 'id' | 'num' | 'str' | 'punc', nextStmtStart = false): void => {
     const prevT0 = t0;
     t2 = t1; t1 = t0; t0 = val; k0 = kind;
     atStmtStart = nextStmtStart || (
-      kind === 'id' && prevT0 !== '.' && (STMT_START_KEYWORDS.has(val) || (val === 'async' && atStmtStart))
+      kind === 'id' && !isMemberMark(prevT0) && (STMT_START_KEYWORDS.has(val) || (val === 'async' && atStmtStart))
     );
   };
 
@@ -163,13 +190,13 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
   while (i < n) {
     const c = code.charCodeAt(i);
     // Whitespace
-    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11) { i++; continue; }
+    if (isSpace(c)) { i++; continue; }
     // Comments or regex literal or division
     if (c === 47) {
       const next = i + 1 < n ? code.charCodeAt(i + 1) : 0;
       if (next === 47) {
         i += 2;
-        while (i < n && code.charCodeAt(i) !== 10 && code.charCodeAt(i) !== 13) i++;
+        while (i < n && !isLineEnd(code.charCodeAt(i))) i++;
         continue;
       }
       if (next === 42) {
@@ -180,7 +207,7 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
       }
       const isRegex = k0 === 'punc'
         ? (t0 === ')' ? afterStmtParen : t0 === '}' ? !afterExprBrace : (t0 !== ']' && t0 !== '++' && t0 !== '--'))
-        : (k0 === 'id' && t1 !== '.' && REGEX_PRECEDERS.has(t0));
+        : keywordBeforeExpression();
       if (isRegex) {
         let j = i + 1, inClass = false;
         while (j < n) {
@@ -189,7 +216,7 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
           if (ch === 91) inClass = true;
           else if (ch === 93) inClass = false;
           else if (ch === 47 && !inClass) { j++; break; }
-          else if (ch === 10 || ch === 13) break;
+          else if (isLineEnd(ch)) break;
           j++;
         }
         while (j < n && isIdentPart(code.charCodeAt(j))) j++;
@@ -213,9 +240,9 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
       const spec = code.slice(i + 1, end - 1);
       if (end > i + 1 && code.charCodeAt(end - 1) === c && RELATIVE_TS_SPEC.test(spec) && !spec.endsWith('.d.ts')) {
         let rewrite = false;
-        if ((t0 === 'from' || t0 === 'import') && t1 !== '.') {
+        if ((t0 === 'from' || t0 === 'import') && !isMemberMark(t1)) {
           rewrite = true;
-        } else if (t0 === '(' && t1 === 'import' && t2 !== '.') {
+        } else if (t0 === '(' && t1 === 'import' && !isMemberMark(t2)) {
           const after = code[skipWsAndComments(code, end)];
           if (after === ',' || after === ')') rewrite = true;
         } else if (t0 === '(' && t1 === 'URL' && t2 === 'new') {
@@ -233,10 +260,13 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
     }
     // Identifier
     if (isIdentStart(c)) {
-      let j = i + 1;
-      while (j < n && isIdentPart(code.charCodeAt(j))) j++;
+      let j = i;
+      while (j < n && isIdentPart(code.charCodeAt(j))) {
+        // A \u{…} escape: its braces belong to the name.
+        j = code.charCodeAt(j) === 92 && code.charCodeAt(j + 2) === 123 ? code.indexOf('}', j) + 1 || n : j + 1;
+      }
       const id = code.slice(i, j);
-      if ((id === 'function' || id === 'class') && t0 !== '.') {
+      if ((id === 'function' || id === 'class') && !isMemberMark(t0)) {
         pendingBodies.push({ depth: depth(), isExpr: !atStmtStart });
       }
       push(id, 'id');
@@ -254,16 +284,16 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
     // Parentheses
     if (c === 40) {
       const isStmt = k0 === 'id' && (
-        (t1 !== '.' && STMT_PAREN_KEYWORDS.has(t0)) ||
-        (t0 === 'await' && t1 === 'for' && t2 !== '.')
+        (!isMemberMark(t1) && STMT_PAREN_KEYWORDS.has(t0)) ||
+        (t0 === 'await' && t1 === 'for' && !isMemberMark(t2))
       );
-      stmtParens.push(isStmt);
+      stmtParens.push(!isStmt ? EXPR_PAREN : t0 === 'for' || t0 === 'await' ? FOR_PAREN : STMT_PAREN);
       push('(', 'punc');
       i++;
       continue;
     }
     if (c === 41) {
-      afterStmtParen = stmtParens.pop() ?? false;
+      afterStmtParen = (stmtParens.pop() ?? EXPR_PAREN) !== EXPR_PAREN;
       push(')', 'punc', afterStmtParen);
       i++;
       continue;
@@ -280,7 +310,7 @@ export function rewriteSpecifiers(code: string, found?: string[]): string {
           ? (wasTernaryColon || exprBraces[exprBraces.length - 1] === true)
           : (t0 !== '' && t0 !== ';' && t0 !== '{' && t0 !== '}' && t0 !== ')' && t0 !== ']' && t0 !== '=>');
       } else if (k0 === 'id') {
-        isExpr = t1 !== '.' && REGEX_PRECEDERS.has(t0) && t0 !== 'else' && t0 !== 'do';
+        isExpr = keywordBeforeExpression() && t0 !== 'else' && t0 !== 'do';
       } else {
         isExpr = false;
       }

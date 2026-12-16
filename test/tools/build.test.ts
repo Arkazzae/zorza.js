@@ -129,6 +129,36 @@ describe('rewriteSpecifiers', () => {
     assert.equal(rewriteSpecifiers(src), expected);
   });
 
+  // Each line divides, and a `/` taken for a regex would run to the `/` of the template on the same line, so the
+  // template's closing backtick would open a template that swallows the import on the next line.
+  for (const [name, line] of [
+    ['a non-ASCII identifier', 'const π = 1, h = π / 2, s = `a/b`;'],
+    ['an identifier that ends in a \\u{} escape', 'const b\\u{61} = 1, h = b\\u{61} / 2, s = `a/b`;'],
+    ['an identifier after a non-ASCII space', 'const h = x\u00a0/ 2, s = `a/b`;'],
+    ['a variable named of', 'const of = 4, h = of / 2, s = `a/b`;'],
+    ['a keyword-named property after ?.', 'const h = a?.default / 2, s = `a/b`;'],
+    ['a keyword-named private field', 'class A { #in = 1; f() { return this.#in / 2 + `a/b`.length; } }'],
+  ] as const) {
+    test(`takes / after ${name} for division`, () => {
+      const src = `${line}\nconst m = await import('./x.ts');\nconst u = \`c\`;`;
+      const found: string[] = [];
+      assert.equal(rewriteSpecifiers(src, found), src.replace("'./x.ts'", "'./x.js'"));
+      assert.deepEqual(found, ['./x.ts']);
+    });
+  }
+
+  test('ends a line comment at U+2028 and U+2029', () => {
+    for (const end of ['\u2028', '\u2029']) {
+      const src = `// a comment${end}import('./x.ts');`;
+      assert.equal(rewriteSpecifiers(src), src.replace("'./x.ts'", "'./x.js'"));
+    }
+  });
+
+  test('still takes / after of in a for header for a regex', () => {
+    const src = `for (const m of /'.\\/y.ts'/g[Symbol.matchAll]('a')) {}\nimport('./x.ts');`;
+    assert.equal(rewriteSpecifiers(src), src.replace("'./x.ts'", "'./x.js'"));
+  });
+
   test('reports every rewritten specifier in its .ts form', () => {
     const found: string[] = [];
     rewriteSpecifiers(`import a from './a.ts';\nexport * from '../b.ts';\nimport('./c.ts');\nnew URL('./d.ts', import.meta.url);`, found);
