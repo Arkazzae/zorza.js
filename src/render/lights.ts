@@ -116,12 +116,21 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
   const directional = name === 'directional';
   if (!directional && !(d.range > 0)) fail(`light ${i}: range must be positive`);
   if (!directional && d.position === undefined) fail(`light ${i}: ${name} needs a position`);
-  if (name !== 'point' && d.direction === undefined) fail(`light ${i}: ${name} needs a direction`);
+  let dirLen = 1;
+  if (name !== 'point') {
+    if (d.direction === undefined) fail(`light ${i}: ${name} needs a direction`);
+    const dx = d.direction[0], dy = d.direction[1], dz = d.direction[2];
+    dirLen = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(dirLen > 0) || !Number.isFinite(dirLen)) fail(`light ${i}: ${name} direction must be finite and non-zero`);
+  }
   if (name === 'spot' && (!Number.isFinite(d.innerAngle) || !Number.isFinite(d.outerAngle))) {
     fail(`light ${i}: spot needs finite innerAngle and outerAngle`);
   }
   const kind = kindOf(name);
   const wasDirectional = list.descs[i] !== null && list.kind[i] === LIGHT_DIRECTIONAL;
+  if (directional && !wasDirectional && list.directionalCount >= MAX_DIRECTIONAL) {
+    fail(`light ${i}: at most ${MAX_DIRECTIONAL} directional lights are supported`);
+  }
   if (list.shadowView[i] >= 0 && list.kind[i] !== kind) fail(`light ${i}: a shadowed light cannot change kind (${d.kind}); its shadow views were sized at scene build`);
   const o = i * LIGHT_FLOATS;
   const f = list.f32, u = list.u32;
@@ -133,8 +142,7 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
   f[o + L_COLOR] = color[0] * intensity; f[o + L_COLOR + 1] = color[1] * intensity; f[o + L_COLOR + 2] = color[2] * intensity;
   if (name !== 'point') {
     const dx = d.direction[0], dy = d.direction[1], dz = d.direction[2];
-    const l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-    f[o + L_DIR] = dx / l; f[o + L_DIR + 1] = dy / l; f[o + L_DIR + 2] = dz / l;
+    f[o + L_DIR] = dx / dirLen; f[o + L_DIR + 1] = dy / dirLen; f[o + L_DIR + 2] = dz / dirLen;
   } else {
     f[o + L_DIR] = 0; f[o + L_DIR + 1] = -1; f[o + L_DIR + 2] = 0;
   }
@@ -174,9 +182,10 @@ export function setLightPosition(list: LightList, i: number, x: number, y: numbe
   markLight(list, i);
 }
 
-/** Points spot or directional light i along (x, y, z) (allocation-free; normalised here). */
+/** Points spot or directional light i along (x, y, z) (allocation-free; normalised here; ignores zero/non-finite vectors). */
 export function setLightDirection(list: LightList, i: number, x: number, y: number, z: number): void {
-  const l = Math.sqrt(x * x + y * y + z * z) || 1;
+  const l = Math.sqrt(x * x + y * y + z * z);
+  if (!(l > 0) || !Number.isFinite(l)) return;
   const o = i * LIGHT_FLOATS + L_DIR;
   list.f32[o] = x / l; list.f32[o + 1] = y / l; list.f32[o + 2] = z / l;
   markLight(list, i);

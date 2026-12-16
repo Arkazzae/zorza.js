@@ -63,4 +63,26 @@ test('spot cone: smooth step between the inner and outer angles; setLightDirecti
   setLightDirection(list, 0, 3, 0, 4);
   assert.deepEqual([...list.f32.subarray(L_DIR, L_DIR + 3)].map(v => Math.round(v * 1e6) / 1e6), [0.6, 0, 0.8]);
   assert.equal(list.dirtyEnd, 1);
+  // Zero or non-finite direction leaves the stored unit vector intact.
+  setLightDirection(list, 0, 0, 0, 0);
+  setLightDirection(list, 0, Number.NaN, 0, 1);
+  assert.deepEqual([...list.f32.subarray(L_DIR, L_DIR + 3)].map(v => Math.round(v * 1e6) / 1e6), [0.6, 0, 0.8]);
+});
+
+test('writeLight rejects >MAX_DIRECTIONAL directional lights and zero/non-finite directions', () => {
+  const list = createLightList(device, createMemory(), 6);
+  const dir = { kind: 'directional', direction: [0, -1, 0], intensity: 1 } as const;
+  writeLight(list, 0, dir);
+  writeLight(list, 1, dir);
+  writeLight(list, 2, dir);
+  // Rewriting an existing directional slot stays within the limit.
+  writeLight(list, 1, { kind: 'directional', direction: [1, -1, 0], intensity: 2 });
+  assert.equal(list.directionalCount, 3);
+  // Adding a 4th directional light fails without mutating state.
+  assert.throws(() => writeLight(list, 3, dir), /at most 3 directional lights/);
+  assert.equal(list.directionalCount, 3);
+  assert.equal(list.descs[3], null);
+  // Zero and non-finite directions fail for directional and spot lights.
+  assert.throws(() => writeLight(list, 0, { kind: 'directional', direction: [0, 0, 0] }), /direction must be finite and non-zero/);
+  assert.throws(() => writeLight(list, 4, { kind: 'spot', position: [0, 1, 0], direction: [0, Number.NaN, 0], range: 5, innerAngle: 0.2, outerAngle: 0.4 }), /direction must be finite and non-zero/);
 });
