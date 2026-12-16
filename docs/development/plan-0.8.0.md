@@ -196,6 +196,10 @@ The work:
 
 **Gate.** With the version set to each of 0.7.0 to 0.7.9 and 0.8.0 to 0.8.9, and to 0.10.0, every start and first-frame figure equals its value at the release version. Over the ten values of 30 digits spread across the 3D start entry, the scene first-frame chunk and the 2D start entry, the gated Brotli figure of each file moves by at most 1 B. The minified figures stay exact, and all 55 checks pass at the release revision.
 
+**Result.** The package check measures both gated figures with the chunk hashes and the version zeroed, and Brotli at quality 9. At the 0.7.2 release revision all 55 checks pass with the new ceilings. The 24 size rows are identical at 21 versions, 0.7.0 to 0.7.9, 0.8.0 to 0.8.9 and 0.10.0; quality 11 as served still moved by up to 235 B on the WebGPU start. No minified ceiling and no round count changed.
+
+The one-byte limit on other digits was not met. Over 30 spread digits a change moves the 3D start by −2 to +6 B at quality 9 and by −72 to +110 B at quality 11, so a one-character edit can still cost a few bytes.
+
 ## 13. WebGPU instance scale next to glass
 
 **Problem.** On WebGPU, the instances a game spawns of a mesh that has a glass or volume-faded static with a mirrored or per-axis scale can take a mirrored or per-axis scale without the mesh in `SceneOptions.stretch`. WebGL 2 refuses them, as the option documents. This is one of the [0.7.2 known limits](release-notes-0.7.2.md#experimental-and-known-limits). A draft that aligns WebGPU measured −8 B minified and +3 B Brotli on the WebGPU start, inside the quality-11 noise of section 12.
