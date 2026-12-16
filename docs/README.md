@@ -99,8 +99,8 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | What each 0.7.2 area offers, its evidence, limits, and release qualification |
-| [0.7.4 plan](development/plan-0.7.4.md) | Follow-ups and quality gates planned for 0.7.4 |
-| [0.8.0 plan](development/plan-0.8.0.md) | Delivery order for profiling, temporal upscaling, path tracing, lightmap baking, GPU probes, and cluster streaming |
+| [0.8.0 plan](development/plan-0.8.0.md) | Follow-ups and quality gates planned for 0.8.0 |
+| [0.9.0 plan](development/plan-0.9.0.md) | Delivery order for profiling, temporal upscaling, path tracing, lightmap baking, GPU probes, and cluster streaming |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
 | [Clean-room implementations](architecture/clean-room.md) | Every first-party codec, solver, compiler, and tool with its specification or paper |
 | [Design RFCs](design/README.md) | Module designs (§§16–24) and decision ledger |

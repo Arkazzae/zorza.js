@@ -1,6 +1,6 @@
-# Performance tools for Zorza.js 0.8.0
+# Performance tools for Zorza.js 0.9.0
 
-[Release plan](plan-0.8.0.md) · [Engine statistics](../reference/stats.md) · [Profiler fixture](../../examples/profiler-check/README.md) · [Benchmark suites](../../bench/README.md)
+[Release plan](plan-0.9.0.md) · [Engine statistics](../reference/stats.md) · [Profiler fixture](../../examples/profiler-check/README.md) · [Benchmark suites](../../bench/README.md)
 
 **Draft.** The first milestone answers a practical question. If a camera turn misses its frame budget, can the developer find the slow frame, test one explanation and prevent the problem from returning? The package name, commands and example budgets below are proposals.
 

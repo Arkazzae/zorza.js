@@ -131,7 +131,7 @@ These fractions are starting points for other scenes. Even reducing the source's
 - **One radius per mesh.** The error is a fraction of the whole mesh's radius, so a large mesh with small parts (a rail, a thin leg) gets an error that is large against those parts.
 - **No bounce generations.** The reference path runs without them, so the probes gather light that the surfaces they see reflect once. Light carried further through the probe field was not measured.
 
-## For the 0.8.0 path tracer (not built)
+## For the 0.9.0 path tracer (not built)
 
 - **Sides.** The proxy keeps the source's winding and is as one-sided as the source; double-sidedness comes from the material, as `doubleSided` does for the GI meshes (the tube needs it).
 - **Normals, UVs, materials.** `vertices` gives the DAG vertex behind each proxy vertex, so the DAG's `normals` and `uvs` follow without a search. A DAG is one primitive with one `material`, so a mesh of several materials gets one proxy per primitive, sharing the scene's budget through `maxTriangles`.

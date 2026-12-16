@@ -43,7 +43,7 @@ The live record from `list.temporal(i)` is null for an unjittered view. On the f
 - Two WebGPU temporal views allocate 50 B a frame, against 47 B for the same views without the resolve and 464 B before the change (`112ad34c`). On WebGL 2 the TAA programs are linked once per renderer and shared, so two views link four programs instead of eight (`3c95bbcf`).
 - `flight-temporal` passed 18 of 18 checks at `bb72e234`.
 
-At 1920 × 804, the clamped Catmull-Rom upsample, the rg11b10ufloat take-back and the [unjittered lookup](#the-portal-lookup-without-jitter) increased contrast and reduced variance at all three scales on both backends in the Apple Metal 3 runs below. The in-page rail checks use that host's figures at width 1920. On 15 December 2026 the release owner moved the comparison of both widths against the baseline on the same host to [0.7.4](plan-0.7.4.md#11-checks-carried-from-072). Single-sample temporal views are outside this release.
+At 1920 × 804, the clamped Catmull-Rom upsample, the rg11b10ufloat take-back and the [unjittered lookup](#the-portal-lookup-without-jitter) increased contrast and reduced variance at all three scales on both backends in the Apple Metal 3 runs below. The in-page rail checks use that host's figures at width 1920. On 15 December 2026 the release owner moved the comparison of both widths against the baseline on the same host to [0.8.0](plan-0.8.0.md#11-checks-carried-from-072). Single-sample temporal views are outside this release.
 
 ## Reproducing the comparison
 
@@ -67,7 +67,7 @@ From the candidate checkout, compare the two directories of four JSON reports ea
 node test/render/flight-rail-compare.ts --baseline "$baseline" --candidate "$candidate" > rail-comparison.json
 ```
 
-The [0.7.4 criteria](plan-0.7.4.md#11-checks-carried-from-072) require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
+The [0.8.0 criteria](plan-0.8.0.md#11-checks-carried-from-072) require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
 
 ### Checking portal trails
 
