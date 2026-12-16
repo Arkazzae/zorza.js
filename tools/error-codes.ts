@@ -391,7 +391,7 @@ export function productionText(code: string, file: string): PackerFinding[] {
 }
 
 /** The errors page of a version, as the production build links to it. */
-function errorsUrl(version: string): string {
+export function errorsUrl(version: string): string {
   return `${REPO_URL}/blob/${version.includes('-dev') ? 'main' : `v${version}`}/${ERRORS_DOC}`;
 }
 

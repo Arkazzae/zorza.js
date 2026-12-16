@@ -50,10 +50,12 @@
 //              createEngine2D build: the page's entry and the backend's dynamic
 //              entry with every chunk they import statically, minified and with
 //              brotli per file, held under the ceiling in tools/start-ceiling.json.
-//              The brotli figure it holds is taken with the content hash in
-//              every chunk name zeroed, so it moves with the start's own bytes
-//              and not with the hash of a chunk loaded later; the figure for
-//              the files as a server sends them is printed beside it.
+//              Both figures it holds are taken with the content hash in every
+//              chunk name and the version in the errors link zeroed, brotli at
+//              quality 9, so they move with the start's own bytes and not with
+//              the hash of a chunk loaded later or the package version; brotli
+//              at quality 11 of the files as a server sends them is printed
+//              beside it and not compared.
 //              This measures the stock path of the selected backend. Auto
 //              fallback can also fetch WebGPU probe code before WebGL 2 starts.
 //              Vite merges chunks that esbuild keeps apart, so these figures run
@@ -67,7 +69,7 @@
 //              tools/first-frame-build.ts), its entry and every chunk of the
 //              dynamic imports its kind lists (the backend, the scene, the
 //              texture upload, ...), each with its static imports, as minified
-//              bytes, brotli bytes with the chunk hashes zeroed and sequential
+//              bytes, brotli bytes in the unit of the start and sequential
 //              loading rounds, held under tools/first-frame-ceiling.json; and
 //              no chunk a kind fetches may hold a name of a feature in
 //              FIRST_FRAME_FEATURES that its content does not use. Code that
@@ -99,7 +101,7 @@ import { parseArgs } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
-import { CODE_PATTERN, errorCode } from './error-codes.ts';
+import { CODE_PATTERN, errorCode, ERRORS_DOC, errorsUrl } from './error-codes.ts';
 import { findImports, parseSource } from './typescript-source.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1003,15 +1005,29 @@ function checkAudioCli(consumer: string, cli: InstalledCli, name: string): Outco
 
 export interface ViteChunk { file: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: readonly string[] }
 export type ViteManifest = Readonly<Record<string, ViteChunk>>;
-/** A start's bytes: minified, and brotli with the content hash of every chunk name zeroed (hashlessChunks). */
+/** A start's bytes: minified and brotli, both of the files with the chunk hashes and the version zeroed (START_BROTLI). */
 export interface StartSize { minified: number; brotli: number }
-/** A measured start: the two figures the ceiling holds, and brotli of the files as a server sends them. */
-export interface MeasuredStart extends StartSize { served: number }
-/** What a ceiling's brotli figures measure: the start files with the content hash of every chunk name zeroed (hashlessChunks). */
-export const START_BROTLI = 'chunk hashes zeroed';
 /**
- * The ceiling file: the toolchain it was measured with, what its brotli figures measure (START_BROTLI; a file without
- * it holds them as served, hashes included), and each page's starts by backend (START_PAGES).
+ * A measured start: the two figures the ceiling holds, brotli at quality 11 of the files as a server sends them, and
+ * how many errors links (versionlessErrorsLink) its files hold.
+ */
+export interface MeasuredStart extends StartSize { served: number; links: number }
+/**
+ * The quality of the brotli figure a ceiling holds. At quality 11 one changed byte moves a file's compressed size by
+ * tens of bytes either way, so an exact ceiling would pass or fail an edit by chance; at quality 9 a changed digit
+ * moves it by a byte or so.
+ */
+export const GATED_BROTLI_QUALITY = 9;
+/** The quality a server compresses the files with, which the check reports beside the gated figure. */
+export const SERVED_BROTLI_QUALITY = 11;
+/**
+ * What a ceiling's brotli figures measure: each file at GATED_BROTLI_QUALITY with the content hash of every chunk name
+ * zeroed (hashlessChunks) and the digits of the version in the errors link zeroed (versionlessErrorsLink).
+ */
+export const START_BROTLI = 'quality 9, chunk hashes and the version in the errors link zeroed';
+/**
+ * The ceiling file: the toolchain it was measured with, what its brotli figures measure (START_BROTLI; an older file
+ * holds them in another unit, or without the field as served), and each page's starts by backend (START_PAGES).
  */
 export interface StartCeiling { vite: string; rolldown: string; brotli?: string; starts: Record<string, StartSize>; starts2d: Record<string, StartSize> }
 
@@ -1069,20 +1085,66 @@ export function hashlessChunks(manifest: ViteManifest): (code: Buffer) => Buffer
   return code => Buffer.from(code.toString('latin1').replace(any, name => plain.get(name)!), 'latin1');
 }
 
+/** What the version in the errors link reads as in a measured file (versionlessErrorsLink). */
+export const MEASURED_ERRORS_REF = 'v0.0.0';
+
 /**
- * Minified bytes and brotli bytes at quality 11, each file compressed on its own: with the chunk hashes zeroed
- * (`brotli`, what the ceiling holds) and as a server sends the file (`served`).
+ * Rewrites a measured file so that the version in the errors link reads as MEASURED_ERRORS_REF. The production build
+ * writes the link to the errors page of its version (errorsUrl: `v` and the version, or `main` for a development
+ * version) into the coded-error class, so a release that changes nothing but the version would otherwise move the
+ * size of every file that holds one, and a longer version its length too. Only the version in that exact link
+ * changes. A file that names the errors page in any other shape is refused, so a change to the link cannot leave
+ * the version in the measured bytes unseen.
  */
-export function startSize(dir: string, files: readonly string[], hashless: (code: Buffer) => Buffer): MeasuredStart {
-  const compressed = (code: Buffer): number => brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }).length;
-  let minified = 0, brotli = 0, served = 0;
+export function versionlessErrorsLink(version: string): (code: Buffer) => Buffer {
+  const link = errorsUrl(version), ref = `/blob/${version.includes('-dev') ? 'main' : `v${version}`}/`;
+  if (link.split(ref).length !== 2) throw new Error(`the errors link ${link} does not name the version ${version} as ${ref}`);
+  const zeroed = link.replace(ref, `/blob/${MEASURED_ERRORS_REF}/`);
+  return code => {
+    // latin1 keeps every byte as one character, and the link is ASCII.
+    const text = code.toString('latin1');
+    let out = '', from = 0;
+    for (let at = text.indexOf(ERRORS_DOC); at !== -1; at = text.indexOf(ERRORS_DOC, at + ERRORS_DOC.length)) {
+      const end = at + ERRORS_DOC.length, start = end - link.length;
+      if (start < 0 || text.slice(start, end) !== link) {
+        throw new Error(`a measured file names ${ERRORS_DOC} as "${text.slice(Math.max(0, end - link.length - 20), end)}", not in the link ${link} whose version the measure zeroes`);
+      }
+      out += text.slice(from, start) + zeroed;
+      from = end;
+    }
+    return from === 0 ? code : Buffer.from(out + text.slice(from), 'latin1');
+  };
+}
+
+/** How many times a file names the errors page; versionlessErrorsLink holds each to the one shape. */
+export function errorsLinks(code: Buffer): number {
+  let n = 0;
+  for (let at = code.indexOf(ERRORS_DOC); at !== -1; at = code.indexOf(ERRORS_DOC, at + ERRORS_DOC.length)) n++;
+  return n;
+}
+
+/** What a ceiling's figures are taken of: a file of the build with its chunk hashes and its version zeroed. */
+export function measuredBytes(manifest: ViteManifest, version: string): (code: Buffer) => Buffer {
+  const hashless = hashlessChunks(manifest), versionless = versionlessErrorsLink(version);
+  return code => versionless(hashless(code));
+}
+
+/**
+ * The bytes of the files as `normalize` gives them (measuredBytes): minified, and brotli at GATED_BROTLI_QUALITY with
+ * each file compressed on its own, the two figures a ceiling holds; brotli at SERVED_BROTLI_QUALITY of the files as a
+ * server sends them (`served`); and the errors links the files hold.
+ */
+export function startSize(dir: string, files: readonly string[], normalize: (code: Buffer) => Buffer): MeasuredStart {
+  const compressed = (code: Buffer, quality: number): number => brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality } }).length;
+  let minified = 0, brotli = 0, served = 0, links = 0;
   for (const file of files) {
-    const code = readFileSync(join(dir, file));
-    minified += code.length;
-    served += compressed(code);
-    brotli += compressed(hashless(code));
+    const code = readFileSync(join(dir, file)), measured = normalize(code);
+    minified += measured.length;
+    served += compressed(code, SERVED_BROTLI_QUALITY);
+    brotli += compressed(measured, GATED_BROTLI_QUALITY);
+    links += errorsLinks(code);
   }
-  return { minified, brotli, served };
+  return { minified, brotli, served, links };
 }
 
 /** Whether one backend's start fits its ceiling, and what to do when it does not or when the ceiling could come down. */
@@ -1103,20 +1165,32 @@ export function compareStart(backend: string, measured: StartSize & { served?: n
 }
 
 /**
+ * Why a ceiling file's brotli figures cannot be compared with the measured ones, or null when they are in its unit.
+ * Figures in another unit are neither a ceiling nor a figure to lower: a new unit is measured once at a release
+ * revision and written in full, with the minified figures and rounds as they were.
+ */
+export function brotliUnitProblem(file: string, held: string | undefined, measured: string | undefined): string | null {
+  if (held === measured) return null;
+  const unit = (u: string | undefined): string => u === undefined ? 'as served' : `in the unit "${u}"`;
+  return `${file} holds brotli ${unit(held)}, and this check measures it ${unit(measured)}: `
+    + 'the figures cannot be compared. A ceiling in a new unit is measured once at a release revision and its brotli figures written by hand; '
+    + '--write-ceiling only lowers figures of its own unit';
+}
+
+/**
  * The ceiling --write-ceiling writes: each figure lowered to what was measured, never raised unless the toolchain
  * changed. A page or backend the previous ceiling lacks (a ceiling older than the 2D page) takes the measurement.
- * Brotli figures held in another unit (a ceiling written as served, before START_BROTLI) cannot be compared with the
- * measured ones, so each takes the measurement, while its minified figure is still only lowered.
+ * Throws when the previous ceiling holds brotli in another unit (brotliUnitProblem).
  */
 export function lowerCeiling(previous: StartCeiling | null, measured: StartCeiling): StartCeiling {
   if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown) return measured;
-  const sameUnit = previous.brotli === measured.brotli;
+  const unit = brotliUnitProblem(START_CEILING_FILE, previous.brotli, measured.brotli);
+  if (unit !== null) throw new Error(unit);
   const lower = (field: StartField): Record<string, StartSize> => {
     const starts: Record<string, StartSize> = {};
     for (const [backend, size] of Object.entries(measured[field])) {
       const old = previous[field]?.[backend];
-      starts[backend] = old === undefined ? size
-        : { minified: Math.min(old.minified, size.minified), brotli: sameUnit ? Math.min(old.brotli, size.brotli) : size.brotli };
+      starts[backend] = old === undefined ? size : { minified: Math.min(old.minified, size.minified), brotli: Math.min(old.brotli, size.brotli) };
     }
     return starts;
   };
@@ -1131,11 +1205,18 @@ function readCeiling(): StartCeiling | null {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as StartCeiling : null;
 }
 
-/** Each backend's start in a page's Vite build, from its manifest. */
-function measureStarts(outDir: string, backends: Readonly<Record<string, string>>): Record<string, MeasuredStart> {
+/**
+ * Each backend's start in a page's Vite build of the package at `version`, from its manifest. Throws when a start holds
+ * no errors link: every start holds the coded-error class, so the version would be measured without being zeroed.
+ */
+function measureStarts(outDir: string, backends: Readonly<Record<string, string>>, version: string): Record<string, MeasuredStart> {
   const manifest = JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest;
-  const files = startFiles(manifest, backends), hashless = hashlessChunks(manifest);
-  return Object.fromEntries(Object.entries(files).map(([b, f]) => [b, startSize(outDir, f, hashless)]));
+  const files = startFiles(manifest, backends), normalize = measuredBytes(manifest, version);
+  return Object.fromEntries(Object.entries(files).map(([b, f]) => {
+    const size = startSize(outDir, f, normalize);
+    if (size.links === 0) throw new Error(`the start of ${b} holds no link to ${ERRORS_DOC}, so the version in it is not zeroed`);
+    return [b, size];
+  }));
 }
 
 /** Holds the measured starts of every page in START_PAGES under the ceiling, after writing it when asked. */
@@ -1159,7 +1240,12 @@ function checkStarts(project: string, version: string, starts: Partial<Record<St
     // The ceiling holds the two figures that are compared, not the as-served one.
     const held = (page: Record<string, MeasuredStart>): Record<string, StartSize> =>
       Object.fromEntries(Object.entries(page).map(([backend, { minified, brotli }]) => [backend, { minified, brotli }]));
-    const next = lowerCeiling(previous, { vite: version, rolldown, brotli: START_BROTLI, starts: held(starts.starts), starts2d: held(starts.starts2d) });
+    let next: StartCeiling;
+    try {
+      next = lowerCeiling(previous, { vite: version, rolldown, brotli: START_BROTLI, starts: held(starts.starts), starts2d: held(starts.starts2d) });
+    } catch (error) {
+      return [{ name, ok: false, detail: `${(error as Error).message}; ${START_CEILING_FILE} is unchanged` }];
+    }
     writeFileSync(join(ENGINE_ROOT, START_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
     console.log(`check-package: wrote ${START_CEILING_FILE}`);
   }
@@ -1172,10 +1258,8 @@ function checkStarts(project: string, version: string, starts: Partial<Record<St
       const why = ceiling === null ? 'is missing' : `was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}`;
       return { name: what, ok: false, detail: `${START_CEILING_FILE} ${why}: measure it with --write-ceiling` };
     }
-    if (ceiling.brotli !== START_BROTLI) {
-      // Comparing would give the start the hashes' bytes as room it does not have.
-      return { name: what, ok: false, detail: `${START_CEILING_FILE} holds brotli ${ceiling.brotli === undefined ? 'as served' : `as "${ceiling.brotli}"`}, not with ${START_BROTLI}: measure it with --write-ceiling` };
-    }
+    const unit = brotliUnitProblem(START_CEILING_FILE, ceiling.brotli, START_BROTLI);
+    if (unit !== null) return { name: what, ok: false, detail: `${size.minified} B minified, ${size.brotli} B brotli, ${size.served} B brotli as served; ${unit}` };
     const where = field === 'starts' ? backend : `${field}.${backend}`;
     return { name: what, ...compareStart(where, size, ceiling[field]?.[backend]) };
   }));
@@ -1225,6 +1309,9 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
     return [{ name: `Vite ${version}`, ok: false, detail: (error as Error).message }];
   }
   const vite = join(project, 'node_modules', 'vite', 'bin', 'vite.js');
+  const installed = JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as {
+    version: string; exports: Record<string, unknown>;
+  };
   const outcomes: Outcome[] = [];
   const starts: Partial<Record<StartField, Record<string, MeasuredStart>>> = {};
   for (const [name, { what, main, noNode }] of Object.entries(VITE_PAGES)) {
@@ -1252,15 +1339,12 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
     const startPage = START_PAGES[name];
     if (startPage === undefined) continue;
     try {
-      starts[startPage.field] = measureStarts(outDir, startPage.backends);
+      starts[startPage.field] = measureStarts(outDir, startPage.backends, installed.version);
     } catch (error) {
       outcomes.push({ name: `Vite ${version}, ${startPage.label}`, ok: false, detail: (error as Error).message });
     }
   }
   outcomes.push(checkNodeControl(project, vite, version));
-  const installed = JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as {
-    exports: Record<string, unknown>;
-  };
   for (const [label, stem, subpath] of WORKER_ENTRIES) {
     if (requireWorkers || installed.exports[subpath] !== undefined) outcomes.push(checkWorkerEntry(project, vite, version, label, stem, subpath));
   }
@@ -1323,7 +1407,7 @@ function checkNodeControl(project: string, vite: string, version: string): Outco
 
 /** The committed ceiling on each kind's first frame (FIRST_FRAME_KINDS); it only moves down (--write-first-frame-ceiling). */
 export const FIRST_FRAME_CEILING_FILE = 'tools/first-frame-ceiling.json';
-/** What the first-frame ceiling's brotli figures measure: the files with the content hash of every chunk name zeroed. */
+/** What the first-frame ceiling's brotli figures measure: those of the start (START_BROTLI). */
 export const FIRST_FRAME_BROTLI = START_BROTLI;
 
 /**
@@ -1501,7 +1585,7 @@ engine.render(scene, engine.createCamera());`),
   },
 };
 
-/** A kind's figures: minified bytes, brotli bytes with chunk hashes zeroed, and loading rounds, the entry's the first. */
+/** A kind's figures: minified bytes, brotli bytes in the unit FIRST_FRAME_BROTLI, and loading rounds, the entry's the first. */
 export interface FirstFrameSize { minified: number; brotli: number; rounds: number }
 /** A measured kind: the figures the ceiling holds, brotli as served, and the files. */
 export interface MeasuredFirstFrame extends FirstFrameSize { served: number; files: string[] }
@@ -1666,11 +1750,13 @@ export function compareFirstFrame(where: string, measured: FirstFrameSize & { se
 
 /**
  * The ceiling --write-first-frame-ceiling writes: each figure lowered to what was measured, never raised unless the
- * toolchain or the brotli unit changed; a kind or backend the previous ceiling lacks takes the measurement, and one no
- * longer measured leaves the file.
+ * toolchain changed; a kind or backend the previous ceiling lacks takes the measurement, and one no longer measured
+ * leaves the file. Throws when the previous ceiling holds brotli in another unit (brotliUnitProblem).
  */
 export function lowerFirstFrameCeiling(previous: FirstFrameCeiling | null, measured: FirstFrameCeiling): FirstFrameCeiling {
-  if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown || previous.brotli !== measured.brotli) return measured;
+  if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown) return measured;
+  const unit = brotliUnitProblem(FIRST_FRAME_CEILING_FILE, previous.brotli, measured.brotli);
+  if (unit !== null) throw new Error(unit);
   const kinds: Record<string, Record<string, FirstFrameSize>> = {};
   for (const [kind, backends] of Object.entries(measured.kinds)) {
     kinds[kind] = {};
@@ -1729,6 +1815,12 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
   if (ratchet !== 'report' && rolldown !== ROLLDOWN_VERSION) {
     return [{ name, ok: false, detail: `Vite ${version} built with rolldown ${rolldown}, not the pinned ${ROLLDOWN_VERSION}` }];
   }
+  let packageVersion: string;
+  try {
+    packageVersion = (JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as { version: string }).version;
+  } catch (error) {
+    return [{ name, ok: false, detail: (error as Error).message }];
+  }
   const started = performance.now();
   const outcomes: Outcome[] = [];
   const measured: Record<string, Record<string, MeasuredFirstFrame>> = {};
@@ -1767,10 +1859,10 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
       continue;
     }
     // The kinds of a build fetch mostly the same chunks: each file is measured once (startSize) and its figures summed.
-    let sizeOf: (file: string) => { minified: number; brotli: number; served: number };
+    let sizeOf: (file: string) => MeasuredStart;
     try {
-      const hashless = hashlessChunks(manifest), sizes = new Map<string, { minified: number; brotli: number; served: number }>();
-      sizeOf = (file) => sizes.get(file) ?? sizes.set(file, startSize(outDir, [file], hashless)).get(file)!;
+      const normalize = measuredBytes(manifest, packageVersion), sizes = new Map<string, MeasuredStart>();
+      sizeOf = (file) => sizes.get(file) ?? sizes.set(file, startSize(outDir, [file], normalize)).get(file)!;
     } catch (error) {
       outcomes.push({ name: `${name} of ${kinds.join(', ')}`, ok: false, detail: (error as Error).message });
       continue;
@@ -1785,12 +1877,14 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
           // The start is part of the first frame: its backend's module is one of the imports.
           if (!listed.flat().map(packageModule).includes(start)) throw new Error(`the imports of ${backend} do not list ${start}, where its start begins`);
           const { files, rounds } = firstFrameFiles(manifest, modules, `${kind}.html`, listed);
-          const size = { minified: 0, brotli: 0, served: 0 };
+          const size = { minified: 0, brotli: 0, served: 0, links: 0 };
           for (const file of files) {
             const one = sizeOf(file);
-            size.minified += one.minified; size.brotli += one.brotli; size.served += one.served;
+            size.minified += one.minified; size.brotli += one.brotli; size.served += one.served; size.links += one.links;
           }
-          measured[kind][backend] = { ...size, rounds, files };
+          // Every first frame holds the coded-error class: without its link the version would be measured unzeroed.
+          if (size.links === 0) throw new Error(`the first frame of ${backend} holds no link to ${ERRORS_DOC}, so the version in it is not zeroed`);
+          measured[kind][backend] = { minified: size.minified, brotli: size.brotli, served: size.served, rounds, files };
           const found = featureNames(outDir, files);
           scans[kind][backend] = [...featureProblems(kind, found, uses), ...blockModuleProblems(kind, files, modules, uses)];
           scanned.push({ kind, backend, uses, found });
@@ -1809,7 +1903,12 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
     }
     const held = Object.fromEntries(Object.entries(measured).map(([kind, backends]) => [kind,
       Object.fromEntries(Object.entries(backends).map(([backend, { minified, brotli, rounds }]) => [backend, { minified, brotli, rounds }]))]));
-    const next = lowerFirstFrameCeiling(previous, { vite: version, rolldown, brotli: FIRST_FRAME_BROTLI, kinds: held });
+    let next: FirstFrameCeiling;
+    try {
+      next = lowerFirstFrameCeiling(previous, { vite: version, rolldown, brotli: FIRST_FRAME_BROTLI, kinds: held });
+    } catch (error) {
+      return [...outcomes, { name, ok: false, detail: `${(error as Error).message}; ${FIRST_FRAME_CEILING_FILE} is unchanged` }];
+    }
     writeFileSync(join(ENGINE_ROOT, FIRST_FRAME_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
     console.log(`check-package: wrote ${FIRST_FRAME_CEILING_FILE}`);
   }
@@ -1823,8 +1922,8 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
       else if (ceiling === null) held = { ok: true, detail: `${figures} (no ceiling yet)` };
       else if (ceiling.vite !== version || ceiling.rolldown !== rolldown) {
         held = { ok: false, detail: `${figures}; ${FIRST_FRAME_CEILING_FILE} was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}: measure it with --write-first-frame-ceiling` };
-      } else if (ceiling.brotli !== FIRST_FRAME_BROTLI) {
-        held = { ok: false, detail: `${figures}; ${FIRST_FRAME_CEILING_FILE} holds brotli as "${ceiling.brotli}", not with ${FIRST_FRAME_BROTLI}: measure it with --write-first-frame-ceiling` };
+      } else if (brotliUnitProblem(FIRST_FRAME_CEILING_FILE, ceiling.brotli, FIRST_FRAME_BROTLI) !== null) {
+        held = { ok: false, detail: `${figures}; ${brotliUnitProblem(FIRST_FRAME_CEILING_FILE, ceiling.brotli, FIRST_FRAME_BROTLI)}` };
       } else held = compareFirstFrame(`${kind}.${backend}`, size, ceiling.kinds?.[kind]?.[backend]);
       outcomes.push({ name: what, ok: held.ok && problems.length === 0, detail: [held.detail, ...problems].join('; ') });
     }

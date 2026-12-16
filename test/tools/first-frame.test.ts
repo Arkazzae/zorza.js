@@ -213,16 +213,23 @@ describe('the first-frame ceiling', () => {
     });
   });
 
-  test('--write-first-frame-ceiling adds a new kind, drops one no longer measured, and takes the measurement whole for another toolchain or unit', () => {
+  test('--write-first-frame-ceiling adds a new kind, drops one no longer measured, and takes the measurement whole for another toolchain', () => {
     const previous = file({ scene: { webgpu: { minified: 100, brotli: 50, rounds: 3 } }, gone: { webgpu: { minified: 1, brotli: 1, rounds: 1 } } });
     const measured = file({ scene: { webgpu: { minified: 101, brotli: 49, rounds: 3 } }, taa: { webgpu: { minified: 120, brotli: 60, rounds: 4 } } });
     assert.deepEqual(lowerFirstFrameCeiling(previous, measured).kinds, {
       scene: { webgpu: { minified: 100, brotli: 49, rounds: 3 } }, taa: { webgpu: { minified: 120, brotli: 60, rounds: 4 } },
     });
     assert.deepEqual(lowerFirstFrameCeiling(null, measured), measured);
-    for (const changed of [{ vite: '8.5.0' }, { rolldown: '1.4.0' }, { brotli: 'as served' }]) {
+    for (const changed of [{ vite: '8.5.0' }, { rolldown: '1.4.0' }]) {
       assert.deepEqual(lowerFirstFrameCeiling(file(previous.kinds, changed), measured), measured, JSON.stringify(changed));
     }
+  });
+
+  test('--write-first-frame-ceiling refuses a ceiling whose brotli figures are in another unit', () => {
+    const previous = file({ scene: { webgpu: { minified: 100, brotli: 50, rounds: 3 } } }, { brotli: 'chunk hashes zeroed' });
+    const measured = file({ scene: { webgpu: { minified: 99, brotli: 40, rounds: 3 } } });
+    assert.throws(() => lowerFirstFrameCeiling(previous, measured),
+      new RegExp(`${FIRST_FRAME_CEILING_FILE} holds brotli in the unit "chunk hashes zeroed", and this check measures it in the unit "${FIRST_FRAME_BROTLI}": the figures cannot be compared.*only lowers`));
   });
 
   test('a committed ceiling, once there is one, was measured with the pinned toolchain and holds every kind on each of its backends', () => {
