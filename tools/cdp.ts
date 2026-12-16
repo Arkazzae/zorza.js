@@ -1,4 +1,4 @@
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -144,12 +144,6 @@ export function stderrTail(text: string, lines = 40, chars = 6000): string {
   return text.trimEnd().split('\n').slice(-lines).join('\n').slice(-chars);
 }
 
-/** Resolves when the child has exited (at once if it has), or after `ms`. */
-async function exited(proc: ChildProcess, ms: number): Promise<void> {
-  if (proc.exitCode !== null || proc.signalCode !== null || proc.pid === undefined) return;
-  await Promise.race([once(proc, 'exit'), sleep(ms, undefined, { ref: false })]).catch(() => {});
-}
-
 /**
  * Waits for Chrome, spawned with `--remote-debugging-port=0 --user-data-dir=<profile>`, to write its debugger port and
  * browser WebSocket path into the profile, and connects. Fails at once when the process exits or cannot be spawned, and
@@ -216,6 +210,7 @@ export interface ChromeStart {
   startMs: number;
   /** One entry per attempt, the last one successful. */
   attempts: StartAttempt[];
+  profile: string;
 }
 
 /**
@@ -232,20 +227,20 @@ export async function startChrome(spawnChrome: () => ChildProcess, profile: stri
     try {
       const { cdp, stderr, startMs } = await connectToChrome(proc, profile, options);
       attempts.push({ ok: true, ms: startMs });
-      return { proc, cdp, stderr, startMs, attempts };
+      return { proc, cdp, stderr, startMs, attempts, profile };
     } catch (error) {
       if (!(error instanceof BrowserStartError)) {
         proc.kill('SIGKILL');
         throw error;
       }
       attempts.push(...error.attempts);
-      await exited(proc, 5000);
+      await stopChrome(proc, profile);
       if (attempt === 2 || error.failure === 'spawn') {
         throw new BrowserStartError(attempt === 2 ? `${error.message}\n(second of two attempts; the first: ${describeAttempt(attempts[0])})` : error.message,
           error.failure, attempts, error.stderrTail);
       }
       options.log?.(`${error.message.split('\n')[0]}; starting it once more with an empty profile`);
-      await rm(profile, { recursive: true, force: true });
+      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }
 }
@@ -264,4 +259,62 @@ export function startFailureLine(what: string, message: string): string {
   if (process.env.GITHUB_ACTIONS !== 'true') return `DID NOT START ${what}: ${first}`;
   const escape = (text: string): string => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   return `::error title=Chrome did not start::${escape(`${what}: ${first}`)}`;
+}
+
+/**
+ * Processes whose command line names `profile`: a Chrome's helpers (renderer, GPU, network, crash handler) carry its
+ * --user-data-dir, and an Xvfb from tools/chrome-xvfb.sh its authority file there. A profile from mkdtemp is unique to
+ * one launch, so these are that launch's own processes.
+ */
+export function profileProcesses(profile: string): number[] {
+  const ps = spawnSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' });
+  const pids: number[] = [];
+  for (const line of (ps.stdout ?? '').split('\n')) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (m && Number(m[1]) !== process.pid && m[2].includes(profile)) pids.push(Number(m[1]));
+  }
+  return pids;
+}
+
+/**
+ * Ends a Chrome this process started and everything it left behind, and waits for them: Browser.close over DevTools
+ * when connected, SIGKILL if the browser has not exited after `graceMs`, then SIGKILL to every process that still
+ * names the profile until none is left (at most 5 s). Only then can the profile be removed: helpers outlive the
+ * browser for a moment and keep writing into it.
+ */
+export async function stopChrome(proc: ChildProcess, profile: string, cdp?: Pick<Cdp, 'send' | 'close'>, graceMs = 5000): Promise<void> {
+  if (proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null) {
+    const gone = once(proc, 'exit').then(() => true, () => true);
+    // The DevTools socket can close before the reply.
+    cdp?.send('Browser.close', {}, undefined, graceMs).catch(() => {});
+    if (!cdp || !await Promise.race([gone, sleep(graceMs, false, { ref: false })])) {
+      proc.kill('SIGKILL');
+      await Promise.race([gone, sleep(5000, false, { ref: false })]);
+    }
+  }
+  cdp?.close();
+  // Chrome's crash handler can hold our end of stderr open.
+  proc.stderr?.destroy();
+  for (let i = 0; i < 50; i++) {
+    const left = profileProcesses(profile);
+    if (left.length === 0) return;
+    for (const pid of left) {
+      try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+    }
+    await sleep(100);
+  }
+}
+
+/**
+ * Removes a browser profile (or the directory holding one), retrying while a late write races the removal. A profile
+ * that still cannot be removed is a warning on stderr with its path, never a failed check: the result says which.
+ */
+export async function removeProfile(path: string): Promise<boolean> {
+  try {
+    await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    return true;
+  } catch (error) {
+    process.stderr.write(`warning: could not remove the browser profile ${path}: ${(error as Error).message}\n`);
+    return false;
+  }
 }

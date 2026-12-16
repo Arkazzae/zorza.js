@@ -1,13 +1,12 @@
 // Run the same fixed-rate and physics2d traces as Node in Chrome and a module worker.
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from '../../tools/build.ts';
-import { connectToChrome } from '../../tools/cdp.ts';
+import { connectToChrome, removeProfile, stopChrome } from '../../tools/cdp.ts';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from '../../tools/chrome.ts';
 import { startServer, type ServeHandle } from '../../tools/serve.ts';
 import { runStepperTraces } from '../support/stepper-traces.ts';
@@ -26,6 +25,8 @@ try {
   `);
   server = await startServer({ root: outDir, mode: 'plain', port: 0 });
   const profile = join(dir, 'chrome');
+  // tools/chrome-xvfb.sh writes its authority file into the profile before Chrome starts.
+  await mkdir(profile);
   proc = spawn(CHROME, [
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking',
     ...(CHROME_HEADLESS ? ['--headless=new'] : []), ...CHROME_FLAGS, 'about:blank',
@@ -66,11 +67,7 @@ try {
   assert.deepEqual(result.result.value, { main: expected, background: expected });
   console.log(`${product} main and worker traces passed. Physics2D replay: ${JSON.stringify(expected)}`);
 } finally {
-  if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
-    const exited = once(proc, 'exit');
-    proc.kill();
-    await exited;
-  }
+  if (proc) await stopChrome(proc, join(dir, 'chrome'));
   await server?.close();
-  await rm(dir, { recursive: true, force: true });
+  await removeProfile(dir);
 }

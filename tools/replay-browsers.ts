@@ -22,7 +22,7 @@
 // default 110; for Chrome it starts once the browser has) and its browser and driver are stopped on every path.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +30,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from './build.ts';
-import { BROWSER_DID_NOT_START, BrowserStartError, startChrome as launchChrome, startFailureLine, type ChromeStart } from './cdp.ts';
+import { BROWSER_DID_NOT_START, BrowserStartError, startChrome as launchChrome, startFailureLine, stopChrome, removeProfile, type ChromeStart } from './cdp.ts';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { startServer, type ServeHandle } from './serve.ts';
 import { REPLAY_EVERY, REPLAY_SCENES, replayScene, replayState, replaySteps } from './replay/scenes.ts';
@@ -124,7 +124,7 @@ async function startChrome(dir: string, track: (p: ChildProcess) => void): Promi
 }
 
 /** Opens the replay page in a started Chrome. */
-async function openChrome({ proc, cdp, startMs, attempts }: ChromeStart, url: string): Promise<Session> {
+async function openChrome({ proc, cdp, startMs, attempts, profile }: ChromeStart, url: string): Promise<Session> {
   try {
     const { product } = await cdp.send('Browser.getVersion');
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -147,10 +147,10 @@ async function openChrome({ proc, cdp, startMs, attempts }: ChromeStart, url: st
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
         return result.result.value as T;
       },
-      close: () => stopProcess(proc),
+      close: () => stopChrome(proc, profile, cdp),
     };
   } catch (error) {
-    await stopProcess(proc);
+    await stopChrome(proc, profile, cdp);
     throw error;
   }
 }
@@ -255,15 +255,16 @@ function deadline<T>(work: Promise<T>, ms: number, what: string, onTimeout: () =
 async function runBrowser(name: BrowserName, url: string, dir: string, scenes: readonly string[],
   node: ReadonlyMap<string, string[]>, timeoutMs: number): Promise<BrowserResult> {
   let session: Session | undefined;
+  let chrome: ChromeStart | undefined;
   const started: ChildProcess[] = [];
   // Closes the session, then stops every process this launch started, also one still starting.
   const stop = async (): Promise<void> => {
     await session?.close().catch(() => {});
     session = undefined;
+    if (chrome) await stopChrome(chrome.proc, chrome.profile, chrome.cdp);
     for (const p of started) await stopProcess(p);
   };
   const track = (p: ChildProcess): void => { started.push(p); };
-  let chrome: ChromeStart | undefined;
   const work = async (): Promise<BrowserResult> => {
     session = chrome ? await openChrome(chrome, url) : await startWebDriver(name as 'firefox' | 'safari', url, track);
     const page = session;
@@ -394,7 +395,7 @@ async function main(): Promise<number> {
       }
     } finally {
       await server?.close();
-      await rm(dir, { recursive: true, force: true });
+      await removeProfile(dir);
     }
   }
   if (values.json) {

@@ -32,13 +32,13 @@
 // frames were only measured with both. No vsync or frame-rate flags: frame
 // intervals stay at the display's 60 Hz.
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BROWSER_DID_NOT_START, BrowserStartError, startChrome, type Cdp, type ChromeStart } from './cdp.ts';
+import { BROWSER_DID_NOT_START, BrowserStartError, removeProfile, startChrome, stopChrome, type Cdp, type ChromeStart } from './cdp.ts';
 import { trackMachine } from './bench/machine.ts';
 import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -143,7 +143,7 @@ async function main(): Promise<number> {
       chrome = null;
       await browser.close();
     }
-    if (profile) { await rm(profile, { recursive: true, force: true }).catch(() => {}); profile = ''; }
+    if (profile) { await removeProfile(profile); profile = ''; }
     if (device) {
       const phone = device;
       device = null;
@@ -238,14 +238,8 @@ async function main(): Promise<number> {
       const local = await launchChrome(flags, profile, headful);
       chrome = {
         cdp: local.cdp, stderr: local.stderr,
-        async close() {
-          const proc = local.proc;
-          local.cdp.send('Browser.close').catch(() => {});
-          await Promise.race([new Promise(ok => proc.once('exit', ok)), sleep(3000)]);
-          if (proc.exitCode === null) proc.kill('SIGKILL');
-          // A Chrome helper can inherit stderr and outlive the browser on macOS.
-          proc.stderr?.destroy();
-        },
+        // The browser and every helper that names the profile, before the profile is removed.
+        close: () => stopChrome(local.proc, local.profile, local.cdp, 3000),
       };
       result.chrome = {
         version: (await local.cdp.send('Browser.getVersion')).product, flags: [...(headful ? [] : ['--headless=new']), ...flags],

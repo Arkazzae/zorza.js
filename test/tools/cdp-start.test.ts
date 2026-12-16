@@ -4,11 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { BrowserStartError, connectToChrome, startChrome, startFailureLine, stderrTail } from '../../tools/cdp.ts';
+import { BrowserStartError, connectToChrome, profileProcesses, removeProfile, startChrome, startFailureLine, stderrTail, stopChrome } from '../../tools/cdp.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { startFakeCdp, type FakeCdp } from './fake-cdp.ts';
 
 // The fake takes Chrome's --user-data-dir and behaves as FAKE_MODE says. A file `started` in its state directory
@@ -22,6 +23,10 @@ case "$FAKE_MODE" in
   exit) echo "fake chrome: cannot open display" >&2; exit 7 ;;
   signal) kill -SEGV $$; sleep 5 ;;
   never) touch "$profile/stale"; exec sleep 30 ;;
+  helper)
+    # A child that keeps writing into the profile for a second after the browser has gone, as Chrome's helpers do.
+    ( i=0; while [ $i -lt 10 ]; do mkdir -p "$profile/Default/late$i"; echo x > "$profile/Default/late$i/f"; i=$((i + 1)); sleep 0.1; done ) &
+    printf '%s\\n/devtools/browser/fake-id\\n' "$FAKE_PORT" > "$profile/DevToolsActivePort"; exec sleep 30 ;;
   late) sleep 1; printf '%s\\n/devtools/browser/fake-id\\n' "$FAKE_PORT" > "$profile/DevToolsActivePort"; exec sleep 30 ;;
   flaky)
     if [ "$(wc -l < "$FAKE_STATE/started")" -le 1 ]; then touch "$profile/stale"; exec sleep 30; fi
@@ -177,4 +182,58 @@ test('a start failure is one line, a GitHub error annotation on Actions', () => 
     else process.env.GITHUB_ACTIONS = saved;
   }
   assert.equal(stderrTail('a\nb\nc\n', 2), 'b\nc');
+});
+
+const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false);
+
+test('a helper that writes after the browser died outlives a plain kill and refills the profile', async () => {
+  const f = await fixture();
+  try {
+    const profile = join(f.dir, 'profile');
+    const chrome = await startChrome(spawner(f, 'helper', profile), profile, { limitMs: 20000 });
+    chrome.cdp.close();
+    chrome.proc.kill('SIGKILL');
+    await gone(chrome.proc);
+    // The removal itself may lose the race (ENOTEMPTY); either way the helper writes on.
+    await rm(profile, { recursive: true, force: true }).catch(() => {});
+    await sleep(400);
+    assert.equal(await exists(profile), true, 'the helper wrote into the removed profile again');
+    assert.ok(profileProcesses(profile).length > 0, 'the helper still runs');
+  } finally {
+    await stopChrome(f.spawned[0], join(f.dir, 'profile'));
+    await done(f);
+  }
+});
+
+test('stopChrome ends the helpers before the profile goes, so it stays gone', async () => {
+  const f = await fixture();
+  try {
+    const profile = join(f.dir, 'profile');
+    const chrome = await startChrome(spawner(f, 'helper', profile), profile, { limitMs: 20000 });
+    await sleep(150);
+    await stopChrome(chrome.proc, profile, chrome.cdp, 500);
+    assert.deepEqual(profileProcesses(profile), []);
+    assert.equal(await removeProfile(profile), true);
+    await sleep(1200);
+    assert.equal(await exists(profile), false);
+  } finally { await done(f); }
+});
+
+test('a profile that cannot be removed is a warning with its path, not a failure', async () => {
+  const f = await fixture();
+  const locked = join(f.dir, 'locked');
+  const profile = join(locked, 'profile');
+  await mkdir(join(profile, 'Default'), { recursive: true });
+  await chmod(locked, 0o555);
+  const write = process.stderr.write;
+  let warned = '';
+  process.stderr.write = ((chunk: string) => { warned += chunk; return true; }) as typeof process.stderr.write;
+  try {
+    assert.equal(await removeProfile(profile), false);
+  } finally {
+    process.stderr.write = write;
+    await chmod(locked, 0o755);
+    await done(f);
+  }
+  assert.match(warned, new RegExp(`^warning: could not remove the browser profile ${profile}: `));
 });
