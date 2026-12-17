@@ -1,5 +1,5 @@
 import { fail } from '../core/assert.ts';
-import { finite32 } from './camera.ts';
+import { F32_LIMIT, finite32 } from './camera.ts';
 import type { Color2D } from './scene.ts';
 
 export type BlendMode2D = 'alpha' | 'add' | 'multiply';
@@ -68,18 +68,13 @@ function capCode(cap: ShapeCap2D | undefined): number {
   }
 }
 
-function checkColor(r: number, g: number, b: number, a: number): void {
-  if (!(r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1 && a >= 0 && a <= 1)) {
-    fail('2D shape color: expected RGBA components in [0, 1]');
-  }
-}
-
+// Positive once rounded to float32: what rounds to zero lies at or under 2^-150.
 function extent(value: number): boolean {
-  return finite32(value) && Math.fround(value) > 0;
+  return value > 2 ** -150 && value < F32_LIMIT;
 }
 
 function checkBounds(x0: number, y0: number, x1: number, y1: number, margin: number): void {
-  if (!finite32(Math.abs(x0) + Math.abs(x1) + margin) || !finite32(Math.abs(y0) + Math.abs(y1) + margin)) {
+  if (!(Math.abs(x0) + Math.abs(x1) + margin < F32_LIMIT && Math.abs(y0) + Math.abs(y1) + margin < F32_LIMIT)) {
     fail('2D shape: expected finite coordinates and extent');
   }
 }
@@ -143,43 +138,38 @@ export class ShapeBatch implements ShapeBatch2D {
 
   readonly #one = new Float64Array(4);
 
-  #append(x0: number, y0: number, x1: number, y1: number, kind: number, width: number, head: number, style?: ShapeStyle2D): boolean {
-    this.#checkOpen();
+  #append(x0: number, y0: number, x1: number, y1: number, kind: number, width: number, style?: ShapeStyle2D, headLength?: number): boolean {
     const data = this.#one;
     data[0] = x0; data[1] = y0; data[2] = x1; data[3] = y1;
-    return this.#write(data, 1, style, kind, width, head, 0, false) !== 0;
+    return this.#write(data, 1, style, kind, width, false, headLength) !== 0;
   }
 
   pushSegment(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D): boolean {
-    const width = stroke(style);
-    checkBounds(x0, y0, x1, y1, width);
-    return this.#append(x0, y0, x1, y1, capCode(style?.cap), width, 0, style);
+    return this.#append(x0, y0, x1, y1, capCode(style?.cap), stroke(style), style);
   }
 
-  pushSegments(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, flipY = false): number {
-    return this.#packed(data, count, style, undefined, flipY, false);
+  pushSegments(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, flipY?: boolean): number {
+    return this.#packed(data, count, style, flipY, false);
   }
 
-  pushArrows(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, headLength?: number, flipY = false): number {
-    return this.#packed(data, count, style, headLength, flipY, true);
+  pushArrows(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, headLength?: number, flipY?: boolean): number {
+    return this.#packed(data, count, style, flipY, true, headLength);
   }
 
-  #packed(data: Float32Array | Float64Array, count: number, style: ShapeStyle2D | undefined, headLength: number | undefined,
-    flipY: boolean, arrows: boolean): number {
-    this.#checkOpen();
-    if (!Number.isInteger(count) || count < 0 || count > Math.floor(data.length / 4)) {
+  #packed(data: Float32Array | Float64Array, count: number, style: ShapeStyle2D | undefined, flipY: boolean | undefined,
+    arrows: boolean, headLength?: number): number {
+    if (!Number.isInteger(count) || count < 0 || count * 4 > data.length) {
       if (arrows) fail('2D packed arrows: count exceeds the coordinate buffer');
       fail('2D packed segments: count exceeds the coordinate buffer');
     }
-    const width = stroke(style), head = headLength ?? 0;
-    if (headLength !== undefined && !extent(head)) fail('2D arrow: expected a positive head length');
-    const margin = arrows ? 3 * width + head : width;
-    return this.#write(data, count, style, arrows ? ARROW : capCode(style?.cap), width, head, margin, flipY);
+    return this.#write(data, count, style, arrows ? ARROW : capCode(style?.cap), stroke(style), flipY, headLength);
   }
 
   #write(data: Float32Array | Float64Array, count: number, style: ShapeStyle2D | undefined, kind: number,
-    width: number, head: number, margin: number, flipY: boolean): number {
-    const shape = kind + this.#crisp;
+    width: number, flipY: boolean | undefined, headLength?: number): number {
+    this.#checkOpen();
+    const shape = kind + this.#crisp, head = headLength ?? 0;
+    if (headLength !== undefined && !extent(head)) fail('2D arrow: expected a positive head length');
     const available = Math.min(count, this.capacity - this.#count);
     if (available === 0) {
       this.#dropped += count;
@@ -187,7 +177,10 @@ export class ShapeBatch implements ShapeBatch2D {
     }
     const color = style?.color ?? WHITE;
     const r = color[0], g = color[1], b = color[2], a = color[3];
-    checkColor(r, g, b, a);
+    // In line: a call V8 does not inline boxes each fractional component passed to it.
+    if (!(r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1 && a >= 0 && a <= 1)) {
+      fail('2D shape color: expected RGBA components in [0, 1]');
+    }
     const emission = style?.emission ?? 0;
     if (!finite32(emission) || emission < 0) fail('2D shape emission: expected a finite non-negative strength');
     if (emission > 0 && !this.#emissionAllowed) fail('2D scene: emission was not declared');
@@ -196,11 +189,17 @@ export class ShapeBatch implements ShapeBatch2D {
       data.byteOffset + available * 4 * data.BYTES_PER_ELEMENT > this.#count * SHAPE_BYTES) {
       fail('2D packed shapes: coordinates overlap shape storage');
     }
-    const y = flipY ? -1 : 1;
-    // Keep fractional coordinates in the typed-array loop to avoid boxing them at each call.
+    const y = flipY ? -1 : 1, spread = kind === ARROW ? 3 : 1;
+    // Fractional values stay in this loop and are compared in line, the bounds of segments and arrows included: a call
+    // V8 does not inline boxes each fractional value passed to it. Only arrows have a head.
     for (let offset = 0; offset < available * 4; offset += 4) {
       const x0 = data[offset], y0 = data[offset + 1] * y, x1 = data[offset + 2], y1 = data[offset + 3] * y;
-      if (data !== this.#one) checkBounds(x0, y0, x1, y1, margin);
+      const margin = width * spread + head;
+      if (kind < CIRCLE && !(Math.abs(x0) + Math.abs(x1) + margin < F32_LIMIT &&
+        Math.abs(y0) + Math.abs(y1) + margin < F32_LIMIT)) {
+        // Not through checkBounds: V8 hoists boxing the margin for that call out of the loop, once a call.
+        fail('2D shape: expected finite coordinates and extent');
+      }
       const i = this.#count++ * SHAPE_FLOATS;
       target[i] = x0; target[i + 1] = y0; target[i + 2] = x1; target[i + 3] = y1;
       target[i + 4] = width; target[i + 5] = shape; target[i + 6] = head; target[i + 7] = emission;
@@ -212,29 +211,26 @@ export class ShapeBatch implements ShapeBatch2D {
   }
 
   pushArrow(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D, headLength?: number): boolean {
-    const width = stroke(style), head = headLength ?? 0;
-    if (headLength !== undefined && !extent(head)) fail('2D arrow: expected a positive head length');
-    checkBounds(x0, y0, x1, y1, 3 * width + head);
-    return this.#append(x0, y0, x1, y1, ARROW, width, head, style);
+    return this.#append(x0, y0, x1, y1, ARROW, stroke(style), style, headLength);
   }
 
   pushCircle(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean {
     if (!extent(radius)) fail('2D circle: expected a positive radius');
     checkBounds(x, y, x, y, radius);
-    return this.#append(x, y, radius, 0, CIRCLE, 0, 0, style);
+    return this.#append(x, y, radius, 0, CIRCLE, 0, style);
   }
 
   pushRing(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean {
     const width = stroke(style);
     if (!extent(radius)) fail('2D ring: expected a positive radius');
     checkBounds(x, y, x, y, radius + width);
-    return this.#append(x, y, radius, 0, RING, width, 0, style);
+    return this.#append(x, y, radius, 0, RING, width, style);
   }
 
   pushRect(x: number, y: number, width: number, height: number, style?: ShapeStyle2D): boolean {
     const lineWidth = stroke(style);
     if (!extent(width) || !extent(height)) fail('2D rectangle: expected positive width and height');
     checkBounds(x, y, x + width, y + height, lineWidth);
-    return this.#append(x, y, width, height, RECT, lineWidth, 0, style);
+    return this.#append(x, y, width, height, RECT, lineWidth, style);
   }
 }

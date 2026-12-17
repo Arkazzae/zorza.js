@@ -104,8 +104,12 @@ export function placeCameraOrigin(camera: Camera2D, origin: Float64Array, width:
   } else setOrigin.call(camera, x, y, zoom, width, height, pixelsX, pixelsY);
 }
 
+/** A number this large or larger in magnitude rounds to an infinite float32. Comparing against it allocates nothing,
+ * where code V8 has not optimized yet boxes what Math.fround returns, and much of this runs once a frame. */
+export const F32_LIMIT = 2 ** 128 - 2 ** 103;
+
 export function finite32(n: number): boolean {
-  return Number.isFinite(Math.fround(n));
+  return n < F32_LIMIT && -n < F32_LIMIT;
 }
 
 export function checkBounds(bounds: CameraBounds2D): void {

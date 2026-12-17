@@ -2,11 +2,10 @@
 // setSpritePosesYUp and setSpritePoseYUp write the same quad bits as the per-sprite loop with the negation done by
 // hand, validate like setSpritePose, and allocate nothing (pose-sync-alloc-probe.ts, in processes of its own).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { DrawScene, QUAD_FLOATS, type TextureRecord } from '../../src/2d/scene.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 function fixture(capacity = 512) {
   const record = (): TextureRecord => ({ width: 8, height: 4, users: 0 });
@@ -149,12 +148,11 @@ test('setSpritePosesYUp marks the scene for preparation once and redraws the mov
   assert.deepEqual([scene.upload[0], scene.upload[1], scene.upload[QUAD_FLOATS], scene.upload[QUAD_FLOATS + 1]], [2, 4, 6, 8]);
 });
 
-test('placing sprites from y-up poses has no sampled steady-state allocations', () => {
-  const script = fileURLToPath(new URL('./pose-sync-alloc-probe.ts', import.meta.url));
-  const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  for (const extra of [[], ['--max-inlined-bytecode-size=100'], ['--max-inlined-bytecode-size-cumulative=0']]) {
-    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 120_000 });
-    assert.ifError(run.error);
-    assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'pose allocation probe failed'}`);
+test('placing sprites from y-up poses allocates nothing, early or settled', async () => {
+  const outputs = await checkAllocationProbe(new URL('./pose-sync-alloc-probe.ts', import.meta.url));
+  for (const output of outputs) {
+    assert.match(output, /"name":"setSpritePosesYUp, 1,000 sprites","sampledBytes":0,/);
+    assert.match(output, /"name":"setSpritePoseYUp, early frames","sampledBytes":0,/);
+    assert.match(output, /"name":"setSpritePoseYUp","sampledBytes":0,/);
   }
 });

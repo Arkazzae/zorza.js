@@ -5,7 +5,7 @@
 
 import { createEngine2D } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
-import { checkExactHeap } from '../allocations/exact-heap.ts';
+import { checkEarlyFrames, checkExactHeap } from '../allocations/exact-heap.ts';
 
 const generic = (values: number[]): number[] => {
   const list: unknown[] = [...values, null];
@@ -28,16 +28,25 @@ const xs = generic(Array.from({ length: 64 }, (_, i) => i * 0.37 - 11.5));
 const angles = generic(Array.from({ length: 64 }, (_, i) => i * 0.11 - 3.1));
 const scale = generic([32])[0], originX = generic([320.5])[0], originY = generic([180.25])[0];
 
-// A window of 400 calls places 400,000 sprites; as for the packed shape probe, the exact sampler is the measure.
-await checkExactHeap('setSpritePosesYUp, 1,000 sprites', frames => {
-  for (let n = 0; n < frames; n++) {
-    poses[(n % count) * 3 + 2] = n * 0.001;
+let batches = 0, singles = 0;
+const placeAll = (frames: number): void => {
+  for (const end = batches + frames; batches < end; batches++) {
+    poses[(batches % count) * 3 + 2] = batches * 0.001;
     scene.setSpritePosesYUp(sprites, poses, count, scale, originX, originY);
   }
-}, 400, null);
-await checkExactHeap('setSpritePoseYUp', frames => {
-  for (let n = 0; n < frames; n++) scene.setSpritePoseYUp(sprites[n % count], xs[n & 63], xs[(n + 5) & 63], angles[n & 63], scale, originX, originY);
-});
+};
+const placeOne = (frames: number): void => {
+  for (const end = singles + frames; singles < end; singles++) {
+    const n = singles;
+    scene.setSpritePoseYUp(sprites[n % count], xs[n & 63], xs[(n + 5) & 63], angles[n & 63], scale, originX, originY);
+  }
+};
+// A window of 400 calls places 400,000 sprites; as for the packed shape probe, the exact sampler is the measure.
+await checkExactHeap('setSpritePosesYUp, 1,000 sprites', placeAll, 400, null);
+// setSpritePoseYUp's first calls, with the placing it shares with the batch optimized by now: a game calling it a few
+// times a frame runs it below TurboFan for minutes, where its checks of the scale and origin are its own code.
+await checkEarlyFrames('setSpritePoseYUp', placeOne);
+await checkExactHeap('setSpritePoseYUp', placeOne);
 engine.render(scene, engine.createCamera({ x: 320, y: 180 }));
 if (engine.stats.visibleItems === 0) throw new Error('no sprite was placed in view');
 engine.destroy();

@@ -169,11 +169,8 @@ function checkSprite(x: number, y: number, width: number, height: number, angle:
   }
 }
 
-// finite32 by comparisons alone: once a frame, this runs before V8 optimizes it, where Math.fround boxes its result.
-const F32_LIMIT = 2 ** 128 - 2 ** 103;
-
 function checkYUp(scale: number, originX: number, originY: number): void {
-  if (!(scale > 0 && scale < F32_LIMIT && Math.abs(originX) < F32_LIMIT && Math.abs(originY) < F32_LIMIT)) {
+  if (!(scale > 0 && finite32(scale) && finite32(originX) && finite32(originY))) {
     fail('2D sprite: expected a finite positive scale and a finite origin');
   }
 }
