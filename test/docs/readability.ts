@@ -30,8 +30,8 @@ const CODE_SPAN = /(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])+?)(?<!`)\1(?!`)/g;
 // A link or image: [text](url) or [text](url "title"); the URL may hold one level of parentheses.
 const LINK = /(!?)\[((?:[^[\]\\]|\\.)*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)/g;
 // Stand-ins of one character each, so a masked text keeps every offset of the original.
-const CODE = '';
-const OPEN = '';
+const CODE = '\uE000';
+const OPEN = '\uE001';
 
 const blank = (s: string): string => s.replace(/[^\n]/g, ' ');
 
@@ -135,12 +135,12 @@ export function blocks(markdown: string): { paragraphs: Paragraph[]; cells: { li
 /** Words of a masked text: whitespace-separated tokens holding a letter, a digit or a code span. */
 function words(masked: string): number {
   let n = 0;
-  for (const token of masked.split(/\s+/)) if (/[\p{L}\p{N}]/u.test(token)) n++;
+  for (const token of masked.split(/\s+/)) if (/[\p{L}\p{N}\uE000]/u.test(token)) n++;
   return n;
 }
 
 // A sentence ends at . ? or ! followed by whitespace and an uppercase letter, a digit, a quote, a link or a code span.
-const SENTENCE_END = /[.?!](?=\s+[\p{Lu}0-9"'“‘(])/gu;
+const SENTENCE_END = /[.?!](?=\s+[\p{Lu}0-9"'\u201C\u2018(\uE000\uE001])/gu;
 
 /** Every paragraph, cell and sentence of a page with its start line and length. */
 export function measure(markdown: string): Measure[] {
