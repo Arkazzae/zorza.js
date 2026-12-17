@@ -9,7 +9,7 @@ const crate = buildMesh({ name: 'crate', ...geometry.box(), material: 2 });
 const ball = buildMesh({ name: 'ball', ...geometry.sphere({ radius: 0.5, widthSegments: 24, heightSegments: 12 }) });
 ```
 
-Each call returns a `Geometry`, `{ positions, normals, uvs, indices, groups }`, which spreads into `buildMesh`. Put the meshes in your scene content's `meshes` and spawn them by name, for example `scene.spawn('crate')`. The functions allocate, so call them while loading, not every frame.
+Each call returns a `Geometry`, `{ positions, normals, uvs, indices, groups }`, which spreads into `buildMesh`. Put the meshes in your scene content's `meshes` and spawn them by name, for example `scene.spawn('crate')`. To add one to a running scene, see [Change a mesh in a running scene](custom-meshes.md#change-a-mesh-in-a-running-scene). The functions allocate, so call them while loading, not every frame.
 
 Import them from `zorzajs` as `geometry.box`, or from `zorzajs/geometry` as `box`, which runs in Node without the renderer. Pair the render mesh with a collider from `zorzajs/physics`, such as `boxShape(1, 1, 1)` for the crate above.
 
@@ -54,7 +54,7 @@ import { createModel, geometry } from 'zorzajs';
 const die = createModel().add(geometry.box(), { material: [0, 1, 2, 3, 4, 5] }).build('die');
 ```
 
-Each face draws with its own entry of the scene's `materials`. Cylinders and cones work the same way with their side, top and bottom groups.
+Each face draws with its own entry of the scene's `materials`. A cylinder's groups are side, top and bottom. A cone's are side (0) and bottom (2), so its array needs three entries, and entry 1 goes unused.
 
 ## Curves
 
@@ -147,7 +147,7 @@ Triangulation time grows with the square of the point count. Build large outline
 
 ## A collider that matches the shape
 
-`model.toMeshInput(name)` gives the model's arrays after every transform. Pass them to `triangleMesh` from `zorzajs/physics`:
+`model.toMeshInput(name)` gives the model's arrays after every transform. Pass them to `triangleMesh` from `zorzajs/physics` for a static collider:
 
 ```ts
 import { triangleMesh } from 'zorzajs/physics';
@@ -215,11 +215,11 @@ const ridge = buildMesh(tessellate({ name: 'ridge', ...plane(3, 2) }, {
 }));
 ```
 
-- `levels`: subdivision rounds, 0 to 8, default 1. Each round can split every triangle into four.
+- `levels`: subdivision rounds, 0 to 8, default 1. Each round splits edges at their midpoints, so a triangle whose three edges split becomes four.
 - `maxTriangles`: default 1,048,576. A static build over it throws.
 - `displacement`: a height map of `width` × `height` heights, top row first. Bytes stand for 0 to 1, and floats are read as they are.
 - Each vertex moves along its normal by `(height - reference) × scale` mesh units. `reference` defaults to 0.5.
-- The map is sampled bilinearly over uv0 and repeats; set `address: 'clamp'` to clamp it.
+- The map is sampled bilinearly over uv0, with texel centres at `(i + 0.5) / width`. It repeats; set `address: 'clamp'` to clamp it.
 
 In the example, only the middle texel is 255. Vertices at the middle of the plane's width rise 0.8 units along `+z`, and the rise falls to 0 toward the sides.
 
@@ -251,7 +251,7 @@ const ready = controller.current;
 
 `update` splits edges longer than `maxEdgePixels` on screen. `width` and `height` are the viewport in physical pixels. `hysteresis` defaults to 0.1.
 
-`controller.current` is the last value `prepare` returned, or `undefined` before the first level is published and after `destroy()`. Here it is a `MeshDesc`. The [GPU example](../../examples/tessellation-check/main.ts) returns a whole scene from `prepare`, draws `controller.current` with `engine.frame`, and destroys old scenes in `release`.
+`controller.current` is the last value `prepare` returned, or `undefined` before the first level is published and after `destroy()`. Here it is a `MeshDesc`. The [GPU example](../../examples/tessellation-check/main.ts) returns a whole scene from `prepare`, draws `controller.current` with `engine.frame`, and destroys old scenes in `release`. In an editable scene, stage the mesh with `edit.replaceMesh(index, controller.current)`. A replacement may change the vertex count, but it keeps the mesh's name, layout and materials.
 
 - Pass `wideIndices: true` to `buildMesh` when subdivision exceeds 65,535 vertices.
 - Provide `release` on the controller options when `prepare` uploads GPU resources, so superseded levels are freed.
