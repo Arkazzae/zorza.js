@@ -1,5 +1,6 @@
 // Public definition and option types of the audio module.
 
+import type { Sound } from './audio.ts';
 import type { Curve } from './automation.ts';
 
 /** One encoded file: a URL, or bytes already fetched (e.g. from an asset pack). */
@@ -53,8 +54,8 @@ export interface SoundDef {
   bus?: string;
   /** Linear gain, default 1. */
   volume?: number;
-  /** Playback rate, default 1. */
-  rate?: number;
+  /** Playback rate above 0: 1 as recorded, 2 an octave up and twice as fast. @default 1 */
+  pitch?: number;
   loop?: boolean;
   /** Loop region inside the clip (seconds from the clip start). */
   loopStart?: number;
@@ -87,31 +88,48 @@ export interface SoundDef {
   preload?: boolean;
 }
 
+/** Options of `audio.play()`. Each one is for this play only. */
 export interface PlayOptions {
+  /** Linear gain, 0 and up, multiplied with the sound's `volume`. @default 1 */
   volume?: number;
-  rate?: number;
-  /** Cents. */
+  /** Playback rate above 0 (2 is an octave up and twice as fast). @default the sound's `pitch` */
+  pitch?: number;
+  /** Cents on top of `pitch` (100 is a semitone up). @default 0 */
   detune?: number;
-  /** −1..1, for spatial 'none'. */
+  /** Stereo place from −1 (left) to 1 (right), for sounds with spatial 'none'. @default 0 */
   pan?: number;
+  /** Whether the play loops. @default the sound's `loop` */
   loop?: boolean;
-  /** Context time to start at (sample-accurate for decoded sounds). */
+  /** Context time in seconds to start at (sample-accurate for decoded sounds); a past time starts now. @default now */
   when?: number;
-  /** Seconds into the clip. */
+  /** Seconds into the clip to start from, 0 and up. @default 0 */
   offset?: number;
+  /** Seconds to fade in from silence, 0 and up. @default 0 */
   fadeIn?: number;
+  /** Shape of the fade-in. @default 'linear' */
   fadeCurve?: Curve;
-  /** Override the sound's bus. */
+  /** The bus to play on instead of the sound's. @default the sound's `bus` */
   bus?: string;
+  /** 0 to 255; a play may take the voice of a lower one. @default the sound's `priority` */
   priority?: number;
-  x?: number; y?: number; z?: number;
-  /** Force a variant index. */
+  /** Position in world units, for spatial sounds. @default 0 */
+  x?: number;
+  /** Position in world units, for spatial sounds. @default 0 */
+  y?: number;
+  /** Position in world units, for spatial sounds. @default 0 */
+  z?: number;
+  /** Which variant to play, from 0; out of range is clamped. @default picked by the sound's variant order */
   variant?: number;
-  /** Override language for this play. */
+  /** The language to play, for sounds with languages. @default the engine's language */
   language?: string;
-  /** Called from update() when the voice finishes (ended, stopped or stolen). */
-  onEnd?: (handle: number, reason: number) => void;
+  /** Runs inside update() once, when the play is over, with its `Sound` and why it ended. A refused play calls no `onEnd`. @default none */
+  onEnd?: (sound: Sound, reason: SoundEndReason) => void;
 }
+
+/** Why a sound is over: it reached its end, was stopped, was taken for another play, waited too long or failed. */
+export type SoundEndReason = 'ended' | 'stopped' | 'stolen' | 'expired' | 'error';
+/** 'ended' once a sound is over for any reason (see onEnd for the reason). */
+export type SoundState = 'pending' | 'playing' | 'virtual' | 'paused' | 'stopping' | 'ended';
 
 export interface BusOptions {
   parent?: string;

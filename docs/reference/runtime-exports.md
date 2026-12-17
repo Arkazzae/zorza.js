@@ -44,11 +44,14 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/audio`
 
-- `AudioEngine`, `AudioEvents`, `DialogueSystem`, `EVENT_NAMES`, `EV_ENDED`, `EV_ERROR`, `EV_EXPIRED`, `EV_REAL`
-- `EV_REFUSED`, `EV_STALLED`, `EV_STATE`, `EV_STOLEN`, `EV_STOPPED`, `EV_UNLOCKED`, `EV_VIRTUAL`, `FORMAT_MIME`
-- `MusicPlayer`, `REVERB_PRESETS`, `ZorzaAudio`, `computeRms`, `createAudio`, `dbToGain`, `entryToDef`, `envelopeFromData`
-- `formatFromUrl`, `gainToDb`, `generateImpulse`, `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`, `scanLibrary`
-- `sniffFormat`
+- `AudioEngine`, `DialogueSystem`, `FORMAT_MIME`, `MusicPlayer`, `REVERB_PRESETS`, `Sound`, `computeRms`, `createAudio`
+- `createDialogue`, `createMusic`, `dbToGain`, `entryToDef`, `envelopeFromData`, `formatFromUrl`, `gainToDb`, `generateImpulse`
+- `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`, `scanLibrary`, `sniffFormat`
+
+## `zorzajs/audio/raw`
+
+- `AudioEvents`, `EVENT_NAMES`, `EV_ENDED`, `EV_ERROR`, `EV_EXPIRED`, `EV_REAL`, `EV_REFUSED`, `EV_STALLED`
+- `EV_STATE`, `EV_STOLEN`, `EV_STOPPED`, `EV_UNLOCKED`, `EV_VIRTUAL`
 
 ## `zorzajs/core`
 

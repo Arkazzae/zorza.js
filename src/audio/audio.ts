@@ -1,23 +1,26 @@
 // The audio engine: sound definitions, loading, voices, buses, spatial
 // audio, the frame update. Music and dialogue sit on top (music.ts,
-// dialogue.ts) and use only the public methods plus playInto().
+// dialogue.ts) and use the public methods, playInto() and the sound objects.
 //
 // Time: voice positions, fades and ducking use the context clock
 // (ctx.currentTime), so they freeze with the context. Cooldowns, queue ages and
 // the idle-suspend timer use the engine clock, the sum of update(dt), which
 // keeps running while the context is suspended.
 //
-// Allocation: update() and the voice-control methods allocate nothing in
-// steady state. play() allocates one AudioBufferSourceNode (Web Audio
-// sources are single-use) and nothing else; streamed voices reuse pooled
-// media elements.
+// Allocation: update() and the volume, pitch and position writes allocate
+// nothing in the engine's own code; reads allocate nothing where V8 inlines the
+// getter (test/audio/alloc.test.ts). Per-frame numbers go through fields, not
+// arguments or return values: a fraction crossing a call V8 does not inline is
+// boxed. play() allocates one AudioBufferSourceNode (Web Audio sources are
+// single-use) and the Sound it returns; streamed voices reuse pooled media
+// elements.
 
 import { EngineError } from '../core/assert.ts';
 import { ParamTrack, dbToGain, type Curve } from './automation.ts';
 import { Lifecycle } from './context.ts';
-import { envelopeFromBuffer, envelopeFromData, sampleEnvelope, type Envelope } from './envelope.ts';
+import type { Envelope } from './envelope.ts';
 import {
-  AudioEvents, EV_ENDED, EV_ERROR, EV_EXPIRED, EV_REAL, EV_REFUSED, EV_STALLED, EV_STATE, EV_STOLEN, EV_STOPPED, EV_UNLOCKED, EV_VIRTUAL,
+  AudioEvents, EVENT_NAMES, EV_ENDED, EV_ERROR, EV_EXPIRED, EV_REAL, EV_REFUSED, EV_STALLED, EV_STATE, EV_STOLEN, EV_STOPPED, EV_UNLOCKED, EV_VIRTUAL,
 } from './events.ts';
 import { FormatSupport, rankSources, resolveSpec, type ResolvedSource } from './formats.ts';
 import { entryToDef, type LibraryEntry, type LibraryRule } from './library.ts';
@@ -25,16 +28,16 @@ import { BufferCache, CacheEntry, ENTRY_ERROR, ENTRY_READY } from './loader.ts';
 import { Mixer, type Bus } from './mixer.ts';
 import { Reverb, resolveReverb } from './reverb.ts';
 import { Listener, coneGain, distanceModelIndex, setAt } from './spatial.ts';
-import { advancePosition, clipFromRegion, endTimeFrom, groupVariants, parseSprite, startDuration, wholeClip, wrapLoop, type SpriteJson, type SpriteRegion } from './sprite.ts';
+import { clipFromRegion, groupVariants, parseSprite, startDuration, wholeClip, type SpriteJson, type SpriteRegion } from './sprite.ts';
 import { createStats, type AudioStats } from './stats.ts';
 import type {
   Alternatives, AudioOptions, BusOptions, CompressorParams, DuckingRule, EnvelopeData, LoadProgress, MediaElementLike,
-  PlayOptions, ReverbParams, ResponseLike, SnapshotDef, SoundDef, SourceSpec,
+  PlayOptions, ReverbParams, ResponseLike, SnapshotDef, SoundDef, SoundEndReason, SoundState, SourceSpec,
 } from './types.ts';
 import { Rng, VariantPicker } from './variants.ts';
 import {
   Channel, MAX_SLOTS, MediaPlayer, SPATIAL_EQUALPOWER, SPATIAL_HRTF, SPATIAL_NONE, SPATIAL_STEREO, V_FREE, V_PAUSED, V_PENDING,
-  V_PLAYING, V_STOPPING, V_VIRTUAL, Voice, WAIT_LOAD, WAIT_TIME, WAIT_UNLOCK, genOf, nextGen, slotOf,
+  V_PLAYING, V_STOPPING, V_VIRTUAL, Voice, WAIT_LOAD, WAIT_TIME, WAIT_UNLOCK, nextGen,
 } from './voice.ts';
 
 const STEAL_OLDEST = 0, STEAL_QUIETEST = 1, STEAL_REFUSE = 2;
@@ -55,7 +58,16 @@ interface VariantSrc {
   streamRanked?: string[];
   sprite: SpriteRecord | null;
   region: SpriteRegion | null;
+  /** A shipped envelope, as data until the envelope code is there (createDialogue brings it). */
+  data: EnvelopeData | null;
   envelope: Envelope | null;
+}
+
+/** The loudness envelope code. Only lip sync needs it, so createDialogue() hands it to the engine (useEnvelopes). */
+export interface EnvelopeCode {
+  fromBuffer(buffer: AudioBuffer): Envelope;
+  fromData(data: EnvelopeData): Envelope;
+  sample(envelope: Envelope, t: number): number;
 }
 
 export class SoundRecord {
@@ -97,7 +109,10 @@ export class SoundRecord {
     this.entries = variants.map(v => v.map(() => null));
     this.held = variants.map(() => false);
     this.volume = def.volume ?? 1;
-    this.rate = def.rate ?? 1;
+    // development only {
+    if ('rate' in def) throw new EngineError(`audio: sound '${name}' option 'rate' is now 'pitch': audio.define(name, { pitch: 1.2 })`);
+    // } development only
+    this.rate = def.pitch ?? 1;
     this.loop = def.loop === true;
     this.loopStart = def.loopStart; this.loopEnd = def.loopEnd;
     this.priority = clampInt(def.priority ?? 128, 0, 255);
@@ -119,6 +134,11 @@ export class SoundRecord {
     this.fadeOut = def.fadeOut ?? 0;
     this.wantEnvelope = def.envelope === true;
   }
+}
+
+/** Writes the context time a voice reaches its clip end from its anchor: Infinity for a loop, a stream or a stopped rate. */
+function setEnd(v: Voice): void {
+  v.endTime = v.loop || !v.buffer || !(v.rate > 0) ? Infinity : v.anchorTime + (v.clip.end - v.anchorPos) / v.rate;
 }
 
 function clampInt(x: number, lo: number, hi: number): number {
@@ -144,7 +164,12 @@ export class AudioEngine {
   language: string;
   fallbackLanguages: string[];
 
+  /** The options createAudio() was given. */
   private readonly opts: AudioOptions;
+  /** @internal The envelope code, once createDialogue() has handed it over. */
+  envelopes: EnvelopeCode | null = null;
+  /** @internal What createMusic() and createDialogue() made for this engine, so a second call returns it. */
+  readonly parts: { music?: object; dialogue?: object } = {};
   private mixerRef: Mixer | null = null;
   private reverbRef: Reverb | null = null;
   private readonly voices: Voice[] = [];
@@ -157,11 +182,14 @@ export class AudioEngine {
   private readonly pendingSnapshots: { name: string; def: SnapshotDef }[] = [];
   private readonly pendingDucks: DuckingRule[] = [];
   private serial = 0;
+  private updates = 0;
+  private updateWatch = false;
   private idleTime = 0;
   private duckDirty = false;
   private seenEvents = 0;
   private callbackCursor = 0;
-  private readonly callbacks: (((h: number, reason: number) => void) | null)[];
+  private readonly callbacks: (((sound: Sound, reason: SoundEndReason) => void) | null)[];
+  private readonly callbackSounds: (Sound | null)[];
   private readonly declick: number;
   private readonly virtualThreshold: number;
   private readonly maxStreams: number;
@@ -172,8 +200,9 @@ export class AudioEngine {
   private masterVolume = 1;
   private masterMuted = false;
   private hostVolume = 1;
-  /** Hooks for music/dialogue, run inside update(). */
+  /** Hooks for music/dialogue, run inside update(); their ends run at dispose(). */
   private readonly updaters: ((dt: number, now: number) => void)[] = [];
+  private readonly ends: (() => void)[] = [];
   private readonly finishHooks: ((v: Voice, reason: number) => void)[] = [];
 
   constructor(options: AudioOptions = {}) {
@@ -182,6 +211,7 @@ export class AudioEngine {
     for (let i = 0; i < virtualCap; i++) this.voices.push(new Voice(i));
     this.events = new AudioEvents(256);
     this.callbacks = new Array(this.events.capacity).fill(null);
+    this.callbackSounds = new Array(this.events.capacity).fill(null);
     this.rng = new Rng(options.seed ?? ((Math.random() * 2 ** 32) >>> 0));
     this.language = options.language ?? 'en';
     this.fallbackLanguages = options.fallbackLanguages ?? ['en'];
@@ -205,6 +235,7 @@ export class AudioEngine {
       concurrency: options.loadConcurrency ?? 6,
       onDecodeError: () => { this.stats.decodeErrors++; },
       onLoadError: () => { this.stats.loadErrors++; },
+      envelope: b => this.envelopes ? this.envelopes.fromBuffer(b) : null,
     });
     if (this.makeElement) {
       try { this.support.queryElement(this.makeElement()); } catch { /* no DOM */ }
@@ -337,6 +368,7 @@ export class AudioEngine {
     this.cache.clear();
     this.lifecycle.dispose();
     this.stats.contextState = 'closed';
+    for (const end of this.ends) end();
   }
 
   // ---------------------------------------------------------------- definitions
@@ -378,14 +410,15 @@ export class AudioEngine {
 
   private variantFrom(a: Alternatives, name: string, envelope: SoundDef['envelope']): VariantSrc {
     const list: SourceSpec[] = Array.isArray(a) ? a : [a];
-    const env = envelope && typeof envelope === 'object' && 'rate' in envelope ? envelopeFromData(envelope as EnvelopeData) : null;
+    const data = envelope && typeof envelope === 'object' && 'rate' in envelope ? envelope as EnvelopeData : null;
+    const env = data && this.envelopes ? this.envelopes.fromData(data) : null;
     if (list.length === 1 && typeof list[0] === 'object' && 'sprite' in list[0]) {
       const ref = list[0] as { sprite: string; region: string };
       const sprite = this.sprites.get(ref.sprite);
       if (!sprite) throw new EngineError(`audio: sound '${name}' references unknown sprite '${ref.sprite}'`);
       const region = sprite.regions.get(ref.region);
       if (!region) throw new EngineError(`audio: sprite '${ref.sprite}' has no region '${ref.region}'`);
-      return { sources: null, sprite, region, envelope: env };
+      return { sources: null, sprite, region, data, envelope: env };
     }
     const sources: ResolvedSource[] = [];
     for (const s of list) {
@@ -394,7 +427,7 @@ export class AudioEngine {
       sources.push(r);
     }
     if (sources.length === 0) throw new EngineError(`audio: sound '${name}' has an empty source list`);
-    return { sources, sprite: null, region: null, envelope: env };
+    return { sources, sprite: null, region: null, data, envelope: env };
   }
 
   /**
@@ -593,7 +626,7 @@ export class AudioEngine {
     e.refs = 1;
     e.bytes = buffer.length * buffer.numberOfChannels * 4;
     e.wantEnvelope = def.envelope === true;
-    if (e.wantEnvelope) e.envelope = envelopeFromBuffer(buffer);
+    if (e.wantEnvelope && this.envelopes) e.envelope = this.envelopes.fromBuffer(buffer);
     this.cache.entries.set(key, e);
     this.cache.version++;
     const index = this.define(name, { ...def, src: { bytes: new ArrayBuffer(0), key } });
@@ -606,35 +639,50 @@ export class AudioEngine {
 
   // ---------------------------------------------------------------- voices: lookup
 
-  private voiceOf(h: number): Voice | null {
-    const slot = slotOf(h);
-    const v = this.voices[slot];
-    if (!v || v.state === V_FREE || v.gen !== genOf(h) || h <= 0) return null;
-    return v;
-  }
-
-  isValid(h: number): boolean { return this.voiceOf(h) !== null; }
-
-  /** 'free' | 'pending' | 'playing' | 'virtual' | 'paused' | 'stopping'. */
-  state(h: number): string {
-    const v = this.voiceOf(h);
-    return v ? STATE_NAMES[v.state] : 'free';
-  }
-
-  isPlaying(h: number): boolean {
-    const v = this.voiceOf(h);
-    return v !== null && (v.state === V_PLAYING || v.state === V_VIRTUAL || v.state === V_PENDING);
-  }
+  /** The sound every refused play returns: dead from the start. */
+  private readonly refused = new Sound(this, null, 0);
 
   // ---------------------------------------------------------------- play
 
-  play(sound: string | number, o?: PlayOptions): number {
+  /** From the first play: a game that never calls update() hears sounds that never free their voices; say so once. */
+  private watchUpdate(): void {
+    // The timer in a method of its own: a function that makes a closure allocates its context on every call.
+    if (!this.updateWatch) this.startWatch();
+  }
+
+  private startWatch(): void {
+    this.updateWatch = true;
+    const t = setTimeout(() => {
+      if (this.updates === 0 && !this.lifecycle.disposed) {
+        console.warn('zorzajs/audio: no audio.update(dt) 2 s after the first play(); call it each frame');
+      }
+    }, 2000);
+    (t as { unref?: () => void }).unref?.();
+  }
+
+  /** @internal createDialogue() hands over the envelope code; envelopes of sounds already defined or loaded are made now. */
+  useEnvelopes(code: EnvelopeCode): void {
+    if (this.envelopes) return;
+    this.envelopes = code;
+    for (const r of this.sounds) for (const list of r.variants) for (const vs of list) if (vs.data) vs.envelope = code.fromData(vs.data);
+    for (const e of this.cache.entries.values()) if (e.wantEnvelope && e.buffer && !e.envelope) e.envelope = code.fromBuffer(e.buffer);
+  }
+
+  /**
+   * Plays a sound and returns it. A refused play returns a sound that is already over (`playing` false); a sound that
+   * ends, is stopped or is stolen stays over, and its writes do nothing.
+   */
+  play(sound: string | number, o?: PlayOptions): Sound {
+    // development only {
+    if (o && 'rate' in o) throw new EngineError("audio: play() option 'rate' is now 'pitch': audio.play(name, { pitch: 1.2 })");
+    // } development only
     return this.playInto(sound, o, null);
   }
 
-  playInto(sound: string | number, o: PlayOptions | undefined, target: PlayTarget | null): number {
+  playInto(sound: string | number, o: PlayOptions | undefined, target: PlayTarget | null): Sound {
+    this.watchUpdate();
     const rec = typeof sound === 'number' ? this.sounds[sound] : this.byName.get(sound);
-    if (!rec || this.lifecycle.disposed) { this.stats.refusedPlays++; this.events.push(EV_REFUSED, 0, rec ? rec.index : -1, this.now); return 0; }
+    if (!rec || this.lifecycle.disposed) { this.stats.refusedPlays++; this.events.push(EV_REFUSED, 0, rec ? rec.index : -1, this.now); return this.refused; }
     const ctx = this.graph();
     const now = ctx.currentTime;
     if (rec.cooldown > 0 && this.clock - rec.lastPlay < rec.cooldown) return this.refuse(rec, now);
@@ -701,14 +749,16 @@ export class AudioEngine {
       v.buffer = null; v.envelope = null;
       wholeClip(0, rec.loopStart, rec.loopEnd, v.loop, v.clip);
     }
-    v.baseRate = o?.rate ?? rec.rate;
+    v.baseRate = o?.pitch ?? rec.rate;
     v.detune = (o?.detune ?? 0) + this.rng.spread(rec.pitchJitter);
     v.rate = v.baseRate * Math.pow(2, v.detune / 1200);
     v.volume = (o?.volume ?? 1) * rec.volume * (rec.volumeJitter ? dbToGain(this.rng.spread(rec.volumeJitter)) : 1);
     v.fadeIn = o?.fadeIn ?? 0;
     v.fadeCurve = o?.fadeCurve ?? 'linear';
     v.gainTrack.unbind();
-    v.gainTrack.reset(v.fadeIn > 0 ? 0 : v.volume);
+    // reset() on an unbound track, written out: the volume handed to a call would be boxed.
+    v.gainTrack.n = 0;
+    v.gainTrack.base = v.fadeIn > 0 ? 0 : v.volume;
     v.muted = false;
     v.pan = o?.pan ?? 0;
     // Streams do not virtualise: a paused element would not advance.
@@ -720,10 +770,11 @@ export class AudioEngine {
     v.coneInner = rec.coneInner; v.coneOuter = rec.coneOuter; v.coneOuterGain = rec.coneOuterGain;
     v.posDirty = true;
     v.listenerVersion = -1;
-    v.onEnd = o?.onEnd ?? null;
+    v.onEnd = (o?.onEnd ?? null) as Voice['onEnd'];
     v.audibility = 1;
     v.offsetRel = Math.max(0, o?.offset ?? 0);
-    v.startOffset = rec.stream ? v.offsetRel : this.clampPos(v, v.clip.start + v.offsetRel);
+    if (rec.stream) v.startOffset = v.offsetRel;
+    else { this.pos = v.clip.start + v.offsetRel; this.clampPos(v); v.startOffset = this.pos; }
     v.queuedAt = this.clock;
     v.queueTimeout = rec.queueTimeout;
     v.startTime = when;
@@ -735,13 +786,14 @@ export class AudioEngine {
     this.idleTime = 0;
     if (this.lifecycle.suspendedBy === 'idle') this.lifecycle.resume('idle');
 
+    const out = new Sound(this, v, v.serial);
+    v.owner = out;
     if (wait !== 0) {
       v.state = V_PENDING;
-      return v.handle;
+      return out;
     }
-    const h = v.handle;
-    if (!this.startVoice(v, when, now)) return 0;
-    return h;
+    if (!this.startVoice(v, when, now)) return this.refused;
+    return out;
   }
 
   private languageReady(rec: SoundRecord, li: number): boolean {
@@ -777,15 +829,19 @@ export class AudioEngine {
     else { v.envelope = entry.envelope; v.envelopeOffset = 0; }
   }
 
-  private clampPos(v: Voice, pos: number): number {
-    if (v.loop) return wrapLoop(pos, v.clip.loopStart, v.clip.loopEnd);
-    return pos >= v.clip.end ? v.clip.end : pos;
+  /** Wraps `pos` into the voice's loop (an intro before loopStart plays once), or holds it at the clip end. */
+  private clampPos(v: Voice): void {
+    const c = v.clip;
+    let p = this.pos;
+    if (!v.loop) { if (p >= c.end) p = c.end; }
+    else if (p >= c.loopEnd) { const len = c.loopEnd - c.loopStart; p = len > 0 ? c.loopStart + (p - c.loopStart) % len : c.loopStart; }
+    this.pos = p;
   }
 
-  private refuse(rec: SoundRecord, now: number): number {
+  private refuse(rec: SoundRecord, now: number): Sound {
     this.stats.refusedPlays++;
     this.events.push(EV_REFUSED, 0, rec.index, now);
-    return 0;
+    return this.refused;
   }
 
   private allocVoice(): Voice | null {
@@ -862,7 +918,7 @@ export class AudioEngine {
     v.anchorTime = at;
     v.anchorPos = v.startOffset;
     v.startTime = at;
-    v.endTime = v.loop || !v.buffer ? Infinity : endTimeFrom(at, v.anchorPos, v.rate, v.clip);
+    setEnd(v);
     // The fade-in starts when the voice does (queued voices start late).
     if (v.fadeIn > 0) { v.gainTrack.reset(0); v.gainTrack.ramp(v.volume, v.fadeIn, v.fadeCurve, at, now); }
     if (v.streamUrl && !this.acquirePlayer(v)) { this.finishRefused(v, now); return false; }
@@ -1025,16 +1081,23 @@ export class AudioEngine {
 
   /** Buffer position at context time t (absolute buffer seconds). */
   positionAt(v: Voice, t: number): number {
-    if (v.state === V_PAUSED) return v.pausedPos;
-    if (t <= v.anchorTime) return v.anchorPos;
-    const p = advancePosition(v.anchorPos, t - v.anchorTime, v.rate, v.loop, v.clip);
-    return p < 0 ? v.clip.end : p;
+    this.seekPos(v, t);
+    return this.pos;
+  }
+
+  /** What seekPos() found: a field, as a fraction returned from a call V8 does not inline is boxed. */
+  private pos = 0.5;
+
+  /** Writes the buffer position at context time t into `pos`. */
+  private seekPos(v: Voice, t: number): void {
+    if (v.state === V_PAUSED) { this.pos = v.pausedPos; return; }
+    this.pos = v.anchorPos;
+    if (t > v.anchorTime) { this.pos += (t - v.anchorTime) * v.rate; this.clampPos(v); }
   }
 
   private reanchor(v: Voice, now: number): void {
-    const pos = this.positionAt(v, now);
-    if (now > v.anchorTime) { v.anchorPos = pos; v.anchorTime = now; }
-    v.endTime = v.loop || !v.buffer ? Infinity : endTimeFrom(v.anchorTime, v.anchorPos, v.rate, v.clip);
+    if (now > v.anchorTime) { this.seekPos(v, now); v.anchorPos = this.pos; v.anchorTime = now; }
+    setEnd(v);
   }
 
   private virtualise(v: Voice, now: number): void {
@@ -1081,6 +1144,7 @@ export class AudioEngine {
     v.buffer = null;
     v.envelope = null;
     v.onEnd = null;
+    v.owner = null;
     v.streamUrl = '';
     v.groupTrack = null;
     v.gen = nextGen(v.gen);
@@ -1090,7 +1154,7 @@ export class AudioEngine {
   private pushEvent(kind: number, v: Voice, now: number): void {
     const i = this.events.length;
     this.events.push(kind, v.handle, v.sound, now);
-    if (i < this.events.capacity) this.callbacks[i] = v.onEnd;
+    if (i < this.events.capacity) { this.callbacks[i] = v.onEnd as ((sound: Sound, reason: SoundEndReason) => void) | null; this.callbackSounds[i] = v.onEnd ? v.owner as Sound : null; }
   }
 
   // ---------------------------------------------------------------- streams
@@ -1181,10 +1245,8 @@ export class AudioEngine {
 
   // ---------------------------------------------------------------- voice control
 
-  /** Stops a voice, fading out over `fade` seconds (default: the sound's fadeOut). */
-  stop(h: number, fade?: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal Stops a voice, fading out over `fade` seconds (default: the sound's fadeOut). */
+  _stop(v: Voice, fade?: number): boolean {
     const now = this.now;
     const f = fade ?? this.sounds[v.sound].fadeOut;
     if (v.state !== V_PLAYING && v.state !== V_STOPPING) { this.finish(v, EV_STOPPED, now); this.refreshDucking(now); return true; }
@@ -1208,7 +1270,7 @@ export class AudioEngine {
     const rec = typeof sound === 'number' ? this.sounds[sound] : this.byName.get(sound);
     if (!rec) return 0;
     let n = 0;
-    for (const v of this.voices) if (v.state !== V_FREE && v.sound === rec.index && v.state !== V_STOPPING) { this.stop(v.handle, fade); n++; }
+    for (const v of this.voices) if (v.state !== V_FREE && v.sound === rec.index && v.state !== V_STOPPING) { this._stop(v, fade); n++; }
     return n;
   }
 
@@ -1219,14 +1281,13 @@ export class AudioEngine {
     for (const v of this.voices) {
       if (v.state === V_FREE || v.state === V_STOPPING) continue;
       if (b && !(v.bus && this.mixerRef!.isWithin(v.bus.index, b.index))) continue;
-      this.stop(v.handle, fade); n++;
+      this._stop(v, fade); n++;
     }
     return n;
   }
 
-  pause(h: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal */
+  _pause(v: Voice): boolean {
     const now = this.now;
     if (v.state === V_PLAYING) {
       v.pausedPos = v.media ? v.media.el.currentTime : this.positionAt(v, now);
@@ -1240,14 +1301,14 @@ export class AudioEngine {
     return true;
   }
 
-  resume(h: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v || v.state !== V_PAUSED) return false;
+  /** @internal */
+  _resume(v: Voice): boolean {
+    if (v.state !== V_PAUSED) return false;
     const now = this.now;
     v.anchorPos = v.pausedPos;
     v.anchorTime = now;
     v.startTime = now;
-    v.endTime = v.loop || !v.buffer ? Infinity : endTimeFrom(now, v.anchorPos, v.rate, v.clip);
+    setEnd(v);
     v.state = V_VIRTUAL; // positionAt must not report the paused position from here on
     if (v.media) { try { v.media.el.currentTime = v.pausedPos; } catch { /* */ } }
     const ch = this.acquireChannel(v, now, false);
@@ -1258,25 +1319,21 @@ export class AudioEngine {
     return true;
   }
 
-  /** Volume (linear) with an optional ramp. A 0 time still ramps over the declick time. */
-  setVolume(h: number, volume: number, time = 0, curve: Curve = 'linear'): boolean {
-    const v = this.voiceOf(h);
-    if (!v || v.state === V_STOPPING) return false;
-    v.volume = Math.max(0, volume);
-    const now = this.now;
-    v.gainTrack.ramp(v.volume, time > 0 ? time : this.declick, curve, Math.max(now, v.startTime), now);
+  /** @internal Volume (linear) with an optional ramp. A 0 time still ramps over the declick time. */
+  _setVolume(v: Voice, volume: number, time = 0, curve: Curve = 'linear'): boolean {
+    if (v.state === V_STOPPING) return false;
+    const target = volume > 0 ? volume : 0;
+    v.volume = target;
+    const now = this.now, tr = v.gainTrack;
+    // Arguments in the track's fields: a fraction handed to a call V8 does not inline is boxed.
+    tr.target = target; tr.duration = time > 0 ? time : this.declick; tr.at = now >= v.startTime ? now : v.startTime; tr.now = now;
+    tr.rampNow(curve);
     return true;
   }
 
-  getVolume(h: number): number {
-    const v = this.voiceOf(h);
-    return v ? v.gainTrack.valueAt(this.now) : 0;
-  }
-
-  /** Fades to `to` over `time`; `from` jumps first. Sample-accurate (AudioParam ramps). */
-  fade(h: number, to: number, time: number, curve: Curve = 'linear', from?: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v || v.state === V_STOPPING) return false;
+  /** @internal Fades to `to` over `time`; `from` jumps first. Sample-accurate (AudioParam ramps). */
+  _fade(v: Voice, to: number, time: number, curve: Curve = 'linear', from?: number): boolean {
+    if (v.state === V_STOPPING) return false;
     const now = this.now;
     const at = Math.max(now, v.startTime);
     if (from !== undefined) v.gainTrack.set(Math.max(0, from), at, now);
@@ -1285,18 +1342,16 @@ export class AudioEngine {
     return true;
   }
 
-  setRate(h: number, rate: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v || !(rate > 0)) return false;
+  /** @internal */
+  _setRate(v: Voice, rate: number): boolean {
+    if (!(rate > 0)) return false;
     v.baseRate = rate;
     this.applyRate(v);
     return true;
   }
 
-  /** Cents, combined with the rate (2^(cents/1200)). */
-  setDetune(h: number, cents: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal Cents, on top of `pitch` (2^(cents/1200)). */
+  _setDetune(v: Voice, cents: number): boolean {
     v.detune = cents;
     this.applyRate(v);
     return true;
@@ -1306,7 +1361,7 @@ export class AudioEngine {
     const now = this.now;
     this.reanchor(v, now);
     v.rate = v.baseRate * Math.pow(2, v.detune / 1200);
-    v.endTime = v.loop || !v.buffer ? Infinity : endTimeFrom(v.anchorTime, v.anchorPos, v.rate, v.clip);
+    setEnd(v);
     const ch = v.channel;
     if (ch?.source) ch.source.playbackRate.setValueAtTime(v.rate, Math.max(now, v.startTime));
     if (v.media) v.media.el.playbackRate = v.rate;
@@ -1315,17 +1370,15 @@ export class AudioEngine {
     this.refreshDucking(now);
   }
 
-  setPan(h: number, pan: number, time = 0): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal */
+  _setPan(v: Voice, pan: number, time = 0): boolean {
     v.pan = pan < -1 ? -1 : pan > 1 ? 1 : pan;
     if (v.channel && v.spatial === SPATIAL_NONE) v.channel.panTrack.ramp(v.pan, time > 0 ? time : this.declick, 'linear', this.now);
     return true;
   }
 
-  setMutedVoice(h: number, muted: boolean): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal */
+  _setMuted(v: Voice, muted: boolean): boolean {
     v.muted = muted;
     if (v.channel) {
       this.measureSpatial(v);
@@ -1335,17 +1388,19 @@ export class AudioEngine {
     return true;
   }
 
-  setLoop(h: number, loop: boolean): boolean {
-    const v = this.voiceOf(h);
-    if (!v || v.loop === loop) return v !== null;
+  /** @internal */
+  _setLoop(v: Voice, loop: boolean): boolean {
+    if (v.loop === loop) return true;
     const now = this.now;
     this.reanchor(v, now);
     v.loop = loop;
     v.clip.loop = loop;
     v.virtualize = loop && this.sounds[v.sound].virtualize;
     if (v.media) { v.media.el.loop = loop; return true; }
-    v.anchorPos = this.clampPos(v, v.anchorPos);
-    v.endTime = loop ? Infinity : endTimeFrom(v.anchorTime, v.anchorPos, v.rate, v.clip);
+    this.pos = v.anchorPos;
+    this.clampPos(v);
+    v.anchorPos = this.pos;
+    setEnd(v);
     const ch = v.channel;
     if (ch?.source && v.state === V_PLAYING) {
       if (!loop) {
@@ -1362,18 +1417,18 @@ export class AudioEngine {
     return true;
   }
 
-  /** Seconds into the clip. */
-  seek(h: number, seconds: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal Seconds into the clip. */
+  _seek(v: Voice, seconds: number): boolean {
     const now = this.now;
     if (v.media) { try { v.media.el.currentTime = Math.max(0, seconds); } catch { /* */ } return true; }
-    const pos = this.clampPos(v, v.clip.start + Math.max(0, seconds));
+    this.pos = v.clip.start + Math.max(0, seconds);
+    this.clampPos(v);
+    const pos = this.pos;
     if (v.state === V_PAUSED) { v.pausedPos = pos; return true; }
     if (v.state === V_PENDING) { v.startOffset = pos; return true; }
     v.anchorPos = pos;
     v.anchorTime = Math.max(now, v.startTime);
-    v.endTime = v.loop ? Infinity : endTimeFrom(v.anchorTime, pos, v.rate, v.clip);
+    setEnd(v);
     if (v.state === V_PLAYING && v.channel) this.restartSource(v, now);
     this.duckDirty = true;
     this.refreshDucking(now);
@@ -1392,57 +1447,42 @@ export class AudioEngine {
       else { ch.gateTrack.ramp(0, this.declick, 'linear', now); try { old.stop(switchAt); } catch { /* */ } }
     }
     const t = startAt > now ? startAt : switchAt + 1 / this.lifecycle.ctx!.sampleRate;
-    if (t > v.anchorTime) { v.anchorPos = this.positionAt(v, t); v.anchorTime = t; }
-    v.endTime = v.loop ? Infinity : endTimeFrom(v.anchorTime, v.anchorPos, v.rate, v.clip);
+    this.reanchor(v, t);
     if (startAt <= now) ch.gateTrack.ramp(1, this.declick, 'linear', t, now);
     this.startSource(v, ch, t, v.anchorPos);
   }
 
-  /** Seconds into the clip (looping voices wrap). */
-  position(h: number): number {
-    const v = this.voiceOf(h);
-    if (!v) return 0;
+  /** @internal Seconds into the clip (looping voices wrap). */
+  _time(v: Voice): number {
     if (v.media) return v.state === V_PAUSED ? v.pausedPos : v.media.el.currentTime;
     if (v.state === V_PENDING) return v.startOffset - v.clip.start;
     return this.positionAt(v, this.now) - v.clip.start;
   }
 
-  /** Clip length in seconds (streams: the element's duration, NaN until known). */
-  duration(h: number): number {
-    const v = this.voiceOf(h);
-    if (!v) return 0;
+  /** @internal Clip length in seconds (streams: the element's duration, NaN until known). */
+  _duration(v: Voice): number {
     if (v.media) return v.media.el.duration;
     return v.clip.end - v.clip.start;
   }
 
-  /** Context time at which a non-looping buffered voice ends (Infinity otherwise). */
-  endTime(h: number): number {
-    const v = this.voiceOf(h);
-    return v ? v.endTime : 0;
-  }
-
-  setPosition(h: number, x: number, y: number, z: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal */
+  _setPosition(v: Voice, x: number, y: number, z: number): boolean {
     v.x = x; v.y = y; v.z = z;
     v.posDirty = true;
     if (v.channel) this.updateSpatial(v, this.now);
     return true;
   }
 
-  setOrientation(h: number, x: number, y: number, z: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal */
+  _setOrientation(v: Voice, x: number, y: number, z: number): boolean {
     v.ox = x; v.oy = y; v.oz = z;
     v.posDirty = true;
     if (v.channel) this.updateSpatial(v, this.now);
     return true;
   }
 
-  /** Overrides the sound's distance settings for one voice. */
-  setDistance(h: number, ref: number, max: number, rolloff: number): boolean {
-    const v = this.voiceOf(h);
-    if (!v) return false;
+  /** @internal Overrides the sound's distance settings for one voice. */
+  _setDistance(v: Voice, ref: number, max: number, rolloff: number): boolean {
     v.ref = ref; v.maxDistance = max; v.rolloff = rolloff;
     if (v.channel?.panner && v.channel.route === 1) { const p = v.channel.panner; p.refDistance = ref; p.maxDistance = max; p.rolloffFactor = rolloff; }
     v.posDirty = true;
@@ -1466,14 +1506,13 @@ export class AudioEngine {
     v.listenerVersion = this.listener.version;
   }
 
-  /** Loudness envelope value (RMS, linear) of the voice's clip at the heard playback time. */
-  envelopeValue(h: number): number {
-    const v = this.voiceOf(h);
-    if (!v || !v.envelope || (v.state !== V_PLAYING && v.state !== V_STOPPING)) return 0;
-    return sampleEnvelope(v.envelope, this.heardPosition(v) - v.envelopeOffset);
+  /** @internal Loudness envelope value (RMS, linear) of the voice's clip at the heard playback time. */
+  _envelope(v: Voice): number {
+    if (!v.envelope || (v.state !== V_PLAYING && v.state !== V_STOPPING)) return 0;
+    return this.envelopes!.sample(v.envelope, this.heardPosition(v) - v.envelopeOffset);
   }
 
-  /** Buffer position the listener hears now (context time minus output latency). */
+  /** @internal Buffer position the listener hears now (context time minus output latency). */
   heardPosition(v: Voice): number {
     const ctx = this.lifecycle.ctx as AudioContext | null;
     if (!ctx) return v.anchorPos;
@@ -1482,9 +1521,6 @@ export class AudioEngine {
     if (t < v.startTime) return -1;
     return this.positionAt(v, t);
   }
-
-  /** Internal: the voice behind a handle (music, dialogue, tests). */
-  voice(h: number): Voice | null { return this.voiceOf(h); }
 
   // ---------------------------------------------------------------- buses
 
@@ -1567,10 +1603,13 @@ export class AudioEngine {
   // ---------------------------------------------------------------- frame
 
   /** Registers a per-frame hook (music, dialogue). */
-  addUpdater(fn: (dt: number, now: number) => void): void { this.updaters.push(fn); }
+  /** @internal Music and dialogue: `update` runs in every update(), `end` once at dispose(). */
+  addUpdater(update: (dt: number, now: number) => void, end: () => void): void { this.updaters.push(update); this.ends.push(end); }
+  /** @internal */
   addFinishHook(fn: (v: Voice, reason: number) => void): void { this.finishHooks.push(fn); }
 
   update(dt: number): void {
+    this.updates++;
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     this.dropSeenEvents();
     this.clock += dt > 0 ? dt : 0;
@@ -1624,7 +1663,7 @@ export class AudioEngine {
               const rec = this.sounds[v.sound], li = this.langIndexOf(v);
               v.wait &= ~WAIT_LOAD;
               this.bindClip(v, rec, rec.variants[li][v.variant], e);
-              v.startOffset = this.clampPos(v, v.clip.start + v.offsetRel);
+              this.pos = v.clip.start + v.offsetRel; this.clampPos(v); v.startOffset = this.pos;
             }
           }
           if ((v.wait & WAIT_TIME) && now >= v.startTime) v.wait &= ~WAIT_TIME;
@@ -1678,9 +1717,9 @@ export class AudioEngine {
     const rest = ev.length - n;
     for (let i = 0; i < rest; i++) {
       ev.kind[i] = ev.kind[i + n]; ev.handle[i] = ev.handle[i + n]; ev.sound[i] = ev.sound[i + n]; ev.time[i] = ev.time[i + n];
-      this.callbacks[i] = this.callbacks[i + n];
+      this.callbacks[i] = this.callbacks[i + n]; this.callbackSounds[i] = this.callbackSounds[i + n];
     }
-    for (let i = rest; i < ev.length; i++) this.callbacks[i] = null;
+    for (let i = rest; i < ev.length; i++) { this.callbacks[i] = null; this.callbackSounds[i] = null; }
     ev.length = rest;
     ev.dropped = 0;
     this.callbackCursor = Math.max(0, this.callbackCursor - n);
@@ -1691,13 +1730,137 @@ export class AudioEngine {
     const ev = this.events;
     for (let i = this.callbackCursor; i < ev.length; i++) {
       const fn = this.callbacks[i];
-      if (fn) { this.callbacks[i] = null; fn(ev.handle[i], ev.kind[i]); }
+      if (fn) { const o = this.callbackSounds[i]!; this.callbacks[i] = null; this.callbackSounds[i] = null; fn(o, EVENT_NAMES[ev.kind[i]] as SoundEndReason); }
     }
     this.callbackCursor = ev.length;
   }
 }
 
-const STATE_NAMES = ['free', 'pending', 'playing', 'virtual', 'paused', 'stopping'];
+/** By voice state; a free voice is a sound that is over. */
+const STATE_NAMES: readonly SoundState[] = ['ended', 'pending', 'playing', 'virtual', 'paused', 'stopping'];
+
+/** Where a spatial sound is, in world units. Writes move it at once. Reads give 0 once the sound is over. */
+export interface SoundPosition {
+  /** World units. @default the play's `x`, or 0 */
+  x: number;
+  /** World units. @default the play's `y`, or 0 */
+  y: number;
+  /** World units. @default the play's `z`, or 0 */
+  z: number;
+  /** Sets all three at once, in world units. Does nothing once the sound is over. */
+  set(x: number, y: number, z: number): void;
+}
+
+/** One class for every sound's position, so that reads and writes stay on one shape. */
+class SoundPositionView implements SoundPosition {
+  readonly #s: Sound;
+  constructor(sound: Sound) { this.#s = sound; }
+  get x(): number { const v = this.#s.voice; return v ? v.x : 0; }
+  set x(x: number) { const v = this.#s.voice; if (v) this.#s._place(x, v.y, v.z); }
+  get y(): number { const v = this.#s.voice; return v ? v.y : 0; }
+  set y(y: number) { const v = this.#s.voice; if (v) this.#s._place(v.x, y, v.z); }
+  get z(): number { const v = this.#s.voice; return v ? v.z : 0; }
+  set z(z: number) { const v = this.#s.voice; if (v) this.#s._place(v.x, v.y, z); }
+  set(x: number, y: number, z: number): void { this.#s._place(x, y, z); }
+}
+
+/**
+ * One play of a sound, as `audio.play()` returns it. It holds its voice and the voice's serial number, which no later
+ * play reuses: once the sound ends, is stopped or is stolen for another play, the object is over for good, its reads
+ * give `playing` false and `state` 'ended', and its writes do nothing. A refused play returns a sound that is over.
+ */
+export class Sound {
+  /** The number audio.events reports for this play (0 for a refused play), for code that reads the raw queue. */
+  readonly id: number;
+  readonly #e: AudioEngine;
+  readonly #v: Voice | null;
+  readonly #s: number;
+  #p: SoundPosition | null = null;
+
+  /** @internal */
+  constructor(engine: AudioEngine, voice: Voice | null, serial: number) {
+    this.#e = engine; this.#v = voice; this.#s = serial;
+    this.id = voice ? voice.handle : 0;
+  }
+
+  /** @internal The voice while this sound owns it, else null. */
+  get voice(): Voice | null {
+    const v = this.#v;
+    return v !== null && v.serial === this.#s && v.state !== V_FREE ? v : null;
+  }
+
+  /** Pending, playing or virtual (inaudible but running). False once it is over. */
+  get playing(): boolean {
+    const v = this.voice;
+    return v !== null && (v.state === V_PLAYING || v.state === V_VIRTUAL || v.state === V_PENDING);
+  }
+
+  /** What the play is doing now; 'ended' once it is over. */
+  get state(): SoundState { const v = this.voice; return v ? STATE_NAMES[v.state] : 'ended'; }
+
+  /** Linear gain, 0 and up (1 is unchanged; below 0 counts as 0). A write ramps over the declick time; use fade() for a longer ramp. @default the play's `volume` times the sound's `volume` (1 each when not given) */
+  get volume(): number { const v = this.voice; return v ? v.gainTrack.valueAt(this.#e.now) : 0; }
+  set volume(value: number) { const v = this.voice; if (v) this.#e._setVolume(v, value); }
+
+  /** Fades to the gain `to` (0 and up) over `time` seconds; `from` jumps there first. False once the sound is over or stopping. `curve` @default 'linear' */
+  fade(to: number, time: number, curve: Curve = 'linear', from?: number): boolean {
+    const v = this.voice;
+    return v !== null && this.#e._fade(v, to, time, curve, from);
+  }
+
+  /** Playback rate above 0 (1 is as recorded; 2 is an octave up and twice as fast). A write of 0 or below is ignored. @default the play's `pitch`, else the sound's `pitch`, else 1 */
+  get pitch(): number { const v = this.voice; return v ? v.baseRate : 0; }
+  set pitch(rate: number) { const v = this.voice; if (v) this.#e._setRate(v, rate); }
+
+  /** Cents on top of `pitch` (100 is a semitone up). @default the play's `detune`, or 0, plus the sound's pitch jitter */
+  get detune(): number { const v = this.voice; return v ? v.detune : 0; }
+  set detune(cents: number) { const v = this.voice; if (v) this.#e._setDetune(v, cents); }
+
+  /** Stereo place from −1 (left) to 1 (right), for sounds that are not spatial; values outside are clamped. @default the play's `pan`, or 0 */
+  get pan(): number { const v = this.voice; return v ? v.pan : 0; }
+  set pan(value: number) { const v = this.voice; if (v) this.#e._setPan(v, value); }
+
+  /** Silences the play without stopping it. @default false */
+  get muted(): boolean { const v = this.voice; return v !== null && v.muted; }
+  set muted(on: boolean) { const v = this.voice; if (v) this.#e._setMuted(v, on); }
+
+  /** Whether the play loops; a write takes effect at once. @default the sound's `loop` */
+  get loop(): boolean { const v = this.voice; return v !== null && v.loop; }
+  set loop(on: boolean) { const v = this.voice; if (v) this.#e._setLoop(v, on); }
+
+  /** Seconds into the clip, 0 and up; a write seeks. */
+  get time(): number { const v = this.voice; return v ? this.#e._time(v) : 0; }
+  set time(seconds: number) { const v = this.voice; if (v) this.#e._seek(v, seconds); }
+
+  /** Clip length in seconds (streams: NaN until the element knows it). */
+  get duration(): number { const v = this.voice; return v ? this.#e._duration(v) : 0; }
+
+  /** Context time at which a non-looping buffered sound ends (Infinity otherwise; 0 once over). */
+  get endTime(): number { const v = this.voice; return v ? v.endTime : 0; }
+
+  /** Loudness envelope (RMS, linear) at the time the listener hears now. */
+  get envelope(): number { const v = this.voice; return v ? this.#e._envelope(v) : 0; }
+
+  /** Position of a spatial sound. Made on first use; reads and writes allocate nothing after that. */
+  get position(): SoundPosition { return this.#p ??= new SoundPositionView(this); }
+
+  /** @internal Moves the voice while this sound owns it. */
+  _place(x: number, y: number, z: number): void { const v = this.voice; if (v) this.#e._setPosition(v, x, y, z); }
+
+  /** Facing of a sound with a cone, as a direction in world units. False once the sound is over. */
+  setOrientation(x: number, y: number, z: number): boolean { const v = this.voice; return v !== null && this.#e._setOrientation(v, x, y, z); }
+
+  /** Overrides the sound's distance settings for this play: `ref` and `max` in world units, `rolloff` 0 and up. False once the sound is over. */
+  setDistance(ref: number, max: number, rolloff: number): boolean { const v = this.voice; return v !== null && this.#e._setDistance(v, ref, max, rolloff); }
+
+  /** Holds the play where it is. False once the sound is over. */
+  pause(): boolean { const v = this.voice; return v !== null && this.#e._pause(v); }
+  /** Goes on from where pause() held it. False when it was not paused. */
+  resume(): boolean { const v = this.voice; return v !== null && this.#e._resume(v); }
+
+  /** Stops the sound, after `fade` seconds (default: the sound's fadeOut). False when it was already over. */
+  stop(options?: { fade?: number }): boolean { const v = this.voice; return v !== null && this.#e._stop(v, options?.fade); }
+}
 
 function envelopeFor(env: SoundDef['envelope'], lang: string): SoundDef['envelope'] {
   if (env && typeof env === 'object' && !('rate' in env)) return (env as Record<string, EnvelopeData>)[lang];

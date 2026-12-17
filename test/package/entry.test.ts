@@ -28,6 +28,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './2d': 'src/2d/index.ts',
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
+  './audio/raw': 'src/audio/raw.ts',
   './input': 'src/input/index.ts',
   './input/raw': 'src/input/raw.ts',
   './physics': 'src/physics/index.ts',
@@ -91,8 +92,12 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['AnimWorld', 'AnimInstance', 'JointSink', 'Skeleton', 'Pose', 'ModelNodes'],
   },
   './audio': {
-    values: ['createAudio', 'ZorzaAudio', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'],
-    types: ['CreateAudioOptions', 'AutomationCurve', 'AudioDocumentLike'],
+    values: ['createAudio', 'createMusic', 'createDialogue', 'AudioEngine', 'Sound', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'],
+    types: ['AudioOptions', 'MusicOptions', 'AutomationCurve', 'AudioDocumentLike', 'SoundPosition', 'SoundState', 'SoundEndReason'],
+  },
+  './audio/raw': {
+    values: ['AudioEvents', 'EVENT_NAMES', 'EV_ENDED', 'EV_STOPPED', 'EV_STOLEN', 'EV_REFUSED'],
+    types: [],
   },
   './input': {
     values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'KEY_CODES'],

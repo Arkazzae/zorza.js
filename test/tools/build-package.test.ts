@@ -30,6 +30,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './2d': 'src/2d/index.ts',
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
+  './audio/raw': 'src/audio/raw.ts',
   './input': 'src/input/index.ts',
   './input/raw': 'src/input/raw.ts',
   './physics': 'src/physics/index.ts',

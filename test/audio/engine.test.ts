@@ -2,7 +2,8 @@
 // stealing, virtualisation, fades, ducking, buses, spatial routing, streams.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAudio, EV_ENDED, EV_EXPIRED, EV_REAL, EV_REFUSED, EV_STOLEN, EV_UNLOCKED, EV_VIRTUAL, EV_ERROR, type CreateAudioOptions } from '../../src/audio/index.ts';
+import { createAudio, type AudioOptions, type Sound } from '../../src/audio/index.ts';
+import { EV_ENDED, EV_EXPIRED, EV_REAL, EV_REFUSED, EV_STOLEN, EV_UNLOCKED, EV_VIRTUAL, EV_ERROR } from '../../src/audio/raw.ts';
 import { dbToGain } from '../../src/audio/automation.ts';
 import { MockContext, MockDocument, MockMediaElement, encodeTestBytes, flush, type MockContextOptions, type MockParam, type MockSource } from './mock-context.ts';
 
@@ -13,7 +14,7 @@ interface Rig {
   files: Map<string, ArrayBuffer>; fetches: string[]; created: () => number; elements: MockMediaElement[];
 }
 
-function rig(o: { ctx?: MockContextOptions; audio?: Partial<CreateAudioOptions>; eager?: boolean } = {}): Rig {
+function rig(o: { ctx?: MockContextOptions; audio?: Partial<AudioOptions>; eager?: boolean } = {}): Rig {
   const ctx = new MockContext({ state: 'running', ...o.ctx });
   const doc = new MockDocument();
   const files = new Map<string, ArrayBuffer>();
@@ -34,7 +35,6 @@ function rig(o: { ctx?: MockContextOptions; audio?: Partial<CreateAudioOptions>;
     ...(o.eager ? { context: ctx as unknown as BaseAudioContext } : {}),
     document: doc, fetch, seed: 1, reverb: null, limiter: false, idleSuspend: 0,
     createMediaElement: () => { const e = new MockMediaElement(); elements.push(e); return e as never; },
-    dialogue: { duckMusicDb: 0, duckAmbienceDb: 0 },
     ...o.audio,
   });
   return { ctx, doc, audio, files, fetches, created: () => created, elements };
@@ -67,18 +67,18 @@ test('lifecycle: context created lazily, unlock on gesture, queue/drop policy pe
   assert.equal(r.audio.unlocked, false);
   const shot = r.audio.play('shot');
   const loop = r.audio.play('loop');
-  assert.equal(shot, 0, 'one-shots are dropped while locked');
-  assert.ok(loop > 0);
-  assert.equal(r.audio.state(loop), 'pending');
+  assert.equal(shot.playing, false, 'one-shots are dropped while locked');
+  assert.ok(loop.playing);
+  assert.equal(loop.state, 'pending');
   assert.equal(r.audio.stats.refusedPlays, 1);
   // Gesture: resume() is called inside the event, before it settles.
   r.doc.gesture('keydown');
   assert.equal(r.ctx.resumeCalls, 1);
-  assert.equal(r.audio.state(loop), 'pending', 'still waiting for the running state');
+  assert.equal(loop.state, 'pending', 'still waiting for the running state');
   r.ctx.grantGesture();
   await flush();
   assert.equal(r.audio.unlocked, true);
-  assert.equal(r.audio.state(loop), 'playing');
+  assert.equal(loop.state, 'playing');
   assert.equal(lastSource(r).loop, true);
   assert.ok(events(r).some(e => e.kind === EV_UNLOCKED));
   r.doc.gesture('pointerdown');
@@ -89,12 +89,12 @@ test('lifecycle: a queued one-shot expires on the engine clock', async () => {
   const r = rig({ ctx: { state: 'suspended', autoResume: false } });
   clip(r, 'shot', 0.5, { whenLocked: 'queue', queueTimeout: 0.5 });
   const h = r.audio.play('shot');
-  assert.equal(r.audio.state(h), 'pending');
+  assert.equal(h.state, 'pending');
   r.audio.update(0.3);
-  assert.equal(r.audio.state(h), 'pending');
+  assert.equal(h.state, 'pending');
   r.audio.update(0.3); // context time is frozen; the engine clock is not
-  assert.equal(r.audio.state(h), 'free');
-  assert.ok(events(r).some(e => e.kind === EV_EXPIRED && e.handle === h));
+  assert.equal(h.state, 'ended');
+  assert.ok(events(r).some(e => e.kind === EV_EXPIRED && e.handle === h.id));
   assert.equal(r.audio.stats.expiredPlays, 1);
 });
 
@@ -135,7 +135,7 @@ test('lifecycle: idle auto-suspend after the configured silence; play resumes', 
   r.audio.update(0.016);
   assert.equal(r.audio.stats.suspendedBy, 'idle');
   const h = r.audio.play('shot');
-  assert.ok(h > 0);
+  assert.ok(h.playing);
   assert.equal(r.ctx.resumeCalls, 1);
   await flush();
   assert.equal(r.ctx.state, 'running');
@@ -199,7 +199,7 @@ test('loading: format choice by decode probes, fallback on fetch and decode fail
   r.audio.define('bad', { src: 'missing.mp3' });
   const p = await r.audio.load('bad');
   assert.equal(p.failed, 1);
-  assert.equal(r.audio.play('bad'), 0);
+  assert.equal(r.audio.play('bad').playing, false);
 });
 
 test('loading: the first load waits for the decode probes (no canPlayType guess)', async () => {
@@ -207,14 +207,14 @@ test('loading: the first load waits for the decode probes (no canPlayType guess)
   r.files.set('m.ogg', encodeTestBytes('ogg', 1)); r.files.set('m.mp3', encodeTestBytes('mp3', 1));
   r.audio.define('m', { src: ['m.ogg', 'm.mp3'], loop: true }); // loops default to the 'queue' policy
   const h0 = r.audio.play('m');                 // before load(): nothing requested yet
-  assert.equal(h0, 0);
+  assert.equal(h0.playing, false);
   const p = r.audio.load('m');                  // not pre-awaiting the probes
   const h = r.audio.play('m');                  // queued while the load is in flight
-  assert.equal(r.audio.state(h), 'pending');
+  assert.equal(h.state, 'pending');
   await p;
   assert.deepEqual(r.fetches, ['m.ogg'], 'Vorbis decodes here, so the first alternative is used');
   r.audio.update(0.016);
-  assert.equal(r.audio.state(h), 'playing');
+  assert.equal(h.state, 'playing');
 });
 
 test('loading: defineLibrary takes the language of unsuffixed files explicitly', () => {
@@ -232,39 +232,43 @@ test('loading: language selection with fallback, and switching language', async 
   await r.audio.load('line');
   assert.deepEqual(r.fetches, ['l-pl.mp3']);
   const h = r.audio.play('line');
-  assert.equal(r.audio.voice(h)!.language, 'pl');
+  assert.equal(h.voice!.language, 'pl');
   await r.audio.setLanguage('en');
   assert.deepEqual(r.fetches, ['l-pl.mp3', 'l.mp3']);
   assert.equal(r.audio.cache.entries.has('l-pl.mp3'), false, 'old language released');
   const h2 = r.audio.play('line');
-  assert.equal(r.audio.voice(h2)!.language, 'en');
-  near(r.audio.duration(h2), 1);
+  assert.equal(h2.voice!.language, 'en');
+  near(h2.duration, 1);
 });
 
 // ---------------------------------------------------------------- voices
 
-test('voices: start, position, end event, onEnd callback, stale handles are no-ops', () => {
+test('voices: start, position, end event, onEnd callback, ended sounds are no-ops', () => {
   const r = rig({ eager: true });
   clip(r, 'shot', 1);
-  const ended: [number, number][] = [];
+  const ended: [Sound, string][] = [];
   const h = r.audio.play('shot', { onEnd: (hh, why) => ended.push([hh, why]) });
   const s = lastSource(r);
   assert.deepEqual(s.started, { when: 0, offset: 0 });
   step(r, 0.4);
-  near(r.audio.position(h), 0.4, 1e-9);
+  near(h.time, 0.4, 1e-9);
   step(r, 0.7);
-  assert.equal(r.audio.state(h), 'free');
+  assert.equal(h.state, 'ended');
   assert.equal(s.stopped, null, 'a natural end does not stop() the source (it may still sound on a live context)');
-  assert.deepEqual(events(r).filter(e => e.kind === EV_ENDED), [{ kind: EV_ENDED, handle: h }]);
-  assert.deepEqual(ended, [[h, EV_ENDED]]);
-  // Stale handle.
-  assert.equal(r.audio.stop(h), false);
-  assert.equal(r.audio.setVolume(h, 0.5), false);
-  assert.equal(r.audio.position(h), 0);
+  assert.deepEqual(events(r).filter(e => e.kind === EV_ENDED), [{ kind: EV_ENDED, handle: h.id }]);
+  assert.equal(ended.length, 1);
+  assert.ok(ended[0]![0] === h, 'onEnd gets the sound');
+  assert.equal(ended[0]![1], 'ended');
+  // Ended sound: reads are neutral, writes are ignored.
+  h.stop();
+  h.volume = 0.5;
+  assert.equal(h.time, 0);
+  assert.equal(h.playing, false);
   const h2 = r.audio.play('shot');
-  assert.notEqual(h2, h, 'same slot, new generation');
-  assert.equal(h2 & 1023, h & 1023);
-  assert.equal(r.audio.isValid(h), false);
+  assert.ok(h2 !== h, 'a new object for the new play');
+  assert.equal(h2.id & 1023, h.id & 1023, 'same slot');
+  assert.equal(h.state, 'ended', 'the old object does not see the new play');
+  assert.equal(h2.playing, true);
   // Events are kept until the next update.
   r.audio.update(0.016);
   assert.equal(events(r).filter(e => e.kind === EV_ENDED).length, 0);
@@ -276,23 +280,28 @@ test('voices: scheduled start, rate change keeps position continuous, loop point
   clip(r, 'ten', 10);
   const h = r.audio.play('ten', { when: 0.5 });
   assert.equal(lastSource(r).started!.when, 0.5);
-  near(r.audio.endTime(h), 10.5);
+  near(h.endTime, 10.5);
   step(r, 1.0);
-  near(r.audio.position(h), 0.5);
-  r.audio.setRate(h, 2);
+  near(h.time, 0.5);
+  (h.pitch = 2);
   step(r, 0.25);
-  near(r.audio.position(h), 1.0);
-  near(r.audio.endTime(h), 1.25 + 9 / 2);
-  r.audio.setDetune(h, 1200); // one octave up on top of rate 2
+  near(h.time, 1.0);
+  near(h.endTime, 1.25 + 9 / 2);
+  (h.detune = 1200); // one octave up on top of rate 2
   step(r, 0.25);
-  near(r.audio.position(h), 2.0);
+  near(h.time, 2.0);
   clip(r, 'hum', 1, { loop: true, loopStart: 0.25, loopEnd: 0.75 });
   const l = r.audio.play('hum');
   const s = lastSource(r);
   assert.equal(s.loop, true); near(s.loopStart, 0.25); near(s.loopEnd, 0.75);
   assert.equal(s.started!.duration, undefined);
   step(r, 1.0);
-  near(r.audio.position(l), 0.5); // 0.25 + (1.0 − 0.25) mod 0.5
+  near(l.time, 0.5); // 0.25 + (1.0 − 0.25) mod 0.5
+  const k = r.audio.play('hum', { offset: 0.1 });
+  step(r, 0.1);
+  near(k.time, 0.2); // the intro before loopStart plays once, untouched
+  step(r, 2.1);
+  near(k.time, 0.3, 1e-6); // 2.3 wraps to 0.25 + 2.05 mod 0.5
 });
 
 test('voices: pause, resume and seek restart the source at the modelled position', () => {
@@ -300,20 +309,20 @@ test('voices: pause, resume and seek restart the source at the modelled position
   clip(r, 'hum', 1, { loop: true });
   const h = r.audio.play('hum');
   step(r, 0.3);
-  assert.ok(r.audio.pause(h));
-  assert.equal(r.audio.state(h), 'paused');
-  near(r.audio.position(h), 0.3);
+  assert.ok(h.pause());
+  assert.equal(h.state, 'paused');
+  near(h.time, 0.3);
   step(r, 5);
-  near(r.audio.position(h), 0.3, 1e-9, 'frozen while paused');
-  assert.ok(r.audio.resume(h));
+  near(h.time, 0.3, 1e-9, 'frozen while paused');
+  assert.ok(h.resume());
   const s = lastSource(r);
   near(s.started!.offset, 0.3);
   near(s.started!.when, 5.3);
   step(r, 0.2);
-  assert.ok(r.audio.seek(h, 0.9));
+  assert.ok((h.time = 0.9));
   const s2 = lastSource(r);
   near(s2.started!.offset, 0.9 + 0.005 + 1 / 48000, 1e-9, 'declicked switch: the new source starts at the position it will have');
-  assert.notEqual(s2, s);
+  assert.ok(s2 !== s, 'a new object for the new play');
   assert.ok(s.stopped !== null);
 });
 
@@ -322,19 +331,19 @@ test('voices: fades are scheduled on the channel gain (linear, from the current 
   clip(r, 'bed', 5, { loop: true });
   const h = r.audio.play('bed', { volume: 1 });
   step(r, 1);
-  r.audio.fade(h, 0.2, 0.5, 'linear');
-  const amp = r.audio.voice(h)!.channel!.amp.gain as unknown as MockParam;
+  h.fade(0.2, 0.5, 'linear');
+  const amp = h.voice!.channel!.amp.gain as unknown as MockParam;
   near(amp.at(1), 1); near(amp.at(1.25), 0.6); near(amp.at(1.5), 0.2); near(amp.at(3), 0.2);
-  near(r.audio.getVolume(h), 1);
+  near(h.volume, 1);
   step(r, 0.1);
-  r.audio.fade(h, 1, 1, 'exponential'); // interrupts mid-fade
+  h.fade(1, 1, 'exponential'); // interrupts mid-fade
   near(amp.at(1.1), 0.84, 1e-9);
   near(amp.at(1.6), Math.sqrt(0.84), 1e-9);
   // Stop with a fade: stays 'stopping' until the fade ends, then frees.
-  r.audio.stop(h, 0.3);
-  assert.equal(r.audio.state(h), 'stopping');
+  h.stop({ fade: 0.3 });
+  assert.equal(h.state, 'stopping');
   step(r, 0.31);
-  assert.equal(r.audio.state(h), 'free');
+  assert.equal(h.state, 'ended');
 });
 
 test('limits: per-sound max instances with oldest, quietest and refuse', () => {
@@ -344,14 +353,14 @@ test('limits: per-sound max instances with oldest, quietest and refuse', () => {
   clip(r, 'ref', 5, { maxInstances: 2, steal: 'refuse' });
   const a = r.audio.play('old'), b = r.audio.play('old');
   const c = r.audio.play('old');
-  assert.equal(r.audio.state(a), 'free'); assert.equal(r.audio.state(b), 'playing'); assert.equal(r.audio.state(c), 'playing');
-  assert.ok(events(r).some(e => e.kind === EV_STOLEN && e.handle === a));
+  assert.equal(a.state, 'ended'); assert.equal(b.state, 'playing'); assert.equal(c.state, 'playing');
+  assert.ok(events(r).some(e => e.kind === EV_STOLEN && e.handle === a.id));
   const q1 = r.audio.play('quiet', { volume: 0.9 }), q2 = r.audio.play('quiet', { volume: 0.1 });
   step(r, 0.05); // audibility estimates refresh in update()
   r.audio.play('quiet');
-  assert.equal(r.audio.state(q2), 'free'); assert.equal(r.audio.state(q1), 'playing');
+  assert.equal(q2.state, 'ended'); assert.equal(q1.state, 'playing');
   r.audio.play('ref'); r.audio.play('ref');
-  assert.equal(r.audio.play('ref'), 0);
+  assert.equal(r.audio.play('ref').playing, false);
   assert.ok(events(r).some(e => e.kind === EV_REFUSED));
   assert.equal(r.audio.stats.stolenVoices, 2);
 });
@@ -363,7 +372,7 @@ test('variation: pitch and volume jitter stay inside the configured bounds and v
   for (let i = 0; i < 500; i++) {
     const h = r.audio.play('click');
     const rate = (lastSource(r).playbackRate as unknown as MockParam).value;
-    const gain = r.audio.getVolume(h);
+    const gain = h.volume;
     assert.ok(rate >= Math.pow(2, -100 / 1200) - 1e-12 && rate <= Math.pow(2, 100 / 1200) + 1e-12, `rate ${rate}`);
     assert.ok(gain >= 0.5 * dbToGain(-3) - 1e-12 && gain <= 0.5 * dbToGain(3) + 1e-12, `gain ${gain}`);
     rates.add(rate); gains.add(gain);
@@ -374,12 +383,12 @@ test('variation: pitch and volume jitter stay inside the configured bounds and v
 test('limits: retrigger cooldown on the engine clock', () => {
   const r = rig({ eager: true });
   clip(r, 'click', 0.2, { cooldown: 0.1 });
-  assert.ok(r.audio.play('click') > 0);
-  assert.equal(r.audio.play('click'), 0);
+  assert.ok(r.audio.play('click').playing);
+  assert.equal(r.audio.play('click').playing, false);
   r.audio.update(0.05);
-  assert.equal(r.audio.play('click'), 0);
+  assert.equal(r.audio.play('click').playing, false);
   r.audio.update(0.06);
-  assert.ok(r.audio.play('click') > 0);
+  assert.ok(r.audio.play('click').playing);
 });
 
 test('limits: global voice cap with priorities; outranked loops go virtual and come back in place', () => {
@@ -392,15 +401,15 @@ test('limits: global voice cap with priorities; outranked loops go virtual and c
   step(r, 0.1);
   const b = r.audio.play('b');
   const c = r.audio.play('c');
-  assert.equal(r.audio.state(bed), 'virtual');
-  assert.ok(events(r).some(e => e.kind === EV_VIRTUAL && e.handle === bed));
-  assert.equal(r.audio.play('d'), 0, 'nothing of lower priority to take');
-  assert.equal(r.audio.state(b), 'playing'); assert.equal(r.audio.state(c), 'playing');
+  assert.equal(bed.state, 'virtual');
+  assert.ok(events(r).some(e => e.kind === EV_VIRTUAL && e.handle === bed.id));
+  assert.equal(r.audio.play('d').playing, false, 'nothing of lower priority to take');
+  assert.equal(b.state, 'playing'); assert.equal(c.state, 'playing');
   // b ends at 0.6 (+ declick of the virtualised bed's channel); the bed takes its channel back.
   step(r, 0.6);
   step(r, 0.016);
-  assert.equal(r.audio.state(bed), 'playing');
-  assert.ok(events(r).some(e => e.kind === EV_REAL && e.handle === bed));
+  assert.equal(bed.state, 'playing');
+  assert.ok(events(r).some(e => e.kind === EV_REAL && e.handle === bed.id));
   const s = lastSource(r);
   const now = r.ctx.currentTime;
   near(s.started!.offset, (s.started!.when - 0) % 1, 1e-9, 'resumed where it would have been');
@@ -409,21 +418,21 @@ test('limits: global voice cap with priorities; outranked loops go virtual and c
 
 test('virtualisation: an inaudible loop gives up its channel and resumes at the right position', () => {
   const r = rig({ eager: true });
-  clip(r, 'hum', 1, { loop: true, bus: 'ambience', rate: 1.5 });
+  clip(r, 'hum', 1, { loop: true, bus: 'ambience', pitch: 1.5 });
   const h = r.audio.play('hum');
   step(r, 0.3);
   r.audio.setBusVolume('ambience', 0, 0);
   step(r, 0.016);
-  assert.equal(r.audio.state(h), 'virtual');
-  assert.equal(r.audio.voice(h)!.channel, null);
+  assert.equal(h.state, 'virtual');
+  assert.equal(h.voice!.channel, null);
   assert.equal(r.audio.stats.virtualVoices, 1);
   step(r, 2.134);
   r.audio.setBusVolume('ambience', 1, 0);
   r.audio.update(0);
-  assert.equal(r.audio.state(h), 'playing');
+  assert.equal(h.state, 'playing');
   const s = lastSource(r);
   near(s.started!.offset, (s.started!.when * 1.5) % 1, 1e-9);
-  near(r.audio.position(h), (r.ctx.currentTime * 1.5) % 1, 1e-9);
+  near(h.time, (r.ctx.currentTime * 1.5) % 1, 1e-9);
 });
 
 // ---------------------------------------------------------------- buses, ducking, snapshots
@@ -493,16 +502,16 @@ test('spatial: HRTF voices route through a PannerNode with the sound settings; s
   clip(r, 'h', 2, { spatial: 'hrtf', distance: { model: 'linear', ref: 2, max: 20, rolloff: 0.5 }, cone: { inner: 60, outer: 180, outerGain: 0.2 } });
   clip(r, 's', 2, { spatial: 'stereo', distance: { model: 'inverse', ref: 1, rolloff: 1 } });
   const h = r.audio.play('h', { x: 3, y: 0, z: -4 });
-  const ch = r.audio.voice(h)!.channel!;
+  const ch = h.voice!.channel!;
   assert.equal(ch.route, 1);
   const p = ch.panner as unknown as { panningModel: string; distanceModel: string; refDistance: number; coneOuterGain: number; positionX: MockParam; positionZ: MockParam };
   assert.equal(p.panningModel, 'HRTF'); assert.equal(p.distanceModel, 'linear'); assert.equal(p.refDistance, 2); assert.equal(p.coneOuterGain, 0.2);
   near(p.positionX.at(0), 3); near(p.positionZ.at(0), -4);
-  r.audio.setPosition(h, -1, 0, 0);
+  h.position.set(-1, 0, 0);
   near(p.positionX.at(0.001), -1);
   r.audio.setListener(0, 0, 0, 0, 0, -1, 0, 1, 0);
   const s = r.audio.play('s', { x: 3, y: 0, z: 0 });
-  const cs = r.audio.voice(s)!.channel!;
+  const cs = s.voice!.channel!;
   assert.equal(cs.route, 0);
   near((cs.stereo.pan as unknown as MockParam).at(0), 1);
   near((cs.aux.gain as unknown as MockParam).at(0), 1 / 3, 1e-9, 'inverse distance gain at 3 m');
@@ -521,11 +530,11 @@ test('spatial: per-frame listener and source moves keep AudioParam timelines bou
   const h = r.audio.play('h');
   for (let f = 0; f < 500; f++) {
     r.audio.setListener(0, 1, 0, Math.sin(f), 0, -Math.cos(f), 0, 1, 0);
-    r.audio.setPosition(h, Math.cos(f), 0, Math.sin(f));
+    h.position.set(Math.cos(f), 0, Math.sin(f));
     r.audio.update(1 / 60); // context time stays 0
   }
   assert.ok(r.ctx.listener.forwardX.events.length <= 2, `listener events ${r.ctx.listener.forwardX.events.length}`);
-  const ch = r.audio.voice(h)!.channel!;
+  const ch = h.voice!.channel!;
   assert.ok((ch.panner!.positionX as unknown as MockParam).events.length <= 2, 'panner position events');
 });
 
@@ -536,7 +545,7 @@ test('streams: pooled CORS media element, started inside the unlock gesture, end
   r.audio.define('theme', { src: ['theme.webm', 'theme.mp3'], stream: true, bus: 'music' });
   r.audio.define('jingle', { src: 'jingle.mp3', stream: true });
   const h = r.audio.play('theme');
-  assert.equal(r.audio.state(h), 'pending');
+  assert.equal(h.state, 'pending');
   r.doc.gesture('pointerup');
   const el = r.elements[r.elements.length - 1];
   assert.equal(el.crossOrigin, 'anonymous');
@@ -545,17 +554,17 @@ test('streams: pooled CORS media element, started inside the unlock gesture, end
   assert.equal(el.preservesPitch, false);
   r.ctx.grantGesture();
   await flush();
-  assert.equal(r.audio.state(h), 'playing');
+  assert.equal(h.state, 'playing');
   assert.equal(r.audio.stats.streams, 1);
   el.fire('ended');
   r.audio.update(0.016);
-  assert.equal(r.audio.state(h), 'free');
-  assert.ok(events(r).some(e => e.kind === EV_ENDED && e.handle === h));
+  assert.equal(h.state, 'ended');
+  assert.ok(events(r).some(e => e.kind === EV_ENDED && e.handle === h.id));
   const j = r.audio.play('jingle');
   const el2 = r.elements[r.elements.length - 1];
-  assert.equal(el2, el, 'element reused from the pool');
+  assert.ok(el2 === el, 'element reused from the pool');
   el2.fire('error');
-  assert.equal(r.audio.state(j), 'free');
+  assert.equal(j.state, 'ended');
   assert.ok(events(r).some(e => e.kind === EV_ERROR));
   assert.equal(r.audio.stats.streams, 0);
 });
@@ -568,10 +577,10 @@ test('streams: an element error falls through to the next playable alternative',
   assert.equal(el.src, 'theme.ogg');
   el.fire('error');
   assert.equal(el.src, 'theme.wav');
-  assert.equal(r.audio.state(h), 'playing');
+  assert.equal(h.state, 'playing');
   el.fire('error');
   el.fire('error');
-  assert.equal(r.audio.state(h), 'free');
+  assert.equal(h.state, 'ended');
   assert.equal(events(r).filter(e => e.kind === EV_ERROR).length, 1, 'one error event');
 });
 
@@ -580,7 +589,7 @@ test('dispose: stops voices and closes a context it created', async () => {
   clip(r, 'bed', 1, { loop: true });
   const h = r.audio.play('bed');
   r.audio.dispose();
-  assert.equal(r.audio.isValid(h), false);
+  assert.equal((h.state !== 'ended'), false);
   assert.equal(r.ctx.state, 'closed');
-  assert.equal(r.audio.play('bed'), 0);
+  assert.equal(r.audio.play('bed').playing, false);
 });

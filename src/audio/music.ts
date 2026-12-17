@@ -14,40 +14,54 @@
 
 import { EngineError } from '../core/assert.ts';
 import { ParamTrack, type Curve } from './automation.ts';
-import type { AudioEngine } from './audio.ts';
+import type { AudioEngine, Sound } from './audio.ts';
 
+/** A music track for `MusicPlayer.define()`: one sound, an intro and a loop, or stems. At most 10 parts. */
 export interface MusicTrackDef {
-  /** A single sound, looped (its definition may set loopStart/loopEnd). */
+  /** One sound, looped unless `repeat` is `false` (its definition may set loopStart and loopEnd). */
   sound?: string;
-  /** Plays once; `loop` then starts at the intro's last sample. */
+  /** A sound that plays once; `loop` then starts at its last sample. Needs `loop`. */
   intro?: string;
+  /** The sound that loops after `intro`. */
   loop?: string;
-  /** Layered stems started together. */
+  /** Sounds started together as layers of one track. */
   stems?: string[];
-  /** Initial stem volumes (default 1 each). */
+  /** Starting gain of each stem, 0 and up (1 is unchanged). @default 1 for each stem */
   stemVolumes?: number[];
-  /** Deck level for this track, default 1. */
+  /** Gain of the whole track, 0 and up (1 is unchanged). @default 1 */
   volume?: number;
-  /** Loop the single sound (default true). */
+  /** Whether `sound` loops. @default true */
   repeat?: boolean;
 }
 
+/** Options of `MusicPlayer.play()`. */
 export interface MusicPlayOptions {
-  /** Crossfade from the current track, seconds (default 2). */
+  /** Crossfade from the track playing, in seconds, 0 and up. @default 2 */
   crossfade?: number;
-  /** Fade-in when nothing is playing (default: crossfade). */
+  /** Fade-in when nothing is playing, in seconds, 0 and up. @default the `crossfade` value */
   fadeIn?: number;
+  /** Shape of the crossfade and the fade-in. @default 'equal-power' */
   curve?: Curve;
-  /** Seconds into the track. */
+  /** Where in the track to start, in seconds from its start. @default 0 */
   offset?: number;
 }
 
 const MAX_PARTS = 10;
 
+/** Options of `createMusic(audio, options)`. */
+export interface MusicOptions {
+  /** The bus the music plays into. @default 'music' */
+  bus?: string;
+  /** Decks, one track each: two crossfade, and a third lets a fade end while the next crossfade starts. 2 and up. @default 3 */
+  decks?: number;
+  /** Seconds from `play()` to the start of the track, so its parts and stems start on the same sample. 0 and up. @default 0.05 */
+  lead?: number;
+}
+
 class Deck {
   readonly gain: GainNode;
   readonly track: ParamTrack;
-  readonly handles = new Int32Array(MAX_PARTS);
+  readonly sounds: Sound[] = [];
   count = 0;
   name = '';
   /** Context time after which a fading deck is silent and its voices stop. */
@@ -70,12 +84,12 @@ export class MusicPlayer {
   private readonly deckCount: number;
   private pending: { name: string; options: MusicPlayOptions } | null = null;
 
-  constructor(engine: AudioEngine, options: { bus?: string; decks?: number; lead?: number } = {}) {
+  constructor(engine: AudioEngine, options: MusicOptions = {}) {
     this.engine = engine;
     this.busName = options.bus ?? 'music';
     this.lead = options.lead ?? 0.05;
     this.deckCount = options.decks ?? 3;
-    engine.addUpdater((_dt, now) => this.update(now));
+    engine.addUpdater((_dt, now) => this.update(now), () => this.end());
   }
 
   private ensureDecks(): void {
@@ -99,13 +113,14 @@ export class MusicPlayer {
     this.tracks.set(name, def);
   }
 
-  /** Name of the track playing (or fading in), '' when none. */
+  /** Name of the track playing, or waiting to start, '' when none. */
   get playing(): string { return this.current ? this.current.name : this.pending ? this.pending.name : ''; }
 
   /** Starts a track, crossfading from the current one. Before unlock the request waits for it. */
   play(name: string, options: MusicPlayOptions = {}): boolean {
     const def = this.tracks.get(name);
     if (!def) throw new EngineError(`music: unknown track '${name}'`);
+    if (this.engine.lifecycle.disposed) return false;
     this.ensureDecks();
     if (!this.engine.unlocked) { this.pending = { name, options }; return true; }
     const e = this.engine;
@@ -128,7 +143,7 @@ export class MusicPlayer {
     } else if (def.intro) {
       const intro = e.playInto(def.intro, { when, loop: false, offset }, target);
       this.add(deck, intro);
-      const end = intro ? e.endTime(intro) : when;
+      const end = intro.playing ? intro.endTime : when;
       const loopStart = Number.isFinite(end) && end > when ? end : when;
       this.add(deck, e.playInto(def.loop!, { when: loopStart, loop: true }, target));
     }
@@ -145,9 +160,9 @@ export class MusicPlayer {
     return true;
   }
 
-  /** Stores every part, refused ones as 0, so stem indices stay put. */
-  private add(deck: Deck, h: number): void {
-    if (deck.count < MAX_PARTS) deck.handles[deck.count++] = h;
+  /** Stores every part, refused ones too (over from the start), so stem indices stay put. */
+  private add(deck: Deck, sound: Sound): void {
+    if (deck.count < MAX_PARTS) deck.sounds[deck.count++] = sound;
   }
 
   private freeDeck(now: number): Deck {
@@ -168,7 +183,7 @@ export class MusicPlayer {
   }
 
   private stopDeck(d: Deck, _now: number): void {
-    for (let i = 0; i < d.count; i++) this.engine.stop(d.handles[i], 0);
+    for (let i = 0; i < d.count; i++) d.sounds[i].stop({ fade: 0 });
     d.count = 0;
     d.name = '';
     d.releaseAt = Infinity;
@@ -191,7 +206,7 @@ export class MusicPlayer {
     if (!def.stems || stem < 0 || stem >= def.stems.length) return false;
     // Stems come after the single sound / intro+loop parts.
     const base = (def.sound ? 1 : 0) + (def.intro ? 2 : 0);
-    return this.engine.fade(d.handles[base + stem], volume, time, curve);
+    return d.sounds[base + stem].fade(volume, time, curve);
   }
 
   /** Track level (the deck gain), e.g. for a "music quieter in menus" effect. */
@@ -199,13 +214,16 @@ export class MusicPlayer {
     if (this.current) this.current.track.ramp(volume, time, curve, this.engine.now);
   }
 
-  /** Handles of the current track's voices (intro, loop, stems), for advanced control. */
-  handles(out: Int32Array): number {
+  /** The `Sound`s of the track playing (intro, loop, stems), in that order; empty when none. A new array on each read. */
+  get sounds(): readonly Sound[] {
     const d = this.current;
-    if (!d) return 0;
-    const n = Math.min(out.length, d.count);
-    for (let i = 0; i < n; i++) out[i] = d.handles[i];
-    return n;
+    return d ? d.sounds.slice(0, d.count) : [];
+  }
+
+  /** audio.dispose() has stopped every voice: nothing plays or waits any more. */
+  private end(): void {
+    this.current = null;
+    this.pending = null;
   }
 
   private update(now: number): void {
@@ -219,4 +237,16 @@ export class MusicPlayer {
       if (d.count > 0 && now >= d.releaseAt) this.stopDeck(d, now);
     }
   }
+}
+
+/**
+ * The music player of `audio`: crossfades, intro-then-loop tracks and layered stems. Made on the first call with its
+ * `options`; a later call for the same audio returns the same player, and the first call's options count.
+ * `audio.update(dt)` runs it, and after `audio.dispose()` it plays nothing.
+ */
+export function createMusic(audio: AudioEngine, options?: MusicOptions): MusicPlayer {
+  // development only {
+  if (audio.parts.music && options) console.warn('zorzajs/audio: createMusic(audio, options) again: the first call made the player, its options count');
+  // } development only
+  return (audio.parts.music ??= new MusicPlayer(audio, options)) as MusicPlayer;
 }

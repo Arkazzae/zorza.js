@@ -341,7 +341,8 @@ const CONSUMER_TS = `import {
 } from 'zorzajs';
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
 import { checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
-import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
+import { createAudio, createMusic, dbToGain, type AudioOptions, type Sound } from 'zorzajs/audio';
+import { EV_ENDED } from 'zorzajs/audio/raw';
 import { createActionMap, createInput, type Input } from 'zorzajs/input';
 import { Key } from 'zorzajs/input/raw';
 import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
@@ -396,9 +397,10 @@ export async function start(canvas: HTMLCanvasElement, url: string): Promise<Gam
   return { engine, scene, camera, input, anim, world };
 }
 
-export function audio(options: CreateAudioOptions): number {
-  createAudio(options);
-  return dbToGain(-6);
+export function audio(options: AudioOptions, door: Sound): number {
+  const music = createMusic(createAudio(options));
+  door.volume = 0.5;
+  return dbToGain(-6) + music.playing.length + (door.playing ? EV_ENDED : 0);
 }
 
 export function math(clock: Clock | null): number {

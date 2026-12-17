@@ -2,23 +2,23 @@
 // envelope; music crossfades, intro-then-loop scheduling, stems.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAudio, type SubtitleEvent } from '../../src/audio/index.ts';
+import { createAudio, createDialogue, createMusic, type DialogueOptions, type SubtitleEvent } from '../../src/audio/index.ts';
 import { MockContext, MockDocument, encodeTestBytes, flush, type MockParam, type MockSource } from './mock-context.ts';
 
 const near = (a: number, b: number, eps = 1e-9, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
 
-function rig(state: 'running' | 'suspended' = 'running', extra: Record<string, unknown> = {}) {
+function rig(state: 'running' | 'suspended' = 'running', extra: Record<string, unknown> = {}, lines: DialogueOptions = { gap: 0.1, duckMusicDb: -9, duckAmbienceDb: -6 }) {
   const ctx = new MockContext({ state, autoResume: state === 'running' });
   const doc = new MockDocument();
   const files = new Map<string, ArrayBuffer>();
   const audio = createAudio({
     context: ctx as unknown as BaseAudioContext, document: doc, seed: 2, reverb: null, limiter: false, idleSuspend: 0,
     fetch: async (url: string) => ({ ok: files.has(url), status: files.has(url) ? 200 : 404, body: null, headers: { get: () => null }, arrayBuffer: async () => files.get(url)!.slice(0) }),
-    dialogue: { gap: 0.1, duckMusicDb: -9, duckAmbienceDb: -6 },
     ...extra,
   });
+  const dialogue = createDialogue(audio, lines), music = createMusic(audio);
   const log: string[] = [];
-  audio.dialogue.onSubtitle = (e: SubtitleEvent) => log.push(`${e.phase} ${e.line} ${e.reason || '-'} ${e.language} "${e.text}"`);
+  dialogue.onSubtitle = (e: SubtitleEvent) => log.push(`${e.phase} ${e.line} ${e.reason || '-'} ${e.language} "${e.text}"`);
   const step = (dt: number): void => { ctx.advance(dt); audio.update(dt); };
   const buf = (name: string, seconds: number, def: Record<string, unknown> = {}): void => {
     const b = ctx.createBuffer(1, Math.round(seconds * 48000), 48000);
@@ -26,13 +26,13 @@ function rig(state: 'running' | 'suspended' = 'running', extra: Record<string, u
     for (let i = 0; i < d.length; i++) d[i] = 0.5 * Math.sin(i * 0.1) * (i / d.length);
     audio.registerBuffer(name, b as unknown as AudioBuffer, def);
   };
-  return { ctx, doc, files, audio, log, step, buf };
+  return { ctx, doc, files, audio, dialogue, music, log, step, buf };
 }
 
 test('dialogue: one line at a time; same speaker cuts; higher priority pre-empts; lower waits', () => {
   const r = rig();
   for (const n of ['b1', 'b2', 'g1', 'm1', 'n1']) r.buf(n, 1, { bus: 'voice', envelope: true });
-  const d = r.audio.dialogue;
+  const d = r.dialogue;
   d.define('guide.1', { speaker: 'guide', sound: 'b1', text: { en: 'Ready!' } });
   d.define('guide.2', { speaker: 'guide', sound: 'b2', text: { en: 'Again!' } });
   d.define('grom.1', { speaker: 'grommash', sound: 'g1', text: { en: 'Hrm.' } });
@@ -64,9 +64,9 @@ test('dialogue: one line at a time; same speaker cuts; higher priority pre-empts
 });
 
 test('dialogue: queued lines expire, the same speaker replaces its own queued line, a full queue drops the lowest', () => {
-  const r = rig('running', { dialogue: { gap: 0, maxQueue: 2, duckMusicDb: 0, duckAmbienceDb: 0 } });
+  const r = rig('running', {}, { gap: 0, maxQueue: 2, duckMusicDb: 0, duckAmbienceDb: 0 });
   for (const n of ['long', 'x', 'y', 'z']) r.buf(n, n === 'long' ? 5 : 0.5, { bus: 'voice' });
-  const d = r.audio.dialogue;
+  const d = r.dialogue;
   d.define('long', { speaker: 'barnaby', sound: 'long' });
   d.define('x', { speaker: 'mira', sound: 'x', priority: 30 });
   d.define('y', { speaker: 'mira', sound: 'y', priority: 30 });
@@ -88,7 +88,7 @@ test('dialogue: queued lines expire, the same speaker replaces its own queued li
 test('dialogue: language per line with fallback, subtitle text language, ducking of music and ambience', async () => {
   const r = rig('running', { language: 'de', fallbackLanguages: ['pl', 'en'] });
   r.files.set('t.mp3', encodeTestBytes('mp3', 1)); r.files.set('t-pl.mp3', encodeTestBytes('mp3', 1.1));
-  const d = r.audio.dialogue;
+  const d = r.dialogue;
   d.define('r1a', { speaker: 'guide', src: { en: 't.mp3', pl: 't-pl.mp3' }, text: { en: 'Your move.', pl: 'Twój ruch.' } });
   await r.audio.load(d.soundsOf(['r1a']), undefined, ['en']); // both languages: a per-line override is possible
   d.say('r1a');
@@ -112,49 +112,49 @@ test('dialogue: mouth() samples the line envelope at the heard time and is 0 for
   const data = b.getChannelData(0);
   for (let i = 0; i < 48000; i++) data[i] = (i < 24000 ? 0.05 : 0.5) * Math.sin(i * 0.3);
   r.audio.registerBuffer('vo', b as unknown as AudioBuffer, { bus: 'voice', envelope: true });
-  r.audio.dialogue.define('l', { speaker: 'vexira', sound: 'vo' });
-  r.audio.dialogue.say('l');
+  r.dialogue.define('l', { speaker: 'vexira', sound: 'vo' });
+  r.dialogue.say('l');
   r.step(0.25 + ctx.baseLatency);
-  const quiet = r.audio.dialogue.mouth('vexira');
+  const quiet = r.dialogue.mouth('vexira');
   r.step(0.5);
-  const loud = r.audio.dialogue.mouth('vexira');
+  const loud = r.dialogue.mouth('vexira');
   assert.ok(loud > 0.95, `loud ${loud}`);
   assert.ok(quiet > 0 && quiet < 0.12, `quiet ${quiet}`);
-  assert.equal(r.audio.dialogue.mouth('guide'), 0);
-  const h = r.audio.dialogue.handle;
-  near(r.audio.envelopeValue(h) / 0.5, Math.SQRT1_2, 0.02);
+  assert.equal(r.dialogue.mouth('guide'), 0);
+  const h = r.dialogue.sound!;
+  near(h.envelope / 0.5, Math.SQRT1_2, 0.02);
 });
 
 test('dialogue: a refused line never keeps the floor', () => {
-  const r = rig('running', { maxVoices: 1, dialogue: { gap: 0, duckMusicDb: 0, duckAmbienceDb: 0 } });
+  const r = rig('running', { maxVoices: 1 }, { gap: 0, duckMusicDb: 0, duckAmbienceDb: 0 });
   r.buf('big', 5, { priority: 255 });
   r.buf('v', 0.5, { bus: 'voice', priority: 10 });
   r.buf('w', 0.5, { bus: 'voice', priority: 10 });
   r.audio.play('big');                                    // holds the only channel at top priority
-  r.audio.dialogue.define('a', { speaker: 'guide', sound: 'v' });
-  r.audio.dialogue.define('b', { speaker: 'mira', sound: 'w' });
-  assert.equal(r.audio.dialogue.say('a'), 0, 'no channel: refused');
+  r.dialogue.define('a', { speaker: 'guide', sound: 'v' });
+  r.dialogue.define('b', { speaker: 'mira', sound: 'w' });
+  assert.equal(r.dialogue.say('a'), 0, 'no channel: refused');
   r.step(0.02);
-  assert.equal(r.audio.dialogue.isSpeaking(), false);
+  assert.equal(r.dialogue.isSpeaking(), false);
   r.audio.stopAll();
   r.step(0.02);
-  assert.ok(r.audio.dialogue.say('b') > 0);
+  assert.ok(r.dialogue.say('b') > 0);
   r.step(0.02);
-  assert.ok(r.audio.dialogue.isSpeaking('mira'));
+  assert.ok(r.dialogue.isSpeaking('mira'));
 });
 
 test('dialogue: a shipped envelope (from tools/audio/envelope.ts) drives mouth() per language', async () => {
   const r = rig();
   r.files.set('a.mp3', encodeTestBytes('mp3', 1)); r.files.set('a-pl.mp3', encodeTestBytes('mp3', 1));
   // 10 values per second: closed, open, closed… (u8 relative to the peak).
-  r.audio.dialogue.define('line', { speaker: 'guide', src: { en: 'a.mp3', pl: 'a-pl.mp3' }, envelope: { en: { rate: 10, values: 'u8:00ff00ff00ff00ff00ff' }, pl: { rate: 10, values: 'u8:ffffffffffffffffffff' } } });
-  await r.audio.load(r.audio.dialogue.soundsOf(['line']));
-  r.audio.dialogue.say('line');
+  r.dialogue.define('line', { speaker: 'guide', src: { en: 'a.mp3', pl: 'a-pl.mp3' }, envelope: { en: { rate: 10, values: 'u8:00ff00ff00ff00ff00ff' }, pl: { rate: 10, values: 'u8:ffffffffffffffffffff' } } });
+  await r.audio.load(r.dialogue.soundsOf(['line']));
+  r.dialogue.say('line');
   const lat = r.ctx.baseLatency;
   r.step(0.15 + lat);   // heard time 0.15 s: centre of window 1 (open)
-  const open = r.audio.dialogue.mouth('guide');
+  const open = r.dialogue.mouth('guide');
   r.step(0.1);          // 0.25 s: centre of window 2 (closed)
-  const closed = r.audio.dialogue.mouth('guide');
+  const closed = r.dialogue.mouth('guide');
   assert.ok(open > 0.95, `open ${open}`);
   assert.ok(closed < 0.05, `closed ${closed}`);
 });
@@ -162,8 +162,8 @@ test('dialogue: a shipped envelope (from tools/audio/envelope.ts) drives mouth()
 test('dialogue: lines queue until unlock, then play', async () => {
   const r = rig('suspended');
   r.buf('v', 0.5, { bus: 'voice' });
-  r.audio.dialogue.define('hi', { speaker: 'guide', sound: 'v', text: { en: 'Hi' } });
-  r.audio.dialogue.say('hi');
+  r.dialogue.define('hi', { speaker: 'guide', sound: 'v', text: { en: 'Hi' } });
+  r.dialogue.say('hi');
   r.step(0.02);
   assert.equal(r.log.length, 0, 'no subtitle before the voice can be heard');
   r.doc.gesture();
@@ -176,16 +176,15 @@ test('dialogue: lines queue until unlock, then play', async () => {
 test('music: crossfade between decks from a shared start time, old deck stops when silent', () => {
   const r = rig();
   r.buf('A', 2, { bus: 'music' }); r.buf('B', 2, { bus: 'music' });
-  const mu = r.audio.music;
+  const mu = r.music;
   mu.define('a', { sound: 'A' });
   mu.define('b', { sound: 'B', volume: 0.8 });
   mu.play('a', { fadeIn: 0.5 });
   assert.equal(mu.playing, 'a');
   r.step(1);
   mu.play('b', { crossfade: 2 });
-  const out = new Int32Array(4);
-  assert.equal(mu.handles(out), 1);
-  const hb = out[0];
+  assert.equal(mu.sounds.length, 1);
+  const hb = mu.sounds[0]!;
   const decks = (mu as unknown as { decks: { gain: { gain: MockParam } }[] }).decks;
   const ga = decks[0].gain.gain, gb = decks[1].gain.gain;
   const when = 1.05;
@@ -197,7 +196,7 @@ test('music: crossfade between decks from a shared start time, old deck stops wh
   assert.equal(src.loop, true);
   r.step(2.2); r.step(0.02); r.step(0.02);
   assert.equal(r.audio.stats.activeVoices, 1, 'track a stopped after its fade');
-  assert.equal(r.audio.state(hb), 'playing');
+  assert.equal(hb.state, 'playing');
   mu.stop(1);
   r.step(1.1); r.step(0.02); r.step(0.02);
   assert.equal(r.audio.stats.activeVoices, 0);
@@ -208,7 +207,7 @@ test('music: intro then loop is scheduled on the intro\'s last sample; stems sha
   const r = rig();
   r.buf('intro', 1.5, { bus: 'music' }); r.buf('loop', 4, { bus: 'music' });
   r.buf('s1', 4, { bus: 'music' }); r.buf('s2', 4, { bus: 'music' }); r.buf('s3', 4, { bus: 'music' });
-  const mu = r.audio.music;
+  const mu = r.music;
   mu.define('song', { intro: 'intro', loop: 'loop' });
   mu.define('layers', { stems: ['s1', 's2', 's3'], stemVolumes: [1, 0, 0.5] });
   r.step(0.3);
@@ -221,11 +220,10 @@ test('music: intro then loop is scheduled on the intro\'s last sample; stems sha
   mu.play('layers', { crossfade: 0.5 });
   const stems = r.ctx.sources.slice(-3) as MockSource[];
   for (const s of stems) near(s.started!.when, stems[0].started!.when, 0);
-  const out = new Int32Array(4);
-  mu.handles(out);
-  near(r.audio.getVolume(out[1]), 0);
+  const out = mu.sounds;
+  near(out[1].volume, 0);
   assert.ok(mu.setStemVolume(1, 0.7, 2));
-  const amp = r.audio.voice(out[1])!.channel!.amp.gain as unknown as MockParam;
+  const amp = out[1].voice!.channel!.amp.gain as unknown as MockParam;
   // The stem has not started yet (music lead): its fade starts with it.
   near(amp.at(r.ctx.currentTime + 0.05 + 2), 0.7, 1e-9);
   assert.throws(() => mu.define('bad', { intro: 'intro' }), /no loop/);
@@ -234,9 +232,9 @@ test('music: intro then loop is scheduled on the intro\'s last sample; stems sha
 test('music: play before unlock waits for the gesture', async () => {
   const r = rig('suspended');
   r.buf('A', 2, { bus: 'music' });
-  r.audio.music.define('a', { sound: 'A' });
-  r.audio.music.play('a');
-  assert.equal(r.audio.music.playing, 'a');
+  r.music.define('a', { sound: 'A' });
+  r.music.play('a');
+  assert.equal(r.music.playing, 'a');
   const music = () => r.ctx.sources.filter(s => s.buffer && s.buffer.length > 1); // not the 1-frame unlock kick
   assert.equal(music().length, 0);
   r.doc.gesture();
