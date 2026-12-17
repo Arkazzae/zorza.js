@@ -295,7 +295,7 @@ A browser `Worker` has no close event. One that the page terminates in the middl
 
 The pool lets the failed port go but does not close it or end its worker. Terminate that worker (or close the port) in `onWorkerError`. Messages a failed worker keeps posting stay queued outside the JS heap until then.
 
-In a test on Node on h3, 24,708 messages of 32 KiB from a failed worker raised rss by ([plan, section 15](../../development/plan-0.8.0.md#15-pack-workers-that-fail-or-drip)):
+In a test on Node under Linux, 24,708 messages of 32 KiB from a failed worker raised rss by ([plan, section 15](../../development/plan-0.8.0.md#15-pack-workers-that-fail-or-drip)):
 
 | Handling | rss |
 | --- | ---: |
@@ -326,7 +326,7 @@ Only work re-arms a builder: each of its batch messages brings 4,096 texels or m
 
 Whatever it sends, a builder that has not prepared its build 60 minutes after its build request fails. When `timeoutMs` is longer, that is the bound instead. A builder that drips batches therefore holds a build at most that long, at any budget. A build that starts again on another port gets as long again there.
 
-An honest builder on one desktop core (h3) prepares the largest inputs the 2 GiB budget cap admits in under half an hour. The slowest kind is hundreds of thousands of 8 × 8 textures, extrapolated from 262,144 in 9.5 minutes.
+An honest builder on one core of a Ryzen 9 9900X desktop prepares the largest inputs the 2 GiB budget cap admits in under half an hour. The slowest kind is hundreds of thousands of 8 × 8 textures, extrapolated from 262,144 in 9.5 minutes.
 
 A port still encoding a batch of a build that has ended takes nothing else until it answers. It can hold up the next build by up to `timeoutMs`.
 

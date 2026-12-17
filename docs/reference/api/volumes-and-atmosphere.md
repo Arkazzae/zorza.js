@@ -1,7 +1,7 @@
 # Volumetric media and atmosphere API
 
 > [!WARNING]
-> Volumes and `createAtmosphere` are experimental and may change in a later minor release. A scene without `volumes` is unaffected. Measurements against the slice stack are in the [0.7.0 release status](../../development/status-0.7.0.md#historical-evidence-before-h3-qualification).
+> Volumes and `createAtmosphere` are experimental and may change in a later minor release. A scene without `volumes` is unaffected.
 
 `SceneOptions.volumes` declares boxes of participating media, such as fog, smoke and clouds. `createAtmosphere` fills one such box with ground fog and clouds. Both import from `zorzajs`.
 

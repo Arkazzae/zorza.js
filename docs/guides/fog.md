@@ -112,7 +112,7 @@ const scene = await engine.createScene(content, { fog: { color: fogColor, densit
 scene.exposure = 1 / 0.6; // three.js toneMappingExposure 1
 ```
 
-The order and the inputs are the same, so the fog matches at every distance. Only the two ACES fits differ, by at most 1.88/255 per display channel. That figure compares three.js 0.187's `ACESFilmicToneMapping` shader with Zorza's `'aces'` over 1,206 colors from 0.01 to 16, at four `toneMappingExposure` values from 0.5 to 2, run in Node on h3.
+The order and the inputs are the same, so the fog matches at every distance. Only the two ACES fits differ, by at most 1.88/255 per display channel. That figure compares three.js 0.187's `ACESFilmicToneMapping` shader with Zorza's `'aces'` over 1,206 colors from 0.01 to 16, at four `toneMappingExposure` values from 0.5 to 2, computed in Node.
 
 ### Keep bloom and the `WebGLRenderer` colors
 

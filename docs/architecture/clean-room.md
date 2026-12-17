@@ -14,7 +14,7 @@ Zorza.js ships zero runtime dependencies and uses no WebAssembly ([`ARCHITECTURE
 | Subsystem | Module | Specification / Reference |
 | --- | --- | --- |
 | `ZRZ1` binary pack & streaming reader | `src/asset/pack-format.ts`, `src/asset/pack-reader.ts` | [`docs/reference/pack-format.md`](../reference/pack-format.md) (§8) |
-| glTF 2.0 / GLB parser & validator | `src/pack/glb.ts`, `src/pack/build.ts` | Khronos glTF 2.0 Specification |
+| glTF 2.0 / GLB parser & validator | `src/pack/glb.ts`, `src/pack/build.ts`, `src/pack/build-model.ts` | Khronos glTF 2.0 Specification |
 | Draco mesh decoder | `src/pack/draco.ts`, `src/pack/draco-*.ts` | Khronos `KHR_draco_mesh_compression` (Edgebreaker, rANS, parallelogram prediction) |
 | Meshopt buffer decoder | `src/pack/meshopt.ts` | Khronos `EXT_meshopt_compression` & `KHR_meshopt_compression` |
 | Post-transform vertex cache optimizer | `src/pack/vcache.ts` | Forsyth 2006, *Linear-Speed Vertex Cache Optimisation* |
