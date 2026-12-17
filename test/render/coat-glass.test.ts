@@ -67,7 +67,7 @@ function recordingCache() {
 
 test('wgsl: the coat layers over everything the glass returns; text and layout declare the same optional maps, those sampled', () => {
   const { cache } = recordingCache();
-  const { forward } = createForwardPipelines(cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   for (const extra of [0, MODULE_FOG, MODULE_DISPERSION, MODULE_STRETCH, MODULE_SECONDARY_UV, MODULE_GLASS_FALLBACK, MODULE_DISPLAY_COLOR | MODULE_FOG]) {
     const stock = forwardModuleWgsl(GLASS_MODULE | extra);
     for (const word of WORDS) {
@@ -94,8 +94,7 @@ test('wgsl: the coat layers over everything the glass returns; text and layout d
 
 test('webgpu pipelines: a module per set of optional maps, group 1 with only those, no hook bindings', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const variantOf = (word: number): number => featureIndex(forward.features, word, 'test') * BASE_VARIANTS + pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0) % BASE_VARIANTS;
   const base = TEX_BASE | FEATURE_GLASS | FEATURE_CLEARCOAT | (SPECULAR_FACTORS << FEATURE_SPECULAR_SHIFT);
   await ensureForwardVariants(forward, [variantOf(base | FEATURE_CLEARCOAT_NORMAL_MAP), variantOf(base | FEATURE_TRANSMISSION_MAP | ALL_COAT_MAPS)]);
