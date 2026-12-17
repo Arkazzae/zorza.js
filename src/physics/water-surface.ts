@@ -5,17 +5,19 @@ import { assertFiniteArray, fail } from '../core/assert.ts';
 import type { HeightfieldData } from './heightfield.ts';
 import { sinCosInto } from './math.ts';
 
+/** One wave of a `waves` water volume. */
 export interface GerstnerWave {
-  /** Direction on the XZ plane, as [x, z]. */
+  /** Direction of travel on the XZ plane, as [x, z]; normalised. */
   direction: ArrayLike<number>;
-  /** Crest height above the base level, in metres. */
+  /** Crest height above the mean surface, m, 0 or more. */
   amplitude: number;
+  /** Distance from crest to crest, m, above 0. */
   wavelength: number;
-  /** Seconds per cycle. Defaults to the deep-water period under Earth gravity. */
+  /** Seconds per cycle, above 0. @default the deep-water period, √(2π · wavelength / 9.81) */
   period?: number;
-  /** Initial phase, in radians. Defaults to 0. */
+  /** Phase at time 0, rad. @default 0 */
   phase?: number;
-  /** Horizontal displacement as a fraction of amplitude. Defaults to 0.6. */
+  /** Horizontal travel of the surface as a fraction of `amplitude`, 0 or more. @default 0.6 */
   steepness?: number;
 }
 

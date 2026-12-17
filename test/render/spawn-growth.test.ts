@@ -15,6 +15,7 @@ import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { World, boxShape } from '../../src/physics/index.ts';
+import { H } from '../physics/helpers.ts';
 
 function mesh(name: string, layout: 'static' | 'skinned', materials: number[]): MeshDesc {
   const stride = layout === 'skinned' ? 32 : 24;
@@ -136,7 +137,7 @@ test('named transforms and interpolated body poses preserve omitted fields and r
     assert.deepEqual([...xf], [1, 2, 3, 4, 1, 0, 0, 0]);
 
     const world = new World({ gravity: [0, 0, 0] });
-    const body = world.createBody({ shape: boxShape(1, 1, 1), position: [7, 0, 0], centerOfMass: [1, 0, 0], linearVelocity: [3, 0, 0] });
+    const body = world._createBody({ shape: boxShape(1, 1, 1), position: [7, 0, 0], centerOfMass: [1, 0, 0], velocity: [3, 0, 0] });
     world.step(1.5 * world.config.timestep);
     frame(r, scene);
     assert.equal(scene.syncBody(crate, world, body), true);
@@ -146,8 +147,8 @@ test('named transforms and interpolated body poses preserve omitted fields and r
     assert.ok(7 < blendedX && blendedX < xf[0]);
     assert.deepEqual([...xf.subarray(1)], [0, 0, 4, 0, 0, 0, 1]);
     assert.deepEqual([...scene.stretch.subarray(slot * 4, slot * 4 + 3)], [-0.5, 1, 0.25]);
-    world.destroyBody(body);
-    const replacement = world.createBody({ position: [99, 99, 99] });
+    H(world).destroyBody(body);
+    const replacement = world._createBody({ position: [99, 99, 99] });
     const before = xf.slice();
     assert.equal(scene.syncBody(crate, world, body), false);
     assert.deepEqual(xf, before);

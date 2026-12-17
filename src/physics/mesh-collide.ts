@@ -14,7 +14,7 @@ import { heightfieldQuery, heightfieldTriangle } from './heightfield.ts';
 import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
 import { meshQuery } from './mesh.ts';
 import { collideConvexPair } from './narrowphase.ts';
-import { SHAPE_HEIGHTFIELD, SHAPE_MESH, type Shape } from './shapes.ts';
+import { SHAPE_HEIGHTFIELD, SHAPE_MESH, type Shape, type TriangleCollision } from './shapes.ts';
 import type { World } from './world.ts';
 
 export interface MeshCollideContext {
@@ -315,3 +315,12 @@ export function triangleWorld(w: World, c: number, s: Shape, t: number, out: Flo
   loadTriangle(w, c, s, t);
   for (let i = 0; i < 9; i++) out[i] = triW[i];
 }
+
+/** The collision of meshes and heightfields, put on their shapes by triangleMesh() and heightfield(). */
+export const TRIANGLE_COLLISION: TriangleCollision = {
+  collide: collideMeshPair,
+  ray: (s, T, out) => s.type === SHAPE_MESH ? rayMesh(s, T, out) : rayHeightfield(s, T, out),
+  overlap: overlapTriangles,
+  collect: collectTriangles,
+  triangle: triangleWorld,
+};

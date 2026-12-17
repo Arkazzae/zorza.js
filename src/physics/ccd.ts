@@ -12,7 +12,6 @@
 import { Convex, support } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { acos, clamp, quatNormalize, quatToMat3 } from './math.ts';
-import { collectTriangles, triangleWorld } from './mesh-collide.ts';
 import { SHAPE_BOX, SHAPE_HEIGHTFIELD, SHAPE_MESH, SHAPE_PLANE } from './shapes.ts';
 import { BF_AWAKE, BF_CCD, BODY_DYNAMIC, BODY_KINEMATIC, CF_SENSOR } from './store.ts';
 import type { World } from './world.ts';
@@ -190,7 +189,7 @@ export function continuousCollision(w: World): void {
       sweptBox[3] = Math.max(a[ao + 3], a[ao + 3] - dx) + grow; sweptBox[4] = Math.max(a[ao + 4], a[ao + 4] - dy) + grow; sweptBox[5] = Math.max(a[ao + 5], a[ao + 5] - dz) + grow;
       for (let ti = 0; ti < 2; ti++) {
         const tree = ti === 0 ? w.staticTree : w.movingTree;
-        const n = tree.query(sweptBox[0], sweptBox[1], sweptBox[2], sweptBox[3], sweptBox[4], sweptBox[5], cand, 0);
+        const n = tree.query(sweptBox, 0, cand, 0);
         for (let i = 0; i < n; i++) {
           const d = tree.data[cand[i]];
           const db = C.body[d];
@@ -198,9 +197,9 @@ export function continuousCollision(w: World): void {
           if (ti === 1 && B.type[db] !== BODY_KINEMATIC) continue;
           const ds = w.shapes[C.shape[d]];
           if (ds.type === SHAPE_MESH || ds.type === SHAPE_HEIGHTFIELD) {
-            const nt = collectTriangles(w, d, ds, sweptBox, tris);
+            const tc = ds.triangles!, nt = tc.collect(w, d, ds, sweptBox, tris);
             for (let k = 0; k < nt; k++) {
-              triangleWorld(w, d, ds, tris[k], triV);
+              tc.triangle(w, d, ds, tris[k], triV);
               other.setTriangle(triV, 0, 3, 6, 0);
               S[0] = advance(w, b, c, false);
             }

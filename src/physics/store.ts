@@ -11,7 +11,7 @@
 
 import { fail } from '../core/assert.ts';
 import { nextGeneration, type HandleSplit } from '../core/handle.ts';
-import type { StateRegistry } from './state.ts';
+import type { StateArray, StateRegistry } from './state.ts';
 
 export const BODY_STATIC = 0;
 export const BODY_KINEMATIC = 1;
@@ -74,7 +74,6 @@ export class BodyStore {
   readonly islandRoot: Int32Array;
   readonly islandNext: Int32Array;
   readonly islandHead: Int32Array;
-  readonly userData: Float64Array;
   readonly nextFree: Int32Array;
   /** User mass (0 = from shapes) and centre-of-mass override (flag in massOverride[1]: 1 = set). */
   readonly massOverride: Float64Array;
@@ -83,10 +82,17 @@ export class BodyStore {
   readonly meta: Int32Array;
   /** Position and rotation change during the current step (dp, dθ), scratch. */
   readonly delta: Float64Array;
+  /**
+   * Body origin, world: what originOf gives, kept so that a position read is one load. Written where a pose becomes
+   * final (World.storeOrigin); derived, so outside the snapshot and the hash.
+   */
+  readonly origin: Float64Array;
   /** The live handle of each slot (src/core/handle.ts), 0 while the slot is free. */
   readonly handle: Int32Array;
   /** Generation of the slot's current handle, or of its next one while the slot is free (1 … genLimit). */
   readonly gen: Int32Array;
+  /** Footprint slices of each body for curved water surfaces (buoyancySlices), 1 to 4; read by the water volumes. */
+  readonly slices: Uint8Array;
   readonly slotBits: number;
   readonly genLimit: number;
 
@@ -128,15 +134,16 @@ export class BodyStore {
     this.islandRoot = reg.i32(n, -1);
     this.islandNext = reg.i32(n, -1);
     this.islandHead = reg.i32(n, -1);
-    this.userData = reg.f64(n);
     this.nextFree = reg.i32(n, -1);
     this.massOverride = reg.f64(2 * n);
     this.comOverride = reg.f64(3 * n);
     this.meta = reg.i32(4);
     this.meta[1] = -1;
     this.delta = new Float64Array(6 * n);
+    this.origin = new Float64Array(3 * n);
     this.handle = reg.i32(n);
     this.gen = reg.i32(n, 1);
+    this.slices = reg.u8(n);
   }
 
   get high(): number { return this.meta[0]; }
@@ -392,6 +399,19 @@ export class ContactStore {
     this.meta[4] = n;
   }
 
+  /**
+   * Bytes of the arrays above at `n` contacts and `m` manifolds, as they would be after resizeContacts(n) and
+   * resizeManifolds(m): restore checks a snapshot's length with it before it resizes anything.
+   */
+  bytesAt(n: number, m: number): number {
+    const c = this.capacity, mc = this.manifoldCapacity;
+    return sized(this.live, c, n) + sized(this.colliderA, c, n) + sized(this.colliderB, c, n) + sized(this.bodyA, c, n) +
+      sized(this.bodyB, c, n) + sized(this.flags, c, n) + sized(this.material, c, n) + sized(this.cache, c, n) +
+      sized(this.manifold, c, n) + sized(this.edgeNext, c, n) + sized(this.edgePrev, c, n) + sized(this.nextFree, c, n) +
+      sized(this.stepImpulse, c, n) + sized(this.beginEvent, c, n) +
+      sized(this.mdata, mc, m) + sized(this.mnext, mc, m) + sized(this.mowner, mc, m);
+  }
+
   get high(): number { return this.meta[0]; }
   get count(): number { return this.meta[2]; }
 
@@ -439,4 +459,9 @@ export class ContactStore {
     this.mmeta[0] = m;
     this.mmeta[1]--;
   }
+}
+
+/** Registered bytes of an array of `cap` entries' worth after it is resized to `n` entries' worth. */
+function sized(a: StateArray, cap: number, n: number): number {
+  return (a.BYTES_PER_ELEMENT * (a.length / cap) * n + 7) & ~7;
 }

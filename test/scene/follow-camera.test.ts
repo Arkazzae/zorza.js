@@ -99,11 +99,11 @@ test('a straight-down arm gives finite camera matrices', () => {
 
 test('cameraObstruction stops at boxes, triangle meshes and heightfields', () => {
   const box = new World({ gravity: [0, 0, 0] });
-  box.createBody({ type: 'static', shape: boxShape(4, 4, 0.2), position: [0, 0, 3] });
+  box._createBody({ type: 'static', shape: boxShape(4, 4, 0.2), position: [0, 0, 3] });
   const mesh = new World({ gravity: [0, 0, 0] });
-  mesh.createBody({ type: 'static', shape: triangleMesh([-2, -2, 3, 2, -2, 3, 2, 2, 3, -2, 2, 3], [0, 1, 2, 0, 2, 3]) });
+  mesh._createBody({ type: 'static', shape: triangleMesh([-2, -2, 3, 2, -2, 3, 2, 2, 3, -2, 2, 3], [0, 1, 2, 0, 2, 3]) });
   const ground = new World({ gravity: [0, 0, 0] });
-  ground.createBody({ type: 'static', shape: heightfield(21, 21, new Float64Array(21 * 21), 1, 1), position: [-10, 0, -10] });
+  ground._createBody({ type: 'static', shape: heightfield(21, 21, new Float64Array(21 * 21), 1, 1), position: [-10, 0, -10] });
   const along: [number, number, number] = [0, 0, 1];
   assert.ok(Math.abs(free(cameraObstruction(box, { radius: 0 }), 0, 0, 0, ...along, 6) - 2.9) < 1e-9);
   assert.ok(Math.abs(free(cameraObstruction(mesh, { radius: 0 }), 0, 0, 0, ...along, 6) - 3) < 1e-9);
@@ -116,21 +116,21 @@ test('cameraObstruction stops at boxes, triangle meshes and heightfields', () =>
 
 test('the probe radius meets a post beside the line of sight that the centre ray misses', () => {
   const world = new World({ gravity: [0, 0, 0] });
-  world.createBody({ type: 'static', shape: boxShape(0.1, 4, 0.1), position: [0.15, 0, 5.5] });
+  world._createBody({ type: 'static', shape: boxShape(0.1, 4, 0.1), position: [0.15, 0, 5.5] });
   assert.equal(free(cameraObstruction(world, { radius: 0 }), 0, 0, 0, 0, 0, 1, 6.2), 6.2);
   const hit = free(cameraObstruction(world, { radius: 0.2 }), 0, 0, 0, 0, 0, 1, 6.2);
   assert.ok(hit > 5.3 && hit < 5.5, `hit at ${hit}`);
   // The fan starts at the anchor: a wall right beside the target does not stop the camera.
   const beside = new World({ gravity: [0, 0, 0] });
-  beside.createBody({ type: 'static', shape: boxShape(0.2, 4, 3), position: [0.3, 0, 0] });
+  beside._createBody({ type: 'static', shape: boxShape(0.2, 4, 3), position: [0.3, 0, 0] });
   assert.equal(free(cameraObstruction(beside, { radius: 0.2 }), 0, 0, 0, 0, 0, 1, 6), 6);
 });
 
 test('the followed body is left out through the filter', () => {
   const world = new World({ gravity: [0, 0, 0] });
-  const player = world.createBody({ shape: boxShape(1, 2, 1), position: [0, 0, 0] });
+  const player = world._createBody({ shape: boxShape(1, 2, 1), position: [0, 0, 0] });
   assert.equal(free(cameraObstruction(world), 0, 0.5, 0, 0, 0, 1, 6), 0, 'a ray from inside the player meets it at once');
-  assert.equal(free(cameraObstruction(world, { filter: { excludeBody: player } }), 0, 0.5, 0, 0, 0, 1, 6), 6);
+  assert.equal(free(cameraObstruction(world, { filter: { excludeBody: world.body(player) } }), 0, 0.5, 0, 0, 0, 1, 6), 6);
 });
 
 test('options are checked', () => {

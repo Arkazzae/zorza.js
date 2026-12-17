@@ -14,71 +14,109 @@ import { Convex, support } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { SHAPE_BOX, SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_HEIGHTFIELD, SHAPE_HULL, SHAPE_MESH, SHAPE_PLANE, SHAPE_SPHERE, type Shape } from './shapes.ts';
 import { CF_SENSOR } from './store.ts';
-import { rayMesh, rayHeightfield, overlapTriangles } from './mesh-collide.ts';
-import type { World } from './world.ts';
+import type { Body, World } from './world.ts';
 
-/** Which colliders a query sees. */
+/** Which colliders a query sees. Reuse one in frame code: an object literal is a new object each call. */
 export class QueryFilter {
-  /** Colliders whose category shares a bit with this mask are tested. */
-  mask = 0xffffffff;
-  /** Body handles to ignore (0 = none; a dead handle ignores nothing). */
-  excludeBody = 0;
-  excludeBody2 = 0;
+  // Kept as a signed 32-bit integer, which V8 holds unboxed: 0xffffffff in a field is a boxed number, copied on reads.
+  #mask = -1;
+  /**
+   * Colliders whose category shares a bit with this mask are tested. A 32-bit mask, 0 to 0xffffffff; reads give it
+   * back unsigned. It is an accessor, so a copy made with spread (`{ ...filter }`) leaves it out: set it again there.
+   * @default 0xffffffff
+   */
+  get mask(): number { return this.#mask >>> 0; }
+  set mask(v: number) { this.#mask = v | 0; }
+  /**
+   * A body whose colliders the query skips; null skips none, and a removed body skips nothing.
+   * @default null
+   */
+  excludeBody: Body | null = null;
+  /**
+   * A second body to skip, as excludeBody.
+   * @default null
+   */
+  excludeBody2: Body | null = null;
+  /**
+   * Whether sensor colliders are tested.
+   * @default false
+   */
   includeSensors = false;
-  /** Skip colliders of static bodies. */
+  /**
+   * Skip colliders of static bodies.
+   * @default false
+   */
   excludeStatic = false;
-  /** Skip colliders of dynamic bodies. */
+  /**
+   * Skip colliders of dynamic bodies.
+   * @default false
+   */
   excludeDynamic = false;
+  /** @internal The mask as useFilter reads it, a signed integer. */
+  static _bits(f: QueryFilter): number { return f.#mask; }
 }
 
 /** Specify only the filter fields that differ from their defaults. */
 export type QueryFilterOptions = Partial<QueryFilter>;
 
 interface SegmentQuery {
-  /** World-space endpoints in metres. */
+  /** Start of the segment, world x, y, z in metres. */
   from: ArrayLike<number>;
+  /** End of the segment, world x, y, z in metres. */
   to: ArrayLike<number>;
+  /** Which colliders the query sees. @default every collider but sensors */
   filter?: QueryFilterOptions;
 }
 
 export interface RayCastOptions extends SegmentQuery {
+  /** A hit record to fill and return instead of a new one. @default a new RayHit */
   out?: RayHit;
 }
 
 export interface ShapeCastOptions extends SegmentQuery {
+  /** The convex shape swept from `from` to `to`. */
   shape: Shape;
-  /** Unit quaternion xyzw, default identity. */
-  rotation?: ArrayLike<number>;
+  /** Turn of the shape, a unit quaternion x, y, z, w. @default [0, 0, 0, 1] */
+  quaternion?: ArrayLike<number>;
+  /** A hit record to fill and return instead of a new one. @default a new ShapeHit */
   out?: ShapeHit;
 }
 
 export interface OverlapShapeOptions {
   shape: Shape;
   position: ArrayLike<number>;
-  rotation?: ArrayLike<number>;
+  /** Turn of the shape, a unit quaternion x, y, z, w. @default [0, 0, 0, 1] */
+  quaternion?: ArrayLike<number>;
   filter?: QueryFilterOptions;
-  out?: number[];
+  /** Replaced in place with the bodies touched, each once. */
+  out?: Body[];
 }
 
 export interface OverlapAabbOptions {
   min: ArrayLike<number>;
   max: ArrayLike<number>;
   filter?: QueryFilterOptions;
-  out?: number[];
+  /** Replaced in place with the bodies touched, each once. */
+  out?: Body[];
 }
 
 export interface ClosestPointOptions {
+  /** The point to search from, world x, y, z in metres. */
   point: ArrayLike<number>;
+  /** How far to search, m, 0 or more. */
   maxDistance: number;
+  /** Which colliders the query sees. @default every collider but sensors */
   filter?: QueryFilterOptions;
+  /** A hit record to fill and return instead of a new one. @default a new PointHit */
   out?: PointHit;
 }
 
 export class RayHit {
   hit = false;
-  /** Collider and body handles of the hit (0 before the first hit). */
+  /** Collider id of the hit (0 before the first hit). */
   collider = 0;
-  body = 0;
+  /** The body hit (null before the first hit). */
+  body: Body | null = null;
   /** Distance along the (unit) ray direction. */
   distance = 0;
   readonly point = new Float64Array(3);
@@ -89,9 +127,10 @@ export class RayHit {
 
 export class ShapeHit {
   hit = false;
-  /** Collider and body handles of the hit (0 before the first hit). */
+  /** Collider id of the hit (0 before the first hit). */
   collider = 0;
-  body = 0;
+  /** The body hit (null before the first hit). */
+  body: Body | null = null;
   /** Distance travelled along the unit direction before contact. */
   distance = 0;
   /** Contact point and normal (pointing from the hit collider towards the cast shape). */
@@ -103,9 +142,10 @@ export class ShapeHit {
 
 export class PointHit {
   hit = false;
-  /** Collider and body handles of the hit (0 before the first hit). */
+  /** Collider id of the hit (0 before the first hit). */
   collider = 0;
-  body = 0;
+  /** The body hit (null before the first hit). */
+  body: Body | null = null;
   /** Distance from the query point to the surface (0 when inside). */
   distance = 0;
   readonly point = new Float64Array(3);
@@ -124,24 +164,51 @@ const rayDimensions = new Float64Array(4); // half X, half Y, half Z, radial rou
 const rayOut = new Float64Array(8); // t, nx, ny, nz, triangle
 const seed = new Float64Array(3);
 
-/** Slots of the filter's excluded bodies for the running query (−1: none); set once per query by useFilter. */
-let excludeA = -1, excludeB = -1;
+// The running query's filter, read once by useFilter: slots of the excluded bodies (−1: none), the mask, and the
+// SKIP_* bits. passes() reads only these, as small integers and an Int32Array (all bits: −1): a filter's own fields,
+// read per collider, came boxed (0xffffffff is no small integer for V8) once filters of several shapes had gone
+// through.
+// Queries do not nest (a filter has no callback and listeners run after the step), so one set serves.
+let excludeA = -1, excludeB = -1, skip = 0;
+const filterMask = new Int32Array(1);
+const SKIP_SENSORS = 1, SKIP_STATIC = 2, SKIP_DYNAMIC = 4;
 
+// A QueryFilter keeps its mask as a signed integer (−1 for all bits): its 0xffffffff in a plain field was boxed, and
+// each query's read of it allocated (queries-alloc-probe.ts).
 function useFilter(w: World, f: QueryFilterOptions): void {
-  excludeA = w.slotOf(f.excludeBody ?? 0);
-  excludeB = w.slotOf(f.excludeBody2 ?? 0);
+  if (f instanceof QueryFilter) {
+    excludeA = excludedSlot(w, f.excludeBody);
+    excludeB = excludedSlot(w, f.excludeBody2);
+    filterMask[0] = QueryFilter._bits(f);
+    skip = skipBits(f.includeSensors, f.excludeStatic, f.excludeDynamic);
+  } else {
+    excludeA = excludedSlot(w, f.excludeBody);
+    excludeB = excludedSlot(w, f.excludeBody2);
+    filterMask[0] = f.mask ?? 0xffffffff;
+    skip = skipBits(f.includeSensors, f.excludeStatic, f.excludeDynamic);
+  }
 }
 
-function passes(w: World, c: number, f: QueryFilterOptions): boolean {
-  const C = w.colliders, B = w.bodies;
+function skipBits(sensors: boolean | undefined, noStatic: boolean | undefined, noDynamic: boolean | undefined): number {
+  return (sensors ? 0 : SKIP_SENSORS) | (noStatic ? SKIP_STATIC : 0) | (noDynamic ? SKIP_DYNAMIC : 0);
+}
+
+function excludedSlot(w: World, b: Body | null | undefined): number {
+  if (b == null) return -1;
+  if (typeof b !== 'object') fail(`physics: a query filter's excludeBody takes the Body from createBody, not ${typeof b} ${String(b)}`);
+  return b.world === w && b.alive ? b.slot : -1;
+}
+
+function passes(w: World, c: number): boolean {
+  const C = w.colliders;
   if (!C.live[c]) return false;
-  if ((C.category[c] & (f.mask ?? 0xffffffff)) === 0) return false;
-  if (!f.includeSensors && (C.flags[c] & CF_SENSOR)) return false;
+  if ((C.category[c] & filterMask[0]) === 0) return false;
+  if ((skip & SKIP_SENSORS) !== 0 && (C.flags[c] & CF_SENSOR)) return false;
   const b = C.body[c];
   if (b === excludeA || b === excludeB) return false;
-  const t = B.type[b];
-  if (f.excludeStatic && t === 0) return false;
-  if (f.excludeDynamic && t === 2) return false;
+  const t = w.bodies.type[b];
+  if ((skip & SKIP_STATIC) !== 0 && t === 0) return false;
+  if ((skip & SKIP_DYNAMIC) !== 0 && t === 2) return false;
   return true;
 }
 
@@ -189,8 +256,7 @@ function rayCollider(w: World, c: number, o: Float64Array, d: Float64Array): boo
     case SHAPE_CYLINDER:
     case SHAPE_HULL: ok = s.radius === 0 ? rayCore(s, false) : rayRounded(w, c, o, d); break;
     case SHAPE_PLANE: ok = rayPlane(s); break;
-    case SHAPE_MESH: ok = rayMesh(s, T, rayOut); break;
-    case SHAPE_HEIGHTFIELD: ok = rayHeightfield(s, T, rayOut); break;
+    case SHAPE_MESH: case SHAPE_HEIGHTFIELD: ok = s.triangles!.ray(s, T, rayOut); break;
     default: ok = rayCore(s, false); break;
   }
   if (!ok) return false;
@@ -407,12 +473,12 @@ export function rayCastArgs(w: World, hit: RayHit, filter: QueryFilterOptions | 
   dirU[0] = dx / l; dirU[1] = dy / l; dirU[2] = dz / l;
   orig[0] = rayArgs[0]; orig[1] = rayArgs[1]; orig[2] = rayArgs[2];
   rayBest[0] = rayArgs[6];
-  rayTree(w, w.staticTree, f, hit);
-  rayTree(w, w.movingTree, f, hit);
+  rayTree(w, w.staticTree, hit);
+  rayTree(w, w.movingTree, hit);
   return hit.hit;
 }
 
-function rayTree(w: World, tree: AabbTree, f: QueryFilterOptions, hit: RayHit): void {
+function rayTree(w: World, tree: AabbTree, hit: RayHit): void {
   const root = tree.root;
   if (root < 0) return;
   let best = rayBest[0];
@@ -436,13 +502,13 @@ function rayTree(w: World, tree: AabbTree, f: QueryFilterOptions, hit: RayHit): 
     if (t0 > t1) continue;
     if (c1[n] < 0) {
       const c = tree.data[n];
-      if (!passes(w, c, f)) continue;
+      if (!passes(w, c)) continue;
       T[6] = best;
       if (rayCollider(w, c, orig, dirU)) {
         const t = rayOut[0];
         if (t <= best) {
           best = t;
-          hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = t; hit.triangle = rayOut[4];
+          hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]]; hit.distance = t; hit.triangle = rayOut[4];
           hit.point[0] = ox + dx * t; hit.point[1] = oy + dy * t; hit.point[2] = oz + dz * t;
           const nl = Math.sqrt(rayOut[1] * rayOut[1] + rayOut[2] * rayOut[2] + rayOut[3] * rayOut[3]) || 1;
           hit.normal[0] = rayOut[1] / nl; hit.normal[1] = rayOut[2] / nl; hit.normal[2] = rayOut[3] / nl;
@@ -466,7 +532,7 @@ export function rayCastCollider(w: World, collider: number, ox: number, oy: numb
   T[6] = maxDistance;
   if (!rayCollider(w, c, orig, dirU)) return false;
   const t = rayOut[0];
-  hit.hit = true; hit.collider = collider; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = t; hit.triangle = rayOut[4];
+  hit.hit = true; hit.collider = collider; hit.body = w._objs[w.colliders.body[c]]; hit.distance = t; hit.triangle = rayOut[4];
   hit.point[0] = ox + dirU[0] * t; hit.point[1] = oy + dirU[1] * t; hit.point[2] = oz + dirU[2] * t;
   const nl = Math.sqrt(rayOut[1] * rayOut[1] + rayOut[2] * rayOut[2] + rayOut[3] * rayOut[3]) || 1;
   hit.normal[0] = rayOut[1] / nl; hit.normal[1] = rayOut[2] / nl; hit.normal[2] = rayOut[3] / nl;
@@ -477,6 +543,8 @@ export function rayCastCollider(w: World, collider: number, ox: number, oy: numb
 
 const shapeMat = new Float64Array(9);
 const shapeAabb = new Float64Array(6);
+/** The box a query hands the trees. */
+const queryBox = new Float64Array(6);
 
 /** Loads a free-standing shape at (position, rotation) into the probe proxy and its world box. */
 function setProbe(s: Shape, p: ArrayLike<number>, q: ArrayLike<number>): void {
@@ -520,10 +588,10 @@ export function overlapShape(w: World, cand: Int32Array, s: Shape, position: Arr
   let n = 0;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
-    const end = tree.query(a[0], a[1], a[2], a[3], a[4], a[5], cand, 0);
+    const end = tree.query(a, 0, cand, 0);
     for (let i = 0; i < end && n < limit; i++) {
       const c = tree.data[cand[i]];
-      if (!passes(w, c, f)) continue;
+      if (!passes(w, c)) continue;
       const cs = w.shapes[w.colliders.shape[c]];
       let hitIt = false;
       if (cs.type === SHAPE_PLANE) {
@@ -533,7 +601,7 @@ export function overlapShape(w: World, cand: Int32Array, s: Shape, position: Arr
         support(probe, seed, 0, T, 0);
         hitIt = nx * T[0] + ny * T[1] + nz * T[2] - probe.radius <= proxy.hx;
       } else if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
-        hitIt = overlapTriangles(w, c, cs, probe, shapeAabb);
+        hitIt = cs.triangles!.overlap(w, c, cs, probe, shapeAabb);
       } else hitIt = probeDistance(w, c) <= 0;
       if (hitIt) out[n++] = w.colliders.handle[c];
     }
@@ -546,14 +614,15 @@ export function overlapShape(w: World, cand: Int32Array, s: Shape, position: Arr
 export function overlapAabb(w: World, cand: Int32Array, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array | number[], filter: QueryFilterOptions | null = null): number {
   const f = filter ?? DEFAULT_FILTER, A = w.colliders.aabb;
   useFilter(w, f);
+  queryBox[0] = minX; queryBox[1] = minY; queryBox[2] = minZ; queryBox[3] = maxX; queryBox[4] = maxY; queryBox[5] = maxZ;
   const limit = Array.isArray(out) ? Infinity : out.length;
   let n = 0;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
-    const end = tree.query(minX, minY, minZ, maxX, maxY, maxZ, cand, 0);
+    const end = tree.query(queryBox, 0, cand, 0);
     for (let i = 0; i < end && n < limit; i++) {
       const c = tree.data[cand[i]];
-      if (!passes(w, c, f)) continue;
+      if (!passes(w, c)) continue;
       const o = 6 * c;
       if (A[o] <= maxX && A[o + 3] >= minX && A[o + 1] <= maxY && A[o + 4] >= minY && A[o + 2] <= maxZ && A[o + 5] >= minZ) out[n++] = w.colliders.handle[c];
     }
@@ -581,14 +650,15 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
   // Swept box.
   const a0 = shapeAabb[0] + Math.min(0, ux * maxDistance), a1 = shapeAabb[1] + Math.min(0, uy * maxDistance), a2 = shapeAabb[2] + Math.min(0, uz * maxDistance);
   const a3 = shapeAabb[3] + Math.max(0, ux * maxDistance), a4 = shapeAabb[4] + Math.max(0, uy * maxDistance), a5 = shapeAabb[5] + Math.max(0, uz * maxDistance);
+  queryBox[0] = a0; queryBox[1] = a1; queryBox[2] = a2; queryBox[3] = a3; queryBox[4] = a4; queryBox[5] = a5;
   let best = maxDistance;
   const tol = 1e-6 + 1e-4 * s.boundingRadius;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
-    const end = tree.query(a0, a1, a2, a3, a4, a5, cand, 0);
+    const end = tree.query(queryBox, 0, cand, 0);
     for (let i = 0; i < end; i++) {
       const c = tree.data[cand[i]];
-      if (!passes(w, c, f)) continue;
+      if (!passes(w, c)) continue;
       const cs = w.shapes[w.colliders.shape[c]];
       let t = 0, nx = 0, ny = 0, nz = 0, found = false, startIn = false;
       if (cs.type === SHAPE_PLANE) {
@@ -632,7 +702,7 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
       }
       if (found && t <= best) {
         best = t;
-        hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = t; hit.startsOverlapping = startIn;
+        hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]]; hit.distance = t; hit.startsOverlapping = startIn;
         const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         hit.normal[0] = nx / nl; hit.normal[1] = ny / nl; hit.normal[2] = nz / nl;
       }
@@ -651,13 +721,15 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
   hit.hit = false;
   probe.type = SHAPE_SPHERE; probe.radius = 0; probe.hull = null;
   probe.m[0] = 1; probe.m[1] = 0; probe.m[2] = 0; probe.m[3] = 0; probe.m[4] = 1; probe.m[5] = 0; probe.m[6] = 0; probe.m[7] = 0; probe.m[8] = 1;
+  queryBox[0] = x - maxDistance; queryBox[1] = y - maxDistance; queryBox[2] = z - maxDistance;
+  queryBox[3] = x + maxDistance; queryBox[4] = y + maxDistance; queryBox[5] = z + maxDistance;
   let best = maxDistance;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
-    const end = tree.query(x - maxDistance, y - maxDistance, z - maxDistance, x + maxDistance, y + maxDistance, z + maxDistance, cand, 0);
+    const end = tree.query(queryBox, 0, cand, 0);
     for (let i = 0; i < end; i++) {
       const c = tree.data[cand[i]];
-      if (!passes(w, c, f)) continue;
+      if (!passes(w, c)) continue;
       const cs = w.shapes[w.colliders.shape[c]];
       if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) continue;
       probe.p[0] = x; probe.p[1] = y; probe.p[2] = z;
@@ -668,7 +740,7 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
         const dd = d > 0 ? d : 0;
         if (dd <= best) {
           best = dd;
-          hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = dd; hit.inside = d < 0;
+          hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]]; hit.distance = dd; hit.inside = d < 0;
           hit.point[0] = x - nx * d; hit.point[1] = y - ny * d; hit.point[2] = z - nz * d;
           hit.normal[0] = nx; hit.normal[1] = ny; hit.normal[2] = nz;
         }
@@ -678,7 +750,7 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
       const dd = d > 0 ? d : 0;
       if (dd <= best) {
         best = dd;
-        hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = dd; hit.inside = d <= 0;
+        hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]]; hit.distance = dd; hit.inside = d <= 0;
         if (gr.distance > 0) {
           // gr.n points from the probe (A) to the collider core (B).
           hit.normal[0] = -gr.n[0]; hit.normal[1] = -gr.n[1]; hit.normal[2] = -gr.n[2];

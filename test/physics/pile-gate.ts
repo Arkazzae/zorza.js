@@ -27,6 +27,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { Shape } from '../../src/physics/shapes.ts';
 import { measureOverlaps, worldSolids } from './overlap-ruler.ts';
+import { H } from './helpers.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SELF = fileURLToPath(import.meta.url);
@@ -93,12 +94,12 @@ const DISC_R = 0.0195, DISC_H = 0.00165, DISC_MASS = 0.0115;
 
 function discTable(E: Engine, w: any, cx: number): void {
   const S = E.S;
-  w.createBody({ type: 'static', shape: S.box(0.5, 0.02, 0.5), position: [cx, -0.02, 0], friction: 0.5 });
+  w._createBody({ type: 'static', shape: S.box(0.5, 0.02, 0.5), position: [cx, -0.02, 0], friction: 0.5 });
   const rail = S.box(0.5, 0.02, 0.02);
-  w.createBody({ type: 'static', shape: rail, position: [cx, 0.02, 0.5] });
-  w.createBody({ type: 'static', shape: rail, position: [cx, 0.02, -0.5] });
-  w.createBody({ type: 'static', shape: rail, position: [cx + 0.5, 0.02, 0], rotation: yaw(Math.PI / 2) });
-  w.createBody({ type: 'static', shape: rail, position: [cx - 0.5, 0.02, 0], rotation: yaw(Math.PI / 2) });
+  w._createBody({ type: 'static', shape: rail, position: [cx, 0.02, 0.5] });
+  w._createBody({ type: 'static', shape: rail, position: [cx, 0.02, -0.5] });
+  w._createBody({ type: 'static', shape: rail, position: [cx + 0.5, 0.02, 0], quaternion: yaw(Math.PI / 2) });
+  w._createBody({ type: 'static', shape: rail, position: [cx - 0.5, 0.02, 0], quaternion: yaw(Math.PI / 2) });
 }
 
 /** 200 discs in ten columns, 22 mm apart vertically, tilted up to 0.3 rad (piles.test.ts pourDiscs). */
@@ -106,10 +107,10 @@ function columnDiscs(E: Engine, w: any, cx: number, seed: number, restitution: n
   const r = rng(seed), disc = E.S.cylinder(DISC_H, DISC_R), out: number[] = [];
   for (let i = 0; i < 200; i++) {
     const col = i % 10, row = Math.floor(i / 10);
-    out.push(w.createBody({
+    out.push(w._createBody({
       shape: disc, mass: DISC_MASS, friction: 0.5, restitution,
       position: [cx + ((col % 5) - 2) * 0.05 + (r() - 0.5) * 0.004, 0.03 + row * 0.022, (Math.floor(col / 5) - 0.5) * 0.05 + (r() - 0.5) * 0.004],
-      rotation: tilt(r, 0.3),
+      quaternion: tilt(r, 0.3),
     }));
   }
   return out;
@@ -190,15 +191,15 @@ function handleOf(w: any, b: number): number {
 function awakeOf(E: Engine, w: any, ids: number[] | null): number {
   const B = w.bodies;
   let n = 0;
-  if (ids) { for (const b of ids) if (w.isAwake(b)) n++; return n; }
-  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC && w.isAwake(handleOf(w, b))) n++;
+  if (ids) { for (const b of ids) if (H(w).isAwake(b)) n++; return n; }
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC && H(w).isAwake(handleOf(w, b))) n++;
   return n;
 }
 
 function lostOf(E: Engine, w: any, minY: number): number {
   const B = w.bodies, p = [0, 0, 0];
   let n = 0;
-  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC) { w.getPosition(handleOf(w, b), p); if (!(p[1] > minY)) n++; }
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC) { H(w).getPosition(handleOf(w, b), p); if (!(p[1] > minY)) n++; }
   return n;
 }
 
@@ -458,7 +459,7 @@ export const SCENES: SceneDef[] = [
         for (let k = 0; k < 10 && made < 200; k++, made++) {
           const q = [r() - 0.5, r() - 0.5, r() - 0.5, r() - 0.5];
           const l = Math.hypot(...q);
-          w.createBody({ shape: disc, mass: DISC_MASS, friction: 0.5, restitution: 0.2, position: [(r() - 0.5) * 0.12, 0.15 + r() * 0.1, (r() - 0.5) * 0.12], rotation: q.map(x => x / l), linearVelocity: [0, -1, 0] });
+          w._createBody({ shape: disc, mass: DISC_MASS, friction: 0.5, restitution: 0.2, position: [(r() - 0.5) * 0.12, 0.15 + r() * 0.1, (r() - 0.5) * 0.12], quaternion: q.map(x => x / l), velocity: [0, -1, 0] });
         }
       };
       const t = new Tracker(E, w);
@@ -471,18 +472,18 @@ export const SCENES: SceneDef[] = [
     run: (E, seed, opts) => {
       const w = new E.World({ maxBodies: 1100, ...opts });
       const S = E.S;
-      w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
+      w._createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
       const wall = S.box(0.25, 2, 4);
-      w.createBody({ type: 'static', shape: wall, position: [-4, 2, 0] });
-      w.createBody({ type: 'static', shape: wall, position: [4, 2, 0] });
-      w.createBody({ type: 'static', shape: wall, position: [0, 2, -4], rotation: yaw(Math.PI / 2) });
-      w.createBody({ type: 'static', shape: wall, position: [0, 2, 4], rotation: yaw(Math.PI / 2) });
+      w._createBody({ type: 'static', shape: wall, position: [-4, 2, 0] });
+      w._createBody({ type: 'static', shape: wall, position: [4, 2, 0] });
+      w._createBody({ type: 'static', shape: wall, position: [0, 2, -4], quaternion: yaw(Math.PI / 2) });
+      w._createBody({ type: 'static', shape: wall, position: [0, 2, 4], quaternion: yaw(Math.PI / 2) });
       const box = S.box(0.25, 0.25, 0.25), r = rng(seed);
       let i = 0;
       for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) for (let z = 0; z < 10; z++) {
         let a = Math.sin(i++ * 0.7), dx = 0, dz = 0;
         if (seed > 0) { a = r() * 2 * Math.PI; dx = (r() - 0.5) * 0.1; dz = (r() - 0.5) * 0.1; }
-        w.createBody({ shape: box, position: [x * 0.75 - 3.4 + (y % 2) * 0.1 + dx, 1 + y * 0.8, z * 0.75 - 3.4 + dz], rotation: yaw(a) });
+        w._createBody({ shape: box, position: [x * 0.75 - 3.4 + (y % 2) * 0.1 + dx, 1 + y * 0.8, z * 0.75 - 3.4 + dz], quaternion: yaw(a) });
       }
       const t = new Tracker(E, w);
       t.run(1200);
@@ -505,14 +506,14 @@ export const SCENES: SceneDef[] = [
     run: (E, seed, opts) => {
       const w = new E.World({ maxBodies: 1100, ...opts });
       const S = E.S;
-      w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
-      w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [5.25, 2, 0] });
-      w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [-5.25, 2, 0] });
-      w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, 5.25] });
-      w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, -5.25] });
+      w._createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
+      w._createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [5.25, 2, 0] });
+      w._createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [-5.25, 2, 0] });
+      w._createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, 5.25] });
+      w._createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, -5.25] });
       const r = rng(1001 + seed), box = S.box(0.25, 0.25, 0.25);
       for (let y = 0; y < 10; y++) for (let z = 0; z < 10; z++) for (let x = 0; x < 10; x++) {
-        w.createBody({ shape: box, mass: 10, friction: 0.5, position: [(x - 4.5) * 0.85 + (r() - 0.5) * 0.1, 1 + y * 0.85, (z - 4.5) * 0.85 + (r() - 0.5) * 0.1], rotation: yaw(r() * Math.PI) });
+        w._createBody({ shape: box, mass: 10, friction: 0.5, position: [(x - 4.5) * 0.85 + (r() - 0.5) * 0.1, 1 + y * 0.85, (z - 4.5) * 0.85 + (r() - 0.5) * 0.1], quaternion: yaw(r() * Math.PI) });
       }
       const t = new Tracker(E, w);
       t.run(900);
@@ -531,7 +532,7 @@ export const SCENES: SceneDef[] = [
       if (awakeOf(E, w, a) + awakeOf(E, w, b) > 0) t.run(900, undefined, () => awakeOf(E, w, a) + awakeOf(E, w, b) === 0);
       const asleepBefore = awakeOf(E, w, a) + awakeOf(E, w, b) === 0;
       const overlapBefore = overlaps(E, w).deepest * 1e3;
-      const drop = w.createBody({ shape: E.S.cylinder(DISC_H, DISC_R), mass: DISC_MASS, friction: 0.5, position: [0, 0.12, 0], linearVelocity: [0, -0.5, 0] });
+      const drop = w._createBody({ shape: E.S.cylinder(DISC_H, DISC_R), mass: DISC_MASS, friction: 0.5, position: [0, 0.12, 0], velocity: [0, -0.5, 0] });
       let wokeA = 0, wokeB = 0;
       const dropStep = t.step;
       t.run(60, undefined, () => { wokeA = Math.max(wokeA, awakeOf(E, w, a)); wokeB = Math.max(wokeB, awakeOf(E, w, b)); });
@@ -539,7 +540,7 @@ export const SCENES: SceneDef[] = [
       const settleStart = t.step;
       t.run(600, undefined, () => t.step - 1 - Math.max(t.lastImpact, settleStart) > 180);
       void dropStep;
-      const asleepAfter = awakeOf(E, w, a) + (w.isAwake(drop) ? 1 : 0) === 0;
+      const asleepAfter = awakeOf(E, w, a) + (H(w).isAwake(drop) ? 1 : 0) === 0;
       const rec = pileRecord(E, w, t, -0.1);
       return { ...rec, asleepBeforeDrop: asleepBefore, deepestBeforeDropMm: overlapBefore, wokeStruck: wokeA, wokeOther: wokeB, asleepAfterDrop: asleepAfter };
     },
@@ -556,17 +557,17 @@ export const SCENES: SceneDef[] = [
       // engine lets sleep by design; the criterion counts from 1.5 cm/s.
       const w = new E.World({ ...opts });
       const S = E.S, v = 0.01 + 0.005 * seed, mu = 0.5, theta = Math.atan(mu) + 0.008 + 0.001 * seed;
-      w.createBody({ type: 'static', shape: S.box(20, 0.5, 20), position: [0, -0.5, 0], friction: mu });
+      w._createBody({ type: 'static', shape: S.box(20, 0.5, 20), position: [0, -0.5, 0], friction: mu });
       const q = [0, 0, Math.sin(theta / 2), Math.cos(theta / 2)];
-      w.createBody({ type: 'static', shape: S.box(3, 0.1, 1), rotation: q, position: [0, 3, 10], friction: mu });
+      w._createBody({ type: 'static', shape: S.box(3, 0.1, 1), quaternion: q, position: [0, 3, 10], friction: mu });
       const side = [Math.sin(Math.PI / 4), 0, 0, Math.cos(Math.PI / 4)];
       const a = 9.81 * (Math.sin(theta) - mu * Math.cos(theta));
       const bodies = [
-        { kind: 'sphere 10 cm', id: w.createBody({ shape: S.sphere(0.1), position: [-8, 0.1, 0], linearVelocity: [v, 0, 0], angularVelocity: [0, 0, -v / 0.1], friction: mu }), want: (_t: number) => v, spin: 0 },
-        { kind: 'sphere 2 cm', id: w.createBody({ shape: S.sphere(0.02), position: [-6, 0.02, 0], linearVelocity: [v, 0, 0], angularVelocity: [0, 0, -v / 0.02], friction: mu }), want: (_t: number) => v, spin: 0 },
-        { kind: 'cylinder on its side', id: w.createBody({ shape: S.cylinder(0.1, 0.05), position: [-4, 0.05, 0], rotation: side, linearVelocity: [v, 0, 0], angularVelocity: [0, 0, -v / 0.05], friction: mu }), want: (_t: number) => v, spin: 0 },
-        { kind: 'spinning sphere', id: w.createBody({ shape: S.sphere(0.05), position: [-2, 0.05, 0], angularVelocity: [0, v / 0.05, 0], friction: mu }), want: (_t: number) => v, spin: 0.05 },
-        { kind: 'box on slope', id: w.createBody({ shape: S.box(0.1, 0.1, 0.1), rotation: q, position: [-Math.sin(theta) * 0.2 + 1.5 * Math.cos(theta), 3 + Math.cos(theta) * 0.2 + 1.5 * Math.sin(theta), 10], friction: mu }), want: (t: number) => a * t, spin: 0 },
+        { kind: 'sphere 10 cm', id: w._createBody({ shape: S.sphere(0.1), position: [-8, 0.1, 0], velocity: [v, 0, 0], angularVelocity: [0, 0, -v / 0.1], friction: mu }), want: (_t: number) => v, spin: 0 },
+        { kind: 'sphere 2 cm', id: w._createBody({ shape: S.sphere(0.02), position: [-6, 0.02, 0], velocity: [v, 0, 0], angularVelocity: [0, 0, -v / 0.02], friction: mu }), want: (_t: number) => v, spin: 0 },
+        { kind: 'cylinder on its side', id: w._createBody({ shape: S.cylinder(0.1, 0.05), position: [-4, 0.05, 0], quaternion: side, velocity: [v, 0, 0], angularVelocity: [0, 0, -v / 0.05], friction: mu }), want: (_t: number) => v, spin: 0 },
+        { kind: 'spinning sphere', id: w._createBody({ shape: S.sphere(0.05), position: [-2, 0.05, 0], angularVelocity: [0, v / 0.05, 0], friction: mu }), want: (_t: number) => v, spin: 0.05 },
+        { kind: 'box on slope', id: w._createBody({ shape: S.box(0.1, 0.1, 0.1), quaternion: q, position: [-Math.sin(theta) * 0.2 + 1.5 * Math.cos(theta), 3 + Math.cos(theta) * 0.2 + 1.5 * Math.sin(theta), 10], friction: mu }), want: (t: number) => a * t, spin: 0 },
       ];
       const t = new Tracker(E, w);
       const steps = 300;
@@ -576,11 +577,11 @@ export const SCENES: SceneDef[] = [
       let worst = Infinity, asleep = 0;
       const u = [0, 0, 0];
       for (const b of bodies) {
-        if (b.spin) { w.getAngularVelocity(b.id, u); } else w.getLinearVelocity(b.id, u);
+        if (b.spin) { H(w).getAngularVelocity(b.id, u); } else H(w).getLinearVelocity(b.id, u);
         const s = Math.hypot(u[0], u[1], u[2]) * (b.spin || 1), want = b.want(steps / 60);
         if (s / want < worst) worst = s / want;
-        if (!w.isAwake(b.id)) asleep++;
-        if (process.env.GATE_DEBUG) process.stderr.write(`slow v ${(v * 100).toFixed(1)} cm/s: ${b.kind} at ${(s * 100).toFixed(2)} cm/s of ${(want * 100).toFixed(2)} expected, ${w.isAwake(b.id) ? 'awake' : 'asleep'}\n`);
+        if (!H(w).isAwake(b.id)) asleep++;
+        if (process.env.GATE_DEBUG) process.stderr.write(`slow v ${(v * 100).toFixed(1)} cm/s: ${b.kind} at ${(s * 100).toFixed(2)} cm/s of ${(want * 100).toFixed(2)} expected, ${H(w).isAwake(b.id) ? 'awake' : 'asleep'}\n`);
       }
       return { ...rec, speedCmS: v * 100, slowWorstRetained: worst, slowAsleep: asleep, slowKeepsGoing: v < 0.0149 || (worst > 0.8 && asleep === 0) };
     },
@@ -589,22 +590,22 @@ export const SCENES: SceneDef[] = [
     name: `stack${n}`, seedText: `seed 0: ${n} discs each turned by 0.7 rad more than the one below (as the 40-disc stack test). seed k > 0: rng(4000 + k) draws, per disc bottom to top: yaw uniform in [0, 2π), x offset, z offset uniform in ±0.2 mm`,
     run: (E, seed, opts) => {
       const w = new E.World({ maxBodies: 128, ...opts });
-      w.createBody({ type: 'static', shape: E.S.box(1, 0.02, 1), position: [0, -0.02, 0], friction: 0.5 });
+      w._createBody({ type: 'static', shape: E.S.box(1, 0.02, 1), position: [0, -0.02, 0], friction: 0.5 });
       const disc = E.S.cylinder(DISC_H, DISC_R), r = rng(4000 + seed), ids: number[] = [], start: number[][] = [];
       for (let i = 0; i < n; i++) {
         let a = i * 0.7, dx = 0, dz = 0;
         if (seed > 0) { a = r() * 2 * Math.PI; dx = (r() - 0.5) * 4e-4; dz = (r() - 0.5) * 4e-4; }
         const p = [dx, DISC_H + i * 2 * DISC_H, dz];
-        ids.push(w.createBody({ shape: disc, mass: DISC_MASS, friction: 0.5, position: p, rotation: yaw(a) }));
+        ids.push(w._createBody({ shape: disc, mass: DISC_MASS, friction: 0.5, position: p, quaternion: yaw(a) }));
         start.push(p);
       }
       const t = new Tracker(E, w), p = [0, 0, 0];
       let drift = 0, slept = -1;
       t.run(600, undefined, () => {
-        for (let i = 0; i < n; i++) { w.getPosition(ids[i], p); drift = Math.max(drift, Math.hypot(p[0] - start[i][0], p[2] - start[i][2])); }
+        for (let i = 0; i < n; i++) { H(w).getPosition(ids[i], p); drift = Math.max(drift, Math.hypot(p[0] - start[i][0], p[2] - start[i][2])); }
         if (slept < 0 && awakeOf(E, w, ids) === 0) slept = t.step - 1;
       });
-      w.getPosition(ids[n - 1], p);
+      H(w).getPosition(ids[n - 1], p);
       const sag = start[n - 1][1] - p[1];
       const rec = pileRecord(E, w, t, -0.1);
       // Criteria of the 40-disc test: sag < 1 mm, drift < 2 mm, asleep within 120 steps.
@@ -615,13 +616,13 @@ export const SCENES: SceneDef[] = [
     name: 'boxes10', seedText: 'seed 0: ten 1 m boxes stacked exactly, no rotation (as the 10-box stack test, sleeping off). seed k > 0: rng(6000 + k) draws, per box bottom to top: yaw uniform in [0, 2π), x offset, z offset uniform in ±2 mm',
     run: (E, seed, opts) => {
       const w = new E.World({ enableSleep: false, ...opts });
-      w.createBody({ type: 'static', shape: E.S.box(20, 0.5, 20), position: [0, -0.5, 0] });
+      w._createBody({ type: 'static', shape: E.S.box(20, 0.5, 20), position: [0, -0.5, 0] });
       const r = rng(6000 + seed), ids: number[] = [], start: number[][] = [];
       for (let i = 0; i < 10; i++) {
         let a = 0, dx = 0, dz = 0;
         if (seed > 0) { a = r() * 2 * Math.PI; dx = (r() - 0.5) * 4e-3; dz = (r() - 0.5) * 4e-3; }
         const p = [dx, 0.5 + i, dz];
-        ids.push(w.createBody({ shape: E.S.box(0.5, 0.5, 0.5), position: p, rotation: yaw(a) }));
+        ids.push(w._createBody({ shape: E.S.box(0.5, 0.5, 0.5), position: p, quaternion: yaw(a) }));
         start.push(p);
       }
       const t = new Tracker(E, w);
@@ -629,7 +630,7 @@ export const SCENES: SceneDef[] = [
       let drift = 0, height = 0, up = 1;
       const p = [0, 0, 0], q = [0, 0, 0, 1];
       for (let i = 0; i < 10; i++) {
-        w.getPosition(ids[i], p); w.getRotation(ids[i], q);
+        H(w).getPosition(ids[i], p); H(w).getRotation(ids[i], q);
         drift = Math.max(drift, Math.hypot(p[0] - start[i][0], p[2] - start[i][2]));
         height = Math.max(height, Math.abs(p[1] - start[i][1]));
         up = Math.min(up, 1 - 2 * (q[0] * q[0] + q[2] * q[2]));

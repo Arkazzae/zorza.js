@@ -74,15 +74,15 @@ const world = new World();
 world.createBody({ type: 'static', shape: boxShape(8, 1, 8), position: [0, -0.5, 0], restitution: 0.7 });
 const body = world.createBody({ shape: sphereShape(0.5), position: [0, 3, 0], mass: 1, restitution: 0.7 });
 const bounce = () => {
-  world.setTransform(body, [0, 0.5, 0]);
-  world.setLinearVelocity(body, 0, 7, 0);
+  body.position.set(0, 0.5, 0);
+  body.velocity.set(0, 7, 0);
 };
 canvas.addEventListener('pointerdown', bounce);
 detachControls = () => canvas.removeEventListener('pointerdown', bounce);
 
 engine.start(scene, camera, dt => {
   world.step(dt);
-  scene.syncBody(ball, world, body);
+  scene.syncBody(ball, world, body.id);
 });`,
 };
 
@@ -105,10 +105,10 @@ const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);`
     : `const c = Math.cos(look.yaw), s = Math.sin(look.yaw);
   hero.move(c * right - s * forward, vy * dt, -s * right - c * forward, dt);`;
   const view = third
-    ? `pose.set(hero.position);
+    ? `hero.position.toArray(pose);
   scene.setPosition(avatar, pose[0], pose[1], pose[2]);
   updateFollowCamera(rig, camera, pose, dt, obstruction);`
-    : `camera.position.set(hero.position);
+    : `hero.position.toArray(camera.position);
   camera.position[1] += 0.65;
   look.forward(camera.target);
   for (let i = 0; i < 3; i++) camera.target[i] += camera.position[i];`;
@@ -153,8 +153,8 @@ engine.start(scene, camera, dt => {
   const forward = move.y * 4 * dt;
   vy = hero.grounded ? (jump.pressed ? 5.5 : 0) : vy - 9.81 * dt;
   ${move}
-  if (hero.position[1] < -4) {
-    hero.setPosition(0, 1, 4);
+  if (hero.position.y < -4) {
+    hero.position.set(0, 1, 4);
     vy = 0;
   }
   world.step(dt);

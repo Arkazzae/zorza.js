@@ -52,13 +52,13 @@ async function run(passes = 1): Promise<{ trace: Trace[]; bytes: number[]; room:
         engine.frame(scene, camera, (f * 1000) / FPS, room.update);
         // Let the streamer's loads and the scene's edits run between frames.
         await new Promise((r) => setImmediate(r));
-        trace.hero.push([...room.hero.position]);
-        room.world.writePose(room.crateBody, pose);
+        trace.hero.push(room.hero.position.toArray([0, 0, 0]));
+        room.world.writePose(room.crateBody.id, pose);
         trace.crate.push([...pose]);
         trace.arm.push(room.arm);
         trace.camera.push([...camera.position]);
         trace.drawn.push([room.streamer.drawn(0), room.streamer.drawn(1)]);
-        trace.door.push(room.world.getJointValue(room.door!.joint));
+        trace.door.push(room.door!.joint.value);
         trace.hinge.push([...hingePose(room, scene)!]);
       }
       traces.push(trace);

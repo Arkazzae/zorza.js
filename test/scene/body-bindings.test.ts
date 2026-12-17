@@ -6,13 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBodyBindings } from '../../src/scene/body-bindings.ts';
 import { World, boxShape } from '../../src/physics/index.ts';
+import { H } from '../physics/helpers.ts';
 import { transformOf, withEngine } from './scene-rig.ts';
 
 test('a recycled body drops its binding and never moves the instance', async () => {
   await withEngine((engine, scene, camera) => {
     const world = new World({ gravity: [0, 0, 0] });
     const bindings = createBodyBindings();
-    const body = world.createBody({ shape: boxShape(1, 1, 1), position: [1, 2, 3] });
+    const body = world._createBody({ shape: boxShape(1, 1, 1), position: [1, 2, 3] });
     const crate = scene.spawn('crate');
     bindings.bind(crate, body);
     assert.equal(bindings.sync(scene, world), 1);
@@ -21,8 +22,8 @@ test('a recycled body drops its binding and never moves the instance', async () 
 
     // The body's slot goes to another body at once.
     const slot = world.slotOf(body);
-    world.destroyBody(body);
-    const other = world.createBody({ shape: boxShape(1, 1, 1), position: [9, 9, 9] });
+    H(world).destroyBody(body);
+    const other = world._createBody({ shape: boxShape(1, 1, 1), position: [9, 9, 9] });
     assert.equal(world.slotOf(other), slot);
     assert.equal(world.slotOf(body), -1);
     assert.equal(bindings.sync(scene, world), 0);
@@ -40,7 +41,7 @@ test('a recycled instance drops its binding and the slot\'s new instance never m
   await withEngine((engine, scene, camera) => {
     const world = new World({ gravity: [0, 0, 0] });
     const bindings = createBodyBindings();
-    const body = world.createBody({ shape: boxShape(1, 1, 1), position: [4, 5, 6] });
+    const body = world._createBody({ shape: boxShape(1, 1, 1), position: [4, 5, 6] });
     const first = scene.spawn('crate');
     const slot = scene.slotOf(first);
     bindings.bind(first, body);
@@ -67,7 +68,7 @@ test('bindings rebind, unbind, clear and grow', async () => {
     const bindings = createBodyBindings(2);
     const bodies: number[] = [], crates: number[] = [];
     for (let i = 0; i < 20; i++) {
-      bodies.push(world.createBody({ shape: boxShape(1, 1, 1), position: [i, 0, 0] }));
+      bodies.push(world._createBody({ shape: boxShape(1, 1, 1), position: [i, 0, 0] }));
       crates.push(scene.spawn('crate'));
       bindings.bind(crates[i], bodies[i]);
     }

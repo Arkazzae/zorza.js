@@ -105,8 +105,8 @@ export function debugDraw(w: World, out: Float32Array, colors: Uint32Array | nul
       }
     }
   }
-  if (flags & DEBUG_JOINTS) {
-    const J = w.joints;
+  const J = w.joints;
+  if ((flags & DEBUG_JOINTS) !== 0 && J !== null) {
     W.color = DEBUG_COLORS.joint;
     for (let j = 0; j < J.high; j++) {
       if (!J.live[j] || J.isBroken(j)) continue;

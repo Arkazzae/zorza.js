@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import { World } from '../../src/physics/world.ts';
 import { RayHit, QueryFilter } from '../../src/physics/queries.ts';
 import { boxShape, capsuleShape, cylinderShape, sphereShape, type Shape } from '../../src/physics/shapes.ts';
-import { heightfield } from '../../src/physics/heightfield.ts';
+import { heightfield } from '../../src/physics/mesh-builder.ts';
 import { triangleMesh } from '../../src/physics/mesh-builder.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 
 const at = (shape: Shape, position: number[] = [0, 0, 3]): World => {
   const w = new World({ gravity: [0, 0, 0] });
-  w.createBody({ type: 'static', shape, position });
+  w._createBody({ type: 'static', shape, position });
   return w;
 };
 // A 5 m step in the ground from z = 3 on.

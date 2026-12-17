@@ -18,8 +18,11 @@ export interface HeightfieldData {
   maxHeight: number;
 }
 
-/** Builds a static heightfield shape (setup time). */
-export function heightfield(cols: number, rows: number, heights: ArrayLike<number>, cellX: number, cellZ: number): Shape {
+/**
+ * @internal A heightfield shape without its collision code: the water volumes' surface data. Games make the shape with
+ * heightfield() from mesh-builder.ts.
+ */
+export function heightfieldShape(cols: number, rows: number, heights: ArrayLike<number>, cellX: number, cellZ: number): Shape {
   if (cols < 2 || rows < 2) fail('physics: a heightfield needs at least 2×2 samples');
   if (heights.length < cols * rows) fail(`physics: heightfield needs ${cols * rows} heights`);
   if (!(cellX > 0) || !(cellZ > 0)) fail('physics: heightfield cell size must be positive');

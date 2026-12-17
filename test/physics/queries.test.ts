@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { World, S, rng, axisAngle } from './helpers.ts';
 import { PointHit, QueryFilter, RayHit, ShapeHit, rayCastCollider } from '../../src/physics/queries.ts';
 import type { Shape } from '../../src/physics/shapes.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 import { runProbe } from '../support/probe-process.ts';
 
 test('a rounded shape cast reports a point on the half-space surface', () => {
   const w = new World();
-  w.createBody({ type: 'static', shape: S.halfSpace(0.6, 0.8, 0, 0.4) });
+  w._createBody({ type: 'static', shape: S.halfSpace(0.6, 0.8, 0, 0.4) });
   for (const shape of [S.sphereShape(0.5), S.capsuleShape(0.3, 1)]) {
     const from = [0, 3, 0], to = [0, -3, 0];
     const hit = w.shapeCast({ shape, from, to });
@@ -30,7 +31,7 @@ test('shallow rays reach the flat surfaces of rounded convex shapes', () => {
   for (const [shape, top] of [[S.boxShape(1, 1, 1, 0.05), 0.5], [S.cylinderShape(0.5, 1, 0.05), 0.5],
     [S.convexHull(vertices, 0.05), 0.55]] as const) {
     const w = new World();
-    w.createBody({ type: 'static', shape });
+    w._createBody({ type: 'static', shape });
     for (const angle of [1, 5, 15]) {
       const dx = Math.cos(angle * Math.PI / 180), dy = -Math.sin(angle * Math.PI / 180);
       const hit = w.rayCast({ from: [-20 * dx, top - 20 * dy, 0], to: [dx, top + dy, 0] });
@@ -49,7 +50,7 @@ test('named queries use world-space endpoints and owned or reusable results', ()
   const body = w.createBody({ type: 'static', shape: S.sphereShape(1), position: [0, 3, 0] });
   const from = [0, 0, 0], to = [0, 10, 0], ball = S.sphereShape(0.5);
   const ray = w.rayCast({ from, to });
-  assert.equal(ray?.body, body);
+  assert.ok(ray?.body === body);
   assert.equal(ray?.distance, 2);
   assert.equal(w.rayCast({ from, to, filter: { excludeBody: body } }), null);
   const reusable = new RayHit();
@@ -59,24 +60,25 @@ test('named queries use world-space endpoints and owned or reusable results', ()
   assert.equal(w.rayCast({ from, to: from }), null);
   assert.equal(ray?.hit, true, 'a previous result belongs to the caller');
   const swept = w.shapeCast({ shape: ball, from, to });
-  assert.equal(swept?.body, body);
+  assert.ok(swept?.body === body);
   assert.ok(Math.abs(swept!.distance - 1.5) < 1e-4);
   const closest = w.closestPoint({ point: from, maxDistance: 3 });
   assert.equal(closest?.distance, 2);
   assert.equal(w.closestPoint({ point: from, maxDistance: 1 }), null);
   const hits = w.overlapShape({ shape: ball, position: [0, 3, 0] });
-  assert.deepEqual(hits, [ray!.collider]);
-  assert.equal(w.overlapAabb({ min: [4, 4, 4], max: [5, 5, 5], out: hits }), hits);
-  assert.deepEqual(hits, []);
+  assert.ok(hits.length === 1 && hits[0] === body, 'the object form gives bodies');
+  assert.ok(w.overlapAabb({ min: [4, 4, 4], max: [5, 5, 5], out: hits }) === hits);
+  assert.equal(hits.length, 0);
 });
 
 test('overlap results cover the configured world capacity', () => {
   const count = 4100;
   const w = new World({ maxBodies: count, maxColliders: count });
   const shape = S.sphereShape(0.25);
-  for (let i = 0; i < count; i++) w.createBody({ type: 'static', shape, position: [i, 0, 0] });
+  for (let i = 0; i < count; i++) w._createBody({ type: 'static', shape, position: [i, 0, 0] });
   const hits = w.overlapAabb({ min: [-1, -1, -1], max: [count, 1, 1] });
   assert.equal(new Set(hits).size, count);
+  assert.equal(hits.length, count);
 });
 
 /** Signed distance from world point p to collider c (hulls: max-of-planes lower bound outside). */
@@ -126,9 +128,9 @@ function scene(seed: number): World {
   const hull = S.convexHull([0.3, 0, 0, -0.2, 0, 0, 0, 0.25, 0, 0, -0.3, 0, 0, 0, 0.2, 0.1, 0.1, -0.25, 0.2, 0.2, 0.1]);
   const shapes = [S.sphereShape(0.2), S.boxShape(0.6, 0.4, 0.3), S.boxShape(0.6, 0.4, 0.5, 0.05), S.capsuleShape(0.12, 0.6), S.cylinderShape(0.25, 0.4), S.cylinderShape(0.3, 0.3, 0.04), hull];
   for (let i = 0; i < 40; i++) {
-    w.createBody({ type: i % 3 === 0 ? 'static' : 'dynamic', shape: shapes[i % shapes.length], position: [(r() - 0.5) * 6, (r() - 0.5) * 6, (r() - 0.5) * 6], rotation: axisAngle(0.36, 0.48, 0.8, r() * 6) });
+    w._createBody({ type: i % 3 === 0 ? 'static' : 'dynamic', shape: shapes[i % shapes.length], position: [(r() - 0.5) * 6, (r() - 0.5) * 6, (r() - 0.5) * 6], quaternion: axisAngle(0.36, 0.48, 0.8, r() * 6) });
   }
-  w.createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, -4) });
+  w._createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, -4) });
   return w;
 }
 
@@ -176,18 +178,18 @@ test('ray filters: mask, excluded body, sensors', () => {
   const w = new World({ gravity: [0, 0, 0] });
   const a = w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 2], category: 2 });
   const b = w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 4], category: 4 });
-  w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 1], sensor: true });
+  w._createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 1], sensor: true });
   const hit = new RayHit(), f = new QueryFilter();
   w.rayCast(0, 0, 0, 0, 0, 1, 10, hit);
-  assert.equal(hit.body, a);
+  assert.ok(hit.body === a);
   assert.ok(Math.abs(hit.distance - 1.5) < 1e-12);
   f.mask = 4;
   w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
-  assert.equal(hit.body, b);
+  assert.ok(hit.body === b);
   f.mask = 0xffffffff; f.excludeBody = a;
   w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
-  assert.equal(hit.body, b);
-  f.excludeBody = 0; f.includeSensors = true;
+  assert.ok(hit.body === b);
+  f.excludeBody = null; f.includeSensors = true;
   w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
   assert.ok(Math.abs(hit.distance - 0.5) < 1e-12);
 });
@@ -237,7 +239,7 @@ test('sphere casts, overlaps and closest points match brute force', () => {
 
 test('box cast lands flat on a plane and an AABB overlap matches brute force', () => {
   const w = new World({ gravity: [0, 0, 0] });
-  w.createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, 0) });
+  w._createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, 0) });
   const box = S.boxShape(1, 0.5, 1);
   const hit = new ShapeHit();
   w.shapeCast(box, [0, 2, 0], [0, 0, 0, 1], 0, -1, 0, 5, hit);
@@ -259,4 +261,8 @@ test('ray casts that hit boxes, rounded and round shapes, triangle meshes and he
   const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
   const run = await runProbe([...flags, script]);
   assert.equal(run.status, 0, run.stderr || run.signal || 'ray allocation probe failed');
+});
+
+test('rays and box overlaps through bodies of every shape, after filters and hits of other shapes, allocate nothing a frame', async () => {
+  await checkAllocationProbe(new URL('./queries-alloc-probe.ts', import.meta.url));
 });

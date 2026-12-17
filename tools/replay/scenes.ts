@@ -12,8 +12,8 @@
 // hash of all body state, events, query results, controller and stepper outputs) into a running
 // 32-bit FNV-1a digest, and a scene reports the digest every `every` steps.
 import {
-  LOCK_TX, LOCK_TZ, LOCK_RY, LOCK_RZ, World, RayHit, ShapeHit, PointHit, CharacterController, axisAngle, boxShape, capsuleShape, chain, compound, convexHull,
-  cylinderShape, halfSpace, heightfield, pyramid, ragdoll, sphereShape, stack, triangleMesh, type Shape,
+  LOCK_TX, LOCK_TZ, LOCK_RY, LOCK_RZ, World, type Body, RayHit, ShapeHit, PointHit, CharacterController, axisAngle, boxShape, capsuleShape, chain, compound, convexHull,
+  cylinderShape, halfSpace, heightfield, pyramid, ragdoll, sphereShape, stack, triangleMesh, type Shape, createJoint, createWaterVolume,
 } from '../../src/physics/index.ts';
 import { World2D, RayHit2D, boxShape2D, circleShape2D, convexShape2D, type Shape2D } from '../../src/physics2d/index.ts';
 import { Stepper } from '../../src/core/stepper.ts';
@@ -71,12 +71,12 @@ function world3d(maxBodies = 128): World {
   return new World({ maxBodies, maxJoints: 64, maxEvents: 512 });
 }
 
-function floor(w: World): number {
+function floor(w: World): Body {
   return w.createBody({ type: 'static', shape: halfSpace(0, 1, 0, 0), friction: 0.6 });
 }
 
-function wall(w: World, hx: number, hy: number, hz: number, x: number, y: number, z: number, rotation?: number[]): number {
-  return w.createBody({ type: 'static', shape: boxShape(2 * hx, 2 * hy, 2 * hz), position: [x, y, z], rotation });
+function wall(w: World, hx: number, hy: number, hz: number, x: number, y: number, z: number, rotation?: number[]): Body {
+  return w.createBody({ type: 'static', shape: boxShape(2 * hx, 2 * hy, 2 * hz), position: [x, y, z], quaternion: rotation });
 }
 
 /** The world hash and this step's events, then the queue is emptied (fixedStep keeps them). */
@@ -102,7 +102,7 @@ function step3d(w: World, d: Digest): void {
 function mixRay(h: RayHit, hit: boolean, d: Digest): void {
   d.word(hit ? 1 : 0);
   if (!hit) return;
-  d.word(h.collider); d.word(h.body); d.word(h.triangle); d.num(h.distance); d.nums(h.point); d.nums(h.normal);
+  d.word(h.collider); d.word(h.body?.id ?? 0); d.word(h.triangle); d.num(h.distance); d.nums(h.point); d.nums(h.normal);
 }
 
 const SHAPES_3D: readonly (() => Shape)[] = [
@@ -126,8 +126,8 @@ function fillBin(w: World, seed: number, count: number, half: number): void {
     w.createBody({
       shape: shapes[i % shapes.length],
       position: [(r() - 0.5) * 1.6 * half, 0.4 + i * 0.12, (r() - 0.5) * 1.6 * half],
-      rotation: randomRotation(r),
-      linearVelocity: [(r() - 0.5) * 2, -r(), (r() - 0.5) * 2],
+      quaternion: randomRotation(r),
+      velocity: [(r() - 0.5) * 2, -r(), (r() - 0.5) * 2],
       angularVelocity: [r() * 6 - 3, r() * 6 - 3, r() * 6 - 3],
       friction: 0.3 + 0.5 * r(), restitution: 0.3 * r(),
     });
@@ -147,7 +147,7 @@ const stackScene: Scene = {
     return {
       worlds: [w], worlds2d: [],
       step(i, d) {
-        if (i === 90) w.setLinearVelocity(ball, 9, 0.5, 0.2);
+        if (i === 90) ball.velocity.set(9, 0.5, 0.2);
         step3d(w, d);
       },
     };
@@ -160,7 +160,7 @@ const pileScene: Scene = {
     const w = world3d();
     fillBin(w, 11, 40, 1);
     const paddle = w.createBody({ type: 'kinematic', shape: boxShape(1.2, 0.08, 0.2), position: [0, 0.1, 0] });
-    w.setAngularVelocity(paddle, 0, 1.5, 0);
+    paddle.angularVelocity.set(0, 1.5, 0);
     return { worlds: [w], worlds2d: [], step(i, d) { step3d(w, d); } };
   },
 };
@@ -173,10 +173,10 @@ const ccdScene: Scene = {
     wall(w, 0.01, 1.5, 1.5, 0, 1.5, 0);
     // A thin triangle-mesh pane further on, for the sweep against meshes.
     w.createBody({ type: 'static', shape: triangleMesh([4, 0, -2, 4, 3, -2, 4, 0, 2, 4, 3, 2], [0, 1, 2, 2, 1, 3]) });
-    const bullets: number[] = [];
+    const bullets: Body[] = [];
     for (let k = 0; k < 4; k++) bullets.push(w.createBody({ shape: sphereShape(0.03), position: [-3, 0.5 + 0.6 * k, 0], ccd: true, density: 7800 }));
     const plank = w.createBody({ shape: boxShape(0.3, 0.02, 0.3), position: [-3, 2.8, 0.5] });
-    w.setBullet(plank, true);
+    plank.ccd = true;
     const r = rng(5);
     return {
       worlds: [w], worlds2d: [],
@@ -184,12 +184,12 @@ const ccdScene: Scene = {
         if (i % 30 === 1) {
           for (let k = 0; k < bullets.length; k++) {
             const side = k % 2 === 0 ? -3 : 7;
-            w.setTransform(bullets[k], [side, 0.4 + 0.6 * k + 0.2 * r(), (r() - 0.5) * 2]);
-            w.setLinearVelocity(bullets[k], side < 0 ? 90 + 60 * r() : -(90 + 60 * r()), 2 * r() - 1, 4 * r() - 2);
+            bullets[k].position.set(side, 0.4 + 0.6 * k + 0.2 * r(), (r() - 0.5) * 2);
+            bullets[k].velocity.set(side < 0 ? 90 + 60 * r() : -(90 + 60 * r()), 2 * r() - 1, 4 * r() - 2);
           }
-          w.setTransform(plank, [-3, 2.8, 0.5]);
-          w.setLinearVelocity(plank, 140, 0, 0);
-          w.setAngularVelocity(plank, 0, 0, 30);
+          plank.position.set(-3, 2.8, 0.5);
+          plank.velocity.set(140, 0, 0);
+          plank.angularVelocity.set(0, 0, 30);
         }
         step3d(w, d);
       },
@@ -205,7 +205,7 @@ const chainScene: Scene = {
     const { bodies } = chain(w, { start: [0, 4, 0], direction: [1, 0, 0.2], links: 12, linkRadius: 0.05, linkHalfLength: 0.15 });
     const last = bodies[bodies.length - 1];
     const weight = w.createBody({ shape: sphereShape(0.2), position: [4.3, 4.6, 0.86], density: 3000 });
-    w.createJoint({ type: 'ball', bodyA: last, bodyB: weight, anchor: [4.0, 4.6, 0.8] });
+    createJoint(w, { type: 'ball', bodyA: last, bodyB: weight, anchor: [4.0, 4.6, 0.8] });
     return { worlds: [w], worlds2d: [], step(i, d) { step3d(w, d); } };
   },
 };
@@ -217,29 +217,29 @@ const hingeScene: Scene = {
     floor(w);
     const ground = w.staticBody();
     // A motor-driven wheel.
-    const wheel = w.createBody({ shape: cylinderShape(0.4, 0.1), position: [0, 1, 0], rotation: axisAngle(1, 0, 0, 1.5707963267948966) });
-    const motor = w.createJoint({ type: 'hinge', bodyA: ground, bodyB: wheel, anchor: [0, 1, 0], axis: [0, 0, 1], enableMotor: true, motorSpeed: 3, maxMotorForce: 40 });
+    const wheel = w.createBody({ shape: cylinderShape(0.4, 0.1), position: [0, 1, 0], quaternion: axisAngle(1, 0, 0, 1.5707963267948966) });
+    const motor = createJoint(w, { type: 'hinge', bodyA: ground, bodyB: wheel, anchor: [0, 1, 0], axis: [0, 0, 1], enableMotor: true, motorSpeed: 3, maxMotorForce: 40 });
     // A door between limits, struck by a ball.
     const door = w.createBody({ shape: boxShape(1, 1.6, 0.06), position: [2.5, 0.85, 0] });
-    w.createJoint({ type: 'hinge', bodyA: ground, bodyB: door, anchor: [2, 0.85, 0], axis: [0, 1, 0], lower: -1.2, upper: 1.2, enableLimit: true });
-    const ball = w.createBody({ shape: sphereShape(0.15), position: [2.8, 1, 2], density: 3000, linearVelocity: [0, 1, -6] });
+    createJoint(w, { type: 'hinge', bodyA: ground, bodyB: door, anchor: [2, 0.85, 0], axis: [0, 1, 0], lower: -1.2, upper: 1.2, enableLimit: true });
+    const ball = w.createBody({ shape: sphereShape(0.15), position: [2.8, 1, 2], density: 3000, velocity: [0, 1, -6] });
     // A tilted pair that exercises the coupled hinge solve and the
     // restricted inertia of bodies locked about different world axes.
-    const a = w.createBody({ shape: boxShape(0.99, 0.17, 0.6), mass: 8.33, position: [6, 4, 0], rotation: axisAngle(1, 2, 1, 0.9),
+    const a = w.createBody({ shape: boxShape(0.99, 0.17, 0.6), mass: 8.33, position: [6, 4, 0], quaternion: axisAngle(1, 2, 1, 0.9),
       locks: LOCK_TX | LOCK_TZ | LOCK_RZ, angularVelocity: [0.57, -1.23, 0] });
-    const b = w.createBody({ shape: boxShape(0.5, 0.46, 0.2), mass: 8.14, position: [5.92, 3.66, -1.32], rotation: axisAngle(1, -1, 2, 1.2),
+    const b = w.createBody({ shape: boxShape(0.5, 0.46, 0.2), mass: 8.14, position: [5.92, 3.66, -1.32], quaternion: axisAngle(1, -1, 2, 1.2),
       locks: LOCK_TZ | LOCK_RY, angularVelocity: [-0.32, 0, -0.45] });
-    w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, anchor: [5.94, 3.54, -0.42], axis: [0.25, -0.97, -0.03] });
+    createJoint(w, { type: 'hinge', bodyA: a, bodyB: b, anchor: [5.94, 3.54, -0.42], axis: [0.25, -0.97, -0.03] });
     // A pendulum that breaks off when it swings hard.
-    const bob = w.createBody({ shape: boxShape(0.2, 0.8, 0.2), position: [-2, 2.4, 0.4], rotation: axisAngle(0, 0, 1, 0.9) });
-    w.createJoint({ type: 'hinge', bodyA: ground, bodyB: bob, anchor: [-2, 2.8, 0.4], axis: [0, 0, 1], breakForce: 120 });
+    const bob = w.createBody({ shape: boxShape(0.2, 0.8, 0.2), position: [-2, 2.4, 0.4], quaternion: axisAngle(0, 0, 1, 0.9) });
+    createJoint(w, { type: 'hinge', bodyA: ground, bodyB: bob, anchor: [-2, 2.8, 0.4], axis: [0, 0, 1], breakForce: 120 });
     return {
       worlds: [w], worlds2d: [],
       step(i, d) {
-        if (i === 150) w.setJointMotor(motor, -5, 60);
-        if (i === 200) w.setJointLimits(motor, -0.5, 0.5);
+        if (i === 150) motor.setMotor(-5, 60);
+        if (i === 200) motor.setLimits(-0.5, 0.5);
         step3d(w, d);
-        d.num(w.getJointValue(motor)); d.word(w.isValid(ball) ? 1 : 0);
+        d.num(motor.value); d.word(ball.alive ? 1 : 0);
       },
     };
   },
@@ -252,23 +252,23 @@ const mechanismScene: Scene = {
     floor(w);
     const ground = w.staticBody();
     const sled = w.createBody({ shape: boxShape(0.3, 0.3, 0.3), position: [0, 1, -2] });
-    const slider = w.createJoint({ type: 'slider', bodyA: ground, bodyB: sled, anchor: [0, 1, -2], axis: [1, 0.2, 0], lower: -1, upper: 1.5, enableLimit: true, enableMotor: true, motorSpeed: 1, maxMotorForce: 30 });
+    const slider = createJoint(w, { type: 'slider', bodyA: ground, bodyB: sled, anchor: [0, 1, -2], axis: [1, 0.2, 0], lower: -1, upper: 1.5, enableLimit: true, enableMotor: true, motorSpeed: 1, maxMotorForce: 30 });
     const a = w.createBody({ shape: boxShape(0.4, 0.2, 0.2), position: [-2, 2, 0] });
     const b = w.createBody({ shape: sphereShape(0.15), position: [-1.7, 2.2, 0] });
-    w.createJoint({ type: 'fixed', bodyA: a, bodyB: b, anchor: [-1.8, 2.1, 0] });
-    const hung = w.createBody({ shape: capsuleShape(0.08, 0.3), position: [2, 2, 0.3], rotation: axisAngle(0, 0, 1, 0.7) });
-    w.createJoint({ type: 'distance', bodyA: ground, bodyB: hung, anchorA: [2, 3, 0], anchorB: [2, 2.2, 0.3], lower: 0.6, upper: 0.9, enableLimit: true });
+    createJoint(w, { type: 'fixed', bodyA: a, bodyB: b, anchor: [-1.8, 2.1, 0] });
+    const hung = w.createBody({ shape: capsuleShape(0.08, 0.3), position: [2, 2, 0.3], quaternion: axisAngle(0, 0, 1, 0.7) });
+    createJoint(w, { type: 'distance', bodyA: ground, bodyB: hung, anchorA: [2, 3, 0], anchorB: [2, 2.2, 0.3], lower: 0.6, upper: 0.9, enableLimit: true });
     const bouncer = w.createBody({ shape: boxShape(0.2, 0.2, 0.2), position: [0, 2.5, 1.5] });
-    const spring = w.createJoint({ type: 'spring', bodyA: ground, bodyB: bouncer, anchorA: [0, 3.5, 1.5], anchorB: [0, 2.6, 1.5], length: 0.6, hertz: 2, dampingRatio: 0.2 });
-    const arm = w.createBody({ shape: capsuleShape(0.06, 0.5), position: [-1, 3, 2], rotation: axisAngle(0, 0, 1, 1.2), angularVelocity: [2, 0, 1] });
-    w.createJoint({ type: 'cone', bodyA: ground, bodyB: arm, anchor: [-1, 3.3, 2], axis: [0, -1, 0], coneAngle: 0.6, twistLower: -0.3, twistUpper: 0.3 });
+    const spring = createJoint(w, { type: 'spring', bodyA: ground, bodyB: bouncer, anchorA: [0, 3.5, 1.5], anchorB: [0, 2.6, 1.5], length: 0.6, hertz: 2, dampingRatio: 0.2 });
+    const arm = w.createBody({ shape: capsuleShape(0.06, 0.5), position: [-1, 3, 2], quaternion: axisAngle(0, 0, 1, 1.2), angularVelocity: [2, 0, 1] });
+    createJoint(w, { type: 'cone', bodyA: ground, bodyB: arm, anchor: [-1, 3.3, 2], axis: [0, -1, 0], coneAngle: 0.6, twistLower: -0.3, twistUpper: 0.3 });
     return {
       worlds: [w], worlds2d: [],
       step(i, d) {
-        if (i === 120) w.setJointMotor(slider, -2, 30);
-        if (i === 200) w.setJointSpring(spring, 3, 0.5);
+        if (i === 120) slider.setMotor(-2, 30);
+        if (i === 200) spring.setSpring(3, 0.5);
         step3d(w, d);
-        d.num(w.getJointValue(slider)); d.num(w.getJointForce(slider));
+        d.num(slider.value); d.num(slider.force);
       },
     };
   },
@@ -282,7 +282,7 @@ const ragdollScene: Scene = {
     wall(w, 0.5, 0.25, 1, 0.8, 0.25, 0);
     ragdoll(w, [0, 1.2, 0]);
     const second = ragdoll(w, [0.4, 2.6, 0.3], 0.8);
-    w.setAngularVelocity(second.bodies.torso, 1, 0, 2);
+    second.bodies.torso.angularVelocity.set(1, 0, 2);
     return { worlds: [w], worlds2d: [], step(i, d) { step3d(w, d); } };
   },
 };
@@ -297,7 +297,7 @@ const characterScene: Scene = {
     wall(w, 0.1, 1, 2, 7.5, 1, 0); // a wall to slide along
     const crate = w.createBody({ shape: boxShape(0.5, 0.5, 0.5), position: [1, 0.25, 1.2], mass: 5 });
     const hero = new CharacterController(w, { radius: 0.3, halfHeight: 0.5, position: [-1, 0.81, 0] });
-    const h = 1 / 60;
+    const h = 1 / 60, v3 = new Float64Array(3);
     let vy = 0;
     return {
       worlds: [w], worlds2d: [],
@@ -309,8 +309,10 @@ const characterScene: Scene = {
         vy = hero.grounded ? (i % 70 === 35 ? 4.5 : 0) : vy - 9.81 * h;
         d.num(hero.move(dx * h, vy * h, dz * h, h));
         step3d(w, d);
-        d.word(hero.grounded ? 1 : 0); d.nums(hero.position); d.nums(hero.velocity); d.nums(hero.groundNormal);
-        d.word(w.isAwake(crate) ? 1 : 0);
+        d.word(hero.grounded ? 1 : 0); d.nums(hero.position.toArray(v3));
+        v3[0] = hero.velocity.x; v3[1] = hero.velocity.y; v3[2] = hero.velocity.z; d.nums(v3);
+        v3[0] = hero.groundNormal.x; v3[1] = hero.groundNormal.y; v3[2] = hero.groundNormal.z; d.nums(v3);
+        d.word(crate.awake ? 1 : 0);
       },
     };
   },
@@ -331,7 +333,7 @@ const raysScene: Scene = {
     const r = rng(23);
     const shapes = SHAPES_3D.map(s => s());
     for (let i = 0; i < 24; i++) {
-      w.createBody({ shape: shapes[i % shapes.length], position: [i % 2 === 0 ? (r() - 0.5) * 3 : 3.5 + (r() - 0.5), 1 + i * 0.15, (r() - 0.5) * 1.5], rotation: randomRotation(r) });
+      w.createBody({ shape: shapes[i % shapes.length], position: [i % 2 === 0 ? (r() - 0.5) * 3 : 3.5 + (r() - 0.5), 1 + i * 0.15, (r() - 0.5) * 1.5], quaternion: randomRotation(r) });
     }
     const ray = new RayHit(), cast = new ShapeHit(), near = new PointHit();
     const probe = sphereShape(0.1), still = [0, 0, 0, 1], at = new Float64Array(3);
@@ -349,11 +351,11 @@ const raysScene: Scene = {
         at[0] = -1 + (i % 50) * 0.1; at[1] = 3; at[2] = 0.3;
         const hit = w.shapeCast(probe, at, still, 0, -1, 0, 5, cast);
         d.word(hit ? 1 : 0);
-        if (hit) { d.word(cast.body); d.num(cast.distance); d.nums(cast.point); d.nums(cast.normal); d.word(cast.startsOverlapping ? 1 : 0); }
+        if (hit) { d.word(cast.body?.id ?? 0); d.num(cast.distance); d.nums(cast.point); d.nums(cast.normal); d.word(cast.startsOverlapping ? 1 : 0); }
         const n = w.overlapAabb(-1, 0, -1, 1 + (i % 30) * 0.1, 1.5, 1, found);
         d.word(n);
         for (let k = 0; k < n && k < found.length; k++) d.word(found[k]);
-        if (w.closestPoint(3.5, 1.2, 0.1, 2, near)) { d.word(near.body); d.num(near.distance); d.nums(near.point); d.nums(near.normal); d.word(near.inside ? 1 : 0); }
+        if (w.closestPoint(3.5, 1.2, 0.1, 2, near)) { d.word(near.body?.id ?? 0); d.num(near.distance); d.nums(near.point); d.nums(near.normal); d.word(near.inside ? 1 : 0); }
       },
     };
   },
@@ -364,17 +366,17 @@ const waterScene: Scene = {
   start() {
     const w = world3d();
     floor(w);
-    w.createWater({ kind: 'waves', height: 1, density: 1000, linearDrag: 1, angularDrag: 1, waves: [
+    createWaterVolume(w, { kind: 'waves', height: 1, density: 1000, linearDrag: 1, angularDrag: 1, waves: [
       { direction: [1, 0.3], amplitude: 0.12, wavelength: 4 },
       { direction: [-0.4, 1], amplitude: 0.05, wavelength: 1.5, phase: 0.7 },
     ] });
-    w.createWater({ kind: 'box', min: [4, 0, -1], max: [6, 1.5, 1], density: 1200, velocity: [0.3, 0, 0] });
+    createWaterVolume(w, { kind: 'box', min: [4, 0, -1], max: [6, 1.5, 1], density: 1200, velocity: [0.3, 0, 0] });
     const r = rng(31);
     const shapes = SHAPES_3D.map(s => s());
     for (let i = 0; i < 16; i++) {
       const inBox = i % 4 === 3;
       w.createBody({ shape: shapes[i % shapes.length], density: 300 + 600 * r(), buoyancySlices: 1 + (i % 4),
-        position: [inBox ? 5 + (r() - 0.5) : (r() - 0.5) * 3, 1.5 + i * 0.2, (r() - 0.5) * 1.5], rotation: randomRotation(r) });
+        position: [inBox ? 5 + (r() - 0.5) : (r() - 0.5) * 3, 1.5 + i * 0.2, (r() - 0.5) * 1.5], quaternion: randomRotation(r) });
     }
     return { worlds: [w], worlds2d: [], step(i, d) { step3d(w, d); } };
   },
@@ -388,7 +390,7 @@ const snapshotScene: Scene = {
     fillBin(w, 41, 30, 0.8);
     const g = w.staticBody();
     const swing = w.createBody({ shape: boxShape(0.5, 0.1, 0.1), position: [0, 2.5, 0] });
-    w.createJoint({ type: 'hinge', bodyA: g, bodyB: swing, anchor: [0, 2.5, 0], axis: [0, 0, 1], enableMotor: true, motorSpeed: 2, maxMotorForce: 5 });
+    createJoint(w, { type: 'hinge', bodyA: g, bodyB: swing, anchor: [0, 2.5, 0], axis: [0, 0, 1], enableMotor: true, motorSpeed: 2, maxMotorForce: 5 });
     let saved: Uint8Array | null = null;
     const after: number[] = [];
     return {
@@ -669,11 +671,11 @@ function checkFinite(run: Run, name: string, step: number): void {
     const B = w.bodies;
     for (let s = 0; s < B.high; s++) {
       if (!B.live[s]) continue;
-      const h = B.handle[s];
-      for (const read of [w.getPosition, w.getRotation, w.getLinearVelocity, w.getAngularVelocity]) {
-        read.call(w, h, v);
-        if (!(Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]) && Number.isFinite(v[3]))) throw new Error(`${name}: step ${step}: body ${h} holds a non-finite number`);
-      }
+      let ok = true;
+      for (let k = 0; k < 3; k++) ok &&= Number.isFinite(B.pos[3 * s + k]);
+      for (let k = 0; k < 4; k++) ok &&= Number.isFinite(B.rot[4 * s + k]);
+      for (let k = 0; k < 6; k++) ok &&= Number.isFinite(B.vel[6 * s + k]);
+      if (!ok) throw new Error(`${name}: step ${step}: body ${B.handle[s]} holds a non-finite number`);
     }
   }
   for (const { world, bodies } of run.worlds2d) {
@@ -727,13 +729,13 @@ export function replayState(name: string, step: number): { labels: string[]; bit
     const B = w.bodies;
     for (let s = 0; s < B.high; s++) {
       if (!B.live[s]) continue;
-      const h = B.handle[s];
-      const parts: [string, (body: number, out: Float64Array) => boolean, number][] = [
-        ['position', (b, o) => w.getPosition(b, o), 3], ['rotation', (b, o) => w.getRotation(b, o), 4],
-        ['linear velocity', (b, o) => w.getLinearVelocity(b, o), 3], ['angular velocity', (b, o) => w.getAngularVelocity(b, o), 3],
+      const h = B.handle[s], body = w.body(h)!;
+      const parts: [string, (o: Float64Array) => Float64Array, number][] = [
+        ['position', o => body.position.toArray(o), 3], ['rotation', o => body.quaternion.toArray(o), 4],
+        ['linear velocity', o => body.velocity.toArray(o), 3], ['angular velocity', o => body.angularVelocity.toArray(o), 3],
       ];
       for (const [what, read, n] of parts) {
-        read(h, v);
+        read(v);
         for (let c = 0; c < n; c++) push(`world ${k} body ${h} ${what} ${'xyzw'[c]}`, v[c]);
       }
     }

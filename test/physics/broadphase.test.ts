@@ -43,7 +43,7 @@ test('AABB tree keeps its invariants and answers queries exactly under random in
       if (tree.root >= 0) assert.ok(tree.height[tree.root] <= 2 * Math.log2(live.size + 1) + 2, `height ${tree.height[tree.root]} for ${live.size} leaves`);
       for (let q = 0; q < 10; q++) {
         const box = randomBox(r);
-        const n = tree.query(box[0], box[1], box[2], box[3], box[4], box[5], out, 0);
+        const n = tree.query(Float64Array.from(box), 0, out, 0);
         const got = new Set(Array.from(out.subarray(0, n)));
         const want = new Set([...live.entries()].filter(([, b]) => overlaps(box, b, 0)).map(([id]) => id));
         assert.deepEqual([...got].sort((a, b) => a - b), [...want].sort((a, b) => a - b));

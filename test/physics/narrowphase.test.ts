@@ -12,6 +12,13 @@ import { collideConvexPair } from '../../src/physics/narrowphase.ts';
 import { quatToMat3 } from '../../src/physics/math.ts';
 import type { Shape } from '../../src/physics/shapes.ts';
 
+/** The least separation of a builder's points (Infinity without points). */
+function minSeparation(m: { count: number; sep: Float64Array }): number {
+  let s = Infinity;
+  for (let i = 0; i < m.count; i++) if (m.sep[i] < s) s = m.sep[i];
+  return s;
+}
+
 interface Pose { p: number[]; m: Float64Array; q: number[] }
 
 function randomPose(r: () => number, spread: number): Pose {
@@ -141,7 +148,7 @@ for (let i = 0; i < SHAPES.length; i++) {
         assert.ok(Math.abs(Math.hypot(n[0], n[1], n[2]) - 1) < 1e-9);
         // Best separation over all directions, searched from samples and from the manifold normal.
         const ref = reference(A, pa, B, pb, n);
-        const minSep = m.minSeparation();
+        const minSep = minSeparation(m);
         const tol = 1e-6 * scale + 1e-9;
         const sn = -h(B, pb, -n[0], -n[1], -n[2]) - h(A, pa, n[0], n[1], n[2]);
         const depth = ref.sep < 0 ? -ref.sep : 0;
@@ -193,7 +200,7 @@ test('narrow phase: convex shapes against a plane', () => {
       assert.ok(mb.count > 0 && mb.count <= 4, name);
       // Exact for every shape; nearly flat cylinder caps may be off by r·(1−cos 22.5°)·sin(3°).
       const tol = name === 'cylinder' || name === 'disc' ? 0.004 * A.boundingRadius : 1e-12;
-      assert.ok(Math.abs(mb.minSeparation() - lowest) <= tol, `${name}: ${mb.minSeparation()} vs ${lowest}`);
+      assert.ok(Math.abs(minSeparation(mb) - lowest) <= tol, `${name}: ${minSeparation(mb)} vs ${lowest}`);
       assert.ok(Math.abs(mb.n[1] + 1) < 1e-12, `${name}: normal ${Array.from(mb.n)}`);
     }
   }
@@ -217,7 +224,7 @@ test('narrow phase: a shallow box–disc contact stays on the near face with a c
   collideConvexPair(proxyA, proxyB, cache, 0, mb);
   assert.ok(mb.count > 0);
   assert.ok(mb.n[1] > 0.9999, `normal ${Array.from(mb.n)}`);
-  assert.ok(Math.abs(mb.minSeparation()) < 1e-6, `separation ${mb.minSeparation()}`);
+  assert.ok(Math.abs(minSeparation(mb)) < 1e-6, `separation ${minSeparation(mb)}`);
 });
 
 test('narrow phase: resting face contacts give stable 4-point manifolds', () => {

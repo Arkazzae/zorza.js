@@ -4,8 +4,10 @@
 // steps, and the heap retained after collecting.
 // Prints one JSON object: { scene: { windows: bytes per window, stepsPerWindow, discarded, retained } }.
 import { GCProfiler } from 'node:v8';
+import { createJoint } from '../../src/physics/joints.ts';
+import { createWaterVolume } from '../../src/physics/water.ts';
 import { LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ } from '../../src/physics/store.ts';
-import { World, S, ground, table, discStack, axisAngle, rng } from './helpers.ts';
+import { World, H, S, obj, ground, table, discStack, axisAngle, rng } from './helpers.ts';
 import { reportProbeProgress } from '../support/probe-process.ts';
 
 declare const gc: () => void;
@@ -20,35 +22,35 @@ export function scenes(): Scene[] {
     const r = rng(1);
     const shapes = [S.boxShape(0.4, 0.4, 0.4), S.sphereShape(0.15), S.capsuleShape(0.1, 0.3), S.cylinderShape(0.2, 0.2), S.boxShape(0.4, 0.2, 0.4, 0.03),
       S.convexHull([0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0.1, 0.1, 0.1])];
-    for (let i = 0; i < 150; i++) w.createBody({ shape: shapes[i % shapes.length], position: [(r() - 0.5) * 3, 0.5 + i * 0.25, (r() - 0.5) * 3], rotation: axisAngle(0, 1, 0, r() * 6) });
-    const paddle = w.createBody({ type: 'kinematic', shape: S.boxShape(3, 0.3, 0.2), position: [0, 0.3, 0] });
-    w.setAngularVelocity(paddle, 0, 1.5, 0);
+    for (let i = 0; i < 150; i++) w._createBody({ shape: shapes[i % shapes.length], position: [(r() - 0.5) * 3, 0.5 + i * 0.25, (r() - 0.5) * 3], quaternion: axisAngle(0, 1, 0, r() * 6) });
+    const paddle = w._createBody({ type: 'kinematic', shape: S.boxShape(3, 0.3, 0.2), position: [0, 0.3, 0] });
+    H(w).setAngularVelocity(paddle, 0, 1.5, 0);
     out.push({ name: 'mixed pile', world: w });
   }
   {
     const w = new World({ enableSleep: false });
     table(w);
     for (let k = 0; k < 6; k++) discStack(w, 12, (k % 3) * 0.06 - 0.06, Math.floor(k / 3) * 0.06);
-    const pusher = w.createBody({ type: 'kinematic', shape: S.boxShape(0.02, 0.04, 0.4), position: [-0.3, 0.02, 0] });
-    out.push({ name: 'discs', world: w, tick: (ww, i) => { ww.setLinearVelocity(pusher, (i % 600) < 300 ? 0.05 : -0.05, 0, 0); } });
+    const pusher = w._createBody({ type: 'kinematic', shape: S.boxShape(0.02, 0.04, 0.4), position: [-0.3, 0.02, 0] });
+    out.push({ name: 'discs', world: w, tick: (ww, i) => { H(ww).setLinearVelocity(pusher, (i % 600) < 300 ? 0.05 : -0.05, 0, 0); } });
   }
   for (const kind of ['plane', 'waves', 'box'] as const) {
     const w = new World({ maxBodies: 256, enableSleep: false });
     const bounded = kind === 'box';
     const count = bounded ? 24 : 200;
-    if (kind === 'waves') w.createWater({ kind, waves: [{ direction: [1, 0], amplitude: 0.08, wavelength: 6, period: 2 }] });
-    else if (bounded) w.createWater({ kind, min: [-10, -20, -2], max: [0, 0, count + 1] });
-    else w.createWater({ kind });
+    if (kind === 'waves') createWaterVolume(w, { kind, waves: [{ direction: [1, 0], amplitude: 0.08, wavelength: 6, period: 2 }] });
+    else if (bounded) createWaterVolume(w, { kind, min: [-10, -20, -2], max: [0, 0, count + 1] });
+    else createWaterVolume(w, { kind });
     const floating = [
       S.sphereShape(0.18), S.boxFromHalfExtents(0.16, 0.06, 0.18),
       S.cylinderShape(0.14, 0.24), S.capsuleFromHalfHeight(0.13, 0.1),
     ];
     for (let i = 0; i < count; i++) {
       const shape = floating[i % floating.length];
-      w.createBody({
+      w._createBody({
         shape, mass: shape.volume * 500,
         position: [bounded ? -0.06 : i % 20, 0.1 - 0.03 * (i % 7), bounded ? i : Math.floor(i / 20)],
-        rotation: axisAngle(1, 0, 0, 0.05 + 0.2 * (i % 5)),
+        quaternion: axisAngle(1, 0, 0, 0.05 + 0.2 * (i % 5)),
         locks: i % 2 === 0 ? 0 : LOCK_RX | LOCK_RY | LOCK_RZ,
       });
     }
@@ -60,28 +62,28 @@ export function scenes(): Scene[] {
     const kinds = ['ball', 'fixed', 'cone', 'hinge', 'slider', 'distance', 'spring'] as const;
     for (let k = 0; k < kinds.length; k++) {
       const x = 5 * k;
-      let prev = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [x, 4, 0] });
+      let prev = w._createBody({ type: 'static', shape: S.sphereShape(0.05), position: [x, 4, 0] });
       for (let i = 0; i < 4; i++) {
-        const b = w.createBody({ shape: S.boxShape(0.5, 0.1, 0.1), position: [x + 0.5 * i + 0.25, 4 - 0.1 * i, 0], planar: 'xy', angularVelocity: [0, 0, 1] });
+        const b = w._createBody({ shape: S.boxShape(0.5, 0.1, 0.1), position: [x + 0.5 * i + 0.25, 4 - 0.1 * i, 0], planar: 'xy', angularVelocity: [0, 0, 1] });
         const type = kinds[k], anchor = [x + 0.5 * i, 4 - 0.1 * i, 0];
         if (type === 'distance' || type === 'spring') {
-          w.createJoint({ type, bodyA: prev, bodyB: b, anchorA: anchor, anchorB: [anchor[0] + 0.5, anchor[1], 0] });
+          createJoint(w, { type, bodyA: obj(w, prev), bodyB: obj(w, b), anchorA: anchor, anchorB: [anchor[0] + 0.5, anchor[1], 0] });
         } else if (type === 'slider' || type === 'hinge') {
-          w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: type === 'hinge' ? [0, 0, 1] : [1, -0.2, 0],
+          createJoint(w, { type, bodyA: obj(w, prev), bodyB: obj(w, b), anchor, axis: type === 'hinge' ? [0, 0, 1] : [1, -0.2, 0],
             lower: -0.3, upper: 0.3, enableMotor: true, motorSpeed: 0.5, maxMotorForce: 5 });
         } else if (type === 'cone') {
           // A planar body can swing about Z or twist about Z depending on the joint axis.
-          w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: i % 2 ? [1, 0, 0] : [0, 0, 1],
+          createJoint(w, { type, bodyA: obj(w, prev), bodyB: obj(w, b), anchor, axis: i % 2 ? [1, 0, 0] : [0, 0, 1],
             coneAngle: 0.4, twistLower: -0.2, twistUpper: 0.3 });
-        } else w.createJoint({ type, bodyA: prev, bodyB: b, anchor, axis: [0, 0, 1] });
+        } else createJoint(w, { type, bodyA: obj(w, prev), bodyB: obj(w, b), anchor, axis: [0, 0, 1] });
         prev = b;
       }
     }
-    const held = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [-2.6, 4.5, 0.35] });
-    const spinner = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-2, 4, 0], locks: LOCK_TX | LOCK_TY | LOCK_TZ, angularVelocity: [1, 2, 3] });
-    w.createJoint({ type: 'ball', bodyA: held, bodyB: spinner, anchor: [-2.6, 4.5, 0.35] });
-    const upright = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-4, 4, 0], locks: LOCK_RX | LOCK_RY });
-    w.createJoint({ type: 'fixed', bodyA: held, bodyB: upright, anchor: [-3.5, 4, 0] });
+    const held = w._createBody({ type: 'static', shape: S.sphereShape(0.05), position: [-2.6, 4.5, 0.35] });
+    const spinner = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-2, 4, 0], locks: LOCK_TX | LOCK_TY | LOCK_TZ, angularVelocity: [1, 2, 3] });
+    createJoint(w, { type: 'ball', bodyA: obj(w, held), bodyB: obj(w, spinner), anchor: [-2.6, 4.5, 0.35] });
+    const upright = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [-4, 4, 0], locks: LOCK_RX | LOCK_RY });
+    createJoint(w, { type: 'fixed', bodyA: obj(w, held), bodyB: obj(w, upright), anchor: [-3.5, 4, 0] });
     out.push({ name: 'joints on locked bodies', world: w });
   }
   return out;

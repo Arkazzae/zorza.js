@@ -9,6 +9,8 @@
 import { fail } from '../core/assert.ts';
 import { buildTriangleBvh } from '../core/triangle-bvh.ts';
 import { cos } from './math.ts';
+import { heightfieldShape } from './heightfield.ts';
+import { TRIANGLE_COLLISION } from './mesh-collide.ts';
 import { Shape, SHAPE_MESH } from './shapes.ts';
 import type { MeshData } from './mesh.ts';
 
@@ -65,6 +67,7 @@ export function triangleMesh(vertices: ArrayLike<number>, indices: ArrayLike<num
   };
   const s = new Shape(SHAPE_MESH);
   s.mesh = data;
+  s.triangles = TRIANGLE_COLLISION;
   const b = s.localAabb;
   for (let k = 0; k < 6; k++) b[k] = data.nodeBox[k];
   let r = 0;
@@ -73,3 +76,12 @@ export function triangleMesh(vertices: ArrayLike<number>, indices: ArrayLike<num
   return s;
 }
 
+/**
+ * Builds a static heightfield shape (setup time): `cols` × `rows` heights (m), row by row along +Z, sample (i, k) at
+ * x = i·cellX, z = k·cellZ from the shape's origin, +Y up. At least 2 × 2 samples; cell sizes in metres, positive.
+ */
+export function heightfield(cols: number, rows: number, heights: ArrayLike<number>, cellX: number, cellZ: number): Shape {
+  const s = heightfieldShape(cols, rows, heights, cellX, cellZ);
+  s.triangles = TRIANGLE_COLLISION;
+  return s;
+}

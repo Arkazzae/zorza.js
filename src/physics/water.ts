@@ -5,55 +5,66 @@ import { assertFiniteArray, fail } from '../core/assert.ts';
 import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { BoundedSubmersion } from './bounded-submersion.ts';
 import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, type EventQueue } from './events.ts';
-import { heightfield, type HeightfieldData } from './heightfield.ts';
+import { heightfieldShape, type HeightfieldData } from './heightfield.ts';
 import { quatMul, quatRotate, quatRotateInv } from './math.ts';
 import { SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_SPHERE, type Shape } from './shapes.ts';
-import { hashWords, type StateRegistry } from './state.ts';
-import { CF_SENSOR, type BodyStore, type ColliderStore } from './store.ts';
+import { hashWords, StateRegistry } from './state.ts';
+import { BF_AWAKE, BODY_DYNAMIC, CF_SENSOR, type BodyStore, type ColliderStore } from './store.ts';
+import type { World } from './world.ts';
 import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from './submerged.ts';
 import {
   compileWaves, MAX_WAVES, SURFACE_VX, SURFACE_VY, SURFACE_VZ, SURFACE_Y, SurfaceSampler, WAVE_STRIDE, type GerstnerWave,
 } from './water-surface.ts';
 
+/** What every kind of water volume takes. A negative or not finite number throws. */
 export interface WaterProperties {
-  /** Fluid density in kg/m³. Defaults to 1000. */
+  /** Fluid density, kg/m³, 0 or more. @default 1000 */
   density?: number;
-  /** Linear and angular damping rates for a fully submerged body, in s⁻¹. Defaults to 1. */
+  /** Linear drag rate of a fully submerged body, 1/s, 0 or more; a partly submerged body gets its share. @default 1 */
   linearDrag?: number;
+  /** Angular drag rate of a fully submerged body, 1/s, 0 or more. @default 1 */
   angularDrag?: number;
-  /** Flow velocity in world space, m/s. Defaults to zero. */
+  /** Flow velocity in world space, m/s; drag pulls bodies towards it. @default [0, 0, 0] */
   velocity?: ArrayLike<number>;
 }
 
+/** Water below a plane: the fluid fills n · x ≤ offset. */
 export interface PlaneWaterDef extends WaterProperties {
   kind: 'plane';
-  /** Normal pointing out of the fluid, default (0, 1, 0). */
+  /** Normal pointing out of the fluid; normalised. @default [0, 1, 0] */
   normal?: ArrayLike<number>;
-  /** Plane offset in metres along the unit normal, default 0. */
+  /** Offset of the surface along the unit normal, m. @default 0 */
   offset?: number;
 }
 
+/** Water filling an axis-aligned box; its upper Y face is the surface. */
 export interface BoxWaterDef extends WaterProperties {
   kind: 'box';
-  /** Axis-aligned world bounds. The upper Y face is the water surface. */
+  /** Lower world corner, m. */
   min: ArrayLike<number>;
+  /** Upper world corner, m; each axis above `min`. */
   max: ArrayLike<number>;
 }
 
+/** Open water with up to eight Gerstner waves on a mean surface. */
 export interface WavesWaterDef extends WaterProperties {
   kind: 'waves';
-  /** Mean surface elevation in world space. Defaults to zero. */
+  /** Mean surface height in world space, m. @default 0 */
   height?: number;
+  /** One to eight waves, each with an XZ `direction`, `amplitude` (m) and `wavelength` (m). */
   waves: readonly GerstnerWave[];
 }
 
+/** Water below the triangles of a heightfield, within the grid's footprint. */
 export interface HeightfieldWaterDef extends WaterProperties {
   kind: 'heightfield';
+  /** The surface, from `heightfield()`'s data. */
   field: HeightfieldData;
-  /** Grid's (0, 0) corner and height origin in world space. */
+  /** World position of the grid's (0, 0) corner and of height 0, m. @default [0, 0, 0] */
   origin?: ArrayLike<number>;
 }
 
+/** What `createWaterVolume(world, def)` takes: one of the four kinds, told apart by `kind`. */
 export type WaterDef = PlaneWaterDef | BoxWaterDef | WavesWaterDef | HeightfieldWaterDef;
 
 const W_STRIDE = 23;
@@ -63,7 +74,6 @@ const W_KIND = 10, W_BOUNDS = 11;
 const W_SURFACE = 17, W_AMPLITUDE = 18, W_CHOP = 19, W_ORIGIN = 20;
 const WATER_PLANE = 1, WATER_BOX = 2, WATER_WAVES = 3, WATER_FIELD = 4;
 
-export const MAX_WATERS = 32;
 
 function nonnegative(value: number, name: string): number {
   if (!Number.isFinite(value) || value < 0) fail(`physics water: ${name} must be finite and nonnegative`);
@@ -93,12 +103,14 @@ function implicitRotation(K: Float64Array, mass: Float64Array, i: number, params
 }
 
 export class WaterStore {
-  private readonly live: Int32Array;
+  /** @internal The live handle of each slot, 0 while the slot is free. */
+  readonly live: Int32Array;
   private readonly generation: Int32Array;
   private readonly state: Float64Array;
   private readonly words: Uint32Array;
   private readonly meta: Int32Array;
   private readonly wet: Uint32Array;
+  /** The body store's buoyancySlices of each body. */
   private readonly slices: Uint8Array;
   private readonly waveData: Float64Array;
   private readonly waveWords: Uint32Array;
@@ -108,7 +120,8 @@ export class WaterStore {
   private readonly fieldHashes: number[] = [];
   private readonly sampler: SurfaceSampler;
   private readonly slotBits: number;
-  private readonly slotMask: number;
+  /** @internal */
+  readonly slotMask: number;
   private readonly generationLimit: number;
 
   private readonly pose = new Float64Array(7);
@@ -124,30 +137,57 @@ export class WaterStore {
   private readonly planeProperties = new Float64Array(7);
   private readonly chosenProperties = new Float64Array(7);
 
-  constructor(registry: StateRegistry, capacity: number, bodies: number) {
-    if (!Number.isInteger(capacity) || capacity < 0 || capacity > MAX_WATERS) {
-      fail(`physics: maxWaters must be an integer from 0 to ${MAX_WATERS}`);
-    }
+  /** The water block of a snapshot: every array registered here, in this order. */
+  readonly registry = new StateRegistry();
+  /** @internal The object of each slot's volume, as createWaterVolume gave it; restore puts back the one the game holds. */
+  readonly _objs: (WaterVolume | null)[];
+  private readonly snapObjs = new WeakMap<Uint8Array, (WaterVolume | null)[]>();
+
+  constructor(capacity: number, bodies: number, slices: Uint8Array) {
+    this._objs = new Array<WaterVolume | null>(capacity).fill(null);
     const split = handleSplit(Math.max(1, capacity - 1));
     this.slotBits = split.slotBits;
     this.slotMask = (1 << split.slotBits) - 1;
     this.generationLimit = split.genLimit;
+    // Simulation state is registered here and nowhere else; scratch is not registered.
+    const registry = this.registry;
     this.live = registry.i32(capacity);
     this.generation = registry.i32(capacity, 1);
     this.state = registry.f64(W_STRIDE * capacity);
     this.words = new Uint32Array(this.state.buffer);
     this.meta = registry.i32(3);
     this.wet = registry.u32(capacity ? bodies : 0);
-    this.slices = registry.u8(capacity ? bodies : 0);
+    this.slices = slices;
     this.waveData = registry.f64(capacity * MAX_WAVES * WAVE_STRIDE);
     this.waveWords = new Uint32Array(this.waveData.buffer);
     this.sampler = new SurfaceSampler(this.state, this.waveData);
   }
 
+  /** Puts every array back to the state the store was made in (restore of a snapshot taken without water). */
+  reset(): void { this.registry.reset(); }
+
+  /** Keeps the volume objects with snapshot `buf`; the same buffer taken again reuses its array. */
+  keep(buf: Uint8Array): void {
+    const n = this._objs.length, kept = this.snapObjs.get(buf);
+    if (kept !== undefined) for (let i = 0; i < n; i++) kept[i] = this._objs[i];
+    else this.snapObjs.set(buf, this._objs.slice());
+  }
+
+  /** After a restore: each live volume gets back the object that had its handle when `buf` was taken. */
+  revive(w: World, buf: Uint8Array): void {
+    const L = this.live, objs = this._objs, held = this.snapObjs.get(buf);
+    for (let s = 0; s < objs.length; s++) {
+      const h = L[s];
+      if (h === 0) continue;
+      // The snapshot's own object first: the object of now can carry the same handle number and be another.
+      const was = held?.[s] ?? null, o = objs[s];
+      objs[s] = was !== null && was.id === h ? was : o !== null && o.id === h ? o : new WaterVolume(w, this, h, s);
+    }
+  }
+
   get count(): number { return this.meta[0]; }
   get timeVarying(): boolean { return this.meta[2] > 0; }
 
-  setSlices(slot: number, slices: number): void { this.slices[slot] = slices; }
 
   nearWaves(bodies: BodyStore, body: number): boolean {
     const y = bodies.pos[3 * body + 1], extent = bodies.extent[body];
@@ -170,7 +210,7 @@ export class WaterStore {
     if (!Number.isInteger(data.cols) || !Number.isInteger(data.rows) || !Number.isFinite(data.cellX) || !Number.isFinite(data.cellZ)) {
       fail('physics water: invalid heightfield dimensions');
     }
-    const field = heightfield(data.cols, data.rows, data.heights, data.cellX, data.cellZ).heightfield!;
+    const field = heightfieldShape(data.cols, data.rows, data.heights, data.cellX, data.cellZ).heightfield!;
     const id = this.fields.length;
     this.fields.push(field);
     this.fieldIds.set(data, id);
@@ -251,17 +291,9 @@ export class WaterStore {
     return handle;
   }
 
-  private slotOf(handle: number): number {
-    if (!Number.isInteger(handle) || handle <= 0) return -1;
-    const slot = handle & this.slotMask;
-    return this.live[slot] === handle ? slot : -1;
-  }
-
-  has(handle: number): boolean { return this.slotOf(handle) >= 0; }
-
-  remove(handle: number, bodies: BodyStore, events: EventQueue): boolean {
-    const slot = this.slotOf(handle);
-    if (slot < 0) return false;
+  /** Removes the volume in live slot `slot`; WaterVolume.remove() checks. */
+  remove(slot: number, bodies: BodyStore, events: EventQueue): void {
+    const handle = this.live[slot];
     const bit = 1 << slot;
     for (let b = 0; b < bodies.high; b++) {
       if ((this.wet[b] & bit) === 0) continue;
@@ -278,7 +310,6 @@ export class WaterStore {
     this.state.fill(0, W_STRIDE * slot, W_STRIDE * (slot + 1));
     this.meta[0]--;
     while (this.meta[1] > 0 && this.live[this.meta[1] - 1] === 0) this.meta[1]--;
-    return true;
   }
 
   removeBody(slot: number, handle: number, events: EventQueue): void {
@@ -486,5 +517,68 @@ export class WaterStore {
       this.rotationStep[0] = h; this.rotationStep[1] = spin;
       implicitRotation(angularStiffness, inertia, i, this.rotationStep, velocity);
     }
+  }
+}
+
+// ---- the public volume ---------------------------------------------------------
+
+/**
+ * Makes the world's water store now, empty: for a world that will restore a snapshot with water taken elsewhere, or a
+ * game that does not want the allocation in the middle of play. createWaterVolume makes it when it is missing. Raises
+ * `world.snapshotSize` by the store's bytes.
+ */
+export function prepareWater(world: World): void { waterStore(world); }
+
+function waterStore(w: World): WaterStore {
+  return w.waters ?? w._setWaters(new WaterStore(w.config.maxWaters, w.config.maxBodies, w.bodies.slices));
+}
+
+/**
+ * Adds a fluid volume to `world` and wakes the sleeping bodies, which may need to float. The first volume of a world
+ * makes its water store, so `world.snapshotSize` grows by the store's bytes.
+ */
+export function createWaterVolume(world: World, def: WaterDef): WaterVolume {
+  const W = waterStore(world), handle = W.create(def), slot = handle & W.slotMask;
+  const o = new WaterVolume(world, W, handle, slot);
+  W._objs[slot] = o;
+  wakeForWater(world);
+  return o;
+}
+
+function wakeForWater(w: World): void {
+  const B = w.bodies;
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0) w.wake(b);
+}
+
+/**
+ * A fluid volume from createWaterVolume. It lives until remove(); an object never reaches a volume made later in its
+ * slot, and restore gives back the object the game held.
+ */
+export class WaterVolume {
+  /** @internal */
+  readonly world: World;
+  /** The volume's handle, as in water enter and exit events. */
+  readonly id: number;
+  /** @internal */
+  readonly slot: number;
+  /** @internal */
+  readonly _W: WaterStore;
+
+  /** @internal */
+  constructor(world: World, W: WaterStore, id: number, slot: number) { this.world = world; this._W = W; this.id = id; this.slot = slot; }
+
+  /** True while this object's volume lives. */
+  get alive(): boolean { const W = this._W; return W._objs[this.slot] === this && W.live[this.slot] === this.id; }
+
+  /**
+   * Removes the volume: the bodies in it get water exit events, and the sleeping ones wake to settle again. False when
+   * it was already gone.
+   */
+  remove(): boolean {
+    if (!this.alive) return false;
+    const w = this.world;
+    this._W.remove(this.slot, w.bodies, w.events);
+    wakeForWater(w);
+    return true;
   }
 }

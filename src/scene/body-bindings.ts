@@ -23,10 +23,10 @@ export interface BodyBindings {
   readonly count: number;
   /**
    * Binds a dynamic instance to a body: from the next sync the instance takes the body's origin and orientation
-   * (its scale stays). Binding an instance again replaces its body. Handles are not checked here; a dead one is
-   * dropped by the next sync.
+   * (its scale stays). Binding an instance again replaces its body. `body` is a physics body (its `id` is used) or
+   * a body handle. Handles are not checked here; a dead one is dropped by the next sync.
    */
-  bind(instance: number, body: number): void;
+  bind(instance: number, body: number | { readonly id: number }): void;
   /** Removes the instance's binding. False when it had none. */
   unbind(instance: number): boolean;
   /** The body bound to the instance, or 0. */
@@ -64,7 +64,8 @@ export function createBodyBindings(capacity = 64): BodyBindings {
 
   return {
     get count() { return count; },
-    bind(instance, body) {
+    bind(instance, given) {
+      const body = typeof given === 'object' && given !== null ? given.id : given;
       handle('bind', 'instance', instance);
       handle('bind', 'body', body);
       const at = indexOf.get(instance);

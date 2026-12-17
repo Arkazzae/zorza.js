@@ -86,14 +86,19 @@ export class AabbTree {
     this.attach(leaf);
   }
 
-  contains(node: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+  // The boxes below come in arrays, not as six arguments: a call V8 does not inline boxes each fractional argument.
+
+  /** Whether node's box holds the box q[0..6). */
+  contains(node: number, q: Float64Array): boolean {
     const i = 6 * node, b = this.box;
-    return x0 >= b[i] && y0 >= b[i + 1] && z0 >= b[i + 2] &&
-      x1 <= b[i + 3] && y1 <= b[i + 4] && z1 <= b[i + 5];
+    return q[0] >= b[i] && q[1] >= b[i + 1] && q[2] >= b[i + 2] &&
+      q[3] <= b[i + 3] && q[4] <= b[i + 4] && q[5] <= b[i + 5];
   }
 
-  query(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: Int32Array, start: number): number {
+  /** Appends to out, from `start` on, the leaves whose boxes overlap the box q[qo..qo+6); returns the new end. */
+  query(q: Float64Array, qo: number, out: Int32Array, start: number): number {
     if (this.root === NULL) return start;
+    const x0 = q[qo], y0 = q[qo + 1], z0 = q[qo + 2], x1 = q[qo + 3], y1 = q[qo + 4], z1 = q[qo + 5];
     let pending = 1, end = start;
     this.stack[0] = this.root;
     while (pending && end < out.length) {
@@ -116,23 +121,23 @@ export class AabbTree {
     else this.child2[owner] = replacement;
   }
 
-  // Minimise the extra span along the three axes. Equal costs descend
-  // into the shallower branch, including for coincident colliders.
-  private growth(node: number, leaf: number): number {
-    let extra = 0;
-    for (let axis = 0; axis < 3; axis++) {
-      const a = 6 * node + axis, b = 6 * leaf + axis;
-      extra += Math.max(0, this.box[a] - this.box[b]) + Math.max(0, this.box[b + 3] - this.box[a + 3]);
-    }
-    return extra;
-  }
-
   private attach(leaf: number): void {
     if (this.root === NULL) { this.swapLink(NULL, NULL, leaf); return; }
     let peer = this.root;
     while (!this.isLeaf(peer)) {
-      const a = this.child1[peer], b = this.child2[peer];
-      const delta = this.growth(a, leaf) - this.growth(b, leaf);
+      const a = this.child1[peer], b = this.child2[peer], box = this.box;
+      // Minimise the extra span along the three axes. Equal costs descend into the shallower branch, including for
+      // coincident colliders. Summed here, not in a function: a returned fraction is boxed when V8 does not inline.
+      let ga = 0, gb = 0;
+      for (let axis = 0; axis < 3; axis++) {
+        const na = 6 * a + axis, l = 6 * leaf + axis;
+        ga += Math.max(0, box[na] - box[l]) + Math.max(0, box[l + 3] - box[na + 3]);
+      }
+      for (let axis = 0; axis < 3; axis++) {
+        const nb = 6 * b + axis, l = 6 * leaf + axis;
+        gb += Math.max(0, box[nb] - box[l]) + Math.max(0, box[l + 3] - box[nb + 3]);
+      }
+      const delta = ga - gb;
       peer = delta < 0 || (delta === 0 && this.height[a] <= this.height[b]) ? a : b;
     }
     const fork = this.claim();
@@ -235,6 +240,9 @@ export class PairTable {
     while (cap < maxPairs * 2) cap <<= 1;
     return cap;
   }
+
+  /** Registered bytes of the table for a pair capacity (three arrays of slots(maxPairs) entries). */
+  static bytesAt(maxPairs: number): number { return 3 * ((4 * PairTable.slots(maxPairs) + 7) & ~7); }
 
   /**
    * Re-creates the table for a new pair capacity. With `rehash` the entries

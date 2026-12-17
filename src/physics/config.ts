@@ -5,129 +5,134 @@
 
 import { fail } from '../core/assert.ts';
 
+/** The most water volumes a world holds: one bit each in a body's wet mask. */
+export const MAX_WATERS = 32;
+
+/**
+ * What `new World()` takes. Every field is optional. Lengths are in metres and times in seconds; the tolerances suit
+ * objects from about 1 cm to 10 m. Capacities are fixed for the world's life, except contacts and manifolds, which grow.
+ */
 export interface WorldOptions {
-  /** m/s², default (0, −9.81, 0): +Y up. */
+  /** Gravity x, y, z, m/s², +Y up. @default [0, -9.81, 0] */
   gravity?: ArrayLike<number>;
-  /** Fixed step in seconds. Default 1/60. */
+  /** Length of one fixed step, s, above 0; 0 or less throws. @default 1 / 60 */
   timestep?: number;
-  /** Solver substeps per fixed step. Default 4. */
+  /** Solver substeps per fixed step, 1 or more. @default 4 */
   substeps?: number;
-  /** Biased solver iterations per substep. Default 1. */
+  /** Biased solver iterations per substep, 1 or more. @default 1 */
   iterations?: number;
-  /** Minimum relax (unbiased) iterations per substep. Default 1. */
+  /** Fewest relax (unbiased) iterations per substep, 0 or more. @default 1 */
   relaxIterations?: number;
-  /** Relax passes continue while a pass changes a body's contact velocity by more than relaxTolerance·g·h, up to this many. Default 16. */
+  /** Most relax passes per substep; passes go on while one changes a contact velocity by more than relaxTolerance · g · h. @default 16 */
   maxRelaxIterations?: number;
-  /** Default 0.005. */
+  /** Fraction of g · h below which a relax pass counts as settled. @default 0.005 */
   relaxTolerance?: number;
-  /** Extra constraint solves per substep the adaptive relax may spend (beyond the full passes). Default 4096. */
+  /** Extra constraint solves per substep the adaptive relax may spend beyond the full passes. @default 4096 */
   relaxBudget?: number;
-  /** Upper bound on fixed steps per step(dt) call; excess time is dropped. Default 8. */
+  /** Fixed steps one step(dt) runs at most, 1 or more; time beyond them is dropped. @default 8 */
   maxStepsPerCall?: number;
-  /** Multiplies dt passed to step(). Default 1. */
+  /** Multiplies the dt passed to step(); 0 pauses, 0.5 runs at half speed. @default 1 */
   timeScale?: number;
 
+  /** Live bodies at most; one more throws. @default 4096 */
   maxBodies?: number;
+  /** Live colliders at most; one more throws. @default 2 × maxBodies */
   maxColliders?: number;
+  /** Contact pairs reserved at the start; the store grows past it. @default the largest of 1024, 12 × maxBodies and 4 × maxColliders */
   maxContacts?: number;
+  /** Contact manifolds reserved at the start; the store grows past it. @default the larger of 1024 and 8 × maxBodies */
   maxManifolds?: number;
+  /** Live joints at most; one more throws. @default 1024 */
   maxJoints?: number;
+  /** Events one step keeps; more are counted in events.dropped. @default 4096 */
   maxEvents?: number;
-  /** Number of water volumes (0–32). Defaults to 16. */
+  /** Live water volumes at most, an integer from 0 to 32. @default 16 */
   maxWaters?: number;
 
-  /** Penetration the solver tolerates without pushing (m). Default 0.00001. */
+  /** Overlap the solver leaves without pushing, m. @default 0.00001 */
   contactSlop?: number;
-  /** Base contact distance: contacts within this gap are created ahead of impact (m). Default 0.002. */
+  /** Gap within which contacts are made ahead of impact, m. @default 0.002 */
   speculativeDistance?: number;
-  /** Cap on the velocity-based speculative distance of non-CCD bodies (m). Default 0.25. */
+  /** Cap on the velocity-based speculative distance of a body without ccd, m. @default 0.25 */
   maxSpeculativeDistance?: number;
-  /** Fat AABB margin cap (m); actual margin is min(this, 25 % of the collider's size). Default 0.05. */
+  /** Cap on the margin of a collider's box in the broad phase, m; the margin is the smaller of this and 25 % of the collider. @default 0.05 */
   aabbMargin?: number;
   /**
-   * Contact softness. 0 (default in 'ngs' mode) uses rigid rows and removes
-   * penetration by position projection, so rest penetration does not grow
-   * with the load. A positive value (default 30 in 'soft' mode) makes the
-   * non-penetration rows soft springs with this stiffness and
-   * contactDampingRatio (default 10): smoother, but contacts sag by about
-   * load / (effective mass · (2π·hertz)²).
+   * Stiffness of the contact push-out, Hz. In 'rigid' mode it sets how fast overlap is pushed out; in 'soft' mode the
+   * contacts become springs that sag by about load / (effective mass · (2π · hertz)²); in 'ngs' mode 0 leaves the
+   * push-out to the position passes. @default 30, or 0 with contactMode 'ngs'
    */
   contactHertz?: number;
+  /** Damping ratio of the contact push-out. @default 10 */
   contactDampingRatio?: number;
-  /** Joint softness for position correction. Defaults 60 Hz and 2 (relative to substep rate). */
+  /** Stiffness of joint drift correction, Hz, relative to the substep rate. @default 60 */
   jointHertz?: number;
+  /** Damping ratio of joint drift correction. @default 2 */
   jointDampingRatio?: number;
-  /** Maximum velocity used to push overlapping bodies apart (m/s). Default 1. */
+  /** Fastest speed at which overlapping bodies are pushed apart, m/s. @default 1 */
   maxPushVelocity?: number;
-  /** Below this approach speed collisions do not bounce (m/s). Default 0.2. */
+  /** Approach speed below which a collision does not bounce, m/s. @default 0.2 */
   restitutionThreshold?: number;
-  /** Separation within which a contact counts as touching for events and islands (m). Default 0.0005. */
+  /** Gap within which a contact counts as touching for events and islands, m. @default 0.0005 */
   touchSlop?: number;
-  /** Face-axis preference in the narrow phase (m). Default 0.0002. */
+  /** How much better another face axis must separate before the narrow phase switches to it, m. @default 0.0002 */
   faceTolerance?: number;
-  /** New contact points within this distance of an old one inherit its impulse when feature ids differ (m). Default 0.005. */
+  /** Distance within which a new contact point takes over the impulse of an old one with another feature id, m. @default 0.005 */
   matchDistance?: number;
 
+  /** Whether resting islands fall asleep. @default true */
   enableSleep?: boolean;
-  /** Bodies slower than this (m/s, also ω·extent) accumulate sleep time. Default 0.05. */
+  /** Speed below which a body gathers sleep time, m/s (angular speed times the body's extent counts too). @default 0.05 */
   sleepThreshold?: number;
-  /** Seconds of rest before an island sleeps. Default 0.5. */
+  /** Rest an island needs before it sleeps, s. @default 0.5 */
   timeToSleep?: number;
-  /** Speed limits (m/s, rad/s). */
+  /** Fastest linear speed of a body, m/s. @default 400 */
   maxLinearSpeed?: number;
+  /** Fastest angular speed of a body, rad/s. @default 200 */
   maxAngularSpeed?: number;
   /**
-   * Share of the warm-started impulse exempt from the soft constraint's
-   * impulse leak: 0 is the standard soft step (rest penetration grows with the
-   * load on a contact), 1 removes the load dependence. Default 0.
+   * Share of the warm-started impulse exempt from the soft constraint's leak, 0 to 1: 0 is the standard soft step (rest
+   * overlap grows with the load), 1 removes the load dependence. @default 0
    */
   softnessBlend?: number;
-  /**
-   * Narrow-phase passes per fixed step; the solver substeps are shared out
-   * between them. Default 2 (contacts refreshed every 1/120 s at 60 Hz).
-   */
+  /** Narrow-phase passes per fixed step, 1 or more; the substeps are shared out between them. @default 2 */
   collisionSubsteps?: number;
-  /** Base speculative distance as a fraction of a body's thickness (at most speculativeDistance). Default 0.25. */
+  /** Base speculative distance as a fraction of a body's thickness, at most speculativeDistance. @default 0.25 */
   speculativeScale?: number;
   /**
-   * Fraction of a body's velocity removed per step once it has been slower
-   * than its sleep threshold, and stayed in place, for 0.6·timeToSleep
-   * (residual motion in a resting pile; jointed bodies are exempt). Default 0.3.
+   * Fraction of a body's velocity removed each step once it has rested, slower than its sleep threshold and in place,
+   * for 0.6 · timeToSleep; jointed bodies are exempt. @default 0.3
    */
   sleepDamping?: number;
-  /** Gauss–Seidel sweeps over a manifold's points per solver pass. Default 4. */
+  /** Gauss–Seidel sweeps over a manifold's points per solver pass, 1 or more. @default 4 */
   blockSweeps?: number;
-  /** Fraction of the remaining penetration removed per projection pass. Default 0.2. */
+  /** Fraction of the remaining overlap removed per position pass ('ngs' mode). @default 0.2 */
   baumgarte?: number;
   /**
-   * 'rigid' (default): rigid non-penetration rows; penetration is pushed out
-   * inside the substeps at a critically damped rate set by contactHertz and
-   * contactDampingRatio (capped at maxPushVelocity), and an unbiased relax
-   * pass after each position update removes the push velocity again.
-   * 'soft': the rows themselves are springs (they sag under load).
-   * 'ngs': rigid rows plus a separate position projection after the substeps.
+   * How contacts are solved. 'rigid': rigid rows, with overlap pushed out inside the substeps at the rate contactHertz
+   * sets (capped at maxPushVelocity) and taken back by a relax pass. 'soft': the rows are springs and sag under load.
+   * 'ngs': rigid rows and separate position passes after the substeps. @default 'rigid'
    */
   contactMode?: 'rigid' | 'ngs' | 'soft';
   /**
-   * Support pass ('rigid' mode): after the velocity passes of each substep,
-   * walk the resting contacts upwards from the ground and stop any remaining
-   * approach of each upper body, so tall stacks and heavy-on-light stacks do
-   * not sink. Default true.
+   * In 'rigid' mode, after each substep's velocity passes, walk resting contacts up from the ground and stop what is
+   * left of each upper body's approach, so tall and heavy-on-light stacks do not sink. @default true
    */
   supportPass?: boolean;
-  /** Position projection passes per fixed step (ngs mode). Default 3. */
+  /** Position passes per fixed step in 'ngs' mode, 0 or more. @default 3 */
   positionIterations?: number;
-  /** Largest position correction per pass (m). Default 0.02. */
+  /** Largest position correction per pass, m. @default 0.02 */
   maxCorrection?: number;
-  /** Joint projection passes after each substep's position update. Default 2. */
+  /** Joint projection passes after each substep's position update, 0 or more. @default 2 */
   jointSubstepProjection?: number;
-  /** Extra velocity passes over the joints alone per substep. Default 4. */
+  /** Extra velocity passes over the joints alone per substep, 0 or more. @default 4 */
   jointPasses?: number;
-  /** Joint drift projection: passes per fixed step and fraction per pass. Defaults 3 and 0.5. */
+  /** Joint drift projection passes per fixed step, 0 or more. @default 3 */
   jointIterations?: number;
+  /** Fraction of joint drift removed per projection pass. @default 0.5 */
   jointBaumgarte?: number;
 
-  /** Write contact persist events for every touching pair (else only for colliders that ask). Default false. */
+  /** Write contact persist events for every touching pair; otherwise only for colliders with events.persist. @default false */
   persistEvents?: boolean;
 }
 
@@ -243,5 +248,6 @@ export function resolveConfig(o: WorldOptions = {}): WorldConfig {
     persistEvents: o.persistEvents ?? false,
   };
   if (!(cfg.timestep > 0)) fail('physics: timestep must be > 0');
+  if (!Number.isInteger(cfg.maxWaters) || cfg.maxWaters < 0 || cfg.maxWaters > MAX_WATERS) fail(`physics: maxWaters must be an integer from 0 to ${MAX_WATERS}`);
   return cfg;
 }

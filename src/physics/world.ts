@@ -24,7 +24,9 @@
 // creating something on a dead body throws.
 
 import { assertFiniteArray, fail } from '../core/assert.ts';
-import { handleSplit, MAX_HANDLE_SLOTS } from '../core/handle.ts';
+import type { EulerOrder } from '../core/math/quat.ts';
+import { sin as dsin, cos as dcos } from '../core/math/deterministic-angle.ts';
+import { handleSplit, MAX_HANDLE_SLOTS, type HandleSplit } from '../core/handle.ts';
 import { AabbTree, PairTable } from './broadphase.ts';
 import { resolveConfig, type WorldConfig, type WorldOptions } from './config.ts';
 import { Convex } from './convex.ts';
@@ -42,14 +44,14 @@ import {
   PS, P_ID, P_IMPULSE, P_SEP, P_SPEED, P_TOTAL, P_X,
 } from './store.ts';
 import { accumulateMass, SHAPE_COMPOUND, SHAPE_CYLINDER, SHAPE_HEIGHTFIELD, SHAPE_HULL, SHAPE_MESH, SHAPE_PLANE, SHAPE_SPHERE, SHAPE_BOX, SHAPE_CAPSULE, type ColliderMaterial, type CombineRule, type Shape } from './shapes.ts';
-import { collideMeshPair, type MeshCollideContext } from './mesh-collide.ts';
-import { JointStore, type JointDef } from './joints.ts';
+import type { MeshCollideContext } from './mesh-collide.ts';
+import type { JointStore } from './joints.ts';
 import { continuousCollision } from './ccd.ts';
 import {
   closestPoint, overlapAabb, overlapShape, rayCast, shapeCast, PointHit, RayHit, ShapeHit,
   type ClosestPointOptions, type OverlapAabbOptions, type OverlapShapeOptions, type QueryFilterOptions, type RayCastOptions, type ShapeCastOptions,
 } from './queries.ts';
-import { WaterStore, type WaterDef } from './water.ts';
+import type { WaterStore } from './water.ts';
 
 const IDENTITY_ROTATION = [0, 0, 0, 1] as const;
 
@@ -62,48 +64,69 @@ const BF_GYRO_OFF = 32;
 
 export type BodyType = 'static' | 'kinematic' | 'dynamic';
 
+/** A collider for `body.addCollider()`: a shape, its pose relative to the body origin, and its material. */
 export interface ColliderDef extends ColliderMaterial {
-  /** Pose of the shape relative to the body origin. */
+  /** The collider's shape. Triangle meshes, heightfields and half-spaces go on static or kinematic bodies only. */
+  shape: Shape;
+  /** Offset of the shape from the body origin, x, y, z in the body frame, m. @default [0, 0, 0] */
   position?: ArrayLike<number>;
-  rotation?: ArrayLike<number>;
-  /** Contact events this collider reports; default begin and end. */
+  /** Turn of the shape in the body frame, a unit quaternion x, y, z, w. @default [0, 0, 0, 1] */
+  quaternion?: ArrayLike<number>;
+  /** Contact events the collider reports; persist events come only when asked for here or by the world's persistEvents. @default { begin: true, end: true } */
   events?: { begin?: boolean; persist?: boolean; end?: boolean };
 }
 
+/**
+ * What `world.createBody()` takes. Lengths in metres, angles in radians. With `shape`, the body gets its first collider
+ * (one per child of a compound), made from the material fields here.
+ */
 export interface BodyDef extends ColliderMaterial {
+  /** 'dynamic' moves by forces and contacts, 'kinematic' along its velocity only, 'static' not at all. @default 'dynamic' */
   type?: BodyType;
-  /** Pose of the body origin in the world. */
+  /** World position of the body origin, x, y, z, m. @default [0, 0, 0] */
   position?: ArrayLike<number>;
-  rotation?: ArrayLike<number>;
-  /** Shape of the body. A compound shape creates one collider per child. */
+  /** Angles x, y, z in radians, applied in `order`; a fourth number (an old quaternion) throws. Give this or `quaternion`. @default [0, 0, 0, 'XYZ'] */
+  rotation?: readonly [number, number, number, EulerOrder?];
+  /** Turn as a quaternion x, y, z, w, normalised; the zero quaternion throws. @default [0, 0, 0, 1] */
+  quaternion?: ArrayLike<number>;
+  /** Shape of the first collider. A compound shape makes one collider per child. */
   shape?: Shape;
-  /** Pose of `shape` relative to the body origin. */
+  /** Offset of `shape` from the body origin in the body frame, m. @default [0, 0, 0] */
   shapePosition?: ArrayLike<number>;
-  shapeRotation?: ArrayLike<number>;
+  /** Turn of `shape` in the body frame, a unit quaternion. @default [0, 0, 0, 1] */
+  shapeQuaternion?: ArrayLike<number>;
+  /** Contact events the first colliders report. @default { begin: true, end: true } */
   events?: { begin?: boolean; persist?: boolean; end?: boolean };
-  linearVelocity?: ArrayLike<number>;
+  /** Linear velocity x, y, z, m/s; ignored for a static body. @default [0, 0, 0] */
+  velocity?: ArrayLike<number>;
+  /** Angular velocity x, y, z, rad/s; ignored for a static body. @default [0, 0, 0] */
   angularVelocity?: ArrayLike<number>;
+  /** Linear damping, 1/s, 0 or more. @default 0 */
   linearDamping?: number;
+  /** Angular damping, 1/s, 0 or more. @default 0 */
   angularDamping?: number;
+  /** Multiplies the world's gravity for this body; 0 floats, negative rises. @default 1 */
   gravityScale?: number;
-  /** Footprint slices for curved water surfaces, from 1 to 4. Defaults to 1. */
+  /** Slices of the footprint for buoyancy on curved water surfaces, an integer from 1 to 4. @default 1 */
   buoyancySlices?: number;
-  /** Overrides the mass from shapes and density; inertia scales with it. */
+  /** Mass, kg; above 0 it overrides shapes and density and the inertia scales with it, 0 or less is ignored, a value that is not finite throws. @default from the shapes and density */
   mass?: number;
-  /** Overrides the centre of mass (body frame). */
+  /** Centre of mass x, y, z in the body frame, m; the body turns about it. @default the shapes' centroid */
   centerOfMass?: ArrayLike<number>;
-  /** LOCK_* bits: world axes the body cannot translate along or rotate about. */
+  /** LOCK_* bits: world axes the body cannot move along or turn about. @default 0 */
   locks?: number;
-  /** 'xy': 2D mode in the XY plane (locks z translation and x/y rotation). */
+  /** Keeps the body in one plane: 'xy' locks z movement and x and y turns, and so on. @default none */
   planar?: 'xy' | 'xz' | 'yz';
+  /** Whether the body may fall asleep. @default true */
   allowSleep?: boolean;
+  /** Whether a dynamic or kinematic body starts awake. @default true */
   awake?: boolean;
-  /** Continuous collision for small fast bodies. */
+  /** Continuous collision, so a small fast body does not pass through thin ones. @default false */
   ccd?: boolean;
-  /** Keeps world angular momentum when rotating (gyroscopic effect). Default true. */
+  /** Keeps world angular momentum when the body turns (the gyroscopic effect). @default true */
   gyroscopic?: boolean;
+  /** Speed below which the body gathers sleep time, m/s. @default the world's sleepThreshold */
   sleepThreshold?: number;
-  bodyUserData?: number;
 }
 
 /** Phases of a fixed step, as indices into World.timings. */
@@ -177,9 +200,19 @@ export class World {
   readonly staticTree: AabbTree;
   readonly movingTree: AabbTree;
   readonly pairs: PairTable;
-  readonly joints: JointStore;
+  /**
+   * The joint store, made by the first createJoint(world, …) or by prepareJoints(world); null before. A world
+   * without joints never downloads or runs the joint code.
+   */
+  readonly joints: JointStore | null = null;
+  /** @internal The handle split of bodies, colliders and joints, for the joint store made later. */
+  readonly _split: HandleSplit;
   readonly events: EventQueue;
-  private readonly waters: WaterStore;
+  /**
+   * The water store, made by the first createWaterVolume(world, …) or by prepareWater(world); null before. A world
+   * without water never downloads or runs the buoyancy code.
+   */
+  readonly waters: WaterStore | null = null;
   private readonly waterVelocity = new Float64Array(6);
   private readonly proxyBounds = new Float64Array(6);
   readonly shapes: Shape[] = [];
@@ -218,12 +251,11 @@ export class World {
     // so the split is that of the largest slot index.
     const most = Math.max(cfg.maxBodies, cfg.maxColliders, cfg.maxJoints);
     if (!(most <= MAX_HANDLE_SLOTS + 1)) fail(`physics: maxBodies, maxColliders and maxJoints are at most ${MAX_HANDLE_SLOTS + 1} (24 slot bits of a handle), got ${most}`);
-    const split = handleSplit(most > 1 ? most - 1 : 1);
+    const split = this._split = handleSplit(most > 1 ? most - 1 : 1);
     this.slotMask = (1 << split.slotBits) - 1;
     this.generationLimit = split.genLimit;
     this.scalars = reg.f64(8);
     this.bodies = new BodyStore(reg, cfg.maxBodies, split);
-    this.waters = new WaterStore(reg, cfg.maxWaters, cfg.maxBodies);
     this.colliders = new ColliderStore(reg, cfg.maxColliders, split);
     this.contacts = new ContactStore(reg, cfg.maxContacts, cfg.maxManifolds);
     this.staticTree = new AabbTree(reg, cfg.maxColliders * 2);
@@ -232,8 +264,8 @@ export class World {
     this.moveBuf = reg.i32(cfg.maxColliders);
     this.moveMeta = reg.i32(1);
     this.overflowCount = reg.i32(1);
-    this.joints = new JointStore(reg, cfg.maxJoints, split);
     this.events = new EventQueue(cfg.maxEvents);
+    this._objs = new Array<Body | null>(cfg.maxBodies).fill(null);
     this.solver = new ContactSolver(cfg.maxManifolds);
 
     this.awake = new Int32Array(cfg.maxBodies);
@@ -267,15 +299,28 @@ export class World {
 
   // ---- bodies -----------------------------------------------------------------
 
-  createBody(def: BodyDef = {}): number {
+  /** @internal */
+  _createBody(def: BodyDef = {}): number {
+    // development only {
+    const old = def as { linearVelocity?: unknown; shapeRotation?: unknown; bodyUserData?: unknown };
+    if (old.linearVelocity !== undefined) fail('physics: createBody takes velocity: [x, y, z], not linearVelocity');
+    if (old.shapeRotation !== undefined) fail('physics: createBody takes shapeQuaternion: [x, y, z, w], not shapeRotation');
+    if (old.bodyUserData !== undefined) fail('physics: createBody has no bodyUserData; set body.userData on the body it returns');
+    // } development only
     // Fail at creation, not in the step: one NaN would spread through every body it touches.
     if (def.position) assertFiniteArray(def.position, 3, 'physics: createBody position');
-    if (def.rotation) {
-      const q = def.rotation;
-      assertFiniteArray(q, 4, 'physics: createBody rotation');
-      if (!(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] > 0)) fail('physics: createBody rotation is the zero quaternion');
-    }
-    if (def.linearVelocity) assertFiniteArray(def.linearVelocity, 3, 'physics: createBody linearVelocity');
+    const t = this.tmp, r = def.rotation, q0 = def.quaternion;
+    if (r) {
+      // A fourth number is a quaternion written in the old form; silently reading it as angles would turn the body.
+      if (typeof r[3] === 'number') fail('physics: createBody rotation is angles in radians, [x, y, z] or [x, y, z, order]; pass a quaternion as quaternion: [x, y, z, w]');
+      assertFiniteArray(r as unknown as ArrayLike<number>, 3, 'physics: createBody rotation');
+      eulerQuat(t, r[0], r[1], r[2], r[3] ?? 'XYZ');
+    } else if (q0) {
+      assertFiniteArray(q0, 4, 'physics: createBody quaternion');
+      if (!(q0[0] * q0[0] + q0[1] * q0[1] + q0[2] * q0[2] + q0[3] * q0[3] > 0)) fail('physics: createBody quaternion is the zero quaternion');
+      t[0] = q0[0]; t[1] = q0[1]; t[2] = q0[2]; t[3] = q0[3];
+    } else { t[0] = 0; t[1] = 0; t[2] = 0; t[3] = 1; }
+    if (def.velocity) assertFiniteArray(def.velocity, 3, 'physics: createBody velocity');
     if (def.angularVelocity) assertFiniteArray(def.angularVelocity, 3, 'physics: createBody angularVelocity');
     if (def.mass !== undefined && !Number.isFinite(def.mass)) fail(`physics: createBody mass must be finite, got ${def.mass}`);
     const slices = def.buoyancySlices ?? 1;
@@ -292,7 +337,7 @@ export class World {
       }
     }
     const b = B.alloc();
-    this.waters.setSlices(b, slices);
+    this.bodies.slices[b] = slices;
     B.type[b] = type;
     let flags = 0;
     if (def.allowSleep !== false) flags |= BF_ALLOW_SLEEP;
@@ -305,16 +350,14 @@ export class World {
     else if (def.planar === 'xz') locks |= LOCK_TY | LOCK_RX | LOCK_RZ;
     else if (def.planar === 'yz') locks |= LOCK_TX | LOCK_RY | LOCK_RZ;
     B.locks[b] = locks;
-    const p = def.position ?? [0, 0, 0], q = def.rotation ?? [0, 0, 0, 1];
-    const t = this.tmp;
-    t[0] = q[0]; t[1] = q[1]; t[2] = q[2]; t[3] = q[3];
+    const p = def.position ?? [0, 0, 0];
     quatNormalize(t, 0);
     B.rot[4 * b] = t[0]; B.rot[4 * b + 1] = t[1]; B.rot[4 * b + 2] = t[2]; B.rot[4 * b + 3] = t[3];
     B.pos[3 * b] = p[0]; B.pos[3 * b + 1] = p[1]; B.pos[3 * b + 2] = p[2];
     B.localCom[3 * b] = 0; B.localCom[3 * b + 1] = 0; B.localCom[3 * b + 2] = 0;
     for (let i = 0; i < 6; i++) { B.vel[6 * b + i] = 0; B.force[6 * b + i] = 0; }
     if (type !== BODY_STATIC) {
-      const lv = def.linearVelocity, av = def.angularVelocity;
+      const lv = def.velocity, av = def.angularVelocity;
       if (lv) { B.vel[6 * b] = lv[0]; B.vel[6 * b + 1] = lv[1]; B.vel[6 * b + 2] = lv[2]; }
       if (av) { B.vel[6 * b + 3] = av[0]; B.vel[6 * b + 4] = av[1]; B.vel[6 * b + 5] = av[2]; }
     }
@@ -325,36 +368,117 @@ export class World {
     B.sleepTime[b] = 0; B.blockedTime[b] = 0;
     B.colliderHead[b] = -1; B.contactHead[b] = -1; B.jointHead[b] = -1;
     B.islandRoot[b] = -1; B.islandNext[b] = -1; B.islandHead[b] = -1;
-    B.userData[b] = def.bodyUserData ?? 0;
     B.mass[b] = 0; B.invMass[b] = 0;
     B.spec[b] = 0;
     B.massOverride[2 * b] = def.mass !== undefined && def.mass > 0 ? def.mass : 0;
     B.massOverride[2 * b + 1] = def.centerOfMass ? 1 : 0;
     if (def.centerOfMass) { B.comOverride[3 * b] = def.centerOfMass[0]; B.comOverride[3 * b + 1] = def.centerOfMass[1]; B.comOverride[3 * b + 2] = def.centerOfMass[2]; }
     if (children) {
-      for (const child of children) this.addColliderInternal(b, child.shape, { ...def, ...child }, child.position, child.rotation);
-    } else if (shape) this.addColliderInternal(b, shape, def, def.shapePosition, def.shapeRotation);
+      for (const child of children) this.addColliderInternal(b, child.shape, { ...def, ...child }, child.position, child.quaternion);
+    } else if (shape) this.addColliderInternal(b, shape, def, def.shapePosition, def.shapeQuaternion);
     this.updateMass(b);
     this.applyLockVelocity(b);
     B.prevPos[3 * b] = B.pos[3 * b]; B.prevPos[3 * b + 1] = B.pos[3 * b + 1]; B.prevPos[3 * b + 2] = B.pos[3 * b + 2];
     for (let i = 0; i < 4; i++) B.prevRot[4 * b + i] = B.rot[4 * b + i];
     this.syncBodyColliders(b, true);
+    this.adopt(b);
     return B.handle[b];
+  }
+
+  /**
+   * Creates a body and returns its object. The object is the body's for as long as the body lives (`alive`); see
+   * restore() for what a snapshot does to it.
+   */
+  createBody(def: BodyDef = {}): Body {
+    return this._objs[this._createBody(def) & this.slotMask]!;
+  }
+
+  /** The object of a live body handle (from events, queries or writeTransforms), or null. */
+  body(handle: number): Body | null {
+    const s = this.slotOf(handle);
+    return s < 0 ? null : this._objs[s];
+  }
+
+  // ---- body objects ----------------------------------------------------------------
+
+  /** @internal Body object of each slot: the current owner, kept after the body dies until the slot is reused. */
+  readonly _objs: (Body | null)[];
+  /**
+   * The object of every slot when each snapshot was taken, by the snapshot's buffer, so that restore() gives back the
+   * objects the game holds. Keyed weakly by the buffer: it goes with the buffer, and a copied buffer finds none.
+   */
+  private readonly snapObjs = new WeakMap<Uint8Array, (Body | null)[]>();
+  /** Set by the first listener: until then the step does no listener work. */
+  private listened = false;
+  /** Events already handed to listeners in this step(dt). */
+  private dispatched = 0;
+  /** True while contact listeners run: a step or restore inside one would clear the events being handed out. */
+  private inListener = false;
+  private readonly hit = new ContactHitRecord();
+
+  private adopt(b: number): void {
+    this._objs[b] = new Body(this, this.bodies.handle[b], b);
+  }
+
+  /** @internal */
+  _listen(): void { this.listened = true; }
+
+  /** Hands the contact and sensor events of the last fixed step to the bodies' listeners, both sides of each. */
+  private dispatchContacts(): void {
+    const E = this.events, n = E.count, objs = this._objs, mask = this.slotMask, H = this.bodies.handle;
+    for (let i = this.dispatched; i < n; i++) {
+      const t = E.type[i], k = t < LISTENED.length ? LISTENED[t] : -1;
+      if (k < 0) continue;
+      const ha = E.bodyA[i], hb = E.bodyB[i];
+      const a = objs[ha & mask], b = objs[hb & mask];
+      // The object that owns each body now; none when the body died since the event was raised.
+      const oa = a !== null && a.id === ha && H[a.slot] === ha ? a : null;
+      const ob = b !== null && b.id === hb && H[b.slot] === hb ? b : null;
+      if (oa !== null && oa._on !== null && oa._on[k] !== null) this.emit(oa, ob, i, 1, k);
+      // A listener of A may have removed B, or A itself: B hears only while it lives, and an A gone since is null.
+      if (ob !== null && ob._on !== null && ob._on[k] !== null && H[ob.slot] === hb) this.emit(ob, H[ha & mask] === ha ? oa : null, i, -1, k);
+    }
+    this.dispatched = n;
+  }
+
+  private emit(self: Body, other: Body | null, i: number, sign: number, k: number): void {
+    const E = this.events, h = this.hit;
+    h.other = other; h.speed = E.speed[i]; h.impulse = E.impulse[i];
+    h.point.x = E.point[3 * i]; h.point.y = E.point[3 * i + 1]; h.point.z = E.point[3 * i + 2];
+    h.normal.x = sign * E.normal[3 * i]; h.normal.y = sign * E.normal[3 * i + 1]; h.normal.z = sign * E.normal[3 * i + 2];
+    const list = self._on![k]!;
+    for (let j = 0; j < list.length; j++) list[j](h);
+  }
+
+  /** @internal Sets origin and, when `rotate`, the rotation of the body in slot b: setTransform's work, without arrays. */
+  _setPose(b: number, x: number, y: number, z: number, rotate: boolean, qx: number, qy: number, qz: number, qw: number): void {
+    const B = this.bodies;
+    if (rotate) {
+      const t = this.tmp;
+      t[0] = qx; t[1] = qy; t[2] = qz; t[3] = qw;
+      quatNormalize(t, 0);
+      for (let i = 0; i < 4; i++) B.rot[4 * b + i] = t[i];
+    }
+    this.setOrigin(b, x, y, z);
+    for (let i = 0; i < 3; i++) B.prevPos[3 * b + i] = B.pos[3 * b + i];
+    for (let i = 0; i < 4; i++) B.prevRot[4 * b + i] = B.rot[4 * b + i];
+    this.syncBodyColliders(b, true);
+    this.wake(b);
+    if (B.type[b] === BODY_STATIC) this.wakeTouching(b);
   }
 
   /**
    * Removes the body with its colliders, contacts and joints (joints are
    * destroyed with it, not broken: their handles die too) and wakes what
    * rested on it. Its handle, and its colliders' and joints' handles, are dead
-   * from this call on. False (nothing done) for a dead handle.
+   * from this call on. For a live slot; Body.remove() checks.
+   * @internal
    */
-  destroyBody(handle: number): boolean {
+  _destroyBody(b: number): void {
     const B = this.bodies;
-    const b = this.slotOf(handle);
-    if (b < 0) return false;
-    if (this.waters.count > 0) this.waters.removeBody(b, handle, this.events);
+    if (this.waters !== null && this.waters.count > 0) this.waters.removeBody(b, B.handle[b], this.events);
     this.wake(b);
-    this.joints.destroyBodyJoints(this, b);
+    if (this.joints !== null) this.joints.destroyBodyJoints(this, b);
     // Whatever rested on it must start moving (a static or sleeping support may vanish).
     for (let e = B.contactHead[b]; e >= 0; e = this.contacts.edgeNext[e]) {
       const k = e >> 1, o = this.contacts.bodyA[k] === b ? this.contacts.bodyB[k] : this.contacts.bodyA[k];
@@ -374,38 +498,12 @@ export class World {
     for (let i = 0; i < 3; i++) B.invMassVec[3 * b + i] = 0;
     for (let i = 0; i < 6; i++) B.invInertiaWorld[6 * b + i] = 0;
     B.free(b);
-    return true;
   }
 
   // ---- handles ------------------------------------------------------------------
 
-  /** Registers a fluid volume and returns its handle. */
-  createWater(def: WaterDef): number {
-    const handle = this.waters.create(def);
-    this.wakeForWater();
-    return handle;
-  }
-
-  /** Removes a live volume and wakes bodies that may need to settle again. */
-  destroyWater(handle: number): boolean {
-    if (!this.waters.remove(handle, this.bodies, this.events)) return false;
-    this.wakeForWater();
-    return true;
-  }
-
-  isWaterValid(handle: number): boolean { return this.waters.has(handle); }
-
-  private wakeForWater(): void {
-    const B = this.bodies;
-    for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0) this.wake(b);
-  }
-
-  /** True while the body lives (Scene's isAlive): false from destroyBody on, also after its slot was reused. */
-  isValid(body: number): boolean { return this.slotOf(body) >= 0; }
-  /** True while the collider lives (removeCollider or destroying its body kill it). */
-  isColliderValid(collider: number): boolean { return this.colliderSlotOf(collider) >= 0; }
-  /** True while the joint lives: until destroyJoint or the destruction of one of its bodies (a broken joint lives on). */
-  isJointValid(joint: number): boolean { return this.jointSlotOf(joint) >= 0; }
+  /** @internal Sets the water store; prepareWater(world) makes it. */
+  _setWaters(W: WaterStore): WaterStore { (this as { waters: WaterStore | null }).waters = W; return W; }
 
   /**
    * Slot of a live body handle, or −1: where writeTransforms puts the body
@@ -422,24 +520,21 @@ export class World {
     const s = collider & this.slotMask;
     return collider > 0 && s < this.colliders.high && this.colliders.handle[s] === collider ? s : -1;
   }
-  /** Slot of a live joint handle in the `joints` store, or −1. */
-  jointSlotOf(joint: number): number {
-    const s = joint & this.slotMask;
-    return joint > 0 && s < this.joints.high && this.joints.handle[s] === joint ? s : -1;
-  }
-  /** Handle of the body a live collider belongs to, or 0. */
-  getColliderBody(collider: number): number {
+  /** The body a live collider id (from events, hits and overlaps) belongs to, or null. */
+  colliderBody(collider: number): Body | null {
     const c = this.colliderSlotOf(collider);
-    return c < 0 ? 0 : this.bodies.handle[this.colliders.body[c]];
+    return c < 0 ? null : this._objs[this.colliders.body[c]];
   }
 
-  /** Adds a collider to a live body and returns its handle; throws for a dead body handle. */
-  addCollider(body: number, shape: Shape, def: ColliderDef = {}): number {
+  /** @internal Adds a collider to the body in live slot b and returns its id. */
+  _addCollider(b: number, def: ColliderDef): number {
+    // development only {
+    if ((def as { rotation?: unknown }).rotation !== undefined) fail('physics: a collider takes quaternion: [x, y, z, w], not rotation');
+    // } development only
+    const shape = def.shape;
     if (shape.type === SHAPE_COMPOUND) fail('physics: add compound children one by one or pass the compound to createBody');
-    const b = this.slotOf(body);
-    if (b < 0) fail('physics: addCollider needs a live body');
     checkColliderShape(this.bodies.type[b], shape);
-    const c = this.addColliderInternal(b, shape, def, def.position, def.rotation);
+    const c = this.addColliderInternal(b, shape, def, def.position, def.quaternion);
     this.updateMass(b);
     this.syncBodyColliders(b, true);
     this.wake(b);
@@ -482,8 +577,8 @@ export class World {
     return c;
   }
 
-  /** Removes a collider; its handle is dead from this call on. False (nothing done) for a dead handle. */
-  removeCollider(collider: number): boolean {
+  /** @internal Removes a collider; its id is dead from this call on. False (nothing done) for a dead id. */
+  _removeCollider(collider: number): boolean {
     const C = this.colliders, B = this.bodies;
     const c = this.colliderSlotOf(collider);
     if (c < 0) return false;
@@ -546,7 +641,7 @@ export class World {
     if (dynamic) {
       for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
         if (C.flags[c] & CF_SENSOR) continue;
-        accumulateMass(acc, this.shapes[C.shape[c]], C.density[c], C.localPos.subarray(3 * c, 3 * c + 3), C.localRot.subarray(4 * c, 4 * c + 4));
+        accumulateMass(acc, this.shapes[C.shape[c]], C.density[c], C.localPos, 3 * c, C.localRot, 4 * c);
       }
     }
     let m = acc[0];
@@ -646,7 +741,14 @@ export class World {
     const tx = 2 * (qy * lz - qz * ly), ty = 2 * (qz * lx - qx * lz), tz = 2 * (qx * ly - qy * lx);
     const rx = lx + qw * tx + (qy * tz - qz * ty), ry = ly + qw * ty + (qz * tx - qx * tz), rz = lz + qw * tz + (qx * ty - qy * tx);
     B.pos[3 * b] = x + rx; B.pos[3 * b + 1] = y + ry; B.pos[3 * b + 2] = z + rz;
+    this.storeOrigin(b);
   }
+
+  /**
+   * Keeps the origin of slot b (bodies.origin) equal to what originOf gives. Called wherever a pose becomes final:
+   * setOrigin (createBody, updateMass and _setPose go through it), the end of a fixed step and restore.
+   */
+  private storeOrigin(b: number): void { this.originOf(b, this.bodies.origin, 3 * b); }
 
   private applyLockVelocity(b: number): void {
     const B = this.bodies, L = B.locks[b], v = B.vel, o = 6 * b;
@@ -772,8 +874,9 @@ export class World {
     const tree = C.tree[c] === 0 ? this.staticTree : this.movingTree;
     const x0 = a[o] - spec, y0 = a[o + 1] - spec, z0 = a[o + 2] - spec;
     const x1 = a[o + 3] + spec, y1 = a[o + 4] + spec, z1 = a[o + 5] + spec;
-    const p = C.proxy[c];
-    if (p >= 0 && !force && tree.contains(p, x0, y0, z0, x1, y1, z1)) return;
+    const p = C.proxy[c], bounds = this.proxyBounds;
+    bounds[0] = x0; bounds[1] = y0; bounds[2] = z0; bounds[3] = x1; bounds[4] = y1; bounds[5] = z1;
+    if (p >= 0 && !force && tree.contains(p, bounds)) return;
     const s = this.shapes[C.shape[c]];
     let margin = 0;
     if (C.tree[c] === 1) {
@@ -783,7 +886,6 @@ export class World {
     if (p < 0) C.proxy[c] = tree.createProxy(x0 - margin, y0 - margin, z0 - margin, x1 + margin, y1 + margin, z1 + margin, c);
     else {
       // Doubles passed to a non-inlined tree update are boxed by V8.
-      const bounds = this.proxyBounds;
       bounds[0] = x0 - margin; bounds[1] = y0 - margin; bounds[2] = z0 - margin;
       bounds[3] = x1 + margin; bounds[4] = y1 + margin; bounds[5] = z1 + margin;
       tree.moveProxy(p, bounds);
@@ -794,104 +896,41 @@ export class World {
     }
   }
 
-  // ---- body state access --------------------------------------------------------
-  // Reads of a dead handle return false and leave `out` as it was (or answer
-  // 0 / false); writes through one do nothing.
+  // ---- body state access (slots the Body checked) --------------------------------
 
-  /** Body origin into out[0..3); false (out unchanged) for a dead handle. */
-  getPosition(body: number, out: Float64Array | Float32Array | number[]): boolean {
-    const b = this.slotOf(body);
-    if (b < 0) return false;
-    this.originInto(b, out);
-    return true;
-  }
-
-  getRotation(body: number, out: Float64Array | Float32Array | number[]): boolean {
-    const b = this.slotOf(body);
-    if (b < 0) return false;
-    const r = this.bodies.rot, o = 4 * b;
-    out[0] = r[o]; out[1] = r[o + 1]; out[2] = r[o + 2]; out[3] = r[o + 3];
-    return true;
-  }
-
-  getCenterOfMass(body: number, out: Float64Array | Float32Array | number[]): boolean {
-    const b = this.slotOf(body);
-    if (b < 0) return false;
-    const p = this.bodies.pos, o = 3 * b;
-    out[0] = p[o]; out[1] = p[o + 1]; out[2] = p[o + 2];
-    return true;
-  }
-
-  getLinearVelocity(body: number, out: Float64Array | Float32Array | number[]): boolean {
-    const b = this.slotOf(body);
-    if (b < 0) return false;
-    const v = this.bodies.vel, o = 6 * b;
-    out[0] = v[o]; out[1] = v[o + 1]; out[2] = v[o + 2];
-    return true;
-  }
-
-  getAngularVelocity(body: number, out: Float64Array | Float32Array | number[]): boolean {
-    const b = this.slotOf(body);
-    if (b < 0) return false;
-    const v = this.bodies.vel, o = 6 * b + 3;
-    out[0] = v[o]; out[1] = v[o + 1]; out[2] = v[o + 2];
-    return true;
-  }
-
-  /** Mass (kg); 0 for static and kinematic bodies and for a dead handle. */
-  getMass(body: number): number {
-    const b = this.slotOf(body);
-    return b < 0 ? 0 : this.bodies.mass[b];
-  }
-
-  /** False for a sleeping body, a static one and a dead handle. */
-  isAwake(body: number): boolean {
-    const b = this.slotOf(body);
-    return b >= 0 && (this.bodies.flags[b] & BF_AWAKE) !== 0;
-  }
-
-  /** Teleports the body origin; wakes it and refreshes its contacts' broad-phase pairs. */
-  setTransform(body: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void {
+  /** @internal For a live slot; the Body that calls it checks. */
+  _setLinearVelocity(b: number, x: number, y: number, z: number): void {
     const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0) return;
-    if (rotation) {
-      const t = this.tmp;
-      t[0] = rotation[0]; t[1] = rotation[1]; t[2] = rotation[2]; t[3] = rotation[3];
-      quatNormalize(t, 0);
-      for (let i = 0; i < 4; i++) B.rot[4 * b + i] = t[i];
-    }
-    this.setOrigin(b, position[0], position[1], position[2]);
-    for (let i = 0; i < 3; i++) B.prevPos[3 * b + i] = B.pos[3 * b + i];
-    for (let i = 0; i < 4; i++) B.prevRot[4 * b + i] = B.rot[4 * b + i];
-    this.syncBodyColliders(b, true);
-    this.wake(b);
-    if (B.type[b] === BODY_STATIC) this.wakeTouching(b);
-  }
-
-  setLinearVelocity(body: number, x: number, y: number, z: number): void {
-    const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0 || B.type[b] === BODY_STATIC) return;
+    if (B.type[b] === BODY_STATIC) return;
     B.vel[6 * b] = x; B.vel[6 * b + 1] = y; B.vel[6 * b + 2] = z;
     this.applyLockVelocity(b);
     if (x !== 0 || y !== 0 || z !== 0) this.wake(b);
   }
 
-  setAngularVelocity(body: number, x: number, y: number, z: number): void {
+  /** @internal One component, i 0-2 linear and 3-5 angular: the others stay in the array, not passed through a call. */
+  _setVelocityAxis(b: number, i: number, v: number): void {
     const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0 || B.type[b] === BODY_STATIC) return;
+    if (B.type[b] === BODY_STATIC) return;
+    const V = B.vel, o = 6 * b + (i < 3 ? 0 : 3);
+    V[6 * b + i] = v;
+    const moving = V[o] !== 0 || V[o + 1] !== 0 || V[o + 2] !== 0;
+    this.applyLockVelocity(b);
+    if (moving) this.wake(b);
+  }
+
+  /** @internal */
+  _setAngularVelocity(b: number, x: number, y: number, z: number): void {
+    const B = this.bodies;
+    if (B.type[b] === BODY_STATIC) return;
     B.vel[6 * b + 3] = x; B.vel[6 * b + 4] = y; B.vel[6 * b + 5] = z;
     this.applyLockVelocity(b);
     if (x !== 0 || y !== 0 || z !== 0) this.wake(b);
   }
 
-  /** Force (N) at a world point, or at the centre of mass when the point is omitted. Acts during the next fixed step, then is cleared. */
-  applyForce(body: number, fx: number, fy: number, fz: number, point?: ArrayLike<number>): void {
+  /** @internal Force (N) at a world point, or at the centre of mass when the point is omitted. Acts during the next fixed step, then is cleared. */
+  _applyForce(b: number, fx: number, fy: number, fz: number, point?: ArrayLike<number>): void {
     const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0 || B.type[b] !== BODY_DYNAMIC) return;
+    if (B.type[b] !== BODY_DYNAMIC) return;
     this.wake(b);
     const f = B.force, o = 6 * b;
     f[o] += fx; f[o + 1] += fy; f[o + 2] += fz;
@@ -901,20 +940,19 @@ export class World {
     }
   }
 
-  applyTorque(body: number, tx: number, ty: number, tz: number): void {
+  /** @internal */
+  _applyTorque(b: number, tx: number, ty: number, tz: number): void {
     const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0 || B.type[b] !== BODY_DYNAMIC) return;
+    if (B.type[b] !== BODY_DYNAMIC) return;
     this.wake(b);
     const f = B.force, o = 6 * b;
     f[o + 3] += tx; f[o + 4] += ty; f[o + 5] += tz;
   }
 
-  /** Impulse (N·s) at a world point, or at the centre of mass. */
-  applyImpulse(body: number, jx: number, jy: number, jz: number, point?: ArrayLike<number>): void {
+  /** @internal Changes the velocity at once by an impulse x, y, z (N·s) at a world point (m; the centre of mass when omitted), and wakes the body. */
+  _applyImpulse(b: number, jx: number, jy: number, jz: number, point?: ArrayLike<number>): void {
     const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0 || B.type[b] !== BODY_DYNAMIC) return;
+    if (B.type[b] !== BODY_DYNAMIC) return;
     this.wake(b);
     const im = B.invMass[b], L = B.locks[b], v = B.vel, o = 6 * b;
     if (!(L & LOCK_TX)) v[o] += im * jx;
@@ -922,16 +960,12 @@ export class World {
     if (!(L & LOCK_TZ)) v[o + 2] += im * jz;
     if (point) {
       const rx = point[0] - B.pos[3 * b], ry = point[1] - B.pos[3 * b + 1], rz = point[2] - B.pos[3 * b + 2];
-      this.angularImpulse(b, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
+      this._applyAngularImpulse(b, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
     }
   }
 
-  applyAngularImpulse(body: number, jx: number, jy: number, jz: number): void {
-    const b = this.slotOf(body);
-    if (b >= 0) this.angularImpulse(b, jx, jy, jz);
-  }
-
-  private angularImpulse(b: number, jx: number, jy: number, jz: number): void {
+  /** @internal */
+  _applyAngularImpulse(b: number, jx: number, jy: number, jz: number): void {
     const B = this.bodies;
     if (B.type[b] !== BODY_DYNAMIC) return;
     this.wake(b);
@@ -946,11 +980,11 @@ export class World {
   /**
    * Sets a kinematic body's velocities so that it reaches the target origin
    * and rotation after `dt` seconds.
+   * @internal
    */
-  moveKinematic(body: number, position: ArrayLike<number>, rotation: ArrayLike<number> | null, dt: number): void {
+  _moveKinematic(b: number, position: ArrayLike<number>, rotation: ArrayLike<number> | null, dt: number): void {
     const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0 || B.type[b] !== BODY_KINEMATIC || !(dt > 0)) return;
+    if (B.type[b] !== BODY_KINEMATIC || !(dt > 0)) return;
     const t = this.tmp;
     this.originOf(b, t, 0);
     let wx = 0, wy = 0, wz = 0;
@@ -978,21 +1012,12 @@ export class World {
     this.wake(b);
   }
 
-  setGravityScale(body: number, s: number): void {
-    const b = this.slotOf(body);
-    if (b >= 0) { this.bodies.gravityScale[b] = s; this.wake(b); }
-  }
-  setDamping(body: number, linear: number, angular: number): void {
-    const b = this.slotOf(body);
-    if (b >= 0) { this.bodies.linearDamping[b] = linear; this.bodies.angularDamping[b] = angular; }
-  }
-  setLocks(body: number, locks: number): void {
-    const b = this.slotOf(body);
-    if (b >= 0) { this.bodies.locks[b] = locks; this.applyLockVelocity(b); this.wake(b); }
-  }
-  setBullet(body: number, on: boolean): void {
-    const b = this.slotOf(body);
-    if (b < 0) return;
+  /** @internal */
+  _setGravityScale(b: number, s: number): void { this.bodies.gravityScale[b] = s; this.wake(b); }
+  /** @internal */
+  _setLocks(b: number, locks: number): void { this.bodies.locks[b] = locks; this.applyLockVelocity(b); this.wake(b); }
+  /** @internal */
+  _setBullet(b: number, on: boolean): void {
     if (on) this.bodies.flags[b] |= BF_CCD | BF_BULLET; else this.bodies.flags[b] &= ~(BF_CCD | BF_BULLET);
   }
 
@@ -1015,39 +1040,72 @@ export class World {
   shapeCast(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, dx: number, dy: number, dz: number, maxDistance: number, hit: ShapeHit, filter?: QueryFilterOptions | null): boolean;
   shapeCast(shape: Shape | ShapeCastOptions, position?: ArrayLike<number>, rotation?: ArrayLike<number>, dx?: number, dy?: number, dz?: number, maxDistance?: number, hit?: ShapeHit, filter?: QueryFilterOptions | null): boolean | ShapeHit | null {
     if (!('shape' in shape)) return shapeCast(this, this.queryBuf, shape, position!, rotation!, dx!, dy!, dz!, maxDistance, hit!, filter);
+    // development only {
+    if ((shape as { rotation?: unknown }).rotation !== undefined) fail('physics: shapeCast takes quaternion: [x, y, z, w], not rotation');
+    // } development only
     const { from, to } = shape;
     assertFiniteArray(from, 3, 'shapeCast from');
     assertFiniteArray(to, 3, 'shapeCast to');
-    const q = shape.rotation ?? IDENTITY_ROTATION;
-    assertFiniteArray(q, 4, 'shapeCast rotation');
+    const q = shape.quaternion ?? IDENTITY_ROTATION;
+    assertFiniteArray(q, 4, 'shapeCast quaternion');
     const out = shape.out ?? new ShapeHit();
     return shapeCast(this, this.queryBuf, shape.shape, from, q, to[0] - from[0], to[1] - from[1], to[2] - from[2], undefined, out, shape.filter) ? out : null;
   }
 
-  /** All colliders touching the shape. A supplied result list is replaced in place. */
-  overlapShape(options: OverlapShapeOptions): number[];
-  overlapShape(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, out: Int32Array, filter?: QueryFilterOptions | null): number;
-  overlapShape(shape: Shape | OverlapShapeOptions, position?: ArrayLike<number>, rotation?: ArrayLike<number>, out?: Int32Array, filter?: QueryFilterOptions | null): number | number[] {
-    if (!('shape' in shape)) return overlapShape(this, this.queryBuf, shape, position!, rotation!, out!, filter);
+  /**
+   * The bodies touching the shape, each once; a supplied list is replaced in place. The numeric form writes the ids
+   * of the colliders touched into `out` and returns their count, without allocating.
+   */
+  overlapShape(options: OverlapShapeOptions): Body[];
+  overlapShape(shape: Shape, position: ArrayLike<number>, quaternion: ArrayLike<number>, out: Int32Array, filter?: QueryFilterOptions | null): number;
+  overlapShape(shape: Shape | OverlapShapeOptions, position?: ArrayLike<number>, quaternion?: ArrayLike<number>, out?: Int32Array, filter?: QueryFilterOptions | null): number | Body[] {
+    if (!('shape' in shape)) return overlapShape(this, this.queryBuf, shape, position!, quaternion!, out!, filter);
+    // development only {
+    if ((shape as { rotation?: unknown }).rotation !== undefined) fail('physics: overlapShape takes quaternion: [x, y, z, w], not rotation');
+    // } development only
     assertFiniteArray(shape.position, 3, 'overlapShape position');
-    const q = shape.rotation ?? IDENTITY_ROTATION;
-    assertFiniteArray(q, 4, 'overlapShape rotation');
-    const result = shape.out ?? [];
-    overlapShape(this, this.queryBuf, shape.shape, shape.position, q, result, shape.filter);
-    return result;
+    const q = shape.quaternion ?? IDENTITY_ROTATION;
+    assertFiniteArray(q, 4, 'overlapShape quaternion');
+    const ids = this.overlapIds;
+    overlapShape(this, this.queryBuf, shape.shape, shape.position, q, ids, shape.filter);
+    return this.bodiesOf(ids, shape.out ?? []);
   }
 
-  /** All colliders whose bounds overlap the box. A supplied result list is replaced in place. */
-  overlapAabb(options: OverlapAabbOptions): number[];
+  /**
+   * The bodies with a collider whose bounds overlap the box, each once; a supplied list is replaced in place. The
+   * numeric form writes collider ids into `out` and returns their count, without allocating.
+   */
+  overlapAabb(options: OverlapAabbOptions): Body[];
   overlapAabb(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array, filter?: QueryFilterOptions | null): number;
-  overlapAabb(minX: number | OverlapAabbOptions, minY?: number, minZ?: number, maxX?: number, maxY?: number, maxZ?: number, out?: Int32Array, filter?: QueryFilterOptions | null): number | number[] {
+  overlapAabb(minX: number | OverlapAabbOptions, minY?: number, minZ?: number, maxX?: number, maxY?: number, maxZ?: number, out?: Int32Array, filter?: QueryFilterOptions | null): number | Body[] {
     if (typeof minX === 'number') return overlapAabb(this, this.queryBuf, minX, minY!, minZ!, maxX!, maxY!, maxZ!, out!, filter);
     const { min, max } = minX;
     assertFiniteArray(min, 3, 'overlapAabb min');
     assertFiniteArray(max, 3, 'overlapAabb max');
-    const result = minX.out ?? [];
-    overlapAabb(this, this.queryBuf, min[0], min[1], min[2], max[0], max[1], max[2], result, minX.filter);
-    return result;
+    const ids = this.overlapIds;
+    overlapAabb(this, this.queryBuf, min[0], min[1], min[2], max[0], max[1], max[2], ids, minX.filter);
+    return this.bodiesOf(ids, minX.out ?? []);
+  }
+
+  /** Collider ids of the last object-form overlap. */
+  private readonly overlapIds: number[] = [];
+  /** Per body slot: the overlap that last listed it, so a body with many colliders is listed once without a search. */
+  private overlapSeen: Uint32Array | null = null;
+  private overlapMark = 0;
+
+  private bodiesOf(ids: number[], out: Body[]): Body[] {
+    const seen = this.overlapSeen ??= new Uint32Array(this.config.maxBodies);
+    if (++this.overlapMark === 0xffffffff) { seen.fill(0); this.overlapMark = 1; }
+    const mark = this.overlapMark, C = this.colliders, mask = this.slotMask;
+    let n = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const b = C.body[ids[i] & mask];
+      if (seen[b] === mark) continue;
+      seen[b] = mark;
+      out[n++] = this._objs[b]!;
+    }
+    out.length = n;
+    return out;
   }
 
   /** Nearest collider surface point within maxDistance metres, or null. */
@@ -1061,76 +1119,18 @@ export class World {
     return closestPoint(this, this.queryBuf, x.point[0], x.point[1], x.point[2], x.maxDistance, out, x.filter) ? out : null;
   }
 
-  // ---- joints -------------------------------------------------------------------
-
-  /** Creates a joint between two different live bodies (see JointDef; throws otherwise); returns its handle. */
-  createJoint(def: JointDef): number {
-    const a = this.slotOf(def.bodyA), b = this.slotOf(def.bodyB);
-    if (a < 0 || b < 0 || a === b) fail('physics: a joint needs two different live bodies');
-    return this.joints.handle[this.joints.create(this, def, a, b)];
-  }
-  /** Destroys a joint (broken or not); its handle is dead from this call on. False (nothing done) for a dead handle. */
-  destroyJoint(joint: number): boolean {
-    const j = this.jointSlotOf(joint);
-    if (j < 0) return false;
-    this.joints.destroy(this, j);
-    return true;
-  }
-  setJointMotor(joint: number, speed: number, maxForce: number, enable = true): void {
-    const j = this.jointSlotOf(joint);
-    if (j >= 0) { this.joints.setMotor(j, speed, maxForce, enable); this.wakeJoint(j); }
-  }
-  setJointLimits(joint: number, lower: number, upper: number, enable = true): void {
-    const j = this.jointSlotOf(joint);
-    if (j >= 0) { this.joints.setLimits(j, lower, upper, enable); this.wakeJoint(j); }
-  }
-  setJointSpring(joint: number, hertz: number, dampingRatio: number, length?: number): void {
-    const j = this.jointSlotOf(joint);
-    if (j >= 0) { this.joints.setSpring(j, hertz, dampingRatio, length); this.wakeJoint(j); }
-  }
-  /** Hinge angle (rad), slider translation (m), cone-twist twist (rad), or anchor distance (m); 0 for a dead handle. */
-  getJointValue(joint: number): number {
-    const j = this.jointSlotOf(joint);
-    return j < 0 ? 0 : this.joints.value(this, j);
-  }
-  /** World anchors: A's at out[0..3), B's at out[3..6); false (out unchanged) for a dead handle. */
-  getJointAnchors(joint: number, out: Float64Array | Float32Array | number[]): boolean {
-    const j = this.jointSlotOf(joint);
-    if (j < 0) return false;
-    this.joints.anchors(this, j, out);
-    return true;
-  }
-  /** Peak constraint force (N) and torque (N·m) of the last fixed step; 0 for a dead handle. */
-  getJointForce(joint: number): number {
-    const j = this.jointSlotOf(joint);
-    return j < 0 ? 0 : this.joints.force[2 * j];
-  }
-  getJointTorque(joint: number): number {
-    const j = this.jointSlotOf(joint);
-    return j < 0 ? 0 : this.joints.force[2 * j + 1];
-  }
-  /** True for a live joint that broke; false for an intact one and for a dead handle. */
-  isJointBroken(joint: number): boolean {
-    const j = this.jointSlotOf(joint);
-    return j >= 0 && this.joints.isBroken(j);
-  }
-  private wakeJoint(j: number): void { this.wake(this.joints.bodyA[j]); this.wake(this.joints.bodyB[j]); }
+  /** @internal Sets the joint store; prepareJoints(world) makes it. */
+  _setJoints(J: JointStore): JointStore { (this as { joints: JointStore | null }).joints = J; return J; }
 
   /** Handle of the shared static anchor (0: none yet). */
   private staticAnchor = 0;
   /** A shared static body without colliders, for attaching joints to the world (created again if it was destroyed). */
-  staticBody(): number {
-    if (!this.isValid(this.staticAnchor)) this.staticAnchor = this.createBody({ type: 'static' });
-    return this.staticAnchor;
+  staticBody(): Body {
+    if (this.slotOf(this.staticAnchor) < 0) this.staticAnchor = this._createBody({ type: 'static' });
+    return this._objs[this.staticAnchor & this.slotMask]!;
   }
 
   // ---- sleeping -----------------------------------------------------------------
-
-  /** Wakes the body's island (no-op for a dead handle). */
-  wakeBody(body: number): void {
-    const b = this.slotOf(body);
-    if (b >= 0) this.wake(b);
-  }
 
   /** Internal (slot b): wakes the body's island. */
   wake(b: number): void {
@@ -1178,11 +1178,10 @@ export class World {
     }
   }
 
-  /** Puts the body's island to sleep at once (when sleeping is allowed); no-op for a dead handle. */
-  sleepBody(body: number): void {
+  /** @internal Puts the body's island to sleep at once (when sleeping is allowed); for a live slot. */
+  _sleepBody(b: number): void {
     const B = this.bodies;
-    const b = this.slotOf(body);
-    if (b < 0 || B.type[b] === BODY_STATIC || !(B.flags[b] & BF_AWAKE)) return;
+    if (B.type[b] === BODY_STATIC || !(B.flags[b] & BF_AWAKE)) return;
     B.sleepTime[b] = this.config.timeToSleep;
   }
 
@@ -1204,7 +1203,7 @@ export class World {
     const ga = C.group[ca], gb = C.group[cb];
     if (ga !== 0 && ga === gb) return ga > 0;
     if ((C.category[ca] & C.mask[cb]) === 0 || (C.category[cb] & C.mask[ca]) === 0) return false;
-    if (!this.joints.shouldCollide(this, ba, bb)) return false;
+    if (this.joints !== null && !this.joints.shouldCollide(this, ba, bb)) return false;
     const sha = this.shapes[C.shape[ca]], shb = this.shapes[C.shape[cb]];
     if (sha.isStaticOnly && shb.isStaticOnly) return false;
     return true;
@@ -1316,10 +1315,9 @@ export class World {
       if (!C.live[c] || C.proxy[c] < 0) continue;
       const tree = C.tree[c] === 0 ? this.staticTree : this.movingTree;
       const p = C.proxy[c], bx = tree.box, o = 6 * p;
-      const x0 = bx[o], y0 = bx[o + 1], z0 = bx[o + 2], x1 = bx[o + 3], y1 = bx[o + 4], z1 = bx[o + 5];
-      let end = this.movingTree.query(x0, y0, z0, x1, y1, z1, buf, 0);
+      let end = this.movingTree.query(bx, o, buf, 0);
       const movingEnd = end;
-      if (C.tree[c] === 1) end = this.staticTree.query(x0, y0, z0, x1, y1, z1, buf, end);
+      if (C.tree[c] === 1) end = this.staticTree.query(bx, o, buf, end);
       let fresh = 0;
       for (let j = 0; j < end; j++) {
         const d = (j < movingEnd ? this.movingTree : this.staticTree).data[buf[j]];
@@ -1407,12 +1405,13 @@ export class World {
           this.setProxy(this.proxyA, ca);
           const ctx = this.meshCtx;
           NP[NP_SPEC] = spec; NP[NP_FACE_TOL] = cfg.faceTolerance; NP[NP_ID_BASE] = 0;
-          collideMeshPair(this, ctx, ca, cb, shB);
+          shB.triangles!.collide(this, ctx, ca, cb, shB);
           this.counters[COUNT_NARROW]++;
           count = this.writeManifolds(k, ctx.builders, ctx.count);
-          let minSep = Infinity;
-          for (let i = 0; i < ctx.count; i++) { const s = ctx.builders[i].minSeparation(); if (s < minSep) minSep = s; }
-          touching = count > 0 && minSep <= ((flags & KF_SENSOR) ? 0 : cfg.touchSlop);
+          const limit = (flags & KF_SENSOR) ? 0 : cfg.touchSlop;
+          let near = false;
+          for (let i = 0; i < ctx.count && !near; i++) near = ctx.builders[i].within(limit);
+          touching = count > 0 && near;
         } else {
           this.setProxy(this.proxyA, ca);
           this.setProxy(this.proxyB, cb);
@@ -1422,10 +1421,10 @@ export class World {
           collideConvexPair(this.proxyA, this.proxyB, K.cache, 4 * k, mb);
           this.counters[COUNT_NARROW]++;
           if (flags & KF_SENSOR) {
-            touching = mb.count > 0 && mb.minSeparation() <= 0;
+            touching = mb.count > 0 && mb.within(0);
           } else {
             count = this.writeManifold(k, mb);
-            touching = count > 0 && mb.minSeparation() <= cfg.touchSlop;
+            touching = count > 0 && mb.within(cfg.touchSlop);
           }
         }
         void shA;
@@ -1613,9 +1612,11 @@ export class World {
   /** Fraction of a fixed step left in the accumulator, for interpolation. */
   get alpha(): number { return this.scalars[S_ALPHA]; }
 
-  /** Advances by dt seconds of real time using fixed steps. */
+  /** Advances by dt seconds of real time using fixed steps. Throws inside a contact listener. */
   step(dt: number): void {
+    if (this.inListener) notInListener('step');
     this.events.clear();
+    this.dispatched = 0;
     const cfg = this.config, s = this.scalars, h = cfg.timestep;
     s[S_ACC] += dt * cfg.timeScale;
     let n = 0;
@@ -1654,14 +1655,16 @@ export class World {
     this.clockMark[0] = t;
   }
 
+  /** One fixed step. Throws inside a contact listener. */
   fixedStep(): void {
+    if (this.inListener) notInListener('fixedStep');
     const cfg = this.config, B = this.bodies;
     const h = cfg.timestep;
     if (this.clock !== null) this.clockMark[0] = this.clock();
-    const waves = this.waters.timeVarying;
+    const W = this.waters, waves = W !== null && W.timeVarying;
     if (waves) {
       for (let b = 0; b < B.high; b++) {
-        if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0 && this.waters.nearWaves(B, b)) this.wake(b);
+        if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0 && W.nearWaves(B, b)) this.wake(b);
       }
     }
     // Interpolation start pose (awake bodies only: a sleeping world costs nothing here).
@@ -1679,7 +1682,7 @@ export class World {
     for (let k = 0; k < nc; k++) {
       this.lastInner = k === nc - 1;
       this.updatePairs();
-      this.joints.wakeConnected(this);
+      if (this.joints !== null) this.joints.wakeConnected(this);
       this.mark(PHASE_BROAD);
       this.collide();
       this.mark(PHASE_NARROW);
@@ -1693,11 +1696,17 @@ export class World {
       this.contactEvents();
       this.mark(PHASE_EVENTS);
     }
+    // The poses are final: the origins of the bodies that moved, before sleep and the listeners.
+    for (let i = 0; i < this.awakeCount; i++) this.storeOrigin(this.awake[i]);
     if (cfg.enableSleep) this.updateSleep();
-    this.joints.checkBreaks(this);
+    if (this.joints !== null) this.joints.checkBreaks(this);
     this.mark(PHASE_SLEEP);
     this.scalars[S_TIME] += h;
     this.scalars[S_STEPS] += 1;
+    if (this.listened) {
+      this.inListener = true;
+      try { this.dispatchContacts(); } finally { this.inListener = false; }
+    }
   }
 
   private buildAwake(): void {
@@ -1757,20 +1766,19 @@ export class World {
     const support = cfg.contactMode !== 'ngs' && cfg.supportPass && (P[P_UPX] !== 0 || P[P_UPY] !== 0 || P[P_UPZ] !== 0);
     if (support) this.buildSupportLevels();
     const J = this.joints;
-    J.stepParams[0] = sh; J.stepParams[1] = cfg.jointBaumgarte;
-    J.prepare();
+    if (J !== null) { J.stepParams[0] = sh; J.stepParams[1] = cfg.jointBaumgarte; J.prepare(); }
     const ngs = cfg.contactMode === 'ngs', rigid = cfg.contactMode === 'rigid';
     const tol = P[P_TOL];
-    const waveTime = this.sp[2], waves = this.waters.timeVarying;
+    const waveTime = this.sp[2], waves = this.waters !== null && this.waters.timeVarying;
     for (let s = 0; s < n; s++) {
       if (waves) this.sp[2] = waveTime + s * sh;
       this.integrateVelocities();
       S.trackApproach(B);
-      J.warmStart(this);
+      J?.warmStart(this);
       S.warmStart(B, false);
       // Joints are few: extra passes over them alone tighten chains and loaded
       // limits; the coupled passes below then let the contacts have the last word.
-      if (J.count > 0) for (let it = 0; it < cfg.jointPasses; it++) J.solve(this);
+      if (J !== null && J.count > 0) for (let it = 0; it < cfg.jointPasses; it++) J.solve(this);
       if (rigid) {
         // Velocity passes with the push-out bias, repeated on the bodies that
         // still change, so the positions integrated next are consistent.
@@ -1781,7 +1789,7 @@ export class World {
         for (let it = 0; it < cfg.maxRelaxIterations; it++) {
           const full = it < minPasses;
           cur.fill(0, 0, B.high);
-          J.solve(this);
+          J?.solve(this);
           S.solve(B, true, false, false, full ? null : prev, cur);
           if (!full) budget -= S.visited;
           if (it + 1 >= minPasses && (S.res[0] <= tol || budget <= 0)) break;
@@ -1801,7 +1809,7 @@ export class World {
           S.beginStage();
           for (let it = 0; it < cfg.maxRelaxIterations; it++) {
             rc.fill(0, 0, B.high);
-            J.solve(this);
+            J?.solve(this);
             S.solve(B, false, false, (it & 1) === 1, rp, rc);
             rbudget -= S.visited;
             if (S.visited === 0 || S.res[0] <= tol || rbudget <= 0) break;
@@ -1810,14 +1818,14 @@ export class World {
           this.pushed.fill(0, 0, B.high);
           if (support) S.supportPass(B, true);
         }
-        if (J.count > 0 && cfg.jointSubstepProjection > 0) J.project(this, cfg.jointSubstepProjection);
+        if (J !== null && J.count > 0 && cfg.jointSubstepProjection > 0) J.project(this, cfg.jointSubstepProjection);
         S.accumulateTotals();
         continue;
       }
       if (!ngs) {
         S.beginStage();
         for (let it = 0; it < cfg.iterations; it++) {
-          J.solve(this);
+          J?.solve(this);
           S.solve(B, true, false, (it & 1) === 1, null, null);
         }
         if (support) S.supportPass(B, false);
@@ -1833,7 +1841,7 @@ export class World {
       for (let it = 0; it < cfg.maxRelaxIterations; it++) {
         const full = it < minPasses;
         cur.fill(0, 0, B.high);
-        J.solve(this);
+        J?.solve(this);
         S.solve(B, false, false, false, full ? null : prev, cur);
         if (!full) budget -= S.visited;
         if (it + 1 >= minPasses && (S.res[0] <= tol || budget <= 0)) break;
@@ -1841,7 +1849,7 @@ export class World {
       }
       if (ngs) this.integratePositions();
       // Joint drift grows within a step when links swing fast; project after every substep.
-      if (J.count > 0 && cfg.jointSubstepProjection > 0) J.project(this, cfg.jointSubstepProjection);
+      if (J !== null && J.count > 0 && cfg.jointSubstepProjection > 0) J.project(this, cfg.jointSubstepProjection);
       S.accumulateTotals();
     }
     if (ngs) {
@@ -1849,10 +1857,10 @@ export class World {
       for (let it = 0; it < cfg.positionIterations; it++) S.positionSolve(B, this.corr);
       this.applyCorrections();
     }
-    J.project(this, cfg.jointIterations);
+    J?.project(this, cfg.jointIterations);
     S.restitution(B);
     S.store(K);
-    J.store(this);
+    J?.store(this);
   }
 
   private levelOf = new Int32Array(0);
@@ -1921,7 +1929,7 @@ export class World {
     const cfg = this.config, B = this.bodies, g = cfg.gravity;
     const vel = B.vel, F = B.force, mv = B.invMassVec, iw = B.invInertiaWorld;
     const maxV = cfg.maxLinearSpeed, maxW = cfg.maxAngularSpeed;
-    const hasWater = this.waters.count > 0;
+    const W = this.waters, hasWater = W !== null && W.count > 0;
     for (let i = 0; i < this.awakeCount; i++) {
       const b = this.awake[i];
       if (B.type[b] !== BODY_DYNAMIC) continue;
@@ -1942,7 +1950,7 @@ export class World {
         const water = this.waterVelocity;
         water[0] = vx; water[1] = vy; water[2] = vz;
         water[3] = wx; water[4] = wy; water[5] = wz;
-        this.waters.integrate(b, B, this.colliders, this.shapes, g, this.sp, water, this.events);
+        W!.integrate(b, B, this.colliders, this.shapes, g, this.sp, water, this.events);
         vx = water[0]; vy = water[1]; vz = water[2];
         wx = water[3]; wy = water[4]; wz = water[5];
       }
@@ -2142,7 +2150,7 @@ export class World {
       if (!(B.flags[a] & BF_AWAKE) || !(B.flags[b] & BF_AWAKE)) continue;
       this.union(a, b);
     }
-    this.joints.unionIslands(this);
+    if (this.joints !== null) this.joints.unionIslands(this);
     this.mark(PHASE_ISLANDS);
     // Bodies still overlapping something are being pushed apart: not at rest.
     {
@@ -2369,38 +2377,83 @@ export class World {
     h = hashWords(h, this.hashViews[1], 0, 8 * high);
     h = hashWords(h, this.hashViews[2], 0, 12 * high);
     for (let b = 0; b < high; b++) h = Math.imul(h ^ (B.live[b] | (B.flags[b] << 1)), 16777619);
-    if (this.waters.count > 0) h = this.waters.hash(h, high);
-    if (this.waters.timeVarying) h = hashWords(h, this.hashViews[3], 2 * S_TIME, 2 * (S_TIME + 1));
+    const W = this.waters;
+    if (W !== null && W.count > 0) h = W.hash(h, high);
+    if (W !== null && W.timeVarying) h = hashWords(h, this.hashViews[3], 2 * S_TIME, 2 * (S_TIME + 1));
     return h >>> 0;
   }
 
   /**
-   * Copies the complete simulation state. Pass `out` (of snapshotSize bytes)
-   * to avoid allocating; snapshotSize grows when the contact storage grows.
+   * Copies the complete simulation state into `out`, or into a new buffer when `out` is omitted, and returns it. Pass
+   * an `out` of at least snapshotSize bytes to avoid allocating; a larger one is fine. snapshotSize grows when the
+   * contact storage grows, and when the world makes its joint store (the first createJoint or prepareJoints) or its
+   * water store (the first createWaterVolume or prepareWater): a buffer made ahead of those must be made again.
    */
   snapshot(out?: Uint8Array): Uint8Array {
-    const size = 8 + this.state.byteLength;
+    const size = this.snapshotSize;
     const buf = out ?? new Uint8Array(size);
     if (buf.byteLength < size) fail(`physics snapshot: buffer of ${buf.byteLength} bytes, need ${size}`);
-    // Header: the contact and manifold capacities the state was taken with.
     const K = this.contacts;
-    buf[0] = K.capacity & 255; buf[1] = (K.capacity >>> 8) & 255; buf[2] = (K.capacity >>> 16) & 255; buf[3] = K.capacity >>> 24;
-    const mc = K.manifoldCapacity;
-    buf[4] = mc & 255; buf[5] = (mc >>> 8) & 255; buf[6] = (mc >>> 16) & 255; buf[7] = mc >>> 24;
-    this.state.snapshot(buf.subarray(8));
+    const J = this.joints, W = this.waters;
+    put32(buf, 0, SNAP_MAGIC); put32(buf, 4, SNAP_LAYOUT); put32(buf, 8, (J !== null ? SNAP_JOINTS : 0) | (W !== null ? SNAP_WATER : 0));
+    put32(buf, 12, K.capacity); put32(buf, 16, K.manifoldCapacity); put32(buf, 20, 0);
+    // The blocks always in this order, whatever order the stores were made in: the base, the joints, the water.
+    let o = SNAP_HEADER;
+    this.state.snapshot(buf, o); o += this.state.byteLength;
+    if (J !== null) { J.registry.snapshot(buf, o); o += J.registry.byteLength; J.keep(buf); }
+    if (W !== null) { W.registry.snapshot(buf, o); W.keep(buf); }
+    // The same buffer taken again (a rollback ring) reuses its array: no allocation once the ring is full.
+    const high = this.bodies.high, kept = this.snapObjs.get(buf);
+    if (kept !== undefined && kept.length === high) for (let i = 0; i < high; i++) kept[i] = this._objs[i];
+    else this.snapObjs.set(buf, this._objs.slice(0, high));
     return buf;
   }
-  get snapshotSize(): number { return 8 + this.state.byteLength; }
+  /**
+   * Bytes a snapshot of the world takes now. It grows when the contact storage grows, with the first joint (or
+   * prepareJoints) and with the first water volume (or prepareWater).
+   */
+  get snapshotSize(): number { return SNAP_HEADER + this.state.byteLength + (this.joints?.registry.byteLength ?? 0) + (this.waters?.registry.byteLength ?? 0); }
 
-  /** Restores a snapshot taken from this world (same shapes). */
+  /**
+   * Restores a snapshot taken from this world (same shapes). Throws before anything changes when `buf` is not a
+   * snapshot of this layout, or is shorter than the state it describes; a longer buffer is fine.
+   */
   restore(buf: Uint8Array): void {
-    const cap = (buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24)) >>> 0;
-    const mcap = (buf[4] | (buf[5] << 8) | (buf[6] << 16) | (buf[7] << 24)) >>> 0;
+    if (this.inListener) notInListener('restore');
+    if (buf.byteLength < SNAP_HEADER || get32(buf, 0) !== SNAP_MAGIC || get32(buf, 4) !== SNAP_LAYOUT) {
+      fail(`physics restore: not a snapshot of layout ${SNAP_LAYOUT}, the one this version reads`);
+    }
+    const stores = get32(buf, 8), cap = get32(buf, 12), mcap = get32(buf, 16);
     const K = this.contacts;
+    if ((stores & ~(SNAP_JOINTS | SNAP_WATER)) !== 0 || !(cap >= 1 && mcap >= 1)) fail('physics restore: snapshot does not match this world');
+    const base = this.state.byteLength - K.bytesAt(K.capacity, K.manifoldCapacity) + K.bytesAt(cap, mcap) -
+      PairTable.bytesAt(K.capacity) + PairTable.bytesAt(cap);
+    const J = this.joints, W = this.waters;
+    if ((stores & SNAP_JOINTS) !== 0 && J === null) fail('physics restore: the snapshot has joints and this world has none yet; call prepareJoints(world) before restore');
+    if ((stores & SNAP_WATER) !== 0 && W === null) fail('physics restore: the snapshot has water and this world has none yet; call prepareWater(world) before restore');
+    const size = SNAP_HEADER + base + (J !== null && (stores & SNAP_JOINTS) !== 0 ? J.registry.byteLength : 0) + (W !== null && (stores & SNAP_WATER) !== 0 ? W.registry.byteLength : 0);
+    if (buf.byteLength < size) fail('physics restore: snapshot does not match this world');
     if (cap !== K.capacity) { K.resizeContacts(cap); this.pairs.resize(cap, false); }
     if (mcap !== K.manifoldCapacity) { K.resizeManifolds(mcap); this.solver.resize(mcap); if (this.manifoldList.length < mcap) this.manifoldList = new Int32Array(mcap); }
-    this.state.restore(buf.subarray(8));
+    let at = SNAP_HEADER;
+    this.state.restore(buf, at); at += base;
+    if (J !== null && (stores & SNAP_JOINTS) !== 0) { J.registry.restore(buf, at); at += J.registry.byteLength; } else J?.reset();
+    if (W !== null && (stores & SNAP_WATER) !== 0) W.registry.restore(buf, at); else W?.reset();
     this.events.clear();
+    this.dispatched = 0;
+    // Each live body gets back the object that had its handle: a body removed after the snapshot comes back with the
+    // object the game holds, and a body made after it is gone, so its object reads dead.
+    const H = this.bodies.handle, objs = this._objs, held = this.snapObjs.get(buf);
+    for (let s = 0; s < this.bodies.high; s++) {
+      const h = H[s];
+      if (h === 0) continue;
+      // The snapshot's own object first: the object of now can carry the same handle number and be another.
+      const was = held?.[s] ?? null, o = objs[s];
+      objs[s] = was !== null && was.id === h ? was : o !== null && o.id === h ? o : new Body(this, h, s);
+    }
+    for (let s = 0; s < this.bodies.high; s++) if (H[s] !== 0) this.storeOrigin(s);
+    if (J !== null) J.revive(this, buf);
+    if (W !== null) W.revive(this, buf);
   }
 
   get stats(): WorldStats {
@@ -2409,9 +2462,9 @@ export class World {
     for (let b = 0; b < B.high; b++) if (B.live[b] && (B.flags[b] & BF_AWAKE)) awake++;
     return {
       bodies: B.count, awakeBodies: awake, colliders: this.colliders.count, contacts: this.contacts.count,
-      manifolds: this.contacts.mmeta[1], constraints: this.solver.count, joints: this.joints.count,
+      manifolds: this.contacts.mmeta[1], constraints: this.solver.count, joints: this.joints?.count ?? 0,
       overflow: this.overflowCount[0], steps: this.lastSteps,
-      generationWraps: B.meta[3] + this.colliders.meta[3] + this.joints.meta[3],
+      generationWraps: B.meta[3] + this.colliders.meta[3] + (this.joints?.meta[3] ?? 0),
     };
   }
 
@@ -2425,6 +2478,372 @@ export class World {
     const b = this.slotOf(body);
     return b < 0 ? -1 : this.bodies.contactHead[b];
   }
+}
+
+
+// ---- body objects ------------------------------------------------------------------
+
+/** A point or direction of a contact, in world units. */
+export interface ContactVector {
+  /** World x, m for a point, unit length for a normal. */
+  x: number;
+  /** World y, as x. */
+  y: number;
+  /** World z, as x. */
+  z: number;
+}
+
+/**
+ * What a body listener gets: one record for every call, so copy what you keep. `normal` points from the body whose
+ * listener runs to `other`. `speed`, `impulse`, `point` and `normal` are filled for `contact`; the other events give
+ * zeros.
+ */
+export interface ContactHit {
+  /** The other body; null when it was removed before the listeners ran. */
+  readonly other: Body | null;
+  /** Approach speed along the normal when the contact began (m/s). */
+  readonly speed: number;
+  /** Total normal impulse over the fixed step (N·s). */
+  readonly impulse: number;
+  /** A world point of the contact, m, when it began; 0, 0, 0 for `contactEnd`, `enter` and `exit`. */
+  readonly point: Readonly<ContactVector>;
+  /** Unit normal from this body towards the other when the contact began; 0, 0, 0 for `contactEnd`, `enter` and `exit`. */
+  readonly normal: Readonly<ContactVector>;
+}
+
+class ContactHitRecord implements ContactHit {
+  other: Body | null = null;
+  speed = 0;
+  impulse = 0;
+  readonly point: ContactVector = { x: 0, y: 0, z: 0 };
+  readonly normal: ContactVector = { x: 0, y: 0, z: 0 };
+}
+
+const BODY_TYPE_NAMES: readonly BodyType[] = ['static', 'kinematic', 'dynamic'];
+
+/** What `body.on()` listens to. `contact` and `contactEnd` are solid pairs, `enter` and `exit` sensors. */
+export type BodyEvent = 'contact' | 'contactEnd' | 'enter' | 'exit';
+const BODY_EVENTS: readonly BodyEvent[] = ['contact', 'contactEnd', 'enter', 'exit'];
+/** Listener list of each EVENT_* type, by type: begin, end, sensor enter, sensor exit; −1 for the rest. */
+const LISTENED = [-1, 0, -1, 1, 2, 3];
+
+/**
+ * Euler angles in radians to a quaternion in out[0..4): quat.fromEuler's product, with the physics module's
+ * deterministic sine and cosine (the step's results must be the same bits in every JavaScript engine).
+ */
+function eulerQuat(q: Float64Array, x: number, y: number, z: number, order: EulerOrder): Float64Array {
+  if (order !== 'XYZ' && order !== 'XZY' && order !== 'YXZ' && order !== 'YZX' && order !== 'ZXY' && order !== 'ZYX') {
+    fail(`physics: rotation order ${String(order)} is not one of XYZ, YXZ, ZXY, ZYX, YZX, XZY`);
+  }
+  q[0] = 0; q[1] = 0; q[2] = 0; q[3] = 1;
+  for (let i = 0; i < 3; i++) {
+    const axis = order.charCodeAt(i) - 88, rad = axis === 0 ? x : axis === 1 ? y : z;
+    const next = (axis + 1) % 3, last = (axis + 2) % 3;
+    const along = q[axis], u = q[next], v = q[last], w = q[3], sn = dsin(rad / 2), cs = dcos(rad / 2);
+    q[3] = w * cs - along * sn; q[axis] = along * cs + w * sn; q[next] = u * cs + v * sn; q[last] = v * cs - u * sn;
+  }
+  return q;
+}
+const scratch = new Float64Array(4);
+
+/** x, y and z of a body vector; a write changes the body at once. */
+export interface BodyVector {
+  /** World x: m for position, m/s for velocity, rad/s for angular velocity. */
+  x: number;
+  /** World y, in the unit of x. */
+  y: number;
+  /** World z, in the unit of x. */
+  z: number;
+  /** Writes all three at once. */
+  set(x: number, y: number, z: number): void;
+  /** Copies x, y and z into out at offset; returns out. */
+  toArray<T extends { [i: number]: number }>(out: T, offset?: number): T;
+}
+
+// Snapshot header: six little-endian 32-bit words. The magic and the layout number come first, so a buffer of another
+// layout is refused before anything is read from it; then the stores present (a joint block, a water block), the contact
+// and manifold capacities the state was taken with, and a zero word that keeps the blocks 8-byte aligned.
+const SNAP_HEADER = 24, SNAP_MAGIC = 0x5033445a /* ZD3P */, SNAP_LAYOUT = 1, SNAP_JOINTS = 1, SNAP_WATER = 2;
+function put32(b: Uint8Array, o: number, v: number): void { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = v >>> 24; }
+function get32(b: Uint8Array, o: number): number { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+
+function notInListener(what: string): never {
+  return fail(`physics: ${what}() inside a contact listener would clear the events still being handed out; call it after the step`);
+}
+
+/** The one check behind every read and write of a body object: its slot still holds this object and its handle. */
+function live(b: Body): boolean { const s = b.slot; return b._objs[s] === b && b._H[s] === b.id; }
+
+// The view reads are flat (one small call deep) on purpose: an engine inlines them into the game's loop, and a double
+// returned from a call that is not inlined is boxed, an allocation for every read. The origin is kept in the store
+// (bodies.origin), so a body off its centre of mass reads it with one load too.
+function origin(b: Body, i: number): number { return live(b) ? b._org[3 * b.slot + i] : 0; }
+
+class BodyPosition implements BodyVector {
+  readonly #b: Body;
+  constructor(b: Body) { this.#b = b; }
+  get x(): number { return origin(this.#b, 0); }
+  get y(): number { return origin(this.#b, 1); }
+  get z(): number { return origin(this.#b, 2); }
+  set x(v: number) { const b = this.#b; b._place(v, origin(b, 1), origin(b, 2)); }
+  set y(v: number) { const b = this.#b; b._place(origin(b, 0), v, origin(b, 2)); }
+  set z(v: number) { const b = this.#b; b._place(origin(b, 0), origin(b, 1), v); }
+  set(x: number, y: number, z: number): void { this.#b._place(x, y, z); }
+  toArray<T extends { [i: number]: number }>(out: T, offset = 0): T { const b = this.#b; out[offset] = origin(b, 0); out[offset + 1] = origin(b, 1); out[offset + 2] = origin(b, 2); return out; }
+}
+
+function vel(b: Body, i: number): number { return live(b) ? b._vel[6 * b.slot + i] : 0; }
+function rot(b: Body, i: number): number { return live(b) ? b._rot[4 * b.slot + i] : 0; }
+
+class BodyVelocity implements BodyVector {
+  readonly #b: Body;
+  readonly #k: number;
+  /** k: 0 linear, 3 angular. */
+  constructor(b: Body, k: number) { this.#b = b; this.#k = k; }
+  get x(): number { return vel(this.#b, this.#k); }
+  get y(): number { return vel(this.#b, this.#k + 1); }
+  get z(): number { return vel(this.#b, this.#k + 2); }
+  set x(v: number) { this.#b._velocityAxis(this.#k, v); }
+  set y(v: number) { this.#b._velocityAxis(this.#k + 1, v); }
+  set z(v: number) { this.#b._velocityAxis(this.#k + 2, v); }
+  set(x: number, y: number, z: number): void { this.#b._velocity(this.#k, x, y, z); }
+  toArray<T extends { [i: number]: number }>(out: T, offset = 0): T { const b = this.#b, k = this.#k; out[offset] = vel(b, k); out[offset + 1] = vel(b, k + 1); out[offset + 2] = vel(b, k + 2); return out; }
+}
+
+/** The body's rotation as a unit quaternion; a write turns the body about its origin at once. */
+export interface BodyQuaternion {
+  /** x of the unit quaternion. */
+  readonly x: number;
+  /** y of the unit quaternion. */
+  readonly y: number;
+  /** z of the unit quaternion. */
+  readonly z: number;
+  /** w of the unit quaternion. */
+  readonly w: number;
+  /** Turns the body to this rotation; it is normalized. */
+  set(x: number, y: number, z: number, w: number): void;
+  /** Copies x, y, z and w into out at offset; returns out. */
+  toArray<T extends { [i: number]: number }>(out: T, offset?: number): T;
+}
+
+class BodyRotationQuat implements BodyQuaternion {
+  readonly #b: Body;
+  constructor(b: Body) { this.#b = b; }
+  get x(): number { return rot(this.#b, 0); }
+  get y(): number { return rot(this.#b, 1); }
+  get z(): number { return rot(this.#b, 2); }
+  get w(): number { return rot(this.#b, 3); }
+  set(x: number, y: number, z: number, w: number): void { this.#b._turn(x, y, z, w); }
+  toArray<T extends { [i: number]: number }>(out: T, offset = 0): T { const b = this.#b; for (let i = 0; i < 4; i++) out[offset + i] = rot(b, i); return out; }
+}
+
+const ONE_ANGLE = 'physics: a body\'s rotation is written by the simulation, so one angle of it cannot be read or written; read body.quaternion, or write all three angles with body.rotation.set(x, y, z)';
+
+/** Angles in radians. The simulation writes the rotation, so only set() works; read `quaternion`. */
+export interface BodyRotation {
+  /** Throws: a body does not keep its angles. */
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  set(x: number, y: number, z: number, order?: EulerOrder): void;
+}
+
+class BodyAngles implements BodyRotation {
+  readonly #b: Body;
+  constructor(b: Body) { this.#b = b; }
+  get x(): number { return fail(ONE_ANGLE); }
+  get y(): number { return fail(ONE_ANGLE); }
+  get z(): number { return fail(ONE_ANGLE); }
+  set(x: number, y: number, z: number, order: EulerOrder = 'XYZ'): void {
+    const q = eulerQuat(scratch, x, y, z, order);
+    this.#b._turn(q[0], q[1], q[2], q[3]);
+  }
+}
+
+/**
+ * A body of a physics world, as `world.createBody()` returns it. It answers for its body while the body lives
+ * (`alive`); after `remove()`, after the body's slot is reused, and for a body that restore() took away, reads give
+ * zeros and writes do nothing. `id` is the handle that events, queries, joints and writeTransforms use.
+ */
+export class Body {
+  /** The world the body is in. */
+  readonly world: World;
+  /** The body's handle in events, joints, writeTransforms and the stores; `world.body(id)` gives this object back. */
+  readonly id: number;
+  /** @internal */
+  readonly slot: number;
+  /** Yours: the engine never reads it. Put the game's own object here, an enemy or a pickup, to reach it from `hit.other`. @default null */
+  userData: unknown = null;
+  /** @internal Listeners by BODY_EVENTS index, or null. */
+  _on: (((hit: ContactHit) => void)[] | null)[] | null = null;
+  #position: BodyPosition | null = null;
+  #velocity: BodyVelocity | null = null;
+  #angular: BodyVelocity | null = null;
+  #quaternion: BodyRotationQuat | null = null;
+  #rotation: BodyAngles | null = null;
+  // The world's body arrays, which keep their identity for the world's life (maxBodies is fixed), held here so that a
+  // read is a few loads deep.
+  /** @internal */ readonly _objs: (Body | null)[];
+  /** @internal */ readonly _H: Int32Array;
+  /** @internal */ readonly _org: Float64Array;
+  /** @internal */ readonly _vel: Float64Array;
+  /** @internal */ readonly _rot: Float64Array;
+
+  /** @internal */
+  constructor(world: World, id: number, slot: number) {
+    this.world = world; this.id = id; this.slot = slot;
+    const B = world.bodies;
+    this._objs = world._objs; this._H = B.handle; this._org = B.origin; this._vel = B.vel; this._rot = B.rot;
+  }
+
+  /** Whether the body is still in its world: false after remove(), and for a body that restore() took away. */
+  get alive(): boolean { return live(this); }
+
+  /** World position of the body origin, m; a write teleports the body and wakes it. Reads 0 once dead. */
+  get position(): BodyVector { return this.#position ??= new BodyPosition(this); }
+  /** Linear velocity of the centre of mass, m/s; a write wakes the body unless it is zero. Reads 0 once dead. */
+  get velocity(): BodyVector { return this.#velocity ??= new BodyVelocity(this, 0); }
+  /** Angular velocity about the world axes, rad/s; a write wakes the body unless it is zero. Reads 0 once dead. */
+  get angularVelocity(): BodyVector { return this.#angular ??= new BodyVelocity(this, 3); }
+  /** Turn of the body as a unit quaternion x, y, z, w; a write turns the body about its origin and wakes it. */
+  get quaternion(): BodyQuaternion { return this.#quaternion ??= new BodyRotationQuat(this); }
+  /** Angles in radians, written only: `rotation.set(x, y, z, order?)`. Reading one angle throws; read `quaternion`. */
+  get rotation(): BodyRotation { return this.#rotation ??= new BodyAngles(this); }
+
+  /** How the body moves; 'static' once dead. */
+  get type(): BodyType { return this.alive ? BODY_TYPE_NAMES[this.world.bodies.type[this.slot]] : 'static'; }
+  /** Mass, kg; 0 for static and kinematic bodies and once dead. */
+  get mass(): number { return read(this, this.world.bodies.mass); }
+  /** False while the body sleeps. Setting true wakes its island; false puts it to sleep (when sleeping is allowed). */
+  get awake(): boolean { return this.alive && (this.world.bodies.flags[this.slot] & BF_AWAKE) !== 0; }
+  set awake(on: boolean) { if (!this.alive) return; if (on) this.world.wake(this.slot); else this.world._sleepBody(this.slot); }
+  /** Multiplies the world's gravity for this body; a write wakes it. */
+  get gravityScale(): number { return read(this, this.world.bodies.gravityScale); }
+  set gravityScale(s: number) { if (this.alive) this.world._setGravityScale(this.slot, s); }
+  /** Linear damping, 1/s, 0 or more. */
+  get linearDamping(): number { return read(this, this.world.bodies.linearDamping); }
+  set linearDamping(d: number) { if (this.alive) this.world.bodies.linearDamping[this.slot] = d; }
+  /** Angular damping, 1/s, 0 or more. */
+  get angularDamping(): number { return read(this, this.world.bodies.angularDamping); }
+  set angularDamping(d: number) { if (this.alive) this.world.bodies.angularDamping[this.slot] = d; }
+  /** LOCK_* bits: world axes the body cannot move along or turn about; a write zeroes their velocity and wakes the body. */
+  get locks(): number { return read(this, this.world.bodies.locks); }
+  set locks(l: number) { if (this.alive) this.world._setLocks(this.slot, l); }
+  /** Continuous collision against every body, for fast small things (the `ccd` of createBody). */
+  get ccd(): boolean { return this.alive && (this.world.bodies.flags[this.slot] & BF_BULLET) !== 0; }
+  set ccd(on: boolean) { if (this.alive) this.world._setBullet(this.slot, on); }
+
+  /** Changes the velocity at once by an impulse x, y, z (N·s) at a world point (m; the centre of mass when omitted), and wakes the body. */
+  applyImpulse(x: number, y: number, z: number, point?: ArrayLike<number>): void {
+    // development only {
+    if (x - x !== 0 || y - y !== 0 || z - z !== 0 || point !== undefined && (point[0] - point[0] !== 0 || point[1] - point[1] !== 0 || point[2] - point[2] !== 0)) fail(`physics: body.applyImpulse takes finite numbers, got ${x}, ${y}, ${z}`);
+    // } development only
+    if (this.alive) this.world._applyImpulse(this.slot, x, y, z, point);
+  }
+  /** Adds a force x, y, z (N) to the next fixed step at a world point (m; the centre of mass when omitted), and wakes the body. */
+  applyForce(x: number, y: number, z: number, point?: ArrayLike<number>): void {
+    // development only {
+    if (x - x !== 0 || y - y !== 0 || z - z !== 0 || point !== undefined && (point[0] - point[0] !== 0 || point[1] - point[1] !== 0 || point[2] - point[2] !== 0)) fail(`physics: body.applyForce takes finite numbers, got ${x}, ${y}, ${z}`);
+    // } development only
+    if (this.alive) this.world._applyForce(this.slot, x, y, z, point);
+  }
+  /** Adds a torque about the world axes (N·m) to the next fixed step, and wakes the body. */
+  applyTorque(x: number, y: number, z: number): void {
+    // development only {
+    if (x - x !== 0 || y - y !== 0 || z - z !== 0) fail(`physics: body.applyTorque takes finite numbers, got ${x}, ${y}, ${z}`);
+    // } development only
+    if (this.alive) this.world._applyTorque(this.slot, x, y, z);
+  }
+  /** Changes the angular velocity at once by an angular impulse about the world axes (N·m·s), and wakes the body. */
+  applyAngularImpulse(x: number, y: number, z: number): void {
+    // development only {
+    if (x - x !== 0 || y - y !== 0 || z - z !== 0) fail(`physics: body.applyAngularImpulse takes finite numbers, got ${x}, ${y}, ${z}`);
+    // } development only
+    if (this.alive) this.world._applyAngularImpulse(this.slot, x, y, z);
+  }
+  /** For a kinematic body: sets the velocities that bring its origin to `position` (m) and its turn to `quaternion` (null keeps it) after `dt` s. */
+  moveKinematic(position: ArrayLike<number>, quaternion: ArrayLike<number> | null, dt: number): void { if (this.alive) this.world._moveKinematic(this.slot, position, quaternion, dt); }
+
+  /** Adds a collider and returns its id (the `collider` of hits and events). */
+  addCollider(def: ColliderDef): number {
+    if (!this.alive) fail('physics: addCollider on a removed body');
+    return this.world._addCollider(this.slot, def);
+  }
+  /** Removes one of this body's colliders. False when the id is not a live collider of this body. */
+  removeCollider(id: number): boolean { return this.hasCollider(id) && this.world._removeCollider(id); }
+  /** True while `id` is a live collider of this body. */
+  hasCollider(id: number): boolean {
+    const w = this.world, c = w.colliderSlotOf(id);
+    return c >= 0 && this.alive && w.colliders.body[c] === this.slot;
+  }
+
+  /** Removes the body with its colliders, contacts and joints. False when it was already gone. */
+  remove(): boolean {
+    if (!this.alive) return false;
+    this.world._destroyBody(this.slot);
+    return true;
+  }
+
+  /**
+   * Calls `fn` after the fixed step in which this body starts (`contact`) or stops (`contactEnd`) touching another,
+   * or enters (`enter`) or leaves (`exit`) a sensor; for a sensor's body, when something enters or leaves it.
+   */
+  on(event: BodyEvent, fn: (hit: ContactHit) => void): void {
+    const k = eventIndex(event), on = this._on ??= [null, null, null, null], list = on[k];
+    // A new array, so that a listener added while the lists run is heard from the next event on.
+    on[k] = list === null ? [fn] : [...list, fn];
+    this.world._listen();
+  }
+  /** Removes a listener added with on(). */
+  off(event: BodyEvent, fn: (hit: ContactHit) => void): void {
+    const k = eventIndex(event), list = this._on?.[k];
+    if (!list) return;
+    const rest = list.filter(f => f !== fn);
+    this._on![k] = rest.length ? rest : null;
+  }
+
+  /** @internal */
+  _place(x: number, y: number, z: number): void {
+    // development only {
+    if (x - x !== 0 || y - y !== 0 || z - z !== 0) fail(`physics: body.position takes finite numbers, got ${x}, ${y}, ${z}`);
+    // } development only
+    if (this.alive) this.world._setPose(this.slot, x, y, z, false, 0, 0, 0, 1);
+  }
+  /** @internal Turns about the origin. */
+  _turn(qx: number, qy: number, qz: number, qw: number): void {
+    // development only {
+    if (qx - qx !== 0 || qy - qy !== 0 || qz - qz !== 0 || qw - qw !== 0) fail(`physics: body.quaternion and body.rotation take finite numbers, got ${qx}, ${qy}, ${qz}, ${qw}`);
+    // } development only
+    if (!this.alive) return;
+    const w = this.world, s = this.slot;
+    const O = this._org;
+    w._setPose(s, O[3 * s], O[3 * s + 1], O[3 * s + 2], true, qx, qy, qz, qw);
+  }
+  /** @internal */
+  _velocityAxis(i: number, v: number): void {
+    // development only {
+    if (v - v !== 0) fail(`physics: body.${i < 3 ? 'velocity' : 'angularVelocity'} takes finite numbers, got ${v}`);
+    // } development only
+    if (this.alive) this.world._setVelocityAxis(this.slot, i, v);
+  }
+  /** @internal */
+  _velocity(k: number, x: number, y: number, z: number): void {
+    // development only {
+    if (x - x !== 0 || y - y !== 0 || z - z !== 0) fail(`physics: body.${k === 0 ? 'velocity' : 'angularVelocity'} takes finite numbers, got ${x}, ${y}, ${z}`);
+    // } development only
+    if (!this.alive) return;
+    if (k === 0) this.world._setLinearVelocity(this.slot, x, y, z); else this.world._setAngularVelocity(this.slot, x, y, z);
+  }
+}
+
+/** A body's entry in one of the world's body arrays, 0 once the body is gone. */
+function read(b: Body, a: ArrayLike<number>): number { return live(b) ? a[b.slot] : 0; }
+
+/** Index of a body event name in BODY_EVENTS; throws for a name it does not know. */
+function eventIndex(event: BodyEvent): number {
+  const k = BODY_EVENTS.indexOf(event);
+  if (k < 0) fail(`physics: body.on() knows 'contact', 'contactEnd', 'enter' and 'exit', not '${String(event)}'`);
+  return k;
 }
 
 export { SHAPE_BOX, SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_HULL };
