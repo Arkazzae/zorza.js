@@ -23,7 +23,7 @@ export { commentIndex, stripDevelopmentOnly };
  */
 export function productionModule(code: string, file: string, index: CommentIndex, version?: string): string {
   let out = stripDevelopmentOnly(transformErrors(code, file).code, file);
-  if (/^(src\/core\/assert|src\/asset\/pack-format)\.[jt]s$/.test(file)) out = transformErrorClass(out);
+  if (/^(src\/core\/assert|src\/asset\/pack-codec)\.[jt]s$/.test(file)) out = transformErrorClass(out);
   if (/^src\/core\/errors-link\.[jt]s$/.test(file)) out = transformErrorsLink(out, version);
   if (/^src\/pack\/build\.[jt]s$/.test(file)) out = transformWarningLink(out, version);
   if (file.startsWith('shaders/')) out = stripShaderComments(out, file, index);

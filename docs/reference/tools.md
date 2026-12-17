@@ -195,7 +195,7 @@ After an intentional change to solver results, use `node tools/replay-browsers.t
 node tools/check-architecture.ts [--root <dir>] [--exceptions]
 ```
 
-Checks 9 rules: `direction`, `type-only`, `cycle`, `node` (no `node:` in browser code), `package` (zero runtime dependencies in browser code, declared dev dependencies in tools and tests), `browser` (no browser globals reachable from `tools/`), `erasable`, `extension` (relative imports end in `.ts`), and `determinism` (strict arithmetic in `src/physics/` and `src/asset/pack-format.ts`). Exit codes: `0` pass, `1` violation, `2` bad `--root`.
+Checks 9 rules: `direction`, `type-only`, `cycle`, `node` (no `node:` in browser code), `package` (zero runtime dependencies in browser code, declared dev dependencies in tools and tests), `browser` (no browser globals reachable from `tools/`), `erasable`, `extension` (relative imports end in `.ts`), and `determinism` (strict arithmetic in `src/physics/`, `src/physics2d/` and the pack format modules in `src/asset/`). Exit codes: `0` pass, `1` violation, `2` bad `--root`.
 
 ## Type-checking
 

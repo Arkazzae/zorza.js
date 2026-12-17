@@ -33,7 +33,7 @@ npm ci
 - Erasable TypeScript only (no `enum`, `namespace`, constructor parameter properties, or decorators). Relative imports end in `.ts`, and filenames use `lower-kebab-case.ts`.
 - `src/` never imports `node:` modules, and `tools/` never touches browser-only globals.
 - Zero steady-state frame-loop allocations, zero post-load shader compiles, and strict load-time validation.
-- Deterministic arithmetic in `src/physics/`, `src/physics2d/`, and `src/asset/pack-format.ts`.
+- Deterministic arithmetic in `src/physics/`, `src/physics2d/`, and the four codec and table modules exported by `src/asset/pack-format.ts`.
 - English code and comments focused on constraints and invariants.
 
 ## Running local checks

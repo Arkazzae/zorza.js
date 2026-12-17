@@ -374,6 +374,10 @@ export const DETERMINISTIC: readonly { path: string; why: string }[] = [
   { path: 'src/physics2d/', why: '§12: the XY step and snapshot replay are deterministic' },
   { path: 'src/core/math/deterministic-angle.ts', why: '§12: both solvers use the same deterministic angle reduction' },
   { path: 'src/asset/pack-format.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
+  { path: 'src/asset/pack-codec.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
+  { path: 'src/asset/pack-toc.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
+  { path: 'src/asset/pack-clip-codec.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
+  { path: 'src/asset/pack-toc-check.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
   { path: 'src/core/math/round-step.ts', why: '§3: the position quantisers of the packer and of the renderer\'s vertex encoder round with it' },
 ];
 

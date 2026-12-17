@@ -1,6 +1,6 @@
 # Assets and pack format internals (§8)
 
-Internals for the `ZRZ1` binary pack format (`src/asset/pack-format.ts`), runtime reader (`src/asset/pack-reader.ts`), vertex stream encoder (`src/asset/vertex-streams.ts`), and glTF packer (`src/pack/`, run by the CLI `tools/pack.ts` with Node's zlib and by the `zorzajs/pack` entry with its own inflate and deflate).
+Internals for the `ZRZ1` binary pack format (`src/asset/pack-format.ts`, which re-exports `pack-codec.ts`, `pack-toc.ts`, `pack-clip-codec.ts` and `pack-toc-check.ts`), runtime reader (`src/asset/pack-reader.ts`), vertex stream encoder (`src/asset/vertex-streams.ts`), and glTF packer (`src/pack/`, run by the CLI `tools/pack.ts` with Node's zlib and by the `zorzajs/pack` entry with its own inflate and deflate).
 
 ## Binary pack layout (`ZRZ1`, little-endian)
 

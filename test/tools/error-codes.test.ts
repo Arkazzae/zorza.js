@@ -88,7 +88,7 @@ test('a transformed module is transformed again to itself; both error classes li
   assert.ok(link.includes("export const ERRORS_LINK = 'https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md';"));
   assert.ok(transformErrorsLink(read('src/core/errors-link.ts'), '0.8.0-dev').includes('/blob/main/docs/reference/errors.md'));
   assert.equal(link.split('\n').length, read('src/core/errors-link.ts').split('\n').length);
-  for (const file of ['src/core/assert.ts', 'src/asset/pack-format.ts']) {
+  for (const file of ['src/core/assert.ts', 'src/asset/pack-codec.ts']) {
     const source = read(file), built = productionModule(source, file, index, '0.7.0');
     assert.ok(built.includes('super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? `${message} ${ERRORS_LINK}#${message.slice(0, 7).toLowerCase()}` : message);'), file);
     assert.ok(!built.includes(ERRORS_DOC), `${file} holds no link of its own`);
