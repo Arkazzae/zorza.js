@@ -17,6 +17,20 @@ import type { SceneSpec } from '../fit.ts';
 import { addThreeHemisphere, addThreeSky } from '../../shared/adapt-lighting.ts';
 import { describeFog, webglHorizonColor } from '../fog.ts';
 
+/**
+ * What GLTFLoader left out of played animation `index`: its KHR_animation_pointer channels for which the clip has no
+ * track. three.js 0.187's loader has no plugin for the extension, so those targets keep the file's static values
+ * while Zorza and Babylon.js animate them. Counted from the file and the clip as loaded, so a loader that turns them
+ * into tracks gives null. `json` is the file's glTF JSON, `tracks` the clip's track count.
+ */
+export function ignoredPointerChannels(json: any, index: number, tracks: number): string | null {
+  const channels: any[] = json?.animations?.[index]?.channels ?? [];
+  const pointers = channels.map((c) => c?.target?.extensions?.KHR_animation_pointer?.pointer).filter((p): p is string => typeof p === 'string');
+  const missing = pointers.length - Math.max(0, tracks - (channels.length - pointers.length));
+  if (pointers.length === 0 || missing <= 0) return null;
+  return `GLTFLoader made no track for ${missing} of the ${pointers.length} KHR_animation_pointer channel(s) of animation ${index} (${pointers.join(', ')}): three.js draws their targets at the file's static values`;
+}
+
 export function createThreeAdapter(THREE: any, GLTFLoader: any, backend: 'webgpu' | 'webgl'): QualityAdapter {
   let renderer: any;
   let scene: any;
@@ -127,6 +141,8 @@ export function createThreeAdapter(THREE: any, GLTFLoader: any, backend: 'webgpu
           if (!clip) { warnings.push(`GLTFLoader gave no clip for animation ${i}`); continue; }
           mixer.clipAction(clip).play();
           clips.push(clip.name);
+          const ignored = ignoredPointerChannels(gltf.parser?.json, i, clip.tracks.length);
+          if (ignored) warnings.push(ignored);
         }
         extra.animation = { clips };
       }
