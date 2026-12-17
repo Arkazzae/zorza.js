@@ -53,5 +53,6 @@ Set `CHROME_BIN=/path/to/chrome` to pick a specific Chrome binary. Check `adapte
 3. If you changed rendering or materials, verify the matching models pass in `node tools/bench.ts --suite quality`.
 4. If you changed package exports or public types, run `build-package.ts` and `check-package.ts`.
 5. If you made what a backend loads at start smaller, run `build-package.ts` and `check-package.ts --write-ceiling` and commit the lower `tools/start-ceiling.json`.
+6. If you wrote documentation or a TSDoc comment, check it against [Writing documentation](docs/development/writing-docs.md).
 
 For the full repository layout and CI details, read [Setup and testing](docs/development/setup-and-testing.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
