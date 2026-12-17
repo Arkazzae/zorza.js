@@ -59,7 +59,7 @@ Engine.cut()  // restart single-camera TAA after a shot change
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
 Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
   dither, autoExposure, exposureCompensation, autoExposureMin, autoExposureMax, adaptBrighter, adaptDarker,
-  depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen, directOutput = false }
+  depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen, taa = false, taaBlend = 0.1, directOutput = false }
 createOrbit(yaw = 0.6, pitch = 0.35, dist = 6, opts?);  attachOrbit(o, el, keyTarget?);  updateOrbit(o, dt);  applyOrbit(o, cam)
 focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
 createFollowCamera({ anchor? = [0, 1, 0], offset? = [0, 2, 6], turnWithTarget? = false, turnTime? = 0.25, recoverTime? = 0.35, margin? = 0.2 })
@@ -72,7 +72,7 @@ nodeWorldPose(scene, handle, animInstance, joint, out, offset = 0) -> boolean   
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
-  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? }, ambient?: HemisphereLight,
+  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: HemisphereLight,
   environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] }, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
 MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]; roughnessFactor?; metallicFactor?;

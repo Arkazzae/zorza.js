@@ -127,7 +127,7 @@ For an extrusion that bends, pass a 3D curve as `extrudePath` in place of `depth
 
 Group 0 holds both caps and group 1 holds the walls and bevels, so pass two materials: `material: [cap, wall]`. Walls face out of the solid on the outer ring and into each opening on a hole, with sharp edges between them.
 
-Cap UVs are the point in world units (`u = x`, `v = 1 - y`), so a texture repeats every unit. Wall UVs run `u` along the ring from its first point and `v` along the extrusion from its start, flipped. On an extrusion the walls' `u` reaches the length of the longest ring.
+Cap UVs are the point in world units (`u = x`, `v = 1 - y`), so a texture repeats every unit. Wall UVs are in world units too: `u` is the distance along the ring from its first point, and `v` is `1 -` the distance along the extrusion from its start. A 2-unit-deep extrusion repeats the texture twice along its walls. On an extrusion the walls' `u` reaches the length of the longest ring.
 
 The engine stores UVs in steps of the mesh's UV range divided by 65,535. For a 1,000-unit outline a step is about 0.015 of a repeat. To keep the step small, or to stretch one image across the whole shape, scale the `uvs` array into `[0, 1]` before `buildMesh`. [Vertex precision](../architecture/gpu-and-shaders.md#vertex-precision-of-built-meshes) explains the step.
 

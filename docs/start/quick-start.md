@@ -59,7 +59,7 @@ async function main() {
 main();
 ```
 
-The floor's static description supplies its mesh and position. The rotation and scale default to the identity. The crate sits half a meter above the origin and turns around the Y axis at 0.8 radians per second. See [Your first game](first-game.md) to add a controller and physics.
+The floor's static description supplies its mesh and position. Without `position`, a static sits at `[0, 0, 0]`. The rotation and scale default to the identity. The crate sits half a meter above the origin and turns around the Y axis at 0.8 radians per second. See [Your first game](first-game.md) to add a controller and physics.
 
 The setup runs inside `main()`: in a Vite build, an entry that awaits at its top level splits the start into many more files. The snippets in the guides await at the top level only to stay short.
 
