@@ -37,7 +37,6 @@
     "docs/reference/api/streaming.md": { "cells": 1 },
     "docs/reference/api/volumes-and-atmosphere.md": { "paragraphs": 3 },
     "docs/start/first-game.md": { "inFlight": "claude/api-input" },
-    "docs/start/installing.md": { "cells": 1, "sentences": 1 },
     "docs/start/quick-start.md": { "sentences": 1 },
     "docs/start/requirements.md": { "paragraphs": 1 }
   }

@@ -1,6 +1,6 @@
 # Installing
 
-This page is for games in their own repository using `zorzajs` as a dependency. If you're running example pages inside a clone of this repo, see [Quick start](quick-start.md) instead. For an npm release, read this page at the matching [release tag](https://github.com/Arkazzae/zorza.js/tags).
+This page sets up a game in its own repository with `zorzajs` as a dependency. To run the example pages inside a clone of this repository, see [Quick start](quick-start.md). For an npm release, read this page at the matching [release tag](https://github.com/Arkazzae/zorza.js/tags). Run `npm ls zorzajs` to see which version you have.
 
 ## Install from npm
 
@@ -16,7 +16,7 @@ pnpm add zorzajs
 
 The npm package ships compiled JavaScript modules and `.d.ts` declarations. You can use it from plain JavaScript without installing TypeScript. The [spinning cube](../../README.md#spin-a-cube-in-javascript) starts with two files, `index.html` and `main.js`.
 
-The package has no dependencies or install scripts. Bundlers can drop unused modules. The `sideEffects` list keeps the message handler when you import `zorzajs/gi/worker` or `zorzajs/pack/worker`. The production and development copies share the declarations. See [Error messages](#error-messages).
+The package has no dependencies and no install scripts. Bundlers drop the modules you do not import.
 
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
@@ -27,7 +27,19 @@ The package has no dependencies or install scripts. Bundlers can drop unused mod
 
 ## Shipping a JavaScript game
 
-For the [cube example](../../README.md#spin-a-cube-in-javascript), run `npx vite build --base ./` and serve the entire `dist/` directory on HTTPS or localhost. The relative base lets you move the game to a subdirectory. The browser loads the selected renderer and requests additional modules as it needs them. Keep the generated filenames and directories together.
+Build the [cube example](../../README.md#spin-a-cube-in-javascript) with Vite:
+
+```sh
+npx vite build --base ./
+```
+
+Serve the whole `dist/` directory on HTTPS or localhost. The relative base lets you move the game to a subdirectory. The browser loads the renderer that starts, and fetches other modules the first time the game uses them. Keep the generated files and directories together.
+
+To keep the relative base without the flag, put it in `vite.config.js`:
+
+```js
+export default { base: './' };
+```
 
 If your host accepts only one JavaScript file, you can bundle the same `main.js` with esbuild instead. Run these commands in the project directory.
 
@@ -42,7 +54,7 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 
 | Entry | Contents | Needs renderer? |
 | --- | --- | --- |
-| `zorzajs` | Renderer (`createEngine`, `Engine`, `Scene`, `Camera`, `PostSettings`, anchors, particles), WebGPU check (`checkSupport`), pack reader (`fetchPackStream`, `openPack`, `placeModel`), orbit camera, `geometry.*` primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight`, `EngineError` | Yes |
+| `zorzajs` | The 3D renderer and what a first scene needs. [Full list below the table](#the-zorzajs-entry) | Yes |
 | `zorzajs/2d` | Sprites, RGBA textures, line overlays and an orthographic camera on WebGPU or WebGL 2. [2D renderer](../reference/api/2d.md) | Yes |
 | `zorzajs/anim` | Skeletons, clips, layered graphs, `createAnimWorld`, IK, look-at, spring bones | No |
 | `zorzajs/audio` | `createAudio`, buses, spatial sound, music, dialogue, sprites, reverb | No |
@@ -54,7 +66,7 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 | `zorzajs/gi` | CPU diffuse-light producer for world-space irradiance grids. [Diffuse GI](../guides/global-illumination.md) | No |
 | `zorzajs/gi/worker` | [Worker entry](../reference/api/gi.md#worker-backed-producers) for an application-supplied GI worker | No |
 | `zorzajs/materials` | Experimental. Ready-made looks as shader hooks: `matcap`, `toon`, `rim`. [Material looks](../reference/api/materials.md) | No |
-| `zorzajs/pack` | Experimental. The asset packer as a library: `buildPack` turns GLB files into a `.bin` pack in a browser, a worker or Node, and `createPackWorkers` packs on workers the application makes. [Packer API](../reference/api/packer.md) | No |
+| `zorzajs/pack` | Experimental. `buildPack` turns GLB files into a `.bin` pack in a browser, a worker or Node. `createPackWorkers` packs on your workers. [Packer API](../reference/api/packer.md) | No |
 | `zorzajs/pack/worker` | Experimental. [Worker entry](../reference/api/packer.md#packing-on-workers) for an application-supplied pack worker | No |
 | `zorzajs/core` | Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError` | No |
 
@@ -65,30 +77,57 @@ import { createInput, createActionMap } from 'zorzajs/input';
 import { vec3, quat } from 'zorzajs/core';
 ```
 
-Internal paths (`zorzajs/src/...`) aren't exported.
+Internal paths (`zorzajs/src/...`) are not exported.
+
+### The `zorzajs` entry
+
+- The renderer: `createEngine`, `Engine`, `Scene`, `Camera`, `PostSettings`, anchors and particles.
+- The WebGPU check: `checkSupport`.
+- The pack reader: `fetchPackStream`, `openPack` and `placeModel`.
+- The orbit camera.
+- Meshes in code: the `geometry.*` primitives and curves, `createModel`, `buildMesh` and `normalMapFromHeight`.
+- `EngineError`.
 
 ## TypeScript, bundlers, and Node
 
-> [!IMPORTANT]
-> The npm package supports **TypeScript 5.7.2 and newer**. For browser code, include `"DOM"` in `compilerOptions.lib`. In TypeScript 5.x, install `@webgpu/types` as a development dependency and add `"@webgpu/types"` to `compilerOptions.types`. TypeScript 6.0 and 7.0 include the WebGPU interfaces in `lib.dom`.
+The npm package needs TypeScript 5.7.2 or later. Browser code needs `"DOM"` in `compilerOptions.lib`. On TypeScript 5.x, also install the WebGPU types:
 
-The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. Projects that use only `zorzajs/core`, `zorzajs/physics` or `zorzajs/physics2d` can type-check with `"lib": ["ES2023"]` for Node servers and tests.
+```sh
+npm install --save-dev @webgpu/types
+```
 
-Vite and other bundlers work with their default settings. For a game hosted in a portal's sandboxed iframe, build with a relative base (Vite `base: './'`). See [Restrictive embeds](../guides/restrictive-embeds.md).
+```json
+{
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["@webgpu/types"]
+  }
+}
+```
 
-With Vite 8.4.0 and Brotli compression, the 0.7.2 CI startup ceilings (`tools/start-ceiling.json`) hold a page importing `createEngine` to **113.4 kB** on WebGPU and **76.4 kB** on WebGL 2, and a page importing `createEngine2D` to **19.8 kB** on WebGPU and **17.6 kB** on WebGL 2. These figures assume the requested backend starts successfully; automatic fallback can load both backends, while optional features such as hooks, scene edits, and picking load on first use.
+TypeScript 6.0 and 7.0 include the WebGPU interfaces in `lib.dom`, so leave `types` out there.
 
-Including optional features, the gzip totals were 347.3 kB for `createEngine` and 65.1 kB for `createEngine2D`. The app importing only `createOrbit`, `EngineError` and `vec3` used 0.9 kB. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
+The package type-checks under `"bundler"` and `"nodenext"` module resolution with these settings on:
+
+- `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`;
+- `verbatimModuleSyntax` and `isolatedModules`;
+- `"skipLibCheck": false`.
+
+A Node server or test that uses only `zorzajs/core`, `zorzajs/physics` or `zorzajs/physics2d` can type-check with `"lib": ["ES2023"]`.
+
+Vite and other bundlers work with their default settings. For a game in a portal's sandboxed iframe, build with the relative base `base: './'` shown above. See [Restrictive embeds](../guides/restrictive-embeds.md).
+
+At startup the page downloads the backend that starts. Hooks, scene edits and picking load the first time you use them. If WebGPU fails and the engine falls back to WebGL 2, the page downloads both backends. CI holds each start to the limits in [`tools/start-ceiling.json`](../../tools/start-ceiling.json).
 
 ## Error messages
 
-Each package entry has a `development` export condition. It selects the development copy, whose errors carry the message as written in the engine's source:
+Each package entry has a `development` export condition. It selects the development copy, whose errors carry the full message:
 
 ```
 EngineError: no mesh named crate
 ```
 
-Without the condition you get the production files, which production builds use. They report a short error code, any values and a link to the matching version's message:
+Without the condition you get the production copy, which production builds use. Its errors give a short code, any values and a link to the message for your version:
 
 ```
 EngineError: ZEW5LEC crate https://github.com/Arkazzae/zorza.js/blob/v0.7.2/docs/reference/errors.md#zew5lec
@@ -104,14 +143,29 @@ Look up a code in the [error reference](../reference/errors.md). Apart from erro
 | esbuild | Production. `--conditions=development` loads the development copy. |
 | TypeScript | Neither. The declarations come first in every entry, so `tsc` reads the same `.d.ts` files with any conditions. |
 
-For the development copy in another bundler, or in a Vite build, add `development` to the bundler's export conditions, in development builds only. In a Vite config that is `resolve: { conditions: ['module', 'browser', 'development'] }`.
+To get full messages in a Vite build, add `development` to the export conditions in the config of that build only:
 
-Load one copy per program. Each copy has its own `EngineError` class and its own module state, so an error from one copy fails `instanceof EngineError` against the class imported from the other, and neither copy sees the state of the other. Two copies end up in one program in two ways:
+```js
+// vite.config.js for a development build
+export default {
+  resolve: { conditions: ['module', 'browser', 'development'] },
+};
+```
 
-- Tests or server-side rendering that load `zorzajs` through Node next to code that the Vite dev server resolved. Node loads the production copy unless it runs with `--conditions=development`, and the dev server loads the development copy. Give both the same conditions.
-- A dependency that bundled `zorzajs` into its own files instead of importing it. It brings its own copy, whichever condition it was built with.
+In another bundler, add `development` to its export conditions the same way.
 
-To see which copy Node loads, print `import.meta.resolve('zorzajs')`. A path under `dist/dev/` is the development copy.
+Load one copy of `zorzajs` per program. Two copies do not share module state, and each has its own `EngineError` class. An error from one copy fails `instanceof EngineError` against the class from the other. Two copies end up in one program when:
+
+- tests or server-side rendering load `zorzajs` in Node next to code that the Vite dev server resolved. Node loads the production copy and the dev server the development copy, so run Node with `--conditions=development`.
+- a dependency bundled `zorzajs` into its own files instead of importing it. It brings its own copy, built with whichever condition it chose.
+
+To see which copy Node loads, print the resolved path:
+
+```js
+console.log(import.meta.resolve('zorzajs'));
+```
+
+A path under `dist/dev/` is the development copy.
 
 ## Packing glTF assets
 
@@ -122,15 +176,15 @@ npx zorzajs pack level.glb --out public/level.bin
 npx zorzajs inspect public/level.bin
 ```
 
-Run `npx zorzajs audio --help` for sprite, library manifest, dialogue envelope, and loudness tools. Sprite, envelope, and loudness commands require `ffmpeg` on `PATH`. See [Audio tools](../reference/tools.md#audio-tools) for flags and the `FFMPEG` override.
+The first command writes `public/level.bin`. The second prints what the pack holds.
 
-The installed commands are tested on Node 20.12.0, 22.0.0, and 26.13.0. Node 20.12.0 is the first 20.x release that can inspect a pack with compressed sections. Zstandard-supercompressed KTX2 files (texture variants and UASTC textures) are read with Node's Zstandard where the release has it, and with the packer's own decompressor where it does not.
+Run `npx zorzajs audio --help` for the sprite, library manifest, dialogue envelope and loudness tools. The sprite, envelope and loudness commands need `ffmpeg` on `PATH`. See [Audio tools](../reference/tools.md#audio-tools) for flags and the `FFMPEG` override.
 
-Use Node 24+ to run `node tools/pack.ts level.glb --out public/level.bin` or the audio tools in a source checkout. When using the packer from a checkout, use the tag that matches the installed engine.
+The `zorzajs` command is tested on Node 20.12.0, 22.0.0 and 26.13.0. On Node 20, use 20.12.0 or later: earlier 20.x releases cannot inspect a pack with compressed sections. To pack from a clone of the repository instead, see [Setup and testing](../development/setup-and-testing.md#packing-from-a-clone).
 
 ## Installing from a git tag or commit
 
-If you need an unreleased commit, you can install straight from GitHub. Unlike npm releases, a git install delivers raw TypeScript sources (`src/` and `shaders/`) without prebuilt `.js` or `.d.ts` files.
+To use an unreleased commit, install it from GitHub. A git install delivers the TypeScript sources (`src/` and `shaders/`), with no built `.js` or `.d.ts` files.
 
 With npm 12, add `allow-git=root` to a committed `.npmrc`, then install:
 
@@ -140,4 +194,12 @@ npm install github:Arkazzae/zorza.js#<tag-or-commit>
 
 To move an existing git install to a new tag under `allow-git=root`, uninstall and reinstall (or pass `--allow-git=all` once). With pnpm 10, `pnpm add github:Arkazzae/zorza.js#<tag-or-commit>` works without `.npmrc`.
 
-Because TypeScript checks the raw `.ts` sources under a git install, you'll also need `"allowImportingTsExtensions": true` (or `"rewriteRelativeImportExtensions": true`), a bundler that compiles TypeScript in `node_modules` (like Vite; plain Node won't strip types inside `node_modules`), and `noUncheckedIndexedAccess`, `noPropertyAccessFromIndexSignature`, and `exactOptionalPropertyTypes` turned off.
+TypeScript checks the `.ts` sources of a git install, so your project needs:
+
+- `"allowImportingTsExtensions": true` or `"rewriteRelativeImportExtensions": true`;
+- a bundler that compiles TypeScript inside `node_modules`, such as Vite. Node does not strip types there;
+- `noUncheckedIndexedAccess`, `noPropertyAccessFromIndexSignature` and `exactOptionalPropertyTypes` turned off.
+
+## How it works
+
+The CLI reads Zstandard-supercompressed KTX2 files (texture variants and UASTC textures) with Node's Zstandard where the Node release has it. On an older release it uses the packer's own decompressor.

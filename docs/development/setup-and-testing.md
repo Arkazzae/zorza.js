@@ -91,3 +91,13 @@ After publishing a release candidate to `next`, run `node tools/check-package.ts
 
 > [!NOTE]
 > Before merging renderer or physics changes, run the full hardware checks, benchmarks and image quality suite on the release host. CI covers a smaller set of browser fixtures on software renderers.
+
+## Packing from a clone
+
+In a clone of the repository, run the packer and the audio tools with Node 24 or later:
+
+```sh
+node tools/pack.ts level.glb --out public/level.bin
+```
+
+Check out the tag that matches the engine version your game installed, so the packer and the reader match.
