@@ -517,8 +517,8 @@ const GRASS = 0, DRY = 1, WET = 2, FENCE = 3, GLASS = 4, GLOW = 5, UNFOGGED = 6,
 function farm(): SceneContent {
   return {
     meshes: [
-      quad('tile', [GRASS]), quad('post', [GRASS, GLASS]), quad('walker', [GRASS], 'skinned'), quad('flag', [FENCE], 'static', true), quad('fence', [FENCE]),
-      quad('stretched walker', [DRY], 'skinned'), quad('ground', [GRASS]),
+      quad('tile', [GRASS]), quad('post', [GRASS, GLASS]), quad('walker', [GRASS], 'skinned'), quad('flag', [FENCE], 'static', true), { ...quad('fence', [FENCE]), stretch: true },
+      { ...quad('stretched walker', [DRY], 'skinned'), stretch: true }, quad('ground', [GRASS]),
     ],
     textures: [
       { name: 'albedo', usage: 'color', colorSpace: 'srgb', image: image() },
@@ -543,13 +543,13 @@ function farm(): SceneContent {
 interface Placed { mesh: number; materials: number[]; at: [number, number, number]; tint: number[]; uv: [number, number, number, number] | null; scale: [number, number, number] | null; weights: number[] | null; skinned: boolean }
 
 /** Spawns `things` into `scene` (joints allocated per skinned instance, in order) and gives each its state; returns the handles. */
-function populate(scene: Scene, things: Placed[], spawnWith: (t: Placed) => number[] | undefined): number[] {
+function populate(scene: Scene, things: Placed[], spawnWith: (t: Placed) => number[] | undefined): ReturnType<Scene['add']>[] {
   return things.map((t) => {
     const jointOffset = t.skinned ? scene.allocateJoints(4) : 0;
-    const h = scene.spawn(t.mesh, { materials: spawnWith(t), tint: t.tint, lightMask: 5, jointOffset, ...(t.weights ? { morphWeights: t.weights } : {}) });
-    scene.setPosition(h, ...t.at);
-    if (t.scale) scene.setScale(h, ...t.scale);
-    if (t.uv) scene.setUvTransform(h, ...t.uv);
+    const h = scene.add(t.mesh, { materials: spawnWith(t), tint: t.tint, lightMask: 5, jointOffset, ...(t.weights ? { morphWeights: t.weights } : {}) });
+    h.position.set(...t.at);
+    if (t.scale) h.scale.set(...t.scale);
+    if (t.uv) { h.uvScale.set(t.uv[0], t.uv[1]); h.uvOffset.set(t.uv[2], t.uv[3]); }
     return h;
   });
 }
@@ -560,7 +560,7 @@ test('a scene with fog: swaps on plain, skinned, morphed, stretched and mirrored
     const engine = await createEngine(fake.canvas, { tier: 'high' });
     const camera = engine.createCamera();
     lookAt(camera, 0, 3, 12, 0, 0, 0);
-    const options = { fog: { density: 0.02 }, stretch: ['fence', 'stretched walker'], dynamicCapacity: 64 };
+    const options = { fog: { density: 0.02 }, dynamicCapacity: 64 };
     const scene = await engine.createScene(farm(), options);
     const things: Placed[] = [];
     let k = 0;
@@ -575,8 +575,8 @@ test('a scene with fog: swaps on plain, skinned, morphed, stretched and mirrored
     add(4, [FENCE], { scale: [-1, 1, 1] }); add(4, [FENCE], { scale: [2, 0.5, 1], uv: [0.5, 0.5, 0, 0.25] });
     const handles = populate(scene, things, () => undefined);
     // An attached child (tile 1 under tile 0): the swaps of both leave the row as it is.
-    const OFFSET = [0.25, 1, 0, 1, 0, 0, 0, 1];
-    assert.ok(scene.attach(handles[1], handles[0], { offset: OFFSET }));
+    handles[1].position.set(0.25, 1, 0);
+    handles[1].parent = handles[0];
     engine.frame(scene, camera, 16);
     // The swaps: within opaque (texture sets, placements, a placed normal map, specular, fog opted out), opaque ↔ mask
     // ↔ blend ↔ additive, one submesh of two, on skinned, morphed, stretched and mirrored instances.
@@ -586,21 +586,23 @@ test('a scene with fog: swaps on plain, skinned, morphed, stretched and mirrored
       [6, WET, undefined], [7, GLASS, undefined], [8, GRASS, undefined], [9, GLOW, undefined], [10, DRY, 0],
     ];
     for (const [i, m, s] of swaps) {
-      scene.setMaterial(handles[i], m, s);
+      if (s === undefined) handles[i].material = m;
+      else handles[i].setMaterial(m, s);
       if (s === undefined) things[i].materials.fill(m); else things[i].materials[s] = m;
     }
     // Some swapped back to what they had, through another class on the way.
-    scene.setMaterial(handles[2], GLASS); scene.setMaterial(handles[2], GRASS); things[2].materials = [GRASS];
+    handles[2].material = GLASS; handles[2].material = GRASS; things[2].materials = [GRASS];
     engine.frame(scene, camera, 32);
     const fresh = await engine.createScene(farm(), options);
     const freshHandles = populate(fresh, things, (t) => t.materials);
-    fresh.attach(freshHandles[1], freshHandles[0], { offset: OFFSET });
+    freshHandles[1].position.set(0.25, 1, 0);
+    freshHandles[1].parent = freshHandles[0];
     engine.frame(fresh, camera, 48);
     engine.frame(scene, camera, 64);
     const a = scene.internal.dynamic, b = fresh.internal.dynamic;
     assert.deepEqual(drawsOf(a), drawsOf(b), 'the draws');
     things.forEach((t, i) => {
-      const sa = scene.slotOf(handles[i]), sb = fresh.slotOf(freshHandles[i]);
+      const sa = handles[i].slot, sb = freshHandles[i].slot;
       assert.equal(sa, sb);
       const items = (d: typeof a, s: number): number[][] => Array.from({ length: d.itemCount[s] }, (_, j) => {
         const it = itemOf(d, s, j);
@@ -616,20 +618,20 @@ test('a scene with fog: swaps on plain, skinned, morphed, stretched and mirrored
     check(a, scene.internal.materials);
     // What the comparison covers: fog, additive, morph, stretch and mirror words among the swapped items, and state kept.
     const words = new Set<number>();
-    for (const h of handles) for (let j = 0; j < a.itemCount[scene.slotOf(h)]; j++) words.add(a.features!.words[(a.itemVariant[itemOf(a, scene.slotOf(h), j)] / BASE_VARIANTS) | 0]);
+    for (const h of handles) for (let j = 0; j < a.itemCount[h.slot]; j++) words.add(a.features!.words[(a.itemVariant[itemOf(a, h.slot, j)] / BASE_VARIANTS) | 0]);
     for (const bit of [FEATURE_FOG, FEATURE_ADDITIVE, FEATURE_MORPH, FEATURE_STRETCH, FEATURE_MIRROR]) assert.ok([...words].some((w) => (w & bit) !== 0), `a word with bit 0x${bit.toString(16)}`);
-    const morphed = scene.slotOf(handles[8]), mirrored = scene.slotOf(handles[9]);
+    const morphed = handles[8].slot, mirrored = handles[9].slot;
     assert.notEqual(a.recordsU32[itemOf(a, morphed, 0) * INSTANCE_FLOATS + I_POS_SCALE + 3], 0, 'the morphed instance keeps its block');
     assert.equal(a.st!.mirrored[mirrored], 1, 'the mirrored one stays on its mirror row');
-    assert.equal(scene.parentOf(handles[1]), handles[0], 'the attachment stays');
+    assert.ok(handles[1].parent === handles[0], 'the attachment stays');
     // The morphed instance's weights and block: what it was spawned with, as in the fresh scene.
     const block = (d: typeof a, s: number): number[] => {
       const m = d.morph!, header = m.blockOf[s], k = (header - 1) / m.blockSize;
       return [...m.weights.subarray(k * m.meshes.maxTargets, (k + 1) * m.meshes.maxTargets), ...m.data.subarray(header * 4, (header + m.blockSize) * 4)];
     };
     assert.deepEqual(block(a, morphed).slice(0, 2), [0.5, 0.25]);
-    assert.deepEqual(block(a, morphed), block(b, fresh.slotOf(freshHandles[8])), 'the morph weights and block');
-    assert.equal(a.recordsU32[itemOf(a, scene.slotOf(handles[6]), 0) * INSTANCE_FLOATS + I_LIGHT_MASK], 5);
+    assert.deepEqual(block(a, morphed), block(b, freshHandles[8].slot), 'the morph weights and block');
+    assert.equal(a.recordsU32[itemOf(a, handles[6].slot, 0) * INSTANCE_FLOATS + I_LIGHT_MASK], 5);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     fresh.destroy();
@@ -648,66 +650,66 @@ test('a scene: the shadow views refresh when a caster\'s depth changes and stay 
     const camera = engine.createCamera();
     lookAt(camera, 0, 3, 12, 0, 0, 0);
     const scene = await engine.createScene(farm(), { dynamicCapacity: 16 });
-    const tile = scene.spawn('tile'), post = scene.spawn('post');
-    scene.setPosition(tile, 0, 0, 0); scene.setPosition(post, 1.5, 0, 0);
+    const tile = scene.add('tile'), post = scene.add('post');
+    tile.position.set(0, 0, 0); post.position.set(1.5, 0, 0);
     let now = 0;
     const frame = (): number => { engine.frame(scene, camera, (now += 16)); return engine.stats.shadowViewsUpdated; };
     for (let i = 0; i < 4; i++) frame();
     assert.equal(frame(), 0, 'a still scene: every view idle');
-    scene.setMaterial(tile, DRY);
+    tile.material = DRY;
     assert.equal(frame(), 0, 'opaque → opaque: no view refreshed');
-    scene.setMaterial(tile, FENCE);
+    tile.material = FENCE;
     assert.ok(frame() > 0, 'opaque → mask: refreshed');
     assert.equal(frame(), 0);
-    scene.setMaterial(tile, GLASS);
+    tile.material = GLASS;
     assert.ok(frame() > 0, 'mask → blend: refreshed (the caster left)');
-    scene.setMaterial(tile, GLOW);
+    tile.material = GLOW;
     assert.equal(frame(), 0, 'blend → additive: no view refreshed');
-    scene.setMaterial(tile, GRASS);
+    tile.material = GRASS;
     assert.ok(frame() > 0, 'additive → opaque: refreshed (the caster came back)');
     assert.equal(frame(), 0);
 
     // The rules, on the scene: range, fit, and a pipeline the build compiled.
-    assert.throws(() => scene.setMaterial(tile, 9), /setMaterial: material 9 out of range \(the scene has 9 materials\)/);
-    assert.throws(() => scene.setMaterial(post, GRASS, 2), /setMaterial: submesh 2 out of range \(mesh 1 has 2 submeshes\)/);
-    assert.throws(() => scene.setMaterial(post, BAKED), /setMaterial: mesh 1 submesh 0: material 8 \(baked\) cannot replace material 0 \(grass\)/);
+    assert.throws(() => tile.material = 9, /setMaterial: material 9 out of range \(the scene has 9 materials\)/);
+    assert.throws(() => post.setMaterial(GRASS, 2), /setMaterial: submesh 2 out of range \(mesh 1 has 2 submeshes\)/);
+    assert.throws(() => post.material = BAKED, /setMaterial: mesh 1 submesh 0: material 8 \(baked\) cannot replace material 0 \(grass\)/);
     // Every material of the scene has its pipeline on every mesh, from the build. Without one (taken out here), the
     // call fails naming the material, before anything changes.
     const dyn = scene.internal.dynamic, pipelines = scene.internal.dynamicResources.pipelines as PipelineTable;
-    const slot = scene.slotOf(post), held = (): number[] => [0, 1].map((j) => dyn.recordsU32[itemOf(dyn, slot, j) * INSTANCE_FLOATS + I_MATERIAL]);
-    scene.setMaterial(post, SHINY, 1);
+    const slot = post.slot, held = (): number[] => [0, 1].map((j) => dyn.recordsU32[itemOf(dyn, slot, j) * INSTANCE_FLOATS + I_MATERIAL]);
+    post.setMaterial(SHINY, 1);
     const variant = dyn.itemVariant[itemOf(dyn, slot, 1)];
-    scene.setMaterial(post, GLASS, 1);
+    post.setMaterial(GLASS, 1);
     assert.deepEqual(held(), [GRASS, GLASS]);
     const pipeline = pipelines.get(variant);
     assert.ok(pipeline !== undefined, 'compiled at build');
     forgetPipeline(pipelines, variant);
     try {
-      assert.throws(() => scene.setMaterial(post, SHINY), (e: Error) => e instanceof EngineError
+      assert.throws(() => post.material = SHINY, (e: Error) => e instanceof EngineError
         && /setMaterial: material 7 \(shiny\) on mesh 1 submesh 0: the scene has no pipeline for it on this geometry \(feature word 0x200\); pipelines are compiled when a scene is built, for its materials on its meshes, and never in a frame/.test(e.message));
     } finally {
       pipelines.set(variant, pipeline!);
     }
     assert.deepEqual(held(), [GRASS, GLASS], 'nothing changed');
 
-    // Dead and stale handles: no-ops, even with arguments that would fail on a live one.
-    const gone = scene.spawn('tile');
+    // Removed objects reject all material writes, even after slot reuse.
+    const gone = scene.add('tile');
     frame();
-    scene.despawn(gone);
+    const goneSlot = gone.slot;
+    gone.remove();
     const records = Array.from(dyn.recordsU32);
-    scene.setMaterial(gone, GLASS);
-    scene.setMaterial(gone, 99);
-    scene.setMaterial(0, GLASS);
+    assert.throws(() => gone.material = GLASS, /removed/);
+    assert.throws(() => gone.material = 99, /removed/);
     frame();
-    const reused = scene.spawn('tile');
-    assert.equal(scene.slotOf(reused), dyn.handles.indexOf(reused), 'the slot is reused');
-    scene.setMaterial(gone, FENCE);
-    assert.equal(dyn.recordsU32[itemOf(dyn, scene.slotOf(reused), 0) * INSTANCE_FLOATS + I_MATERIAL], GRASS, 'the stale handle did not reach the new instance');
+    const reused = scene.add('tile');
+    assert.equal(reused.slot, goneSlot, 'the slot is reused');
+    assert.throws(() => gone.material = FENCE, /removed/);
+    assert.equal(dyn.recordsU32[itemOf(dyn, reused.slot, 0) * INSTANCE_FLOATS + I_MATERIAL], GRASS, 'the stale handle did not reach the new instance');
     assert.equal(records.length, dyn.recordsU32.length);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     scene.destroy();
-    scene.setMaterial(tile, DRY);
+    assert.throws(() => tile.material = DRY, /destroyed/);
     assert.deepEqual(fake.misuse, []);
     engine.destroy();
   } finally {

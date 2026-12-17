@@ -99,7 +99,7 @@ test('webgl2 surface hook: composed after sampleSurface, user values as a flat v
   assert.ok(vertex !== undefined, 'the vertex stage writes the user values');
   // The plain material keeps the engine's program: two forward programs, one of them hooked.
   assert.equal(sources.filter(t => t.includes('Surface s = sampleSurface(gl_FrontFacing);')).length, 1);
-  scene.setUser(scene.spawn(0, { materials: [1] }), 0.5, 0, 0);
+  scene.add(0, { materials: [1] }).user.set(0.5, 0, 0);
   fake.calls.length = 0;
   engine.frame(scene, camera, 16);
   assert.equal(engine.stats.drawCalls, 2, 'a draw a program');
@@ -253,8 +253,8 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.i
   assert.ok(sources.some(t => t.includes('flat in vec4 v_hookInst1;') && t.includes(', hookInstanceOf(v_hookInst0, v_hookInst1)));')), 'the fragment stage');
   const depth = sources.find(t => t.includes('uniform vec4 shadowHook;'))!;
   assert.ok(depth.includes(', hookInstanceAt(f.inst.transform, uint(shadowHook.z)))).position;'), 'the depth stage, its stride in the uniform');
-  const h = scene.spawn(0, { materials: [1], fields: { wear: 0.25 } });
-  scene.setField(h, 'lift', 1);
+  const h = scene.add(0, { materials: [1], params: { wear: 0.25 } });
+  h.params.lift = 1;
   fake.calls.length = 0;
   engine.frame(scene, camera, 16);
   // The stride, two vec4s, in the frame's shadowAtlas.z and the hooked depth program's shadowHook.z.

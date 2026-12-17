@@ -164,7 +164,7 @@ test('webgpu: a replaced texture is a new one at its index: the groups that bind
       lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 2, castShadows: true }],
     }, { editable: true, keepMergedSources: true });
     const gpu = scene.internal;
-    scene.spawn(0);
+    scene.add(0);
     engine.frame(scene, camera, 16);
     const old = gpu.textures[0], params = gpu.materials.params, g = gpu.materials.bindGroupOf[0], group = gpu.materials.bindGroups[g];
     const bundles = [...gpu.world.opaqueBundles, ...gpu.world.shadowBundles].filter((b) => b !== null);

@@ -121,7 +121,7 @@ function frame(r: Rig, scene: Scene): Logged[] {
 
 async function populated(r: Rig): Promise<Scene> {
   const scene = await r.engine.createScene(content());
-  for (let i = 0; i < 6; i++) scene.setPosition(scene.spawn(i % 2 ? 'pane' : 'crate'), i - 3, 0.5, 2);
+  for (let i = 0; i < 6; i++) scene.add(i % 2 ? 'pane' : 'crate').position.set(i - 3, 0.5, 2);
   return scene;
 }
 
@@ -334,8 +334,8 @@ test('visible glass splits automatically, draws before blend bundles and binds t
     const { dynamic: dyn, materials } = scene.internal;
     const groups = materials.bindGroupOf.subarray(4);
     assert.equal(new Set(groups).size, 3, 'glass materials with the same textures separate alpha and culling state');
-    const h = scene.spawn('crate', { materials: [4] });
-    scene.setPosition(h, 0, 0.5, 2);
+    const h = scene.add('crate', { materials: [4] });
+    h.position.set(0, 0.5, 2);
     const draws = (calls: string[]): string[] => calls.filter(c => c.startsWith('drawIndexed(') || c.startsWith('executeBundles('));
     const split = frame(r, scene);
     assert.deepEqual(split.map(e => e.label), ['forward A', 'forward B']);
@@ -347,9 +347,9 @@ test('visible glass splits automatically, draws before blend bundles and binds t
     assert.ok(b.calls.filter(c => c.startsWith('setBindGroup(3,')).length >= 2, 'group 3 rebound after the blend bundle');
     assert.ok(b.calls.some(c => c.startsWith('setPipeline(') && c.includes('.glass0')), 'real glass pipeline');
 
-    scene.setPosition(h, 1000, 0.5, 2);
+    h.position.set(1000, 0.5, 2);
     assert.deepEqual(frame(r, scene).map(e => e.label), ['forward'], 'a culled pane needs no split');
-    scene.setPosition(h, 0, 0.5, 2);
+    h.position.set(0, 0.5, 2);
     scene.internal.split.skipBlended = true;
     const skipped = frame(r, scene);
     assert.deepEqual(skipped.map(e => e.label), ['forward']);
@@ -379,9 +379,9 @@ test('dispersive and ordinary glass sharing textures use different part B pipeli
     assert.equal(materialFeatures({ ...tinted, glass: { transmission: 1, dispersion: 1 } }) & FEATURE_DISPERSION, 0);
     const scene = await r.engine.createScene({ ...base, materials: [...base.materials, plain, tinted] });
     assert.notEqual(scene.internal.materials.bindGroupOf[4], scene.internal.materials.bindGroupOf[5]);
-    const old = scene.spawn('crate', { materials: [4] }), dispersed = scene.spawn('crate', { materials: [5] });
-    scene.setPosition(old, -1, 0.5, 2);
-    scene.setPosition(dispersed, 1, 0.5, 2);
+    const old = scene.add('crate', { materials: [4] }), dispersed = scene.add('crate', { materials: [5] });
+    old.position.set(-1, 0.5, 2);
+    dispersed.position.set(1, 0.5, 2);
     const f = frame(r, scene);
     assert.deepEqual(f.map(e => e.label), ['forward A', 'forward B']);
     const pipelines = f[1].calls.filter(c => c.startsWith('setPipeline(') && c.includes('.glass0'));
@@ -413,12 +413,12 @@ test('visible rough glass fills the capture chain after the MSAA resolve and reu
         material('no refraction blur', { glass, roughness: 0.65, ior: 1 }),
       ],
     });
-    const polished = scene.spawn('crate', { materials: [4] });
-    const rough = scene.spawn('crate', { materials: [6] });
-    scene.setPosition(polished, -1, 0.5, 2);
-    scene.setPosition(rough, 1, 0.5, 2);
+    const polished = scene.add('crate', { materials: [4] });
+    const rough = scene.add('crate', { materials: [6] });
+    polished.position.set(-1, 0.5, 2);
+    rough.position.set(1, 0.5, 2);
     assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', 'forward B'], 'roughness zero and IOR one read only level zero');
-    scene.setMaterial(rough, 5);
+    rough.material = 5;
     const f = frame(r, scene);
     const expected = ['forward A', ...glassMipLabels(r.fake.canvas.width, r.fake.canvas.height, 'high'), 'forward B'];
     assert.deepEqual(f.map(e => e.label), expected);
@@ -433,12 +433,12 @@ test('visible rough glass fills the capture chain after the MSAA resolve and reu
     r.engine.post.renderScale = 0.77;
     assert.deepEqual(frame(r, scene).map(e => e.label), expected);
     for (const kind of ['texture', 'view', 'bindGroup', 'pipeline']) assert.equal(r.fake.created[kind], created[kind], kind);
-    scene.setVisible(rough, false);
+    rough.visible = false;
     assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', 'forward B'], 'a hidden pane cannot request blur');
-    scene.setVisible(rough, true);
-    scene.setPosition(rough, 1000, 0.5, 2);
+    rough.visible = true;
+    rough.position.set(1000, 0.5, 2);
     assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', 'forward B'], 'a culled pane cannot request blur');
-    scene.setPosition(rough, 1, 0.5, 2);
+    rough.position.set(1, 0.5, 2);
     r.engine.resize(131, 73, 1);
     assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', ...glassMipLabels(131, 73, 'high'), 'forward B']);
     scene.internal.split.force = true;
@@ -460,14 +460,14 @@ test('blended glass alone requests part A colour, including with single-sample r
       ...base,
       materials: [...base.materials, material('transmissive blend', { glass: { transmission: 1 }, alphaMode: 'blend', roughness: 0.6 })],
     });
-    const h = scene.spawn('pane', { materials: [4] });
-    scene.setPosition(h, 0, 0.5, 2);
+    const h = scene.add('pane', { materials: [4] });
+    h.position.set(0, 0.5, 2);
     const f = frame(r, scene);
     assert.deepEqual(f.map(e => e.label), ['forward A', 'copy', ...glassMipLabels(r.fake.canvas.width, r.fake.canvas.height, 'low'), 'forward B']);
     assert.equal(scene.internal.dynamic.blendedGlassVisible, true);
     assert.equal(scene.internal.dynamic.glassStart, scene.internal.dynamic.opaqueEnd);
     assert.ok(r.log.some(e => e.copy?.to === 'opaque colour'));
-    scene.setVisible(h, false);
+    h.visible = false;
     assert.deepEqual(frame(r, scene).map(e => e.label), ['forward']);
     assert.equal(scene.internal.dynamic.blendedGlassVisible, false);
     assert.deepEqual(r.fake.misuse, []);
@@ -488,8 +488,8 @@ test('previous draws glass as a blend without creating an opaque colour target',
       ...base,
       materials: [...base.materials, material('fallback glass', { glass: { transmission: 1 } })],
     });
-    const h = scene.spawn('crate', { materials: [4] });
-    scene.setPosition(h, 0, 0.5, 2);
+    const h = scene.add('crate', { materials: [4] });
+    h.position.set(0, 0.5, 2);
     const f = frame(r, scene);
     assert.deepEqual(f.map(e => e.label), ['forward']);
     assert.ok(f[0].calls.some(c => c.startsWith('setPipeline(') && c.includes('.blend.') && c.includes('.glass0.fallback')));

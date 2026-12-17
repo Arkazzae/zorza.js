@@ -10,7 +10,6 @@ import type { MeshDesc, TextureDesc } from '../../src/scene-contract/content-typ
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { GL_EDIT_FIELDS } from '../../src/render/gl/edit-gl.ts';
 import { WEBGPU_EDIT_FIELDS } from '../../src/render/edit-webgpu.ts';
-import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
@@ -64,7 +63,7 @@ test('webgl2: a level goes in as one edit and out as a group; the next level tak
   const slot = gl.materialSlot![first.material], at = gl.meshArena![first.mesh], group = gl.materials.bindGroupOf[slot];
   assert.equal(gl.materials.names[slot], 'm0');
   // A spawn of the level's mesh with the level's material draws.
-  scene.despawn(scene.spawn(first.mesh, { materials: [first.material] }));
+  scene.add(first.mesh, { materials: [first.material] }).remove();
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   const textures = fake.named('deleteTexture').length;
   await publish(engine, scene, (e) => e.releaseGroup(1), clock);
@@ -123,7 +122,7 @@ test('webgl2: past its count the material set grows, its parameter table with it
   // Material 69's factor at its slot, at the grown stride.
   const s = gl.materialSlot![first + 69];
   assert.equal(gl.materials.names[s], 'm69');
-  scene.spawn(0, { materials: [first + 69] });
+  scene.add(0, { materials: [first + 69] });
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   assert.deepEqual(fake.misuse, []);
   engine.destroy();
@@ -143,7 +142,7 @@ test('webgl2: meshes past a full vertex buffer go into a larger one at the publi
   assert.ok(gl.arena.vertexBuffers[0]!.size >= old.size + meshes.reduce((n, m) => n + m.vertices.byteLength, 0));
   assert.ok(fake.named('copyBufferSubData').length > 0, 'the old bytes copied over');
   assert.ok(fake.named('deleteVertexArray').length > vaos, 'the vertex arrays made again on the new buffer');
-  for (let k = 0; k < meshes.length; k++) scene.spawn(first + k);
+  for (let k = 0; k < meshes.length; k++) scene.add(first + k);
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   assert.deepEqual(fake.misuse, []);
   engine.destroy();
@@ -156,7 +155,7 @@ test('webgl2: an edit discarded after its prepare leaves the bytes the draws rea
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 }, camera = engine.createCamera();
   let a = -1;
   await publish(engine, scene, (e) => { a = e.addMeshes([quad('a', 3)]); }, clock);
-  scene.spawn(a);
+  scene.add(a);
   engine.frame(scene, camera, clock.t += 16);
   // Where the live mesh's vertices are: its row's base vertex in its layout's buffer.
   const at = gl.meshArena![a], row = gl.arena.firstGeometry[at], mesh = quad('a', 3);
@@ -211,7 +210,7 @@ test('webgl2: a vertex update, a rectangle and the replacements go in at the pub
   const raised = buildMesh({ name: 'flat', positions: [0, 0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 1], indices: [0, 2, 1, 0, 3, 2], uvs: [0, 0, 1, 0, 1, 1, 0, 1], mutable: true, ranges: flat });
   const scene = await engine.createScene({ ...content(), meshes: [quad('floor', 0), flat], textures: [canvas('base')] }, { editable: true });
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 };
-  const h = scene.spawn(1);
+  const h = scene.add(1);
   engine.frame(scene, engine.createCamera(), 0);
   // A vertex update: one changed vertex's bytes, written into the arena's buffer at the publish point.
   let calls = fake.named('bufferSubData').length;
@@ -241,7 +240,7 @@ test('webgl2: a vertex update, a rectangle and the replacements go in at the pub
   const big = buildMesh({ name: 'flat', positions: [0, 0, 0, 30, 0, 0, 30, 0, 30, 0, 0, 30, 15, 5, 15], indices: [0, 2, 1, 0, 3, 2, 0, 4, 1], uvs: [0, 0, 1, 0, 1, 1, 0, 1, 0.5, 0.5] });
   await publish(engine, scene, (e) => e.replaceMesh(1, big), clock);
   assert.deepEqual([gl.meshArena![1], gl.arena.firstGeometry[at]], [at, first]);
-  const it = gl.dynamic.firstItem[liveSlot(gl.dynamic, h)];
+  const it = gl.dynamic.firstItem[h.slot];
   assert.equal(gl.dynamic.records[it * INSTANCE_FLOATS + I_POS_SCALE], gl.arena.meshInfo[at * MESH_FLOATS], 'the record\'s dequantisation is the new mesh\'s');
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   assert.deepEqual(fake.misuse, []);

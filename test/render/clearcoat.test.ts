@@ -227,7 +227,7 @@ test('a scene with coated materials draws, shadows included, with no late compil
     assert.ok(!modules.some((m) => m.includes('clearcoat')), modules.join());
     plain.destroy();
     const scene = await engine.createScene(content([MATERIAL, { ...COATED, clearcoat: { strength: 1, strengthTexture: 0, roughnessTexture: 0, normalTexture: 1 } }]), { keepMergedSources: true });
-    const h = scene.spawn(1, { position: [1, 1, 0] });
+    const h = scene.add(1, { position: [1, 1, 0] });
     engine.frame(scene, camera, 32);
     engine.frame(scene, camera, 48);
     assert.ok(hasName(modules, 'forward.clearcoat'), modules.join());
@@ -236,7 +236,7 @@ test('a scene with coated materials draws, shadows included, with no late compil
     assert.deepEqual(fake.misuse, []);
     const internal = scene.internal as unknown as { materials: { shadowBindGroups: GPUBindGroup[]; bindGroups: GPUBindGroup[] } };
     assert.notEqual(internal.materials.shadowBindGroups, internal.materials.bindGroups);
-    scene.despawn(h);
+    h.remove();
     scene.destroy();
     engine.destroy();
   } finally {

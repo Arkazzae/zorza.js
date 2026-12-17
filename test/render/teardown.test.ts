@@ -127,7 +127,7 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   assert.deepEqual(placement, { mesh: 0 });
 
   const empty = await engine.createScene({ meshes: [geometry] });
-  assert.ok(empty.spawn('box') > 0);
+  assert.ok(empty.add('box').alive);
   assert.equal(empty.internal.lights.count, 0);
   await assert.rejects(engine.createScene({ meshes: [geometry], materials: [] }), /scene has no materials/);
 
@@ -382,7 +382,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
   const r = await rig();
   try {
     const scene = await r.engine.createScene(content());
-    const h = scene.spawn('crate'), anchor = scene.addAnchor(0, 1, 0);
+    const h = scene.add('crate'), anchor = scene.addAnchor(0, 1, 0);
     frames(r, scene, 1);
     scene.destroy();
     const submits = r.fake.submits;
@@ -407,7 +407,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       ambient: [[], { check: (v) => (v as Scene['ambient']).sky.length === 3 && (v as Scene['ambient']).intensity === 0 }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
       lightCulling: [[], { returns: 'auto' }],
-      spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }], addAnchor: [[0, 0, 0], { throws: true }],
+      add: [['crate'], { throws: true }], spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }], addAnchor: [[0, 0, 0], { throws: true }],
       addInstanceAnchor: [[h, 0, 0, 0], { throws: true }], meshIndex: [['crate'], { throws: true }],
       despawn: [[h], { returns: false }], isAlive: [[h], { returns: false }], handleEpoch: [[h], { returns: -1 }],
       isAliveSince: [[h, 0], { returns: false }], slotOf: [[h], { returns: -1 }], parentOf: [[h], { returns: 0 }],
@@ -462,9 +462,9 @@ test('destroyed inside the update of its own frame: the frame ends after the upd
     exercise(r, scene);
     const submits = r.fake.submits;
     r.engine.frame(scene, r.camera, (now += 16), () => {
-      scene.spawn('crate');
+      const object = scene.add('crate');
       scene.destroy();
-      scene.setPosition(1, 0, 0, 0); // after destroy, in the same update: a no-op
+      assert.throws(() => object.position.set(0, 0, 0), /destroyed/);
     });
     assert.equal(r.fake.submits, submits);
     assert.deepEqual(memory(r.engine), bytes);

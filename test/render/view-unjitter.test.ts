@@ -74,7 +74,7 @@ const morphed = {
 function content(portal: MaterialDesc = {}): SceneContent {
   return {
     textures: [{ usage: 'color', target: { width: 16, height: 16 } }],
-    meshes: [panel('source', 0), panel('portal', 1), morphed, { ...panel('lightmapped', 1), secondaryUv: new Uint8Array(4 * 8) }],
+    meshes: [panel('source', 0), { ...panel('portal', 1), stretch: true }, morphed, { ...panel('lightmapped', 1), secondaryUv: new Uint8Array(4 * 8) }],
     materials: [{ unlit: true }, { colorTexture: 0, ...portal }, { colorTexture: 0, alphaMode: 'mask' }, { emissiveTexture: 0 }, {}],
     statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, visibility: 2 }, { mesh: 1, materials: [2], visibility: 2 }, { mesh: 1, materials: [3], visibility: 2 },
       { mesh: 1, materials: [4], visibility: 2 }],
@@ -112,7 +112,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const internal = scene.internal as unknown as { materials: { hookOf: Uint8Array }; hookSlot?: Uint8Array };
       const camera = engine.createCamera();
       // The spawns: the portal on the panel, on the meshes with morph targets and with a secondary UV set, and the plain material.
-      scene.spawn(1, { visibility: 2 }); scene.spawn(2, { visibility: 2 }); scene.spawn(3, { visibility: 2 }); scene.spawn(1, { materials: [4], visibility: 2 });
+      scene.add(1, { visibility: 2 }); scene.add(2, { visibility: 2 }); scene.add(3, { visibility: 2 }); scene.add(1, { materials: [4], visibility: 2 });
       const plain = await engine.prepareViews(scene, [{ camera, mask: 1, destination: 0 }, { camera, mask: 2 }]);
       assert.deepEqual([...internal.materials.hookOf.slice(0, 5)], [0, 0, 0, 0, 0], 'a list without a temporal view re-keys nothing');
       plain.release();
@@ -132,7 +132,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       for (let f = 0; f < 3; f++) engine.frameViews(scene, views, f * 16);
       engine.frame(scene, camera, 64);
       // A spawn after the re-key picks it (and the meshes it cannot take still spawn, plain), a second list keeps it.
-      scene.spawn(1, { visibility: 2 }); scene.spawn(2, { visibility: 2 }); scene.spawn(3, { visibility: 2 });
+      scene.add(1, { visibility: 2 }); scene.add(2, { visibility: 2 }); scene.add(3, { visibility: 2 });
       assert.equal(itemHooks(scene).filter(([m, h]) => m === 1 && h === id).length, count + 1);
       assert.ok(itemHooks(scene).every(([m, h, plain]) => m !== 1 || h === (plain ? 0 : id)));
       const again = await engine.prepareViews(scene, [{ camera, mask: 1, destination: 0 }, { camera, mask: 2, temporalScale: 1 }]);
@@ -146,16 +146,16 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   test(`${backend}: a re-keyed portal keeps its hook through per-axis scale, a mirror and setMaterial, and stays plain where it cannot take it`, async () => {
     const { engine, restore } = await start(backend);
     try {
-      const scene = await engine.createScene(content(), { mergeStatics: false, stretch: ['portal'] });
+      const scene = await engine.createScene(content(), { mergeStatics: false });
       const camera = engine.createCamera();
       // Stretched and mirrored before the re-key, which moves it to the hook's twin rows.
-      const before = scene.spawn(1, { visibility: 2 });
-      scene.setScale(before, -2, 1, 1);
+      const before = scene.add(1, { visibility: 2 });
+      before.scale.set(-2, 1, 1);
       const views = await engine.prepareViews(scene, [{ camera, mask: 1, destination: 0 }, { camera, mask: 2, temporalScale: 1 }]);
       const id = (scene.internal as unknown as { materials: { hookOf: Uint8Array } }).materials.hookOf[1];
-      const hooksOf = (h: number) => {
+      const hooksOf = (h: typeof before) => {
         const d = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemCount: Uint8Array; itemNext: Int32Array; itemVariant: Uint16Array; features: Parameters<typeof variantHook>[0] } }).dynamic;
-        const slot = scene.slotOf(h), out: number[] = [];
+        const slot = h.slot, out: number[] = [];
         for (let k = 0, it = d.firstItem[slot]; k < d.itemCount[slot]; k++, it = d.itemNext[it]) out.push(variantHook(d.features, d.itemVariant[it]));
         return out;
       };
@@ -163,16 +163,16 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       let f = 0;
       const frame = () => engine.frameViews(scene, views, f++ * 16);
       // After it: a per-axis scale, then a mirror, then back.
-      const h = scene.spawn(1, { visibility: 2 });
-      for (const sx of [2, -2, 1]) { scene.setScale(h, sx, 1, 1); frame(); assert.deepEqual(hooksOf(h), [id], `scale ${sx} 1 1`); }
-      scene.setScale(before, 1, 1, 1);
+      const h = scene.add(1, { visibility: 2 });
+      for (const sx of [2, -2, 1]) { h.scale.set(sx, 1, 1); frame(); assert.deepEqual(hooksOf(h), [id], `scale ${sx} 1 1`); }
+      before.scale.set(1, 1, 1);
       assert.deepEqual(hooksOf(before), [id]);
       // setMaterial onto the portal: the hook on the panel, the plain variant on the meshes it cannot take; and off it.
-      const panel = scene.spawn(1, { materials: [4], visibility: 2 }), morph = scene.spawn(2, { materials: [4], visibility: 2 });
-      const lightmapped = scene.spawn(3, { materials: [4], visibility: 2 });
-      for (const x of [panel, morph, lightmapped]) scene.setMaterial(x, 1);
+      const panel = scene.add(1, { materials: [4], visibility: 2 }), morph = scene.add(2, { materials: [4], visibility: 2 });
+      const lightmapped = scene.add(3, { materials: [4], visibility: 2 });
+      for (const x of [panel, morph, lightmapped]) x.material = 1;
       assert.deepEqual([hooksOf(panel), hooksOf(morph), hooksOf(lightmapped)], [[id], [0], [0]]);
-      scene.setMaterial(panel, 4);
+      panel.material = 4;
       assert.deepEqual(hooksOf(panel), [0]);
       for (let k = 0; k < 3; k++) frame();
       assert.equal(engine.stats.lateCompiles, 0);
@@ -210,7 +210,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const camera = engine.createCamera();
       const views = await engine.prepareViews(scene, [{ camera, mask: 1, destination: 0 }, { camera, mask: 2, temporalScale: 1 }]);
       const id = (scene.internal as unknown as { materials: { hookOf: Uint8Array } }).materials.hookOf[1];
-      const portal = scene.spawn(1, { visibility: 2 });
+      const portal = scene.add(1, { visibility: 2 });
       const e = scene.edit();
       e.addMaterials([{ color: [0, 1, 0] }]);
       const mesh = e.addMeshes([panel('tinted', 1, { colors: new Array(16).fill(1) })]);
@@ -222,11 +222,11 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       for (let f = 0; f < 60 && !published; f++) { engine.frameViews(scene, views, f * 16); await new Promise((r) => setTimeout(r, 0)); }
       await done;
       assert.equal((scene.internal as unknown as { materials: { hookOf: Uint8Array } }).materials.hookOf[1], id, 'the set keeps the mark');
-      const h = scene.spawn(mesh, { visibility: 2 });
+      const h = scene.add(mesh, { visibility: 2 });
       assert.ok(h >= 0);
       assert.ok(itemHooks(scene).some(([m, hk]) => m === 1 && hk === id), 'the spawn of the added mesh draws with the hook');
       assert.ok(itemHooks(scene).every(([m, hk]) => m !== 1 || hk === id));
-      assert.ok(scene.slotOf(portal) >= 0);
+      assert.ok(portal.slot >= 0);
       engine.frameViews(scene, views, 1000);
       assert.equal(engine.stats.lateCompiles, 0);
     } finally { restore(); }

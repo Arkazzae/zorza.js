@@ -28,9 +28,9 @@ async function check(engine: Engine, glass: boolean, reserved: number): Promise<
   const bare = await engine.createScene({ meshes: [panel] }, { maxInstances: 4 });
   assert.equal(scene.generationLimit, bare.generationLimit);
   bare.destroy();
-  for (let i = 0; i < 4; i++) scene.spawn('panel');
+  for (let i = 0; i < 4; i++) scene.add('panel');
   assert.equal(scene.instancesAlive, 4);
-  assert.throws(() => scene.spawn('panel'), (e: unknown) => e instanceof EngineError && /spawn: more than 4 dynamic instances/.test(e.message));
+  assert.throws(() => scene.add('panel'), (e: unknown) => e instanceof EngineError && /spawn: more than 4 dynamic instances/.test(e.message));
   scene.destroy();
 }
 

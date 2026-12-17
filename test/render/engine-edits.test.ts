@@ -82,13 +82,13 @@ test('the game\'s references leave out the statics WebGL 2 spawned into the dyna
     return [meshes[0], materials[0]];
   };
   assert.deepEqual(count(), [0, 0]);
-  const handle = scene.spawn(0);
+  const handle = scene.add(0);
   assert.deepEqual(count(), [1, 1]);
-  scene.despawn(handle);
+  handle.remove();
   engine.frame(scene, engine.createCamera(), 0);
   assert.deepEqual(count(), [0, 0]);
   // A game's instance in the slot a despawned instance left is the game's.
-  scene.spawn(0);
+  scene.add(0);
   assert.deepEqual(count(), [1, 1]);
   engine.destroy();
 });

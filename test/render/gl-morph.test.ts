@@ -111,22 +111,21 @@ test('webgl2 morph: the deltas and blocks tables, the morph programs, both passe
   assert.ok(bases.every(c => c[2] === scene.internal.arena.geometry.baseVertex[0]));
 
   // A changed weight rewrites the block and uploads its texels; the same weights upload nothing.
-  const h = scene.spawn(0, { morphWeights: [0, 0.5] });
+  const h = scene.add(0, { morphWeights: [0, 0.5] });
   engine.frame(scene, camera, 16);
   fake.calls.length = 0;
-  scene.setMorphWeights(h, [0, 0.5]);
+  h.setMorphWeights([0, 0.5]);
   engine.frame(scene, camera, 32);
   const blockWrites = () => fake.calls.filter(c => c[0] === 'texSubImage2D' && c[7] === gl.RGBA_INTEGER).length;
   const quiet = blockWrites();
   fake.calls.length = 0;
-  scene.setMorphWeights(h, [0.25, 0.5]);
+  h.setMorphWeights([0.25, 0.5]);
   engine.frame(scene, camera, 48);
   assert.ok(blockWrites() > quiet, 'the changed block is uploaded');
 
   // More morphed instances than the table's first rows hold (1 024 texels, 3 a block): it grows, keeping every block.
   const before = morph.blocks.generation;
-  const many: number[] = [];
-  for (let i = 0; i < 400; i++) many.push(scene.spawn(0, { morphWeights: [i / 400, 0] }));
+  for (let i = 0; i < 400; i++) scene.add(0, { morphWeights: [i / 400, 0] });
   engine.frame(scene, camera, 64);
   assert.ok(morph.blocks.generation > before && morph.blocks.capacity >= (1 + dm.blocks * dm.blockSize));
   const grown = fake.calls.findLast(c => c[0] === 'texSubImage2D' && c[7] === gl.RGBA_INTEGER && c[2] === 0 && c[3] === 0 && c[4] === 0);
@@ -144,12 +143,12 @@ test('webgl2 temporal antialiasing: a moving morphed instance draws its velocity
   const movers = fake.named('shaderSource').map((c) => c[2] as string).filter((t) => t.includes('uniform MoversView') && t.includes('gl_Position'));
   assert.ok(movers.some((t) => t.includes('#define MORPH') && t.includes('uniform highp usampler2D prevBlocks')), 'the morph kind linked as the scene loads');
   assert.ok(!movers.some((t) => t.includes('#define STRETCH')), 'no stretch kind for a scene without stretched meshes');
-  const h = scene.spawn(0, { morphWeights: [0.5, 0] });
+  const h = scene.add(0, { morphWeights: [0.5, 0] });
   const camera = engine.createCamera();
   lookAt(camera, 1, 3, 4, 1, 0, 1);
   const frame = (x: number, t: number): { draws: number; blocksCopied: boolean; bases: number } => {
     fake.calls.length = 0;
-    scene.setPosition(h, x, 0, 0);
+    h.position.set(x, 0, 0);
     engine.frame(scene, camera, t);
     const calls = fake.calls, upload = calls.findIndex((c) => c[0] === 'texSubImage2D');
     // The copies before the upload: transforms, joints and, with morph targets, the blocks.

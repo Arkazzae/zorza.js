@@ -38,7 +38,7 @@ test('init defaults to JavaScript and uses the CLI package version', t => {
   const pkg = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
   assert.deepEqual(pkg.dependencies, { zorzajs: version });
   assert.deepEqual(Object.keys(pkg.devDependencies), ['vite']);
-  assert.match(readFileSync(join(folder, 'main.js'), 'utf8'), /scene\.setRotation\(cube/);
+  assert.match(readFileSync(join(folder, 'main.js'), 'utf8'), /cube\.rotation\.set\(0, time, 0\)/);
 
   const other = cli('next', '--template', 'third-person', '--lang', 'ts', '--yes');
   assert.equal(other.status, 0, other.stderr);

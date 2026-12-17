@@ -11,7 +11,7 @@ import { MATERIAL_FLOATS, REGION_HOOK } from '../../src/render/material-layout.t
 import { EDITABLE_MATERIALS, type RenderScene } from '../../src/render/renderer.ts';
 import type { SceneEdit } from '../../src/scene/edits.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
-import { liveSlot } from '../../src/render/dynamic-draws.ts';
+import type { Instance } from '../../src/scene/instance.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
 
@@ -68,7 +68,7 @@ test('webgpu: an added material takes its slot in the room, as a fresh build wou
     // The base level of the texture and the material's blocks.
     assert.equal(report.uploadBytes, 4 * 4 * 4 + blocks(gpu, 1).length * MATERIAL_FLOATS * 4);
     // An instance drawn with it.
-    scene.spawn(0, { materials: [1] });
+    scene.add(0, { materials: [1] });
     engine.frame(scene, camera, 48);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
@@ -143,19 +143,19 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
       // Its mesh's rows name the slot.
       assert.equal(gpu.arena.geometry.material[gpu.arena.firstGeometry[gpu.meshArena![mesh]]], 2);
       // An instance names it by its content index, past the room from k = 62 on; setMaterial does too.
-      const h = scene.spawn(0, { materials: [material] });
+      const h = scene.add(0, { materials: [material] });
       assert.deepEqual(itemsBySlot(gpu).slice(0, 3), [0, 0, 1]);
-      scene.setMaterial(h, 1);
+      h.material = 1;
       assert.deepEqual(itemsBySlot(gpu).slice(0, 3), [0, 1, 0]);
-      scene.setMaterial(h, material);
+      h.material = material;
       scene.setTextureTransform(material, 'color', 0.5, 0, 0, 1, 1);
       engine.frame(scene, camera, t += 16);
-      scene.despawn(h);
+      h.remove();
       const release = scene.edit();
       release.releaseGroup(1);
       await publish(release);
       assert.equal(gpu.materialSlot![material], -1);
-      assert.throws(() => scene.spawn(0, { materials: [material] }), new RegExp(`spawn: material ${material} is not in the scene`));
+      assert.throws(() => scene.add(0, { materials: [material] }), new RegExp(`spawn: material ${material} is not in the scene`));
     }
     assert.equal(gpu.materials.params, params, 'the parameter buffer was never made again');
     assert.deepEqual(gpu.edits!.freeMaterialSlots, [2]);
@@ -164,8 +164,8 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
     assert.deepEqual(gpu.edits!.freeGroups, [2]);
     assert.equal(gpu.materials.keys!.size, 2);
     assert.equal(gpu.edits!.materials.filter((m) => m !== undefined).length, 2);
-    const h = scene.spawn(0);
-    assert.throws(() => scene.setMaterial(h, 50), /setMaterial: material 50 is not in the scene/);
+    const h = scene.add(0);
+    assert.throws(() => { h.material = 50; }, /material: material 50 is not in the scene/);
     assert.throws(() => scene.setHookParam(50, 'x', 1), /setHookParam: material 50 is not in the scene/);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
@@ -253,15 +253,15 @@ test('webgpu: a spawn into a released instance slot does not keep items drawn wi
       await done;
     };
     /** The sort key and blend flag of the first item of instance `h`. */
-    const item = (h: number): [number, number] => {
-      const it = gpu.dynamic.firstItem[liveSlot(gpu.dynamic, h)];
+    const item = (h: Instance): [number, number] => {
+      const it = gpu.dynamic.firstItem[h.slot];
       return [gpu.dynamic.itemKey[it], gpu.dynamic.itemBlend[it]];
     };
     // An opaque material in slot 1, drawn by an instance that goes, and then released.
     const a = scene.edit();
     const opaque = a.addMaterials([{ name: 'opaque', unlit: true, colorTexture: 0 }]);
     await publish(a);
-    scene.despawn(scene.spawn(0, { materials: [opaque] }));
+    scene.add(0, { materials: [opaque] }).remove();
     engine.frame(scene, camera, t += 16);
     const r = scene.edit();
     r.release({ materials: [opaque] });
@@ -271,11 +271,11 @@ test('webgpu: a spawn into a released instance slot does not keep items drawn wi
     const blend = b.addMaterials([{ name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 }]);
     await publish(b);
     assert.equal(gpu.materialSlot![blend], 1);
-    const h = scene.spawn(0, { materials: [blend] });
+    const h = scene.add(0, { materials: [blend] });
     // What a fresh scene's spawn of it gives.
     const fresh = await engine.createScene(content([pixels('base', 2)], [BASE, { name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 }]), { keepMergedSources: true });
-    const want = fresh.spawn(0, { materials: [1] });
-    const it = fresh.internal.dynamic.firstItem[liveSlot(fresh.internal.dynamic, want)];
+    const want = fresh.add(0, { materials: [1] });
+    const it = fresh.internal.dynamic.firstItem[want.slot];
     assert.deepEqual(item(h), [fresh.internal.dynamic.itemKey[it], fresh.internal.dynamic.itemBlend[it]]);
     fresh.destroy();
     engine.frame(scene, camera, t += 16);
@@ -343,7 +343,7 @@ test('webgpu: an edit past the room grows the set: blocks as a fresh build has t
     for (let i = 0; i < 73; i++) assert.deepEqual(blocks(gpu, i), blocks(fresh.internal, i), `material ${i}`);
     fresh.destroy();
     // Frames draw every chunk and an instance of an added material (the fake checks no destroyed buffer is bound).
-    scene.spawn(0, { materials: [first + 69] });
+    scene.add(0, { materials: [first + 69] });
     lookAt(camera, 450, 40, 60, 450, 0, 0);
     engine.frame(scene, camera, 48);
     engine.frame(scene, camera, 64);
@@ -472,7 +472,7 @@ test('webgpu: a material in the slot a released hooked one held draws and casts 
     assert.equal(casts(gpu, s), 1, 'its chunk casts');
     lookAt(camera, 600, 20, 30, 600, 0, 0);
     engine.frame(scene, camera, t += 16);
-    scene.spawn(mesh);
+    scene.add(mesh);
     engine.frame(scene, camera, t += 16);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);

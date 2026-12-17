@@ -215,10 +215,10 @@ test('a static that gives a lightmap to a mesh with vertex colours fails at crea
   const scene = await engine.createScene(content(false), { keepMergedSources: true });
   // A lit and an unlit material without textures: equal texture sets but for the unlit bit, which is part of the
   // bind group's key, so the two instances of one mesh are two segments and two draws with their own pipelines.
-  const a = scene.spawn('plain');
-  const b = scene.spawn('plain', { materials: [1] });
-  scene.setPosition(a, -1, 0, 0);
-  scene.setPosition(b, 1, 0, 0);
+  const a = scene.add('plain');
+  const b = scene.add('plain', { materials: [1] });
+  a.position.set(-1, 0, 0);
+  b.position.set(1, 0, 0);
   engine.frame(scene, camera, 32);
   assert.equal(engine.stats.dynamicDraws, 2);
   assert.ok(engine.stats.pipelines > pipelinesBefore);

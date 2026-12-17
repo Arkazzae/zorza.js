@@ -358,10 +358,10 @@ test('a scene with specular materials draws, morph targets and shadows included,
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 6, 0, 0, 0);
   const scene = await engine.createScene(content, { keepMergedSources: true });
-  const a = scene.spawn('b');
-  scene.setPosition(a, 0, 3, 0);
-  const b = scene.spawn(5, { morphWeights: [1] });
-  scene.setPosition(b, 1, 2, 0);
+  const a = scene.add('b');
+  a.position.set(0, 3, 0);
+  const b = scene.add(5, { morphWeights: [1] });
+  b.position.set(1, 2, 0);
   // The first frame renders the shadow view: statics from their bundles, the spawned instances from the per-frame lists.
   engine.frame(scene, camera, 16);
   const shadowDraws = (scene.internal as unknown as { shadows: { draws: number } }).shadows.draws;

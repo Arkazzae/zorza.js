@@ -48,7 +48,7 @@ test('an orthographic camera draws statics, glass and instances with no misuse; 
       return enc as unknown as GPUCommandEncoder;
     };
     const scene = await engine.createScene(content());
-    for (let i = 0; i < 6; i++) scene.setPosition(scene.spawn(i % 2 ? 'sheet' : 'box'), i - 3, 0.5, 2);
+    for (let i = 0; i < 6; i++) scene.add(i % 2 ? 'sheet' : 'box').position.set(i - 3, 0.5, 2);
     const camera = engine.createCamera({ projection: 'orthographic', height: 12, near: 0.5, far: 80 });
     lookAt(camera, 20, 24, 20, 0, 0, 0);
     engine.post.depthOfField = true;

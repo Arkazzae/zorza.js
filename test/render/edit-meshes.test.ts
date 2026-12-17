@@ -7,7 +7,6 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
-import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE, I_TINT } from '../../src/render/instance-layout.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -45,7 +44,9 @@ test('webgpu: an added mesh goes into a page of the arena, takes an arena index 
     assert.equal(report.uploadBytes, added.vertices.byteLength + added.indices.byteLength);
     // Content index 1 is arena index 2; its row draws from page 1 (slot page × 2 + layout), whose start it takes.
     assert.deepEqual(gpu.meshArena, [0, 2]);
-    assert.equal(scene.meshIndex('spike'), 1);
+    const spike = scene.add('spike');
+    assert.equal(gpu.dynamic.mesh[spike.slot], 2);
+    spike.remove();
     const row = gpu.arena.firstGeometry[2];
     assert.deepEqual([gpu.arena.geometry.vertexSlot[row], gpu.arena.geometry.indexSlot[row], gpu.arena.geometry.baseVertex[row], gpu.arena.geometry.firstIndex[row]], [2, 2, 0, 0]);
     // Its tables are a fresh build's.
@@ -56,8 +57,8 @@ test('webgpu: an added mesh goes into a page of the arena, takes an arena index 
     assert.deepEqual([gpu.arena.cullRadius[2], gpu.arena.submeshCount[2], gpu.arena.geometry.indexCount[row]], [want.cullRadius[0], want.submeshCount[0], want.geometry.indexCount[0]]);
     fresh.destroy();
     // Spawned by its content index, drawn from the page.
-    const h = scene.spawn(1, { position: [0, 0, -3] });
-    assert.ok(scene.isAlive(h));
+    const h = scene.add(1, { position: [0, 0, -3] });
+    assert.ok(h.alive);
     engine.frame(scene, camera, 32);
     assert.equal(engine.stats.lateCompiles, 0);
     engine.destroy();
@@ -79,13 +80,13 @@ test('webgpu: a released added mesh gives its ranges back, and an emptied page g
     await settle();
     engine.frame(scene, camera, 16);
     await added;
-    const h = scene.spawn(1);
+    const h = scene.add(1);
     // Released while an instance holds it: refused at the head of the queue.
     const early = scene.edit();
     early.release({ meshes: [1] });
     await assert.rejects(early.commit(), /mesh 1/);
     early.abort();
-    scene.despawn(h);
+    h.remove();
     engine.frame(scene, camera, 32);
     const destroyed = fake.destroyed.buffer ?? 0;
     const free = scene.edit();
@@ -97,8 +98,8 @@ test('webgpu: a released added mesh gives its ranges back, and an emptied page g
     // Both meshes were on page 1 of each pool, which is now empty: its vertex and index buffers are gone.
     assert.equal((fake.destroyed.buffer ?? 0) - destroyed, 2);
     assert.deepEqual(scene.internal.meshArena, [0, -1, -1]);
-    assert.throws(() => scene.spawn(1), /spawn: mesh 1 is not in the scene/);
-    assert.throws(() => scene.meshIndex('a'), /no mesh named a/);
+    assert.throws(() => scene.add(1), /spawn: mesh 1 is not in the scene/);
+    assert.throws(() => scene.add('a'), /no mesh named a/);
     engine.frame(scene, camera, 64);
     // A material added after: its variants are compiled for the live meshes, past the released ones' places.
     const later = scene.edit();
@@ -151,8 +152,8 @@ test('webgpu: a mesh added by a later edit lands after the first in its page, it
     const a = scene.internal.arena, row = a.firstGeometry[scene.internal.meshArena![2]];
     // After the first mesh's 4 vertices and its 6 uint16 indices (12 bytes, whole words).
     assert.deepEqual([a.geometry.vertexSlot[row], a.geometry.baseVertex[row], a.geometry.firstIndex[row], a.firstVertex[scene.internal.meshArena![2]]], [2, first.vertexCount, 6, first.vertexCount]);
-    scene.spawn(1);
-    scene.spawn(2);
+    scene.add(1);
+    scene.add(2);
     engine.frame(scene, camera, 32);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
@@ -174,7 +175,7 @@ test('webgpu: an added mesh of a kind the scene had none of draws, its variants 
     await settle();
     engine.frame(scene, camera, 16);
     await done;
-    scene.spawn(1);
+    scene.add(1);
     engine.frame(scene, camera, 32);
     assert.equal(engine.stats.lateCompiles, 0);
     engine.destroy();
@@ -201,7 +202,7 @@ test('webgpu: an edited mesh keeps its raw bounds and its spawned instance gets 
     const fresh = await engine.createScene({ meshes: [added], materials: [{ name: 'm', hook: 'sway' }] } as SceneContent, { hooks: [sway] });
     const a = scene.internal.arena, i = scene.internal.meshArena![1], want = fresh.internal.arena;
     assert.deepEqual([a.cullRadius[i], ...a.bounds.subarray(i * 4, i * 4 + 4), ...a.aabbs.subarray(i * 6, i * 6 + 6)], [want.cullRadius[0], ...want.bounds.subarray(0, 4), ...want.aabbs.subarray(0, 6)]);
-    const dyn = scene.internal.dynamic, slot = scene.spawn(1) & dyn.slotMask;
+    const dyn = scene.internal.dynamic, slot = scene.add(1).slot;
     assert.equal(dyn.cullRadius[slot], Math.fround(a.cullRadius[i] + 2));
     fresh.destroy();
     engine.destroy();
@@ -237,7 +238,7 @@ test('webgpu: a released added mesh gives its arena index and rows to the next m
     await publish((e) => { a = e.addMeshes([pair('a')]); });
     const at = gpu.meshArena![a], rows = gpu.arena.geometry.count, first = gpu.arena.firstGeometry[at];
     assert.equal(gpu.arena.submeshCount[at], 2);
-    scene.despawn(scene.spawn(a));
+    scene.add(a).remove();
     await publish((e) => e.release({ meshes: [a] }));
     // A mesh of one submesh takes the index and the first of the two rows; the next takes the other row and a new index.
     let b = -1, c = -1;
@@ -249,8 +250,8 @@ test('webgpu: a released added mesh gives its arena index and rows to the next m
     assert.deepEqual([gpu.arena.geometry.mesh[first], gpu.arena.geometry.mesh[first + 1]], [at, gpu.meshArena![c]]);
     assert.equal(gpu.arena.submeshCount[at], 1);
     // Both draw, and a spawn of the mesh in the reused index takes its own items, not the released mesh's.
-    scene.spawn(b);
-    scene.spawn(c);
+    scene.add(b);
+    scene.add(c);
     engine.frame(scene, camera, t += 16);
     assert.equal(engine.stats.gpuErrors, 0);
     engine.destroy();
@@ -314,14 +315,14 @@ test('webgpu: a spawn of a mesh in a released mesh\'s arena index writes its own
     };
     let a = -1, b = -1;
     await publish((e) => { a = e.addMeshes([tri('a')]); });
-    scene.despawn(scene.spawn(a));
+    scene.add(a).remove();
     engine.frame(scene, camera, t += 16);
     await publish((e) => e.release({ meshes: [a] }));
     // Another mesh of one submesh and the same material, in the same index and row, positioned elsewhere.
     await publish((e) => { b = e.addMeshes([quad('b', 40)]); });
     const at = gpu.meshArena![b];
     assert.equal(at, 2);
-    const h = scene.spawn(b), it = gpu.dynamic.firstItem[liveSlot(gpu.dynamic, h)];
+    const h = scene.add(b), it = gpu.dynamic.firstItem[h.slot];
     const record = gpu.dynamic.records.subarray(it * INSTANCE_FLOATS + I_POS_SCALE, it * INSTANCE_FLOATS + I_POS_SCALE + 3);
     assert.deepEqual([...record], [...gpu.arena.meshInfo.subarray(at * MESH_FLOATS, at * MESH_FLOATS + 3)]);
     engine.destroy();
@@ -336,7 +337,7 @@ test('webgpu: a replaced mesh keeps its index and rows; live instances take its 
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
     const camera = engine.createCamera();
-    const scene = await engine.createScene(content(), { editable: true, pick: { meshes: ['floor'] } });
+    const scene = await engine.createScene({ ...content(), meshes: [{ ...quad('floor', 0), pick: true }] }, { editable: true });
     const gpu = scene.internal;
     let t = 0;
     const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void) => {
@@ -350,14 +351,14 @@ test('webgpu: a replaced mesh keeps its index and rows; live instances take its 
     let a = -1;
     await publish((e) => { a = e.addMeshes([tri('a')]); });
     const at = gpu.meshArena![a], first = gpu.arena.firstGeometry[at], rows = gpu.arena.geometry.count, ranges = gpu.edits!.meshRanges[a];
-    const h = scene.spawn(a, { tint: [0.5, 0.25, 1, 1] });
+    const h = scene.add(a, { tint: [0.5, 0.25, 1, 1] });
     // A bigger triangle far off: other vertices, another box, and so other dequantisation in the records.
     const big = buildMesh({ name: 'a', positions: [10, 0, 0, 30, 0, 0, 10, 20, 5], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 0, 1] });
     const report = await publish((e) => e.replaceMesh(a, big));
     assert.equal(report.uploadBytes, big.vertices.byteLength + big.indices.byteLength);
     assert.deepEqual([gpu.meshArena![a], gpu.arena.firstGeometry[at], gpu.arena.geometry.count], [at, first, rows], 'the same index and rows');
     assert.notEqual(gpu.edits!.meshRanges[a], ranges, 'ranges of its own, the old ones given back');
-    const it = gpu.dynamic.firstItem[liveSlot(gpu.dynamic, h)], o = it * INSTANCE_FLOATS;
+    const it = gpu.dynamic.firstItem[h.slot], o = it * INSTANCE_FLOATS;
     assert.deepEqual([...gpu.dynamic.records.subarray(o + I_POS_SCALE, o + I_POS_SCALE + 3)], [...gpu.arena.meshInfo.subarray(at * MESH_FLOATS, at * MESH_FLOATS + 3)]);
     assert.deepEqual([...gpu.dynamic.records.subarray(o + I_TINT, o + I_TINT + 4)], [0.5, 0.25, 1, 1], 'the tint kept');
     engine.frame(scene, camera, t += 16);
@@ -408,8 +409,8 @@ test('webgpu: an edit that releases the only mesh on a page and adds another kee
     let c = -1;
     await publish((e) => { c = e.addMeshes([tri('c')]); });
     assert.deepEqual(gpu.edits!.meshRanges[c]!.vertex, at.vertex);
-    scene.spawn(b);
-    scene.spawn(c);
+    scene.add(b);
+    scene.add(c);
     engine.frame(scene, camera, t += 16);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);

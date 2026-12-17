@@ -91,50 +91,50 @@ test('spawns, reused slots, setField, the bulk view and growth keep each slot\'s
   const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
   try {
     const scene = await engine.createScene(content(), { hooks: [HOOK], instanceFields: FIELDS, dynamicCapacity: 2 } as SceneOptions);
-    const block = (h: number): number[] => [...scene.fields.subarray(scene.slotOf(h) * scene.fieldStride, (scene.slotOf(h) + 1) * scene.fieldStride)];
+    const block = (h: ReturnType<typeof scene.add>): number[] => [...scene.fields.subarray(h.slot * scene.fieldStride, (h.slot + 1) * scene.fieldStride)];
     assert.equal(scene.fieldStride, 12);
     assert.deepEqual([scene.fieldOffset('dir'), scene.fieldOffset('amount'), scene.fieldOffset('shade'), scene.fieldOffset('spare'), scene.fieldOffset('nope')], [0, 3, 4, 8, -1]);
-    const a = scene.spawn(1, { fields: { dir: [0, 1, 0], amount: 0.5 } });
+    const a = scene.add(1, { params: { dir: [0, 1, 0], amount: 0.5 } });
     assert.deepEqual(block(a), [0, 1, 0, 0.5, 1, 0.5, 0.25, 1, 0, 0, 0, 0], 'the defaults, then the spawn\'s own');
-    scene.setField(a, 'shade', 0.25, 0.25, 0.25, 1);
+    a.params.shade = [0.25, 0.25, 0.25, 1];
     assert.deepEqual(block(a).slice(4, 8), [0.25, 0.25, 0.25, 1]);
-    const b = scene.spawn(1);
-    scene.fields[scene.slotOf(b) * scene.fieldStride + scene.fieldOffset('spare')] = 7;
-    scene.markFields(scene.slotOf(b), 1);
+    const b = scene.add(1);
+    scene.fields[b.slot * scene.fieldStride + scene.fieldOffset('spare')] = 7;
+    scene.markFields(b.slot, 1);
     // The third spawn grows the set: every block moves with it.
     const before = scene.fields;
-    const c = scene.spawn(1, { fields: { amount: 2 } });
+    const c = scene.add(1, { params: { amount: 2 } });
     assert.notEqual(scene.fields, before, 'the set grew');
     assert.deepEqual(block(a), [0, 1, 0, 0.5, 0.25, 0.25, 0.25, 1, 0, 0, 0, 0]);
     assert.equal(block(b)[8], 7);
     engine.frame(scene, engine.createCamera(), 0);
     // A slot given back and taken again starts from the defaults.
-    const cSlot = scene.slotOf(c);
-    scene.despawn(c);
+    const cSlot = c.slot;
+    c.remove();
     engine.frame(scene, engine.createCamera(), 16);
-    const d = scene.spawn(1);
-    assert.equal(scene.slotOf(d), cSlot);
+    const d = scene.add(1);
+    assert.equal(d.slot, cSlot);
     assert.deepEqual(block(d), [0, 0, 0, 0, 1, 0.5, 0.25, 1, 0, 0, 0, 0]);
-    assert.doesNotThrow(() => scene.setField(c, 'amount', 9), 'a stale handle does nothing');
+    assert.throws(() => c.params.amount = 9, /removed/);
     assert.deepEqual(block(d)[3], 0);
-    assert.throws(() => scene.setField(d, 'nope', 1), /setField: 'nope' is not one of the scene's instance fields/);
-    assert.throws(() => scene.setField(d, 'dir', 1, 2), /setField: dir is a vec3f: 3 finite numbers/);
-    assert.throws(() => scene.spawn(1, { fields: { nope: 1 } }), /spawn: 'nope' is not one of the scene's instance fields \(dir, amount, shade, spare\)/);
-    assert.throws(() => scene.spawn(1, { fields: { amount: [1, 2] } }), /spawn: amount is a f32, which takes a number/);
+    assert.throws(() => d.params.nope = 1, TypeError);
+    assert.throws(() => d.params.dir = [1, 2], /setField: dir is a vec3f: 3 finite numbers/);
+    assert.throws(() => scene.add(1, { params: { nope: 1 } }), /spawn: 'nope' is not one of the scene's instance fields \(dir, amount, shade, spare\)/);
+    assert.throws(() => scene.add(1, { params: { amount: [1, 2] } }), /spawn: amount is a f32, which takes a number/);
     scene.destroy();
     // Statics with fields are placed instanced; the scene's hooks must read a prefix; fields and stretch do not mix yet.
     const withStatic = await engine.createScene(content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions);
     assert.equal((withStatic.internal as unknown as { world: { mergedStatics: number } }).world.mergedStatics, 1, 'the ground merges, the flag with fields does not');
     withStatic.destroy();
     await assert.rejects(engine.createScene(content(), { hooks: [HOOK], instanceFields: { amount: 'f32', dir: 'vec3f', shade: 'vec4f' } } as SceneOptions), /hook fields reads instance fields/);
-    await assert.rejects(engine.createScene(content(), { hooks: [HOOK], instanceFields: FIELDS, stretch: ['ground'] } as SceneOptions), /instanceFields: not yet in a scene with per-axis instance scale/);
+    await assert.rejects(engine.createScene({ ...content(), meshes: [{ ...ground, stretch: true }, flag] }, { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions), /instanceFields: not yet in a scene with per-axis instance scale/);
     await assert.rejects(engine.createScene({ ...content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent),
       /static 1: fields given, but the scene declares no instance fields/);
     // A stock scene: no fields, an empty view, transform buffers of the size they always had.
     const stock = await engine.createScene({ ...content(), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent, { dynamicCapacity: 2 });
     assert.deepEqual([stock.fields.length, stock.fieldStride], [0, 0]);
-    assert.throws(() => stock.spawn(1, { fields: { amount: 1 } }), /spawn: fields given, but the scene declares no instance fields/);
-    assert.throws(() => stock.setField(stock.spawn(1), 'amount', 1), /setField: the scene declares no instance fields/);
+    assert.throws(() => stock.add(1, { params: { amount: 1 } }), /spawn: fields given, but the scene declares no instance fields/);
+    assert.throws(() => stock.add(1).params.amount = 1, /params: the scene declares no instance fields/);
     stock.destroy();
     // Fields without hooks: the words WGSL and GLSL reserve load with the fields alone, and refuse one at createScene.
     const plain = { ...content(), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent;
@@ -248,7 +248,7 @@ test('a hook keeps its pipelines across scenes whose layouts differ past its fie
     // WebGL 2 keeps the blocks behind its transform table's slots, at the same stride (test/render/gl-hooks.test.ts).
     const scene = await glEngine.createScene(content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions);
     assert.equal(scene.fieldStride, 12);
-    scene.setField(scene.spawn(1), 'amount', 0.5);
+    scene.add(1).params.amount = 0.5;
     glEngine.frame(scene, glEngine.createCamera(), 16);
     scene.destroy();
     await assert.rejects(glEngine.createScene(content([{ mesh: 1, position: [0, 0, 0], scale: [1, 2, 1] }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions),

@@ -64,13 +64,13 @@ test('webgpu: a vertex update writes the changed runs where the mesh draws from,
     // The terrain drawn as dynamic instances: a static placement is merged unless it asks not to be, and merging bakes
     // the vertices, so the ledger refuses an update of a mesh a static places that way.
     const content: SceneContent = {
-      meshes: [flat], materials: [{ name: 'ground' }], statics: [],
+      meshes: [{ ...flat, pick: true }], materials: [{ name: 'ground' }], statics: [],
       lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 2, castShadows: true }],
     };
-    const scene = await engine.createScene(content, { editable: true, pick: { meshes: ['terrain'] } } as SceneOptions);
+    const scene = await engine.createScene(content, { editable: true } as SceneOptions);
     const gpu = scene.internal;
-    scene.spawn(0);
-    scene.spawn(0, { position: [20, 0, 0] });
+    scene.add(0);
+    scene.add(0, { position: [20, 0, 0] });
     engine.frame(scene, camera, 16);
     const bounds = [...gpu.arena.bounds.subarray(0, 4)];
     const ray = [4, 10, 4, 0, -1, 0], hit = createMeshHit();

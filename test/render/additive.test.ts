@@ -21,6 +21,7 @@ import {
 } from '../../shaders/shadow.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
+import type { Instance } from '../../src/scene/instance.ts';
 import type { LightDesc, MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { fogFactor } from '../../src/render/fog.ts';
@@ -477,15 +478,15 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
     for (const l of world.casterLists) assert.equal(l.count, 0, 'an additive static in a caster list');
     assert.ok(world.blendBundles.some((b) => b !== null));
     // Far to near: blend at 15 m, additive at 10 m, blend at 5 m, additive at 3 m; and an opaque one.
-    const far = scene.spawn('q', { materials: [1] }), mid = scene.spawn('p'), near = scene.spawn('q', { materials: [1] }), nearest = scene.spawn('p');
-    scene.setPosition(far, 0, 0, -10); scene.setPosition(mid, 0, 0, -5); scene.setPosition(near, 0, 0, 0); scene.setPosition(nearest, 0, 0, 2);
-    const solid = scene.spawn('q');
-    scene.setPosition(solid, -1, 0, 0);
+    const far = scene.add('q', { materials: [1] }), mid = scene.add('p'), near = scene.add('q', { materials: [1] }), nearest = scene.add('p');
+    far.position.set(0, 0, -10); mid.position.set(0, 0, -5); near.position.set(0, 0, 0); nearest.position.set(0, 0, 2);
+    const solid = scene.add('q');
+    solid.position.set(-1, 0, 0);
     engine.frame(scene, camera, 16);
     const dyn = scene.internal.dynamic;
     assert.equal(dyn.blendCount, 4);
     assert.equal(dyn.solidCount, 1);
-    const variantOfHandle = (h: number): number => dyn.itemVariant[dyn.firstItem[scene.slotOf(h)]];
+    const variantOfHandle = (h: Instance): number => dyn.itemVariant[dyn.firstItem[h.slot]];
     const blendV = variantOfHandle(far), addV = variantOfHandle(mid);
     assert.equal(blendV, variantOf(0, LAYOUT_STATIC, ALPHA_BLEND, 0));
     assert.equal(dyn.features!.words[(addV / BASE_VARIANTS) | 0], FEATURE_ADDITIVE);
@@ -499,9 +500,9 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     // A slot reused by an additive instance where a blended one was: re-keyed like any material change.
-    scene.despawn(near);
-    const again = scene.spawn('q', { materials: [2] });
-    scene.setPosition(again, 0, 0, 0);
+    near.remove();
+    const again = scene.add('q', { materials: [2] });
+    again.position.set(0, 0, 0);
     engine.frame(scene, camera, 32);
     assert.deepEqual(drawn().slice(-4), [blendV, addV, addV, addV]);
     assert.equal(engine.stats.lateCompiles, 0);

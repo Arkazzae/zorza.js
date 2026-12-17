@@ -16,27 +16,27 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     const engine = await createEngine(gpu?.canvas ?? new FakeCanvas(gl!.gl, 64, 48).canvas, { backend });
     t.after(() => { engine.destroy(); gpu?.restore(); });
     const scene = await engine.createScene(content);
-    const h = scene.spawn(0);
+    const h = scene.add(0);
     const camera = engine.createCamera();
     engine.frame(scene, camera, 0);
 
-    const dyn = scene.internal.dynamic, first = scene.slotOf(h) * 8;
+    const dyn = scene.internal.dynamic, first = h.slot * 8;
     const transform = scene.transforms.slice(first, first + 8);
     const records = dyn.records.slice();
     const writes = [
-      (handle: number) => scene.setPosition(handle, NaN, 0, 0),
-      (handle: number) => scene.setPosition(handle, 1, 2 ** 128 - 2 ** 103, 3),
-      (handle: number) => scene.setPosition(handle, 1, 2, -(2 ** 128 - 2 ** 103)),
-      (handle: number) => scene.setPosition(handle, 1, '2' as unknown as number, 3),
-      (handle: number) => scene.setTransform(handle, 1, 2, NaN, 0, 0, 0, 1, 1),
-      (handle: number) => scene.setTransform(handle, { position: [1, Number.MAX_VALUE, 0] }),
-      (handle: number) => scene.setTransformAxes(handle, 1, 2, 3, 0, NaN, 0, 1, 1, 1, 1),
-      (handle: number) => scene.setTransformAxes(handle, 1, 2, 3, 0, 0, 0, 1, 1, 2, 3),
-      (handle: number) => scene.setScale(handle, Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE),
-      (handle: number) => scene.setTint(handle, 1, NaN, 1, 1),
-      (handle: number) => scene.setTint(handle, 1, 1, 1, undefined as unknown as number),
-      (handle: number) => scene.setUser(handle, 0, Infinity, 0),
-      (handle: number) => scene.setUvTransform(handle, Number.MAX_VALUE, 1, 0, 0),
+      (handle: typeof h) => handle.position.set(NaN, 0, 0),
+      (handle: typeof h) => handle.position.set(1, 2 ** 128 - 2 ** 103, 3),
+      (handle: typeof h) => handle.position.set(1, 2, -(2 ** 128 - 2 ** 103)),
+      (handle: typeof h) => handle.position.set(1, '2' as unknown as number, 3),
+      (handle: typeof h) => handle.position.set(1, 2, NaN),
+      (handle: typeof h) => handle.position.y = Number.MAX_VALUE,
+      (handle: typeof h) => handle.quaternion.set(0, NaN, 0, 1),
+      (handle: typeof h) => handle.scale = [1, 2, 3],
+      (handle: typeof h) => handle.scale.set(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE),
+      (handle: typeof h) => handle.tint = [1, NaN, 1, 1],
+      (handle: typeof h) => handle.tint = [1, 1, 1, Infinity],
+      (handle: typeof h) => handle.user.set(0, Infinity, 0),
+      (handle: typeof h) => handle.uvScale.set(Infinity, 1),
     ];
     for (const write of writes) assert.throws(() => write(h), EngineError);
     assert.deepEqual(scene.transforms.slice(first, first + 8), transform);
@@ -48,11 +48,12 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     assert.deepEqual((gpu ?? gl!).misuse, []);
 
     const largestFiniteFloat32 = 2 ** 128 - 2 ** 104;
-    scene.setPosition(h, largestFiniteFloat32, -largestFiniteFloat32, -0);
+    h.position.set(largestFiniteFloat32, -largestFiniteFloat32, -0);
     assert.deepEqual(scene.transforms.slice(first, first + 3), Float32Array.of(largestFiniteFloat32, -largestFiniteFloat32, -0));
 
-    scene.despawn(h);
-    for (const write of writes) write(h);
+    h.remove();
+    for (const write of writes) assert.throws(() => write(h), EngineError);
+    assert.throws(() => h.position.set(1, 2, 3), /removed/);
     engine.frame(scene, camera, 48);
   });
 }

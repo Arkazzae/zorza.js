@@ -432,11 +432,11 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   const lo = Math.min(...Array.from({ length: scene.internal.world.chunkCount }, (_, k) => box[k * 6 + 1]));
   assert.ok(mesh.boundsMax![1] > mesh.aabbMax[1] || mesh.boundsMin![1] < mesh.aabbMin[1], 'the targets take the patch out of its rest box');
   assert.ok(hi >= mesh.boundsMax![1] - 1e-6 && lo <= mesh.boundsMin![1] + 1e-6);
-  const h = scene.spawn(1, { morphWeights: [0.2, 0.4] });
-  scene.setPosition(h, -3, 0, 0);
+  const h = scene.add(1, { morphWeights: [0.2, 0.4] });
+  h.position.set(-3, 0, 0);
   engine.frame(scene, camera, 32);
   for (let f = 0; f < 3; f++) {
-    scene.setMorphWeights(h, [0.5 * f, 0.1]);
+    h.setMorphWeights([0.5 * f, 0.1]);
     engine.frame(scene, camera, 48 + f * 16);
   }
   // More morphed instances than the first blocks hold, spawned between frames under the shadowed light: the
@@ -444,14 +444,14 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   const morph = scene.internal.dynamic.morph!;
   const store = scene.internal.dynamic.stores.morph!.store;
   const first = store.buffer;
-  const many: number[] = [];
+  const many: (typeof h)[] = [];
   for (let i = 0; i < 24; i++) {
-    many.push(scene.spawn(1, { morphWeights: [i / 24, 1 - i / 24] }));
-    scene.setPosition(many[i], (i % 6) - 3, 0, -1 - Math.floor(i / 6));
+    many.push(scene.add(1, { morphWeights: [i / 24, 1 - i / 24] }));
+    many[i].position.set((i % 6) - 3, 0, -1 - Math.floor(i / 6));
   }
   assert.ok(morph.capacity > 16 && store.buffer !== first);
   for (let f = 0; f < 3; f++) {
-    for (const m of many) scene.setMorphWeights(m, [0.1 * f, 0.5]);
+    for (const m of many) m.setMorphWeights([0.1 * f, 0.5]);
     engine.frame(scene, camera, 100 + f * 16);
   }
   assert.ok(scene.internal.shadows.draws > 0);

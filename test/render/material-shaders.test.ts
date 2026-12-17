@@ -163,10 +163,10 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
     // Two materials of one definition with other values share the definition's word: one block of the custom range.
     const blocks = new Set(forward.map((m) => m.label));
     assert.equal(blocks.size, 1, [...blocks].join());
-    const h = scene.spawn(1, { materials: [2] });
+    const h = scene.add(1, { materials: [2] });
     engine.frame(scene, camera, 32);
     const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
-    assert.ok(set.itemVariant[set.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST);
+    assert.ok(set.itemVariant[set.firstItem[h.slot]] >= CUSTOM_VARIANT_FIRST);
     scene.setHookParam(2, 'pbr', 0.25, 0.5);
     engine.frame(scene, camera, 48);
     assert.equal(engine.stats.lateCompiles, 0);
@@ -239,7 +239,7 @@ test('on WebGL 2 a scene with definitions loads: the stand-in hook\'s program dr
       { mergeStatics: false, hooks: [{ ...STAND, textures: undefined }], shaders: [{ ...PLAIN, compat: 'stand' }, { ...PLAIN, name: 'gone', compat: 'omit' }] });
     const sources = gl.named('shaderSource').map((c) => c[2] as string);
     assert.ok(sources.some((s) => s.includes('Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));')), 'the stand-in hook is composed');
-    scene.spawn(1, { materials: [2] });
+    scene.add(1, { materials: [2] });
     glEngine.frame(scene, camera, 16);
     assert.deepEqual(errors.filter((e) => e.includes("compat is 'omit'")), ["shader 'gone': its compat is 'omit', so its materials draw nothing on WebGL 2"]);
     assert.equal(glEngine.stats.gpuErrors, 0, 'the notice is not counted as a GPU error');
@@ -343,10 +343,10 @@ test('on the device: a masked definition\'s pipelines take its masked entry poin
     assert.ok(made.some((m) => m.label === 'shadow.depth.static.mask.shader-plain' && m.fragment === 'fs_depth_mask'), 'an opaque definition keeps the engine\'s mask fragment');
     assert.equal(engine.stats.pipelines - p1, p1 - p0, 'as many pipelines as the opaque definition made');
     assert.equal(engine.stats.direct, false, 'a masked definition draws the HDR way');
-    const h = scene.spawn(1, { materials: [1] });
+    const h = scene.add(1, { materials: [1] });
     engine.frame(scene, camera, 48);
     const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
-    assert.ok(set.itemVariant[set.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST);
+    assert.ok(set.itemVariant[set.firstItem[h.slot]] >= CUSTOM_VARIANT_FIRST);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     scene.destroy();

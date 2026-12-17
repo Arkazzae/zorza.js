@@ -50,15 +50,15 @@ test('a hooked material draws with custom variants whose forward and depth pipel
     const scene = await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY], mergeStatics: false });
     assert.ok(labels.some((l) => /^forward\.static\.opaque\.back\..*\.hook-sway(\.f\d+)?$/.test(l)), labels.join(', '));
     assert.ok(labels.some((l) => l === 'shadow.depth.static.opaque.hook-sway'), 'the shadow follows the hook');
-    const h = scene.spawn(1);
+    const h = scene.add(1);
     engine.frame(scene, engine.createCamera(), 0);
     const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array; itemKey: Uint32Array } }).dynamic;
-    const it = set.firstItem[h & 0xffff];
+    const it = set.firstItem[h.slot];
     assert.ok(set.itemVariant[it] >= CUSTOM_VARIANT_FIRST, `variant ${set.itemVariant[it]}`);
     assert.ok(set.itemKey[it] < NO_CAST_KEY, 'it casts');
     // A plain material on the same textures keeps a sort key of its own: the key holds no feature index, so the two
     // would otherwise draw in one run, with one of their pipelines.
-    const plain = set.firstItem[scene.spawn(1, { materials: [0] }) & 0xffff];
+    const plain = set.firstItem[scene.add(1, { materials: [0] }).slot];
     engine.frame(scene, engine.createCamera(), 16);
     assert.ok(set.itemVariant[plain] < CUSTOM_VARIANT_FIRST);
     assert.notEqual(set.itemKey[plain], set.itemKey[it]);
@@ -73,10 +73,10 @@ test('a hook that casts no shadow keeps its items out of the depth pass: class 3
   try {
     const scene = await engine.createScene(content({ hook: 'quiet' }), { hooks: [QUIET], mergeStatics: false });
     assert.ok(!labels.some((l) => l.startsWith('shadow.depth') && l.includes('hook')));
-    const h = scene.spawn(1);
+    const h = scene.add(1);
     engine.frame(scene, engine.createCamera(), 0);
     const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemKey: Uint32Array } }).dynamic;
-    assert.ok(set.itemKey[set.firstItem[h & 0xffff]] >= NO_CAST_KEY);
+    assert.ok(set.itemKey[set.firstItem[h.slot]] >= NO_CAST_KEY);
     scene.destroy();
   } finally {
     restore();
@@ -203,14 +203,14 @@ test('user values: a spawn\'s and a static\'s reach their records, setUser rewri
     const plain = await engine.createScene(content({ hook: 'quiet' }), { hooks: [QUIET] });
     assert.equal((plain.internal as unknown as { world: { mergedStatics: number } }).world.mergedStatics, 2);
     plain.destroy();
-    const h = scene.spawn(1, { user: [4, 5, 6] });
+    const h = scene.add(1, { user: [4, 5, 6] });
     engine.frame(scene, engine.createCamera(), 0);
-    const set = internal.dynamic, at = (): number[] => [...set.records.subarray(set.firstItem[h & 0xffff] * INSTANCE_FLOATS + I_USER, set.firstItem[h & 0xffff] * INSTANCE_FLOATS + I_USER + 3)];
+    const set = internal.dynamic, at = (): number[] => [...set.records.subarray(set.firstItem[h.slot] * INSTANCE_FLOATS + I_USER, set.firstItem[h.slot] * INSTANCE_FLOATS + I_USER + 3)];
     assert.deepEqual(at(), [4, 5, 6]);
-    scene.setUser(h, 7, 8, 9);
+    h.user.set(7, 8, 9);
     assert.deepEqual(at(), [7, 8, 9]);
-    scene.despawn(h);
-    assert.doesNotThrow(() => scene.setUser(h, 1, 1, 1), 'a stale handle does nothing');
+    h.remove();
+    assert.throws(() => h.user.set(1, 1, 1), /removed/);
     scene.destroy();
   } finally {
     restore();

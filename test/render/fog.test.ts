@@ -402,7 +402,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
     const content: SceneContent = { meshes: [quadMesh('q', 0)], textures: [], materials: MATERIALS, statics: [], lights: [] };
     const plain = await engine.createScene(content);
     assert.equal(plain.fog, null);
-    for (let k = 0; k < 5; k++) plain.spawn('q', { materials: [k] });
+    for (let k = 0; k < 5; k++) plain.add('q', { materials: [k] });
     engine.frame(plain, camera, 16);
     assert.ok(modules.every((m) => !m.includes('fog')), modules.join());
     assert.ok(frameUploads.length > 0 && frameUploads.every((u) => u.byteLength === FrameStruct.size));
@@ -414,7 +414,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
     assert.ok(hasName(modules, 'forward.fog') && hasName(modules, 'forward.extended.fog'), modules.join());
     assert.deepEqual([...scene.fog!.color], [0.5, 0.6, 0.7]);
     assert.equal(scene.fog!.density, 0.02);
-    for (let k = 0; k < 5; k++) scene.spawn('q', { materials: [k] });
+    for (let k = 0; k < 5; k++) scene.add('q', { materials: [k] });
     engine.frame(scene, camera, 32);
     let last = frameUploads[frameUploads.length - 1];
     assert.ok(frameUploads.length > uploads);
@@ -436,7 +436,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
     const pair: SceneContent = { ...content, materials: [MATERIAL, { ...MATERIAL, name: 'opted out', fog: false }] };
     for (const fog of [false, true]) {
       const s = await engine.createScene(pair, fog ? { fog: { density: 0.01 } } : {});
-      s.spawn('q'); s.spawn('q', { materials: [1] });
+      s.add('q'); s.add('q', { materials: [1] });
       engine.frame(s, camera, 64);
       assert.equal(engine.stats.dynamicDraws, fog ? 2 : 1, `fog ${fog}`);
       assert.equal(s.internal.materials.bindGroups.length, fog ? 2 : 1);

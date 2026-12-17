@@ -345,7 +345,7 @@ test('a scene: statics and spawned instances of an animated material move togeth
       lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
     };
     const scene: Scene = await engine.createScene(content, { mergeStatics: false });
-    const h = scene.spawn('pool');
+    const h = scene.add('pool');
     const camera = engine.createCamera();
     lookAt(camera, 0, 4, 9, 0, 0, 0);
     let now = 0;
@@ -355,7 +355,7 @@ test('a scene: statics and spawned instances of an animated material move togeth
     const statics = [0, 1, 2].map((k) => Array.from(recs.subarray(k * INSTANCE_FLOATS + I_UV0, k * INSTANCE_FLOATS + I_UV0 + 4)));
     assert.deepEqual(statics.filter((w) => w[0] === 2 && w[1] === 1).length, 2, 'two water statics, unfolded');
     assert.deepEqual(statics.filter((w) => w[0] === 6 && w[1] === 3).length, 1, 'the floor, folded');
-    const it = scene.internal.dynamic.firstItem[scene.slotOf(h)];
+    const it = scene.internal.dynamic.firstItem[h.slot];
     assert.deepEqual(uv0Of(scene.internal.dynamic, it), [2, 1, 0, 0], 'the spawned water, unfolded');
     // One frame with the water moved: one write of the parameter array, no record written.
     writes.length = 0;

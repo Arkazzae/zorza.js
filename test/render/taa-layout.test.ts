@@ -29,12 +29,12 @@ const keep = (uploads: Map<string, string>, key: string, bytes: string): void =>
 async function run(engine: Engine, uploads: Map<string, string>, frameNo: { n: number }): Promise<void> {
   engine.post.taa = true;
   const scene: Scene = await engine.createScene(content());
-  const h = scene.spawn(1);
+  const h = scene.add(1);
   const camera = engine.createCamera();
   for (let f = 0; f < 5; f++) {
     frameNo.n = f;
     lookAt(camera, 0.1 * f, 0.5 - 0.05 * f, 5 + 0.2 * f, 0, 0, 0);
-    scene.setPosition(h, 0.3 * f, -0.2 * f, 0.5);
+    h.position.set(0.3 * f, -0.2 * f, 0.5);
     engine.frame(scene, camera, 16 * (f + 1));
   }
   assert.ok(uploads.size > 0);

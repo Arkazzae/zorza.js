@@ -211,13 +211,13 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
     lookAt(camera, 0, 2, 5, 0, 0, 0);
     const content: SceneContent = { meshes: [quad()], textures: [], materials: [MATERIAL], statics: [], lights: [] };
     const plain = await engine.createScene(content);
-    plain.spawn('q');
+    plain.add('q');
     // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
     for (let f = 1; f <= 8; f++) engine.frame(plain, camera, f * 2);
     const before = engine.stats.pipelines, made = labels.length;
     assert.ok(!labels.some((l) => l.startsWith('output.screen')));
     const hooked = await engine.createScene(content, { screen: HAZE, screenParams: { tint: [1, 1, 1] } });
-    hooked.spawn('q');
+    hooked.add('q');
     engine.frame(hooked, camera, 32);
     assert.deepEqual(labels.slice(made).filter((l) => l.startsWith('output')), ['output.screen.haze.bgra8unorm']);
     assert.equal(engine.stats.pipelines, before + 1);
@@ -278,13 +278,13 @@ test('WebGL 2 draws a screen hook with a program of its own per hook, its parame
       return null;
     };
     const plain = await engine.createScene(content);
-    plain.spawn('q');
+    plain.add('q');
     engine.frame(plain, camera, 16);
     const engineOutput = lastOutputProgram();
     assert.ok(engineOutput !== null && !fragmentOf(engineOutput).includes('screen hook'));
     const linked = gl.named('linkProgram').length, pipelines = engine.stats.pipelines;
     const hooked = await engine.createScene(content, { screen: HAZE, screenParams: { tint: [1, 1, 1] } });
-    hooked.spawn('q');
+    hooked.add('q');
     assert.equal(gl.named('linkProgram').length, linked + 1, 'one program for the hook');
     engine.frame(hooked, camera, 32);
     assert.equal(engine.stats.pipelines, pipelines + 1);

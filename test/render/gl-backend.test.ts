@@ -47,7 +47,7 @@ test('webgl2: a frame draws the dynamic set instanced, mirrors clockwise, depth 
   assert.deepEqual(engine.skippedBackends, []);
   assert.equal(engine.stats.colorFormat, 'rgba16float');
   const scene = await engine.createScene(content(), { dynamicCapacity: 8 });
-  for (let i = 0; i < 3; i++) scene.setPosition(scene.spawn('panel'), -3 - i, 0, 0);
+  for (let i = 0; i < 3; i++) scene.add('panel').position.set(-3 - i, 0, 0);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 12, 0, 0, 0);
   fake.calls.length = 0;
@@ -85,12 +85,12 @@ test('webgl2: an instance of a mesh with a mirrored static, which SceneOptions.s
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { dynamicCapacity: 8 });
   const rs = scene.internal as unknown as SceneCore, dyn = rs.dynamic, st = dyn.st!;
-  const h = scene.spawn('panel', { position: [-3, 0, 0], scale: 2 }), slot = scene.slotOf(h), it = dyn.firstItem[slot];
+  const h = scene.add('panel', { position: [-3, 0, 0], scale: 2 }), slot = h.slot, it = dyn.firstItem[slot];
   assert.deepEqual([st.capable[slot], st.mirrored[slot]], [0, 0]);
   assert.deepEqual(Array.from(st.ratios.subarray(slot * 4, slot * 4 + 3)), [1, 1, 1]);
   assert.equal(dyn.itemGeometry[it], rs.arena.firstGeometry[0], 'the mesh\'s own rows');
   assert.equal(variantWord(dyn.features!, dyn.itemVariant[it]) & (FEATURE_STRETCH | FEATURE_MIRROR), 0, 'the plain variant');
-  assert.throws(() => scene.setScale(h, -2, 2, 2), /mesh 0 \(panel\): unequal or negative components need the mesh listed in SceneOptions\.stretch/);
+  assert.throws(() => h.scale.set(-2, 2, 2), /mesh 0 \(panel\): unequal or negative components need the mesh listed in SceneOptions\.stretch/);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 12, 0, 0, 0);
   engine.frame(scene, camera, 0);
@@ -155,19 +155,22 @@ test('webgl2: without EXT_color_buffer_float the scene colour is sRGB 8-bit and 
 
 test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: statics, a mirrored static, an instance', async () => {
   const { engine } = await start();
-  const scene = await engine.createScene(content(), { pick: { meshes: ['panel'] }, dynamicCapacity: 4 });
-  const spawned = scene.spawn('panel');
-  scene.setPosition(spawned, -6, 0, 0);
+  const scene = await engine.createScene({ ...content(), meshes: [{ ...panel, pick: true }] }, { dynamicCapacity: 4 });
+  const spawned = scene.add('panel');
+  spawned.position.set(-6, 0, 0);
   engine.frame(scene, engine.createCamera(), 0);
   const hit = createMeshHit();
   const down = (x: number, y: number): Float32Array => new Float32Array([x, y, 5, 0, 0, -1]);
   assert.ok(scene.pick(down(0.5, 0.5), hit));
-  assert.deepEqual([hit.handle, hit.staticIndex], [0, 0]);
+  assert.equal(hit.object, null);
+  assert.equal(hit.staticIndex, 0);
   assert.ok(scene.pick(down(3.5, -0.5), hit));
-  assert.deepEqual([hit.handle, hit.staticIndex], [0, 1], 'the mirrored static');
+  assert.equal(hit.object, null);
+  assert.equal(hit.staticIndex, 1, 'the mirrored static');
   assert.ok(scene.pick(down(-6.2, 0.3), hit));
-  assert.deepEqual([hit.handle, hit.staticIndex], [spawned, -1]);
-  scene.setVisible(spawned, false);
+  assert.ok(hit.object === spawned);
+  assert.equal(hit.staticIndex, -1);
+  spawned.visible = false;
   assert.ok(!scene.pick(down(-6.2, 0.3), hit), 'hidden');
   assert.ok(scene.pickBytes > 0);
   engine.destroy();
@@ -226,7 +229,7 @@ test('webgl2: past MAX_TEXTURE_SIZE, block-compressed levels that cannot shrink 
 test('webgl2: spawning past the capacity grows the tables; every instance still draws', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { dynamicCapacity: 4 });
-  for (let i = 0; i < 40; i++) scene.setPosition(scene.spawn('panel'), (i % 8) - 4, ((i / 8) | 0) - 2, 0);
+  for (let i = 0; i < 40; i++) scene.add('panel').position.set((i % 8) - 4, ((i / 8) | 0) - 2, 0);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 30, 0, 0, 0);
   fake.calls.length = 0;

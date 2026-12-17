@@ -138,20 +138,20 @@ test('webgl2 shadows: nothing moving draws nothing; a moved, spawned, hidden or 
   assert.equal(engine.stats.shadowDraws, 0);
   assert.deepEqual(fake.named('polygonOffset'), []);
   // A crate spawned near the point light: the point light's faces that see it, and the cascades.
-  const h = scene.spawn('crate');
-  scene.setPosition(h, 2, 0.5, 2.6);
+  const h = scene.add('crate');
+  h.position.set(2, 0.5, 2.6);
   const spawned = frame();
   assert.ok(spawned > 0 && spawned < sh.viewCount, `${spawned} views redrawn`);
   assert.equal(frame(), 0);
-  scene.setPosition(h, 2.2, 0.5, 2.6);
+  h.position.set(2.2, 0.5, 2.6);
   assert.ok(frame() > 0, 'moved');
   assert.equal(frame(), 0);
-  scene.setVisible(h, false);
+  h.visible = false;
   assert.ok(frame() > 0, 'hidden');
   assert.equal(frame(), 0);
-  scene.setVisible(h, true);
+  h.visible = true;
   assert.ok(frame() > 0, 'shown');
-  scene.despawn(h);
+  h.remove();
   assert.ok(frame() > 0, 'despawned');
   assert.equal(frame(), 0);
   engine.destroy();

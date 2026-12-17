@@ -45,10 +45,10 @@ test('webgl2: createScene, spawn and setMaterial refuse a mesh without the attri
       lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
     }) as SceneContent;
     const scene = await engine.createScene(content([ground, flag, bare], [{ mesh: 1, position: [0, 0, 0] }]), { hooks: [BEND] });
-    assert.throws(() => scene.spawn(2, { materials: [1] }), /spawn: material 1 \(flag\) has a hook that reads vertex attributes mesh 2 does not have/);
-    const h = scene.spawn(2);
-    assert.throws(() => scene.setMaterial(h, 1), /setMaterial: material 1 \(flag\) on mesh 2 submesh 0: its hook reads vertex attributes the mesh does not have/);
-    assert.ok(scene.isAlive(scene.spawn(1)), 'the mesh with them spawns');
+    assert.throws(() => scene.add(2, { materials: [1] }), /spawn: material 1 \(flag\) has a hook that reads vertex attributes mesh 2 does not have/);
+    const h = scene.add(2);
+    assert.throws(() => h.material = 1, /setMaterial: material 1 \(flag\) on mesh 2 submesh 0: its hook reads vertex attributes the mesh does not have/);
+    assert.ok(scene.add(1).alive, 'the mesh with them spawns');
     engine.frame(scene, engine.createCamera(), 0);
     scene.destroy();
     await assert.rejects(engine.createScene(content([ground, flag, bare], [{ mesh: 2, materials: [1], position: [0, 0, 0] }]), { hooks: [BEND] }),

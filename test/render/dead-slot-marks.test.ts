@@ -1,8 +1,8 @@
-// A dead handle's slot in the bulk calls. Scene.slotOf answers −1 for a dead handle, and the bulk-move recipe is
-// `const s = scene.slotOf(h); scene.transforms[s * 8] = x; …; scene.markMoved(s, 1)`. With a handle that died (despawned,
-// or its instance removed by an attachment policy) the write lands nowhere (a typed array ignores index −8), and the
-// mark must too: ARCHITECTURE §12/§15 "Dead handles are safe no-ops on reads and writes", and §1 "the frame loop
-// assumes valid data", so a range outside the slots or the joints is clamped at the call and never reaches a frame.
+// A slot outside the slots in the bulk calls. The bulk-move recipe is `const s = object.slot; scene.transforms[s * 8] = x;
+// …; scene.markMoved(s, 1)`. Today object.slot throws for a removed object, but the marks still take any number a game
+// computes, and the slot −1 that the old calls gave for a dead handle is the case kept here: the write lands
+// nowhere (a typed array ignores index −8), and the mark must too: ARCHITECTURE §1 "the frame loop assumes valid
+// data", so a range outside the slots or the joints is clamped at the call and never reaches a frame.
 //
 // On a real GPU GPUQueue.writeBuffer's offsets are [EnforceRange] unsigned long long, so a negative one throws out of
 // engine.frame, and before the clamp every later frame threw the same, the range being reset only after the write. The
@@ -55,17 +55,17 @@ async function webgl2(): Promise<Rig> {
 }
 
 for (const [backend, make] of [['webgpu', webgpu], ['webgl2', webgl2]] as const) {
-  test(`${backend}: markMoved with the slot of a dead handle (−1) is a no-op; the frame and the frames after draw`, async () => {
+  test(`${backend}: markMoved with slot −1 after a removal is a no-op; the frame and the frames after draw`, async () => {
     const { engine, done, bad } = await make();
     const scene = await engine.createScene(content());
     const camera = engine.createCamera();
-    const keep = scene.spawn(0), gone = scene.spawn(0);
+    const keep = scene.add(0), gone = scene.add(0);
     engine.frame(scene, camera, 0);
-    scene.despawn(gone);
+    gone.remove();
     engine.frame(scene, camera, 16);
-    // The bulk recipe with a handle that is dead by now.
-    const s = scene.slotOf(gone);
-    assert.equal(s, -1);
+    // The bulk recipe after the object was removed: its slot refuses, and the −1 a dead handle once gave is a no-op.
+    assert.throws(() => gone.slot, /removed/);
+    const s = -1;
     scene.transforms[s * 8] = 5;
     scene.markMoved(s, 1);
     const errors: string[] = [];
@@ -75,7 +75,7 @@ for (const [backend, make] of [['webgpu', webgpu], ['webgl2', webgl2]] as const)
       // What the engine handed the API (a negative offset or origin), then: frames do not throw.
       assert.deepEqual(bad(), []);
       assert.deepEqual(errors, []);
-      assert.ok(scene.isAlive(keep));
+      assert.ok(keep.alive);
     } finally {
       engine.destroy(); done();
     }
@@ -85,7 +85,7 @@ for (const [backend, make] of [['webgpu', webgpu], ['webgl2', webgl2]] as const)
     const { engine, done, bad } = await make();
     const scene = await engine.createScene(content());
     const camera = engine.createCamera();
-    for (let i = 0; i < 3; i++) scene.spawn(0);
+    for (let i = 0; i < 3; i++) scene.add(0);
     engine.frame(scene, camera, 0);
     const errors: string[] = [];
     const frame = (t: number): void => { try { engine.frame(scene, camera, t); } catch (e) { errors.push(`frame ${t}: ${(e as Error).message}`); } };
@@ -103,17 +103,20 @@ for (const [backend, make] of [['webgpu', webgpu], ['webgl2', webgl2]] as const)
     }
   });
 
-  for (const [region, options] of [['stretch', { stretch: [0] }], ['instance fields', { instanceFields: { amount: 'f32' } }]] as const) {
-    test(`${backend}: markStretched and markFields with the slot of a dead handle in a scene with ${region}`, async () => {
+  for (const region of ['stretch', 'instance fields'] as const) {
+    test(`${backend}: markStretched and markFields with slot −1 after a removal in a scene with ${region}`, async () => {
       const { engine, done, bad } = await make();
-      const scene = await engine.createScene(content(), options);
+      const scene = region === 'stretch'
+        ? await engine.createScene({ ...content(), meshes: [{ ...panel, stretch: true }] })
+        : await engine.createScene(content(), { instanceFields: { amount: 'f32' } });
       const camera = engine.createCamera();
-      const gone = scene.spawn(0);
-      scene.spawn(0);
+      const gone = scene.add(0);
+      scene.add(0);
       engine.frame(scene, camera, 0);
-      scene.despawn(gone);
+      gone.remove();
       engine.frame(scene, camera, 16);
-      const s = scene.slotOf(gone);
+      assert.throws(() => gone.slot, /removed/);
+      const s = -1;
       scene.markStretched(s, 1);
       scene.markFields(s, 1);
       scene.markStretched(-3, 4);
