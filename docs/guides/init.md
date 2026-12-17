@@ -1,10 +1,6 @@
 # Start a game with the CLI
 
-The `init` command is new in 0.7.2. Use Node.js 24 or later. To see scenes running without installing a package, [run the examples locally](../../README.md#run-the-examples-locally) from a clone.
-
-## Create a project
-
-In a fresh directory, run these commands.
+`npx zorzajs init` creates a Vite project from a template that runs at once. It needs Node.js 24 or later.
 
 ```sh
 npx zorzajs init my-game
@@ -13,9 +9,22 @@ npm install
 npm run dev
 ```
 
-## Choose a template
+The command asks for a template and a language; type a number or a name. Enter picks `3d` and `js`. Open the localhost URL that Vite prints: you see a lit cube turning. Edit `main.js` or `main.ts` to change the scene. The project already resizes the canvas to fit the window.
 
-Choose a template and language by number or name. Press Enter for a spinning cube in JavaScript. Open the localhost URL that Vite prints. Edit `main.js` or `main.ts` to change the scene. The project already resizes the canvas to fit the window.
+## What the project contains
+
+```text
+my-game/
+  .gitignore
+  index.html       the canvas and the script tag that loads main.js
+  main.js          main.ts with --lang ts
+  package.json
+  tsconfig.json    only with --lang ts
+```
+
+`package.json` pins `zorzajs` to the CLI's version. Vite, and TypeScript for `--lang ts`, are development dependencies. The command writes the files only; `npm install` installs them.
+
+## Choose a template
 
 | `--template` | Starting point |
 | --- | --- |
@@ -30,7 +39,7 @@ Both character templates use the same collision course. They also accept a gamep
 
 ## Run without prompts
 
-Specify both options to skip the prompts.
+Pass both options to skip the prompts:
 
 ```sh
 npx zorzajs init my-game --template third-person --lang ts
@@ -38,11 +47,23 @@ npx zorzajs init my-game --template third-person --lang ts
 
 Use `--lang js` or `--lang ts`. With `--yes` or outside a terminal, missing choices default to `3d` and `js`. Run `npx zorzajs init --help` for the options.
 
-Choose a new folder name such as `my-game`. The command refuses existing files, folders and links, as well as paths containing directory separators. It writes the project files and leaves installation to `npm install`. The project pins `zorzajs` to the CLI version. Vite and, for TypeScript projects, the compiler are development dependencies.
+`init` writes into a new folder named by its argument, in the current directory. The name is a folder name such as `my-game`, without `/` or another path separator. If a file, folder or link of that name exists, the command stops with "'my-game' already exists".
+
+## Use another module
+
+Every module ships in the `zorzajs` package, so a template needs no second install. Import from the module's entry:
+
+```ts
+import { createAudio } from 'zorzajs/audio';
+
+const audio = createAudio();
+```
 
 ## Share a build
 
 Run `npm run build`. TypeScript projects check types first. Run `npm run preview` to test the result locally, then serve all of `dist/` together over HTTPS. The build uses relative paths so it can also live under a subdirectory. See [Installing](../start/installing.md) for existing projects.
+
+To see scenes running without installing a package, [run the examples locally](../../README.md#run-the-examples-locally) from a clone.
 
 ## Try the development build
 
@@ -57,4 +78,4 @@ npm install ../local.tgz
 npm run dev
 ```
 
-The generated project pins Zorza.js to the CLI version, so a plain `npm install` in the new project would fetch the published package of that version. Install the tarball first as shown above to use the same build for the CLI and the game. Installing the development tools may require network access.
+The generated project pins Zorza.js to the CLI version, so a plain `npm install` would fetch the published package of that version. Installing the tarball first, as shown, uses the same build for the CLI and the game. Installing the development tools may need network access.
