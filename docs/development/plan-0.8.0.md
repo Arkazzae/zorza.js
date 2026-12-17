@@ -158,6 +158,8 @@ The same run shows a second difference, on WebGL 2 only: `EnvironmentAndLights` 
 
 **Gate.** A property test over a million pairs from 1 mm to 10⁹ m gives the key order of the distance order whenever the keys differ. A fixture with three overlapping blended quads at 5, 6 and 7 km draws in the right order on both backends and fails on the control. Sorting 100,000 blended items is no slower in paired runs. The 51 reference models and the replay digests are unchanged, and any changed image is inspected.
 
+**Result (17 December 2026).** Met. The property test and the fixture fail on the control and pass here, the fixture on both backends. Sorting 100,000 blended items is faster in 9 of 9 alternating pairs on h3, by a median of 6.2% (2.124 to 1.989 ms); two runs of the same code differ by at most 0.82%. All 51 reference models draw the same image. Every 3D size row loses 30 B minified and 5 to 28 B Brotli (quality 9).
+
 ## 8. Ragdoll anchors with cone limits
 
 **Problem.** Over [six seeds](status-0.7.2.md#physics-diagnostics) of 900 steps with 440 dynamic bodies, the median peak anchor gap rose from 2.41 mm at `36ff8fd8` to 6.06 mm at `d00fb4d7`, and the median deepest final overlap rose from 0.050 to 0.102 mm, while swing and twist errors fell. These are figures from the Linux bench host; the medians recorded for 0.7.2 (2.275 and 6.364 mm) did not repeat there. The ragdoll workload has [no gap threshold](../../bench/physics/README.md#coverage-checks-and-accuracy).
