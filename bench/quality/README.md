@@ -126,7 +126,7 @@ Every image's RGB SHA-256 hash is saved so `--previous <run>` spots any non-dete
 
 ## Known differences
 
-Each report lists what the suite cannot make the same in every engine (`NOT_EQUALISED` in `bench/quality/report.ts`). One of them decides a verdict.
+Each report lists what the suite cannot make the same in every engine (`NOT_EQUALISED` in `bench/quality/report.ts`). Two of them decide a verdict.
 
 ### Normal maps on files without tangents
 
@@ -145,3 +145,12 @@ Variants of the same file, each drawn by all three engines (Apple M5, Chrome 158
 | With unit tangents supplied | 1.52 / 12.70 / 13.92 | 0.61 / 2.31 / 2.26 | `agrees†` |
 
 With the tangents supplied, every engine uses the same unit frame. three.js then matches Zorza along the letter edges to the pixel, and Babylon.js comes within 2–3. Zorza's own picture does not change, because the supplied tangents are the ones its packer generates. What remains on the tile is the coat's highlight, where the references disagree by 10.6 of their 13.10 and Zorza lies between them. The case is evidence for the coat, not against it. `ClearCoatTest` and `CompareClearcoat` agree on both backends.
+
+### `EnvironmentAndLights` on WebGL 2
+
+On a Radeon under Linux this case scores a mean of 6.1660 against Babylon.js on WebGL 2, over the limit of 6.1644, and 5.9866 on WebGPU. Three.js and Babylon.js are 6.122 apart on it, so any engine sits close to the limit. Zorza's two backends differ for two reasons, neither of them in the shading:
+
+- **Scene colour.** WebGPU renders into `rg11b10ufloat`, whose stores appear to round toward zero. That darkens the picture by about 0.4 of 255, blue by 0.7. With `rgba16float` on WebGPU, the signed difference between the backends falls from −0.42 / −0.39 / −0.72 to under 0.04 in every channel.
+- **Multisampled edges.** Of what is left, 96% lies on the steepest tenth of the pixels and has no sign. Without multisampling the backends agree to a mean of 0.02. WebGL 2 resolves through `blitFramebuffer`. Whether the sample positions or the resolve differ has not been measured.
+
+The edges alone add about 0.3 to the mean and put WebGL 2 over the limit by 0.0016. The [0.7.0 preflight](../results/070-quality-preflight.md) had the same case at 6.17.

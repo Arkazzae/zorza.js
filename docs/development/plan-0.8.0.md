@@ -114,7 +114,7 @@ The file has no tangents. glTF 2.0 says in section 3.7.2.1 that a client should 
 
 None of the three named candidates plays a part: the copies without occlusion, without the dome's inputs and without animation leave the deciding tile as it was.
 
-The same run shows a second difference, on WebGL 2 only: `EnvironmentAndLights` is at its limit against Babylon.js (a mean of 6.17) and agrees on WebGPU. The [0.7.0 preflight](../../bench/results/070-quality-preflight.md) already had that figure, and this section missed it. It is being attributed.
+The same run shows a second difference, on WebGL 2 only: `EnvironmentAndLights` is over its limit against Babylon.js by 0.0016 and agrees on WebGPU. The [0.7.0 preflight](../../bench/results/070-quality-preflight.md) already had it, and this section missed it. It is no fault of the shading: the backends differ by the scene colour format and by the multisampled edges, and [the quality page](../../bench/quality/README.md#environmentandlights-on-webgl-2) has the measurement. The suite therefore ends 0.8.0 with 47 agreements on WebGPU and 46 on WebGL 2, three disagreements between the references and these two explained differences.
 
 ## 7. Blend order at any distance
 
