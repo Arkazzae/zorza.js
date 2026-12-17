@@ -65,7 +65,7 @@ Blended materials (`'blend'`) mix toward the fog color before premultiplication,
 Three.js mixes fog in one of two orders, depending on the renderer. Pick the Zorza fog space that matches yours:
 
 - `WebGLRenderer` mixes fog after tone mapping. `space: 'srgb'` does the same and matches it at every distance. It turns off bloom, auto exposure, volumes and `post.directOutput`. It throws for view targets, grade hooks and shader materials.
-- `WebGPURenderer` and Babylon.js mix fog before tone mapping. The default `space: 'hdr'` does the same and keeps bloom. With `sceneColorForDisplay`, the fully fogged distance and the sky show the three.js color, exactly while bloom, the color LUT, vignette and grain are off. In between, the picture differs from `WebGLRenderer`.
+- `WebGPURenderer` and Babylon.js mix fog before tone mapping, as the default `'hdr'` does; it keeps bloom.
 
 A scene cannot have both bloom and fog that matches `WebGLRenderer` at every distance.
 
@@ -97,9 +97,26 @@ These throw `EngineError` in such a scene:
 - a screen hook with a `grade` function;
 - a material with a `shader` definition.
 
-### Match `WebGPURenderer` and keep bloom with `'hdr'` fog
+### Match `WebGPURenderer` with `'hdr'` fog
 
-Keep the default `'hdr'` fog and convert the three.js color with `sceneColorForDisplay`. This example ports a three.js scene with `ACESFilmicToneMapping` at `toneMappingExposure` 1:
+`THREE.Color` stores a hex color as linear RGB, and `WebGPURenderer` mixes that color before tone mapping. Pass the same linear color, and set the tone mapper and exposure as in the table below:
+
+```ts
+engine.post.toneMapper = 'aces';
+// sRGB to linear, as THREE.Color.setHex converts it.
+const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const hex = 0xa0b8d0;
+const fogColor = [lin((hex >> 16 & 255) / 255), lin((hex >> 8 & 255) / 255), lin((hex & 255) / 255)];
+
+const scene = await engine.createScene(content, { fog: { color: fogColor, density: 0.01 } });
+scene.exposure = 1 / 0.6; // three.js toneMappingExposure 1
+```
+
+The order and the inputs are the same, so the fog matches at every distance. Only the two ACES fits differ, by at most 1.88/255 per display channel. That figure compares three.js 0.187's `ACESFilmicToneMapping` shader with Zorza's `'aces'` over 1,206 colors from 0.01 to 16, at four `toneMappingExposure` values from 0.5 to 2, run in Node on h3.
+
+### Keep bloom and the `WebGLRenderer` colors
+
+Keep the default `'hdr'` fog and convert the three.js color with `sceneColorForDisplay`. The fully fogged distance and the sky then show the color as `WebGLRenderer` draws it, exactly while bloom, the color LUT, vignette and grain are off. This example ports a three.js scene with `ACESFilmicToneMapping` at `toneMappingExposure` 1:
 
 ```ts
 import { sceneColorForDisplay } from 'zorzajs';
