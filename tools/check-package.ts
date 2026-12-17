@@ -76,7 +76,13 @@
 //              leaves the start for a later chunk is counted here.
 //              test/tools/first-frame-loading.test.ts proves each list.
 //   entries alone
-//              each public entry imported alone in a fresh Node process.
+//              each public entry imported alone in a fresh Node process;
+//   esbuild files
+//              the reference starts of tools/start-live.ts bundled by its
+//              pinned esbuild against the installed package: the files of each
+//              held under tools/esbuild-start-ceiling.json (--write-ceiling
+//              lowers it too), and each start's files evaluated in Node in the
+//              order the page loads them.
 //
 //   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep] [--write-ceiling] [--write-first-frame-ceiling]
 //
@@ -103,6 +109,7 @@ import { parseArgs } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { BARRELS, copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
+import { START_LIVE_ESBUILD } from './start-barrels.ts';
 import { CODE_PATTERN, errorCode, ERRORS_DOC, errorsUrl } from './error-codes.ts';
 import { findImports, parseSource } from './typescript-source.ts';
 
@@ -597,6 +604,34 @@ function timed(check: () => Outcome): Outcome {
   const start = performance.now();
   const o = check();
   return { ...o, detail: `${o.detail} (${((performance.now() - start) / 1000).toFixed(1)} s)` };
+}
+
+/** Installs the esbuild that tools/start-live.ts pins into a project of its own and returns its lib/main.js. */
+function installStartLiveEsbuild(temp: string): string {
+  const project = join(temp, 'start-live');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'zorza-start-live', version: '0.0.0', private: true }));
+  try {
+    npm(['install', `esbuild@${START_LIVE_ESBUILD}`], project);
+  } catch (error) {
+    const said = (error as Error).message.split('\n').find(l => /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|network/i.test(l));
+    throw new Error(`could not install esbuild ${START_LIVE_ESBUILD} from npm${said === undefined ? '' : ` (no network? npm said: ${said.trim()})`}, so the esbuild files of the reference starts were not measured`);
+  }
+  return join(project, 'node_modules', 'esbuild', 'lib', 'main.js');
+}
+
+/** What tools/start-live.ts said, without Node's notices. */
+const startLiveSaid = (r: SpawnSyncReturns<string>): string =>
+  `${r.stdout ?? ''}${r.stderr ?? ''}`.split('\n').filter(l => l && !l.includes('ExperimentalWarning') && !l.includes('--trace-warnings')).join('\n');
+
+/**
+ * The installed package's reference starts bundled by the pinned esbuild: the files of each under the ceiling in
+ * tools/esbuild-start-ceiling.json (only moves down), and each start's files evaluated in Node in the order the page loads them.
+ */
+function checkStartFiles(esbuild: string, installed: string, write: boolean): Outcome {
+  const name = `esbuild ${START_LIVE_ESBUILD}, files of each reference start`;
+  const r = run(process.execPath, [join(ENGINE_ROOT, 'tools', 'start-live.ts'), '--files', installed, '--esbuild', esbuild, ...(write ? ['--write-ceiling'] : [])], ENGINE_ROOT);
+  return { name, ok: r.status === 0, detail: startLiveSaid(r).replace(/^start-live: /, '') };
 }
 
 /** Each public entry of the installed package imported alone, in a fresh Node process: no entry depends on another having loaded first. */
@@ -2032,6 +2067,14 @@ function main(): number {
     const firstFrame: StartRatchet = !compared ? 'report' : values['write-first-frame-ceiling'] ? 'write' : 'compare';
     for (const o of registryVersion === undefined ? checkFirstFrame(temp, values.vite, firstFrame) : [FIRST_FRAME_FROM_NPM]) report(o);
     report(timed(() => checkEntriesAlone(consumer)));
+    if (registryVersion === undefined) {
+      let esbuild: string | null = null;
+      const installing = performance.now();
+      try { esbuild = installStartLiveEsbuild(temp); console.log(`check-package: installed esbuild ${START_LIVE_ESBUILD} in ${((performance.now() - installing) / 1000).toFixed(1)} s`); } catch (error) { report({ name: `esbuild ${START_LIVE_ESBUILD}, files of each reference start`, ok: false, detail: (error as Error).message }); }
+      if (esbuild !== null) {
+        report(timed(() => checkStartFiles(esbuild, join(consumer, 'node_modules', 'zorzajs'), ratchet === 'write')));
+      }
+    }
   } catch (error) {
     report({ name: 'run', ok: false, detail: (error as Error).message });
   } finally {

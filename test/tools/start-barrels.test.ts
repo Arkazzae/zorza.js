@@ -4,7 +4,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { barrelProblems, ModuleGraph, planBarrels, type BarrelPlan, type LiveStarts } from '../../tools/start-barrels.ts';
-import { liveStartsDiff } from '../../tools/start-live.ts';
+import { liveStartsDiff, startFilesProblems } from '../../tools/start-live.ts';
 
 const DIR = 'dist/barrels';
 
@@ -168,5 +168,19 @@ describe('liveStartsDiff', () => {
     assert.deepEqual(liveStartsDiff(was, now), ['scene: dist/src/b.js is now live', 'scene: dist/src/a.js is no longer live']);
     assert.deepEqual(liveStartsDiff(was, was), []);
     assert.deepEqual(liveStartsDiff(null, now), ['tools/start-live.json is missing']);
+  });
+});
+
+describe('startFilesProblems', () => {
+  test('holds each start under its ceiling, lowers it only on request, and fails a start whose files do not evaluate', () => {
+    const ceiling = { scene: 30, sprites: 10 };
+    assert.deepEqual(startFilesProblems(ceiling, { scene: { files: 30, evaluation: null }, sprites: { files: 10, evaluation: null } }), { problems: [], lower: null });
+    assert.deepEqual(startFilesProblems(ceiling, { scene: { files: 28, evaluation: null }, sprites: { files: 10, evaluation: null } }).lower, { scene: 28, sprites: 10 });
+    assert.deepEqual(startFilesProblems(ceiling, { scene: { files: 31, evaluation: null }, sprites: { files: 10, evaluation: null } }).problems,
+      ['scene: 31 files under esbuild 0.28.2, above the ceiling of 30']);
+    const fault = startFilesProblems(ceiling, { scene: { files: 30, evaluation: 'ReferenceError: Cannot access \'a\' before initialization' }, sprites: { files: 10, evaluation: null } });
+    assert.equal(fault.problems.length, 1);
+    assert.match(fault.problems[0]!, /scene: its files do not evaluate in the order the page loads them:\n {4}ReferenceError/);
+    assert.deepEqual(startFilesProblems(null, { scene: { files: 1, evaluation: null } }).problems, ['scene: tools/esbuild-start-ceiling.json has no ceiling for it']);
   });
 });

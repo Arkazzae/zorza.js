@@ -223,7 +223,7 @@ node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--o
 
 Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, packs a GLB with the installed `zorzajs/pack` and no codecs (its sections compressed by the packer's own deflate, read back by `zorzajs/asset`, and a refusal with its code and values by default and its full text in development), and runs the installed pack and audio commands. A Vite build of a page that imports only `zorzajs/pack` must import no Node module: Vite's warnings and the bundle are scanned, and the same scan must find `node:zlib` in a control page that imports it. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
 
-It imports each public entry alone in a fresh Node process.
+It imports each public entry alone in a fresh Node process. It bundles the reference starts of `start-live.ts` with esbuild against the installed package, holds their file counts under `tools/esbuild-start-ceiling.json`, and runs each start's files in Node in the order the page loads them.
 
 ## `start-live.ts`
 

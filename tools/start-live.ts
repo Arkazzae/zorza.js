@@ -10,14 +10,20 @@
 // the page's entry and of the start's dynamic imports, each with its static imports.
 //
 //   node tools/start-live.ts [--check] [--esbuild <path of esbuild's lib/main.js>]
+//   node tools/start-live.ts --files <package dir> [--write-ceiling] [--esbuild <path>]
 //
-// It writes tools/start-live.json, which tools/build-package.ts reads. With --check it writes nothing, names
+// The first writes tools/start-live.json, which tools/build-package.ts reads. With --check it writes nothing, names
 // each module that differs from the committed list and exits 1: a step of the package job in
 // .github/workflows/contributions.yml.
 // A stage that moves code between a start and a lazy module does not have to commit the new list: whoever merges into
 // dev runs the command, as with docs/reference/errors.md. A module that a stale list lets into a start shows in the
 // start and first-frame limits of tools/check-package.ts.
-import { existsSync } from 'node:fs';
+// The second (run by tools/check-package.ts) bundles the reference starts against a built package, barrels and all,
+// counts the files of each and holds the counts under tools/esbuild-start-ceiling.json (START_FILES_CEILING); it also
+// evaluates each start's files in a fresh Node process in the order the page loads them, so a barrel cannot leave a
+// module reading one that has not run.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -153,6 +159,55 @@ export async function liveStarts(packageDir: string, esbuild: Esbuild): Promise<
   });
 }
 
+/** What startFiles found for one reference start: its file count and, when its files did not evaluate, why. */
+export interface StartFiles { readonly files: number; readonly evaluation: string | null }
+
+/**
+ * The number of files each reference start of the package in `packageDir` loads under esbuild, and whether those
+ * files evaluate in a fresh Node process in the order the page loads them: the page's static imports, then each
+ * dynamic import of the start. A start whose modules a barrel reordered so that one reads another before it has run
+ * fails there. The page's own script, which needs a browser, is not run.
+ */
+export async function startFiles(packageDir: string, esbuild: Esbuild): Promise<Record<string, StartFiles>> {
+  return await bundleStarts(packageDir, esbuild, true, async (project, bundled) => {
+    const out: Record<string, StartFiles> = {};
+    for (const { name, metafile, entry, dynamic, files } of bundled) {
+      const order = [...metafile.outputs[entry]!.imports.filter(i => i.kind === 'import-statement').map(i => i.path), ...dynamic];
+      const script = join(project, `evaluate-${name}.js`);
+      await writeFile(script, order.map(p => `await import(${JSON.stringify(pathToFileURL(join(project, p)).href)});\n`).join(''));
+      const r = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+      out[name] = { files: files.size, evaluation: r.status === 0 ? null : (r.stderr || r.stdout || `exit ${r.status}`).trim().split('\n').slice(0, 6).join('\n') };
+    }
+    return out;
+  });
+}
+
+/**
+ * The committed ceiling on the files of each reference start under esbuild; it only moves down (--write-ceiling). Between
+ * releases it keeps four files of headroom over the measured count, because stages add lazy modules; it is lowered to
+ * the measured figures at release time, as the byte ceilings are.
+ */
+export const START_FILES_CEILING = 'tools/esbuild-start-ceiling.json';
+
+/**
+ * The outcome of the file counts against the ceiling: problems (a start above its ceiling, or one whose files did not
+ * evaluate) and, with `write`, the lowered ceiling to write. A ceiling is never raised.
+ */
+export function startFilesProblems(ceiling: Record<string, number> | null, measured: Record<string, StartFiles>): { problems: string[]; lower: Record<string, number> | null } {
+  const problems: string[] = [];
+  let lowered = false;
+  const next: Record<string, number> = {};
+  for (const [name, m] of Object.entries(measured)) {
+    if (m.evaluation !== null) problems.push(`${name}: its files do not evaluate in the order the page loads them:\n    ${m.evaluation.replaceAll('\n', '\n    ')}`);
+    const limit = ceiling?.[name];
+    if (limit === undefined) { problems.push(`${name}: ${START_FILES_CEILING} has no ceiling for it`); continue; }
+    if (m.files > limit) problems.push(`${name}: ${m.files} files under esbuild ${START_LIVE_ESBUILD}, above the ceiling of ${limit}`);
+    if (m.files < limit) lowered = true;
+    next[name] = Math.min(limit, m.files);
+  }
+  return { problems, lower: lowered ? next : null };
+}
+
 /** Loads esbuild's JavaScript API from `main` (its lib/main.js), by default the one in bench/.vendor. */
 export async function loadEsbuild(main = join(ENGINE_ROOT, 'bench', '.vendor', 'node_modules', 'esbuild', 'lib', 'main.js')): Promise<Esbuild> {
   if (!existsSync(main)) throw new Error(`start-live: no esbuild at ${main} (sh bench/fetch-vendors.sh, or --esbuild <lib/main.js>)`);
@@ -194,9 +249,24 @@ export function liveStartsDiff(committed: LiveStarts | null, measured: LiveStart
 
 async function main(): Promise<number> {
   const { values } = parseArgs({ options: {
-    check: { type: 'boolean', default: false }, esbuild: { type: 'string' },
+    check: { type: 'boolean', default: false }, esbuild: { type: 'string' }, files: { type: 'string' }, 'write-ceiling': { type: 'boolean', default: false },
   } });
   const esbuild = await loadEsbuild(values.esbuild);
+  if (values.files !== undefined) {
+    const path = join(ENGINE_ROOT, START_FILES_CEILING);
+    const ceiling = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as Record<string, number> : null;
+    const measured = await startFiles(values.files, esbuild);
+    const { problems, lower } = startFilesProblems(ceiling, measured);
+    const counts = Object.entries(measured).map(([n, m]) => `${n} ${m.files}`).join(', ');
+    if (problems.length > 0) { console.error(`start-live: files of the reference starts under esbuild (${counts}):\n  ${problems.join('\n  ')}`); return 1; }
+    if (lower !== null && values['write-ceiling']) {
+      await writeFile(path, `${JSON.stringify(lower, null, 2)}\n`);
+      console.log(`start-live: files ${counts}, evaluated in Node; wrote ${START_FILES_CEILING}`);
+    } else {
+      console.log(`start-live: files ${counts}, evaluated in Node${lower === null ? '' : `; lower ${START_FILES_CEILING} with --write-ceiling`}`);
+    }
+    return 0;
+  }
   const measured = await currentLiveStarts(ENGINE_ROOT, esbuild);
   if (values.check) {
     const diff = liveStartsDiff(readLiveStarts(ENGINE_ROOT), measured);
