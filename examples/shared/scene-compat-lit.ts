@@ -20,7 +20,7 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, ormRamp, rivetNormal, runes, uvGrid } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 import { painted } from './scene-unlit.ts';
 
 export async function buildCompatLitScene(keep: string | null = null, uv1 = false): Promise<DemoScene> {
@@ -35,17 +35,17 @@ export async function buildCompatLitScene(keep: string | null = null, uv1 = fals
   ])).map(t => addTexture(c, t));
 
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, normalTexture: tNormal, normalScale: 0.4, roughness: 0.8, uvScaleOffset: [4, 4, 0, 0] });
-  const mMirror = addMaterial(c, { name: 'smooth metal', color: srgb(240, 236, 228), metallic: 1, roughness: 0.08 });
-  const mRough = addMaterial(c, { name: 'rough metal', color: srgb(220, 180, 120), metallic: 1, roughness: 0.55 });
-  const mRed = addMaterial(c, { name: 'red', color: srgb(200, 40, 30), roughness: 0.3 });
+  const mMirror = addMaterial(c, { name: 'smooth metal', color: '#f0ece4', metallic: 1, roughness: 0.08 });
+  const mRough = addMaterial(c, { name: 'rough metal', color: '#dcb478', metallic: 1, roughness: 0.55 });
+  const mRed = addMaterial(c, { name: 'red', color: '#c8281e', roughness: 0.3 });
   const mTextured = addMaterial(c, { name: 'textured', colorTexture: tGrid, normalTexture: tNormal, ormTexture: tOrm, roughness: 1, metallic: 1 });
   const mRunes = addMaterial(c, {
-    name: 'runes', color: srgb(60, 56, 52), emissiveTexture: tRunes, emissive: [3, 2, 1.2], normalTexture: tNormal,
+    name: 'runes', color: '#3c3834', emissiveTexture: tRunes, emissive: [3, 2, 1.2], normalTexture: tNormal,
     normalUv: [0, 2, -2, 0, 0.25, 0], roughness: 0.5,
   });
   const mPanel = addMaterial(c, { name: 'rivet panel', colorTexture: tGrid, normalTexture: tNormal, roughness: 0.35 });
-  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, color: [1, 0.6, 0.25, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughness: 0.5, metallic: 0.5 });
-  const mVeil = addMaterial(c, { name: 'veil', color: [0.3, 0.6, 1, 0.4], alphaMode: 'blend', doubleSided: true, roughness: 0.1 });
+  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, color: [1, 0.6, 0.25], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughness: 0.5, metallic: 0.5 });
+  const mVeil = addMaterial(c, { name: 'veil', color: [0.3, 0.6, 1], alpha: 0.4, alphaMode: 'blend', doubleSided: true, roughness: 0.1 });
   const mWhite = addMaterial(c, { name: 'white', roughness: 0.6 });
 
   let b = builder(); plane(b, 14, 14, 1, 1, 1);

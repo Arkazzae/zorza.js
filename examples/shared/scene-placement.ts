@@ -51,7 +51,7 @@ export async function buildPlacementScene(placed: boolean, layers = 0): Promise<
 
   if (layers > 0) {
     const veil = addMaterial(c, {
-      name: 'all placed, blended', ...all, color: [1, 1, 1, 0.08], alphaMode: 'blend', doubleSided: true,
+      name: 'all placed, blended', ...all, color: [1, 1, 1], alpha: 0.08, alphaMode: 'blend', doubleSided: true,
       uvScaleOffset: [2, 2, 0.25, 0], ...own({ normalUv, ormUv, emissiveUv }),
     });
     // From 1.4 to 4.2 m in front of the shot camera, each wide enough to cover the whole view.

@@ -84,9 +84,9 @@ async function main() {
   engine.post.taa = false;
   const camera = engine.createCamera({ position: [0, cameraY, 8], target: [0, cameraY, 0], projection: 'orthographic',
     height: cameraHeight, near: 0.05, far: 40 });
-  const controlMaterial = { roughness: 0.88, color: [0.68, 0.68, 0.68, 1] } as const;
+  const controlMaterial = { roughness: 0.88, color: [0.68, 0.68, 0.68] } as const;
   const materials: SceneContent['materials'] = [
-    ...room.map(item => ({ name: item.name, roughness: 0.88, metallic: 0, color: [...item.albedo, 1] })),
+    ...room.map(item => ({ name: item.name, roughness: 0.88, metallic: 0, color: item.albedo })),
     { name: 'baked', ...controlMaterial, metallic: 0 },
     { name: 'unlit', ...controlMaterial, unlit: true },
     { name: 'metallic', ...controlMaterial, metallic: 1 },

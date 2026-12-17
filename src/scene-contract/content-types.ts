@@ -202,8 +202,8 @@ export interface MaterialSampler {
 export interface MaterialSpecular {
   /** specularFactor (default 1). */
   readonly strength?: number;
-  /** specularColorFactor, linear RGB, may exceed 1 (default [1, 1, 1]). */
-  readonly color?: ArrayLike<number>;
+  /** specularColorFactor: '#rrggbb' (sRGB) or linear RGB, which may exceed 1 (default [1, 1, 1]). */
+  readonly color?: string | ArrayLike<number>;
   /** Index into SceneContent.textures (usage 'specular'): the weight, in its A channel. */
   readonly strengthTexture?: number;
   /** Index into SceneContent.textures (usage 'specular'): the colour, in RGB. May be `texture`: one GPU texture then. */
@@ -268,8 +268,8 @@ export interface MaterialGlass {
   readonly dispersion?: number;
   /** Distance in world units at which light takes on attenuationColor. Default Infinity. */
   readonly attenuationDistance?: number;
-  /** Linear RGB transmittance after travelling attenuationDistance. Default [1, 1, 1]. */
-  readonly attenuationColor?: ArrayLike<number>;
+  /** Transmittance after travelling attenuationDistance: '#rrggbb' (sRGB) or linear RGB in [0, 1]. Default [1, 1, 1]. */
+  readonly attenuationColor?: string | ArrayLike<number>;
   /** Linear texture indices. Transmission samples red and thickness samples green. */
   readonly transmissionTexture?: number;
   readonly thicknessTexture?: number;
@@ -291,10 +291,12 @@ export interface MaterialImpostor {
 export interface MaterialDesc {
   /** Label for diagnostics (default a name based on the material index). */
   readonly name?: string;
-  /** Linear RGBA; multiplies the base colour texture (default [1, 1, 1, 1]). */
-  readonly color?: ArrayLike<number>;
-  /** Linear RGB, may exceed 1 (HDR); multiplies the emissive texture (default [0, 0, 0]). */
-  readonly emissive?: ArrayLike<number>;
+  /** '#rrggbb' (sRGB) or linear RGB; multiplies the colour texture (default [1, 1, 1]). */
+  readonly color?: string | ArrayLike<number>;
+  /** Opacity from 0 to 1; multiplies the colour texture's alpha (default 1). */
+  readonly alpha?: number;
+  /** '#rrggbb' (sRGB) or linear RGB, which may exceed 1 (HDR); multiplies the emissive texture (default [0, 0, 0]). */
+  readonly emissive?: string | ArrayLike<number>;
   /** Default 1. */
   readonly roughness?: number;
   /** Default 0, a dielectric. */

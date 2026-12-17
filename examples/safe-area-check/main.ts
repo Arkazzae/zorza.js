@@ -16,9 +16,9 @@ const meshes = Array.from({ length: 3 }, (_, i) => buildMesh({
 const content: SceneContent = {
   meshes,
   materials: [
-    { name: 'brick', unlit: true, color: [0.7, 0.25, 0.12, 1] },
-    { name: 'glass', unlit: true, color: [0.15, 0.58, 0.74, 1] },
-    { name: 'metal', unlit: true, color: [0.77, 0.68, 0.18, 1] },
+    { name: 'brick', unlit: true, color: [0.7, 0.25, 0.12] },
+    { name: 'glass', unlit: true, color: [0.15, 0.58, 0.74] },
+    { name: 'metal', unlit: true, color: [0.77, 0.68, 0.18] },
   ],
   statics: Array.from({ length: 81 }, (_, i) => ({
     mesh: i % 3, position: [((i % 9) - 4) * 1.5, (i % 5) * 0.2, (Math.floor(i / 9) - 4) * 1.5],

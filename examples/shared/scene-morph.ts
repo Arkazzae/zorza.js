@@ -94,9 +94,9 @@ export async function buildMorphScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])));
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
-  const mClay = addMaterial(c, { name: 'clay', color: [0.75, 0.42, 0.3, 1], roughness: 0.55 });
-  const mSteel = addMaterial(c, { name: 'steel', color: [0.8, 0.82, 0.86, 1], roughness: 0.3, metallic: 1 });
-  const mSkin = addMaterial(c, { name: 'skin', color: [0.35, 0.6, 0.85, 1], roughness: 0.6 });
+  const mClay = addMaterial(c, { name: 'clay', color: [0.75, 0.42, 0.3], roughness: 0.55 });
+  const mSteel = addMaterial(c, { name: 'steel', color: [0.8, 0.82, 0.86], roughness: 0.3, metallic: 1 });
+  const mSkin = addMaterial(c, { name: 'skin', color: [0.35, 0.6, 0.85], roughness: 0.6 });
 
   let b = builder(); plane(b, 9, 6, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });

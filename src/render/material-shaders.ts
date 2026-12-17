@@ -409,7 +409,7 @@ export function compatContent(
         engine.reported.add(def.name);
         report(`shader '${def.name}': its compat is 'omit', so its materials draw nothing on WebGL 2`);
       }
-      return { ...rest, color: [0, 0, 0, 0], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided } as ResolvedMaterial;
+      return { ...rest, color: [0, 0, 0], alpha: 0, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided } as ResolvedMaterial;
     }
     const stand = reg.byName.get(def.shader.compat)!;
     const pick = <T>(given: Readonly<Record<string, T>> | undefined, keep: readonly string[]): Record<string, T> | undefined => {

@@ -31,7 +31,7 @@ export async function buildStretchScene(): Promise<DemoScene> {
   const tRivets = addTexture(c, await bitmapTexture('rivets', 'normal', 256, rivetNormal(256, 4, 2)));
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
   const mGrid = addMaterial(c, { name: 'grid', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.45 });
-  const mClay = addMaterial(c, { name: 'clay', color: [0.75, 0.42, 0.3, 1], roughness: 0.55 });
+  const mClay = addMaterial(c, { name: 'clay', color: [0.75, 0.42, 0.3], roughness: 0.55 });
   const mSkin = addMaterial(c, { name: 'skin', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.6 });
   const mPanel = addMaterial(c, { name: 'panel', colorTexture: tGrid, normalTexture: tRivets, doubleSided: true, alphaMode: 'mask', alphaCutoff: 0.3, roughness: 0.5 });
 

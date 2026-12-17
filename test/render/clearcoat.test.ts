@@ -37,7 +37,7 @@ const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 // A scene build loads the coat code before it checks a coat (renderer.ts); these tables and groups are built directly.
 coatCode.m = (await import('../../src/render/coat.ts')).COAT;
 
-const MATERIAL: MaterialDesc = { name: 'm', color: [0.8, 0.7, 0.6, 1], roughness: 0.4 };
+const MATERIAL: MaterialDesc = { name: 'm', color: [0.8, 0.7, 0.6], roughness: 0.4 };
 const COATED: MaterialDesc = { ...MATERIAL, name: 'coated', clearcoat: { strength: 1, roughness: 0.2 } };
 /** The light loops' lines that add a light to the material, as the light hook's anchors find them. */
 const DIRECT_LINES = /^ {4}direct \+= brdf\w*\(.*\) \* radiance;$/gm;

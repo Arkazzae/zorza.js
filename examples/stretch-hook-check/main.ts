@@ -57,7 +57,7 @@ async function render(deform: boolean, test: boolean, taa: boolean) {
       meshes: [ground, panel(false, dy), panel(true, dy)],
       materials: [
         { name: 'floor', roughness: 0.9 },
-        { name: 'flag', normalTexture: 0, color: test ? [1, 0.5, 0.5, 1] : [1, 0.25, 0.125, 1],
+        { name: 'flag', normalTexture: 0, color: test ? [1, 0.5, 0.5] : [1, 0.25, 0.125],
           alphaMode: 'mask', colorTexture: 1, ...(hook ? { hook: hook.name } : {}) },
       ],
       textures: [

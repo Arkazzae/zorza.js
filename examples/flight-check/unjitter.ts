@@ -62,7 +62,7 @@ const inside = (x: number, y: number, w: number, h: number) =>
 const P = { w: 0.7, h: 0.39375 };
 
 const target = { usage: 'color', target: { width: TW, height: TH } } as const;
-const back = { unlit: true, color: [0.1, 0.1, 0.1, 1] };
+const back = { unlit: true, color: [0.1, 0.1, 0.1] };
 
 /**
  * The source fills the first target 1:1 (an orthographic height of 0.9 at 16:9). With `nested`, the first portal
@@ -134,7 +134,7 @@ function parityContent(): SceneContent {
     // and a flat grey across the portal's middle, where the received shadow is read.
     textures: [{ usage: 'color', target: { width: TW, height: TH } }, checker(9)],
     meshes: [plane('source', 0.8, 0.45, 0), plane('wall', 3, 1.5, 1), plane('portal', 0.5, 0.5, 2), plane('occluder', 0.25, 0.25, 1)],
-    materials: [{ unlit: true, colorTexture: 1 }, { color: [0.6, 0.6, 0.6, 1], roughness: 1, metallic: 0 },
+    materials: [{ unlit: true, colorTexture: 1 }, { color: [0.6, 0.6, 0.6], roughness: 1, metallic: 0 },
       { colorTexture: 0, roughness: 1, metallic: 0 }],
     lights: [{ kind: 'directional', direction: [-1, 0, -1], color: [1, 1, 1], intensity: 2, castShadows: true }],
     // The source hides behind the wall from the main camera.
@@ -198,7 +198,7 @@ async function edit(): Promise<void> {
     let error = '', drawn = -1;
     try {
       const e = scene.edit();
-      e.addMaterials([{ unlit: true, color: [0, 1, 0, 1] }]);
+      e.addMaterials([{ unlit: true, color: [0, 1, 0] }]);
       const mesh = e.addMeshes([buildMesh({ name: 'tinted', material: 1, positions: [-P.w, -P.h, 0, P.w, -P.h, 0, P.w, P.h, 0, -P.w, P.h, 0],
         normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uvs: [0, 1, 1, 1, 1, 0, 0, 0], colors: new Array(16).fill(1), indices: [0, 1, 2, 0, 2, 3] })]);
       e.replaceMesh(1, plane('p1', P.w, P.h, 1));

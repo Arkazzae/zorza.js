@@ -23,7 +23,7 @@ const grid = {
 };
 const receiver = box(1, 1, 0.25);
 const mesh = buildMesh({ name: 'receiver', positions: receiver.positions, normals: receiver.normals, indices: receiver.indices });
-const lit = { name: 'receiver', metallic: 0, color: [1, 1, 1, 1] };
+const lit = { name: 'receiver', metallic: 0, color: [1, 1, 1] };
 const offResources = () => performance.getEntriesByType('resource').filter(r => /irradiance-grid/.test(r.name)).map(r => r.name.split('/').slice(-3).join('/'));
 const black = rgb => rgb.every(c => c <= 1);
 const equal = (left, right) => left.every((c, i) => Math.abs(c - right[i]) <= 1);
@@ -75,7 +75,7 @@ async function main() {
   }
   const before = offResources();
   check('GI off keeps shader unloaded', black(offBefore) && off.irradianceGridCaps === null && before.every(p => !/shaders/.test(p)), before);
-  const alpha = { ...lit, alphaMode: 'blend', color: [1, 1, 1, 0.8] };
+  const alpha = { ...lit, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.8 };
   const blendOff = await scene(engine, alpha, false);
   const blendBaseline = await draw(engine, blendOff, camera);
   const blend = await scene(engine, alpha, true);

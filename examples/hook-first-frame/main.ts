@@ -43,9 +43,9 @@ function content(shadows: boolean): SceneContent {
     textures: [{ name: 'stripes', usage: 'color', image: STRIPES, mipmaps: false }],
     meshes: [ground, grid(12, 1.8)],
     materials: [
-      { name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 },
+      { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 },
       {
-        name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0,
+        name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2], alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0,
         sampler: { magFilter: 'nearest', minFilter: 'nearest' }, hook: 'wave', hookParams: { phase: 0 },
       },
     ],

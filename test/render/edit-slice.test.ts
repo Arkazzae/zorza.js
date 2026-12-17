@@ -34,7 +34,7 @@ test('the slicer: a slice ends once it has run its budget, the task yields, and 
 const quad = (name: string): MeshDesc =>
   buildMesh({ name, positions: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 0, 1, 0, 1, 1, 0, 1] });
 const MESHES = [quad('tile'), quad('slab')];
-const MATERIALS = [{ name: 'a' }, { name: 'b', color: [0.5, 0.6, 0.7, 1] }];
+const MATERIALS = [{ name: 'a' }, { name: 'b', color: [0.5, 0.6, 0.7] }];
 /** 600 statics over a 10 × 10 grid of 16 m chunks, two meshes and both materials: an edit that touches 100 chunks. */
 const STATICS: StaticInstanceDesc[] = Array.from({ length: 600 }, (_, k) => ({
   mesh: k % 2, position: [(k % 10) * 16 + (k % 7), 0, (Math.floor(k / 10) % 10) * 16 + (k % 5)], ...(k % 3 === 0 ? { materials: [1] } : {}),

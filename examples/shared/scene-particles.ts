@@ -13,7 +13,7 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Particles, ParticleKindDesc, Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane } from './mesh-gen.ts';
 import { bitmapTexture, checker, type Pixel } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type DemoScene } from './content.ts';
 
 /** A 2 × 2 sheet of soft smoke puffs, each from its own value noise; white, straight alpha. */
 function puffSheet(size: number): Pixel {
@@ -47,8 +47,8 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
     bitmapTexture('puffs', 'color', 256, puffSheet(256)),
   ])).map(t => addTexture(c, t));
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9 });
-  const mStone = addMaterial(c, { name: 'stone', color: srgb(110, 104, 96), roughness: 0.8 });
-  const mCube = addMaterial(c, { name: 'cube', color: srgb(60, 120, 200), roughness: 0.4, metallic: 0.2 });
+  const mStone = addMaterial(c, { name: 'stone', color: '#6e6860', roughness: 0.8 });
+  const mCube = addMaterial(c, { name: 'cube', color: '#3c78c8', roughness: 0.4, metallic: 0.2 });
 
   let b = builder(); plane(b, 24, 24, 1, 1, 6);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });

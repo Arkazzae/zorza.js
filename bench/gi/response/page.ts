@@ -17,7 +17,7 @@ canvas.width = width;
 canvas.height = height;
 document.body.append(canvas);
 const wall = box(...receiver.size);
-const material = { name: 'wall', metallic: 0, color: [...receiver.albedo, 1] };
+const material = { name: 'wall', metallic: 0, color: receiver.albedo };
 const room: SceneContent = {
   meshes: [buildMesh({ name: 'wall', positions: wall.positions, normals: wall.normals, indices: wall.indices })],
   materials: [material], statics: [{ mesh: 0, position: receiver.position }],

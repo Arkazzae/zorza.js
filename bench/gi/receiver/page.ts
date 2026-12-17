@@ -26,7 +26,7 @@ async function main() {
   const receiver = box(1, 1, 0.25);
   const content: SceneContent = {
     meshes: [buildMesh({ name: 'receiver', positions: receiver.positions, normals: receiver.normals, indices: receiver.indices })],
-    materials: [{ name: 'white receiver', metallic: 0, color: [1, 1, 1, 1] }],
+    materials: [{ name: 'white receiver', metallic: 0, color: [1, 1, 1] }],
     lights: [],
     statics: [{ mesh: 0, materials: [0], position: [0, 0, -0.125] }],
   };

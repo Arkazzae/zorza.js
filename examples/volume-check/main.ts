@@ -27,7 +27,7 @@ async function shadowFixture(engine: Engine, size: VolumeDesc['size']): Promise<
   for (const receiveShadows of [false, true]) {
     const scene = await engine.createScene({
       meshes: [mesh],
-      materials: [{ name: 'tower', unlit: true, color: [0.2, 0.2, 0.2, 1] }],
+      materials: [{ name: 'tower', unlit: true, color: [0.2, 0.2, 0.2] }],
       statics: [{ mesh: 0, position: [-2, 0, 0] }],
       lights: [{ kind: 'directional', direction: [1, 0, 0], color: [1, 1, 1], intensity: 30, castShadows: true }],
     }, { volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], medium: { scattering: [1, 1, 1], extinction: 0.5 },
@@ -133,7 +133,7 @@ async function referenceFixture(engine: Engine): Promise<void> {
   const plane = buildMesh({ name: 'clipping plane', positions: [0, -2, 0, 2, -2, 0, 2, 2, 0, 0, 2, 0], indices: [0, 1, 2, 0, 2, 3] });
   const scene = await engine.createScene({
     meshes: [plane],
-    materials: [{ name: 'background', unlit: true, color: [...background, 1] }],
+    materials: [{ name: 'background', unlit: true, color: background }],
     statics: [{ mesh: 0, position: [0, 0, 0] }],
   }, {
     ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
@@ -168,7 +168,7 @@ async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Pro
       buildMesh({ name: 'pole', positions: inner.positions, indices: inner.indices, normals: inner.normals }),
       buildMesh({ name: 'front pole', positions: outer.positions, indices: outer.indices, normals: outer.normals }),
     ],
-    materials: [{ name: 'blue', unlit: true, color: [0, 0, 1, 1] }],
+    materials: [{ name: 'blue', unlit: true, color: [0, 0, 1] }],
   };
   const ambient = { sky: [0, 0, 0], ground: [0, 0, 0] };
   const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], near: 0.1, far: 20 });
@@ -234,7 +234,7 @@ async function fadeOutOfViewFixture(engine: Engine, size: VolumeDesc['size']): P
   const shape = box(0.65, 0.65, 0.02);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'sprite', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
-    materials: [{ name: 'blue blend', unlit: true, color: [0, 0, 0.8, 0.65], alphaMode: 'blend', volumeFade: true }],
+    materials: [{ name: 'blue blend', unlit: true, color: [0, 0, 0.8], alpha: 0.65, alphaMode: 'blend', volumeFade: true }],
   }, {
     volumes: [{ size, position: [0, 0, 40], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(210),
       medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
@@ -288,8 +288,8 @@ async function fadeFixture(engine: Engine): Promise<void> {
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'sprite', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
     materials: [
-      { name: 'blue blend', unlit: true, color: [0, 0, 0.8, 0.65], alphaMode: 'blend', volumeFade: true },
-      { name: 'blue additive', unlit: true, color: [0, 0, 0.8, 0.65], alphaMode: 'additive', volumeFade: true },
+      { name: 'blue blend', unlit: true, color: [0, 0, 0.8], alpha: 0.65, alphaMode: 'blend', volumeFade: true },
+      { name: 'blue additive', unlit: true, color: [0, 0, 0.8], alpha: 0.65, alphaMode: 'additive', volumeFade: true },
     ],
   }, {
     ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
@@ -415,7 +415,7 @@ async function main(): Promise<void> {
   const shape = box(0.35, 1.5, 0.25);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'pillar', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
-    materials: [{ name: 'green', unlit: true, color: [0, 0.5, 0, 1] }],
+    materials: [{ name: 'green', unlit: true, color: [0, 0.5, 0] }],
     statics: [{ mesh: 0, position: [0.55, 0, 1.5] }],
   }, { volumes: [fog], ambient: { sky: [0, 0, 0], ground: [0, 0, 0] } });
   scene.clearColor.fill(0);

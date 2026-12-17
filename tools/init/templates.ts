@@ -9,7 +9,7 @@ const cube: Example = {
   imports: meshImport,
   body: `const scene = await engine.createScene({
   meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-  materials: [{ color: [0.85, 0.21, 0.06, 1], roughness: 0.4 }],
+  materials: [{ color: [0.85, 0.21, 0.06], roughness: 0.4 }],
   lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
 });
 const cube = scene.spawn('cube');
@@ -63,8 +63,8 @@ import { World, boxShape, sphereShape } from 'zorzajs/physics';`,
     buildMesh({ name: 'ball', ...geometry.sphere(0.5), material: 1 }),
   ],
   materials: [
-    { color: [0.14, 0.27, 0.42, 1] },
-    { color: [1, 0.32, 0.03, 1] },
+    { color: [0.14, 0.27, 0.42] },
+    { color: [1, 0.32, 0.03] },
   ],
   statics: [{ mesh: 0, position: [0, -0.5, 0] }],
   lights: [{ kind: 'directional', direction: [-0.5, -1, -0.3], intensity: 3, castShadows: true }],
@@ -124,9 +124,9 @@ const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);`
     buildMesh({ name: 'avatar', ...geometry.capsule(0.3, 1.2, 8, 24), material: 2 }),` : ''}
   ],
   materials: [
-    { color: [0.12, 0.24, 0.34, 1] },
-    { color: [0.95, 0.4, 0.08, 1] },${third ? `
-    { color: [0.06, 0.77, 0.62, 1] },` : ''}
+    { color: [0.12, 0.24, 0.34] },
+    { color: [0.95, 0.4, 0.08] },${third ? `
+    { color: [0.06, 0.77, 0.62] },` : ''}
   ],
   statics: [{ mesh: 0, position: [0, -0.5, 0] }],
   lights: [{ kind: 'directional', direction: [-0.5, -1, -0.35], intensity: 3, castShadows: true }],

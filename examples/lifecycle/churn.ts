@@ -74,11 +74,11 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
   const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [150, 146, 138], [104, 100, 94])));
   const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
   const matte = addMaterial(c, { name: 'matte', roughness: 0.6 });
-  const metal = addMaterial(c, { name: 'metal', color: srgb(225, 225, 230), metallic: 1, roughness: 0.35 });
-  const glow = addMaterial(c, { name: 'glow', color: srgb(40, 40, 40), emissive: [2.5, 1.8, 0.8], roughness: 0.5 });
+  const metal = addMaterial(c, { name: 'metal', color: '#e1e1e6', metallic: 1, roughness: 0.35 });
+  const glow = addMaterial(c, { name: 'glow', color: '#282828', emissive: [2.5, 1.8, 0.8], roughness: 0.5 });
   const glass = params.get('blend') === '0'
-    ? addMaterial(c, { name: 'glass', color: [0.7, 0.85, 1, 1], roughness: 0.1 })
-    : addMaterial(c, { name: 'glass', color: [0.7, 0.85, 1, 0.45], alphaMode: 'blend', roughness: 0.1 });
+    ? addMaterial(c, { name: 'glass', color: [0.7, 0.85, 1], roughness: 0.1 })
+    : addMaterial(c, { name: 'glass', color: [0.7, 0.85, 1], alpha: 0.45, alphaMode: 'blend', roughness: 0.1 });
   let b = builder(); plane(b, 240, 240, 4, 4, 60);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })) });
   b = builder(); box(b, 0.6, 0.6, 0.6, 1);

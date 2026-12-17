@@ -17,7 +17,7 @@ async function main() {
   const streak = buildMesh({ name: 'rain', material: 4, positions: [-0.008, 0, 0, 0.008, 0, 0, 0.06, 0.25, 0], indices: [0, 1, 2] });
   const base = terrainContent([buildMesh(ridge(elevation())), streak], albedo(), true, false);
   const scene = await engine.createScene({ ...base,
-    materials: [...base.materials!, { name: 'rain', unlit: true, color: [0.5, 0.7, 0.78, 0.46],
+    materials: [...base.materials!, { name: 'rain', unlit: true, color: [0.5, 0.7, 0.78], alpha: 0.46,
       alphaMode: 'blend', doubleSided: true }] }, { dynamicCapacity: drops + 1 });
   scene.spawn(0);
   const rain = Array.from({ length: drops }, () => scene.spawn(1));

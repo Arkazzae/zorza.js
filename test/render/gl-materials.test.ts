@@ -58,7 +58,7 @@ test('webgl2 specular and additive materials load and draw; the specular texture
     textures: [{ name: 'spec', usage: 'specular', image: pixels }],
     materials: [
       { name: 'shiny', specular: { strength: 0.5, color: [1, 0.8, 0.6], strengthTexture: 0, colorTexture: 0 } },
-      { name: 'glow', alphaMode: 'additive', color: [1, 0.5, 0.2, 0.7] },
+      { name: 'glow', alphaMode: 'additive', color: [1, 0.5, 0.2], alpha: 0.7 },
     ],
     statics: [{ mesh: 0, position: [0, 0, 0], materials: [0] }, { mesh: 0, position: [0, 0, 1], materials: [1] }],
     lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 2 }],

@@ -29,8 +29,8 @@ function content(): SceneContent {
     textures: [],
     meshes: [quads('ground', [[-60, 0, 60, -400]], 0, 0), quads('sleepers', sleepers, 0.004, 1),
       buildMesh({ name: 'post', positions: [-0.4, 0, 0, 0.4, 0, 0, 0.4, 2, 0, -0.4, 2, 0], indices: [0, 1, 2, 0, 2, 3], material: 2 })],
-    materials: [{ unlit: true, color: [0.02, 0.03, 0.05, 1] }, { unlit: true, color: [1, 1, 1, 1] },
-      { unlit: true, color: [1, 0, 0, 1] }],
+    materials: [{ unlit: true, color: [0.02, 0.03, 0.05] }, { unlit: true, color: [1, 1, 1] },
+      { unlit: true, color: [1, 0, 0] }],
     statics: [{ mesh: 0 }, { mesh: 1 }],
   } as SceneContent;
 }

@@ -18,7 +18,7 @@ const sprite = buildMesh({ name: 'sprite', positions: [-1, -1, 0, 1, -1, 0, 1, 1
 function content(): SceneContent {
   return {
     meshes: [sprite],
-    materials: [{ name: 'mist', unlit: true, alphaMode: 'blend', color: [0, 0, 0.8, 0.6], volumeFade: true }],
+    materials: [{ name: 'mist', unlit: true, alphaMode: 'blend', color: [0, 0, 0.8], alpha: 0.6, volumeFade: true }],
   };
 }
 
@@ -142,8 +142,8 @@ test('volumes split the main pass only on frames with something to draw over the
     const scene = await engine.createScene({
       meshes: [sprite],
       materials: [
-        { name: 'wall', unlit: true, color: [0.2, 0.2, 0.2, 1] },
-        { name: 'pane', unlit: true, alphaMode: 'blend', color: [0, 0, 0.8, 0.6] },
+        { name: 'wall', unlit: true, color: [0.2, 0.2, 0.2] },
+        { name: 'pane', unlit: true, alphaMode: 'blend', color: [0, 0, 0.8], alpha: 0.6 },
       ],
     }, { volumes: [volume(0)] });
     scene.spawn(0, { position: [0, 0, -3], materials: [0] });

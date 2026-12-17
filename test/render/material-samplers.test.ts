@@ -119,7 +119,7 @@ test('one sampler per distinct state, made at scene build and kept for later sce
   const clampU: MaterialSampler = { addressModeU: 'clamp-to-edge' };
   const descs: MaterialDesc[] = [
     { ...BASE, name: 'plain', colorTexture: 0 },
-    { ...BASE, name: 'plain2', colorTexture: 0, color: [0.5, 0.5, 0.5, 1] },
+    { ...BASE, name: 'plain2', colorTexture: 0, color: [0.5, 0.5, 0.5] },
     { ...BASE, name: 'clampU', colorTexture: 0, sampler: clampU },
     { ...BASE, name: 'clampU-other', colorTexture: 1, sampler: { ...clampU, addressModeV: 'repeat' } },
     { ...BASE, name: 'wrap', colorTexture: 0, wrap: 'clamp' },
@@ -255,7 +255,7 @@ test('a material set with room for more: the same blocks at the capacity\'s stri
   const { device } = recordingDevice();
   const defaults = createMaterialDefaults(device, createMemory(), 8);
   const descs = [
-    { ...BASE, name: 'a', colorTexture: 0, color: [0.2, 0.4, 0.6, 1] },
+    { ...BASE, name: 'a', colorTexture: 0, color: [0.2, 0.4, 0.6] },
     { ...BASE, name: 'b', colorTexture: 1, uvScaleOffset: [2, 2, 0.5, 0.25] },
     { ...BASE, name: 'c', alphaMode: 'blend' as const },
   ].map(resolveMaterial);

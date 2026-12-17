@@ -28,11 +28,11 @@ function facets() {
 
 function content(kind: Kind, fade: number, roughness: number, thin: boolean): SceneContent {
   const flow = kind === 'flow', distance = kind === 'behind' ? 6 : 1.5;
-  const wall = (rgb: number[]): MaterialDesc => ({ unlit: true, color: [...rgb, 1] });
+  const wall = (rgb: number[]): MaterialDesc => ({ unlit: true, color: rgb });
   const pane: MaterialDesc = {
     name: 'water', ior: 1.5, roughness: roughness,
     ...(flow ? { normalTexture: 0, animatedUv: ['normal'] as const } : { specular: { strength: 0 } }),
-    color: thin ? [...tint, 1] : [1, 1, 1, 1],
+    color: thin ? tint : [1, 1, 1],
     glass: { transmission: 1, thickness: thin ? 0 : distance, refractionEdgeFade: fade,
       attenuationDistance: distance, attenuationColor: tint },
   };

@@ -41,17 +41,17 @@ export async function buildAdditiveScene(): Promise<DemoScene> {
   ].map(p => p.then(t => addTexture(c, t))));
 
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 4, 0, 0] });
-  const mBright = addMaterial(c, { name: 'bright backdrop', unlit: true, color: [0.42, 0.42, 0.42, 1] });
-  const mDark = addMaterial(c, { name: 'dark backdrop', unlit: true, color: [0.004, 0.004, 0.005, 1] });
+  const mBright = addMaterial(c, { name: 'bright backdrop', unlit: true, color: [0.42, 0.42, 0.42] });
+  const mDark = addMaterial(c, { name: 'dark backdrop', unlit: true, color: [0.004, 0.004, 0.005] });
   const puffOf = (name: string, rgb: number[]): number => addMaterial(c, {
-    name, unlit: true, colorTexture: tPuff, color: [...rgb, 1], alphaMode: 'additive', doubleSided: true,
+    name, unlit: true, colorTexture: tPuff, color: rgb, alphaMode: 'additive', doubleSided: true,
   });
   const mRed = puffOf('red puff', [0.9, 0, 0]), mGreen = puffOf('green puff', [0, 0.9, 0]), mBlue = puffOf('blue puff', [0, 0, 0.9]);
   const mFire = puffOf('fire puff', [2.2, 0.75, 0.18]);
-  const mSpark = addMaterial(c, { name: 'spark', unlit: true, color: [4, 2.2, 0.6, 1], alphaMode: 'additive' });
-  const mLitAdd = addMaterial(c, { name: 'lit additive', color: [0.45, 0.7, 1, 0.75], roughness: 0.3, alphaMode: 'additive' });
-  const mOpaque = addMaterial(c, { name: 'opaque reference', color: [0.75, 0.72, 0.68, 1], roughness: 0.4 });
-  const mGlass = addMaterial(c, { name: 'blue glass', color: [0.1, 0.3, 0.9, 0.45], roughness: 0.1, alphaMode: 'blend', doubleSided: true });
+  const mSpark = addMaterial(c, { name: 'spark', unlit: true, color: [4, 2.2, 0.6], alphaMode: 'additive' });
+  const mLitAdd = addMaterial(c, { name: 'lit additive', color: [0.45, 0.7, 1], alpha: 0.75, roughness: 0.3, alphaMode: 'additive' });
+  const mOpaque = addMaterial(c, { name: 'opaque reference', color: [0.75, 0.72, 0.68], roughness: 0.4 });
+  const mGlass = addMaterial(c, { name: 'blue glass', color: [0.1, 0.3, 0.9], alpha: 0.45, roughness: 0.1, alphaMode: 'blend', doubleSided: true });
 
   let b = builder(); plane(b, 14, 14, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });

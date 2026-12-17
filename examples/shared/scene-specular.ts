@@ -51,7 +51,7 @@ export async function buildSpecularScene(): Promise<DemoScene> {
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 3, 2.5)),
   ])).map(t => addTexture(c, t));
 
-  const white = { color: [0.8, 0.8, 0.8, 1], roughness: 0.3, metallic: 0 };
+  const white = { color: [0.8, 0.8, 0.8], roughness: 0.3, metallic: 0 };
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
   const factors = [
     addMaterial(c, { name: 'weight 0', ...white, specular: { strength: 0 } }),
@@ -65,14 +65,14 @@ export async function buildSpecularScene(): Promise<DemoScene> {
   const mColor = addMaterial(c, { name: 'colour only', ...white, specular: { colorTexture: tBands, color: [10, 10, 10] } });
   const mBoth = addMaterial(c, { name: 'both apart', ...white, specular: { strengthTexture: tChecker, colorTexture: tBands, color: [10, 10, 10] } });
   const mGrille = addMaterial(c, {
-    name: 'specular grille', colorTexture: tGrille, color: [1, 0.55, 0.2, 1], alphaMode: 'mask', doubleSided: true,
+    name: 'specular grille', colorTexture: tGrille, color: [1, 0.55, 0.2], alphaMode: 'mask', doubleSided: true,
     roughness: 0.35, specular: { colorTexture: tBands, color: [10, 10, 10] },
   });
   const placedNormal = affineOfTransform({ offset: [0, 0], rotation: Math.PI / 5, scale: [2, 2] });
   const mPlaced = addMaterial(c, { name: 'placed normal, specular', ...white, normalTexture: tNormal, normalUv: placedNormal, specular: { color: [10, 10, 10] } });
   // The same without the extension: the placed text reading its blocks in an array laid out for specular blocks too.
   const mPlacedPlain = addMaterial(c, { name: 'placed normal', ...white, normalTexture: tNormal, normalUv: placedNormal });
-  const mPainted = addMaterial(c, { name: 'painted, specular', ...white, color: [1, 1, 1, 1], specular: { strength: 0.5, color: [10, 10, 10] } });
+  const mPainted = addMaterial(c, { name: 'painted, specular', ...white, color: [1, 1, 1], specular: { strength: 0.5, color: [10, 10, 10] } });
   const mDynamic = addMaterial(c, { name: 'spawned, specular', ...white, specular: { color: [0, 25, 25] } });
 
   let b = builder(); plane(b, 10, 7, 1, 1, 1);

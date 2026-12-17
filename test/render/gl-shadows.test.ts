@@ -27,7 +27,7 @@ function content(): SceneContent {
   return {
     meshes: [box('floor', [-8, -0.1, -8], [8, 0, 8]), box('crate', [-0.5, 0, -0.5], [0.5, 1, 0.5])],
     textures: [],
-    materials: [{ name: 'grey', color: [0.6, 0.6, 0.6, 1] }],
+    materials: [{ name: 'grey', color: [0.6, 0.6, 0.6] }],
     // The crate placed twice and stretched once: instanced statics on WebGPU (no merge), a per-axis box.
     statics: [
       { mesh: 0, position: [0, 0, 0] },

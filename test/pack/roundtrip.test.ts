@@ -190,7 +190,7 @@ test('static round trip: baked transforms, mirrored winding, tangents and UVs wi
   // Materials and textures in the renderer's terms.
   const mat = content.materials[m.submeshes[0].material];
   assert.ok(mat.emissive);
-  assert.deepEqual(Array.from(mat.emissive), [4, 2, 0]); // emissive strength folded in
+  assert.deepEqual(mat.emissive, [4, 2, 0]); // emissive strength folded in
   assert.equal(mat.alphaMode, 'mask');
   assert.equal(mat.alphaCutoff, 0.3);
   assert.equal(mat.doubleSided, true);

@@ -8,7 +8,7 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, cylinder, finish, plane, sphere, torus } from './mesh-gen.ts';
 import { bitmapTexture, checker, planks, rivetNormal, uvGrid } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 export const STATIC_COUNT = 10000;
 const GRID = 100;
@@ -26,12 +26,12 @@ export async function buildStatic10kScene(): Promise<DemoScene> {
   const mats = [
     addMaterial(c, { name: 'wood', colorTexture: tPlanks, roughness: 0.6 }),
     addMaterial(c, { name: 'tiles', colorTexture: tUv, normalTexture: tNormal, roughness: 0.35 }),
-    addMaterial(c, { name: 'steel', color: srgb(170, 172, 178), metallic: 1, roughness: 0.35 }),
-    addMaterial(c, { name: 'brass', color: srgb(225, 182, 105), normalTexture: tNormal, metallic: 1, roughness: 0.5 }),
-    addMaterial(c, { name: 'red', color: srgb(170, 40, 35), roughness: 0.7 }),
-    addMaterial(c, { name: 'teal', color: srgb(40, 130, 130), roughness: 0.5 }),
+    addMaterial(c, { name: 'steel', color: '#aaacb2', metallic: 1, roughness: 0.35 }),
+    addMaterial(c, { name: 'brass', color: '#e1b669', normalTexture: tNormal, metallic: 1, roughness: 0.5 }),
+    addMaterial(c, { name: 'red', color: '#aa2823', roughness: 0.7 }),
+    addMaterial(c, { name: 'teal', color: '#288282', roughness: 0.5 }),
     addMaterial(c, { name: 'stone', colorTexture: tChecker, normalTexture: tNormal, roughness: 0.85 }),
-    addMaterial(c, { name: 'ivory', color: srgb(225, 215, 190), roughness: 0.3 }),
+    addMaterial(c, { name: 'ivory', color: '#e1d7be', roughness: 0.3 }),
   ];
   let b = builder(); plane(b, GRID * SPACING + 20, GRID * SPACING + 20, 8, 8, 60);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })) });

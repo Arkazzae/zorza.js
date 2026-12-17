@@ -44,16 +44,16 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
   const c = contentBuilder();
   const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [158, 152, 142], [112, 108, 100])));
   const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
-  const stone = addMaterial(c, { name: 'stone', color: srgb(170, 164, 152), roughness: 0.8 });
+  const stone = addMaterial(c, { name: 'stone', color: '#aaa498', roughness: 0.8 });
   const paint = addMaterial(c, { name: 'paint', roughness: 0.5 });
-  const wood = addMaterial(c, { name: 'wood', color: srgb(150, 105, 70), roughness: 0.7 });
-  const brass = addMaterial(c, { name: 'brass', color: srgb(225, 185, 110), metallic: 1, roughness: 0.3 });
-  const glow = addMaterial(c, { name: 'glow', color: srgb(30, 30, 30), emissive: [6, 4.2, 1.6], roughness: 0.5 });
+  const wood = addMaterial(c, { name: 'wood', color: '#966946', roughness: 0.7 });
+  const brass = addMaterial(c, { name: 'brass', color: '#e1b96e', metallic: 1, roughness: 0.3 });
+  const glow = addMaterial(c, { name: 'glow', color: '#1e1e1e', emissive: [6, 4.2, 1.6], roughness: 0.5 });
   const mats = {
-    body: addMaterial(c, { name: 'figure skin', color: srgb(214, 160, 122), roughness: 0.6 }),
-    cloth: addMaterial(c, { name: 'figure cloth', color: srgb(60, 92, 140), roughness: 0.8 }),
-    accent: addMaterial(c, { name: 'figure accent', color: srgb(70, 40, 28), roughness: 0.5 }),
-    eye: addMaterial(c, { name: 'figure eye', color: srgb(235, 235, 228), roughness: 0.25 }),
+    body: addMaterial(c, { name: 'figure skin', color: '#d6a07a', roughness: 0.6 }),
+    cloth: addMaterial(c, { name: 'figure cloth', color: '#3c5c8c', roughness: 0.8 }),
+    accent: addMaterial(c, { name: 'figure accent', color: '#46281c', roughness: 0.5 }),
+    eye: addMaterial(c, { name: 'figure eye', color: '#ebebe4', roughness: 0.25 }),
   };
   let b = builder(); plane(b, 44, 44, 4, 4, 22);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })) });

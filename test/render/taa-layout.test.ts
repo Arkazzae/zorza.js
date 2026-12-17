@@ -14,7 +14,7 @@ import { installFakeWebGpu } from './fakes.ts';
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({
-  meshes: [panel, panel], materials: [{ name: 'grey' }, { name: 'red', color: [1, 0, 0, 1] }],
+  meshes: [panel, panel], materials: [{ name: 'grey' }, { name: 'red', color: [1, 0, 0] }],
   statics: [{ mesh: 0, position: [0, 0, -1] }],
 });
 

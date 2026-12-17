@@ -103,7 +103,7 @@ const roomStatics = (first: number, x: number): { mesh: number; position: [numbe
 
 /** A fresh build of the ground and the rooms listed. */
 function roomsContent(rooms: (typeof ROOM_A)[]): SceneContent {
-  const textures: TextureDesc[] = [], materials: MaterialDesc[] = [{ name: 'ground', color: [0.55, 0.55, 0.5, 1] }];
+  const textures: TextureDesc[] = [], materials: MaterialDesc[] = [{ name: 'ground', color: [0.55, 0.55, 0.5] }];
   const meshes: MeshDesc[] = [ground], statics: StaticInstanceDesc[] = [{ mesh: 0 }];
   for (const room of rooms) {
     const t = textures.length, m = materials.length, first = meshes.length;
@@ -260,7 +260,7 @@ async function renderAttribute(tier: Tier, how: 'edited' | 'fresh'): Promise<{ f
 
 // ---- growth
 
-const TINTS = Array.from({ length: 70 }, (_, k) => ({ name: `tint${k}`, color: [0.2 + (k % 7) / 9, 0.2 + ((k >> 1) % 5) / 6, 0.9 - (k % 9) / 12, 1], roughness: 0.6 }));
+const TINTS = Array.from({ length: 70 }, (_, k) => ({ name: `tint${k}`, color: [0.2 + (k % 7) / 9, 0.2 + ((k >> 1) % 5) / 6, 0.9 - (k % 9) / 12], roughness: 0.6 }));
 const cube = box('cube', 0.18, 0.18, 0.18);
 const cubeStatics = (material0: number) => TINTS.map((_, k) => ({ mesh: 1, position: [(k % 10) - 4.5, 0.05, Math.floor(k / 10) - 3] as [number, number, number], materials: [material0 + k] }));
 
@@ -271,7 +271,7 @@ async function renderGrowth(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fina
     const camera = engine.createCamera();
     lookAt(camera, 0, 7, 7, 0, 0, -0.5);
     const clock = { f: 0 };
-    const base: SceneContent = { meshes: [ground, cube], materials: [{ name: 'ground', color: [0.55, 0.55, 0.5, 1] }], statics: [{ mesh: 0 }], lights: [LIGHT] };
+    const base: SceneContent = { meshes: [ground, cube], materials: [{ name: 'ground', color: [0.55, 0.55, 0.5] }], statics: [{ mesh: 0 }], lights: [LIGHT] };
     if (how === 'fresh') {
       const scene = await engine.createScene({ ...base, materials: [...base.materials!, ...TINTS], statics: [...base.statics!, ...cubeStatics(1)] }, { mergeStatics: false });
       return { final: settle(engine, scene, camera, canvas, clock), slots: scene.internal.materials.count, late: 0 };
@@ -370,7 +370,7 @@ async function renderReshape(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fin
     const crate = box('shape', 0.6, 0.6, 0.6), slab = box('shape', 1.2, 0.2, 0.5);
     const content = (shape: MeshDesc): SceneContent => ({
       meshes: [ground, { ...shape, submeshes: shape.submeshes.map((sm) => ({ ...sm, material: 1 })) }],
-      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5, 1] }, { name: 'shape', color: [0.8, 0.5, 0.2, 1], roughness: 0.6 }],
+      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5] }, { name: 'shape', color: [0.8, 0.5, 0.2], roughness: 0.6 }],
       statics: [{ mesh: 0 }, { mesh: 1, position: [-2, 0.05, 0] }, { mesh: 1, position: [2, 0.05, -1] }], lights: [LIGHT],
     });
     const scene = await engine.createScene(content(how === 'fresh' ? slab : crate), { editable: true, mergeStatics: false, keepMergedSources: true });
@@ -422,7 +422,7 @@ async function renderImpostor(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fi
     const base: SceneContent = {
       textures: impostorAtlas('tree', [60, 140, 70], 16),
       meshes: [ground, { ...crate, submeshes: crate.submeshes.map((sm) => ({ ...sm, material: 1 })) }, impostorQuad('tree', [0, 0.8, 0], 0.8, 2)],
-      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5, 1] }, { name: 'crate', color: [0.8, 0.5, 0.2, 1], roughness: 0.6 }, impMaterial('tree', 0)],
+      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5] }, { name: 'crate', color: [0.8, 0.5, 0.2], roughness: 0.6 }, impMaterial('tree', 0)],
       statics: [{ mesh: 0 }, { mesh: 2, position: [-1.6, 0, 0] }, { mesh: 2, position: [1.6, 0, -0.5] }, { mesh: 1, position: [0, 0.05, 0.5] }],
       lights: [LIGHT],
     };
@@ -476,8 +476,8 @@ async function renderViewEdit(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fi
     const added: StaticInstanceDesc[] = [{ mesh: 1, position: [-2, 0.05, 1], visibility: MAP_ONLY }, { mesh: 1, position: [2, 0.05, 1.5] }];
     const content = (withAdded: boolean): SceneContent => ({
       textures: [{ name: 'map', usage: 'emissive', target: { width: 128, height: 128 } } as unknown as TextureDesc],
-      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5, 1] }, { name: 'crate', color: [0.8, 0.5, 0.2, 1], roughness: 0.6 },
-        { name: 'screen', color: [0, 0, 0, 1], emissive: [1, 1, 1], emissiveTexture: 0, unlit: false } as MaterialDesc],
+      materials: [{ name: 'ground', color: [0.55, 0.55, 0.5] }, { name: 'crate', color: [0.8, 0.5, 0.2], roughness: 0.6 },
+        { name: 'screen', color: [0, 0, 0], emissive: [1, 1, 1], emissiveTexture: 0, unlit: false } as MaterialDesc],
       meshes: [ground, { ...crate, submeshes: crate.submeshes.map((sm) => ({ ...sm, material: 1 })) }, screen],
       statics: [{ mesh: 0 }, { mesh: 1, position: [0, 0.05, 2], visibility: MAP_ONLY }, { mesh: 2, visibility: SCREEN }, ...(withAdded ? added : [])], lights: [LIGHT],
     });

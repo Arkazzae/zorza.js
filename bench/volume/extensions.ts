@@ -32,7 +32,7 @@ export function extend(scene: SceneContent, field: Field, extension: Extension, 
     volume.receiveShadows = lane !== 'unshadowed';
     const lights: LightDesc[] = [{ kind: 'directional', direction: [-0.56, -0.5, -0.68], intensity: 5, castShadows: true }];
     return { content: { ...scene, meshes: [...scene.meshes, buildMesh({ ...block, name: 'mist towers' })],
-      materials: [...scene.materials!, { name: 'buildings', color: [0.18, 0.18, 0.21, 1] } as const],
+      materials: [...scene.materials!, { name: 'buildings', color: [0.18, 0.18, 0.21] } as const],
       statics: [...scene.statics!, ...buildings], lights }, volume, clustered: false };
   }
 

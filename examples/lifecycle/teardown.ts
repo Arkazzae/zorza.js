@@ -24,7 +24,7 @@ import { lookAt, createEngine, type Camera, type Engine, type Scene, type SceneC
 import { toHalf } from '../../src/gpu/resources.ts';
 import { box, builder, capsule, finish, plane, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker, pngTexture, rivetNormal, ormRamp } from '../shared/texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb } from '../shared/content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent } from '../shared/content.ts';
 import { check, diffImages, fail, finishChecks, frames, harness, readCanvas } from './harness.ts';
 
 const WARM = 6;
@@ -37,9 +37,9 @@ async function buildContent(): Promise<SceneContent> {
   const tNormal = addTexture(c, await bitmapTexture('rivets', 'normal', 128, rivetNormal(128, 4, 0.6)));
   const tOrm = addTexture(c, await bitmapTexture('orm', 'orm', 128, ormRamp(128, 4)));
   const floor = addMaterial(c, { name: 'floor', colorTexture: tFloor, normalTexture: tNormal, ormTexture: tOrm, roughness: 0.8 });
-  const stone = addMaterial(c, { name: 'stone', color: srgb(150, 140, 128), roughness: 0.7 });
-  const glass = addMaterial(c, { name: 'glass', color: [0.6, 0.8, 1, 0.35], alphaMode: 'blend', roughness: 0.1 });
-  const cloth = addMaterial(c, { name: 'cloth', colorTexture: tFloor, alphaMode: 'mask', doubleSided: true, color: srgb(190, 70, 50) });
+  const stone = addMaterial(c, { name: 'stone', color: '#968c80', roughness: 0.7 });
+  const glass = addMaterial(c, { name: 'glass', color: [0.6, 0.8, 1], alpha: 0.35, alphaMode: 'blend', roughness: 0.1 });
+  const cloth = addMaterial(c, { name: 'cloth', colorTexture: tFloor, alphaMode: 'mask', doubleSided: true, color: '#be4632' });
   let b = builder(); plane(b, 24, 24, 4, 4, 6, true);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: floor })), lightmap: { atlas: 0, scale: [1, 1], offset: [0, 0] } });
   b = builder(); box(b, 1, 1, 1, 1);

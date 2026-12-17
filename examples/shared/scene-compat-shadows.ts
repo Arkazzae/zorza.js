@@ -18,7 +18,7 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, finish, grid, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 export async function buildCompatShadowsScene(keep: string | null = null, jointPad = 0): Promise<DemoScene> {
   const c = contentBuilder();
@@ -28,9 +28,9 @@ export async function buildCompatShadowsScene(keep: string | null = null, jointP
   ])).map(t => addTexture(c, t));
 
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [6, 6, 0, 0] });
-  const mWhite = addMaterial(c, { name: 'white', color: srgb(230, 228, 222), roughness: 0.7 });
-  const mRed = addMaterial(c, { name: 'red', color: srgb(200, 60, 40), roughness: 0.5 });
-  const mBlue = addMaterial(c, { name: 'blue', color: srgb(60, 90, 200), roughness: 0.5 });
+  const mWhite = addMaterial(c, { name: 'white', color: '#e6e4de', roughness: 0.7 });
+  const mRed = addMaterial(c, { name: 'red', color: '#c83c28', roughness: 0.5 });
+  const mBlue = addMaterial(c, { name: 'blue', color: '#3c5ac8', roughness: 0.5 });
   const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughness: 0.6 });
 
   let b = builder(); plane(b, 24, 24, 1, 1, 1);

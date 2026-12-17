@@ -143,7 +143,7 @@ function quad(): MeshDesc {
     aabbMin: [0, 0, 0], aabbMax: [1, 1, 0], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
   };
 }
-const content = (material: MaterialDesc = { name: 'm', color: [1, 1, 1, 1] }): SceneContent => ({
+const content = (material: MaterialDesc = { name: 'm', color: [1, 1, 1] }): SceneContent => ({
   meshes: [quad()], textures: [], materials: [material], statics: [{ mesh: 0, position: [0, 0, 0] }],
   lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 1, castShadows: true }],
 } as unknown as SceneContent);
@@ -214,7 +214,7 @@ test('a frame goes the HDR way for what needs the scene colour: a screen hook, a
     };
     assert.equal(await way(undefined), true);
     assert.equal(await way({ screen: { name: 'invert', wgsl: 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f { return 1.0 - color; }' } }), false, 'a screen hook');
-    assert.equal(await way(undefined, { name: 'glass', color: [1, 1, 1, 0.5], alphaMode: 'blend' } as MaterialDesc), false, 'a blended material');
+    assert.equal(await way(undefined, { name: 'glass', color: [1, 1, 1], alpha: 0.5, alphaMode: 'blend' } as MaterialDesc), false, 'a blended material');
     assert.equal(await way({ editable: true }), false, 'an editable scene');
     assert.equal(await way({ lines: true }), false, 'lines');
     assert.equal(await way({ fog: { space: 'srgb', density: 0.05, color: [0.5, 0.5, 0.5] } } as SceneOptions), false, 'display fog');

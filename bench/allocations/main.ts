@@ -100,7 +100,7 @@ async function start3D() {
   const boxGeometry = box(0.35, 1.5, 0.25);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'pillar', positions: boxGeometry.positions, indices: boxGeometry.indices, normals: boxGeometry.normals })],
-    materials: [{ name: 'green', unlit: true, color: [0, 0.5, 0, 1] }],
+    materials: [{ name: 'green', unlit: true, color: [0, 0.5, 0] }],
     statics: [{ mesh: 0, position: [0.55, 0, 1.5] }],
   }, { ambient: { sky: [0, 0, 0], ground: [0, 0, 0] } });
   scene.clearColor.fill(0);

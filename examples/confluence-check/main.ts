@@ -99,9 +99,9 @@ async function run() {
       textures: [{ usage: 'color', target: { width: 160, height: 96 } }],
       meshes: [plane('wall', 4, 3), buildMesh(bed), plane('portal', 1, 0.6, 2), plane('amber', 3, 2, 3), plane('blue', 3, 2, 4)],
       materials: [
-        { metallic: 0, color: [0.56, 0.61, 0.63, 1] }, { metallic: 0, color: [0.52, 0.4, 0.3, 1] },
-        { unlit: true, colorTexture: 0 }, { unlit: true, color: [1, 0.28, 0.025, 1] },
-        { unlit: true, color: [0.015, 0.24, 1, 1] },
+        { metallic: 0, color: [0.56, 0.61, 0.63] }, { metallic: 0, color: [0.52, 0.4, 0.3] },
+        { unlit: true, colorTexture: 0 }, { unlit: true, color: [1, 0.28, 0.025] },
+        { unlit: true, color: [0.015, 0.24, 1] },
       ],
       statics: [{ mesh: 0, position: [0, 0, -1], visibility: main }, { mesh: 1, visibility: main },
         { mesh: 2, position: [0, 0.86, -0.94], visibility: sequence === 'portal' ? hidden : main, castShadows: false },

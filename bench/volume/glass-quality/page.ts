@@ -114,7 +114,7 @@ async function main() {
     const content: SceneContent = {
       meshes: [pane, rear],
       materials: [
-        { name: 'uniform backdrop', unlit: true, color: [...background, 1] },
+        { name: 'uniform backdrop', unlit: true, color: background },
         ...[0.01, 0.5].map(roughnessFactor => ({ name: 'transmitting pane', roughness: roughnessFactor, ior: 1.01, glass: {
           transmission: 1, thickness: 0.2, attenuationColor: attenuation, attenuationDistance: 0.2,
         } })),

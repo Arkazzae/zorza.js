@@ -2,7 +2,7 @@
 // The animated transmission and thickness slots share one image and move in different directions.
 import type { Scene } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type DemoScene } from './content.ts';
 import { builder, finish, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';
 
@@ -26,9 +26,9 @@ export async function buildGlassScene(still = false, dispersion = 0, smooth = fa
   const moving = addTexture(c, { name: 'transmission R, thickness G', usage: 'transmission', colorSpace: 'linear', image: { width: size, height: size, data: image } });
 
   const wall = addMaterial(c, { name: 'backdrop', colorTexture: backdrop, unlit: true });
-  const marker = addMaterial(c, { name: 'vertical markers', color: srgb(236, 132, 81), unlit: true });
+  const marker = addMaterial(c, { name: 'vertical markers', color: '#ec8451', unlit: true });
   const thin = addMaterial(c, {
-    name: 'frosted sheet', color: [0.76, 0.94, 1, 1], roughness: rough(0.58), doubleSided: true,
+    name: 'frosted sheet', color: [0.76, 0.94, 1], roughness: rough(0.58), doubleSided: true,
     glass: { transmission: 0.96 },
   });
   const volume = addMaterial(c, {
@@ -40,11 +40,11 @@ export async function buildGlassScene(still = false, dispersion = 0, smooth = fa
     animatedUv: ['transmission', 'thickness'],
   });
   const cutout = addMaterial(c, {
-    name: 'masked pane', alphaMode: 'mask', colorTexture: mask, color: [0.89, 0.83, 1, 1],
+    name: 'masked pane', alphaMode: 'mask', colorTexture: mask, color: [0.89, 0.83, 1],
     roughness: rough(0.1), doubleSided: true, ior: 1.44, glass: { transmission: 1, thickness: 0.5 },
   });
   const blended = addMaterial(c, {
-    name: 'blended volume', alphaMode: 'blend', color: [1, 0.67, 0.47, 0.65],
+    name: 'blended volume', alphaMode: 'blend', color: [1, 0.67, 0.47], alpha: 0.65,
     roughness: rough(0.13), glass: { transmission: 0.84, thickness: 1 },
   });
 

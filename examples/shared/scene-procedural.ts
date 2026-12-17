@@ -20,7 +20,7 @@ import type { TextureImage, TextureUsage } from '../../src/scene-contract/conten
 import { normalMapFromHeight } from '../../src/render/normal-map.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, quatY, type DemoScene } from './content.ts';
 
 const DECODE: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
@@ -198,13 +198,13 @@ export async function buildProceduralScene(asBitmaps = false): Promise<DemoScene
   const mBlend = addMaterial(c, { name: 'bands, blended', colorTexture: tBands, alphaMode: 'blend', roughness: 0.6, doubleSided: true });
   const mBandsUnlit = addMaterial(c, { name: 'bands, opaque unlit', colorTexture: tBands, unlit: true });
   const mWheel = addMaterial(c, { name: 'wheel, opaque unlit', colorTexture: tWheel, unlit: true });
-  const mStripes = addMaterial(c, { name: 'stripes', color: [0.05, 0.05, 0.05, 1], emissive: [2, 2, 2], emissiveTexture: tStripes });
+  const mStripes = addMaterial(c, { name: 'stripes', color: [0.05, 0.05, 0.05], emissive: [2, 2, 2], emissiveTexture: tStripes });
   const mDomes = addMaterial(c, { name: 'domes as colour', colorTexture: tDomes, roughness: 0.8 });
-  const gold = { color: srgb(220, 180, 120), roughness: 0.35, metallic: 1 };
+  const gold = { color: '#dcb478', roughness: 0.35, metallic: 1 };
   const mRaised = addMaterial(c, { name: 'domes raised', ...gold, normalTexture: tRaised });
   const mSunk = addMaterial(c, { name: 'domes sunk', ...gold, normalTexture: tSunk });
-  const mRidges = addMaterial(c, { name: 'ridges', color: srgb(120, 160, 200), normalTexture: tRidges, ormTexture: tOrm, roughness: 1, metallic: 1 });
-  const mRings = addMaterial(c, { name: 'rings', color: srgb(200, 200, 205), normalTexture: tRings, roughness: 0.3 });
+  const mRidges = addMaterial(c, { name: 'ridges', color: '#78a0c8', normalTexture: tRidges, ormTexture: tOrm, roughness: 1, metallic: 1 });
+  const mRings = addMaterial(c, { name: 'rings', color: '#c8c8cd', normalTexture: tRings, roughness: 0.3 });
 
   let b = builder(); plane(b, 12, 9, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });

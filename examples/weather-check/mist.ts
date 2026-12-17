@@ -55,7 +55,7 @@ export async function mist(engine: Engine, capture: Capture, show: Show): Promis
         buildMesh({ name: 'branch', positions: branch.positions, indices: branch.indices }),
         ...(cards ? [panel('spray', width, H / (2 * ppm), 2)] : [])],
       materials: [
-        { unlit: true, color: [0, 0, 0, 1] },
+        { unlit: true, color: [0, 0, 0] },
         { roughness: 0, ior: 1.01, glass: { transmission: 1, thickness: 0.25,
           attenuationColor: [0.1, 1, 1], attenuationDistance: 0.25 } },
         ...(cards ? centres.map(() => ({ unlit: true, hook: shaft.name, hookParams: { drift: 0 }, alphaMode: 'blend' as const })) : []),

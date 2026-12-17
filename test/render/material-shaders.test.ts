@@ -208,7 +208,7 @@ test('WebGL 2 draws a material naming a definition with its compat stand-in: a h
   ]), { shaders }, reg, null, report);
   const [a, b, c] = out.materials;
   assert.deepEqual([a.hook, a.shader, a.hookParams, a.hookTextures, a.doubleSided, a.fog], ['stand', undefined, { base: VALUES.base }, { detail: 0 }, true, false]);
-  assert.deepEqual([b.hook, b.shader, b.hookParams, b.color, b.alphaMode, b.alphaCutoff], [undefined, undefined, undefined, [0, 0, 0, 0], 'mask', 0.5]);
+  assert.deepEqual([b.hook, b.shader, b.hookParams, b.color, b.alpha, b.alphaMode, b.alphaCutoff], [undefined, undefined, undefined, [0, 0, 0], 0, 'mask', 0.5]);
   assert.deepEqual([c.name, c.hook, c.shader], ['c', undefined, undefined]);
   assert.deepEqual(reports, ["shader 'gone': its compat is 'omit', so its materials draw nothing on WebGL 2"]);
   // Another scene of the same engine: the same definitions are taken, and 'omit' is not reported again.

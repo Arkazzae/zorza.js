@@ -43,12 +43,12 @@ function grid(name: string, n: number, size: number): ReturnType<typeof buildMes
 
 const ground = buildMesh({ name: 'ground', positions: [-6, 0, -6, 6, 0, -6, 6, 0, 6, -6, 0, 6], indices: [0, 2, 1, 0, 3, 2] });
 const flag = grid('flag', 12, 1.6);
-const FLAG = { name: 'flag', doubleSided: true, color: [0.8, 0.35, 0.2, 1], roughness: 0.45, metallic: 0.1 };
+const FLAG = { name: 'flag', doubleSided: true, color: [0.8, 0.35, 0.2], roughness: 0.45, metallic: 0.1 };
 
 function content(flagMaterial: Record<string, unknown>, lightMask?: number, shadows = true): SceneContent {
   return {
     textures: [], meshes: [ground, flag],
-    materials: [{ name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 }, { ...FLAG, ...flagMaterial }],
+    materials: [{ name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 }, { ...FLAG, ...flagMaterial }],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, 0, 0], user: [1, 0, 0], ...(lightMask !== undefined ? { lightMask } : {}) }],
     lights: [
       { kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 2.5, castShadows: shadows },
@@ -124,7 +124,7 @@ const CASES: readonly Case[] = [
   {
     name: 'surface too',
     hook: { name: 'halfLit', castShadows: true, wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }\nfn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return ${ENGINE_TERM}; }` },
-    plain: { color: [0.4, 0.175, 0.1, 1] },
+    plain: { color: [0.4, 0.175, 0.1] },
   },
 ];
 

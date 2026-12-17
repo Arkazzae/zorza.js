@@ -44,10 +44,10 @@ export function backdrop(workload: Workload): SceneContent {
   return {
     meshes: [wall, feature, occluder].map((mesh, i) => buildMesh({ ...mesh, name: String(i) })),
     materials: [
-      { name: 'ground', unlit: true, color: [0.035, 0.05, 0.068, 1] },
-      { name: 'slate', unlit: true, color: [0.06, 0.087, 0.095, 1] },
-      { name: 'moss', unlit: true, color: [0.065, 0.12, 0.078, 1] },
-      { name: 'tile', unlit: true, color: [0.11, 0.084, 0.071, 1] },
+      { name: 'ground', unlit: true, color: [0.035, 0.05, 0.068] },
+      { name: 'slate', unlit: true, color: [0.06, 0.087, 0.095] },
+      { name: 'moss', unlit: true, color: [0.065, 0.12, 0.078] },
+      { name: 'tile', unlit: true, color: [0.11, 0.084, 0.071] },
     ],
     statics,
   };
@@ -123,7 +123,7 @@ export function slices(content: SceneContent, field: Field, count: number) {
       }
       materials.push({
         name: `slice ${phase}/${slice}`, unlit: true, doubleSided: true, alphaMode: 'blend',
-        color: [...COLOR, 1], colorTexture: phase,
+        color: COLOR, colorTexture: phase,
         uvScaleOffset: [n / atlasWidth, n / atlasHeight, u / atlasWidth, v / atlasHeight],
       });
     }

@@ -229,7 +229,7 @@ async function between(): Promise<void> {
   const dv = Float64Array.from(d);
   const plain = await shot({
     camera,
-    content: { ...flatContent([cellQuad(0, 0, dv, 1)], [{ name: 'flat', unlit: true, color: [...blend, 1], doubleSided: true }]) } as SceneContent,
+    content: { ...flatContent([cellQuad(0, 0, dv, 1)], [{ name: 'flat', unlit: true, color: blend, doubleSided: true }]) } as SceneContent,
     spawns: [{ mesh: 1, position: [0, 0, 0] }],
   });
   let worst = 0;

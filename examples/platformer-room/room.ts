@@ -123,9 +123,9 @@ function platformTexture(): TextureDesc {
  */
 export function baseContent(door?: PackContent): SceneContent {
   const materials: MaterialDesc[] = [
-    { name: 'hero', color: [0.2, 0.45, 0.85, 1], roughness: 0.5 },
-    { name: 'crate', color: [0.75, 0.5, 0.25, 1], roughness: 0.7 },
-    { name: 'cloth', color: [0.72, 0.16, 0.2, 1], roughness: 0.85, doubleSided: true, hook: 'cloth', hookParams: { k: 0.15 } },
+    { name: 'hero', color: [0.2, 0.45, 0.85], roughness: 0.5 },
+    { name: 'crate', color: [0.75, 0.5, 0.25], roughness: 0.7 },
+    { name: 'cloth', color: [0.72, 0.16, 0.2], roughness: 0.85, doubleSided: true, hook: 'cloth', hookParams: { k: 0.15 } },
     { name: 'platform', colorTexture: 0, roughness: 0.8 },
   ];
   const hero = createModel().add(box(2 * HERO_R, 2 * (HERO_R + HERO_HALF), 2 * HERO_R), { material: 0 }).build('hero');
@@ -155,8 +155,8 @@ export function platformSolids(): readonly (readonly [number, number, number, nu
 /** Room `r`'s art as a streamed level: its floor, walls and ledge (one mesh each, placed as statics). */
 export function roomLevel(r: number): StreamLevelContent {
   const materials: MaterialDesc[] = [
-    { name: `floor.${r}`, color: r === 0 ? [0.55, 0.55, 0.5, 1] : [0.45, 0.5, 0.58, 1], roughness: 0.9 },
-    { name: `wall.${r}`, color: [0.8, 0.78, 0.72, 1], roughness: 0.8 },
+    { name: `floor.${r}`, color: r === 0 ? [0.55, 0.55, 0.5] : [0.45, 0.5, 0.58], roughness: 0.9 },
+    { name: `wall.${r}`, color: [0.8, 0.78, 0.72], roughness: 0.8 },
   ];
   const meshes: MeshDesc[] = [], statics: StaticInstanceDesc[] = [];
   for (const [w, h, d, x, y, z] of roomSolids()) {

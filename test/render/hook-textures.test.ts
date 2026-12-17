@@ -91,7 +91,7 @@ test('each material gives its textures, white where it gives none; groups differ
   const textures = [0, 1].map((k) => device.createTexture({ label: `t${k}`, size: [4, 4], format: 'rgba8unorm', usage: 0 }));
   const descs: MaterialDesc[] = [
     { name: 'a', hook: 'tint', hookTextures: { colour: 0, grime: 1 } },
-    { name: 'b', hook: 'tint', hookTextures: { colour: 0, grime: 1 }, color: [0.5, 0.5, 0.5, 1] },
+    { name: 'b', hook: 'tint', hookTextures: { colour: 0, grime: 1 }, color: [0.5, 0.5, 0.5] },
     { name: 'c', hook: 'tint', hookTextures: { colour: 1 } },
   ];
   const resolved = descs.map(resolveMaterial);

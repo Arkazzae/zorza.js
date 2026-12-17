@@ -62,7 +62,7 @@ test('coat-glass fixture: the packed file gives the renderer each sphere\'s coat
 
 test('coat-glass fixture: its materials as a scene declares them are drawn, not refused', () => {
   const materials: MaterialDesc[] = GLASS_ROWS.flatMap((row) => COAT_COLUMNS.map((coat): MaterialDesc => ({
-    name: `glass ${row.roughness}`, color: [1, 1, 1, 1], roughness: row.roughness, metallic: 0, ior: 1.5,
+    name: `glass ${row.roughness}`, color: [1, 1, 1], roughness: row.roughness, metallic: 0, ior: 1.5,
     glass: { transmission: 1, ...(row.volume ? { thickness: 0.9, attenuationDistance: 1.2, attenuationColor: [0.45, 0.78, 0.96] } : {}) },
     ...(coat ? { clearcoat: { strength: coat.factor, roughness: coat.roughness } } : {}),
   })));

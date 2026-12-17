@@ -17,7 +17,7 @@ const BUDGETS = [2, 4, 8, 0];
 
 const quad = (name: string) => buildMesh({ name, positions: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 0, 1, 0, 1, 1, 0, 1] });
 const MESHES = [quad('tile'), quad('slab'), quad('plate')];
-const MATERIALS = [{ name: 'a' }, { name: 'b', color: [0.5, 0.6, 0.7, 1] as [number, number, number, number] }];
+const MATERIALS = [{ name: 'a' }, { name: 'b', color: [0.5, 0.6, 0.7] as [number, number, number] }];
 /** STATICS statics over a 30 × 30 grid of 16 m chunks. */
 const statics: StaticInstanceDesc[] = Array.from({ length: STATICS }, (_, k) => ({
   mesh: k % 3, position: [(k % 30) * 16 + (k % 7), 0, (Math.floor(k / 30) % 30) * 16 + (k % 5)], ...(k % 3 === 0 ? { materials: [1] } : {}),

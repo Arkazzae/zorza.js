@@ -49,8 +49,8 @@ export async function reflections(engine: Engine, capture: Capture, show: Show):
     }
     const scene = await engine.createScene({
       textures: [planar ? { usage: 'color', target } : baked()],
-      materials: [{ unlit: true, color: [0.018, 0.202, 0.093, 1] }, { unlit: true, colorTexture: 0 },
-        { unlit: true, color: [1, 0, 0, 1] }],
+      materials: [{ unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, colorTexture: 0 },
+        { unlit: true, color: [1, 0, 0] }],
       meshes: [panel('trees', 0.5, 0.5), river, panel('marker', 0.23, 0.23, 2)],
       statics: [{ mesh: 1, visibility: 2 }, ...heights.map((height, i) => ({ mesh: 0, position: [i - 3.5, height / 2, -1],
         scale: [1, height, 1], visibility: 1 }))],

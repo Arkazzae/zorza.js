@@ -18,7 +18,7 @@ import type { Scene } from '../../src/engine.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { beginSubmesh, box, builder, finish, plane } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, planks, rivetNormal, uvGrid } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type DemoScene } from './content.ts';
 
 const COLUMNS = 5, ROWS = 3, TILES = COLUMNS * ROWS, PLANTERS = 3, POSTS = 2;
 /** x mod 1 in [0, 1). */
@@ -40,16 +40,16 @@ export async function buildSwapScene(freshAt: number | null = null): Promise<Dem
   const mGrass = addMaterial(c, { name: 'grass', colorTexture: tGrass, roughness: 0.85, uvScaleOffset: [4, 4, 0, 0] });
   const mDry = addMaterial(c, { name: 'dry soil', colorTexture: tSoil, normalTexture: tRivets, roughness: 0.95, uvScaleOffset: [2, 2, 0.5, 0] });
   const mWet = addMaterial(c, {
-    name: 'wet soil', colorTexture: tSoil, normalTexture: tRivets, color: srgb(150, 140, 135), roughness: 0.25,
+    name: 'wet soil', colorTexture: tSoil, normalTexture: tRivets, color: '#968c87', roughness: 0.25,
     normalUv: affineOfTransform({ offset: [0.25, 0], rotation: 0, scale: [3, 3] }),
   });
   const mGrille = addMaterial(c, {
-    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7], alphaMode: 'mask', doubleSided: true,
     metallic: 0.6, roughness: 0.45, uvScaleOffset: [3, 3, 0, 0],
   });
-  const mGlass = addMaterial(c, { name: 'glass', color: [0.55, 0.75, 1, 0.35], alphaMode: 'blend', roughness: 0.1 });
-  const mGlow = addMaterial(c, { name: 'glow', colorTexture: tGlow, color: [2, 1.2, 0.5, 0.8], alphaMode: 'additive', unlit: true, doubleSided: true });
-  const mMetal = addMaterial(c, { name: 'metal', color: srgb(200, 205, 215), metallic: 0.2, roughness: 0.3, specular: { strength: 0.8, color: [1, 0.7, 0.5] } });
+  const mGlass = addMaterial(c, { name: 'glass', color: [0.55, 0.75, 1], alpha: 0.35, alphaMode: 'blend', roughness: 0.1 });
+  const mGlow = addMaterial(c, { name: 'glow', colorTexture: tGlow, color: [2, 1.2, 0.5], alpha: 0.8, alphaMode: 'additive', unlit: true, doubleSided: true });
+  const mMetal = addMaterial(c, { name: 'metal', color: '#c8cdd7', metallic: 0.2, roughness: 0.3, specular: { strength: 0.8, color: [1, 0.7, 0.5] } });
   const mWood = addMaterial(c, { name: 'wood', colorTexture: tWood, roughness: 0.7 });
 
   let b = builder(); plane(b, 14, 10, 1, 1, 1);

@@ -11,7 +11,7 @@ export const rasterScale = (mode: Mode) => mode === 'upscale75' ? 0.75 : mode ==
 const frames = 24, cut = 22;
 export const sky = 1;
 const front = 2;
-const colour = (rgb: number[]): MaterialDesc => ({ unlit: true, color: [...rgb, 1] });
+const colour = (rgb: number[]): MaterialDesc => ({ unlit: true, color: rgb });
 
 // Thin slanted rails behind the moving foreground give the jitter sequence subpixel detail.
 function rails(width: number) {

@@ -1,10 +1,22 @@
 import { fail } from '../core/assert.ts';
-import type { ColorSpace, MaterialDesc, SceneContent, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
+import { hexToLinear } from '../core/math/color.ts';
+import type {
+  ColorSpace, MaterialDesc, MaterialGlass, MaterialSpecular, SceneContent, StaticInstanceDesc, TextureDesc,
+} from '../scene-contract/content-types.ts';
 
-type MaterialDefaults = 'name' | 'color' | 'emissive' | 'roughness' | 'metallic'
+type MaterialDefaults = 'name' | 'roughness' | 'metallic' | 'alpha'
   | 'normalScale' | 'occlusionStrength' | 'alphaMode' | 'alphaCutoff' | 'doubleSided';
 
-export type ResolvedMaterial = MaterialDesc & Required<Pick<MaterialDesc, MaterialDefaults>>;
+/** A colour as the renderer reads it: three linear numbers, into which resolveMaterial turns a string. */
+type Linear = ArrayLike<number>;
+
+/** A material with its defaults filled in and its colours as numbers. */
+export type ResolvedMaterial = Omit<MaterialDesc, 'color' | 'emissive' | 'specular' | 'glass'> & Required<Pick<MaterialDesc, MaterialDefaults>> & {
+  readonly color: Linear;
+  readonly emissive: Linear;
+  readonly specular?: Omit<MaterialSpecular, 'color'> & { readonly color?: Linear };
+  readonly glass?: Omit<MaterialGlass, 'attenuationColor'> & { readonly attenuationColor?: Linear };
+};
 export type ResolvedStatic = StaticInstanceDesc & Required<Pick<StaticInstanceDesc, 'position' | 'rotation' | 'scale'>>;
 export type ResolvedTexture = TextureDesc & { readonly name: string; readonly colorSpace: ColorSpace };
 
@@ -15,7 +27,7 @@ export interface ResolvedContent extends SceneContent {
   readonly lights: NonNullable<SceneContent['lights']>;
 }
 
-const WHITE = [1, 1, 1, 1] as const;
+const WHITE = [1, 1, 1] as const;
 const ZERO = [0, 0, 0] as const;
 const NO_ROTATION = [0, 0, 0, 1] as const;
 export const DEFAULT_MATERIALS: readonly MaterialDesc[] = [{}];
@@ -23,13 +35,33 @@ export const DEFAULT_MATERIALS: readonly MaterialDesc[] = [{}];
 /** Default background of the scene target (linear, scene-referred; Scene.clearColor), and the default fog colour. */
 export const DEFAULT_CLEAR_COLOR: readonly number[] = [0.012, 0.010, 0.009];
 
+/**
+ * A material colour as numbers: a string is sRGB '#rrggbb' or '#rgb' and becomes three linear numbers; anything else
+ * fails, naming the material and the field. Numbers pass as they are, for validateMaterial to check.
+ */
+function colourOf(value: string | Linear | undefined, field: string, name: string, index: number): Linear | undefined {
+  if (typeof value !== 'string') return value;
+  const out = [0, 0, 0];
+  if (!hexToLinear(out, value)) fail(`material ${index} (${name}): ${field} is '${value}', not a colour: '#rrggbb' or '#rgb', or three linear numbers`);
+  return out;
+}
+
 export function resolveMaterial(material: MaterialDesc, index: number): ResolvedMaterial {
   const {
-    name = `material${index}`, color = WHITE, emissive = ZERO, roughness = 1,
+    name = `material${index}`, color, emissive, roughness = 1, alpha = 1,
     metallic = 0, normalScale = 1, occlusionStrength = 1, alphaMode = 'opaque',
-    alphaCutoff = 0.5, doubleSided = false,
+    alphaCutoff = 0.5, doubleSided = false, specular, glass,
   } = material;
-  return { ...material, name, color, emissive, roughness, metallic, normalScale, occlusionStrength, alphaMode, alphaCutoff, doubleSided };
+  return {
+    ...material, name, roughness, alpha, metallic, normalScale, occlusionStrength, alphaMode, alphaCutoff, doubleSided,
+    color: colourOf(color, 'color', name, index) ?? WHITE,
+    emissive: colourOf(emissive, 'emissive', name, index) ?? ZERO,
+    // An object is copied with its colour as numbers; anything else stays for validateMaterial to refuse.
+    specular: specular != null && typeof specular === 'object'
+      ? { ...specular, color: colourOf(specular.color, 'specular.color', name, index) } : specular,
+    glass: glass != null && typeof glass === 'object'
+      ? { ...glass, attenuationColor: colourOf(glass.attenuationColor, 'glass.attenuationColor', name, index) } : glass,
+  };
 }
 
 export function resolveTexture(texture: TextureDesc, index: number): ResolvedTexture {

@@ -72,10 +72,10 @@ export async function buildUvAnimScene(): Promise<DemoScene> {
   ])).map(t => addTexture(c, t));
 
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 3, 0, 0] });
-  const mFlame = addMaterial(c, { name: 'flame frames', unlit: true, colorTexture: tFlames, color: [2.5, 2.2, 2, 1], alphaMode: 'blend', doubleSided: true });
+  const mFlame = addMaterial(c, { name: 'flame frames', unlit: true, colorTexture: tFlames, color: [2.5, 2.2, 2], alphaMode: 'blend', doubleSided: true });
   const mBelt = addMaterial(c, { name: 'belt', colorTexture: tChevrons, roughness: 0.55, uvScaleOffset: [6, 1, 0, 0] });
   const mGrille = addMaterial(c, {
-    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7], alphaMode: 'mask', doubleSided: true,
     roughness: 0.5, metallic: 0.6, uvScaleOffset: [3, 3, 0, 0],
   });
   const mPanel = addMaterial(c, {

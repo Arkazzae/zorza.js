@@ -11,7 +11,7 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, planks } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 const BLOCKS = 12;
 const SPACING = 26;
@@ -27,16 +27,16 @@ export async function buildSunScene(): Promise<DemoScene> {
   ].map(p => p.then(t => addTexture(c, t))));
   const mGround = addMaterial(c, { name: 'ground', colorTexture: tGround, roughness: 0.95 });
   const walls = [
-    addMaterial(c, { name: 'stucco', color: srgb(214, 200, 176), roughness: 0.85 }),
-    addMaterial(c, { name: 'brick', color: srgb(160, 82, 62), roughness: 0.8 }),
-    addMaterial(c, { name: 'concrete', color: srgb(170, 172, 170), roughness: 0.7 }),
-    addMaterial(c, { name: 'slate', color: srgb(95, 104, 118), roughness: 0.6 }),
+    addMaterial(c, { name: 'stucco', color: '#d6c8b0', roughness: 0.85 }),
+    addMaterial(c, { name: 'brick', color: '#a0523e', roughness: 0.8 }),
+    addMaterial(c, { name: 'concrete', color: '#aaacaa', roughness: 0.7 }),
+    addMaterial(c, { name: 'slate', color: '#5f6876', roughness: 0.6 }),
   ];
   const mTrunk = addMaterial(c, { name: 'trunk', colorTexture: tWood, roughness: 0.8 });
-  const mLeaves = addMaterial(c, { name: 'leaves', color: srgb(70, 118, 52), roughness: 0.9 });
+  const mLeaves = addMaterial(c, { name: 'leaves', color: '#467634', roughness: 0.9 });
   const mFence = addMaterial(c, { name: 'fence', colorTexture: tWood, roughness: 0.7 });
-  const mCar = addMaterial(c, { name: 'car', color: srgb(200, 60, 40), metallic: 0.4, roughness: 0.35 });
-  const mRotor = addMaterial(c, { name: 'rotor', color: srgb(230, 230, 225), roughness: 0.5 });
+  const mCar = addMaterial(c, { name: 'car', color: '#c83c28', metallic: 0.4, roughness: 0.35 });
+  const mRotor = addMaterial(c, { name: 'rotor', color: '#e6e6e1', roughness: 0.5 });
 
   const size = BLOCKS * SPACING + 60;
   let b = builder(); plane(b, size, size, 8, 8, size / 4);

@@ -44,7 +44,7 @@ function content(): SceneContent & { materials: MaterialDesc[] } {
     textures: [],
     materials: [
       material('floor'), material('crate', { roughness: 0.3 }),
-      material('glass', { alphaMode: 'blend', color: [1, 1, 1, 0.4] }),
+      material('glass', { alphaMode: 'blend', color: [1, 1, 1], alpha: 0.4 }),
       material('cloth', { alphaMode: 'mask', doubleSided: true }),
     ],
     statics: [at(0, 0, 0), at(1, -2, 0), at(1, 2, 0), at(2, 0, 1), at(3, 1, -1)],

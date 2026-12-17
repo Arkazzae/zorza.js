@@ -52,7 +52,7 @@ function mesh(m: MeshData, material: number): MeshDesc {
 
 function material(m: MaterialData): MaterialDesc {
   return {
-    name: m.name, color: [...m.color, m.alpha?.mode === 'blend' ? m.alpha.opacity : 1],
+    name: m.name, color: m.color, alpha: m.alpha?.mode === 'blend' ? m.alpha.opacity : 1,
     roughness: m.roughness, metallic: m.metallic, colorTexture: m.map,
     alphaMode: m.alpha?.mode, alphaCutoff: m.alpha?.mode === 'mask' ? m.alpha.cutoff : undefined,
     emissive: m.emissive,

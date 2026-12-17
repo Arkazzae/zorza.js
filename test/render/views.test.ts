@@ -25,8 +25,8 @@ function quad(name: string, material = 0): MeshDesc {
   } as unknown as MeshDesc;
 }
 
-const PLAIN: MaterialDesc = { name: 'plain', color: [1, 1, 1, 1] };
-const SCREEN: MaterialDesc = { name: 'screen', color: [0, 0, 0, 1], emissive: [1, 1, 1], emissiveTexture: 0 };
+const PLAIN: MaterialDesc = { name: 'plain', color: [1, 1, 1] };
+const SCREEN: MaterialDesc = { name: 'screen', color: [0, 0, 0], emissive: [1, 1, 1], emissiveTexture: 0 };
 
 function content(statics: SceneContent['statics'] = [], withTarget = false): SceneContent {
   return {

@@ -17,7 +17,7 @@ import {
 } from '../../shaders/forward.wgsl.ts';
 import { forwardFragmentGlsl, forwardFragmentSamplers, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
-import { resolveMaterial } from '../../src/render/content-defaults.ts';
+import { resolveMaterial, type ResolvedMaterial } from '../../src/render/content-defaults.ts';
 import { createForwardPipelines, ensureForwardVariants, materialLayoutFor, pipelineVariant } from '../../src/render/forward-pipelines.ts';
 import { BASE_VARIANTS, featureIndex } from '../../src/render/forward-variants.ts';
 import { GL_VOLUME_GLASS } from '../../src/render/gl/program-store.ts';
@@ -107,20 +107,20 @@ test('webgpu pipelines: a module per set of optional maps, group 1 with only tho
 
 /** Glass with every optional map: specular weight and colour, transmission, thickness, and a coat with its three. */
 const FULL: MaterialDesc = {
-  name: 'full', color: [1, 1, 1, 1], roughness: 0.2, metallic: 0,
+  name: 'full', color: [1, 1, 1], roughness: 0.2, metallic: 0,
   specular: { strength: 1, strengthTexture: 0, colorTexture: 1 },
   glass: { transmission: 1, transmissionTexture: 2, thicknessTexture: 3, thickness: 0.5 },
   clearcoat: { strength: 1, strengthTexture: 4, roughnessTexture: 5, normalTexture: 6 },
 } as MaterialDesc;
-const SCENE = [resolveMaterial({ name: 'plain', color: [1, 1, 1, 1] } as MaterialDesc, 0), resolveMaterial(FULL, 1)];
+const SCENE = [resolveMaterial({ name: 'plain', color: [1, 1, 1] } as MaterialDesc, 0), resolveMaterial(FULL, 1)];
 const TEXTURES = 8;
 
 /** console.warn's lines while `f` runs. */
 /** The materials a WebGPU scene builds with (coat.ts webGpuCoats). */
-const fitWebGpuCoatGlass = <M extends MaterialDesc>(materials: readonly M[], textures: number, fog: null, fallback: boolean, media: boolean, limit: number): M[] =>
+const fitWebGpuCoatGlass = <M extends ResolvedMaterial>(materials: readonly M[], textures: number, fog: null, fallback: boolean, media: boolean, limit: number): M[] =>
   fitCoatGlass(materials, textures, wgsl.coatGlassFits(fog, fallback, media, limit), limit);
 /** The materials a WebGL 2 scene builds with (coat.ts glCoats), on a context of `limit` units. */
-const fitGlCoatGlass = <M extends MaterialDesc>(materials: readonly M[], textures: number, limit: number, fog: null, fallback: boolean, custom: boolean, media: boolean): M[] =>
+const fitGlCoatGlass = <M extends ResolvedMaterial>(materials: readonly M[], textures: number, limit: number, fog: null, fallback: boolean, custom: boolean, media: boolean): M[] =>
   fitCoatGlass(materials, textures, glFits(fog, fallback, custom, media, limit), limit);
 
 function warnings<T>(f: () => T): [T, string[]] {

@@ -29,12 +29,12 @@ export async function buildFogScene(): Promise<DemoScene> {
     bitmapTexture('grille', 'color', 256, grille(256, 3)),
   ].map(p => p.then(t => addTexture(c, t))));
   const mGround = addMaterial(c, { name: 'ground', colorTexture: tGround, roughness: 0.95 });
-  const mSphere = addMaterial(c, { name: 'lit sphere', color: srgb(200, 70, 50), roughness: 0.4 });
+  const mSphere = addMaterial(c, { name: 'lit sphere', color: '#c84632', roughness: 0.4 });
   const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughness: 0.6 });
-  const mGlass = addMaterial(c, { name: 'glass', color: [0.05, 0.25, 0.9, 0.5], alphaMode: 'blend', doubleSided: true, roughness: 0.15 });
-  const mWhite = addMaterial(c, { name: 'white', color: srgb(235, 235, 230), roughness: 0.7 });
-  const mUnlit = addMaterial(c, { name: 'unlit', unlit: true, color: [0.9, 0.55, 0.05, 1] });
-  const mSpin = addMaterial(c, { name: 'spinner', color: srgb(60, 170, 90), metallic: 0.3, roughness: 0.35 });
+  const mGlass = addMaterial(c, { name: 'glass', color: [0.05, 0.25, 0.9], alpha: 0.5, alphaMode: 'blend', doubleSided: true, roughness: 0.15 });
+  const mWhite = addMaterial(c, { name: 'white', color: '#ebebe6', roughness: 0.7 });
+  const mUnlit = addMaterial(c, { name: 'unlit', unlit: true, color: [0.9, 0.55, 0.05] });
+  const mSpin = addMaterial(c, { name: 'spinner', color: '#3caa5a', metallic: 0.3, roughness: 0.35 });
   const mSky = addMaterial(c, { name: 'sky', unlit: true, doubleSided: true, fog: false });
 
   let b = builder(); plane(b, 900, 900, 8, 8, 900 / 4);

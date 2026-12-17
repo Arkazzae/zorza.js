@@ -23,7 +23,7 @@ import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', color: [1, 0.5, 0.25, 1], emissive: [1, 1, 1], roughness: 0.5, metallic: 0, normalScale: 1,
+  name: 'm', color: [1, 0.5, 0.25], emissive: [1, 1, 1], roughness: 0.5, metallic: 0, normalScale: 1,
   occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
 };
 const ALL = { colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3 };

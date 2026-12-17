@@ -27,7 +27,7 @@ import { applyOrbit, attachOrbit, createOrbit } from '../../src/scene/orbit.ts';
 import { hash01 } from '../../src/core/math/scalar.ts';
 import { builder, finish, plane, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type ContentBuilder } from '../shared/content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type ContentBuilder } from '../shared/content.ts';
 import { proceduralCharacter } from '../shared/procedural-character.ts';
 import {
   compileGraph, createAnimWorld, createClip, createSkeleton, ENCODING_REDUCED,
@@ -78,10 +78,10 @@ async function loadCharacter(c: ContentBuilder, engine: Engine): Promise<Charact
   if (!file) {
     const pc = proceduralCharacter();
     const mats = {
-      body: addMaterial(c, { name: 'mannequin skin', color: srgb(214, 160, 122), roughness: 0.6 }),
-      cloth: addMaterial(c, { name: 'mannequin cloth', color: srgb(60, 92, 140), roughness: 0.8 }),
-      accent: addMaterial(c, { name: 'mannequin accent', color: srgb(70, 40, 28), roughness: 0.5 }),
-      eye: addMaterial(c, { name: 'mannequin eye', color: srgb(235, 235, 228), roughness: 0.25 }),
+      body: addMaterial(c, { name: 'mannequin skin', color: '#d6a07a', roughness: 0.6 }),
+      cloth: addMaterial(c, { name: 'mannequin cloth', color: '#3c5c8c', roughness: 0.8 }),
+      accent: addMaterial(c, { name: 'mannequin accent', color: '#46281c', roughness: 0.5 }),
+      eye: addMaterial(c, { name: 'mannequin eye', color: '#ebebe4', roughness: 0.25 }),
     };
     const mesh: MeshDesc = pc.mesh(mats);
     return {
@@ -184,7 +184,7 @@ async function main(): Promise<void> {
   // ---- scene ---------------------------------------------------------------
   const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [150, 146, 138], [110, 106, 100])));
   const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
-  const glow = addMaterial(c, { name: 'marker', color: srgb(40, 200, 255), emissive: [0.2, 1.2, 2.0], roughness: 0.4 });
+  const glow = addMaterial(c, { name: 'marker', color: '#28c8ff', emissive: [0.2, 1.2, 2.0], roughness: 0.4 });
   const groundSize = (demo === 'crowd' ? 26 : 8) * Math.max(1, footprint);
   let b = builder(); plane(b, groundSize, groundSize, 2, 2, groundSize / (2 * S));
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })), position: [0, 0, 0] });

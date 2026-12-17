@@ -52,7 +52,7 @@ const content: SceneContent = {
   materials: [
     { name: 'wall' },
     { name: 'pane', roughness: 0, glass: { transmission: 1, thickness: 0.5, transmissionTexture: 0, thicknessTexture: 0 } },
-    { name: 'veil', alphaMode: 'blend', color: [1, 1, 1, 0.5] },
+    { name: 'veil', alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 },
   ],
   statics: [
     { mesh: 0, position: [0, 0, -2], materials: [0] }, { mesh: 0, position: [0, 0, 0], materials: [1] }, { mesh: 0, position: [0, 0, 1], materials: [2] },

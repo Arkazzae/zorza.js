@@ -23,8 +23,8 @@ async function pane(roughnessFactor: number, renderScale: number, split = false)
     Object.assign(engine.post, { toneMapper: 'none', directOutput: false, dither: 0, sharpen: 0, renderScale });
     const scene = await engine.createScene({
       textures: [],
-      materials: [{ unlit: true, color: [0.018, 0.202, 0.093, 1] }, { unlit: true, color: [0.45, 0.45, 0.45, 1] },
-        { color: [1, 1, 1, 1], roughness: roughnessFactor, glass: { transmission: 1, thickness: 0.05 } }],
+      materials: [{ unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
+        { color: [1, 1, 1], roughness: roughnessFactor, glass: { transmission: 1, thickness: 0.05 } }],
       meshes: [panel('wall', 4, 3, 0), bed, panel('glass', 0.3, 0.3, 2)],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 2, position: [-2.2, 0.5, 1.5] }],
     });

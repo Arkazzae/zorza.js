@@ -43,7 +43,7 @@ function mesh(name: string, layout: 'static' | 'skinned', material: number, size
 
 function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, color: [1, 1, 1, 1], emissive: [0, 0, 0], roughness: 0.5, metallic: 0,
+    name, color: [1, 1, 1], emissive: [0, 0, 0], roughness: 0.5, metallic: 0,
     normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, ...m,
   };
 }
@@ -72,7 +72,7 @@ function content(extra: MaterialDesc[] = []) {
     materials: [
       material('floor', { colorTexture: 0, normalTexture: 1, ormTexture: 2 }),
       material('crate'),
-      material('glass', { alphaMode: 'blend', color: [1, 1, 1, 0.4] }),
+      material('glass', { alphaMode: 'blend', color: [1, 1, 1], alpha: 0.4 }),
       material('cloth', { alphaMode: 'mask', doubleSided: true, colorTexture: 0 }),
       ...extra,
     ],
@@ -178,6 +178,22 @@ function exercise(r: Rig, scene: Scene): void {
 const memory = (e: Engine): number[] => [e.stats.bufferBytes, e.stats.textureBytes, e.stats.targetBytes];
 
 const hdr = { width: 2, height: 1, data: new Float32Array([3, 2, 1, 0.1, 0.2, 0.3]) };
+
+test('a scene whose colours are strings retains its shared environment within the call, as any other', async () => {
+  const { engine, fake } = await rig();
+  try {
+    const environment = await engine.createEnvironment(hdr, { size: 16 });
+    // A step before the backend begins (an import, an await) would let the caller destroy the environment here.
+    const pending = engine.createScene(content([{ name: 'paint', color: '#c8102e', emissive: '#000' }]), { environment });
+    assert.throws(() => environment.destroy(), /loading scene uses it/);
+    const scene = await pending;
+    scene.destroy();
+    environment.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
 
 test('a shared environment is retained during scene loading and released after its last scene', async () => {
   const { engine, fake } = await rig();

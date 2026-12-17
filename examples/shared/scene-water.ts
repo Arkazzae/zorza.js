@@ -22,7 +22,7 @@ import * as uvAffine from '../../src/core/math/uv-affine.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { builder, finish, plane, quad } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, type Pixel } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, type DemoScene } from './content.ts';
 
 /** x mod 1 in [0, 1): an offset kept small, where float32 still resolves a texel. */
 const wrap = (x: number): number => x - Math.floor(x);
@@ -124,14 +124,14 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     ...scaleOffset(base), normalUv: relative(normal, base), ...animated(['color', 'normal']),
   });
   const mGrille = addMaterial(c, {
-    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7], alphaMode: 'mask', doubleSided: true,
     roughness: 0.5, metallic: 0.6, ...scaleOffset(grilleT), ...animated(['color']),
   });
   const mFall = addMaterial(c, {
-    name: 'waterfall', unlit: true, colorTexture: tFall, color: [1.4, 1.5, 1.6, 0.85], alphaMode: 'blend', doubleSided: true,
+    name: 'waterfall', unlit: true, colorTexture: tFall, color: [1.4, 1.5, 1.6], alpha: 0.85, alphaMode: 'blend', doubleSided: true,
     ...scaleOffset(fallT), ...animated(['color']),
   });
-  const mStone = addMaterial(c, { name: 'stone', colorTexture: tStone, color: srgb(255, 250, 240), roughness: 0.8 });
+  const mStone = addMaterial(c, { name: 'stone', colorTexture: tStone, color: '#fffaf0', roughness: 0.8 });
 
   let b = builder(); plane(b, 12, 8, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });

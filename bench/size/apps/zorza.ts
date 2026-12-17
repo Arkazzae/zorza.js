@@ -19,8 +19,8 @@ async function main(): Promise<void> {
     ],
     textures: [],
     materials: [
-      { name: 'ball', color: [...b.color, 1], roughness: b.roughness, metallic: b.metallic },
-      { name: 'floor', color: [...f.color, 1], roughness: f.roughness, metallic: 0 },
+      { name: 'ball', color: b.color, roughness: b.roughness, metallic: b.metallic },
+      { name: 'floor', color: f.color, roughness: f.roughness, metallic: 0 },
     ],
     statics: [{ mesh: 0, position: [0, b.y, 0] }, { mesh: 1, position: [0, 0, 0] }],
     lights: [{ kind: 'directional', direction: [...SCENE.sun.direction], color: [1, 1, 1], intensity: SCENE.sun.intensity, castShadows: true }],

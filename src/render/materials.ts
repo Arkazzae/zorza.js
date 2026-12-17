@@ -6,7 +6,7 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
-import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialSampler, TextureSlot } from '../scene-contract/content-types.ts';
 import { FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial } from './content-defaults.ts';
@@ -599,10 +599,14 @@ function validateImpostor(m: MaterialDesc, where: string): void {
   for (const [bad, what] of not) if (bad) fail(`${where}: an impostor takes no ${what}`);
 }
 
-export function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
+export function validateMaterial(m: ResolvedMaterial, i: number, textureCount: number): void {
   const where = `material ${i} (${m.name})`;
-  if (!m.color || m.color.length < 4) fail(`${where}: color needs 4 numbers`);
-  if (!m.emissive || m.emissive.length < 3) fail(`${where}: emissive needs 3 numbers`);
+  // resolveMaterial has turned every colour string into numbers.
+  const colour = (a: ArrayLike<number> | undefined, key: string): void => {
+    if (key === 'color' && a !== undefined && a.length === 4) fail(`${where}: color has four numbers; alpha is a field of its own (color: [r, g, b], alpha: a)`);
+    numbers(a, 3, key);
+  };
+  if (typeof m.alpha !== 'number' || !(m.alpha >= 0 && m.alpha <= 1)) fail(`${where}: alpha must be a number from 0 to 1, not ${String(m.alpha)}`);
   if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend' && m.alphaMode !== 'additive') {
     fail(`${where}: bad alphaMode ${String(m.alphaMode)} (opaque, mask, blend or additive)`);
   }
@@ -623,6 +627,8 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
   for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5], ['colorUv', 6]] as const) {
     numbers(m[key], n, key);
   }
+  colour(m.color, 'color');
+  colour(m.emissive, 'emissive');
   if (m.secondaryUv !== undefined) {
     if (!Array.isArray(m.secondaryUv)) fail(`${where}: secondaryUv must be an array of texture slots`);
     for (const slot of m.secondaryUv) {
@@ -651,7 +657,7 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
   if (s !== undefined) {
     if (typeof s !== 'object' || s === null) fail(`${where}: specular must be an object`);
     if (s.strength !== undefined && !Number.isFinite(s.strength)) fail(`${where}: specular.strength must be a finite number`);
-    numbers(s.color, 3, 'specular.color');
+    colour(s.color, 'specular.color');
     numbers(s.uv, 6, 'specular.uv');
     numbers(s.colorUv, 6, 'specular.colorUv');
     for (const key of ['strengthTexture', 'colorTexture'] as const) {
@@ -676,9 +682,10 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
       fail(`${where}: glass.dispersion must be finite and non-negative`);
     }
     if (g.attenuationDistance !== undefined && !(g.attenuationDistance > 0)) fail(`${where}: glass.attenuationDistance must be positive`);
-    numbers(g.attenuationColor, 3, 'glass.attenuationColor');
-    if (g.attenuationColor !== undefined) {
-      for (let k = 0; k < 3; k++) if (g.attenuationColor[k] < 0 || g.attenuationColor[k] > 1) fail(`${where}: glass.attenuationColor must be in [0, 1]`);
+    colour(g.attenuationColor, 'glass.attenuationColor');
+    const attenuation = g.attenuationColor;
+    if (attenuation !== undefined) {
+      for (let k = 0; k < 3; k++) if (attenuation[k] < 0 || attenuation[k] > 1) fail(`${where}: glass.attenuationColor must be in [0, 1]`);
     }
     numbers(g.transmissionUv, 6, 'glass.transmissionUv');
     numbers(g.thicknessUv, 6, 'glass.thicknessUv');
@@ -767,7 +774,8 @@ export function buildResolvedMaterialTables(
   for (let i = 0; i < n; i++) {
     const m = descs[i], p = placements[i];
     const o = i * MATERIAL_FLOATS;
-    for (let k = 0; k < 4; k++) data[o + M_BASE_COLOR + k] = m.color[k];
+    for (let k = 0; k < 3; k++) data[o + M_BASE_COLOR + k] = m.color[k];
+    data[o + M_BASE_COLOR + 3] = m.alpha;
     for (let k = 0; k < 3; k++) data[o + M_EMISSIVE + k] = m.emissive[k];
     data[o + M_EMISSIVE + 3] = m.alphaMode === 'mask' ? m.alphaCutoff : 0;
     data[o + M_PBR] = m.roughness;
@@ -806,7 +814,7 @@ export function buildResolvedMaterialTables(
     if (specular) {
       // Every material has the block, so a specular pipeline reads defined numbers whatever material it is given;
       // one without the extension holds the extension's defaults, which draw as the plain dielectric.
-      const sb = (REGION_SPECULAR * n + i) * MATERIAL_FLOATS, sp: MaterialSpecular = m.specular ?? {};
+      const sb = (REGION_SPECULAR * n + i) * MATERIAL_FLOATS, sp: NonNullable<ResolvedMaterial['specular']> = m.specular ?? {};
       const color = sp.color ?? [1, 1, 1], ior = m.ior ?? 1.5;
       const f0 = ior === 1.5 ? DIELECTRIC_F0 : ((ior - 1) / (ior + 1)) ** 2;
       for (let k = 0; k < 3; k++) data[sb + MS_FACTOR + k] = f0 * color[k];

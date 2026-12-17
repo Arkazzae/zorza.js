@@ -4,7 +4,7 @@ import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content: SceneContent = {
   meshes: [panel],
-  materials: [{ name: 'grey' }, { name: 'glass', alphaMode: 'blend', color: [0.4, 0.6, 0.9, 0.5] }],
+  materials: [{ name: 'grey' }, { name: 'glass', alphaMode: 'blend', color: [0.4, 0.6, 0.9], alpha: 0.5 }],
   statics: [
     { mesh: 0, position: [0, -1, 0], rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], scale: 8, materials: [0] },
     { mesh: 0, position: [0, 0, -4], materials: [0] },

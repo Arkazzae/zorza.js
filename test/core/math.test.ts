@@ -30,6 +30,27 @@ test('color conversion writes directly into engine-owned Float64 RGB records', (
   assert.equal(out[3], 0.75);
 });
 
+test('hexToLinear reads #rrggbb and #rgb in either case into linear numbers, exactly srgbToLinear(byte / 255), and refuses the rest', () => {
+  const out = [9, 9, 9];
+  for (let byte = 0; byte < 256; byte++) {
+    const h = byte.toString(16).padStart(2, '0');
+    for (const text of [`#${h}0000`, `#${h.toUpperCase()}0000`]) {
+      assert.ok(color.hexToLinear(out, text), text);
+      assert.ok(out[0] === color.srgbToLinear(byte / 255) && out[1] === 0 && out[2] === 0, text);
+    }
+    assert.ok(color.hexToLinear(out, `#00${h}${h}`) && out[1] === color.srgbToLinear(byte / 255) && out[2] === out[1], h);
+  }
+  assert.ok(color.hexToLinear(out, '#aBc'));
+  assert.deepEqual(out, [0xaa, 0xbb, 0xcc].map((b) => color.srgbToLinear(b / 255)));
+  const f = new Float32Array([5, 5, 5]);
+  assert.ok(color.hexToLinear(f, '#FFF') && f.every((c) => c === 1));
+  for (const text of ['#12345', '#ggg', 'red', '', '#12345678', '#', '123456', ' #123456', '#12g', '#1234567']) {
+    out.fill(7);
+    assert.equal(color.hexToLinear(out, text), false, text);
+    assert.deepEqual(out, [7, 7, 7], `${text} writes nothing`);
+  }
+});
+
 test('vec3: cross, normalize, zero vector', () => {
   const x = vec3.create(1, 0, 0), y = vec3.create(0, 1, 0);
   closeArr(vec3.cross(vec3.create(), x, y), [0, 0, 1]);

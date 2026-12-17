@@ -1100,7 +1100,8 @@ function toMaterialDesc(
   const s = m.emissiveStrength;
   return {
     name: m.name,
-    color: m.baseColorFactor,
+    color: [m.baseColorFactor[0], m.baseColorFactor[1], m.baseColorFactor[2]],
+    alpha: m.baseColorFactor[3],
     emissive: [m.emissiveFactor[0] * s, m.emissiveFactor[1] * s, m.emissiveFactor[2] * s],
     roughness: m.roughnessFactor,
     metallic: m.metallicFactor,

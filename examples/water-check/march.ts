@@ -52,8 +52,8 @@ async function trunk(tier: 'low' | 'medium'): Promise<void> {
     engine.post.dither = 0;
     const scene = await engine.createScene({
       textures: [], materials: [
-        { unlit: true, color: [1, 0.45, 0.05, 1] }, { unlit: true, color: [0.45, 0.45, 0.45, 1] },
-        { unlit: true, color: [0.25, 0.12, 0.05, 1] },
+        { unlit: true, color: [1, 0.45, 0.05] }, { unlit: true, color: [0.45, 0.45, 0.45] },
+        { unlit: true, color: [0.25, 0.12, 0.05] },
       ],
       meshes: [panel('bank', 4, 3), bed(), panel('trunk', 1.2, 0.15, 2)],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }],
@@ -113,8 +113,8 @@ async function far(tier: 'low' | 'medium'): Promise<void> {
     for (const offset of [0, 1000, 10000]) {
       const scene = await engine.createScene({
         textures: [], materials: [
-          { unlit: true, color: [0.018, 0.202, 0.093, 1] }, { unlit: true, color: [0.45, 0.45, 0.45, 1] },
-          { unlit: true, color: [1, 0, 0, 1] }, { unlit: true, color: [0, 0, 1, 1] },
+          { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
+          { unlit: true, color: [1, 0, 0] }, { unlit: true, color: [0, 0, 1] },
         ],
         meshes: [panel('wall', 4, 3), bed(-0.25), panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
         statics: [{ mesh: 0, position: [offset, 0, offset - 1] }, { mesh: 1, position: [offset, 0, offset] },
@@ -165,9 +165,9 @@ async function reach(tier: 'low' | 'medium'): Promise<void> {
     const camera = engine.createCamera({ near: 0.05, fovY: Math.PI / 3 });
     lookAt(camera, 0, 2.5, 5, 0, 0, 0.5);
     const materials = () => [
-      { unlit: true, color: [0.018, 0.202, 0.093, 1] }, { unlit: true, color: [0.45, 0.45, 0.45, 1] },
-      { unlit: true, color: [1, 0, 0, 1] }, { unlit: true, color: [0, 0, 1, 1] },
-    ] as { unlit: boolean; color: [number, number, number, number] }[];
+      { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
+      { unlit: true, color: [1, 0, 0] }, { unlit: true, color: [0, 0, 1] },
+    ] as { unlit: boolean; color: [number, number, number] }[];
     let time = 0, errors = 0;
     const mirror = await engine.createScene({
       textures: [], materials: materials(),

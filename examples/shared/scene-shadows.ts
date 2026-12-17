@@ -19,7 +19,7 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, cylinder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, planks } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 export const SPOT_KEY = 0;
 export const SPOT_GRAZE = 1;
@@ -35,13 +35,13 @@ export async function buildShadowsScene(): Promise<DemoScene> {
   ].map(p => p.then(t => addTexture(c, t))));
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tChecker, roughness: 0.85 });
   const mWood = addMaterial(c, { name: 'wood', colorTexture: tPlanks, roughness: 0.6 });
-  const mPlaster = addMaterial(c, { name: 'plaster', color: srgb(205, 200, 190), roughness: 0.9 });
-  const mRed = addMaterial(c, { name: 'red', color: srgb(170, 50, 40), roughness: 0.5 });
-  const mBlue = addMaterial(c, { name: 'blue', color: srgb(50, 90, 170), roughness: 0.4 });
-  const mBrass = addMaterial(c, { name: 'brass', color: srgb(220, 180, 110), metallic: 1, roughness: 0.35 });
+  const mPlaster = addMaterial(c, { name: 'plaster', color: '#cdc8be', roughness: 0.9 });
+  const mRed = addMaterial(c, { name: 'red', color: '#aa3228', roughness: 0.5 });
+  const mBlue = addMaterial(c, { name: 'blue', color: '#325aaa', roughness: 0.4 });
+  const mBrass = addMaterial(c, { name: 'brass', color: '#dcb46e', metallic: 1, roughness: 0.35 });
   const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughness: 0.5, metallic: 0.6 });
-  const mSkin = addMaterial(c, { name: 'capsule', color: srgb(160, 120, 96), roughness: 0.55 });
-  const mLamp = addMaterial(c, { name: 'lamp', color: [0, 0, 0, 1], emissive: [12, 9, 5], roughness: 1 });
+  const mSkin = addMaterial(c, { name: 'capsule', color: '#a07860', roughness: 0.55 });
+  const mLamp = addMaterial(c, { name: 'lamp', color: [0, 0, 0], emissive: [12, 9, 5], roughness: 1 });
 
   let b = builder(); plane(b, 24, 24, 8, 8, 12);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });

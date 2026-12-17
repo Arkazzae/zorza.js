@@ -212,7 +212,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const id = (scene.internal as unknown as { materials: { hookOf: Uint8Array } }).materials.hookOf[1];
       const portal = scene.spawn(1, { visibility: 2 });
       const e = scene.edit();
-      e.addMaterials([{ color: [0, 1, 0, 1] }]);
+      e.addMaterials([{ color: [0, 1, 0] }]);
       const mesh = e.addMeshes([panel('tinted', 1, { colors: new Array(16).fill(1) })]);
       // The portal's own mesh, which a static and an instance draw with it, replaced by a larger one.
       e.replaceMesh(1, panel('portal', 1, { positions: [-2, -1, 0, 2, -1, 0, 2, 1, 0, -2, 1, 0] }));

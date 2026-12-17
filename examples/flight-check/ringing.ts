@@ -13,7 +13,7 @@ const width = 256, height = 128, frames = 16;
 // second bright quad in the right half ends at a horizontal edge below the middle (y = level), so the rows the upsample
 // reads are tested too: its profile does not depend on which way up a backend counts its rows or MSAA samples.
 const units = 4, edge = 0.3 / 32, level = -0.25 - 0.3 / 32;
-const unlit = (v: number): MaterialDesc => ({ unlit: true, color: [v, v, v, 1] });
+const unlit = (v: number): MaterialDesc => ({ unlit: true, color: [v, v, v] });
 
 function content(): SceneContent {
   return {

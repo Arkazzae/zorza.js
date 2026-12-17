@@ -20,7 +20,7 @@ const content = (): SceneContent => ({
   textures: [{ name: 'paint', usage: 'color', image: pixels }],
   materials: [
     { name: 'lit', colorTexture: 0 }, { name: 'flat', unlit: true },
-    { name: 'cut', alphaMode: 'mask', colorTexture: 0 }, { name: 'veil', alphaMode: 'blend', color: [1, 1, 1, 0.5] },
+    { name: 'cut', alphaMode: 'mask', colorTexture: 0 }, { name: 'veil', alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 },
   ],
   statics: [0, 1, 2, 3].map(m => ({ mesh: 0, position: [m, 0, 0] as [number, number, number], materials: [m] })),
   lights: [{ kind: 'spot', position: [0, 3, 3], direction: [0, -1, -1], range: 20, innerAngle: 0.3, outerAngle: 0.5, castShadows: true }],

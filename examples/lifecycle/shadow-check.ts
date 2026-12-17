@@ -25,7 +25,7 @@
 import { lookAt, type Camera, type Engine, type Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb } from '../shared/content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent } from '../shared/content.ts';
 import { check, diffImages, finishChecks, frames, harness, meanLuma, readCanvas } from './harness.ts';
 
 const SETTLE = 12;
@@ -34,8 +34,8 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
   const c = contentBuilder();
   const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 256, checker(8, 256, [200, 196, 188], [170, 166, 158])));
   const floor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.85 });
-  const block = addMaterial(c, { name: 'block', color: srgb(150, 140, 128), roughness: 0.8 });
-  const red = addMaterial(c, { name: 'red', color: srgb(190, 60, 45), roughness: 0.5 });
+  const block = addMaterial(c, { name: 'block', color: '#968c80', roughness: 0.8 });
+  const red = addMaterial(c, { name: 'red', color: '#be3c2d', roughness: 0.5 });
   let b = builder(); plane(b, 16, 16, 4, 4, 8);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: floor })) });
   b = builder(); box(b, 1, 1, 1, 1);

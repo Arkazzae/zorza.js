@@ -16,7 +16,7 @@ export async function isolation(): Promise<void> {
     engine.post.dither = 0;
     const scene = await engine.createScene({
       meshes: [plane('near', 0.3, 0.35), plane('far', 1, 0.22, 1)],
-      materials: [{ unlit: true, color: [1, 0, 0, 1] }, { unlit: true, color: [0, 1, 0, 1] }],
+      materials: [{ unlit: true, color: [1, 0, 0] }, { unlit: true, color: [0, 1, 0] }],
     });
     const mover = scene.spawn(0);
     scene.spawn(1, { position: [0, 0, -0.5] });

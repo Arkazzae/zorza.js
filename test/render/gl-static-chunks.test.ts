@@ -20,7 +20,7 @@ function content(): SceneContent {
     ...Array.from({ length: 40 }, (_, k) => ({ mesh: k, position: [(k % 20) * 0.5 + (k < 20 ? 0 : 20), 0, 2] as [number, number, number] })),
     { mesh: 40, position: [3, 0, 6] as [number, number, number] }, { mesh: 40, position: [5, 0, 6] as [number, number, number] },
   ];
-  return { meshes, materials: [{ name: 'a' }, { name: 'b', color: [0.2, 0.4, 0.8, 1] }], statics };
+  return { meshes, materials: [{ name: 'a' }, { name: 'b', color: [0.2, 0.4, 0.8] }], statics };
 }
 
 async function build(options: SceneOptions) {

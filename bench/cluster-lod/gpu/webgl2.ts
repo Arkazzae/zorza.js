@@ -529,8 +529,8 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
   const content = {
     meshes: descs,
     materials: [
-      { name: 'clay', color: [0.72, 0.68, 0.6, 1], roughness: 0.75, metallic: 0 },
-      { name: 'clay, both sides', color: [0.72, 0.68, 0.6, 1], roughness: 0.75, metallic: 0, doubleSided: true },
+      { name: 'clay', color: [0.72, 0.68, 0.6], roughness: 0.75, metallic: 0 },
+      { name: 'clay, both sides', color: [0.72, 0.68, 0.6], roughness: 0.75, metallic: 0, doubleSided: true },
     ],
     textures: [], statics: [],
     lights: [{ kind: 'directional', direction: [-0.45, -0.75, 0.5], color: [1, 0.97, 0.92], intensity: 2.5, castShadows: false }],

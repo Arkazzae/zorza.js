@@ -57,9 +57,9 @@ export async function buildUnlitScene(): Promise<DemoScene> {
 
   const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
   const mUnlitTex = addMaterial(c, { name: 'unlit textured', unlit: true, colorTexture: tGrid, normalTexture: tNormal });
-  const mUnlitMask = addMaterial(c, { name: 'unlit grille', unlit: true, colorTexture: tGrille, color: [1, 0.55, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true });
-  const mUnlitBlend = addMaterial(c, { name: 'unlit glass', unlit: true, color: [0.2, 0.6, 1, 0.45], alphaMode: 'blend', doubleSided: true });
-  const mUnlitFlat = addMaterial(c, { name: 'unlit flat', unlit: true, color: [0.9, 0.12, 0.35, 1], emissive: [5, 5, 5] });
+  const mUnlitMask = addMaterial(c, { name: 'unlit grille', unlit: true, colorTexture: tGrille, color: [1, 0.55, 0.2], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true });
+  const mUnlitBlend = addMaterial(c, { name: 'unlit glass', unlit: true, color: [0.2, 0.6, 1], alpha: 0.45, alphaMode: 'blend', doubleSided: true });
+  const mUnlitFlat = addMaterial(c, { name: 'unlit flat', unlit: true, color: [0.9, 0.12, 0.35], emissive: [5, 5, 5] });
   const mLit = addMaterial(c, { name: 'lit white', roughness: 0.45 });
   const mLitPlaced = addMaterial(c, {
     name: 'lit, normal placed', colorTexture: tGrid, normalTexture: tNormal, roughness: 0.5,

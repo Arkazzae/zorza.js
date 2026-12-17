@@ -39,7 +39,7 @@ import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', color: [0.8, 0.7, 0.6, 1], roughness: 0.4,
+  name: 'm', color: [0.8, 0.7, 0.6], roughness: 0.4,
 };
 
 test('shader texts: each specular module is its base text with the listed edits, and no other module knows them', () => {

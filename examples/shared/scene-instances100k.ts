@@ -22,7 +22,7 @@ export async function buildInstances100kScene(): Promise<DemoScene> {
   const tChecker = addTexture(c, await bitmapTexture('checker', 'color', 256, checker(8, 256, [190, 186, 176], [80, 76, 70])));
   const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
   const matte = addMaterial(c, { name: 'matte', roughness: 0.55 });
-  const metal = addMaterial(c, { name: 'metal', color: srgb(230, 230, 235), metallic: 1, roughness: 0.3 });
+  const metal = addMaterial(c, { name: 'metal', color: '#e6e6eb', metallic: 1, roughness: 0.3 });
   let b = builder(); plane(b, 340, 340, 4, 4, 40);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })) });
   b = builder(); box(b, 0.5, 0.5, 0.5, 1);

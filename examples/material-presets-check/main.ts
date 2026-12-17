@@ -392,7 +392,7 @@ function lightDescs(lights: readonly ToonLight[], shadows = false): unknown[] {
 function toonContent(hook: string, params: Record<string, number | number[]>, lights: readonly ToonLight[]): SceneContent {
   return {
     meshes: [BALL],
-    materials: [{ name: 'cel', color: [...BASE, 1], roughness: 0.5, hook, hookParams: params }],
+    materials: [{ name: 'cel', color: BASE, roughness: 0.5, hook, hookParams: params }],
     statics: [{ mesh: 0, position: [0, 0, 0] }],
     lights: lightDescs(lights),
   } as unknown as SceneContent;
@@ -535,8 +535,8 @@ async function toonSurfaceChecks(): Promise<void> {
     const content = {
       meshes: [FLOOR, CRATE],
       materials: [
-        { name: 'floor', color: [...grey, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.1] } },
-        { name: 'crate', color: [0.5, 0.5, 0.5, 1] },
+        { name: 'floor', color: grey, hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.1] } },
+        { name: 'crate', color: [0.5, 0.5, 0.5] },
       ],
       statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: boxCentre, materials: [1] }],
       lights: [{ kind: 'directional', direction: mul(toLight, -1), intensity, castShadows: true }],
@@ -570,7 +570,7 @@ async function toonSurfaceChecks(): Promise<void> {
       meshes: [QUAD],
       textures: [{ usage: 'color', image: { width: 4, height: 4, data: checker }, mipmaps: false }],
       materials: [{
-        name: 'cutout', color: [...BASE, 1], colorTexture: 0, alphaMode: 'mask', hook: 'toon', hookParams: { fill: FILL },
+        name: 'cutout', color: BASE, colorTexture: 0, alphaMode: 'mask', hook: 'toon', hookParams: { fill: FILL },
         sampler: { magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'none' },
       }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
@@ -598,7 +598,7 @@ async function toonSurfaceChecks(): Promise<void> {
     const content = {
       meshes: [QUAD],
       textures: [{ usage: 'normal', image: { width: 4, height: 4, data: map }, mipmaps: false }],
-      materials: [{ name: 'bumpy', color: [...BASE, 1], normalTexture: 0, hook: 'toon', hookParams: { fill: FILL } }],
+      materials: [{ name: 'bumpy', color: BASE, normalTexture: 0, hook: 'toon', hookParams: { fill: FILL } }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
       lights: [{ kind: 'directional', direction: mul(toLight, -1), intensity }],
     } as unknown as SceneContent;
@@ -621,7 +621,7 @@ async function rimChecks(): Promise<void> {
   {
     const content = {
       meshes: [BALL],
-      materials: [{ name: 'glow', color: [0, 0, 0, 1], roughness: 1, hook: 'rim', hookParams: { color } }],
+      materials: [{ name: 'glow', color: [0, 0, 0], roughness: 1, hook: 'rim', hookParams: { color } }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
       lights: [],
     } as unknown as SceneContent;
@@ -641,7 +641,7 @@ async function rimChecks(): Promise<void> {
   {
     const content = (hooked: boolean): SceneContent => ({
       meshes: [BALL],
-      materials: [{ name: 'stone', color: [0.6, 0.55, 0.5, 1], roughness: 0.5, ...(hooked ? { hook: 'rim' } : {}) }],
+      materials: [{ name: 'stone', color: [0.6, 0.55, 0.5], roughness: 0.5, ...(hooked ? { hook: 'rim' } : {}) }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
       lights: [{ kind: 'directional', direction: mul(TO_LIGHT, -1), intensity: 2 }],
     } as unknown as SceneContent);

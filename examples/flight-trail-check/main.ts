@@ -10,7 +10,7 @@ import { expectViewFrame } from '../taa-check/view-history.ts';
 const width = 320, height = 180, source = 1, front = 2, ppm = 40;
 // The first frame after the stimulus: a whole number of jitter cycles from the start.
 const change = 72, length = change + 8;
-const unlit: MaterialDesc = { unlit: true, color: [1, 1, 1, 1] };
+const unlit: MaterialDesc = { unlit: true, color: [1, 1, 1] };
 const lamp = (x: number, intensity: number): LightDesc =>
   ({ kind: 'point', position: [x, 0, 1.5], color: [1, 1, 1], intensity, range: 4, castShadows: false });
 
@@ -65,7 +65,7 @@ async function sample(dual: boolean) {
     const scene = await engine.createScene({
       textures: [{ usage: 'color', target: { width, height } }],
       meshes: [wall(), plane('shutter', 0.4, 2.4, 1), plane('panel', 4, 2.25, 2, 2 / height)],
-      materials: [{ color: [1, 1, 1, 1], roughness: 1 }, unlit, { unlit: true, colorTexture: 0 }],
+      materials: [{ color: [1, 1, 1], roughness: 1 }, unlit, { unlit: true, colorTexture: 0 }],
       statics: [{ mesh: 0, visibility: source, castShadows: false }, { mesh: 2, visibility: front, castShadows: false }],
       lights: [lamp(0, 0)],
     }, { ambient: { intensity: Math.PI * 0.5 }, mergeStatics: false });

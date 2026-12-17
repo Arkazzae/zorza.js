@@ -13,6 +13,7 @@ import { fail } from '../core/assert.ts';
 import type { MaterialClearcoat, MaterialDesc } from '../scene-contract/content-types.ts';
 import { UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS } from '../../shaders/gl/forward-units.glsl.ts';
 import { MATERIAL_FLOATS, MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from './material-layout.ts';
+import type { ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
 import type { GlPrograms } from './gl/programs.ts';
 import {
@@ -96,7 +97,7 @@ function coatOverGlass(m: MaterialDesc): boolean {
  * it is the glass it would be without one, fitting or not. One console warning names each such material, what it is
  * drawn without and `limit`. `textureCount` checks a material before its word is read (materials.ts validateMaterial).
  */
-export function fitCoatGlass<M extends MaterialDesc>(
+export function fitCoatGlass<M extends ResolvedMaterial>(
   materials: readonly M[], textureCount: number, fits: (m: M) => boolean, limit: number,
 ): M[] {
   return materials.map((m, i) => {
@@ -118,7 +119,7 @@ export function fitCoatGlass<M extends MaterialDesc>(
 }
 
 /** What a scene build hands webGpuCoats and glCoats: its content, whose materials they may replace. */
-interface CoatContent { readonly materials: readonly MaterialDesc[]; readonly textures: readonly unknown[] }
+interface CoatContent { readonly materials: readonly ResolvedMaterial[]; readonly textures: readonly unknown[] }
 
 /**
  * The content a WebGPU scene builds with: as it is, or with each coat over glass fitted to the `device`'s stage

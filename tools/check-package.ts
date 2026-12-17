@@ -1548,7 +1548,7 @@ export const FIRST_FRAME_KINDS: Readonly<Record<string, FirstFrameKind>> = {
   scene: {
     user: 'a scene whose materials are colours alone: a prototype, a product or CAD viewer, flat-shaded art',
     backends: START_BACKENDS, uses: [],
-    main: scenePage(`const content = { meshes: [quad], textures: [], materials: [{ name: 'paint', color: [0.8, 0.5, 0.2, 1] }], statics: [{ mesh: 0 }] };
+    main: scenePage(`const content = { meshes: [quad], textures: [], materials: [{ name: 'paint', color: [0.8, 0.5, 0.2] }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: { webgpu: [GPU_START, GPU_SCENE], webgl2: [GL_START, GL_SCENE] },
   },

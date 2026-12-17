@@ -46,7 +46,7 @@ test('webgpu: an added material takes its slot in the room, as a fresh build wou
     engine.frame(scene, camera, 16);
     const bundles = fake.created.bundle ?? 0, before = blocks(gpu, 0);
     // A texture and the material that uses it, in one edit, as streaming stages a level.
-    const red: MaterialDesc = { name: 'red', unlit: true, colorTexture: 1, color: [1, 0.2, 0.1, 1], alphaMode: 'mask', alphaCutoff: 0.3 };
+    const red: MaterialDesc = { name: 'red', unlit: true, colorTexture: 1, color: [1, 0.2, 0.1], alphaMode: 'mask', alphaCutoff: 0.3 };
     const edit = scene.edit();
     edit.addTextures([pixels('added', 4)]);
     assert.equal(edit.addMaterials([red]), 1);
@@ -130,7 +130,7 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
       // A level: its texture, its material, a mesh drawn with it and a placement of that mesh, in group 1.
       const load = scene.edit();
       const texture = load.addTextures([pixels(`t${k}`, 2)], { group: 1 });
-      const material = load.addMaterials([{ ...spin, name: `m${k}`, colorTexture: texture, color: [k / 100, 0.5, 0.5, 1] }], { group: 1 });
+      const material = load.addMaterials([{ ...spin, name: `m${k}`, colorTexture: texture, color: [k / 100, 0.5, 0.5], alpha: 1 }], { group: 1 });
       const mesh = load.addMeshes([{ ...panel, name: `p${k}`, submeshes: [{ ...panel.submeshes[0], material }] }], { group: 1 });
       load.addStatics([{ mesh, position: [k, 0, 0], group: 1 }]);
       await publish(load);
@@ -268,12 +268,12 @@ test('webgpu: a spawn into a released instance slot does not keep items drawn wi
     await publish(r);
     // A blended one takes slot 1; a spawn of the same mesh with it gets the released instance slot back.
     const b = scene.edit();
-    const blend = b.addMaterials([{ name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1, 0.5] }]);
+    const blend = b.addMaterials([{ name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 }]);
     await publish(b);
     assert.equal(gpu.materialSlot![blend], 1);
     const h = scene.spawn(0, { materials: [blend] });
     // What a fresh scene's spawn of it gives.
-    const fresh = await engine.createScene(content([pixels('base', 2)], [BASE, { name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1, 0.5] }]), { keepMergedSources: true });
+    const fresh = await engine.createScene(content([pixels('base', 2)], [BASE, { name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 }]), { keepMergedSources: true });
     const want = fresh.spawn(0, { materials: [1] });
     const it = fresh.internal.dynamic.firstItem[liveSlot(fresh.internal.dynamic, want)];
     assert.deepEqual(item(h), [fresh.internal.dynamic.itemKey[it], fresh.internal.dynamic.itemBlend[it]]);
@@ -296,8 +296,8 @@ function grownContent(materials: MaterialDesc[]): SceneContent {
   };
 }
 const SPIN: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['color'] };
-const GLAZE: MaterialDesc = { name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1, 0.5] };
-const tinted = (n: number): MaterialDesc[] => Array.from({ length: n }, (_, k) => ({ name: `tint${k}`, unlit: true, color: [k / n, 0.5, 1 - k / n, 1] }));
+const GLAZE: MaterialDesc = { name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 };
+const tinted = (n: number): MaterialDesc[] => Array.from({ length: n }, (_, k) => ({ name: `tint${k}`, unlit: true, color: [k / n, 0.5, 1 - k / n] }));
 const sizeOf = (b: unknown): number => (b as { size: number }).size;
 
 test('webgpu: an edit past the room grows the set: blocks as a fresh build has them, every chunk recorded again, the old buffer freed', async () => {

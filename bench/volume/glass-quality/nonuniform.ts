@@ -36,7 +36,7 @@ export function spatialGlass(depthGradient: number, rough: boolean, noPane = fal
     materials: [
       { name: rough ? 'rough pane' : 'clear pane', roughness: rough ? roughness : 0, ior, specular: { strength: 0 },
         glass: { transmission: 1, thickness: 0.2, attenuationColor: attenuation, attenuationDistance: 0.2 } },
-      ...backdrop.map(base => ({ name: 'background stripe', unlit: true, color: [...base, 1] })),
+      ...backdrop.map(base => ({ name: 'background stripe', unlit: true, color: base })),
     ], statics,
   }, options: { ambient: { sky: [0, 0, 0], ground: [0, 0, 0] }, volumes: [{
     size: { width: samplesPerAxis, height: samplesPerAxis, depth: samplesPerAxis }, halfSize: [halfWidth, halfHeight, 1], position: [0, 0, 0],

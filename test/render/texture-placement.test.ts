@@ -26,7 +26,7 @@ import { builder, finish, quad } from '../../examples/shared/mesh-gen.ts';
 import { countingDevice, fakeContent } from './fakes.ts';
 
 const BASE: MaterialDesc = {
-  name: 'm', color: [0.5, 0.6, 0.7, 1], emissive: [1, 2, 3], roughness: 0.4, metallic: 0.3, normalScale: 0.8,
+  name: 'm', color: [0.5, 0.6, 0.7], emissive: [1, 2, 3], roughness: 0.4, metallic: 0.3, normalScale: 0.8,
   occlusionStrength: 0.9, alphaMode: 'mask', alphaCutoff: 0.25, doubleSided: false,
 };
 const ALL = { colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3 };

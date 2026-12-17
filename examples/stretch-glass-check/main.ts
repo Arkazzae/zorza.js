@@ -16,8 +16,8 @@ const volume = {
   medium: { scattering: [0, 0, 0] as [number, number, number], extinction: 0.5 }, density: new Uint8Array(8).fill(200),
 };
 const READERS = [
-  ['glass', { color: [1, 1, 1, 1] as [number, number, number, number], glass: { transmission: 1, thickness: 0.05 } }, {}],
-  ['volume-faded', { unlit: true, alphaMode: 'blend' as const, color: [0, 0, 0.8, 0.6] as [number, number, number, number], volumeFade: true },
+  ['glass', { color: [1, 1, 1] as [number, number, number], glass: { transmission: 1, thickness: 0.05 } }, {}],
+  ['volume-faded', { unlit: true, alphaMode: 'blend' as const, color: [0, 0, 0.8] as [number, number, number], alpha: 0.6, volumeFade: true },
     { volumes: [volume] }],
 ] as const;
 const REFUSAL = /^setScale: .* on an instance of mesh 0 \(pane\): unequal or negative components need the mesh listed in SceneOptions\.stretch$/;
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
           const what = `${reader} static at scale ${JSON.stringify(scale)}${listed ? ', mesh listed' : ''}`;
           const scene = await engine.createScene({
             textures: [],
-            materials: [{ unlit: true, color: [0.1, 0.3, 0.2, 1] }, material],
+            materials: [{ unlit: true, color: [0.1, 0.3, 0.2] }, material],
             meshes: [pane, wall],
             statics: [{ mesh: 0, position: [-1.5, 0, 1], scale }, { mesh: 1, position: [0, 0, -1] }],
           }, { ...options, ...(listed ? { stretch: ['pane'] } : {}) });

@@ -116,7 +116,7 @@ test('webgl2: past its count the material set grows, its parameter table with it
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 };
   assert.equal(gl.materials.count, 1);
   let first = -1;
-  await publish(engine, scene, (e) => { first = e.addMaterials(Array.from({ length: 70 }, (_, k) => ({ name: `m${k}`, unlit: true, color: [k / 70, 0.5, 0.5, 1] }))); }, clock);
+  await publish(engine, scene, (e) => { first = e.addMaterials(Array.from({ length: 70 }, (_, k) => ({ name: `m${k}`, unlit: true, color: [k / 70, 0.5, 0.5] }))); }, clock);
   assert.equal(gl.materials.count, 71, 'max(64, 2N, the slots needed): the build had no room');
   assert.equal(gl.materials.data.length % 71, 0);
   assert.ok(gl.materials.params.capacity * 4 >= gl.materials.data.length, 'the table holds the grown blocks');

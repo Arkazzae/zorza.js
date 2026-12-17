@@ -43,7 +43,7 @@ const solid = (r: number, g: number, b: number): { width: number; height: number
 const geometry = (name: string, g: ReturnType<typeof box>, material: number): ReturnType<typeof buildMesh> =>
   buildMesh({ name, positions: g.positions, normals: g.normals, uvs: g.uvs, indices: g.indices, material });
 
-const BASE: MaterialDesc = { name: 'red', color: [0.7, 0.12, 0.08, 1], roughness: 0.6, metallic: 0 };
+const BASE: MaterialDesc = { name: 'red', color: [0.7, 0.12, 0.08], roughness: 0.6, metallic: 0 };
 
 const GLASS: MaterialDesc = { ...BASE, name: 'red glass', glass: { transmission: 1 } } as MaterialDesc;
 
@@ -63,7 +63,7 @@ function content(coat: MaterialDesc['clearcoat'] | undefined, glass: Partial<Mat
       geometry('ball', sphere(0.8, 48, 32), 1), geometry('box', box(1, 1, 1), 1),
     ],
     materials: [
-      { name: 'floor', color: [0.5, 0.5, 0.5, 1], roughness: 0.9 },
+      { name: 'floor', color: [0.5, 0.5, 0.5], roughness: 0.9 },
       coat === undefined ? base : { ...base, clearcoat: coat },
     ],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-0.7, 0.8, 0] }, { mesh: 2, position: [1.1, 0.5, -0.3], rotation: [0, 0.38, 0, 0.92] }],

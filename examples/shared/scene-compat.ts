@@ -77,11 +77,11 @@ export async function buildCompatScene(jointPad = 0, lines = false): Promise<Dem
 
   const mFloor = addMaterial(c, { name: 'floor', unlit: true, colorTexture: tFloor, uvScaleOffset: [4, 4, 0, 0] });
   const mCorners = addMaterial(c, { name: 'corners', unlit: true, colorTexture: tCorners });
-  const mWall = addMaterial(c, { name: 'far wall', unlit: true, colorTexture: tGrid, color: [0.8, 0.8, 0.8, 1] });
-  const mGrille = addMaterial(c, { name: 'grille', unlit: true, colorTexture: tGrille, color: [1, 0.55, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true });
-  const mVeil = addMaterial(c, { name: 'veil', unlit: true, color: [0.2, 0.6, 1, 0.45], alphaMode: 'blend', doubleSided: true });
-  const mRed = addMaterial(c, { name: 'red', unlit: true, color: [0.85, 0.1, 0.1, 1] });
-  const mBlue = addMaterial(c, { name: 'blue', unlit: true, color: [0.1, 0.25, 0.9, 1] });
+  const mWall = addMaterial(c, { name: 'far wall', unlit: true, colorTexture: tGrid, color: [0.8, 0.8, 0.8] });
+  const mGrille = addMaterial(c, { name: 'grille', unlit: true, colorTexture: tGrille, color: [1, 0.55, 0.2], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true });
+  const mVeil = addMaterial(c, { name: 'veil', unlit: true, color: [0.2, 0.6, 1], alpha: 0.45, alphaMode: 'blend', doubleSided: true });
+  const mRed = addMaterial(c, { name: 'red', unlit: true, color: [0.85, 0.1, 0.1] });
+  const mBlue = addMaterial(c, { name: 'blue', unlit: true, color: [0.1, 0.25, 0.9] });
   const mWhite = addMaterial(c, { name: 'white', unlit: true });
 
   let b = builder(); plane(b, 14, 14, 1, 1, 1);

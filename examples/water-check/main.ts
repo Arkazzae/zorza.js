@@ -31,8 +31,8 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     engine.post.dither = 0;
     const scene = await engine.createScene({
       textures: [], materials: [
-        { unlit: true, color: [0.018, 0.202, 0.093, 1] }, { unlit: true, color: [0.45, 0.45, 0.45, 1] },
-        { unlit: true, color: [1, 0, 0, 1] }, { unlit: true, color: [0, 0, 1, 1] },
+        { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
+        { unlit: true, color: [1, 0, 0] }, { unlit: true, color: [0, 0, 1] },
       ],
       meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3), tile],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] }],
