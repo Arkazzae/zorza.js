@@ -43,11 +43,12 @@ The [encoder](../../src/pack/astc.ts) has one quality level, and the reference p
 **Problem.** Through frame 30, Chrome on the Apple M5 loaded 72 files for WebGPU and 68 for WebGL 2 at `d00fb4d7`. The target of ten has been open since 0.6.0, when the count was 41. It was 58 at 0.7.0 (`38e18926`). esbuild makes a chunk for every distinct set of entry points that reaches a module, and the engine loads every optional feature through a dynamic import. At 0.6.0, Vite and Rollup placed the same start in 9 to 11 files.
 
 - Route every lazy module's import of a start module through three generated barrels: shared, WebGPU and WebGL 2. A [measure-only build at `5ccb397`](../../bench/results/060-size.md#rollup-and-esbuild) cut the WebGL 2 start from 37 files to 6 and saved 10.4 KB of Brotli, and no module joined the start.
-- No barrel is in the tree today. Generate the barrel lists from the real start graph with a new tool, so they cannot drift. Add a rule to `tools/check-architecture.ts` that refuses a lazy module importing a start module directly.
+- Do it in the package build, not in the sources. `tools/build-package.ts` computes the start graph of each backend, writes the barrels and rewrites the imports of the lazy modules. The sources then keep their direct imports, nothing can drift, and the work does not touch the files that other sections change.
+- Rewrite only modules that nothing but a start's dynamic imports reaches. A module that a public entry such as `zorzajs/gi` or `zorzajs/pack` also reaches keeps its direct imports, so an application that uses that entry alone does not load the start.
 - Group the modules that several lazy features share into one chunk per stage, so a feature loads its entry and at most one shared file.
 - Add the esbuild file count per backend to `tools/check-package.ts` as a ceiling that only moves down.
 
-**Gate.** At most ten files per backend through frame 30 under esbuild, in two agreeing runs. All four startup limits and all 20 first-frame byte and import-round limits hold exactly. No module joins the start. File counts under Vite and Rollup do not rise, and Brotli bytes under esbuild do not rise.
+**Gate.** At most ten files per backend through frame 30 under esbuild, in two agreeing runs. All four startup limits and all 20 first-frame byte and import-round limits hold exactly. No module joins the start. File counts under Vite and Rollup do not rise, and Brotli bytes under esbuild do not rise. No public entry used alone loads a module more than before.
 
 ## 3. Residual temporal trails
 
