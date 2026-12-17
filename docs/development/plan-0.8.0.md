@@ -60,13 +60,40 @@ Our time divided by KTX's on h3, revision `87cd4649`, with the control `1a867d4e
 
 ## 2. A start in at most ten files under esbuild
 
+**Result: the gate is met except for the file count.** An application bundled by esbuild 0.28.2 now loads 28 files for WebGPU and 34 for WebGL 2 through frame 30, against 72 and 70 at `94eafeb3`. Its Brotli falls by 7.3% and 4.9%. The target of ten files is missed and stays open.
+
 **Problem.** Through frame 30, Chrome on the Apple M5 loaded 72 files for WebGPU and 68 for WebGL 2 at `d00fb4d7`. The target of ten has been open since 0.6.0, when the count was 41. It was 58 at 0.7.0 (`38e18926`). esbuild makes a chunk for every distinct set of entry points that reaches a module, and the engine loads every optional feature through a dynamic import. At 0.6.0, Vite and Rollup placed the same start in 9 to 11 files.
 
-- Route every lazy module's import of a start module through three generated barrels: shared, WebGPU and WebGL 2. A [measure-only build at `5ccb397`](../../bench/results/060-size.md#rollup-and-esbuild) cut the WebGL 2 start from 37 files to 6 and saved 10.4 KB of Brotli, and no module joined the start.
-- Do it in the package build, not in the sources. `tools/build-package.ts` computes the start graph of each backend, writes the barrels and rewrites the imports of the lazy modules. The sources then keep their direct imports, nothing can drift, and the work does not touch the files that other sections change.
-- Rewrite only modules that nothing but a start's dynamic imports reaches. A module that a public entry such as `zorzajs/gi` or `zorzajs/pack` also reaches keeps its direct imports, so an application that uses that entry alone does not load the start.
-- Group the modules that several lazy features share into one chunk per stage, so a feature loads its entry and at most one shared file.
-- Add the esbuild file count per backend to `tools/check-package.ts` as a ceiling that only moves down.
+**What landed.**
+
+- [start-barrels.ts](../../tools/start-barrels.ts) plans the barrels from the import graph of the built package, with no list of module names. A stage is a public entry or the target of a dynamic import. A lazy module's import of a module that its stage has already loaded goes through that stage's barrel, and the stage's root imports its barrel last. The sources keep their direct imports; only `dist/` changes, and the barrels sit in `dist/barrels/`, outside the exports.
+- A barrel lists a module only when it has code in every reference start that loads the barrel's root. [start-live.ts](../../tools/start-live.ts) writes that list to `tools/start-live.json` from the package built without barrels. Without the list, a module used only by a lazy feature moved into the start: the volume density and the material slots did in a trial.
+- The package build fails on a top-level await, and on a rewrite that changes a line count, loads more through an entry used alone, or adds a module to the static graph of any module.
+- `tools/check-package.ts` imports each public entry alone in a fresh Node process. It bundles the four reference starts with esbuild against the installed package, holds their file counts under [esbuild-start-ceiling.json](../../tools/esbuild-start-ceiling.json), and runs each start's files in Node in the order the page loads them. The ceiling keeps four files of headroom until the release.
+- `node tools/start-live.ts --check` names each module that differs from the committed list. It runs as a step of the package job; whoever merges into `dev` writes the new list.
+
+**Measured on h3**, Chrome 158 on the Radeon AI Pro R9700, at `94eafeb3` without and with the barrels. Brotli is at quality 9 with chunk hashes zeroed:
+
+| Start | esbuild files | esbuild Brotli | Rollup files | Vite files |
+| --- | --- | --- | --- | --- |
+| 3D, WebGPU | 72 → 28 | −7.3% | 23 → 23 | 24 → 24 |
+| 3D, WebGL 2 | 70 → 34 | −4.9% | 23 → 23 | 24 → 24 |
+| 2D, WebGPU | 12 → 11 | −0.6% | 3 → 3 | 3 → 3 |
+| 2D, WebGL 2 | 10 → 8 | −0.9% | 2 → 2 | 2 → 2 |
+| Volume and an edit, WebGPU | 81 → 37 | −5.8% | 32 → 32 | 33 → 33 |
+| Volume and an edit, WebGL 2 | 79 → 43 | −3.9% | 32 → 32 | 33 → 33 |
+
+- **The gate lines.** Two runs agree. All four start limits and all 20 first-frame limits hold. No module joins a start under esbuild, Rollup or Vite, and no entry used alone loads more. The volume program was not used to make the list. The pictures at frame 30 match the base, channel for channel.
+- **What rose.** Under Vite the 3D rows grow by 19 to 52 B minified, because the barrels change the order of a chunk's imports and with it the short names the minifier picks. Brotli moves by −80 to +3 B a row. This was accepted when the stage landed: Brotli rises by at most 3 B on any row, and an esbuild application loads far fewer files.
+
+**Why ten files is out of reach.** Most of what is left are files that a lazy feature imports directly from outside any barrel, through a module of its own stage:
+
+| Start | Stage roots | Parallel stages | Direct lazy imports | Other |
+| --- | --- | --- | --- | --- |
+| 3D, WebGPU, 28 files | 6 | 1 | 21 | 0 |
+| 3D, WebGL 2, 34 files | 5 | 0 | 27 | 2 |
+
+Merging those files would move code between stages, which this section rules out. The ten-file target was missed when the stage landed, for this reason.
 
 **Gate.** At most ten files per backend through frame 30 under esbuild, in two agreeing runs. All four startup limits and all 20 first-frame byte and import-round limits hold exactly. No module joins the start. File counts under Vite and Rollup do not rise, and Brotli bytes under esbuild do not rise. No public entry used alone loads a module more than before.
 
