@@ -67,6 +67,12 @@ jobs:
         run: node tools/build-package.ts
       - name: Check the npm package
         run: node tools/check-package.ts
+      # The modules live in each reference start, which the start barrels read (tools/start-live.ts), with the esbuild
+      # it pins (START_LIVE_ESBUILD); a stale list names the modules that differ.
+      - name: Check the start-live list
+        run: |
+          npm install --prefix "$RUNNER_TEMP/start-live" --no-save --ignore-scripts --no-audit --no-fund esbuild@0.28.2
+          node tools/start-live.ts --check --esbuild "$RUNNER_TEMP/start-live/node_modules/esbuild/lib/main.js"
   shaders:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

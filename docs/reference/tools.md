@@ -20,6 +20,7 @@
 | [`npm run typecheck`](#type-checking) | Strict type-checking of browser and Node code |
 | [`build-package.ts`](#build-packagets) | Build the publishable npm package into `package/` |
 | [`check-package.ts`](#check-packagets) | Pack and verify the npm tarball across supported TypeScript versions, Node, and Vite |
+| [`start-live.ts`](#start-livets) | Write or check the list of modules live in each reference start, which the start barrels read |
 | [`chrome-gamescope.sh`](#chrome-gamescopesh) | Headless gamescope Chrome wrapper for Linux WebGPU |
 | [`audio/`](#audio-tools) | Audio sprites, library manifests, dialogue envelopes, loudness |
 | [`brdf-fit.ts`](#brdf-fitts) | Refit GGX multiple-scattering polynomial constants (`src/render/brdf.ts`) |
@@ -207,10 +208,12 @@ The pinned compiler checks `src/`, `shaders/` and `examples/` with the browser c
 ## `build-package.ts`
 
 ```sh
-node tools/build-package.ts [--out <dir>]
+node tools/build-package.ts [--out <dir>] [--no-barrels]
 ```
 
 Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js` in production form (error codes, shader text without comments), `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. A development copy of the library modules and the CLI goes to `dist/dev/` as `build.ts` writes them, with messages as written, and every entry names it under the `development` export condition, between `types` and `default`. Verifies every export target, fails if any declaration embeds a multiline WGSL string, and fails if an import crosses between the development copy and the other files. Requires TypeScript 6.0+.
+
+In the production files, a lazy module's imports of modules already loaded when it loads go through a generated barrel in `dist/barrels/`, so esbuild puts a start in fewer files. `tools/start-live.json` decides which modules a barrel may list. `--no-barrels` builds without them.
 
 ## `check-package.ts`
 
@@ -219,6 +222,16 @@ node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--o
 ```
 
 Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, packs a GLB with the installed `zorzajs/pack` and no codecs (its sections compressed by the packer's own deflate, read back by `zorzajs/asset`, and a refusal with its code and values by default and its full text in development), and runs the installed pack and audio commands. A Vite build of a page that imports only `zorzajs/pack` must import no Node module: Vite's warnings and the bundle are scanned, and the same scan must find `node:zlib` in a control page that imports it. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
+
+It imports each public entry alone in a fresh Node process.
+
+## `start-live.ts`
+
+```sh
+node tools/start-live.ts [--check] [--esbuild <esbuild's lib/main.js>]
+```
+
+Builds the package without barrels, bundles the four reference starts with esbuild 0.28.2 and writes `tools/start-live.json`: the modules each start loads and those with code in it. `--check` writes nothing, names each module that differs from the committed list and exits 1. A stage need not commit a new list; whoever merges into `dev` writes it. Needs esbuild from `bench/.vendor` or `--esbuild`.
 
 ## `chrome-gamescope.sh`
 

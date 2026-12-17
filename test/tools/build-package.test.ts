@@ -227,9 +227,14 @@ describe('the published build of the entries', () => {
   after(async () => { await rm(dir, { recursive: true, force: true }); });
 
   test('writes JavaScript, library declarations, the development copy of what the entries reach, and package metadata', () => {
+    // The start barrels are what the plan of this build lists (tools/start-barrels.ts), under dist/barrels/ and nowhere else.
+    const barrels = result.barrels!.barrels;
+    assert.ok(barrels.length > 0, 'the build writes start barrels');
+    for (const b of barrels) assert.match(b.path, /^dist\/barrels\/[\w-]+\.js$/);
     const library = reachedFiles(ROOT, Object.values(ENTRIES));
     const expected = ['LICENSE', 'README.md', 'package.json', ...library.filter(s => !s.endsWith('.d.ts')).map(jsPathOf),
-      ...library.map(declarationPathOf), ...result.sources.filter(s => !s.endsWith('.d.ts')).map(devJsPathOf)].sort();
+      ...library.map(declarationPathOf), ...result.sources.filter(s => !s.endsWith('.d.ts')).map(devJsPathOf),
+      ...barrels.map(b => b.path)].sort();
     assert.deepEqual(result.files, expected);
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
     const entries = result.manifest.exports as Record<string, Record<string, string> | string>;
@@ -245,8 +250,14 @@ describe('the published build of the entries', () => {
       const original = await readFile(join(ROOT, source), 'utf8');
       const ts = productionModule(original, source, index);
       const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
-      assert.equal(js.length, ts.length, source);
-      assert.deepEqual(js.split('\n').map(l => l.length), ts.split('\n').map(l => l.length), source);
+      // A start barrel rewrite (tools/start-barrels.ts) changes the columns of the import and re-export lines it routes
+      // through a barrel and of the root's line that takes the barrel's pull; the plan names those lines. Every other
+      // column stays, and no error position or stack frame points into an import statement.
+      const rewritten = result.barrels!.lines.get(jsPathOf(source)) ?? new Set<number>();
+      const columns = (code: string): (number | null)[] => code.split('\n').map((l, i) => (rewritten.has(i) ? null : l.length));
+      assert.equal(js.split('\n').length, ts.split('\n').length, source);
+      assert.deepEqual(columns(js), columns(ts), source);
+      if (rewritten.size === 0) assert.equal(js.length, ts.length, source);
       assert.equal(js.split('\n').length, original.split('\n').length, `${source}: the production form keeps the line count`);
       assert.deepEqual(leftoverTsSpecifiers(js), [], source);
     }

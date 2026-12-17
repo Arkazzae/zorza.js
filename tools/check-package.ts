@@ -75,6 +75,8 @@
 //              FIRST_FRAME_FEATURES that its content does not use. Code that
 //              leaves the start for a later chunk is counted here.
 //              test/tools/first-frame-loading.test.ts proves each list.
+//   entries alone
+//              each public entry imported alone in a fresh Node process.
 //
 //   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep] [--write-ceiling] [--write-first-frame-ceiling]
 //
@@ -100,7 +102,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
+import { BARRELS, copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
 import { CODE_PATTERN, errorCode, ERRORS_DOC, errorsUrl } from './error-codes.ts';
 import { findImports, parseSource } from './typescript-source.ts';
 
@@ -155,7 +157,8 @@ export function allowedInTarball(path: string): boolean {
 /**
  * What is wrong with a tarball's file list (paths as `npm pack --json` gives them) for its manifest's "exports":
  * a disallowed or missing path, an entry without the conditions of ENTRY_CONDITIONS or whose development target is not
- * the development copy of its default one, an export target missing, a library .js without its .d.ts, or a module of
+ * the development copy of its default one, an export target missing, a library .js without its .d.ts (the start
+ * barrels under BARRELS have none: no entry exports them), or a module of
  * the development copy without its production module. The CLI's modules have none: those under dist/dev/tools/, and
  * `command`, the library modules of the copy that the CLI alone loads (commandOnly).
  */
@@ -180,7 +183,7 @@ export function tarballProblems(
     }
   }
   for (const p of paths) {
-    if (!p.endsWith('.js') || p.startsWith(`${DEV_DIST}/tools/`) || command.includes(p)) continue;
+    if (!p.endsWith('.js') || p.startsWith(`${DEV_DIST}/tools/`) || p.startsWith(`${BARRELS}/`) || command.includes(p)) continue;
     if (inDevelopmentCopy(p)) {
       if (!paths.includes(productionTwin(p))) problems.push(`${p} copies no production module (${productionTwin(p)})`);
     } else if (!paths.includes(`${p.slice(0, -3)}.d.ts`)) {
@@ -588,6 +591,27 @@ function npm(args: readonly string[], cwd: string): string {
 }
 
 const kB = (n: number): string => `${(n / 1000).toFixed(1)} kB`;
+
+/** A check with the seconds it took after its detail. */
+function timed(check: () => Outcome): Outcome {
+  const start = performance.now();
+  const o = check();
+  return { ...o, detail: `${o.detail} (${((performance.now() - start) / 1000).toFixed(1)} s)` };
+}
+
+/** Each public entry of the installed package imported alone, in a fresh Node process: no entry depends on another having loaded first. */
+function checkEntriesAlone(consumer: string): Outcome {
+  const exports = (JSON.parse(readFileSync(join(consumer, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports;
+  const entries = Object.keys(exports).filter(k => k !== './package.json').map(k => `zorzajs${k.slice(1)}`);
+  const failed: string[] = [];
+  for (const entry of entries) {
+    const r = run(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(entry)});`], consumer);
+    if (r.status !== 0) failed.push(`${entry}: ${(r.stderr || r.stdout).trim().split('\n').slice(0, 4).join('\n    ')}`);
+  }
+  return failed.length === 0
+    ? { name: 'entries alone', ok: true, detail: `each of the ${entries.length} public entries imported alone in a fresh Node process` }
+    : { name: 'entries alone', ok: false, detail: failed.join('\n  ') };
+}
 const errorCount = (output: string): number => (output.match(/error TS\d+/g) ?? []).length;
 
 function listFiles(dir: string, out: string[] = []): string[] {
@@ -2007,6 +2031,7 @@ function main(): number {
     for (const o of checkVite(tarball, temp, values.vite, ratchet, registryVersion === undefined)) report(o);
     const firstFrame: StartRatchet = !compared ? 'report' : values['write-first-frame-ceiling'] ? 'write' : 'compare';
     for (const o of registryVersion === undefined ? checkFirstFrame(temp, values.vite, firstFrame) : [FIRST_FRAME_FROM_NPM]) report(o);
+    report(timed(() => checkEntriesAlone(consumer)));
   } catch (error) {
     report({ name: 'run', ok: false, detail: (error as Error).message });
   } finally {
