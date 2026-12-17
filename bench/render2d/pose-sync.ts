@@ -24,12 +24,11 @@ for (const [name, value] of [['bodies', count], ['frames', frames], ['reps', rep
 const PIXELS_PER_METER = 32;
 
 const world = new World2D({ maxBodies: count + 1, maxColliders: count + 1, maxContacts: count * 4, sleepDelay: 0 });
-world.createCollider(world.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(400, 1) });
+world.createBody({ type: 'static', y: -0.5, shape: boxShape2D(400, 1) });
 const bodies = new Uint32Array(count);
 const box = boxShape2D(0.5, 0.5), ball = circleShape2D(0.25);
 for (let i = 0; i < count; i++) {
-  bodies[i] = world.createBody({ position: [(i % 200) * 0.6 - 60, 0.3 + Math.floor(i / 200) * 0.6], angle: i * 0.1 });
-  world.createCollider(bodies[i], { shape: i % 2 ? box : ball });
+  bodies[i] = world.createBody({ x: (i % 200) * 0.6 - 60, y: 0.3 + Math.floor(i / 200) * 0.6, rotation: i * 0.1, shape: i % 2 ? box : ball }).id;
 }
 for (let i = 0; i < 60; i++) world.stepFixed();
 

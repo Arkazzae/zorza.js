@@ -1,5 +1,5 @@
 import { createEngine2D, type BackendPreference, type Color2D } from '../../src/2d/index.ts';
-import { SENSOR_ENTER_2D, World2D, boxShape2D, circleShape2D } from '../../src/physics2d/index.ts';
+import { type Body2D, SENSOR_ENTER_2D, World2D, boxShape2D, circleShape2D } from '../../src/physics2d/index.ts';
 import { replayPhysics2D } from './fixtures.ts';
 import { measurePhysics2D } from './workloads.ts';
 
@@ -38,11 +38,10 @@ async function main(): Promise<void> {
   function box(
     x: number, y: number, w: number, h: number, tint: Color2D,
     type: 'static' | 'kinematic' | 'dynamic', sensor = false, angle = 0,
-  ): number {
-    const body = world.createBody({ type, position: [x, y], angle });
-    world.createCollider(body, { shape: boxShape2D(w, h), sensor, friction: 0.9 });
+  ): Body2D {
+    const body = world.createBody({ type, x, y, rotation: angle, shape: boxShape2D(w, h), sensor, friction: 0.9 });
     sprites.push(scene.addSprite({ texture: white, width: w, height: h, pivotX: 0.5, pivotY: 0.5, tint, layer: sensor ? -1 : 0 }));
-    bodies.push(body);
+    bodies.push(body.id);
     return body;
   }
   box(0, -0.25, 12, 0.5, [0.11, 0.22, 0.29, 1], 'static');
@@ -54,15 +53,15 @@ async function main(): Promise<void> {
   box(0.8, 1.0, 0.46, 0.46, [0.88, 0.68, 0.28, 1], 'dynamic');
   box(3.62, 2.4, 0.65, 3.2, [0.24, 0.63, 0.42, 0.48], 'static', true);
   box(4.55, 2.4, 0.01, 3.2, [0.65, 0.74, 0.77, 1], 'static');
-  const ball = world.createBody({ position: [2.4, 2.35], ccd: true, gravityScale: 0 });
-  world.createCollider(ball, { shape: circleShape2D(0.07), friction: 0.2 });
+  const ball = world.createBody({ x: 2.4, y: 2.35, ccd: true, gravityScale: 0, shape: circleShape2D(0.07), friction: 0.2 });
   sprites.push(scene.addSprite({ texture: disc, width: 0.14, height: 0.14, tint: [0.93, 0.98, 0.33, 1], pivotX: 0.5, pivotY: 0.5 }));
-  bodies.push(ball);
+  bodies.push(ball.id);
   const bodyHandles = Uint32Array.from(bodies), spriteHandles = Uint32Array.from(sprites);
 
   function launch(): void {
-    world.setPose(ball, 2.2, 2.35, 0);
-    world.setVelocity(ball, 100, 0);
+    ball.setPose(2.2, 2.35, 0);
+    ball.velocity.set(100, 0);
+    ball.angularVelocity = 0;
     status.textContent = 'Projectile in motion';
   }
   document.querySelector('#launch')!.addEventListener('click', launch);
@@ -82,8 +81,7 @@ async function main(): Promise<void> {
   function frame(now: number): void {
     if (harness.error) return;
     try {
-      if (world.stepCount % 90 < 45) world.setVelocity(platform, 0.65, 0);
-      else world.setVelocity(platform, -0.65, 0);
+      platform.velocity.set(world.stepCount % 90 < 45 ? 0.65 : -0.65, 0);
       if (previous < 0) launch();
       world.step(previous < 0 ? 1 / 60 : Math.min(0.1, (now - previous) / 1000));
       previous = now;

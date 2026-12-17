@@ -62,7 +62,12 @@ export function sinCosInto(out: Float64Array, o: number): void {
   if (x === 0) { out[o + 1] = 1; return; }
   reduce(x);
   const q = red[0], r = red[1];
-  const s = sinKernel(r), c = cosKernel(r);
+  // sinKernel and cosKernel written out, term for term: a fraction a function returns is boxed when V8 does not
+  // inline it, and the 2D bodies turn here every step.
+  const z = r * r;
+  const s = r + r * z * (-1 / 6 + z * (1 / 120 + z * (-1 / 5040 + z * (1 / 362880 + z * (-1 / 39916800 + z * (1 / 6227020800 + z * (-1 / 1307674368000 + z * (1 / 355687428096000))))))));
+  const p = 1 / 24 + z * (-1 / 720 + z * (1 / 40320 + z * (-1 / 3628800 + z * (1 / 479001600 + z * (-1 / 87178291200 + z * (1 / 20922789888000 + z * (-1 / 6402373705728000)))))));
+  const c = 1 - (0.5 * z - z * z * p);
   out[o] = q === 0 ? s : q === 1 ? c : q === 2 ? -s : -c;
   out[o + 1] = q === 0 ? c : q === 1 ? -s : q === 2 ? -c : s;
 }

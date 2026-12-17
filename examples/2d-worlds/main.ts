@@ -191,8 +191,7 @@ async function main(): Promise<void> {
   const teamX = [3930, 4250], teamY = [790, 790];
   const gravity = 480, step = 1 / 30, shotTime = 0.75;
   const world = new World2D({ gravity: [0, gravity], timestep: step, maxBodies: 1, maxColliders: 1, maxContacts: 1 });
-  const ball = world.createBody({ fixedRotation: true });
-  world.createCollider(ball, { shape: circleShape2D(3) });
+  const ball = world.createBody({ fixedRotation: true, shape: circleShape2D(3) });
   const shot = new Float64Array(3);
   let liveShot = false, age = 0, currentTeam = 0, blastX = 0, blastY = 0, flashTime = 0, craters = 0;
 
@@ -229,7 +228,7 @@ async function main(): Promise<void> {
     flashTime = Math.max(0, flashTime - dt);
     if (!liveShot) return;
     world.stepFixed();
-    world.writePose(ball, shot);
+    world.writePose(ball.id, shot);
     const x = Math.floor(shot[0]), y = Math.floor(shot[1]);
     age += dt;
     if (x >= 0 && x < field.width && y >= 0 && y < field.height && terrainPixels[y * field.width + x] !== 0) {
@@ -312,9 +311,9 @@ async function main(): Promise<void> {
     const px = teamX[currentTeam], py = teamY[currentTeam], dy = targetY() - py;
     const vx = (Math.max(0, Math.min(field.width - 1, pointer.x)) - px) / shotTime;
     const vy = (dy - 0.5 * gravity * shotTime * shotTime) / shotTime;
-    world.setPose(ball, px, py, 0);
-    world.setVelocity(ball, vx, vy);
-    world.writePose(ball, shot);
+    ball.setPose(px, py, 0);
+    ball.velocity.set(vx, vy);
+    world.writePose(ball.id, shot);
     age = 0;
     liveShot = true;
   }

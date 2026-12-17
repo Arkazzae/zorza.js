@@ -7,11 +7,10 @@ import { checkFrameAllocations } from '../support/frame-allocations.ts';
 
 test('active 2D contacts reuse their steady-state storage', t => {
   const world = new World2D({ maxBodies: 12, maxColliders: 12, maxContacts: 32, maxEvents: 16, sleepDelay: 0 });
-  const floor = world.createBody({ type: 'static', position: [0, -0.5] });
-  world.createCollider(floor, { shape: boxShape2D(8, 1) });
+  world.createBody({ type: 'static', y: -0.5, shape: boxShape2D(8, 1) });
   const circle = circleShape2D(0.5);
   for (let i = 0; i < 6; i++) {
-    world.createCollider(world.createBody({ position: [i - 2.5, 0.5] }), { shape: circle });
+    world.createBody({ x: i - 2.5, y: 0.5, shape: circle });
   }
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
@@ -31,10 +30,10 @@ test('stacks of boxes and a mixed pile step without allocating', () => {
   // and V8 inlining it into solve once left the speed and impulse helpers as calls whose doubles were boxed,
   // 3-11 kB a step (v0.5.2 included).
   const world = new World2D({ maxBodies: 128, maxColliders: 128, maxContacts: 512, maxEvents: 64, sleepDelay: 0 });
-  world.createCollider(world.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(40, 1) });
+  world.createBody({ type: 'static', y: -0.5, shape: boxShape2D(40, 1) });
   const box = boxShape2D(1, 1), small = boxShape2D(0.6, 0.4), ball = circleShape2D(0.3);
-  for (let c = 0; c < 6; c++) for (let k = 0; k < 8; k++) world.createCollider(world.createBody({ position: [c * 3 - 7.5, 0.5 + k * 1.02] }), { shape: box });
-  for (let i = 0; i < 40; i++) world.createCollider(world.createBody({ position: [10 + (i % 5) * 0.7, 0.5 + Math.floor(i / 5) * 0.6] }), { shape: i % 3 === 0 ? ball : small });
+  for (let c = 0; c < 6; c++) for (let k = 0; k < 8; k++) world.createBody({ x: c * 3 - 7.5, y: 0.5 + k * 1.02, shape: box });
+  for (let i = 0; i < 40; i++) world.createBody({ x: 10 + (i % 5) * 0.7, y: 0.5 + Math.floor(i / 5) * 0.6, shape: i % 3 === 0 ? ball : small });
   checkFrameAllocations('box stacks and a pile', (steps) => { for (let i = 0; i < steps; i++) world.stepFixed(); }, 8, { frames: 2000 });
   assert.ok(world.stats.contacts >= 100, `${world.stats.contacts} contacts`);
 });

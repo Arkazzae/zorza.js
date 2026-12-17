@@ -1,100 +1,166 @@
 import { fail } from '../core/assert.ts';
 import { TWO_PI, sinCosInto, wrapAngle } from '../core/math/deterministic-angle.ts';
 import { Cast2D, CONTACT_SLOP, castCollider2D, containsPoint2D } from './collision.ts';
-import { Contacts2D, Events2D, filtersMatch } from './contacts.ts';
+import { CONTACT_BEGIN_2D, Contacts2D, Events2D, filtersMatch, SENSOR_EXIT_2D } from './contacts.ts';
 import type { Shape2D } from './shapes.ts';
 import { State2D } from './snapshot.ts';
 import { B, BODY_STRIDE, C, COLLIDER_STRIDE, DYNAMIC, KINEMATIC, STATIC, Store2D, VERTICES_STRIDE } from './store.ts';
 
+/** What `new World2D()` takes. Every capacity is fixed for the world's life; a full store throws when one more is made. */
 export interface WorldOptions2D {
+  /** Gravity, m/s², +Y up; each finite. @default [0, -9.81] */
   gravity?: readonly [x: number, y: number];
+  /** Length of one fixed tick, s, from 0.00001 to 1. @default 1 / 60 */
   timestep?: number;
+  /** Ticks one step(dt) runs at most, 1 to 128; time beyond them is dropped and counted in stats.droppedTime. @default 8 */
   maxStepsPerCall?: number;
-  /** Constraint sweeps per tick. The default is 32. */
+  /** Constraint sweeps per tick, 1 to 128. @default 32 */
   iterations?: number;
+  /** Live bodies at most, 1 to 65,535. @default 256 */
   maxBodies?: number;
+  /** Live colliders at most, 1 to 131,070. @default 2 × maxBodies */
   maxColliders?: number;
+  /** Touching collider pairs per tick, 1 to 524,280; pairs past it are dropped and counted in stats.droppedContacts. @default 4 × maxColliders */
   maxContacts?: number;
+  /** Events one step keeps, 0 to 524,280; more are counted in events.dropped. @default 2 × maxContacts, at most 524,280 */
   maxEvents?: number;
-  /** Seconds below sleepSpeed before an island sleeps. 0 disables sleep. */
+  /** Seconds an island stays below sleepSpeed before it sleeps, 0 or more; 0 turns sleep off. @default 0.6 */
   sleepDelay?: number;
+  /** Speed below which a body counts as resting, m/s (angular: rad/s, twice this), 0 or more. @default 0.035 */
   sleepSpeed?: number;
 }
 
-export interface BodyDef2D {
+/**
+ * What a 2D body is made with. Lengths in metres, angles in radians, +Y up. With `shape`, the body gets its first
+ * collider at its origin, made from the material fields here; body.addCollider() adds more.
+ */
+export interface BodyDef2D extends Filter2D {
+  /** How the body moves: by forces and contacts, along its velocity only, or not at all. @default 'dynamic' */
   type?: 'static' | 'kinematic' | 'dynamic';
-  position?: readonly [x: number, y: number];
-  angle?: number;
-  linearVelocity?: readonly [x: number, y: number];
+  /** Origin x, m. @default 0 */
+  x?: number;
+  /** Origin y, m. @default 0 */
+  y?: number;
+  /** Angle about the origin, rad, counterclockwise. @default 0 */
+  rotation?: number;
+  /** Linear velocity of the centre of mass, m/s; ignored for a static body. @default [0, 0] */
+  velocity?: readonly [x: number, y: number];
+  /** rad/s, counterclockwise; ignored for a static body and with fixedRotation. @default 0 */
   angularVelocity?: number;
+  /** Velocity damping, 1/s, 0 or more. @default 0 */
   linearDamping?: number;
+  /** Angular velocity damping, 1/s, 0 or more. @default 0 */
   angularDamping?: number;
+  /** Multiplies the world's gravity for this body; 0 floats, negative rises. @default 1 */
   gravityScale?: number;
+  /** Keeps the angle: no rotation from contacts or torques. @default false */
   fixedRotation?: boolean;
-  /** Sweeps one centered non-sensor circle against static solids. */
+  /** Sweeps one centred solid circle against static colliders, so a fast body does not pass through. Dynamic only. @default false */
   ccd?: boolean;
-}
-
-export interface Filter2D {
-  category?: number;
-  mask?: number;
-}
-
-export interface ColliderDef2D extends Filter2D {
-  shape: Shape2D;
-  /** Local to the authored body origin. */
-  position?: readonly [x: number, y: number];
-  angle?: number;
-  /** Surface density in kg/m². Sensors do not contribute mass. */
+  /** The first collider's shape, centred on the origin. */
+  shape?: Shape2D;
+  /** Surface density of the first collider, kg/m², 0 or more; sensors add no mass. @default 1 */
   density?: number;
+  /** Friction of the first collider, 0 or more; a pair uses the square root of the product. @default 0.5 */
   friction?: number;
+  /** Restitution of the first collider, 0 to 1; a pair uses the larger. @default 0 */
   restitution?: number;
+  /** The first collider detects (enter and exit) without pushing. @default false */
   sensor?: boolean;
 }
 
+export interface Filter2D {
+  /** Bits this collider is in, an unsigned 32-bit mask. @default 1 */
+  category?: number;
+  /** Bits of the categories it meets, an unsigned 32-bit mask. @default 0xffffffff */
+  mask?: number;
+}
+
+/** A collider added with body.addCollider(): its shape, its place on the body and its material. */
+export interface ColliderDef2D extends Filter2D {
+  shape: Shape2D;
+  /** Offset from the body origin in the body frame, m. @default 0 */
+  x?: number;
+  /** Offset from the body origin in the body frame, m. @default 0 */
+  y?: number;
+  /** Angle in the body frame, rad. @default 0 */
+  rotation?: number;
+  /** Surface density, kg/m², 0 or more; sensors add no mass. @default 1 */
+  density?: number;
+  /** 0 or more; a pair uses the square root of the product. @default 0.5 */
+  friction?: number;
+  /** 0 to 1; a pair uses the larger. @default 0 */
+  restitution?: number;
+  /** Detects (enter and exit) without pushing. @default false */
+  sensor?: boolean;
+}
+
+/** Which colliders a query meets: those whose category meets `mask` and whose mask meets `category`. */
 export interface QueryFilter2D extends Filter2D {
+  /** Whether sensors are met too. @default true */
   includeSensors?: boolean;
 }
 
 export interface PointQueryOptions2D {
+  /** World point [x, y], m. */
   point: ArrayLike<number>;
   filter?: QueryFilter2D;
-  out?: number[];
+  /** Filled with the bodies and returned; a new array when omitted. */
+  out?: Body2D[];
 }
 
 export interface AabbQueryOptions2D {
+  /** World box corners [x, y], m. */
   min: ArrayLike<number>;
   max: ArrayLike<number>;
   filter?: QueryFilter2D;
-  out?: number[];
+  /** Filled with the bodies and returned; a new array when omitted. */
+  out?: Body2D[];
 }
 
 export interface RayCastOptions2D {
+  /** Start of the segment [x, y], m. */
   from: ArrayLike<number>;
+  /** End of the segment [x, y], m. */
   to: ArrayLike<number>;
   filter?: QueryFilter2D;
+  /** Filled and returned on a hit; a new RayHit2D when omitted. */
   out?: RayHit2D;
 }
 
+/** The nearest hit of a segment. A segment that starts inside a collider hits it at fraction 0 with a zero normal. */
 export class RayHit2D {
+  /** The collider's id; 0 after a miss. */
   collider = 0;
-  body = 0;
+  /** The body hit, or null. */
+  body: Body2D | null = null;
+  /** Where along the segment, 0 at its start to 1 at its end. */
   fraction = 1;
+  /** World point of the hit, m; the segment's end after a miss. */
   x = 0;
   y = 0;
+  /** Unit surface normal at the hit, pointing out of the collider. */
   normalX = 0;
   normalY = 0;
 }
 
+/** Counts of the last step(dt) or stepFixed(). */
 export interface WorldStats2D {
+  /** Ticks the call ran. */
   readonly steps: number;
+  /** Time the call dropped past maxStepsPerCall ticks, s. */
   readonly droppedTime: number;
   /** Primary-axis overlaps checked by the broad phase in the last fixed tick. */
   readonly broadPhaseChecks: number;
+  /** Pairs whose boxes overlap in the last tick. */
   readonly candidatePairs: number;
+  /** Touching pairs kept in the last tick. */
   readonly contacts: number;
+  /** Touching pairs dropped past maxContacts in the call. */
   readonly droppedContacts: number;
+  /** Deepest overlap among the contacts the last tick found, m. */
   readonly maxPenetration: number;
+  /** Continuous-collision impacts in the call. */
   readonly ccdHits: number;
 }
 
@@ -128,8 +194,14 @@ function queryAllows(c: Float64Array, offset: number, category: number, mask: nu
   return (sensors || !c[offset + C.sensor]) && (mask & c[offset + C.category]) !== 0 && (category & c[offset + C.mask]) !== 0;
 }
 
+/**
+ * A 2D rigid-body world in metres, seconds and radians, +Y up, angles counterclockwise. Its stores have fixed capacities
+ * (WorldOptions2D), and a step allocates nothing.
+ */
 export class World2D {
+  /** Length of one fixed tick, s. */
   readonly timestep: number;
+  /** The contact and sensor events of the last step(dt) or stepFixed(), in parallel arrays. */
   readonly events: Events2D;
   readonly #store: Store2D;
   readonly #contacts: Contacts2D;
@@ -161,6 +233,7 @@ export class World2D {
     const events = boundedInt(options.maxEvents ?? Math.min(524280, contacts * 2), 0, 524280);
     const store = this.#store = new Store2D(bodies, colliders);
     this.#movedBodies = new Uint8Array(bodies);
+    this._objs = new Array<Body2D | null>(bodies).fill(null);
     this.#contacts = new Contacts2D(bodies, colliders, contacts, this.#gx, this.#gy);
     this.events = new Events2D(events);
     const frame = this.#contacts.frame;
@@ -172,17 +245,30 @@ export class World2D {
     ]);
   }
 
+  /** Fixed ticks run since the world was made (or since the state a snapshot restored). */
   get stepCount(): number { return this.#clock[TICK]; }
+  /** Counts of the last step; the same object every call, so read it, do not keep it. */
   get stats(): WorldStats2D { return this.#stats; }
+  /** Bytes of a snapshot of this world, fixed by its options. */
   get snapshotBytes(): number { return this.#state.byteLength; }
 
-  createBody(def: BodyDef2D = {}): number {
+  /**
+   * Creates a body and returns its object; with `shape`, also its first collider. See restore() for what a snapshot
+   * does to the object.
+   */
+  createBody(def: BodyDef2D = {}): Body2D {
     const type = def.type ?? 'dynamic';
     if (type !== 'dynamic' && type !== 'static' && type !== 'kinematic') fail('2D physics: unknown body type');
     if (def.ccd && type !== 'dynamic') fail('2D physics: CCD requires a dynamic body');
-    const x = finite(def.position?.[0] ?? 0, 'body x'), y = finite(def.position?.[1] ?? 0, 'body y');
-    const angle = wrapAngle(finite(def.angle ?? 0, 'body angle') % TWO_PI);
-    const vx = finite(def.linearVelocity?.[0] ?? 0, 'body velocity x'), vy = finite(def.linearVelocity?.[1] ?? 0, 'body velocity y');
+    // development only {
+    const old = def as { position?: unknown; angle?: unknown; linearVelocity?: unknown };
+    if (old.position !== undefined || old.angle !== undefined || old.linearVelocity !== undefined) {
+      fail('2D physics: createBody takes x, y, rotation and velocity, not position, angle or linearVelocity');
+    }
+    // } development only
+    const x = finite(def.x ?? 0, 'body x'), y = finite(def.y ?? 0, 'body y');
+    const angle = wrapAngle(finite(def.rotation ?? 0, 'body rotation') % TWO_PI);
+    const vx = finite(def.velocity?.[0] ?? 0, 'body velocity x'), vy = finite(def.velocity?.[1] ?? 0, 'body velocity y');
     const omega = finite(def.angularVelocity ?? 0, 'body angular velocity');
     const g = finite(def.gravityScale ?? 1, 'gravity scale');
     const damping = nonnegative(def.linearDamping ?? 0, 'linear damping'), angular = nonnegative(def.angularDamping ?? 0, 'angular damping');
@@ -197,13 +283,81 @@ export class World2D {
     b[o + B.lock] = Number(!!def.fixedRotation); b[o + B.ccd] = Number(!!def.ccd);
     b[o + B.gravityScale] = g; b[o + B.damping] = damping; b[o + B.angularDamping] = angular;
     store.rotateBody(o);
-    return store.bodySlots.handles[slot];
+    const body = this._objs[slot] = new Body2D(this, store.bodySlots.handles[slot], slot);
+    if (def.shape !== undefined) this.#collider(slot, def.shape, 0, 0, 0, def);
+    return body;
   }
 
-  createCollider(body: number, def: ColliderDef2D): number {
-    const store = this.#store, owner = store.bodySlots.require(body), shape = def.shape, c = store.colliders;
-    const x = finite(def.position?.[0] ?? 0, 'collider x'), y = finite(def.position?.[1] ?? 0, 'collider y');
-    const angle = wrapAngle(finite(def.angle ?? 0, 'collider angle') % TWO_PI), density = nonnegative(def.density ?? 1, 'density');
+  /** The object of a live body handle (from events or queries), or null. */
+  body(handle: number): Body2D | null {
+    const s = this.#store.bodySlots.slot(handle);
+    return s < 0 ? null : this._objs[s];
+  }
+
+  /** @internal Body object of each slot: the current owner, kept after the body dies until the slot is reused. */
+  readonly _objs: (Body2D | null)[];
+  /** The object of every slot when each snapshot was taken, by the snapshot's buffer (see the 3D world). */
+  readonly #snapObjs = new WeakMap<Uint8Array, (Body2D | null)[]>();
+  #listened = false;
+  /** True while contact listeners run: a step or restore inside one would clear the events being handed out. */
+  #inListener = false;
+  #dispatched = 0;
+
+
+  /** @internal */
+  _listen(): void { this.#listened = true; }
+  /** @internal The store, for debugDraw2D. */
+  get _store(): Store2D { return this.#store; }
+  /** @internal The body store and the live handle of each slot, for the objects. */
+  get _bodies(): Float64Array { return this.#store.bodies; }
+  /** @internal */
+  get _handles(): Uint32Array { return this.#store.bodySlots.handles; }
+  /** @internal Seconds a body must be still before it sleeps; 0 when sleep is off. */
+  get _sleepDelay(): number { return this.#sleepDelay; }
+
+  /** Hands the contact and sensor events of the last fixed step to the bodies' listeners, both sides of each. */
+  #dispatch(): void {
+    const E = this.events, n = E.count, objs = this._objs, slots = this.#store.bodySlots, H = slots.handles;
+    for (let i = this.#dispatched; i < n; i++) {
+      const t = E.type[i];
+      if (t < CONTACT_BEGIN_2D || t > SENSOR_EXIT_2D) continue;
+      const k = t - CONTACT_BEGIN_2D, ha = E.bodyA[i], hb = E.bodyB[i];
+      const sa = slots.slot(ha), sb = slots.slot(hb);
+      // The object that owns each body now; none when the body died since the event was raised.
+      const oa = sa >= 0 ? objs[sa] : null, ob = sb >= 0 ? objs[sb] : null;
+      if (oa !== null && oa._on !== null && oa._on[k] !== null) this.#emit(oa, ob, i, 1, k);
+      // A listener of A may have removed B, or A itself: B hears only while it lives, and an A gone since is null.
+      if (ob !== null && ob._on !== null && ob._on[k] !== null && H[sb] === hb) this.#emit(ob, sa >= 0 && H[sa] === ha ? oa : null, i, -1, k);
+    }
+    this.#dispatched = n;
+  }
+
+  readonly #contactHit = new ContactHitRecord2D();
+  #emit(self: Body2D, other: Body2D | null, i: number, sign: number, k: number): void {
+    const h = this.#contactHit, E = this.events;
+    h.other = other;
+    h.speed = E.speed[i];
+    // Point and normal of a contact that began: the manifold of this step, found by its colliders.
+    const f = this.#contacts.frame, m = k === 0 ? f.find(E.colliderA[i], E.colliderB[i]) : -1;
+    if (m >= 0) f.writeHit(m, sign, h.normal, h.point);
+    else { h.normal.x = 0; h.normal.y = 0; h.point.x = 0; h.point.y = 0; }
+    const list = self._on![k]!;
+    for (let j = 0; j < list.length; j++) list[j](h);
+  }
+
+  /** @internal Adds a collider to the live body in `body` (a slot) and returns its id. */
+  _addCollider(body: number, def: ColliderDef2D): number {
+    // development only {
+    const old = def as { position?: unknown; angle?: unknown };
+    if (old.position !== undefined || old.angle !== undefined) fail('2D physics: a collider takes x, y and rotation, not position or angle');
+    // } development only
+    return this.#collider(body, def.shape, def.x ?? 0, def.y ?? 0, def.rotation ?? 0, def);
+  }
+
+  #collider(owner: number, shape: Shape2D, x0: number, y0: number, a0: number, def: ColliderDef2D | BodyDef2D): number {
+    const store = this.#store, c = store.colliders;
+    const x = finite(x0, 'collider x'), y = finite(y0, 'collider y');
+    const angle = wrapAngle(finite(a0, 'collider rotation') % TWO_PI), density = nonnegative(def.density ?? 1, 'density');
     const friction = nonnegative(def.friction ?? 0.5, 'friction'), bounce = nonnegative(def.restitution ?? 0, 'restitution');
     const category = uint(def.category ?? 1), mask = uint(def.mask ?? UINT_MAX);
     const isCircle = shape?.kind === 'circle', polygon = shape?.kind === 'polygon';
@@ -246,8 +400,9 @@ export class World2D {
     return -1;
   }
 
-  destroyBody(handle: number): void {
-    const store = this.#store, body = store.bodySlots.require(handle);
+  /** @internal Removes the live body in `body` (a slot) with its colliders. */
+  _destroyBody(body: number): void {
+    const store = this.#store;
     for (let i = 0; i < store.colliderSlots.capacity; i++) {
       if (store.colliderSlots.handles[i] && store.colliders[i * COLLIDER_STRIDE + C.body] === body) this.#freeCollider(i);
     }
@@ -262,7 +417,8 @@ export class World2D {
     store.localVertices.fill(0, slot * VERTICES_STRIDE, (slot + 1) * VERTICES_STRIDE);
   }
 
-  destroyCollider(handle: number): void {
+  /** @internal */
+  _removeCollider(handle: number): void {
     const store = this.#store, slot = store.colliderSlots.require(handle);
     const owner = store.colliders[slot * COLLIDER_STRIDE + C.body];
     this.#freeCollider(slot);
@@ -270,10 +426,14 @@ export class World2D {
     this.#updateBodyColliders(owner);
   }
 
-  isBodyValid(handle: number): boolean { return this.#store.bodySlots.slot(handle) >= 0; }
-  isColliderValid(handle: number): boolean { return this.#store.colliderSlots.slot(handle) >= 0; }
+  /** @internal The body slot of a live collider id, or −1. */
+  _colliderOwner(handle: number): number {
+    const s = this.#store.colliderSlots.slot(handle);
+    return s < 0 ? -1 : this.#store.colliders[s * COLLIDER_STRIDE + C.body];
+  }
 
-  setColliderFilter(handle: number, category: number, mask: number): void {
+  /** @internal */
+  _setColliderFilter(handle: number, category: number, mask: number): void {
     const c = this.#store.colliders, o = this.#store.colliderSlots.require(handle) * COLLIDER_STRIDE;
     const checkedCategory = uint(category), checkedMask = uint(mask);
     c[o + C.category] = checkedCategory; c[o + C.mask] = checkedMask;
@@ -284,7 +444,13 @@ export class World2D {
     b[o + B.asleep] = 0; b[o + B.sleepTime] = 0;
   }
 
-  isSleeping(handle: number): boolean { return !!this.#store.bodies[this.#store.bodySlots.require(handle) * BODY_STRIDE + B.asleep]; }
+  /** @internal After a body was moved by hand: wakes it and the bodies touching it, and moves its colliders. */
+  _moved(slot: number): void {
+    const store = this.#store;
+    this.#wake(slot * BODY_STRIDE);
+    this.#contacts.wakeNeighbors(store, store.bodySlots.handles[slot]);
+    this.#updateBodyColliders(slot);
+  }
 
   #mass(owner: number): void {
     const store = this.#store, b = store.bodies, c = store.colliders, handles = store.colliderSlots.handles;
@@ -322,6 +488,7 @@ export class World2D {
     }
   }
 
+  /** Writes the origin x, y (m) and angle (rad) of the body with handle `handle` into out[0..2] and returns out. Throws for a handle that is not live. */
   writePose<T extends { [index: number]: number }>(handle: number, out: T): T {
     const b = this.#store.bodies, o = this.#store.bodySlots.require(handle) * BODY_STRIDE;
     const x = b[o + B.localX], y = b[o + B.localY], cos = b[o + B.cos], sin = b[o + B.sin];
@@ -346,68 +513,25 @@ export class World2D {
     return out;
   }
 
+  /** Writes the linear velocity x, y (m/s) and the angular velocity (rad/s) of the body with handle `handle` into out[0..2] and returns out. Throws for a handle that is not live. */
   writeVelocity<T extends { [index: number]: number }>(handle: number, out: T): T {
     const b = this.#store.bodies, o = this.#store.bodySlots.require(handle) * BODY_STRIDE;
     out[0] = b[o + B.vx]; out[1] = b[o + B.vy]; out[2] = b[o + B.omega];
     return out;
   }
 
-  setPose(handle: number, x: number, y: number, angle: number): void {
-    const store = this.#store, slot = store.bodySlots.require(handle), o = slot * BODY_STRIDE, b = store.bodies;
-    finite(x, 'body x'); finite(y, 'body y'); finite(angle, 'body angle');
-    b[o + B.angle] = wrapAngle(angle % TWO_PI);
-    store.rotateBody(o);
-    const lx = b[o + B.localX], ly = b[o + B.localY];
-    b[o + B.x] = x + b[o + B.cos] * lx - b[o + B.sin] * ly;
-    b[o + B.y] = y + b[o + B.sin] * lx + b[o + B.cos] * ly;
-    this.#wake(o);
-    this.#contacts.wakeNeighbors(store, handle);
-    this.#updateBodyColliders(slot);
-  }
-
-  setVelocity(handle: number, x: number, y: number, angular = 0): void {
-    const b = this.#store.bodies, o = this.#store.bodySlots.require(handle) * BODY_STRIDE;
-    finite(x, 'velocity x'); finite(y, 'velocity y'); finite(angular, 'angular velocity');
-    if (b[o + B.type] === STATIC) return;
-    b[o + B.vx] = x; b[o + B.vy] = y; b[o + B.omega] = b[o + B.lock] ? 0 : angular;
-    this.#wake(o);
-  }
-
-  getMass(handle: number): number {
-    const value = this.#store.bodies[this.#store.bodySlots.require(handle) * BODY_STRIDE + B.invMass];
-    return value > 0 ? 1 / value : Infinity;
-  }
-
-  getInertia(handle: number): number {
-    const value = this.#store.bodies[this.#store.bodySlots.require(handle) * BODY_STRIDE + B.invInertia];
-    return value > 0 ? 1 / value : Infinity;
-  }
-
-  applyForce(handle: number, x: number, y: number, px?: number, py?: number): void {
-    const b = this.#store.bodies, o = this.#store.bodySlots.require(handle) * BODY_STRIDE;
-    finite(x, 'force x'); finite(y, 'force y');
-    const rx = finite(px ?? b[o + B.x], 'force point x') - b[o + B.x], ry = finite(py ?? b[o + B.y], 'force point y') - b[o + B.y];
-    if (b[o + B.type] !== DYNAMIC) return;
-    b[o + B.fx] += x; b[o + B.fy] += y; b[o + B.torque] += rx * y - ry * x;
-    this.#wake(o);
-  }
-
-  applyImpulse(handle: number, x: number, y: number, px?: number, py?: number): void {
-    const b = this.#store.bodies, o = this.#store.bodySlots.require(handle) * BODY_STRIDE;
-    finite(x, 'impulse x'); finite(y, 'impulse y');
-    const rx = finite(px ?? b[o + B.x], 'impulse point x') - b[o + B.x], ry = finite(py ?? b[o + B.y], 'impulse point y') - b[o + B.y];
-    if (b[o + B.type] !== DYNAMIC) return;
-    b[o + B.vx] += x * b[o + B.invMass]; b[o + B.vy] += y * b[o + B.invMass];
-    b[o + B.omega] += (rx * y - ry * x) * b[o + B.invInertia];
-    this.#wake(o);
-  }
-
   #resetStep(): void {
     this.events.clear();
+    this.#dispatched = 0;
     this.#stats.steps = 0; this.#stats.droppedTime = 0; this.#stats.droppedContacts = 0; this.#stats.ccdHits = 0;
   }
 
+  /**
+   * Advances by `dt` seconds of frame time in fixed ticks of `timestep`, at most maxStepsPerCall of them, and returns how
+   * many ran (0 when less than a tick has gathered). Clears `events` first; listeners run after each tick.
+   */
   step(dt: number): number {
+    if (this.#inListener) notInListener('step');
     nonnegative(dt, 'frame delta');
     this.#resetStep();
     const h = this.timestep, max = h * this.#maxSteps;
@@ -417,13 +541,23 @@ export class World2D {
     while (this.#clock[ACCUMULATOR] + h * 1e-12 >= h && this.#stats.steps < this.#maxSteps) {
       this.#clock[ACCUMULATOR] = Math.max(0, this.#clock[ACCUMULATOR] - h);
       this.#tick();
+      if (this.#listened) this.#dispatchGuarded();
     }
     return this.#stats.steps;
   }
 
+  /** Runs exactly one tick, without the accumulated time. Clears `events` first. */
   stepFixed(): void {
+    if (this.#inListener) notInListener('stepFixed');
     this.#resetStep();
     this.#tick();
+    if (this.#listened) this.#dispatchGuarded();
+  }
+
+  /** Runs the listeners with the flag that keeps step, stepFixed and restore out of them, cleared even if one throws. */
+  #dispatchGuarded(): void {
+    this.#inListener = true;
+    try { this.#dispatch(); } finally { this.#inListener = false; }
   }
 
   #tick(): void {
@@ -508,23 +642,54 @@ export class World2D {
     }
   }
 
-  queryPoint(options: PointQueryOptions2D): number[];
-  queryPoint(x: number, y: number, out: Uint32Array, filter?: QueryFilter2D): number;
-  queryPoint(x: number | PointQueryOptions2D, y?: number, out?: Uint32Array, filter?: QueryFilter2D): number | number[] {
+  /**
+   * The bodies with a collider containing the point, each once, into `out` (a new array when omitted). The form
+   * with numbers writes collider ids into a Uint32Array, allocates nothing and returns the count.
+   */
+  overlapPoint(options: PointQueryOptions2D): Body2D[];
+  overlapPoint(x: number, y: number, out: Uint32Array, filter?: QueryFilter2D): number;
+  overlapPoint(x: number | PointQueryOptions2D, y?: number, out?: Uint32Array, filter?: QueryFilter2D): number | Body2D[] {
     if (typeof x === 'number') return this.#query(x, y!, x, y!, out!, filter, true);
     const px = x.point[0], py = x.point[1];
-    return this.#query(px, py, px, py, x.out ?? [], x.filter, true);
+    this.#query(px, py, px, py, this.#overlapIds, x.filter, true);
+    return this.#bodiesOf(x.out ?? []);
   }
 
-  queryAabb(options: AabbQueryOptions2D): number[];
-  queryAabb(minX: number, minY: number, maxX: number, maxY: number, out: Uint32Array, filter?: QueryFilter2D): number;
-  queryAabb(minX: number | AabbQueryOptions2D, minY?: number, maxX?: number, maxY?: number, out?: Uint32Array, filter?: QueryFilter2D): number | number[] {
+  /**
+   * The bodies with a collider whose box meets the box, each once, into `out` (a new array when omitted). The form
+   * with numbers writes collider ids into a Uint32Array, allocates nothing and returns the count.
+   */
+  overlapAabb(options: AabbQueryOptions2D): Body2D[];
+  overlapAabb(minX: number, minY: number, maxX: number, maxY: number, out: Uint32Array, filter?: QueryFilter2D): number;
+  overlapAabb(minX: number | AabbQueryOptions2D, minY?: number, maxX?: number, maxY?: number, out?: Uint32Array, filter?: QueryFilter2D): number | Body2D[] {
     if (typeof minX === 'number') return this.#query(minX, minY!, maxX!, maxY!, out!, filter, false);
     const { min, max } = minX;
-    return this.#query(min[0], min[1], max[0], max[1], minX.out ?? [], minX.filter, false);
+    this.#query(min[0], min[1], max[0], max[1], this.#overlapIds, minX.filter, false);
+    return this.#bodiesOf(minX.out ?? []);
   }
 
-  #query(x0: number, y0: number, x1: number, y1: number, out: Uint32Array | number[], filter: QueryFilter2D | undefined, point: boolean): number | number[] {
+  /** Collider ids of the last object-form overlap. */
+  readonly #overlapIds: number[] = [];
+  /** Per body slot: the overlap that last listed it, so a body with many colliders is listed once without a search. */
+  #overlapSeen: Uint32Array | null = null;
+  #overlapMark = 0;
+
+  #bodiesOf(out: Body2D[]): Body2D[] {
+    const store = this.#store, seen = this.#overlapSeen ??= new Uint32Array(store.bodySlots.capacity), ids = this.#overlapIds;
+    if (++this.#overlapMark === 0xffffffff) { seen.fill(0); this.#overlapMark = 1; }
+    const mark = this.#overlapMark;
+    let n = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const b = store.colliders[store.colliderSlots.slot(ids[i]) * COLLIDER_STRIDE + C.body];
+      if (seen[b] === mark) continue;
+      seen[b] = mark;
+      out[n++] = this._objs[b]!;
+    }
+    out.length = n;
+    return out;
+  }
+
+  #query(x0: number, y0: number, x1: number, y1: number, out: Uint32Array | number[], filter: QueryFilter2D | undefined, point: boolean): number {
     finite(x0, 'query minimum x'); finite(y0, 'query minimum y');
     finite(x1, 'query maximum x'); finite(y1, 'query maximum y');
     if (x0 > x1 || y0 > y1) fail('2D physics: inverted query bounds');
@@ -538,10 +703,14 @@ export class World2D {
         c[o + C.maxX] < x0 || c[o + C.maxY] < y0 || (point && !containsPoint2D(store, i, x0, y0))) continue;
       out[count++] = handle;
     }
-    if (Array.isArray(out)) { out.length = count; return out; }
+    if (Array.isArray(out)) out.length = count;
     return count;
   }
 
+  /**
+   * The nearest collider the segment from `from` to `to` meets, or null. The form with numbers fills `out` (x0, y0 to
+   * x1, y1, m), returns whether it hit and allocates nothing. Ties go to the lower collider slot.
+   */
   rayCast(options: RayCastOptions2D): RayHit2D | null;
   rayCast(x0: number, y0: number, x1: number, y1: number, out: RayHit2D, filter?: QueryFilter2D): boolean;
   rayCast(segment: number | RayCastOptions2D, y0?: number, x1?: number, y1?: number, out?: RayHit2D, filter?: QueryFilter2D): boolean | RayHit2D | null {
@@ -555,7 +724,7 @@ export class World2D {
     const dx = x1 - x0, dy = y1 - y0, store = this.#store, hit = this.#hit, c = store.colliders;
     const category = uint(filter?.category ?? UINT_MAX), mask = uint(filter?.mask ?? UINT_MAX), sensors = filter?.includeSensors ?? true;
     const minX = Math.min(x0, x1), minY = Math.min(y0, y1), maxX = Math.max(x0, x1), maxY = Math.max(y0, y1);
-    out.collider = 0; out.body = 0; out.fraction = 1; out.x = x1; out.y = y1; out.normalX = 0; out.normalY = 0;
+    out.collider = 0; out.body = null; out.fraction = 1; out.x = x1; out.y = y1; out.normalX = 0; out.normalY = 0;
     for (let i = 0; i < store.colliderSlots.capacity; i++) {
       const o = i * COLLIDER_STRIDE, handle = store.colliderSlots.handles[i];
       if (!handle || !queryAllows(c, o, category, mask, sensors) || c[o + C.minX] > maxX || c[o + C.minY] > maxY ||
@@ -565,7 +734,7 @@ export class World2D {
         hit.fraction = 0; hit.nx = 0; hit.ny = 0;
       } else if (!castCollider2D(store, i, x0, y0, dx, dy, 0, hit)) continue;
       if (hit.fraction === out.fraction && out.collider !== 0) continue;
-      out.collider = handle; out.body = store.bodySlots.handles[c[o + C.body]];
+      out.collider = handle; out.body = this._objs[c[o + C.body]];
       out.fraction = hit.fraction; out.x = x0 + hit.fraction * dx; out.y = y0 + hit.fraction * dy;
       out.normalX = hit.nx; out.normalY = hit.ny;
       if (hit.fraction === 0) break;
@@ -573,35 +742,17 @@ export class World2D {
     return out.collider !== 0;
   }
 
-  /** Writes collider outlines as consecutive x0, y0, x1, y1 segments and returns the segment count. */
-  writeDebugLines(out: Float32Array | Float64Array): number {
-    const store = this.#store, c = store.colliders, v = store.vertices, rotation = store.rotation;
-    let offset = 0;
-    for (let i = 0; i < store.colliderSlots.capacity; i++) {
-      if (!store.colliderSlots.handles[i]) continue;
-      const o = i * COLLIDER_STRIDE, n = c[o + C.count], first = i * VERTICES_STRIDE;
-      const segments = n || 16, x = c[o + C.wx], y = c[o + C.wy], radius = c[o + C.radius];
-      let px = n ? v[first] : x + radius, py = n ? v[first + 1] : y;
-      for (let j = 1; j <= segments; j++) {
-        if (offset + 4 > out.length) return offset / 4;
-        const k = j % segments;
-        let qx: number, qy: number;
-        if (n) {
-          qx = v[first + k * 2]; qy = v[first + k * 2 + 1];
-        } else {
-          rotation[0] = k * (TWO_PI / 16); sinCosInto(rotation, 0);
-          qx = x + radius * rotation[1]; qy = y + radius * rotation[0];
-        }
-        out[offset++] = px; out[offset++] = py; out[offset++] = qx; out[offset++] = qy;
-        px = qx; py = qy;
-      }
-    }
-    return offset / 4;
-  }
-
+  /** A 32-bit digest of the whole state; two worlds that will step alike give the same number. */
   hash(): number { return this.#state.hash(); }
 
-  snapshot(out = new Uint8Array(this.snapshotBytes)): Uint8Array { return this.#state.snapshot(out); }
+  /** Copies the state into `out` (snapshotBytes long, made when omitted) and returns it. */
+  snapshot(out = new Uint8Array(this.snapshotBytes)): Uint8Array {
+    const buf = this.#state.snapshot(out);
+    const kept = this.#snapObjs.get(buf), objs = this._objs;
+    if (kept !== undefined && kept.length === objs.length) for (let i = 0; i < objs.length; i++) kept[i] = objs[i];
+    else this.#snapObjs.set(buf, objs.slice());
+    return buf;
+  }
 
   #validSnapshot(read: (block: number, index: number) => number): boolean {
     const store = this.#store, frame = this.#contacts.frame;
@@ -631,7 +782,13 @@ export class World2D {
     return true;
   }
 
+  /**
+   * Puts the state of a snapshot back. The snapshot must come from a world made with the same options; another one, a
+   * damaged one or one of another length throws, and the world is left as it was. Each body alive in the snapshot gets
+   * back the object the game held for it.
+   */
   restore(snapshot: Uint8Array): void {
+    if (this.#inListener) notInListener('restore');
     const state = this.#contacts.frame;
     this.#state.restore(snapshot, read => this.#validSnapshot(read));
     state.clear();
@@ -643,6 +800,250 @@ export class World2D {
     }
     store.updateColliders();
     this.#resetStep();
+    // Each live body gets back the object that had its handle: a body removed after the snapshot comes back with the
+    // object the game holds, and a body made after it is gone, so its object reads dead.
+    const H = store.bodySlots.handles, objs = this._objs, held = this.#snapObjs.get(snapshot);
+    for (let s = 0; s < H.length; s++) {
+      const h = H[s];
+      if (h === 0) continue;
+      // The snapshot's own object first: the object of now can carry the same handle number and be another.
+      const was = held?.[s] ?? null, o = objs[s];
+      objs[s] = was !== null && was.id === h ? was : o !== null && o.id === h ? o : new Body2D(this, h, s);
+    }
     this.#stats.contacts = state.count; this.#stats.broadPhaseChecks = 0; this.#stats.candidatePairs = 0; this.#stats.maxPenetration = 0;
   }
+}
+
+/** The body events body.on() knows: contacts of solid colliders begin and end; sensors are entered and left. */
+export type BodyEvent2D = 'contact' | 'contactEnd' | 'enter' | 'exit';
+const BODY_EVENTS_2D: readonly BodyEvent2D[] = ['contact', 'contactEnd', 'enter', 'exit'];
+
+/** What a 2D body listener gets: one record for every call, so copy what you keep. */
+export interface ContactHit2D {
+  /** The other body's object; null when it died before the step ended. */
+  readonly other: Body2D | null;
+  /** Approach speed along the normal when the contact began, m/s; 0 for the other events. */
+  readonly speed: number;
+  /** A world point of the contact when it began, m; 0, 0 for the other events. */
+  readonly point: { readonly x: number; readonly y: number };
+  /** Unit normal from this body towards the other when the contact began; 0, 0 for the other events. */
+  readonly normal: { readonly x: number; readonly y: number };
+}
+
+class ContactHitRecord2D implements ContactHit2D {
+  other: Body2D | null = null;
+  speed = 0;
+  readonly point = { x: 0, y: 0 };
+  readonly normal = { x: 0, y: 0 };
+}
+
+class Velocity2D {
+  readonly #b: Body2D;
+  constructor(b: Body2D) { this.#b = b; }
+  get x(): number { return this.#b._read(B.vx); }
+  get y(): number { return this.#b._read(B.vy); }
+  set x(v: number) { this.#b._velocityAxis(B.vx, v); }
+  set y(v: number) { this.#b._velocityAxis(B.vy, v); }
+  set(x: number, y: number): void { this.#b._velocity(x, y); }
+}
+
+/** x and y of a 2D body vector; a write changes the body at once. */
+export interface BodyVector2D {
+  /** x, m/s, +X right. */
+  x: number;
+  /** y, m/s, +Y up. */
+  y: number;
+  /** Writes both at once. */
+  set(x: number, y: number): void;
+}
+
+/**
+ * A body of a 2D physics world, as `world.createBody()` returns it. It answers for its body while the body lives
+ * (`alive`); after `remove()`, after the slot is reused, and for a body that restore() took away, reads give zeros and
+ * writes do nothing. `id` is the handle that events, queries, colliders and writePoses use.
+ */
+export class Body2D {
+  /** The world the body is in. */
+  readonly world: World2D;
+  /** The body's handle: the id events carry, and what writePose, writePoses and world.body() take. Never 0. */
+  readonly id: number;
+  /** @internal */
+  readonly slot: number;
+  /** Yours: the engine never reads it. Put the game's own object here, an enemy or a pickup, to reach it from `hit.other`. @default null */
+  userData: unknown = null;
+  /** @internal Listeners by BODY_EVENTS_2D index, or null. */
+  _on: (((hit: ContactHit2D) => void)[] | null)[] | null = null;
+  #velocity: Velocity2D | null = null;
+  // The world's arrays, which keep their identity for the world's life, held here so that a read is a few loads deep.
+  /** @internal */ readonly _objs: (Body2D | null)[];
+  /** @internal */ readonly _H: Uint32Array;
+  /** @internal */ readonly _rec: Float64Array;
+
+  /** @internal */
+  constructor(world: World2D, id: number, slot: number) {
+    this.world = world; this.id = id; this.slot = slot;
+    this._objs = world._objs; this._H = world._handles; this._rec = world._bodies;
+  }
+
+  /** Whether the body is still in its world: false after remove(), and for a body that restore() took away. */
+  get alive(): boolean { return this._objs[this.slot] === this && this._H[this.slot] === this.id; }
+
+  /** Origin x, m; a write teleports the body and wakes it. 0 once dead. */
+  get x(): number { return this.alive ? this.#origin(0) : 0; }
+  set x(v: number) { if (this.alive) this.setPose(v, this.#origin(1), this._rec[this.slot * BODY_STRIDE + B.angle]); }
+  /** Origin y, m; a write teleports the body and wakes it. 0 once dead. */
+  get y(): number { return this.alive ? this.#origin(1) : 0; }
+  set y(v: number) { if (this.alive) this.setPose(this.#origin(0), v, this._rec[this.slot * BODY_STRIDE + B.angle]); }
+  /** Angle about the origin, rad, counterclockwise, from -π to π; a write turns the body and wakes it. */
+  get rotation(): number { return this._read(B.angle); }
+  set rotation(a: number) { if (this.alive) this.setPose(this.#origin(0), this.#origin(1), a); }
+  /** Moves the origin to x, y (m) and turns the body to `rotation` (rad) at once; wakes it and the bodies touching it. Throws for a value that is not finite. */
+  setPose(x: number, y: number, rotation: number): void {
+    if (!this.alive) return;
+    finite(x, 'body x'); finite(y, 'body y'); finite(rotation, 'body angle');
+    const b = this._rec, o = this.slot * BODY_STRIDE;
+    b[o + B.angle] = wrapAngle(rotation % TWO_PI);
+    this.world._store.rotateBody(o);
+    const lx = b[o + B.localX], ly = b[o + B.localY];
+    b[o + B.x] = x + b[o + B.cos] * lx - b[o + B.sin] * ly;
+    b[o + B.y] = y + b[o + B.sin] * lx + b[o + B.cos] * ly;
+    this.world._moved(this.slot);
+  }
+  /** Linear velocity of the centre of mass, m/s; a write wakes the body, and a static body keeps none. */
+  get velocity(): BodyVector2D { return this.#velocity ??= new Velocity2D(this); }
+  /** Angular velocity, rad/s, counterclockwise; 0 with fixedRotation. A write wakes the body. */
+  get angularVelocity(): number { return this._read(B.omega); }
+  set angularVelocity(w: number) { this._velocityAxis(B.omega, w); }
+  /** kg; Infinity for static and kinematic bodies, 0 once dead. */
+  get mass(): number { return this.alive ? inverse(this._rec[this.slot * BODY_STRIDE + B.invMass]) : 0; }
+  /** Rotational inertia about the centre of mass, kg·m²; Infinity for a static, kinematic or fixedRotation body, 0 once dead. */
+  get inertia(): number { return this.alive ? inverse(this._rec[this.slot * BODY_STRIDE + B.invInertia]) : 0; }
+  /**
+   * False while the body sleeps, and once it is gone. Writing true wakes it now; false lets it sleep at the next tick
+   * with its island, as if it had been still for the world's sleepDelay (nothing when sleep is off, sleepDelay 0).
+   */
+  get awake(): boolean { return this.alive && !this._rec[this.slot * BODY_STRIDE + B.asleep]; }
+  set awake(on: boolean) {
+    if (!this.alive) return;
+    const b = this._rec, o = this.slot * BODY_STRIDE;
+    if (b[o + B.type] !== DYNAMIC) return;
+    if (on) { b[o + B.asleep] = 0; b[o + B.sleepTime] = 0; } else if (!b[o + B.asleep]) b[o + B.sleepTime] = this.world._sleepDelay;
+  }
+
+  /** Changes the velocity at once by an impulse x, y (N·s) at the world point px, py (m; the centre of mass when omitted), and wakes the body. Only a dynamic body moves. */
+  applyImpulse(x: number, y: number, px?: number, py?: number): void {
+    const o = this.#push(x, y, 'impulse x', 'impulse y');
+    if (o < 0) return;
+    const b = this._rec;
+    // Without a point the arm is 0; the record's position is not passed through a call, where it would be boxed.
+    const rx = px == null ? 0 : finite(px, 'impulse point x') - b[o + B.x], ry = py == null ? 0 : finite(py, 'impulse point y') - b[o + B.y];
+    if (b[o + B.type] !== DYNAMIC) return;
+    b[o + B.vx] += x * b[o + B.invMass]; b[o + B.vy] += y * b[o + B.invMass];
+    b[o + B.omega] += (rx * y - ry * x) * b[o + B.invInertia];
+    b[o + B.asleep] = 0; b[o + B.sleepTime] = 0;
+  }
+  /** Adds a force x, y (N) at the world point px, py (m; the centre of mass when omitted) to the next tick, and wakes the body. Only a dynamic body moves. */
+  applyForce(x: number, y: number, px?: number, py?: number): void {
+    const o = this.#push(x, y, 'force x', 'force y');
+    if (o < 0) return;
+    const b = this._rec;
+    // Without a point the arm is 0; the record's position is not passed through a call, where it would be boxed.
+    const rx = px == null ? 0 : finite(px, 'force point x') - b[o + B.x], ry = py == null ? 0 : finite(py, 'force point y') - b[o + B.y];
+    if (b[o + B.type] !== DYNAMIC) return;
+    b[o + B.fx] += x; b[o + B.fy] += y; b[o + B.torque] += rx * y - ry * x;
+    b[o + B.asleep] = 0; b[o + B.sleepTime] = 0;
+  }
+
+  /** Removes the body with its colliders. False when it was already gone. */
+  remove(): boolean {
+    if (!this.alive) return false;
+    this.world._destroyBody(this.slot);
+    return true;
+  }
+
+  /** Adds a collider and returns its id; throws for a removed body. */
+  addCollider(def: ColliderDef2D): number {
+    if (!this.alive) fail('2D physics: addCollider on a removed body');
+    return this.world._addCollider(this.slot, def);
+  }
+  /** Removes one of this body's colliders. False when the id is not a live collider of this body. */
+  removeCollider(id: number): boolean {
+    if (!this.hasCollider(id)) return false;
+    this.world._removeCollider(id);
+    return true;
+  }
+  /** True while `id` is a live collider of this body. */
+  hasCollider(id: number): boolean { return this.alive && this.world._colliderOwner(id) === this.slot; }
+  /** Sets the category and mask bits (unsigned 32-bit) of one of this body's colliders; nothing for another id. */
+  setColliderFilter(id: number, category: number, mask: number): void {
+    if (this.hasCollider(id)) this.world._setColliderFilter(id, category, mask);
+  }
+
+  /**
+   * Calls `fn` after the fixed step that raised the event, with this body as the side that hears it: `contact` and
+   * `contactEnd` when a solid contact begins and ends, `enter` and `exit` for sensors. Both bodies of a pair hear it.
+   */
+  on(event: BodyEvent2D, fn: (hit: ContactHit2D) => void): void {
+    const k = eventIndex2D(event);
+    const on = this._on ??= [null, null, null, null];
+    on[k] = on[k] === null ? [fn] : [...on[k]!, fn];
+    this.world._listen();
+  }
+  /** Removes a listener added with on(). */
+  off(event: BodyEvent2D, fn: (hit: ContactHit2D) => void): void {
+    const k = eventIndex2D(event), list = this._on?.[k];
+    if (list == null) return;
+    const rest = list.filter(f => f !== fn);
+    this._on![k] = rest.length ? rest : null;
+  }
+
+  /** @internal One field of the body record; 0 when dead. */
+  _read(field: number): number { return this.alive ? this._rec[this.slot * BODY_STRIDE + field] : 0; }
+  /**
+   * @internal Sets the linear velocity and wakes the body; a static body keeps none. The values not given stay in the
+   * record rather than pass through a call, where a fraction would be boxed.
+   */
+  _velocity(x: number, y: number): void {
+    if (!this.alive) return;
+    finite(x, 'velocity x'); finite(y, 'velocity y');
+    const b = this._rec, o = this.slot * BODY_STRIDE;
+    if (b[o + B.type] === STATIC) return;
+    b[o + B.vx] = x; b[o + B.vy] = y;
+    if (b[o + B.lock]) b[o + B.omega] = 0;
+    b[o + B.asleep] = 0; b[o + B.sleepTime] = 0;
+  }
+  /** @internal One of vx, vy and omega, as _velocity sets it. */
+  _velocityAxis(field: number, v: number): void {
+    if (!this.alive) return;
+    finite(v, field === B.vx ? 'velocity x' : field === B.vy ? 'velocity y' : 'angular velocity');
+    const b = this._rec, o = this.slot * BODY_STRIDE;
+    if (b[o + B.type] === STATIC) return;
+    b[o + field] = v;
+    if (b[o + B.lock]) b[o + B.omega] = 0;
+    b[o + B.asleep] = 0; b[o + B.sleepTime] = 0;
+  }
+  /** The body's record offset after the finite checks of a push, or −1 for a dead body. */
+  #push(x: number, y: number, labelX: string, labelY: string): number {
+    if (!this.alive) return -1;
+    finite(x, labelX); finite(y, labelY);
+    return this.slot * BODY_STRIDE;
+  }
+  #origin(axis: number): number {
+    const b = this._rec, o = this.slot * BODY_STRIDE;
+    const x = b[o + B.localX], y = b[o + B.localY], cos = b[o + B.cos], sin = b[o + B.sin];
+    return axis === 0 ? b[o + B.x] - cos * x + sin * y : b[o + B.y] - sin * x - cos * y;
+  }
+}
+
+function notInListener(what: string): never {
+  return fail(`2D physics: ${what}() inside a contact listener would clear the events still being handed out; call it after the step`);
+}
+
+/** 1 / v, or Infinity for 0 (a body that no force moves). */
+function inverse(v: number): number { return v > 0 ? 1 / v : Infinity; }
+
+function eventIndex2D(event: BodyEvent2D): number {
+  const k = BODY_EVENTS_2D.indexOf(event);
+  if (k < 0) fail(`2D physics: body.on() knows 'contact', 'contactEnd', 'enter' and 'exit', not '${String(event)}'`);
+  return k;
 }

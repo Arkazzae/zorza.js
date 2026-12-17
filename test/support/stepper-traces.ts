@@ -16,12 +16,11 @@ function checkFraction(stepper: Stepper): void {
 
 function platformer(): { world: World2D; player: number } {
   const world = new World2D({ timestep: stepSeconds, maxStepsPerCall: maxSteps, maxBodies: 4, maxColliders: 4 });
-  world.createCollider(world.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(30, 1) });
-  world.createCollider(world.createBody({ type: 'static', position: [1, 0.85] }), { shape: boxShape2D(2, 0.25) });
-  const player = world.createBody({ position: [-2, 0.5], linearVelocity: [2, 0], fixedRotation: true });
-  world.createCollider(player, { shape: boxShape2D(0.65, 1) });
-  world.applyImpulse(player, 0, 4);
-  return { world, player };
+  world.createBody({ type: 'static', y: -0.5, shape: boxShape2D(30, 1) });
+  world.createBody({ type: 'static', x: 1, y: 0.85, shape: boxShape2D(2, 0.25) });
+  const player = world.createBody({ x: -2, y: 0.5, velocity: [2, 0], fixedRotation: true, shape: boxShape2D(0.65, 1) });
+  player.applyImpulse(0, 4);
+  return { world, player: player.id };
 }
 
 export function runStepperTraces(): ReturnType<typeof replayPhysics2D> {

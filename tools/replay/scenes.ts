@@ -427,10 +427,16 @@ function world2d(maxBodies: number): World2D {
 }
 
 function body2d(w: World2D, bodies: number[], shape: Shape2D, x: number, y: number, angle = 0, extra: { ccd?: boolean; restitution?: number; friction?: number; sensor?: boolean; type?: 'static' | 'kinematic' } = {}): number {
-  const b = w.createBody({ type: extra.type ?? 'dynamic', position: [x, y], angle, ccd: extra.ccd });
-  w.createCollider(b, { shape, restitution: extra.restitution, friction: extra.friction, sensor: extra.sensor });
+  const b = w.createBody({ type: extra.type ?? 'dynamic', x, y, rotation: angle, ccd: extra.ccd, shape, restitution: extra.restitution, friction: extra.friction, sensor: extra.sensor }).id;
   if ((extra.type ?? 'dynamic') !== 'static') bodies.push(b);
   return b;
+}
+
+/** Sets the velocity of the body with id `h`, angular included (0 unless given), as one write did before bodies were objects. */
+function velocity2d(w: World2D, h: number, x: number, y: number, angular = 0): void {
+  const b = w.body(h)!;
+  b.velocity.set(x, y);
+  b.angularVelocity = angular;
 }
 
 function step2d(w: World2D, d: Digest): void {
@@ -465,7 +471,7 @@ const stack2dScene: Scene = {
     return {
       worlds: [], worlds2d: [{ world: w, bodies }],
       step(i, d) {
-        if (i === 120) w.setVelocity(ball, 14, 2);
+        if (i === 120) velocity2d(w, ball, 14, 2);
         step2d(w, d);
       },
     };
@@ -485,12 +491,12 @@ const pile2dScene: Scene = {
     const shapes = SHAPES_2D.map(s => s());
     for (let i = 0; i < 50; i++) {
       const b = body2d(w, bodies, shapes[i % shapes.length], (r() - 0.5) * 6, 1.5 + i * 0.12, r() * 6.2, { restitution: 0.3 * r(), friction: 0.2 + 0.6 * r() });
-      w.setVelocity(b, (r() - 0.5) * 2, -r(), r() * 4 - 2);
+      velocity2d(w, b, (r() - 0.5) * 2, -r(), r() * 4 - 2);
     }
     return {
       worlds: [], worlds2d: [{ world: w, bodies }],
       step(i, d) {
-        if (i % 60 === 0) w.setVelocity(paddle, i % 120 === 0 ? 1.2 : -1.2, 0, i % 120 === 0 ? 0.8 : -0.8);
+        if (i % 60 === 0) velocity2d(w, paddle, i % 120 === 0 ? 1.2 : -1.2, 0, i % 120 === 0 ? 0.8 : -0.8);
         step2d(w, d);
       },
     };
@@ -513,8 +519,8 @@ const ccd2dScene: Scene = {
         if (i % 30 === 1) {
           for (let k = 0; k < bullets.length; k++) {
             const right = k % 2 === 0;
-            w.setPose(bullets[k], right ? -3 : 6, 0.4 + 0.6 * k + 0.2 * r(), 0);
-            w.setVelocity(bullets[k], right ? 80 + 60 * r() : -(80 + 60 * r()), 4 * r() - 2);
+            w.body(bullets[k])!.setPose(right ? -3 : 6, 0.4 + 0.6 * k + 0.2 * r(), 0);
+            velocity2d(w, bullets[k], right ? 80 + 60 * r() : -(80 + 60 * r()), 4 * r() - 2);
           }
         }
         step2d(w, d);
@@ -541,12 +547,12 @@ const rays2dScene: Scene = {
           const x0 = -5 + ((k * 3 + i) % 21) * 0.5;
           const ok = w.rayCast(x0, 6, x0 + (((k + i) % 7) - 3) * 0.4, -0.2, hit);
           d.word(ok ? 1 : 0);
-          if (ok) { d.word(hit.collider); d.word(hit.body); d.num(hit.fraction); d.num(hit.x); d.num(hit.y); d.num(hit.normalX); d.num(hit.normalY); }
+          if (ok) { d.word(hit.collider); d.word(hit.body!.id); d.num(hit.fraction); d.num(hit.x); d.num(hit.y); d.num(hit.normalX); d.num(hit.normalY); }
         }
-        const n = w.queryAabb(-1 - (i % 40) * 0.05, 0, 1, 2, found, { includeSensors: true });
+        const n = w.overlapAabb(-1 - (i % 40) * 0.05, 0, 1, 2, found, { includeSensors: true });
         d.word(n);
         for (let k = 0; k < n && k < found.length; k++) d.word(found[k]);
-        const m = w.queryPoint(2, 1.6, found);
+        const m = w.overlapPoint(2, 1.6, found);
         d.word(m);
         for (let k = 0; k < m && k < found.length; k++) d.word(found[k]);
       },
@@ -575,7 +581,7 @@ const snapshot2dScene: Scene = {
       worlds: [], worlds2d: [{ world: w, bodies: main.bodies }],
       step(i, d) {
         if (i === 151) { w.snapshot(saved); d.bytes(saved); }
-        if (i === 160) w.setVelocity(main.bodies[main.bodies.length - 1], 90, 1);
+        if (i === 160) velocity2d(w, main.bodies[main.bodies.length - 1], 90, 1);
         step2d(w, d);
         if (i > 150) after.push(w.hash());
         if (i === 300) {
@@ -583,7 +589,7 @@ const snapshot2dScene: Scene = {
           for (const target of [w, other.w]) {
             target.restore(saved);
             for (let k = 0; k < after.length; k++) {
-              if (151 + k === 160) target.setVelocity(main.bodies[main.bodies.length - 1], 90, 1);
+              if (151 + k === 160) velocity2d(target, main.bodies[main.bodies.length - 1], 90, 1);
               target.stepFixed();
               if (target.hash() !== after[k]) throw new Error(`snapshot-2d: step ${151 + k} differs after restore`);
             }

@@ -31,11 +31,9 @@ export function zorza2D(iterations = ZORZA_ITERATIONS): BenchEngine2D {
         gravity: [0, scene.gravity], maxBodies: count, maxColliders: count, maxContacts: count * 8,
         sleepDelay: sleep ? undefined : 0, iterations,
       });
-      const handles = scene.bodies.map(def => {
-        const handle = world.createBody({ type: def.type, position: [def.x, def.y], angle: def.angle, ccd: def.ccd });
+      const bodies = scene.bodies.map(def => {
         const shape = def.shape.kind === 'box' ? boxShape2D(def.shape.width, def.shape.height) : circleShape2D(def.shape.radius);
-        world.createCollider(handle, { shape, sensor: def.sensor });
-        return handle;
+        return world.createBody({ type: def.type, x: def.x, y: def.y, rotation: def.angle, ccd: def.ccd, shape, sensor: def.sensor });
       });
       let enters = 0, exits = 0, dropped = 0;
       return {
@@ -49,10 +47,10 @@ export function zorza2D(iterations = ZORZA_ITERATIONS): BenchEngine2D {
           }
           dropped += events.dropped + world.stats.droppedContacts;
         },
-        move(index, x, y) { world.setPose(handles[index], x, y, 0); },
-        velocity(index, x, y) { world.setVelocity(handles[index], x, y, 0); },
-        pose(index, out) { world.writePose(handles[index], out); },
-        sleeping(index) { return world.isSleeping(handles[index]); },
+        move(index, x, y) { bodies[index].setPose(x, y, 0); },
+        velocity(index, x, y) { bodies[index].velocity.set(x, y); bodies[index].angularVelocity = 0; },
+        pose(index, out) { world.writePose(bodies[index].id, out); },
+        sleeping(index) { return !bodies[index].awake; },
         get enters() { return enters; },
         get exits() { return exits; },
         get dropped() { return dropped; },

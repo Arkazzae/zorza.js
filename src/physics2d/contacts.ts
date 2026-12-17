@@ -11,19 +11,23 @@ export class Events2D {
   readonly colliderB: Uint32Array;
   readonly bodyA: Uint32Array;
   readonly bodyB: Uint32Array;
+  /** Approach speed along the normal of a contact that began, m/s; 0 for the other events. */
+  readonly speed: Float64Array;
 
   constructor(capacity: number) {
     this.type = new Uint8Array(capacity);
+    this.speed = new Float64Array(capacity);
     this.colliderA = new Uint32Array(capacity); this.colliderB = new Uint32Array(capacity);
     this.bodyA = new Uint32Array(capacity); this.bodyB = new Uint32Array(capacity);
   }
 
   clear(): void { this.count = 0; this.dropped = 0; }
 
-  push(type: number, pairs: Uint32Array, offset: number): void {
+  push(type: number, pairs: Uint32Array, offset: number, speed = 0): void {
     if (this.count === this.type.length) { this.dropped++; return; }
     const index = this.count++;
     this.type[index] = type;
+    this.speed[index] = speed;
     this.colliderA[index] = pairs[offset]; this.colliderB[index] = pairs[offset + 1];
     this.bodyA[index] = pairs[offset + 2]; this.bodyB[index] = pairs[offset + 3];
   }
@@ -78,6 +82,13 @@ export class ContactFrame2D {
       slot = (slot + 1) & mask;
     }
     return -1;
+  }
+
+  /** The normal of manifold i times `sign`, and its first point, m. */
+  writeHit(i: number, sign: number, normal: { x: number; y: number }, point: { x: number; y: number }): void {
+    normal.x = sign * this.manifolds[i * 4 + NX]; normal.y = sign * this.manifolds[i * 4 + NY];
+    const p = i * 2 * POINT_STRIDE;
+    point.x = this.points[p + POINT_X]; point.y = this.points[p + POINT_Y];
   }
 
   insert(i: number): void {
@@ -237,7 +248,7 @@ export class Contacts2D {
       if (old.find(next.pairs[o], next.pairs[o + 1]) >= 0) continue;
       if (next.manifolds[o + SENSOR]) events.push(SENSOR_ENTER_2D, next.pairs, o);
       else {
-        events.push(CONTACT_BEGIN_2D, next.pairs, o);
+        events.push(CONTACT_BEGIN_2D, next.pairs, o, this.#approach(store, i));
         this.#wake(store, next.pairs[o + 2]);
         this.#wake(store, next.pairs[o + 3]);
       }
@@ -261,6 +272,17 @@ export class Contacts2D {
       if (a === body) this.#wake(store, b);
       if (b === body) this.#wake(store, a);
     }
+  }
+
+  /** Speed at which the bodies of manifold i close along its normal at its first point, m/s. */
+  #approach(store: Store2D, i: number): number {
+    const f = this.frame, b = store.bodies, oa = this.#bodyOffsets[i * 2], ob = this.#bodyOffsets[i * 2 + 1];
+    const nx = f.manifolds[i * 4 + NX], ny = f.manifolds[i * 4 + NY], p = i * 2 * POINT_STRIDE;
+    const px = f.points[p + POINT_X], py = f.points[p + POINT_Y];
+    const ax = px - b[oa + B.x], ay = py - b[oa + B.y], bx = px - b[ob + B.x], by = py - b[ob + B.y];
+    const vx = b[oa + B.vx] - b[oa + B.omega] * ay - b[ob + B.vx] + b[ob + B.omega] * by;
+    const vy = b[oa + B.vy] + b[oa + B.omega] * ax - b[ob + B.vy] - b[ob + B.omega] * bx;
+    return vx * nx + vy * ny;
   }
 
   #append(store: Store2D, a: number, b: number, sensor: number): void {

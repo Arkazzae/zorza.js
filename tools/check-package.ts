@@ -455,17 +455,16 @@ export function run(): number {
   world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
   const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
   for (let i = 0; i < 60; i++) world.step(1 / 60);
-  const p = new Float64Array(3);
-  world.getPosition(ball, p);
+  const p = ball.position;
   const hit = new RayHit();
   world.rayCast(0, 10, 0, 0, -1, 0, 20, hit);
   const q = quat.create();
   const xy = new World2D();
-  xy.createCollider(xy.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(8, 1) });
-  const body: BodyDef2D = { position: [0, 2] };
-  xy.createCollider(xy.createBody(body), { shape: circleShape2D(0.5) });
+  xy.createBody({ type: 'static', y: -0.5, shape: boxShape2D(8, 1) });
+  const body: BodyDef2D = { y: 2, shape: circleShape2D(0.5) };
+  const disc = xy.createBody(body);
   xy.stepFixed();
-  return vec3.length(vec3.create(p[0], p[1], p[2])) + q[3]! + hit.distance + xy.stepCount;
+  return vec3.length(vec3.create(p.x, p.y, p.z)) + q[3]! + hit.distance + xy.stepCount + disc.y;
 }
 `;
 
@@ -501,15 +500,13 @@ const world = new World();
 world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
 const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
 for (let i = 0; i < 120; i++) world.step(1 / 60);
-const p = new Float64Array(3);
-world.getPosition(ball, p);
+const p = ball.position.toArray([0, 0, 0]);
 const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
 const xy = new World2D();
-xy.createCollider(xy.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(8, 1) });
-const circle = xy.createBody({ position: [0, 2] });
-xy.createCollider(circle, { shape: circleShape2D(0.5) });
+xy.createBody({ type: 'static', y: -0.5, shape: boxShape2D(8, 1) });
+const circle = xy.createBody({ y: 2, shape: circleShape2D(0.5) });
 for (let i = 0; i < 120; i++) xy.stepFixed();
-const y2d = xy.writePose(circle, new Float64Array(3))[1];
+const y2d = circle.y;
 // Body bindings and the follow camera, through the update sequence and through a loop of the consumer's own: a
 // scene is anything with syncBody, a camera anything with position and target. A wall stands behind the player.
 const simulate = useHelper => {
@@ -527,8 +524,8 @@ const simulate = useHelper => {
   const obstruction = cameraObstruction(sim, { filter: { excludeBody: player } });
   const pose = new Float64Array(7);
   const frame = useHelper
-    ? root.createSimulationUpdate({ scene, world: sim, bindings, follow: { rig, camera, target: player, obstruction } })
-    : dt => { sim.step(dt); bindings.sync(scene, sim); if (sim.writePose(player, pose, true)) root.updateFollowCamera(rig, camera, pose, dt, obstruction); };
+    ? root.createSimulationUpdate({ scene, world: sim, bindings, follow: { rig, camera, target: player.id, obstruction } })
+    : dt => { sim.step(dt); bindings.sync(scene, sim); if (sim.writePose(player.id, pose, true)) root.updateFollowCamera(rig, camera, pose, dt, obstruction); };
   for (let i = 0; i < 60; i++) frame(1 / 60, i / 60);
   return { hash: sim.hash(), synced, arm: rig.distance, camera: Array.from(camera.position) };
 };

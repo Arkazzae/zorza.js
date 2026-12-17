@@ -1,5 +1,5 @@
 import { createEngine2D, type BackendPreference, type Color2D } from '../../src/2d/index.ts';
-import { boxShape2D, World2D } from '../../src/physics2d/index.ts';
+import { boxShape2D, debugDraw2D, World2D } from '../../src/physics2d/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const harness = { frame: 0, ready: false, error: null as string | null, stats: {}, backend: null as { selected: string } | null };
@@ -56,10 +56,9 @@ async function main(): Promise<void> {
   top.pushCircle(36.5, 20.5, 2);
 
   const world = new World2D({ maxBodies: 1, maxColliders: 1, maxContacts: 1 });
-  const body = world.createBody({ type: 'static', position: [189.5, -59.5] });
-  world.createCollider(body, { shape: boxShape2D(14, 12) });
+  world.createBody({ type: 'static', x: 189.5, y: -59.5, shape: boxShape2D(14, 12) });
   const lines = new Float32Array(16);
-  shapes.pushSegments(lines, world.writeDebugLines(lines), { width: 1 }, true);
+  shapes.pushSegments(lines, debugDraw2D(world, lines), { width: 1 }, true);
 
   const check: { passed: string[]; counts?: unknown } = { passed: [] };
   const out = new Uint8Array(WIDTH * HEIGHT * 4);
