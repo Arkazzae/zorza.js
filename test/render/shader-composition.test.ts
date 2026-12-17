@@ -16,6 +16,8 @@ import {
   FEATURE_CLEARCOAT, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
   FEATURE_IMPOSTOR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_STRETCH, TEX_ALL, TEX_ORM,
 } from '../../src/render/materials.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await forward.loadCoatText();
 
 test('shader edits check literal and regex counts before replacing, including captures', () => {
   assert.equal(editText('a1 a2 a3', [[/(a)(\d)/, '$2$1', 3]], 'probe'), '1a 2a 3a');

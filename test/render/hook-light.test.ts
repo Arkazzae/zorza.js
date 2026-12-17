@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
 import {
+  loadCoatText,
   forwardModuleWgsl, MODULE_BASE_UV, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_PLACED, MODULE_SPECULAR,
 } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
@@ -18,6 +19,8 @@ import {
   LIGHT_HOOK_IN, type HookDef,
 } from '../../src/render/hooks.ts';
 import { materialHookIds } from '../../src/render/materials.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await loadCoatText();
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
 const ENGINE = 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * (l.color * l.shadow); }';

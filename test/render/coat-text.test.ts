@@ -32,7 +32,14 @@ function coatedTexts(each: (name: string, text: string) => void): void {
   }
 }
 
-test('every coated forward text is the one pinned before the coat text moved', () => {
+test('until a scene with a coat loads its text, a coated word is refused by name and the others compose', () => {
+  assert.throws(() => forward.forwardModuleWgsl(MODULE_CLEARCOAT | MODULE_FOG), /the coat text is not loaded/);
+  assert.ok(forward.forwardModuleWgsl(MODULE_SPECULAR | MODULE_GLASS | MODULE_FOG).includes('fn fs_opaque('));
+});
+
+test('every coated forward text is the one pinned before the coat text moved', async () => {
+  // As a scene with a coated material loads it (renderer.ts).
+  await forward.loadCoatText();
   const digest = createHash('sha256');
   let variants = 0, refused = 0;
   coatedTexts((name, text) => {

@@ -11,6 +11,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
+  loadCoatText,
   forwardModuleWgsl, loadImpostorText, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_IMPOSTOR, MODULE_MORPH, MODULE_PLACED,
   MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
@@ -28,6 +29,8 @@ import { createPostSettings, type PostSettings } from '../../src/render/post-set
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { installFakeWebGpu } from './fakes.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await loadCoatText();
 
 const count = (t: string, s: string): number => t.split(s).length - 1;
 const ENTRY = (name: string): string => `@fragment\nfn ${name}(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {`;

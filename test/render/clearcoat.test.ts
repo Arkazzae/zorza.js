@@ -7,9 +7,11 @@ import { hasName } from './forward-names.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FORWARD_CLEARCOAT_EDITS, forwardModuleWgsl, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG,
+  loadCoatText,
+  forwardModuleWgsl, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG,
   MODULE_MORPH, MODULE_PLACED, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
+import { FORWARD_CLEARCOAT_EDITS } from '../../shaders/coat.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
@@ -27,6 +29,8 @@ import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await loadCoatText();
 /** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 

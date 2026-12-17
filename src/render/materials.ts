@@ -117,7 +117,7 @@ export const FEATURE_GLASS_FALLBACK = 1 << 15;
 export const FEATURE_DISPERSION = 1 << 16;
 /**
  * KHR_materials_clearcoat (MaterialDesc.clearcoat): the coat, and which of its textures the pipeline samples. Its
- * variants draw with the coat text of their module (shaders/forward.wgsl.ts MODULE_CLEARCOAT) and the coat group-1
+ * variants draw with the coat text of their module (MODULE_CLEARCOAT, shaders/coat.wgsl.ts) and the coat group-1
  * layout (GROUP_CLEARCOAT). Over glass, the WebGPU layout keeps the coat's maps at 19–21 and leaves out the optional maps
  * the word does not sample (groupFeatures, GROUP_ABSENT_SHIFT); WebGL 2 binds them at the hook textures' units
  * (gl/coat-glass.ts). A material without a coat keeps its word and its pipeline.

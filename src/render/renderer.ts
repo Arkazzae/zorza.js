@@ -80,7 +80,7 @@ import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShado
 import { engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
 import { hookTools, loadHookTools, usesHooks } from './hook-tools.ts';
 import type { ShaderDesc } from './material-shaders.ts';
-import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
+import { forwardModuleWgsl, loadCoatText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
 import { checkSceneOpen, type FrameTime, type RenderOutputOverride } from './backend.ts';
@@ -577,10 +577,11 @@ async function buildRenderScene(
   const volumeMode = !glassFallback && fogSpace !== 'srgb' && opts.volumes?.length
     ? (await import('./volume-pass.ts')).gpuVolumeMode(readers, content.materials, opts) : 0;
   const volumeFade = (volumeMode & FRAME_VOLUME_FADE) !== 0;
-  // A coat: its code loads now (coat.ts). Over glass its text loads too, and its material gets what fits the device's
-  // stage (coat.ts fitCoatGlass).
+  // A coat: its code and its forward text load now (coat.ts, shaders/coat.wgsl.ts). Over glass its glass text loads too,
+  // and its material gets what fits the device's stage (coat.ts fitCoatGlass).
   if (content.materials.some(declaresCoat)) {
-    coatCode.m = (await import('./coat.ts')).COAT;
+    const [coat] = await Promise.all([import('./coat.ts'), loadCoatText()]);
+    coatCode.m = coat.COAT;
     content = await coatCode.m.gpu(content, fogSpace, glassFallback, (volumeMode & FRAME_VOLUME_GLASS) !== 0, device);
     checkSceneOpen(mem, 'createScene');
   }

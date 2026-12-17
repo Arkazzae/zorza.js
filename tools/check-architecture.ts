@@ -300,6 +300,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/coat-glass.ts', why: 'WebGPU clearcoat over glass, loaded by the first scene that declares one' },
   { path: 'src/render/gl/coat-glass.ts', why: 'WebGL 2 clearcoat over glass, loaded by the first scene that declares one' },
   { path: 'src/render/coat.ts', why: 'clearcoat code only scenes with a coat need' },
+  { path: 'shaders/coat.wgsl.ts', why: 'the WebGPU clearcoat text, loaded by the first scene with a coated material' },
   { path: 'src/scene/edits.ts', why: 'scene edits (RFC 22)' },
   { path: 'src/scene/edit-ledger.ts', why: 'scene edits (RFC 22): what an editable scene owns' },
   { path: 'src/render/edit-build.ts', why: 'construction state only for editable WebGPU scenes' },

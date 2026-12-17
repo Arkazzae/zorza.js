@@ -11,6 +11,7 @@ import * as wgsl from '../../src/render/coat-glass.ts';
 import { bindCoatGlass, coatGlassFits as glFits, coatGlassGlsl, coatGlassGroup } from '../../src/render/gl/coat-glass.ts';
 import { COAT, fitCoatGlass } from '../../src/render/coat.ts';
 import {
+  loadCoatText,
   forwardModuleWgsl, MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_DISPLAY_COLOR, MODULE_FOG, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV,
   MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
@@ -31,6 +32,8 @@ import {
 import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await loadCoatText();
 
 coatGlassText.wgsl = wgsl.COAT_GLASS;
 coatCode.m = COAT;

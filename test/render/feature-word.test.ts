@@ -22,7 +22,7 @@ import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { tablePages } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
-import { MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
+import { loadCoatText, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
 
 const MATERIAL: MaterialDesc = {
   name: 'm',
@@ -132,8 +132,9 @@ test('past index 5 119 a scene build fails with an EngineError naming the materi
   assert.equal(CUSTOM_VARIANT_FIRST, FEATURE_INDICES * BASE_VARIANTS);
   assert.equal(CUSTOM_VARIANT_FIRST + CUSTOM_VARIANTS, 65536);
   assert.equal(VARIANT_SLOTS, 65536);
-  // Some of these words draw a clear coat over glass, whose text a scene that declares one loads first (renderer.ts).
+  // Some of these words draw a clear coat, over glass too, whose texts a scene that declares one loads first (renderer.ts).
   coatGlassText.wgsl = (await import('../../src/render/coat-glass.ts')).COAT_GLASS;
+  await loadCoatText();
   // Fill one engine's life: 2 560 words with the morph bit, as many scenes with morphed meshes would.
   for (let k = 0; forward.features.next < FEATURE_INDICES; k++) featureIndex(forward.features, FEATURE_MORPH | (k << 12) | (k & 0xff), `material ${k}`);
   assert.equal(forward.features.next, FEATURE_INDICES);

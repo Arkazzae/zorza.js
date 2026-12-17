@@ -14,11 +14,13 @@ import {
 } from '../../src/render/brdf.ts';
 import { directionalAlbedo, evalFit, fitX, ggx, referenceGrid, singleScatterLoss, smithLambda } from '../../tools/brdf-fit.ts';
 import pbrWgsl, { PBR_SPECULAR_WGSL } from '../../shaders/pbr.wgsl.ts';
-import forwardWgsl, { MODULE_CLEARCOAT, forwardModuleWgsl, forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
+import forwardWgsl, { loadCoatText, MODULE_CLEARCOAT, forwardModuleWgsl, forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from '../../shaders/gl/pbr.glsl.ts';
 import { forwardFragmentGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { FEATURE_CLEARCOAT } from '../../src/render/materials.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await loadCoatText();
 
 /**
  * Translates the named WGSL functions (and the module's f32 constants) to JavaScript. Only
