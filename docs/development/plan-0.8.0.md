@@ -68,6 +68,15 @@ The first plan was to raise the weight when the mean of the 3 × 3 neighbourhood
 - Both load with the temporal resolve and add no start byte.
 - Dropped before measurement: a higher base weight and a narrower clip for every pixel. Both trade static detail for the trail, and the rail gate measures exactly that trade.
 
+**Measured later on 17 December 2026.**
+
+- *Tile means do not separate the light.* At 16 × 16 pixels they find it on the flat and wide-striped bands of a single view, but on 17 to 22 of 29 tiles of the finest stripes. In a view seen through another view no threshold finds most of the light without false changes under a moving camera. No tile pass is built, and the light cases are a known limit.
+- *The light gate below could not be met by any detector.* With every history dropped exactly at the change, the single-view light case still sums to 682,968 on WebGPU and 996,076 on WebGL 2, against the 688,042 and 881,705 that half of the control allows.
+- *A view seen through another view keeps its trail.* When an occluder goes, the first resolve rejects the history, but the second one sees only a change of colour: a still portal is never drawn by a pass that can read the first view's age. Rejecting there needs one more draw per portal and frame. It is a known limit, left to the 0.9.0 upscaler.
+- *The age alone must not act after a cut.* A cut makes the whole picture equally young, and the faster weight raised the rail variance in 9 of 12 cases. The age therefore acts only on pixels whose history was rejected one by one.
+
+The stage is now judged against the control and not against the bound: the rails and the settled rail equal to the control, a revealed rail closer to its settled picture than the control at every scale, the single-view shutter's frame-eight residual on WebGL 2 at most 16/255 against 32, no trail case worse, and at most 5% more GPU time in the resolve. If it misses, the age is dropped too.
+
 **Gate.** The bound is measured, not chosen: the same resolve with every history dropped exactly at the change, which no detector can beat. Its eight-frame sum on inner pixels is below half the `a26f44aa` value in three WebGPU cases and above it in the fourth (35,863 against 23,536), and on WebGL 2 its frame-eight residual is 6 to 7/255 on the finest stripes. Part of that is the reference still converging, so both sequences run at least 64 frames before the change.
 
 - In the two shutter cases on both backends, the frame-eight residual and the eight-frame sum are at most 1.1 times the bound, or 2/255 where that is larger.
@@ -168,7 +177,19 @@ The host was under load in this run, so the ratios count and the absolute times 
 - If the engine presents late, give each of the 20 first-frame workloads a ceiling on the time to its first presented frame and remove the cause, whether pipeline compilation, import rounds or uploads. The ceiling starts at the control's median plus the A/A noise and only moves down.
 - If the capture came early, fix its readiness wait and keep the measurement.
 
-**Gate.** No blank capture across the twelve starter builds and the 20 workloads on both backends. Every first-frame workload has a recorded time to its first presented frame on both backends and stays under its ceiling.
+**Attributed on 17 December 2026: the capture came early, and the WebGPU start is slow beside that.** Figures from the Radeon RDNA4 in Chrome 158, under load and without an exclusive run, so they show shares and not final times.
+
+- The playground said it was running once the starter's module was evaluated. The starters do not await their `main()`, so that came before the engine had asked for an adapter. A capture taken after the first canvas submit was never blank on either backend. A capture at `DOMContentLoaded` was blank in every WebGPU load of a 3D page.
+- The 3.8 s is the window in which the old script tried again, not a measured time.
+- On WebGPU `createEngine` waits for 32 pipelines before a scene can even request its code: about 420 ms of a 504 ms cold start in the 3D starter. A scene with the default settings draws its first frame with none of the 12 forward variants among them.
+
+The engine work that follows:
+
+- Compile no forward variant a scene did not ask for. Every path that can draw already makes sure of the variants it needs.
+- `createEngine` issues the shared pipelines and does not wait for them. `createScene` waits for what its frames can need with the settings in force. Pipelines that only a later setting needs are issued after the first frame, and an effect turned on before its pipeline is ready is left out of the frame until then.
+- Request the scene's code beside the backend's, if no start or first-frame figure rises by it.
+
+**Gate.** No blank capture across the twelve starter builds and the 20 workloads on both backends, with the capture taken after the first submit. Every first-frame workload has a recorded time to its first presented frame on both backends and stays under its ceiling. Nine cold pairs show the saving on WebGPU for the 3D, physics and first-person starters and the `scene` workload. The pack workloads and a glTF scene that did match the old set are no slower. Nothing compiles late in any GPU page.
 
 ## 11. Checks carried from 0.7.2
 
@@ -243,6 +264,8 @@ The work:
 - Remove the two allocations. `checkYUp` compares against the limit without a call that can box, and the source of the flow rebuild's 16 B is found and removed.
 - Move every allocation check onto [the shared exact probe](../../test/allocations/exact-heap.ts), with no allowance and no retry, and remove the private samplers.
 - Run each check under `npm test` as it is and with `--max-inlined-bytecode-size=100` and with `--max-inlined-bytecode-size-cumulative=0`, the reduced-inlining flags the stepper test already uses.
+
+**Corrected on 17 December 2026.** `checkYUp` boxes whatever V8 inlines, but only until the optimizing compiler takes the function: 32 B a call for about the first 17,000 calls of `setSpritePoseYUp`. The settled probe starts after that, so the early frames are sampled now as well. The 16 B a frame of the flow rebuild were the arrow margin, boxed for one call. With less inlining every packed shape also boxed its coordinates: 64,000 B a frame in the debug rebuild, which nothing had run with those flags.
 
 **Gate.** Every frame-allocation check runs under `npm test` with the three flag sets, allows no byte and retries nothing. Each check fails on the control with the allocation put back. The 2D shapes test, the effect setters test, the stepper probe and the GI tests use the shared probe.
 
