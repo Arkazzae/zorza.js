@@ -365,7 +365,12 @@ async function main(): Promise<number> {
     let firstErrorAt = 0;
     for (;;) {
       last = await state();
-      if (last?.error) throw new Error(`page reported __zorza.error: ${last.error}`);
+      if (last?.error) {
+        // A page that failed a check still reports what it measured: keep its stats beside the error.
+        result.stats = await evaluate(`JSON.stringify(globalThis.__zorza.stats ?? null,
+          (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'bigint' ? Number(v) : v)`).then(s => JSON.parse(s)).catch(() => null);
+        throw new Error(`page reported __zorza.error: ${last.error}`);
+      }
       if (last?.ready) break;
       if (hasErrors() && !firstErrorAt) firstErrorAt = Date.now();
       // A load error usually means ready never comes; give the page 3 s to report it itself.

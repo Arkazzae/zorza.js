@@ -81,6 +81,34 @@ test('flight rail checks reject a variance regression at 4K even when all page c
     [['webgpu', 3840, 1608, 100]]);
 });
 
+test('the hold rule passes unchanged figures and fails any loss of contrast or rise of variance, at 50% too', t => {
+  const { baseline } = fixture(t);
+  assert.equal(compareFlightRails(baseline, baseline, true).ok, true, 'unchanged figures hold');
+  assert.equal(compareFlightRails(baseline, baseline).ok, false, 'the 0.7.2 rule needs contrast to rise');
+  const { candidate } = fixture(t);
+  const result = compareFlightRails(baseline, candidate, true);
+  assert.deepEqual(result.rows.filter(row => !row.variancePass).map(row => row.scale), [50, 50, 50, 50], 'no 2 to spare at 50%');
+});
+
+test('a failed page check that the comparison does not read is reported, not a stop; one it reads is a stop', t => {
+  const { baseline, candidate } = fixture(t);
+  const report = shot('webgl2', 1920, 804, true) as ReturnType<typeof shot> & { error?: string };
+  report.stats.checks.push({ name: 'unjittered portal under a temporal view', pass: false, measured: {} } as never);
+  Object.assign(report, { ok: false, error: 'page reported __zorza.error: check failed: unjittered portal under a temporal view {}' });
+  Object.assign(report.stats, { failed: 1 });
+  writeFileSync(join(candidate, 'native-webgl2-1920.json'), JSON.stringify(report));
+  const result = compareFlightRails(baseline, candidate);
+  assert.deepEqual(result.rows.find(row => row.backend === 'webgl2' && row.width === 1920)!.failedChecks.candidate,
+    ['unjittered portal under a temporal view']);
+  report.stats.checks.find(check => check.name === 'native moving foreground')!.pass = false;
+  Object.assign(report.stats, { passed: report.stats.passed - 1, failed: 2 });
+  writeFileSync(join(candidate, 'native-webgl2-1920.json'), JSON.stringify(report));
+  assert.throws(() => compareFlightRails(baseline, candidate), /expected one passing "native moving foreground"/);
+  Object.assign(report, { error: 'timed out after 60 s' });
+  writeFileSync(join(candidate, 'native-webgl2-1920.json'), JSON.stringify(report));
+  assert.throws(() => compareFlightRails(baseline, candidate), /failed checks only/);
+});
+
 test('flight rail contrast must improve even if variance decreases', t => {
   const { baseline, candidate } = fixture(t);
   const before = shot('webgl2', 1920, 804, false);

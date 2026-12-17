@@ -84,7 +84,9 @@ const cameraHistory = (e: Engine) => e.stats.taa.historyFrames;
 // before the clamped Catmull-Rom upsample, the rg11b10ufloat take-back and the unjittered portal lookup (1417913b):
 // contrast must rise at every scale, variance must not at 100% and 75% and may by 2 at 50% (each rounded up at the
 // fourth decimal, so an unchanged contrast fails and an unchanged variance passes). Apple Metal 3, Chrome 158,
-// width 1920: another GPU or browser rasterises the rails otherwise and measures other figures.
+// width 1920: another GPU or browser rasterises the rails otherwise and measures other figures, so the page checks them
+// on an Apple adapter only. Elsewhere the figures are compared with 0.7.2's on the same host
+// (test/render/flight-rail-compare.ts --hold).
 const GATE: Record<'webgpu' | 'webgl2', Partial<Record<Mode, readonly [contrast: number, variance: number]>>> = {
   webgpu: { native: [63.0719, 13.3871], upscale75: [55.8139, 4.5384], upscale50: [36.6652, 13.7614 + 2] },
   webgl2: { native: [64.3769, 8.2254], upscale75: [56.2139, 3.3249], upscale50: [27.9384, 2.0776 + 2] },
@@ -173,7 +175,8 @@ async function compare(width: number, mode: Mode, output: CanvasRenderingContext
     harness.stats[mode] = { width, height: h, targets, resident, wallWithProbesMs: times,
       timestamps: layers.map(l => l.gpu.result) };
     check(mode + ' moving foreground', Math.min(red, green) > width / 2 && ghost === 0, { red, green, ghost, ghostAt, variance, contrast, stationaryDelta: drift / samples });
-    const gate = width === 1920 ? GATE[backend][mode] : undefined;
+    const recorded = layers.every(l => /apple/i.test(l.engine.caps.vendor + ' ' + l.engine.caps.architecture));
+    const gate = width === 1920 && recorded ? GATE[backend][mode] : undefined;
     if (gate !== undefined) {
       check(mode + ' rail gate', contrast > gate[0] && variance <= gate[1], { contrast, variance, contrastFloor: gate[0], varianceCeiling: gate[1] });
     }
