@@ -1,7 +1,7 @@
 // ASTC encoding time and quality on the P45 corpus: our encoder (this checkout's src/pack/astc.ts) against KTX-Software
 // 4.4.2 at the preset that matches our PSNR, against another revision of our own encoder, and where its time goes.
 //
-//   node bench/texture/astc-time.ts ktx    --inputs <corpus> --ktx <ktx 4.4.2> [--footprint 4x4,6x6] [--names a,b] [--medium]
+//   node bench/texture/astc-time.ts ktx    --inputs <corpus> --ktx <ktx 4.4.2> [--footprint 4x4,6x6] [--names a,b] [--medium] [--also fast]
 //   node bench/texture/astc-time.ts ab     --inputs <corpus> --base <dir with src/> [--footprint …] [--names …] [--noise]
 //   node bench/texture/astc-time.ts check  --inputs <corpus> [--base <dir>] [--ktx <ktx>] [--footprint …] [--names …] [--held-out]
 //   node bench/texture/astc-time.ts phases --inputs <corpus> [--footprint …] [--names …]
@@ -18,10 +18,13 @@
 // through bash's `times`), one thread, less its start: the same loop on a 4 × 4 PNG, at the same repetition count, and
 // the repetition count is chosen so that the time net of the start reaches --min too.
 // The matched preset is the first of medium, thorough and exhaustive whose PSNR is at least ours less 0.15 dB, the rule
-// of the 0.7.2 gate; if none reaches it the profile has no verdict. The gate is ours / KTX at most 3.
+// of the 0.7.2 gate; if none reaches it the profile has no verdict. The gate is ours / KTX at most 3. The rule's floor
+// is medium: KTX's fastest and fast presets are not matched, even where they reach our PSNR (check records whether
+// they do; --also times another preset beside the matched one, outside the verdict).
 //
 // check: bytes and PSNR per profile, with the base's bytes when --base is given, and with KTX's own decoder (our blocks
-// in the container KTX wrote for the same image, extracted to PNG) when --ktx is given. phases: where the time of one
+// in the container KTX wrote for the same image, extracted to PNG) when --ktx is given, beside the PSNR of KTX's
+// fastest, fast and medium presets and whether each reaches ours less 0.15 dB. phases: where the time of one
 // encode goes, from the V8 sampling profiler, by the encoder's stages; and how many blocks are one colour or repeat an
 // earlier block of the same level. etc2: the seven ETC2/EAC rows against BC7/BC5 by the 0.7.2 gate's own method (strips
 // of 32 rows, each encoded 16384 / (width × 32) times per round, six rounds of which the first is a warm-up, the
@@ -55,12 +58,12 @@ const { positionals, values } = parseArgs({
   options: {
     inputs: { type: 'string' }, ktx: { type: 'string' }, base: { type: 'string' }, out: { type: 'string' },
     footprint: { type: 'string' }, names: { type: 'string' }, pairs: { type: 'string' }, min: { type: 'string' },
-    medium: { type: 'boolean' }, interval: { type: 'string' }, noise: { type: 'boolean' }, 'held-out': { type: 'boolean' },
+    medium: { type: 'boolean' }, also: { type: 'string' }, interval: { type: 'string' }, noise: { type: 'boolean' }, 'held-out': { type: 'boolean' },
   },
 });
 const mode = positionals[0];
 if (!['ktx', 'ab', 'check', 'phases', 'etc2'].includes(mode) || !values.inputs || (mode === 'ktx' && !values.ktx) || (mode === 'ab' && !values.base)) {
-  throw new Error('usage: astc-time.ts ktx|ab|check|phases --inputs <corpus> [--ktx <ktx>] [--base <dir>] [--footprint 4x4,…] [--names …] [--pairs 9] [--min 0.25] [--medium] [--out <file>]');
+  throw new Error('usage: astc-time.ts ktx|ab|check|phases --inputs <corpus> [--ktx <ktx>] [--base <dir>] [--footprint 4x4,…] [--names …] [--pairs 9] [--min 0.25] [--medium] [--also <presets>] [--out <file>]');
 }
 const PAIRS = Number(values.pairs ?? 9), MIN = Number(values.min ?? 0.25);
 if (!Number.isInteger(PAIRS) || PAIRS < 1 || PAIRS % 2 !== 1 || !(MIN > 0)) throw new Error('--pairs must be odd and --min positive');
@@ -250,7 +253,17 @@ if (mode === 'check') {
     // The table of repeats: slots visited in all and in the longest lookup (its bound, TABLE_PROBES, is chosen from these).
     row.probes = ours.astcTableProbes();
     if (base) { const b = encodeWith(base, p); row.baseSha256 = sha(b); row.same = Buffer.from(b).equals(blocks); row.baseQuality = ourDecode(p, b); }
-    if (ktx) row.ktxDecoded = ktxDecode(p, ktxEncode(p, 'medium'), blocks);
+    if (ktx) {
+      const presets: Record<string, { db: number; alphaDb: number | null; reaches: boolean }> = {};
+      let medium: Uint8Array | null = null;
+      for (const pr of ['fastest', 'fast', 'medium']) {
+        const file = ktxEncode(p, pr), q = ourDecode(p, ktxLevel(file, levelBytes(p)).bytes);
+        presets[pr] = { ...q, reaches: q.db >= (row.quality as { db: number }).db - MATCH_DB };
+        if (pr === 'medium') medium = file;
+      }
+      row.ktxDecoded = ktxDecode(p, medium!, blocks);
+      row.ktxPresets = presets;
+    }
     emit(row);
   }
 } else if (mode === 'ab') {
@@ -284,7 +297,7 @@ if (mode === 'check') {
       container ??= file;
       if (refQuality[pr].db >= q.db - MATCH_DB) { preset = pr; break; }
     }
-    const timed = [...new Set([...(preset ? [preset] : []), ...(values.medium ? ['medium'] : [])])];
+    const timed = [...new Set([...(preset ? [preset] : []), ...(values.medium ? ['medium'] : []), ...(values.also ? values.also.split(',') : [])])];
     const result: Record<string, unknown> = {};
     for (const pr of timed) {
       const args = ktxArgs(p.block, p.options.srgb, pr, inputOf(p), join(work, 'texture.ktx2'));
