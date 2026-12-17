@@ -95,7 +95,7 @@ engine.post.directOutput = true; // WebGPU only; default false
 
 With `directOutput` on, a frame that needs nothing from the HDR scene color draws straight into the canvas. That frame skips the HDR target and the output pass. `engine.stats.direct` shows which way the last frame went.
 
-To see whether it helps your game, compare `engine.stats.gpuMsMean` with it on and off. That figure needs `stats.timestampQuery`. Alpha-tested foliage on tile-based GPUs, such as phones, is the case to check first.
+To see whether it helps your game, compare `engine.stats.gpuMsMean` with it on and off. That figure needs `stats.timestampQuery`. Alpha-tested foliage on tile-based GPUs is the case to check first.
 
 Away from edges the image matches the HDR path to within 3 steps of 255 ([direct-check](../development/gpu-testing.md)). Antialiased edges differ more, because each sample is tone-mapped before the resolve averages them.
 
