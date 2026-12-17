@@ -30,7 +30,6 @@
 
 import type { GpuOptions } from './gpu/gpu.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
-import { destroyGl } from './gpu/gl.ts';
 import type { Caps } from './gpu/caps.ts';
 import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
@@ -666,7 +665,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const likelyGpu = preference === 'webgpu' || (preference === 'auto' && typeof navigator !== 'undefined' && 'gpu' in navigator);
   const gpuModule = likelyGpu ? import('./render/webgpu-backend.ts') : null;
   gpuModule?.catch(() => {}); // a WebGL 2 start never awaits it
-  const opened = await openBackend(canvas, 'createEngine', {
+  // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
+  const opened = await openBackend(canvas, 'createEngine', async () => (await import('./render/gl/renderer.ts')).glStart, {
     backend: preference, powerPreference: options.gpu?.powerPreference, onError: options.onError,
     // One list for both backends: WebGPU feature names and WebGL 2 extension names do not overlap.
     disableFeatures: options.gpu?.disableFeatures, disableExtensions: options.gpu?.disableFeatures,
@@ -678,11 +678,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   try {
     backend = opened.gpu
       ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps, transparent })
-      : await (await import('./render/gl/renderer.ts')).createGlBackend(opened.gl, knobs, { transparent });
+      : await opened.glModule.createGlBackend(opened.gl, knobs, { transparent });
   } catch (e) {
     // A failed start-up keeps no device and lets go of the context (gpu.ts is loaded: it started the device).
     if (opened.gpu) (await import('./gpu/gpu.ts')).destroyGpu(opened.gpu);
-    else destroyGl(opened.gl);
+    else opened.glModule.destroyGl(opened.gl);
     throw e;
   }
   const stats = backend.stats;

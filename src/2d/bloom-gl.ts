@@ -1,7 +1,8 @@
 import { EngineError } from '../core/assert.ts';
 import { bloomMipSizes } from '../gpu/bloom-size.ts';
 import { dropProgram, finishPrograms, programsSettled, startProgram, type Gl, type StartedProgram } from '../gpu/gl.ts';
-import { createGlTexture, createMemory, releaseScope, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createMemory, releaseScope, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createGlTexture } from '../gpu/resources-gl.ts';
 import type { BloomConfig2D } from './bloom-options.ts';
 import {
   BLOOM_DOWN_2D_GLSL, BLOOM_FIRST_2D_GLSL, BLOOM_FIRST_HDR_2D_GLSL, BLOOM_PRESENT_2D_GLSL, BLOOM_UP_2D_GLSL,

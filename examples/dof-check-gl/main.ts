@@ -10,7 +10,8 @@
 //   node tools/build.ts && node tools/shot.ts --page examples/dof-check-gl/index.html --frames 5
 // A failed check sets __zorza.error, so tools/shot.ts exits non-zero.
 
-import { createMemory, createGlTexture, type GlOwner } from '../../src/gpu/resources.ts';
+import { createMemory, type GlOwner } from '../../src/gpu/resources.ts';
+import { createGlTexture } from '../../src/gpu/resources-gl.ts';
 import { dofGather, dofPrefilter, dofTiles, type DofImage, type DofParams } from '../../src/render/dof-math.ts';
 import { createGlDof, drawGlDof, fitGlDof } from '../../src/render/gl/dof.ts';
 import { POST_BINDING } from '../../src/render/gl/programs.ts';

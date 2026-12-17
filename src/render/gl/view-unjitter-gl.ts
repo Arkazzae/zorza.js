@@ -3,7 +3,7 @@
 // hook's id (stream 0, the arena's alone) and moves the dynamic items, every static among them, to the custom
 // variants. Load time, from the views' prepare; a second list of the same scene finds nothing left to re-key.
 
-import { loadGlHookTools } from '../hook-tools.ts';
+import { loadGlHookTools } from './hook-tools-gl.ts';
 import { unjitterHook, unjitterItems, unjitterMaterials, unjitterVariants } from '../view-unjitter.ts';
 import { dropVariants, ensureVariant, finishVariants, startVariants, type GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';

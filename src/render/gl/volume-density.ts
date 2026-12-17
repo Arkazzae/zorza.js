@@ -1,4 +1,5 @@
-import { checkOpen, createGlTexture, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import { checkOpen, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 import { checkVolumeGridSize, VolumeDensityLayout, type VolumeDensityRegion, type VolumeGridSize } from '../volume-density.ts';
 
 export interface GlVolumeDensity {

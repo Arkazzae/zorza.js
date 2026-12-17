@@ -4,7 +4,8 @@ import type { FeatureTable } from '../forward-variants.ts';
 import { GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
 import { bindGlIrradianceGrid, irradianceGridGlsl, UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { createGlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import type { GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 import { gridCaps, packIrradianceField, unsupportedIrradianceGrid, type IrradianceGridSource, type IrradianceGridResource } from '../irradiance-grid.ts';
 
 export interface GlIrradianceGrid extends IrradianceGridResource {

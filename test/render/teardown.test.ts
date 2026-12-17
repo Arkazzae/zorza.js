@@ -305,11 +305,11 @@ function countingFree(): { device: GPUDevice } {
   return { device: { createBuffer: (d: { label: string }) => make(d.label), createTexture: (d: { label?: string }) => make(d.label ?? '') } as unknown as GPUDevice };
 }
 
-test('every buffer, texture and query set is created through the ledger (src/gpu/resources.ts, resources-webgpu.ts, block-textures-*.ts)', () => {
+test('every buffer, texture and query set is created through the ledger (src/gpu/resources.ts, resources-webgpu.ts, resources-gl.ts, block-textures-*.ts)', () => {
   // A direct device.createBuffer elsewhere would be an object no scope records, so no destroy() would free it.
   // src/audio is excluded: AudioContext.createBuffer is Web Audio, not WebGPU. The block-compressed textures' modules
   // record what they make in the same scopes; they are apart so that only the texture upload loads them.
-  const ledger = ['resources.ts', 'resources-webgpu.ts', 'block-textures-webgpu.ts', 'block-textures-gl.ts'].map((f) => join(ROOT, 'src', 'gpu', f));
+  const ledger = ['resources.ts', 'resources-webgpu.ts', 'resources-gl.ts', 'block-textures-webgpu.ts', 'block-textures-gl.ts'].map((f) => join(ROOT, 'src', 'gpu', f));
   const offenders: string[] = [];
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

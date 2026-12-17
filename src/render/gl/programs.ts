@@ -33,7 +33,7 @@ import {
 } from '../materials.ts';
 import { BASE_VARIANTS, receivesIrradianceGrid, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
 import type { HookDef, HookRegistry } from '../hook-core.ts';
-import { glHookTools } from '../hook-tools.ts';
+import { glHookTools } from './hook-tools-gl.ts';
 import { MAX_HOOKS } from '../hook-core.ts';
 import type { GlVertexLayout } from './vertex.ts';
 import { FRAME_BINDING, POST_BINDING, GL_VOLUME_GLASS, GL_VOLUME_FADE, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET } from './program-store.ts';

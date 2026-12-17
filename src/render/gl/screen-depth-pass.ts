@@ -12,7 +12,8 @@
 // first such frame after they are remade at another size.
 
 import { linkProgram } from '../../gpu/gl.ts';
-import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';

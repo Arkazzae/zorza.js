@@ -17,7 +17,7 @@ import { createGlLineSet, destroyGlLineRenderer, encodeGlLines, GL_LINE_HOOK_BIN
 import { FRAME_BINDING, POST_BINDING } from '../../src/render/gl/programs.ts';
 import { SCREEN_PARAMS_BINDING } from '../../src/render/gl/screen-hooks.ts';
 import { checkHookDesc, engineModuleNames, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
-import { loadGlHookTools } from '../../src/render/hook-tools.ts';
+import { loadGlHookTools } from '../../src/render/gl/hook-tools-gl.ts';
 import { createFakeGl } from '../gpu/fake-gl.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);

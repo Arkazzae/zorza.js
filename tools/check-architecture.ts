@@ -213,6 +213,8 @@ export const START: readonly string[] = [
 ];
 /** The 3D starts that load before a backend is chosen, and WebGL 2's: a WebGPU backend's own module stays out of them. */
 const NOT_WEBGPU: readonly string[] = ['src/index.ts', 'src/engine.ts', 'src/render/gl/renderer.ts'];
+/** The starts that load before a backend is chosen, and WebGPU's: WebGL 2's own module stays out of them. */
+const NOT_WEBGL2: readonly string[] = ['src/index.ts', 'src/engine.ts', 'src/render/webgpu-backend.ts', 'src/2d/index.ts', 'src/2d/webgpu.ts'];
 /** An opt-in subsystem's module; `pending` names who is moving it behind a dynamic import, while a static path remains. */
 export interface LazyModule {
   readonly path: string;
@@ -345,6 +347,9 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/frame-uniforms-webgpu.ts', why: "WebGPU's frame uniform buffer", from: NOT_WEBGPU },
   { path: 'src/render/lights-webgpu.ts', why: "WebGPU's light list buffer", from: NOT_WEBGPU },
   { path: 'src/render/draw-list-webgpu.ts', why: "WebGPU's draw encoding", from: NOT_WEBGPU },
+  { path: 'src/gpu/gl.ts', why: "WebGL 2's context record and programs, which arrive with its renderer", from: NOT_WEBGL2 },
+  { path: 'src/gpu/resources-gl.ts', why: "WebGL 2's buffers, textures and renderbuffers", from: NOT_WEBGL2 },
+  { path: 'src/render/gl/hook-tools-gl.ts', why: "WebGL 2's hook translation loader", from: NOT_WEBGL2 },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though

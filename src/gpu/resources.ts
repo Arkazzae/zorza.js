@@ -3,7 +3,7 @@
 // descriptors freely.
 //
 // Every GPU object that holds memory and has a destroy() (buffers, textures,
-// query sets) is created here, in resources-webgpu.ts or in the block-compressed
+// query sets) is created here, in resources-webgpu.ts, resources-gl.ts or in the block-compressed
 // textures' block-textures-webgpu.ts and block-textures-gl.ts, and nowhere else
 // (a test scans the sources), each into a GpuMemory scope that records it with the bytes it added. The engine
 // has the root scope; each scene has a child scope, whose bytes also count in
@@ -14,7 +14,7 @@
 // their own (views, samplers, bind groups, bundles, pipelines) need no
 // destroy(): they are collected once nothing references them.
 //
-// WebGL 2 buffers, textures and renderbuffers go through the same scopes (createGlBuffer, createGlTexture,
+// WebGL 2 buffers, textures and renderbuffers go through the same scopes (resources-gl.ts createGlBuffer, createGlTexture,
 // createGlRenderbuffer): their record carries a destroy() that deletes the handle. Programs, vertex arrays,
 // framebuffers and samplers hold no counted memory and are deleted by the renderer that made them.
 
@@ -202,23 +202,8 @@ export function textureBytes(desc: GPUTextureDescriptor): number {
 export const releaseTexture: (mem: GpuMemory, texture: GPUTexture | null) => void = release;
 
 // ---- WebGL 2 ----
-// The same ledger for the compatibility backend. Constants come from the context, never from the
-// WebGL2RenderingContext global, so the module still loads in Node.
-
-/**
- * A WebGL buffer of `size` bytes bound to `target` (ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, UNIFORM_BUFFER) and
- * left bound there. Its default usage is DYNAMIC_DRAW. Readback buffers can specify STREAM_READ.
- */
-export function createGlBuffer(owner: GlOwner, mem: GpuMemory, label: string, size: number, target: GLenum, usage: GLenum = owner.gl.DYNAMIC_DRAW): GlBuffer {
-  checkOpen(mem, label);
-  const gl = owner.gl, handle = gl.createBuffer();
-  if (handle === null) throw new EngineError(`${label}: WebGL could not create a buffer (context lost?)`);
-  const bytes = Math.max(16, align4(size));
-  gl.bindBuffer(target, handle);
-  gl.bufferData(target, bytes, usage);
-  const buffer: GlBuffer = { label, gl, handle, size: bytes, destroy: () => { if (!owner.lost) gl.deleteBuffer(handle); } };
-  return record(mem, buffer, COUNT_BUFFER, bytes);
-}
+// The same ledger for the compatibility backend: the descriptions of its objects. The functions that make them are
+// resources-gl.ts, which only WebGL 2 code imports.
 
 export interface GlTextureDesc {
   readonly label: string;
@@ -241,51 +226,6 @@ export interface GlTextureDesc {
  * for a WebGPU storage buffer (the WebGL 2 renderer's data textures), which counts as buffer bytes.
  */
 export type GlTextureCounter = 'texture' | 'target' | 'buffer';
-
-/**
- * An immutable texture (texStorage2D, or texStorage3D for an array) left bound to its target on the active unit.
- * `counter` names the byte counter it adds to (GlTextureCounter); a cube map counts six faces.
- */
-export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureDesc, counter: GlTextureCounter = 'texture'): GlTexture {
-  checkOpen(mem, desc.label);
-  const gl = owner.gl, handle = gl.createTexture();
-  if (handle === null) throw new EngineError(`${desc.label}: WebGL could not create a texture (context lost?)`);
-  const levels = desc.levels ?? 1, layers = desc.layers ?? 1, target = desc.target ?? gl.TEXTURE_2D;
-  gl.bindTexture(target, handle);
-  const volume = target === gl.TEXTURE_3D;
-  if (target === gl.TEXTURE_2D_ARRAY || volume) gl.texStorage3D(target, levels, desc.internalFormat, desc.width, desc.height, layers);
-  else gl.texStorage2D(target, levels, desc.internalFormat, desc.width, desc.height);
-  // A 3D texture's depth halves with its levels, as its width and height do; array layers and cube faces do not.
-  let faces = target === gl.TEXTURE_CUBE_MAP ? 6 : layers;
-  let w = desc.width, h = desc.height, bytes = 0;
-  for (let l = 0; l < levels; l++) {
-    bytes += w * h * desc.bytesPerTexel * faces;
-    w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
-    if (volume) faces = Math.max(1, faces >> 1);
-  }
-  const texture: GlTexture = {
-    label: desc.label, gl, handle, width: desc.width, height: desc.height, layers,
-    destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
-  };
-  return record(mem, texture, counter === 'target' ? COUNT_TARGET : counter === 'buffer' ? COUNT_BUFFER : COUNT_TEXTURE, bytes);
-}
-
-/**
- * A renderbuffer (multisampled when `samples` > 1) left bound to RENDERBUFFER, counted as a render target:
- * `bytesPerSample` × samples × width × height.
- */
-export function createGlRenderbuffer(
-  owner: GlOwner, mem: GpuMemory, label: string, internalFormat: GLenum, width: number, height: number, samples: number, bytesPerSample: number,
-): GlRenderbuffer {
-  checkOpen(mem, label);
-  const gl = owner.gl, handle = gl.createRenderbuffer();
-  if (handle === null) throw new EngineError(`${label}: WebGL could not create a renderbuffer (context lost?)`);
-  gl.bindRenderbuffer(gl.RENDERBUFFER, handle);
-  if (samples > 1) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, internalFormat, width, height);
-  else gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, width, height);
-  const rb: GlRenderbuffer = { label, gl, handle, width, height, samples, destroy: () => { if (!owner.lost) gl.deleteRenderbuffer(handle); } };
-  return record(mem, rb, COUNT_TARGET, width * height * Math.max(1, samples) * bytesPerSample);
-}
 
 /** IEEE 754 binary16 from a float (round to nearest even), for rgba16float uploads. */
 export function toHalf(value: number): number {

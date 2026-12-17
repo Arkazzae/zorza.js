@@ -1,7 +1,6 @@
 import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
-import { destroyGl } from '../gpu/gl.ts';
 import type { GpuOptions } from '../gpu/gpu.ts';
 import { createMemory, releaseScope } from '../gpu/resources.ts';
 import { Camera2D, checkBounds, finite32, placeCameraOrigin, screenOffset,
@@ -127,7 +126,8 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   const optional = text !== false || picking !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
     ? await (await import('./optional.ts')).loadOptions(options) : undefined;
   const rendererOptions = optional?.rendererOptions ?? { timestamps: options.timestamps };
-  const opened = await openBackend(canvas, 'createEngine2D', {
+  // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
+  const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
     backend: options.backend, powerPreference: options.powerPreference, onError: options.onError, srgbView: true,
     glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
   });
@@ -136,11 +136,11 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
     if (opened.gpu) {
       return engineOn(canvas, await (await import('./webgpu.ts')).createWebGPURenderer2D(opened.gpu, rendererOptions), opened.skipped, optional);
     }
-    return engineOn(canvas, await (await import('./webgl2.ts')).createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, optional);
+    return engineOn(canvas, await opened.glModule.createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, optional);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
     if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
-    else destroyGl(opened.gl);
+    else opened.glModule.destroyGl(opened.gl);
     throw error;
   }
 }

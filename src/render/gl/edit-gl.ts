@@ -23,7 +23,8 @@
 // again (dynamic-draws.ts refreshMeshRecords).
 
 import { fail } from '../../core/assert.ts';
-import { adoptScope, createGlBuffer, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { adoptScope, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import type { EditPlan } from '../../scene-contract/edit-plan.ts';
 import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';

@@ -26,11 +26,12 @@
 
 import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
-import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
+import { checkGlError, createGl, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
-  checkOpen, createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, mipCount, release, releaseScope, type GlBuffer,
+  checkOpen, createMemory, mipCount, release, releaseScope, type GlBuffer,
   type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
+import { createGlBuffer, createGlRenderbuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import { ALL_VISIBILITY } from '../../scene-contract/views.ts';
 import type { GlViewDestination, GlViewHost, GlViewState, Targets } from './views-gl.ts';
 import { updateCameraSize, type Camera } from '../../scene-contract/camera.ts';
@@ -68,7 +69,7 @@ import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
-import { glHookTools, loadGlHookTools } from '../hook-tools.ts';
+import { glHookTools, loadGlHookTools } from './hook-tools-gl.ts';
 import type { GlScreen } from './screen-hooks.ts';
 import { SHADOW_CONSTANT_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
@@ -158,6 +159,12 @@ export interface GlBackendOptions {
    */
   transparent?: boolean;
 }
+
+/**
+ * What engine.ts loads of this module: the context's record arrives with the renderer (gpu/backend.ts openBackend), so a
+ * WebGPU start downloads none of gl.ts. One object read off the import, so the bundle keeps no namespace of the module.
+ */
+export const glStart = { createGl, destroyGl, createGlBackend };
 
 /**
  * The WebGL 2 renderer on `record`. A failure releases what it made; the caller lets go of the context

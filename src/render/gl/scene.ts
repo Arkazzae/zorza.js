@@ -20,8 +20,9 @@ import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { TextureSampledAs } from '../../gpu/texture-levels.ts';
 import {
-  createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory,
+  type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
@@ -58,7 +59,8 @@ import {
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
 import type { HookDef } from '../hook-core.ts';
-import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
+import { hookTools, usesHooks } from '../hook-tools.ts';
+import { loadGlHookTools } from './hook-tools-gl.ts';
 import { packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';

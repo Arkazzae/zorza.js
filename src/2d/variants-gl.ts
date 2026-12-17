@@ -4,7 +4,8 @@
 // behind its ready. Blend modes are GL state, which webgl2.ts sets on its own.
 
 import { EngineError, fail } from '../core/assert.ts';
-import { createGlBuffer, release, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
+import { release, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
+import { createGlBuffer } from '../gpu/resources-gl.ts';
 import { colorMapGlsl } from './color-map-gl-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { quadFragment, quadVertex, type GlQuadRead2D } from './quad-gl-variants.ts';

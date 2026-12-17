@@ -4,11 +4,12 @@
 
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishPrograms, startProgram, type StartedProgram } from '../../gpu/gl.ts';
-import { createGlBuffer, release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import { release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import { linesGlsl, type GlLineShape } from '../../../shaders/gl/lines.glsl.ts';
 import { LineSetStruct } from '../bindings.ts';
 import { LINE_HOOK_FLOATS, type HookDef } from '../hook-core.ts';
-import { glHookTools } from '../hook-tools.ts';
+import { glHookTools } from './hook-tools-gl.ts';
 import type { LineSet, LineSetHook, LineSetOptions } from '../line-pass.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from '../lines.ts';
 import {

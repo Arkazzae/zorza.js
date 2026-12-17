@@ -3,7 +3,8 @@
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { createGlTexture, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import type { GlTexture, GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 import type { ResolvedTexture } from '../content-defaults.ts';
 
 /** A view target's texture (TextureDesc.target) on WebGL 2: the scene colour's float format, one level, transparent black. */

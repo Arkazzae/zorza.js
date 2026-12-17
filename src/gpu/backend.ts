@@ -5,11 +5,13 @@
 // so a device that cannot draw is passed over like one that could not be had.
 // Nothing here runs at module load, and the renderers of each backend are loaded by their factories. The WebGPU
 // device's start (gpu.ts) is loaded here, while the adapter is asked for and only in a browser that has WebGPU: a
-// WebGL 2 start downloads none of it.
+// WebGL 2 start downloads none of it. WebGL 2's context record (gl.ts) comes with the caller's WebGL 2 renderer, whose
+// module hands over createGl and destroyGl once the context was had: a WebGPU start downloads none of that.
 
 import { EngineError, fail } from '../core/assert.ts';
 import type { Gpu, GpuOptions, GpuStartFailure } from './gpu.ts';
-import { acquireGl, createGl, isSoftwareRenderer, NO_WEBGL2, type Gl } from './gl.ts';
+import type { Gl, GlOptions } from './gl.ts';
+import { acquireGl, isSoftwareRenderer, NO_WEBGL2 } from './gl-context.ts';
 import { checkSupport, requestAdapter, REQUIREMENTS_URL, supportError, supportReason, type WebGPUSupport } from './support.ts';
 
 export type Backend = 'webgpu' | 'webgl2';
@@ -27,9 +29,19 @@ export interface BackendFailure {
   readonly message: string;
 }
 
-export type OpenedBackend =
-  | { readonly backend: 'webgpu'; readonly gpu: Gpu; readonly gl: null; readonly skipped: readonly BackendFailure[] }
-  | { readonly backend: 'webgl2'; readonly gpu: null; readonly gl: Gl; readonly skipped: readonly BackendFailure[] };
+/**
+ * What a WebGL 2 renderer's module hands openBackend (gl.ts): the context's record is made with it, and let go with it
+ * when the renderer's start fails.
+ */
+export interface GlStart {
+  createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options?: GlOptions, held?: Event | null): Gl;
+  destroyGl(record: Gl): void;
+}
+
+/** The started backend; on WebGL 2 with the renderer's module that the caller's loader gave (`glModule`). */
+export type OpenedBackend<M extends GlStart = GlStart> =
+  | { readonly backend: 'webgpu'; readonly gpu: Gpu; readonly gl: null; readonly glModule: null; readonly skipped: readonly BackendFailure[] }
+  | { readonly backend: 'webgl2'; readonly gpu: null; readonly gl: Gl; readonly glModule: M; readonly skipped: readonly BackendFailure[] };
 
 export interface OpenBackendOptions {
   backend?: BackendPreference;
@@ -57,9 +69,13 @@ export function checkBackendPreference(value: unknown, what: string): BackendPre
 /**
  * Starts the preferred backend on `canvas`. Forced 'webgpu' throws what createGpu throws; forced 'webgl2' never
  * touches navigator.gpu. 'auto' records each backend it passed over in `skipped`; when neither starts the error
- * names both reasons. `what` prefixes the errors (the factory's name).
+ * names both reasons. `what` prefixes the errors (the factory's name). `loadGl` loads the caller's WebGL 2 renderer
+ * module, which hands over createGl and destroyGl: it is called only once a WebGL 2 context was had, so the request
+ * that fetches the renderer also fetches gl.ts, and a browser without WebGL 2 gets its error without a download.
  */
-export async function openBackend(canvas: HTMLCanvasElement | OffscreenCanvas, what: string, options: OpenBackendOptions = {}): Promise<OpenedBackend> {
+export async function openBackend<M extends GlStart>(
+  canvas: HTMLCanvasElement | OffscreenCanvas, what: string, loadGl: () => Promise<M>, options: OpenBackendOptions = {},
+): Promise<OpenedBackend<M>> {
   const preference = checkBackendPreference(options.backend, what);
   const skipped: BackendFailure[] = [];
   if (preference !== 'webgl2') {
@@ -73,7 +89,7 @@ export async function openBackend(canvas: HTMLCanvasElement | OffscreenCanvas, w
     if (!result.adapter) failure = { stage: 'adapter', error: supportError(result), message: supportReason(result), canvasBound: false };
     else {
       const start = await (await (loading ?? import('./gpu.ts'))).startGpuOn(result.adapter, canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
-      if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, skipped };
+      if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, glModule: null, skipped };
       failure = start.failure;
     }
     // Bound to WebGPU, the canvas can give no other context: forced or not, the start ends with WebGPU's reason.
@@ -93,8 +109,23 @@ export async function openBackend(canvas: HTMLCanvasElement | OffscreenCanvas, w
     throw new EngineError(`${what}: neither backend could start. WebGPU (${gpu.stage}): ${gpu.message} WebGL 2: ${NO_WEBGL2} ` +
       `See ${REQUIREMENTS_URL}`);
   }
-  const gl = createGl(canvas, context, { onError: options.onError, disableExtensions: options.disableExtensions });
-  return { backend: 'webgl2', gpu: null, gl, skipped };
+  // Until createGl attaches the record's listener, a loss is held here as that listener holds it: without preventDefault
+  // the browser never gives the context back, and no new engine could start on this canvas. createGl then makes the
+  // record lost. A module that fails to load leaves nothing attached and nothing bound, as destroyGl would.
+  let held: Event | null = null;
+  const hold = (e: Event): void => {
+    e.preventDefault();
+    held ??= e;
+  };
+  canvas.addEventListener('webglcontextlost', hold);
+  let glModule: M;
+  try {
+    glModule = await loadGl();
+  } finally {
+    canvas.removeEventListener('webglcontextlost', hold);
+  }
+  const gl = glModule.createGl(canvas, context, { onError: options.onError, disableExtensions: options.disableExtensions }, held);
+  return { backend: 'webgl2', gpu: null, gl, glModule, skipped };
 }
 
 // ---- support query ----

@@ -14,7 +14,8 @@
 // temporal resolve (gl/screen-depth-pass.ts, loaded only for such a hook), and the output pass draws with the engine's.
 
 import { editText } from '../../../shaders/edit-text.ts';
-import { createGlBuffer, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import type { GlBuffer, GlOwner, GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import {
   GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DISPLAY_ANCHOR, GL_OUTPUT_DOF_TAP, GL_OUTPUT_ENTRY_ANCHOR, GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_GRADE_ANCHOR,
   GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP,
