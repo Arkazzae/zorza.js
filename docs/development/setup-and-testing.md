@@ -101,3 +101,12 @@ node tools/pack.ts level.glb --out public/level.bin
 ```
 
 Check out the tag that matches the engine version your game installed, so the packer and the reader match.
+
+## Tools on the developer machine
+
+| Tool | Requirement |
+| --- | --- |
+| Node.js | 24 or later (`"node": ">=24"`) for repository tools and tests |
+| Development dependencies | Run `npm ci` for tests, type-checking, architecture checks and package builds |
+| `ffmpeg` and `ffprobe` (optional) | Only for the audio prep scripts in `tools/audio/` |
+| Chrome and `gamescope` (Linux only) | For automated browser tests (`tools/shot.ts`) and benchmarks (`tools/bench.ts`). macOS uses headless Chrome directly |

@@ -7,7 +7,28 @@ What the player's browser needs, what your dev machine needs, where Zorza has be
 > [!IMPORTANT]
 > WebGPU requires a secure context (`https://` or `localhost`). Over plain HTTP, `navigator.gpu` is hidden and `checkSupport()` returns `insecure-context`.
 
-Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you want to know whether WebGPU will start. With the default `backend: 'auto'`, a browser without it starts on WebGL 2 instead. When `createEngine()` can't get a context on any backend it may use (or on the one you forced), it throws an `EngineError` with the matching reason and fix.
+Check support before you start the engine, and catch the error when no backend starts:
+
+```ts
+import { checkSupport, createEngine, EngineError } from 'zorzajs';
+
+const canvas = document.querySelector('canvas')!;
+const support = await checkSupport();
+if (!support.supported) console.warn(support.message); // createEngine will try WebGL 2
+
+try {
+  const engine = await createEngine(canvas);
+  console.log(engine.backend); // 'webgpu' or 'webgl2'
+  if (engine.caps.isFallbackAdapter) console.warn('Software rendering: turn on hardware acceleration.');
+} catch (e) {
+  if (!(e instanceof EngineError)) throw e;
+  document.body.textContent = e.message; // the reason and the fix
+}
+```
+
+`checkSupport()` never throws. It resolves to `supported`, `status` and `message`. `supported` is `true` for `ok` and `fallback-adapter`. `message` says what is missing and what to do, in words you can show the player, and is empty for `ok`. `isWebGPUAvailable()` resolves to `supported` alone.
+
+With the default `backend: 'auto'`, a browser without WebGPU starts on WebGL 2. When `createEngine()` gets no context on any backend it may use, or on the one you forced, it throws an `EngineError` with the reason and the fix.
 
 | Status | What's missing | What to do |
 | --- | --- | --- |
@@ -17,15 +38,37 @@ Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you 
 | `no-webgpu` | `navigator.gpu` (older browser, WebGPU disabled, or unsupported OS build). | Ask the player to update their browser or enable WebGPU. |
 | `no-adapter` | Usable GPU adapter (hardware acceleration off, blocklisted driver, or headless Linux without Vulkan display). | Turn on hardware acceleration and update GPU drivers. For Linux testing, see [GPU testing](../development/gpu-testing.md). |
 
-The 2D renderer (`zorzajs/2d`) can also run on WebGL 2, which does not need a secure context. With the default `backend: 'auto'`, it uses WebGL 2 when WebGPU can't start, and `checkBackendSupport()` predicts which backend it will pick. See [Backends](../reference/api/2d.md#backends). The 3D engine also defaults to `backend: 'auto'`: WebGPU where it starts, else its WebGL 2 renderer, which rejects the few features it does not draw yet when the scene loads. See [Backends](../reference/api/engine.md#backends).
+On WebGL 2, `engine.caps.isFallbackAdapter` is `true` on a software renderer.
 
-A 2D engine reports its supported pixel formats in `engine.textureFormats`. The four data formats use nearest sampling on WebGPU and WebGL 2. When bloom is requested, WebGL 2 uses an HDR target if `EXT_color_buffer_float` is available and otherwise uses an SDR emission path. Read `engine.bloomMode` to choose artwork or settings for that path. The data and shape fixtures also ran on Firefox's software WebGL 2 renderer. [2D API](../reference/api/2d.md) · [HDR and SDR fixture](../../bench/results/070-m7-bloom.md) · [Browser coverage](../../bench/results/070-linux.md)
+### Backends
 
-3D density grids must fit the backend's 3D texture dimension limit. Read `scene.volumeCaps` for the active scene before relying on HDR compositing, shadow maps or glass transport. A scene with glass transport also needs an HDR target, exact glass and enough texture samplers. A game that ships density in a pack needs a 0.7.0+ reader. [Density volumes](../reference/api/volumes-and-atmosphere.md#volumetric-media) · [Pack format](../reference/pack-format.md)
+The 3D engine defaults to `backend: 'auto'`: WebGPU where it starts, else WebGL 2. On WebGL 2, a scene that uses a feature this renderer does not draw fails when it loads, and the error names the feature. To test one backend, force it:
 
-3D volume rendering works across all four quality tiers on WebGPU and WebGL 2. Without `EXT_color_buffer_float`, WebGL 2 still draws volumes clipped against opaque depth in SDR mode, with glass transport and transparent-surface fading disabled.
+```ts
+import { createEngine } from 'zorzajs';
+declare const canvas: HTMLCanvasElement;
 
-Beyond WebGPU, Zorza uses a handful of standard browser APIs:
+const engine = await createEngine(canvas, { backend: 'webgl2' });
+```
+
+A forced backend starts or throws an `EngineError` that says why. See [Backends](../reference/api/engine.md#backends).
+
+The 2D renderer (`zorzajs/2d`) also runs on WebGL 2, which needs no secure context. With the default `backend: 'auto'`, it uses WebGL 2 when WebGPU cannot start. `checkBackendSupport()` predicts which backend it picks. See [2D backends](../reference/api/2d.md#backends).
+
+On WebGL 2 without `EXT_color_buffer_float`, 2D bloom uses an SDR emission path instead of an HDR target. Read `engine.bloomMode` (`'hdr'`, `'sdr'` or `'off'`) to choose artwork or settings for that path. The [2D bloom](../reference/api/2d.md#bloom) entry describes both modes, and the [HDR and SDR fixture](../../bench/results/070-m7-bloom.md) shows them.
+
+### Volumes
+
+Volumes draw on all four quality tiers on WebGPU and WebGL 2. After `createScene`, read `scene.volumeCaps` to see what the scene draws: `hdr`, `receiveShadows`, `glass` and `fade`. It is `null` for a scene without volumes.
+
+- On WebGL 2 without `EXT_color_buffer_float`, volumes draw in SDR, clipped against opaque depth. Glass transport and transparent-surface fading are off.
+- Each side of a density grid must be a whole number of texels, at least 1 and at most the device's 3D texture size limit. Otherwise the engine throws `volume grid dimensions must be positive integers within the device texture limit`.
+
+Glass transport has [further needs](../reference/api/volumes-and-atmosphere.md#volumetric-media). Older pack readers reject packed density: see the [pack format](../reference/pack-format.md).
+
+### Browser APIs
+
+Beyond WebGPU, Zorza uses these standard browser APIs:
 
 | Feature | Used by |
 | --- | --- |
@@ -39,26 +82,32 @@ Beyond WebGPU, Zorza uses a handful of standard browser APIs:
 
 ### Optional WebGPU features
 
-The engine requests optional adapter features when available and exposes them on `engine.caps`, but never requires them. `timestamp-query` enables GPU timings in `engine.stats` and GPU-time dynamic resolution (without it, GPU timings report `0` and dynamic resolution watches missed display refreshes). `rg11b10ufloat-renderable` lets the HDR scene target use 32 bits per pixel instead of `rgba16float`. `float32-filterable` and BC/ASTC/ETC2 texture compression are also requested and reported; a pack's variants in a family the device samples load compressed (`engine.caps.bc`, `.astc`, `.etc2`, which WebGL 2 reports from its compressed texture extensions too).
+The engine requests these adapter features when the adapter offers them, and reports each on `engine.caps`. None is required.
+
+| `engine.caps` field | WebGPU feature | With it | Without it |
+| --- | --- | --- | --- |
+| `timestampQuery` | `timestamp-query` | GPU timings in `engine.stats`; dynamic resolution follows GPU time | GPU timings read `0`; dynamic resolution watches missed display refreshes |
+| `hdrCompact` | `rg11b10ufloat-renderable` | The HDR scene target is `rg11b10ufloat`, 32 bits per pixel | The target is `rgba16float`, 64 bits per pixel |
+| `floatFilter` | `float32-filterable` | Float lightmaps and probes are filtered by the GPU | Float lightmaps and probes are filtered by hand |
+| `bc` | `texture-compression-bc` | A pack's BC variants load compressed | The pack loads another variant or the image |
+| `astc` | `texture-compression-astc` | A pack's ASTC variants load compressed | The pack loads another variant or the image |
+| `etc2` | `texture-compression-etc2` | A pack's ETC2 variants load compressed | The pack loads another variant or the image |
+
+On WebGL 2, the same three fields come from extensions: `bc` from `EXT_texture_compression_bptc` and `EXT_texture_compression_rgtc`, `astc` from `WEBGL_compressed_texture_astc`, and `etc2` from `WEBGL_compressed_texture_etc`.
 
 Device creation asks for the adapter's real buffer and texture size limits, while bind-group layouts stay inside WebGPU's default limits.
 
 ## Restrictive embeds
 
-Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers without WebGPU, `Range` ignored outside media) and spawns no workers of its own. See [Restrictive embeds](../guides/restrictive-embeds.md) and test with `node tools/serve.ts --mode opaque`.
+Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers without WebGPU, `Range` ignored outside media) and spawns no workers of its own. See [Restrictive embeds](../guides/restrictive-embeds.md), which also shows how to [test in such an iframe](../guides/restrictive-embeds.md#testing-locally).
 
 ## Developer machine
 
-| Tool | Requirement |
-| --- | --- |
-| Node.js | **24+** (`"node": ">=24"`) for repo tools and tests |
-| Development dependencies | Run `npm ci` for tests, type-checking, architecture checks, and package builds |
-| `ffmpeg` and `ffprobe` (optional) | Only for audio prep scripts in `tools/audio/` |
-| Chrome + `gamescope` (Linux only) | For automated browser tests (`tools/shot.ts`) and benchmarks (`tools/bench.ts`); macOS uses headless Chrome directly |
+A game project needs Node.js for the `zorzajs` command, which is tested on Node 20.12.0, 22.0.0 and 26.13.0. Its audio sprite, envelope and loudness commands also need `ffmpeg` on `PATH`. See [Installing](installing.md#packing-gltf-assets). To work on the engine itself, see the tools in [Setup and testing](../development/setup-and-testing.md#tools-on-the-developer-machine).
 
 ## Tested environments
 
-Desktop Chrome has been tested on Linux and macOS with WebGPU and WebGL 2. Safari on macOS has been tested on WebGL 2 fixtures, and Firefox on Linux on software WebGL 2 fixtures. The installed package also falls back to hardware WebGL 2 in an opaque Chrome iframe when no WebGPU adapter is available. [Safari coverage](../../bench/results/070-safari.md) · [Linux coverage](../../bench/results/070-linux.md) · [Installed package and fallback](../../bench/results/070-m13-installed-2d.md)
+Desktop Chrome has been tested on Linux and macOS with WebGPU and WebGL 2. Safari on macOS has been tested on WebGL 2 fixtures. Firefox on Linux has been tested on software WebGL 2 fixtures, the 2D data and shape fixtures among them. The installed package also falls back to hardware WebGL 2 in an opaque Chrome iframe when no WebGPU adapter is available. [Safari coverage](../../bench/results/070-safari.md) · [Linux coverage](../../bench/results/070-linux.md) · [Installed package and fallback](../../bench/results/070-m13-installed-2d.md)
 
 ## Reference budgets
 
