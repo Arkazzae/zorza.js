@@ -17,7 +17,6 @@
     "docs/guides/physics-joints-and-queries.md": { "paragraphs": 2, "sentences": 1, "inFlight": "claude/api-physics" },
     "docs/guides/physics.md": { "cells": 1, "inFlight": "claude/api-physics" },
     "docs/guides/post-processing-and-quality.md": { "paragraphs": 2, "sentences": 1 },
-    "docs/guides/restrictive-embeds.md": { "paragraphs": 2 },
     "docs/guides/scenes-and-instances.md": { "sentences": 1 },
     "docs/reference/api/2d.md": { "paragraphs": 11, "cells": 8 },
     "docs/reference/api/camera-and-views.md": { "paragraphs": 4, "cells": 1, "sentences": 1 },

@@ -27,3 +27,7 @@ CI doesn't run any of these suites because the GPU runs need real hardware and t
 
 > [!IMPORTANT]
 > Per [ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules), a rendering or material feature is ready when every quality-suite model for it hits `agrees` against both three.js and Babylon.js, zero previously agreeing models regress, any `*` or `†` marks are reviewed, and `tools/shot.ts` reports zero errors, zero `lateCompiles`, and flat heap growth over 300 frames.
+
+## Relative base in an opaque sandbox
+
+Measured with the installed package and Vite 8.4.0 in `tools/serve.ts --mode opaque`: a build with Vite's default `base: '/'` is blocked before any script runs. The `base: './'` build starts on WebGPU, and on WebGL 2 when WebGPU is unavailable. [Running in restrictive embeds](../guides/restrictive-embeds.md) gives the setting to game authors.

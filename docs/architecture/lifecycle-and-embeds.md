@@ -43,3 +43,7 @@ Attachments live in flat depth-sorted segments up to `MAX_ATTACH_DEPTH = 8` (cyc
 ### Measured lifecycle benchmarks (`#measured-1`)
 
 On macOS laptop clean runs (50k live instances, 2k churn/frame), no-shadow churn/bound measured `0.953` and `0.951` (despawn `43–53 ns`, spawn `400–442 ns`, flush `103 ns`), and shadowed runs measured `1.049`, `0.908`, and `0.809`. On desktop Linux, once branchless culling dropped the static baseline from `2.66 ms` to `1.91 ms`, churn/bound nudged from `0.976` to `1.015` (headroom shrank from `0.53 ms` to `0.38 ms`; whether that test bound keeps 20% relative headroom is an open owner decision). Incremental blend-list merge under churn measured `0.984–1.009` (median `0.997`) vs. `1.050–1.071` for full sorts; 10k moving attachments took `0.43–0.47 ms` (0 allocs); 50k churn over 600 frames had 0 heap growth, 0 GCs, and 0 pixel diff against a fresh scene.
+
+## What the engine does inside a sandboxed host
+
+The engine keeps `GPUDevice`, texture copies, and command submission on the main thread, as rule 1 above requires. Its shaders compile from strings bundled with the package before frame one, so it needs no `eval`, no `new Function` and no shader fetch. The guide for game authors is [Running in restrictive embeds](../guides/restrictive-embeds.md).

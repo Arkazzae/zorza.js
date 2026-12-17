@@ -1,6 +1,14 @@
 # Running in restrictive embeds
 
-Game portals and preview hosts often put your page inside an opaque-origin sandbox iframe (`sandbox` without `allow-same-origin`). That strips away storage, HTTP caching, `Range` requests on non-media files, `SharedArrayBuffer`, and `eval`, and turns every fetch cross-origin.
+Game portals and preview hosts often run your page in an iframe sandboxed without `allow-same-origin`. To run there, build with a relative base, load assets by relative URL, and fetch each file once.
+
+Build with a relative base. In `vite.config.js`:
+
+```js
+export default { base: './' };
+```
+
+With Vite's default `base: '/'`, the build loads `/assets/...` by root-relative URLs. The host's CSP blocks them, and the game never starts. With webpack, set `output.publicPath: 'auto'`. A project made by `npx zorzajs init` already builds with `vite build --base ./`.
 
 ## What an opaque-origin iframe takes away
 
@@ -18,21 +26,50 @@ Game portals and preview hosts often put your page inside an opaque-origin sandb
 
 ## What Zorza already handles
 
-The engine keeps `GPUDevice`, texture copies, and command submission on the main thread, starts no workers, uses no storage or `eval`, and asks for the adapter's real texture and buffer limits. `.bin` packs put their table of contents at byte 32 and compress sections with `deflate-raw`, so sequential streaming works without `Range` headers or `Content-Encoding`. `createLook` falls back to drag automatically when pointer lock is denied, `createAudio` unlocks on the first gesture, and shaders compile from bundled strings before frame one.
+The engine needs no settings for a sandboxed host:
+
+- It starts no workers and uses no storage or `eval`.
+- It asks for the adapter's real texture and buffer limits.
+- `fetchPackStream` streams a `.bin` pack without `Range` or `Content-Encoding` headers ([pack layout](../architecture/assets-and-packs.md)).
+- `createLook` falls back from pointer lock to drag when the lock is denied.
+- `createAudio` unlocks on the first gesture.
+
+How the engine keeps the GPU on the main thread and compiles its shaders is in [Lifecycle and embeds](../architecture/lifecycle-and-embeds.md).
 
 ## What your game code needs to do
 
-> [!WARNING]
-> Sandboxed hosts send `Cache-Control: no-store` and reject custom fetch headers. Never fetch the same URL twice (cache in memory and keep `.bin` packs `≤ 16 MiB`), never attach custom HTTP headers, and always resolve asset URLs relative to `import.meta.url` instead of root-relative `/assets/...` paths.
+Resolve every asset URL against `import.meta.url`, send no custom headers, and keep what you fetched:
 
-- Build with relative URLs. Hosts serve your build from a launch-keyed directory, and their CSP allows scripts only from it. Vite's default `base: '/'` writes root-relative `/assets/...` URLs, which the CSP blocks, so the game never starts. Set `base: './'` in `vite.config.js` (other bundlers: a relative public path, such as webpack's `output.publicPath: 'auto'`). Measured with the installed package and Vite 8.4.0 in `tools/serve.ts --mode opaque`: the default build is blocked before any script runs, while the `base: './'` build starts on WebGPU, and on WebGL 2 when WebGPU is unavailable.
-- Read `Blob`s with `blob.arrayBuffer()` or `createImageBitmap(blob)`, never `fetch(blob:)`.
-- If you spawn workers for non-GPU work (decoding, simulation), try `new Worker(fileUrl, { type: 'module' })` and fall back on `SecurityError` to a classic `blob:` worker calling `import(absoluteUrl)`. Ship audio worklets as static files.
-- Don't block the main thread for long stretches during load, and treat storage, pointer lock, clipboard, and wake lock as optional.
+```ts
+import { fetchPackStream } from 'zorzajs';
+
+const url = new URL('./level.bin', import.meta.url).href; // relative to the build, not /assets/...
+const pack = await fetchPackStream(url);                  // keep `pack`; do not fetch the URL again
+```
+
+The host sends `Cache-Control: no-store`, so a second fetch downloads the file again. A custom header triggers a CORS preflight, which the host rejects. Keep each `.bin` pack at or under 16 MiB; `npx zorzajs pack` warns above that.
+
+Read a `Blob` with `blob.arrayBuffer()` or `createImageBitmap(blob)`, never with `fetch(blob:)`.
+
+For workers that do no GPU work, such as decoding or simulation, try a module worker first. On `SecurityError`, fall back to a classic `blob:` worker that imports the file:
+
+```ts
+const url = new URL('./sim.js', import.meta.url);
+let worker: Worker;
+try {
+  worker = new Worker(url, { type: 'module' });
+} catch (e) {
+  if (!(e instanceof DOMException && e.name === 'SecurityError')) throw e;
+  const boot = `import(${JSON.stringify(url.href)});`;
+  worker = new Worker(URL.createObjectURL(new Blob([boot], { type: 'text/javascript' })));
+}
+```
+
+Ship audio worklets as static files. Avoid long main-thread stalls during load. Treat storage, pointer lock, clipboard and wake lock as optional: in an opaque-origin frame, `self.origin` is `'null'`.
 
 ## Testing locally
 
-`tools/serve.ts` defaults to `opaque` mode so you can catch embed bugs during development:
+The test server, `tools/serve.ts`, ships only in a clone of the repository, not in the npm package. In a clone, it frames a page the way a sandboxed host does. `opaque` is its default mode:
 
 ```sh
 node tools/build.ts
@@ -41,4 +78,10 @@ node tools/serve.ts --mode origin   # dedicated origin with a partitioned launch
 node tools/serve.ts --mode plain    # no sandbox (quick dev only)
 ```
 
-Pass `--ranges all` to lift the range restriction or `--connects host1,host2` to whitelist extra CSP hosts. Check `GET /_serve/stats` (or `requests.repeated` in `tools/shot.ts` JSON output) to make sure no file gets fetched twice. `tools/shot.ts` runs in `opaque` mode by default.
+To test your own game, build it and pass its output folder as `--root`, then open `http://localhost:4180/` and pick your page:
+
+```sh
+node tools/serve.ts --mode opaque --root /path/to/my-game/dist
+```
+
+Pass `--ranges all` to lift the range restriction, or `--connects host1,host2` to allow extra CSP hosts. `GET /_serve/stats` gives `requests` for each file: every count should be `1`. `tools/shot.ts` runs in `opaque` mode by default and reports repeats as `requests.repeated`.
