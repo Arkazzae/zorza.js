@@ -5,7 +5,7 @@
 
 import { withErrorScope } from '../gpu/gpu.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { createBuffer } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';

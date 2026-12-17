@@ -88,7 +88,7 @@
 import type { PipelineLookup, PipelineTable } from './pipeline-table.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
-import { createBuffer, F32, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { F32, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantHook, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
@@ -103,7 +103,7 @@ import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshe
 export { INSTANCE_FLOATS, I_MATERIAL, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
 export type { MeshArena } from './meshes.ts';
 import { writeGivenFields, type InstanceFieldLayout } from './instance-fields.ts';
-import type { DynamicMorph, MorphBlockStore, MorphMeshes, MorphTables, WebGpuMorphStore } from './morph.ts';
+import type { DynamicMorph, MorphBlockStore, MorphTables, WebGpuMorphStore } from './morph.ts';
 // morph.ts's functions: a set has blocks (set.morph) only in a scene that loaded it.
 import { morph } from './morph-load.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
@@ -522,85 +522,12 @@ function identityTransforms(t: Float32Array, from: number, to: number): void {
   for (let h = from; h < to; h++) { t[h * TRANSFORM_FLOATS + 3] = 1; t[h * TRANSFORM_FLOATS + 7] = 1; }
 }
 
-function makeBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
-  if (set.morph !== null) set.morphBindGroup = makeMorphBindGroup(set);
-  return set.device.createBindGroup({
-    label: 'draw.dynamic', layout: set.layout,
-    entries: [
-      { binding: 0, resource: { buffer: set.recordBuffer } },
-      { binding: 1, resource: { buffer: set.transformBuffer } },
-      { binding: 2, resource: { buffer: set.jointBuffer } },
-      { binding: 3, resource: { buffer: set.orderBuffer } },
-    ],
-  });
-}
-
-function makeMorphBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
-  set.morph!.replaced = false;
-  return set.device.createBindGroup({
-    label: 'draw.dynamic.morph', layout: set.morphLayout!,
-    entries: [
-      { binding: 0, resource: { buffer: set.recordBuffer } },
-      { binding: 1, resource: { buffer: set.transformBuffer } },
-      { binding: 2, resource: { buffer: set.jointBuffer } },
-      { binding: 3, resource: { buffer: set.orderBuffer } },
-      { binding: 4, resource: { buffer: set.morphDeltas! } },
-      { binding: 5, resource: { buffer: set.morph!.store.buffer } },
-    ],
-  });
-}
-
-/**
- * Gives the set morph target blocks (a scene with morph targets, at build): `layout` is the morph variants'
- * group 2 (forward-pipelines.ts ensureMorphLayouts) and `mm` the scene's deltas. Load time.
- */
-export function enableDynamicMorph(set: DynamicSet<WebGpuDynamicStores>, mm: MorphMeshes, layout: GPUBindGroupLayout): void {
-  const g = set.stores;
-  set.morph = g.morph = morph!.createDynamicMorph(mm, set.capacity, 16, bytes => morph!.createWebGpuMorphStore(g.device, g.mem, bytes));
-  g.morphLayout = layout;
-  g.morphDeltas = mm.buffer;
-  g.morphBindGroup = makeMorphBindGroup(g);
-}
-
 /**
  * Gives the set morph target blocks on any backend (a scene with morph targets, at build): `mm` the scene's tables,
  * `makeStore` the GPU copy of the blocks (the stores' morphGrown is called when it grows). Load time.
  */
 export function enableDynamicMorphOn<S extends DynamicStores>(set: DynamicSet<S>, mm: MorphTables, makeStore: (bytes: number) => MorphBlockStore): void {
   set.morph = morph!.createDynamicMorph(mm, set.capacity, 16, makeStore);
-}
-
-const STORE_LABELS: readonly string[] = ['dynamic records', 'dynamic transforms', 'dynamic draw order'];
-// GPUBufferUsage.STORAGE | COPY_DST | COPY_SRC (temporal antialiasing copies last frame's transforms, taa-frame.ts), as
-// numbers: no WebGPU global at module load.
-const STORE_USAGE = 0x80 | 0x8 | 0x4;
-
-/**
- * The WebGPU stores of a new set: storage buffers of the first sizes, made in store order, and the draw group
- * binding them with `jointBuffer`.
- */
-export function createWebGpuDynamicStores(
-  device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, recordBytes: number, transformBytes: number, orderBytes: number,
-): WebGpuDynamicStores {
-  const buffers = [recordBytes, transformBytes, orderBytes].map((bytes, k) => createBuffer(device, mem, STORE_LABELS[k], bytes, STORE_USAGE));
-  const g: WebGpuDynamicStores = {
-    device, mem, layout, jointBuffer, recordBuffer: buffers[0], transformBuffer: buffers[1], orderBuffer: buffers[2],
-    bindGroup: null as unknown as GPUBindGroup, morph: null, morphLayout: null, morphDeltas: null, morphBindGroup: null,
-    morphGrown() { if (g.morph !== null) g.morphBindGroup = makeMorphBindGroup(g); },
-    write(store, byteOffset, data, dataOffset, bytes) {
-      g.device.queue.writeBuffer(store === STORE_RECORDS ? g.recordBuffer : store === STORE_TRANSFORMS ? g.transformBuffer : g.orderBuffer, byteOffset, data, dataOffset, bytes);
-    },
-    resize(store, bytes) {
-      if (store === STORE_RECORDS) g.recordBuffer = replaceBuffer(g.device, g.mem, g.recordBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
-      else if (store === STORE_TRANSFORMS) g.transformBuffer = replaceBuffer(g.device, g.mem, g.transformBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
-      else g.orderBuffer = replaceBuffer(g.device, g.mem, g.orderBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
-    },
-    rebind() {
-      g.bindGroup = makeBindGroup(g);
-    },
-  };
-  g.bindGroup = makeBindGroup(g);
-  return g;
 }
 
 /** The stretch state of a set of `n` slots whose transforms are the first n × 32 B of `buffer` (n × 48 B). */
@@ -616,26 +543,7 @@ function createDynamicStretch(buffer: ArrayBuffer, n: number, source: StretchSou
 }
 
 /**
- * `capacity` instances fit without growing (slot 0 is the null instance on top of them). At most
- * `maxInstances` can ever be alive (default: the larger of DEFAULT_MAX_INSTANCES and `capacity`);
- * it fixes the handle split, so a smaller maximum leaves more generation bits (see src/core/handle.ts).
- * `features` is the engine's feature word table (DynamicSet.features). `stretch` gives the set a stretch region
- * (a scene with stretch-capable meshes: their twin rows and the meshes SceneOptions.stretch lists). `reserved`: the
- * statics the renderer will spawn into the set (DynamicSet.reserved).
- */
-export function createDynamicSet(
-  device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, capacity: number, itemCapacity: number,
-  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null, reserved = 0,
-  fields: InstanceFieldLayout | null = null,
-): DynamicSet<WebGpuDynamicStores> {
-  return createDynamicSetOn(
-    (records, transforms, order) => createWebGpuDynamicStores(device, mem, layout, jointBuffer, records, transforms, order),
-    capacity, itemCapacity, maxInstances, features, stretch, reserved, fields,
-  );
-}
-
-/**
- * createDynamicSet on any backend: `makeStores` makes the set's stores with their first sizes in bytes (records,
+ * createDynamicSet (dynamic-draws-webgpu.ts) on any backend: `makeStores` makes the set's stores with their first sizes in bytes (records,
  * transforms with the stretch region, draw order).
  */
 export function createDynamicSetOn<S extends DynamicStores>(
@@ -899,12 +807,6 @@ function growItems(set: DynamicSet, capacity: number): void {
   set.stores.resize(STORE_RECORDS, capacity * INSTANCE_BYTES);
   set.stores.resize(STORE_ORDER, capacity * 4);
   set.stores.write(STORE_RECORDS, 0, set.records.buffer, 0, set.itemTotal * INSTANCE_BYTES);
-  set.stores.rebind();
-}
-
-/** Rebinds a reallocated joint buffer (the static world keeps its own identity joints). */
-export function setDynamicJointBuffer(set: DynamicSet<WebGpuDynamicStores>, buffer: GPUBuffer): void {
-  set.stores.jointBuffer = buffer;
   set.stores.rebind();
 }
 

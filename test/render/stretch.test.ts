@@ -32,8 +32,9 @@ import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import type { MeshDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet, type WebGpuDynamicStores,
+  despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet, type WebGpuDynamicStores,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { STRETCH_SLOT_BYTES, TRANSFORM_BYTES, writeScale } from '../../src/render/instance-layout.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';

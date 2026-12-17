@@ -1,6 +1,7 @@
 // Steady frames of blended items keyed from the bits of their float32 squared distance (or orthographic depth), far
 // and near, moving each frame, under both projections: the key and the sort must allocate nothing.
-import { createDynamicSet, markDirty, prepareDynamicAt, spawnDynamic } from '../../src/render/dynamic-draws.ts';
+import { markDirty, prepareDynamicAt, spawnDynamic } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { ALL_VISIBILITY } from '../../src/scene-contract/views.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';

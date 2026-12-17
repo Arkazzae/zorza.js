@@ -2,7 +2,8 @@
 // prepared objects join the scene's scope when the edit publishes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adoptScope, createBuffer, createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
+import { adoptScope, createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
+import { createBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { countingDevice } from '../render/fakes.ts';
 
 test('adoptScope: the parent frees the adopted objects one by one or all together; the child is left empty and closed', () => {

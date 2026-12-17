@@ -27,7 +27,8 @@ import {
 import {
   createFeatureTable, createForwardPipelines, ensureForwardVariants, featureIndex, moduleFeatures, variantOf,
 } from '../../src/render/forward-pipelines.ts';
-import { createDynamicSet, prepareDynamic, setDynamicMaterial, setDynamicUvTransform, spawnDynamic, type DynamicSet } from '../../src/render/dynamic-draws.ts';
+import { prepareDynamic, setDynamicMaterial, setDynamicUvTransform, spawnDynamic, type DynamicSet } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { INSTANCE_FLOATS, I_UV0 } from '../../src/render/instance-layout.ts';
 import { LAYOUT_STATIC, MI_UV0 } from '../../src/render/meshes.ts';
 import forwardWgsl, {

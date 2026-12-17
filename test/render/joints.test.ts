@@ -10,7 +10,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { allocateJoints, type RenderScene, type Renderer } from '../../src/render/renderer.ts';
 import { freeJoints, IDENTITY_JOINTS, JOINT_FLOATS } from '../../src/render/joints.ts';
-import { createDynamicSet } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createSkeleton } from '../../src/anim/skeleton.ts';
 import { createAnimWorld, type JointSink } from '../../src/anim/world.ts';

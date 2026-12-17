@@ -1,5 +1,6 @@
 import { bindGroupLayout, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, release, type GpuMemory } from '../gpu/resources.ts';
+import { release, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { ColorMapRecord } from './color-map.ts';
 import type { TextureFormat2D } from './texture-formats.ts';
 

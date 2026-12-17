@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { createDynamicSet, markDirtyRange, prepareDynamic, spawnDynamic, type DynamicSet } from '../../src/render/dynamic-draws.ts';
+import { markDirtyRange, prepareDynamic, spawnDynamic, type DynamicSet } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { fakeContent } from './fakes.ts';

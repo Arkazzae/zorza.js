@@ -2,7 +2,8 @@
 // so a WebGL 2 start, which shares lights.ts's records and writers, does not download it
 // (tools/check-architecture.ts).
 
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { LIGHT_FLOATS, createLightRecords, type LightList } from './lights.ts';
 
 export function createLightList(device: GPUDevice, mem: GpuMemory, capacity: number): LightList<GPUBuffer> {

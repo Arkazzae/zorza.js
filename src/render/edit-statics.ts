@@ -15,7 +15,6 @@ import type { EditSlicer } from './edit-slice.ts';
 import { fail } from '../core/assert.ts';
 import { release, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
-import type { ArenaRange } from './arena-pages.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
@@ -27,10 +26,40 @@ import { createDrawList } from './draw-list.ts';
 import { editStaticChunks, planChunk, type StaticChunks } from './static-edits.ts';
 import { staticAxes } from './static-merge.ts';
 import { buildStaticWorld, recordShadowBundles, type StaticWorld } from './static-world.ts';
-import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
+import { freeArenaMesh, moveMeshRows, placeInArena, type PreparedMeshes } from './edit-arena.ts';
+import { allocateRange, type ArenaRange } from './arena-pages.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array | Float64Array;
+
+/**
+ * Writes a mesh's vertices and indices into a vertex range and an index range of `state`'s pools, opening a page in
+ * `mem` when none fits (listed in `state.opened`). The ranges are ones no frame draws from: the pools free a range a
+ * frame may still draw only at the publish point (PreparedMeshes.held). Returns them.
+ */
+export function placeMeshBytes(
+  r: Renderer, scene: RenderScene, state: Pick<PreparedMeshes, 'vertexPools' | 'indexPools' | 'opened' | 'vertexPages' | 'indexPages'>,
+  mem: GpuMemory, m: MeshDesc, layout: number, format: number,
+): { vertex: ArenaRange; index: ArenaRange } {
+  const open = (vertex: boolean, layoutOrFormat: number) => (page: number, size: number): void => {
+    const buffer = createBuffer(r.device, mem, `${vertex ? 'vertices' : 'indices'}.page${page}.${layoutOrFormat}`, size,
+      (vertex ? GPUBufferUsage.VERTEX : GPUBufferUsage.INDEX) | GPUBufferUsage.COPY_DST);
+    state.opened.push({ vertex, slot: page * 2 + layoutOrFormat, buffer });
+    (vertex ? state.vertexPages : state.indexPages)[page * 2 + layoutOrFormat] = buffer;
+  };
+  const vertex = allocateRange(state.vertexPools[layout], m.vertices.byteLength, open(true, layout));
+  const index = allocateRange(state.indexPools[format], m.indices.byteLength, open(false, format));
+  const pageBuffer = (isVertex: boolean, slot: number): GPUBuffer => {
+    const page0 = isVertex ? scene.arena.vertexBuffers[slot] : scene.arena.indexBuffers[slot];
+    return (slot < 2 ? page0 : (isVertex ? state.vertexPages : state.indexPages)[slot]) ?? fail(`scene edit: page slot ${slot} has no buffer`);
+  };
+  r.device.queue.writeBuffer(pageBuffer(true, vertex.page * 2 + layout), vertex.offset, m.vertices as Uint8Array<ArrayBuffer>);
+  // Index writes are whole words: a uint16 mesh with an odd count is padded.
+  const indices = m.indices.byteLength % 4 === 0 ? m.indices : Uint8Array.from({ length: index.size }, (_, i) => m.indices[i] ?? 0);
+  r.device.queue.writeBuffer(pageBuffer(false, index.page * 2 + format), index.offset, indices as Uint8Array<ArrayBuffer>);
+  return { vertex, index };
+}
 
 /** A merged mesh an edit wrote for a chunk: given back when the chunk is recorded again. */
 interface ChunkMerged { readonly arena: number; readonly layout: number; readonly format: number; readonly vertex: ArenaRange; readonly index: ArenaRange }

@@ -7,7 +7,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDynamicSet, prepareDynamic } from '../../src/render/dynamic-draws.ts';
+import { prepareDynamic } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { writeLight } from '../../src/render/lights.ts';
 import { createLightList } from '../../src/render/lights-webgpu.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows } from '../../src/render/shadow-maps.ts';

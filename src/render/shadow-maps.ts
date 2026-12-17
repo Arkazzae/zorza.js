@@ -43,8 +43,8 @@
 // its bundles, and the passes.
 
 import { HookShadowViewStruct } from './lighting-layout.ts';
-import { createBuffer, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
-import { createTexture } from '../gpu/resources-webgpu.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture, replaceBuffer, textureBytes } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';

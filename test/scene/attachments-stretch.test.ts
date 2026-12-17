@@ -7,8 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, liveSlot, markDirty, prepareDynamic, setDynamicScale, spawnDynamic, type DynamicSet,
+  liveSlot, markDirty, prepareDynamic, setDynamicScale, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { attach, createAttachments, detach, resolveAttachments, setOffset, type Attachments, type JointSource } from '../../src/scene/attachments.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import type { MeshArena } from '../../src/render/meshes.ts';

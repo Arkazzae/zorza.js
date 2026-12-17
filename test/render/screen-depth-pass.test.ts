@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/index.ts';
-import { textureBytes } from '../../src/gpu/resources.ts';
+import { textureBytes } from '../../src/gpu/resources-webgpu.ts';
 import { FRAME_BINDING } from '../../src/render/gl/program-store.ts';
 import { DEPTH_PASS_FRAME_BINDING } from '../../src/render/gl/screen-depth-pass.ts';
 import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';

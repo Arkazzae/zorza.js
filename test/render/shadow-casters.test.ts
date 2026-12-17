@@ -10,10 +10,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, setDynamicTint, setDynamicUvTransform,
+  despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, setDynamicTint, setDynamicUvTransform,
   setDynamicVisible, spawnDynamic,
   type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createFeatureTable, featureIndex, type FeatureTable } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_MATERIAL } from '../../src/render/instance-layout.ts';
 import { LIGHT_FLOATS, L_POS, writeLight, type LightList } from '../../src/render/lights.ts';

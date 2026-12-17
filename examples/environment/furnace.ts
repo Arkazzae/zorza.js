@@ -1,7 +1,8 @@
 // Read the forward pass in linear HDR, before the output pass or tone mapping.
 import { buildMesh, lookAt } from '../../src/index.ts';
 import { createGpu } from '../../src/gpu/gpu.ts';
-import { createBuffer, release } from '../../src/gpu/resources.ts';
+import { release } from '../../src/gpu/resources.ts';
+import { createBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { MIN_ROUGHNESS } from '../../src/render/brdf.ts';
 import { knobsFor } from '../../src/render/quality.ts';
 import { createRenderer, createRenderScene, renderFrame } from '../../src/render/renderer.ts';

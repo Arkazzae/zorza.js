@@ -13,9 +13,10 @@ import type { TocMaterial, TocTextureRef, TocTextureTransform } from '../../src/
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import {
-  createDynamicSet, despawnDynamic, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicUvTransform, spawnDynamic,
+  despawnDynamic, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicUvTransform, spawnDynamic,
   UV_FLOATS, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { INSTANCE_BYTES, INSTANCE_FLOATS, I_UV0, spriteCell } from '../../src/render/instance-layout.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,

@@ -9,7 +9,8 @@
 // bundles and frees the old buffer, which the last submitted frame may still read (WebGPU frees it after that work).
 
 import type { EditSlicer } from './edit-slice.ts';
-import { createBuffer, release, type GpuMemory } from '../gpu/resources.ts';
+import { release, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { DrawList, DrawResources } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';

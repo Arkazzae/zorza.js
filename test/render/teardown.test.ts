@@ -18,8 +18,8 @@ import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.t
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
-import { createBuffer, createMemory, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
-import { createTexture } from '../../src/gpu/resources-webgpu.ts';
+import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
+import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { isAnchorAlive } from '../../src/ui/anchors.ts';
 

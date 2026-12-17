@@ -10,9 +10,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemory, F32 } from '../../src/gpu/resources.ts';
 import {
-  createDynamicSet, despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, spawnDynamic, spawnStatics,
+  despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, spawnDynamic, spawnStatics,
   type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { createFeatureTable, featureIndex, type FeatureTable } from '../../src/render/forward-pipelines.ts';
 import {

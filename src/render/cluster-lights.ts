@@ -7,7 +7,8 @@
 // loop runs instead (frame.clusterDims.w = 0): the choice is a uniform
 // branch in lightRange()/lightIndex(), so no extra pipelines exist.
 
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { buildClusters, changedRange, createClusterGrid, CLUSTER_CELLS, type ClusterGrid } from './cluster-grid.ts';
 import { F_CLUSTER_DEPTH, F_CLUSTER_DIMS } from './frame-uniforms.ts';

@@ -15,8 +15,9 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type MeshDesc, type SceneContent } from '../../src/engine.ts';
 import { DRAW_GROUP, MORPH_DRAW_GROUP } from '../../src/render/bindings.ts';
 import {
-  createDynamicSet, despawnDynamic, enableDynamicMorph, prepareDynamic, releaseDynamic, setDynamicMorphWeights, spawnDynamic,
+  despawnDynamic, prepareDynamic, releaseDynamic, setDynamicMorphWeights, spawnDynamic,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph } from '../../src/render/dynamic-draws-webgpu.ts';
 import {
   BASE_VARIANTS, baseVariant, createForwardPipelines, CUSTOM_VARIANT_FIRST, ensureForwardVariants, FEATURE_INDEX_FIRST, featureIndex, featureIndexOf,
   pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, VARIANT_SLOTS, variantWord, type ForwardPipelines,
