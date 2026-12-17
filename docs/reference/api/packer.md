@@ -501,7 +501,7 @@ The `maxBytes` of a PNG comes from its IHDR: each row a filter byte and its samp
 
 KTX2 readers check the bounds of each metadata entry before reading it. They skip unknown binary values and limit the text they decode for `KTXorientation` and `KTXswizzle`.
 
-Over the 42 glTF sample models of the quality suite, the packer's compressed sections are 1.3 % smaller than Node's zlib at the same settings.
+Over the 42 glTF sample models of the quality suite, the 0.7.2 packer's compressed sections are 1.3 % smaller than Node's zlib at the same settings.
 
 ### Where the budget defaults come from
 
