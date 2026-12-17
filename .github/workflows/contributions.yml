@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  commits:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -43,14 +43,45 @@ jobs:
         with:
           node-version: 26
       - run: npm ci --ignore-scripts
-      - name: Test
-        run: npm test
       - name: Architecture check
         run: node tools/check-architecture.ts
       - name: Type check
         run: npm run typecheck
       - name: Build
         run: node tools/build.ts
+  # npm test, split by file over four runners; together the shards run every file of test/**/*.test.ts once.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - name: Test, shard ${{ matrix.shard }} of 4
+        run: node --test --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
+  # The check that branch protection requires: green only when `checks` and every test shard succeeded. A skipped
+  # required job counts as passed on GitHub, so cancelled and skipped results fail here.
+  commits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [checks, test]
+    if: always()
+    steps:
+      - name: Require checks and every test shard
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "checks: $CHECKS, test: $TEST"
+          test "$CHECKS" = success && test "$TEST" = success
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -58,11 +58,13 @@ Run `build-package.ts` and `check-package.ts` whenever you touch `package.json` 
 
 ### `.github/workflows/contributions.yml`
 
-The workflow runs four jobs on Ubuntu with Node 26 for pushes and pull requests targeting `main`, `dev` and `release/**`.
+The workflow runs six jobs on Ubuntu with Node 26 for pushes and pull requests targeting `main`, `dev` and `release/**`.
 
 | Job | Checks |
 | --- | --- |
-| `commits` | Validates the PR title and each commit with `.githooks/commit-msg`. Runs the Node tests, architecture checker, both type checks and the example build. |
+| `checks` | Validates the PR title and each commit with `.githooks/commit-msg`. Runs the architecture checker, both type checks and the example build. |
+| `test` | Runs `npm test`'s files split over four runners (`node --test --test-shard=N/4`); together the shards run every file once. |
+| `commits` | Passes only when `checks` and all four `test` shards succeeded (a cancelled or skipped one fails it). This is the check that branch protection requires. |
 | `package` | Builds the npm package and checks installed consumers, the startup limits for both backends in 2D and 3D, and what each kind of content downloads before its first frame. |
 | `shaders` | Validates WGSL and links GLSL ES programs with CPU tools. |
 | `browser-smoke` | Runs the [software GPU fixtures](gpu-testing.md) in Chrome and Firefox. Firefox runs the WebGPU suite even when Chrome's independent canvas preflight reports a blank readback. |

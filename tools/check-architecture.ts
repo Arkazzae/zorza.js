@@ -445,9 +445,26 @@ function stripError(e: unknown): { line: number; message: string } {
   return { line: frame ? Number(frame[1]) : 1, message: `${reason}: ${(err.message ?? String(e)).split('\n')[0]}` };
 }
 
-function loadFile(root: string, abs: string, deterministic: CheckOptions['deterministic'], violations: Violation[]): SourceFile {
+/** A file's own findings, which depend on its path, its text and the deterministic entry that covers it only. */
+interface LoadedFile {
+  readonly file: SourceFile;
+  readonly violations: readonly Violation[];
+}
+
+/**
+ * Parsed files by path, deterministic reason and text, for callers that check many trees that differ in a few files
+ * (the mutation tests): a file whose text is unchanged is not parsed again. Keep one per process; it holds every text.
+ */
+export type ParseCache = Map<string, LoadedFile>;
+
+function loadFile(root: string, abs: string, deterministic: CheckOptions['deterministic'], cache: ParseCache | undefined): LoadedFile {
   const path = posix(relative(root, abs));
   const code = readFileSync(abs, 'utf8');
+  const det = deterministic?.find(d => path === d.path || (d.path.endsWith('/') && path.startsWith(d.path)));
+  const key = cache && `${path}\0${det ? det.why : ''}\0${code}`;
+  const hit = key === undefined ? undefined : cache!.get(key);
+  if (hit) return hit;
+  const violations: Violation[] = [];
   const source = parseSource(code);
   const imports = findImports(source).map(ref => ({
     ...ref,
@@ -461,7 +478,6 @@ function loadFile(root: string, abs: string, deterministic: CheckOptions['determ
     const { line, message } = stripError(e);
     violations.push({ file: path, line, rule: 'erasable', message: `${message} (§1: erasable TypeScript only)` });
   }
-  const det = deterministic?.find(d => path === d.path || (d.path.endsWith('/') && path.startsWith(d.path)));
   const declared = new Set<string>();
   const globals: [string, number][] = [];
   const shaderCode = path !== 'shaders/edit-text.ts' && (path.startsWith('shaders/') || path.startsWith('src/render/'));
@@ -486,7 +502,9 @@ function loadFile(root: string, abs: string, deterministic: CheckOptions['determ
       globals.push([node.text, lineOf(node)]);
     }
   });
-  return { path, module: moduleOf(path), imports, globals: globals.filter(([name]) => !declared.has(name)) };
+  const loaded = { file: { path, module: moduleOf(path), imports, globals: globals.filter(([name]) => !declared.has(name)) }, violations };
+  if (key !== undefined) cache!.set(key, loaded);
+  return loaded;
 }
 
 // ---------------------------------------------------------------------------
@@ -579,6 +597,8 @@ export interface CheckOptions {
   readonly deterministic?: readonly { path: string; why: string }[];
   readonly start?: readonly string[];
   readonly lazy?: readonly LazyModule[];
+  /** Reuses files parsed by an earlier call with the same cache; the result is the same as without it. */
+  readonly cache?: ParseCache;
 }
 
 export interface CheckResult {
@@ -596,7 +616,11 @@ export function checkArchitecture(root: string, options: CheckOptions = {}): Che
   const manifest = join(root, 'package.json');
   const pkg = (existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : {}) as { devDependencies?: Record<string, string>; exports?: Record<string, unknown> };
   const devPackages = new Set(Object.keys(pkg.devDependencies ?? {}));
-  const files = listFiles(root).map(f => loadFile(root, f, deterministic, violations));
+  const files = listFiles(root).map(f => {
+    const loaded = loadFile(root, f, deterministic, options.cache);
+    violations.push(...loaded.violations);
+    return loaded.file;
+  });
   const byPath = new Map(files.map(f => [f.path, f]));
   let imports = 0, typeOnly = 0;
 

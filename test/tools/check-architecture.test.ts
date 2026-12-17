@@ -1,7 +1,8 @@
 // tools/check-architecture.ts: TypeScript source analysis, every rule on a small
 // generated source tree, a clean run on this repository, and a mutation check
 // (each kind of violation introduced into a scratch copy of the repository must
-// be reported at its file and line).
+// be reported at its file and line). The repository and its mutated copies share one parse cache, so each
+// check after the first parses only the files a mutation changed.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,11 +11,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkArchitecture, MODULES, ROOTS, tableCycles, type Edge, type Violation,
+  checkArchitecture, MODULES, ROOTS, tableCycles, type Edge, type ParseCache, type Violation,
 } from '../../tools/check-architecture.ts';
 import { findImports, parseSource } from '../../tools/typescript-source.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** Parsed files of this repository, reused by the mutation checks of its copy (same paths, mostly the same text). */
+const REPO_CACHE: ParseCache = new Map();
 
 /** A source tree in a fresh temporary directory: path → contents. */
 function tree(files: Record<string, string>): string {
@@ -299,8 +302,36 @@ export const r = device;
   });
 });
 
+describe('parse cache', () => {
+  test('a cached check reports what an uncached one does, for changed, added and removed files', () => {
+    const cache: ParseCache = new Map();
+    const files: Record<string, string> = {
+      'src/core/a.ts': `import { b } from './b.ts';\nexport const a = b;\n`,
+      'src/core/b.ts': `export const b = 1;\n`,
+      'src/physics/p.ts': `export const p = (x: number) => x / 2;\n`,
+      'tools/t.ts': `export const t = 1;\n`,
+    };
+    assert.deepEqual(check(files, { cache }), []);
+    const filled = cache.size;
+    assert.equal(filled, 4);
+    const variants: Record<string, string>[] = [
+      { ...files, 'src/core/b.ts': `import { a } from './a.ts';\nexport const b = () => a;\n` },
+      { ...files, 'src/physics/p.ts': `export const p = (x: number) => x ** 2;\n`, 'tools/t.ts': `export const t = () => document.title;\n` },
+      { ...files, 'src/core/c.ts': `export enum C { A }\n` },
+      { 'src/core/a.ts': files['src/core/a.ts'] },
+      files,
+    ];
+    for (const v of variants) assert.deepEqual(brief(check(v, { cache })), brief(check(v)));
+    // The deterministic entry is part of the key: the same text is checked again under another one.
+    const det = [{ path: 'src/core/', why: 'core is deterministic here' }];
+    const rule = { ...files, 'src/core/b.ts': `export const b = Math.sin(1);\n` };
+    assert.deepEqual(brief(check(rule, { cache })), []);
+    assert.deepEqual(brief(check(rule, { cache, deterministic: det })), ['src/core/b.ts:1 determinism']);
+  });
+});
+
 test('this repository passes', () => {
-  const result = checkArchitecture(ROOT);
+  const result = checkArchitecture(ROOT, { cache: REPO_CACHE });
   assert.deepEqual(result.violations.map(v => `${v.file}:${v.line}: ${v.rule}: ${v.message}`), []);
   assert.ok(result.files > 200 && result.imports > 1000 && result.typeOnly > 100, JSON.stringify({ ...result, violations: undefined }));
 });
@@ -328,7 +359,7 @@ describe('mutation check: each kind of violation in a copy of this repository is
         assert.ok(code.includes(old), `${path} has no '${old}'`);
         writeFileSync(file, code.replace(old, next));
       }
-      return checkArchitecture(copy).violations;
+      return checkArchitecture(copy, { cache: REPO_CACHE }).violations;
     } finally {
       for (const [path, code] of saved) {
         if (code === null) rmSync(join(copy, path), { force: true });
@@ -338,7 +369,7 @@ describe('mutation check: each kind of violation in a copy of this repository is
   };
   const has = (v: readonly Violation[], at: string): void => assert.ok(brief(v).includes(at), `${at} not in:\n${brief(v).join('\n')}`);
 
-  test('the unmutated copy passes', () => assert.deepEqual(brief(checkArchitecture(copy).violations), []));
+  test('the unmutated copy passes', () => assert.deepEqual(brief(checkArchitecture(copy, { cache: REPO_CACHE }).violations), []));
   test('direction (and the cycle it closes)', () => {
     const v = mutate([['src/core/assert.ts', '', `import { renderFrame } from '../render/renderer.ts';\nexport const frameFn = renderFrame;\n`]]);
     has(v, 'src/core/assert.ts:1 direction');
