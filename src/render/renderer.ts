@@ -578,7 +578,7 @@ async function buildRenderScene(
     ? (await import('./volume-pass.ts')).gpuVolumeMode(readers, content.materials, opts) : 0;
   const volumeFade = (volumeMode & FRAME_VOLUME_FADE) !== 0;
   const readsTargets = (m: number): boolean => readers[m] !== 0;
-  const { listed, twins, stretchMaterials } = await planStretch(content, opts, readsTargets);
+  const { listed, twins, stretchMaterials, own: optionsList } = await planStretch(content, opts, readsTargets);
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
@@ -849,7 +849,8 @@ async function buildRenderScene(
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
-  if (opts.stretch === 'static') listed.fill(0);
+  // The statics spawned stretch-capable; SceneOptions.stretch's list alone makes the game's spawns so, as on WebGL 2.
+  if (optionsList) listed.set(optionsList);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   const edits = initEdits === undefined ? null : initEdits({
     content, materials, arena, twins, fogSpace, glassFallback, hookMap, plan, chunkSize, noCast,

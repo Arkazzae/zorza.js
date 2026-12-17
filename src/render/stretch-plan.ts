@@ -12,11 +12,13 @@ import type { StretchOptions, StretchPlan } from './stretch.ts';
 /**
  * GL spawns every static: it spawns those of a mesh with twins on the twin rows itself, with `twins` as the list for
  * the time (gl/scene.ts), and `listed` stays SceneOptions.stretch's. WebGPU only spawns statics that read render
- * targets, such as glass: the meshes of those with a per-axis scale are listed too.
+ * targets, such as glass: the meshes of those with a per-axis scale are listed while they spawn, and `listed` is
+ * `own`, SceneOptions.stretch's list, again after (renderer.ts), so the game's spawns of them are refused as on GL.
  */
 export function buildStretchPlan(content: ResolvedContent, opts: StretchOptions, readsTargets: ((m: number) => boolean) | null): StretchPlan {
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
   const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false);
+  const own = readsTargets === null ? undefined : listed.slice();
   if (readsTargets !== null) for (const s of content.statics) {
     if (staticAxes(s.scale) && staticReadsTargets(content.meshes, s, readsTargets)) listed[s.mesh] = twins[s.mesh] = 1;
   }
@@ -24,7 +26,7 @@ export function buildStretchPlan(content: ResolvedContent, opts: StretchOptions,
   const fixed = readsTargets === null ? opts.stretch === 'static' : !listed.includes(1);
   const stretchMaterials = fixed && !opts.editable && twins.includes(1)
     ? staticStretchMaterials(content, twins, readsTargets === null) : undefined;
-  return { listed, twins, stretchMaterials };
+  return { listed, twins, stretchMaterials, own };
 }
 
 /** A static's scale: a number, or three numbers (a per-axis scale, negative for a mirrored axis); none 0. */

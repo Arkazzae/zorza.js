@@ -271,6 +271,17 @@ The one-byte limit on other digits was not met. Over 30 spread digits a change m
 
 **Gate.** Both backends refuse the same calls with the same code and accept them once the mesh is in `SceneOptions.stretch`. Node tests and one GPU page cover a mirrored and a per-axis static, each with glass and with volume fade. The refusal allocates nothing. No start or first-frame figure rises.
 
+**Result (17 December 2026).** Met, except the last line of the gate, which the release owner waived (the figures follow). WebGPU now refuses what WebGL 2 refuses. A glass or volume-faded static with a mirrored or per-axis scale still spawns stretch-capable, with its mirror or axes. Once the statics have spawned, the WebGPU scene's stretch list is again the one `SceneOptions.stretch` gives (`renderer.ts`, `stretch-plan.ts`), as WebGL 2 already did (`gl/scene.ts`). A game's own instances of that mesh then keep a uniform scale until the option lists the mesh:
+- `spawn` with a mirrored or per-axis scale, `setScale` and a negative `setTransform` scale fail from the same call on both backends (`checkUniformMeshScale`), so with the same text and code;
+- with the mesh listed, the same calls are accepted and the instances mirror.
+
+Checks, on h3 against the control, which is the same tree without the change:
+- Node tests in `test/render/stretch.test.ts` cover a glass and a volume-faded static, each at scale −1 and at [1, 2, 1], unlisted and listed, on both backends. All 41 tests of the stretch files pass.
+- The page `examples/stretch-glass-check` makes the same calls in Chrome, in 32 checks per backend, and draws each scene without GPU errors after a wait. Every check passes on WebGPU (Vulkan) and on WebGL 2. WebGL 2 runs on ANGLE over Vulkan on the AMD Radeon AI Pro R9700 (RADV). On the control, WebGPU fails the 12 refusal checks and WebGL 2 passes.
+- The check that refuses allocates nothing when it accepts: equal non-negative components return before any work. A refusal throws, and its error is the only allocation.
+
+The rise the release owner accepted: against `94eafeb3` the change adds 14 B Brotli (quality 9) to the WebGPU start, 6 B to six WebGPU first frames and 12 B to `gi-bake`, and takes 6 B from `pack` and `pack-variants`. It is 11 to 19 B smaller minified on every WebGPU row. WebGL 2 and 2D rows do not move. Two other forms, a renamed field and a closure, measured within 3 B of it. Every row stays more than 2 kB under its ceiling, and the change removes a limit users met.
+
 ## 14. Allocations the tests do not see
 
 **Problem.** The 0.7.2 work found frame allocations that `npm test` does not catch, and allocation checks that tolerate some:

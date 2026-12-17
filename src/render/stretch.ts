@@ -7,6 +7,8 @@ export interface StretchPlan {
   listed: Uint8Array;
   twins: Uint8Array;
   stretchMaterials?: Uint8Array;
+  /** WebGPU: SceneOptions.stretch's list, which `listed` is again once the scene's statics spawned (renderer.ts). */
+  own?: Uint8Array;
 }
 
 /** All exceptional values, including invalid input, reach the full scale validator before upload. */

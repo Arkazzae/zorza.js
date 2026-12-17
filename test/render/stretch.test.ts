@@ -758,6 +758,8 @@ async function engineOn(backend: 'webgpu' | 'webgl2') {
   if (backend === 'webgpu') {
     const fake = installFakeWebGpu();
     const engine = await createEngine(fake.canvas, { tier: 'high' });
+    // Room for a volume's 3D textures.
+    (fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
     return { engine, misuse: fake.misuse, done: () => { engine.destroy(); fake.restore(); } };
   }
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
@@ -1066,24 +1068,57 @@ test('webgl2: a mirrored static an edit removes leaves no mirror-row items to a 
   }
 });
 
+// A volume whose scene reads the depth for volume-faded materials (volume-pass.ts gpuVolumeMode on WebGPU).
+const FADE_VOLUME = {
+  size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0] as V3, halfSize: [1, 1, 1] as V3,
+  medium: { scattering: [0, 0, 0] as V3, extinction: 0.5 }, density: new Uint8Array(8).fill(200),
+};
+const READERS = [
+  ['glass', { name: 'pane', glass: { transmissionFactor: 1 } }, {}],
+  ['volume-faded', { name: 'mist', alphaMode: 'blend' as const, volumeFade: true }, { volumes: [FADE_VOLUME] }],
+] as const;
+
 for (const backend of ['webgpu', 'webgl2'] as const) {
-  test(`${backend}: a glass static with a per-axis or negative scale: WebGL 2 leaves its mesh unlisted; WebGPU lists it, a divergence from SceneOptions.stretch's contract kept until its start changes`, async () => {
+  test(`${backend}: next to a glass or volume-faded static with a mirrored or per-axis scale, the game's instances of its mesh take such a scale only once SceneOptions.stretch lists it`, async () => {
     const { engine, misuse, done } = await engineOn(backend);
     try {
-      for (const scale of [-1, [1, 2, 1] as V3]) {
-        const content = { ...negativeContent(), materials: [{ ...MATERIAL, name: 'm' }, { name: 'pane', glass: { transmissionFactor: 1 } }] };
-        content.meshes = [{ ...negativeMeshes[0], submeshes: negativeMeshes[0].submeshes.map((s) => ({ ...s, material: 1 })) }, negativeMeshes[1]];
-        const scene = await engine.createScene({ ...content, statics: [{ mesh: 0, position: [2, 0, 0], scale }, { mesh: 1 }] }, { keepMergedSources: true });
-        const dyn = (scene.internal as unknown as SceneCore).dynamic, st = dyn.st!;
-        // Both spawn the static as a stretch-capable instance (WebGPU: glass reads the scene's colour; WebGL 2: every static).
-        const placed = dyn.staticSlot.findIndex((s, i) => s === 1 && dyn.mesh[i] === 0);
-        assert.equal(st.capable[placed], 1);
-        // WebGPU's buildStretchPlan lists the mesh for it, and the list stays after the static spawns (renderer.ts).
-        if (backend === 'webgpu') assert.equal(st.capable[scene.slotOf(scene.spawn(0, { scale: -1 }))], 1);
-        else assert.throws(() => scene.spawn(0, { scale: -1 }), /mesh 0 \(a\): unequal or negative components need the mesh listed/);
-        engine.frame(scene, engine.createCamera(), 16);
-        assert.equal(engine.stats.gpuErrors, 0);
-        scene.destroy();
+      const message = /^setScale: .* on an instance of mesh 0 \(a\): unequal or negative components need the mesh listed in SceneOptions\.stretch$/;
+      for (const [reader, material, options] of READERS) {
+        for (const scale of [-1, [1, 2, 1] as V3]) {
+          const what = `${reader} static at scale ${JSON.stringify(scale)}`;
+          const content = { ...negativeContent(), materials: [{ ...MATERIAL, name: 'm' }, material] };
+          content.meshes = [{ ...negativeMeshes[0], submeshes: negativeMeshes[0].submeshes.map((s) => ({ ...s, material: 1 })) }, negativeMeshes[1]];
+          const statics = [{ mesh: 0, position: [2, 0, 0] as V3, scale }, { mesh: 1 }];
+          for (const listed of [false, true]) {
+            const scene = await engine.createScene({ ...content, statics }, { keepMergedSources: true, ...options, ...(listed ? { stretch: ['a'] } : {}) });
+            const dyn = (scene.internal as unknown as SceneCore).dynamic, st = dyn.st!;
+            // The static itself is a stretch-capable instance on both (WebGPU: it reads the frame's targets; WebGL 2:
+            // every static), with its mirror or axes.
+            const placed = dyn.staticSlot.findIndex((s, i) => s === 1 && dyn.mesh[i] === 0);
+            assert.equal(st.capable[placed], 1, what);
+            const plain = scene.spawn(0);
+            if (!listed) {
+              // The same refusals, from the same call, on both backends; nothing spawned or written.
+              const alive = scene.instancesAlive, word = scene.transforms[scene.slotOf(plain) * 8 + 3];
+              assert.throws(() => scene.spawn(0, { scale: -1 }), { name: 'EngineError', message }, `${what}: spawn mirrored`);
+              assert.throws(() => scene.spawn(0, { scale: [1, 2, 1] }), { name: 'EngineError', message }, `${what}: spawn per-axis`);
+              assert.throws(() => scene.setScale(plain, 1, 2, 1), { name: 'EngineError', message }, `${what}: setScale`);
+              assert.throws(() => scene.setTransform(plain, 0, 0, 0, 0, 0, 0, 1, -1), { name: 'EngineError', message }, `${what}: setTransform`);
+              assert.equal(st.capable[scene.slotOf(plain)], 0, what);
+              assert.equal(scene.instancesAlive, alive, what);
+              assert.equal(scene.transforms[scene.slotOf(plain) * 8 + 3], word, what);
+            } else {
+              // Listed: accepted, and the instances can mirror.
+              const mirrored = scene.spawn(0, { scale: -1 }), stretched = scene.spawn(0, { scale: [1, 2, 1] });
+              scene.setScale(plain, 1, 2, 1);
+              for (const h of [mirrored, stretched, plain]) assert.equal(st.capable[scene.slotOf(h)], 1, `${what}, listed`);
+              assert.equal(st.mirrored[scene.slotOf(mirrored)], 1, `${what}, listed`);
+            }
+            engine.frame(scene, engine.createCamera(), 16);
+            assert.equal(engine.stats.gpuErrors, 0, what);
+            scene.destroy();
+          }
+        }
       }
       assert.deepEqual(misuse, []);
     } finally {
