@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { checkProblems } from '../../bench/first-picture/run.ts';
+import { checkProblems, softwareRenderer } from '../../bench/first-picture/run.ts';
 import { classify, hasContent, matchShare, median, probeScript, scriptRounds, type ProbeOptions } from '../../bench/first-picture/probe.ts';
 
 const OPTIONS: ProbeOptions = { noWebGpu: false, shootAt: 'none', delayPipelineMs: 0 };
@@ -172,4 +172,14 @@ test('the readiness check fails a blank or unfinished screenshot, another backen
     'scene on webgpu (cold): no screenshot was taken',
     'scene on webgpu (cold): boom',
   ]);
+});
+
+test('a load drawn by a CPU renderer is refused, one drawn by the GPU is not', () => {
+  assert.equal(softwareRenderer({ webgl2: 'ANGLE (AMD, Vulkan 1.4.311 (AMD Radeon AI PRO R9700 (RADV GFX1201)), radv)', webgpu: 'amd rdna-4 ' }), null);
+  assert.equal(softwareRenderer({ webgl2: 'ANGLE (AMD, Vulkan 1.4.311 (AMD Radeon AI PRO R9700 (RADV GFX1201)), radv)', webgpu: null }), null);
+  assert.equal(softwareRenderer({ webgl2: null, webgpu: null }), null);
+  assert.equal(softwareRenderer({ webgl2: 'ANGLE (Mesa, llvmpipe (LLVM 19.1.7 256 bits), OpenGL 4.5)', webgpu: null }), 'ANGLE (Mesa, llvmpipe (LLVM 19.1.7 256 bits), OpenGL 4.5)');
+  assert.equal(softwareRenderer({ webgl2: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)', webgpu: null }), 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)');
+  assert.equal(softwareRenderer({ webgl2: 'Mesa softpipe', webgpu: null }), 'Mesa softpipe');
+  assert.equal(softwareRenderer({ webgl2: null, webgpu: 'google swiftshader (fallback adapter)' }), 'google swiftshader (fallback adapter)');
 });

@@ -96,7 +96,34 @@ export interface Sample {
   pipelines: { label: string; start: number; end: number }[];
   longTasks: { start: number; duration: number }[];
   screencast: Seen[];
+  /** What drew the page, read after the measurement on a canvas of its own: WebGL 2's unmasked renderer, and the WebGPU adapter when the page has one. */
+  renderer: { webgl2: string | null; webgpu: string | null };
   errors: string[];
+}
+
+/** Read in the page after the measurement, so the engine's own context and timing are untouched. */
+const RENDERER_PROBE = `(async () => {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const webgl2 = gl ? String(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)) : null;
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  let webgpu = null;
+  const adapter = navigator.gpu ? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) : null;
+  if (adapter) {
+    const i = adapter.info ?? {};
+    webgpu = [i.vendor, i.architecture, i.description].filter(Boolean).join(' ') + ((i.isFallbackAdapter ?? adapter.isFallbackAdapter) ? ' (fallback adapter)' : '');
+  }
+  return JSON.stringify({ webgl2, webgpu });
+})()`;
+
+/**
+ * The renderer named if it draws on the CPU (llvmpipe, softpipe, SwiftShader or a WebGPU fallback adapter), else null.
+ * Times taken on one say nothing about the GPU: `--use-angle=gl` under Xvfb gives llvmpipe on the bench host.
+ */
+export function softwareRenderer(renderer: Sample['renderer']): string | null {
+  for (const name of [renderer.webgl2, renderer.webgpu]) {
+    if (name !== null && /llvmpipe|softpipe|swiftshader|fallback adapter/i.test(name)) return name;
+  }
+  return null;
 }
 
 interface Load { cdp: Cdp; workload: Workload; url: string; options: ProbeOptions; mode: string; width: number; height: number; latency: number; timeoutMs: number }
@@ -178,13 +205,16 @@ async function load({ cdp, workload, url, options, mode, width, height, latency,
     const shotShows = (taken: number, png: Buffer): Seen['shows'] => { const shows = look(png); return shows === 'picture' && !(taken >= (fp.t.frameSubmit ?? Infinity)) ? 'other' : shows; };
     const shot = shots[0] ? { rule: shots[0].rule, requested: round(shots[0].requestedWall - origin), taken: round(shots[0].takenWall - origin), shows: shotShows(shots[0].takenWall - origin, shots[0].png) } : null;
     const rounds = scriptRounds(resources);
+    const rendererRead = await send('Runtime.evaluate', { expression: RENDERER_PROBE, awaitPromise: true, returnByValue: true });
+    if (rendererRead.exceptionDetails || typeof rendererRead.result.value !== 'string') throw new Error('the renderer could not be read');
+    const renderer = JSON.parse(rendererRead.result.value) as Sample['renderer'];
     return {
       engine: fp.t.canvasTexture !== undefined ? 'webgpu' : fp.t.webgl2Context !== undefined ? 'webgl2' : null,
       t: Object.fromEntries(Object.entries(fp.t as Record<string, number>).map(([k, v]) => [k, round(v)])),
       presented, changed, shot,
       rounds: { count: rounds.length, files: rounds.map(r => r.length), ends: rounds.map(r => round(Math.max(...r.map(x => x.responseEnd)))) },
       resources: resources.map(r => ({ name: r.name.replace(/^https?:\/\/[^/]+\//, ''), start: round(r.startTime), end: round(r.responseEnd), bytes: r.transferSize })),
-      sync: fp.sync, async: fp.async, frames: fp.frames, pipelines: fp.pipelines, longTasks: fp.longTasks, screencast, errors,
+      sync: fp.sync, async: fp.async, frames: fp.frames, pipelines: fp.pipelines, longTasks: fp.longTasks, screencast, renderer, errors,
     };
   } finally {
     off();
@@ -246,11 +276,13 @@ async function main(): Promise<number> {
                 try {
                   result = { workload: workload.name, backend, mode, cache, latency, ...await load({ cdp: chrome.cdp, workload, url, options, mode, width, height, latency, timeoutMs: Number(values.timeout) * 1000 }) };
                 } catch (error) {
-                  result = { workload: workload.name, backend, mode, cache, latency, engine: null, t: {}, presented: null, changed: null, shot: null, rounds: { count: 0, files: [], ends: [] }, resources: [], sync: {}, async: {}, frames: [], pipelines: [], longTasks: [], screencast: [], errors: [(error as Error).message] };
+                  result = { workload: workload.name, backend, mode, cache, latency, engine: null, t: {}, presented: null, changed: null, shot: null, rounds: { count: 0, files: [], ends: [] }, resources: [], sync: {}, async: {}, frames: [], pipelines: [], longTasks: [], screencast: [], renderer: { webgl2: null, webgpu: null }, errors: [(error as Error).message] };
                 }
                 all.push(result);
                 if (out) await appendFile(out, `${JSON.stringify(result)}\n`);
                 process.stderr.write(`${line(result)}\n`);
+                const software = softwareRenderer(result.renderer);
+                if (software !== null) throw new Error(`${workload.name} on ${backend} drew on ${software}, a software renderer; its times are void. Draw with the runner's CHROME_FLAGS (--use-angle=vulkan), not --use-angle=gl.`);
               }
             } finally {
               if (chrome) await stopChrome(chrome.proc, profile, chrome.cdp, 3000);
@@ -263,7 +295,8 @@ async function main(): Promise<number> {
   } finally {
     server.close();
   }
-  process.stdout.write(`${table(all)}\n`);
+  const renderers = [...new Set(all.map(s => `${s.backend}: WebGL 2 ${s.renderer.webgl2 ?? '-'}; WebGPU ${s.renderer.webgpu ?? '-'}`))];
+  process.stdout.write(`renderers: ${renderers.join(' | ')}\n${table(all)}\n`);
   if (values.check) {
     const problems = checkProblems(all);
     process.stdout.write(problems.length === 0 ? `first-picture check: ${all.length} loads, every screenshot shows the picture\n`
