@@ -78,7 +78,7 @@ Our time divided by KTX's on h3, revision `87cd4649`, with the control `1a867d4e
 
 **Host.** All figures come from a Radeon RDNA4 in Chrome 158, on 17 December 2026. WebGL 2 runs on ANGLE's Vulkan backend. Earlier WebGL 2 figures from that day came from Mesa's llvmpipe software renderer, which `--use-angle=gl` selects under Xvfb, and are not used here.
 
-**Control.** `a26f44aa` and the 0.8.0 line draw the four cases byte for byte alike. The probe settles 64 frames before the change. Eight-frame sums and frame-eight residuals:
+**Control.** On WebGPU, `a26f44aa` and the 0.8.0 line draw the four cases byte for byte alike. The probe settles 64 frames before the change. Eight-frame sums and frame-eight residuals:
 
 | Case | WebGPU | WebGL 2 |
 | --- | --- | --- |
