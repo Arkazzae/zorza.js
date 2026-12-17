@@ -72,7 +72,7 @@ The first plan was to raise the weight when the mean of the 3 × 3 neighbourhood
 - In the two shutter cases on both backends, the frame-eight residual and the eight-frame sum are at most 1.1 times the bound, or 2/255 where that is larger.
 - In the two light cases, the frame-eight residual on the flat and wide-striped bands is at most 2/255 and the eight-frame sum is at most half its `a26f44aa` value. On the finest stripes the figure is recorded beside the bound.
 - Rail contrast is no lower and rail variance no higher than the 0.7.2 figures at 100%, 75% and 50% and at both widths, on the same host: both were identical to 0.7.2 at `0f8e6e96`.
-- The bright-edge, horizon, portal and lookup probes still pass, and a steady flickering light gains no variance. The lookup probe already fails on WebGL 2 on the Radeon host at 0.7.2, by up to 9/255; find out why first.
+- The bright-edge, horizon, portal and lookup probes still pass, and a steady flickering light gains no variance. On WebGL 2 the lookup probe already fails on the Radeon host at 0.7.2, by up to 9/255. The resolve has no part in it: the error is there in the first frame and with history off, and it follows the vertical jitter. Its place is the vertical term of the unjittered portal lookup in `src/render/gl/hooks.ts`, under ANGLE's OpenGL backend. It is fixed as a stage of its own after the history age.
 - The added storage is at most 4 bytes per allocated pixel per temporal view, and the resolve's GPU time at 1920 × 1080 is recorded before and after.
 
 ## 4. Phones and Safari
