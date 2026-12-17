@@ -9,7 +9,8 @@ import type { DiffuseGiCore, DiffuseGiShare } from './core.ts';
 import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3;
+// At most 2^18 = 262,144 triangles and three times as many vertices, counted as index and coordinate numbers.
+const MAX_INDICES = 786_432, MAX_COORDINATES = MAX_INDICES * 3;
 const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1], BLACK: DiffuseGiVec3 = [0, 0, 0];
 // Primary-hit cache codes: (triangle record << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
@@ -82,14 +83,14 @@ function writeLight(target: Light, input: DiffuseGiLight): void {
 
 function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
   if (inputs.length > MAX_MESHES) fail('GI supports up to 64 bounce meshes');
-  let triangles = 0, vertices = 0;
+  let indices = 0, coordinates = 0;
   for (const mesh of inputs) {
     const v = mesh.positions.length, i = mesh.indices.length;
     if (!Number.isSafeInteger(v) || !Number.isSafeInteger(i) || v < 9 || i < 3 || v % 3 || i % 3) {
       fail('GI mesh requires complete xyz vertices and indexed triangles');
     }
-    triangles += i / 3; vertices += v / 3;
-    if (triangles > MAX_TRIANGLES || vertices > MAX_VERTICES) fail('GI scene exceeds the bounded triangle or vertex count');
+    // Both are whole multiples of 3 here, so these bound whole triangles and vertices.
+    if ((indices += i) > MAX_INDICES || (coordinates += v) > MAX_COORDINATES) fail('GI scene exceeds the bounded triangle or vertex count');
   }
 }
 

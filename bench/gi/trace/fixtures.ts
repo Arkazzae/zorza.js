@@ -114,7 +114,7 @@ export function thinWalls(): Fixture {
   };
 }
 
-/** A closed bumpy torus of 128 × 128 quads: 32,768 triangles, the largest GI proxy the producer accepts. */
+/** A closed bumpy torus of rings × segments quads: 32,768 triangles by default; 256 × 512 is the producer's bound. */
 export function torusProxy(rings = 128, segments = 128): Fixture {
   const torus = new Builder();
   for (let j = 0; j < rings; j++) for (let i = 0; i < segments; i++) {

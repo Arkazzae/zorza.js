@@ -10,7 +10,10 @@ import type { ClusterLodDag } from '../dag/types.ts';
 import { cutAt } from '../gpu/cuts.ts';
 import { boundingSphere } from '../quality/measure.ts';
 
-/** Triangles the GI probe solver takes in one scene, all meshes together (MAX_TRIANGLES in src/gi/index.ts). */
+/**
+ * The triangle budget of one scene in this benchmark, all meshes together: the GI probe solver's limit when the tables in
+ * README.md were measured. The solver takes 262,144 now (src/gi/producer.ts); the sweep keeps this budget.
+ */
 export const GI_MAX_TRIANGLES = 32_768;
 
 /**

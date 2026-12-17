@@ -5,7 +5,8 @@
 //   node bench/cluster-lod/proxy/run.ts default <f.json>...        the default each ray count supports, from sweeps
 //   node bench/cluster-lod/proxy/run.ts time [--rays 64,1024] [--pairs 5] [--warm 5] [--fraction 1/128] [--out f.json]
 //
-// The meshes are above the solver's 32,768-triangle limit, so every field here comes from field.ts's bakeField, which
+// The meshes are above the sweep's 32,768-triangle budget (GI_MAX_TRIANGLES, the solver's limit when it was measured;
+// the solver takes 262,144 now), so every field here comes from field.ts's bakeField, which
 // gives the solver's grid bit for bit (test/cluster-lod/proxy-gate.test.ts). A sweep builds each mesh's DAG once and
 // takes the cut at every fraction 2^(−k/2) from 1/8 to 1/4096; fractions that reach the same cut share one bake.
 // `time` writes each placed mesh to a scratch file and runs one process per measurement, the proxy and the full mesh

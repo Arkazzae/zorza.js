@@ -1,8 +1,8 @@
 // The probe field of a GI bake, traced on src/gi/trace directly, for scenes the public solver refuses and for ray sets
 // it does not offer.
 //
-// createDiffuseGi takes at most 32,768 triangles in one scene, all meshes together, so a dense mesh cannot be the
-// reference for its own proxy there, and its ray set is fixed: the same Fibonacci directions for every probe, turned
+// createDiffuseGi took at most 32,768 triangles in one scene, all meshes together, when this benchmark was written (it
+// takes 262,144 now), so a dense mesh could not be the reference for its own proxy there, and its ray set is fixed: the same Fibonacci directions for every probe, turned
 // about y by the probe's own angle. bakeField repeats the bake of src/gi/index.ts with no bounce generations (the
 // default) line for line: the same DiffuseMesh, ProbeScene and ProbeRayQuery, the same lighting, probe placement and
 // publishing arithmetic. With `turn` 0 it traces the solver's rays and gives its grid bit for bit, which
