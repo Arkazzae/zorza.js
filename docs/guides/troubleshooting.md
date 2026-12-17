@@ -17,10 +17,11 @@ A production build prints a short code, the values and a link, such as `EngineEr
 
 | What you see | How to confirm | What to change |
 | --- | --- | --- |
-| The engine does not start on an `http://` page | `checkSupport()` returns status `'insecure-context'` | Serve the page from `localhost` while you develop and over `https://` in production. Browsers offer WebGPU only there. |
-| The engine does not start in headless Chrome on Linux | `checkSupport()` returns status `'no-adapter'` | Plain headless Chrome on Linux has no hardware Vulkan adapter. Run Chrome under a compositor such as gamescope ([GPU testing](../development/gpu-testing.md)). |
+| On an `http://` page, `engine.backend` is `'webgl2'`, or `createEngine` with `backend: 'webgpu'` throws | `checkSupport()` returns status `'insecure-context'` | Serve the page from `localhost` while you develop and over `https://` in production. Browsers offer WebGPU only there. |
+| In headless Chrome on Linux, `engine.backend` is `'webgl2'`, or a `'webgpu'` start throws | `checkSupport()` returns status `'no-adapter'` | Plain headless Chrome on Linux has no hardware Vulkan adapter. Run Chrome under a compositor, such as the repository's `tools/chrome-gamescope.sh` ([GPU testing](../development/gpu-testing.md)). |
+| `engine.backend` is `'webgl2'`, or a `'webgpu'` start throws, in an older browser | `checkSupport()` returns status `'no-webgpu'`: `navigator.gpu` is missing | Use a current browser with WebGPU switched on. |
 | Frames are very slow | `checkSupport()` returns status `'fallback-adapter'`, or `engine.caps.isFallbackAdapter` is `true` | The browser draws in software. Turn on hardware acceleration in the browser settings and update the GPU driver. |
-| `createEngine` throws on a canvas an earlier engine used | The message says a canvas keeps the first context type it was given: WebGPU or WebGL 2 | Create a new `<canvas>` for every new engine, and always when you change `backend`. |
+| `createEngine` throws on a canvas an earlier engine used | The message says a canvas keeps the first context type it was given: WebGPU or WebGL 2 | Create a new `<canvas>` for every new engine, also after `engine.destroy()` and when you change `backend`. |
 
 ## Scene & handle errors
 
@@ -49,7 +50,7 @@ const transforms = scene.transforms; // read again after every spawn() or alloca
 | What you see | How to confirm | What to change |
 | --- | --- | --- |
 | Colors look washed out or too dark | You passed sRGB values, such as a hex color from a design tool | Material factors, lights, tints, fog and `clearColor` are linear RGB. Convert with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core`. |
-| Textures are upside down | The mesh is your own, with UVs from three.js or another bottom-left convention | Zorza uses the glTF top-left UV origin and never flips. Write `v = 1 - v`; `geometry.*` primitives already use top-left. |
+| Textures are upside down | The mesh is your own, with UVs from three.js or another bottom-left convention | Zorza uses the glTF top-left UV origin and never applies `flipY`. Write `v = 1 - v`; `geometry.*` primitives already use top-left. |
 | `npx zorzajs pack` refuses a `.glb` | The error names what it refused | See [The packer refuses a GLB](#the-packer-refuses-a-glb). |
 | `npx zorzajs pack` succeeds, but ambient occlusion or a material extension is missing | stderr `warning:` lines, or `PackContent.warnings` after loading | Pack occlusion and metallic-roughness into one ORM image (R occlusion, G roughness, B metallic). The packer skips unsupported optional extensions with a warning. |
 | A 2D canvas texture is black in headless Chrome on Linux | It happens only under headless Vulkan or gamescope, where an accelerated 2D canvas reads back as transparent black | Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', …)`. |
@@ -63,7 +64,7 @@ The packer reads meshopt-compressed buffers, Draco-compressed primitives, and PN
 | The error says | What to change |
 | --- | --- |
 | "external and data URIs are not supported" | Embed the buffers and images in the GLB. |
-| "requires extension …, which the packer does not support" | Turn that extension off in the exporter. |
+| "requires extension …, which the packer does not support" | The GLB lists it in `extensionsRequired`. Turn it off in the exporter. |
 | A KTX2/Basis image "is a cube map", a texture array, a 3D texture or "an animation" | Export that image as one 2D texture. |
 | It names a meshopt buffer view or a Draco primitive | The compressed stream is broken. Re-export it. |
 
