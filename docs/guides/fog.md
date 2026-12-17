@@ -17,6 +17,7 @@ Pass `fog` in `SceneOptions` so that `createScene` compiles the fog variants of 
 
 ## Fog options
 
+<!-- members: zorzajs FogDesc -->
 | `SceneOptions.fog` field | Default | Range and effect |
 | --- | --- | --- |
 | `space` | `'hdr'` | `'hdr'` mixes fog in linear light before tone mapping. `'srgb'` mixes it in display RGB, after tone mapping, as three.js `WebGLRenderer` does |

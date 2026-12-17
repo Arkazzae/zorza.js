@@ -42,14 +42,14 @@ Opens a pack held in memory. Raw sections are views on `buffer`, with no copy. A
 
 ### Open options
 
+<!-- members: zorzajs StreamPackOptions -->
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `verify` | `boolean` | `true` | Checks each section's CRC-32 and the index ranges of meshes and lines. The header and TOC are always checked. |
 | `onSection` | `(index, bytes) => void` | none | Streams only. Called once per section after it arrived and was decoded. |
 | `onProgress` | `(loaded, total) => void` | none | Streams only. Bytes received so far and the pack's length in bytes, known from the TOC. |
-| `init` | `RequestInit` | none | `fetchPackStream` only. The options of its `fetch`. |
 
-`OpenPackOptions` has `verify`. `StreamPackOptions` adds `onSection` and `onProgress`. Sections arrive in file order but may finish decoding in another order, raw ones first.
+`OpenPackOptions` has `verify`. `StreamPackOptions` adds `onSection` and `onProgress`, and `fetchPackStream` also takes `init`, the options of its `fetch`. Sections arrive in file order but may finish decoding in another order, raw ones first.
 
 ## Placing models
 
@@ -76,6 +76,7 @@ packLevel(pack: Pack, placements: readonly PackPlacement[], options?: PackConten
 
 Builds one level of a streamed region from `placements`, each `{ model, position, rotation?, scale? }` with the units of `placeModel`. It loads the models as `content()` does, places their static meshes and gives each texture a sharing key. It skips skinned meshes. A `placements` that is not an array throws `PackError`. See [World streaming](streaming.md) for where the result goes.
 
+<!-- members: zorzajs PackLevel -->
 | `PackLevel` field | Meaning |
 | --- | --- |
 | `textures`, `materials`, `meshes` | The content of the placed models, with indices into these lists. |
@@ -113,6 +114,7 @@ Thrown for a corrupt, truncated or unsupported pack, a failed checksum, and a na
 
 ## `Pack`
 
+<!-- members: zorzajs Pack -->
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `toc` | `PackToc` | The parsed table of contents: `models`, `meshes`, `materials`, `textures`, `skeletons`, `clips`, `sections`. |
@@ -149,6 +151,7 @@ pack.content(modelNames?: readonly string[], options?: PackContentOptions): Prom
 
 Builds meshes, textures and materials for the named models, or all of them. Indices in the result point into its own lists. An unknown model name throws `PackError`.
 
+<!-- members: zorzajs PackContentOptions -->
 | `PackContentOptions` field | Default | Meaning |
 | --- | --- | --- |
 | `compression` | none | The families the device samples, `{ bc, astc, etc2 }`: pass `engine.caps`. A texture with a variant in one loads its levels as `TextureDesc.compressed`. |
@@ -158,6 +161,7 @@ With `compression`, a texture uses the first family the device samples, in the o
 
 An `editable` texture loads as RGBA8 with a mip chain the engine makes. It throws `PackError` when the name or index is unknown, when two textures share the name, when the texture was packed without its image, and when it is used only as a normal map. Set `editable: true` on its description before you add it to a scene that writes to it.
 
+<!-- members: zorzajs PackContent -->
 | `PackContent` field | Meaning |
 | --- | --- |
 | `meshes`, `textures`, `materials` | The scene content. |

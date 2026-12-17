@@ -19,6 +19,7 @@ engine.post.lutStrength = 0.8;
 
 ### Tone and grade
 
+<!-- members: zorzajs PostSettings; defaults: src/render/post-settings.ts createPostSettings -->
 | Field | Type | Default | Range and effect |
 | --- | --- | --- | --- |
 | `toneMapper` | `ToneMapper` | `'neutral'` | `'neutral'` (Khronos PBR Neutral), `'aces'` (ACES 1.0 SDR fit), `'agx'` (AgX base) or `'none'` |
@@ -32,6 +33,7 @@ engine.post.lutStrength = 0.8;
 
 ### Exposure
 
+<!-- members: zorzajs PostSettings; defaults: src/render/post-settings.ts createPostSettings -->
 | Field | Type | Default | Range and effect |
 | --- | --- | --- | --- |
 | `autoExposure` | `boolean` | `false` | Meters the scene's log luminance on the GPU and multiplies `scene.exposure` by the result, with no CPU readback |
@@ -45,6 +47,7 @@ When `autoExposureMin` is above `autoExposureMax`, the engine swaps them.
 
 ### Depth of field
 
+<!-- members: zorzajs PostSettings; defaults: src/render/post-settings.ts createPostSettings -->
 | Field | Type | Default | Range and effect |
 | --- | --- | --- | --- |
 | `depthOfField` | `boolean` | `false` | Thin-lens blur. Runs on the `high` and `ultra` tiers only, and never under an orthographic camera |
@@ -56,6 +59,7 @@ The blur of a point at distance `d` is `aperture / focusDistance × focal length
 
 ### Resolution and antialiasing
 
+<!-- members: zorzajs PostSettings; defaults: src/render/post-settings.ts createPostSettings -->
 | Field | Type | Default | Range and effect |
 | --- | --- | --- | --- |
 | `dynamicResolution` | `boolean` | `false` | Scales the 3D resolution between the tier's `minRenderScale` and `maxRenderScale` to hold `targetGpuMs` |
@@ -70,6 +74,7 @@ For a WebGPU view that draws to a texture with its own temporal resolve, the bas
 
 ### Test aids
 
+<!-- members: zorzajs PostSettings; defaults: src/render/post-settings.ts createPostSettings -->
 | Field | Type | Default | Range and effect |
 | --- | --- | --- | --- |
 | `debugRamp` | `boolean` | `false` | Replaces the scene with HDR ramps, to check tone mapping and banding |

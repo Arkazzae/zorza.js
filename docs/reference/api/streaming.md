@@ -36,6 +36,7 @@ createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
 
 Returns a `WorldStreamer`. Nothing loads until its first `update`.
 
+<!-- members: zorzajs StreamOptions -->
 | `StreamOptions` field | Default | Meaning |
 | --- | --- | --- |
 | `regions` | required | `StreamRegionDesc[]`, one per region. See [Regions](#regions). |
@@ -62,6 +63,7 @@ A failed load or swap leaves the drawn level as it was.
 
 ### Regions
 
+<!-- members: zorzajs StreamRegionDesc -->
 | `StreamRegionDesc` field | Default | Meaning |
 | --- | --- | --- |
 | `name` | required | The region's name, for `streamer.region(name)` and messages. Unique. |
@@ -79,6 +81,7 @@ A failed load or swap leaves the drawn level as it was.
 
 The policy sees each region in a `StreamRegionView` and returns a level from 0 to `levels − 1`, or −1 to release it. The view is the same object on every call, so read it inside the policy.
 
+<!-- members: zorzajs StreamRegionView -->
 | `StreamRegionView` field | Meaning |
 | --- | --- |
 | `region` | The region's index. |
@@ -155,6 +158,7 @@ A region is ranked in this order:
 
 ### Stats
 
+<!-- members: zorzajs StreamStats -->
 | `StreamStats` field | Meaning |
 | --- | --- |
 | `drawn` | Regions drawing a level. |
@@ -204,6 +208,7 @@ A texture with a key in `textureKeys` is shared. The first level to bring a key 
 
 `uploadBytes` counts the meshes' vertex, index, attribute and morph data and the textures. It leaves out textures whose key a level in the scene already brought.
 
+<!-- members: zorzajs StreamPlacement -->
 | `StreamPlacement` field | Meaning |
 | --- | --- |
 | `group` | The edit group of the level. |

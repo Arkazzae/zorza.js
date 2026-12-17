@@ -1,4 +1,8 @@
 {
-  "unmarkedDefaultTables": 41,
-  "uncheckedDefaults": {}
+  "unmarkedDefaultTables": 31,
+  "uncheckedDefaults": {
+    "docs/guides/fog.md": 3,
+    "docs/reference/api/pack-reader.md": 1,
+    "docs/reference/api/streaming.md": 6
+  }
 }
