@@ -174,6 +174,8 @@ test('a scene draws straight into the canvas when directOutput is on, goes the H
     assert.deepEqual([textures('canvas depth'), textures('depth')], [0, 1], 'the pass draws with the HDR way\'s depth and gave its own back');
     assert.equal(both - engine.stats.targetBytes, 64 * 48 * 4 * 4, 'a depth target less');
     // Both ways have run: switching every frame creates nothing more.
+    // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    for (let i = 0; i < 8; i++) engine.frame(scene, camera, t += 16);
     const before = KINDS.map((k) => fake.created[k] ?? 0);
     for (let i = 0; i < 8; i++) {
       engine.post.bloom = i % 2 === 0 ? 0.04 : 0;

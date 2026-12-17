@@ -133,7 +133,8 @@ test('one view of the whole canvas draws what frame draws; a frame of views runs
     const { engine, camera } = await engineOn(fake);
     const scene = await engine.createScene(content([{ mesh: 0 }]), { mergeStatics: false });
     for (let k = 0; k < 3; k++) scene.spawn('q', { position: [k * 0.2, 0, 0] });
-    engine.frame(scene, camera, 0);
+    // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    for (let f = 0; f < 8; f++) engine.frame(scene, camera, f);
     const pipelines = engine.stats.pipelines, draws = engine.stats.drawCalls;
     const views = await engine.prepareViews(scene, [{ camera }]);
     let updates = 0;

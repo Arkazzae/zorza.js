@@ -346,8 +346,10 @@ test('views: a temporal target view keeps its own effect settings; a first frame
     await settle();
     engine.post.bloom = 0.3;
     engine.post.depthOfField = true;
+    engine.frame(scene, camera, 16); // issues all that bloom and depth of field still need
+    await settle();
     r.take();
-    engine.frame(scene, camera, 16);
+    engine.frame(scene, camera, 32);
     const labels = r.take();
     assert.ok(labels.some((l) => l.startsWith('bloom.')) && labels.some((l) => l.startsWith('post.dof')), labels.join());
     assert.equal(engine.stats.lateCompiles, 0);

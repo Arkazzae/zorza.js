@@ -156,7 +156,8 @@ for (const tier of ['high', 'low'] as const) {
     const r = await rig(tier);
     try {
       const scene = await populated(r);
-      frame(r, scene); // shadows, first-frame targets
+      // Shadows, first-frame targets, and the effects nobody asked for, issued one pipeline a frame after the first.
+      for (let k = 0; k < 8; k++) frame(r, scene);
       const single = frame(r, scene);
       assert.deepEqual(single.map(e => e.label), ['forward']);
       const targetsBefore = r.engine.stats.targetBytes;
@@ -225,7 +226,8 @@ test('split=depth: part A\'s depth is resolved between the parts where the tier 
       if (readable) {
         // With depth of field on, the post chain resolves the depth again after part B (the glass's depth, G3).
         r.engine.post.depthOfField = true;
-        await new Promise((resolve) => setTimeout(resolve, 0)); // the first frame issued its pipelines; they settle here
+        frame(r, scene); // issues what depth of field still needs
+        await new Promise((resolve) => setTimeout(resolve, 0));
         frame(r, scene);
         const labels = r.log.map(e => e.label);
         const b = labels.indexOf('forward B');
@@ -425,7 +427,8 @@ test('visible rough glass fills the capture chain after the MSAA resolve and reu
       assert.ok(mip.calls.some(c => c.startsWith('setPipeline(glass.mip.')), mip.label);
       assert.ok(mip.calls.some(c => c === 'draw(3)'), mip.label);
     }
-    frame(r, scene); // warm the third canvas view before counting allocations
+    // Warm the third canvas view before counting allocations, and let the effects nobody asked for go out.
+    for (let k = 0; k < 8; k++) frame(r, scene);
     const created = { ...r.fake.created };
     r.engine.post.renderScale = 0.77;
     assert.deepEqual(frame(r, scene).map(e => e.label), expected);

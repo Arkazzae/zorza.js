@@ -219,7 +219,8 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
     const content: SceneContent = { meshes: [quad()], textures: [], materials: [MATERIAL], statics: [], lights: [] };
     const plain = await engine.createScene(content);
     plain.spawn('q');
-    engine.frame(plain, camera, 16);
+    // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    for (let f = 1; f <= 8; f++) engine.frame(plain, camera, f * 2);
     const before = engine.stats.pipelines, made = labels.length;
     assert.ok(!labels.some((l) => l.startsWith('output.screen')));
     const hooked = await engine.createScene(content, { screen: HAZE, screenParams: { tint: [1, 1, 1] } });

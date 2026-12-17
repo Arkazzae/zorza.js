@@ -147,7 +147,8 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
   try {
     const camera = engine.createCamera();
     const plain = await engine.createScene(sceneContent({}), { mergeStatics: false });
-    engine.frame(plain, camera, 0);
+    // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    for (let f = 0; f < 8; f++) engine.frame(plain, camera, f * 16);
     const before = engine.stats.pipelines, plainMade = made.length;
     plain.destroy();
     const again = await engine.createScene(sceneContent({}), { mergeStatics: false, shaders: [] });
