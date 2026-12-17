@@ -72,38 +72,43 @@ Our time divided by KTX's on h3, revision `87cd4649`, with the control `1a867d4e
 
 ## 3. Residual temporal trails
 
-**Problem.** In the [persistence probe](temporal-0.7.2.md#checking-portal-trails) a trail stays visible after a light goes off or an occluder is removed. At `ea86f04a` the moving-light fixture still showed 10/255 of blue on red at frame eight. `a26f44aa` reduced the four WebGPU eight-frame sums by 1.3% to 39.2%. The WebGL 2 values did not change.
+**Problem.** In the [persistence probe](temporal-0.7.2.md#checking-portal-trails) a trail stays visible after a light goes off or an occluder is removed. At `ea86f04a` the moving-light fixture still showed 10/255 of blue on red at frame eight. `a26f44aa` reduced the four WebGPU eight-frame sums by 1.3% to 39.2%.
 
 **Scope.** This section changes the TAA resolve in [WGSL](../../shaders/taa.wgsl.ts) and [GLSL](../../shaders/gl/taa.glsl.ts), for single-camera and per-view use. That resolve remains WebGL 2's temporal path and WebGPU's fallback in 0.9.0. The 0.9.0 upscaler handles rejection in [its own passes](plan-0.9.0.md#u1-and-u2-zorza-temporal-upscaling).
 
-**Causes, measured on 17 December 2026** on a Radeon RDNA4 in Chrome 158, where `a26f44aa` and `0f8e6e96` draw the four cases byte for byte alike. From the frame after the change, 80% to 100% of the residual sits in pixels that were not clipped and blend at the base weight of 0.1. It has two causes:
+**Host.** All figures come from a Radeon RDNA4 in Chrome 158, on 17 December 2026. WebGL 2 runs on ANGLE's Vulkan backend. Earlier WebGL 2 figures from that day came from Mesa's llvmpipe software renderer, which `--use-angle=gl` selects under Xvfb, and are not used here.
 
-- **A restarted history converges at 0.1.** When the shutter goes, most of the pixels that stay wrong had their history rejected by the depth test: 298 of 328 on WebGPU and 499 of 632 on WebGL 2. The frame after that keeps 90% of one jittered sample, so the pixel needs dozens of frames to converge.
-- **A light that goes off is not noticed.** Depth and motion stay the same and the clip range holds the old colour.
+**Control.** `a26f44aa` and the 0.8.0 line draw the four cases byte for byte alike. The probe settles 64 frames before the change. Eight-frame sums and frame-eight residuals:
 
-The first plan was to raise the weight when the mean of the 3 × 3 neighbourhood changes. It cannot work: over stripes near the pixel size, jitter alone moves that mean by two stops (99th percentile), while the light moves it by 0.4 stops at the median. Only 50% (WebGPU) and 35% (WebGL 2) of the pixels that stay wrong there change by more than their own jitter.
+| Case | WebGPU | WebGL 2 |
+| --- | --- | --- |
+| Single view, shutter | 126,920, 5/255 | 270,848, 44/255 |
+| Single view, light | 1,376,083, 5/255 | 1,751,198, 17/255 |
+| View through a view, shutter | 1,170,325, 33/255 | 1,395,419, 78/255 |
+| View through a view, light | 3,247,385, 18/255 | 3,285,801, 28/255 |
 
-- **History age.** Keep how many frames a pixel's history holds, in an `r8unorm` second attachment of the resolve, in two alternating copies. It restarts at zero when the history is rejected. The current weight follows 0.1 / (1 − 0.9^(age + 1)), the exact mean of the frames so far, and settles at 0.1.
-- **Change of light, per tile.** Before the resolve, a small pass writes the mean logarithmic luminance of every 8 × 8 tile of the current raster and compares it with last frame's tiles around the reprojected tile. Averaging 64 samples removes most of the jitter, and comparing with the range of the neighbouring tiles keeps camera motion from counting as a change. Where a tile leaves that range, the resolve lowers the age in proportion. Check on the captured frames first that the tile mean separates the light from jitter. If it does not at 8 × 8 or 16 × 16, build the age alone and record the light cases as a known limit.
-- Both load with the temporal resolve and add no start byte.
-- Dropped before measurement: a higher base weight and a narrower clip for every pixel. Both trade static detail for the trail, and the rail gate measures exactly that trade.
+**Causes.** From the frame after the change, 80% to 100% of the residual sits in pixels that were not clipped and blend at the base weight of 0.1.
 
-**Measured later on 17 December 2026.**
+- **A restarted history converges at 0.1.** When the shutter goes, most of the pixels that stay wrong had their history rejected by the depth test: 298 of 328 on WebGPU. The frame after that keeps 90% of one jittered sample, so the pixel needs dozens of frames to converge.
+- **A light that goes off is not noticed.** Depth and motion stay the same, and the clip range holds the old colour.
+- **A view seen through another view keeps its trail.** The first resolve rejects the history, but the second one sees only a change of colour. A still portal is never drawn by a pass that can read the first view's state.
 
-- *Tile means do not separate the light.* At 16 × 16 pixels they find it on the flat and wide-striped bands of a single view, but on 17 to 22 of 29 tiles of the finest stripes. In a view seen through another view no threshold finds most of the light without false changes under a moving camera. No tile pass is built, and the light cases are a known limit.
-- *The light gate below could not be met by any detector.* With every history dropped exactly at the change, the single-view light case still sums to 682,968 on WebGPU and 996,076 on WebGL 2, against the 688,042 and 881,705 that half of the control allows.
-- *A view seen through another view keeps its trail.* When an occluder goes, the first resolve rejects the history, but the second one sees only a change of colour: a still portal is never drawn by a pass that can read the first view's age. Rejecting there needs one more draw per portal and frame. It is a known limit, left to the 0.9.0 upscaler.
-- *The age alone must not act after a cut.* A cut makes the whole picture equally young, and the faster weight raised the rail variance in 9 of 12 cases. The age therefore acts only on pixels whose history was rejected one by one.
+**What was tried.**
 
-The stage is now judged against the control and not against the bound: the rails and the settled rail equal to the control, a revealed rail closer to its settled picture than the control at every scale, the single-view shutter's frame-eight residual on WebGL 2 at most 16/255 against 32, no trail case worse, and at most 5% more GPU time in the resolve. If it misses, the age is dropped too.
+- *History age.* An `r8unorm` attachment held how many frames each pixel's history holds, 2 bytes per pixel per view. A pixel whose history was rejected restarted at zero and took the running mean, 0.1 / (1 − 0.9^(age + 1)). A cut restarted every pixel settled, so the rails stayed equal to the control.
+- *Tile means of the light.* The mean log luminance of 16 × 16 tiles finds the light on the flat and wide-striped bands of a single view. On the finest stripes it finds 17 to 22 of 29 tiles. In a view seen through another view, no threshold finds most of the light without false changes under a moving camera. No tile pass was built.
 
-**Gate.** The bound is measured, not chosen: the same resolve with every history dropped exactly at the change, which no detector can beat. Its eight-frame sum on inner pixels is below half the `a26f44aa` value in three WebGPU cases and above it in the fourth (35,863 against 23,536), and on WebGL 2 its frame-eight residual is 6 to 7/255 on the finest stripes. Part of that is the reference still converging, so both sequences run at least 64 frames before the change.
+**Result.** The age helped where a pixel stands still:
 
-- In the two shutter cases on both backends, the frame-eight residual and the eight-frame sum are at most 1.1 times the bound, or 2/255 where that is larger.
-- In the two light cases, the frame-eight residual on the flat and wide-striped bands is at most 2/255 and the eight-frame sum is at most half its `a26f44aa` value. On the finest stripes the figure is recorded beside the bound.
-- Rail contrast is no lower and rail variance no higher than the 0.7.2 figures at 100%, 75% and 50% and at both widths, on the same host: both were identical to 0.7.2 at `0f8e6e96`.
-- The bright-edge, horizon, portal and lookup probes still pass, and a steady flickering light gains no variance. On WebGL 2 the lookup probe already fails on the Radeon host at 0.7.2, by up to 9/255. The resolve has no part in it: the error is there in the first frame and with history off, and it follows the vertical jitter. Its place is the vertical term of the unjittered portal lookup in `src/render/gl/hooks.ts`, under ANGLE's OpenGL backend. It is fixed as a stage of its own after the history age.
-- The added storage is at most 4 bytes per allocated pixel per temporal view, and the resolve's GPU time at 1920 × 1080 is recorded before and after.
+- A rail revealed in one frame came closer to its settled picture at every scale and width, on both backends. Its error over ten frames fell from 104.8 to 88.4 (WebGPU, 1920, 100%), from 272.7 to 202.8 (WebGPU, 1920, 50%) and from 124.9 to 72.8 (WebGL 2, 3840, 100%).
+- The single-view shutter trail fell from 270,848 to 196,179 on WebGL 2, with the frame-eight residual from 44/255 to 21/255. On WebGPU it fell from 126,920 to 107,701.
+- Rails, pans and the light cases stayed equal to the control.
+
+It made a rail crossed by a moving occluder worse. The pixels left behind are still, so a test on motion does not exclude them. The frame-to-frame variance there rose from 6.53 to 13.16 (WebGL 2, 3840, 100%, 3 pixels a frame) and from 2.99 to 4.51 (WebGPU, 1920, 100%). The error rose in three of the 36 cases, from 8.51 to 10.54 at worst (WebGL 2, 3840, 50%, 1 pixel a frame).
+
+**Decision.** The age missed two terms set before the runs: the crossing rail, and the single-view shutter's frame-eight residual on WebGL 2 (21/255 against the 16 allowed). It is dropped, and 0.8.0 ships the resolve unchanged. The trails stay a known limit of 0.8.0, which the 0.9.0 upscaler handles.
+
+**Checks kept.** The persistence probe now settles 64 frames and reports each case by band of the wall. The [motion probe](temporal-0.7.2.md#checking-portal-trails) records the rail revealed, crossed and panned at every scale. The WebGL 2 lookup probe passes on the Radeon; an earlier failure came from the software renderer.
 
 ## 4. Phones and Safari
 
