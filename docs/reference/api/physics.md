@@ -1,69 +1,412 @@
 # Physics API (`zorzajs/physics`)
 
-Pure TypeScript 3D rigid-body engine (`src/physics/index.ts`). Runs identically in browsers and Node.
-
-> [!NOTE]
-> Body, collider, and joint handles are generation-checked integers (never `0`). Reads and writes on dead handles are safe no-ops; invalid arguments or creating dependent objects on a dead body throw `EngineError`.
-
-## `World`
+`zorzajs/physics` simulates 3D rigid bodies in metres, kilograms, seconds and radians, with +Y up. It runs in browsers and Node.
 
 ```ts
-new World(options?: WorldOptions): World
+import { World, boxShape, sphereShape } from 'zorzajs/physics';
+
+const world = new World();
+world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+const ball = world.createBody({ shape: sphereShape(0.5), position: [0, 5, 0] });
+world.step(1 / 60);
+const height = ball.position.y;
 ```
 
-| Member | Signature / Type | Meaning |
+A replay gives the same bits on every machine with the same version: see `hash` and `snapshot` below. A wrong argument throws an `EngineError` whose message names the right form.
+
+## World
+
+`new World(options?: WorldOptions)` makes an empty world. Its stores are allocated at once; stepping allocates nothing.
+
+| Member | Type | What it does |
 | --- | --- | --- |
-| `config`, `events`, `shapes`, `bodies`, `colliders`, `contacts`, `joints` | readonly state | Resolved `WorldConfig`, `EventQueue`, shapes, SoA stores (indexed by slot) |
-| `time`, `stepCount`, `alpha`, `generationLimit` | `number` | Elapsed seconds, fixed steps, interpolation fraction, slot wrap period (`131,071` default) |
-| `step(dt)`, `fixedStep()` | `void` | Accumulated fixed stepping (clears `events`) vs single fixed step (keeps `events`) |
-| `createBody(def?)`, `destroyBody(b)`, `isValid(b)`, `staticBody()` | handles & lifecycle | Create/destroy bodies; `staticBody()` is a shared world anchor body |
-| `slotOf(b)`, `colliderSlotOf(c)`, `jointSlotOf(j)` | `number` (`-1` if dead) | Slot index for `writeTransforms` and SoA stores |
-| `addCollider(b, shape, def?)`, `removeCollider(c)`, `isColliderValid(c)`, `getColliderBody(c)` | collider management | Attach/remove extra colliders (`addCollider` throws on dead body) |
-| `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity` | `(b, out) => boolean` | Writes into `out`; returns `false` (leaving `out` unchanged) if dead |
-| `getMass(b)`, `isAwake(b)` | `number`, `boolean` | `0` / `false` if dead |
-| `setTransform` | `(body, position, rotation?) => void` | Teleports body and wakes its island (`rotation` is an optional unit quaternion) |
-| `setLinearVelocity`, `setAngularVelocity` | `(body, x, y, z) => void` | Sets linear (m/s) or angular (rad/s) velocity directly |
-| `applyForce`, `applyTorque`, `applyImpulse`, `applyAngularImpulse` | `(b, x, y, z, point?)` | Forces apply on next fixed step; impulses apply immediately |
-| `moveKinematic(b, pos, rot \| null, dt)` | `void` | Computes velocities to reach target pose in `dt` s |
-| `setGravityScale`, `setDamping`, `setLocks`, `setBullet`, `wakeBody`, `sleepBody` | body state | Runtime tuning and island sleep control |
-| `createJoint(def)`, `destroyJoint(j)`, `isJointValid(j)`, `isJointBroken(j)` | joint lifecycle | `createJoint` throws unless `bodyA` and `bodyB` are distinct live bodies |
-| `createWater(def)`, `destroyWater(w)`, `isWaterValid(w)` | water lifecycle | Registers a `WaterDef` and returns a generation-checked handle |
-| `setJointMotor`, `setJointLimits`, `setJointSpring` | joint control | Runtime motor/limit/spring adjustments |
-| `getJointValue`, `getJointAnchors(j, out)`, `getJointForce`, `getJointTorque` | joint queries | Current angle/distance, world anchors, reaction loads |
-| `rayCast({ from, to, filter?, out? })`, `shapeCast({ shape, from, to, rotation?, filter?, out? })` | `RayHit \| null`, `ShapeHit \| null` | Closest hit between two world points. Optional rotation is a unit quaternion, default identity. |
-| `overlapAabb({ min, max, filter?, out? })`, `overlapShape({ shape, position, rotation?, filter?, out? })` | `number[]` | All overlapping collider handles. Supply a list in `out` to reuse it. |
-| `closestPoint({ point, maxDistance, filter?, out? })` | `PointHit \| null` | Nearest surface in range. |
-| `rayCast(ox, oy, oz, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | First ray hit across all shapes (unit direction) |
-| `shapeCast(shape, pos, rot, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | Convex sweep (skips triangle meshes and heightfields) |
-| `overlapShape`, `overlapAabb` | `(... , out: Int32Array, filter?) => number` | Writes overlapping collider handles; returns count |
-| `closestPoint(x, y, z, maxDist, hit, filter?)` | `boolean` | Nearest surface point (skips triangle meshes and heightfields) |
-| `writePose(body, out, interpolate = false)` | `boolean` | Writes one body's origin xyz and quaternion xyzw to a seven-float buffer. A dead handle returns false and leaves the buffer intact. |
-| `writeTransforms(out, stride = 7, offset = 0, interpolate = false)` | `number` | Writes `px, py, pz, qx, qy, qz, qw` at `offset + slot * stride` |
-| `writeMatrices(bodies, count, out, offset = 0)` | `void` | Writes packed 3×4 row-major matrices (12 floats/body) |
-| `nextContactEdge(b, edge)` | `number` | Contact graph walk (start `-2`, ends at `-1`) |
-| `hash()`, `snapshot(out?)`, `snapshotSize`, `restore(buf)` | determinism | FNV-1a state hash and bit-exact binary snapshot/restore |
-| `setClock(fn \| null)`, `timings`, `counters`, `stats` | profiling | Phase timings (`PHASE_*`), deterministic work counters (`COUNT_*`), `WorldStats` |
+| `createBody(def?)` | `Body` | Creates a body from a [`BodyDef`](#bodydef). Throws past `maxBodies`, for a number that is not finite and for a zero quaternion. |
+| `body(id)` | `Body \| null` | The object of a live body id, as events and stores carry it; null for a removed body. |
+| `staticBody()` | `Body` | A shared static body without colliders, for joints to the world. Made again after its removal. |
+| `colliderBody(id)` | `Body \| null` | The body a live collider id belongs to. |
+| `step(dt)` | `void` | Clears `events`, then runs fixed steps for `dt · timeScale` seconds, at most `maxStepsPerCall`. Time past them is dropped. |
+| `fixedStep()` | `void` | Runs one fixed step. Keeps `events`. |
+| `time` | `number` | Simulated seconds. |
+| `stepCount` | `number` | Fixed steps run. |
+| `alpha` | `number` | How far the last `step(dt)` got between two fixed steps, 0 to 1; interpolated poses use it. |
+| `events` | `EventQueue` | The events of the last `step(dt)`. See [Events](#events). |
+| `joints` | `JointStore \| null` | The joint store; null before the first joint. |
+| `waters` | `WaterStore \| null` | The water store; null before the first volume. |
+| `slotOf(id)` | `number` | The slot of a live body id, the index of its entries in `bodies`; −1 for a removed body. |
+| `colliderSlotOf(id)` | `number` | The slot of a live collider id; −1 otherwise. |
+| `writePose(id, out, interpolate?)` | `boolean` | Writes x, y, z, qx, qy, qz, qw. False for a removed body, `out` untouched. |
+| `writeTransforms(out, stride?, offset?, interpolate?)` | `number` | Writes each body's pose at `offset + slot · stride` (stride 7). Returns one past the highest slot used. |
+| `writeMatrices(ids, count, out, offset?)` | `void` | Writes a 3×4 row-major matrix, 12 numbers, for each listed body. A removed body's numbers stay. |
+| `hash()` | `number` | A 32-bit hash of the poses, velocities, sleep states and water volumes. |
+| `snapshot(out?)` | `Uint8Array` | Copies the whole state into `out`, or into a new buffer. `out` may be longer than `snapshotSize`. |
+| `snapshotSize` | `number` | Bytes a snapshot takes now. Grows with the contact storage, the first joint and the first water volume. |
+| `restore(buf)` | `void` | Restores a snapshot of this world. Throws, changing nothing, for another layout, a short buffer, or joints or water the world has no store for. |
+| `nextContactEdge(id, edge)` | `number` | Walks a body's contacts: start with −2, −1 ends. Contact `edge >> 1` of `contacts`. |
+| `setClock(fn)` | `void` | Turns on per-phase timing with a clock in ms, such as `() => performance.now()`; null turns it off. |
+| `timings` | `Float64Array` | Milliseconds per `PHASE_*` of the last step. |
+| `counters` | `Float64Array` | Work counted per `COUNT_*`, the same on every machine. |
+| `stats` | `WorldStats` | A summary built at each read. Not for frame code. |
+| `bodies`, `colliders`, `contacts` | stores | Typed arrays indexed by slot, for tools that read many bodies at once. |
 
-## Shapes, classes, helpers, and constants
+The queries are in [Queries](#queries).
 
-| Category | Exports |
+## WorldOptions
+
+<!-- members: zorzajs/physics WorldOptions -->
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `gravity` | `[0, -9.81, 0]` | Gravity, m/s². |
+| `timestep` | `1 / 60` | One fixed step, s, above 0. |
+| `maxStepsPerCall` | `8` | Fixed steps one `step(dt)` runs at most. |
+| `timeScale` | `1` | Multiplies `dt`; 0 pauses. |
+| `substeps` | `4` | Solver substeps per fixed step. |
+| `collisionSubsteps` | `2` | Narrow-phase passes per fixed step. |
+| `iterations` | `1` | Solver iterations per substep. |
+| `maxBodies` | `4096` | Live bodies at most; one more throws. |
+| `maxColliders` | `2 × maxBodies` | Live colliders at most. |
+| `maxJoints` | `1024` | Live joints at most. |
+| `maxWaters` | `16` | Live water volumes at most, 0 to 32. |
+| `maxEvents` | `4096` | Events one step keeps. |
+| `maxContacts` | the largest of 1024, 12 × `maxBodies`, 4 × `maxColliders` | Contact pairs reserved; the store grows past it. |
+| `maxManifolds` | the larger of 1024 and 8 × `maxBodies` | Manifolds reserved; the store grows past it. |
+| `enableSleep` | `true` | Whether resting islands sleep. |
+| `sleepThreshold` | `0.05` | Speed below which a body gathers sleep time, m/s. |
+| `timeToSleep` | `0.5` | Rest an island needs before it sleeps, s. |
+| `restitutionThreshold` | `0.2` | Approach speed below which nothing bounces, m/s. |
+| `persistEvents` | `false` | Writes `EVENT_CONTACT_PERSIST` for every touching pair. |
+| `maxLinearSpeed` | `400` | Fastest linear speed, m/s. |
+| `maxAngularSpeed` | `200` | Fastest angular speed, rad/s. |
+| `contactMode` | `'rigid'` | The contact solver: `'rigid'`, `'soft'` or `'ngs'`. |
+| `contactSlop` | `0.00001` | Overlap left without pushing, m. |
+| `maxPushVelocity` | `1` | Fastest push-out of overlapping bodies, m/s. |
+| `speculativeDistance` | `0.002` | Gap within which contacts are made ahead of impact, m. |
+| `maxSpeculativeDistance` | `0.25` | Cap on a fast body's speculative gap, m. |
+| `aabbMargin` | `0.05` | Cap on a collider's broad-phase margin, m. |
+| `touchSlop` | `0.0005` | Gap that counts as touching for events, m. |
+
+The defaults suit objects from 1 cm to 10 m. The remaining solver fields, each with its default, are in the TSDoc of `WorldOptions`.
+
+## Body
+
+`world.createBody()` returns a `Body`. Once removed, a body reads zeros and ignores writes; `alive` is false.
+
+| Member | Type | What it does |
+| --- | --- | --- |
+| `id` | `number` | The body's handle in events, stores, `writeTransforms` and `world.body(id)`. |
+| `world` | `World` | The world the body is in. |
+| `userData` | `unknown` | Yours; the engine never reads it. Keep the game's own object here to reach it from `hit.other`. Default `null`. |
+| `alive` | `boolean` | Whether the body is in its world. |
+| `position` | `BodyVector` | Origin, m. A write teleports the body and wakes it. |
+| `velocity` | `BodyVector` | Linear velocity of the centre of mass, m/s. A write wakes the body unless it is zero. |
+| `angularVelocity` | `BodyVector` | Angular velocity about the world axes, rad/s. |
+| `quaternion` | `BodyQuaternion` | Turn as x, y, z, w. `set()` turns the body about its origin. |
+| `rotation` | `BodyRotation` | `rotation.set(x, y, z, order?)` turns by angles in radians. Reading one angle throws. |
+| `type` | `BodyType` | `'dynamic'`, `'kinematic'` or `'static'`. |
+| `mass` | `number` | kg; 0 for static and kinematic bodies. |
+| `awake` | `boolean` | False while it sleeps. Writing true wakes its island; false puts it to sleep. |
+| `gravityScale` | `number` | Multiplies gravity for this body. A write wakes it. |
+| `linearDamping` | `number` | 1/s, 0 or more. |
+| `angularDamping` | `number` | 1/s, 0 or more. |
+| `locks` | `number` | `LOCK_*` bits. A write zeroes the locked velocities and wakes the body. |
+| `ccd` | `boolean` | Continuous collision against every body. |
+| `applyImpulse(x, y, z, point?)` | `void` | Changes the velocity at once by an impulse in N·s, at a world point or the centre of mass. |
+| `applyForce(x, y, z, point?)` | `void` | Adds a force in N to the next fixed step. |
+| `applyTorque(x, y, z)` | `void` | Adds a torque in N·m to the next fixed step. |
+| `applyAngularImpulse(x, y, z)` | `void` | Changes the angular velocity at once, N·m·s. |
+| `moveKinematic(position, quaternion, dt)` | `void` | Gives a kinematic body the velocities that reach the pose in `dt` s. `quaternion` may be null. |
+| `addCollider(def)` | `number` | Adds a collider from a [`ColliderDef`](#colliderdef) and returns its id. Throws on a removed body. |
+| `removeCollider(id)` | `boolean` | Removes one of this body's colliders. |
+| `hasCollider(id)` | `boolean` | Whether `id` is a live collider of this body. |
+| `remove()` | `boolean` | Removes the body with its colliders and joints. False when it was gone already. |
+| `on(event, fn)` | `void` | Calls `fn(hit)` after the fixed step of a `'contact'`, `'contactEnd'`, `'enter'` or `'exit'`. Another name throws. |
+| `off(event, fn)` | `void` | Removes a listener. |
+
+`BodyVector` has `x`, `y` and `z`, `set(x, y, z)` and `toArray(out, offset?)`; the reads allocate nothing. A listener's `hit` is a [`ContactHit`](#contacthit), reused for every call.
+
+## BodyDef
+
+<!-- members: zorzajs/physics BodyDef -->
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `type` | `'dynamic'` | How the body moves. |
+| `position` | `[0, 0, 0]` | Origin, m. |
+| `quaternion` | `[0, 0, 0, 1]` | Turn as x, y, z, w. |
+| `rotation` | `[0, 0, 0, 'XYZ']` | Angles in radians and their order. Four numbers throw. |
+| `velocity` | `[0, 0, 0]` | m/s. |
+| `angularVelocity` | `[0, 0, 0]` | rad/s. |
+| `shape` | none | The first collider's shape. A compound makes one collider per child. |
+| `shapePosition` | `[0, 0, 0]` | The shape's offset in the body frame, m. |
+| `shapeQuaternion` | `[0, 0, 0, 1]` | The shape's turn in the body frame. |
+| `mass` | from the shapes | Total mass, kg; overrides `density`. |
+| `centerOfMass` | the shapes' centroid | The point it turns about, body frame, m. |
+| `linearDamping` | `0` | 1/s. |
+| `angularDamping` | `0` | 1/s. |
+| `gravityScale` | `1` | Multiplies gravity. |
+| `locks` | `0` | `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `LOCK_RX`, `LOCK_RY`, `LOCK_RZ` bits. |
+| `planar` | none | `'xy'`, `'xz'` or `'yz'` keeps the body in that plane. |
+| `allowSleep` | `true` | Whether it may sleep. |
+| `awake` | `true` | Whether it starts awake. |
+| `ccd` | `false` | Continuous collision. |
+| `gyroscopic` | `true` | Keeps angular momentum as the body turns. |
+| `sleepThreshold` | the world's | Speed below which it gathers sleep time, m/s. |
+| `buoyancySlices` | `1` | Slices for buoyancy on curved water, 1 to 4. |
+
+The first collider's material fields below go in the same object.
+
+## ColliderDef
+
+`body.addCollider(def)` takes a `shape` and the fields below. `createBody` takes the same material fields for its first collider.
+
+<!-- members: zorzajs/physics ColliderDef -->
+| Field | Default | What it sets |
+| --- | --- | --- |
+| `shape` | required | The collider's shape. |
+| `position` | `[0, 0, 0]` | Offset in the body frame, m. |
+| `quaternion` | `[0, 0, 0, 1]` | Turn in the body frame. |
+| `density` | `1000` | kg/m³; a sensor adds no mass. |
+| `friction` | `0.6` | Coefficient, 0 or more. |
+| `restitution` | `0` | Bounciness, 0 to 1. |
+| `frictionCombine` | `'geometric'` | How a pair combines frictions. |
+| `restitutionCombine` | `'max'` | How a pair combines restitutions. |
+| `rollingResistance` | `0` | m; the torque against rolling is at most this times the normal force. |
+| `spinningResistance` | `0` | m; the same about the normal. |
+| `sensor` | `false` | Reports `enter` and `exit` and pushes nothing. |
+| `category` | `1` | The collider's bits. |
+| `mask` | `0xffffffff` | The categories it meets. |
+| `group` | `0` | Above 0 a shared group always meets; below 0 never. |
+| `events` | `{ begin: true, end: true }` | Which contact events it writes; `persist` is off. |
+| `userData` | `0` | A number of your own. |
+
+## Shapes
+
+| Function | What it makes |
 | --- | --- |
-| **Shapes** | `Shape`, `sphereShape(radius)`, `boxShape(width, height, depth, rounding?)`, `capsuleShape(radius, height)`, `cylinderShape(radius, height, rounding?)`, `convexHull`, `buildHull`, `hullFromData`, `compound`, `halfSpace(nx, ny, nz, offset?)`, `triangleMesh`, `heightfield`, `SHAPE_*` |
-| **Body & locks** | `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC`, `LOCK_TX/TY/TZ/RX/RY/RZ`, types `BodyDef`, `BodyType`, `ColliderDef`, `ColliderMaterial`, `CombineRule`, `WorldOptions`, `WorldConfig`, `JointDef`, `JointType` |
-| **Water** | Types `WaterDef`, `PlaneWaterDef`, `BoxWaterDef`, `WavesWaterDef`, `HeightfieldWaterDef`, `WaterProperties`, `GerstnerWave` |
-| **Events** | `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT` |
-| **Queries** | `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit`, `rayCastCollider`, `cameraObstruction` |
-| **Character** | `CharacterController`, `CharacterOptions` (`move`, `setPosition`, `position`, `velocity`, `grounded`, `groundNormal`, `body`). It sweeps with `shapeCast`, so it collides with boxes and rounded shapes but passes through triangle-mesh and heightfield colliders: give walkable geometry box or convex colliders |
-| **Builders & debug** | `stack`, `pyramid`, `chain`, `ragdoll`, `axisAngle`, `rotationFromTo`, `debugDraw`, `DEBUG_SHAPES/AABBS/CONTACTS/JOINTS/COLORS` |
-| **Profiling** | `PHASE_BROAD/NARROW/SOLVER/POSITIONS/EVENTS/ISLANDS/SLEEP/COUNT/NAMES`, `COUNT_NARROW/CONSTRAINTS/VISITS/PASSES/SIZE`, `WorldStats` |
+| `sphereShape(radius)` | A sphere, radius in m. |
+| `boxShape(width, height, depth, rounding?)` | A box of full sizes in m, rounding included. |
+| `capsuleShape(radius, height)` | A capsule along +Y; `height` is the straight part, m. |
+| `cylinderShape(radius, height, rounding?)` | A cylinder along +Y of full height, m. |
+| `convexHull(points, rounding?)` | The hull of a flat `x, y, z` list of four or more points not in one plane. |
+| `buildHull(points)` | The hull data, to share with `hullFromData`. |
+| `hullFromData(data, rounding?)` | A hull shape from built data. |
+| `compound(children)` | Several shapes, each `{ shape, position?, quaternion? }`. |
+| `halfSpace(nx, ny, nz, offset?)` | Solid where `n · x ≤ offset`. Static or kinematic bodies only. |
+| `triangleMesh(vertices, indices)` | A mesh from flat positions and triangle indices. Static or kinematic bodies only. |
+| `heightfield(cols, rows, heights, cellX, cellZ)` | A grid of heights. Static or kinematic bodies only. |
+
+A shape is immutable and can be shared between bodies and worlds.
+
+## Queries
+
+Each query has an object form, which builds its result unless you pass `out`, and a form with numbers, which allocates nothing.
+
+| Member | Returns | What it does |
+| --- | --- | --- |
+| `rayCast({ from, to, filter?, out? })` | `RayHit \| null` | The closest hit on the segment. |
+| `rayCast(ox, oy, oz, dx, dy, dz, maxDistance, hit, filter?)` | `boolean` | The same along a direction, into `hit`. |
+| `shapeCast({ shape, from, to, quaternion?, filter?, out? })` | `ShapeHit \| null` | The first hit of the shape swept along the segment. |
+| `shapeCast(shape, position, quaternion, dx, dy, dz, maxDistance, hit, filter?)` | `boolean` | The same, into `hit`. |
+| `overlapShape({ shape, position, quaternion?, filter?, out? })` | `Body[]` | Each body the shape touches, once. |
+| `overlapShape(shape, position, quaternion, out, filter?)` | `number` | Collider ids into an `Int32Array`; returns the count. |
+| `overlapAabb({ min, max, filter?, out? })` | `Body[]` | Each body whose collider box meets the box, once. |
+| `overlapAabb(minX, minY, minZ, maxX, maxY, maxZ, out, filter?)` | `number` | Collider ids into an `Int32Array`; returns the count. |
+| `closestPoint({ point, maxDistance, filter?, out? })` | `PointHit \| null` | The nearest surface within `maxDistance` m. |
+| `closestPoint(x, y, z, maxDistance, hit, filter?)` | `boolean` | The same, into `hit`. |
+
+`shapeCast` and `closestPoint` skip triangle meshes and heightfields; rays and overlaps meet them.
+
+| `RayHit` field | What it holds |
+| --- | --- |
+| `hit` | Whether the last query hit. |
+| `body` | The `Body` hit, or null. |
+| `collider` | The collider id. |
+| `distance` | Distance along the unit direction, m. |
+| `point` | World point, `Float64Array(3)`. |
+| `normal` | Unit surface normal, `Float64Array(3)`. |
+| `triangle` | The triangle of a mesh or heightfield; −1 otherwise. |
+
+`ShapeHit` has `hit`, `body`, `collider`, `distance`, `point`, `normal`, and `startsOverlapping`, true when the shape touched at the start. `PointHit` has `hit`, `body`, `collider`, `distance` (0 inside), `point`, `normal` from the surface towards the query point, and `inside`.
+
+<!-- members: zorzajs/physics QueryFilter -->
+| `QueryFilter` field | Default | What it keeps |
+| --- | --- | --- |
+| `mask` | `0xffffffff` | Colliders whose `category` shares a bit. |
+| `excludeBody` | `null` | Leaves out this `Body`. |
+| `excludeBody2` | `null` | Leaves out a second `Body`. |
+| `includeSensors` | `false` | Whether sensors count. |
+| `excludeStatic` | `false` | Leaves out static bodies. |
+| `excludeDynamic` | `false` | Leaves out dynamic bodies. |
+
+A plain object with some of these fields works as a filter too. `rayCastCollider(world, id, ox, oy, oz, dx, dy, dz, maxDistance, hit)` tests one collider.
+
+## ContactHit
+
+| Field | What it holds |
+| --- | --- |
+| `other` | The other `Body`; null when it was removed before the listeners ran. |
+| `speed` | Approach speed when the contact began, m/s. |
+| `impulse` | Normal impulse of the step, N·s. |
+| `point` | A world point of the contact, m: `x`, `y`, `z`. |
+| `normal` | Unit normal from this body towards the other. |
+
+`point`, `normal`, `speed` and `impulse` are filled for `'contact'` and are zero for the other three events.
+
+## Joints
+
+`createJoint(world, def)` returns a `Joint`. It throws unless `bodyA` and `bodyB` are two live `Body` objects of `world`. `prepareJoints(world)` makes the joint store ahead of the first joint, for a world that restores a snapshot with joints.
+
+<!-- members: zorzajs/physics JointDef -->
+| `JointDef` field | Default | What it sets |
+| --- | --- | --- |
+| `type` | required | `'fixed'`, `'ball'`, `'hinge'`, `'slider'`, `'distance'`, `'spring'` or `'cone'`. |
+| `bodyA` | required | The first `Body`; `world.staticBody()` for the world. |
+| `bodyB` | required | The second `Body`. |
+| `anchor` | `bodyB`'s origin | World point, m. |
+| `anchorA` | `anchor` | World point on `bodyA` for a distance or spring joint. |
+| `anchorB` | `anchor` | World point on `bodyB`. |
+| `axis` | `[1, 0, 0]` | World axis of a hinge, slider or cone. |
+| `lower` | −∞; a distance joint's length | Lower limit: rad for a hinge, m for a slider or distance joint. |
+| `upper` | ∞; a distance joint's length | Upper limit, in the unit of `lower`. |
+| `enableLimit` | true when `lower` or `upper` is set | Whether the limits hold. |
+| `motorSpeed` | `0` | rad/s for a hinge, m/s for a slider. |
+| `maxMotorForce` | `0` | N·m for a hinge, N for a slider. |
+| `enableMotor` | `false` | Whether the motor runs. |
+| `length` | the anchors' distance | Rest length of a distance or spring joint, m. |
+| `hertz` | `4` for a spring, else `0` | Spring frequency, Hz. |
+| `dampingRatio` | `0.5` for a spring, else `0` | 1 stops without bouncing. |
+| `coneAngle` | `π` | Largest swing of a cone joint, rad. |
+| `twistLower` | `−π` | Lowest twist of a cone joint, rad. |
+| `twistUpper` | `π` | Highest twist of a cone joint, rad. |
+| `breakForce` | `∞` | Force that breaks the joint, N. |
+| `breakTorque` | `∞` | Torque that breaks the joint, N·m. |
+| `collideConnected` | `false` | Whether the two bodies still collide. |
+| `userData` | `0` | A number of your own. |
+
+| `Joint` member | Type | What it does |
+| --- | --- | --- |
+| `id` | `number` | The joint's handle, as in `EVENT_JOINT_BREAK`. |
+| `alive` | `boolean` | Whether the joint exists. A broken joint lives on. |
+| `bodyA` | `Body \| null` | The first body; null once gone. |
+| `bodyB` | `Body \| null` | The second body. |
+| `value` | `number` | Hinge angle (rad), slider travel (m), cone twist (rad), or anchor distance (m). |
+| `force` | `number` | Largest constraint force of the last fixed step, N. |
+| `torque` | `number` | Largest constraint torque of the last fixed step, N·m. |
+| `broken` | `boolean` | Whether `breakForce` or `breakTorque` was passed. |
+| `setMotor(speed, maxForce, enable?)` | `void` | Drives a hinge or slider, in the units of `motorSpeed` and `maxMotorForce`. |
+| `setLimits(lower, upper, enable?)` | `void` | Sets the limits, in the units of `lower`. |
+| `setSpring(hertz, dampingRatio, length?)` | `void` | Sets the spring; `length` in m. |
+| `anchors(out)` | `out` | Writes A's world anchor at `out[0..3)` and B's at `out[3..6)`. |
+| `remove()` | `boolean` | Removes the joint and wakes its bodies. |
+
+A removed joint reads zeros and ignores writes. Removing either body removes the joint.
+
+## Water
+
+`createWaterVolume(world, def)` returns a `WaterVolume`; `prepareWater(world)` makes the water store ahead of the first volume. The volume has `id`, `alive` and `remove()`.
+
+<!-- members: zorzajs/physics WaterDef -->
+| `WaterDef` field | Default | What it sets |
+| --- | --- | --- |
+| `kind` | required | `'plane'`, `'box'`, `'waves'` or `'heightfield'`. |
+| `density` | `1000` | kg/m³. |
+| `linearDrag` | `1` | 1/s, for a body all under. |
+| `angularDrag` | `1` | 1/s, for a body all under. |
+| `velocity` | `[0, 0, 0]` | Flow, m/s. |
+| `normal` | `[0, 1, 0]` | `'plane'`: points out of the fluid. |
+| `offset` | `0` | `'plane'`: surface offset along the normal, m. |
+| `min` | required | `'box'`: lower corner, m. |
+| `max` | required | `'box'`: upper corner, m; its Y face is the surface. |
+| `height` | `0` | `'waves'`: mean surface height, m. |
+| `waves` | required | `'waves'`: one to eight `GerstnerWave`s. |
+| `field` | required | `'heightfield'`: the heightfield's data. |
+| `origin` | `[0, 0, 0]` | `'heightfield'`: world position of the grid's corner, m. |
+
+<!-- members: zorzajs/physics GerstnerWave -->
+| `GerstnerWave` field | Default | What it sets |
+| --- | --- | --- |
+| `direction` | required | Direction on XZ, `[x, z]`. |
+| `amplitude` | required | Crest height, m. |
+| `wavelength` | required | Crest to crest, m. |
+| `period` | the deep-water period | s. |
+| `phase` | `0` | rad. |
+| `steepness` | `0.6` | Horizontal travel as a fraction of `amplitude`. |
+
+## Events
+
+`world.events` is an `EventQueue`: parallel typed arrays, `count` long.
+
+| Field | What it holds |
+| --- | --- |
+| `count` | Events of the last step. |
+| `dropped` | Events lost past `maxEvents`. |
+| `type` | `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`, `EVENT_WATER_ENTER` or `EVENT_WATER_EXIT`. |
+| `bodyA` | First body id. |
+| `bodyB` | Second body id. |
+| `colliderA` | First collider id; the joint's id for a joint break. |
+| `colliderB` | Second collider id; 0 for a joint break. |
+| `water` | The volume's id for the water events. |
+| `point` | Three numbers per event, m. |
+| `normal` | Three numbers per event, from A to B. |
+| `impulse` | N·s. |
+| `speed` | Approach speed when the contact began, m/s. |
+
+## Character controller
+
+`new CharacterController(world, options)` makes a kinematic capsule that walks.
+
+<!-- members: zorzajs/physics CharacterOptions -->
+| `CharacterOptions` field | Default | What it sets |
+| --- | --- | --- |
+| `radius` | required | Capsule radius, m. |
+| `halfHeight` | required | Half the straight part, m. |
+| `position` | required | Capsule centre, m. |
+| `maxSlope` | `0.8` | Steepest walkable slope, rad. |
+| `stepHeight` | `0.3` | Highest ledge climbed, m. |
+| `skin` | `0.01` | Gap kept to surfaces, m. |
+| `mask` | `0xffffffff` | Categories it collides with. |
+
+| Member | Type | What it does |
+| --- | --- | --- |
+| `move(dx, dy, dz, dt)` | `number` | Slides the capsule by the displacement in m and returns the distance moved. Call it before `world.step`. |
+| `position` | `BodyVector` | Capsule centre; `set(x, y, z)` teleports. |
+| `velocity` | `{ x, y, z }` | Velocity of the last move, m/s. |
+| `grounded` | `boolean` | Whether it stands on walkable ground. |
+| `groundNormal` | `{ x, y, z }` | Normal of the ground under it. |
+| `body` | `Body` | The kinematic body other bodies collide with. |
+
+> [!NOTE]
+> The controller passes through triangle meshes and heightfields. Give walkable ground box or convex colliders.
+
+## Builders and debug lines
+
+| Function | Returns | What it makes |
+| --- | --- | --- |
+| `stack(world, shape, count, base, halfHeight, def?, gap?)` | `Body[]` | A column of `count` bodies of the shape, `2 · halfHeight` m tall each. |
+| `pyramid(world, rows, h, base, def?, gap?)` | `Body[]` | A pyramid of cubes of half size `h` m in the XY plane, `rows` at the bottom. |
+| `chain(world, options)` | `{ bodies, joints }` | A chain of capsules joined by ball joints. |
+| `ragdoll(world, position, scale?, def?, group?)` | `Ragdoll` | Eleven bodies in a human shape; `bodies.head` and the others are `Body` objects. |
+| `axisAngle(x, y, z, angle)` | `number[]` | A quaternion about a unit axis, with the module's own sine and cosine. |
+| `rotationFromTo(ax, ay, az, bx, by, bz)` | `number[]` | The quaternion that turns one direction into another. |
+| `debugDraw(world, out, colors?, flags?, maxTriangles?)` | `number` | Writes `x0, y0, z0, x1, y1, z1` per segment and returns the count. `flags` joins `DEBUG_SHAPES`, `DEBUG_AABBS`, `DEBUG_CONTACTS` and `DEBUG_JOINTS`. |
+
+`debugDraw` stops at the last whole segment that fits in `out`.
 
 ## Camera obstruction
 
-`cameraObstruction(world, { radius?, filter? })` returns an obstruction query for the [follow camera](camera-and-views.md#follow-camera) in `zorzajs`. The query casts rays from the camera's anchor, so it stops at boxes, rounded shapes, triangle meshes and heightfields alike; `shapeCast` skips the last two. Besides the ray along the arm, four rays fan out from the anchor to points `radius` (default `0.2` m) to either side of the camera's end. They catch a post or a ledge that the line of sight misses but the camera's near plane would clip. The fan starts at the anchor, so a wall right beside the target does not count. `radius: 0` casts the center ray alone.
+`cameraObstruction(world, { radius?, filter? })` returns an obstruction query for the [follow camera](camera-and-views.md#follow-camera) in `zorzajs`. It casts rays from the camera's anchor, so it stops at boxes, rounded shapes, triangle meshes and heightfields alike. Besides the ray along the arm, four rays fan out to points `radius` (0.2 m) to either side of the camera's end. They catch a post or a ledge that the line of sight misses but the camera's near plane would clip. `radius: 0` casts the centre ray alone.
 
-Set `filter.excludeBody` to the followed body: otherwise a ray starting inside it hits it at once and the camera comes all the way in. Sensors never block. The query reads the world, changes nothing and allocates nothing.
+Set `filter.excludeBody` to the followed body: otherwise a ray starting inside it hits it at once and the camera comes all the way in. Sensors never block. The query changes nothing and allocates nothing.
 
 ```ts
-const obstruction = cameraObstruction(world, { filter: { excludeBody: playerBody } });
+const obstruction = cameraObstruction(world, { filter: { excludeBody: player } });
 updateFollowCamera(follow, camera, pose, dt, obstruction);
 ```
+
+## Constants
+
+| Name | What it is |
+| --- | --- |
+| `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC` | The numbers of `bodies.type`. |
+| `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `LOCK_RX`, `LOCK_RY`, `LOCK_RZ` | The bits of `locks`. |
+| `SHAPE_SPHERE`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_CYLINDER`, `SHAPE_HULL` and the rest | The numbers of `shape.type`. |
+| `PHASE_*`, `PHASE_NAMES` | Indexes of `timings`. |
+| `COUNT_*` | Indexes of `counters`. |

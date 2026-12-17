@@ -180,3 +180,195 @@ These names work as before; import them from `zorzajs/input/raw`. They are for c
 | `WHEEL_LINE_PX`, `WHEEL_NOTCH_PX` | `zorzajs/input/raw` |
 | `PICK_SHAPE_BOX`, `PICK_SHAPE_OBB`, `PICK_SHAPE_PLANE`, `PICK_SHAPE_SPHERE`, `SHAPE_STRIDE` | `zorzajs/input/raw`; `hit.kind` is a name now |
 | `parseBinding`, `parseControl`, `ControlRef`, `DimsResolver`, `NamedResolver`, `ParsedBinding` | `zorzajs/input/raw`, with the members of `ControlRef` and `ParsedBinding` |
+
+## `zorzajs/physics`
+
+A body is an object. `world.createBody()` returns a `Body`, and you read `crate.position.y` instead of calling `world.getPosition(crate, out)`. A joint and a water volume are objects too, made by the functions `createJoint(world, …)` and `createWaterVolume(world, …)`. A game without joints or water does not download their code.
+
+```ts
+// 0.7.2
+const crate = world.createBody({ shape: boxShape(1, 1, 1), position: [0, 4, 0], rotation: [0, 0, 0, 1] });
+const p = new Float64Array(3);
+world.getPosition(crate, p);
+world.applyImpulse(crate, 0, 5, 0);
+const door = world.createJoint({ type: 'hinge', bodyA: world.staticBody(), bodyB: crate, anchor: [0.5, 4, 0], axis: [0, 1, 0] });
+const angle = world.getJointValue(door);
+
+// 0.8.0
+import { World, boxShape, createJoint } from 'zorzajs/physics';
+const crate = world.createBody({ shape: boxShape(1, 1, 1), position: [0, 4, 0], quaternion: [0, 0, 0, 1] });
+const y = crate.position.y;
+crate.applyImpulse(0, 5, 0);
+const door = createJoint(world, { type: 'hinge', bodyA: world.staticBody(), bodyB: crate, anchor: [0.5, 4, 0], axis: [0, 1, 0] });
+const angle = door.value;
+```
+
+A removed body, joint or volume reads zeros and ignores writes; `alive` tells you whether it is still in the world. `body.id` is the handle that `world.events`, `writeTransforms` and the stores still use, and `world.body(id)` gives the object back.
+
+### Bodies
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `World.getPosition(body, out)` | `body.position.x`, `.y`, `.z`, or `body.position.toArray(out)` |
+| `World.getRotation(body, out)` | `body.quaternion.x`, `.y`, `.z`, `.w`, or `body.quaternion.toArray(out)` |
+| `World.setTransform(body, position, rotation)` | `body.position.set(x, y, z)` and `body.quaternion.set(x, y, z, w)`; `body.rotation.set(x, y, z)` takes angles in radians |
+| `World.getLinearVelocity(body, out)` | `body.velocity.x`, `.y`, `.z`, or `body.velocity.toArray(out)` |
+| `World.setLinearVelocity(body, x, y, z)` | `body.velocity.set(x, y, z)` |
+| `World.getAngularVelocity(body, out)` | `body.angularVelocity.toArray(out)` |
+| `World.setAngularVelocity(body, x, y, z)` | `body.angularVelocity.set(x, y, z)` |
+| `World.getCenterOfMass(body, out)` | `world.bodies.pos`, three numbers from `3 * world.slotOf(body.id)` |
+| `World.getMass(body)` | `body.mass` |
+| `World.isAwake(body)` | `body.awake` |
+| `World.wakeBody(body)` | `body.awake = true` |
+| `World.sleepBody(body)` | `body.awake = false` |
+| `World.applyForce(body, fx, fy, fz, point)` | `body.applyForce(x, y, z, point)` |
+| `World.applyImpulse(body, jx, jy, jz, point)` | `body.applyImpulse(x, y, z, point)` |
+| `World.applyTorque(body, tx, ty, tz)` | `body.applyTorque(x, y, z)` |
+| `World.applyAngularImpulse(body, jx, jy, jz)` | `body.applyAngularImpulse(x, y, z)` |
+| `World.moveKinematic(body, position, rotation, dt)` | `body.moveKinematic(position, quaternion, dt)` |
+| `World.setGravityScale(body, s)` | `body.gravityScale = s` |
+| `World.setDamping(body, linear, angular)` | `body.linearDamping = linear` and `body.angularDamping = angular` |
+| `World.setLocks(body, locks)` | `body.locks = LOCK_RX \| LOCK_RZ` |
+| `World.setBullet(body, on)` | `body.ccd = on` |
+| `World.isValid(body)` | `body.alive` |
+| `World.destroyBody(body)` | `body.remove()` |
+| `World.staticBody()` | Returns the shared static `Body` |
+| `BodyDef.linearVelocity` | `velocity: [x, y, z]`; the old name throws in the development copy |
+| `BodyDef.rotation` took a quaternion | `quaternion: [x, y, z, w]`; `rotation: [x, y, z, order?]` takes angles in radians. Four numbers in `rotation` throw |
+| `BodyDef.shapeRotation` | `shapeQuaternion`; the old name throws in the development copy |
+| `BodyDef.bodyUserData` | `body.userData`: any value of yours, kept on the object and not in snapshots; the old name throws in the development copy |
+| `CompoundChild.rotation` | `quaternion: [x, y, z, w]`; a child with `rotation` throws in the development copy |
+
+`world.createBody()` returns the `Body`. A number where a body is expected throws, with a message that names the new form.
+
+### Colliders
+
+A collider stays a number: there is no collider object.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `World.addCollider(body, shape, def)` | `body.addCollider({ shape, …def })`, which returns the collider id |
+| `World.removeCollider(collider)` | `body.removeCollider(id)` |
+| `World.isColliderValid(collider)` | `body.hasCollider(id)`, or `world.colliderBody(id) !== null` |
+| `World.getColliderBody(collider)` | `world.colliderBody(id)` gives the `Body` or null |
+| `ColliderDef.rotation` | `quaternion`; the old name throws in the development copy |
+
+### Queries
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `RayHit.body` was a handle | The `Body` hit, or null; `collider` stays an id |
+| `ShapeHit.body` was a handle | The `Body` hit, or null |
+| `PointHit.body` was a handle | The `Body` hit, or null |
+| `QueryFilter.excludeBody` took a handle | Takes a `Body` |
+| `QueryFilter.excludeBody2` took a handle | Takes a `Body` |
+| `QueryFilter.mask` was a plain field | An accessor with the same values: a copy made with `{ ...filter }` leaves it out, so set it again on the copy |
+| `World.overlapShape(options)` gave collider ids | Gives each `Body` once; `out` is a `Body[]` |
+| `World.overlapAabb(options)` gave collider ids | Gives each `Body` once; `out` is a `Body[]` |
+| `OverlapShapeOptions.out` | A `Body[]`, replaced in place |
+| `OverlapAabbOptions.out` | A `Body[]`, replaced in place |
+| `OverlapShapeOptions.rotation` | `quaternion`; the old name throws in the development copy |
+| `ShapeCastOptions.rotation` | `quaternion`; the old name throws in the development copy |
+
+The forms with plain numbers and an `Int32Array`, such as `world.overlapAabb(minX, …, out)`, are unchanged. They give collider ids and allocate nothing.
+
+### Joints
+
+`createJoint(world, def)` returns a `Joint`. `bodyA` and `bodyB` take `Body` objects.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `World.createJoint(def)` | `createJoint(world, def)` |
+| `JointDef.bodyA` took a handle | Takes a `Body`; `world.staticBody()` attaches the joint to the world |
+| `JointDef.bodyB` took a handle | Takes a `Body` |
+| `World.destroyJoint(joint)` | `joint.remove()` |
+| `World.isJointValid(joint)` | `joint.alive` |
+| `World.isJointBroken(joint)` | `joint.broken` |
+| `World.getJointValue(joint)` | `joint.value` |
+| `World.getJointForce(joint)` | `joint.force` |
+| `World.getJointTorque(joint)` | `joint.torque` |
+| `World.getJointAnchors(joint, out)` | `joint.anchors(out)` |
+| `World.setJointMotor(joint, speed, maxForce, enable)` | `joint.setMotor(speed, maxForce, enable)` |
+| `World.setJointLimits(joint, lower, upper, enable)` | `joint.setLimits(lower, upper, enable)` |
+| `World.setJointSpring(joint, hertz, dampingRatio, length)` | `joint.setSpring(hertz, dampingRatio, length)` |
+| `World.jointSlotOf(joint)` | Removed. Keep the `Joint` object |
+| `World.joints` | Null until the first `createJoint(world, …)` or `prepareJoints(world)` |
+
+### Water
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `World.createWater(def)` | `createWaterVolume(world, def)` returns a `WaterVolume` |
+| `World.destroyWater(handle)` | `volume.remove()` |
+| `World.isWaterValid(handle)` | `volume.alive` |
+
+`world.waters` is null until the first `createWaterVolume(world, …)` or `prepareWater(world)`.
+
+### Snapshots
+
+`world.snapshotSize` grows with the first joint and with the first water volume, because their state joins the snapshot then. Take the size again after you add the first one. A snapshot from 0.7.2 does not restore in 0.8.0: `restore` refuses a snapshot of another layout before it changes anything.
+
+A snapshot with joints or water restores only into a world that has them. Call `prepareJoints(world)` or `prepareWater(world)` first when you restore it into a fresh world.
+
+### Builders and the character
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `stack` returned handles | Returns `Body[]` |
+| `pyramid` returned handles | Returns `Body[]` |
+| `chain` returned handles | Returns `{ bodies: Body[], joints: Joint[] }` |
+| `ChainOptions.anchor` took a handle | Takes a `Body` |
+| `Ragdoll.bodies` held handles | Holds `Body` objects: `ragdoll.bodies.head.position.y` |
+| `Ragdoll.joints` held handles | Holds `Joint` objects |
+| `CharacterController.body` was a handle | The character's `Body` |
+| `CharacterController.position` was a Float64Array | `character.position.x`, `.y`, `.z` |
+| `CharacterController.setPosition(x, y, z)` | `character.position.set(x, y, z)` teleports |
+| `CharacterController.velocity` was a Float64Array | `character.velocity.x`, `.y`, `.z` |
+| `CharacterController.groundNormal` was a Float64Array | `character.groundNormal.x`, `.y`, `.z` |
+
+## `zorzajs/physics2d`
+
+A 2D body is a `Body2D`, made with its first shape in one call. Positions and angles are `x`, `y` and `rotation`, as on a sprite.
+
+```ts
+// 0.7.2
+const ball = world.createBody({ position: [0, 4], linearVelocity: [1, 0] });
+world.createCollider(ball, { shape: circleShape2D(0.5), restitution: 0.4 });
+world.setVelocity(ball, 2, 0);
+
+// 0.8.0
+const ball = world.createBody({ x: 0, y: 4, velocity: [1, 0], shape: circleShape2D(0.5), restitution: 0.4 });
+ball.velocity.set(2, 0);
+const height = ball.y;
+ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
+```
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `BodyDef2D.position` | `x` and `y` |
+| `BodyDef2D.angle` | `rotation`, in radians |
+| `BodyDef2D.linearVelocity` | `velocity: [x, y]` |
+| `ColliderDef2D.position` | `x` and `y` |
+| `ColliderDef2D.angle` | `rotation`, in radians |
+| `World2D.createCollider(body, def)` | `shape` and the material in `createBody`; `body.addCollider(def)` for more shapes |
+| `World2D.destroyCollider(collider)` | `body.removeCollider(id)` |
+| `World2D.isColliderValid(collider)` | `body.hasCollider(id)` |
+| `World2D.setColliderFilter(collider, category, mask)` | `body.setColliderFilter(id, category, mask)` |
+| `World2D.destroyBody(body)` | `body.remove()` |
+| `World2D.isBodyValid(body)` | `body.alive` |
+| `World2D.setPose(body, x, y, angle)` | `body.setPose(x, y, rotation)`, or `body.x`, `body.y`, `body.rotation` |
+| `World2D.setVelocity(body, x, y, angular)` | `body.velocity.set(x, y)` and `body.angularVelocity = angular`; the first leaves the spin as it is |
+| `World2D.applyForce(body, x, y, px, py)` | `body.applyForce(x, y, px, py)` |
+| `World2D.applyImpulse(body, x, y, px, py)` | `body.applyImpulse(x, y, px, py)` |
+| `World2D.getMass(body)` | `body.mass` |
+| `World2D.getInertia(body)` | `body.inertia` |
+| `World2D.isSleeping(body)` | `!body.awake` |
+| `World2D.queryPoint(options)` | `world.overlapPoint(options)` gives each `Body2D` once |
+| `World2D.queryAabb(options)` | `world.overlapAabb(options)` gives each `Body2D` once |
+| `PointQueryOptions2D.out` | A `Body2D[]`, replaced in place |
+| `AabbQueryOptions2D.out` | A `Body2D[]`, replaced in place |
+| `RayHit2D.body` was a handle | The `Body2D` hit, or null |
+| `World2D.writeDebugLines(out)` | The function `debugDraw2D(world, out)`, so a game without it does not download it |
+| `Events2D.push(type, pairs, offset)` | Takes the approach speed as a fourth number; the world calls it, a game does not |
+
+`world.createBody()` returns the `Body2D`, and `body.id` is the handle in `world.events`. In the development copy the old names `position`, `angle` and `linearVelocity` throw, with a message that names the new ones.

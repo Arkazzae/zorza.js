@@ -120,18 +120,18 @@ The package manifest is available as the `default` export of a JSON import.
 
 ## `zorzajs/physics`
 
-- `BODY_DYNAMIC`, `BODY_KINEMATIC`, `BODY_STATIC`, `COUNT_CONSTRAINTS`, `COUNT_NARROW`, `COUNT_PASSES`, `COUNT_SIZE`, `COUNT_VISITS`
-- `CharacterController`, `DEBUG_AABBS`, `DEBUG_COLORS`, `DEBUG_CONTACTS`, `DEBUG_JOINTS`, `DEBUG_SHAPES`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_END`
-- `EVENT_CONTACT_PERSIST`, `EVENT_JOINT_BREAK`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT`, `EventQueue`, `LOCK_RX`
-- `LOCK_RY`, `LOCK_RZ`, `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `PHASE_BROAD`, `PHASE_COUNT`, `PHASE_EVENTS`
-- `PHASE_ISLANDS`, `PHASE_NAMES`, `PHASE_NARROW`, `PHASE_POSITIONS`, `PHASE_SLEEP`, `PHASE_SOLVER`, `PointHit`, `QueryFilter`
-- `RayHit`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_CYLINDER`, `SHAPE_HEIGHTFIELD`, `SHAPE_HULL`, `SHAPE_MESH`
-- `SHAPE_PLANE`, `SHAPE_SPHERE`, `Shape`, `ShapeHit`, `World`, `axisAngle`, `boxShape`, `buildHull`
-- `cameraObstruction`, `capsuleShape`, `chain`, `compound`, `convexHull`, `cylinderShape`, `debugDraw`, `halfSpace`
-- `heightfield`, `hullFromData`, `pyramid`, `ragdoll`, `rayCastCollider`, `rotationFromTo`, `sphereShape`, `stack`
-- `triangleMesh`
+- `BODY_DYNAMIC`, `BODY_KINEMATIC`, `BODY_STATIC`, `Body`, `COUNT_CONSTRAINTS`, `COUNT_NARROW`, `COUNT_PASSES`, `COUNT_SIZE`
+- `COUNT_VISITS`, `CharacterController`, `DEBUG_AABBS`, `DEBUG_COLORS`, `DEBUG_CONTACTS`, `DEBUG_JOINTS`, `DEBUG_SHAPES`, `EVENT_CONTACT_BEGIN`
+- `EVENT_CONTACT_END`, `EVENT_CONTACT_PERSIST`, `EVENT_JOINT_BREAK`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT`, `EventQueue`
+- `Joint`, `LOCK_RX`, `LOCK_RY`, `LOCK_RZ`, `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `PHASE_BROAD`
+- `PHASE_COUNT`, `PHASE_EVENTS`, `PHASE_ISLANDS`, `PHASE_NAMES`, `PHASE_NARROW`, `PHASE_POSITIONS`, `PHASE_SLEEP`, `PHASE_SOLVER`
+- `PointHit`, `QueryFilter`, `RayHit`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_CYLINDER`, `SHAPE_HEIGHTFIELD`
+- `SHAPE_HULL`, `SHAPE_MESH`, `SHAPE_PLANE`, `SHAPE_SPHERE`, `Shape`, `ShapeHit`, `WaterVolume`, `World`
+- `axisAngle`, `boxShape`, `buildHull`, `cameraObstruction`, `capsuleShape`, `chain`, `compound`, `convexHull`
+- `createJoint`, `createWaterVolume`, `cylinderShape`, `debugDraw`, `halfSpace`, `heightfield`, `hullFromData`, `prepareJoints`
+- `prepareWater`, `pyramid`, `ragdoll`, `rayCastCollider`, `rotationFromTo`, `sphereShape`, `stack`, `triangleMesh`
 
 ## `zorzajs/physics2d`
 
-- `CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `MAX_POLYGON_VERTICES_2D`, `RayHit2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`, `World2D`, `boxShape2D`
-- `circleShape2D`, `convexShape2D`
+- `Body2D`, `CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `MAX_POLYGON_VERTICES_2D`, `RayHit2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`, `World2D`
+- `boxShape2D`, `circleShape2D`, `convexShape2D`, `debugDraw2D`

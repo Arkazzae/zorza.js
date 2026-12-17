@@ -20,7 +20,7 @@ Hinges retain only the warm-start torque perpendicular to the current hinge axis
 
 ### Handles (`#handles`)
 
-Body, collider, and joint handles use the §15 generation-checked integer format (`< 2³⁰`, never `0`). One split (`handleSplit(max(maxBodies, maxColliders, maxJoints) - 1)`) gives 13 slot bits and `generationLimit = 131,071` at defaults. Public calls validate handles in O(1); dead handles are safe no-ops on reads and writes and throw `EngineError` on dependent creation (`addCollider`, `createJoint`). Destroying a body kills its colliders and joints without emitting `EVENT_JOINT_BREAK`.
+Body, collider, and joint handles use the §15 generation-checked integer format (`< 2³⁰`, never `0`). One split (`handleSplit(max(maxBodies, maxColliders, maxJoints) - 1)`) gives 13 slot bits and `generationLimit = 131,071` at defaults. A `Body`, `Joint` or `WaterVolume` object carries its slot and handle and checks both in O(1) before each call; the world's internal methods take the checked slot and trust it. A removed body reads zeros and ignores writes, and `body.addCollider` or `createJoint` with it throws `EngineError`. Removing a body kills its colliders and joints without emitting `EVENT_JOINT_BREAK`.
 
 Unlike scene instances (FIFO), physics reuses free slots **LIFO** to keep iteration order deterministic across snapshots and replays. Measured handle overhead sits within noise (`0.988–1.010×`).
 

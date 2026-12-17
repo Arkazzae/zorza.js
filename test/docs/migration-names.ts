@@ -21,6 +21,8 @@ export const NAMES_FILE = join(ROOT, 'test/docs/migrating-to-0.8.0.names.tsv');
 export const MODULES: Readonly<Record<string, string>> = {
   'zorzajs/audio': 'src/audio/index.ts',
   'zorzajs/input': 'src/input/index.ts',
+  'zorzajs/physics': 'src/physics/index.ts',
+  'zorzajs/physics2d': 'src/physics2d/index.ts',
 };
 
 const FLAGS = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.WriteArrowStyleSignature;

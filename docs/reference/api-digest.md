@@ -155,11 +155,12 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 //                   engine.createScene(), createTexture(), createCamera(), render(scene, camera);
 //                   scene.addSprite({ texture, x?, y?, width?, height?, angle?, ... }), setSpritePose(h, x, y, angle = 0)
 //                   setSpritePosesYUp(handles, poses, count, scale?, originX?, originY?): y-up poses, flipped for you
-// zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out), writePoses(bodies, out, count?)
+// zorzajs/physics2d: new World2D(opts?); world.createBody({ x?, y?, shape?, ... }) -> Body2D (x, y, rotation, velocity, on(name, fn), remove()), step(dt), stepFixed(), writePose(id, out), writePoses(ids, out, count?), debugDraw2D(world, out)
 
 // Standalone modules
 // zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError
-// zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
+// zorzajs/physics: new World(opts?), world.createBody(def) -> Body (position, velocity, quaternion, applyImpulse, on(name, fn), remove()), createJoint(world, def) -> Joint,
+//                  createWaterVolume(world, def) -> WaterVolume, step, fixedStep, writeTransforms, writeMatrices,
 //                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
 //                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore, cameraObstruction(world, { radius?, filter? })
 // zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips, nodes }; modelNodes(pack, model);  nodeJoint(nodes, name | id) -> joint;  createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)

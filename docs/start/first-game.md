@@ -78,8 +78,6 @@ for (let row = 0; row < 4; row++) {
   const body = world.createBody({ shape: crateShape, mass: 5, position: [0, 0.4 + row * 0.82, -1] });
   movers.push({ body, instance: scene.spawn('crate') });
 }
-
-const playerVel = new Float64Array(3);
 ```
 
 ## 4. Controls
@@ -106,18 +104,15 @@ engine.start(scene, camera, (dt) => {
 
   if (move.x !== 0 || move.y !== 0) {
     // Forward is -Z, right is +X.
-    world.applyForce(playerBody, move.x * MOVE_FORCE, 0, -move.y * MOVE_FORCE);
+    playerBody.applyForce(move.x * MOVE_FORCE, 0, -move.y * MOVE_FORCE);
   }
 
   if (jump.pressed) {
-    world.getLinearVelocity(playerBody, playerVel);
-    if (Math.abs(playerVel[1]) < 0.05) {
-      world.applyImpulse(playerBody, 0, JUMP_IMPULSE, 0);
-    }
+    if (Math.abs(playerBody.velocity.y) < 0.05) playerBody.applyImpulse(0, JUMP_IMPULSE, 0);
   }
 
   world.step(dt);
-  for (const { body, instance } of movers) scene.syncBody(instance, world, body);
+  for (const { body, instance } of movers) scene.syncBody(instance, world, body.id);
 
   const ev = world.events;
   for (let k = 0; k < ev.count; k++) {
@@ -130,7 +125,7 @@ engine.start(scene, camera, (dt) => {
 
 ### The same frame with the simulation helpers
 
-`createSimulationUpdate` runs the same sequence: input snapshot, your logic, the step, the pose copies, then your event handling. `createBodyBindings` replaces the `movers` list. A bound instance whose body is destroyed, or a body whose instance is despawned, drops its binding instead of moving whatever reuses the slot. A follow camera stays behind the player and comes in when a wall would hide them:
+`createSimulationUpdate` runs the same sequence: input snapshot, your logic, the step, the pose copies, then your event handling. `createBodyBindings` replaces the `movers` list. A bound instance whose body is removed, or a body whose instance is despawned, drops its binding instead of moving whatever reuses the slot. A follow camera stays behind the player and comes in when a wall would hide them:
 
 ```ts
 import { createBodyBindings, createFollowCamera, createSimulationUpdate } from 'zorzajs';
@@ -146,12 +141,12 @@ engine.start(scene, camera, createSimulationUpdate({
   follow: {
     rig: createFollowCamera({ offset: [0, 3, 7] }),
     camera,
-    target: playerBody,
+    target: playerBody.id,
     obstruction: cameraObstruction(world, { filter: { excludeBody: playerBody } }),
   },
 }));
 ```
 
-Each piece also works alone in your own loop: `bindings.sync(scene, world)` after `world.step(dt)`, and `updateFollowCamera(rig, camera, pose, dt, obstruction)` with a pose from `world.writePose(playerBody, pose, true)`. See [Simulation helpers](../reference/api/scene.md#simulation-helpers).
+Each piece also works alone in your own loop: `bindings.sync(scene, world)` after `world.step(dt)`, and `updateFollowCamera(rig, camera, pose, dt, obstruction)` with a pose from `world.writePose(playerBody.id, pose, true)`. See [Simulation helpers](../reference/api/scene.md#simulation-helpers).
 
 Next up: add sound effects with [Audio](../guides/audio.md), load glTF models via [Assets and packs](../guides/assets-and-packs.md), or read [Performance rules](../guides/performance.md) before scaling up your update loop.
