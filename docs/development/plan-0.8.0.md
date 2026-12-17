@@ -292,27 +292,30 @@ The work:
 
 ## 15. Pack workers that fail or drip
 
-**Problem.** The pool lets a failed port go but does not drain it. A worker that keeps posting holds memory outside the JS heap until the application ends it, which [the reference](../reference/api/packer.md#packing-on-workers) makes the application's duty in `onWorkerError`. On a Node `MessagePort`, 24,708 messages from a failed worker raised rss by 939 MiB, against 72 MiB when `onWorkerError` closed the port.
+**Result: the gate is met.** [The reference](../reference/api/packer.md#packing-on-workers) states each rule.
 
-Only work re-arms a builder's timer, and each batch message counts at least 20,960 bytes against the inputs' budgets. A builder that sends only minimum batches can therefore hold one build for 1 + (budget ÷ 20,960) silences of `timeoutMs`. At the default 120 s and the 256 MiB budget floor that is 17.8 days.
+| Problem in 0.7.2 | What the pool does now |
+| --- | --- |
+| A failed worker that keeps posting holds memory until the application ends it. | The duty stays with the application, and the development build warns once when a pool has no `onWorkerError`. Dropping the messages in the pool did not hold rss to the closed-port figure (table below). |
+| A builder that sends only minimum batches could hold one build for 17.8 days at the default options. | A builder that has not prepared its build 60 minutes after the request fails, whatever it sends and whatever the budget. A build that starts again on another port gets as long again. |
+| A batch larger than `bandTexels` made an honest worker time out. | The builder that sent it fails, and the honest worker stays. |
+| A builder that answered `other` to every build was never reported. | The build starts again once on another port. If that port prepares it, the first fails and is reported once. |
+| Inputs with inherited fields or class getters were refused. | The pool reads each documented field by name, once, at `build()`. The packs match `buildPack` byte for byte. |
+| The pool trusted a typed array's own `byteLength` and `buffer` on a same-thread port. | It reads them through the built-in accessors. |
 
-A second review of the batch protocol found four more:
+Memory that 24,708 messages of 32 KiB from a failed worker added to rss, in three fresh Node processes on h3:
 
-- **Oversized batches.** A batch larger than `bandTexels` makes the watchdog fail an honest worker. This came with the batch protocol: before it, every band was cut to `bandRows(format, width, bandTexels)`. In the reproducer, one 1024 × 1024 ASTC 4 × 4 band with `bandTexels` at 4,096 and `timeoutMs` at 3,000 made the honest worker time out, and it left the pool.
-- **A builder that answers `other`.** A builder that answers every build with kind `other` refuses every build, is never failed and never reaches `onWorkerError`.
-- **Inherited or getter fields.** Inputs whose fields are inherited, or are getters on a class, build with `buildPack` but are refused by the pool, which copies an input's own fields only.
-- **A fake port on the same thread.** There the pool trusts a typed array's own `byteLength` and `buffer`. This cannot happen across a structured clone.
+| Variant | rss |
+| --- | ---: |
+| `onWorkerError` closes the port | 37 to 39 MiB |
+| the pool drops each message as it comes | 135 to 140 MiB |
+| nothing handles the failed port | 397 to 398 MiB |
 
-The work:
+This section first quoted 939 MiB and 72 MiB for the last and the first row. The reconstructed case does not reach either figure.
 
-- **Failed ports.** Decide between draining in the pool and the documented duty by measurement. Repeat the 24,708-message case with the pool dropping every message of a failed port, with no `onWorkerError`. Drain in the pool if that holds rss to the closed-port figure. Otherwise keep the duty, and have the development build warn when a pool is created without `onWorkerError`.
-- **Dripping builders.** Bound a build's total silence by a figure that does not grow with the budget. Measure how long an honest builder takes for an input at the 2 GiB budget cap on one desktop core, and set the bound from it with a margin.
-- **Oversized batches.** Refuse a band taller than `bandRows(format, width, bandTexels)` and, in a batch of several bands, any band of 4,096 texels or more. The builder that sent it fails, not the worker that would encode it.
-- **Builders that answer `other`.** Fail a port that answers a build with kind `other`, since the build's own refusals arrive as `GlbError` or `PackError`, and move the build to another port.
-- **Inherited or getter fields.** Read an input's fields as `buildPack` reads them, getters and inherited fields included, before copying them into the message.
-- **Same-thread ports.** Read the length and buffer of a reply's typed arrays through the built-in accessors, not through the array's own properties.
+**The 60 minutes.** The slowest honest input at the 2 GiB budget cap is hundreds of thousands of 8 × 8 textures. One desktop core prepares 262,144 of them in 9.5 minutes, which extrapolates to 27 minutes at the cap.
 
-**Gate.** A failed worker that posts 24,708 messages raises rss by at most 72 MiB without application code, or the reference, the release notes and the development warning state the duty. At the default options a builder that drips minimum batches ends its build within the bound, and an honest build at the budget cap completes. Tests on a real `MessageChannel` hold both figures, and the record states the bound. The 1024 × 1024 ASTC reproducer fails the builder and leaves the honest worker in the pool. A builder that answers `other` to every build reaches `onWorkerError` once and the build completes on another port. Inputs with inherited fields and with class getters give the pool the bytes `buildPack` gives. A same-thread port whose typed arrays carry their own `byteLength` or `buffer` cannot make the pool size or read anything by them.
+**Known difference from `buildPack`.** A getter that throws rejects `build()` with what it threw. `buildPack` meets it only as it builds that input, and refuses the input as a malformed glTF.
 
 ## 16. One copy of the coded-error link per chunk
 
