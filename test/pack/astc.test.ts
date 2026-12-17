@@ -12,7 +12,7 @@ import {
   ASTC_FOOTPRINTS, astcBlockMode, astcEndpoints, astcFloat16, astcInfill, astcPartition, colourUnquant, decodeAstc, decodeAstcBlock, inspectAstcBlock,
   iseDecode, QUINT_TABLE, TRIT_TABLE, weightUnquant,
 } from '../../src/pack/astc-decode.ts';
-import { astcTableProbes, encodeAstc } from '../../src/pack/astc.ts';
+import { astcTableProbes, encodeAstc, setAstcTableSlots } from '../../src/pack/astc.ts';
 import { mipChain } from '../../src/pack/mips.ts';
 import { normalMapFromHeight } from '../../src/render/normal-map.ts';
 import { ASTC_HAND_BLOCKS, ASTC_VECTORS, astcHexBytes, composeAstcBlock, iseEncodeBits } from './astc-vectors.ts';
@@ -658,6 +658,28 @@ test('ASTC bounds its table walk on distinct blocks built so their texel hashes 
     const bx = k % 16, by = Math.floor(k / 16), one = new Uint8Array(64);
     for (let y = 0; y < 4; y++) one.set(img.subarray(((by * 4 + y) * w + bx * 4) * 4, ((by * 4 + y) * w + bx * 4 + 4) * 4), y * 16);
     assert.deepEqual(blocks.subarray(k * 16, k * 16 + 16), encodeAstc(one, 4, 4, { srgb: true }), `block ${k}`);
+  }
+});
+
+test('ASTC fills a table capped below the block count and keeps the bytes, the walk still bounded', () => {
+  // 64 × 64 at 4 × 4: 256 blocks drawn from 48 different ones, so lookups find repeats and miss.
+  const w = 64, h = 64, img = new Uint8Array(w * h * 4), rnd = random(17);
+  const tiles = Array.from({ length: 48 }, () => Array.from({ length: 64 }, () => Math.floor(rnd() * 256)));
+  for (let k = 0; k < 256; k++) {
+    const tile = tiles[Math.floor(rnd() * 48)], bx = k % 16, by = Math.floor(k / 16);
+    for (let y = 0; y < 4; y++) img.set(tile.slice(y * 16, y * 16 + 16), ((by * 4 + y) * w + bx * 4) * 4);
+  }
+  const wide = encodeAstc(img, w, h, { srgb: true });
+  // 16 slots for 256 blocks: the table fills, and later blocks find no free slot.
+  const previous = setAstcTableSlots(16);
+  try {
+    const full = encodeAstc(img, w, h, { srgb: true }), probes = astcTableProbes();
+    assert.deepEqual(full, wide);
+    // A full ring of 16: a miss walks it twice, to the bound and no further.
+    assert.equal(probes.longest, 32, 'longest walk');
+    assert.ok(probes.visited <= 32 * 256, `slots visited ${probes.visited}`);
+  } finally {
+    setAstcTableSlots(previous);
   }
 });
 

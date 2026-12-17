@@ -533,9 +533,10 @@ export function encodeAstc(rgba: Uint8Array, width: number, height: number, opti
   }
   const blocks = nx * ny, out = new Uint8Array(blocks * 16);
   // A block whose gathered texels repeat an earlier block's takes its 16 bytes: encodeBlock reads the texels alone.
-  // Open addressing on the texels' hash, at most a quarter full; an entry is a block number + 1 (0: empty).
+  // Open addressing on the texels' hash, at most a quarter full up to tableSlots (past it fuller, the walk still
+  // bounded); an entry is a block number + 1 (0: empty).
   let size = 16;
-  while (size < 4 * blocks) size *= 2;
+  while (size < 4 * blocks && size < tableSlots) size *= 2;
   const slots = new Int32Array(size), hashes = new Int32Array(size), mask = size - 1;
   tableVisited = 0; tableLongest = 0;
   for (let by = 0; by < ny; by++) {
@@ -568,6 +569,18 @@ export function encodeAstc(rgba: Uint8Array, width: number, height: number, opti
  */
 const TABLE_PROBES = 32;
 let tableVisited = 0, tableLongest = 0;
+/**
+ * The most slots a table takes: 1 << 22 (32 MB in its two arrays) holds a 4096 × 4096 image at 4 × 4 a quarter full.
+ * A larger image fills it further; a block whose walk finds no free slot is encoded afresh, with the same bytes.
+ */
+let tableSlots = 1 << 22;
+
+/** Sets the most slots a table takes (a power of two, at least 16), for tests of a full table; returns the previous. */
+export function setAstcTableSlots(slots: number): number {
+  const previous = tableSlots;
+  tableSlots = slots;
+  return previous;
+}
 
 /** Occupied slots the last encodeAstc call visited in its table of repeats, in all and at most in one lookup. */
 export function astcTableProbes(): { visited: number; longest: number } {
