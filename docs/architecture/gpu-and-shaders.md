@@ -71,3 +71,17 @@ Every WGSL file (`shaders/*.wgsl.ts`) exports explicitly typed `: string` values
 Low 12 bits map directly to identity indices `0–2,559` (30,720 variants). Any higher feature word gets a stable index `2,560–5,119` in the engine-life table `ForwardPipelines.features` (up to `2,560` words; the 2,561st throws `EngineError`). Computing `variant = featureIndex * 12 + baseVariant` gives engine variants `0–61,439` and reserves `61,440–65,535` for custom pipelines: 341 blocks of 12, one per hook or definition and feature word, for the engine's life. Forward and shadow depth tables both pre-size to `65,536`, and spawn lookup uses an allocation-free 8,192-slot open-addressed typed-array hash.
 
 Material parameter storage (`material-layout.ts`) slices into regions indexed as `region * N + materialSlot` (`N = frame.counts.w`): `0` base PBR params, `1–2` per-slot UV placements, `3` specular params, `4–5` glass factors and texture placements, `6` the animated base-color placement (`REGION_BASE_PLACEMENT`; a scene with one allocates 7 regions), `7` the secondary UV slots, `8` hook parameters and `9` the clear coat's factors and placement (`REGION_CLEARCOAT`). `MaterialSet.data` is the scene's CPU copy: `setTextureTransform` writes into it and widens a dirty block range, and `renderFrame` uploads that range as one `writeBuffer` (`uploadMaterialParams`, beside the joints). Shadow depth pipelines cover `{static, skinned} × {opaque, mask}` plus tile clear, morph, stretch, and morph+stretch variants; casters render both faces regardless of cull mode, opaque depth is vertex-only, and mask depth ignores vertex colors.
+
+## Vertex precision of built meshes
+
+`buildMesh`, `buildMeshes` and the packer quantize vertices into the 24-byte static and 32-byte skinned layouts above, with the same code (`src/asset/vertex-streams.ts`, `src/asset/pack-format.ts`). Each value rounds to the nearest step, so the largest error is half a step:
+
+| Attribute | Storage | Max quantization error |
+| --- | --- | --- |
+| Position | `unorm16` per axis over the mesh AABB | `axisExtent / 131,070` (0.76 mm over 100 m) |
+| `uv0` | `unorm16` over the mesh's UV range | `uvExtent / 131,070` |
+| Normal and tangent | Octahedral `snorm16` pairs + 1-bit sign | `< 0.005°` |
+| Vertex color | `unorm8` | `1 / 510` |
+| Skin weight | `unorm8` | `< 1 / 255` |
+
+The `uv0` step is the mesh's UV range divided by 65,535. A 1,000-unit outline from `geometry.outline` has UVs in world units, so its step is about 0.015 of a texture repeat. Scaling the `uvs` into `[0, 1]` before `buildMesh` makes the step 1/65,535 of the image. The normal bound is checked by `test/asset/pack-format.test.ts` ("octahedral snorm16 error stays below 0.005°").

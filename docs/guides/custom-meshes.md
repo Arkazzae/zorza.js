@@ -1,10 +1,6 @@
 # Custom meshes (`buildMesh` and `buildMeshes`)
 
-If your game generates terrain, roads, or custom vertex buffers at runtime, `buildMesh` and `buildMeshes` pack plain arrays into `MeshDesc` records using the exact same encoder as `tools/pack.ts`.
-
-For built-in primitives and hierarchical part models, see [Geometry in code](geometry-in-code.md).
-
-## Basic usage
+`buildMesh` turns arrays of positions, normals, UVs and indices into a `MeshDesc`, a mesh you put in your scene content's `meshes`. Use it for terrain, roads or any geometry your game makes at run time. `buildMeshes` does the same for a mesh over 65,535 vertices.
 
 ```ts
 import { buildMesh } from 'zorzajs';
@@ -20,6 +16,8 @@ const floor = buildMesh({
 });
 ```
 
+Spawn the result by its name, `scene.spawn('floor')`, or place it as a static by its index in `meshes`. For built-in primitives and models made of parts, see [Geometry in code](geometry-in-code.md).
+
 ## `MeshInput` fields
 
 With `n = positions.length / 3`, arrays can be plain `number[]` or typed arrays (floats round to `float32`):
@@ -34,25 +32,22 @@ With `n = positions.length / 3`, arrays can be plain `number[]` or typed arrays 
 | `tangents` | `4n` | generated | `(x, y, z, bitangentSign)`, orthogonalized against normal |
 | `lightmapUvs` | `2n` | `0` | In `[0, 1]`; mutually exclusive with `colors` |
 | `colors` | `4n` | none | Linear RGBA (`Uint8Array`/`Uint8ClampedArray` `0..255`, or floats in `[0, 1]`); mutually exclusive with `lightmapUvs` |
-| `joints`, `weights` | `4n` each | none | Provide both for the 32 B skinned layout (joints `0..255`, non-negative weights normalized to sum 255) |
+| `joints` | `4n` | none | Joint indices `0..255`; give with `weights` for the 32 B skinned layout |
+| `weights` | `4n` | none | Non-negative, not all zero per vertex; normalized to sum 255; give with `joints` |
 | `submeshes` | | single range | `{ firstIndex, indexCount, material }[]`; mutually exclusive with `material` |
 | `material` | | `0` | Material index for the single submesh |
 | `wideIndices` | | `false` | `buildMesh` only: allow `uint32` indices above 65,535 vertices |
 | `ranges` | | input's own | `{ aabbMin, aabbMax, uvMin?, uvMax? }`: pin the quantization box and `uv0` range (see below) |
+| `mutable` | | `false` | Lets a scene edit's `updateMesh` change the vertices in place (see below) |
 | `attributes` | `size · n` each | none | `{ name, size, values }[]`: your own vertex attributes, 1 to 4 floats a vertex (see below) |
 
-## Precision, vertex order, and tangents
+## Vertex order and tangents
 
-Vertices encode into the renderer's compact layouts (`24 B` static, `32 B` skinned):
+Vertices and triangles stay in your exact input order, with no welding or dropping. The one exception is generated tangents: if you omit `tangents`, vertices along a mirrored UV seam split, and their copies go at the end of the vertex buffer.
 
-| Attribute | Storage | Max quantization error |
-| --- | --- | --- |
-| Position | `unorm16` per axis over AABB | `axisExtent / 131,070` (0.76 mm over 100 m) |
-| `uv0` | `unorm16` over UV range | `uvExtent / 131,070` |
-| Normal and tangent | Octahedral `snorm16` pairs + 1-bit sign | `< 0.005°` |
-| Vertex color / skin weight | `unorm8` | `1 / 510` (color), `< 1 / 255` (weights) |
+If your normal maps were baked against MikkTSpace tangents, compute and pass explicit `tangents`. For flat shading, duplicate vertices per face, or use `createModel().build(name, { flat: true })`.
 
-Vertices and triangles stay in your exact input order with no welding or dropping. The one exception is auto-generated tangents: if you omit `tangents`, vertices along a mirrored UV seam split and append copies at the end of the vertex buffer. If your normal maps were baked against MikkTSpace tangents, compute and pass explicit `tangents`. For flat shading, duplicate vertices per face (or use `createModel().build(name, { flat: true })`).
+Positions are stored to within 0.76 mm over a 100 m mesh, and normals to within 0.005°. [Vertex precision](../architecture/gpu-and-shaders.md#vertex-precision-of-built-meshes) gives the storage and error of each attribute.
 
 ## Pinned quantization ranges
 
@@ -67,6 +62,24 @@ const terrain = buildMesh({ ...terrainInput, ranges: box });
 const raised = buildMesh({ ...terrainInput, positions: editedPositions, ranges: terrain });
 // Same box and uv0 range: only the moved vertices and their generated normals and tangents differ.
 ```
+
+## Change a mesh in a running scene
+
+Build the mesh with `mutable: true` and create the scene with `editable: true`. Later, build it again with its own `ranges` and stage the result with a scene edit's `updateMesh`:
+
+```ts
+const terrain = buildMesh({ ...terrainInput, mutable: true });
+const scene = await engine.createScene({ meshes: [terrain] }, { editable: true });
+scene.spawn(0);
+
+const edit = scene.edit();
+edit.updateMesh(0, buildMesh({ ...terrainInput, positions: editedPositions, ranges: terrain, mutable: true }));
+await edit.commit();
+```
+
+The engine uploads only the vertices whose bytes changed. An update keeps the vertex count, the triangles and the submeshes; to change them, use `edit.replaceMesh(index, mesh)`. `updateMesh` is refused while a merged static places the mesh: spawn it, or add its static in an edit with `merge: false`.
+
+To add a mesh the scene did not start with, call `edit.addMeshes([mesh])`. It returns the index of the first added mesh. [Runtime scene edits](world-streaming-and-edits.md) covers groups, statics and commit budgets.
 
 ## Your own vertex attributes
 
@@ -83,7 +96,8 @@ const flag = buildMesh({
 ```
 
 - Values are stored as `float32`, exactly as given, `size` (1 to 4) per vertex in vertex order. The mesh gives them back as `attributes`: `{ name, size, data }`, with `data` holding little-endian `float32` bytes.
-- A mesh has at most 4 attributes and 16 floats a vertex. A name is 1 to 32 letters, digits and underscores starting with a letter, and unique in the mesh, ignoring case. It must not be a built-in input (`position`, `normal`, `tangent`, `uv`, `uv0`, `uv1`, `color`, `joints`, `weights`, `secondaryUv`, `morph`, `lightmapUv`, `instance`, in any case) or start with `gl_` or `a_`.
+- A mesh has at most 4 attributes and 16 floats a vertex. A name is 1 to 32 letters, digits and underscores starting with a letter, and unique in the mesh, ignoring case.
+- A name must not be a built-in input (`position`, `normal`, `tangent`, `uv`, `uv0`, `uv1`, `color`, `joints`, `weights`, `secondaryUv`, `morph`, `lightmapUv`, `instance`, in any case) or start with `gl_` or `a_`.
 - A vertex copied at a mirrored UV seam takes its values along, and so does every part `buildMeshes` splits a large mesh into.
 - Values are never moved by a transform. Once the renderer reads attributes, a mesh that has them is not merged into static geometry; it stays instanced.
 - With `mutable: true`, a scene edit's `updateMesh` uploads only the vertices whose values changed in each attribute, seam copies included. `replaceMesh` and `updateMesh` keep a mesh's attribute names and sizes.
@@ -101,14 +115,23 @@ const arm = buildMesh({
   joints: [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
   weights: [1, 0, 0, 0, 1, 0, 0, 0, 0.7, 0.3, 0, 0, 0.7, 0.3, 0, 0],
 });
+
+const reach = 0.5; // metres the animations move past the bind box
+const animatedArm = {
+  ...arm,
+  boundsMin: [arm.aabbMin[0] - reach, arm.aabbMin[1] - reach, arm.aabbMin[2] - reach],
+  boundsMax: [arm.aabbMax[0] + reach, arm.aabbMax[1] + reach, arm.aabbMax[2] + reach],
+};
 ```
 
-> [!IMPORTANT]
-> Because `buildMesh` only sees the bind pose, widen `boundsMin` and `boundsMax` on the returned `MeshDesc` if animations move limbs outside the bind box (`boundsMin`/`boundsMax` must enclose `aabbMin`/`aabbMax`), or animated parts will frustum-cull too early.
+`buildMesh` sees only the bind pose. If animations move limbs outside the bind box, widen `boundsMin` and `boundsMax` as above and put `animatedArm` in `meshes`. Otherwise the engine culls the arm too early, while part of it is still in view. The bounds must enclose `aabbMin` and `aabbMax`.
 
 ## Exceeding 65,535 vertices
 
-Above 65,535 vertices, `buildMesh` throws unless you either split with `buildMeshes(input)` (recommended: returns `<name>/0`, `<name>/1`, ... using `uint16` indices and one shared quantization box so seams stay exact) or pass `{ wideIndices: true }` to `buildMesh` (keeps one mesh with `uint32` indices at twice the index memory).
+Above 65,535 vertices, `buildMesh` throws. Choose one:
+
+- `buildMeshes(input)` splits the mesh into `<name>/0`, `<name>/1`, … with `uint16` indices. Every part shares one quantization box, so the seams match exactly. Place every part.
+- `buildMesh({ ...input, wideIndices: true })` keeps one mesh with `uint32` indices, at twice the index memory.
 
 ```ts
 import { buildMeshes, type StaticInstanceDesc } from 'zorzajs';
@@ -122,11 +145,21 @@ const statics: StaticInstanceDesc[] = parts.map((_, i) => ({
 }));
 ```
 
-Every invalid input (bad array lengths, non-finite float32 values, out-of-range indices, zero normals, degenerate tangents, float colors outside `[0, 1]`, conflicting `colors`/`lightmapUvs` or `submeshes`/`material`) throws an `EngineError` naming the function, mesh, and field.
+## Errors
 
-## How `buildMesh` differs from `tools/pack.ts`
+Invalid input throws an `EngineError` that names the function, the mesh and the field:
 
-| Aspect | `tools/pack.ts` | `buildMesh` |
+```text
+buildMesh: mesh 'floor': normals has 9 numbers, expected 12 (3 for each of the 4 vertices)
+```
+
+The same happens for wrong array lengths, values that are not finite as `float32`, indices out of range, zero normals and degenerate tangents. It also happens for float colors outside `[0, 1]`, both `colors` and `lightmapUvs`, or both `submeshes` and `material`.
+
+## How `buildMesh` differs from `npx zorzajs pack`
+
+`buildMesh` quantizes vertices with the packer's code, so the same arrays give the same vertex bytes as a packed glTF primitive. It treats your input differently:
+
+| Aspect | `npx zorzajs pack` | `buildMesh` |
 | --- | --- | --- |
 | Duplicate vertices and zero-area triangles | Welds duplicates and drops degenerate triangles | Keeps your exact vertices and triangles |
 | Missing normals | Flat normals (glTF spec) | Smooth area-weighted normals |
