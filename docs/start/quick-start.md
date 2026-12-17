@@ -4,37 +4,64 @@ Use a [WebGPU or WebGL 2 browser](requirements.md) and a development server on `
 
 ## 1. Render a spinning crate
 
-In a browser project after `npm install zorzajs`, add a `<canvas id="view">` and run the following code. See [Installing](installing.md) for TypeScript setup.
+In a Vite project (`npm install zorzajs` and `npm install -D vite`), save this page as `index.html`. It holds the canvas the engine draws to and loads the game as a module.
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spinning crate</title>
+    <style>
+      html, body { margin: 0; height: 100%; }
+      #view { display: block; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
+```
+
+Save the game beside it as `main.ts`, then run `npx vite`. See [Installing](installing.md) for TypeScript setup.
 
 ```ts
 import { buildMesh, createEngine, geometry } from 'zorzajs';
 
-const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
-const engine = await createEngine(canvas);
-const scene = await engine.createScene({
-  meshes: [
-    buildMesh({ name: 'ground', ...geometry.box(20, 1, 20) }),
-    buildMesh({ name: 'crate', ...geometry.box(), material: 1 }),
-  ],
-  materials: [
-    { baseColorFactor: [0.3, 0.28, 0.25, 1], roughnessFactor: 0.9 },
-    { baseColorFactor: [0.58, 0.045, 0.021, 1], roughnessFactor: 0.4 },
-  ],
-  statics: [{ mesh: 0, position: [0, -0.5, 0] }],
-  lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
-});
+async function main() {
+  const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
+  const engine = await createEngine(canvas);
+  const scene = await engine.createScene({
+    meshes: [
+      buildMesh({ name: 'ground', ...geometry.box(20, 1, 20) }),
+      buildMesh({ name: 'crate', ...geometry.box(), material: 1 }),
+    ],
+    materials: [
+      { baseColorFactor: [0.3, 0.28, 0.25, 1], roughnessFactor: 0.9 },
+      { baseColorFactor: [0.58, 0.045, 0.021, 1], roughnessFactor: 0.4 },
+    ],
+    statics: [{ mesh: 0, position: [0, -0.5, 0] }],
+    lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
+  });
 
-const crate = scene.spawn('crate', { position: [0, 0.5, 0] });
-const camera = engine.createCamera({ position: [3, 2.5, 5], target: [0, 0.5, 0] });
+  const crate = scene.spawn('crate', { position: [0, 0.5, 0] });
+  const camera = engine.createCamera({ position: [3, 2.5, 5], target: [0, 0.5, 0] });
 
-const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-resize();
-new ResizeObserver(resize).observe(canvas);
+  const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+  resize();
+  new ResizeObserver(resize).observe(canvas);
 
-engine.start(scene, camera, (_dt, time) => scene.setRotation(crate, 'y', time * 0.8));
+  engine.start(scene, camera, (_dt, time) => scene.setRotation(crate, 'y', time * 0.8));
+}
+
+main();
 ```
 
 The floor's static description supplies its mesh and position. The rotation and scale default to the identity. The crate sits half a meter above the origin and turns around the Y axis at 0.8 radians per second. See [Your first game](first-game.md) to add a controller and physics.
+
+The setup runs inside `main()`: in a Vite build, an entry that awaits at its top level splits the start into many more files. The snippets in the guides await at the top level only to stay short.
 
 ## 2. Run the viewer from a clone
 
