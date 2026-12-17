@@ -1,6 +1,6 @@
 // The forced `zorza-webgl2` row (plan-0.6.0 milestone 11; tools/bench/engines.ts): it runs the Zorza bundle with
-// backend=webgl2, its Linux launches take GL-backed ANGLE, the performance gate leaves it out of the WebGPU
-// comparison, and the viewer's demo scenes run on Zorza's rows alone.
+// backend=webgl2, its launches take the ANGLE flags tools/bench/webgl-angle.ts settled on, the performance gate leaves
+// it out of the WebGPU comparison, and the viewer's demo scenes run on Zorza's rows alone.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -22,14 +22,16 @@ test('zorza-webgl2 is the Zorza bundle with backend=webgl2; zorza and the others
   assert.equal(zorzaBackendParams('zorza-webgl2:x=1'), 'backend=webgl2');
 });
 
-test('on Linux a WebGL row launches with GL-backed ANGLE; WebGPU rows and other platforms keep the flags', () => {
+test('a WebGL row launches with the settled WebGL flags; WebGPU rows, and every row before anything settled, keep the caller\'s', () => {
   const flags = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'];
+  const gl = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=gl', '--ignore-gpu-blocklist'];
   for (const engine of ['zorza-webgl2', 'three-webgl', 'babylon-webgl', 'playcanvas-webgl']) {
     assert.ok(isGlEngine(engine), engine);
-    assert.deepEqual(chromeFlagsFor(engine, flags, 'linux'), ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=gl', '--ignore-gpu-blocklist']);
-    assert.deepEqual(chromeFlagsFor(engine, flags, 'darwin'), flags);
+    assert.deepEqual(chromeFlagsFor(engine, flags, gl), gl);
+    assert.deepEqual(chromeFlagsFor(engine, flags, flags), flags);
+    assert.deepEqual(chromeFlagsFor(engine, flags), flags);
   }
-  for (const engine of ['zorza', 'three-webgpu', 'babylon-webgpu', undefined]) assert.deepEqual(chromeFlagsFor(engine, flags, 'linux'), flags);
+  for (const engine of ['zorza', 'three-webgpu', 'babylon-webgpu', undefined]) assert.deepEqual(chromeFlagsFor(engine, flags, gl), flags);
 });
 
 test('a WebGL row on a software rasteriser is named; a hardware one or a WebGPU row is not', () => {
@@ -50,12 +52,11 @@ test('viewer-materials is a Zorza-only scene: an empty record that names the vie
   assert.equal(s.meshes.length + s.statics.count + s.lights.length, 0);
 });
 
-test('h3 keeps Vulkan ANGLE for every WebGL row and query alias', () => {
+test('every WebGL row and query alias takes the settled flags', () => {
   const flags = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'];
-  for (const row of batchRows('webgl2', 0, ['dev:backend=webgl2', 'three-webgl:tier=high'])) {
-    assert.deepEqual(chromeFlagsFor(row, flags, 'linux', true), flags, row);
+  for (const row of batchRows('webgl2', 0, ['three-webgl:tier=high'])) {
+    assert.deepEqual(chromeFlagsFor(row, flags, flags), flags, row);
   }
-  assert.deepEqual(chromeFlagsFor('dev:backend=webgl2', flags, 'linux'), flags);
 });
 
 test('the renderer probe checks the benchmark canvas and needs the unmasked label', () => {

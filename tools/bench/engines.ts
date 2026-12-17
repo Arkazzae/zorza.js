@@ -1,5 +1,5 @@
 // Bench engine ids that are not bundles of their own (plan-0.6.0 milestone 11): rows that run the Zorza bundle on a
-// forced backend, the WebGL rows of every engine (their Chrome needs GL-backed ANGLE on Linux), and the scenes only
+// forced backend, the WebGL rows of every engine (their ANGLE flags: tools/bench/webgl-angle.ts), and the scenes only
 // Zorza draws.
 
 /** Zorza rows on a forced backend: the engine id and the page parameter that selects the backend. */
@@ -24,14 +24,13 @@ export function isGlEngine(engine: string): boolean {
 }
 
 /**
- * Chrome's flags for one launch of `engine`. On Linux, `--use-angle=vulkan` (what Vulkan WebGPU needs) leaves no WebGL
- * context (docs/development/gpu-testing.md), so a WebGL row's launch takes GL-backed ANGLE instead: every launch is a
- * separate browser, so the two kinds of rows never share one. The explicit h3 profile preserves Vulkan for
- * every row because Xvfb's GL renderer on that host is llvmpipe.
+ * Chrome's flags for one launch of `engine`: a WebGL row takes `webgl`, the flags tools/bench/webgl-angle.ts settled
+ * on (the caller's own while they make a WebGL 2 context, GL-backed ANGLE only when they make none); every other row,
+ * and a WebGL row before anything was settled, keeps the caller's flags. Every launch is a browser of its own, so the
+ * two kinds of rows never share one.
  */
-export function chromeFlagsFor(engine: string | undefined, flags: readonly string[], platform: string, preserveAngle = false): string[] {
-  if (preserveAngle || platform !== 'linux' || engine === undefined || !isGlEngine(engine)) return [...flags];
-  return flags.map((f) => (f === '--use-angle=vulkan' ? '--use-angle=gl' : f));
+export function chromeFlagsFor(engine: string | undefined, flags: readonly string[], webgl?: readonly string[]): string[] {
+  return [...(webgl !== undefined && engine !== undefined && isGlEngine(engine) ? webgl : flags)];
 }
 
 /** Read the context of the canvas that just drew frame zero, before any timed window. */

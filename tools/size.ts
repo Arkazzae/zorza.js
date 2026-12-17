@@ -32,6 +32,7 @@ import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { countStart, sizeTable, type Bundler, type SizeRow } from './bench/size.ts';
+import { resolveWebGlFlags } from './bench/webgl-angle.ts';
 import { stripFile } from './build.ts';
 import { ROLLDOWN_VERSION, VITE_VERSION } from './check-package.ts';
 import { commentIndex, productionModule, productionPlugin } from './production.ts';
@@ -299,8 +300,9 @@ async function measure(out: string, ids: readonly string[], frames: number, bund
   try {
     for (const app of APP_LIST.filter((a) => ids.includes(a.id))) {
       for (const backend of app.backends) {
-        // A fresh browser per run: nothing cached, and a WebGL 2 row on Linux takes ANGLE's GL path (tools/chrome.ts).
-        const flags = backend === 'webgl2' ? CHROME_FLAGS.map((f) => (f === '--use-angle=vulkan' ? '--use-angle=gl' : f)) : [...CHROME_FLAGS];
+        // A fresh browser per run: nothing cached. A WebGL 2 row keeps the caller's ANGLE flags while they make a context
+        // and takes GL-backed ANGLE only when they make none (tools/bench/webgl-angle.ts).
+        const flags = backend === 'webgl2' ? (await resolveWebGlFlags(CHROME_FLAGS)).flags : [...CHROME_FLAGS];
         const profile = await mkdtemp(join(tmpdir(), 'zorza-size-'));
         const proc = spawn(CHROME, [...(CHROME_HEADLESS ? ['--headless=new'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
           '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--window-size=1280,720', ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });

@@ -61,6 +61,7 @@ import { benchTreeRequest, coldRows, parseBenchTrees, type BenchBuild, type Benc
 import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, WEBGL_RENDERER_PROBE, zorzaBackendParams } from './bench/engines.ts';
 import { backendOf, glRendererProblem, type WebGlProfile } from './bench/cross-engine.ts';
 import { h3BrowserConfigured } from './bench/release-070-host.ts';
+import { resolveWebGlFlags, settledWebGlFlags } from './bench/webgl-angle.ts';
 import { build } from './build.ts';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -537,13 +538,15 @@ function browserFlags(width: number, height: number, uncapped: boolean, engine?:
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
     '--enable-webgpu-developer-features',
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
-    ...chromeFlagsFor(flagRow, CHROME_FLAGS, process.platform, launchOptions.webglProfile === 'h3'),
+    ...chromeFlagsFor(flagRow, CHROME_FLAGS, settledWebGlFlags(CHROME_FLAGS, launchOptions.webglProfile !== 'h3')),
   ];
 }
 
 /** `engine`: the row this browser runs, whose Chrome flags may differ (bench/engines.ts chromeFlagsFor). */
 async function launchChrome(width: number, height: number, uncapped: boolean, beforeSpawn?: () => Promise<void>, engine?: string): Promise<Browser> {
   await waitForLaunch(launchOptions.when);
+  // Before beforeSpawn: the one probe launch of a run must not fall inside a measured start.
+  if (engine !== undefined && backendOf(engine) === 'webgl2') await resolveWebGlFlags(CHROME_FLAGS, launchOptions.webglProfile !== 'h3');
   await beforeSpawn?.();
   const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
   ourProfiles.add(profile);
