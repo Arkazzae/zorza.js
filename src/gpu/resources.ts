@@ -195,10 +195,11 @@ export function textureBytes(desc: GPUTextureDescriptor): number {
   return total * layers * (desc.sampleCount ?? 1);
 }
 
-/** Destroys a texture of the scope (resize, replacement) and takes its bytes out of the counters. */
-export function releaseTexture(mem: GpuMemory, texture: GPUTexture | null): void {
-  release(mem, texture);
-}
+/**
+ * Destroys a texture of the scope (resize, replacement) and takes its bytes out of the counters: release itself, typed
+ * for a WebGPU texture, so a bundle holds no function that only forwards to it.
+ */
+export const releaseTexture: (mem: GpuMemory, texture: GPUTexture | null) => void = release;
 
 // ---- WebGL 2 ----
 // The same ledger for the compatibility backend. Constants come from the context, never from the
