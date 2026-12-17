@@ -127,9 +127,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './gi': {
-    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi'],
+    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi', 'diffuseGiMeshes'],
     types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3',
-      'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi'],
+      'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi', 'DiffuseGiContentMesh',
+      'DiffuseGiContentOptions', 'DiffuseGiContentSource'],
   },
   './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {

@@ -10,8 +10,8 @@ import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, Diffus
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 // At most 2^18 = 262,144 triangles and three times as many vertices, counted as index and coordinate numbers.
-const MAX_INDICES = 786_432, MAX_COORDINATES = MAX_INDICES * 3;
-const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
+export const MAX_INDICES = 786_432, MAX_COORDINATES = MAX_INDICES * 3;
+export const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1], BLACK: DiffuseGiVec3 = [0, 0, 0];
 // Primary-hit cache codes: (triangle record << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
 const MISS = -1, STALE = -2;

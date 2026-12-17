@@ -27,7 +27,7 @@ let lamp: { kind: 'point'; position: readonly [number, number, number]; intensit
 };
 
 const gi = createDiffuseGi({
-  bounds: { min: [-2.4, 0.05, -2.7], max: [2.4, 2.8, 2.7] },
+  bounds: { min: [-3.01, -0.01, -3.01], max: [3.01, 3.01, 3.01] },
   size: [9, 5, 9],
   raysPerProbe: 64,
   maxRayDistance: 12,
@@ -45,7 +45,36 @@ const camera = engine.createCamera({ position: [2.8, 2.2, 4], target: [0, 0.7, 0
 requestAnimationFrame(now => engine.frame(scene, camera, now));
 ```
 
+The grid's bounds reach slightly past the floor, the wall and the wall's top. The grid must reach every floor, wall and ceiling, or go slightly past it. Without a sky, a surface outside the grid gets no light from the grid and reflects none in later bounces.
+
 The initial bake above is synchronous. Run it before interactive work, or use the worker-backed producer below. The synchronous producer can also run in Node to make a pre-baked grid.
+
+## Make the producer's input from the scene
+
+`diffuseGiMeshes` turns the scene's own content into the producer's meshes. It places every static, reads each triangle's colour from its textures and groups the triangles into entries.
+
+```ts
+import { createDiffuseGi, diffuseGiMeshes } from 'zorzajs/gi';
+
+const meshes = await diffuseGiMeshes(content, { dynamic: ['door'] });
+const gi = createDiffuseGi({ bounds, size, maxRayDistance: 12, bounces: 3, meshes, lights });
+const scene = await engine.createScene(content, { irradianceGrid: gi.bake() });
+
+// The door is the last entry, in its own space: move it as the scene moves its instance.
+gi.setMeshTransform(meshes.length - 1, doorPosition, doorRotation);
+```
+
+The result has these limits:
+
+- Each entry has one albedo, and there are at most 64 entries. A scene with more colours is grouped by closest colour.
+- The triangles of each emitting material that emit, and each dynamic mesh, keep an entry of their own.
+- The call throws when the kept triangles pass the producer's bound of 262,144. Pass content with fewer statics.
+- Compressed textures and view targets cannot be read. In Node, images and encoded bytes cannot be read either, because Node has no 2D canvas.
+- An unreadable texture counts as half its factor, and you get a warning. Set that material's colour with `options.albedo`.
+- `setMeshTransform` moves and turns a dynamic mesh. Nothing scales or deforms it.
+- Blended, glass and unlit materials are left out, and so are masked materials that are mostly empty.
+
+[Reference](../reference/api/gi.md#from-scene-content)
 
 ## Update after a light or object moves
 

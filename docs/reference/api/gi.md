@@ -16,6 +16,88 @@ Import `createDiffuseGi` from `zorzajs/gi`. The producer runs in a browser, work
 
 The grid uses two to 32 probes along each axis and at most 4,096 in total, the same limit as the receiver. The producer accepts 16 to 1,024 rays per probe, up to 64 meshes with 262,144 triangles in total and vertex coordinates below 2^126 in magnitude, and 32 direct lights. A 64-ray grid is the default. Each ray can add one shadow query per eligible light, so direct lighting adds CPU cost even when the probe count stays fixed.
 
+The grid must reach every floor, wall and ceiling, or go slightly past it. Without a sky, the receiver reads zero outside the bounds. A surface outside the grid then gets no light from the grid and reflects none in later bounces.
+
+## From scene content
+
+`diffuseGiMeshes(content, options?)` makes the producer's `meshes` from the `SceneContent` you pass to `createScene`.
+
+```ts
+import { createDiffuseGi, diffuseGiMeshes } from 'zorzajs/gi';
+
+const meshes = await diffuseGiMeshes(content, { dynamic: ['door'], albedo: { glassBrick: [0.6, 0.7, 0.7] } });
+const gi = createDiffuseGi({ bounds, size, maxRayDistance: 12, meshes, lights });
+// The lamp's entry holds the triangles of its material that emit.
+const lamp = meshes.findIndex(m => m.materials.includes(lampMaterial) && m.emission.some(c => c > 0));
+gi.setMeshEmission(lamp, [4, 3.6, 3]);
+gi.setMeshTransform(meshes.length - 1, doorPosition, doorRotation);
+```
+
+It resolves to an array of `DiffuseGiContentMesh`. That is a `DiffuseGiMesh` with two more fields:
+
+- `materials`: the indices into `content.materials` of the triangles the entry holds. A material that emits can appear in two entries: one with the triangles that emit, one or more with the rest.
+- `mesh`: the index into `content.meshes` of a dynamic entry, or −1 for static geometry.
+
+Pass the array to `createDiffuseGi` or a worker producer as it is. The worker producers copy only the `DiffuseGiMesh` fields. A page that does not call `diffuseGiMeshes` does not load its code.
+
+A detailed scene costs several times more per bake and per light change than a few boxes, and the worker producers share that work. In `bench/gi/furnished.ts times` on h3, on one thread with 2,025 probes × 160 rays and 3 bounces, a 182,152-triangle room took 1,630 ms for its first bake and 972 ms per light change. Ten boxes took 478 ms and 356 ms (medians of nine processes, 2026-12-17).
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `dynamic` | `readonly string[]` | `[]` | Mesh names to keep as entries of their own, for `setMeshTransform`. |
+| `albedo` | `Record<string, ArrayLike<number>>` | none | Linear RGB, each channel 0 to 1, for every material of that name. |
+| `onWarning` | `(message: string) => void` | `console.warn` | Receives each warning. |
+
+An unknown name in `dynamic` or `albedo` throws, and the error lists the valid names. An `albedo` value outside 0 to 1 throws. Content without `materials` uses one default material at index 0, as `createScene` does, and an empty list throws.
+
+### Geometry
+
+The function decodes every static as the renderer does: both vertex layouts, uint16 and uint32 indices, and `baseVertex`. It places each static with its position, rotation and scale, per-axis and mirrored scale included. A mirrored placement reverses the winding. A skinned mesh takes its rest pose. A morphed mesh takes its static's `morphWeights`, else the mesh's default weights.
+
+Triangles without area after placement are left out, in double and in float32. These are the triangles the producer would refuse or skip.
+
+The kept triangles, dynamic entries included, count against the producer's bound of 262,144. The call throws as soon as they pass it, before it converts the rest. Pass content with fewer statics.
+
+### Materials
+
+Blended, additive, glass, unlit and impostor materials are left out. A masked material is left out when less than half of its area passes its `alphaCutoff`. A static's `materials` replace the submesh materials, as in the renderer.
+
+### Colour
+
+A triangle's albedo is a product of linear values, clamped to 0 to 1:
+
+- the mean of the base colour texture over the triangle's UV area;
+- `baseColorFactor`;
+- the vertex colours;
+- the static's `tint`;
+- 1 − metalness, where metalness is `metallicFactor` × the ORM texture's blue channel.
+
+Each texture is reduced once to linear levels. Level 0 has at most 1,024 texels on its longer side: a larger image is box-filtered from its bytes. A triangle reads four points on the level where its UV area is at most four texels. A mesh painted from a palette texture keeps the colours of its cells, and a tiled floor takes the mean of the whole texture.
+
+The function honours `uvScaleOffset`, the `baseColorUv` of an animated base colour and the slot placements of the ORM and emissive textures. It reads those slots through the secondary UV set when the material asks for it, and it follows the sampler's address modes. `uvBaked` is already in the stored UVs.
+
+Emission is `emissiveFactor` × the emissive texture's mean over the triangle. Emission below 1/256 of the factor counts as none, because a compressed black texel is seldom exactly 0.
+
+`albedo` replaces the factor, the textures and metalness of a material. Vertex colours and `tint` still apply.
+
+### Textures
+
+`TexturePixels` and `ImageData` are read anywhere. An `ImageBitmap`, a canvas or encoded bytes need a 2D canvas: `OffscreenCanvas`, and `createImageBitmap` for bytes. A browser or a worker has one; Node does not. Compressed textures and view targets cannot be read.
+
+An unreadable base colour or emissive texture counts as 0.5 × its factor. The warning names the material and `options.albedo`.
+
+### Grouping
+
+The producer takes 64 entries with one albedo each, so the function groups triangles. It starts with one group per material. While entries are free, it splits the group whose colours differ most in two, at its widest colour channel. It splits only a group whose area-weighted variance is above 0.001.
+
+With more groups than entries, it merges the two closest colours, weighted by area. The area-weighted mean colour of the scene stays the same. An entry's emission is the area-weighted mean of its triangles' emission.
+
+The triangles of a material that emit keep an entry of their own. The material's other triangles join the grouping. Single-sided and double-sided triangles never share an entry. When the emitting materials, the two sidednesses and `dynamic` need more than 64 entries, the call throws.
+
+### Dynamic meshes
+
+Each name in `dynamic` gives one entry, and a repeated name gives one more. These entries come last, in the order given. Each holds every opaque submesh of the mesh, in the mesh's own space. A dynamic entry has one albedo and one emission, the area-weighted means of its triangles. It is double-sided when most of its area is. Statics of such a mesh still count as static geometry as well.
+
 ## Updating
 
 ```ts
