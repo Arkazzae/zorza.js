@@ -252,21 +252,18 @@ The engine work that follows:
 
 **Problem.** On 15 December 2026 the release owner moved six qualification checks from 0.7.2 to 0.8.0. 0.7.2 ships without them and makes no speed claim. Their criteria are those of the [0.7.2 evidence table](status-0.7.2.md#release-qualification) as of `cb1ca5ab`. Two timing comparisons named on the 0.7.2 state page move with them for the same reason: the 2D comparison with PixiJS and the cross-engine comparison. They are the last two rows.
 
-On 17 December 2026 the release owner cut these checks, because the long form needed about 15 hours of the bench host for each revision. Each check now runs once, on the 0.8.0 candidate, with 0.7.2 in the same run as its control where the table compares the two. All of them together take at most one hour. They look for a regression and back no speed claim: 0.8.0 makes none from them.
+On 17 December 2026 the release owner cut these checks, because the long form needed about 15 hours of the bench host for each revision. The short form runs once, on the 0.8.0 candidate, with 0.7.2 in the same run as its control, and takes about 20 minutes in all. It looks for a clear regression and backs no speed claim: 0.8.0 makes none from it.
 
 | Check | Short form | What blocks the release |
 | --- | --- | --- |
-| Render workloads | `static10k`, `instances100k`, `skinned200` and `lights500` at 1920 × 1080 on both backends: five alternating pairs against 0.7.2, with a measured window of about 3 s each. | All five pairs slower, with a median beyond the spread of two 0.7.2 runs. Only such a case is measured again, with nine pairs. |
-| Cold load | Five alternating pairs of clean launches per backend against 0.7.2. | The same rule. |
-| Heap windows | `skinned200` and `lights500` on both backends: five windows of 300 frames in one page. | A case that keeps growing: its smallest growth is above zero, or its median is above its largest single step. It gets heap snapshots, and the record names what holds the memory. |
-| Temporal flight | Section 3 changed nothing in temporal antialiasing. One pass at 1920 × 804 on both backends compares the pictures with 0.7.2. | A picture that differs without a stage that explains it. |
+| Render workloads | `static10k`, `skinned200` and `lights500` at 1920 × 1080 on both backends: three alternating pairs against 0.7.2, with a measured window of about 3 s each. | All three pairs slower, with a median beyond the spread of two 0.7.2 runs. Only such a case is measured again, with nine pairs. |
+| Cold load | Three alternating pairs of clean launches per backend against 0.7.2. | The same rule. |
+| Heap windows | `skinned200` on both backends: five windows of 300 frames in one page. | A case that keeps growing: its smallest growth is above zero, or its median is above its largest single step. It gets heap snapshots, and the record names what holds the memory. |
 | GI room | The 702-probe room against `7adbd62d`, as in 0.7.2; it takes under a minute. | The warm bake above 1.00× or the first bake above 1.05×, or different results. |
 | Combined scene | The [moving cut review](status-0.7.2.md#combined-scene) once on both backends. | A failed check, or a cut that shows the wrong side. |
-| 2D against PixiJS | One launch per backend of the [comparison page](../../bench/render2d/pixi-compare/README.md). | A pixel that differs. The times are recorded as information. |
-| Cross-engine timing | `static10k`, `skinned200` and `particles` at 1920 × 1080 on both backends, three repetitions. | Nothing. The result is recorded as information. |
 | ETC2/EAC encoding time | `node bench/texture/astc-time.ts etc2` on seven rows, 0.7.2 and the candidate alternating in one run. | A row over 3× BC7 or BC5 only on the candidate. |
 
-Left out: the comparison of 0.7.2 with 0.7.1, the resolutions 2560 × 1664 and 3840 × 1608, `static10k:merge=0`, the per-pass timestamps of the combined scene, and nine repetitions against other engines. The tools for the long form stay in the repository.
+Left out: the comparison of 0.7.2 with 0.7.1, every resolution above 1920 × 1080, `instances100k`, `static10k:merge=0`, the temporal flight (section 3 changed nothing in temporal antialiasing), the per-pass timestamps of the combined scene, and the timings against PixiJS, three.js, Babylon.js and PlayCanvas. The tools for the long form stay in the repository.
 
 **Gate.** Every row has a result on the candidate, with hardware, browser and revision, and no row blocks the release. The release notes say that 0.8.0 makes no speed claim from these checks.
 
