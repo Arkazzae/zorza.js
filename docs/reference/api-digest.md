@@ -165,5 +165,6 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 // zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips, nodes }; modelNodes(pack, model);  nodeJoint(nodes, name | id) -> joint;  createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
 // zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim('keyboard'), record, replay, keyboard.held('KeyW')), createActionMap (action(name, { bindings?, kind?, context? }) -> Action: pressed, released, held, value, x, y), createLook, createTouchControls, createGestures, createPickList
 // zorzajs/input/raw: Key, EV_*, P_*, pushInputEvent, PICK_SHAPE_* (integer ids and the event queue)
-// zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb, music, dialogue)
+// zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play -> Sound { volume, pan, pitch, position, playing, time, stop({ fade }), fade }, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb),
+//                  createMusic(audio), createDialogue(audio);  zorzajs/audio/raw: AudioEvents, EV_*
 ```

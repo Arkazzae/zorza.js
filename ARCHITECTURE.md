@@ -233,7 +233,7 @@ Body, collider, and joint handles share the §15 generation-checked integer form
 
 Full contract: [Physics and audio internals](docs/architecture/physics-and-audio.md#audio-srcaudio-13).
 
-`zorzajs/audio` is a standalone Web Audio API engine with lazy context creation, gesture unlock, decoded buffers and streams, audio sprites, pooled handle-addressed voices, 6 buses under a master with ducking, snapshots, filters, and a master limiter, procedural convolution reverb, spatial audio, music stems and crossfades, and dialogue queues with loudness envelopes. It never fetches URLs on its own.
+`zorzajs/audio` is a standalone Web Audio API engine with lazy context creation, gesture unlock, decoded buffers and streams, audio sprites, pooled voices handed out as `Sound` objects, 6 buses under a master with ducking, snapshots, filters, and a master limiter, procedural convolution reverb, spatial audio, music stems and crossfades (`createMusic`), and dialogue queues with loudness envelopes (`createDialogue`). It never fetches URLs on its own.
 
 ## 14. Running in restrictive embeds
 

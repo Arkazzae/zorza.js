@@ -20,10 +20,13 @@ export type SpatialMode = 'none' | 'stereo' | 'equalpower' | 'hrtf';
 export type DistanceModel = 'linear' | 'inverse' | 'exponential';
 
 export interface DistanceParams {
+  /** @default 'inverse' */
   model?: DistanceModel;
-  /** Distance at which attenuation starts (metres). */
+  /** Distance at which attenuation starts (metres). @default 1 */
   ref?: number;
+  /** Distance limit for linear attenuation. @default 10000 */
   max?: number;
+  /** @default 1 */
   rolloff?: number;
 }
 
@@ -43,48 +46,57 @@ export interface EnvelopeData {
 }
 
 export interface SoundDef {
-  /** A single clip (alternatives by format). */
+  /** A single clip (alternatives by format). @default none */
   src?: Alternatives;
-  /** Variants: each entry is one recorded take (alternatives by format). */
+  /** Variants: each entry is one recorded take (alternatives by format). @default none */
   variants?: Alternatives[];
-  /** Per-language variants: { en: [...], pl: [...] }. Overrides src/variants. */
+  /** Per-language variants: { en: [...], pl: [...] }. Overrides src/variants. @default none */
   languages?: Record<string, Alternatives | Alternatives[]>;
-  /** Stream through a media element instead of decoding (long music, ambience). */
+  /** Stream through a media element instead of decoding (long music, ambience). @default false */
   stream?: boolean;
+  /** @default 'effects' */
   bus?: string;
-  /** Linear gain, default 1. */
+  /** Linear gain. @default 1 */
   volume?: number;
   /** Playback rate above 0: 1 as recorded, 2 an octave up and twice as fast. @default 1 */
   pitch?: number;
+  /** @default false */
   loop?: boolean;
-  /** Loop region inside the clip (seconds from the clip start). */
+  /** Loop region inside the clip (seconds from the clip start). @default 0 */
   loopStart?: number;
+  /** End of the loop in seconds from the clip start. @default duration */
   loopEnd?: number;
+  /** @default 'random' */
   select?: SelectMode;
-  /** ± cents of random pitch per play. */
+  /** ± cents of random pitch per play. @default 0 */
   pitchJitter?: number;
-  /** ± dB of random volume per play. */
+  /** ± dB of random volume per play. @default 0 */
   volumeJitter?: number;
+  /** @default 32 */
   maxInstances?: number;
+  /** @default 'oldest' */
   steal?: StealPolicy;
-  /** Seconds before the same sound may start again. */
+  /** Seconds before the same sound may start again. @default 0 */
   cooldown?: number;
-  /** 0..255, higher wins a channel. Default 128. */
+  /** 0..255, higher wins a channel. @default 128 */
   priority?: number;
-  /** What play() does before the context is unlocked. Default: 'queue' for loops and streams, else 'drop'. */
+  /** What play() does before the context is unlocked. @default 'drop' ('queue' for loops and streams) */
   whenLocked?: LockedPolicy;
-  /** Seconds a queued play may wait for unlock or loading. Default: Infinity for loops, 1 for one-shots. */
+  /** Seconds a queued play may wait for unlock or loading. @default 1 (Infinity for loops and streams) */
   queueTimeout?: number;
-  /** Inaudible voices give up their channel and resume in place later. Default: loops. */
+  /** Inaudible voices give up their channel and resume in place later. @default loop */
   virtualize?: boolean;
+  /** @default 'none' */
   spatial?: SpatialMode;
+  /** Omitted fields use `{ model: 'inverse', ref: 1, max: 10000, rolloff: 1 }`. @default none */
   distance?: DistanceParams;
+  /** @default none */
   cone?: ConeParams;
-  /** Compute or attach a loudness envelope (dialogue lines default to true). */
+  /** Compute or attach a loudness envelope (dialogue lines default to true). @default false */
   envelope?: boolean | EnvelopeData | Record<string, EnvelopeData>;
-  /** Default fade-out for stop() without an explicit time. */
+  /** Fade-out in seconds when stop() omits the fade. @default 0 */
   fadeOut?: number;
-  /** Load automatically when defined. */
+  /** Load automatically when defined. @default false */
   preload?: boolean;
 }
 
@@ -92,13 +104,13 @@ export interface SoundDef {
 export interface PlayOptions {
   /** Linear gain, 0 and up, multiplied with the sound's `volume`. @default 1 */
   volume?: number;
-  /** Playback rate above 0 (2 is an octave up and twice as fast). @default the sound's `pitch` */
+  /** Playback rate above 0 (2 is an octave up and twice as fast). @default SoundDef.pitch */
   pitch?: number;
   /** Cents on top of `pitch` (100 is a semitone up). @default 0 */
   detune?: number;
   /** Stereo place from −1 (left) to 1 (right), for sounds with spatial 'none'. @default 0 */
   pan?: number;
-  /** Whether the play loops. @default the sound's `loop` */
+  /** Whether the play loops. @default SoundDef.loop */
   loop?: boolean;
   /** Context time in seconds to start at (sample-accurate for decoded sounds); a past time starts now. @default now */
   when?: number;
@@ -108,9 +120,9 @@ export interface PlayOptions {
   fadeIn?: number;
   /** Shape of the fade-in. @default 'linear' */
   fadeCurve?: Curve;
-  /** The bus to play on instead of the sound's. @default the sound's `bus` */
+  /** The bus to play on instead of the sound's. @default SoundDef.bus */
   bus?: string;
-  /** 0 to 255; a play may take the voice of a lower one. @default the sound's `priority` */
+  /** 0 to 255; a play may take the voice of a lower one. @default SoundDef.priority */
   priority?: number;
   /** Position in world units, for spatial sounds. @default 0 */
   x?: number;
@@ -118,9 +130,9 @@ export interface PlayOptions {
   y?: number;
   /** Position in world units, for spatial sounds. @default 0 */
   z?: number;
-  /** Which variant to play, from 0; out of range is clamped. @default picked by the sound's variant order */
+  /** Which variant to play, from 0; out of range is clamped. @default automatic (uses the variant order) */
   variant?: number;
-  /** The language to play, for sounds with languages. @default the engine's language */
+  /** The language to play, for sounds with languages. @default audio.language */
   language?: string;
   /** Runs inside update() once, when the play is over, with its `Sound` and why it ended. A refused play calls no `onEnd`. @default none */
   onEnd?: (sound: Sound, reason: SoundEndReason) => void;
@@ -182,36 +194,47 @@ export interface ReverbParams {
 }
 
 export interface AudioOptions {
-  /** Real channels (voices with nodes). Default 48. */
+  /** Real channels (voices with nodes). @default 48 */
   maxVoices?: number;
-  /** Voice records including virtual and queued voices. Default 128. */
+  /** Voice records including virtual and queued voices. @default 128 */
   maxVirtualVoices?: number;
+  /** @default 4 */
   maxStreams?: number;
+  /** @default 'en' */
   language?: string;
+  /** @default ['en'] */
   fallbackLanguages?: string[];
+  /** @default random */
   seed?: number;
-  /** Seconds without sound before the context suspends. 0 disables. Default 20. */
+  /** Seconds without sound before the context suspends. 0 disables. @default 20 */
   idleSuspend?: number;
+  /** @default true */
   suspendWhenHidden?: boolean;
   /**
    * Peak limiter on master: a DynamicsCompressorNode at −1 dBFS, 20:1, knee 0,
    * 2 ms attack (not a true brick wall: it has 6 ms of look-ahead and lets the
    * first milliseconds of a transient through). Its automatic makeup gain is
-   * cancelled. Default true.
+   * cancelled.
+   * @default true
    */
   limiter?: boolean;
-  /** Short fade on hard cuts (stop, pause, seek, steal). Default 0.005 s. */
+  /** Fade in seconds on hard cuts (stop, pause, seek, steal). @default 0.005 */
   declick?: number;
-  /** Audibility threshold for virtualisation (linear). Default 0.001 (−60 dB). */
+  /** Audibility threshold for virtualisation (linear, 0.001 is −60 dB). @default 0.001 */
   virtualThreshold?: number;
+  /** @default 'medium-room' */
   reverb?: string | ReverbParams | null;
-  /** Concurrent fetches while preloading. Default 6. */
+  /** Concurrent fetches while preloading. @default 6 */
   loadConcurrency?: number;
-  /** Injected environment (tests, OfflineAudioContext). */
+  /** Injected environment (tests, OfflineAudioContext). Otherwise created on first use. @default none */
   context?: BaseAudioContext;
+  /** @default AudioContext */
   createContext?: () => BaseAudioContext;
+  /** @default document */
   document?: AudioDocumentLike | null;
+  /** @default fetch */
   fetch?: (url: string) => Promise<ResponseLike>;
+  /** The browser creates stream elements unless a factory is supplied. @default none */
   createMediaElement?: () => MediaElementLike;
 }
 

@@ -24,25 +24,25 @@ import { V_PLAYING, type Voice } from './voice.ts';
 export interface LineDef {
   /** Who speaks. Lines of one speaker never overlap; a new one cuts the old. */
   speaker: string;
-  /** The file per language, as `{ en: 'vo/hi.mp3', pl: 'vo/hi-pl.mp3' }`. */
+  /** The file per language, as `{ en: 'vo/hi.mp3', pl: 'vo/hi-pl.mp3' }`. @default none */
   src?: Record<string, Alternatives>;
-  /** Or the name of a sound already defined (with its languages). */
+  /** Or the name of a sound already defined (with its languages). @default none */
   sound?: string;
-  /** The subtitle text per language. @default no text */
+  /** The subtitle text per language. @default none */
   text?: Record<string, string>;
   /** Higher plays first and may cut a lower line. Any number. @default 50 */
   priority?: number;
   /** Gain of the line, 0 and up (1 is unchanged). @default 1 */
   volume?: number;
-  /** Mouth envelope data, one for all languages or one per language. @default made from the decoded file for a line with `src`; a line with `sound` uses that sound's `envelope` */
+  /** Mouth envelope data, one for all languages or one per language. Computed from the decoded file for `src`; `sound` uses its own envelope. @default none */
   envelope?: EnvelopeData | Record<string, EnvelopeData>;
 }
 
 /** Options of `DialogueSystem.say()`. */
 export interface SayOptions {
-  /** Overrides the line's priority for this call. @default the line's `priority` */
+  /** Overrides the line's priority for this call. @default LineDef.priority */
   priority?: number;
-  /** The language to play, as a key of the line's `src`. @default the engine's language */
+  /** The language to play, as a key of the line's `src`. @default audio.language */
   language?: string;
   /** Seconds the line may wait in the queue before it is dropped, 0 and up. @default 6 */
   maxWait?: number;

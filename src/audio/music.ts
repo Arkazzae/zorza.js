@@ -18,15 +18,15 @@ import type { AudioEngine, Sound } from './audio.ts';
 
 /** A music track for `MusicPlayer.define()`: one sound, an intro and a loop, or stems. At most 10 parts. */
 export interface MusicTrackDef {
-  /** One sound, looped unless `repeat` is `false` (its definition may set loopStart and loopEnd). */
+  /** One sound, looped unless `repeat` is `false` (its definition may set loopStart and loopEnd). @default none */
   sound?: string;
-  /** A sound that plays once; `loop` then starts at its last sample. Needs `loop`. */
+  /** A sound that plays once; `loop` then starts at its last sample. Needs `loop`. @default none */
   intro?: string;
-  /** The sound that loops after `intro`. */
+  /** The sound that loops after `intro`. @default none */
   loop?: string;
-  /** Sounds started together as layers of one track. */
+  /** Sounds started together as layers of one track. @default none */
   stems?: string[];
-  /** Starting gain of each stem, 0 and up (1 is unchanged). @default 1 for each stem */
+  /** Starting gain of each stem, 0 and up (1 is unchanged). @default 1 (each) */
   stemVolumes?: number[];
   /** Gain of the whole track, 0 and up (1 is unchanged). @default 1 */
   volume?: number;
@@ -38,7 +38,7 @@ export interface MusicTrackDef {
 export interface MusicPlayOptions {
   /** Crossfade from the track playing, in seconds, 0 and up. @default 2 */
   crossfade?: number;
-  /** Fade-in when nothing is playing, in seconds, 0 and up. @default the `crossfade` value */
+  /** Fade-in when nothing is playing, in seconds, 0 and up. @default crossfade */
   fadeIn?: number;
   /** Shape of the crossfade and the fade-in. @default 'equal-power' */
   curve?: Curve;

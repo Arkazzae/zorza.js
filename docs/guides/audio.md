@@ -1,119 +1,257 @@
 # Audio
 
-`zorzajs/audio` wraps the Web Audio API in a standalone game audio engine with buses, voice pooling, spatial audio, ducking, snapshots, procedural reverb, music stems, and dialogue queues. It doesn't depend on the renderer and never fetches files on its own.
+`zorzajs/audio` plays the sounds of a game: short effects, loops placed in the world, music and spoken lines. It runs on the browser's Web Audio API, needs nothing from the renderer, and downloads only the files you name.
 
-> [!NOTE]
-> The `AudioContext` initializes lazily, stays suspended until the player's first user gesture, and suspends automatically when the tab hides. Before unlock, one-shots drop and loops or streams queue (configurable via `whenLocked` and `queueTimeout`).
-
-## Playing a first sound
+This page plays a sound on each click of a button with the id `play`:
 
 ```ts
 import { createAudio } from 'zorzajs/audio';
 
-const audio = createAudio({ language: 'en', fallbackLanguages: ['en'] });
+const audio = createAudio();
+audio.define('door', { src: 'sfx/door.mp3', whenLocked: 'queue' });
+await audio.load(['door']);
 
-audio.define('door/open', {
-  variants: ['sfx/door/open_01.mp3', 'sfx/door/open_02.mp3'],
-  whenLocked: 'queue', // keep the first click while the audio context resumes
-  pitchJitter: 40, // +/- cents
-  maxInstances: 4,
-  cooldown: 0.05,
+const button = document.getElementById('play') as HTMLButtonElement;
+button.addEventListener('click', () => {
+  audio.play('door');
 });
 
-audio.define('lamp/hum', {
-  src: 'sfx/lamp.ogg',
-  loop: true,
-  bus: 'ambience',
-  spatial: 'equalpower',
-  distance: { ref: 1, max: 20, rolloff: 1 },
-});
-
-await audio.load(['door/open', 'lamp/hum'], (p) => console.log(`${p.done}/${p.total}`));
-
-canvas.addEventListener('click', () => {
-  audio.unlock();
-  audio.play('door/open', { volume: 0.8 });
-});
-audio.play('lamp/hum', { x: 2, y: 1, z: 0 });
-
-// Per frame, after updating the camera:
-audio.setListenerFromView(camera.view);
-audio.update(dt);
+let last = performance.now();
+function frame(now: number): void {
+  audio.update((now - last) / 1000);
+  last = now;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 ```
 
-Call `audio.update(dt)` once per frame to run fades, queues, ducking, virtualization, music, and dialogue. If your game intercepts input itself, call `audio.unlock()` inside a user gesture. Before unlock, one-shots drop and loops or streams queue (configurable via `whenLocked` and `queueTimeout`).
+- `createAudio()` makes the engine. The browser's audio context is made later, on first use.
+- `audio.define('door', …)` names a sound and its file. `audio.load(['door'])` downloads and decodes the file.
+- `audio.play('door')` plays the sound.
+- `audio.update(dt)` runs once a frame with the seconds since the last frame. It ends finished sounds, runs fades and queues, and moves music and dialogue on.
 
-## Defining and loading sounds
+A browser makes no sound until the player clicks, taps or presses a key on the page. The engine listens for that first gesture on the document. Before it, a short sound is dropped and a loop waits. `whenLocked: 'queue'` makes this short sound wait too, so the click that unlocks the audio is also heard. If your game stops input events before they reach the document, call `audio.unlock()` in your own handler.
 
-Register sounds at load time with `audio.define(name, def)`. Sources accept URL strings, `{ url, format }`, `{ bytes, key?, format? }`, `{ sprite, region }`, or ordered format-fallback lists where the first browser-supported codec wins.
+> [!NOTE]
+> If `audio.update(dt)` has not run 2 seconds after the first `play()`, the engine writes one warning to the console. Without it, ended sounds keep their voices and fades never finish.
 
-| `SoundDef` field | Default | Meaning |
-| --- | --- | --- |
-| `src`, `variants`, `languages` | one required | Single clip, multiple takes, or per-language map |
-| `stream` | `false` | Stream via `<audio>` instead of decoding (for long music or ambience; URLs only) |
-| `bus` | `'effects'` | Target bus name |
-| `volume`, `rate` | `1`, `1` | Linear gain and playback rate |
-| `loop`, `loopStart`, `loopEnd` | `false` | Looping and optional loop region in seconds |
-| `select` | `'random'` | Variant selection: `'random'`, `'round-robin'`, or `'shuffle'` |
-| `pitchJitter`, `volumeJitter` | `0` | Per-play randomization (± cents, ± dB) |
-| `maxInstances`, `steal`, `cooldown` | `32`, `'oldest'`, `0` | Per-sound voice cap, steal rule (`'oldest' \| 'quietest' \| 'refuse'`), re-trigger delay (s) |
-| `priority`, `virtualize` | `128`, `true` (loops) | Channel priority (`0–255`); virtualize inaudible loops |
-| `spatial`, `distance`, `cone` | `'none'`, inverse (`ref: 1, max: 10000, rolloff: 1`), none | Spatial mode (`'none' \| 'stereo' \| 'equalpower' \| 'hrtf'`), distance model (`'linear' \| 'inverse' \| 'exponential'`), directional cone |
-| `fadeOut`, `envelope`, `preload` | `0`, `false`, `false` | Default stop fade, loudness envelope, eager load |
+## Change a sound while it plays
 
-For packed audio sprites, call `audio.defineSprite(name, howlerJson, def?, src?)`. For folders of clips, pass `scanLibrary()` output to `audio.defineLibrary(entries, rules, options)` (run `npx zorzajs audio --help` or the scripts under [`tools/audio/`](../reference/tools.md#audio-tools) to generate sprites, manifests, envelopes, and loudness reports). You can also register procedural `AudioBuffer`s with `audio.registerBuffer(name, buffer, def)`. Manage memory with `load(names, onProgress?)`, `loadAll()`, `isLoaded(name)`, and `unload(names)`.
-
-## Voices and events
-
-`audio.play(name, options)` returns a generation-checked voice handle (`0` if refused). Voices pool up to `maxVoices` (`48` real channels) and `maxVirtualVoices` (`128` records). Control live voices with `isPlaying`, `state`, `position`, `duration`, `stop`, `stopSound`, `stopAll`, `pause`, `resume`, `seek`, `setLoop`, `setVolume`, `fade`, `setRate`, `setDetune`, `setPan`, `setPosition`, `setOrientation`, and `setDistance`.
-
-Read voice lifecycle events from the preallocated `audio.events` queue right after `audio.update(dt)` (`EV_ENDED`, `EV_STOPPED`, `EV_STOLEN`, `EV_VIRTUAL`, `EV_REAL`, `EV_REFUSED`, `EV_EXPIRED`, `EV_STALLED`, `EV_ERROR`, `EV_UNLOCKED`, `EV_STATE`).
-
-## Buses, ducking, snapshots, and reverb
-
-Default buses sit under `master`: `music`, `ambience`, `effects`, `voice`, `interface`, and the `reverb` return. A `-1 dBFS` master limiter is active by default (`limiter: false` removes it).
+`audio.play()` returns a `Sound`, the one play it started. Keep it to change the sound later.
 
 ```ts
-audio.createBus('weapons', { parent: 'effects', volume: 0.9, reverbSend: 0.2 });
-audio.setBusVolume('music', 0.6, 0.5);
-audio.setBusLowpass('effects', 800);
-audio.addDucking({ source: 'voice', target: 'music', amountDb: -9, attack: 0.12, release: 0.6 });
-audio.defineSnapshot('underwater', { '*': { lowpass: 600 }, music: { volumeDb: -6 } });
-audio.applySnapshot('underwater', 0.5); // later: audio.clearSnapshot(0.5)
-audio.setReverb('hall');                // small-room, medium-room, large-room, stone-room, hall, outdoors
+import { createAudio, type Sound } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('engine', { src: 'sfx/engine.ogg', loop: true });
+await audio.load(['engine']);
+
+const engine: Sound = audio.play('engine', { volume: 0.6 });
+engine.volume = 0.9;          // linear gain; the change ramps over 5 ms so it does not click
+engine.pitch = 1.2;           // playback rate: 1 as recorded, 2 an octave up
+engine.pan = -0.5;            // -1 left to 1 right
+engine.fade(0, 2);            // to silence over 2 seconds
+console.log(engine.playing, engine.state, engine.time, engine.duration);
+engine.stop({ fade: 0.3 });   // stops after a 0.3 s fade
+```
+
+Frame code may call `update()`, write `volume`, `pitch` and `position`, and read a playing sound every frame: the engine's own code allocates nothing for them. What the browser does inside its Web Audio calls is not counted. `play()` makes a new `Sound` on each call, and `position` is made on its first read and reused after that. The [reference](../reference/api/modules.md#sound) lists every member with its unit and default.
+
+## Know when a sound has ended
+
+A sound ends by itself. A short sound ends when its clip is over. Any sound ends when it is stopped, when `stopSound()`, `stopAll()` or `dispose()` stops it, or when a newer play takes its voice (see `maxInstances` and `steal` in [Load and define sounds](#load-and-define-sounds)).
+
+Once a sound has ended, `playing` is `false` and `state` is `'ended'`. Reads give 0, `stop()` and `fade()` return `false`, and writes do nothing without throwing. The `Sound` never comes back: the next `play()` returns a new one.
+
+A refused play also returns a `Sound` that has already ended. `play()` refuses a name you never defined, and a sound that was never loaded or is in its `cooldown`. Before the first gesture it refuses a short sound, unless the sound has `whenLocked: 'queue'`. It also refuses a sound whose voices are all busy when its `steal` is `'refuse'`.
+
+To act when a sound ends, pass `onEnd`:
+
+```ts
+import { createAudio, type Sound, type SoundEndReason } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('alarm', { src: 'sfx/alarm.mp3' });
+await audio.load(['alarm']);
+
+audio.play('alarm', {
+  onEnd: (sound: Sound, reason: SoundEndReason) => console.log('alarm over:', reason, sound.state),
+});
+```
+
+`onEnd` runs inside `audio.update(dt)`, in the first update after the end, never inside `play()` or `stop()`. It gets the `Sound` and one reason: `'ended'` (the clip finished), `'stopped'`, `'stolen'` (a newer play took the voice), `'expired'` (it waited longer than `queueTimeout` to start) or `'error'` (its file failed to load). A refused play calls no `onEnd`.
+
+## Set volumes with buses
+
+Every sound plays into a bus, and the buses mix into `master`. The engine makes the buses `music`, `ambience`, `effects`, `voice`, `interface` and `reverb`; a sound plays on `effects` unless its `bus` says otherwise.
+
+```ts
+import { createAudio } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('click', { src: 'ui/click.wav', bus: 'interface' });
+
+audio.setBusVolume('effects', 0.7);       // linear gain
+audio.setBusVolume('music', 0.3, 1);      // ramps over 1 s
+audio.setBusMuted('ambience', true);
 audio.setMasterVolume(0.8);
-audio.setHostVolume(0.5);               // separate platform volume multiplier
+audio.createBus('weapons', { parent: 'effects', volume: 0.9 });
+
+// Music goes 9 dB down while anything plays on the voice bus.
+audio.addDucking({ source: 'voice', target: 'music', amountDb: -9, attack: 0.12, release: 0.6 });
+
+// Every bus muffled, music 6 dB down, for a scene under water; then back.
+audio.defineSnapshot('underwater', { '*': { lowpass: 600 }, music: { volumeDb: -6 } });
+audio.applySnapshot('underwater', 0.5);
+audio.clearSnapshot(0.5);
+
+audio.setReverb('hall');
 ```
 
-## Music and dialogue
+A bus name that does not exist throws an `EngineError` that lists the names that do. `setHostVolume(v)` is a second volume from 0 to 1, kept apart from the master, for a launcher or platform that sets the volume of your game.
 
-`audio.music` handles crossfades, sample-aligned intros, and synchronized stem layers on the `music` bus:
+## Place a loop in the world
+
+A sound with `spatial` set comes from a point in the world. Each frame, set where the listener is and where the sound is.
 
 ```ts
-audio.music.define('town', { sound: 'music/town' });
-audio.music.define('battle', { intro: 'music/b-intro', loop: 'music/b-loop' }); // decoded sources only
-audio.music.define('layers', { stems: ['music/l1', 'music/l2', 'music/l3'] });
-audio.music.play('town', { crossfade: 2 });
-audio.music.setStemVolume(1, 0.8, 1);
-audio.music.stop(2);
+import { createAudio } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('engine', {
+  src: 'sfx/engine.ogg',
+  loop: true,
+  spatial: 'hrtf',
+  distance: { ref: 2, max: 60, rolloff: 1 },
+});
+await audio.load(['engine']);
+
+const car = { x: 0, y: 0, z: -10, speed: 0 };
+const engine = audio.play('engine');
+
+let last = performance.now();
+function frame(now: number): void {
+  const dt = (now - last) / 1000;
+  last = now;
+  car.speed = Math.min(30, car.speed + dt * 5);
+  car.x += car.speed * dt;
+  // Listener at the origin, facing -z, with +y up.
+  audio.setListener(0, 0, 0, 0, 0, -1, 0, 1, 0);
+  engine.position.set(car.x, car.y, car.z);
+  engine.pitch = 0.8 + car.speed * 0.02;
+  audio.update(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 ```
 
-For gapless intro-to-loop playback, a single decoded sound with `loopStart` and `loopEnd` avoids any seam between files.
+Positions are in world units, the same as the scene's. With the renderer, `audio.setListenerFromView(camera.view)` takes the listener from the camera. A loop that cannot be heard, because it is too far or too quiet, turns `'virtual'`: it keeps its place in the clip without a channel and is heard again when it comes back in range.
 
-`audio.dialogue` manages a prioritized single-speaker queue with subtitles, automatic music (`-9 dB`) and ambience (`-6 dB`) ducking, localization, and real-time loudness envelopes for lip-sync:
+## Play music
+
+`createMusic(audio)` returns the music player of `audio`. A game that never imports it does not download its code.
 
 ```ts
-audio.dialogue.define('hello', {
+import { createAudio, createMusic, type MusicPlayer } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('town', { src: 'music/town.ogg', bus: 'music' });
+audio.define('battle-intro', { src: 'music/battle-intro.ogg', bus: 'music' });
+audio.define('battle-loop', { src: 'music/battle-loop.ogg', bus: 'music' });
+await audio.load(['town', 'battle-intro', 'battle-loop']);
+
+const music: MusicPlayer = createMusic(audio);
+music.define('town', { sound: 'town' });
+music.define('battle', { intro: 'battle-intro', loop: 'battle-loop' });
+
+music.play('town');                       // fades in over 2 s
+music.play('battle', { crossfade: 2 });   // crossfades from town over 2 s
+music.setVolume(0.5);                     // the track at half gain, over 0.5 s
+music.stop(2);                            // fades out over 2 s
+```
+
+A second `createMusic(audio)` returns the same player, so two parts of a game can both ask for it. `audio.update(dt)` runs the player: a track played before the first gesture starts in the first update after it. After `audio.dispose()`, `play()` returns `false` and plays nothing. The loop of an intro-and-loop track starts on the last sample of the intro. Both need decoded sounds, not `stream: true`; `define()` throws otherwise.
+
+## Play spoken lines
+
+`createDialogue(audio)` returns the dialogue system of `audio`. It plays one line at a time, queues the rest by priority, shows subtitles, and turns music and ambience down while someone speaks.
+
+```ts
+import { createAudio, createDialogue, type DialogueSystem, type SubtitleEvent } from 'zorzajs/audio';
+
+const audio = createAudio({ language: 'pl', fallbackLanguages: ['en'] });
+const dialogue: DialogueSystem = createDialogue(audio);
+
+dialogue.define('hello', {
   speaker: 'guide',
   src: { en: 'vo/guide/hello.mp3', pl: 'vo/guide/hello-pl.mp3' },
   text: { en: 'Welcome.', pl: 'Witajcie.' },
 });
-await audio.load(audio.dialogue.soundsOf(['hello']));
-audio.dialogue.onSubtitle = (e) => showSubtitle(e.phase, e.text); // record is reused; copy what you keep
-audio.dialogue.say('hello', { priority: 60 });
+await audio.load(dialogue.soundsOf(['hello']));
 
-// Per frame for jaw animation:
-const mouth = audio.dialogue.mouth('guide');
+const subtitle = document.createElement('p');
+document.body.append(subtitle);
+dialogue.onSubtitle = (e: SubtitleEvent) => { subtitle.textContent = e.phase === 'start' ? e.text : ''; };
+const ticket = dialogue.say('hello');   // 0 when the line was dropped at once
+
+// Each frame, for the guide's jaw:
+const open = dialogue.mouth('guide');   // 0 closed to 1 open
+console.log(ticket, open);
 ```
 
-Switch languages at runtime via `audio.setLanguage(lang, fallback?, keep?)`. See `examples/audio/index.html` for the `OfflineAudioContext` verification suite.
+`say()` follows three rules. The same speaker talking again cuts their own line. A line with a higher `priority` cuts the line playing. Any other line waits in the queue, at most `maxWait` seconds (6 by default).
+
+`onSubtitle` runs inside `audio.update(dt)`. It gets `'start'` when a line becomes audible, `'end'` when it ends, and `'drop'` for a line that never played; `reason` says why. The engine reuses one event object for every call, so copy the fields you keep.
+
+While a line plays, music goes 9 dB down and ambience 6 dB down. The options of `createDialogue()` change that: `createDialogue(audio, { duckMusicDb: -12, duckAmbienceDb: 0 })` takes music 12 dB down and leaves ambience alone. Options count on the first call only, the one that makes the system.
+
+`mouth()` reads the line's loudness envelope, made when the line loads or shipped with it from `npx zorzajs audio envelope`. The envelope code comes with `createDialogue()`. A sound you define yourself with `envelope: true` gets its envelope once `createDialogue(audio)` has run, whether that is before or after the sound was defined.
+
+## Load and define sounds
+
+Define sounds while the game loads. `src` is one file, `variants` are takes of one sound with one picked at each play, and `languages` holds a file for each language.
+
+```ts
+import { createAudio, type LoadProgress } from 'zorzajs/audio';
+
+const audio = createAudio();
+audio.define('step', {
+  variants: ['sfx/step_01.ogg', 'sfx/step_02.ogg', 'sfx/step_03.ogg'],
+  pitchJitter: 40,      // each play up to 40 cents higher or lower
+  maxInstances: 4,      // at most 4 at once; a fifth takes the oldest one's voice
+  cooldown: 0.05,       // seconds before the next play is accepted
+});
+audio.define('rain', { src: [{ url: 'amb/rain.webm', format: 'webm' }, 'amb/rain.mp3'], loop: true, bus: 'ambience' });
+audio.define('theme', { src: 'music/theme.mp3', stream: true, bus: 'music', loop: true });
+
+const result: LoadProgress = await audio.load(['step', 'rain'], p => console.log(`${p.done} of ${p.total} files`));
+if (result.failed > 0) console.warn(`${result.failed} files failed to load`);
+audio.unload(['rain']);
+```
+
+A list of files is a list of choices: the engine plays the first one the browser can decode, so put the smallest format first. `stream: true` plays a long file while it downloads instead of decoding it first; use it for music and long ambience. Each file is downloaded and decoded once, however many sounds use it.
+
+`load()` never rejects for a bad file: the promise resolves, `failed` counts the files that could not be fetched or decoded, and a play of that sound ends with `'error'` or is refused. `define()` throws an `EngineError` for a name already defined or a definition without a source. `load()` throws for a name that was never defined. The [reference](../reference/api/modules.md#sound-definition) has every field of `define()` with its default.
+
+Audio sprites, many short sounds in one file, are defined with `audio.defineSprite(name, json)`. `scanLibrary()` and `audio.defineLibrary()` turn a folder of clips into sounds. `npx zorzajs audio --help` lists the tools that make sprites, manifests, envelopes and loudness reports.
+
+## Play in a sandboxed frame
+
+On a game portal the page often runs in a sandboxed iframe with an opaque origin. The engine needs no storage, no workers and no `eval` there. Files you load with `load()` are fetched with the page's `fetch`, so a file on another origin needs CORS headers. A streamed file plays through an `<audio>` element with `crossOrigin = 'anonymous'`; without CORS the browser gives the engine silence.
+
+## End the audio
+
+`audio.dispose()` stops every sound, closes the audio context it made, and ends the music player and the dialogue system. Sounds you still hold read as ended, `play()` returns an ended `Sound`, `music.play()` returns `false` and `dialogue.say()` returns 0. Nothing throws, and a second `dispose()` does nothing.
+
+## Read the event queue
+
+Most games need only `Sound` and `onEnd`. A log, a replay or a debugging tool can read `audio.events`, which lists what happened to every play since the last update; its codes are in `zorzajs/audio/raw`. See [the raw entry in the reference](../reference/api/modules.md#zorzajsaudioraw).
+
+## Reference
+
+- [`createAudio` and the engine](../reference/api/modules.md#audio-zorzajsaudio)
+- [`Sound`](../reference/api/modules.md#sound)
+- [`createMusic` and `MusicPlayer`](../reference/api/modules.md#music)
+- [`createDialogue` and `DialogueSystem`](../reference/api/modules.md#dialogue)
+- [Sound definitions and play options](../reference/api/modules.md#sound-definition)
+- [Migrating to 0.8.0](migrating-to-0.8.0.md#zorzajsaudio)
