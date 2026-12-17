@@ -110,6 +110,7 @@ export const GPU_CASES: readonly GpuCase[] = [
     example(`volume-${flag}`, 'both', { params: `${flag}=1` }, 'volume-check')),
   example('volume-sdr', 'webgl2', { params: 'sdr=1' }, 'volume-check'),
   example('gi-worker-check', 'both', { mode: 'origin' }),
+  example('stretch-glass-check', 'both'),
   { id: 'gi-room', page: 'bench/gi/index.html', backend: 'both', params: 'mode=gi', gi: true },
   { id: 'gi-receiver', page: 'bench/gi/receiver/index.html', backend: 'both', gi: true, smoke: true },
   { id: 'gi-crossing', page: 'bench/gi/crossing/index.html', backend: 'both', gi: true },
