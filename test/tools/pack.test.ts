@@ -54,7 +54,11 @@ describe('tools/pack.ts', () => {
   const glb = hatch();
   const textured = tile();
   const reed = bent();
-  const run = (...args: string[]) => spawnSync(process.execPath, [PACK_SCRIPT, ...args], { encoding: 'utf8', cwd: dir });
+  // Node's compile cache, in this test's own folder, for the CLI processes: each one loads the same packer, and the
+  // second on reads it compiled. The tests check exit codes, output and bytes, nothing a cache could change.
+  const run = (...args: string[]) => spawnSync(process.execPath, [PACK_SCRIPT, ...args], {
+    encoding: 'utf8', cwd: dir, env: { ...process.env, NODE_COMPILE_CACHE: join(dir, 'compile-cache') },
+  });
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'zorza-pack-'));
     await writeFile(join(dir, 'hatch.glb'), glb);

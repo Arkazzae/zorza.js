@@ -15,8 +15,12 @@ const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).ver
 
 function workspace(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'zorza-init-'));
-  t.after(() => rmSync(cwd, { force: true, recursive: true }));
-  const cli = (...args: string[]) => spawnSync(process.execPath, [join(root, 'tools/cli.ts'), 'init', ...args], { cwd, encoding: 'utf8' });
+  // Node's compile cache for the CLI processes, beside the workspace (whose contents the tests list): each process
+  // loads the same CLI, and the second on reads it compiled. The tests check exit codes, output and files only.
+  const cache = mkdtempSync(join(tmpdir(), 'zorza-init-cache-'));
+  t.after(() => { rmSync(cwd, { force: true, recursive: true }); rmSync(cache, { force: true, recursive: true }); });
+  const env = { ...process.env, NODE_COMPILE_CACHE: cache };
+  const cli = (...args: string[]) => spawnSync(process.execPath, [join(root, 'tools/cli.ts'), 'init', ...args], { cwd, encoding: 'utf8', env });
   return { cwd, cli };
 }
 
