@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { checkProblems, softwareRenderer } from '../../bench/first-picture/run.ts';
+import { checkProblems, pairTable, softwareRenderer, type Sample } from '../../bench/first-picture/run.ts';
 import { classify, hasContent, matchShare, median, probeScript, scriptRounds, type ProbeOptions } from '../../bench/first-picture/probe.ts';
 
 const OPTIONS: ProbeOptions = { noWebGpu: false, shootAt: 'none', delayPipelineMs: 0 };
@@ -182,4 +182,22 @@ test('a load drawn by a CPU renderer is refused, one drawn by the GPU is not', (
   assert.equal(softwareRenderer({ webgl2: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)', webgpu: null }), 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)');
   assert.equal(softwareRenderer({ webgl2: 'Mesa softpipe', webgpu: null }), 'Mesa softpipe');
   assert.equal(softwareRenderer({ webgl2: null, webgpu: 'google swiftshader (fallback adapter)' }), 'google swiftshader (fallback adapter)');
+});
+
+test('a --base run pairs each load with the base\'s of the same sample: wins, medians and the saving', () => {
+  const load = (tree: 'site' | 'base', sample: number, gpuDone: number, presented: number | null): Sample => ({
+    workload: 'scene', backend: 'webgpu', mode: 'observe', cache: 'cold', latency: 0, tree, sample, engine: 'webgpu',
+    t: { frameGpuDone: gpuDone }, presented, changed: null, shot: null, rounds: { count: 0, files: [], ends: [] }, resources: [], sync: {},
+    async: {}, frames: [], pipelines: [], longTasks: [], screencast: [], renderer: { webgl2: null, webgpu: null }, errors: [],
+  });
+  const rows = pairTable([
+    load('base', 0, 500, 520), load('site', 0, 200, 230),
+    load('site', 1, 210, null), load('base', 1, 190, 300),
+    load('base', 2, 520, 540), load('site', 2, 220, 240),
+    load('base', 3, 999, 999),
+  ]).split('\n');
+  assert.equal(rows.length, 3);
+  // Three pairs (sample 3 has no site load); GPU done: the site won 2 of 3, medians 500 and 210, saving 300; presented:
+  // two pairs with both times.
+  assert.equal(rows[2], '| scene | webgpu | observe | cold | 3 | 2/3 | 500 | 210 | 300 | 2/2 | 530 | 235 | 295 |');
 });

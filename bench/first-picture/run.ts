@@ -5,7 +5,12 @@
 //   node bench/first-picture/run.ts --site <dir>/site [--out samples.jsonl] [--samples 1] [--warm]
 //     [--backends webgpu,webgl2] [--only <regex>] [--modes observe,dcl,submit] [--size 1280x720]
 //     [--latency <ms>] [--delay <regex>=<ms>] [--delay-pipeline <ms>] [--timeout 20]
-//     [--chrome-flags '<flags added to CHROME_FLAGS>'] [--check]
+//     [--chrome-flags '<flags added to CHROME_FLAGS>'] [--check] [--base <dir>/site]
+//
+// --base pairs every load with the same load of another build's site (same pages, same workloads.json): each pair
+// runs both, the base first in even samples and last in odd ones, and a table of the pairs follows the medians: wins
+// of the site over the base, the medians of both and of the saving, for the first frame's GPU work done and for the
+// first presented frame. A run with the same site as both is the A/A noise.
 //
 // --check is the readiness check: every page on every backend is loaded once with a screenshot taken when the rule of
 // --modes (default for the check: submit) says the picture is ready, and the run fails (exit 1) on any screenshot that
@@ -82,6 +87,8 @@ function resample(picture: Picture, width: number, height: number): Picture {
 /** One load of one page. Times are page milliseconds from navigation start; null where it did not happen. */
 export interface Sample {
   workload: string; backend: string; mode: string; cache: 'cold' | 'warm'; latency: number;
+  /** 'site' or, with --base, 'base'; the sample number pairs them. */
+  tree?: 'site' | 'base'; sample?: number;
   engine: 'webgpu' | 'webgl2' | null;
   t: Record<string, number>;
   /** The first screencast frame that shows the settled picture, and the first that shows anything but the background. */
@@ -231,7 +238,7 @@ async function main(): Promise<number> {
       backends: { type: 'string', default: 'webgpu,webgl2' }, only: { type: 'string' }, modes: { type: 'string', default: 'observe' },
       size: { type: 'string', default: '1280x720' }, latency: { type: 'string', default: '0' }, delay: { type: 'string' },
       'delay-pipeline': { type: 'string', default: '0' }, timeout: { type: 'string', default: '20' }, 'chrome-flags': { type: 'string', default: '' },
-      check: { type: 'boolean', default: false },
+      check: { type: 'boolean', default: false }, base: { type: 'string' },
     },
   });
   if (!values.site) throw new Error('--site <dir> is required (the site/ that prepare.ts wrote)');
@@ -250,6 +257,7 @@ async function main(): Promise<number> {
   const delay = delayMatch ? { pattern: new RegExp(delayMatch[1]), ms: Number(delayMatch[2]) } : null;
   if (!(await stat(site).catch(() => null))?.isDirectory()) throw new Error(`${site} does not exist`);
   const { server, port } = await serve(site, delay);
+  const base = values.base ? await serve(resolve(values.base), delay) : null;
   const out = values.out ? resolve(values.out) : null;
   if (out) await writeFile(out, '');
   const all: Sample[] = [];
@@ -257,7 +265,7 @@ async function main(): Promise<number> {
     for (let sample = 0; sample < samples; sample++) {
       for (const workload of chosen) {
         for (const backend of backends) {
-          for (const mode of modes) {
+          for (const mode of modes) for (const tree of base === null ? ['site'] as const : sample % 2 === 0 ? ['base', 'site'] as const : ['site', 'base'] as const) {
             const options: ProbeOptions = { noWebGpu: backend === 'webgl2', shootAt: mode === 'observe' ? 'none' : mode as ProbeOptions['shootAt'], delayPipelineMs: Number(values['delay-pipeline']) };
             const profile = await mkdtemp(join(tmpdir(), 'zorza-first-picture-'));
             const args = [
@@ -271,12 +279,12 @@ async function main(): Promise<number> {
             try {
               chrome = await startChrome(() => spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'], env }), profile);
               for (const cache of values.warm ? ['cold', 'warm'] as const : ['cold'] as const) {
-                const url = `http://127.0.0.1:${port}/${workload.page}`;
+                const url = `http://127.0.0.1:${tree === 'base' ? base!.port : port}/${workload.page}`;
                 let result: Sample;
                 try {
-                  result = { workload: workload.name, backend, mode, cache, latency, ...await load({ cdp: chrome.cdp, workload, url, options, mode, width, height, latency, timeoutMs: Number(values.timeout) * 1000 }) };
+                  result = { workload: workload.name, backend, mode, cache, latency, tree, sample, ...await load({ cdp: chrome.cdp, workload, url, options, mode, width, height, latency, timeoutMs: Number(values.timeout) * 1000 }) };
                 } catch (error) {
-                  result = { workload: workload.name, backend, mode, cache, latency, engine: null, t: {}, presented: null, changed: null, shot: null, rounds: { count: 0, files: [], ends: [] }, resources: [], sync: {}, async: {}, frames: [], pipelines: [], longTasks: [], screencast: [], renderer: { webgl2: null, webgpu: null }, errors: [(error as Error).message] };
+                  result = { workload: workload.name, backend, mode, cache, latency, tree, sample, engine: null, t: {}, presented: null, changed: null, shot: null, rounds: { count: 0, files: [], ends: [] }, resources: [], sync: {}, async: {}, frames: [], pipelines: [], longTasks: [], screencast: [], renderer: { webgl2: null, webgpu: null }, errors: [(error as Error).message] };
                 }
                 all.push(result);
                 if (out) await appendFile(out, `${JSON.stringify(result)}\n`);
@@ -294,9 +302,11 @@ async function main(): Promise<number> {
     }
   } finally {
     server.close();
+    base?.server.close();
   }
   const renderers = [...new Set(all.map(s => `${s.backend}: WebGL 2 ${s.renderer.webgl2 ?? '-'}; WebGPU ${s.renderer.webgpu ?? '-'}`))];
   process.stdout.write(`renderers: ${renderers.join(' | ')}\n${table(all)}\n`);
+  if (base !== null) process.stdout.write(`${pairTable(all)}\n`);
   if (values.check) {
     const problems = checkProblems(all);
     process.stdout.write(problems.length === 0 ? `first-picture check: ${all.length} loads, every screenshot shows the picture\n`
@@ -329,11 +339,38 @@ function line(s: Sample): string {
   return `${s.workload} ${s.backend}/${s.engine ?? '?'} ${s.mode} ${s.cache}: dcl ${f(s.t.domContentLoaded)} submit ${f(s.t.frameSubmit)} gpu ${f(s.t.frameGpuDone)} fcp ${f(s.t['first-contentful-paint'])} changed ${f(s.changed)} presented ${f(s.presented)} rounds ${s.rounds.count}${shot}${s.errors.length ? ` errors: ${s.errors.join(' | ').slice(0, 300)}` : ''}`;
 }
 
-/** Medians per page, backend, mode and cache. */
+/**
+ * The pairs of a --base run, per page, backend, mode and cache: how many the site won (a lower time), and the medians
+ * of the base, the site and the saving (base − site), for the first frame's GPU work done and the first presented frame.
+ */
+export function pairTable(samples: readonly Sample[]): string {
+  const groups = new Map<string, { base: Map<number, Sample>; site: Map<number, Sample> }>();
+  for (const s of samples) {
+    const key = `${s.workload}|${s.backend}|${s.mode}|${s.cache}`;
+    const g = groups.get(key) ?? { base: new Map(), site: new Map() };
+    groups.set(key, g);
+    (s.tree === 'base' ? g.base : g.site).set(s.sample ?? 0, s);
+  }
+  const f = (v: number | null): string => v === null ? '-' : v.toFixed(0);
+  const rows = ['| Page | Backend | Mode | Cache | Pairs | GPU done: wins | base | site | saving | Presented: wins | base | site | saving |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'];
+  for (const [key, g] of groups) {
+    const pairs = [...g.site].flatMap(([n, s]) => { const b = g.base.get(n); return b ? [[b, s] as const] : []; });
+    const cells = (pick: (s: Sample) => number | null | undefined): string => {
+      const both = pairs.flatMap(([b, s]) => { const x = pick(b), y = pick(s); return typeof x === 'number' && typeof y === 'number' ? [[x, y] as const] : []; });
+      const wins = both.filter(([x, y]) => y < x).length;
+      return `${wins}/${both.length} | ${f(median(both.map(([x]) => x)))} | ${f(median(both.map(([, y]) => y)))} | ${f(median(both.map(([x, y]) => x - y)))}`;
+    };
+    rows.push(`| ${key.split('|').join(' | ')} | ${pairs.length} | ${cells(s => s.t.frameGpuDone)} | ${cells(s => s.presented)} |`);
+  }
+  return rows.join('\n');
+}
+
+/** Medians per page, backend, mode and cache (and build, with --base). */
 export function table(samples: readonly Sample[]): string {
   const groups = new Map<string, Sample[]>();
   for (const s of samples) {
-    const key = `${s.workload}|${s.backend}|${s.mode}|${s.cache}`;
+    const key = `${s.workload}|${s.backend}|${s.mode}|${s.cache}${s.tree === 'base' ? ' (base)' : ''}`;
     groups.set(key, [...groups.get(key) ?? [], s]);
   }
   const f = (v: number | null): string => v === null ? '-' : v.toFixed(0);
