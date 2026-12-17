@@ -252,21 +252,23 @@ The engine work that follows:
 
 **Problem.** On 15 December 2026 the release owner moved six qualification checks from 0.7.2 to 0.8.0. 0.7.2 ships without them and makes no speed claim. Their criteria are those of the [0.7.2 evidence table](status-0.7.2.md#release-qualification) as of `cb1ca5ab`. Two timing comparisons named on the 0.7.2 state page move with them for the same reason: the 2D comparison with PixiJS and the cross-engine comparison. They are the last two rows.
 
-Run each check twice: at the 0.7.2 release revision, which gives 0.8.0 its control, and on the 0.8.0 candidate. Use a quiet machine for everything timed, and keep the noisy runs.
+On 17 December 2026 the release owner cut these checks, because the long form needed about 15 hours of the bench host for each revision. Each check now runs once, on the 0.8.0 candidate, with 0.7.2 in the same run as its control where the table compares the two. All of them together take at most one hour. They look for a regression and back no speed claim: 0.8.0 makes none from them.
 
-| Check | Procedure and criteria | Added for 0.8.0 |
+| Check | Short form | What blocks the release |
 | --- | --- | --- |
-| Render workloads | `static10k`, `instances100k`, `skinned200`, `lights500` and `static10k:merge=0` at 1920 × 1080 and 2560 × 1664 on both backends. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor. | Compare 0.7.2 with 0.7.1 first, since that comparison was skipped. Then compare the candidate with 0.7.2. A workload that is slower beyond the noise floor blocks the release. |
-| Cold load | Clean launches per backend, separate from the workloads. | The median is no higher than the 0.7.2 control beyond the A/A noise. |
-| Heap windows | 900 frames for each of five scenes on both backends at 1920 × 1080. At `cff36f83` the post-GC growth of single windows ranged from 19,488 to 86,608 bytes, and one window per case cannot establish a leak. | Run five consecutive windows per case in one page. Warm-up shows in the first window and stops. A leak keeps growing. A case passes when its growth from the second window to the fifth is within the noise of an identical repeat. A case that keeps growing gets heap snapshots from its first and last window, and the record names what retains the memory. |
-| Two-resolution temporal flight | `flight-temporal` at 1920 × 804 and 3840 × 1608. Rail contrast must rise at 100%, 75% and 50% on both backends. Temporal variance may rise by at most 2 at 50% and must hold or fall at the other two scales. | This is also the rail check of [section 3](#3-residual-temporal-trails): run it before and after that change. |
-| GI room | The 702-probe room against a fresh bake after ten updates at 72 probes per frame. Against the pre-tracer tree at `7adbd62d`, the warm bake takes at most 1.00× and the first bake at most 1.05×, with equivalent results. | None. |
-| Combined scene | The [moving cut review](status-0.7.2.md#combined-scene) on both backends, with timestamps and per-pass data kept beside the captures. | Repeat it after sections 3, 5 and 7, which change what a frame draws. |
-| 2D against PixiJS | `node bench/render2d/pixi-compare/run.ts --out <directory>` on the final build, on both backends: 16 textures, 17 textures and the label edit. [The page](../../bench/render2d/pixi-compare/README.md) requires every RGB pixel to match before it times a case, discards 12 warm-up pairs and reports 24 measured pairs of CPU time for update and draw submission. | Run it on a quiet machine. Keep the draw calls, transfers and upload bytes of the changed label beside the times. |
-| Cross-engine timing | [`tools/bench/cross-engine.sh`](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host): nine repetitions of the five frame scenes and `particles` at 1920 × 1080 against the benchmark's other engines, with A/A controls, on both backends. Each engine variant's image is verified before its timed comparison. The WebGL 2 pilot at `fbadc1ff` ran one repetition and left all 12 comparisons undecided. | Keep it separate from the comparison with 0.7.1 and 0.7.2 in the first row. An undecided comparison is reported as undecided. |
-| ETC2/EAC encoding time | `node bench/texture/astc-time.ts etc2` on the P45 corpus: seven rows, each at most 3× BC7 or BC5 on one thread. Not carried: added on 17 December 2026, after `furnormal512` measured 3.18× beside other work on the host. | Alternate 0.7.2 and the candidate in one run. A row over 3× on both is the host or Node; a row over 3× only on the candidate blocks the release. |
+| Render workloads | `static10k`, `instances100k`, `skinned200` and `lights500` at 1920 × 1080 on both backends: five alternating pairs against 0.7.2, with a measured window of about 3 s each. | All five pairs slower, with a median beyond the spread of two 0.7.2 runs. Only such a case is measured again, with nine pairs. |
+| Cold load | Five alternating pairs of clean launches per backend against 0.7.2. | The same rule. |
+| Heap windows | `skinned200` and `lights500` on both backends: five windows of 300 frames in one page. | A case that keeps growing: its smallest growth is above zero, or its median is above its largest single step. It gets heap snapshots, and the record names what holds the memory. |
+| Temporal flight | Section 3 changed nothing in temporal antialiasing. One pass at 1920 × 804 on both backends compares the pictures with 0.7.2. | A picture that differs without a stage that explains it. |
+| GI room | The 702-probe room against `7adbd62d`, as in 0.7.2; it takes under a minute. | The warm bake above 1.00× or the first bake above 1.05×, or different results. |
+| Combined scene | The [moving cut review](status-0.7.2.md#combined-scene) once on both backends. | A failed check, or a cut that shows the wrong side. |
+| 2D against PixiJS | One launch per backend of the [comparison page](../../bench/render2d/pixi-compare/README.md). | A pixel that differs. The times are recorded as information. |
+| Cross-engine timing | `static10k`, `skinned200` and `particles` at 1920 × 1080 on both backends, three repetitions. | Nothing. The result is recorded as information. |
+| ETC2/EAC encoding time | `node bench/texture/astc-time.ts etc2` on seven rows, 0.7.2 and the candidate alternating in one run. | A row over 3× BC7 or BC5 only on the candidate. |
 
-**Gate.** Every row has a result at the 0.7.2 release revision and on the candidate, with hardware, browser and revision. The record states plainly which speed claims 0.8.0 makes and which it does not.
+Left out: the comparison of 0.7.2 with 0.7.1, the resolutions 2560 × 1664 and 3840 × 1608, `static10k:merge=0`, the per-pass timestamps of the combined scene, and nine repetitions against other engines. The tools for the long form stay in the repository.
+
+**Gate.** Every row has a result on the candidate, with hardware, browser and revision, and no row blocks the release. The release notes say that 0.8.0 makes no speed claim from these checks.
 
 ## 12. A size gate that a version change cannot move
 
