@@ -69,7 +69,8 @@ for (const transparent of [false, true]) {
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
       engine.frame(scene, camera, 0);
-      // The effects no setting asked for are issued when the first frame is submitted.
+      // The effects no setting asked for are issued after the first frame, one pipeline a frame.
+      for (let f = 1; f <= 4; f++) engine.frame(scene, camera, f * 16);
       assert.equal(modules.includes('post.exposure.transparent'), transparent);
       assert.equal(modules.includes('post.exposure'), !transparent);
       assert.equal(modules.includes('bloom.transparent'), transparent);

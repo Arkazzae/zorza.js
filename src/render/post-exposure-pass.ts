@@ -5,7 +5,7 @@
 // the output layout never changes.
 
 import exposureWgsl, { EXPOSURE_TRANSPARENT_WGSL } from '../../shaders/post-exposure.wgsl.ts';
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { bindGroupLayout, issueNow, pipelineLayout, renderPipeline, shaderModule, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 
@@ -35,24 +35,27 @@ export function createExposureTarget(device: GPUDevice, mem: GpuMemory): GPUText
 }
 
 /** `transparent`: a transparent canvas's meter, which leaves out what nothing covered (EXPOSURE_TRANSPARENT_WGSL). */
-export async function initExposurePass(cache: PipelineCache, target: GPUTexture, transparent = false): Promise<ExposurePass> {
+export async function initExposurePass(cache: PipelineCache, target: GPUTexture, transparent = false, issue: Issue = issueNow): Promise<ExposurePass> {
   const device = cache.device;
   // Made with the pipeline's issue, not after it compiles: an engine destroyed meanwhile has created nothing more.
   const sampler = device.createSampler({ label: 'exposure', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const name = transparent ? 'post.exposure.transparent' : 'post.exposure';
-  const module = shaderModule(cache, name, transparent ? EXPOSURE_TRANSPARENT_WGSL : exposureWgsl);
   const layout = bindGroupLayout(cache, 'post.exposure.group0', [
     { binding: 0, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
     { binding: 1, visibility: FRAGMENT, sampler: { type: 'filtering' } },
     { binding: 2, visibility: FRAGMENT, buffer: { type: 'uniform' } },
     { binding: 3, visibility: FRAGMENT, buffer: { type: 'storage' } },
   ]);
-  const pipeline = await renderPipeline(cache, name, {
-    layout: pipelineLayout(cache, 'post.exposure', [layout]),
-    vertex: { module, entryPoint: 'vs_fullscreen' },
-    // The shader writes the storage buffer only; the 1×1 target exists because a render pass needs an attachment.
-    fragment: { module, entryPoint: 'fs_exposure', targets: [{ format: 'r8unorm', writeMask: 0 }] },
-    primitive: { topology: 'triangle-list' },
+  const plLayout = pipelineLayout(cache, 'post.exposure', [layout]);
+  const pipeline = await issue(() => {
+    const module = shaderModule(cache, name, transparent ? EXPOSURE_TRANSPARENT_WGSL : exposureWgsl);
+    return renderPipeline(cache, name, {
+      layout: plLayout,
+      vertex: { module, entryPoint: 'vs_fullscreen' },
+      // The shader writes the storage buffer only; the 1×1 target exists because a render pass needs an attachment.
+      fragment: { module, entryPoint: 'fs_exposure', targets: [{ format: 'r8unorm', writeMask: 0 }] },
+      primitive: { topology: 'triangle-list' },
+    });
   });
   return {
     pipeline, layout, sampler,

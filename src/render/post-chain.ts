@@ -7,7 +7,7 @@
 // nothing; textures are allocated the first frame an effect is on, and on
 // resize.
 
-import type { PipelineCache } from '../gpu/pipeline-cache.ts';
+import { issueNow, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
@@ -158,12 +158,14 @@ export async function initPostPipelines(cache: PipelineCache, chain: PostChain, 
  * Bloom and the auto exposure that meters its smallest level, as the knobs allow: both members are set at once, when
  * both are compiled. Until then preparePost runs the frame without them, as with the setting off.
  */
-export async function initBloomEffect(cache: PipelineCache, chain: PostChain, colorFormat: GPUTextureFormat, transparent = false): Promise<void> {
+export async function initBloomEffect(
+  cache: PipelineCache, chain: PostChain, colorFormat: GPUTextureFormat, transparent = false, issue: Issue = issueNow,
+): Promise<void> {
   const k = chain.knobs;
   const [bloom, exposure] = await Promise.all([
-    initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer, transparent),
+    initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer, transparent, issue),
     // Auto exposure meters the smallest bloom level, so it exists only with the bloom chain.
-    chain.exposureTarget !== null ? initExposurePass(cache, chain.exposureTarget, transparent) : Promise.resolve(null),
+    chain.exposureTarget !== null ? initExposurePass(cache, chain.exposureTarget, transparent, issue) : Promise.resolve(null),
   ]);
   chain.exposure = bloom ? exposure : null;
   chain.bloom = bloom;
@@ -173,8 +175,8 @@ export async function initBloomEffect(cache: PipelineCache, chain: PostChain, co
  * Depth of field, as the knobs allow. The scene depth resolve it reads (chain.depth) is not part of it: scenes read
  * that depth for other things too, so the renderer makes it with the pipelines every scene waits for.
  */
-export async function initDofEffect(cache: PipelineCache, chain: PostChain): Promise<void> {
-  chain.dof = chain.knobs.depthOfField ? await initDofPass(cache, chain.buffer) : null;
+export async function initDofEffect(cache: PipelineCache, chain: PostChain, issue: Issue = issueNow): Promise<void> {
+  chain.dof = chain.knobs.depthOfField ? await initDofPass(cache, chain.buffer, issue) : null;
 }
 
 /** Replaces the colour LUT (null = neutral). Not for the frame loop: it uploads, and may reallocate. */

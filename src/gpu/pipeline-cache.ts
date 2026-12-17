@@ -104,3 +104,10 @@ export function beginLoad(cache: PipelineCache): void {
 export function endLoad(cache: PipelineCache): void {
   cache.loading--;
 }
+
+/**
+ * How a pass's init issues each of its pipelines (with the shader module it needs): at once, or later, one at a time
+ * (renderer.ts ensureEffects spreads the effects nobody asked for over frames). Settles with the pipeline.
+ */
+export type Issue = <T>(make: () => Promise<T>) => Promise<T>;
+export const issueNow: Issue = (make) => make();

@@ -30,6 +30,8 @@ interface Rig {
   fake: ReturnType<typeof installFakeWebGpu>;
   /** Pipeline labels created, in order. */
   created: string[];
+  /** Shader module labels created, in order. */
+  modules: string[];
   /** Pipeline labels set in render passes since the last take(). */
   take(): string[];
   /** Pipelines whose label matches reject; modules whose label matches report a compilation error. */
@@ -39,7 +41,7 @@ interface Rig {
 /** The fake WebGPU with its device wrapped: what compiles, what each frame draws with, and injected failures. */
 function rig(options: Parameters<typeof installFakeWebGpu>[0] = {}): Rig {
   const fake = installFakeWebGpu(options);
-  const created: string[] = [];
+  const created: string[] = [], modules: string[] = [];
   let used: string[] = [];
   const failing: Rig['failing'] = { pipeline: null, module: null };
   type Device = Record<string, (...a: never[]) => unknown>;
@@ -53,6 +55,7 @@ function rig(options: Parameters<typeof installFakeWebGpu>[0] = {}): Rig {
       const createModule = device.createShaderModule as (m: { label: string }) => { getCompilationInfo: () => Promise<unknown> };
       device.createShaderModule = ((m: { label: string }) => {
         const module = createModule(m);
+        modules.push(m.label);
         if (failing.module?.test(m.label)) {
           module.getCompilationInfo = () => Promise.resolve({ messages: [{ type: 'error', lineNum: 1, linePos: 1, message: 'injected error' }] });
         }
@@ -87,7 +90,7 @@ function rig(options: Parameters<typeof installFakeWebGpu>[0] = {}): Rig {
     };
     return adapter;
   };
-  return { fake, created, failing, take: () => { const out = used; used = []; return out; } };
+  return { fake, created, modules, failing, take: () => { const out = used; used = []; return out; } };
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
@@ -265,11 +268,41 @@ test('a setting turned on after createScene compiles from the first frame, befor
     engine.post.depthOfField = true;
     assert.ok(!r.created.some((l) => l.startsWith('bloom') || l.startsWith('post.dof')), 'a write issues nothing: the settings are plain fields');
     assert.equal(typeof Object.getOwnPropertyDescriptor(engine.post, 'bloom')!.get, 'undefined');
-    engine.frame(scene, cameraOf(engine), 0);
-    const effects = r.created.filter((l) => /^(bloom|post\.exposure|post\.dof)/.test(l));
-    assert.ok(effects[0].startsWith('post.dof'), effects.join());
-    assert.ok(effects.some((l) => l.startsWith('bloom')), 'then the rest');
+    const camera = cameraOf(engine);
+    const effects = (): string[] => r.created.filter((l) => /^(bloom|post\.exposure|post\.dof)/.test(l));
+    engine.frame(scene, camera, 0);
+    assert.deepEqual(effects(), ['post.dof.prefilter', 'post.dof.tiles', 'post.dof.gather'], 'the first frame issues what is on, all of it');
+    // The effects nobody asked for follow, one pipeline a frame, with its shader module.
+    engine.frame(scene, camera, 16);
+    assert.equal(effects().length, 4);
+    assert.ok(r.modules.includes('bloom') && !r.modules.includes('post.exposure'), r.modules.join());
+    engine.frame(scene, camera, 32);
+    assert.equal(effects().length, 5);
+    // Turned on now, bloom with auto exposure takes all it still needs in this frame.
+    engine.post.autoExposure = true;
+    engine.frame(scene, camera, 48);
+    assert.equal(effects().length, 7, effects().join());
+    for (let f = 0; f < 4; f++) { await settle(); engine.frame(scene, camera, 64 + f * 16); }
+    assert.equal(engine.stats.lateCompiles, 0);
     engine.destroy();
+  } finally {
+    r.fake.restore();
+  }
+});
+
+test('destroying the engine while effect pipelines wait for their frames issues nothing more and reports nothing', async () => {
+  const r = rig({ slowPipelines: true });
+  const errors: string[] = [];
+  try {
+    const engine = await createEngine(r.fake.canvas, { tier: 'high', fixedDt: 1 / 60, onError: (m) => errors.push(m) });
+    const scene = await engine.createScene(content());
+    engine.frame(scene, cameraOf(engine), 0);
+    const issued = r.created.length;
+    engine.destroy();
+    await settle();
+    assert.equal(r.created.length, issued);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(r.fake.misuse, []);
   } finally {
     r.fake.restore();
   }

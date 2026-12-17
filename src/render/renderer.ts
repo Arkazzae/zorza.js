@@ -11,7 +11,7 @@
 import type { initSceneEdits } from './edit-build.ts';
 import type { TextureDecoder } from './texture-decode.ts';
 import type { Gpu } from '../gpu/gpu.ts';
-import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
 import type { IrradianceGridSource } from './irradiance-grid.ts';
@@ -151,11 +151,15 @@ export interface Renderer {
    */
   readonly startup: Promise<void>;
   /**
-   * The effects' pipelines once issued (ensureEffects): they settle, failed or not, and never reject. `issueRest`, called
-   * by the first frame of the engine or of a view, issues the rest for the engine's own chain (a view's renderer shares
-   * this record and has a chain of its own).
+   * The effects' pipelines once issued (ensureEffects): they settle, failed or not, and never reject. `queue` holds the
+   * pipelines of effects nobody asked for, issued one a frame (issueNext). `issueRest` and `issueNext`, called by the
+   * frames of the engine or of a view, act on the engine's own chain (a view's renderer shares this record and has a
+   * chain of its own).
    */
-  readonly effects: { bloom: Promise<void> | null; dof: Promise<void> | null; issuedAll: boolean; readonly issueRest: () => void };
+  readonly effects: {
+    bloom: Promise<void> | null; dof: Promise<void> | null; issuedAll: boolean;
+    readonly queue: EffectIssue[]; readonly issueRest: () => void; readonly issueNext: () => void;
+  };
   /** Reports a problem found during a frame without throwing: the engine's onError (Gpu.onError), else the console. */
   readonly reportError: (message: string) => void;
   readonly mips: MipGenerator;
@@ -233,11 +237,17 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     output: null as unknown as OutputPass, ambient: null as unknown as AmbientPass,
     startup: startup.then((made) => { r.output = made.output; r.ambient = made.ambient; post.depth = made.depth; }),
     effects: {
-      bloom: null, dof: null, issuedAll: false,
+      bloom: null, dof: null, issuedAll: false, queue: [],
       issueRest: () => {
-        // Those whose setting is on now first (turned on after createScene), then the rest.
+        // Those whose setting is on now (turned on after createScene) at once, the rest queued.
         void ensureEffects(r, post.settings.bloom > 0 || post.settings.autoExposure, post.settings.depthOfField);
-        void ensureEffects(r, true, true);
+        void ensureEffects(r, true, true, true);
+      },
+      issueNext: () => {
+        // An effect turned on takes all it still needs at once; otherwise one pipeline.
+        const queue = r.effects.queue, left = queue.length;
+        issueQueued(queue, post.settings.bloom > 0 || post.settings.autoExposure, post.settings.depthOfField);
+        if (queue.length === left) queue.shift()!.run();
       },
     },
     environments: createEnvironmentStore(device, mem, res, mips, knobs.environmentSize, () => { stats.textureBytes = mem.textureBytes; }),
@@ -262,27 +272,51 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   return r;
 }
 
+/** A pipeline of an effect nobody asked for yet, waiting for its frame (Renderer.effects.queue). */
+interface EffectIssue {
+  readonly effect: 'bloom' | 'dof';
+  readonly run: () => void;
+}
+
+/** Issues, in order, the queued pipelines of the effects wanted. */
+function issueQueued(queue: EffectIssue[], bloom: boolean, dof: boolean): void {
+  for (let i = 0; i < queue.length;) {
+    const q = queue[i];
+    if (q.effect === 'bloom' ? bloom : dof) { queue.splice(i, 1); q.run(); } else i++;
+  }
+}
+
 /**
  * Issues the pipelines of the effects asked for that are not issued yet, as load work (never a late compile), and
- * settles when they exist. Bloom brings auto exposure, as the knobs allow. A failure
- * is reported once and leaves the effect off: preparePost draws without a member that is null.
+ * settles when they exist. Bloom brings auto exposure, as the knobs allow. A failure is reported once and leaves the
+ * effect off: preparePost draws without a member that is null. `paced`: each pipeline, with its shader module, waits
+ * in the queue for a frame of its own (issueNext); otherwise all are issued now, those already queued included.
  */
-export function ensureEffects(r: Renderer, bloom: boolean, dof: boolean): Promise<unknown> {
-  const e = r.effects;
+export function ensureEffects(r: Renderer, bloom: boolean, dof: boolean, paced = false): Promise<unknown> {
+  const e = r.effects, cache = r.cache;
   if (r.mem.released) return Promise.resolve();
-  const load = (init: () => Promise<void>): Promise<void> => {
-    const first = r.cache.checks.length;
-    beginLoad(r.cache);
+  if (!paced) issueQueued(e.queue, bloom, dof);
+  const load = (effect: EffectIssue['effect'], init: (issue: Issue) => Promise<void>): Promise<void> => {
+    // One pipeline as load work, settled after its module's compilation report.
+    const now = <T>(make: () => Promise<T>): Promise<T> => {
+      const first = cache.checks.length;
+      beginLoad(cache);
+      let made: Promise<T>;
+      try { made = make(); } catch (error) { made = Promise.reject(error); } finally { endLoad(cache); }
+      made.catch(() => {}); // after the compilation reports (clearer errors)
+      return Promise.all(cache.checks.splice(first)).then(() => made);
+    };
+    const issue: Issue = paced
+      ? (make) => new Promise((resolve, reject) => { e.queue.push({ effect, run: () => { now(make).then(resolve, reject); } }); })
+      : now;
     let made: Promise<void>;
-    try { made = init(); } catch (error) { made = Promise.reject(error); } finally { endLoad(r.cache); }
-    made.catch(() => {}); // reported below, after the compilation reports
-    const checks = r.cache.checks.splice(first);
-    return Promise.all(checks).then(() => made).catch((error: unknown) => {
+    try { made = init(issue); } catch (error) { made = Promise.reject(error); }
+    return made.catch((error: unknown) => {
       if (!r.mem.released && !r.gpu.lost) r.reportError(error instanceof Error ? error.message : String(error));
     });
   };
-  if (bloom && e.bloom === null && r.knobs.bloomMips > 0) e.bloom = load(() => initBloomEffect(r.cache, r.post, r.colorFormat, r.transparent));
-  if (dof && e.dof === null && r.knobs.depthOfField) e.dof = load(() => initDofEffect(r.cache, r.post));
+  if (bloom && e.bloom === null && r.knobs.bloomMips > 0) e.bloom = load('bloom', (issue) => initBloomEffect(cache, r.post, r.colorFormat, r.transparent, issue));
+  if (dof && e.dof === null && r.knobs.depthOfField) e.dof = load('dof', (issue) => initDofEffect(cache, r.post, issue));
   return Promise.all([bloom ? e.bloom : null, dof ? e.dof : null]);
 }
 
@@ -1326,10 +1360,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
   afterSubmitTimer(r.timer);
-  // The effects not issued yet compile from here, in the background: first those turned on since createScene, which
-  // show a few frames later, then the rest, so turning one on later costs no hitch. One on at createScene compiled
-  // with its scene.
-  if (!r.effects.issuedAll) { r.effects.issuedAll = true; r.effects.issueRest(); }
+  // The effects not issued yet compile from here, in the background: those turned on since createScene at once, which
+  // show a few frames later, then the rest, one pipeline a frame, so turning one on later costs no hitch and no frame
+  // pays for them all. One on at createScene compiled with its scene.
+  if (!r.effects.issuedAll) { r.effects.issuedAll = true; r.effects.issueRest(); } else if (r.effects.queue.length > 0) r.effects.issueNext();
   const c4 = performance.now();
 
   let staticDraws = 0, staticTriangles = 0;
@@ -1470,6 +1504,7 @@ export function releaseRenderer(r: Renderer): void {
   r.canvasTextures.fill(null);
   r.canvasViews.fill(null);
   r.environments.close();
+  r.effects.queue.length = 0;
   releaseScope(r.mem);
 }
 

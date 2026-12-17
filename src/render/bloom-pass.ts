@@ -8,7 +8,7 @@
 // meters the smallest level) is switched on, and kept afterwards.
 
 import bloomWgsl, { BLOOM_TRANSPARENT_WGSL } from '../../shaders/bloom.wgsl.ts';
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { bindGroupLayout, issueNow, pipelineLayout, renderPipeline, shaderModule, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import { bloomMipSizes } from './post-settings.ts';
@@ -56,24 +56,27 @@ export function bloomLayoutEntries(): GPUBindGroupLayoutEntry[] {
 
 /** Compiles the three bloom pipelines; null when the tier has no bloom levels. */
 export async function initBloomPass(
-  cache: PipelineCache, format: GPUTextureFormat, maxMips: number, divisor: number, postBuffer: GPUBuffer, transparent = false,
+  cache: PipelineCache, format: GPUTextureFormat, maxMips: number, divisor: number, postBuffer: GPUBuffer, transparent = false, issue: Issue = issueNow,
 ): Promise<BloomPass | null> {
   if (maxMips <= 0) return null;
   const device = cache.device;
   // A transparent canvas's downsamples also carry the coverage its auto exposure meter weights by (BLOOM_TRANSPARENT_WGSL).
   const name = transparent ? 'bloom.transparent' : 'bloom';
-  const module = shaderModule(cache, name, transparent ? BLOOM_TRANSPARENT_WGSL : bloomWgsl);
   const layout = bindGroupLayout(cache, 'bloom.group0', bloomLayoutEntries());
   const plLayout = pipelineLayout(cache, 'bloom', [layout]);
   const blendUp: GPUBlendState = {
     color: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' },
     alpha: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' },
   };
-  const make = (entry: string, blend?: GPUBlendState): Promise<GPURenderPipeline> => renderPipeline(cache, `${name}.${entry}.${format}`, {
-    layout: plLayout,
-    vertex: { module, entryPoint: 'vs_fullscreen' },
-    fragment: { module, entryPoint: `fs_bloom_${entry}`, targets: [{ format, blend }] },
-    primitive: { topology: 'triangle-list' },
+  const make = (entry: string, blend?: GPUBlendState): Promise<GPURenderPipeline> => issue(() => {
+    // The module with its first pipeline: an issue spread over frames spreads its text and module too.
+    const module = shaderModule(cache, name, transparent ? BLOOM_TRANSPARENT_WGSL : bloomWgsl);
+    return renderPipeline(cache, `${name}.${entry}.${format}`, {
+      layout: plLayout,
+      vertex: { module, entryPoint: 'vs_fullscreen' },
+      fragment: { module, entryPoint: `fs_bloom_${entry}`, targets: [{ format, blend }] },
+      primitive: { topology: 'triangle-list' },
+    });
   });
   // Made with the pipelines' issue, not after they compile: an engine destroyed meanwhile has created nothing more.
   const sampler = device.createSampler({ label: 'bloom', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
