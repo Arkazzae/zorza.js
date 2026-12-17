@@ -19,6 +19,7 @@ export const NAMES_FILE = join(ROOT, 'test/docs/migrating-to-0.8.0.names.tsv');
 
 /** Package entry → its source file, for each module the migration page covers. */
 export const MODULES: Readonly<Record<string, string>> = {
+  'zorzajs/audio': 'src/audio/index.ts',
   'zorzajs/input': 'src/input/index.ts',
 };
 
@@ -53,7 +54,8 @@ export function publicNames(root: string): Map<string, Map<string, string>> {
         objectType = checker.getDeclaredTypeOfSymbol(symbol);
       } else if (symbol.flags & ts.SymbolFlags.TypeAlias) {
         const t = checker.getDeclaredTypeOfSymbol(symbol);
-        const alias = ts.isTypeAliasDeclaration(decl) ? decl.type.getText() : text(t);
+        // On one line, as the list holds it: a union may be written with a leading `|` on each line.
+        const alias = ts.isTypeAliasDeclaration(decl) ? decl.type.getText().replace(/\s+/g, ' ') : text(t);
         names.set(name, `type ${alias}`);
         if (ts.isTypeAliasDeclaration(decl) && ts.isTypeLiteralNode(decl.type)) objectType = t;
       } else {

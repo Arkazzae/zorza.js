@@ -1,3 +1,512 @@
+zorzajs/audio	Alternatives	type SourceSpec | SourceSpec[]
+zorzajs/audio	AudioDocumentLike	interface
+zorzajs/audio	AudioDocumentLike.addEventListener	addEventListener(type: string, fn: (e: Event) => void, options?: boolean | AddEventListenerOptions): void
+zorzajs/audio	AudioDocumentLike.hidden	hidden?: boolean
+zorzajs/audio	AudioDocumentLike.removeEventListener	removeEventListener(type: string, fn: (e: Event) => void, options?: boolean | EventListenerOptions): void
+zorzajs/audio	AudioEngine	class typeof AudioEngine
+zorzajs/audio	AudioEngine.addDucking	addDucking(rule: DuckingRule): void
+zorzajs/audio	AudioEngine.addFinishHook	addFinishHook(fn: (v: Voice, reason: number) => void): void
+zorzajs/audio	AudioEngine.addUpdater	addUpdater(fn: (dt: number, now: number) => void): void
+zorzajs/audio	AudioEngine.applySnapshot	applySnapshot(name: string, time = 0.3): void
+zorzajs/audio	AudioEngine.cache	readonly cache: BufferCache
+zorzajs/audio	AudioEngine.clearSnapshot	clearSnapshot(time = 0.3): void
+zorzajs/audio	AudioEngine.clock	clock = 0
+zorzajs/audio	AudioEngine.context	get context(): BaseAudioContext
+zorzajs/audio	AudioEngine.createBus	createBus(name: string, options: BusOptions =
+zorzajs/audio	AudioEngine.define	define(name: string, def: SoundDef): number
+zorzajs/audio	AudioEngine.defineLibrary	defineLibrary(entries: readonly LibraryEntry[], rules: readonly LibraryRule[] = [], options:
+zorzajs/audio	AudioEngine.defineSnapshot	defineSnapshot(name: string, def: SnapshotDef): void
+zorzajs/audio	AudioEngine.defineSprite	defineSprite(name: string, json: SpriteJson, def: Omit<SoundDef, 'src' | 'variants' | 'languages'> =
+zorzajs/audio	AudioEngine.dispose	dispose(): void
+zorzajs/audio	AudioEngine.duration	duration(h: number): number
+zorzajs/audio	AudioEngine.enableMeter	enableMeter(name: string): void
+zorzajs/audio	AudioEngine.endTime	endTime(h: number): number
+zorzajs/audio	AudioEngine.envelopeValue	envelopeValue(h: number): number
+zorzajs/audio	AudioEngine.events	readonly events: AudioEvents
+zorzajs/audio	AudioEngine.fade	fade(h: number, to: number, time: number, curve: Curve = 'linear', from?: number): boolean
+zorzajs/audio	AudioEngine.fallbackLanguages	fallbackLanguages: string[]
+zorzajs/audio	AudioEngine.getBusVolume	getBusVolume(name: string): number
+zorzajs/audio	AudioEngine.getVolume	getVolume(h: number): number
+zorzajs/audio	AudioEngine.has	has(name: string): boolean
+zorzajs/audio	AudioEngine.heardPosition	heardPosition(v: Voice): number
+zorzajs/audio	AudioEngine.isLoaded	isLoaded(name: string): boolean
+zorzajs/audio	AudioEngine.isPlaying	isPlaying(h: number): boolean
+zorzajs/audio	AudioEngine.isValid	isValid(h: number): boolean
+zorzajs/audio	AudioEngine.langIndex	langIndex(rec: SoundRecord, requested?: string): number
+zorzajs/audio	AudioEngine.language	language: string
+zorzajs/audio	AudioEngine.lifecycle	readonly lifecycle: Lifecycle
+zorzajs/audio	AudioEngine.listener	readonly listener = new Listener()
+zorzajs/audio	AudioEngine.load	load(names: string | readonly string[], onProgress?: (p: LoadProgress) => void, languages?: readonly string[]): Promise<LoadProgress>
+zorzajs/audio	AudioEngine.loadAll	loadAll(onProgress?: (p: LoadProgress) => void): Promise<LoadProgress>
+zorzajs/audio	AudioEngine.mixer	get mixer(): Mixer
+zorzajs/audio	AudioEngine.muted	get muted(): boolean
+zorzajs/audio	AudioEngine.now	get now(): number
+zorzajs/audio	AudioEngine.pause	pause(h: number): boolean
+zorzajs/audio	AudioEngine.play	play(sound: string | number, o?: PlayOptions): number
+zorzajs/audio	AudioEngine.playInto	playInto(sound: string | number, o: PlayOptions | undefined, target: PlayTarget | null): number
+zorzajs/audio	AudioEngine.position	position(h: number): number
+zorzajs/audio	AudioEngine.positionAt	positionAt(v: Voice, t: number): number
+zorzajs/audio	AudioEngine.readMeter	readMeter(name: string, out: Float32Array): boolean
+zorzajs/audio	AudioEngine.record	record(name: string | number): SoundRecord | undefined
+zorzajs/audio	AudioEngine.registerBuffer	registerBuffer(name: string, buffer: AudioBuffer, def: Omit<SoundDef, 'src' | 'variants' | 'languages' | 'stream'> =
+zorzajs/audio	AudioEngine.resume	resume(h: number): boolean
+zorzajs/audio	AudioEngine.resumeContext	resumeContext(): void
+zorzajs/audio	AudioEngine.rng	readonly rng: Rng
+zorzajs/audio	AudioEngine.seek	seek(h: number, seconds: number): boolean
+zorzajs/audio	AudioEngine.setBusCompressor	setBusCompressor(name: string, p: CompressorParams | null): void
+zorzajs/audio	AudioEngine.setBusHighpass	setBusHighpass(name: string, hz: number, time = 0.02): void
+zorzajs/audio	AudioEngine.setBusLowpass	setBusLowpass(name: string, hz: number, time = 0.02): void
+zorzajs/audio	AudioEngine.setBusMuted	setBusMuted(name: string, muted: boolean, time = 0.02): void
+zorzajs/audio	AudioEngine.setBusReverbSend	setBusReverbSend(name: string, level: number, time = 0.02): void
+zorzajs/audio	AudioEngine.setBusSolo	setBusSolo(name: string, solo: boolean, time = 0.02): void
+zorzajs/audio	AudioEngine.setBusVolume	setBusVolume(name: string, v: number, time = 0.02, curve: Curve = 'linear'): void
+zorzajs/audio	AudioEngine.setDetune	setDetune(h: number, cents: number): boolean
+zorzajs/audio	AudioEngine.setDistance	setDistance(h: number, ref: number, max: number, rolloff: number): boolean
+zorzajs/audio	AudioEngine.setHostVolume	setHostVolume(v: number, time = 0.05): void
+zorzajs/audio	AudioEngine.setLanguage	setLanguage(language: string, fallback?: string[], keep: readonly string[] = []): Promise<LoadProgress>
+zorzajs/audio	AudioEngine.setListener	setListener(px: number, py: number, pz: number, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number): void
+zorzajs/audio	AudioEngine.setListenerFromView	setListenerFromView(view: ArrayLike<number>): void
+zorzajs/audio	AudioEngine.setListenerLookAt	setListenerLookAt(eye: ArrayLike<number>, target: ArrayLike<number>, up: ArrayLike<number>): void
+zorzajs/audio	AudioEngine.setLoop	setLoop(h: number, loop: boolean): boolean
+zorzajs/audio	AudioEngine.setMasterVolume	setMasterVolume(v: number, time = 0.02): void
+zorzajs/audio	AudioEngine.setMuted	setMuted(muted: boolean, time = 0.02): void
+zorzajs/audio	AudioEngine.setMutedVoice	setMutedVoice(h: number, muted: boolean): boolean
+zorzajs/audio	AudioEngine.setOrientation	setOrientation(h: number, x: number, y: number, z: number): boolean
+zorzajs/audio	AudioEngine.setPan	setPan(h: number, pan: number, time = 0): boolean
+zorzajs/audio	AudioEngine.setPosition	setPosition(h: number, x: number, y: number, z: number): boolean
+zorzajs/audio	AudioEngine.setRate	setRate(h: number, rate: number): boolean
+zorzajs/audio	AudioEngine.setReverb	setReverb(preset: string | ReverbParams): void
+zorzajs/audio	AudioEngine.setVolume	setVolume(h: number, volume: number, time = 0, curve: Curve = 'linear'): boolean
+zorzajs/audio	AudioEngine.soundIndex	soundIndex(name: string): number
+zorzajs/audio	AudioEngine.soundName	soundName(index: number): string
+zorzajs/audio	AudioEngine.state	state(h: number): string
+zorzajs/audio	AudioEngine.stats	readonly stats: AudioStats = createStats()
+zorzajs/audio	AudioEngine.stop	stop(h: number, fade?: number): boolean
+zorzajs/audio	AudioEngine.stopAll	stopAll(bus?: string, fade?: number): number
+zorzajs/audio	AudioEngine.stopSound	stopSound(sound: string | number, fade?: number): number
+zorzajs/audio	AudioEngine.support	readonly support = new FormatSupport()
+zorzajs/audio	AudioEngine.suspendContext	suspendContext(): void
+zorzajs/audio	AudioEngine.unload	unload(names: string | readonly string[]): void
+zorzajs/audio	AudioEngine.unlock	unlock(): void
+zorzajs/audio	AudioEngine.unlocked	get unlocked(): boolean
+zorzajs/audio	AudioEngine.update	update(dt: number): void
+zorzajs/audio	AudioEngine.voice	voice(h: number): Voice | null
+zorzajs/audio	AudioEvents	class typeof AudioEvents
+zorzajs/audio	AudioEvents.capacity	readonly capacity: number
+zorzajs/audio	AudioEvents.clear	clear(): void
+zorzajs/audio	AudioEvents.dropped	dropped = 0
+zorzajs/audio	AudioEvents.handle	readonly handle: Int32Array
+zorzajs/audio	AudioEvents.kind	readonly kind: Uint8Array
+zorzajs/audio	AudioEvents.length	length = 0
+zorzajs/audio	AudioEvents.push	push(kind: number, handle: number, sound: number, time: number): void
+zorzajs/audio	AudioEvents.sound	readonly sound: Int32Array
+zorzajs/audio	AudioEvents.time	readonly time: Float64Array
+zorzajs/audio	AudioOptions	interface
+zorzajs/audio	AudioOptions.context	context?: BaseAudioContext
+zorzajs/audio	AudioOptions.createContext	createContext?: () => BaseAudioContext
+zorzajs/audio	AudioOptions.createMediaElement	createMediaElement?: () => MediaElementLike
+zorzajs/audio	AudioOptions.declick	declick?: number
+zorzajs/audio	AudioOptions.document	document?: AudioDocumentLike | null
+zorzajs/audio	AudioOptions.fallbackLanguages	fallbackLanguages?: string[]
+zorzajs/audio	AudioOptions.fetch	fetch?: (url: string) => Promise<ResponseLike>
+zorzajs/audio	AudioOptions.idleSuspend	idleSuspend?: number
+zorzajs/audio	AudioOptions.language	language?: string
+zorzajs/audio	AudioOptions.limiter	limiter?: boolean
+zorzajs/audio	AudioOptions.loadConcurrency	loadConcurrency?: number
+zorzajs/audio	AudioOptions.maxStreams	maxStreams?: number
+zorzajs/audio	AudioOptions.maxVirtualVoices	maxVirtualVoices?: number
+zorzajs/audio	AudioOptions.maxVoices	maxVoices?: number
+zorzajs/audio	AudioOptions.reverb	reverb?: string | ReverbParams | null
+zorzajs/audio	AudioOptions.seed	seed?: number
+zorzajs/audio	AudioOptions.suspendWhenHidden	suspendWhenHidden?: boolean
+zorzajs/audio	AudioOptions.virtualThreshold	virtualThreshold?: number
+zorzajs/audio	AudioStats	interface
+zorzajs/audio	AudioStats.activeVoices	activeVoices: number
+zorzajs/audio	AudioStats.baseLatency	baseLatency: number
+zorzajs/audio	AudioStats.bufferBytes	bufferBytes: number
+zorzajs/audio	AudioStats.buffers	buffers: number
+zorzajs/audio	AudioStats.channels	channels: number
+zorzajs/audio	AudioStats.channelsInUse	channelsInUse: number
+zorzajs/audio	AudioStats.contextState	contextState: string
+zorzajs/audio	AudioStats.decodeErrors	decodeErrors: number
+zorzajs/audio	AudioStats.eventsDropped	eventsDropped: number
+zorzajs/audio	AudioStats.expiredPlays	expiredPlays: number
+zorzajs/audio	AudioStats.loadErrors	loadErrors: number
+zorzajs/audio	AudioStats.loading	loading: number
+zorzajs/audio	AudioStats.outputLatency	outputLatency: number
+zorzajs/audio	AudioStats.pausedVoices	pausedVoices: number
+zorzajs/audio	AudioStats.pendingVoices	pendingVoices: number
+zorzajs/audio	AudioStats.plays	plays: number
+zorzajs/audio	AudioStats.refusedPlays	refusedPlays: number
+zorzajs/audio	AudioStats.sampleRate	sampleRate: number
+zorzajs/audio	AudioStats.stolenVoices	stolenVoices: number
+zorzajs/audio	AudioStats.streams	streams: number
+zorzajs/audio	AudioStats.suspendedBy	suspendedBy: string
+zorzajs/audio	AudioStats.underruns	underruns: number
+zorzajs/audio	AudioStats.unlocked	unlocked: boolean
+zorzajs/audio	AudioStats.updateMs	updateMs: number
+zorzajs/audio	AudioStats.virtualVoices	virtualVoices: number
+zorzajs/audio	AudioStats.virtualisations	virtualisations: number
+zorzajs/audio	AutomationCurve	type 'linear' | 'exponential' | 'equal-power'
+zorzajs/audio	BusOptions	interface
+zorzajs/audio	BusOptions.compressor	compressor?: CompressorParams | null
+zorzajs/audio	BusOptions.highpass	highpass?: number
+zorzajs/audio	BusOptions.lowpass	lowpass?: number
+zorzajs/audio	BusOptions.meter	meter?: boolean
+zorzajs/audio	BusOptions.parent	parent?: string
+zorzajs/audio	BusOptions.reverbSend	reverbSend?: number
+zorzajs/audio	BusOptions.volume	volume?: number
+zorzajs/audio	CompressorParams	interface
+zorzajs/audio	CompressorParams.attack	attack?: number
+zorzajs/audio	CompressorParams.knee	knee?: number
+zorzajs/audio	CompressorParams.ratio	ratio?: number
+zorzajs/audio	CompressorParams.release	release?: number
+zorzajs/audio	CompressorParams.threshold	threshold?: number
+zorzajs/audio	ConeParams	interface
+zorzajs/audio	ConeParams.inner	inner: number
+zorzajs/audio	ConeParams.outer	outer: number
+zorzajs/audio	ConeParams.outerGain	outerGain: number
+zorzajs/audio	CreateAudioOptions	interface
+zorzajs/audio	CreateAudioOptions.context	context?: BaseAudioContext
+zorzajs/audio	CreateAudioOptions.createContext	createContext?: () => BaseAudioContext
+zorzajs/audio	CreateAudioOptions.createMediaElement	createMediaElement?: () => MediaElementLike
+zorzajs/audio	CreateAudioOptions.declick	declick?: number
+zorzajs/audio	CreateAudioOptions.dialogue	dialogue?: DialogueOptions
+zorzajs/audio	CreateAudioOptions.document	document?: AudioDocumentLike | null
+zorzajs/audio	CreateAudioOptions.fallbackLanguages	fallbackLanguages?: string[]
+zorzajs/audio	CreateAudioOptions.fetch	fetch?: (url: string) => Promise<ResponseLike>
+zorzajs/audio	CreateAudioOptions.idleSuspend	idleSuspend?: number
+zorzajs/audio	CreateAudioOptions.language	language?: string
+zorzajs/audio	CreateAudioOptions.limiter	limiter?: boolean
+zorzajs/audio	CreateAudioOptions.loadConcurrency	loadConcurrency?: number
+zorzajs/audio	CreateAudioOptions.maxStreams	maxStreams?: number
+zorzajs/audio	CreateAudioOptions.maxVirtualVoices	maxVirtualVoices?: number
+zorzajs/audio	CreateAudioOptions.maxVoices	maxVoices?: number
+zorzajs/audio	CreateAudioOptions.music	music?: { bus?: string; decks?: number; lead?: number }
+zorzajs/audio	CreateAudioOptions.reverb	reverb?: string | ReverbParams | null
+zorzajs/audio	CreateAudioOptions.seed	seed?: number
+zorzajs/audio	CreateAudioOptions.suspendWhenHidden	suspendWhenHidden?: boolean
+zorzajs/audio	CreateAudioOptions.virtualThreshold	virtualThreshold?: number
+zorzajs/audio	DialogueOptions	interface
+zorzajs/audio	DialogueOptions.bus	bus?: string
+zorzajs/audio	DialogueOptions.cutFade	cutFade?: number
+zorzajs/audio	DialogueOptions.duckAmbienceDb	duckAmbienceDb?: number
+zorzajs/audio	DialogueOptions.duckAttack	duckAttack?: number
+zorzajs/audio	DialogueOptions.duckMusicDb	duckMusicDb?: number
+zorzajs/audio	DialogueOptions.duckRelease	duckRelease?: number
+zorzajs/audio	DialogueOptions.gap	gap?: number
+zorzajs/audio	DialogueOptions.maxQueue	maxQueue?: number
+zorzajs/audio	DialogueOptions.spatial	spatial?: SpatialMode
+zorzajs/audio	DialogueSystem	class typeof DialogueSystem
+zorzajs/audio	DialogueSystem.clearQueue	clearQueue(): void
+zorzajs/audio	DialogueSystem.define	define(id: string, def: LineDef): void
+zorzajs/audio	DialogueSystem.handle	get handle(): number
+zorzajs/audio	DialogueSystem.isSpeaking	isSpeaking(speaker?: string): boolean
+zorzajs/audio	DialogueSystem.mouth	mouth(speaker: string): number
+zorzajs/audio	DialogueSystem.onSubtitle	onSubtitle: ((e: SubtitleEvent) => void) | null = null
+zorzajs/audio	DialogueSystem.queued	get queued(): number
+zorzajs/audio	DialogueSystem.say	say(id: string, o: SayOptions =
+zorzajs/audio	DialogueSystem.setSpeakerPosition	setSpeakerPosition(name: string, x: number, y: number, z: number): void
+zorzajs/audio	DialogueSystem.soundsOf	soundsOf(ids: readonly string[] = [...this.lines.keys()]): string[]
+zorzajs/audio	DialogueSystem.stop	stop(clearQueue = true): void
+zorzajs/audio	DistanceModel	type 'linear' | 'inverse' | 'exponential'
+zorzajs/audio	DistanceParams	interface
+zorzajs/audio	DistanceParams.max	max?: number
+zorzajs/audio	DistanceParams.model	model?: DistanceModel
+zorzajs/audio	DistanceParams.ref	ref?: number
+zorzajs/audio	DistanceParams.rolloff	rolloff?: number
+zorzajs/audio	DuckingRule	interface
+zorzajs/audio	DuckingRule.amountDb	amountDb: number
+zorzajs/audio	DuckingRule.attack	attack?: number
+zorzajs/audio	DuckingRule.hold	hold?: number
+zorzajs/audio	DuckingRule.release	release?: number
+zorzajs/audio	DuckingRule.source	source: string
+zorzajs/audio	DuckingRule.target	target: string
+zorzajs/audio	EVENT_NAMES	readonly string[]
+zorzajs/audio	EV_ENDED	1
+zorzajs/audio	EV_ERROR	9
+zorzajs/audio	EV_EXPIRED	7
+zorzajs/audio	EV_REAL	5
+zorzajs/audio	EV_REFUSED	6
+zorzajs/audio	EV_STALLED	8
+zorzajs/audio	EV_STATE	11
+zorzajs/audio	EV_STOLEN	3
+zorzajs/audio	EV_STOPPED	2
+zorzajs/audio	EV_UNLOCKED	10
+zorzajs/audio	EV_VIRTUAL	4
+zorzajs/audio	Envelope	interface
+zorzajs/audio	Envelope.peak	peak: number
+zorzajs/audio	Envelope.rate	rate: number
+zorzajs/audio	Envelope.values	values: Float32Array
+zorzajs/audio	EnvelopeData	interface
+zorzajs/audio	EnvelopeData.rate	rate: number
+zorzajs/audio	EnvelopeData.values	values: ArrayLike<number> | string
+zorzajs/audio	FORMAT_MIME	Record<"opus" | "webm" | "ogg" | "m4a" | "mp3" | "flac" | "wav", string>
+zorzajs/audio	Format	type (typeof FORMATS)[number]
+zorzajs/audio	LibraryEntry	interface
+zorzajs/audio	LibraryEntry.id	id: string
+zorzajs/audio	LibraryEntry.languages	languages: Record<string, string[][]>
+zorzajs/audio	LibraryRule	interface
+zorzajs/audio	LibraryRule.def	def: Partial<SoundDef>
+zorzajs/audio	LibraryRule.match	match: string | RegExp
+zorzajs/audio	LineDef	interface
+zorzajs/audio	LineDef.envelope	envelope?: EnvelopeData | Record<string, EnvelopeData>
+zorzajs/audio	LineDef.priority	priority?: number
+zorzajs/audio	LineDef.sound	sound?: string
+zorzajs/audio	LineDef.speaker	speaker: string
+zorzajs/audio	LineDef.src	src?: Record<string, Alternatives>
+zorzajs/audio	LineDef.text	text?: Record<string, string>
+zorzajs/audio	LineDef.volume	volume?: number
+zorzajs/audio	LoadProgress	interface
+zorzajs/audio	LoadProgress.bytesLoaded	bytesLoaded: number
+zorzajs/audio	LoadProgress.bytesTotal	bytesTotal: number
+zorzajs/audio	LoadProgress.done	done: number
+zorzajs/audio	LoadProgress.failed	failed: number
+zorzajs/audio	LoadProgress.total	total: number
+zorzajs/audio	LockedPolicy	type 'drop' | 'queue'
+zorzajs/audio	MediaElementLike	interface
+zorzajs/audio	MediaElementLike.addEventListener	addEventListener(type: string, fn: (e: Event) => void): void
+zorzajs/audio	MediaElementLike.canPlayType	canPlayType(type: string): string
+zorzajs/audio	MediaElementLike.crossOrigin	crossOrigin: string | null
+zorzajs/audio	MediaElementLike.currentTime	currentTime: number
+zorzajs/audio	MediaElementLike.duration	duration: number
+zorzajs/audio	MediaElementLike.error	error: { code?: number; message?: string } | null
+zorzajs/audio	MediaElementLike.load	load(): void
+zorzajs/audio	MediaElementLike.loop	loop: boolean
+zorzajs/audio	MediaElementLike.pause	pause(): void
+zorzajs/audio	MediaElementLike.paused	paused: boolean
+zorzajs/audio	MediaElementLike.play	play(): Promise<void>
+zorzajs/audio	MediaElementLike.playbackRate	playbackRate: number
+zorzajs/audio	MediaElementLike.preload	preload: string
+zorzajs/audio	MediaElementLike.preservesPitch	preservesPitch?: boolean
+zorzajs/audio	MediaElementLike.readyState	readyState: number
+zorzajs/audio	MediaElementLike.removeAttribute	removeAttribute(name: string): void
+zorzajs/audio	MediaElementLike.removeEventListener	removeEventListener(type: string, fn: (e: Event) => void): void
+zorzajs/audio	MediaElementLike.src	src: string
+zorzajs/audio	MusicPlayOptions	interface
+zorzajs/audio	MusicPlayOptions.crossfade	crossfade?: number
+zorzajs/audio	MusicPlayOptions.curve	curve?: Curve
+zorzajs/audio	MusicPlayOptions.fadeIn	fadeIn?: number
+zorzajs/audio	MusicPlayOptions.offset	offset?: number
+zorzajs/audio	MusicPlayer	class typeof MusicPlayer
+zorzajs/audio	MusicPlayer.define	define(name: string, def: MusicTrackDef): void
+zorzajs/audio	MusicPlayer.handles	handles(out: Int32Array): number
+zorzajs/audio	MusicPlayer.play	play(name: string, options: MusicPlayOptions =
+zorzajs/audio	MusicPlayer.playing	get playing(): string
+zorzajs/audio	MusicPlayer.setStemVolume	setStemVolume(stem: number, volume: number, time = 1, curve: Curve = 'linear'): boolean
+zorzajs/audio	MusicPlayer.setVolume	setVolume(volume: number, time = 0.5, curve: Curve = 'linear'): void
+zorzajs/audio	MusicPlayer.stop	stop(fade = 2, curve: Curve = 'equal-power'): void
+zorzajs/audio	MusicTrackDef	interface
+zorzajs/audio	MusicTrackDef.intro	intro?: string
+zorzajs/audio	MusicTrackDef.loop	loop?: string
+zorzajs/audio	MusicTrackDef.repeat	repeat?: boolean
+zorzajs/audio	MusicTrackDef.sound	sound?: string
+zorzajs/audio	MusicTrackDef.stemVolumes	stemVolumes?: number[]
+zorzajs/audio	MusicTrackDef.stems	stems?: string[]
+zorzajs/audio	MusicTrackDef.volume	volume?: number
+zorzajs/audio	ParsedClipName	interface
+zorzajs/audio	ParsedClipName.index	index: number
+zorzajs/audio	ParsedClipName.lang	lang: string
+zorzajs/audio	ParsedClipName.name	name: string
+zorzajs/audio	PlayOptions	interface
+zorzajs/audio	PlayOptions.bus	bus?: string
+zorzajs/audio	PlayOptions.detune	detune?: number
+zorzajs/audio	PlayOptions.fadeCurve	fadeCurve?: Curve
+zorzajs/audio	PlayOptions.fadeIn	fadeIn?: number
+zorzajs/audio	PlayOptions.language	language?: string
+zorzajs/audio	PlayOptions.loop	loop?: boolean
+zorzajs/audio	PlayOptions.offset	offset?: number
+zorzajs/audio	PlayOptions.onEnd	onEnd?: (handle: number, reason: number) => void
+zorzajs/audio	PlayOptions.pan	pan?: number
+zorzajs/audio	PlayOptions.priority	priority?: number
+zorzajs/audio	PlayOptions.rate	rate?: number
+zorzajs/audio	PlayOptions.variant	variant?: number
+zorzajs/audio	PlayOptions.volume	volume?: number
+zorzajs/audio	PlayOptions.when	when?: number
+zorzajs/audio	PlayOptions.x	x?: number
+zorzajs/audio	PlayOptions.y	y?: number
+zorzajs/audio	PlayOptions.z	z?: number
+zorzajs/audio	REVERB_PRESETS	Record<string, ReverbParams>
+zorzajs/audio	ResponseLike	interface
+zorzajs/audio	ResponseLike.arrayBuffer	arrayBuffer(): Promise<ArrayBuffer>
+zorzajs/audio	ResponseLike.body	body?: ReadableStream<Uint8Array> | null
+zorzajs/audio	ResponseLike.headers	headers: { get(name: string): string | null }
+zorzajs/audio	ResponseLike.ok	ok: boolean
+zorzajs/audio	ResponseLike.status	status: number
+zorzajs/audio	ReverbParams	interface
+zorzajs/audio	ReverbParams.damping	damping: number
+zorzajs/audio	ReverbParams.decay	decay: number
+zorzajs/audio	ReverbParams.preDelay	preDelay: number
+zorzajs/audio	ReverbParams.size	size: number
+zorzajs/audio	SayOptions	interface
+zorzajs/audio	SayOptions.language	language?: string
+zorzajs/audio	SayOptions.maxWait	maxWait?: number
+zorzajs/audio	SayOptions.priority	priority?: number
+zorzajs/audio	SayOptions.volume	volume?: number
+zorzajs/audio	ScanOptions	interface
+zorzajs/audio	ScanOptions.formatOrder	formatOrder?: readonly Format[]
+zorzajs/audio	ScanOptions.languages	languages?: string[]
+zorzajs/audio	ScanOptions.root	root?: string
+zorzajs/audio	SelectMode	type 'random' | 'round-robin' | 'shuffle'
+zorzajs/audio	SnapshotBus	interface
+zorzajs/audio	SnapshotBus.highpass	highpass?: number
+zorzajs/audio	SnapshotBus.lowpass	lowpass?: number
+zorzajs/audio	SnapshotBus.volumeDb	volumeDb?: number
+zorzajs/audio	SnapshotDef	type Record<string, SnapshotBus>
+zorzajs/audio	SoundDef	interface
+zorzajs/audio	SoundDef.bus	bus?: string
+zorzajs/audio	SoundDef.cone	cone?: ConeParams
+zorzajs/audio	SoundDef.cooldown	cooldown?: number
+zorzajs/audio	SoundDef.distance	distance?: DistanceParams
+zorzajs/audio	SoundDef.envelope	envelope?: boolean | EnvelopeData | Record<string, EnvelopeData>
+zorzajs/audio	SoundDef.fadeOut	fadeOut?: number
+zorzajs/audio	SoundDef.languages	languages?: Record<string, Alternatives | Alternatives[]>
+zorzajs/audio	SoundDef.loop	loop?: boolean
+zorzajs/audio	SoundDef.loopEnd	loopEnd?: number
+zorzajs/audio	SoundDef.loopStart	loopStart?: number
+zorzajs/audio	SoundDef.maxInstances	maxInstances?: number
+zorzajs/audio	SoundDef.pitchJitter	pitchJitter?: number
+zorzajs/audio	SoundDef.preload	preload?: boolean
+zorzajs/audio	SoundDef.priority	priority?: number
+zorzajs/audio	SoundDef.queueTimeout	queueTimeout?: number
+zorzajs/audio	SoundDef.rate	rate?: number
+zorzajs/audio	SoundDef.select	select?: SelectMode
+zorzajs/audio	SoundDef.spatial	spatial?: SpatialMode
+zorzajs/audio	SoundDef.src	src?: Alternatives
+zorzajs/audio	SoundDef.steal	steal?: StealPolicy
+zorzajs/audio	SoundDef.stream	stream?: boolean
+zorzajs/audio	SoundDef.variants	variants?: Alternatives[]
+zorzajs/audio	SoundDef.virtualize	virtualize?: boolean
+zorzajs/audio	SoundDef.volume	volume?: number
+zorzajs/audio	SoundDef.volumeJitter	volumeJitter?: number
+zorzajs/audio	SoundDef.whenLocked	whenLocked?: LockedPolicy
+zorzajs/audio	SourceSpec	type | string | { url: string; format?: string } | { bytes: ArrayBuffer | ArrayBufferView; key?: string; format?: string } | { sprite: string; region: string }
+zorzajs/audio	SpatialMode	type 'none' | 'stereo' | 'equalpower' | 'hrtf'
+zorzajs/audio	SpriteDef	interface
+zorzajs/audio	SpriteDef.regions	regions: SpriteRegion[]
+zorzajs/audio	SpriteDef.src	src: Alternatives
+zorzajs/audio	SpriteJson	interface
+zorzajs/audio	SpriteJson.regions	regions?: Record<string, { offset: number; duration: number; loop?: boolean; loopStart?: number; loopEnd?: number }>
+zorzajs/audio	SpriteJson.sampleRate	sampleRate?: number
+zorzajs/audio	SpriteJson.sprite	sprite?: Record<string, [number, number] | [number, number, boolean]>
+zorzajs/audio	SpriteJson.src	src?: Alternatives
+zorzajs/audio	SpriteJson.urls	urls?: Alternatives
+zorzajs/audio	StealPolicy	type 'oldest' | 'quietest' | 'refuse'
+zorzajs/audio	SubtitleEvent	interface
+zorzajs/audio	SubtitleEvent.handle	handle: number
+zorzajs/audio	SubtitleEvent.language	language: string
+zorzajs/audio	SubtitleEvent.line	line: string
+zorzajs/audio	SubtitleEvent.phase	phase: SubtitlePhase
+zorzajs/audio	SubtitleEvent.reason	reason: string
+zorzajs/audio	SubtitleEvent.speaker	speaker: string
+zorzajs/audio	SubtitleEvent.text	text: string
+zorzajs/audio	SubtitleEvent.ticket	ticket: number
+zorzajs/audio	SubtitleEvent.time	time: number
+zorzajs/audio	SubtitlePhase	type 'start' | 'end' | 'drop'
+zorzajs/audio	ZorzaAudio	class typeof ZorzaAudio
+zorzajs/audio	ZorzaAudio.addDucking	addDucking(rule: DuckingRule): void
+zorzajs/audio	ZorzaAudio.addFinishHook	addFinishHook(fn: (v: Voice, reason: number) => void): void
+zorzajs/audio	ZorzaAudio.addUpdater	addUpdater(fn: (dt: number, now: number) => void): void
+zorzajs/audio	ZorzaAudio.applySnapshot	applySnapshot(name: string, time = 0.3): void
+zorzajs/audio	ZorzaAudio.cache	readonly cache: BufferCache
+zorzajs/audio	ZorzaAudio.clearSnapshot	clearSnapshot(time = 0.3): void
+zorzajs/audio	ZorzaAudio.clock	clock = 0
+zorzajs/audio	ZorzaAudio.context	get context(): BaseAudioContext
+zorzajs/audio	ZorzaAudio.createBus	createBus(name: string, options: BusOptions =
+zorzajs/audio	ZorzaAudio.define	define(name: string, def: SoundDef): number
+zorzajs/audio	ZorzaAudio.defineLibrary	defineLibrary(entries: readonly LibraryEntry[], rules: readonly LibraryRule[] = [], options:
+zorzajs/audio	ZorzaAudio.defineSnapshot	defineSnapshot(name: string, def: SnapshotDef): void
+zorzajs/audio	ZorzaAudio.defineSprite	defineSprite(name: string, json: SpriteJson, def: Omit<SoundDef, 'src' | 'variants' | 'languages'> =
+zorzajs/audio	ZorzaAudio.dialogue	readonly dialogue: DialogueSystem
+zorzajs/audio	ZorzaAudio.dispose	dispose(): void
+zorzajs/audio	ZorzaAudio.duration	duration(h: number): number
+zorzajs/audio	ZorzaAudio.enableMeter	enableMeter(name: string): void
+zorzajs/audio	ZorzaAudio.endTime	endTime(h: number): number
+zorzajs/audio	ZorzaAudio.envelopeValue	envelopeValue(h: number): number
+zorzajs/audio	ZorzaAudio.events	readonly events: AudioEvents
+zorzajs/audio	ZorzaAudio.fade	fade(h: number, to: number, time: number, curve: Curve = 'linear', from?: number): boolean
+zorzajs/audio	ZorzaAudio.fallbackLanguages	fallbackLanguages: string[]
+zorzajs/audio	ZorzaAudio.getBusVolume	getBusVolume(name: string): number
+zorzajs/audio	ZorzaAudio.getVolume	getVolume(h: number): number
+zorzajs/audio	ZorzaAudio.has	has(name: string): boolean
+zorzajs/audio	ZorzaAudio.heardPosition	heardPosition(v: Voice): number
+zorzajs/audio	ZorzaAudio.isLoaded	isLoaded(name: string): boolean
+zorzajs/audio	ZorzaAudio.isPlaying	isPlaying(h: number): boolean
+zorzajs/audio	ZorzaAudio.isValid	isValid(h: number): boolean
+zorzajs/audio	ZorzaAudio.langIndex	langIndex(rec: SoundRecord, requested?: string): number
+zorzajs/audio	ZorzaAudio.language	language: string
+zorzajs/audio	ZorzaAudio.lifecycle	readonly lifecycle: Lifecycle
+zorzajs/audio	ZorzaAudio.listener	readonly listener = new Listener()
+zorzajs/audio	ZorzaAudio.load	load(names: string | readonly string[], onProgress?: (p: LoadProgress) => void, languages?: readonly string[]): Promise<LoadProgress>
+zorzajs/audio	ZorzaAudio.loadAll	loadAll(onProgress?: (p: LoadProgress) => void): Promise<LoadProgress>
+zorzajs/audio	ZorzaAudio.mixer	get mixer(): Mixer
+zorzajs/audio	ZorzaAudio.music	readonly music: MusicPlayer
+zorzajs/audio	ZorzaAudio.muted	get muted(): boolean
+zorzajs/audio	ZorzaAudio.now	get now(): number
+zorzajs/audio	ZorzaAudio.pause	pause(h: number): boolean
+zorzajs/audio	ZorzaAudio.play	play(sound: string | number, o?: PlayOptions): number
+zorzajs/audio	ZorzaAudio.playInto	playInto(sound: string | number, o: PlayOptions | undefined, target: PlayTarget | null): number
+zorzajs/audio	ZorzaAudio.position	position(h: number): number
+zorzajs/audio	ZorzaAudio.positionAt	positionAt(v: Voice, t: number): number
+zorzajs/audio	ZorzaAudio.readMeter	readMeter(name: string, out: Float32Array): boolean
+zorzajs/audio	ZorzaAudio.record	record(name: string | number): SoundRecord | undefined
+zorzajs/audio	ZorzaAudio.registerBuffer	registerBuffer(name: string, buffer: AudioBuffer, def: Omit<SoundDef, 'src' | 'variants' | 'languages' | 'stream'> =
+zorzajs/audio	ZorzaAudio.resume	resume(h: number): boolean
+zorzajs/audio	ZorzaAudio.resumeContext	resumeContext(): void
+zorzajs/audio	ZorzaAudio.rng	readonly rng: Rng
+zorzajs/audio	ZorzaAudio.seek	seek(h: number, seconds: number): boolean
+zorzajs/audio	ZorzaAudio.setBusCompressor	setBusCompressor(name: string, p: CompressorParams | null): void
+zorzajs/audio	ZorzaAudio.setBusHighpass	setBusHighpass(name: string, hz: number, time = 0.02): void
+zorzajs/audio	ZorzaAudio.setBusLowpass	setBusLowpass(name: string, hz: number, time = 0.02): void
+zorzajs/audio	ZorzaAudio.setBusMuted	setBusMuted(name: string, muted: boolean, time = 0.02): void
+zorzajs/audio	ZorzaAudio.setBusReverbSend	setBusReverbSend(name: string, level: number, time = 0.02): void
+zorzajs/audio	ZorzaAudio.setBusSolo	setBusSolo(name: string, solo: boolean, time = 0.02): void
+zorzajs/audio	ZorzaAudio.setBusVolume	setBusVolume(name: string, v: number, time = 0.02, curve: Curve = 'linear'): void
+zorzajs/audio	ZorzaAudio.setDetune	setDetune(h: number, cents: number): boolean
+zorzajs/audio	ZorzaAudio.setDistance	setDistance(h: number, ref: number, max: number, rolloff: number): boolean
+zorzajs/audio	ZorzaAudio.setHostVolume	setHostVolume(v: number, time = 0.05): void
+zorzajs/audio	ZorzaAudio.setLanguage	setLanguage(language: string, fallback?: string[], keep: readonly string[] = []): Promise<LoadProgress>
+zorzajs/audio	ZorzaAudio.setListener	setListener(px: number, py: number, pz: number, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number): void
+zorzajs/audio	ZorzaAudio.setListenerFromView	setListenerFromView(view: ArrayLike<number>): void
+zorzajs/audio	ZorzaAudio.setListenerLookAt	setListenerLookAt(eye: ArrayLike<number>, target: ArrayLike<number>, up: ArrayLike<number>): void
+zorzajs/audio	ZorzaAudio.setLoop	setLoop(h: number, loop: boolean): boolean
+zorzajs/audio	ZorzaAudio.setMasterVolume	setMasterVolume(v: number, time = 0.02): void
+zorzajs/audio	ZorzaAudio.setMuted	setMuted(muted: boolean, time = 0.02): void
+zorzajs/audio	ZorzaAudio.setMutedVoice	setMutedVoice(h: number, muted: boolean): boolean
+zorzajs/audio	ZorzaAudio.setOrientation	setOrientation(h: number, x: number, y: number, z: number): boolean
+zorzajs/audio	ZorzaAudio.setPan	setPan(h: number, pan: number, time = 0): boolean
+zorzajs/audio	ZorzaAudio.setPosition	setPosition(h: number, x: number, y: number, z: number): boolean
+zorzajs/audio	ZorzaAudio.setRate	setRate(h: number, rate: number): boolean
+zorzajs/audio	ZorzaAudio.setReverb	setReverb(preset: string | ReverbParams): void
+zorzajs/audio	ZorzaAudio.setVolume	setVolume(h: number, volume: number, time = 0, curve: Curve = 'linear'): boolean
+zorzajs/audio	ZorzaAudio.soundIndex	soundIndex(name: string): number
+zorzajs/audio	ZorzaAudio.soundName	soundName(index: number): string
+zorzajs/audio	ZorzaAudio.state	state(h: number): string
+zorzajs/audio	ZorzaAudio.stats	readonly stats: AudioStats = createStats()
+zorzajs/audio	ZorzaAudio.stop	stop(h: number, fade?: number): boolean
+zorzajs/audio	ZorzaAudio.stopAll	stopAll(bus?: string, fade?: number): number
+zorzajs/audio	ZorzaAudio.stopSound	stopSound(sound: string | number, fade?: number): number
+zorzajs/audio	ZorzaAudio.support	readonly support = new FormatSupport()
+zorzajs/audio	ZorzaAudio.suspendContext	suspendContext(): void
+zorzajs/audio	ZorzaAudio.unload	unload(names: string | readonly string[]): void
+zorzajs/audio	ZorzaAudio.unlock	unlock(): void
+zorzajs/audio	ZorzaAudio.unlocked	get unlocked(): boolean
+zorzajs/audio	ZorzaAudio.update	update(dt: number): void
+zorzajs/audio	ZorzaAudio.voice	voice(h: number): Voice | null
+zorzajs/audio	computeRms	(channels: ArrayLike<ArrayLike<number>>, length: number, sampleRate: number, rate?: number) => Envelope
+zorzajs/audio	createAudio	(options?: CreateAudioOptions) => ZorzaAudio
+zorzajs/audio	dbToGain	(db: number) => number
+zorzajs/audio	entryToDef	(entry: LibraryEntry, defaultLanguage: string, rules?: readonly LibraryRule[]) => SoundDef
+zorzajs/audio	envelopeFromData	(data: EnvelopeData) => Envelope
+zorzajs/audio	formatFromUrl	(url: string) => "opus" | "webm" | "ogg" | "m4a" | "mp3" | "flac" | "wav" | null
+zorzajs/audio	gainToDb	(gain: number) => number
+zorzajs/audio	generateImpulse	(channels: Float32Array<ArrayBufferLike>[], sampleRate: number, p: ReverbParams, seed?: number) => void
+zorzajs/audio	mouthOpen	(env: Envelope, t: number, floorDb?: number) => number
+zorzajs/audio	parseClipName	(base: string, languages: readonly string[]) => ParsedClipName
+zorzajs/audio	parseSprite	(json: SpriteJson, srcOverride?: Alternatives | undefined) => SpriteDef
+zorzajs/audio	sampleEnvelope	(env: Envelope, t: number) => number
+zorzajs/audio	scanLibrary	(paths: readonly string[], options?: ScanOptions) => LibraryEntry[]
+zorzajs/audio	sniffFormat	(bytes: ArrayBuffer | ArrayBufferView<ArrayBufferLike>) => "opus" | "webm" | "ogg" | "m4a" | "mp3" | "flac" | "wav" | null
 zorzajs/input	ACTION_AXIS	1
 zorzajs/input	ACTION_AXIS2	2
 zorzajs/input	ACTION_BUTTON	0

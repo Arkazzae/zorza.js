@@ -4,6 +4,82 @@
 
 Change your code module by module. TypeScript points at every line that needs a change.
 
+## `zorzajs/audio`
+
+`audio.play()` returns a `Sound`, the one play it started: you read and write `door.volume` instead of calling `audio.setVolume(h, …)` with a number. A `Sound` that has ended reads as ended and ignores writes, and a refused play returns an ended `Sound` instead of 0. Music and dialogue are asked for by name, `createMusic(audio)` and `createDialogue(audio)`, so a game that only plays sounds does not download them. The event queue's codes moved to the new entry `zorzajs/audio/raw`.
+
+```ts
+// 0.7.2
+const h = audio.play('engine');
+audio.setVolume(h, 0.5);
+audio.setPosition(h, car.x, car.y, car.z);
+if (audio.isPlaying(h)) audio.stop(h, 0.3);
+audio.music.play('theme');
+audio.dialogue.say('hello');
+
+// 0.8.0
+import { createAudio, createDialogue, createMusic } from 'zorzajs/audio';
+const engine = audio.play('engine');
+engine.volume = 0.5;
+engine.position.set(car.x, car.y, car.z);
+if (engine.playing) engine.stop({ fade: 0.3 });
+createMusic(audio).play('theme');
+createDialogue(audio).say('hello');
+```
+
+Ducking of music and ambience under the `voice` bus comes with `createDialogue(audio)`: a game that plays lines on `voice` without it adds the rule itself with `audio.addDucking()`. Loudness envelopes (`envelope` in a sound definition, `sound.envelope`, `dialogue.mouth()`) are made once `createDialogue(audio)` has run.
+
+### Playing and controlling sounds
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `ZorzaAudio.play(name, options)` returns a number, 0 when refused | Returns a `Sound`; a refused play returns a `Sound` with `playing` false |
+| `ZorzaAudio.playInto(…)` | Returns a `Sound` (for music and dialogue) |
+| `ZorzaAudio.isValid(h)`, `ZorzaAudio.isPlaying(h)` | `sound.playing` |
+| `ZorzaAudio.state(h)` | `sound.state`; `'free'` is now `'ended'` |
+| `ZorzaAudio.stop(h, fade)` | `sound.stop({ fade })` |
+| `ZorzaAudio.pause(h)`, `ZorzaAudio.resume(h)` | `sound.pause()`, `sound.resume()` |
+| `ZorzaAudio.setVolume(h, v, time, curve)` | `sound.volume = v`; with a ramp, `sound.fade(v, time, curve)` |
+| `ZorzaAudio.getVolume(h)` | `sound.volume` |
+| `ZorzaAudio.fade(h, to, time, curve, from)` | `sound.fade(to, time, curve, from)` |
+| `ZorzaAudio.setRate(h, rate)` | `sound.pitch = rate` |
+| `ZorzaAudio.setDetune(h, cents)` | `sound.detune = cents` |
+| `ZorzaAudio.setPan(h, pan, time)` | `sound.pan = pan`; with a ramp there is no replacement |
+| `ZorzaAudio.setMutedVoice(h, muted)` | `sound.muted = muted` |
+| `ZorzaAudio.setLoop(h, loop)` | `sound.loop = loop` |
+| `ZorzaAudio.seek(h, seconds)` | `sound.time = seconds` |
+| `ZorzaAudio.position(h)` | `sound.time` (`sound.position` is now the place in the world) |
+| `ZorzaAudio.duration(h)` | `sound.duration` |
+| `ZorzaAudio.endTime(h)` | `sound.endTime` |
+| `ZorzaAudio.setPosition(h, x, y, z)` | `sound.position.set(x, y, z)` |
+| `ZorzaAudio.setOrientation(h, x, y, z)` | `sound.setOrientation(x, y, z)` |
+| `ZorzaAudio.setDistance(h, ref, max, rolloff)` | `sound.setDistance(ref, max, rolloff)` |
+| `ZorzaAudio.envelopeValue(h)` | `sound.envelope` (after `createDialogue(audio)`) |
+| `ZorzaAudio.voice(h)` | Removed |
+| `ZorzaAudio.addUpdater(fn)` | Internal to music and dialogue |
+| `ZorzaAudio`, `AudioEngine` | `AudioEngine`: `createAudio()` returns it. `ZorzaAudio` is gone, and the rows above apply to `AudioEngine` too |
+| `createAudio(options)`, `CreateAudioOptions` | `createAudio(options)` takes `AudioOptions`, without `music` and `dialogue`, and returns `AudioEngine` |
+| `PlayOptions.rate`, `SoundDef.rate` | `pitch`: `audio.play('step', { pitch: 1.2 })`, `audio.define('step', { src, pitch: 0.9 })` |
+| `PlayOptions.onEnd(handle, code)` | `onEnd(sound, reason)`; `reason` is `'ended'`, `'stopped'`, `'stolen'`, `'expired'` or `'error'` |
+
+### Music and dialogue
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `ZorzaAudio.music` | `createMusic(audio)`; the same player on every call |
+| `ZorzaAudio.dialogue` | `createDialogue(audio)`; the same system on every call |
+| `CreateAudioOptions.music`, `CreateAudioOptions.dialogue` | `createMusic(audio, options)`, `createDialogue(audio, options)`; the first call's options count |
+| `MusicPlayer.handles(out)` | `music.sounds` |
+| `DialogueSystem.handle` | `dialogue.sound` (`null` when no line plays) |
+| `SubtitleEvent.handle` | `e.sound` (`null` for a line dropped before it played) |
+
+### Events
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `AudioEvents`, `EVENT_NAMES` | `import { AudioEvents, EVENT_NAMES } from 'zorzajs/audio/raw'`; `zorzajs/audio` keeps the type `AudioEvents` |
+| `EV_ENDED`, `EV_STOPPED`, `EV_STOLEN`, `EV_VIRTUAL`, `EV_REAL`, `EV_REFUSED`, `EV_EXPIRED`, `EV_STALLED`, `EV_ERROR`, `EV_UNLOCKED`, `EV_STATE` | Import them from `zorzajs/audio/raw`; `sound.id` is the number the queue reports |
+
 ## `zorzajs/input`
 
 An action is an object: `map.action()` returns it, and you read `jump.pressed` instead of `map.pressed(jump)`. A context is an object too: `menu.enabled = true`. Keys, mouse buttons, gamepad controls and devices are names (`'KeyW'`, `'left'`, `'A'`, `'keyboard'`); a name that does not exist throws. The integer ids and the event queue moved to the new entry `zorzajs/input/raw`.
