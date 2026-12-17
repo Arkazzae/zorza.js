@@ -1,10 +1,6 @@
 # Runtime scene edits and world streaming
 
-By default, a Zorza.js scene compiles its static chunks and assets once during `createScene`. When a game needs to load new areas, swap levels of detail, update mutable geometry, or paint textures while rendering continues, enable `{ editable: true }` on the scene.
-
-## Staged runtime edits with `scene.edit()`
-
-Pass `{ editable: true }` to `engine.createScene`, then open an edit with `scene.edit()`. Every upload, chunk rebuild, and pipeline compile runs asynchronously while frames keep drawing, and the entire edit publishes atomically between two frames.
+`engine.createScene` builds a scene's static chunks and assets once. A scene built with `{ editable: true }` can also add, replace and release assets and statics later, while it keeps drawing. Use it to load new areas, swap levels of detail, reshape geometry or paint textures. A world streamer builds on it to load and release regions by camera distance.
 
 ```ts
 const scene = await engine.createScene(baseContent, { editable: true });
@@ -19,9 +15,17 @@ const report = await edit.commit({ budgetMs: 4 });
 // report: { revision, removedStatics, released, retained, uploadBytes, slices, longestSliceMs }
 ```
 
+## Staged runtime edits with `scene.edit()`
+
+Open an edit with `scene.edit()`, stage changes on it, then `commit()`. The uploads, chunk rebuilds and pipeline compiles run while frames keep drawing. The whole edit publishes at once, between two frames.
+
+`budgetMs` is the CPU time in milliseconds each slice of the work may take between frames, default `4`. Each `add*` call returns the index of the first item it added.
+
+An app that draws on demand, such as an editor, may draw no frame after the edit is prepared. Then the edit publishes by itself after 50 ms, so `await edit.commit()` still resolves.
+
 ### Releasing groups and sharing assets
 
-Assigning a numeric `group` when adding assets lets you unload an entire room or chunk in one call:
+A numeric `group` on what you add lets you unload a whole room or chunk in one call:
 
 ```ts
 const unload = scene.edit();
@@ -29,28 +33,44 @@ unload.releaseGroup(1);
 await unload.commit();
 ```
 
-- `releaseGroup(group)` removes the group's statics and frees assets owned only by that group.
-- Use `edit.claim(group, refs)` when two groups share an existing asset (for example, a common texture). The asset stays alive until the last owning group releases it.
-- Dynamic instances spawned from an asset block its release until you call `scene.despawn(handle)`.
-- Indices are never reused after release, so stale handles cannot accidentally point to new assets.
-- If an app renders on demand (such as an editor) and no frame arrives within 50 ms after prepare finishes, the edit publishes automatically so `await edit.commit()` still resolves.
+`releaseGroup(group)` removes the group's statics and frees the assets that only that group owns and nothing else uses. To swap one level for another, release the old group and add the new one in the same edit: both changes publish in the same frame.
+
+When two groups share an asset, such as a common texture, call `edit.claim(group, refs)` for the second group. The asset stays until the last group that owns it is released.
+
+A dynamic instance spawned from an asset keeps that asset from being freed until you call `scene.despawn(handle)`. A released index is never reused, so a stale index cannot point to a new asset.
 
 ### Updating meshes and textures in place
 
-- **Mutable meshes:** Build a mesh with `buildMesh({ ..., mutable: true })` and place it with `merge: false` so it stays unmerged. Later, call `edit.updateMesh(meshIndex, rebuiltDesc)` — only changed vertex byte ranges are uploaded.
-- **Editable textures:** Mark a texture with `editable: true` in its description (kept as RGBA8 at full size), then stage rectangular writes with `edit.writeTextureRegion(texIndex, region, rgbaBytes)`.
+A mutable mesh can have its vertices updated in place. Build it with `mutable: true` and place it with `merge: false`. Give every build of it the same `ranges`, a box in metres that holds every position the mesh may reach:
 
-See the [Scene edits API](../reference/api/scene.md#scene-edits) for all `SceneEdit` methods and current limits.
+```ts
+import { buildMesh } from 'zorzajs';
+
+const RANGES = { aabbMin: [-64, -8, -64], aabbMax: [64, 8, 64] };
+const terrain = buildMesh({ name: 'terrain', positions, uvs, indices, mutable: true, ranges: RANGES });
+const add = scene.edit();
+const TERRAIN = add.addMeshes([terrain]);
+add.addStatics([{ mesh: TERRAIN, position: [0, 0, 0], merge: false }]);
+await add.commit();
+
+// Later: the same vertex count and triangles, new heights.
+const dig = scene.edit();
+dig.updateMesh(TERRAIN, buildMesh({ name: 'terrain', positions: dug, uvs, indices, mutable: true, ranges: RANGES }));
+dig.writeTextureRegion(PAINT, { x: 0, y: 0, width: 64, height: 64 }, rgba);
+await dig.commit();
+```
+
+`buildMesh` throws when a position lies outside `ranges`. `updateMesh` uploads only the vertices whose bytes changed. It throws `EngineError` when the update has another vertex count, other triangles or other ranges, and when a merged static places the mesh. To change the triangles, use `replaceMesh` instead.
+
+Here `PAINT` is the index of an editable texture and `rgba` holds 64 × 64 × 4 bytes. `writeTextureRegion(index, region, data)` writes a rectangle of RGBA8 texels to the texture's base level. `region` is `{ x, y, width, height }` in texels, and `data` holds four bytes per texel, rows top to bottom and tightly packed. The engine copies `data` at once, so you can reuse it.
+
+The texture needs `editable: true` in its description and stays RGBA8 at full size.
+
+See the [Scene edits API](../reference/api/scene.md#scene-edits) for every `SceneEdit` method and its limits.
 
 ## World streaming by camera and budget
 
-For open worlds or multi-room levels split into `.bin` packs, `createWorldStreamer` and `createSceneStreamTarget` automate loading, level-of-detail swaps, cancellation, retries, and unloading on top of an editable scene.
-
-```text
-  Camera Pose ─► Policy (distance / height) ─► Async fetch + openPack + packLevel
-                                                        │
-  Live Scene ◄── Atomic Publish (between frames) ◄── Sliced GPU Prepare (budgetMs)
-```
+For an open world or a level split into `.bin` packs, `createWorldStreamer` and `createSceneStreamTarget` load, swap, cancel, retry and release regions on an editable scene. Each frame the streamer asks a policy which level each region needs. It loads that level with your `load` function and publishes it between frames.
 
 ```ts
 import {
@@ -94,17 +114,48 @@ engine.start(scene, camera, (dt) => {
 });
 ```
 
+While a region's next level loads, the level it has keeps drawing.
+
 ### Choosing a detail policy
 
-- **`distancePolicy(ranges, keep = 1.25)`** picks the finest level whose distance range contains the camera distance to the region's box, with hysteresis (`keep`) to prevent thrashing at boundaries.
-- **`heightPolicy({ switchDown, switchUp, releaseBelow, loadAbove })`** switches based on the region's projected bounding-sphere height in output pixels.
-- You can pass any custom `(view: StreamRegionView) => number` function returning level `0..254` or `-1` to unload.
+`distancePolicy([30, 80])` draws level 0 within 30 m of the region's box, level 1 within 80 m, and nothing beyond. A region keeps its level until the camera is `keep` times that range away, default `1.25`, so it does not reload on a ring's edge.
+
+`heightPolicy` picks the level from the height in output pixels of the region's bounding sphere:
+
+```ts
+import { heightPolicy } from 'zorzajs';
+
+const byHeight = heightPolicy({ switchDown: [200], switchUp: [240], releaseBelow: 20, loadAbove: 30 });
+```
+
+Level 0 gives way to level 1 below 200 pixels and comes back above 240. The region is released below 20 pixels and loads again above 30.
+
+Your own policy is a function of a `StreamRegionView` that returns a level from 0 to `levels − 1`, or −1 to unload:
+
+```ts
+import type { StreamPolicy } from 'zorzajs';
+
+const nearOrVisible: StreamPolicy = (v) => (v.distance < 50 ? 0 : v.visible ? 1 : -1);
+```
+
+The view also has `height`, `approach` in metres per second, and the `drawn` and `pending` levels.
 
 ### Shared textures and budgets
 
-- `packLevel` attaches a content-addressed `textureKeys` entry per texture. When two regions share the same image, `createSceneStreamTarget` uploads it once, claims it for subsequent regions, and frees it when the last region using it unloads.
-- Tune `maxLoads`, `startsPerUpdate`, and `uploadBytesPerUpdate` on `createWorldStreamer` to keep frame times smooth while moving fast.
-- Inspect `streamer.stats` for active loads, cancellations, failures, and `drawnBytes` / `peakDrawnBytes`.
-- Call `streamer.destroy()` when leaving the level to abort pending fetches and unpublished swaps.
+`packLevel` gives each texture a key in `textureKeys`. Two regions that use the same image get the same key. `createSceneStreamTarget` uploads that texture once, claims it for later regions, and frees it when the last region using it unloads.
+
+Three options of `createWorldStreamer` limit the work per frame:
+
+| Option | Default | Limits |
+| --- | --- | --- |
+| `maxLoads` | `4` | Loads in flight at once |
+| `startsPerUpdate` | `2` | New loads started per `update` |
+| `uploadBytesPerUpdate` | 8 MiB | Bytes handed to the scene per `update` |
+
+If frames hitch while the camera moves fast, lower `uploadBytesPerUpdate`. A failed load is tried again after `retryDelay` seconds, default `0.5`, doubled after each further failure up to `retryMax`, default `8`.
+
+`streamer.stats` counts active loads, cancellations and failures, and `drawnBytes` and `peakDrawnBytes`. To show a loading state, check `streamer.drawn(i)`, which is −1 until region `i` draws a level.
+
+Call `streamer.destroy()` when leaving the level, to abort pending fetches and unpublished swaps.
 
 See the [World streaming API](../reference/api/streaming.md) and [Pack reader API](../reference/api/pack-reader.md) for every field.
