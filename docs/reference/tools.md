@@ -13,6 +13,7 @@
 | [`gpu-pass.ts`](#gpu-passts) | Run the GPU page manifest locally or on a Chrome target |
 | [`qualify-072.ts`](#qualify-072ts) | Collect resumable release qualification evidence |
 | [`bench.ts`](#benchts) | Render, physics, and visual quality benchmark driver |
+| [`size.ts`](#sizets) | What a minimal app downloads through frame 30 under esbuild, Rollup and Vite, against three.js, Babylon.js and PlayCanvas |
 | [`bench-physics.ts`](#bench-physicsts) | Standalone Zorza physics phase micro-benchmark |
 | [`replay-browsers.ts`](#replay-browsersts) | Compare physics replays across Node and browsers |
 | [`check-architecture.ts`](#check-architecturets) | Enforce import map, erasable TS, zero runtime dependencies, and determinism |
@@ -157,6 +158,14 @@ node tools/bench.ts [--suite all|render|physics|quality] [--quick] [--scenes a,b
 ```
 
 Full flag tables and methodology: [bench/README.md](../../bench/README.md), [bench/render.md](../../bench/render.md), [bench/physics/README.md](../../bench/physics/README.md), [bench/quality/README.md](../../bench/quality/README.md), [bench/render2d/README.md](../../bench/render2d/README.md), and [bench/physics2d/README.md](../../bench/physics2d/README.md).
+
+## `size.ts`
+
+```sh
+node tools/size.ts [--frames 30] [--only zorza,zorza-2d,three-webgpu,...] [--bundler esbuild,rollup,vite] [--package <dir>] [--build-only]
+```
+
+Builds the minimal apps of `bench/size/apps/` (the 3D scene for every engine, and for Zorza.js a 2D app and the scene with volume fog and one material edit) with each bundler and counts the files and bytes Chrome fetches until frame 30. `--package <dir>` builds Zorza.js's apps against a package from `build-package.ts`, the files users install, in place of the sources. Needs `bench/.vendor` (`sh bench/fetch-vendors.sh`).
 
 ## `bench-physics.ts`
 

@@ -14,8 +14,11 @@
 //   rollup    Rollup's chunks, each minified by esbuild: Vite 7's pipeline;
 //   esbuild   esbuild alone: its chunks, its minifier.
 //
-//   node tools/size.ts [--frames 30] [--out bench/.runs/size] [--only zorza,three-webgpu,...] [--bundler esbuild|rollup|vite, or several with commas] [--build-only]
+//   node tools/size.ts [--frames 30] [--out bench/.runs/size] [--only zorza,three-webgpu,...] [--bundler esbuild|rollup|vite, or several with commas] [--package <dir>] [--build-only]
 //
+// --package <dir> builds Zorza's apps against a package that tools/build-package.ts built, the files users install,
+// in place of the sources: each import of src/ or shaders/ takes the package's production file, with the package's
+// sideEffects, as a bundler resolving `zorzajs` would.
 // --build-only builds the apps and stops: no browser, no table.
 //
 // Needs bench/.vendor (sh bench/fetch-vendors.sh). Linux needs the CHROME settings of docs/development/gpu-testing.md.
@@ -46,6 +49,8 @@ const APPS = join(ROOT, 'bench', 'size', 'apps');
 /** The apps: an id, its entry, the backends it runs, and build-time constants. */
 const APP_LIST: readonly { id: string; engine: string; entry: string; backends: readonly ('webgpu' | 'webgl2')[] }[] = [
   { id: 'zorza', engine: 'Zorza.js', entry: 'zorza.ts', backends: ['webgpu', 'webgl2'] },
+  { id: 'zorza-2d', engine: 'Zorza.js 2D', entry: 'zorza-2d.ts', backends: ['webgpu', 'webgl2'] },
+  { id: 'zorza-volume', engine: 'Zorza.js volume and edit', entry: 'zorza-volume.ts', backends: ['webgpu', 'webgl2'] },
   { id: 'three-webgpu', engine: 'three.js', entry: 'three-webgpu.ts', backends: ['webgpu'] },
   { id: 'three-webgl', engine: 'three.js', entry: 'three-webgl.ts', backends: ['webgl2'] },
   { id: 'babylon-webgpu', engine: 'Babylon.js', entry: 'babylon-webgpu.ts', backends: ['webgpu'] },
@@ -64,6 +69,19 @@ const page = (script: string): string => `<!doctype html>
 </html>
 `;
 const PAGE = page('./app.js');
+/** The built package the apps import (--package), or null for the sources. */
+let PACKAGE: string | null = null;
+/** The package's production file for a source of src/ or shaders/, or null when the apps build from the sources. */
+const inPackage = (abs: string): string | null => {
+  if (PACKAGE === null) return null;
+  const rel = relative(ROOT, abs).split(sep).join('/');
+  return /^(src|shaders)\/.*\.ts$/.test(rel) ? join(PACKAGE, 'dist', `${rel.slice(0, -3)}.js`) : null;
+};
+/** Whether the package's sideEffects list names a file of it. */
+const packageSideEffects = (path: string): boolean => {
+  const listed = (JSON.parse(readFileSync(join(PACKAGE!, 'package.json'), 'utf8')) as { sideEffects?: string[] | false }).sideEffects;
+  return Array.isArray(listed) && listed.includes(`./${relative(PACKAGE!, path).split(sep).join('/')}`);
+};
 
 interface Esbuild {
   build(o: Record<string, unknown>): Promise<{ warnings: { text: string }[] }>;
@@ -100,7 +118,12 @@ function sourcesPlugin(): Record<string, unknown> {
     enforce: 'pre',
     async resolveId(this: RollupContext, source: string, importer: string | undefined): Promise<RollupResolved | string | null> {
       if (/^(three|@babylonjs\/|playcanvas)/.test(source) && !importer?.startsWith(VENDOR_REAL)) return this.resolve(source, join(VENDOR_REAL, 'package.json'), { skipSelf: true });
-      return source.startsWith('.') && source.endsWith('.ts') && importer ? resolve(dirname(importer), source) : null;
+      if (!(source.startsWith('.') && source.endsWith('.ts') && importer)) return null;
+      const abs = resolve(dirname(importer), source);
+      const path = inPackage(abs);
+      if (path === null) return abs;
+      // As node-resolve would: the package's own sideEffects list.
+      return { id: path, moduleSideEffects: packageSideEffects(path) } as unknown as RollupResolved;
     },
     load(id: string): string | null {
       if (!id.endsWith('.ts')) return null;
@@ -210,8 +233,12 @@ async function buildEsbuild(out: string, ids: readonly string[]): Promise<void> 
   const esbuild = await loadEsbuild();
   const vendor = {
     name: 'vendor',
-    setup(b: { onResolve(o: { filter: RegExp }, cb: (a: { path: string; kind: string; pluginData?: unknown }) => unknown): void; resolve(p: string, o: Record<string, unknown>): Promise<unknown> }) {
+    setup(b: { onResolve(o: { filter: RegExp }, cb: (a: { path: string; kind: string; resolveDir: string; pluginData?: unknown }) => unknown): void; resolve(p: string, o: Record<string, unknown>): Promise<unknown> }) {
       b.onResolve({ filter: /^(three|@babylonjs\/|playcanvas)/ }, (a) => (a.pluginData === 'vendor' ? undefined : b.resolve(a.path, { resolveDir: VENDOR, kind: a.kind, pluginData: 'vendor' })));
+      b.onResolve({ filter: /^\..*\.ts$/ }, (a) => {
+        const path = inPackage(resolve(a.resolveDir, a.path));
+        return path === null ? undefined : { path, sideEffects: packageSideEffects(path) };
+      });
     },
   };
   for (const app of APP_LIST.filter((a) => ids.includes(a.id))) {
@@ -358,8 +385,12 @@ const BUILDERS: Readonly<Record<Bundler, (out: string, ids: readonly string[]) =
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: {
     frames: { type: 'string', default: '30' }, out: { type: 'string', default: join(ROOT, 'bench', '.runs', 'size') }, only: { type: 'string' },
-    bundler: { type: 'string', default: 'esbuild' }, 'build-only': { type: 'boolean', default: false },
+    bundler: { type: 'string', default: 'esbuild' }, package: { type: 'string' }, 'build-only': { type: 'boolean', default: false },
   } });
+  if (values.package !== undefined) {
+    PACKAGE = resolve(values.package);
+    if (!existsSync(join(PACKAGE, 'dist', 'src', 'index.js'))) throw new Error(`--package ${values.package} holds no package built by tools/build-package.ts`);
+  }
   const frames = Number(values.frames);
   if (!Number.isSafeInteger(frames) || frames < 1) throw new Error('--frames expects a positive integer');
   const ids = values.only ? values.only.split(',') : APP_LIST.map((a) => a.id);
@@ -380,7 +411,7 @@ async function main(): Promise<void> {
   for (const name of [...new Set(bundlers.flatMap((b) => (b === 'vite' ? ['vite', 'rolldown'] : b === 'rollup' ? ['rollup', 'esbuild'] : ['esbuild'])))]) tools[name] = vendored(name) ?? '?';
   const built = Object.entries(tools).map(([name, version]) => `${name} ${version}`).join(', ');
   await writeFile(join(out, 'report.json'), JSON.stringify({ chrome, frames, tools, rows }, null, 2));
-  await writeFile(join(out, 'report.md'), `# Minimal-app downloads\n\n${chrome}; ${built}. Bytes a page downloads until it has drawn ${values.frames} frames (each file once; gzip -9, brotli 11), and the JS heap after a forced collection.\n\n${sizeTable(rows)}`);
+  await writeFile(join(out, 'report.md'), `# Minimal-app downloads\n\n${chrome}; ${built}. Zorza.js ${PACKAGE === null ? 'from the sources' : `from the package in ${relative(process.cwd(), PACKAGE) || '.'}`}. Bytes a page downloads until it has drawn ${values.frames} frames (each file once; gzip -9, brotli 11), and the JS heap after a forced collection.\n\n${sizeTable(rows)}`);
   console.log(sizeTable(rows));
 }
 
