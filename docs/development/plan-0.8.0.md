@@ -277,6 +277,8 @@ The work:
 
 **Gate.** Each start and first-frame chunk holds the errors link at most once. `EngineError` and `PackError` give the same messages as before in production and development builds. The pack first-frame figures fall, and no start or first-frame figure rises.
 
+**Result (17 December 2026).** Met with a shared constant instead of a shared function: both classes read the address from `src/core/errors-link.ts`, which the production build fills in. A shared function cost more in the chunks that hold one class only. The package check now refuses a start or first-frame chunk that holds the link twice. The constant alone adds 11 B minified to the 2D starts, and an unneeded forwarding function in `src/gpu/resources.ts`, removed with it, pays for that. Together with a shader comment that production no longer ships, all 24 size rows are under their ceilings again: 4 to 432 B minified and 11 to 80 B at Brotli quality 9.
+
 ## 17. Chrome's start on the hosted runner
 
 **Problem.** [`connectToChrome`](../../tools/cdp.ts) gives Chrome 15 s, 300 polls of 50 ms, to write `DevToolsActivePort`. On 15 December 2026 one hosted runner missed that twice in a row at `38739c9f` in the `browser-smoke` job ("Chrome did not start") and passed on a third attempt. The Mesa Vulkan setup step was skipped after the failure, while the Firefox steps run unless the job is cancelled, so Firefox then reported no GPU adapter.
