@@ -149,9 +149,9 @@ ${setup}
 let vy = 0;
 engine.start(scene, camera, dt => {
   input.beginFrame();
-  const right = actions.x(move) * 4 * dt;
-  const forward = actions.y(move) * 4 * dt;
-  vy = hero.grounded ? (actions.pressed(jump) ? 5.5 : 0) : vy - 9.81 * dt;
+  const right = move.x * 4 * dt;
+  const forward = move.y * 4 * dt;
+  vy = hero.grounded ? (jump.pressed ? 5.5 : 0) : vy - 9.81 * dt;
   ${move}
   if (hero.position[1] < -4) {
     hero.setPosition(0, 1, 4);

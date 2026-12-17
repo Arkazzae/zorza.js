@@ -2,10 +2,8 @@
 // gamepads, UI coexistence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  CLAIM_KEYBOARD, CLAIM_POINTER, CONTROL_PRESSED, CONTROL_RELEASED, CTRL_POINTER, CTRL_TOUCH_BASE, CTRL_WHEEL_DOWN, CTRL_WHEEL_UP, CTRL_WHEEL_Y, Key, MOUSE_LEFT,
-  MOUSE_RIGHT, PAD_A, PAD_LT, PAD_LX, PAD_LY, POINTER_TOUCH, axialDeadZone, keyIndex, padAxisControl, padButtonControl, radialDeadZone,
-} from '../../src/input/index.ts';
+import { axialDeadZone, radialDeadZone } from '../../src/input/index.ts';
+import { CONTROL_PRESSED, CONTROL_RELEASED, CTRL_POINTER, CTRL_TOUCH_BASE, CTRL_WHEEL_DOWN, CTRL_WHEEL_UP, CTRL_WHEEL_Y, Key, MOUSE_LEFT, MOUSE_RIGHT, PAD_A, PAD_LT, PAD_LX, PAD_LY, POINTER_TOUCH, keyIndex, padAxisControl, padButtonControl } from '../../src/input/raw.ts';
 import { FakeControl, FakeGamepad, rig } from './fake-dom.ts';
 
 const near = (a: number, b: number, eps = 1e-6, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
@@ -15,24 +13,24 @@ test('keyboard: pressed and released are true for exactly one frame; held persis
   const { keyboard } = r.input;
   r.frame();
   r.key('keydown', 'KeyW');
-  assert.equal(keyboard.pressed(Key.KeyW), false, 'nothing changes between frames');
+  assert.equal(keyboard.pressed('KeyW'), false, 'nothing changes between frames');
   r.frame();
-  assert.equal(keyboard.pressed(Key.KeyW), true);
-  assert.equal(keyboard.held(Key.KeyW), true);
+  assert.equal(keyboard.pressed('KeyW'), true);
+  assert.equal(keyboard.held('KeyW'), true);
   assert.equal(r.input.controls[Key.KeyW], 1);
   r.frame();
-  assert.equal(keyboard.pressed(Key.KeyW), false, 'pressed lasts one frame');
-  assert.equal(keyboard.held(Key.KeyW), true, 'held across frames');
+  assert.equal(keyboard.pressed('KeyW'), false, 'pressed lasts one frame');
+  assert.equal(keyboard.held('KeyW'), true, 'held across frames');
   r.key('keydown', 'KeyW', { repeat: true });
   r.frame();
-  assert.equal(keyboard.pressed(Key.KeyW), false, 'auto-repeat is not a press');
-  assert.equal(keyboard.repeated(Key.KeyW), true);
+  assert.equal(keyboard.pressed('KeyW'), false, 'auto-repeat is not a press');
+  assert.equal(keyboard.repeated('KeyW'), true);
   r.key('keyup', 'KeyW');
   r.frame();
-  assert.equal(keyboard.released(Key.KeyW), true);
-  assert.equal(keyboard.held(Key.KeyW), false);
+  assert.equal(keyboard.released('KeyW'), true);
+  assert.equal(keyboard.held('KeyW'), false);
   r.frame();
-  assert.equal(keyboard.released(Key.KeyW), false, 'released lasts one frame');
+  assert.equal(keyboard.released('KeyW'), false, 'released lasts one frame');
 });
 
 test('keyboard: press and release inside one frame are both seen', () => {
@@ -42,18 +40,18 @@ test('keyboard: press and release inside one frame are both seen', () => {
   r.key('keyup', 'Space');
   r.frame();
   const k = r.input.keyboard;
-  assert.equal(k.pressed(Key.Space), true);
-  assert.equal(k.released(Key.Space), true);
-  assert.equal(k.held(Key.Space), false);
+  assert.equal(k.pressed('Space'), true);
+  assert.equal(k.released('Space'), true);
+  assert.equal(k.held('Space'), false);
   assert.equal(r.input.controls[Key.Space], 1, 'the control is active for that frame');
   r.frame();
-  assert.equal(k.pressed(Key.Space), false);
+  assert.equal(k.pressed('Space'), false);
   assert.equal(r.input.controls[Key.Space], 0);
   // Two taps in one frame still count as one frame of input with both edges.
   r.key('keydown', 'Space'); r.key('keyup', 'Space'); r.key('keydown', 'Space'); r.key('keyup', 'Space');
   r.frame();
   assert.equal(k.state.pressCount[Key.Space], 2);
-  assert.equal(k.pressed(Key.Space), true);
+  assert.equal(k.pressed('Space'), true);
 });
 
 test('keyboard: virtual modifiers, missed key-ups repaired from event flags, Meta key-up workaround', () => {
@@ -61,24 +59,24 @@ test('keyboard: virtual modifiers, missed key-ups repaired from event flags, Met
   const k = r.input.keyboard;
   r.key('keydown', 'ShiftLeft', { shiftKey: true });
   r.frame();
-  assert.equal(k.held(Key.Shift), true);
-  assert.equal(k.held(Key.ShiftLeft), true);
+  assert.equal(k.held('Shift'), true);
+  assert.equal(k.held('ShiftLeft'), true);
   // The key-up for Shift never arrived; the next event says Shift is up.
   r.key('keydown', 'KeyA', { shiftKey: false });
   r.frame();
-  assert.equal(k.held(Key.Shift), false);
-  assert.equal(k.released(Key.ShiftLeft), true);
-  assert.equal(k.held(Key.KeyA), true);
+  assert.equal(k.held('Shift'), false);
+  assert.equal(k.released('ShiftLeft'), true);
+  assert.equal(k.held('KeyA'), true);
   r.key('keyup', 'KeyA');
   // Meta + K: the K key-up is never delivered on some platforms.
   r.key('keydown', 'MetaLeft', { metaKey: true });
   r.key('keydown', 'KeyK', { metaKey: true });
   r.frame();
-  assert.equal(k.held(Key.KeyK), true);
+  assert.equal(k.held('KeyK'), true);
   r.key('keyup', 'MetaLeft', { metaKey: false });
   r.frame();
-  assert.equal(k.held(Key.KeyK), false, 'released together with Meta');
-  assert.equal(k.held(Key.Meta), false);
+  assert.equal(k.held('KeyK'), false, 'released together with Meta');
+  assert.equal(k.held('Meta'), false);
 });
 
 test('focus: blur and hidden pages release everything that is held, with edges', () => {
@@ -91,16 +89,16 @@ test('focus: blur and hidden pages release everything that is held, with edges',
   r.ptr('pointerdown', 1, 10, 10);
   r.el.dispatch('pointerdown', { pointerId: 7, pointerType: 'touch', clientX: 50, clientY: 50, buttons: 1, button: 0, timeStamp: r.t, target: r.el });
   r.frame();
-  assert.equal(k.held(Key.KeyW) && k.held(Key.KeyD), true);
-  assert.equal(r.input.mouse.held(MOUSE_LEFT), true);
+  assert.equal(k.held('KeyW') && k.held('KeyD'), true);
+  assert.equal(r.input.mouse.held('left'), true);
   r.win.dispatch('blur', { target: r.win, timeStamp: r.t });
   r.frame();
   assert.equal(r.input.focused, false);
-  assert.equal(k.held(Key.KeyW), false);
-  assert.equal(k.released(Key.KeyW), true);
-  assert.equal(k.released(Key.KeyD), true);
-  assert.equal(r.input.mouse.held(MOUSE_LEFT), false);
-  assert.equal(r.input.mouse.released(MOUSE_LEFT), true);
+  assert.equal(k.held('KeyW'), false);
+  assert.equal(k.released('KeyW'), true);
+  assert.equal(k.released('KeyD'), true);
+  assert.equal(r.input.mouse.held('left'), false);
+  assert.equal(r.input.mouse.released('left'), true);
   const p = r.input.pointers;
   let touch = -1;
   for (let s = 0; s < p.capacity; s++) if (p.used[s] && p.id[s] === 7) touch = s;
@@ -110,19 +108,19 @@ test('focus: blur and hidden pages release everything that is held, with edges',
   r.key('keydown', 'KeyW', { repeat: true });
   r.frame();
   assert.equal(r.input.focused, true);
-  assert.equal(k.pressed(Key.KeyW), true);
+  assert.equal(k.pressed('KeyW'), true);
   r.doc.visibilityState = 'hidden';
   r.doc.dispatch('visibilitychange', { timeStamp: r.t });
   r.frame();
   assert.equal(r.input.visible, false);
-  assert.equal(k.released(Key.KeyW), true);
+  assert.equal(k.released('KeyW'), true);
   // Element-level blur events reaching the window listener are ignored.
   r.doc.visibilityState = 'visible';
   r.doc.dispatch('visibilitychange', { timeStamp: r.t });
   r.key('keydown', 'KeyS');
   r.win.dispatch('blur', { target: r.el, timeStamp: r.t });
   r.frame();
-  assert.equal(k.held(Key.KeyS), true);
+  assert.equal(k.held('KeyS'), true);
 });
 
 test('focus: an unfocused frame at load reports focused = false until focus arrives', () => {
@@ -198,16 +196,16 @@ test('pointer: coalesced samples are kept in order; mouse buttons from the butto
   r.ptr('pointermove', 1, 13, 12, { buttons: 3 });
   r.frame();
   const m = r.input.mouse;
-  assert.equal(m.held(MOUSE_LEFT), true);
-  assert.equal(m.held(MOUSE_RIGHT), true);
-  assert.equal(m.pressed(MOUSE_RIGHT), true);
+  assert.equal(m.held('left'), true);
+  assert.equal(m.held('right'), true);
+  assert.equal(m.pressed('right'), true);
   assert.equal(r.input.controls[CTRL_POINTER], 1);
   r.ptr('pointermove', 1, 13, 12, { buttons: 1 });
   r.ptr('pointerup', 1, 13, 12);
   r.frame();
-  assert.equal(m.released(MOUSE_RIGHT), true);
-  assert.equal(m.released(MOUSE_LEFT), true);
-  assert.equal(m.held(MOUSE_LEFT), false);
+  assert.equal(m.released('right'), true);
+  assert.equal(m.released('left'), true);
+  assert.equal(m.held('left'), false);
   assert.equal(m.present, true, 'the mouse slot survives release');
   // Context menu: prevented by default.
   const e = r.el.dispatch('contextmenu', { timeStamp: r.t, target: r.el });
@@ -278,32 +276,32 @@ test('gamepad: polling after connect, standard mapping, stick y up, trigger thre
   assert.equal(pads.count, 1);
   // Radial: the stick is outside the dead zone, so both components scale by the same factor.
   const m = Math.hypot(0.05, 0.6), k = (m - 0.15) / 0.8 / m;
-  near(pads.axis(0, PAD_LX), 0.05 * k, 1e-6);
-  near(pads.stickY(0, 0), 0.6 * k, 1e-5, 'stick up reads +y');
-  near(r.input.controls[padAxisControl(0, PAD_LY)], pads.stickY(0, 0), 1e-6);
-  near(r.input.controls[padAxisControl(-1, PAD_LY)], pads.stickY(0, 0), 1e-6, 'any-pad control');
-  assert.equal(pads.pressed(0, PAD_A), true);
-  assert.equal(pads.pressed(-1, PAD_A), true);
+  near(pads.axis('LX', 0), 0.05 * k, 1e-6);
+  near(pads.stickY('left', 0), 0.6 * k, 1e-5, 'stick up reads +y');
+  near(r.input.controls[padAxisControl(0, PAD_LY)], pads.stickY('left', 0), 1e-6);
+  near(r.input.controls[padAxisControl(-1, PAD_LY)], pads.stickY('left', 0), 1e-6, 'any-pad control');
+  assert.equal(pads.pressed('A', 0), true);
+  assert.equal(pads.pressed('A'), true);
   assert.equal(r.input.controlEdges[padButtonControl(0, PAD_A)] & CONTROL_PRESSED, CONTROL_PRESSED);
   gp.press(PAD_LT, 0.3);
   r.frame();
-  assert.equal(pads.pressed(0, PAD_A), false);
-  assert.equal(pads.held(0, PAD_A), true);
-  assert.equal(pads.held(0, PAD_LT), false, 'below the threshold');
-  near(pads.button(0, PAD_LT), (0.3 - 0.04) / 0.96, 1e-5);
+  assert.equal(pads.pressed('A', 0), false);
+  assert.equal(pads.held('A', 0), true);
+  assert.equal(pads.held('LT', 0), false, 'below the threshold');
+  near(pads.button('LT', 0), (0.3 - 0.04) / 0.96, 1e-5);
   gp.press(PAD_LT, 0.6);
   r.frame();
-  assert.equal(pads.pressed(0, PAD_LT), true);
+  assert.equal(pads.pressed('LT', 0), true);
   gp.press(PAD_LT, 0.49); // 0.469 after the trigger dead zone, above 0.5 − 0.05
   r.frame();
-  assert.equal(pads.held(0, PAD_LT), true, 'hysteresis keeps it held just below');
-  assert.equal(pads.rumble(0, 1, 0.5, 200), true);
+  assert.equal(pads.held('LT', 0), true, 'hysteresis keeps it held just below');
+  assert.equal(pads.rumble(1, 0.5, 200, 0), true);
   assert.equal(gp.effects[0].type, 'dual-rumble');
   assert.equal(gp.effects[0].params.weakMagnitude, 0.5);
   r.nav.pads[0] = null;
   r.frame();
   assert.equal(pads.disconnectedNow(0), true);
-  assert.equal(pads.released(0, PAD_A), true);
+  assert.equal(pads.released('A', 0), true);
   assert.equal(pads.count, 0);
 });
 
@@ -313,29 +311,29 @@ test('gamepad: pressed and released only read a real pad block or the any-pad bl
   const pads = r.input.pads;
   r.input.beginFrame();
   input.controlEdges[CTRL_TOUCH_BASE] |= CONTROL_PRESSED | CONTROL_RELEASED;
-  assert.equal(pads.pressed(5, 0), false, 'pad 5 is not the touch block');
-  assert.equal(pads.released(5, 0), false);
+  assert.equal(pads.pressed('A', 5), false, 'pad 5 is not the touch block');
+  assert.equal(pads.released('A', 5), false);
   input.controlEdges[CTRL_TOUCH_BASE] = 0;
   input.controlEdges[padButtonControl(-1, 0)] |= CONTROL_PRESSED | CONTROL_RELEASED;
-  assert.equal(pads.pressed(4, 0), false, 'pad 4 is not the any-pad block');
-  assert.equal(pads.released(4, 0), false);
-  assert.equal(pads.pressed(-1, 0), true);
-  assert.equal(pads.released(-1, 0), true);
+  assert.equal(pads.pressed('A', 4), false, 'pad 4 is not the any-pad block');
+  assert.equal(pads.released('A', 4), false);
+  assert.equal(pads.pressed('A'), true);
+  assert.equal(pads.released('A'), true);
   input.controlEdges[padButtonControl(-1, 0)] = 0;
   input.controlEdges[padButtonControl(0, 0)] |= CONTROL_PRESSED;
   for (const i of [NaN, 1.5, 8, 100]) {
-    assert.equal(pads.pressed(i, 0), false, `pressed(${i})`);
-    assert.equal(pads.released(i, 0), false, `released(${i})`);
+    assert.equal(pads.pressed('A', i), false, `pressed('A', ${i})`);
+    assert.equal(pads.released('A', i), false, `released('A', ${i})`);
   }
   input.controlEdges[padButtonControl(0, 0)] = 0;
   input.controlEdges[padButtonControl(2, 3)] |= CONTROL_PRESSED;
   input.controlEdges[padButtonControl(3, 1)] |= CONTROL_RELEASED;
-  assert.equal(pads.pressed(2, 3), true, 'a real pad keeps its own edge');
-  assert.equal(pads.released(3, 1), true);
-  assert.equal(pads.pressed(2, 2), false);
+  assert.equal(pads.pressed('Y', 2), true, 'a real pad keeps its own edge');
+  assert.equal(pads.released('B', 3), true);
+  assert.equal(pads.pressed('X', 2), false);
 });
 
-test('gamepad: sticks 0..3 read the pad\'s own axes; sticks outside them read nothing, not the next pad', () => {
+test('gamepad: named sticks read the pad\'s own axes; unknown names throw', () => {
   const r = rig();
   const a = new FakeGamepad(0), b = new FakeGamepad(1);
   a.axes = [0, 0, 0, 0, 0.9, -0.8, 0.7, -0.6];
@@ -345,21 +343,45 @@ test('gamepad: sticks 0..3 read the pad\'s own axes; sticks outside them read no
   r.win.dispatch('gamepadconnected', { gamepad: b });
   r.frame();
   const pads = r.input.pads;
-  assert.notEqual(pads.stickX(1, 0), 0);
-  assert.notEqual(pads.stickY(1, 1), 0);
-  assert.notEqual(pads.axis(0, 4), 0);
-  assert.equal(pads.stickX(0, 2), pads.axis(0, 4));
-  assert.equal(pads.stickY(0, 2), -pads.axis(0, 5));
-  assert.equal(pads.stickX(0, 3), pads.axis(0, 6));
-  assert.equal(pads.stickY(0, 3), -pads.axis(0, 7));
-  assert.notEqual(pads.stickX(0, 2), 0);
-  assert.notEqual(pads.stickY(0, 3), 0);
-  for (const st of [4, 5, -1, NaN, 0.5]) {
-    for (const i of [0, -1]) {
-      assert.equal(pads.stickX(i, st), 0, `stickX(${i}, ${st})`);
-      assert.equal(pads.stickY(i, st), 0, `stickY(${i}, ${st})`);
-    }
-  }
+  assert.notEqual(pads.stickX('left', 1), 0);
+  assert.notEqual(pads.stickY('right', 1), 0);
+  // Axes past the four named ones (sticks 2 and 3 of a non-standard pad) are read raw, from pads.state.axes.
+  assert.throws(() => pads.stickX('third' as never, 0), /unknown stick 'third'/);
+  assert.throws(() => pads.axis('LZ' as never, 0), /unknown pad axis 'LZ'/);
+  assert.notEqual(pads.state.axes[6], 0, 'the extra axes are still sampled');
+});
+
+test('gamepad: without a pad number, held, pressed, axis, stickX and rumble answer for the second pad in use', () => {
+  const r = rig();
+  const a = new FakeGamepad(0), b = new FakeGamepad(1);
+  r.nav.pads[0] = a; r.nav.pads[1] = b;
+  r.win.dispatch('gamepadconnected', { gamepad: a });
+  r.win.dispatch('gamepadconnected', { gamepad: b });
+  r.frame();
+  b.axes = [0.9, -0.5, 0, 0];
+  b.press(PAD_A);
+  r.frame();
+  const pads = r.input.pads;
+  assert.equal(pads.held('A'), true);
+  assert.equal(pads.pressed('A'), true);
+  assert.equal(pads.held('A', 0), false);
+  assert.equal(pads.held('A', 1), true);
+  assert.ok(pads.axis('LX') > 0.8, `axis('LX') ${pads.axis('LX')}`);
+  near(pads.axis('LX'), pads.axis('LX', 1), 0);
+  near(pads.axis('LY'), pads.axis('LY', 1), 0, 'the Gamepad API sign, as for one pad');
+  assert.ok(pads.axis('LY') < 0);
+  near(pads.stickX('left'), pads.stickX('left', 1), 0);
+  assert.ok(pads.stickX('left') > 0.8);
+  assert.equal(pads.axis('LX', 0), 0);
+  assert.equal(pads.held('A', 7), false, 'a pad number past the last reads false');
+  assert.equal(pads.axis('LX', 7), 0);
+  assert.equal(pads.rumble(1, 0.5, 100), true, 'every connected pad');
+  assert.equal(a.effects.length, 1);
+  assert.equal(b.effects.length, 1);
+  r.input.claim('gamepad');
+  r.frame();
+  assert.equal(pads.held('A'), false, 'claimed');
+  assert.equal(pads.axis('LX'), 0, 'claimed');
 });
 
 test('UI coexistence: text fields own the keyboard; claims block devices; UI presses never reach gameplay', () => {
@@ -370,45 +392,45 @@ test('UI coexistence: text fields own the keyboard; claims block devices; UI pre
   // Holding W, the player clicks into a text field.
   r.key('keydown', 'KeyW');
   r.frame();
-  assert.equal(k.held(Key.KeyW), true);
+  assert.equal(k.held('KeyW'), true);
   r.doc.dispatch('focusin', { target: field, timeStamp: r.t });
   r.doc.activeElement = field;
   r.frame();
   assert.equal(r.input.textFocused, true);
-  assert.equal(k.held(Key.KeyW), false, 'blocked while the field has focus');
+  assert.equal(k.held('KeyW'), false, 'blocked while the field has focus');
   assert.equal(r.input.controls[Key.KeyW], 0);
   const e = r.key('keydown', 'KeyA', { target: field });
   r.frame();
   assert.equal(e.defaultPrevented, false, 'typing is never prevented');
-  assert.equal(k.pressed(Key.KeyA), false);
-  assert.equal(k.rawHeld(Key.KeyA), true);
+  assert.equal(k.pressed('KeyA'), false);
+  assert.equal(k.rawHeld('KeyA'), true);
   assert.equal(k.state.textCount, 0, 'UI-owned presses add no game text');
   // Focus leaves the field while A is still held: A stays UI-owned until released.
   r.doc.dispatch('focusout', { target: field, relatedTarget: r.el, timeStamp: r.t });
   r.doc.activeElement = r.el;
   r.frame();
   assert.equal(r.input.textFocused, false);
-  assert.equal(k.held(Key.KeyA), false);
-  assert.equal(k.held(Key.KeyW), true, 'W was pressed by the game and is visible again');
+  assert.equal(k.held('KeyA'), false);
+  assert.equal(k.held('KeyW'), true, 'W was pressed by the game and is visible again');
   r.key('keyup', 'KeyA', { target: r.el });
   r.key('keydown', 'KeyA', { target: r.el });
   r.frame();
-  assert.equal(k.pressed(Key.KeyA), true);
+  assert.equal(k.pressed('KeyA'), true);
   assert.equal(k.state.text[0], 'a'.charCodeAt(0));
   // Claims.
-  r.input.claim(CLAIM_KEYBOARD | CLAIM_POINTER);
-  r.input.claim(CLAIM_KEYBOARD);
+  r.input.claim('keyboard'); r.input.claim('pointer');
+  r.input.claim('keyboard');
   r.ptr('pointerdown', 1, 5, 5);
   r.frame();
   assert.equal(r.input.keyboardBlocked && r.input.pointerBlocked, true);
-  assert.equal(k.held(Key.KeyW), false);
-  assert.equal(r.input.mouse.held(MOUSE_LEFT), false);
-  r.input.release(CLAIM_KEYBOARD);
+  assert.equal(k.held('KeyW'), false);
+  assert.equal(r.input.mouse.held('left'), false);
+  r.input.release('keyboard');
   r.frame();
   assert.equal(r.input.keyboardBlocked, true, 'reference counted');
-  r.input.release(CLAIM_KEYBOARD | CLAIM_POINTER);
+  r.input.release('keyboard'); r.input.release('pointer');
   r.frame();
-  assert.equal(k.held(Key.KeyW), true);
+  assert.equal(k.held('KeyW'), true);
   // A pointer down on a UI child of the element is not game input.
   const button = new FakeControl();
   r.el.dispatch('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 1, clientY: 1, buttons: 1, button: 0, timeStamp: r.t, target: button });
@@ -424,5 +446,6 @@ test('keyIndex resolves codes; unknown codes are registered once', () => {
   r.frame();
   const k = keyIndex('SomeFutureKey');
   assert.ok(k > 0);
-  assert.equal(r.input.keyboard.held(k), true);
+  assert.equal(r.input.keyboard.held('SomeFutureKey' as never), true);
+  assert.throws(() => r.input.keyboard.held('NeverSeenKey' as never), /unknown key 'NeverSeenKey'/);
 });

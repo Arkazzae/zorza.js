@@ -10,10 +10,9 @@
 //
 // globalThis.__zorza = { ready, error, frame, stats } (ARCHITECTURE §7).
 
-import {
-  CLAIM_KEYBOARD, GESTURE_KEY_DOWN, Key, MOUSE_BUTTONS, PAD_AXIS_SLOTS, PAD_BUTTON_SLOTS, POINTER_MOUSE, POINTER_PEN,
-  createInput, createTouchOverlay, keyIndex, readSafeArea,
-} from '../../src/input/index.ts';
+import { createInput, createTouchOverlay, readSafeArea, type Action, type KeyName, type MouseButtonName } from '../../src/input/index.ts';
+// This page draws the device state itself, so it reads the raw ids.
+import { PAD_AXIS_SLOTS, PAD_BUTTON_SLOTS, POINTER_MOUSE, POINTER_PEN, keyIndex } from '../../src/input/raw.ts';
 import { BOX_HALF, BOX_HEIGHT, createDemo } from './demo.ts';
 import { buildScript, evaluate, runHeadless, type Check, type ScriptResult } from './script.ts';
 
@@ -48,21 +47,21 @@ void overlay;
 const { map, look, a } = demo;
 
 // L requests pointer lock inside the key's gesture (lockOnClick does it on clicks instead).
-input.onGesture((kind, _type, key) => { if (kind === GESTURE_KEY_DOWN && key === Key.KeyL && !input.textFocused) look.requestLock(); });
+input.onGesture((kind, _type, key) => { if (kind === 'keydown' && key === 'KeyL' && !input.textFocused) look.requestLock(); });
 // Full screen consumes the click's activation, so the lock waits for the next gesture.
 document.getElementById('full')!.addEventListener('click', () => {
   if (input.requestFullscreen(stage as never)) look.lockOnNextGesture();
 });
 document.getElementById('rebind')!.addEventListener('click', e => {
-  map.capture(a.jump, 0, { policy: 'swap' });
+  a.jump.capture(0, { policy: 'swap' });
   (e.currentTarget as HTMLButtonElement).blur();
   canvas.focus();
 });
 // The text field claims nothing explicitly: focus in a DOM control already blocks gameplay keys.
 // This shows the explicit claim API too: while the chat field is hovered, gameplay keys are claimed.
 const chat = document.getElementById('chat') as HTMLInputElement;
-chat.addEventListener('pointerenter', () => input.claim(CLAIM_KEYBOARD));
-chat.addEventListener('pointerleave', () => input.release(CLAIM_KEYBOARD));
+chat.addEventListener('pointerenter', () => input.claim('keyboard'));
+chat.addEventListener('pointerleave', () => input.release('keyboard'));
 
 // ------------------------------------------------------------------ layout and resize
 
@@ -145,8 +144,13 @@ const LABELS: Record<string, string> = {
   ControlLeft: 'Ctrl', MetaLeft: 'Meta', AltLeft: 'Alt', Space: 'Space', AltRight: 'Alt', MetaRight: 'Meta',
   ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', ArrowRight: '→',
 };
-const keyLayout = KEY_ROWS.map(row => row.map(([code, w]) => ({ k: keyIndex(code), w, label: LABELS[code] ?? code.replace(/^(Key|Digit)/, '') })));
+const keyLayout = KEY_ROWS.map(row => row.map(([code, w]) => ({ code: code as KeyName, k: keyIndex(code), w, label: LABELS[code] ?? code.replace(/^(Key|Digit)/, '') })));
 const flash = new Float32Array(512);
+const MOUSE_NAMES: readonly MouseButtonName[] = ['left', 'middle', 'right', 'back', 'forward'];
+function bindingSpec(action: Action, slot: number): string {
+  const b = action.bindings[slot];
+  return b === undefined ? '' : typeof b === 'string' ? b : b.s;
+}
 
 // Pointer trails: last 96 samples per slot.
 const TRAIL = 96;
@@ -170,7 +174,7 @@ function drawScene(): void {
   for (let i = 0; i < 3; i++) {
     const x = b[i * 2], z = b[i * 2 + 1], hx = BOX_HALF, hz = BOX_HALF * 1.4;
     const id = 10 + i;
-    const hot = demo.hover.id === id, held = demo.drag.state !== 0 && demo.drag.id === id;
+    const hot = demo.hover.id === id, held = demo.drag.state !== 'idle' && demo.drag.id === id;
     ctx.fillStyle = held ? '#d8b25a' : hot ? '#8fb3d9' : '#5f7d99';
     ctx.beginPath();
     if (project(x - hx, BOX_HEIGHT, z - hz)) ctx.moveTo(proj[0], proj[1]);
@@ -190,7 +194,7 @@ function drawScene(): void {
     ctx.beginPath(); ctx.arc(cx, cy, Math.abs(proj[0] - cx), 0, Math.PI * 2); ctx.fill();
   }
   // Drag plane point.
-  if (demo.drag.state === 2 && project(demo.drag.position[0], demo.drag.position[1], demo.drag.position[2])) {
+  if (demo.drag.state === 'dragging' && project(demo.drag.position[0], demo.drag.position[1], demo.drag.position[2])) {
     ctx.strokeStyle = '#d8b25a';
     ctx.beginPath(); ctx.arc(proj[0], proj[1], 6, 0, Math.PI * 2); ctx.stroke();
   }
@@ -237,8 +241,8 @@ function drawKeyboard(x0: number, y0: number): number {
     let x = x0 + 8;
     for (const key of row) {
       const w = key.w * u - 3;
-      if (key.k > 0 && kb.pressed(key.k)) flash[key.k] = 1;
-      const held = key.k > 0 && kb.held(key.k), raw = key.k > 0 && kb.rawHeld(key.k);
+      if (key.k > 0 && kb.pressed(key.code)) flash[key.k] = 1;
+      const held = key.k > 0 && kb.held(key.code), raw = key.k > 0 && kb.rawHeld(key.code);
       const f = key.k > 0 ? flash[key.k] : 0;
       ctx.fillStyle = held ? '#e8d27a' : raw ? '#6b6340' : f > 0 ? `rgba(232,210,122,${f * 0.6})` : '#262a30';
       ctx.fillRect(x, y, w, u);
@@ -261,18 +265,18 @@ function bar(x: number, y: number, w: number, v: number, color: string): void {
 
 function drawActions(x0: number, y0: number): number {
   const h = actionNames.length * 18 + 30;
-  panel(x0, y0, 335, h, `actions (${map.enabled(demo.menu) ? 'menu open: gameplay blocked' : 'gameplay'})`);
+  panel(x0, y0, 335, h, `actions (${demo.menu.enabled ? 'menu open: gameplay blocked' : 'gameplay'})`);
   let y = y0 + 26;
   actionNames.forEach((n, i) => {
     const h0 = a[n];
-    if (map.pressed(h0)) actionFlash[i] = 1;
-    ctx.fillStyle = map.active(h0) ? '#e8d27a' : `rgba(232,210,122,${0.25 + actionFlash[i] * 0.75})`;
+    if (h0.pressed) actionFlash[i] = 1;
+    ctx.fillStyle = h0.held ? '#e8d27a' : `rgba(232,210,122,${0.25 + actionFlash[i] * 0.75})`;
     ctx.fillText(n, x0 + 8, y + 8);
-    bar(x0 + 80, y, 90, map.x(h0), '#7fb0e0');
-    bar(x0 + 176, y, 90, map.y(h0), '#7fe0b0');
+    bar(x0 + 80, y, 90, h0.x, '#7fb0e0');
+    bar(x0 + 176, y, 90, h0.y, '#7fe0b0');
     ctx.fillStyle = '#8a8f96';
     ctx.fillText(`${demo.counts[n + 'Pressed']}`, x0 + 274, y + 8);
-    ctx.fillText(map.bindingSpec(h0, 0).slice(0, 8), x0 + 296, y + 8);
+    ctx.fillText(bindingSpec(h0, 0).slice(0, 8), x0 + 296, y + 8);
     actionFlash[i] *= 0.9;
     y += 18;
   });
@@ -284,8 +288,8 @@ function drawRight(): void {
   let y = 52;
   // Mouse.
   panel(x0, y, 288, 70, `mouse ${input.mouse.present ? `${input.mouse.x.toFixed(0)},${input.mouse.y.toFixed(0)}` : '-'}  wheel ${input.mouse.stepsY.toFixed(2)}`);
-  for (let b = 0; b < MOUSE_BUTTONS; b++) {
-    ctx.fillStyle = input.mouse.held(b) ? '#7fd1b9' : '#262a30';
+  for (let b = 0; b < MOUSE_NAMES.length; b++) {
+    ctx.fillStyle = input.mouse.held(MOUSE_NAMES[b]) ? '#7fd1b9' : '#262a30';
     ctx.fillRect(x0 + 8 + b * 34, y + 24, 30, 18);
     ctx.fillStyle = '#aab0b8'; ctx.fillText(['L', 'M', 'R', 'B', 'F'][b], x0 + 19 + b * 34, y + 37);
   }
@@ -339,7 +343,7 @@ function drawRight(): void {
   ctx.fillText(`events ${s.events} (${s.eventsTotal})  coalesced ${s.coalesced} (${s.coalescedTotal})`, x0 + 8, y + 32);
   ctx.fillText(`dropped ${s.dropped}/${s.droppedSamples}  queue max ${s.queueHighWater}  cpu ${(s.cpuMean * 1000).toFixed(1)} µs`, x0 + 8, y + 48);
   ctx.fillText(`focus ${s.focused ? 'yes' : 'no (click the page)'}  text ${s.textFocused ? 'yes' : 'no'}  claims ${s.claims}`, x0 + 8, y + 64);
-  const cap = map.captureState === 'listening' ? 'press a key for jump…' : `jump: ${map.bindingSpec(a.jump, 0)}`;
+  const cap = map.captureState === 'listening' ? 'press a key for jump…' : `jump: ${bindingSpec(a.jump, 0)}`;
   ctx.fillText(scripted ? `script ${input.replaying ? `frame ${input.replayFrame}` : 'done'}  ${harness.stats.script ? `${harness.stats.script.passed}/${harness.stats.script.checks.length} ok` : ''}` : cap, x0 + 8, y + 80);
 }
 
@@ -379,16 +383,16 @@ function publish(): void {
   st.counts = demo.counts;
   st.look = { lockState: look.lockState, lockAvailable: look.lockAvailable, lockErrorName: input.lockErrorName, lockErrorMessage: input.lockErrorMessage, yaw: look.yaw, pitch: look.pitch };
   st.actions = {};
-  for (const n of actionNames) st.actions[n] = [map.x(a[n]), map.y(a[n]), map.active(a[n]) ? 1 : 0];
+  for (const n of actionNames) st.actions[n] = [a[n].x, a[n].y, a[n].held ? 1 : 0];
   st.keysHeld = [];
-  for (let k = 1; k < 256; k++) if (input.keyboard.rawHeld(k)) st.keysHeld.push(String(k));
+  for (let k = 1; k < 256; k++) if (input.keyboard.state.down[k] === 1) st.keysHeld.push(String(k));
   st.pointers = [];
   const p = input.pointers;
   for (let s = 0; s < p.capacity; s++) if (p.used[s]) st.pointers.push({ id: p.id[s], type: p.type[s], x: p.x[s], y: p.y[s], contact: p.contact[s], owner: p.owner[s] });
   st.textFocused = input.textFocused;
   st.focused = input.focused;
   st.capture = map.captureState;
-  st.binding = map.bindingSpec(a.jump, 0);
+  st.binding = bindingSpec(a.jump, 0);
 }
 
 // For the browser harness: the objects, and where a world point appears on screen.

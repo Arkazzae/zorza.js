@@ -22,7 +22,7 @@ import type { PackContent } from '../../src/asset/pack-reader.ts';
 import { createAnimWorld, type AnimInstance, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { quat } from '../../src/core/index.ts';
 import { boxShape, cameraObstruction, CharacterController, World } from '../../src/physics/index.ts';
-import { InputScript, Key, type Input } from '../../src/input/index.ts';
+import { InputScript, type Input } from '../../src/input/index.ts';
 import { box, createModel, extrude, plane } from '../../src/asset/geometry.ts';
 
 /** A room's extent along z: room r spans z from −ROOM·r to −ROOM·(r + 1); x from −HALF to HALF. */
@@ -242,7 +242,7 @@ export function createRoom(
     update(dt: number): void {
       input.beginFrame();
       const k = input.keyboard;
-      const x = (k.held(Key.KeyD) ? 1 : 0) - (k.held(Key.KeyA) ? 1 : 0), z = (k.held(Key.KeyS) ? 1 : 0) - (k.held(Key.KeyW) ? 1 : 0);
+      const x = (k.held('KeyD') ? 1 : 0) - (k.held('KeyA') ? 1 : 0), z = (k.held('KeyS') ? 1 : 0) - (k.held('KeyW') ? 1 : 0);
       // Gravity is the caller's (CharacterController.move takes a displacement): kept at a small push while grounded.
       room.vy = hero.grounded ? -0.5 : room.vy - GRAVITY * dt;
       hero.move(SPEED * x * dt, room.vy * dt, SPEED * z * dt, dt);

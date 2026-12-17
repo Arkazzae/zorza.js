@@ -26,6 +26,7 @@
     "./anim": "./src/anim/index.ts",
     "./audio": "./src/audio/index.ts",
     "./input": "./src/input/index.ts",
+    "./input/raw": "./src/input/raw.ts",
     "./physics": "./src/physics/index.ts",
     "./physics2d": "./src/physics2d/index.ts",
     "./asset": "./src/asset/pack-reader.ts",

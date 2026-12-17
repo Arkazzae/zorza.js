@@ -342,7 +342,8 @@ const CONSUMER_TS = `import {
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
 import { checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
 import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
-import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
+import { createActionMap, createInput, type Input } from 'zorzajs/input';
+import { Key } from 'zorzajs/input/raw';
 import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
 import { openPack, type PackContent as AssetContent, type PackToc } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';

@@ -31,6 +31,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
   './input': 'src/input/index.ts',
+  './input/raw': 'src/input/raw.ts',
   './physics': 'src/physics/index.ts',
   './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
@@ -370,7 +371,7 @@ describe('the published build of the entries', () => {
     const e2 = caught(() => geometry.createModel().add(geometry.box(1, 1, 1)).build(''));
     assert.match(e2.message, /^ZE[0-9A-Z]{5} https:\/\/github\.com\/[^ ]+\/errors\.md#ze[0-9a-z]{5}$/);
     assert.equal(table.get(e2.message.slice(0, 7))![0].template, 'model.build: the mesh needs a name (a non-empty string)');
-    const input = await load('./input') as { parseBinding(text: string, resolve: null, dims: null): unknown };
+    const input = await load('./input/raw') as { parseBinding(text: string, resolve: null, dims: null): unknown };
     const binding = caught(() => input.parseBinding('not-a-control', null, null));
     assert.ok(binding instanceof main.EngineError);
     assert.equal(table.get(binding.message.slice(0, 7))![0].template, "binding '{0}': unknown control '{1}'");

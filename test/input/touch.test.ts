@@ -1,7 +1,7 @@
 // Touch controls and gestures.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MASK_MOUSE, MASK_TOUCH, createActionMap, createGestures, createLook, createTouchControls } from '../../src/input/index.ts';
+import { createActionMap, createGestures, createLook, createTouchControls } from '../../src/input/index.ts';
 import { rig, type Rig } from './fake-dom.ts';
 
 const near = (a: number, b: number, eps = 1e-5, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
@@ -21,9 +21,9 @@ test('virtual stick and button: layout in the safe area, claiming, values (y up)
   const map = createActionMap(r.input);
   const aMove = map.action('move', { kind: 'axis2' });
   const aJump = map.action('jump');
-  map.bind(aMove, 'Touch:move');
-  map.bind(aMove, '2d(KeyW,KeyS,KeyA,KeyD)');
-  map.bind(aJump, 'Touch:jump');
+  aMove.bind('Touch:move');
+  aMove.bind('2d(KeyW,KeyS,KeyA,KeyD)');
+  aJump.bind('Touch:jump');
   r.frame();
   // 800 × 600 element: safe area x 30..800, y 20..560.
   near(tc.centerX[move], 30 + 0.2 * 770);
@@ -38,8 +38,8 @@ test('virtual stick and button: layout in the safe area, claiming, values (y up)
   const m = Math.hypot(25, 25) / 50, k = (m - 0.1) / 0.9 / m;
   near(tc.valueX[move], 0.5 * k);
   near(tc.valueY[move], 0.5 * k, 1e-5, 'finger up = +y');
-  near(map.x(aMove), tc.valueX[move]);
-  near(map.y(aMove), tc.valueY[move]);
+  near(aMove.x, tc.valueX[move]);
+  near(aMove.y, tc.valueY[move]);
   touch(r, 'pointermove', 1, cx + 500, cy);
   r.frame();
   near(tc.valueX[move], 1, 1e-5, 'clamped at the radius');
@@ -47,14 +47,16 @@ test('virtual stick and button: layout in the safe area, claiming, values (y up)
   // Second finger on the button while the stick is held.
   touch(r, 'pointerdown', 2, tc.centerX[jump] + 5, tc.centerY[jump] - 5);
   r.frame();
-  assert.equal(map.pressed(aJump), true);
+  assert.equal(aJump.pressed, true);
   touch(r, 'pointerup', 2, tc.centerX[jump], tc.centerY[jump]);
   r.frame();
-  assert.equal(map.released(aJump), true);
+  assert.equal(aJump.released, true);
   touch(r, 'pointerup', 1, cx, cy);
   r.frame();
   assert.equal(tc.held[move], 0);
-  near(map.x(aMove), 0);
+  near(aMove.x, 0);
+  near(tc.knobX[move], cx, 1e-9, 'the knob is back at the centre'); near(tc.knobY[move], cy);
+  near(tc.originX[move], cx); near(tc.originY[move], cy);
   // A touch outside every control is left alone.
   touch(r, 'pointerdown', 3, 400, 100);
   r.frame();
@@ -67,7 +69,7 @@ test('virtual stick and button: layout in the safe area, claiming, values (y up)
 
 test('floating stick re-centres in its zone; touch controls take priority over the look zone and gestures', () => {
   const r = rig();
-  const tc = createTouchControls(r.input, { pointerTypes: MASK_TOUCH | MASK_MOUSE });
+  const tc = createTouchControls(r.input, { pointerTypes: ['touch', 'mouse'] });
   const s = tc.stick('move', { x: 0.25, y: 0.5, radius: 40, floating: true, zone: [0, 0, 0.5, 1] });
   const look = createLook(r.input, { touchZone: [0, 0, 1, 1] });
   const g = createGestures(r.input);
@@ -85,6 +87,13 @@ test('floating stick re-centres in its zone; touch controls take priority over t
   touch(r, 'pointermove', 2, 650, 300);
   r.frame();
   assert.ok(look.yawDelta < 0, 'the other half still looks');
+  // Released, the floating stick goes back to where it was laid out: origin and knob.
+  touch(r, 'pointerup', 1, 140, 500);
+  r.frame();
+  assert.equal(tc.held[s], 0);
+  near(tc.originX[s], tc.centerX[s], 1e-9, 'the origin is back at the centre'); near(tc.originY[s], tc.centerY[s]);
+  near(tc.knobX[s], tc.centerX[s]); near(tc.knobY[s], tc.centerY[s]);
+  assert.ok(Math.abs(tc.centerX[s] - 100) > 1, 'the centre is not where the finger went down');
 });
 
 test('gestures: tap, double tap, long press with thresholds in CSS px and seconds', () => {

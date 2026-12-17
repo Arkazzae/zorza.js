@@ -19,7 +19,7 @@ import {
   EVENT_CONTACT_BEGIN, EVENT_SENSOR_ENTER, LOCK_RX, LOCK_RY, LOCK_RZ, RayHit, QueryFilter, World,
   boxShape, cameraObstruction, heightfield, triangleMesh,
 } from '../../src/physics/index.ts';
-import { InputScript, Key, type Input } from '../../src/input/index.ts';
+import { InputScript, type Input } from '../../src/input/index.ts';
 import { headless } from '../input/fake-dom.ts';
 import { transformOf, withEngine } from './scene-rig.ts';
 import { runProbe } from '../support/probe-process.ts';
@@ -123,7 +123,7 @@ function makeGame(room: Room, world: World, scene: Scene, input: Input, bind: (i
     player, playerInstance, spawned: 0, landed: 0, freshInstance: 0, freshBody: 0,
     update() {
       const k = input.keyboard;
-      const x = (k.held(Key.KeyD) ? 1 : 0) - (k.held(Key.KeyA) ? 1 : 0), z = (k.held(Key.KeyS) ? 1 : 0) - (k.held(Key.KeyW) ? 1 : 0);
+      const x = (k.held('KeyD') ? 1 : 0) - (k.held('KeyA') ? 1 : 0), z = (k.held('KeyS') ? 1 : 0) - (k.held('KeyW') ? 1 : 0);
       world.getLinearVelocity(player, velocity);
       world.setLinearVelocity(player, 4 * x, velocity[1], 4 * z);
     },

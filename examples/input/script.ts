@@ -4,7 +4,7 @@
 // headless inputs that verify record → replay determinism.
 
 import {
-  InputScript, LOCK_ERR_BLOCKED, Key, createInput, createRecorder, recordingBytes, type Input,
+  InputScript, createInput, createRecorder, recordingBytes, type Input,
 } from '../../src/input/index.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { BOX_HEIGHT, createDemo, type Demo } from './demo.ts';
@@ -55,53 +55,53 @@ export function buildScript(w: number, h: number): Script {
 
   // Keyboard: held, a tap inside one frame, press + release inside one frame.
   frame(2).keyDown('KeyW');
-  at(3, 'held key moves forward', d => near(d.map.y(d.a.move), 1) && d.input.keyboard.held(Key.KeyW));
+  at(3, 'held key moves forward', d => near(d.a.move.y, 1) && d.input.keyboard.held('KeyW'));
   frame(5).keyTap('KeyD');
   at(5, 'press + release in one frame: both edges, one active frame', d =>
-    d.input.keyboard.pressed(Key.KeyD) && d.input.keyboard.released(Key.KeyD) && near(d.map.x(d.a.move), Math.SQRT1_2) && near(d.map.y(d.a.move), Math.SQRT1_2));
-  at(6, 'the tapped key is gone the next frame', d => near(d.map.x(d.a.move), 0) && near(d.map.y(d.a.move), 1));
+    d.input.keyboard.pressed('KeyD') && d.input.keyboard.released('KeyD') && near(d.a.move.x, Math.SQRT1_2) && near(d.a.move.y, Math.SQRT1_2));
+  at(6, 'the tapped key is gone the next frame', d => near(d.a.move.x, 0) && near(d.a.move.y, 1));
   frame(8).keyUp('KeyW');
   frame(10).keyTap('Space');
-  at(10, 'jump pressed exactly once by a one-frame tap', d => d.map.pressed(d.a.jump) && d.counts.jumpPressed === 1);
-  at(11, 'jump released the frame after', d => d.map.released(d.a.jump) && !d.map.active(d.a.jump));
+  at(10, 'jump pressed exactly once by a one-frame tap', d => d.a.jump.pressed && d.counts.jumpPressed === 1);
+  at(11, 'jump released the frame after', d => d.a.jump.released && !d.a.jump.held);
 
   // Interactions.
   frame(13).keyDown('KeyE');
   frame(15).keyUp('KeyE');
-  at(15, 'tap interaction fires on a short release', d => d.map.pressed(d.a.interact) && d.map.tapped(d.a.interact));
+  at(15, 'tap interaction fires on a short release', d => d.a.interact.pressed && d.a.interact.tapped);
   frame(18).keyDown('KeyR');
-  at(40, 'hold: not yet at 0.37 s', d => !d.map.active(d.a.reload));
-  at(50, 'hold: active after 0.5 s', d => d.map.active(d.a.reload) && d.counts.reloadPressed === 1);
+  at(40, 'hold: not yet at 0.37 s', d => !d.a.reload.held);
+  at(50, 'hold: active after 0.5 s', d => d.a.reload.held && d.counts.reloadPressed === 1);
   frame(52).keyUp('KeyR');
-  at(52, 'hold released with the key', d => d.map.released(d.a.reload));
+  at(52, 'hold released with the key', d => d.a.reload.released);
   frame(55).keyDown('ShiftLeft');
   frame(56).keyUp('ShiftLeft');
   frame(60).keyDown('ShiftLeft');
-  at(60, 'double tap within 0.3 s', d => d.map.doubleTapped(d.a.dash) && d.map.pressed(d.a.dash));
+  at(60, 'double tap within 0.3 s', d => d.a.dash.doubleTapped && d.a.dash.pressed);
   frame(61).keyUp('ShiftLeft');
 
   // Modifier chord: Control+S saves and does not walk backwards.
   frame(64).keyDown('ControlLeft');
   frame(65).keyDown('KeyS');
-  at(65, 'Control+S fires the chord and consumes S', d => d.map.pressed(d.a.save) && near(d.map.y(d.a.move), 0));
+  at(65, 'Control+S fires the chord and consumes S', d => d.a.save.pressed && near(d.a.move.y, 0));
   frame(67).keyUp('KeyS').keyUp('ControlLeft');
 
   // Wheel: one notch down is −1 on the +up axis.
   frame(70).wheel(0, 100);
-  at(70, 'wheel notch as an axis', d => near(d.map.value(d.a.zoom), -1));
-  at(71, 'wheel is per frame', d => near(d.map.value(d.a.zoom), 0));
+  at(70, 'wheel notch as an axis', d => near(d.a.zoom.value, -1));
+  at(71, 'wheel is per frame', d => near(d.a.zoom.value, 0));
 
   // Contexts: Escape opens the menu; the same held key does not close it; the menu blocks gameplay.
   frame(74).keyDown('Escape');
-  at(74, 'pause opens the menu', d => d.map.pressed(d.a.pause));
-  at(75, 'held Escape does not trigger the menu\'s back', d => d.map.enabled(d.menu) && !d.map.active(d.a.back));
+  at(74, 'pause opens the menu', d => d.a.pause.pressed);
+  at(75, 'held Escape does not trigger the menu\'s back', d => d.menu.enabled && !d.a.back.held);
   frame(77).keyUp('Escape');
   frame(78).keyDown('KeyW');
-  at(78, 'the exclusive menu blocks movement', d => near(d.map.y(d.a.move), 0));
+  at(78, 'the exclusive menu blocks movement', d => near(d.a.move.y, 0));
   frame(79).keyUp('KeyW');
   frame(80).keyDown('Enter');
-  at(80, 'confirm in the menu closes it', d => d.map.pressed(d.a.confirm));
-  at(81, 'menu closed, gameplay back', d => !d.map.enabled(d.menu));
+  at(80, 'confirm in the menu closes it', d => d.a.confirm.pressed);
+  at(81, 'menu closed, gameplay back', d => !d.menu.enabled);
   frame(82).keyUp('Enter');
 
   // Picking: hover, press, drag on the ground plane, drop.
@@ -111,9 +111,9 @@ export function buildScript(w: number, h: number): Script {
   frame(85).pointerMove(1, bx, by);
   at(85, 'hover finds the box under the mouse', d => d.hover.id === 10);
   frame(87).pointerDown(1, bx, by, { buttons: 1 });
-  at(87, 'press on a box', d => d.drag.state === 1 && d.drag.id === 10);
+  at(87, 'press on a box', d => d.drag.state === 'pressed' && d.drag.id === 10);
   frame(88).pointerMove(1, bx + 2, by, { buttons: 1 });
-  at(88, 'below the drag threshold', d => d.drag.state === 1);
+  at(88, 'below the drag threshold', d => d.drag.state === 'pressed');
   frame(90).pointerMove(1, tx, ty, { buttons: 1 });
   at(90, 'drag follows the ground plane', d => d.drag.started && near(d.drag.position[0], target[0], 2e-3) && near(d.drag.position[1], target[1], 1e-4) && near(d.drag.position[2], target[2], 2e-3));
   frame(92).pointerUp(1, tx, ty);
@@ -122,7 +122,7 @@ export function buildScript(w: number, h: number): Script {
   // Look: lock refused → right-button drag; then a granted lock; same motion, same angles.
   const lx = w * 0.55, ly = h * 0.2;
   let yawDrag = 0;
-  frame(95).lockError(LOCK_ERR_BLOCKED);
+  frame(95).lockError('blocked');
   at(95, 'lock refused: unavailable for the session', d => d.look.lockState === 'refused' && d.look.lockAvailable === false);
   frame(96).pointerDown(1, lx, ly, { buttons: 2, button: 2 });
   at(96, 'the press frame is left to picking', d => { yawDrag = d.look.yaw; return !d.look.dragging; });
@@ -147,12 +147,12 @@ export function buildScript(w: number, h: number): Script {
   frame(110).pointerDown(5, sx + 10, sy, { type: 'touch' });
   at(110, 'stick takes the touch', d => d.touch.held[0] === 1);
   frame(112).pointerMove(5, sx + 28, sy - 28, { type: 'touch', buttons: 1 });
-  at(112, 'stick drives move (finger up = +y)', d => d.map.y(d.a.move) > 0.45 && near(d.map.x(d.a.move), d.touch.valueX[0], 1e-6) && near(d.map.y(d.a.move), d.touch.valueY[0], 1e-6));
+  at(112, 'stick drives move (finger up = +y)', d => d.a.move.y > 0.45 && near(d.a.move.x, d.touch.valueX[0], 1e-6) && near(d.a.move.y, d.touch.valueY[0], 1e-6));
   frame(114).pointerUp(5, sx + 28, sy - 28, { type: 'touch' });
-  at(114, 'stick released', d => near(d.map.x(d.a.move), 0));
+  at(114, 'stick released', d => near(d.a.move.x, 0));
   const jx = 0.9 * w, jy = 0.84 * h;
   frame(116).pointerDown(6, jx, jy, { type: 'touch' });
-  at(116, 'touch button presses jump', d => d.map.pressed(d.a.jump));
+  at(116, 'touch button presses jump', d => d.a.jump.pressed);
   frame(118).pointerUp(6, jx, jy, { type: 'touch' });
 
   // Two-finger pinch outside the controls and the look zone.
@@ -167,19 +167,19 @@ export function buildScript(w: number, h: number): Script {
 
   // Gamepad.
   frame(128).pad(0, [0, -1, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  at(128, 'pad stick up moves forward', d => near(d.map.y(d.a.move), 1));
+  at(128, 'pad stick up moves forward', d => near(d.a.move.y, 1));
   frame(130).pad(0, [0, 0, 0, 0], [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  at(130, 'pad A jumps', d => d.map.pressed(d.a.jump));
+  at(130, 'pad A jumps', d => d.a.jump.pressed);
   frame(132).pad(0, [0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
   // Focus loss releases held keys; a focused text field blocks gameplay keys.
   frame(135).keyDown('KeyW');
   frame(137).blur();
-  at(137, 'blur releases the held key', d => d.input.keyboard.released(Key.KeyW) && near(d.map.y(d.a.move), 0) && !d.input.focused);
+  at(137, 'blur releases the held key', d => d.input.keyboard.released('KeyW') && near(d.a.move.y, 0) && !d.input.focused);
   frame(139).focus();
   frame(142).textFocus(true);
   frame(143).keyDown('KeyA', { ui: true });
-  at(143, 'typing in a text field does not move', d => d.input.textFocused && near(d.map.x(d.a.move), 0) && d.input.keyboard.rawHeld(Key.KeyA));
+  at(143, 'typing in a text field does not move', d => d.input.textFocused && near(d.a.move.x, 0) && d.input.keyboard.rawHeld('KeyA'));
   frame(145).textFocus(false);
   frame(146).keyUp('KeyA');
 
@@ -187,7 +187,14 @@ export function buildScript(w: number, h: number): Script {
   const [ex, ey] = project(0, 0, -1.6);
   frame(150).pointerDown(1, ex, ey, { buttons: 1 }).pointerUp(1, ex, ey);
   at(150, 'mouse tap gesture', d => d.gestures.tap && d.counts.tap === 1);
-  frame(156);
+
+  // Rebinding: B starts a capture for jump's first binding, K is the next key.
+  frame(152).keyTap('KeyB');
+  frame(154).keyTap('KeyK');
+  at(154, 'rebind: K replaces Space as jump\'s first binding', d => d.map.captureState === 'done' && d.a.jump.bindings[0] === 'KeyK' && !d.a.jump.pressed);
+  frame(157).keyTap('KeyK');
+  at(157, 'the rebound key jumps', d => d.a.jump.pressed);
+  frame(160);
   return { bytes: s.finish(), frames: f + 1, checks };
 }
 
@@ -245,7 +252,7 @@ export function runHeadless(script: Script, w: number, h: number): ScriptResult 
 export function evaluate(c: Check, d: Demo): void {
   try {
     c.pass = c.test(d);
-    if (!c.pass) c.measured = `move ${d.map.x(d.a.move).toFixed(3)},${d.map.y(d.a.move).toFixed(3)} look ${d.look.yaw.toFixed(4)} ${d.look.lockState} drag ${d.drag.state} hover ${d.hover.id}`;
+    if (!c.pass) c.measured = `move ${d.a.move.x.toFixed(3)},${d.a.move.y.toFixed(3)} look ${d.look.yaw.toFixed(4)} ${d.look.lockState} drag ${d.drag.state} hover ${d.hover.id}`;
   } catch (e) {
     c.pass = false;
     c.measured = String((e as Error).message);

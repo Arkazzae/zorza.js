@@ -3,8 +3,9 @@
 // it has to stay complete: every page under docs/start/, docs/guides/ and docs/reference/ is
 // placed once in a module's Guides or API (the page's own place); other modules may show it again
 // as an alias. A page split into parts (`splits`) is placed part by part, and its h2 headings are
-// the parts in order. Every package entry except ./package.json and the worker entries is one
-// module's `import`, and each module's `importLine` imports names that entry exports. A module
+// the parts in order. Every package entry except ./package.json, the worker entries and the raw
+// entries is one module's `import`, and each module's `importLine` imports names that entry
+// exports. A raw entry (zorzajs/input/raw) is documented on the pages of its parent module. A module
 // without an entry (in development) has no pages and is described by its `source` document.
 // A page whose first line is `<!-- moved -->` only points to where its content went and stays out
 // of site.json, because the website redirects its address instead.
@@ -141,10 +142,10 @@ test('a split page has one h2 per part, in order', () => {
   }
 });
 
-test('every package entry but the workers is one module, and its import line resolves', async () => {
-  const entries = Object.keys(pkg.exports).filter((key) => key !== './package.json' && !key.endsWith('/worker'));
+test('every package entry but the workers and the raw entries is one module, and its import line resolves', async () => {
+  const entries = Object.keys(pkg.exports).filter((key) => key !== './package.json' && !key.endsWith('/worker') && !key.endsWith('/raw'));
   const imports = manifest.modules.flatMap((m) => (m.import ? [m.import] : []));
-  assert.deepEqual([...imports].sort(), entries.map(specifierOf).sort(), 'each package entry (except ./package.json and workers) is the import of one module');
+  assert.deepEqual([...imports].sort(), entries.map(specifierOf).sort(), 'each package entry (except ./package.json, workers and raw entries) is the import of one module');
   for (const m of manifest.modules) {
     if (!m.importLine) continue;
     const line = /^import \{ ([\w$]+(?:, [\w$]+)*) \} from '([^']+)';$/.exec(m.importLine);

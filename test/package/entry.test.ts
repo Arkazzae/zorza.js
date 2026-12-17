@@ -29,6 +29,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
   './input': 'src/input/index.ts',
+  './input/raw': 'src/input/raw.ts',
   './physics': 'src/physics/index.ts',
   './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
@@ -94,9 +95,12 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['CreateAudioOptions', 'AutomationCurve', 'AudioDocumentLike'],
   },
   './input': {
-    values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'Key',
-      'pushInputEvent', 'PICK_SHAPE_BOX', 'PICK_SHAPE_OBB', 'PICK_SHAPE_PLANE', 'PICK_SHAPE_SPHERE'],
-    types: ['Input', 'ActionMap', 'Look', 'InputEventQueue', 'InputDocumentLike'],
+    values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'KEY_CODES'],
+    types: ['Input', 'ActionMap', 'Action', 'ActionContext', 'Look', 'InputDocumentLike', 'KeyName'],
+  },
+  './input/raw': {
+    values: ['Key', 'pushInputEvent', 'PICK_SHAPE_BOX', 'PICK_SHAPE_OBB', 'PICK_SHAPE_PLANE', 'PICK_SHAPE_SPHERE', 'parseBinding'],
+    types: ['InputEventQueue'],
   },
   './physics': {
     values: [
