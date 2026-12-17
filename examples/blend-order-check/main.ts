@@ -30,7 +30,7 @@ async function overlap(placement: Placement, ortho: boolean, split: boolean): Pr
       : [];
     const scene = await engine.createScene({
       textures: [],
-      materials: [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(([r, g, b]) => ({ unlit: true, alphaMode: 'blend' as const, baseColorFactor: [r, g, b, 0.5] })),
+      materials: [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(([r, g, b]) => ({ unlit: true, alphaMode: 'blend' as const, color: [r, g, b, 0.5] })),
       meshes: [quad],
       statics,
     });

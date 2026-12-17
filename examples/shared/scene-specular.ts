@@ -44,36 +44,36 @@ function weightChecker(size: number, cells: number): Pixel {
 export async function buildSpecularScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tBands, tChecker, tGrille, tNormal] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
     bitmapTexture('specular bands', 'specular', 128, specularBands(128)),
     bitmapTexture('specular checker', 'specular', 128, weightChecker(128, 4)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 3)),
+    bitmapTexture('grille', 'color', 256, grille(256, 3)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 3, 2.5)),
   ])).map(t => addTexture(c, t));
 
-  const white = { baseColorFactor: [0.8, 0.8, 0.8, 1], roughnessFactor: 0.3, metallicFactor: 0 };
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [3, 3, 0, 0] });
+  const white = { color: [0.8, 0.8, 0.8, 1], roughness: 0.3, metallic: 0 };
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
   const factors = [
-    addMaterial(c, { name: 'weight 0', ...white, specular: { factor: 0 } }),
-    addMaterial(c, { name: 'weight 0.5', ...white, specular: { factor: 0.5 } }),
+    addMaterial(c, { name: 'weight 0', ...white, specular: { strength: 0 } }),
+    addMaterial(c, { name: 'weight 0.5', ...white, specular: { strength: 0.5 } }),
     addMaterial(c, { name: 'defaults', ...white, specular: {} }),
-    addMaterial(c, { name: 'colour 10', ...white, specular: { colorFactor: [10, 10, 10] } }),
-    addMaterial(c, { name: 'red 25', ...white, specular: { colorFactor: [25, 0, 0] } }),
+    addMaterial(c, { name: 'colour 10', ...white, specular: { color: [10, 10, 10] } }),
+    addMaterial(c, { name: 'red 25', ...white, specular: { color: [25, 0, 0] } }),
   ];
-  const mShared = addMaterial(c, { name: 'bands, shared', ...white, specular: { texture: tBands, colorTexture: tBands, colorFactor: [10, 10, 10] } });
-  const mWeight = addMaterial(c, { name: 'weight tiled', ...white, specular: { texture: tChecker, colorFactor: [10, 10, 10], uv: [3, 0, 0, 3, 0, 0] } });
-  const mColor = addMaterial(c, { name: 'colour only', ...white, specular: { colorTexture: tBands, colorFactor: [10, 10, 10] } });
-  const mBoth = addMaterial(c, { name: 'both apart', ...white, specular: { texture: tChecker, colorTexture: tBands, colorFactor: [10, 10, 10] } });
+  const mShared = addMaterial(c, { name: 'bands, shared', ...white, specular: { strengthTexture: tBands, colorTexture: tBands, color: [10, 10, 10] } });
+  const mWeight = addMaterial(c, { name: 'weight tiled', ...white, specular: { strengthTexture: tChecker, color: [10, 10, 10], uv: [3, 0, 0, 3, 0, 0] } });
+  const mColor = addMaterial(c, { name: 'colour only', ...white, specular: { colorTexture: tBands, color: [10, 10, 10] } });
+  const mBoth = addMaterial(c, { name: 'both apart', ...white, specular: { strengthTexture: tChecker, colorTexture: tBands, color: [10, 10, 10] } });
   const mGrille = addMaterial(c, {
-    name: 'specular grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.55, 0.2, 1], alphaMode: 'mask', doubleSided: true,
-    roughnessFactor: 0.35, specular: { colorTexture: tBands, colorFactor: [10, 10, 10] },
+    name: 'specular grille', colorTexture: tGrille, color: [1, 0.55, 0.2, 1], alphaMode: 'mask', doubleSided: true,
+    roughness: 0.35, specular: { colorTexture: tBands, color: [10, 10, 10] },
   });
   const placedNormal = affineOfTransform({ offset: [0, 0], rotation: Math.PI / 5, scale: [2, 2] });
-  const mPlaced = addMaterial(c, { name: 'placed normal, specular', ...white, normalTexture: tNormal, normalUv: placedNormal, specular: { colorFactor: [10, 10, 10] } });
+  const mPlaced = addMaterial(c, { name: 'placed normal, specular', ...white, normalTexture: tNormal, normalUv: placedNormal, specular: { color: [10, 10, 10] } });
   // The same without the extension: the placed text reading its blocks in an array laid out for specular blocks too.
   const mPlacedPlain = addMaterial(c, { name: 'placed normal', ...white, normalTexture: tNormal, normalUv: placedNormal });
-  const mPainted = addMaterial(c, { name: 'painted, specular', ...white, baseColorFactor: [1, 1, 1, 1], specular: { factor: 0.5, colorFactor: [10, 10, 10] } });
-  const mDynamic = addMaterial(c, { name: 'spawned, specular', ...white, specular: { colorFactor: [0, 25, 25] } });
+  const mPainted = addMaterial(c, { name: 'painted, specular', ...white, color: [1, 1, 1, 1], specular: { strength: 0.5, color: [10, 10, 10] } });
+  const mDynamic = addMaterial(c, { name: 'spawned, specular', ...white, specular: { color: [0, 25, 25] } });
 
   let b = builder(); plane(b, 10, 7, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });

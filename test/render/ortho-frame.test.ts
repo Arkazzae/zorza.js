@@ -23,8 +23,8 @@ function content(): SceneContent & { materials: MaterialDesc[] } {
     meshes: [mesh('floor', 0, 8), mesh('crate', 1), mesh('pane', 2), mesh('box', 1), mesh('sheet', 2)],
     textures: [],
     materials: [
-      { name: 'floor', roughnessFactor: 0.5 }, { name: 'crate', roughnessFactor: 0.3 },
-      { name: 'glass', roughnessFactor: 0.1, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] },
+      { name: 'floor', roughness: 0.5 }, { name: 'crate', roughness: 0.3 },
+      { name: 'glass', roughness: 0.1, alphaMode: 'blend', color: [1, 1, 1, 0.4] },
     ],
     statics: [at(0, 0, 0), at(1, -2, 0), at(2, 0, 1)],
     lights: [
@@ -97,7 +97,7 @@ test('blended static chunks draw far to near along the view axis under an orthog
     const at = (x: number, z: number) => ({ mesh: 0, position: [x, 0, z] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: 1 });
     const scene = await engine.createScene({
       meshes: [mesh('pane', 0)], textures: [],
-      materials: [{ name: 'glass', roughnessFactor: 0.1, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }],
+      materials: [{ name: 'glass', roughness: 0.1, alphaMode: 'blend', color: [1, 1, 1, 0.4] }],
       statics: [at(0, -10), at(14, -8)],
     }, { chunkSize: 4 });
     const camera = engine.createCamera({ projection: 'orthographic', height: 160, near: 0.5, far: 80 });

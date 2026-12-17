@@ -17,9 +17,9 @@ const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
 });
 const canvas = (name: string, width: number, height = width): TextureDesc =>
-  ({ name, usage: 'baseColor', image: { width, height, data: new Uint8Array(width * height * 4).fill(90) }, editable: true }) as unknown as TextureDesc;
+  ({ name, usage: 'color', image: { width, height, data: new Uint8Array(width * height * 4).fill(90) }, editable: true }) as unknown as TextureDesc;
 const content = (texture: TextureDesc): SceneContent => ({
-  meshes: [panel], textures: [texture], materials: [{ name: 'painted', unlit: true, baseColorTexture: 0 }], statics: [{ mesh: 0 }],
+  meshes: [panel], textures: [texture], materials: [{ name: 'painted', unlit: true, colorTexture: 0 }], statics: [{ mesh: 0 }],
 });
 const patch = (size: number, value: number): Uint8Array => new Uint8Array(size * size * 4).fill(value);
 
@@ -123,7 +123,7 @@ test('webgpu: an editable texture keeps its size past the tier\'s texture limit;
     // Tier low uploads textures at 1024 texels at most; an editable one keeps its 1100.
     const scene = await engine.createScene(content(canvas('wide', 1100, 4)), { editable: true });
     assert.deepEqual([scene.internal.textures[0].width, scene.internal.textures[0].height], [1100, 4]);
-    const compressed = { name: 'packed', usage: 'baseColor', editable: true, compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels: [new Uint8Array(64)] } } as unknown as TextureDesc;
+    const compressed = { name: 'packed', usage: 'color', editable: true, compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels: [new Uint8Array(64)] } } as unknown as TextureDesc;
     await assert.rejects(engine.createScene(content(compressed), { editable: true }), /texture packed: an editable texture is written as RGBA8/);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);

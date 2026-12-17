@@ -88,7 +88,7 @@ test('a WebGL 2 scene builds and draws each look, and refuses the toon on an unl
   const pixel = { width: 1, height: 1, data: new Uint8Array([200, 100, 50, 255]) };
   const content: SceneContent = {
     meshes: [quad],
-    textures: [{ usage: 'baseColor', image: pixel }],
+    textures: [{ usage: 'color', image: pixel }],
     materials: [
       { name: 'cel', hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.1], rim: 0.5, highlight: 1 } },
       { name: 'clay', unlit: true, hook: 'matcap', hookTextures: { matcap: 0 }, wrap: 'clamp' },

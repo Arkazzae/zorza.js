@@ -33,7 +33,7 @@ export async function renderFurnace(canvas: HTMLCanvasElement, onError: (message
       const invTangent = Math.sqrt(1 - NoV * NoV) / Math.hypot(EYE, x);
       const normal = [-x * NoV * invLength + EYE * invTangent, -y * NoV * invLength, EYE * NoV * invLength + x * invTangent];
       const name = `r${roughness}-v${NoV}`;
-      const material = addMaterial(content, { name, baseColorFactor: [1, 1, 1, 1], roughnessFactor: roughness, metallicFactor: 1 });
+      const material = addMaterial(content, { name, color: [1, 1, 1, 1], roughness: roughness, metallic: 1 });
       const mesh = addMesh(content, buildMesh({
         name, positions: [-0.32, -0.32, 0, 0.32, -0.32, 0, 0.32, 0.32, 0, -0.32, 0.32, 0],
         normals: [...normal, ...normal, ...normal, ...normal], indices: [0, 1, 2, 0, 2, 3],

@@ -30,7 +30,7 @@ export function addTexture(c: ContentBuilder, t: TextureDesc): number {
 }
 
 export function addMaterial(c: ContentBuilder, m: MaterialDesc & { name: string }): number {
-  c.materials.push({ roughnessFactor: 0.5, ...m });
+  c.materials.push({ roughness: 0.5, ...m });
   return c.materials.length - 1;
 }
 

@@ -1072,7 +1072,7 @@ const FADE_VOLUME = {
   medium: { scattering: [0, 0, 0] as V3, extinction: 0.5 }, density: new Uint8Array(8).fill(200),
 };
 const READERS = [
-  ['glass', { name: 'pane', glass: { transmissionFactor: 1 } }, {}],
+  ['glass', { name: 'pane', glass: { transmission: 1 } }, {}],
   ['volume-faded', { name: 'mist', alphaMode: 'blend' as const, volumeFade: true }, { volumes: [FADE_VOLUME] }],
 ] as const;
 

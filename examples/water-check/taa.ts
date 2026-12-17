@@ -30,8 +30,8 @@ export async function waterTaa(backend: 'webgpu' | 'webgl2'): Promise<void> {
     // Flat, foamless water: nothing in the image moves with time.
     const scene = await engine.createScene({
       textures: [], materials: [
-        { unlit: true, baseColorFactor: [0.018, 0.202, 0.093, 1] }, { unlit: true, baseColorFactor: [0.45, 0.45, 0.45, 1] },
-        { unlit: true, baseColorFactor: [1, 0, 0, 1] }, { unlit: true, baseColorFactor: [0, 0, 1, 1] },
+        { unlit: true, color: [0.018, 0.202, 0.093, 1] }, { unlit: true, color: [0.45, 0.45, 0.45, 1] },
+        { unlit: true, color: [1, 0, 0, 1] }, { unlit: true, color: [0, 0, 1, 1] },
       ],
       meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] },

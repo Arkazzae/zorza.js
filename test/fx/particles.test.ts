@@ -29,7 +29,7 @@ function mesh(name: string): MeshDesc {
 }
 
 const material: MaterialDesc = {
-  name: 'm', roughnessFactor: 0.5,
+  name: 'm', roughness: 0.5,
 };
 
 function content(): SceneContent {

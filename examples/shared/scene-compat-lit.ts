@@ -26,27 +26,27 @@ import { painted } from './scene-unlit.ts';
 export async function buildCompatLitScene(keep: string | null = null, uv1 = false): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tGrid, tNormal, tOrm, tRunes, tGrille] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [180, 172, 160], [96, 90, 82])),
-    bitmapTexture('uv grid', 'baseColor', 256, uvGrid(256)),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [180, 172, 160], [96, 90, 82])),
+    bitmapTexture('uv grid', 'color', 256, uvGrid(256)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 4, 1.6)),
     bitmapTexture('rivets.orm', 'orm', 256, ormRamp(256, 4)),
     bitmapTexture('runes', 'emissive', 256, runes(256)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 3)),
+    bitmapTexture('grille', 'color', 256, grille(256, 3)),
   ])).map(t => addTexture(c, t));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, normalTexture: tNormal, normalScale: 0.4, roughnessFactor: 0.8, uvScaleOffset: [4, 4, 0, 0] });
-  const mMirror = addMaterial(c, { name: 'smooth metal', baseColorFactor: srgb(240, 236, 228), metallicFactor: 1, roughnessFactor: 0.08 });
-  const mRough = addMaterial(c, { name: 'rough metal', baseColorFactor: srgb(220, 180, 120), metallicFactor: 1, roughnessFactor: 0.55 });
-  const mRed = addMaterial(c, { name: 'red', baseColorFactor: srgb(200, 40, 30), roughnessFactor: 0.3 });
-  const mTextured = addMaterial(c, { name: 'textured', baseColorTexture: tGrid, normalTexture: tNormal, ormTexture: tOrm, roughnessFactor: 1, metallicFactor: 1 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, normalTexture: tNormal, normalScale: 0.4, roughness: 0.8, uvScaleOffset: [4, 4, 0, 0] });
+  const mMirror = addMaterial(c, { name: 'smooth metal', color: srgb(240, 236, 228), metallic: 1, roughness: 0.08 });
+  const mRough = addMaterial(c, { name: 'rough metal', color: srgb(220, 180, 120), metallic: 1, roughness: 0.55 });
+  const mRed = addMaterial(c, { name: 'red', color: srgb(200, 40, 30), roughness: 0.3 });
+  const mTextured = addMaterial(c, { name: 'textured', colorTexture: tGrid, normalTexture: tNormal, ormTexture: tOrm, roughness: 1, metallic: 1 });
   const mRunes = addMaterial(c, {
-    name: 'runes', baseColorFactor: srgb(60, 56, 52), emissiveTexture: tRunes, emissiveFactor: [3, 2, 1.2], normalTexture: tNormal,
-    normalUv: [0, 2, -2, 0, 0.25, 0], roughnessFactor: 0.5,
+    name: 'runes', color: srgb(60, 56, 52), emissiveTexture: tRunes, emissive: [3, 2, 1.2], normalTexture: tNormal,
+    normalUv: [0, 2, -2, 0, 0.25, 0], roughness: 0.5,
   });
-  const mPanel = addMaterial(c, { name: 'rivet panel', baseColorTexture: tGrid, normalTexture: tNormal, roughnessFactor: 0.35 });
-  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.6, 0.25, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.5 });
-  const mVeil = addMaterial(c, { name: 'veil', baseColorFactor: [0.3, 0.6, 1, 0.4], alphaMode: 'blend', doubleSided: true, roughnessFactor: 0.1 });
-  const mWhite = addMaterial(c, { name: 'white', roughnessFactor: 0.6 });
+  const mPanel = addMaterial(c, { name: 'rivet panel', colorTexture: tGrid, normalTexture: tNormal, roughness: 0.35 });
+  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, color: [1, 0.6, 0.25, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughness: 0.5, metallic: 0.5 });
+  const mVeil = addMaterial(c, { name: 'veil', color: [0.3, 0.6, 1, 0.4], alphaMode: 'blend', doubleSided: true, roughness: 0.1 });
+  const mWhite = addMaterial(c, { name: 'white', roughness: 0.6 });
 
   let b = builder(); plane(b, 14, 14, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });
@@ -65,8 +65,8 @@ export async function buildCompatLitScene(keep: string | null = null, uv1 = fals
 
   if (uv1) {
     const mUv1 = addMaterial(c, {
-      name: 'secondary uv', baseColorTexture: tGrid, normalTexture: tNormal, ormTexture: tOrm, emissiveTexture: tRunes,
-      emissiveFactor: [1, 0.6, 0.3], roughnessFactor: 1, metallicFactor: 1, secondaryUv: ['normal', 'orm', 'emissive'],
+      name: 'secondary uv', colorTexture: tGrid, normalTexture: tNormal, ormTexture: tOrm, emissiveTexture: tRunes,
+      emissive: [1, 0.6, 0.3], roughness: 1, metallic: 1, secondaryUv: ['normal', 'orm', 'emissive'],
     });
     // Four vertices in the order given, so the secondary set can be written beside them.
     const q = buildMesh({

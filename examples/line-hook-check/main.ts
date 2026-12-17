@@ -24,7 +24,7 @@ const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2'
 
 const panel = buildMesh({ name: 'panel', positions: [-3, -1, -1, 3, -1, -1, 3, 3, -1, -3, 3, -1], indices: [0, 1, 2, 0, 2, 3] });
 const CONTENT = {
-  textures: [], meshes: [panel], materials: [{ name: 'panel', unlit: true, baseColorFactor: [0.08, 0.09, 0.1, 1] }],
+  textures: [], meshes: [panel], materials: [{ name: 'panel', unlit: true, color: [0.08, 0.09, 0.1, 1] }],
   statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
 } as unknown as SceneContent;
 

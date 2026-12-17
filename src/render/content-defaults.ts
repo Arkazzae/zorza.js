@@ -1,7 +1,7 @@
 import { fail } from '../core/assert.ts';
 import type { ColorSpace, MaterialDesc, SceneContent, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 
-type MaterialDefaults = 'name' | 'baseColorFactor' | 'emissiveFactor' | 'roughnessFactor' | 'metallicFactor'
+type MaterialDefaults = 'name' | 'color' | 'emissive' | 'roughness' | 'metallic'
   | 'normalScale' | 'occlusionStrength' | 'alphaMode' | 'alphaCutoff' | 'doubleSided';
 
 export type ResolvedMaterial = MaterialDesc & Required<Pick<MaterialDesc, MaterialDefaults>>;
@@ -25,11 +25,11 @@ export const DEFAULT_CLEAR_COLOR: readonly number[] = [0.012, 0.010, 0.009];
 
 export function resolveMaterial(material: MaterialDesc, index: number): ResolvedMaterial {
   const {
-    name = `material${index}`, baseColorFactor = WHITE, emissiveFactor = ZERO, roughnessFactor = 1,
-    metallicFactor = 0, normalScale = 1, occlusionStrength = 1, alphaMode = 'opaque',
+    name = `material${index}`, color = WHITE, emissive = ZERO, roughness = 1,
+    metallic = 0, normalScale = 1, occlusionStrength = 1, alphaMode = 'opaque',
     alphaCutoff = 0.5, doubleSided = false,
   } = material;
-  return { ...material, name, baseColorFactor, emissiveFactor, roughnessFactor, metallicFactor, normalScale, occlusionStrength, alphaMode, alphaCutoff, doubleSided };
+  return { ...material, name, color, emissive, roughness, metallic, normalScale, occlusionStrength, alphaMode, alphaCutoff, doubleSided };
 }
 
 export function resolveTexture(texture: TextureDesc, index: number): ResolvedTexture {

@@ -26,9 +26,9 @@ function rgba(width: number, height: number, seed = 1): Uint8Array {
   return data;
 }
 
-const COLOR_SPACE: Record<TextureUsage, 'srgb' | 'linear'> = { baseColor: 'srgb', emissive: 'srgb', specular: 'srgb', normal: 'linear', orm: 'linear', transmission: 'linear', thickness: 'linear' };
+const COLOR_SPACE: Record<TextureUsage, 'srgb' | 'linear'> = { color: 'srgb', emissive: 'srgb', specular: 'srgb', normal: 'linear', orm: 'linear', transmission: 'linear', thickness: 'linear' };
 const FORMAT: Record<TextureUsage, string> = {
-  baseColor: 'rgba8unorm-srgb', emissive: 'rgba8unorm-srgb', specular: 'rgba8unorm-srgb', normal: 'rg8unorm', orm: 'rgba8unorm', transmission: 'rgba8unorm', thickness: 'rgba8unorm',
+  color: 'rgba8unorm-srgb', emissive: 'rgba8unorm-srgb', specular: 'rgba8unorm-srgb', normal: 'rg8unorm', orm: 'rgba8unorm', transmission: 'rgba8unorm', thickness: 'rgba8unorm',
 };
 
 function desc(usage: TextureUsage, image: unknown, extra: { mipmaps?: boolean } = {}): ResolvedTexture {
@@ -40,35 +40,35 @@ function throwsNaming(fn: () => unknown, name: string, pattern: RegExp): void {
 }
 
 test('source kinds: pixels in memory, ImageData, canvases, bitmaps and bytes', () => {
-  assert.equal(textureSourceKind(desc('baseColor', { width: 2, height: 1, data: rgba(2, 1) })), 'pixels');
-  assert.equal(textureSourceKind(desc('baseColor', { width: 2, height: 1, data: new Uint8ClampedArray(8) })), 'pixels');
+  assert.equal(textureSourceKind(desc('color', { width: 2, height: 1, data: rgba(2, 1) })), 'pixels');
+  assert.equal(textureSourceKind(desc('color', { width: 2, height: 1, data: new Uint8ClampedArray(8) })), 'pixels');
   // ImageData's shape, with its colour space.
   assert.equal(textureSourceKind(desc('orm', { width: 1, height: 1, data: new Uint8ClampedArray(4), colorSpace: 'srgb' })), 'pixels');
-  assert.equal(textureSourceKind(desc('baseColor', { width: 4, height: 4, getContext: () => null })), 'canvas');
-  assert.equal(textureSourceKind(desc('baseColor', { width: 4, height: 4, close() {} })), 'bitmap');
-  assert.equal(textureSourceKind({ name: 'png', usage: 'baseColor', colorSpace: 'srgb', bytes: new Uint8Array([1]), mime: 'image/png' }), 'bytes');
+  assert.equal(textureSourceKind(desc('color', { width: 4, height: 4, getContext: () => null })), 'canvas');
+  assert.equal(textureSourceKind(desc('color', { width: 4, height: 4, close() {} })), 'bitmap');
+  assert.equal(textureSourceKind({ name: 'png', usage: 'color', colorSpace: 'srgb', bytes: new Uint8Array([1]), mime: 'image/png' }), 'bytes');
 });
 
 test('a compressed source without a list of levels is refused before a block upload', () => {
   const malformed = { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4 } as CompressedLevels;
-  throwsNaming(() => textureSourceKind(compressed('baseColor', malformed)), 'c.baseColor', /compressed must be/);
+  throwsNaming(() => textureSourceKind(compressed('color', malformed)), 'c.color', /compressed must be/);
 });
 
 test('pixels are checked at load, and every failure names the texture', () => {
-  const k = (image: unknown, usage: TextureUsage = 'baseColor') => () => textureSourceKind(desc(usage, image));
-  throwsNaming(k({ width: 0, height: 1, data: new Uint8Array(0) }), 't.baseColor', /whole numbers of at least 1/);
-  throwsNaming(k({ width: 1.5, height: 2, data: new Uint8Array(12) }), 't.baseColor', /whole numbers/);
-  throwsNaming(k({ width: 2, height: 2, data: new Uint8Array(15) }), 't.baseColor', /holds 15 bytes; 2 × 2 RGBA needs 16/);
+  const k = (image: unknown, usage: TextureUsage = 'color') => () => textureSourceKind(desc(usage, image));
+  throwsNaming(k({ width: 0, height: 1, data: new Uint8Array(0) }), 't.color', /whole numbers of at least 1/);
+  throwsNaming(k({ width: 1.5, height: 2, data: new Uint8Array(12) }), 't.color', /whole numbers/);
+  throwsNaming(k({ width: 2, height: 2, data: new Uint8Array(15) }), 't.color', /holds 15 bytes; 2 × 2 RGBA needs 16/);
   throwsNaming(k({ width: 2, height: 2, data: new Uint8Array(8) }, 'normal'), 't.normal', /needs 16/);
-  throwsNaming(k({ width: 1, height: 1, data: new Float32Array(4) }), 't.baseColor', /Uint8Array or Uint8ClampedArray/);
-  throwsNaming(k({ width: 1, height: 1, data: [1, 2, 3, 4] }), 't.baseColor', /Uint8Array or Uint8ClampedArray/);
-  throwsNaming(k({ width: 1, height: 1, data: new Uint8ClampedArray(4), colorSpace: 'display-p3' }), 't.baseColor', /display-p3 colour space/);
-  throwsNaming(k({ width: 0, height: 0, getContext: () => null }), 't.baseColor', /canvas is 0 × 0/);
-  throwsNaming(k({ width: 3, height: 3 }), 't.baseColor', /ImageBitmap, a canvas, ImageData/);
-  throwsNaming(k('pixels'), 't.baseColor', /ImageBitmap, a canvas, ImageData/);
-  throwsNaming(() => textureSourceKind({ ...desc('baseColor', { width: 1, height: 1, data: rgba(1, 1) }), bytes: new Uint8Array(1), mime: 'image/png' } as unknown as TextureDesc), 't.baseColor', /not both/);
-  throwsNaming(() => textureSourceKind({ name: 'none', usage: 'baseColor', colorSpace: 'srgb' } as TextureDesc), 'none', /needs image, bytes \+ mime, or compressed/);
-  throwsNaming(() => textureSourceKind({ name: 'b', usage: 'baseColor', colorSpace: 'srgb', bytes: new Uint8Array(4) } as TextureDesc), 'b', /mime type/);
+  throwsNaming(k({ width: 1, height: 1, data: new Float32Array(4) }), 't.color', /Uint8Array or Uint8ClampedArray/);
+  throwsNaming(k({ width: 1, height: 1, data: [1, 2, 3, 4] }), 't.color', /Uint8Array or Uint8ClampedArray/);
+  throwsNaming(k({ width: 1, height: 1, data: new Uint8ClampedArray(4), colorSpace: 'display-p3' }), 't.color', /display-p3 colour space/);
+  throwsNaming(k({ width: 0, height: 0, getContext: () => null }), 't.color', /canvas is 0 × 0/);
+  throwsNaming(k({ width: 3, height: 3 }), 't.color', /ImageBitmap, a canvas, ImageData/);
+  throwsNaming(k('pixels'), 't.color', /ImageBitmap, a canvas, ImageData/);
+  throwsNaming(() => textureSourceKind({ ...desc('color', { width: 1, height: 1, data: rgba(1, 1) }), bytes: new Uint8Array(1), mime: 'image/png' } as unknown as TextureDesc), 't.color', /not both/);
+  throwsNaming(() => textureSourceKind({ name: 'none', usage: 'color', colorSpace: 'srgb' } as TextureDesc), 'none', /needs image, bytes \+ mime, or compressed/);
+  throwsNaming(() => textureSourceKind({ name: 'b', usage: 'color', colorSpace: 'srgb', bytes: new Uint8Array(4) } as TextureDesc), 'b', /mime type/);
 });
 
 test('texel bytes: RGBA as given, without a copy; a normal map keeps R and G', () => {
@@ -150,7 +150,7 @@ function stubBitmaps(): { calls: { source: unknown; options: ImageBitmapOptions 
 
 test('pixels upload byte for byte in the format of their usage, with the mip chain generated on the GPU', async () => {
   const { device, mips, rec } = recordingDevice();
-  const usages: TextureUsage[] = ['baseColor', 'emissive', 'specular', 'normal', 'orm'];
+  const usages: TextureUsage[] = ['color', 'emissive', 'specular', 'normal', 'orm'];
   const data = usages.map((_, i) => rgba(8, 4, i + 1));
   const descs = usages.map((u, i) => desc(u, { width: 8, height: 4, data: data[i] }));
   const textures = await uploadTextures(device, createMemory(), mips, descs, 2048);
@@ -193,7 +193,7 @@ function compressed(usage: TextureUsage, levels: CompressedLevels, extra: { mipm
 test('block-compressed levels upload as given: their block format, one write per level, no mips generated', async () => {
   const { device, mips, rec } = recordingDevice(['texture-compression-bc']);
   const base = blocks('bc7-rgba-unorm-srgb', 16, 8), normal = blocks('bc5-rg-unorm', 8, 8, 2), orm = blocks('bc7-rgba-unorm', 8, 8);
-  const textures = await uploadTextures(device, createMemory(), mips, [compressed('baseColor', base), compressed('normal', normal), compressed('orm', orm)], 2048);
+  const textures = await uploadTextures(device, createMemory(), mips, [compressed('color', base), compressed('normal', normal), compressed('orm', orm)], 2048);
   assert.equal(textures.length, 3);
   assert.deepEqual(rec.textures.map((t) => [t.format, t.size, t.mipLevelCount]), [
     ['bc7-rgba-unorm-srgb', [16, 8], mipCount(16, 8)], ['bc5-rg-unorm', [8, 8], 2], ['bc7-rgba-unorm', [8, 8], mipCount(8, 8)],
@@ -204,7 +204,7 @@ test('block-compressed levels upload as given: their block format, one write per
   assert.equal(rec.copies.length, 0);
   // The tier's size leaves out the levels above it; mipmaps: false keeps the first that fits.
   const small = recordingDevice(['texture-compression-bc']);
-  await uploadTextures(small.device, createMemory(), small.mips, [compressed('baseColor', base), compressed('orm', orm, { mipmaps: false })], 8);
+  await uploadTextures(small.device, createMemory(), small.mips, [compressed('color', base), compressed('orm', orm, { mipmaps: false })], 8);
   assert.deepEqual(small.rec.textures.map((t) => [t.size, t.mipLevelCount]), [[[8, 4], mipCount(16, 8) - 1], [[8, 8], 1]]);
   assert.equal(small.rec.writes[0].data, base.levels[1]);
 });
@@ -218,31 +218,31 @@ test('compressed textures fail at load, naming the texture: a format the usage c
   };
   const bc = ['texture-compression-bc'];
   await fails(bc, compressed('normal', blocks('bc7-rgba-unorm', 8, 8)), /normal \(linear\) needs bc5-rg-unorm, astc-<W>x<H>-unorm or eac-rg11unorm blocks, got bc7-rgba-unorm$/);
-  await fails(bc, compressed('baseColor', blocks('bc7-rgba-unorm', 8, 8)), /baseColor \(srgb\) needs bc7-rgba-unorm-srgb, astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb blocks, got bc7-rgba-unorm$/);
-  await fails([], compressed('baseColor', blocks('bc7-rgba-unorm-srgb', 8, 8)), /needs texture-compression-bc, which this device does not offer/);
+  await fails(bc, compressed('color', blocks('bc7-rgba-unorm', 8, 8)), /color \(srgb\) needs bc7-rgba-unorm-srgb, astc-<W>x<H>-unorm-srgb, etc2-rgb8unorm-srgb or etc2-rgba8unorm-srgb blocks, got bc7-rgba-unorm$/);
+  await fails([], compressed('color', blocks('bc7-rgba-unorm-srgb', 8, 8)), /needs texture-compression-bc, which this device does not offer/);
   const short = blocks('bc7-rgba-unorm-srgb', 8, 8);
-  await fails(bc, compressed('baseColor', { ...short, levels: [short.levels[0].subarray(1)] }), /level 0/);
-  await fails(bc, compressed('baseColor', { ...short, width: 6 }), /multiple|block/);
+  await fails(bc, compressed('color', { ...short, levels: [short.levels[0].subarray(1)] }), /level 0/);
+  await fails(bc, compressed('color', { ...short, width: 6 }), /multiple|block/);
   // Levels that cannot start within the device's limit (out of levels, or the next not whole blocks) fail before any
   // upload, where a decoded image would shrink; a start past the tier's size but within the device's uploads.
-  await fails(bc, compressed('baseColor', blocks('bc7-rgba-unorm-srgb', 16, 8, 1)), /cannot start below 16 × 8.*at most 8 texels a side/, 8);
+  await fails(bc, compressed('color', blocks('bc7-rgba-unorm-srgb', 16, 8, 1)), /cannot start below 16 × 8.*at most 8 texels a side/, 8);
   await fails(bc, compressed('orm', blocks('bc7-rgba-unorm', 40, 8)), /cannot start below 20 × 4.*at most 16 texels a side/, 16);
   const roomy = recordingDevice(bc, 16);
   await uploadTextures(roomy.device, createMemory(), roomy.mips, [compressed('orm', blocks('bc7-rgba-unorm', 32, 8))], 8);
   assert.deepEqual(roomy.rec.textures.map((t) => t.size), [[16, 4]], '8 × 2 is not whole blocks; 16 × 4 is within the device');
-  throwsNaming(() => textureSourceKind({ ...compressed('baseColor', short), image: { width: 1, height: 1, data: rgba(1, 1) } } as unknown as TextureDesc), 'c.baseColor', /one of image, bytes or compressed/);
-  assert.equal(textureSourceKind(compressed('baseColor', short)), 'compressed');
+  throwsNaming(() => textureSourceKind({ ...compressed('color', short), image: { width: 1, height: 1, data: rgba(1, 1) } } as unknown as TextureDesc), 'c.color', /one of image, bytes or compressed/);
+  assert.equal(textureSourceKind(compressed('color', short)), 'compressed');
 });
 
 test('a wrong colour space or a bad source fails before anything is decoded or created', async () => {
   const { device, mips, rec } = recordingDevice();
-  const good = desc('baseColor', { width: 1, height: 1, data: rgba(1, 1) });
+  const good = desc('color', { width: 1, height: 1, data: rgba(1, 1) });
   const cases: [ResolvedTexture, RegExp][] = [
     [{ ...desc('normal', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'srgb' }, /normal must be linear/],
     [{ ...desc('orm', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'srgb' }, /orm must be linear/],
-    [{ ...desc('baseColor', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'linear' }, /baseColor must be srgb/],
+    [{ ...desc('color', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'linear' }, /color must be srgb/],
     [{ ...desc('emissive', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'linear' }, /emissive must be srgb/],
-    [desc('baseColor', { width: 2, height: 2, data: rgba(1, 1) }), /needs 16/],
+    [desc('color', { width: 2, height: 2, data: rgba(1, 1) }), /needs 16/],
   ];
   const stub = stubBitmaps();
   try {
@@ -262,7 +262,7 @@ test('pixels larger than the tier maximum become the bitmap a caller would make,
   const stub = stubBitmaps();
   try {
     const data = rgba(64, 16);
-    await uploadTextures(device, createMemory(), mips, [desc('baseColor', { width: 64, height: 16, data })], 32);
+    await uploadTextures(device, createMemory(), mips, [desc('color', { width: 64, height: 16, data })], 32);
     // createImageBitmap(new ImageData(bytes), decode options), then the shrink every bitmap gets.
     assert.equal(stub.calls.length, 2);
     const image = stub.calls[0].source as { data: Uint8ClampedArray; width: number; height: number };
@@ -286,7 +286,7 @@ test('a canvas is read as createImageBitmap with premultiplyAlpha and colorSpace
     const canvas = { width: 16, height: 8, getContext: () => null };
     const offscreen = { width: 64, height: 64, getContext: () => null, convertToBlob() {} };
     const bitmap = { width: 4, height: 4, close() { throw new Error('the caller\'s bitmap must not be closed'); } };
-    await uploadTextures(device, createMemory(), mips, [desc('baseColor', canvas), desc('orm', offscreen), desc('normal', bitmap)], 32);
+    await uploadTextures(device, createMemory(), mips, [desc('color', canvas), desc('orm', offscreen), desc('normal', bitmap)], 32);
     // The canvas: one read; the larger one: a read, then the shrink every bitmap gets; the caller's bitmap: none.
     assert.equal(stub.calls.length, 3);
     assert.equal(stub.calls[0].source, canvas);
@@ -295,7 +295,7 @@ test('a canvas is read as createImageBitmap with premultiplyAlpha and colorSpace
     assert.deepEqual(stub.calls[1].options, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     assert.deepEqual(stub.calls[2].options, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: 32, resizeHeight: 32, resizeQuality: 'high' });
     assert.deepEqual(rec.copies.map((c) => [c.label, c.premultipliedAlpha, c.size]), [
-      ['t.baseColor', false, [16, 8]], ['t.orm', false, [32, 32]], ['t.normal', false, [4, 4]],
+      ['t.color', false, [16, 8]], ['t.orm', false, [32, 32]], ['t.normal', false, [4, 4]],
     ]);
     assert.equal(rec.copies[2].source, bitmap);
     assert.deepEqual(rec.textures.map((t) => t.format), ['rgba8unorm-srgb', 'rgba8unorm', 'rg8unorm']);
@@ -317,16 +317,16 @@ test('a scene with pixel textures builds and draws on the fake WebGPU, with no b
       aabbMin: [-1, 0, -1], aabbMax: [1, 1, 1], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
     };
     const glass: MaterialDesc = {
-      glass: { transmissionFactor: 0.9, thicknessFactor: 0.5, transmissionTexture: 4, thicknessTexture: 5 },
+      glass: { transmission: 0.9, thickness: 0.5, transmissionTexture: 4, thicknessTexture: 5 },
     };
     const material: MaterialDesc = {
-      name: 'm', emissiveFactor: [1, 1, 1],
-      baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3,
+      name: 'm', emissive: [1, 1, 1],
+      colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3,
     };
     const content: SceneContent = {
       meshes: [quad],
       textures: [
-        desc('baseColor', { width: 4, height: 4, data: rgba(4, 4), colorSpace: 'srgb' }),
+        desc('color', { width: 4, height: 4, data: rgba(4, 4), colorSpace: 'srgb' }),
         desc('normal', { width: 4, height: 4, data: rgba(4, 4, 2) }),
         desc('orm', { width: 2, height: 2, data: new Uint8ClampedArray(16) }),
         desc('emissive', { width: 1, height: 1, data: new Uint8Array([255, 128, 0, 255]) }),
@@ -361,12 +361,12 @@ test('a scene with block-compressed textures builds and draws; a slot takes the 
       aabbMin: [-1, 0, -1], aabbMax: [1, 1, 1], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
     };
     const textures: TextureDesc[] = [
-      { name: 'base', usage: 'baseColor', compressed: blocks('bc7-rgba-unorm-srgb', 8, 8) },
+      { name: 'base', usage: 'color', compressed: blocks('bc7-rgba-unorm-srgb', 8, 8) },
       { name: 'normal', usage: 'normal', compressed: blocks('bc5-rg-unorm', 8, 8) },
       { name: 'orm', usage: 'orm', compressed: blocks('bc7-rgba-unorm', 8, 8) },
     ];
     const content: SceneContent = {
-      meshes: [quad], textures, materials: [{ name: 'm', baseColorTexture: 0, normalTexture: 1, ormTexture: 2 }], statics: [{ mesh: 0 }], lights: [],
+      meshes: [quad], textures, materials: [{ name: 'm', colorTexture: 0, normalTexture: 1, ormTexture: 2 }], statics: [{ mesh: 0 }], lights: [],
     };
     const scene = await engine.createScene(content);
     assert.deepEqual(scene.internal.textures.map((t) => t.format), ['bc7-rgba-unorm-srgb', 'bc5-rg-unorm', 'bc7-rgba-unorm']);
@@ -375,8 +375,8 @@ test('a scene with block-compressed textures builds and draws; a slot takes the 
     engine.frame(scene, camera, 16.7);
     assert.deepEqual(fake.misuse, []);
     // A BC5 normal map in the base colour slot: the slot samples rgba8unorm-srgb.
-    await assert.rejects(engine.createScene({ ...content, materials: [{ name: 'm', baseColorTexture: 1 }] }),
-      (e: unknown) => e instanceof EngineError && /texture normal \(normal, bc5-rg-unorm\) cannot be used as baseColor/.test(e.message));
+    await assert.rejects(engine.createScene({ ...content, materials: [{ name: 'm', colorTexture: 1 }] }),
+      (e: unknown) => e instanceof EngineError && /texture normal \(normal, bc5-rg-unorm\) cannot be used as color/.test(e.message));
     engine.destroy();
   } finally {
     fake.restore();

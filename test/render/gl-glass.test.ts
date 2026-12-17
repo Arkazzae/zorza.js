@@ -51,8 +51,8 @@ const content: SceneContent = {
   textures: [{ name: 'transmission R, thickness G', usage: 'transmission', colorSpace: 'linear', image: { width: 4, height: 4, data: pixels } }],
   materials: [
     { name: 'wall' },
-    { name: 'pane', roughnessFactor: 0, glass: { transmissionFactor: 1, thicknessFactor: 0.5, transmissionTexture: 0, thicknessTexture: 0 } },
-    { name: 'veil', alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] },
+    { name: 'pane', roughness: 0, glass: { transmission: 1, thickness: 0.5, transmissionTexture: 0, thicknessTexture: 0 } },
+    { name: 'veil', alphaMode: 'blend', color: [1, 1, 1, 0.5] },
   ],
   statics: [
     { mesh: 0, position: [0, 0, -2], materials: [0] }, { mesh: 0, position: [0, 0, 0], materials: [1] }, { mesh: 0, position: [0, 0, 1], materials: [2] },
@@ -148,7 +148,7 @@ test('webgl2 rough glass: the scene links the mip program once; a frame with it 
   // Smooth glass reads level 0 alone: no mip program.
   const smooth = await engine.createScene(content);
   assert.equal(mipSources().length, 0);
-  const roughContent: SceneContent = { ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughnessFactor: 0.3 } : m)) };
+  const roughContent: SceneContent = { ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughness: 0.3 } : m)) };
   const scene = await engine.createScene(roughContent);
   assert.equal(mipSources().length, 1, 'linked with the scene');
   const again = await engine.createScene(roughContent);
@@ -216,7 +216,7 @@ for (const [label, extensions, previous] of [['the 8-bit profile', [], false], [
     try {
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
-      const scene = await engine.createScene({ ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughnessFactor: 0.3 } : m)) });
+      const scene = await engine.createScene({ ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughness: 0.3 } : m)) });
       const fragments = fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('#define GLASS'));
       assert.ok(fragments.length >= 1);
       for (const text of fragments) {

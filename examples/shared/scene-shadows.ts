@@ -29,19 +29,19 @@ export const POINT_LAMP = 3;
 export async function buildShadowsScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tChecker, tPlanks, tGrille] = await Promise.all([
-    bitmapTexture('checker', 'baseColor', 512, checker(8, 512, [200, 194, 182], [120, 114, 104])),
-    bitmapTexture('planks', 'baseColor', 512, planks(512, [170, 124, 84])),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 6)),
+    bitmapTexture('checker', 'color', 512, checker(8, 512, [200, 194, 182], [120, 114, 104])),
+    bitmapTexture('planks', 'color', 512, planks(512, [170, 124, 84])),
+    bitmapTexture('grille', 'color', 256, grille(256, 6)),
   ].map(p => p.then(t => addTexture(c, t))));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tChecker, roughnessFactor: 0.85 });
-  const mWood = addMaterial(c, { name: 'wood', baseColorTexture: tPlanks, roughnessFactor: 0.6 });
-  const mPlaster = addMaterial(c, { name: 'plaster', baseColorFactor: srgb(205, 200, 190), roughnessFactor: 0.9 });
-  const mRed = addMaterial(c, { name: 'red', baseColorFactor: srgb(170, 50, 40), roughnessFactor: 0.5 });
-  const mBlue = addMaterial(c, { name: 'blue', baseColorFactor: srgb(50, 90, 170), roughnessFactor: 0.4 });
-  const mBrass = addMaterial(c, { name: 'brass', baseColorFactor: srgb(220, 180, 110), metallicFactor: 1, roughnessFactor: 0.35 });
-  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.6 });
-  const mSkin = addMaterial(c, { name: 'capsule', baseColorFactor: srgb(160, 120, 96), roughnessFactor: 0.55 });
-  const mLamp = addMaterial(c, { name: 'lamp', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [12, 9, 5], roughnessFactor: 1 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tChecker, roughness: 0.85 });
+  const mWood = addMaterial(c, { name: 'wood', colorTexture: tPlanks, roughness: 0.6 });
+  const mPlaster = addMaterial(c, { name: 'plaster', color: srgb(205, 200, 190), roughness: 0.9 });
+  const mRed = addMaterial(c, { name: 'red', color: srgb(170, 50, 40), roughness: 0.5 });
+  const mBlue = addMaterial(c, { name: 'blue', color: srgb(50, 90, 170), roughness: 0.4 });
+  const mBrass = addMaterial(c, { name: 'brass', color: srgb(220, 180, 110), metallic: 1, roughness: 0.35 });
+  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughness: 0.5, metallic: 0.6 });
+  const mSkin = addMaterial(c, { name: 'capsule', color: srgb(160, 120, 96), roughness: 0.55 });
+  const mLamp = addMaterial(c, { name: 'lamp', color: [0, 0, 0, 1], emissive: [12, 9, 5], roughness: 1 });
 
   let b = builder(); plane(b, 24, 24, 8, 8, 12);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });

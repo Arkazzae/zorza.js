@@ -26,7 +26,7 @@ async function main() {
   const receiver = box(1, 1, 0.25);
   const content: SceneContent = {
     meshes: [buildMesh({ name: 'receiver', positions: receiver.positions, normals: receiver.normals, indices: receiver.indices })],
-    materials: [{ name: 'white receiver', metallicFactor: 0, baseColorFactor: [1, 1, 1, 1] }],
+    materials: [{ name: 'white receiver', metallic: 0, color: [1, 1, 1, 1] }],
     lights: [],
     statics: [{ mesh: 0, materials: [0], position: [0, 0, -0.125] }],
   };
@@ -113,14 +113,14 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
     wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.emissive = vec3f(0.25, 0.5, 0.125); return o; }',
   };
   const plain = content.materials![0], hooked = { ...plain, hook: identity.name };
-  const mask = { ...plain, alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0 } as const;
+  const mask = { ...plain, alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0 } as const;
   const sun = { kind: 'directional', direction: [0, 0, -1], intensity: 0 } as const;
   visibility.fill(1);
   const variants = await engine.createScene({
     meshes: [buildMesh({ name: 'slab', positions: receiver.positions, normals: receiver.normals, uvs: receiver.uvs, indices: receiver.indices })],
     materials: [plain, hooked, mask, { ...mask, hook: identity.name }, { ...plain, hook: sideways.name },
-      { ...plain, hook: custom.name }, { ...hooked, metallicFactor: 1 }, { ...hooked, alphaMode: 'blend' }],
-    textures: [{ name: 'cutout', usage: 'baseColor', mipmaps: false,
+      { ...plain, hook: custom.name }, { ...hooked, metallic: 1 }, { ...hooked, alphaMode: 'blend' }],
+    textures: [{ name: 'cutout', usage: 'color', mipmaps: false,
       image: { width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0]) } }],
     lights: [sun],
   }, { ambient, irradianceGrid: grid, hooks: [identity, sideways, custom] });

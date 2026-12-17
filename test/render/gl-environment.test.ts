@@ -67,7 +67,7 @@ test('webgl2 environment: a bake\'s passes, the scene that uses it, its frames, 
   // Its lit programs are their own: the studio's text, and pixels, stay as they were.
   const texts = fake.named('shaderSource').slice(sources).map(c => c[2] as string).filter(t => t.includes('#define ALPHA'));
   assert.ok(texts.some(t => t.includes('#define CUSTOM_ENV')));
-  const studioScene = await engine.createScene({ meshes: [panel], materials: [{ name: 'm2', roughnessFactor: 0.5 }], statics: [{ mesh: 0 }] });
+  const studioScene = await engine.createScene({ meshes: [panel], materials: [{ name: 'm2', roughness: 0.5 }], statics: [{ mesh: 0 }] });
   assert.notEqual(studioScene.internal.dynamic, scene.internal.dynamic);
   // The studio scene's programs leave the custom environment out (CUSTOM_ENV not defined, so its code is compiled out).
   const studioTexts = fake.named('shaderSource').slice(sources).map(c => c[2] as string).filter(t => t.includes('#define ALPHA') && t.includes('roughness'));

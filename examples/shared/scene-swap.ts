@@ -27,30 +27,30 @@ const wrap = (x: number): number => x - Math.floor(x);
 export async function buildSwapScene(freshAt: number | null = null): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tGrass, tSoil, tRivets, tGrille, tGlow, tWood] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [128, 124, 118], [96, 92, 88])),
-    bitmapTexture('grass', 'baseColor', 256, checker(16, 256, [70, 140, 50], [96, 170, 64])),
-    bitmapTexture('soil', 'baseColor', 256, checker(4, 256, [120, 86, 52], [98, 70, 44])),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [128, 124, 118], [96, 92, 88])),
+    bitmapTexture('grass', 'color', 256, checker(16, 256, [70, 140, 50], [96, 170, 64])),
+    bitmapTexture('soil', 'color', 256, checker(4, 256, [120, 86, 52], [98, 70, 44])),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 4, 2)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 2)),
-    bitmapTexture('glow', 'baseColor', 256, uvGrid(256)),
-    bitmapTexture('wood', 'baseColor', 256, planks(256, [150, 110, 70])),
+    bitmapTexture('grille', 'color', 256, grille(256, 2)),
+    bitmapTexture('glow', 'color', 256, uvGrid(256)),
+    bitmapTexture('wood', 'color', 256, planks(256, [150, 110, 70])),
   ])).map(t => addTexture(c, t));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [3, 2, 0, 0] });
-  const mGrass = addMaterial(c, { name: 'grass', baseColorTexture: tGrass, roughnessFactor: 0.85, uvScaleOffset: [4, 4, 0, 0] });
-  const mDry = addMaterial(c, { name: 'dry soil', baseColorTexture: tSoil, normalTexture: tRivets, roughnessFactor: 0.95, uvScaleOffset: [2, 2, 0.5, 0] });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 2, 0, 0] });
+  const mGrass = addMaterial(c, { name: 'grass', colorTexture: tGrass, roughness: 0.85, uvScaleOffset: [4, 4, 0, 0] });
+  const mDry = addMaterial(c, { name: 'dry soil', colorTexture: tSoil, normalTexture: tRivets, roughness: 0.95, uvScaleOffset: [2, 2, 0.5, 0] });
   const mWet = addMaterial(c, {
-    name: 'wet soil', baseColorTexture: tSoil, normalTexture: tRivets, baseColorFactor: srgb(150, 140, 135), roughnessFactor: 0.25,
+    name: 'wet soil', colorTexture: tSoil, normalTexture: tRivets, color: srgb(150, 140, 135), roughness: 0.25,
     normalUv: affineOfTransform({ offset: [0.25, 0], rotation: 0, scale: [3, 3] }),
   });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
-    metallicFactor: 0.6, roughnessFactor: 0.45, uvScaleOffset: [3, 3, 0, 0],
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
+    metallic: 0.6, roughness: 0.45, uvScaleOffset: [3, 3, 0, 0],
   });
-  const mGlass = addMaterial(c, { name: 'glass', baseColorFactor: [0.55, 0.75, 1, 0.35], alphaMode: 'blend', roughnessFactor: 0.1 });
-  const mGlow = addMaterial(c, { name: 'glow', baseColorTexture: tGlow, baseColorFactor: [2, 1.2, 0.5, 0.8], alphaMode: 'additive', unlit: true, doubleSided: true });
-  const mMetal = addMaterial(c, { name: 'metal', baseColorFactor: srgb(200, 205, 215), metallicFactor: 0.2, roughnessFactor: 0.3, specular: { factor: 0.8, colorFactor: [1, 0.7, 0.5] } });
-  const mWood = addMaterial(c, { name: 'wood', baseColorTexture: tWood, roughnessFactor: 0.7 });
+  const mGlass = addMaterial(c, { name: 'glass', color: [0.55, 0.75, 1, 0.35], alphaMode: 'blend', roughness: 0.1 });
+  const mGlow = addMaterial(c, { name: 'glow', colorTexture: tGlow, color: [2, 1.2, 0.5, 0.8], alphaMode: 'additive', unlit: true, doubleSided: true });
+  const mMetal = addMaterial(c, { name: 'metal', color: srgb(200, 205, 215), metallic: 0.2, roughness: 0.3, specular: { strength: 0.8, color: [1, 0.7, 0.5] } });
+  const mWood = addMaterial(c, { name: 'wood', colorTexture: tWood, roughness: 0.7 });
 
   let b = builder(); plane(b, 14, 10, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: mFloor })), position: [0, 0, 0] });

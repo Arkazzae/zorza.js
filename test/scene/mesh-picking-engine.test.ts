@@ -18,7 +18,7 @@ function content(): SceneContent {
   return {
     // Statics are merged, so the static's mesh is one of its own.
     meshes: [pickBox('tile'), pickBox('crate'), pickBox('slab')],
-    materials: [{ name: 'm', roughnessFactor: 0.5 }],
+    materials: [{ name: 'm', roughness: 0.5 }],
     statics: [{ mesh: 2, position: [0, -3, -6], rotation: [0, 0, 0, 1], scale: [3, -1, 2] }],
   };
 }

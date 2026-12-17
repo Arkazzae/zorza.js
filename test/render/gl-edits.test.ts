@@ -20,9 +20,9 @@ const quad = (name: string, x: number, material = 0): MeshDesc => buildMesh({
   name, positions: [x - 1, -1, 0, x + 1, -1, 0, x + 1, 1, 0, x - 1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0], material,
 });
 const pixels = (name: string, size: number): TextureDesc =>
-  ({ name, usage: 'baseColor', colorSpace: 'srgb', image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(120) } });
+  ({ name, usage: 'color', colorSpace: 'srgb', image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(120) } });
 const content = (): SceneContent => ({
-  meshes: [quad('floor', 0)], textures: [pixels('base', 2)], materials: [{ name: 'base', unlit: true, baseColorTexture: 0 }],
+  meshes: [quad('floor', 0)], textures: [pixels('base', 2)], materials: [{ name: 'base', unlit: true, colorTexture: 0 }],
   statics: [{ mesh: 0 }],
 });
 
@@ -52,7 +52,7 @@ test('webgl2: a level goes in as one edit and out as a group; the next level tak
   engine.frame(scene, engine.createCamera(), 0);
   const level = (k: number) => (e: ReturnType<Scene['edit']>): { material: number; mesh: number } => {
     const texture = e.addTextures([pixels(`t${k}`, 4)], { group: 1 });
-    const material = e.addMaterials([{ name: `m${k}`, unlit: true, baseColorTexture: texture }], { group: 1 });
+    const material = e.addMaterials([{ name: `m${k}`, unlit: true, colorTexture: texture }], { group: 1 });
     const mesh = e.addMeshes([quad(`q${k}`, 3, material)], { group: 1 });
     e.addStatics([{ mesh, position: [0, 0, k], group: 1 }, { mesh, position: [4, 0, k], group: 1 }]);
     return { material, mesh };
@@ -101,9 +101,9 @@ test('webgl2: an application that draws no frame: the commit of a mesh and its s
 test('webgl2: glass, with a coat or without, is refused by name, before any coat-over-glass code is needed', async () => {
   const { engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });
-  for (const [name, desc] of [['pane', {}], ['coated pane', { clearcoat: { factor: 1 } }]] as const) {
+  for (const [name, desc] of [['pane', {}], ['coated pane', { clearcoat: { strength: 1 } }]] as const) {
     const edit = scene.edit();
-    edit.addMaterials([{ name, glass: { transmissionFactor: 1 }, ...desc }]);
+    edit.addMaterials([{ name, glass: { transmission: 1 }, ...desc }]);
     await assert.rejects(edit.commit(), new RegExp(`material \\d+ \\(${name}\\) is glass`));
     edit.abort();
   }
@@ -116,7 +116,7 @@ test('webgl2: past its count the material set grows, its parameter table with it
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 };
   assert.equal(gl.materials.count, 1);
   let first = -1;
-  await publish(engine, scene, (e) => { first = e.addMaterials(Array.from({ length: 70 }, (_, k) => ({ name: `m${k}`, unlit: true, baseColorFactor: [k / 70, 0.5, 0.5, 1] }))); }, clock);
+  await publish(engine, scene, (e) => { first = e.addMaterials(Array.from({ length: 70 }, (_, k) => ({ name: `m${k}`, unlit: true, color: [k / 70, 0.5, 0.5, 1] }))); }, clock);
   assert.equal(gl.materials.count, 71, 'max(64, 2N, the slots needed): the build had no room');
   assert.equal(gl.materials.data.length % 71, 0);
   assert.ok(gl.materials.params.capacity * 4 >= gl.materials.data.length, 'the table holds the grown blocks');
@@ -293,7 +293,7 @@ test('webgl2: an edit that adds a block-compressed texture counts the bytes of e
   // ETC2 RGBA8 at 16 × 8: levels of 128, 32, 16, 16 and 16 bytes; BC7 at 8 × 8: 64, 16, 16, 16.
   const etc = [128, 32, 16, 16, 16].map((n) => new Uint8Array(n)), bc = [64, 16, 16, 16].map((n) => new Uint8Array(n));
   const report = await publish(engine, scene, (e) => e.addTextures([
-    { name: 'etc', usage: 'baseColor', compressed: { format: 'etc2-rgba8unorm-srgb', width: 16, height: 8, levels: etc } },
+    { name: 'etc', usage: 'color', compressed: { format: 'etc2-rgba8unorm-srgb', width: 16, height: 8, levels: etc } },
     { name: 'bc', usage: 'orm', compressed: { format: 'bc7-rgba-unorm', width: 8, height: 8, levels: bc } },
     pixels('plain', 4),
   ]), { t: 0 });

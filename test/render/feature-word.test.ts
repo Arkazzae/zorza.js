@@ -54,9 +54,9 @@ test('the word: the texture set in bits 0–7, vertex colours in bit 8, the spec
   assert.equal(TEXTURE_SETS, FEATURE_TEXTURES + 1);
   // The material's half: texture set and specular state; the geometry's: colours and morph targets.
   assert.equal(materialFeatures(MATERIAL), 0);
-  assert.equal(materialFeatures({ ...MATERIAL, baseColorTexture: 0, normalTexture: 1, normalUv: [2, 0, 0, 2, 0, 0], specular: { texture: 0, colorTexture: 0 } }),
+  assert.equal(materialFeatures({ ...MATERIAL, colorTexture: 0, normalTexture: 1, normalUv: [2, 0, 0, 2, 0, 0], specular: { strengthTexture: 0, colorTexture: 0 } }),
     TEX_BASE | 2 | UVX_NORMAL | (SPECULAR_BOTH_MAPS << 9));
-  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, baseColorTexture: 0, specular: {} }), TEX_BASE | UNLIT);
+  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, colorTexture: 0, specular: {} }), TEX_BASE | UNLIT);
   assert.equal(geometryFeatures(mesh('static', false, false)), 0);
   assert.equal(geometryFeatures(mesh('static', true, false)), FEATURE_COLORS);
   assert.equal(geometryFeatures(mesh('skinned', true, true)), FEATURE_COLORS | FEATURE_MORPH);
@@ -108,9 +108,9 @@ test('the table: words above bit 11 numbered from 2 560 in the order scene build
   // A scene build numbers its content's words: materials on morphed meshes get indices, the rest keep their own.
   const content: SceneContent = {
     meshes: [mesh('static', false, false), mesh('skinned', true, true)], textures: [], statics: [], lights: [],
-    materials: [{ ...MATERIAL, name: 'a', specular: { factor: 0.5 } }, { ...MATERIAL, name: 'b', alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }],
+    materials: [{ ...MATERIAL, name: 'a', specular: { strength: 0.5 } }, { ...MATERIAL, name: 'b', alphaMode: 'mask', doubleSided: true, colorTexture: 0 }],
   };
-  const textured = [{ usage: 'baseColor', image: { width: 1, height: 1, data: new Uint8Array(4) } }] satisfies SceneContent['textures'];
+  const textured = [{ usage: 'color', image: { width: 1, height: 1, data: new Uint8Array(4) } }] satisfies SceneContent['textures'];
   const first = forwardVariantsFor({ ...content, textures: textured }, forward);
   const a = featureWord(0, 0, SPECULAR_FACTORS), b = featureWord(TEX_BASE);
   assert.deepEqual([...first].sort((x, y) => x - y), [

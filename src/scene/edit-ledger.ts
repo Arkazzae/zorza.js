@@ -25,10 +25,10 @@ import { meshAttributes } from '../scene-contract/edit-plan.ts';
 import type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 import { BASE_SLOTS, EXTRA_SLOTS, FAMILY_COLOR, FAMILY_DATA, FAMILY_NORMAL } from './material-slots.ts';
 
-const FAMILY_NAMES = ['an sRGB colour texture (baseColor, emissive or specular)', 'a normal texture', 'a linear data texture (orm, transmission or thickness)'];
+const FAMILY_NAMES = ['an sRGB colour texture (color, emissive or specular)', 'a normal texture', 'a linear data texture (orm, transmission or thickness)'];
 
 const FAMILY_OF: Readonly<Record<string, number>> = {
-  baseColor: FAMILY_COLOR, emissive: FAMILY_COLOR, specular: FAMILY_COLOR,
+  color: FAMILY_COLOR, emissive: FAMILY_COLOR, specular: FAMILY_COLOR,
   normal: FAMILY_NORMAL,
   orm: FAMILY_DATA, transmission: FAMILY_DATA, thickness: FAMILY_DATA,
 };
@@ -529,7 +529,7 @@ function describeFeatures(f: number): string {
 
 function familyOf(d: TextureDesc, where: string): number {
   const f = FAMILY_OF[d.usage as string];
-  if (f === undefined) fail(`${where}: unknown usage ${String(d.usage)} (baseColor, normal, orm, emissive, specular, transmission or thickness)`);
+  if (f === undefined) fail(`${where}: unknown usage ${String(d.usage)} (color, normal, orm, emissive, specular, transmission or thickness)`);
   return f;
 }
 

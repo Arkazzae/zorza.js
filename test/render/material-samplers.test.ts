@@ -18,7 +18,7 @@ import { createEngine, lookAt } from '../../src/engine.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const BASE: MaterialDesc = {
-  name: 'm', roughnessFactor: 0.5,
+  name: 'm', roughness: 0.5,
 };
 const ADDRESS = ['repeat', 'clamp-to-edge', 'mirror-repeat'] as const;
 const FILTER = ['linear', 'nearest'] as const;
@@ -50,7 +50,7 @@ test('sampler state: the defaults, wrap as a default for both axes, sampler fiel
   assert.throws(() => buildMaterialTables([bad({ mipmapFilter: 'off' })], 0), /bad sampler\.mipmapFilter off/);
   assert.throws(() => buildMaterialTables([{ ...BASE, wrap: 'mirror' } as unknown as MaterialDesc], 0), /material 0 \(m\): bad wrap mirror/);
   // The sampler does not touch the texture set, so it never adds a pipeline variant.
-  assert.equal(materialTextures({ ...BASE, baseColorTexture: 0, sampler: { magFilter: 'nearest' } }), materialTextures({ ...BASE, baseColorTexture: 0 }));
+  assert.equal(materialTextures({ ...BASE, colorTexture: 0, sampler: { magFilter: 'nearest' } }), materialTextures({ ...BASE, colorTexture: 0 }));
 });
 
 test('sampler descriptors: the default is the descriptor of before; anisotropy only where WebGPU allows it; no mipmaps samples the full-size level', () => {
@@ -107,8 +107,8 @@ const textures = (device: GPUDevice) => [
   device.createTexture({ label: 'other', size: [4, 4], format: 'rgba8unorm-srgb', usage: 0 }),
 ];
 const TEXTURE_DESCS = [
-  { name: 'albedo', usage: 'baseColor', colorSpace: 'srgb' },
-  { name: 'other', usage: 'baseColor', colorSpace: 'srgb' },
+  { name: 'albedo', usage: 'color', colorSpace: 'srgb' },
+  { name: 'other', usage: 'color', colorSpace: 'srgb' },
 ] as const;
 const samplerOf = (group: GPUBindGroup): GPUSampler => (group as unknown as { entries: GPUBindGroupEntry[] }).entries.find((e) => e.binding === 1)!.resource as GPUSampler;
 
@@ -118,13 +118,13 @@ test('one sampler per distinct state, made at scene build and kept for later sce
   assert.equal(rec.samplers.length, 2, 'the engine starts with the repeat and clamp samplers, as before');
   const clampU: MaterialSampler = { addressModeU: 'clamp-to-edge' };
   const descs: MaterialDesc[] = [
-    { ...BASE, name: 'plain', baseColorTexture: 0 },
-    { ...BASE, name: 'plain2', baseColorTexture: 0, baseColorFactor: [0.5, 0.5, 0.5, 1] },
-    { ...BASE, name: 'clampU', baseColorTexture: 0, sampler: clampU },
-    { ...BASE, name: 'clampU-other', baseColorTexture: 1, sampler: { ...clampU, addressModeV: 'repeat' } },
-    { ...BASE, name: 'wrap', baseColorTexture: 0, wrap: 'clamp' },
-    { ...BASE, name: 'clamp-both', baseColorTexture: 0, sampler: { addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' } },
-    { ...BASE, name: 'pixel', baseColorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'none' } },
+    { ...BASE, name: 'plain', colorTexture: 0 },
+    { ...BASE, name: 'plain2', colorTexture: 0, color: [0.5, 0.5, 0.5, 1] },
+    { ...BASE, name: 'clampU', colorTexture: 0, sampler: clampU },
+    { ...BASE, name: 'clampU-other', colorTexture: 1, sampler: { ...clampU, addressModeV: 'repeat' } },
+    { ...BASE, name: 'wrap', colorTexture: 0, wrap: 'clamp' },
+    { ...BASE, name: 'clamp-both', colorTexture: 0, sampler: { addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' } },
+    { ...BASE, name: 'pixel', colorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'none' } },
     { ...BASE, name: 'untextured' },
   ];
   const layout = {} as GPUBindGroupLayout;
@@ -151,7 +151,7 @@ test('default content: the bind groups partition materials exactly as the key of
   const descs: MaterialDesc[] = [];
   for (let i = 0; i < 24; i++) {
     descs.push({
-      ...BASE, name: `m${i}`, ...(i % 3 ? { baseColorTexture: i % 2 } : {}), ...(i % 5 === 0 ? { wrap: 'clamp' as const } : {}),
+      ...BASE, name: `m${i}`, ...(i % 3 ? { colorTexture: i % 2 } : {}), ...(i % 5 === 0 ? { wrap: 'clamp' as const } : {}),
       ...(i % 4 === 1 ? { wrap: 'repeat' as const } : {}), ...(i % 7 === 3 ? { normalUv: [2, 0, 0, 2, 0, 0], normalTexture: 0 } : {}),
     });
   }
@@ -162,7 +162,7 @@ test('default content: the bind groups partition materials exactly as the key of
   // The key createMaterialSet had before samplers were per material.
   const before = new Map<string, number>();
   const want = fixed.map((m) => {
-    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${m.wrap ?? 'repeat'}|${materialTextures(m) >> UVX_SHIFT}`;
+    const key = `${m.colorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${m.wrap ?? 'repeat'}|${materialTextures(m) >> UVX_SHIFT}`;
     if (!before.has(key)) before.set(key, before.size);
     return before.get(key)!;
   });
@@ -213,10 +213,10 @@ test('the shadow pass alpha-tests a mask material through the bind group, and so
     const fence: MaterialSampler = { addressModeU: 'clamp-to-edge', addressModeV: 'mirror-repeat', magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'nearest' };
     const content = {
       meshes: [quad('floor', 0), quad('fence', 1)],
-      textures: [{ name: 'leaves', usage: 'baseColor', colorSpace: 'srgb', image }],
+      textures: [{ name: 'leaves', usage: 'color', colorSpace: 'srgb', image }],
       materials: [
         { ...BASE, name: 'floor' },
-        { ...BASE, name: 'fence', alphaMode: 'mask', doubleSided: true, baseColorTexture: 0, sampler: fence },
+        { ...BASE, name: 'fence', alphaMode: 'mask', doubleSided: true, colorTexture: 0, sampler: fence },
       ],
       statics: [
         { mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 4 },
@@ -255,8 +255,8 @@ test('a material set with room for more: the same blocks at the capacity\'s stri
   const { device } = recordingDevice();
   const defaults = createMaterialDefaults(device, createMemory(), 8);
   const descs = [
-    { ...BASE, name: 'a', baseColorTexture: 0, baseColorFactor: [0.2, 0.4, 0.6, 1] },
-    { ...BASE, name: 'b', baseColorTexture: 1, uvScaleOffset: [2, 2, 0.5, 0.25] },
+    { ...BASE, name: 'a', colorTexture: 0, color: [0.2, 0.4, 0.6, 1] },
+    { ...BASE, name: 'b', colorTexture: 1, uvScaleOffset: [2, 2, 0.5, 0.25] },
     { ...BASE, name: 'c', alphaMode: 'blend' as const },
   ].map(resolveMaterial);
   const exact = createMaterialSet(device, createMemory(), {} as GPUBindGroupLayout, defaults, descs, TEXTURE_DESCS, textures(device));

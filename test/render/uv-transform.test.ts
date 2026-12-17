@@ -53,16 +53,16 @@ function descOf(m: TocMaterial): MaterialDesc {
   const p = placeMaterialUv(m);
   assert.deepEqual(p.notes, [], 'a case the renderer shows as the file asks');
   return {
-    name: m.name, metallicFactor: 1,
-    ...(m.baseColorTexture ? { baseColorTexture: 0 } : {}), ...(m.normalTexture ? { normalTexture: 1 } : {}),
+    name: m.name, metallic: 1,
+    ...(m.baseColorTexture ? { colorTexture: 0 } : {}), ...(m.normalTexture ? { normalTexture: 1 } : {}),
     ...(m.roughness ? { ormTexture: 2 } : {}), ...(m.emissiveTexture ? { emissiveTexture: 3 } : {}),
     ...(p.fold ? { uvScaleOffset: p.fold } : {}),
     ...(p.residual.normal ? { normalUv: p.residual.normal } : {}), ...(p.residual.orm ? { ormUv: p.residual.orm } : {}),
     ...(p.residual.emissive ? { emissiveUv: p.residual.emissive } : {}),
     // KHR_materials_specular: one placement for its textures, the colour texture's when it has one (toMaterialSpecular).
     ...(m.specular ? { specular: {
-      factor: m.specular.factor, colorFactor: m.specular.colorFactor,
-      ...(m.specular.texture ? { texture: 4 } : {}), ...(m.specular.colorTexture ? { colorTexture: 4 } : {}),
+      strength: m.specular.factor, color: m.specular.colorFactor,
+      ...(m.specular.texture ? { strengthTexture: 4 } : {}), ...(m.specular.colorTexture ? { colorTexture: 4 } : {}),
       ...((m.specular.colorTexture ? p.residual.specularColor : p.residual.specular) ? { uv: (m.specular.colorTexture ? p.residual.specularColor : p.residual.specular)! } : {}),
     } } : {}),
     ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),

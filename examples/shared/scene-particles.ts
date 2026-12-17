@@ -43,12 +43,12 @@ function puffSheet(size: number): Pixel {
 export async function buildParticlesScene(soft = true): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tPuff] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [120, 116, 108], [92, 88, 82])),
-    bitmapTexture('puffs', 'baseColor', 256, puffSheet(256)),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [120, 116, 108], [92, 88, 82])),
+    bitmapTexture('puffs', 'color', 256, puffSheet(256)),
   ])).map(t => addTexture(c, t));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9 });
-  const mStone = addMaterial(c, { name: 'stone', baseColorFactor: srgb(110, 104, 96), roughnessFactor: 0.8 });
-  const mCube = addMaterial(c, { name: 'cube', baseColorFactor: srgb(60, 120, 200), roughnessFactor: 0.4, metallicFactor: 0.2 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9 });
+  const mStone = addMaterial(c, { name: 'stone', color: srgb(110, 104, 96), roughness: 0.8 });
+  const mCube = addMaterial(c, { name: 'cube', color: srgb(60, 120, 200), roughness: 0.4, metallic: 0.2 });
 
   let b = builder(); plane(b, 24, 24, 1, 1, 6);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });

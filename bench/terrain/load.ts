@@ -97,8 +97,8 @@ export function loader(m: Manifest, mode: Mode, read: Read, decode: Decode) {
       let textureBytes = 0;
       for (let n = tier.size; n >= 1; n = Math.floor(n / 2)) textureBytes += 4 * n * n;
       return {
-        meshes: [mesh], textures: [{ usage: 'baseColor', name: 'moss', image }],
-        materials: [{ name: 'shale', baseColorTexture: 0, roughnessFactor: 0.75, metallicFactor: 0 }],
+        meshes: [mesh], textures: [{ usage: 'color', name: 'moss', image }],
+        materials: [{ name: 'shale', colorTexture: 0, roughness: 0.75, metallic: 0 }],
         statics: [{ mesh: 0 }], textureKeys: [tier.image.sha256 + '/srgb'], textureBytes: [textureBytes],
       };
     });

@@ -93,12 +93,12 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
   const tr = tracks(tile);
   const c = contentBuilder();
   const [tFloor, tWater, tWaves, tGrille, tFall, tStone] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [112, 108, 102])),
-    bitmapTexture('water', 'baseColor', 256, waterColor(256)),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [112, 108, 102])),
+    bitmapTexture('water', 'color', 256, waterColor(256)),
     bitmapTexture('waves.normal', 'normal', 256, waterNormal(256, 0.12)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 2)),
-    bitmapTexture('streaks', 'baseColor', 256, streaks(256)),
-    bitmapTexture('stone', 'baseColor', 256, checker(4, 256, [120, 118, 112], [92, 90, 86])),
+    bitmapTexture('grille', 'color', 256, grille(256, 2)),
+    bitmapTexture('streaks', 'color', 256, streaks(256)),
+    bitmapTexture('stone', 'color', 256, checker(4, 256, [120, 118, 112], [92, 90, 86])),
   ])).map(t => addTexture(c, t));
 
   // Build-time placements are those of time 0 (track=still draws them), or of time `at` in static mode, where the
@@ -118,20 +118,20 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     return so === undefined ? {} : { uvScaleOffset: so };
   };
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [4, 3, 0, 0] });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 3, 0, 0] });
   const mWater = addMaterial(c, {
-    name: 'water', baseColorTexture: tWater, normalTexture: tWaves, roughnessFactor: 0.18, metallicFactor: 0, normalScale: 1,
-    ...scaleOffset(base), normalUv: relative(normal, base), ...animated(['baseColor', 'normal']),
+    name: 'water', colorTexture: tWater, normalTexture: tWaves, roughness: 0.18, metallic: 0, normalScale: 1,
+    ...scaleOffset(base), normalUv: relative(normal, base), ...animated(['color', 'normal']),
   });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
-    roughnessFactor: 0.5, metallicFactor: 0.6, ...scaleOffset(grilleT), ...animated(['baseColor']),
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
+    roughness: 0.5, metallic: 0.6, ...scaleOffset(grilleT), ...animated(['color']),
   });
   const mFall = addMaterial(c, {
-    name: 'waterfall', unlit: true, baseColorTexture: tFall, baseColorFactor: [1.4, 1.5, 1.6, 0.85], alphaMode: 'blend', doubleSided: true,
-    ...scaleOffset(fallT), ...animated(['baseColor']),
+    name: 'waterfall', unlit: true, colorTexture: tFall, color: [1.4, 1.5, 1.6, 0.85], alphaMode: 'blend', doubleSided: true,
+    ...scaleOffset(fallT), ...animated(['color']),
   });
-  const mStone = addMaterial(c, { name: 'stone', baseColorTexture: tStone, baseColorFactor: srgb(255, 250, 240), roughnessFactor: 0.8 });
+  const mStone = addMaterial(c, { name: 'stone', colorTexture: tStone, color: srgb(255, 250, 240), roughness: 0.8 });
 
   let b = builder(); plane(b, 12, 8, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });
@@ -153,7 +153,7 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
 
   const tiles: number[] = [];
   const v = slot();
-  const set = (scene: Scene, material: number, name: 'baseColor' | 'normal', track: Track, t: number): void => {
+  const set = (scene: Scene, material: number, name: 'color' | 'normal', track: Track, t: number): void => {
     track(v, t);
     scene.setTextureTransform(material, name, v[0], v[1], v[2], v[3], v[4]);
   };
@@ -182,10 +182,10 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
       scene.setMaterial(tiles[2], Math.floor(t / 1.5) % 2 === 0 ? mWater : mStone);
       if (staticMode || track === 'still') return;
       const time = track === 'const' ? 0 : t;
-      set(scene, mWater, 'baseColor', tr.waterBase, time);
+      set(scene, mWater, 'color', tr.waterBase, time);
       set(scene, mWater, 'normal', tr.waterNormal, time);
-      set(scene, mGrille, 'baseColor', tr.grille, time);
-      set(scene, mFall, 'baseColor', tr.fall, time);
+      set(scene, mGrille, 'color', tr.grille, time);
+      set(scene, mFall, 'color', tr.fall, time);
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 4.2, 6.4, 0, 0.5, 0.2);

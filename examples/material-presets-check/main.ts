@@ -259,7 +259,7 @@ const MATCAP_CASES: readonly MatcapCase[] = [
 function matcapContent(c: MatcapCase, hook: string): SceneContent {
   return {
     meshes: [c.radius === 1 ? BALL : SMALL_BALL],
-    textures: [{ usage: 'baseColor', image: { width: RAMP, height: RAMP, data: rampPixels }, mipmaps: false }],
+    textures: [{ usage: 'color', image: { width: RAMP, height: RAMP, data: rampPixels }, mipmaps: false }],
     // A single level can still be anisotropically filtered. Select linear filtering within that level without
     // anisotropy, so the two-texel ramp calculation models the fixture's sampler even at grazing angles.
     materials: [{ name: 'clay', unlit: true, hook, ...(hook !== 'normalProbe' ? { hookTextures: { matcap: 0 } } : {}),
@@ -392,7 +392,7 @@ function lightDescs(lights: readonly ToonLight[], shadows = false): unknown[] {
 function toonContent(hook: string, params: Record<string, number | number[]>, lights: readonly ToonLight[]): SceneContent {
   return {
     meshes: [BALL],
-    materials: [{ name: 'cel', baseColorFactor: [...BASE, 1], roughnessFactor: 0.5, hook, hookParams: params }],
+    materials: [{ name: 'cel', color: [...BASE, 1], roughness: 0.5, hook, hookParams: params }],
     statics: [{ mesh: 0, position: [0, 0, 0] }],
     lights: lightDescs(lights),
   } as unknown as SceneContent;
@@ -535,8 +535,8 @@ async function toonSurfaceChecks(): Promise<void> {
     const content = {
       meshes: [FLOOR, CRATE],
       materials: [
-        { name: 'floor', baseColorFactor: [...grey, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.1] } },
-        { name: 'crate', baseColorFactor: [0.5, 0.5, 0.5, 1] },
+        { name: 'floor', color: [...grey, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.1] } },
+        { name: 'crate', color: [0.5, 0.5, 0.5, 1] },
       ],
       statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: boxCentre, materials: [1] }],
       lights: [{ kind: 'directional', direction: mul(toLight, -1), intensity, castShadows: true }],
@@ -568,9 +568,9 @@ async function toonSurfaceChecks(): Promise<void> {
     const toLight = norm([0.6, 0, 0.8]), intensity = 2;
     const content = {
       meshes: [QUAD],
-      textures: [{ usage: 'baseColor', image: { width: 4, height: 4, data: checker }, mipmaps: false }],
+      textures: [{ usage: 'color', image: { width: 4, height: 4, data: checker }, mipmaps: false }],
       materials: [{
-        name: 'cutout', baseColorFactor: [...BASE, 1], baseColorTexture: 0, alphaMode: 'mask', hook: 'toon', hookParams: { fill: FILL },
+        name: 'cutout', color: [...BASE, 1], colorTexture: 0, alphaMode: 'mask', hook: 'toon', hookParams: { fill: FILL },
         sampler: { magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'none' },
       }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
@@ -598,7 +598,7 @@ async function toonSurfaceChecks(): Promise<void> {
     const content = {
       meshes: [QUAD],
       textures: [{ usage: 'normal', image: { width: 4, height: 4, data: map }, mipmaps: false }],
-      materials: [{ name: 'bumpy', baseColorFactor: [...BASE, 1], normalTexture: 0, hook: 'toon', hookParams: { fill: FILL } }],
+      materials: [{ name: 'bumpy', color: [...BASE, 1], normalTexture: 0, hook: 'toon', hookParams: { fill: FILL } }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
       lights: [{ kind: 'directional', direction: mul(toLight, -1), intensity }],
     } as unknown as SceneContent;
@@ -621,7 +621,7 @@ async function rimChecks(): Promise<void> {
   {
     const content = {
       meshes: [BALL],
-      materials: [{ name: 'glow', baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1, hook: 'rim', hookParams: { color } }],
+      materials: [{ name: 'glow', color: [0, 0, 0, 1], roughness: 1, hook: 'rim', hookParams: { color } }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
       lights: [],
     } as unknown as SceneContent;
@@ -641,7 +641,7 @@ async function rimChecks(): Promise<void> {
   {
     const content = (hooked: boolean): SceneContent => ({
       meshes: [BALL],
-      materials: [{ name: 'stone', baseColorFactor: [0.6, 0.55, 0.5, 1], roughnessFactor: 0.5, ...(hooked ? { hook: 'rim' } : {}) }],
+      materials: [{ name: 'stone', color: [0.6, 0.55, 0.5, 1], roughness: 0.5, ...(hooked ? { hook: 'rim' } : {}) }],
       statics: [{ mesh: 0, position: [0, 0, 0] }],
       lights: [{ kind: 'directional', direction: mul(TO_LIGHT, -1), intensity: 2 }],
     } as unknown as SceneContent);

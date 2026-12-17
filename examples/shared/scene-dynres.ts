@@ -20,10 +20,10 @@ export const PULSE_OFF = 7;
 
 export async function buildDynresScene(layers: number, pulse: boolean): Promise<DemoScene> {
   const c = contentBuilder();
-  const mFloor = addMaterial(c, { name: 'floor', baseColorFactor: srgb(120, 110, 96), roughnessFactor: 0.7 });
-  const mBall = addMaterial(c, { name: 'ball', baseColorFactor: srgb(200, 140, 90), roughnessFactor: 0.3, metallicFactor: 0.5 });
-  const mVeil = addMaterial(c, { name: 'veil', baseColorFactor: [1, 1, 1, 0.06], roughnessFactor: 0.4, alphaMode: 'blend', doubleSided: true });
-  const mPost = addMaterial(c, { name: 'post', baseColorFactor: srgb(60, 60, 70), roughnessFactor: 0.5 });
+  const mFloor = addMaterial(c, { name: 'floor', color: srgb(120, 110, 96), roughness: 0.7 });
+  const mBall = addMaterial(c, { name: 'ball', color: srgb(200, 140, 90), roughness: 0.3, metallic: 0.5 });
+  const mVeil = addMaterial(c, { name: 'veil', color: [1, 1, 1, 0.06], roughness: 0.4, alphaMode: 'blend', doubleSided: true });
+  const mPost = addMaterial(c, { name: 'post', color: srgb(60, 60, 70), roughness: 0.5 });
 
   let b = builder(); plane(b, 20, 20, 4, 4, 4);
   const floor = addMesh(c, finish(b, 'floor', { material: mFloor }));

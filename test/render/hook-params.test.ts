@@ -109,7 +109,7 @@ function recordingDevice(): { device: GPUDevice; groups: { label?: string; layou
   return { device: device as unknown as GPUDevice, groups };
 }
 
-const BASE: MaterialDesc = { name: 'm', baseColorFactor: [1, 1, 1, 1] };
+const BASE: MaterialDesc = { name: 'm', color: [1, 1, 1, 1] };
 
 test('a material set holds each hooked material\'s values at its capacity\'s stride; setHookParam writes and marks them', () => {
   const { device, groups } = recordingDevice();

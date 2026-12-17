@@ -131,7 +131,7 @@ export function makeMaterialGroup(
     if (index === undefined || index === null) return fallback;
     const t = textures[index] ?? fail(`material ${i} (${m.name}): texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
-    const target = textureDescs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
+    const target = textureDescs[index]?.target !== undefined && (usage === 'color' || usage === 'emissive');
     // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
     if (!target && ((t as TextureSampledAs).sampledAs ?? t.format) !== fallback.format) {
       fail(`texture ${textureDescs[index]?.name} (${textureDescs[index]?.usage}, ${t.format}) cannot be used as ${usage} (${fallback.format})`);
@@ -142,7 +142,7 @@ export function makeMaterialGroup(
   const entries: GPUBindGroupEntry[] = [
     { binding: 0, resource: { buffer: params } },
     { binding: 1, resource: materialSampler(device, defaults, sampler) },
-    { binding: 2, resource: pick(m.baseColorTexture, 'baseColor', defaults.white).createView() },
+    { binding: 2, resource: pick(m.colorTexture, 'color', defaults.white).createView() },
     { binding: 3, resource: pick(m.normalTexture, 'normal', defaults.flatNormal).createView() },
     { binding: 4, resource: pick(m.ormTexture, 'orm', defaults.whiteLinear).createView() },
     { binding: 5, resource: pick(m.emissiveTexture, 'emissive', defaults.white).createView() },
@@ -179,7 +179,7 @@ export function makeMaterialGroup(
       // In the layout's order, less what a coat over glass leaves out (materials.ts GROUP_ABSENT_SHIFT).
       ...[
         ...(spec === 0 ? [] : [
-          { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
+          { binding: 6, resource: pick(sp.strengthTexture, 'specular', defaults.white).createView() },
           { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
         ]),
         ...(glass === null ? [] : [
@@ -187,7 +187,7 @@ export function makeMaterialGroup(
           { binding: 9, resource: pick(thickness, 'thickness', defaults.whiteLinear).createView() },
         ]),
         ...(coat === null ? [] : [
-          { binding: 19, resource: pick(coat.texture, 'orm', defaults.whiteLinear).createView() },
+          { binding: 19, resource: pick(coat.strengthTexture, 'orm', defaults.whiteLinear).createView() },
           { binding: 20, resource: pick(coat.roughnessTexture, 'orm', defaults.whiteLinear).createView() },
           { binding: 21, resource: pick(coat.normalTexture, 'normal', defaults.flatNormal).createView() },
         ]),

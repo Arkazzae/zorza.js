@@ -78,10 +78,10 @@ async function loadCharacter(c: ContentBuilder, engine: Engine): Promise<Charact
   if (!file) {
     const pc = proceduralCharacter();
     const mats = {
-      body: addMaterial(c, { name: 'mannequin skin', baseColorFactor: srgb(214, 160, 122), roughnessFactor: 0.6 }),
-      cloth: addMaterial(c, { name: 'mannequin cloth', baseColorFactor: srgb(60, 92, 140), roughnessFactor: 0.8 }),
-      accent: addMaterial(c, { name: 'mannequin accent', baseColorFactor: srgb(70, 40, 28), roughnessFactor: 0.5 }),
-      eye: addMaterial(c, { name: 'mannequin eye', baseColorFactor: srgb(235, 235, 228), roughnessFactor: 0.25 }),
+      body: addMaterial(c, { name: 'mannequin skin', color: srgb(214, 160, 122), roughness: 0.6 }),
+      cloth: addMaterial(c, { name: 'mannequin cloth', color: srgb(60, 92, 140), roughness: 0.8 }),
+      accent: addMaterial(c, { name: 'mannequin accent', color: srgb(70, 40, 28), roughness: 0.5 }),
+      eye: addMaterial(c, { name: 'mannequin eye', color: srgb(235, 235, 228), roughness: 0.25 }),
     };
     const mesh: MeshDesc = pc.mesh(mats);
     return {
@@ -98,14 +98,14 @@ async function loadCharacter(c: ContentBuilder, engine: Engine): Promise<Charact
   c.textures.push(...content.textures);
   c.materials.push(...content.materials.map((m) => ({
     ...m,
-    ...(m.baseColorTexture !== undefined ? { baseColorTexture: m.baseColorTexture + tbase } : {}),
+    ...(m.colorTexture !== undefined ? { colorTexture: m.colorTexture + tbase } : {}),
     ...(m.normalTexture !== undefined ? { normalTexture: m.normalTexture + tbase } : {}),
     ...(m.ormTexture !== undefined ? { ormTexture: m.ormTexture + tbase } : {}),
     ...(m.emissiveTexture !== undefined ? { emissiveTexture: m.emissiveTexture + tbase } : {}),
     ...(m.specular !== undefined ? {
       specular: {
         ...m.specular,
-        ...(m.specular.texture !== undefined ? { texture: m.specular.texture + tbase } : {}),
+        ...(m.specular.strengthTexture !== undefined ? { strengthTexture: m.specular.strengthTexture + tbase } : {}),
         ...(m.specular.colorTexture !== undefined ? { colorTexture: m.specular.colorTexture + tbase } : {}),
       },
     } : {}),
@@ -182,9 +182,9 @@ async function main(): Promise<void> {
   const lift = -ch.min[1];
 
   // ---- scene ---------------------------------------------------------------
-  const tChecker = addTexture(c, await bitmapTexture('ground', 'baseColor', 256, checker(16, 256, [150, 146, 138], [110, 106, 100])));
-  const ground = addMaterial(c, { name: 'ground', baseColorTexture: tChecker, roughnessFactor: 0.9 });
-  const glow = addMaterial(c, { name: 'marker', baseColorFactor: srgb(40, 200, 255), emissiveFactor: [0.2, 1.2, 2.0], roughnessFactor: 0.4 });
+  const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [150, 146, 138], [110, 106, 100])));
+  const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
+  const glow = addMaterial(c, { name: 'marker', color: srgb(40, 200, 255), emissive: [0.2, 1.2, 2.0], roughness: 0.4 });
   const groundSize = (demo === 'crowd' ? 26 : 8) * Math.max(1, footprint);
   let b = builder(); plane(b, groundSize, groundSize, 2, 2, groundSize / (2 * S));
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })), position: [0, 0, 0] });

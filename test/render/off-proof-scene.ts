@@ -11,8 +11,8 @@ const quad = (name: string, x: number) =>
 export function offProofContent(): SceneContent {
   return {
     meshes: [quad('a', 0), quad('b', 3)],
-    textures: [{ name: 't', usage: 'baseColor', image: { width: 2, height: 2, data: new Uint8Array(16).fill(150) } }],
-    materials: [{ name: 'lit', baseColorTexture: 0 }, { name: 'glow', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 0.5, 0.2, 0.5] }],
+    textures: [{ name: 't', usage: 'color', image: { width: 2, height: 2, data: new Uint8Array(16).fill(150) } }],
+    materials: [{ name: 'lit', colorTexture: 0 }, { name: 'glow', unlit: true, alphaMode: 'blend', color: [1, 0.5, 0.2, 0.5] }],
     // Mesh a placed once (merged), mesh b twice (instanced), once with the blended material.
     statics: [{ mesh: 0 }, { mesh: 1, position: [0, 0, -2] }, { mesh: 1, position: [0, 0, -4], materials: [1] }],
     lights: [{ kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, shadow: { cascades: 2, distance: 40 } }],

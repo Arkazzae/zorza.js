@@ -27,9 +27,9 @@ function blockModulesLoaded(backend: 'webgpu' | 'webgl2', kind: 'none' | 'pixels
     const { buildMesh } = await import('${root}src/asset/mesh-builder.ts');
     const mesh = buildMesh({ name: 'quad', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 1, 1] });
     const textures = ${kind === 'none' ? '[]' : kind === 'pixels'
-      ? "[{ name: 'p', usage: 'baseColor', image: { width: 4, height: 4, data: new Uint8Array(64) } }]"
-      : "[{ name: 'c', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16), new Uint8Array(16), new Uint8Array(16)] } }]"};
-    const materials = [{ name: 'm', unlit: true, ...(textures.length > 0 ? { baseColorTexture: 0 } : {}) }];
+      ? "[{ name: 'p', usage: 'color', image: { width: 4, height: 4, data: new Uint8Array(64) } }]"
+      : "[{ name: 'c', usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16), new Uint8Array(16), new Uint8Array(16)] } }]"};
+    const materials = [{ name: 'm', unlit: true, ...(textures.length > 0 ? { colorTexture: 0 } : {}) }];
     let canvas, restore = () => {};
     if (${JSON.stringify(backend)} === 'webgpu') {
       const { installFakeWebGpu } = await import('${root}test/render/fakes.ts');
@@ -65,10 +65,10 @@ test('a scene without textures or with images alone loads no block-format module
 const mesh = buildMesh({ name: 'quad', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 1, 1] });
 /** A BC7 sRGB 8 × 8 texture whose level 1 is cut short: 8 bytes where its 4 × 4 takes 16. */
 const short: TextureDesc = {
-  name: 'bark', usage: 'baseColor',
+  name: 'bark', usage: 'color',
   compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels: [new Uint8Array(64), new Uint8Array(8)] },
 };
-const content: SceneContent = { meshes: [mesh], textures: [short], materials: [{ name: 'm', unlit: true, baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+const content: SceneContent = { meshes: [mesh], textures: [short], materials: [{ name: 'm', unlit: true, colorTexture: 0 }], statics: [{ mesh: 0 }] };
 const MESSAGE = 'texture bark: mip level 1 (4 × 4) holds 8 bytes; bc7-rgba-unorm-srgb needs 16';
 
 test('compressed levels given by the application are checked with the block-format code: createScene fails with the same text', async () => {

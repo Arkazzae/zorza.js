@@ -46,7 +46,7 @@ test('webgl2 particle text: constants per program, the 8-bit rule, soft fading',
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content: SceneContent = {
   meshes: [panel],
-  materials: [{ name: 'wall' }, { name: 'veil', alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }],
+  materials: [{ name: 'wall' }, { name: 'veil', alphaMode: 'blend', color: [1, 1, 1, 0.5] }],
   statics: [{ mesh: 0, position: [0, 0, -2], materials: [0] }, { mesh: 0, position: [0, 0, 1], materials: [1] }],
   lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1 }],
 };

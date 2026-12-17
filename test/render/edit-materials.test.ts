@@ -21,8 +21,8 @@ beforeEach(holdEditTimer);
 const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
 });
-const pixels = (name: string, size: number): TextureDesc => ({ name, usage: 'baseColor', image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(120) } });
-const BASE: MaterialDesc = { name: 'unlit', unlit: true, baseColorTexture: 0 };
+const pixels = (name: string, size: number): TextureDesc => ({ name, usage: 'color', image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(120) } });
+const BASE: MaterialDesc = { name: 'unlit', unlit: true, colorTexture: 0 };
 const content = (textures: TextureDesc[], materials: MaterialDesc[]): SceneContent => ({ meshes: [panel], textures, materials, statics: [{ mesh: 0 }] });
 
 async function settle(): Promise<void> {
@@ -46,7 +46,7 @@ test('webgpu: an added material takes its slot in the room, as a fresh build wou
     engine.frame(scene, camera, 16);
     const bundles = fake.created.bundle ?? 0, before = blocks(gpu, 0);
     // A texture and the material that uses it, in one edit, as streaming stages a level.
-    const red: MaterialDesc = { name: 'red', unlit: true, baseColorTexture: 1, baseColorFactor: [1, 0.2, 0.1, 1], alphaMode: 'mask', alphaCutoff: 0.3 };
+    const red: MaterialDesc = { name: 'red', unlit: true, colorTexture: 1, color: [1, 0.2, 0.1, 1], alphaMode: 'mask', alphaCutoff: 0.3 };
     const edit = scene.edit();
     edit.addTextures([pixels('added', 4)]);
     assert.equal(edit.addMaterials([red]), 1);
@@ -90,10 +90,10 @@ test('webgpu: a material that would change how the others draw, or glass, is ref
       await assert.rejects(edit.commit(), message);
       edit.abort();
     };
-    await refused([{ name: 'shiny', specular: { factor: 0.5 } }], /material \d+ \(shiny\) needs parameter regions or shadow groups the scene was built without/);
-    await refused([{ name: 'pane', glass: { transmissionFactor: 1 } }], /material \d+ \(pane\) is glass/);
+    await refused([{ name: 'shiny', specular: { strength: 0.5 } }], /material \d+ \(shiny\) needs parameter regions or shadow groups the scene was built without/);
+    await refused([{ name: 'pane', glass: { transmission: 1 } }], /material \d+ \(pane\) is glass/);
     // A coat over glass in a scene without one: refused for its glass, before any coat-over-glass code is needed.
-    await refused([{ name: 'coated pane', glass: { transmissionFactor: 1 }, clearcoat: { factor: 1 } }], /material \d+ \(coated pane\) is glass/);
+    await refused([{ name: 'coated pane', glass: { transmission: 1 }, clearcoat: { strength: 1 } }], /material \d+ \(coated pane\) is glass/);
     assert.equal(scene.internal.materials.names.filter((n) => n !== '').length, 1);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
@@ -115,7 +115,7 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
     const engine = await createEngine(fake.canvas, { tier: 'high' });
     const camera = engine.createCamera();
     // A material that places its texture in the fragment stage: the scene has the parameter region one needs.
-    const spin: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['baseColor'] };
+    const spin: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['color'] };
     const scene = await engine.createScene(content([pixels('base', 2)], [BASE, spin]), { editable: true, keepMergedSources: true });
     const gpu = scene.internal, params = gpu.materials.params, made = new Set<unknown>();
     assert.equal(gpu.materials.bindGroups.length, 2);
@@ -130,7 +130,7 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
       // A level: its texture, its material, a mesh drawn with it and a placement of that mesh, in group 1.
       const load = scene.edit();
       const texture = load.addTextures([pixels(`t${k}`, 2)], { group: 1 });
-      const material = load.addMaterials([{ ...spin, name: `m${k}`, baseColorTexture: texture, baseColorFactor: [k / 100, 0.5, 0.5, 1] }], { group: 1 });
+      const material = load.addMaterials([{ ...spin, name: `m${k}`, colorTexture: texture, color: [k / 100, 0.5, 0.5, 1] }], { group: 1 });
       const mesh = load.addMeshes([{ ...panel, name: `p${k}`, submeshes: [{ ...panel.submeshes[0], material }] }], { group: 1 });
       load.addStatics([{ mesh, position: [k, 0, 0], group: 1 }]);
       await publish(load);
@@ -148,7 +148,7 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
       scene.setMaterial(h, 1);
       assert.deepEqual(itemsBySlot(gpu).slice(0, 3), [0, 1, 0]);
       scene.setMaterial(h, material);
-      scene.setTextureTransform(material, 'baseColor', 0.5, 0, 0, 1, 1);
+      scene.setTextureTransform(material, 'color', 0.5, 0, 0, 1, 1);
       engine.frame(scene, camera, t += 16);
       scene.despawn(h);
       const release = scene.edit();
@@ -259,7 +259,7 @@ test('webgpu: a spawn into a released instance slot does not keep items drawn wi
     };
     // An opaque material in slot 1, drawn by an instance that goes, and then released.
     const a = scene.edit();
-    const opaque = a.addMaterials([{ name: 'opaque', unlit: true, baseColorTexture: 0 }]);
+    const opaque = a.addMaterials([{ name: 'opaque', unlit: true, colorTexture: 0 }]);
     await publish(a);
     scene.despawn(scene.spawn(0, { materials: [opaque] }));
     engine.frame(scene, camera, t += 16);
@@ -268,12 +268,12 @@ test('webgpu: a spawn into a released instance slot does not keep items drawn wi
     await publish(r);
     // A blended one takes slot 1; a spawn of the same mesh with it gets the released instance slot back.
     const b = scene.edit();
-    const blend = b.addMaterials([{ name: 'glaze', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }]);
+    const blend = b.addMaterials([{ name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1, 0.5] }]);
     await publish(b);
     assert.equal(gpu.materialSlot![blend], 1);
     const h = scene.spawn(0, { materials: [blend] });
     // What a fresh scene's spawn of it gives.
-    const fresh = await engine.createScene(content([pixels('base', 2)], [BASE, { name: 'glaze', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }]), { keepMergedSources: true });
+    const fresh = await engine.createScene(content([pixels('base', 2)], [BASE, { name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1, 0.5] }]), { keepMergedSources: true });
     const want = fresh.spawn(0, { materials: [1] });
     const it = fresh.internal.dynamic.firstItem[liveSlot(fresh.internal.dynamic, want)];
     assert.deepEqual(item(h), [fresh.internal.dynamic.itemKey[it], fresh.internal.dynamic.itemBlend[it]]);
@@ -295,9 +295,9 @@ function grownContent(materials: MaterialDesc[]): SceneContent {
     lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 2, castShadows: true }],
   };
 }
-const SPIN: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['baseColor'] };
-const GLAZE: MaterialDesc = { name: 'glaze', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] };
-const tinted = (n: number): MaterialDesc[] => Array.from({ length: n }, (_, k) => ({ name: `tint${k}`, unlit: true, baseColorFactor: [k / n, 0.5, 1 - k / n, 1] }));
+const SPIN: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['color'] };
+const GLAZE: MaterialDesc = { name: 'glaze', unlit: true, alphaMode: 'blend', color: [1, 1, 1, 0.5] };
+const tinted = (n: number): MaterialDesc[] => Array.from({ length: n }, (_, k) => ({ name: `tint${k}`, unlit: true, color: [k / n, 0.5, 1 - k / n, 1] }));
 const sizeOf = (b: unknown): number => (b as { size: number }).size;
 
 test('webgpu: an edit past the room grows the set: blocks as a fresh build has them, every chunk recorded again, the old buffer freed', async () => {
@@ -322,7 +322,7 @@ test('webgpu: an edit past the room grows the set: blocks as a fresh build has t
     await settle();
     assert.equal(edit.state, 'ready');
     // A frame's write between the prepare and the publish point: the grown set takes it.
-    scene.setTextureTransform(1, 'baseColor', 0.25, 0.5, 0, 2, 2);
+    scene.setTextureTransform(1, 'color', 0.25, 0.5, 0, 2, 2);
     const moved = blocks(gpu, 1);
     engine.frame(scene, camera, 32);
     const report = await done;
@@ -337,9 +337,9 @@ test('webgpu: an edit past the room grows the set: blocks as a fresh build has t
     assert.equal(gpu.arena.geometry.material[gpu.arena.firstGeometry[gpu.meshArena![mesh]]], gpu.materialSlot![first + 69]);
     // The fresh build of the same materials, given the same placement as a write after the growth: every block the
     // same, at its own stride.
-    scene.setTextureTransform(1, 'baseColor', 0.1, 0.2, 0.3, 1.5, 1.5);
+    scene.setTextureTransform(1, 'color', 0.1, 0.2, 0.3, 1.5, 1.5);
     const fresh = await engine.createScene(grownContent([BASE, SPIN, GLAZE, ...tinted(70)]));
-    fresh.setTextureTransform(1, 'baseColor', 0.1, 0.2, 0.3, 1.5, 1.5);
+    fresh.setTextureTransform(1, 'color', 0.1, 0.2, 0.3, 1.5, 1.5);
     for (let i = 0; i < 73; i++) assert.deepEqual(blocks(gpu, i), blocks(fresh.internal, i), `material ${i}`);
     fresh.destroy();
     // Frames draw every chunk and an instance of an added material (the fake checks no destroyed buffer is bound).
@@ -463,7 +463,7 @@ test('webgpu: a material in the slot a released hooked one held draws and casts 
     // A mask, double-sided material no live one matches takes slot 1, on a vertex-colour mesh the scene had none of.
     let mesh = -1, first = -1;
     await publish((e) => {
-      first = e.addMaterials([{ name: 'leaf', unlit: true, alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }]);
+      first = e.addMaterials([{ name: 'leaf', unlit: true, alphaMode: 'mask', doubleSided: true, colorTexture: 0 }]);
       mesh = e.addMeshes([{ ...painted, submeshes: [{ ...painted.submeshes[0], material: first }] }]);
       e.addStatics([{ mesh, position: [600, 0, 0] }]);
     });

@@ -50,7 +50,7 @@ test('coat-glass fixture: the packed file gives the renderer each sphere\'s coat
   const glass = content.materials.filter((m) => m.glass !== undefined);
   assert.equal(glass.length, SPHERES);
   assert.equal(glass.filter((m) => m.clearcoat !== undefined).length, SPHERES - GLASS_ROWS.length);
-  const coated = glass.find((m) => m.clearcoat?.factor === 0.5 && m.clearcoat.roughnessFactor === 0.6)!;
+  const coated = glass.find((m) => m.clearcoat?.strength === 0.5 && m.clearcoat.roughness === 0.6)!;
   assert.ok(coated !== undefined);
   // Each coated glass material gets both the coat's bits and the glass's in its feature word.
   const words = buildMaterialTables(content.materials as MaterialDesc[], content.textures.length).featuresOf;
@@ -62,9 +62,9 @@ test('coat-glass fixture: the packed file gives the renderer each sphere\'s coat
 
 test('coat-glass fixture: its materials as a scene declares them are drawn, not refused', () => {
   const materials: MaterialDesc[] = GLASS_ROWS.flatMap((row) => COAT_COLUMNS.map((coat): MaterialDesc => ({
-    name: `glass ${row.roughness}`, baseColorFactor: [1, 1, 1, 1], roughnessFactor: row.roughness, metallicFactor: 0, ior: 1.5,
-    glass: { transmissionFactor: 1, ...(row.volume ? { thicknessFactor: 0.9, attenuationDistance: 1.2, attenuationColor: [0.45, 0.78, 0.96] } : {}) },
-    ...(coat ? { clearcoat: { factor: coat.factor, roughnessFactor: coat.roughness } } : {}),
+    name: `glass ${row.roughness}`, color: [1, 1, 1, 1], roughness: row.roughness, metallic: 0, ior: 1.5,
+    glass: { transmission: 1, ...(row.volume ? { thickness: 0.9, attenuationDistance: 1.2, attenuationColor: [0.45, 0.78, 0.96] } : {}) },
+    ...(coat ? { clearcoat: { strength: coat.factor, roughness: coat.roughness } } : {}),
   })));
   const words = buildMaterialTables(materials, 0).featuresOf;
   materials.forEach((m, i) => {

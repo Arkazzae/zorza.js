@@ -272,7 +272,7 @@ function quad(name: string): MeshDesc {
 }
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', roughnessFactor: 0.5,
+  name: 'm', roughness: 0.5,
 };
 
 /** A floor and a crate under a shadowed spot light, so a frame has shadow passes before the main pass. */

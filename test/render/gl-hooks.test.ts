@@ -280,7 +280,7 @@ test('webgl2 hook textures: the material\'s, at the hook units with its sampler;
   const grain = { name: 'grain', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(grain, hookSampler, s.uv).rgb; return o; }', textures: ['grain'] };
   const c = content('grain');
   const scene = await engine.createScene({
-    ...c, textures: [{ name: 'g', usage: 'baseColor', image: { width: 4, height: 4, data: pixels } }],
+    ...c, textures: [{ name: 'g', usage: 'color', image: { width: 4, height: 4, data: pixels } }],
     materials: [c.materials![0], { name: 'hooked', hook: 'grain', hookTextures: { grain: 0 } }],
   }, { hooks: [grain] });
   const fragment = fake.named('shaderSource').map(x => x[2] as string).find(t => t.includes('Surface hookSurfaceApply(Surface s0)'))!;
@@ -299,10 +299,10 @@ test('webgl2 hook textures: the material\'s, at the hook units with its sampler;
   scene.destroy();
   // A fully mapped lit material in a custom-environment-free scene declares 12 fragment samplers: 5 more do not fit 16.
   const many = { name: 'many', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }', textures: ['t0', 't1', 't2', 't3', 't4'] };
-  const full = { name: 'full', hook: 'many', baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 0, specular: { texture: 0, colorTexture: 3 } };
+  const full = { name: 'full', hook: 'many', colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 0, specular: { strengthTexture: 0, colorTexture: 3 } };
   const tex = (name: string, usage: string) => ({ name, usage, image: { width: 4, height: 4, data: pixels } });
   await assert.rejects(engine.createScene({
-    ...c, textures: [tex('b', 'baseColor'), tex('n', 'normal'), tex('o', 'orm'), tex('s', 'specular')] as SceneContent['textures'],
+    ...c, textures: [tex('b', 'color'), tex('n', 'normal'), tex('o', 'orm'), tex('s', 'specular')] as SceneContent['textures'],
     materials: [c.materials![0], full as never],
   }, { hooks: [many] }), /material 1 \(full\): hook 'many' samples 5 textures where the engine's shaders already sample 12 in the fragment stage, of the 16 this device allows/);
   engine.destroy();

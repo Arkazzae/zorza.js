@@ -24,17 +24,17 @@ function terrainHeight(x: number, z: number): number {
 function mapContent(): SceneContent {
   const block = box(1, 1, 1);
   const materials: SceneContent['materials'] = [
-    { name: 'grass', baseColorFactor: [0.20, 0.31, 0.19, 1], roughnessFactor: 0.93 },
-    { name: 'heath', baseColorFactor: [0.32, 0.35, 0.22, 1], roughnessFactor: 0.95 },
-    { name: 'rock', baseColorFactor: [0.36, 0.40, 0.35, 1], roughnessFactor: 0.86 },
-    { name: 'water', baseColorFactor: [0.09, 0.24, 0.27, 1], roughnessFactor: 0.48 },
-    { name: 'road', baseColorFactor: [0.32, 0.30, 0.22, 1], roughnessFactor: 0.83 },
-    { name: 'buildings', baseColorFactor: [0.56, 0.34, 0.21, 1], roughnessFactor: 0.88 },
-    { name: 'glasshouse frame', baseColorFactor: [0.23, 0.34, 0.29, 1], roughnessFactor: 0.68 },
-    { name: 'glasshouse clear walls', baseColorFactor: [0.85, 0.95, 0.93, 1], roughnessFactor: 0.04, ior: 1.45,
-      glass: { transmissionFactor: 0.96, thicknessFactor: 0.06, attenuationColor: [0.47, 0.8, 0.72], attenuationDistance: 1.1 } },
-    { name: 'glasshouse roof', baseColorFactor: [0.81, 0.91, 0.86, 1], roughnessFactor: 0.45, ior: 1.45,
-      glass: { transmissionFactor: 0.94, thicknessFactor: 0.05 } },
+    { name: 'grass', color: [0.20, 0.31, 0.19, 1], roughness: 0.93 },
+    { name: 'heath', color: [0.32, 0.35, 0.22, 1], roughness: 0.95 },
+    { name: 'rock', color: [0.36, 0.40, 0.35, 1], roughness: 0.86 },
+    { name: 'water', color: [0.09, 0.24, 0.27, 1], roughness: 0.48 },
+    { name: 'road', color: [0.32, 0.30, 0.22, 1], roughness: 0.83 },
+    { name: 'buildings', color: [0.56, 0.34, 0.21, 1], roughness: 0.88 },
+    { name: 'glasshouse frame', color: [0.23, 0.34, 0.29, 1], roughness: 0.68 },
+    { name: 'glasshouse clear walls', color: [0.85, 0.95, 0.93, 1], roughness: 0.04, ior: 1.45,
+      glass: { transmission: 0.96, thickness: 0.06, attenuationColor: [0.47, 0.8, 0.72], attenuationDistance: 1.1 } },
+    { name: 'glasshouse roof', color: [0.81, 0.91, 0.86, 1], roughness: 0.45, ior: 1.45,
+      glass: { transmission: 0.94, thickness: 0.05 } },
   ];
   const meshes = materials.map(({ name }, material) => buildMesh({
     name: name ?? `tile-${material}`, material, positions: block.positions, normals: block.normals, indices: block.indices,

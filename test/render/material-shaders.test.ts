@@ -118,7 +118,7 @@ test('a material naming a definition becomes its hooked material, with its blend
   const bad = (m: Record<string, unknown>, re: RegExp, fog: 'hdr' | 'srgb' | null = null): void => { assert.throws(() => withShaderMaterials(content([m]), [opaque, clear], fog), re); };
   bad({ name: 'x', shader: 'none' }, /shader 'none' is not one of the scene's definitions/);
   bad({ name: 'x', shader: 'plain', hook: 'plain' }, /names both a hook and a shader definition/);
-  bad({ name: 'x', shader: 'plain', baseColorTexture: 0 }, /takes no engine textures/);
+  bad({ name: 'x', shader: 'plain', colorTexture: 0 }, /takes no engine textures/);
   bad({ name: 'x', shader: 'plain', alphaMode: 'mask' }, /alphaMode 'mask', but shader 'plain' blends 'opaque'/);
   bad({ name: 'x', shader: 'plain', doubleSided: true }, /culls back faces/);
   bad({ name: 'x', shader: 'plain' }, /display-space fog/, 'srgb');
@@ -208,7 +208,7 @@ test('WebGL 2 draws a material naming a definition with its compat stand-in: a h
   ]), { shaders }, reg, null, report);
   const [a, b, c] = out.materials;
   assert.deepEqual([a.hook, a.shader, a.hookParams, a.hookTextures, a.doubleSided, a.fog], ['stand', undefined, { base: VALUES.base }, { detail: 0 }, true, false]);
-  assert.deepEqual([b.hook, b.shader, b.hookParams, b.baseColorFactor, b.alphaMode, b.alphaCutoff], [undefined, undefined, undefined, [0, 0, 0, 0], 'mask', 0.5]);
+  assert.deepEqual([b.hook, b.shader, b.hookParams, b.color, b.alphaMode, b.alphaCutoff], [undefined, undefined, undefined, [0, 0, 0, 0], 'mask', 0.5]);
   assert.deepEqual([c.name, c.hook, c.shader], ['c', undefined, undefined]);
   assert.deepEqual(reports, ["shader 'gone': its compat is 'omit', so its materials draw nothing on WebGL 2"]);
   // Another scene of the same engine: the same definitions are taken, and 'omit' is not reported again.
@@ -223,7 +223,7 @@ test('WebGL 2 draws a material naming a definition with its compat stand-in: a h
   bad([{ ...PLAIN, name: 'lost', compat: 'nobody' }], [], /compat 'nobody' is neither 'omit' nor a material hook/);
   bad([{ ...PLAIN, name: 'clash', wgsl: `fn applyFog(c: vec4f) -> vec4f { return c; }\n${PLAIN.wgsl}` }], [], /'applyFog' is a name of the engine's shaders/);
   bad(undefined, [{ name: 'x', shader: 'plain' }], /shader 'plain' is not one of the scene's definitions/);
-  bad(shaders, [{ name: 'x', shader: 'plain', baseColorTexture: 0 }], /takes no engine textures/);
+  bad(shaders, [{ name: 'x', shader: 'plain', colorTexture: 0 }], /takes no engine textures/);
   bad(shaders, [{ name: 'x', shader: 'gone' }], /display-space fog/, 'srgb');
   const plainContent = content([{ name: 'c' }]);
   assert.equal(compatContent(plainContent, {}, reg, null, report), plainContent, 'content without definitions is returned as it is');
@@ -323,7 +323,7 @@ test('on the device: a masked definition\'s pipelines take its masked entry poin
     const f = dev[k]?.bind(dev);
     if (f !== undefined) dev[k] = (d) => { made.push({ label: String(d.label), vertex: d.vertex?.entryPoint, fragment: d.fragment?.entryPoint }); return f(d); };
   }
-  const withTexture = (c: SceneContent): SceneContent => ({ ...c, textures: [{ name: 'holes', usage: 'baseColor', image: { width: 2, height: 2, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 255]) } }] }) as SceneContent;
+  const withTexture = (c: SceneContent): SceneContent => ({ ...c, textures: [{ name: 'holes', usage: 'color', image: { width: 2, height: 2, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 255]) } }] }) as SceneContent;
   try {
     const camera = engine.createCamera();
     const base = await engine.createScene(sceneContent({}), { mergeStatics: false });

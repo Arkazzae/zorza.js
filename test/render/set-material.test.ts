@@ -509,7 +509,7 @@ function quad(name: string, materials: number[], layout: 'static' | 'skinned' = 
 
 function mat(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, roughnessFactor: 0.5, ...m,
+    name, roughness: 0.5, ...m,
   };
 }
 
@@ -521,19 +521,19 @@ function farm(): SceneContent {
       quad('stretched walker', [DRY], 'skinned'), quad('ground', [GRASS]),
     ],
     textures: [
-      { name: 'albedo', usage: 'baseColor', colorSpace: 'srgb', image: image() },
+      { name: 'albedo', usage: 'color', colorSpace: 'srgb', image: image() },
       { name: 'normal', usage: 'normal', colorSpace: 'linear', image: image() },
     ],
     materials: [
-      mat('grass', { baseColorTexture: 0, uvScaleOffset: [4, 4, 0, 0] }),
-      mat('dry soil', { baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [2, 2, 0.5, 0], roughnessFactor: 0.9 }),
-      mat('wet soil', { baseColorTexture: 0, normalTexture: 1, normalUv: affineOfTransform({ offset: [0.1, 0], rotation: 0, scale: [2, 2] }), roughnessFactor: 0.2 }),
-      mat('fence', { baseColorTexture: 0, alphaMode: 'mask', doubleSided: true, uvScaleOffset: [3, 3, 0, 0] }),
-      mat('glass', { alphaMode: 'blend', baseColorFactor: [0.6, 0.8, 1, 0.4] }),
-      mat('glow', { alphaMode: 'additive', unlit: true, baseColorTexture: 0, doubleSided: true }),
-      mat('unfogged', { fog: false, baseColorFactor: [0.2, 0.3, 0.9, 1] }),
-      mat('shiny', { specular: { factor: 0.5, colorFactor: [1, 0.6, 0.6] } }),
-      mat('baked', { baseColorTexture: 0, uvBaked: [0, 1, -1, 0, 0] }),
+      mat('grass', { colorTexture: 0, uvScaleOffset: [4, 4, 0, 0] }),
+      mat('dry soil', { colorTexture: 0, normalTexture: 1, uvScaleOffset: [2, 2, 0.5, 0], roughness: 0.9 }),
+      mat('wet soil', { colorTexture: 0, normalTexture: 1, normalUv: affineOfTransform({ offset: [0.1, 0], rotation: 0, scale: [2, 2] }), roughness: 0.2 }),
+      mat('fence', { colorTexture: 0, alphaMode: 'mask', doubleSided: true, uvScaleOffset: [3, 3, 0, 0] }),
+      mat('glass', { alphaMode: 'blend', color: [0.6, 0.8, 1, 0.4] }),
+      mat('glow', { alphaMode: 'additive', unlit: true, colorTexture: 0, doubleSided: true }),
+      mat('unfogged', { fog: false, color: [0.2, 0.3, 0.9, 1] }),
+      mat('shiny', { specular: { strength: 0.5, color: [1, 0.6, 0.6] } }),
+      mat('baked', { colorTexture: 0, uvBaked: [0, 1, -1, 0, 0] }),
     ],
     statics: [{ mesh: 6, position: [0, -1, 0], rotation: [0, 0, 0, 1], scale: 8 }],
     lights: [{ kind: 'directional', direction: [0.2, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, layer: 0 }],

@@ -20,7 +20,7 @@ function content(): SceneContent {
     ...Array.from({ length: 40 }, (_, k) => ({ mesh: k, position: [(k % 20) * 0.5 + (k < 20 ? 0 : 20), 0, 2] as [number, number, number] })),
     { mesh: 40, position: [3, 0, 6] as [number, number, number] }, { mesh: 40, position: [5, 0, 6] as [number, number, number] },
   ];
-  return { meshes, materials: [{ name: 'a' }, { name: 'b', baseColorFactor: [0.2, 0.4, 0.8, 1] }], statics };
+  return { meshes, materials: [{ name: 'a' }, { name: 'b', color: [0.2, 0.4, 0.8, 1] }], statics };
 }
 
 async function build(options: SceneOptions) {
@@ -104,7 +104,7 @@ test('webgl2: a glass static placed once stays an instance, its mesh uploaded fo
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   const scene = await engine.createScene({
     meshes: [box('plain', 0), box('pane', 1)],
-    materials: [{ name: 'a' }, { name: 'pane', roughnessFactor: 0, glass: { transmissionFactor: 1 } }],
+    materials: [{ name: 'a' }, { name: 'pane', roughness: 0, glass: { transmission: 1 } }],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [2, 0, 0] }],
   } as unknown as SceneContent, {});
   const gl = scene.internal as unknown as GlRenderScene;

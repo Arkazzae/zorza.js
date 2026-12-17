@@ -59,7 +59,7 @@ export async function fronts(engine: Engine, capture: Capture, show: Show): Prom
     localLightSteps: 32,
   });
   const receiver = (red: number) => engine.createScene({
-    meshes: [panel('receiver', 5, 6)], materials: [{ unlit: true, baseColorFactor: [red, 0, 0, 1] }],
+    meshes: [panel('receiver', 5, 6)], materials: [{ unlit: true, color: [red, 0, 0, 1] }],
     statics: [{ mesh: 0, position: [0, 0, -5], castShadows: false }], lights: weather.lights,
   }, { volumes: [weather.volume], ambient: { intensity: 0 } });
   const scene = await receiver(1);

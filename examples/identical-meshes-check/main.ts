@@ -64,7 +64,7 @@ function content(): SceneContent {
       buildMesh({ name: 'a', positions, uvs, indices, material: 0 }),
       buildMesh({ name: 'b', positions, uvs, indices, material: 0 }),
     ],
-    materials: [{ name: 'clay', baseColorFactor: [0.72, 0.68, 0.6, 1], roughnessFactor: 0.55, metallicFactor: 0 }],
+    materials: [{ name: 'clay', color: [0.72, 0.68, 0.6, 1], roughness: 0.55, metallic: 0 }],
     textures: [], statics: [],
     lights: [{ kind: 'directional', direction: [-0.45, -0.75, -0.5], color: [1, 0.97, 0.92], intensity: 2.5, castShadows: false }],
   } as unknown as SceneContent;

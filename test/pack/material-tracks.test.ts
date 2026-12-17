@@ -170,15 +170,15 @@ test('round trip: the reader marks the moved slots, and the tracks sample the fi
   const water = content.materials.findIndex((m) => m.name === 'water');
   const tiles = content.materials.findIndex((m) => m.name === 'tiles');
   const w = content.materials[water];
-  assert.deepEqual([...w.animatedUv!].sort(), ['baseColor', 'normal']);
+  assert.deepEqual([...w.animatedUv!].sort(), ['color', 'normal']);
   assert.equal(w.uvScaleOffset, undefined, 'nothing folded: its first textured slot is animated');
-  near(w.baseColorUv!, affineOfTransform({ offset: [0, 0], rotation: 0.3, scale: [2, 2] }), 0, 'baseColorUv: the file\'s static transform');
+  near(w.colorUv!, affineOfTransform({ offset: [0, 0], rotation: 0.3, scale: [2, 2] }), 0, 'colorUv: the file\'s static transform');
   near(w.normalUv!, affineOfTransform({ offset: [0, 0], rotation: 0.5, scale: [1, 1] }), 0, 'normalUv from the mesh UVs');
   assert.equal(content.materials[tiles].animatedUv, undefined);
   assert.equal(entry.materials.length, 2);
   const clip = await pack.clip(entry.clips[0]);
   assert.deepEqual(clip.targets, [
-    { material: entry.materials.indexOf(water) >= 0 ? clip.targets![0].material : -1, slot: 'baseColor', rest: [0, 0, 0.3, 2, 2] },
+    { material: entry.materials.indexOf(water) >= 0 ? clip.targets![0].material : -1, slot: 'color', rest: [0, 0, 0.3, 2, 2] },
     { material: clip.targets![1].material, slot: 'normal', rest: [0, 0, 0.5, 1, 1] },
   ]);
   assert.equal(entry.materials[clip.targets![0].material], water);
@@ -202,7 +202,7 @@ test('round trip: the reader marks the moved slots, and the tracks sample the fi
   ];
   for (const [t, offset, rotation, scale] of cases) {
     const v = at(t);
-    near(v.get('baseColor')!, [offset[0], offset[1], 0.3, scale[0], scale[1]], 1e-6, `base colour at ${t}`);
+    near(v.get('color')!, [offset[0], offset[1], 0.3, scale[0], scale[1]], 1e-6, `base colour at ${t}`);
     near(v.get('normal')!, [0, 0, rotation, 1, 1], 1e-6, `normal at ${t}`);
   }
 });
@@ -292,7 +292,7 @@ test('glass: a shared image keeps linear data, and each scale variant gets both 
   const c = await pack.content(), entry = c.models.get('glass')!;
   assert.deepEqual(c.textures.map(t => t.colorSpace).sort(), ['linear', 'srgb']);
   assert.ok(c.materials.every(m => m.ior === 2 && m.glass?.dispersion === 1.25 && m.glass?.transmissionTexture === m.glass?.thicknessTexture
-    && m.baseColorTexture !== m.glass?.transmissionTexture));
+    && m.colorTexture !== m.glass?.transmissionTexture));
   assert.deepEqual(c.materials.map(m => m.animatedUv), [['transmission', 'thickness'], ['transmission', 'thickness']]);
 
   const t = buildMaterialTables(c.materials, c.textures.length), count = c.materials.length;

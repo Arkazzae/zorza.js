@@ -939,7 +939,7 @@ export class Pack {
       const tr = slotRefs(m)[t.slot]?.transform ?? null;
       return {
         material: t.material,
-        slot: t.slot === 'specularColor' ? 'specular' : t.slot,
+        slot: rendererSlot(t.slot),
         rest: tr === null ? [0, 0, 0, 1, 1] : [tr.offset[0], tr.offset[1], tr.rotation, tr.scale[0], tr.scale[1]],
       };
     });
@@ -978,7 +978,7 @@ export class Pack {
     }
 
     const textureIndex = (ref: TocTextureRef, usage: TextureUsage): number => {
-      const colorSpace: ColorSpace = usage === 'baseColor' || usage === 'emissive' || usage === 'specular' ? 'srgb' : 'linear';
+      const colorSpace: ColorSpace = usage === 'color' || usage === 'emissive' || usage === 'specular' ? 'srgb' : 'linear';
       // A normal map needs RG8; preserve RGB as well when the image feeds other linear data slots.
       const key = `${ref.texture}:${usage === 'normal' ? 'normal' : colorSpace}`;
       let i = textureOf.get(key);
@@ -1100,17 +1100,17 @@ function toMaterialDesc(
   const s = m.emissiveStrength;
   return {
     name: m.name,
-    baseColorFactor: m.baseColorFactor,
-    emissiveFactor: [m.emissiveFactor[0] * s, m.emissiveFactor[1] * s, m.emissiveFactor[2] * s],
-    roughnessFactor: m.roughnessFactor,
-    metallicFactor: m.metallicFactor,
+    color: m.baseColorFactor,
+    emissive: [m.emissiveFactor[0] * s, m.emissiveFactor[1] * s, m.emissiveFactor[2] * s],
+    roughness: m.roughnessFactor,
+    metallic: m.metallicFactor,
     normalScale: m.normalScale,
     occlusionStrength,
     alphaMode: m.alphaMode,
     alphaCutoff: m.alphaCutoff,
     doubleSided: m.doubleSided,
     ...(m.unlit ? { unlit: true } : {}),
-    ...(m.baseColorTexture ? { baseColorTexture: textureIndex(m.baseColorTexture, 'baseColor') } : {}),
+    ...(m.baseColorTexture ? { colorTexture: textureIndex(m.baseColorTexture, 'color') } : {}),
     ...(m.normalTexture && lit ? { normalTexture: textureIndex(m.normalTexture, 'normal') } : {}),
     ...(orm && lit ? { ormTexture: textureIndex(orm, 'orm') } : {}),
     ...(m.emissiveTexture && lit ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
@@ -1124,8 +1124,8 @@ function toMaterialDesc(
     ...(coated ? { clearcoat: toMaterialClearcoat(m.clearcoat!, uv, textureIndex, warn) } : {}),
     ...(m.ior !== undefined && lit ? { ior: m.ior } : {}),
     ...(m.glass && lit ? { glass: {
-      transmissionFactor: m.glass.transmissionFactor,
-      thicknessFactor: m.glass.thicknessFactor,
+      transmission: m.glass.transmissionFactor,
+      thickness: m.glass.thicknessFactor,
       ...(m.glass.dispersion !== undefined ? { dispersion: m.glass.dispersion } : {}),
       ...(m.glass.thicknessScale ? { thicknessScale: m.glass.thicknessScale } : {}),
       attenuationDistance: m.glass.attenuationDistance,
@@ -1137,8 +1137,13 @@ function toMaterialDesc(
     } } : {}),
     ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),
     ...(animatedUv.length > 0 ? { animatedUv } : {}),
-    ...(animatedUv.includes('baseColor') && uv.residual.baseColor ? { baseColorUv: uv.residual.baseColor } : {}),
+    ...(animatedUv.includes('color') && uv.residual.baseColor ? { colorUv: uv.residual.baseColor } : {}),
   };
+}
+
+/** The renderer's slot (MaterialDesc.animatedUv) of a pack file's slot: the file says 'baseColor', and one slot serves both specular textures. */
+function rendererSlot(s: TocTargetSlot): TextureSlot {
+  return s === 'baseColor' ? 'color' : s === 'specularColor' ? 'specular' : s;
 }
 
 /** The slots of a placement's second UV set that the renderer samples (MaterialDesc.secondaryUv): not the coat's. */
@@ -1159,7 +1164,7 @@ function animatedSlotsOf(
   const out: TextureSlot[] = [];
   const refs = slotRefs(m);
   for (const s of animated) {
-    const slot: TextureSlot = s === 'specularColor' ? 'specular' : s;
+    const slot = rendererSlot(s);
     const sampled = s === 'baseColor' ? refs.baseColor !== null : !lit ? false : s === 'orm' ? orm !== null : refs[s] !== null;
     if (!sampled) {
       warn(`a clip moves the texture transform of ${s}, which this material does not sample; left out`);
@@ -1167,7 +1172,7 @@ function animatedSlotsOf(
     }
     if (!out.includes(slot)) out.push(slot);
   }
-  if (out.includes('baseColor') && m.alphaMode === 'mask') {
+  if (out.includes('color') && m.alphaMode === 'mask') {
     warn('its base colour placement is animated, and its shadow alpha-tests the base colour at the mesh UVs, without the placement');
   }
   return out;
@@ -1196,9 +1201,9 @@ function toMaterialClearcoat(
   const has = (slot: string): boolean => kept.some(([s]) => s === slot);
   if (has('clearcoatNormal') && normalFrameTurns(uv, 'clearcoatNormal')) warn('clearcoatNormalTexture is placed with a rotation or mirror, which the coat\'s tangent frame does not follow yet');
   return {
-    factor: c.factor,
-    roughnessFactor: c.roughnessFactor,
-    ...(has('clearcoat') ? { texture: textureIndex(c.texture!, 'orm') } : {}),
+    strength: c.factor,
+    roughness: c.roughnessFactor,
+    ...(has('clearcoat') ? { strengthTexture: textureIndex(c.texture!, 'orm') } : {}),
     ...(has('clearcoatRoughness') ? { roughnessTexture: textureIndex(c.roughnessTexture!, 'orm') } : {}),
     ...(has('clearcoatNormal') ? { normalTexture: textureIndex(c.normalTexture!, 'normal'), normalScale: c.normalScale } : {}),
     ...(place ? { uv: place } : {}),
@@ -1222,9 +1227,9 @@ function toMaterialSpecular(
   }
   const place = separate || !s.colorTexture ? weight : color;
   return {
-    factor: s.factor,
-    colorFactor: s.colorFactor,
-    ...(s.texture ? { texture: textureIndex(s.texture, 'specular') } : {}),
+    strength: s.factor,
+    color: s.colorFactor,
+    ...(s.texture ? { strengthTexture: textureIndex(s.texture, 'specular') } : {}),
     ...(s.colorTexture ? { colorTexture: textureIndex(s.colorTexture, 'specular') } : {}),
     ...(place ? { uv: place } : {}),
     ...(mixed && s.colorTexture ? { colorUv: color ?? [1, 0, 0, 1, 0, 0] } : {}),

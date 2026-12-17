@@ -73,9 +73,9 @@ const unitBox = (() => { const g = box(1, 1, 1); return buildMesh({ name: 'box',
 
 /** The engine's content for an expected scene: its floor patches (white metal at their roughness) and marker boxes. */
 function contentOf(s: ExpectedScene): SceneContent {
-  const materials: Record<string, unknown>[] = s.floor.map((f, i) => ({ name: `floor${i}`, baseColorFactor: [1, 1, 1, 1], metallicFactor: 1, roughnessFactor: f.roughness }));
+  const materials: Record<string, unknown>[] = s.floor.map((f, i) => ({ name: `floor${i}`, color: [1, 1, 1, 1], metallic: 1, roughness: f.roughness }));
   const marker = materials.length;
-  materials.push({ name: 'marker', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 1, 1], emissiveStrength: MARKER_RADIANCE, roughnessFactor: 1, metallicFactor: 0 });
+  materials.push({ name: 'marker', color: [0, 0, 0, 1], emissive: [1, 1, 1], emissiveStrength: MARKER_RADIANCE, roughness: 1, metallic: 0 });
   const statics: Record<string, unknown>[] = s.floor.map((f, i) => ({
     mesh: 0, position: [(f.x0 + f.x1) / 2, 0, (f.z0 + f.z1) / 2], scale: [f.x1 - f.x0, 1, f.z1 - f.z0], materials: [i],
   }));

@@ -25,14 +25,14 @@ const quad: MeshDesc = {
 
 /** ASTC colour, one linear ASTC format as the normal map and as ORM data, ETC2 RGB8 emissive. */
 const TEXTURES: TextureDesc[] = [
-  { name: 'base', usage: 'baseColor', compressed: blocks('astc-6x6-unorm-srgb', 24, 24) },
+  { name: 'base', usage: 'color', compressed: blocks('astc-6x6-unorm-srgb', 24, 24) },
   { name: 'normal', usage: 'normal', compressed: blocks('astc-8x8-unorm', 16, 16) },
   { name: 'orm', usage: 'orm', compressed: blocks('astc-8x8-unorm', 16, 16) },
   { name: 'glow', usage: 'emissive', compressed: blocks('etc2-rgb8unorm-srgb', 8, 8) },
 ];
 const content = (materials: MaterialDesc[], textures = TEXTURES): SceneContent =>
   ({ meshes: [quad], textures, materials, statics: [{ mesh: 0 }], lights: [] });
-const FULL: MaterialDesc[] = [{ name: 'm', baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3, emissiveFactor: [1, 1, 1] }];
+const FULL: MaterialDesc[] = [{ name: 'm', colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3, emissive: [1, 1, 1] }];
 
 /** The slot checks: the ASTC data texture is no normal map, the ASTC normal map no data, neither a colour. */
 async function slotChecks(engine: Engine): Promise<void> {
@@ -41,7 +41,7 @@ async function slotChecks(engine: Engine): Promise<void> {
   };
   await refused({ name: 'm', normalTexture: 2 }, /texture orm \(orm, astc-8x8-unorm\) cannot be used as normal/);
   await refused({ name: 'm', ormTexture: 1 }, /texture normal \(normal, astc-8x8-unorm\) cannot be used as orm/);
-  await refused({ name: 'm', baseColorTexture: 1 }, /texture normal \(normal, astc-8x8-unorm\) cannot be used as baseColor/);
+  await refused({ name: 'm', colorTexture: 1 }, /texture normal \(normal, astc-8x8-unorm\) cannot be used as color/);
   // A format that serves no use of its texture is refused at load, naming what would serve it.
   await assert.rejects(engine.createScene(content(FULL, [...TEXTURES.slice(0, 3), { name: 'glow', usage: 'emissive', compressed: blocks('eac-rg11unorm', 8, 8) }])),
     (e: unknown) => e instanceof EngineError && /texture glow: emissive \(srgb\) needs .*etc2-rgba8unorm-srgb blocks, got eac-rg11unorm/.test(e.message));

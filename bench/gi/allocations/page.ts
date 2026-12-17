@@ -29,7 +29,7 @@ async function main() {
   ] as const;
   const content: SceneContent = {
     meshes: sceneGeometry.map((mesh, i) => buildMesh({ ...mesh, name: i === 0 ? 'relay' : 'receiver' })),
-    materials: sceneGeometry.map(({ albedo, emission }) => ({ baseColorFactor: [...albedo, 1], emissiveFactor: emission, metallicFactor: 0 })),
+    materials: sceneGeometry.map(({ albedo, emission }) => ({ color: [...albedo, 1], emissive: emission, metallic: 0 })),
     statics: sceneGeometry.map(({ position }, index) => ({ mesh: index, position, materials: [index] })),
     lights: [light],
   };

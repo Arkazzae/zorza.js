@@ -11,7 +11,7 @@ export const rasterScale = (mode: Mode) => mode === 'upscale75' ? 0.75 : mode ==
 const frames = 24, cut = 22;
 export const sky = 1;
 const front = 2;
-const colour = (rgb: number[]): MaterialDesc => ({ unlit: true, baseColorFactor: [...rgb, 1] });
+const colour = (rgb: number[]): MaterialDesc => ({ unlit: true, color: [...rgb, 1] });
 
 // Thin slanted rails behind the moving foreground give the jitter sequence subpixel detail.
 function rails(width: number) {
@@ -29,11 +29,11 @@ function rails(width: number) {
 function content(width: number, part: 'both' | 'source' | 'front', native: boolean): SceneContent {
   const both = part === 'both', half = 4 * height(width) / width;
   return {
-    textures: both ? [{ usage: 'baseColor', target: { width, height: height(width) } }] : [],
+    textures: both ? [{ usage: 'color', target: { width, height: height(width) } }] : [],
     meshes: [plane('background', 5, 2), plane('mover', 0.32, 0.4, 1), rails(width),
       ...(both ? [plane('portal', 4, half, 5, native ? 2 / height(width) : 0)] : [])],
     materials: [colour([0, 0, 0.18]), colour([1, 0, 0]), colour([1, 1, 1]), colour([0, 1, 0]), colour([0, 0, 0.72]),
-      ...(both ? [{ unlit: true, baseColorTexture: 0 }] : [])],
+      ...(both ? [{ unlit: true, colorTexture: 0 }] : [])],
     statics: [...(part === 'front' ? [] : [{ mesh: 2, position: [0, 0, 0.1], visibility: sky }]),
       ...(both ? [{ mesh: 3, visibility: front }] : [])],
   };

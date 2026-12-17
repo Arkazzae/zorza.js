@@ -61,7 +61,7 @@ const block = (s: Pick<MaterialSet, 'data' | 'count'>, region: number, i: number
   Array.from(s.data.subarray((region * s.count + i) * MATERIAL_FLOATS + at, (region * s.count + i) * MATERIAL_FLOATS + at + count));
 /** A slot's placement as a 2×3 map, read from its block. */
 function placementOf(s: MaterialSet, i: number, slot: TextureSlot): number[] {
-  const [region, lin, off] = slot === 'baseColor' ? [REGION_BASE_PLACEMENT, MP_BASE_LINEAR, MP_BASE_OFFSET]
+  const [region, lin, off] = slot === 'color' ? [REGION_BASE_PLACEMENT, MP_BASE_LINEAR, MP_BASE_OFFSET]
     : slot === 'normal' ? [REGION_PLACEMENT_A, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET] : slot === 'orm' ? [REGION_PLACEMENT_A, MA_ORM_LINEAR, MA_ORM_OFFSET]
       : slot === 'emissive' ? [REGION_PLACEMENT_B, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET] : [REGION_SPECULAR, MS_UV_LINEAR, MS_UV_OFFSET];
   return [...block(s, region, i, lin, 4), ...block(s, region, i, off, 2)];
@@ -79,13 +79,13 @@ const bits = (a: Float32Array): number[] => Array.from(new Uint32Array(a.buffer,
 
 // Textures: 0 base colour, 1 normal, 2 ORM, 3 emissive, 4 specular.
 const WATER = mat('water', {
-  baseColorTexture: 0, normalTexture: 1, ormTexture: 2, uvScaleOffset: [3, 3, 0.25, 0], normalUv: [1.5, 0, 0, 1.5, 0.1, 0],
-  animatedUv: ['baseColor', 'normal'],
+  colorTexture: 0, normalTexture: 1, ormTexture: 2, uvScaleOffset: [3, 3, 0.25, 0], normalUv: [1.5, 0, 0, 1.5, 0.1, 0],
+  animatedUv: ['color', 'normal'],
 });
-const TILED_NORMAL = mat('tiled, normal animated', { baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [2, 2, 0.5, 0], animatedUv: ['normal'] });
+const TILED_NORMAL = mat('tiled, normal animated', { colorTexture: 0, normalTexture: 1, uvScaleOffset: [2, 2, 0.5, 0], animatedUv: ['normal'] });
 
 test('an animated base colour folds nothing: its placement starts at uvScaleOffset (region 6), every other slot is placed from the mesh UVs', () => {
-  const s = setOf([WATER, mat('plain', { baseColorTexture: 0, uvScaleOffset: [3, 3, 0.25, 0] })]);
+  const s = setOf([WATER, mat('plain', { colorTexture: 0, uvScaleOffset: [3, 3, 0.25, 0] })]);
   assert.equal(s.uvFold[0], 0, 'nothing folded into the records');
   assert.deepEqual(Array.from(s.uv.subarray(0, 4)), [1, 1, 0, 0]);
   assert.equal(s.uvFold[1], 1, 'the unanimated material folds as before');
@@ -95,24 +95,24 @@ test('an animated base colour folds nothing: its placement starts at uvScaleOffs
   assert.equal(s.animatedOf[0], ANIM_BASE | ANIM_NORMAL);
   assert.equal(s.data.length, 7 * 2 * MATERIAL_FLOATS, 'regions up to 6');
   const F = [3, 0, 0, 3, 0.25, 0];
-  assert.deepEqual(placementOf(s, 0, 'baseColor'), asF32(F));
+  assert.deepEqual(placementOf(s, 0, 'color'), asF32(F));
   assert.deepEqual(placementOf(s, 0, 'normal'), asF32(compose([1.5, 0, 0, 1.5, 0.1, 0], F)));
   assert.deepEqual(placementOf(s, 0, 'orm'), asF32(F));
-  assert.deepEqual(placementOf(s, 1, 'baseColor'), [1, 0, 0, 1, 0, 0], 'a material without the bit keeps the identity block');
+  assert.deepEqual(placementOf(s, 1, 'color'), [1, 0, 0, 1, 0, 0], 'a material without the bit keeps the identity block');
   // The normal map's frame: of the whole map from the stored uv0, here its placement alone.
   const frame = uvAffine.tangentFrame([0, 0, 0], compose([1.5, 0, 0, 1.5, 0.1, 0], F));
   assert.deepEqual([...block(s, REGION_PLACEMENT_B, 0, MB_NORMAL_FRAME, 2), ...block(s, REGION_PLACEMENT_B, 0, MB_NORMAL_HANDED, 1)], asF32(frame));
   // Unlit: base colour only, with its placement; the bit takes the base placement text of the extended module.
-  const unlit = mat('unlit', { unlit: true, baseColorTexture: 0, alphaMode: 'blend', animatedUv: ['baseColor'] });
+  const unlit = mat('unlit', { unlit: true, colorTexture: 0, alphaMode: 'blend', animatedUv: ['color'] });
   assert.equal(materialFeatures(unlit), TEX_BASE | UNLIT | FEATURE_BASE_UV);
   assert.equal(moduleFeatures(materialFeatures(unlit)), MODULE_EXTENDED | MODULE_BASE_UV);
-  // baseColorUv: the starting placement relative to the placed uv0.
-  const rotated = setOf([mat('rotated', { baseColorTexture: 0, uvScaleOffset: [2, 2, 0, 0], baseColorUv: T(0.5, 0, 0.3, 1, 1), animatedUv: ['baseColor'] })]);
-  assert.deepEqual(placementOf(rotated, 0, 'baseColor'), asF32(compose(T(0.5, 0, 0.3, 1, 1), [2, 0, 0, 2, 0, 0])));
+  // colorUv: the starting placement relative to the placed uv0.
+  const rotated = setOf([mat('rotated', { colorTexture: 0, uvScaleOffset: [2, 2, 0, 0], colorUv: T(0.5, 0, 0.3, 1, 1), animatedUv: ['color'] })]);
+  assert.deepEqual(placementOf(rotated, 0, 'color'), asF32(compose(T(0.5, 0, 0.3, 1, 1), [2, 0, 0, 2, 0, 0])));
 });
 
 test('an animated slot after the first keeps the fold, and is placed in the fragment stage even at the identity', () => {
-  const s = setOf([TILED_NORMAL, mat('same, not animated', { baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [2, 2, 0.5, 0] })]);
+  const s = setOf([TILED_NORMAL, mat('same, not animated', { colorTexture: 0, normalTexture: 1, uvScaleOffset: [2, 2, 0.5, 0] })]);
   assert.equal(s.uvFold[0], 1);
   assert.deepEqual(Array.from(s.uv.subarray(0, 4)), [2, 2, 0.5, 0]);
   assert.equal(s.featuresOf[0] & (UVX_NORMAL | FEATURE_BASE_UV), UVX_NORMAL);
@@ -125,23 +125,23 @@ test('an animated slot after the first keeps the fold, and is placed in the frag
 
 test('the refusals: at scene build, naming the material', () => {
   const build = (m: Partial<MaterialDesc>): void => { buildMaterialTables([mat('m', m)], 6); };
-  assert.throws(() => build({ baseColorTexture: 0, animatedUv: ['albedo' as TextureSlot] }), (e: unknown) => e instanceof EngineError && /material 0 \(m\): animatedUv: unknown slot albedo/.test(e.message));
-  assert.throws(() => build({ baseColorTexture: 0, animatedUv: ['normal'] }), /animatedUv lists normal, which has no texture the material samples/);
-  assert.throws(() => build({ unlit: true, baseColorTexture: 0, normalTexture: 1, animatedUv: ['normal'] }), /an unlit material samples base colour only/);
-  assert.throws(() => build({ baseColorTexture: 0, animatedUv: ['specular'] }), /lists specular/);
-  assert.throws(() => build({ baseColorTexture: 0, baseColorUv: [1, 0, 0, 1, 0, 0] }), /baseColorUv is read only on a material whose base colour is animated/);
-  assert.throws(() => build({ baseColorTexture: 0, animatedUv: 'baseColor' as unknown as TextureSlot[] }), /animatedUv must be an array/);
-  assert.throws(() => build({ baseColorTexture: 0, baseColorUv: [1, 0, 0, 1, NaN, 0], animatedUv: ['baseColor'] }), /baseColorUv has a non-finite number/);
-  assert.throws(() => build({ baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [0, 1, 0, 0], animatedUv: ['normal'] }), /collapse the UVs/);
-  build({ baseColorTexture: 0, specular: { colorTexture: 4 }, animatedUv: ['specular', 'baseColor'] });
+  assert.throws(() => build({ colorTexture: 0, animatedUv: ['albedo' as TextureSlot] }), (e: unknown) => e instanceof EngineError && /material 0 \(m\): animatedUv: unknown slot albedo/.test(e.message));
+  assert.throws(() => build({ colorTexture: 0, animatedUv: ['normal'] }), /animatedUv lists normal, which has no texture the material samples/);
+  assert.throws(() => build({ unlit: true, colorTexture: 0, normalTexture: 1, animatedUv: ['normal'] }), /an unlit material samples base colour only/);
+  assert.throws(() => build({ colorTexture: 0, animatedUv: ['specular'] }), /lists specular/);
+  assert.throws(() => build({ colorTexture: 0, colorUv: [1, 0, 0, 1, 0, 0] }), /colorUv is read only on a material whose base colour is animated/);
+  assert.throws(() => build({ colorTexture: 0, animatedUv: 'color' as unknown as TextureSlot[] }), /animatedUv must be an array/);
+  assert.throws(() => build({ colorTexture: 0, colorUv: [1, 0, 0, 1, NaN, 0], animatedUv: ['color'] }), /colorUv has a non-finite number/);
+  assert.throws(() => build({ colorTexture: 0, normalTexture: 1, uvScaleOffset: [0, 1, 0, 0], animatedUv: ['normal'] }), /collapse the UVs/);
+  build({ colorTexture: 0, specular: { colorTexture: 4 }, animatedUv: ['specular', 'color'] });
 });
 
 test('setTextureTransform writes the slot\'s transform after the inverse of what the records carry, a normal map\'s frame with it', () => {
-  const s = setOf([WATER, TILED_NORMAL, mat('specular', { baseColorTexture: 0, specular: { texture: 4 }, uvScaleOffset: [4, 1, 0, 0], animatedUv: ['specular'] }),
+  const s = setOf([WATER, TILED_NORMAL, mat('specular', { colorTexture: 0, specular: { strengthTexture: 4 }, uvScaleOffset: [4, 1, 0, 0], animatedUv: ['specular'] }),
     mat('orm, emissive', { ormTexture: 2, emissiveTexture: 3, animatedUv: ['orm', 'emissive'] })]);
   // Unfolded: the placement is the transform itself.
-  setTextureTransform(s, 0, 'baseColor', 0.1, 0.2, 0.3, 2, 3);
-  assert.deepEqual(placementOf(s, 0, 'baseColor'), asF32(T(0.1, 0.2, 0.3, 2, 3)));
+  setTextureTransform(s, 0, 'color', 0.1, 0.2, 0.3, 2, 3);
+  assert.deepEqual(placementOf(s, 0, 'color'), asF32(T(0.1, 0.2, 0.3, 2, 3)));
   // Folded at [2, 2, 0.5, 0]: the normal map samples placement(fold(stored uv)) = T(stored uv).
   const t = T(0.1, 0, Math.PI / 3, 4, 3);
   setTextureTransform(s, 1, 'normal', 0.1, 0, Math.PI / 3, 4, 3);
@@ -162,46 +162,46 @@ test('setTextureTransform writes the slot\'s transform after the inverse of what
   // Refused at the call, and nothing written.
   const before = bits(s.data);
   const engineError = (re: RegExp) => (e: unknown): boolean => e instanceof EngineError && re.test(e.message);
-  assert.throws(() => setTextureTransform(s, 4, 'baseColor', 0, 0, 0, 1, 1), engineError(/material 4 out of range \(the scene has 4\)/));
-  assert.throws(() => setTextureTransform(s, 0.5, 'baseColor', 0, 0, 0, 1, 1), engineError(/out of range/));
+  assert.throws(() => setTextureTransform(s, 4, 'color', 0, 0, 0, 1, 1), engineError(/material 4 out of range \(the scene has 4\)/));
+  assert.throws(() => setTextureTransform(s, 0.5, 'color', 0, 0, 0, 1, 1), engineError(/out of range/));
   assert.throws(() => setTextureTransform(s, 0, 'albedo' as TextureSlot, 0, 0, 0, 1, 1), engineError(/unknown slot albedo/));
-  assert.throws(() => setTextureTransform(s, 1, 'baseColor', 0, 0, 0, 1, 1), engineError(/material 1 \(tiled, normal animated\) does not list baseColor in animatedUv/));
+  assert.throws(() => setTextureTransform(s, 1, 'color', 0, 0, 0, 1, 1), engineError(/material 1 \(tiled, normal animated\) does not list color in animatedUv/));
   assert.throws(() => setTextureTransform(s, 0, 'orm', 0, 0, 0, 1, 1), engineError(/does not list orm/));
-  assert.throws(() => setTextureTransform(s, 0, 'baseColor', 0, NaN, 0, 1, 1), engineError(/not finite/));
-  assert.throws(() => setTextureTransform(s, 0, 'baseColor', 0, 0, Infinity, 1, 1), engineError(/not finite/));
+  assert.throws(() => setTextureTransform(s, 0, 'color', 0, NaN, 0, 1, 1), engineError(/not finite/));
+  assert.throws(() => setTextureTransform(s, 0, 'color', 0, 0, Infinity, 1, 1), engineError(/not finite/));
   assert.deepEqual(bits(s.data), before);
 });
 
 test('a constant track writes the floats the build wrote and marks nothing; an identity track draws what the unanimated material draws', () => {
-  const descs = [WATER, TILED_NORMAL, mat('rotated start', { baseColorTexture: 0, baseColorUv: T(0.5, 0.25, 0.3, 2, 1), animatedUv: ['baseColor'] })];
+  const descs = [WATER, TILED_NORMAL, mat('rotated start', { colorTexture: 0, colorUv: T(0.5, 0.25, 0.3, 2, 1), animatedUv: ['color'] })];
   const s = setOf(descs), built = bits(s.data);
   // The build-time transforms, as a game or a constant track gives them: the whole transform from the mesh's UVs.
-  setTextureTransform(s, 0, 'baseColor', 0.25, 0, 0, 3, 3);
+  setTextureTransform(s, 0, 'color', 0.25, 0, 0, 3, 3);
   // normalUv ∘ uvScaleOffset = [4.5, 0, 0, 4.5, 0.475, 0].
   setTextureTransform(s, 0, 'normal', 1.5 * 0.25 + 0.1, 0, 0, 4.5, 4.5);
   setTextureTransform(s, 1, 'normal', 0.5, 0, 0, 2, 2);
-  setTextureTransform(s, 2, 'baseColor', 0.5, 0.25, 0.3, 2, 1);
+  setTextureTransform(s, 2, 'color', 0.5, 0.25, 0.3, 2, 1);
   assert.deepEqual(bits(s.data), built, 'bit for bit');
   assert.ok(s.dirtyEnd <= s.dirtyFirst, 'nothing marked');
   // Identity: the same records (nothing folded either way) and an identity placement, which placeUv applies exactly
   // (dot((1, 0), uv) + 0 is uv.x in float arithmetic), so the base colour samples uv0 as the unanimated material does.
-  const a = setOf([mat('animated', { baseColorTexture: 0, animatedUv: ['baseColor'] })]), u = setOf([mat('still', { baseColorTexture: 0 })]);
-  setTextureTransform(a, 0, 'baseColor', 0, 0, 0, 1, 1);
+  const a = setOf([mat('animated', { colorTexture: 0, animatedUv: ['color'] })]), u = setOf([mat('still', { colorTexture: 0 })]);
+  setTextureTransform(a, 0, 'color', 0, 0, 0, 1, 1);
   assert.equal(a.uvFold[0], u.uvFold[0]);
   assert.deepEqual(Array.from(a.uv), Array.from(u.uv));
-  assert.deepEqual(placementOf(a, 0, 'baseColor'), [1, 0, 0, 1, 0, 0]);
+  assert.deepEqual(placementOf(a, 0, 'color'), [1, 0, 0, 1, 0, 0]);
   assert.deepEqual(block(a, 0, 0, 0, MATERIAL_FLOATS), block(u, 0, 0, 0, MATERIAL_FLOATS), 'the parameters');
 });
 
 test('the dirty range: one range over the blocks that changed; uploadMaterialParams writes it once and empties it', () => {
-  const descs = [mat('a'), TILED_NORMAL, mat('b'), mat('c', { baseColorTexture: 0, animatedUv: ['baseColor'] }), mat('d')];
+  const descs = [mat('a'), TILED_NORMAL, mat('b'), mat('c', { colorTexture: 0, animatedUv: ['color'] }), mat('d')];
   const s = setOf(descs), n = descs.length;
   const writes: [string, number, number, number][] = [];
   const device = { queue: { writeBuffer: (b: { label: string }, offset: number, data: ArrayBuffer, dataOffset: number, size: number) => {
     assert.equal(data, s.data.buffer);
     writes.push([b.label, offset, dataOffset, size]);
   } } } as unknown as GPUDevice;
-  setTextureTransform(s, 3, 'baseColor', 0.5, 0, 0, 1, 1);
+  setTextureTransform(s, 3, 'color', 0.5, 0, 0, 1, 1);
   assert.deepEqual([s.dirtyFirst, s.dirtyEnd], [(REGION_BASE_PLACEMENT * n + 3) * MATERIAL_FLOATS, (REGION_BASE_PLACEMENT * n + 4) * MATERIAL_FLOATS]);
   setTextureTransform(s, 1, 'normal', 0.5, 0, 0.2, 2, 2);
   assert.deepEqual([s.dirtyFirst, s.dirtyEnd], [(REGION_PLACEMENT_A * n + 1) * MATERIAL_FLOATS, (REGION_BASE_PLACEMENT * n + 4) * MATERIAL_FLOATS]);
@@ -228,7 +228,7 @@ test('no allocation: four slots of 64 materials moved every frame', () => {
   const frame = (f: number): void => {
     for (let i = 0; i < 64; i++) {
       const o = offsets[(f + i) & 63];
-      if (i % 2 === 0) setTextureTransform(s, i, 'baseColor', o, 0.5, 0, 3, 3);
+      if (i % 2 === 0) setTextureTransform(s, i, 'color', o, 0.5, 0, 3, 3);
       setTextureTransform(s, i, 'normal', 0.25, o, o, 4.5, 4.5);
     }
     uploadMaterialParams(device, s);
@@ -264,15 +264,15 @@ test('the per-instance UV transform on an animated material: the records carry P
   assert.deepEqual(uv0Of(set, it), [2, 1, -0.5, 0.25], 'the mesh range alone: nothing folded');
   setDynamicUvTransform(set, arena, materials, slot, 2, 0.5, 0.1, 0.3);
   const P = [2, 0, 0, 0.5, 0.1, 0.3];
-  setTextureTransform(materials, 0, 'baseColor', 0.2, 0.4, 0.25, 3, 3);
+  setTextureTransform(materials, 0, 'color', 0.2, 0.4, 0.25, 3, 3);
   prepareDynamic(set, arena, frustum(), 0, 0, 10);
   const b0 = counts.recordBytes;
   for (const [qu, qv] of [[0, 0], [1, 0], [0, 1], [0.3, 0.8]]) {
     const want = apply(compose(T(0.2, 0.4, 0.25, 3, 3), compose(P, RANGE)), qu, qv);
-    near(apply(placementOf(materials, 0, 'baseColor'), ...seen(uv0Of(set, it), qu, qv)), want, 1e-5, 'base colour UV');
+    near(apply(placementOf(materials, 0, 'color'), ...seen(uv0Of(set, it), qu, qv)), want, 1e-5, 'base colour UV');
   }
   const words = uv0Of(set, it);
-  setTextureTransform(materials, 0, 'baseColor', 0.7, 0.1, 0, 3, 3);
+  setTextureTransform(materials, 0, 'color', 0.7, 0.1, 0, 3, 3);
   setTextureTransform(materials, 0, 'normal', 0.7, 0.1, 1, 4, 4);
   prepareDynamic(set, arena, frustum(), 0, 0, 10);
   assert.deepEqual(uv0Of(set, it), words);
@@ -280,7 +280,7 @@ test('the per-instance UV transform on an animated material: the records carry P
 });
 
 test('setMaterial into and out of an animated material: the uv0 words a fresh spawn of each has, the instance\'s transform kept', () => {
-  const plain = mat('plain', { baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [3, 3, 0.25, 0] });
+  const plain = mat('plain', { colorTexture: 0, normalTexture: 1, uvScaleOffset: [3, 3, 0.25, 0] });
   const fresh = (material: number): number[] => {
     const r = dynamicRig([plain, WATER]);
     const slot = spawnDynamic(r.set, r.arena, r.materials, 0, { materials: [material] });
@@ -331,12 +331,12 @@ test('a scene: statics and spawned instances of an animated material move togeth
     const image = { width: 8, height: 8, close() {} } as unknown as ImageBitmap;
     const content: SceneContent = {
       meshes: [quadMesh('pool', 0), quadMesh('floor', 1)],
-      textures: [{ name: 'water', usage: 'baseColor', colorSpace: 'srgb', image }, { name: 'waves', usage: 'normal', colorSpace: 'linear', image }],
+      textures: [{ name: 'water', usage: 'color', colorSpace: 'srgb', image }, { name: 'waves', usage: 'normal', colorSpace: 'linear', image }],
       materials: [
-        mat('water', { baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [3, 3, 0, 0], animatedUv: ['baseColor', 'normal'] }),
-        mat('floor', { baseColorTexture: 0, uvScaleOffset: [3, 3, 0, 0] }),
+        mat('water', { colorTexture: 0, normalTexture: 1, uvScaleOffset: [3, 3, 0, 0], animatedUv: ['color', 'normal'] }),
+        mat('floor', { colorTexture: 0, uvScaleOffset: [3, 3, 0, 0] }),
         // The same texture, animated and not: groups of their own (the bit is part of the bind group's key).
-        mat('fall', { baseColorTexture: 0, animatedUv: ['baseColor'] }), mat('still', { baseColorTexture: 0 }),
+        mat('fall', { colorTexture: 0, animatedUv: ['color'] }), mat('still', { colorTexture: 0 }),
       ],
       statics: [
         { mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }, { mesh: 0, position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: 1 },
@@ -359,20 +359,20 @@ test('a scene: statics and spawned instances of an animated material move togeth
     assert.deepEqual(uv0Of(scene.internal.dynamic, it), [2, 1, 0, 0], 'the spawned water, unfolded');
     // One frame with the water moved: one write of the parameter array, no record written.
     writes.length = 0;
-    scene.setTextureTransform(0, 'baseColor', 0.5, 0.25, 0, 3, 3);
+    scene.setTextureTransform(0, 'color', 0.5, 0.25, 0, 3, 3);
     scene.setTextureTransform(0, 'normal', 0.1, 0.2, 0.3, 4, 4);
     engine.frame(scene, camera, (now += 16.7));
     const params = writes.filter((w) => w[0] === 'material params');
     const n = 4, F = MATERIAL_FLOATS * 4;
     assert.deepEqual(params, [['material params', (REGION_PLACEMENT_A * n) * F, (REGION_BASE_PLACEMENT * n + 1 - REGION_PLACEMENT_A * n) * F]]);
     assert.deepEqual(writes.filter((w) => /records|instances/.test(w[0])), [], 'no instance record');
-    assert.deepEqual(placementOf(scene.internal.materials, 0, 'baseColor'), asF32(T(0.5, 0.25, 0, 3, 3)));
+    assert.deepEqual(placementOf(scene.internal.materials, 0, 'color'), asF32(T(0.5, 0.25, 0, 3, 3)));
     // A frame without a change writes no parameters; a material not marked is refused at the call.
     writes.length = 0;
-    scene.setTextureTransform(0, 'baseColor', 0.5, 0.25, 0, 3, 3);
+    scene.setTextureTransform(0, 'color', 0.5, 0.25, 0, 3, 3);
     engine.frame(scene, camera, (now += 16.7));
     assert.deepEqual(writes.filter((w) => w[0] === 'material params'), []);
-    assert.throws(() => scene.setTextureTransform(1, 'baseColor', 0.5, 0, 0, 1, 1), (e: unknown) => e instanceof EngineError && /material 1 \(floor\) does not list baseColor/.test(e.message));
+    assert.throws(() => scene.setTextureTransform(1, 'color', 0.5, 0, 0, 1, 1), (e: unknown) => e instanceof EngineError && /material 1 \(floor\) does not list color/.test(e.message));
     assert.notEqual(scene.internal.materials.bindGroupOf[2], scene.internal.materials.bindGroupOf[3]);
     assert.equal(engine.stats.lateCompiles, 0);
     engine.destroy();
@@ -409,7 +409,7 @@ test('pipelines: the bit takes its own name, module and bind-group key; a word w
     createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => { pipelines.set(d.label as string, d); return Promise.resolve({ label: d.label }); },
   };
   const forward = createForwardPipelines(createPipelineCache(device as unknown as GPUDevice), 'rgba16float', 4);
-  const word = materialFeatures(mat('fall', { unlit: true, baseColorTexture: 0, alphaMode: 'blend', animatedUv: ['baseColor'] }));
+  const word = materialFeatures(mat('fall', { unlit: true, colorTexture: 0, alphaMode: 'blend', animatedUv: ['color'] }));
   const v = variantOf(featureIndex(forward.features, word, 'fall'), LAYOUT_STATIC, ALPHA_BLEND, 1);
   const plain = variantOf(featureIndex(forward.features, word & ~FEATURE_BASE_UV, 'fall'), LAYOUT_STATIC, ALPHA_BLEND, 1);
   await ensureForwardVariants(forward, [v, plain]);

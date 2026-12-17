@@ -45,8 +45,8 @@ async function main(): Promise<void> {
   const sphere = geometry.sphere(RADIUS, 64, 32);
   for (const probe of PROBES) {
     const material = addMaterial(content, {
-      name: probe.name, baseColorFactor: [probe.base, probe.base, probe.base, 1],
-      roughnessFactor: probe.roughness, metallicFactor: probe.metallic,
+      name: probe.name, color: [probe.base, probe.base, probe.base, 1],
+      roughness: probe.roughness, metallic: probe.metallic,
     });
     const mesh = addMesh(content, buildMesh({
       name: probe.name, ...sphere,

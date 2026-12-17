@@ -47,8 +47,8 @@ export async function buildPackScene(url: string | null, info: PackSceneInfo, co
   const span = Math.max(x - 0.3, 1);
   const centre = span / 2;
 
-  const tChecker = addTexture(c, await bitmapTexture('ground', 'baseColor', 256, checker(16, 256, [150, 146, 138], [110, 106, 100])));
-  const ground = addMaterial(c, { name: 'ground', baseColorTexture: tChecker, roughnessFactor: 0.9 });
+  const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [150, 146, 138], [110, 106, 100])));
+  const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
   const b = builder(); plane(b, span + 8, maxDepth + 8, 2, 2, (span + 8) / 2);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })), position: [centre, 0, 0] });
   c.lights.push(

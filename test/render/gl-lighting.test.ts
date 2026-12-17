@@ -30,15 +30,15 @@ const panel = buildMesh({
   normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], tangents: [1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1],
 });
 
-function litContent(normalUsage: 'normal' | 'baseColor' = 'normal'): SceneContent {
+function litContent(normalUsage: 'normal' | 'color' = 'normal'): SceneContent {
   return {
     meshes: [panel],
     textures: [
-      { name: 'albedo', usage: 'baseColor', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } },
-      { name: 'bumps', usage: normalUsage, colorSpace: normalUsage === 'baseColor' ? 'srgb' : 'linear', image: { width: 2, height: 2, data: new Uint8Array(16).fill(128) } },
+      { name: 'albedo', usage: 'color', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } },
+      { name: 'bumps', usage: normalUsage, colorSpace: normalUsage === 'color' ? 'srgb' : 'linear', image: { width: 2, height: 2, data: new Uint8Array(16).fill(128) } },
       { name: 'orm', usage: 'orm', colorSpace: 'linear', image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } },
     ],
-    materials: [{ name: 'painted metal', baseColorTexture: 0, normalTexture: 1, ormTexture: 2, metallicFactor: 1, roughnessFactor: 0.4 }],
+    materials: [{ name: 'painted metal', colorTexture: 0, normalTexture: 1, ormTexture: 2, metallic: 1, roughness: 0.4 }],
     statics: [{ mesh: 0, position: [0, 0, 0] }],
     lights: [
       { kind: 'directional', direction: [0, -1, -1], intensity: 2 },
@@ -196,7 +196,7 @@ test('webgl2: a lit program samples its normal and ORM textures through units of
 
 test('webgl2: a texture in a slot its format does not fit fails at load, as on WebGPU', async () => {
   const { engine } = await start();
-  await assert.rejects(engine.createScene(litContent('baseColor')), /texture bumps \(baseColor, rgba8unorm-srgb\) cannot be used as normal \(rg8unorm\)/);
+  await assert.rejects(engine.createScene(litContent('color')), /texture bumps \(color, rgba8unorm-srgb\) cannot be used as normal \(rg8unorm\)/);
   engine.destroy();
 });
 

@@ -32,7 +32,7 @@ export function extend(scene: SceneContent, field: Field, extension: Extension, 
     volume.receiveShadows = lane !== 'unshadowed';
     const lights: LightDesc[] = [{ kind: 'directional', direction: [-0.56, -0.5, -0.68], intensity: 5, castShadows: true }];
     return { content: { ...scene, meshes: [...scene.meshes, buildMesh({ ...block, name: 'mist towers' })],
-      materials: [...scene.materials!, { name: 'buildings', baseColorFactor: [0.18, 0.18, 0.21, 1] } as const],
+      materials: [...scene.materials!, { name: 'buildings', color: [0.18, 0.18, 0.21, 1] } as const],
       statics: [...scene.statics!, ...buildings], lights }, volume, clustered: false };
   }
 
@@ -50,7 +50,7 @@ export function extend(scene: SceneContent, field: Field, extension: Extension, 
     : [box(2.3, 3.1, 0.025)];
   volume.glass = true;
   return { content: { ...scene, meshes: [...scene.meshes, ...shapes.map((shape, i) => buildMesh({ ...shape, name: `glass panel ${i + 1}` }))],
-    materials: [...scene.materials!, { name: 'glass', ior: 1.48, roughnessFactor: 0.1, glass: {
-      transmissionFactor: 1, thicknessFactor: 0.2, attenuationColor: [0.66, 0.87, 0.97], attenuationDistance: 0.6,
+    materials: [...scene.materials!, { name: 'glass', ior: 1.48, roughness: 0.1, glass: {
+      transmission: 1, thickness: 0.2, attenuationColor: [0.66, 0.87, 0.97], attenuationDistance: 0.6,
     } }], statics: [...scene.statics!, ...panes] }, volume: lane === 'panes' ? undefined : volume, clustered: false };
 }

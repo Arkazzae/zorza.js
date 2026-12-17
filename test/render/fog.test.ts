@@ -216,7 +216,7 @@ test('the fog bit: bit 26, in the material\'s half of a scene built with fog unl
   assert.equal(materialFeatures({ ...MATERIAL, fog: true }), 0);
   assert.equal(materialFeatures(MATERIAL, 'hdr'), FEATURE_FOG);
   assert.equal(materialFeatures({ ...MATERIAL, fog: false }, 'hdr'), 0);
-  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, baseColorTexture: 0 }, 'hdr'), TEX_BASE | UNLIT | FEATURE_FOG);
+  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, colorTexture: 0 }, 'hdr'), TEX_BASE | UNLIT | FEATURE_FOG);
   assert.equal(moduleFeatures(FEATURE_FOG), MODULE_FOG);
   assert.equal(moduleFeatures(UNLIT | FEATURE_FOG), MODULE_EXTENDED | MODULE_FOG);
   assert.equal(moduleFeatures(TEX_ALL | (1 << 9) | FEATURE_FOG | FEATURE_MORPH), MODULE_SPECULAR | MODULE_MORPH | MODULE_EXTENDED | MODULE_FOG);
@@ -470,13 +470,13 @@ test('static draw order: a scene with fog draws its statics in the order of the 
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
-    const materials = [MATERIAL, { ...MATERIAL, name: 'b', baseColorTexture: 0 }, { ...MATERIAL, name: 'c', unlit: true },
+    const materials = [MATERIAL, { ...MATERIAL, name: 'b', colorTexture: 0 }, { ...MATERIAL, name: 'c', unlit: true },
       { ...MATERIAL, name: 'd', normalTexture: 1 }, { ...MATERIAL, name: 'e', alphaMode: 'mask' as const }];
     const meshes = materials.map((_, k) => ({ ...quadMesh(`q${k}`, k), aabbMin: [k, 0, 0], aabbMax: [k + 1, 1, 0] }));
-    const pixel = (name: string, usage: 'baseColor' | 'normal') => ({ name, usage, colorSpace: usage === 'normal' ? 'linear' : 'srgb', image: { width: 1, height: 1, close() {} } });
+    const pixel = (name: string, usage: 'color' | 'normal') => ({ name, usage, colorSpace: usage === 'normal' ? 'linear' : 'srgb', image: { width: 1, height: 1, close() {} } });
     const content = {
       meshes, materials, lights: [],
-      textures: [pixel('t', 'baseColor'), pixel('n', 'normal')] as unknown as SceneContent['textures'],
+      textures: [pixel('t', 'color'), pixel('n', 'normal')] as unknown as SceneContent['textures'],
       statics: meshes.flatMap((_, k) => [0, 1].map((j) => ({ mesh: (k * 3 + j) % meshes.length, position: [k * 0.1, j, 0], rotation: [0, 0, 0, 1], scale: 1 }))),
     } as SceneContent;
     const lists = async (fog: boolean): Promise<number[][]> => {

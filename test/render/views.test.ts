@@ -25,8 +25,8 @@ function quad(name: string, material = 0): MeshDesc {
   } as unknown as MeshDesc;
 }
 
-const PLAIN: MaterialDesc = { name: 'plain', baseColorFactor: [1, 1, 1, 1] };
-const SCREEN: MaterialDesc = { name: 'screen', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 1, 1], emissiveTexture: 0 };
+const PLAIN: MaterialDesc = { name: 'plain', color: [1, 1, 1, 1] };
+const SCREEN: MaterialDesc = { name: 'screen', color: [0, 0, 0, 1], emissive: [1, 1, 1], emissiveTexture: 0 };
 
 function content(statics: SceneContent['statics'] = [], withTarget = false): SceneContent {
   return {
@@ -115,7 +115,7 @@ test('an editable scene keeps its statics\' visibility bits through edits and it
       await rejected;
     };
     await refused((e) => e.addStatics([{ mesh: 1, position: [5, 0, 0] }]), /draws material 1, which samples a view target/);
-    await refused((e) => e.addMaterials([{ name: 'screen2', emissiveTexture: 0, emissiveFactor: [1, 1, 1] }]), /samples a view target/);
+    await refused((e) => e.addMaterials([{ name: 'screen2', emissiveTexture: 0, emissive: [1, 1, 1] }]), /samples a view target/);
     assert.throws(() => scene.edit().addStatics([{ mesh: 0, visibility: 0 }]), /visibility 0/);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
@@ -271,14 +271,14 @@ test('view target limits reflect the active device and reject invalid sizes and 
     try {
       const limit = backend === 'webgpu' ? 16384 : 4096;
       assert.equal(engine.caps.viewTargetMaxSize, limit);
-      const target = (width: number, height: number, usage: 'baseColor' | 'normal' = 'baseColor') =>
+      const target = (width: number, height: number, usage: 'color' | 'normal' = 'color') =>
         engine.createScene({ ...content(), textures: [{ name: 'portal', usage, target: { width, height } }] });
       const scene = await target(limit, 1);
       scene.destroy();
       for (const [w, h] of [[limit + 1, 16], [1, 0], [1, 1.5]]) {
         await assert.rejects(target(w, h), new RegExp(`portal: view target .*1 to ${limit} whole pixels`));
       }
-      await assert.rejects(target(64, 64, 'normal'), /portal: a view target is sampled as baseColor or emissive/);
+      await assert.rejects(target(64, 64, 'normal'), /portal: a view target is sampled as color or emissive/);
     } finally {
       engine.destroy();
       fake?.restore();

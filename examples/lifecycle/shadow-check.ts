@@ -32,10 +32,10 @@ const SETTLE = 12;
 
 export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const c = contentBuilder();
-  const tFloor = addTexture(c, await bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [200, 196, 188], [170, 166, 158])));
-  const floor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.85 });
-  const block = addMaterial(c, { name: 'block', baseColorFactor: srgb(150, 140, 128), roughnessFactor: 0.8 });
-  const red = addMaterial(c, { name: 'red', baseColorFactor: srgb(190, 60, 45), roughnessFactor: 0.5 });
+  const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 256, checker(8, 256, [200, 196, 188], [170, 166, 158])));
+  const floor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.85 });
+  const block = addMaterial(c, { name: 'block', color: srgb(150, 140, 128), roughness: 0.8 });
+  const red = addMaterial(c, { name: 'red', color: srgb(190, 60, 45), roughness: 0.5 });
   let b = builder(); plane(b, 16, 16, 4, 4, 8);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: floor })) });
   b = builder(); box(b, 1, 1, 1, 1);

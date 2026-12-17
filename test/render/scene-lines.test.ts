@@ -14,7 +14,7 @@ const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 
 /** An opaque panel and a veil in front of it: one opaque and one blended draw. */
 const content = (): SceneContent => ({
   meshes: [panel],
-  materials: [{ name: 'grey', unlit: true }, { name: 'veil', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }],
+  materials: [{ name: 'grey', unlit: true }, { name: 'veil', unlit: true, alphaMode: 'blend', color: [1, 1, 1, 0.5] }],
   statics: [{ mesh: 0, position: [0, 0, 0], materials: [0] }, { mesh: 0, position: [0, 0, 1], materials: [1] }],
 });
 const route = { kind: 'strip', positions: [-1, 0, 0.5, 0, 1, 0.5, 1, 0, 0.5], size: 3 } as const;

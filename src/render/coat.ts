@@ -26,12 +26,12 @@ import {
 export function checkClearcoat(m: MaterialDesc, where: string, textureCount: number): void {
   const c = m.clearcoat!;
   if (typeof c !== 'object') fail(`${where}: clearcoat must be an object`);
-  for (const key of ['factor', 'roughnessFactor'] as const) {
+  for (const key of ['strength', 'roughness'] as const) {
     const v = c[key];
     if (v !== undefined && !(typeof v === 'number' && v >= 0 && v <= 1)) fail(`${where}: clearcoat.${key} must be a number in [0, 1], not ${String(v)}`);
   }
   if (c.normalScale !== undefined && !(typeof c.normalScale === 'number' && Number.isFinite(c.normalScale))) fail(`${where}: clearcoat.normalScale must be a finite number`);
-  for (const key of ['texture', 'roughnessTexture', 'normalTexture'] as const) {
+  for (const key of ['strengthTexture', 'roughnessTexture', 'normalTexture'] as const) {
     const t = c[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: clearcoat.${key} ${t} out of range`);
   }
@@ -49,15 +49,15 @@ export function packCoat(
   data: Float32Array, n: number, i: number, c: MaterialClearcoat, uv: ArrayLike<number>, place: (linear: number, offset: number, t: ArrayLike<number>) => void,
 ): void {
   const cb = (REGION_CLEARCOAT * n + i) * MATERIAL_FLOATS;
-  data[cb + MC_FACTORS] = c.factor ?? 0;
-  data[cb + MC_FACTORS + 1] = c.roughnessFactor ?? 0;
+  data[cb + MC_FACTORS] = c.strength ?? 0;
+  data[cb + MC_FACTORS + 1] = c.roughness ?? 0;
   data[cb + MC_FACTORS + 2] = c.normalScale ?? 1;
   place(cb + MC_UV_LINEAR, cb + MC_UV_OFFSET, uv);
 }
 
 /** The coat's part of a material's group key (materials.ts materialGroupKeys): its bits and its textures. */
 export function coatKey(word: number, c: MaterialClearcoat): string {
-  return `|c${(word & FEATURE_CLEARCOAT_ALL) >> 17}|${c.texture ?? -1}|${c.roughnessTexture ?? -1}|${c.normalTexture ?? -1}`;
+  return `|c${(word & FEATURE_CLEARCOAT_ALL) >> 17}|${c.strengthTexture ?? -1}|${c.roughnessTexture ?? -1}|${c.normalTexture ?? -1}`;
 }
 
 /**
@@ -66,7 +66,7 @@ export function coatKey(word: number, c: MaterialClearcoat): string {
  */
 export function glCoatMaps<T>(c: MaterialClearcoat, word: number, pick: (t: number | undefined, usage: string, want: string) => T | null): (T | null)[] {
   return [
-    word & FEATURE_CLEARCOAT_MAP ? pick(c.texture, 'clearcoat', 'rgba8unorm') : null,
+    word & FEATURE_CLEARCOAT_MAP ? pick(c.strengthTexture, 'clearcoat', 'rgba8unorm') : null,
     word & FEATURE_CLEARCOAT_ROUGHNESS_MAP ? pick(c.roughnessTexture, 'clearcoat roughness', 'rgba8unorm') : null,
     word & FEATURE_CLEARCOAT_NORMAL_MAP ? pick(c.normalTexture, 'clearcoat normal', 'rg8unorm') : null,
   ];
@@ -87,7 +87,7 @@ export function bindGlCoat<T extends { readonly handle: WebGLTexture }>(
  * hasGlass.
  */
 function coatOverGlass(m: MaterialDesc): boolean {
-  return materialCoat(m) !== null && m.glass != null && m.glass.transmissionFactor > 0;
+  return materialCoat(m) !== null && m.glass != null && m.glass.transmission > 0;
 }
 
 /**

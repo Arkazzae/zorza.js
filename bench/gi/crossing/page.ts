@@ -19,7 +19,7 @@ const grids: IrradianceGridSetDesc['grids'] = [
 const identity = { name: 'identity', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }', receiveIrradianceGrid: true };
 const content: SceneContent = {
   meshes: [buildMesh({ name: 'white wall', positions: [-8, -2, 0, 8, -2, 0, 8, 2, 0, -8, 2, 0], indices: [0, 1, 2, 0, 2, 3] })],
-  materials: [{ name: 'stock', metallicFactor: 0 }, { name: 'hook', metallicFactor: 0, hook: identity.name }],
+  materials: [{ name: 'stock', metallic: 0 }, { name: 'hook', metallic: 0, hook: identity.name }],
 };
 
 function smooth(x: number) {

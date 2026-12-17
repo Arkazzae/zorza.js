@@ -245,7 +245,7 @@ function checkContent(content: ResolvedContent, opts: SceneOptions, rangeCompres
  */
 function roughGlassOf(content: ResolvedContent): Uint8Array | null {
   const rough = Uint8Array.from(content.materials, m =>
-    (materialFeatures(m) & FEATURE_GLASS) !== 0 && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
+    (materialFeatures(m) & FEATURE_GLASS) !== 0 && m.roughness > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
   return rough.includes(1) ? rough : null;
 }
 
@@ -265,16 +265,16 @@ export function makeGlMaterialGroup(
     const texture = textures[index], format = formats[index];
     if (texture === undefined || format === undefined) fail(`material ${m.name}: texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
-    const target = descs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
+    const target = descs[index]?.target !== undefined && (usage === 'color' || usage === 'emissive');
     // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
     if (!target && ((texture as TextureSampledAs).sampledAs ?? format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
     return texture;
   };
   const group: GlMaterialGroup = {
-    base: pick(m.baseColorTexture, 'baseColor', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
+    base: pick(m.colorTexture, 'color', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
     orm: pick(m.ormTexture, 'orm', 'rgba8unorm'), emissive: pick(m.emissiveTexture, 'emissive', 'rgba8unorm-srgb'),
     // An unlit material samples no specular texture (its program declares none).
-    specular: m.unlit ? null : pick(m.specular?.texture, 'specular', 'rgba8unorm-srgb'),
+    specular: m.unlit ? null : pick(m.specular?.strengthTexture, 'specular', 'rgba8unorm-srgb'),
     specularColor: m.unlit ? null : pick(m.specular?.colorTexture, 'specular', 'rgba8unorm-srgb'),
     // Glass maps are linear, as on WebGPU (materials-webgpu.ts makeMaterialGroup: whiteLinear's format).
     transmission: word & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,

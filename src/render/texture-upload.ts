@@ -108,7 +108,7 @@ function createViewTarget(device: GPUDevice, mem: GpuMemory, t: ResolvedTexture,
   if (!(Number.isInteger(size.width) && size.width >= 1 && size.width <= limit && Number.isInteger(size.height) && size.height >= 1 && size.height <= limit)) {
     fail(`texture ${t.name}: view target ${String(size.width)} × ${String(size.height)} is not 1 to ${limit} whole pixels a side`);
   }
-  if (t.usage !== 'baseColor' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as baseColor or emissive colour, not ${t.usage}`);
+  if (t.usage !== 'color' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as color or emissive, not ${t.usage}`);
   return createTexture(device, mem, {
     label: t.name, size: [size.width, size.height], format, mipLevelCount: 1,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,

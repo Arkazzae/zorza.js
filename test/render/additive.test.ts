@@ -69,7 +69,7 @@ test('the bit: 27, in the material\'s half of an additive material only, beside 
   assert.equal(materialFeatures(ADDITIVE), FEATURE_ADDITIVE);
   assert.equal(materialFeatures(ADDITIVE, 'hdr'), FEATURE_ADDITIVE | FEATURE_FOG);
   assert.equal(materialFeatures({ ...ADDITIVE, fog: false }, 'hdr'), FEATURE_ADDITIVE);
-  assert.equal(materialFeatures({ ...ADDITIVE, unlit: true, baseColorTexture: 0 }), TEX_BASE | UNLIT | FEATURE_ADDITIVE);
+  assert.equal(materialFeatures({ ...ADDITIVE, unlit: true, colorTexture: 0 }), TEX_BASE | UNLIT | FEATURE_ADDITIVE);
   for (const mode of ['opaque', 'mask', 'blend'] as const) assert.equal(materialFeatures({ ...MATERIAL, alphaMode: mode }) & FEATURE_ADDITIVE, 0, mode);
   assert.equal(alphaClass(ADDITIVE), ALPHA_BLEND);
   assert.equal(alphaClass({ ...MATERIAL, alphaMode: 'blend' }), ALPHA_BLEND);
@@ -216,11 +216,11 @@ function quadMesh(name: string, material: number, layout: 'static' | 'skinned' =
 const MATERIALS: MaterialDesc[] = [
   MATERIAL,
   { ...MATERIAL, name: 'blend', alphaMode: 'blend' },
-  { ...ADDITIVE, name: 'lit additive', roughnessFactor: 0.3 },
-  { ...ADDITIVE, name: 'unlit additive', unlit: true, baseColorTexture: 0, doubleSided: true },
+  { ...ADDITIVE, name: 'lit additive', roughness: 0.3 },
+  { ...ADDITIVE, name: 'unlit additive', unlit: true, colorTexture: 0, doubleSided: true },
   { ...ADDITIVE, name: 'additive without fog', fog: false, doubleSided: true },
 ];
-const TEXTURES = [{ name: 't', usage: 'baseColor', colorSpace: 'srgb' }] as unknown as SceneContent['textures'];
+const TEXTURES = [{ name: 't', usage: 'color', colorSpace: 'srgb' }] as unknown as SceneContent['textures'];
 
 /** The pipeline descriptor a variant was compiled with. */
 function descriptorOf(pipelines: Map<string, GPURenderPipelineDescriptor>, pipeline: unknown): GPURenderPipelineDescriptor {

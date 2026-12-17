@@ -17,10 +17,10 @@ const pixels = { width: 2, height: 2, data: new Uint8Array(16).fill(200) };
 /** Lit and unlit, opaque, masked and blended materials, one textured: several forward and depth programs. */
 const content = (): SceneContent => ({
   meshes: [panel],
-  textures: [{ name: 'paint', usage: 'baseColor', image: pixels }],
+  textures: [{ name: 'paint', usage: 'color', image: pixels }],
   materials: [
-    { name: 'lit', baseColorTexture: 0 }, { name: 'flat', unlit: true },
-    { name: 'cut', alphaMode: 'mask', baseColorTexture: 0 }, { name: 'veil', alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] },
+    { name: 'lit', colorTexture: 0 }, { name: 'flat', unlit: true },
+    { name: 'cut', alphaMode: 'mask', colorTexture: 0 }, { name: 'veil', alphaMode: 'blend', color: [1, 1, 1, 0.5] },
   ],
   statics: [0, 1, 2, 3].map(m => ({ mesh: 0, position: [m, 0, 0] as [number, number, number], materials: [m] })),
   lights: [{ kind: 'spot', position: [0, 3, 3], direction: [0, -1, -1], range: 20, innerAngle: 0.3, outerAngle: 0.5, castShadows: true }],
@@ -86,7 +86,7 @@ test('webgl2 scene load: a texture that fails meanwhile leaves no program or sha
   const programs = liveOf(fake, 'Program');
   const bad = content();
   // BC7 levels on a context without EXT_texture_compression_bptc: refused while the programs compile.
-  (bad.textures as unknown[])[0] = { name: 'blocks', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16)] } };
+  (bad.textures as unknown[])[0] = { name: 'blocks', usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16)] } };
   await assert.rejects(engine.createScene(bad, { lines: true }), (e: unknown) => e instanceof EngineError && /texture blocks: bc7-rgba-unorm-srgb needs EXT_texture_compression_bptc/.test(e.message));
   assert.equal(liveOf(fake, 'Program'), programs);
   assert.equal(liveOf(fake, 'Shader'), 0);

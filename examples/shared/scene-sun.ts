@@ -22,21 +22,21 @@ export const SUN_DIRECTION = [-0.45, -0.72, -0.53];
 export async function buildSunScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tGround, tWood] = await Promise.all([
-    bitmapTexture('ground', 'baseColor', 512, checker(16, 512, [150, 146, 136], [128, 124, 116])),
-    bitmapTexture('wood', 'baseColor', 256, planks(256, [150, 110, 76])),
+    bitmapTexture('ground', 'color', 512, checker(16, 512, [150, 146, 136], [128, 124, 116])),
+    bitmapTexture('wood', 'color', 256, planks(256, [150, 110, 76])),
   ].map(p => p.then(t => addTexture(c, t))));
-  const mGround = addMaterial(c, { name: 'ground', baseColorTexture: tGround, roughnessFactor: 0.95 });
+  const mGround = addMaterial(c, { name: 'ground', colorTexture: tGround, roughness: 0.95 });
   const walls = [
-    addMaterial(c, { name: 'stucco', baseColorFactor: srgb(214, 200, 176), roughnessFactor: 0.85 }),
-    addMaterial(c, { name: 'brick', baseColorFactor: srgb(160, 82, 62), roughnessFactor: 0.8 }),
-    addMaterial(c, { name: 'concrete', baseColorFactor: srgb(170, 172, 170), roughnessFactor: 0.7 }),
-    addMaterial(c, { name: 'slate', baseColorFactor: srgb(95, 104, 118), roughnessFactor: 0.6 }),
+    addMaterial(c, { name: 'stucco', color: srgb(214, 200, 176), roughness: 0.85 }),
+    addMaterial(c, { name: 'brick', color: srgb(160, 82, 62), roughness: 0.8 }),
+    addMaterial(c, { name: 'concrete', color: srgb(170, 172, 170), roughness: 0.7 }),
+    addMaterial(c, { name: 'slate', color: srgb(95, 104, 118), roughness: 0.6 }),
   ];
-  const mTrunk = addMaterial(c, { name: 'trunk', baseColorTexture: tWood, roughnessFactor: 0.8 });
-  const mLeaves = addMaterial(c, { name: 'leaves', baseColorFactor: srgb(70, 118, 52), roughnessFactor: 0.9 });
-  const mFence = addMaterial(c, { name: 'fence', baseColorTexture: tWood, roughnessFactor: 0.7 });
-  const mCar = addMaterial(c, { name: 'car', baseColorFactor: srgb(200, 60, 40), metallicFactor: 0.4, roughnessFactor: 0.35 });
-  const mRotor = addMaterial(c, { name: 'rotor', baseColorFactor: srgb(230, 230, 225), roughnessFactor: 0.5 });
+  const mTrunk = addMaterial(c, { name: 'trunk', colorTexture: tWood, roughness: 0.8 });
+  const mLeaves = addMaterial(c, { name: 'leaves', color: srgb(70, 118, 52), roughness: 0.9 });
+  const mFence = addMaterial(c, { name: 'fence', colorTexture: tWood, roughness: 0.7 });
+  const mCar = addMaterial(c, { name: 'car', color: srgb(200, 60, 40), metallic: 0.4, roughness: 0.35 });
+  const mRotor = addMaterial(c, { name: 'rotor', color: srgb(230, 230, 225), roughness: 0.5 });
 
   const size = BLOCKS * SPACING + 60;
   let b = builder(); plane(b, size, size, 8, 8, size / 4);

@@ -77,8 +77,8 @@ test('webgl2: budget hook textures together with the grid and fall back before a
     const textures = Array.from({ length: 8 }, (_, i) => 't' + i);
     const image = { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) };
     const content: SceneContent = {
-      meshes: [mesh], textures: [{ name: 'base', usage: 'baseColor', image }, { name: 'orm', usage: 'orm', image }],
-      materials: [{ name: 'full', hook: 'solid', baseColorTexture: 0, ormTexture: 1 }],
+      meshes: [mesh], textures: [{ name: 'base', usage: 'color', image }, { name: 'orm', usage: 'orm', image }],
+      materials: [{ name: 'full', hook: 'solid', colorTexture: 0, ormTexture: 1 }],
     };
     const full = await engine.createScene(content, { hooks: [{ ...receiver, textures }], irradianceGrid });
     const caps = full.irradianceGridCaps!;
@@ -87,7 +87,7 @@ test('webgl2: budget hook textures together with the grid and fall back before a
     assert.match(caps.reason!, /16 WebGL 2 fragment samplers/);
     assert.throws(() => full.updateIrradianceGrid(irradianceGrid), /fragment samplers/);
     full.destroy();
-    const fits = await engine.createScene({ ...content, materials: [{ name: 'fits', hook: 'solid', baseColorTexture: 0 }] },
+    const fits = await engine.createScene({ ...content, materials: [{ name: 'fits', hook: 'solid', colorTexture: 0 }] },
       { hooks: [{ ...receiver, textures }], irradianceGrid });
     assert.equal(fits.irradianceGridCaps?.supported, true);
     fits.destroy();

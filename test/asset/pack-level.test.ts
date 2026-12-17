@@ -45,7 +45,7 @@ test('content says which pack texture each texture came from: one image can give
   const content = await pack.content();
   assert.equal(content.textureSources.length, content.textures.length);
   const by = content.textures.map((d, i) => [pack.toc.textures[content.textureSources[i]].name, d.usage, d.colorSpace]);
-  assert.deepEqual(by.sort(), [['border', 'baseColor', 'srgb'], ['border', 'orm', 'linear'], ['own0', 'emissive', 'srgb']]);
+  assert.deepEqual(by.sort(), [['border', 'color', 'srgb'], ['border', 'orm', 'linear'], ['own0', 'emissive', 'srgb']]);
 });
 
 test('a level holds the models placed, with indices into its own lists, and keys that match exactly where the textures do', async () => {
@@ -63,12 +63,12 @@ test('a level holds the models placed, with indices into its own lists, and keys
   }
   const keyOf = (l: typeof la, usage: string, name: string): string => l.textureKeys[l.textures.findIndex((d) => d.usage === usage && d.name === name)];
   // The border as base colour is one key in both levels; as ORM another; each tile's own image a key of its own.
-  assert.equal(keyOf(la, 'baseColor', 'border'), keyOf(lb, 'baseColor', 'border'));
+  assert.equal(keyOf(la, 'color', 'border'), keyOf(lb, 'color', 'border'));
   assert.equal(keyOf(la, 'orm', 'border'), keyOf(lb, 'orm', 'border'));
-  assert.notEqual(keyOf(la, 'baseColor', 'border'), keyOf(la, 'orm', 'border'));
+  assert.notEqual(keyOf(la, 'color', 'border'), keyOf(la, 'orm', 'border'));
   assert.notEqual(keyOf(la, 'emissive', 'own0'), keyOf(lb, 'emissive', 'own1'));
   // The same image sampled without mips is a texture of its own.
   const nearest = await packLevel(await packOf(tile(1, 'nearest')), [{ model: 'tile1', position: [0, 0, 0] }]);
-  assert.notEqual(keyOf(nearest, 'baseColor', 'border'), keyOf(lb, 'baseColor', 'border'));
+  assert.notEqual(keyOf(nearest, 'color', 'border'), keyOf(lb, 'color', 'border'));
   await assert.rejects(packLevel(a, [{ model: 'tile9', position: [0, 0, 0] }]), /no model 'tile9'/);
 });

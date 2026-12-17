@@ -35,7 +35,7 @@ const panel = buildMesh({
 function content(): SceneContent {
   return {
     meshes: [panel], textures: [], lights: [],
-    materials: [{ name: 'white', unlit: true, baseColorFactor: [1, 1, 1, 1], doubleSided: false }],
+    materials: [{ name: 'white', unlit: true, color: [1, 1, 1, 1], doubleSided: false }],
     statics: [{ mesh: 0, position: [XS[0], 0, 0] }, { mesh: 0, position: [XS[1], 0, 0], scale: [-1, 1, 1], group: 1 }],
   } as unknown as SceneContent;
 }

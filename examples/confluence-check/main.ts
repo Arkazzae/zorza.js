@@ -96,12 +96,12 @@ async function run() {
       lights: [{ kind: 'point', position: [-2, 1, 1], color: [1, 0.2, 0.03], intensity: 22, range: 5 }],
     });
     const scene = await engine.createScene({
-      textures: [{ usage: 'baseColor', target: { width: 160, height: 96 } }],
+      textures: [{ usage: 'color', target: { width: 160, height: 96 } }],
       meshes: [plane('wall', 4, 3), buildMesh(bed), plane('portal', 1, 0.6, 2), plane('amber', 3, 2, 3), plane('blue', 3, 2, 4)],
       materials: [
-        { metallicFactor: 0, baseColorFactor: [0.56, 0.61, 0.63, 1] }, { metallicFactor: 0, baseColorFactor: [0.52, 0.4, 0.3, 1] },
-        { unlit: true, baseColorTexture: 0 }, { unlit: true, baseColorFactor: [1, 0.28, 0.025, 1] },
-        { unlit: true, baseColorFactor: [0.015, 0.24, 1, 1] },
+        { metallic: 0, color: [0.56, 0.61, 0.63, 1] }, { metallic: 0, color: [0.52, 0.4, 0.3, 1] },
+        { unlit: true, colorTexture: 0 }, { unlit: true, color: [1, 0.28, 0.025, 1] },
+        { unlit: true, color: [0.015, 0.24, 1, 1] },
       ],
       statics: [{ mesh: 0, position: [0, 0, -1], visibility: main }, { mesh: 1, visibility: main },
         { mesh: 2, position: [0, 0.86, -0.94], visibility: sequence === 'portal' ? hidden : main, castShadows: false },

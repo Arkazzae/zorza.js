@@ -56,38 +56,38 @@ function lightmapData(): Uint16Array {
 export async function buildMaterialsScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tChecker, tUv, tNormal, tOrm, tRunes, tGrille, tFace, tBack, tPlanks] = await Promise.all([
-    bitmapTexture('checker', 'baseColor', 512, checker(8, 512, [205, 196, 178], [96, 86, 74])),
-    bitmapTexture('uvgrid', 'baseColor', 512, uvGrid(512)),
+    bitmapTexture('checker', 'color', 512, checker(8, 512, [205, 196, 178], [96, 86, 74])),
+    bitmapTexture('uvgrid', 'color', 512, uvGrid(512)),
     bitmapTexture('rivets.normal', 'normal', 512, rivetNormal(512, 6, 1.6)),
     bitmapTexture('rivets.orm', 'orm', 512, ormRamp(512, 6)),
     bitmapTexture('runes', 'emissive', 256, runes(256)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 5)),
-    pngTexture('panel.face', 'baseColor', 256, panelFace(256)),
-    bitmapTexture('panel.back', 'baseColor', 256, panelBack(256)),
-    bitmapTexture('planks', 'baseColor', 512, planks(512, [170, 120, 80])),
+    bitmapTexture('grille', 'color', 256, grille(256, 5)),
+    pngTexture('panel.face', 'color', 256, panelFace(256)),
+    bitmapTexture('panel.back', 'color', 256, panelBack(256)),
+    bitmapTexture('planks', 'color', 512, planks(512, [170, 120, 80])),
   ].map(p => p.then(t => addTexture(c, t))));
 
-  const mGround = addMaterial(c, { name: 'ground', baseColorTexture: tChecker, normalTexture: tNormal, normalScale: 0.5, roughnessFactor: 0.8 });
+  const mGround = addMaterial(c, { name: 'ground', colorTexture: tChecker, normalTexture: tNormal, normalScale: 0.5, roughness: 0.8 });
   // 35 materials sharing one (default) texture set → one bind group, one instanced draw.
   const gridMaterials: number[] = [];
   for (let j = 0; j < 5; j++) for (let i = 0; i < 7; i++) {
     gridMaterials.push(addMaterial(c, {
-      name: `grid.r${i}.m${j}`, baseColorFactor: srgb(232, 160, 128),
-      roughnessFactor: 0.06 + (i / 6) * 0.94, metallicFactor: j / 4,
+      name: `grid.r${i}.m${j}`, color: srgb(232, 160, 128),
+      roughness: 0.06 + (i / 6) * 0.94, metallic: j / 4,
     }));
   }
-  const mTorus = addMaterial(c, { name: 'rivet metal', baseColorFactor: srgb(235, 228, 215), normalTexture: tNormal, ormTexture: tOrm, roughnessFactor: 1, metallicFactor: 1 });
-  const mBox = addMaterial(c, { name: 'uv box', baseColorTexture: tUv, normalTexture: tNormal, roughnessFactor: 0.45 });
-  const mUvSphere = addMaterial(c, { name: 'uv sphere', baseColorTexture: tUv, normalTexture: tNormal, normalScale: 0.8, roughnessFactor: 0.3 });
-  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughnessFactor: 0.55, metallicFactor: 0.6 });
-  const mGlassBlue = addMaterial(c, { name: 'glass blue', baseColorFactor: [0.45, 0.65, 1.0, 0.3], roughnessFactor: 0.06, alphaMode: 'blend' });
-  const mGlassRed = addMaterial(c, { name: 'glass red', baseColorFactor: [1.0, 0.3, 0.22, 0.45], roughnessFactor: 0.12, alphaMode: 'blend' });
-  const mRunes = addMaterial(c, { name: 'runes', baseColorFactor: srgb(40, 36, 34), emissiveTexture: tRunes, emissiveFactor: [6, 4, 2.4], roughnessFactor: 0.7 });
-  const mFace = addMaterial(c, { name: 'panel face', baseColorTexture: tFace, roughnessFactor: 0.42, doubleSided: false });
-  const mBack = addMaterial(c, { name: 'panel back', baseColorTexture: tBack, roughnessFactor: 0.42 });
-  const mFlame = addMaterial(c, { name: 'flame', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [14, 7.5, 2.6], roughnessFactor: 1 });
-  const mSkin = addMaterial(c, { name: 'capsule', baseColorFactor: srgb(150, 112, 92), roughnessFactor: 0.55 });
-  const mPlanks = addMaterial(c, { name: 'planks sphere', baseColorTexture: tPlanks, normalTexture: tNormal, normalScale: 0.4, roughnessFactor: 0.5 });
+  const mTorus = addMaterial(c, { name: 'rivet metal', color: srgb(235, 228, 215), normalTexture: tNormal, ormTexture: tOrm, roughness: 1, metallic: 1 });
+  const mBox = addMaterial(c, { name: 'uv box', colorTexture: tUv, normalTexture: tNormal, roughness: 0.45 });
+  const mUvSphere = addMaterial(c, { name: 'uv sphere', colorTexture: tUv, normalTexture: tNormal, normalScale: 0.8, roughness: 0.3 });
+  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughness: 0.55, metallic: 0.6 });
+  const mGlassBlue = addMaterial(c, { name: 'glass blue', color: [0.45, 0.65, 1.0, 0.3], roughness: 0.06, alphaMode: 'blend' });
+  const mGlassRed = addMaterial(c, { name: 'glass red', color: [1.0, 0.3, 0.22, 0.45], roughness: 0.12, alphaMode: 'blend' });
+  const mRunes = addMaterial(c, { name: 'runes', color: srgb(40, 36, 34), emissiveTexture: tRunes, emissive: [6, 4, 2.4], roughness: 0.7 });
+  const mFace = addMaterial(c, { name: 'panel face', colorTexture: tFace, roughness: 0.42, doubleSided: false });
+  const mBack = addMaterial(c, { name: 'panel back', colorTexture: tBack, roughness: 0.42 });
+  const mFlame = addMaterial(c, { name: 'flame', color: [0, 0, 0, 1], emissive: [14, 7.5, 2.6], roughness: 1 });
+  const mSkin = addMaterial(c, { name: 'capsule', color: srgb(150, 112, 92), roughness: 0.55 });
+  const mPlanks = addMaterial(c, { name: 'planks sphere', colorTexture: tPlanks, normalTexture: tNormal, normalScale: 0.4, roughness: 0.5 });
 
   let b = builder(); plane(b, GROUND, GROUND, 8, 8, 7, true);
   const ground = addMesh(c, finish(b, 'ground', { material: mGround }));

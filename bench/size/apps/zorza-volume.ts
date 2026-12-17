@@ -19,8 +19,8 @@ async function main(): Promise<void> {
     ],
     textures: [],
     materials: [
-      { name: 'ball', baseColorFactor: [...b.color, 1], roughnessFactor: b.roughness, metallicFactor: b.metallic },
-      { name: 'floor', baseColorFactor: [...f.color, 1], roughnessFactor: f.roughness, metallicFactor: 0 },
+      { name: 'ball', color: [...b.color, 1], roughness: b.roughness, metallic: b.metallic },
+      { name: 'floor', color: [...f.color, 1], roughness: f.roughness, metallic: 0 },
     ],
     statics: [{ mesh: 0, position: [0, b.y, 0] }, { mesh: 1, position: [0, 0, 0] }],
     lights: [{ kind: 'directional', direction: [...SCENE.sun.direction], color: [1, 1, 1], intensity: SCENE.sun.intensity, castShadows: true }],
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
       engine.frame(scene, camera, now);
       if (++state.frames === 5) {
         const edit = scene.edit();
-        const material = edit.addMaterials([{ name: 'red', baseColorFactor: [0.9, 0.1, 0.1, 1], roughnessFactor: 0.5, metallicFactor: 0 }]);
+        const material = edit.addMaterials([{ name: 'red', color: [0.9, 0.1, 0.1, 1], roughness: 0.5, metallic: 0 }]);
         const tile = edit.addMeshes([buildMesh({ name: 'tile', positions: [-1, 0.01, -1, 1, 0.01, -1, 1, 0.01, 1, -1, 0.01, 1], indices: [0, 2, 1, 0, 3, 2], material })]);
         edit.addStatics([{ mesh: tile, position: [2.5, 0, 0] }]);
         edit.commit().catch(fail);

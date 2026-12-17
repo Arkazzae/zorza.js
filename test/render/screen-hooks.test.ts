@@ -185,7 +185,7 @@ function quad(): MeshDesc {
     aabbMin: [0, 0, 0], aabbMax: [1, 1, 0], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
   };
 }
-const MATERIAL: MaterialDesc = { name: 'm', baseColorFactor: [1, 1, 1, 1] };
+const MATERIAL: MaterialDesc = { name: 'm', color: [1, 1, 1, 1] };
 
 test('a scene with a screen hook adds one pipeline, shared by the next scene with it; one without draws as before', async () => {
   const fake = installFakeWebGpu();

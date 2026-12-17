@@ -16,7 +16,7 @@ function mesh(name: string): MeshDesc {
 }
 
 export const content = (): SceneContent => ({
-  meshes: [mesh('player'), mesh('crate')], textures: [], materials: [{ name: 'stone', roughnessFactor: 0.5 }],
+  meshes: [mesh('player'), mesh('crate')], textures: [], materials: [{ name: 'stone', roughness: 0.5 }],
   statics: [], lights: [],
 });
 

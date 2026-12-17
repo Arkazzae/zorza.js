@@ -11,8 +11,8 @@ const fake = installFakeWebGpu({ timestamps: false, width: 96, height: 64 });
 const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high', fixedDt: 1 / 60, onError: (m) => { throw new Error(m); } });
 const triangle = buildMesh({ name: 'triangle', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
 const scene = await engine.createScene({
-  textures: [{ usage: 'baseColor', target: { width: 64, height: 32 } }],
-  meshes: [triangle], materials: [{ unlit: true }, { unlit: true, baseColorTexture: 0 }],
+  textures: [{ usage: 'color', target: { width: 64, height: 32 } }],
+  meshes: [triangle], materials: [{ unlit: true }, { unlit: true, colorTexture: 0 }],
 });
 const mover = scene.spawn(0, { visibility: 1 });
 scene.spawn(0, { visibility: 2, materials: [1] });

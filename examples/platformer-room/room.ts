@@ -113,7 +113,7 @@ function platformTexture(): TextureDesc {
     const v = ((x >> 3) + (y >> 3)) % 2 === 0 ? 210 : 185;
     data.set([v, v - 6, v - 16, 255], (y * n + x) * 4);
   }
-  return { name: 'platform', usage: 'baseColor', image: { width: n, height: n, data }, editable: true } as TextureDesc;
+  return { name: 'platform', usage: 'color', image: { width: n, height: n, data }, editable: true } as TextureDesc;
 }
 
 /**
@@ -123,10 +123,10 @@ function platformTexture(): TextureDesc {
  */
 export function baseContent(door?: PackContent): SceneContent {
   const materials: MaterialDesc[] = [
-    { name: 'hero', baseColorFactor: [0.2, 0.45, 0.85, 1], roughnessFactor: 0.5 },
-    { name: 'crate', baseColorFactor: [0.75, 0.5, 0.25, 1], roughnessFactor: 0.7 },
-    { name: 'cloth', baseColorFactor: [0.72, 0.16, 0.2, 1], roughnessFactor: 0.85, doubleSided: true, hook: 'cloth', hookParams: { k: 0.15 } },
-    { name: 'platform', baseColorTexture: 0, roughnessFactor: 0.8 },
+    { name: 'hero', color: [0.2, 0.45, 0.85, 1], roughness: 0.5 },
+    { name: 'crate', color: [0.75, 0.5, 0.25, 1], roughness: 0.7 },
+    { name: 'cloth', color: [0.72, 0.16, 0.2, 1], roughness: 0.85, doubleSided: true, hook: 'cloth', hookParams: { k: 0.15 } },
+    { name: 'platform', colorTexture: 0, roughness: 0.8 },
   ];
   const hero = createModel().add(box(2 * HERO_R, 2 * (HERO_R + HERO_HALF), 2 * HERO_R), { material: 0 }).build('hero');
   // The door's content after the room's: its materials take no texture, so only its meshes' materials move.
@@ -155,8 +155,8 @@ export function platformSolids(): readonly (readonly [number, number, number, nu
 /** Room `r`'s art as a streamed level: its floor, walls and ledge (one mesh each, placed as statics). */
 export function roomLevel(r: number): StreamLevelContent {
   const materials: MaterialDesc[] = [
-    { name: `floor.${r}`, baseColorFactor: r === 0 ? [0.55, 0.55, 0.5, 1] : [0.45, 0.5, 0.58, 1], roughnessFactor: 0.9 },
-    { name: `wall.${r}`, baseColorFactor: [0.8, 0.78, 0.72, 1], roughnessFactor: 0.8 },
+    { name: `floor.${r}`, color: r === 0 ? [0.55, 0.55, 0.5, 1] : [0.45, 0.5, 0.58, 1], roughness: 0.9 },
+    { name: `wall.${r}`, color: [0.8, 0.78, 0.72, 1], roughness: 0.8 },
   ];
   const meshes: MeshDesc[] = [], statics: StaticInstanceDesc[] = [];
   for (const [w, h, d, x, y, z] of roomSolids()) {

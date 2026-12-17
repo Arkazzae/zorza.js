@@ -63,23 +63,23 @@ const wrap = (x: number): number => x - Math.floor(x);
 export async function buildUvAnimScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFlames, tChevrons, tGrille, tGrid, tRivets, tFloor] = (await Promise.all([
-    bitmapTexture('flame sheet', 'baseColor', 512, flameSheet(512)),
-    bitmapTexture('chevrons', 'baseColor', 256, chevrons(256)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 2)),
-    bitmapTexture('uv grid', 'baseColor', 256, uvGrid(256)),
+    bitmapTexture('flame sheet', 'color', 512, flameSheet(512)),
+    bitmapTexture('chevrons', 'color', 256, chevrons(256)),
+    bitmapTexture('grille', 'color', 256, grille(256, 2)),
+    bitmapTexture('uv grid', 'color', 256, uvGrid(256)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 3, 2.5)),
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
   ])).map(t => addTexture(c, t));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [4, 3, 0, 0] });
-  const mFlame = addMaterial(c, { name: 'flame frames', unlit: true, baseColorTexture: tFlames, baseColorFactor: [2.5, 2.2, 2, 1], alphaMode: 'blend', doubleSided: true });
-  const mBelt = addMaterial(c, { name: 'belt', baseColorTexture: tChevrons, roughnessFactor: 0.55, uvScaleOffset: [6, 1, 0, 0] });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 3, 0, 0] });
+  const mFlame = addMaterial(c, { name: 'flame frames', unlit: true, colorTexture: tFlames, color: [2.5, 2.2, 2, 1], alphaMode: 'blend', doubleSided: true });
+  const mBelt = addMaterial(c, { name: 'belt', colorTexture: tChevrons, roughness: 0.55, uvScaleOffset: [6, 1, 0, 0] });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
-    roughnessFactor: 0.5, metallicFactor: 0.6, uvScaleOffset: [3, 3, 0, 0],
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
+    roughness: 0.5, metallic: 0.6, uvScaleOffset: [3, 3, 0, 0],
   });
   const mPanel = addMaterial(c, {
-    name: 'panel, normal placed', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.35, metallicFactor: 0.2,
+    name: 'panel, normal placed', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.35, metallic: 0.2,
     normalUv: affineOfTransform({ offset: [0, 0], rotation: 0, scale: [2, 2] }),
   });
 

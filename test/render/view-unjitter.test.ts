@@ -28,7 +28,7 @@ test('the frame block holds the jitter where both resolves write it, in the slot
 });
 
 test('a material group key starts with its base colour texture, which picks the materials to re-key', () => {
-  const descs: MaterialDesc[] = [{ baseColorTexture: 3 }, { emissiveTexture: 3 }, { baseColorTexture: 12, normalTexture: 3 }];
+  const descs: MaterialDesc[] = [{ colorTexture: 3 }, { emissiveTexture: 3 }, { colorTexture: 12, normalTexture: 3 }];
   const tables = buildMaterialTables(descs, 13);
   const keyOf = descs.map((d, i) => materialGroupKeys(resolveMaterial(d, i), i, tables, materialSamplerState(resolveMaterial(d, i)))[1]);
   assert.deepEqual(descs.map((_, i) => baseTextureOf(keyOf, { bindGroupOf: Uint16Array.of(0, 1, 2) }, i)), [3, -1, 12]);
@@ -73,9 +73,9 @@ const morphed = {
 // 1 is the portal (opaque, base colour the target): re-keyed. 2 masks it, 3 shows it as emissive, 4 samples nothing.
 function content(portal: MaterialDesc = {}): SceneContent {
   return {
-    textures: [{ usage: 'baseColor', target: { width: 16, height: 16 } }],
+    textures: [{ usage: 'color', target: { width: 16, height: 16 } }],
     meshes: [panel('source', 0), panel('portal', 1), morphed, { ...panel('lightmapped', 1), secondaryUv: new Uint8Array(4 * 8) }],
-    materials: [{ unlit: true }, { baseColorTexture: 0, ...portal }, { baseColorTexture: 0, alphaMode: 'mask' }, { emissiveTexture: 0 }, {}],
+    materials: [{ unlit: true }, { colorTexture: 0, ...portal }, { colorTexture: 0, alphaMode: 'mask' }, { emissiveTexture: 0 }, {}],
     statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, visibility: 2 }, { mesh: 1, materials: [2], visibility: 2 }, { mesh: 1, materials: [3], visibility: 2 },
       { mesh: 1, materials: [4], visibility: 2 }],
     lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1, castShadows: true }],
@@ -186,7 +186,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const hook = { name: 'tint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = vec3f(1.0); return o; }' };
       const cases: [MaterialDesc, RegExp, object][] = [
         [{ hook: 'tint' }, /material 1 \(material1\) has a view target as its base colour and a hook/, { hooks: [hook] }],
-        [{ animatedUv: ['baseColor'] }, /material 1 \(material1\) has a view target as its base colour with an animated placement/, {}],
+        [{ animatedUv: ['color'] }, /material 1 \(material1\) has a view target as its base colour with an animated placement/, {}],
         [{ emissiveTexture: 0, secondaryUv: ['emissive'] }, /material 1 \(material1\) has a view target as its base colour and reads a secondary UV set/, {}],
       ];
       for (const [portal, message, opts] of cases) {
@@ -212,7 +212,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const id = (scene.internal as unknown as { materials: { hookOf: Uint8Array } }).materials.hookOf[1];
       const portal = scene.spawn(1, { visibility: 2 });
       const e = scene.edit();
-      e.addMaterials([{ baseColorFactor: [0, 1, 0, 1] }]);
+      e.addMaterials([{ color: [0, 1, 0, 1] }]);
       const mesh = e.addMeshes([panel('tinted', 1, { colors: new Array(16).fill(1) })]);
       // The portal's own mesh, which a static and an instance draw with it, replaced by a larger one.
       e.replaceMesh(1, panel('portal', 1, { positions: [-2, -1, 0, 2, -1, 0, 2, 1, 0, -2, 1, 0] }));

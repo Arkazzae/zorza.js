@@ -70,7 +70,7 @@ test('webgl2 coat: a scene draws it with its maps at their units, over glass at 
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
   const pixels = (r: number, g: number, b: number): Uint8Array => Uint8Array.from({ length: 16 }, (_, k) => [r, g, b, 255][k % 4]);
-  const coated: MaterialDesc = { name: 'coated', clearcoat: { factor: 1, roughnessFactor: 0.2, texture: 0, roughnessTexture: 1, normalTexture: 2 } };
+  const coated: MaterialDesc = { name: 'coated', clearcoat: { strength: 1, roughness: 0.2, strengthTexture: 0, roughnessTexture: 1, normalTexture: 2 } };
   const content: SceneContent = {
     meshes: [panel],
     textures: [
@@ -95,7 +95,7 @@ test('webgl2 coat: a scene draws it with its maps at their units, over glass at 
   assert.equal(engine.stats.lateCompiles, 0);
   scene.destroy();
   // Over glass, which takes no hook, the coat's maps go to the hook textures' units (shaders/gl/coat-glass.glsl.ts).
-  const glassy = await engine.createScene({ ...content, materials: [{ ...coated, glass: { transmissionFactor: 1 } }] } as unknown as SceneContent);
+  const glassy = await engine.createScene({ ...content, materials: [{ ...coated, glass: { transmission: 1 } }] } as unknown as SceneContent);
   fake.calls.length = 0;
   engine.frame(glassy, camera, 16);
   bound.clear();

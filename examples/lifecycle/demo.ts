@@ -42,18 +42,18 @@ const CHECK_UNTIL = 1500;   // frames: checks are evaluated up to here, then rep
 export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params: URLSearchParams): Promise<void> {
   const showHud = params.get('hud') !== '0' && params.get('shot') !== '1';
   const c = contentBuilder();
-  const tChecker = addTexture(c, await bitmapTexture('ground', 'baseColor', 256, checker(16, 256, [158, 152, 142], [112, 108, 100])));
-  const ground = addMaterial(c, { name: 'ground', baseColorTexture: tChecker, roughnessFactor: 0.9 });
-  const stone = addMaterial(c, { name: 'stone', baseColorFactor: srgb(170, 164, 152), roughnessFactor: 0.8 });
-  const paint = addMaterial(c, { name: 'paint', roughnessFactor: 0.5 });
-  const wood = addMaterial(c, { name: 'wood', baseColorFactor: srgb(150, 105, 70), roughnessFactor: 0.7 });
-  const brass = addMaterial(c, { name: 'brass', baseColorFactor: srgb(225, 185, 110), metallicFactor: 1, roughnessFactor: 0.3 });
-  const glow = addMaterial(c, { name: 'glow', baseColorFactor: srgb(30, 30, 30), emissiveFactor: [6, 4.2, 1.6], roughnessFactor: 0.5 });
+  const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [158, 152, 142], [112, 108, 100])));
+  const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
+  const stone = addMaterial(c, { name: 'stone', color: srgb(170, 164, 152), roughness: 0.8 });
+  const paint = addMaterial(c, { name: 'paint', roughness: 0.5 });
+  const wood = addMaterial(c, { name: 'wood', color: srgb(150, 105, 70), roughness: 0.7 });
+  const brass = addMaterial(c, { name: 'brass', color: srgb(225, 185, 110), metallic: 1, roughness: 0.3 });
+  const glow = addMaterial(c, { name: 'glow', color: srgb(30, 30, 30), emissive: [6, 4.2, 1.6], roughness: 0.5 });
   const mats = {
-    body: addMaterial(c, { name: 'figure skin', baseColorFactor: srgb(214, 160, 122), roughnessFactor: 0.6 }),
-    cloth: addMaterial(c, { name: 'figure cloth', baseColorFactor: srgb(60, 92, 140), roughnessFactor: 0.8 }),
-    accent: addMaterial(c, { name: 'figure accent', baseColorFactor: srgb(70, 40, 28), roughnessFactor: 0.5 }),
-    eye: addMaterial(c, { name: 'figure eye', baseColorFactor: srgb(235, 235, 228), roughnessFactor: 0.25 }),
+    body: addMaterial(c, { name: 'figure skin', color: srgb(214, 160, 122), roughness: 0.6 }),
+    cloth: addMaterial(c, { name: 'figure cloth', color: srgb(60, 92, 140), roughness: 0.8 }),
+    accent: addMaterial(c, { name: 'figure accent', color: srgb(70, 40, 28), roughness: 0.5 }),
+    eye: addMaterial(c, { name: 'figure eye', color: srgb(235, 235, 228), roughness: 0.25 }),
   };
   let b = builder(); plane(b, 44, 44, 4, 4, 22);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })) });

@@ -32,7 +32,7 @@ function mesh(name: string, material: number, size = 1): MeshDesc {
 
 function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, roughnessFactor: 0.5, ...m,
+    name, roughness: 0.5, ...m,
   };
 }
 
@@ -43,8 +43,8 @@ function content(): SceneContent & { materials: MaterialDesc[] } {
     meshes: [mesh('floor', 0, 8), mesh('crate', 1), mesh('pane', 2), mesh('cloth', 3)],
     textures: [],
     materials: [
-      material('floor'), material('crate', { roughnessFactor: 0.3 }),
-      material('glass', { alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }),
+      material('floor'), material('crate', { roughness: 0.3 }),
+      material('glass', { alphaMode: 'blend', color: [1, 1, 1, 0.4] }),
       material('cloth', { alphaMode: 'mask', doubleSided: true }),
     ],
     statics: [at(0, 0, 0), at(1, -2, 0), at(1, 2, 0), at(2, 0, 1), at(3, 1, -1)],
@@ -323,11 +323,11 @@ test('knobs: opaqueColor is \'exact\' on every tier; under \'previous\' the spli
 test('visible glass splits automatically, draws before blend bundles and binds the captured background', async () => {
   const r = await rig('high');
   try {
-    const base = content(), glass = { transmissionFactor: 0.8 };
+    const base = content(), glass = { transmission: 0.8 };
     const scene = await r.engine.createScene({
       ...base,
       materials: [
-        ...base.materials, material('solid glass', { glass, roughnessFactor: 0 }), material('double-sided glass', { glass, doubleSided: true }),
+        ...base.materials, material('solid glass', { glass, roughness: 0 }), material('double-sided glass', { glass, doubleSided: true }),
         material('masked glass', { glass, alphaMode: 'mask' }),
       ],
     });
@@ -369,14 +369,14 @@ test('visible glass splits automatically, draws before blend bundles and binds t
 test('dispersive and ordinary glass sharing textures use different part B pipelines', async () => {
   const r = await rig('high');
   try {
-    const base = content(), glass = { transmissionFactor: 1, thicknessFactor: 0.5 };
-    const plain = material('plain', { glass, roughnessFactor: 0 });
-    const tinted = material('dispersion', { glass: { ...glass, dispersion: 0.5 }, roughnessFactor: 0 });
+    const base = content(), glass = { transmission: 1, thickness: 0.5 };
+    const plain = material('plain', { glass, roughness: 0 });
+    const tinted = material('dispersion', { glass: { ...glass, dispersion: 0.5 }, roughness: 0 });
     assert.equal(materialFeatures({ ...plain, glass: { ...glass, dispersion: 0 } }), materialFeatures(plain));
     assert.equal(materialFeatures(tinted, null, true) & FEATURE_DISPERSION, 0, 'single-pass fallback');
     assert.equal(materialFeatures({ ...tinted, ior: 1 }) & FEATURE_DISPERSION, 0);
     assert.equal(materialFeatures({ ...tinted, ior: 1 + Number.EPSILON }) & FEATURE_DISPERSION, 0, 'IOR rounds to one on the GPU');
-    assert.equal(materialFeatures({ ...tinted, glass: { transmissionFactor: 1, dispersion: 1 } }) & FEATURE_DISPERSION, 0);
+    assert.equal(materialFeatures({ ...tinted, glass: { transmission: 1, dispersion: 1 } }) & FEATURE_DISPERSION, 0);
     const scene = await r.engine.createScene({ ...base, materials: [...base.materials, plain, tinted] });
     assert.notEqual(scene.internal.materials.bindGroupOf[4], scene.internal.materials.bindGroupOf[5]);
     const old = scene.spawn('crate', { materials: [4] }), dispersed = scene.spawn('crate', { materials: [5] });
@@ -404,13 +404,13 @@ function glassMipLabels(width: number, height: number, tier: Tier): string[] {
 test('visible rough glass fills the capture chain after the MSAA resolve and reuses it until resize', async () => {
   const r = await rig('high');
   try {
-    const base = content(), glass = { transmissionFactor: 0.8 };
+    const base = content(), glass = { transmission: 0.8 };
     const scene = await r.engine.createScene({
       ...base,
       materials: [
-        ...base.materials, material('polished glass', { glass, roughnessFactor: 0 }),
-        material('rough glass', { glass, roughnessFactor: 0.65 }),
-        material('no refraction blur', { glass, roughnessFactor: 0.65, ior: 1 }),
+        ...base.materials, material('polished glass', { glass, roughness: 0 }),
+        material('rough glass', { glass, roughness: 0.65 }),
+        material('no refraction blur', { glass, roughness: 0.65, ior: 1 }),
       ],
     });
     const polished = scene.spawn('crate', { materials: [4] });
@@ -458,7 +458,7 @@ test('blended glass alone requests part A colour, including with single-sample r
     const base = content();
     const scene = await r.engine.createScene({
       ...base,
-      materials: [...base.materials, material('transmissive blend', { glass: { transmissionFactor: 1 }, alphaMode: 'blend', roughnessFactor: 0.6 })],
+      materials: [...base.materials, material('transmissive blend', { glass: { transmission: 1 }, alphaMode: 'blend', roughness: 0.6 })],
     });
     const h = scene.spawn('pane', { materials: [4] });
     scene.setPosition(h, 0, 0.5, 2);
@@ -486,7 +486,7 @@ test('previous draws glass as a blend without creating an opaque colour target',
     const base = content();
     const scene = await r.engine.createScene({
       ...base,
-      materials: [...base.materials, material('fallback glass', { glass: { transmissionFactor: 1 } })],
+      materials: [...base.materials, material('fallback glass', { glass: { transmission: 1 } })],
     });
     const h = scene.spawn('crate', { materials: [4] });
     scene.setPosition(h, 0, 0.5, 2);

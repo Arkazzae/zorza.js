@@ -14,8 +14,8 @@ import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishCont
 export async function buildNormalsScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const tNormal = addTexture(c, await bitmapTexture('rivets.normal', 'normal', 512, rivetNormal(512, 3, 2.5)));
-  const tBase = addTexture(c, await bitmapTexture('grey', 'baseColor', 4, solid([180, 180, 180])));
-  const m = addMaterial(c, { name: 'rivets', baseColorTexture: tBase, normalTexture: tNormal, roughnessFactor: 0.6 });
+  const tBase = addTexture(c, await bitmapTexture('grey', 'color', 4, solid([180, 180, 180])));
+  const m = addMaterial(c, { name: 'rivets', colorTexture: tBase, normalTexture: tNormal, roughness: 0.6 });
   const quad = (uv: (u: number, v: number) => [number, number]) => {
     const b = builder();
     grid(b, 1, 1, (u, v, o) => { o.p = [u - 0.5, 0.5 - v, 0]; o.n = [0, 0, 1]; }, { uv });

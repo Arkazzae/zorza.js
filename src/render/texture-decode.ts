@@ -9,7 +9,7 @@ import { fitSize, textureSourceKind } from './texture-sources.ts';
 
 export function formatFor(t: ResolvedTexture): GPUTextureFormat {
   switch (t.usage) {
-    case 'baseColor':
+    case 'color':
     case 'emissive':
     case 'specular':
       if (t.colorSpace !== 'srgb') fail(`texture ${t.name}: ${t.usage} must be srgb`);

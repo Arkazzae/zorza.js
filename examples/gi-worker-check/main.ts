@@ -21,7 +21,7 @@ const options: DiffuseGiOptions = {
 const coolSky: DiffuseGiVec3 = [0.05, 0.13, 0.32];
 const content: SceneContent = {
   meshes: parts.map(({ geometry }, material) => buildMesh({ ...geometry, name: `part-${material}`, material })),
-  materials: parts.map(({ albedo }) => ({ baseColorFactor: [...albedo, 1], metallicFactor: 0, roughnessFactor: 0.9 })),
+  materials: parts.map(({ albedo }) => ({ color: [...albedo, 1], metallic: 0, roughness: 0.9 })),
   statics: parts.map(({ position }, mesh) => ({ mesh, position })),
   lights: [],
 };

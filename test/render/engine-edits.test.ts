@@ -20,8 +20,8 @@ const panel = buildMesh({
 function content(): SceneContent {
   return {
     meshes: [panel],
-    textures: [{ name: 'texels', usage: 'baseColor', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } }],
-    materials: [{ name: 'unlit', unlit: true, baseColorTexture: 0 }],
+    textures: [{ name: 'texels', usage: 'color', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } }],
+    materials: [{ name: 'unlit', unlit: true, colorTexture: 0 }],
     statics: [{ mesh: 0, position: [0, 0, 0] }],
   };
 }

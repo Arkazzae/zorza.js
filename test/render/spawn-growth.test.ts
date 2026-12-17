@@ -30,7 +30,7 @@ function mesh(name: string, layout: 'static' | 'skinned', materials: number[]): 
 
 function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, roughnessFactor: 0.5, ...m,
+    name, roughness: 0.5, ...m,
   };
 }
 
@@ -39,7 +39,7 @@ function content(): SceneContent {
   return {
     meshes: [mesh('floor', 'static', [0]), mesh('crate', 'static', [0]), mesh('glass', 'static', [1]), mesh('pair', 'static', [0, 1]), mesh('figure', 'skinned', [2])],
     textures: [],
-    materials: [material('stone'), material('glass', { alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }), material('cloth', { alphaMode: 'mask', doubleSided: true })],
+    materials: [material('stone'), material('glass', { alphaMode: 'blend', color: [1, 1, 1, 0.4] }), material('cloth', { alphaMode: 'mask', doubleSided: true })],
     statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
     lights: [{ kind: 'spot', position: [0, 6, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 30, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
   };

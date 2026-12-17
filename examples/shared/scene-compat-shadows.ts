@@ -23,15 +23,15 @@ import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishCont
 export async function buildCompatShadowsScene(keep: string | null = null, jointPad = 0): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tGrille] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(16, 256, [200, 196, 188], [150, 146, 140])),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 4)),
+    bitmapTexture('floor', 'color', 256, checker(16, 256, [200, 196, 188], [150, 146, 140])),
+    bitmapTexture('grille', 'color', 256, grille(256, 4)),
   ])).map(t => addTexture(c, t));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [6, 6, 0, 0] });
-  const mWhite = addMaterial(c, { name: 'white', baseColorFactor: srgb(230, 228, 222), roughnessFactor: 0.7 });
-  const mRed = addMaterial(c, { name: 'red', baseColorFactor: srgb(200, 60, 40), roughnessFactor: 0.5 });
-  const mBlue = addMaterial(c, { name: 'blue', baseColorFactor: srgb(60, 90, 200), roughnessFactor: 0.5 });
-  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughnessFactor: 0.6 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [6, 6, 0, 0] });
+  const mWhite = addMaterial(c, { name: 'white', color: srgb(230, 228, 222), roughness: 0.7 });
+  const mRed = addMaterial(c, { name: 'red', color: srgb(200, 60, 40), roughness: 0.5 });
+  const mBlue = addMaterial(c, { name: 'blue', color: srgb(60, 90, 200), roughness: 0.5 });
+  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughness: 0.6 });
 
   let b = builder(); plane(b, 24, 24, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });

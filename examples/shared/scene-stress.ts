@@ -22,36 +22,36 @@ const DISC_TINTS = [srgb(200, 40, 40), srgb(40, 80, 200), srgb(30, 150, 70), srg
 export async function buildStressScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tPlanks, tChecker, tUv, tNormal, tOrm, tFace, tBack, tPlanksDark] = await Promise.all([
-    bitmapTexture('planks', 'baseColor', 512, planks(512, [180, 128, 84])),
-    bitmapTexture('checker', 'baseColor', 256, checker(8, 256, [190, 182, 168], [80, 72, 64])),
-    bitmapTexture('uvgrid', 'baseColor', 256, uvGrid(256)),
+    bitmapTexture('planks', 'color', 512, planks(512, [180, 128, 84])),
+    bitmapTexture('checker', 'color', 256, checker(8, 256, [190, 182, 168], [80, 72, 64])),
+    bitmapTexture('uvgrid', 'color', 256, uvGrid(256)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 4, 1.4)),
     bitmapTexture('rivets.orm', 'orm', 256, ormRamp(256, 4)),
-    bitmapTexture('panel.face', 'baseColor', 256, panelFace(256)),
-    bitmapTexture('panel.back', 'baseColor', 256, panelBack(256)),
-    bitmapTexture('planks.dark', 'baseColor', 512, planks(512, [110, 74, 48])),
+    bitmapTexture('panel.face', 'color', 256, panelFace(256)),
+    bitmapTexture('panel.back', 'color', 256, panelBack(256)),
+    bitmapTexture('planks.dark', 'color', 512, planks(512, [110, 74, 48])),
   ].map(p => p.then(t => addTexture(c, t))));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tPlanksDark, normalTexture: tNormal, normalScale: 0.3, roughnessFactor: 0.75 });
-  const mWall = addMaterial(c, { name: 'wall', baseColorTexture: tChecker, roughnessFactor: 0.9 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tPlanksDark, normalTexture: tNormal, normalScale: 0.3, roughness: 0.75 });
+  const mWall = addMaterial(c, { name: 'wall', colorTexture: tChecker, roughness: 0.9 });
   const propMaterials = [
-    addMaterial(c, { name: 'wood', baseColorTexture: tPlanks, roughnessFactor: 0.65 }),
-    addMaterial(c, { name: 'stone', baseColorTexture: tChecker, normalTexture: tNormal, roughnessFactor: 0.85 }),
-    addMaterial(c, { name: 'brass', baseColorFactor: srgb(225, 180, 100), normalTexture: tNormal, ormTexture: tOrm, metallicFactor: 1, roughnessFactor: 0.6 }),
-    addMaterial(c, { name: 'iron', baseColorFactor: srgb(150, 150, 155), metallicFactor: 1, roughnessFactor: 0.45 }),
-    addMaterial(c, { name: 'ceramic', baseColorTexture: tUv, roughnessFactor: 0.25 }),
-    addMaterial(c, { name: 'cloth red', baseColorFactor: srgb(150, 30, 30), roughnessFactor: 0.95 }),
-    addMaterial(c, { name: 'cloth green', baseColorFactor: srgb(40, 100, 50), roughnessFactor: 0.95 }),
-    addMaterial(c, { name: 'pewter', baseColorFactor: srgb(170, 170, 160), metallicFactor: 1, roughnessFactor: 0.3 }),
+    addMaterial(c, { name: 'wood', colorTexture: tPlanks, roughness: 0.65 }),
+    addMaterial(c, { name: 'stone', colorTexture: tChecker, normalTexture: tNormal, roughness: 0.85 }),
+    addMaterial(c, { name: 'brass', color: srgb(225, 180, 100), normalTexture: tNormal, ormTexture: tOrm, metallic: 1, roughness: 0.6 }),
+    addMaterial(c, { name: 'iron', color: srgb(150, 150, 155), metallic: 1, roughness: 0.45 }),
+    addMaterial(c, { name: 'ceramic', colorTexture: tUv, roughness: 0.25 }),
+    addMaterial(c, { name: 'cloth red', color: srgb(150, 30, 30), roughness: 0.95 }),
+    addMaterial(c, { name: 'cloth green', color: srgb(40, 100, 50), roughness: 0.95 }),
+    addMaterial(c, { name: 'pewter', color: srgb(170, 170, 160), metallic: 1, roughness: 0.3 }),
   ];
-  const mGold = addMaterial(c, { name: 'gold', baseColorFactor: srgb(255, 200, 90), metallicFactor: 1, roughnessFactor: 0.28 });
-  const mTinted = addMaterial(c, { name: 'tinted', baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.4 });
-  const mFace = addMaterial(c, { name: 'panel face', baseColorTexture: tFace, roughnessFactor: 0.45 });
-  const mBack = addMaterial(c, { name: 'panel back', baseColorTexture: tBack, roughnessFactor: 0.45 });
-  const mGlass = addMaterial(c, { name: 'glass', baseColorFactor: [0.6, 0.8, 1, 0.35], roughnessFactor: 0.08, alphaMode: 'blend' });
-  const mSkin = addMaterial(c, { name: 'figure', baseColorFactor: srgb(160, 120, 96), roughnessFactor: 0.6 });
-  const mSlab = addMaterial(c, { name: 'slab', baseColorTexture: tPlanks, normalTexture: tNormal, normalScale: 0.2, roughnessFactor: 0.5 });
-  const mCloth = addMaterial(c, { name: 'cloth', baseColorFactor: srgb(30, 90, 50), roughnessFactor: 1 });
+  const mGold = addMaterial(c, { name: 'gold', color: srgb(255, 200, 90), metallic: 1, roughness: 0.28 });
+  const mTinted = addMaterial(c, { name: 'tinted', color: [1, 1, 1, 1], roughness: 0.4 });
+  const mFace = addMaterial(c, { name: 'panel face', colorTexture: tFace, roughness: 0.45 });
+  const mBack = addMaterial(c, { name: 'panel back', colorTexture: tBack, roughness: 0.45 });
+  const mGlass = addMaterial(c, { name: 'glass', color: [0.6, 0.8, 1, 0.35], roughness: 0.08, alphaMode: 'blend' });
+  const mSkin = addMaterial(c, { name: 'figure', color: srgb(160, 120, 96), roughness: 0.6 });
+  const mSlab = addMaterial(c, { name: 'slab', colorTexture: tPlanks, normalTexture: tNormal, normalScale: 0.2, roughness: 0.5 });
+  const mCloth = addMaterial(c, { name: 'cloth', color: srgb(30, 90, 50), roughness: 1 });
 
   let b = builder(); plane(b, 24, 24, 4, 4, 12);
   const floor = addMesh(c, finish(b, 'floor', { material: mFloor }));

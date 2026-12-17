@@ -122,15 +122,15 @@ function content(
   flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>, skinned = false, flagMesh = flag,
   lastSkinned?: ReturnType<typeof buildMesh>,
 ): SceneContent {
-  const flagBase = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
+  const flagBase = { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2, 1] };
   return {
     textures: [
-      { name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false },
-      { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'baseColor', image: TINT, mipmaps: false },
+      { name: 'stripes', usage: 'color', image: STRIPES, mipmaps: false },
+      { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'color', image: TINT, mipmaps: false },
     ],
     meshes: skinned ? (lastSkinned ? [ground, flagMesh, skinnedFiller, lastSkinned] : [ground, flagMesh, skinnedFlag]) : [ground, flagMesh],
     materials: [
-      { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { ...flagBase, ...flagMaterial },
+      { name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 }, { ...flagBase, ...flagMaterial },
       ...(secondMaterial ? [{ ...flagBase, name: 'flag2', ...secondMaterial }] : []),
     ],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, at.y, 0], ...(at.castShadows === false ? { castShadows: false } : {}), ...(at.user ? { user: at.user } : {}) }],
@@ -196,7 +196,7 @@ async function render(
 const vertex = (body: string): string => `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(${body}, v.normal, v.tangent); }`;
 
 /** An alpha-masked flag: the stripes' alpha, cut at 0.5, sampled nearest so both scenes cut the same texels. */
-const MASKED = { alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest' } };
+const MASKED = { alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest' } };
 
 interface Case {
   readonly name: string;
@@ -261,7 +261,7 @@ const CASES: Case[] = [
   { name: 'offset', plain: {}, y: () => 0.5, hook: { name: 'offset', wgsl: vertex('v.position + vec3f(0.0, 0.5, 0.0)'), maxDisplacement: 0.5, castShadows: true } },
   { name: 'animated', plain: {}, y: (t) => t * 0.5, hook: { name: 'animated', wgsl: vertex('v.position + vec3f(0.0, v.time * 0.5, 0.0)'), maxDisplacement: 1, castShadows: true } },
   {
-    name: 'surface', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    name: 'surface', plain: { color: [0.4, 0.15, 0.1, 1] }, y: () => 0,
     hook: { name: 'surface', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }', castShadows: true },
   },
   { name: 'no shadow', plain: {}, y: () => 0, castShadows: false, hook: { name: 'quiet', wgsl: vertex('v.position'), maxDisplacement: 0 } },
@@ -270,7 +270,7 @@ const CASES: Case[] = [
     hook: { name: 'user', wgsl: vertex('v.position + vec3f(0.0, v.user.y, 0.0)'), maxDisplacement: 1, castShadows: true },
   },
   {
-    name: 'user colour', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0, user: [0.5, 0, 0], dynamicUser: () => [0.5, 0, 0],
+    name: 'user colour', plain: { color: [0.4, 0.15, 0.1, 1] }, y: () => 0, user: [0.5, 0, 0], dynamicUser: () => [0.5, 0, 0],
     hook: { name: 'tinted', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.user.x; return o; }', castShadows: true },
   },
   {
@@ -293,10 +293,10 @@ const CASES: Case[] = [
     hooked: { hookParams: { lift: [0, 1, 0], k: 0 } }, second: { hooked: { hookParams: { lift: [0, 1, 0], k: 0.25 } }, plain: {} },
   },
   {
-    name: 'params colour', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    name: 'params colour', plain: { color: [0.4, 0.15, 0.1, 1] }, y: () => 0,
     hook: { name: 'paramTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.params.tint; return o; }', castShadows: true, params: { tint: 'vec3f' } },
     hooked: { hookParams: { tint: [0.5, 0.5, 0.5] } },
-    second: { hooked: { hookParams: { tint: [1, 0.5, 0.25] } }, plain: { baseColorFactor: [0.8, 0.15, 0.05, 1] } },
+    second: { hooked: { hookParams: { tint: [1, 0.5, 0.25] } }, plain: { color: [0.8, 0.15, 0.05, 1] } },
   },
   {
     // The dynamic flag skinned: vs_skinned and vs_depth_skinned with the hook, its parameters and the user values.
@@ -332,7 +332,7 @@ const CASES: Case[] = [
 fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.overlay * s.params.tint; return o; }`,
     },
     hooked: { hookParams: { k: 0.25, tint: [0.5, 0.5, 0.5] } },
-    plain: { ...MASKED, hook: 'allTwin', baseColorFactor: [0.4, 0.15, 0.1, 1] },
+    plain: { ...MASKED, hook: 'allTwin', color: [0.4, 0.15, 0.1, 1] },
     plainHook: {
       name: 'allTwin', maxDisplacement: 1.5, castShadows: true,
       wgsl: vertex('v.position + vec3f(0.0, f32(u32(round(v.uv.x * 8.0)) & 1u) * 0.25 + v.user.y, 0.0)'),
@@ -366,19 +366,19 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
   {
     // A surface hook scaling the base colour by a texture it samples, against that texture as the base colour texture;
     // it casts, so its depth pipelines take its group 1 layout too.
-    name: 'texture colour', plain: { baseColorTexture: 2 }, y: () => 0,
+    name: 'texture colour', plain: { colorTexture: 2 }, y: () => 0,
     hook: TINT_HOOK,
     hooked: { hookTextures: { tint: 2 } },
   },
   {
     // A surface hook on an unlit material (KHR_materials_unlit): the colour it draws, against the factor halved.
-    name: 'unlit surface', flag: { unlit: true }, plain: { unlit: true, baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    name: 'unlit surface', flag: { unlit: true }, plain: { unlit: true, color: [0.4, 0.15, 0.1, 1] }, y: () => 0,
     hook: { name: 'unlitHalf', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }', castShadows: true },
   },
   {
     // Five hook textures on a specular material: 11 of the engine's and 5 of the hook's, the 16 a fragment stage may
     // sample by default. The hook's result is its input (a factor of 1 for any finite sum).
-    name: 'texture cap', plain: { specular: { texture: 2 } }, y: () => 0,
+    name: 'texture cap', plain: { specular: { strengthTexture: 2 } }, y: () => 0,
     hook: {
       name: 'texCap', castShadows: true, textures: ['capA', 'capB', 'capC', 'capD', 'capE'],
       wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
@@ -389,7 +389,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
   return o;
 }`,
     },
-    hooked: { specular: { texture: 2 }, hookTextures: { capA: 0, capB: 1, capC: 2, capD: 0, capE: 1 } },
+    hooked: { specular: { strengthTexture: 2 }, hookTextures: { capA: 0, capB: 1, capC: 2, capD: 0, capE: 1 } },
   },
   {
     // A surface hook scaling the base colour by the overlay attribute, interpolated, against the overlay as vertex colours.
@@ -438,10 +438,10 @@ async function renderFields(
 ): Promise<{ pixels: Uint8ClampedArray; reused: boolean; grew: boolean; dynamicDraws: number; late: number }> {
   const { engine, canvas } = shared ?? await engineOn(tier);
   try {
-    const flagMaterial = hooked ? { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], hook: 'fields' } : { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
+    const flagMaterial = hooked ? { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2, 1], hook: 'fields' } : { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2, 1] };
     const content = {
       meshes: [ground, flag],
-      materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, flagMaterial],
+      materials: [{ name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 }, flagMaterial],
       statics: [
         { mesh: 0, position: [0, 0, 0] },
         hooked ? { mesh: 1, position: [-1, 0, 0], fields: { dir: UP, amount: 0.5, shade: [0.5, 0.5, 0.5, 1] } } : { mesh: 1, position: [-1, 0.5, 0], tint: [0.5, 0.5, 0.5, 1] },
@@ -499,10 +499,10 @@ const CAP_HOOK: HookDesc = {
 async function renderCap(tier: 'low' | 'medium', hooked: boolean): Promise<Uint8ClampedArray> {
   const { engine, canvas } = await engineOn(tier);
   try {
-    const flagMaterial = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], ...(hooked ? { hook: 'cap' } : {}) };
+    const flagMaterial = { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2, 1], ...(hooked ? { hook: 'cap' } : {}) };
     const content = {
       meshes: [ground, attributed],
-      materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, flagMaterial],
+      materials: [{ name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 }, flagMaterial],
       statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, 0, 0], ...(hooked ? { fields: { spare: 3, amount: 0.5 } } : {}) }],
       lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
     } as unknown as SceneContent;
@@ -540,13 +540,13 @@ async function renderEdited(tier: 'low' | 'medium', how: 'build' | 'edit' | 'non
     const flagStatic = { mesh: 1, position: [-1, 0, 0], fields: { amount: 0.5 } };
     const content = {
       textures: [
-        { name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false },
-        { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'baseColor', image: TINT, mipmaps: false },
+        { name: 'stripes', usage: 'color', image: STRIPES, mipmaps: false },
+        { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'color', image: TINT, mipmaps: false },
       ],
       meshes: [ground, attributed],
       materials: [
-        { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
-        { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], hook: 'edited', hookParams: { k: 0.25 }, hookTextures: { tint: 2 } },
+        { name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 },
+        { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2, 1], hook: 'edited', hookParams: { k: 0.25 }, hookTextures: { tint: 2 } },
       ],
       statics: [{ mesh: 0, position: [0, 0, 0] }, ...(how === 'build' ? [flagStatic] : [])],
       lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],

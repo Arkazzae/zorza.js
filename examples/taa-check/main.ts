@@ -123,7 +123,7 @@ const NEAREST = { magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'non
 
 /** A green checker the moving objects wear, so jitter changes their samples and a mask finds them (green over grey). */
 async function greenChecker(): Promise<TextureDesc> {
-  return bitmapTexture('green', 'baseColor', 64, checker(8, 64, [40, 210, 60], [10, 110, 25]));
+  return bitmapTexture('green', 'color', 64, checker(8, 64, [40, 210, 60], [10, 110, 25]));
 }
 
 /** Pixels where green dominates: the moving objects (the floor and walls are grey). */
@@ -173,9 +173,9 @@ async function moverContent(mode: Mover, bare = false): Promise<{ content: Scene
     textures: [await greenChecker()],
     meshes: [quadY('floor', 12, 1, 0), geometry('wall', boxGeometry(12, 4, 0.2), 1), mesh],
     materials: [
-      { name: 'floor', baseColorFactor: [0.4, 0.4, 0.4, 1], roughnessFactor: 0.9 },
-      { name: 'wall', baseColorFactor: [0.55, 0.55, 0.55, 1], roughnessFactor: 0.9 },
-      { name: 'green', baseColorTexture: 0, sampler: NEAREST, roughnessFactor: 0.7, ...(mode === 'hook' ? { hook: 'slide' } : {}) },
+      { name: 'floor', color: [0.4, 0.4, 0.4, 1], roughness: 0.9 },
+      { name: 'wall', color: [0.55, 0.55, 0.55, 1], roughness: 0.9 },
+      { name: 'green', colorTexture: 0, sampler: NEAREST, roughness: 0.7, ...(mode === 'hook' ? { hook: 'slide' } : {}) },
     ],
     // `bare` leaves the floor and wall out: only the mover draws (the transparent canvas case).
     statics: bare ? [] : [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 2, -2] }],
@@ -250,14 +250,14 @@ async function railingScene(engine: Engine, withCharacter: boolean, hooked = fal
       geometry('flag', boxGeometry(0.5, 0.5, 0.05), 7),
     ],
     materials: [
-      { name: 'floor', baseColorFactor: [0.4, 0.4, 0.4, 1], roughnessFactor: 0.9 },
-      { name: 'wall', baseColorFactor: [0.55, 0.52, 0.5, 1], roughnessFactor: 0.9 },
-      { name: 'rail', baseColorFactor: [0.06, 0.06, 0.06, 1], roughnessFactor: 0.5 },
-      { name: 'skin', baseColorFactor: [0.85, 0.25, 0.6, 1], roughnessFactor: 0.6 },
-      { name: 'cloth', baseColorFactor: [0.15, 0.3, 0.95, 1], roughnessFactor: 0.8 },
-      { name: 'accent', baseColorFactor: [0.9, 0.6, 0.1, 1], roughnessFactor: 0.5 },
-      { name: 'eye', baseColorFactor: [0.95, 0.95, 0.9, 1], roughnessFactor: 0.3 },
-      { name: 'flag', baseColorTexture: 0, sampler: NEAREST, roughnessFactor: 0.7, ...(hooked ? { hook: 'slide' } : {}) },
+      { name: 'floor', color: [0.4, 0.4, 0.4, 1], roughness: 0.9 },
+      { name: 'wall', color: [0.55, 0.52, 0.5, 1], roughness: 0.9 },
+      { name: 'rail', color: [0.06, 0.06, 0.06, 1], roughness: 0.5 },
+      { name: 'skin', color: [0.85, 0.25, 0.6, 1], roughness: 0.6 },
+      { name: 'cloth', color: [0.15, 0.3, 0.95, 1], roughness: 0.8 },
+      { name: 'accent', color: [0.9, 0.6, 0.1, 1], roughness: 0.5 },
+      { name: 'eye', color: [0.95, 0.95, 0.9, 1], roughness: 0.3 },
+      { name: 'flag', colorTexture: 0, sampler: NEAREST, roughness: 0.7, ...(hooked ? { hook: 'slide' } : {}) },
     ],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 2, -1.5] }, ...bars],
     lights: [{ kind: 'directional', direction: [-0.3, -1, -0.6], color: [1, 1, 1], intensity: 2.5, castShadows: false }],
@@ -651,9 +651,9 @@ async function trail(): Promise<void> {
 /** The strategy map's tiles: a nearest-filtered checker on an unlit plane, seen by an orthographic camera. */
 async function mapContent(): Promise<SceneContent> {
   return {
-    textures: [await bitmapTexture('tiles', 'baseColor', 64, checker(8, 64, [205, 190, 150], [70, 95, 60]))],
+    textures: [await bitmapTexture('tiles', 'color', 64, checker(8, 64, [205, 190, 150], [70, 95, 60]))],
     meshes: [quadY('map', 40, 10, 0)],
-    materials: [{ name: 'tiles', unlit: true, baseColorTexture: 0, sampler: NEAREST }],
+    materials: [{ name: 'tiles', unlit: true, colorTexture: 0, sampler: NEAREST }],
     statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
   } as unknown as SceneContent;
 }
@@ -906,8 +906,8 @@ async function views(): Promise<void> {
         uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material: 3,
       });
       return {
-        ...c, meshes: [...c.meshes, monitor], textures: [...(c.textures ?? []), { name: 'map', usage: 'baseColor', target: { width: TARGET, height: TARGET } }],
-        materials: [...(c.materials ?? []), { name: 'monitor', unlit: true, baseColorTexture: 1, sampler: NEAREST }],
+        ...c, meshes: [...c.meshes, monitor], textures: [...(c.textures ?? []), { name: 'map', usage: 'color', target: { width: TARGET, height: TARGET } }],
+        materials: [...(c.materials ?? []), { name: 'monitor', unlit: true, colorTexture: 1, sampler: NEAREST }],
       } as unknown as SceneContent;
     };
     const shots: Uint8ClampedArray[] = [], changed: number[] = [];

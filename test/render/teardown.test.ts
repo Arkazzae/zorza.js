@@ -43,7 +43,7 @@ function mesh(name: string, layout: 'static' | 'skinned', material: number, size
 
 function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0,
+    name, color: [1, 1, 1, 1], emissive: [0, 0, 0], roughness: 0.5, metallic: 0,
     normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, ...m,
   };
 }
@@ -65,15 +65,15 @@ function content(extra: MaterialDesc[] = []) {
   return {
     meshes: [mesh('floor', 'static', 0, 8), mesh('crate', 'static', 1), mesh('glass', 'static', 2), mesh('figure', 'skinned', 3), mesh('rock', 'static', 1, 2)],
     textures: [
-      { name: 'albedo', usage: 'baseColor', colorSpace: 'srgb', image: image() },
+      { name: 'albedo', usage: 'color', colorSpace: 'srgb', image: image() },
       { name: 'normal', usage: 'normal', colorSpace: 'linear', image: image() },
       { name: 'orm', usage: 'orm', colorSpace: 'linear', image: image() },
     ],
     materials: [
-      material('floor', { baseColorTexture: 0, normalTexture: 1, ormTexture: 2 }),
+      material('floor', { colorTexture: 0, normalTexture: 1, ormTexture: 2 }),
       material('crate'),
-      material('glass', { alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }),
-      material('cloth', { alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }),
+      material('glass', { alphaMode: 'blend', color: [1, 1, 1, 0.4] }),
+      material('cloth', { alphaMode: 'mask', doubleSided: true, colorTexture: 0 }),
       ...extra,
     ],
     statics: [
@@ -115,7 +115,7 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   const explicit = await engine.createScene({
     meshes: [geometry],
     textures: [],
-    materials: [material('material0', { roughnessFactor: 1 })],
+    materials: [material('material0', { roughness: 1 })],
     statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
     lights: [{ ...sun, color: [1, 1, 1], intensity: 1, layer: 0 }],
   }, { mergeStatics: false });
@@ -132,7 +132,7 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   await assert.rejects(engine.createScene({ meshes: [geometry], materials: [] }), /scene has no materials/);
 
   const textured = await engine.createScene({
-    meshes: [geometry], textures: [{ usage: 'baseColor', image: image() }], materials: [{ baseColorTexture: 0 }],
+    meshes: [geometry], textures: [{ usage: 'color', image: image() }], materials: [{ colorTexture: 0 }],
   });
   assert.equal(textured.internal.materials.names[0], 'material0');
   assert.ok([...fake.live].some(r => r.label === 'texture0' && r.kind === 'texture'));
@@ -404,7 +404,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       stretch: [[], { check: (v) => (v as Float32Array).length === 0 }], setScale: [[h, 1, 2, 3], { returns: undefined }],
       setTransformAxes: [[h, 1, 2, 3, 0, 0, 0, 1, 1, 2, 3], { returns: undefined }], markStretched: [[1, 1], { returns: undefined }],
       setMorphWeights: [[h, [0.5]], { returns: undefined }], setUvTransform: [[h, 0.5, 0.5, 0.25, 0], { returns: undefined }],
-      setMaterial: [[h, 1], { returns: undefined }], setTextureTransform: [[0, 'baseColor', 0.5, 0, 0, 1, 1], { returns: undefined }],
+      setMaterial: [[h, 1], { returns: undefined }], setTextureTransform: [[0, 'color', 0.5, 0, 0, 1, 1], { returns: undefined }],
       setHookParam: [[0, 'k', 1], { returns: undefined }],
       setScreenParam: [['k', 1], { returns: undefined }],
       setLayerIntensity: [[0, 2], { returns: undefined }], setLight: [[0, content().lights[0]], { returns: undefined }],

@@ -71,14 +71,14 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
   // Profiling aid: variant=0|1|2 runs only that variant (the comparison then means nothing).
   const forced = Number(params.get('variant') ?? -1);
   const c = contentBuilder();
-  const tChecker = addTexture(c, await bitmapTexture('ground', 'baseColor', 256, checker(16, 256, [150, 146, 138], [104, 100, 94])));
-  const ground = addMaterial(c, { name: 'ground', baseColorTexture: tChecker, roughnessFactor: 0.9 });
-  const matte = addMaterial(c, { name: 'matte', roughnessFactor: 0.6 });
-  const metal = addMaterial(c, { name: 'metal', baseColorFactor: srgb(225, 225, 230), metallicFactor: 1, roughnessFactor: 0.35 });
-  const glow = addMaterial(c, { name: 'glow', baseColorFactor: srgb(40, 40, 40), emissiveFactor: [2.5, 1.8, 0.8], roughnessFactor: 0.5 });
+  const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [150, 146, 138], [104, 100, 94])));
+  const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
+  const matte = addMaterial(c, { name: 'matte', roughness: 0.6 });
+  const metal = addMaterial(c, { name: 'metal', color: srgb(225, 225, 230), metallic: 1, roughness: 0.35 });
+  const glow = addMaterial(c, { name: 'glow', color: srgb(40, 40, 40), emissive: [2.5, 1.8, 0.8], roughness: 0.5 });
   const glass = params.get('blend') === '0'
-    ? addMaterial(c, { name: 'glass', baseColorFactor: [0.7, 0.85, 1, 1], roughnessFactor: 0.1 })
-    : addMaterial(c, { name: 'glass', baseColorFactor: [0.7, 0.85, 1, 0.45], alphaMode: 'blend', roughnessFactor: 0.1 });
+    ? addMaterial(c, { name: 'glass', color: [0.7, 0.85, 1, 1], roughness: 0.1 })
+    : addMaterial(c, { name: 'glass', color: [0.7, 0.85, 1, 0.45], alphaMode: 'blend', roughness: 0.1 });
   let b = builder(); plane(b, 240, 240, 4, 4, 60);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })) });
   b = builder(); box(b, 0.6, 0.6, 0.6, 1);

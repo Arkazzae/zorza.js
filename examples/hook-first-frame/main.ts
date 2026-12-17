@@ -40,12 +40,12 @@ const WAVE: HookDesc = {
 
 function content(shadows: boolean): SceneContent {
   return {
-    textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
+    textures: [{ name: 'stripes', usage: 'color', image: STRIPES, mipmaps: false }],
     meshes: [ground, grid(12, 1.8)],
     materials: [
-      { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
+      { name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 },
       {
-        name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0,
+        name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0,
         sampler: { magFilter: 'nearest', minFilter: 'nearest' }, hook: 'wave', hookParams: { phase: 0 },
       },
     ],

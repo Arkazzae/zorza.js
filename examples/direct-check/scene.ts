@@ -20,11 +20,11 @@ export const CONTENT = {
     geometryMesh('cutout', box(0.8, 0.8, 0.8), 4),
   ],
   materials: [
-    { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
-    { name: 'red', baseColorFactor: [0.8, 0.2, 0.15, 1], roughnessFactor: 0.5 },
-    { name: 'blue', baseColorFactor: [0.15, 0.3, 0.85, 1], roughnessFactor: 0.3, metallicFactor: 0.5 },
-    { name: 'lamp', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [1, 0.8, 0.4], emissiveStrength: 8 },
-    { name: 'cutout', baseColorFactor: [0.2, 0.75, 0.3, 0.8], alphaMode: 'mask', alphaCutoff: 0.5, roughnessFactor: 0.6 },
+    { name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 },
+    { name: 'red', color: [0.8, 0.2, 0.15, 1], roughness: 0.5 },
+    { name: 'blue', color: [0.15, 0.3, 0.85, 1], roughness: 0.3, metallic: 0.5 },
+    { name: 'lamp', color: [1, 1, 1, 1], emissive: [1, 0.8, 0.4], emissiveStrength: 8 },
+    { name: 'cutout', color: [0.2, 0.75, 0.3, 0.8], alphaMode: 'mask', alphaCutoff: 0.5, roughness: 0.6 },
   ],
   statics: [
     { mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1.2, 0.5, 0] }, { mesh: 2, position: [0.9, 0.6, -0.5] },

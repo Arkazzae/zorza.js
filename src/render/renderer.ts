@@ -694,7 +694,7 @@ async function buildRenderScene(
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
-    readers[i] === 1 && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
+    readers[i] === 1 && m.roughness > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
   // Portable hooks (hooks.ts): registered for the engine's life, checked by the portable subset and by WebGPU, then
   // each material's hook id; a hooked material's words get custom variants.
   // A hook is checked by the subset and compiled on the device before it is registered: one either refuses keeps no

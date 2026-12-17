@@ -18,7 +18,7 @@ const MARKERS = 40;
 
 export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const c = contentBuilder();
-  const glow = addMaterial(c, { name: 'marker', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [4, 4, 4], roughnessFactor: 1 });
+  const glow = addMaterial(c, { name: 'marker', color: [0, 0, 0, 1], emissive: [4, 4, 4], roughness: 1 });
   const b = builder(); sphere(b, 0.06, 24, 16);
   const marker = addMesh(c, finish(b, 'marker', { material: glow }));
   const scene = await engine.createScene(finishContent(c), { dynamicCapacity: 2 * MARKERS });

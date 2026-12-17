@@ -10,9 +10,9 @@ import { installFakeWebGpu } from './fakes.ts';
 
 function content(): SceneContent {
   return {
-    textures: [{ usage: 'baseColor', target: { width: 65, height: 33 } }],
+    textures: [{ usage: 'color', target: { width: 65, height: 33 } }],
     meshes: [buildMesh({ name: 'triangle', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] })],
-    materials: [{ unlit: true }, { unlit: true, baseColorTexture: 0 }],
+    materials: [{ unlit: true }, { unlit: true, colorTexture: 0 }],
   };
 }
 
@@ -158,7 +158,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
     const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60 });
     try {
-      const scene = await engine.createScene({ ...content(), textures: [{ usage: 'baseColor', target: { width: 64, height: 32 } }] });
+      const scene = await engine.createScene({ ...content(), textures: [{ usage: 'color', target: { width: 64, height: 32 } }] });
       scene.spawn(0, { visibility: 1 });
       scene.spawn(0, { visibility: 2, materials: [1] });
       const views = await engine.prepareViews(scene, [

@@ -26,14 +26,14 @@ import { squash, withTargets } from './scene-morph.ts';
 
 export async function buildStretchScene(): Promise<DemoScene> {
   const c = contentBuilder();
-  const tFloor = addTexture(c, await bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])));
-  const tGrid = addTexture(c, await bitmapTexture('uv grid', 'baseColor', 256, uvGrid(256)));
+  const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])));
+  const tGrid = addTexture(c, await bitmapTexture('uv grid', 'color', 256, uvGrid(256)));
   const tRivets = addTexture(c, await bitmapTexture('rivets', 'normal', 256, rivetNormal(256, 4, 2)));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [3, 3, 0, 0] });
-  const mGrid = addMaterial(c, { name: 'grid', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.45 });
-  const mClay = addMaterial(c, { name: 'clay', baseColorFactor: [0.75, 0.42, 0.3, 1], roughnessFactor: 0.55 });
-  const mSkin = addMaterial(c, { name: 'skin', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.6 });
-  const mPanel = addMaterial(c, { name: 'panel', baseColorTexture: tGrid, normalTexture: tRivets, doubleSided: true, alphaMode: 'mask', alphaCutoff: 0.3, roughnessFactor: 0.5 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
+  const mGrid = addMaterial(c, { name: 'grid', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.45 });
+  const mClay = addMaterial(c, { name: 'clay', color: [0.75, 0.42, 0.3, 1], roughness: 0.55 });
+  const mSkin = addMaterial(c, { name: 'skin', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.6 });
+  const mPanel = addMaterial(c, { name: 'panel', colorTexture: tGrid, normalTexture: tRivets, doubleSided: true, alphaMode: 'mask', alphaCutoff: 0.3, roughness: 0.5 });
 
   let b = builder(); plane(b, 12, 9, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });

@@ -17,7 +17,7 @@ export async function makeGodrays(canvas, content, settings) {
   camera.lookAt(0, 0, 0);
   const shape = content.meshes.map(mesh => new BoxGeometry(...Array.from(mesh.aabbMax, (value, axis) => value - mesh.aabbMin[axis])));
   const materials = content.materials.map(material => {
-    const color = new Color(...material.baseColorFactor.slice(0, 3));
+    const color = new Color(...material.color.slice(0, 3));
     return material.unlit ? new MeshBasicMaterial({ color }) : new MeshStandardMaterial({ color, roughness: 1 });
   });
   for (const item of content.statics) {

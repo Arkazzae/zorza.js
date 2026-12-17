@@ -25,14 +25,14 @@ const ROBOT_X = 3.6;
 export async function buildPrimitivesScene(): Promise<DemoScene> {
   const c = contentBuilder();
   // Material 0, the default of model.add: white, so the vertex colours of the robot's parts are its colours.
-  const mPaint = addMaterial(c, { name: 'paint', baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.5 });
-  const tFloor = addTexture(c, await bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])));
-  const tGrid = addTexture(c, await bitmapTexture('uv grid', 'baseColor', 256, uvGrid(256)));
+  const mPaint = addMaterial(c, { name: 'paint', color: [1, 1, 1, 1], roughness: 0.5 });
+  const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])));
+  const tGrid = addTexture(c, await bitmapTexture('uv grid', 'color', 256, uvGrid(256)));
   const tRivets = addTexture(c, await bitmapTexture('rivets', 'normal', 256, rivetNormal(256, 4, 2)));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [4, 4, 0, 0] });
-  const mGrid = addMaterial(c, { name: 'grid', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.45 });
-  const mGridBoth = addMaterial(c, { name: 'grid, both sides', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.45, doubleSided: true });
-  const mClay = addMaterial(c, { name: 'clay', baseColorFactor: [0.75, 0.42, 0.3, 1], roughnessFactor: 0.55 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 4, 0, 0] });
+  const mGrid = addMaterial(c, { name: 'grid', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.45 });
+  const mGridBoth = addMaterial(c, { name: 'grid, both sides', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.45, doubleSided: true });
+  const mClay = addMaterial(c, { name: 'clay', color: [0.75, 0.42, 0.3, 1], roughness: 0.55 });
 
   // The floor: three's PlaneGeometry faces +z; turned by −90° about x it faces up.
   addStatic(c, { mesh: addMesh(c, createModel().add(g.plane(14, 10), { rotation: [-Math.PI / 2, 0, 0], material: mFloor }).build('floor')) });

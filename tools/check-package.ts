@@ -1548,7 +1548,7 @@ export const FIRST_FRAME_KINDS: Readonly<Record<string, FirstFrameKind>> = {
   scene: {
     user: 'a scene whose materials are colours alone: a prototype, a product or CAD viewer, flat-shaded art',
     backends: START_BACKENDS, uses: [],
-    main: scenePage(`const content = { meshes: [quad], textures: [], materials: [{ name: 'paint', baseColorFactor: [0.8, 0.5, 0.2, 1] }], statics: [{ mesh: 0 }] };
+    main: scenePage(`const content = { meshes: [quad], textures: [], materials: [{ name: 'paint', color: [0.8, 0.5, 0.2, 1] }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: { webgpu: [GPU_START, GPU_SCENE], webgl2: [GL_START, GL_SCENE] },
   },
@@ -1556,7 +1556,7 @@ const options = {};`),
     user: 'a scene with image textures, given as PNG or JPEG bytes: most web 3D that loads its own images',
     backends: START_BACKENDS, uses: [],
     main: scenePage(`const bytes = new Uint8Array(await (await fetch(new URL('albedo.png', document.baseURI))).arrayBuffer());
-const content = { meshes: [quad], textures: [{ name: 'albedo', usage: 'baseColor', bytes, mime: 'image/png' }], materials: [{ name: 'painted', baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+const content = { meshes: [quad], textures: [{ name: 'albedo', usage: 'color', bytes, mime: 'image/png' }], materials: [{ name: 'painted', colorTexture: 0 }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: { webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
   },
@@ -1566,7 +1566,7 @@ const options = {};`),
     main: scenePage(`const family = engine.caps.bc ? 'bc' : engine.caps.astc ? 'astc' : 'etc2';
 const format = { bc: 'bc7-rgba-unorm-srgb', astc: 'astc-4x4-unorm-srgb', etc2: 'etc2-rgba8unorm-srgb' }[family];
 const level = new Uint8Array(await (await fetch(new URL(\`bark-\${family}.bin\`, document.baseURI))).arrayBuffer());
-const content = { meshes: [quad], textures: [{ name: 'bark', usage: 'baseColor', compressed: { format, width: 4, height: 4, levels: [level] } }], materials: [{ name: 'bark', baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+const content = { meshes: [quad], textures: [{ name: 'bark', usage: 'color', compressed: { format, width: 4, height: 4, levels: [level] } }], materials: [{ name: 'bark', colorTexture: 0 }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: {
       webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],

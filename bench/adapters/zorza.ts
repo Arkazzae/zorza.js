@@ -30,7 +30,7 @@ import type { LoadedScene } from '../shared/load-scene.ts';
 async function texture(t: TextureData): Promise<TextureDesc> {
   const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(t.pixels.buffer as ArrayBuffer, t.pixels.byteOffset, t.pixels.byteLength), t.width, t.height),
     { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  return { name: t.name, usage: 'baseColor', colorSpace: t.srgb ? 'srgb' : 'linear', image };
+  return { name: t.name, usage: 'color', colorSpace: t.srgb ? 'srgb' : 'linear', image };
 }
 
 function mesh(m: MeshData, material: number): MeshDesc {
@@ -52,10 +52,10 @@ function mesh(m: MeshData, material: number): MeshDesc {
 
 function material(m: MaterialData): MaterialDesc {
   return {
-    name: m.name, baseColorFactor: [...m.color, m.alpha?.mode === 'blend' ? m.alpha.opacity : 1],
-    roughnessFactor: m.roughness, metallicFactor: m.metallic, baseColorTexture: m.map,
+    name: m.name, color: [...m.color, m.alpha?.mode === 'blend' ? m.alpha.opacity : 1],
+    roughness: m.roughness, metallic: m.metallic, colorTexture: m.map,
     alphaMode: m.alpha?.mode, alphaCutoff: m.alpha?.mode === 'mask' ? m.alpha.cutoff : undefined,
-    emissiveFactor: m.emissive,
+    emissive: m.emissive,
   };
 }
 
@@ -519,7 +519,7 @@ export function createAdapter(): Adapter {
         textures.push(...pc.textures);
         for (const m of pc.materials) {
           const shift = (t: number | undefined): number | undefined => (t === undefined ? undefined : t + texBase);
-          materials.push({ ...m, baseColorTexture: shift(m.baseColorTexture), normalTexture: shift(m.normalTexture), ormTexture: shift(m.ormTexture), emissiveTexture: shift(m.emissiveTexture),
+          materials.push({ ...m, colorTexture: shift(m.colorTexture), normalTexture: shift(m.normalTexture), ormTexture: shift(m.ormTexture), emissiveTexture: shift(m.emissiveTexture),
             glass: m.glass && { ...m.glass, transmissionTexture: shift(m.glass.transmissionTexture), thicknessTexture: shift(m.glass.thicknessTexture) } });
         }
         for (const m of pc.meshes) meshes.push({ ...m, submeshes: m.submeshes.map(sm => ({ ...sm, material: sm.material + matBase })) });

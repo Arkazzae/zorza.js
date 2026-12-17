@@ -43,9 +43,9 @@ const solid = (r: number, g: number, b: number): { width: number; height: number
 const geometry = (name: string, g: ReturnType<typeof box>, material: number): ReturnType<typeof buildMesh> =>
   buildMesh({ name, positions: g.positions, normals: g.normals, uvs: g.uvs, indices: g.indices, material });
 
-const BASE: MaterialDesc = { name: 'red', baseColorFactor: [0.7, 0.12, 0.08, 1], roughnessFactor: 0.6, metallicFactor: 0 };
+const BASE: MaterialDesc = { name: 'red', color: [0.7, 0.12, 0.08, 1], roughness: 0.6, metallic: 0 };
 
-const GLASS: MaterialDesc = { ...BASE, name: 'red glass', glass: { transmissionFactor: 1 } } as MaterialDesc;
+const GLASS: MaterialDesc = { ...BASE, name: 'red glass', glass: { transmission: 1 } } as MaterialDesc;
 
 function content(coat: MaterialDesc['clearcoat'] | undefined, glass: Partial<MaterialDesc> | null): SceneContent {
   const base = glass === null ? BASE : { ...GLASS, ...glass };
@@ -63,7 +63,7 @@ function content(coat: MaterialDesc['clearcoat'] | undefined, glass: Partial<Mat
       geometry('ball', sphere(0.8, 48, 32), 1), geometry('box', box(1, 1, 1), 1),
     ],
     materials: [
-      { name: 'floor', baseColorFactor: [0.5, 0.5, 0.5, 1], roughnessFactor: 0.9 },
+      { name: 'floor', color: [0.5, 0.5, 0.5, 1], roughness: 0.9 },
       coat === undefined ? base : { ...base, clearcoat: coat },
     ],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-0.7, 0.8, 0] }, { mesh: 2, position: [1.1, 0.5, -0.3], rotation: [0, 0.38, 0, 0.92] }],
@@ -80,12 +80,12 @@ const warn = console.warn.bind(console);
 console.warn = (...args: unknown[]): void => { warnings.push(args.map(String).join(' ')); warn(...args); };
 
 /** Glass with a transmission map, and glass with every optional map a coat over glass can add to (specular.wgsl.ts). */
-const GLASS_MAP: Partial<MaterialDesc> = { glass: { transmissionFactor: 1, transmissionTexture: 4 } } as Partial<MaterialDesc>;
+const GLASS_MAP: Partial<MaterialDesc> = { glass: { transmission: 1, transmissionTexture: 4 } } as Partial<MaterialDesc>;
 const GLASS_FULL: Partial<MaterialDesc> = {
-  specular: { texture: 3, colorTexture: 3 },
-  glass: { transmissionFactor: 1, transmissionTexture: 4, thicknessFactor: 0.5, thicknessTexture: 5 },
+  specular: { strengthTexture: 3, colorTexture: 3 },
+  glass: { transmission: 1, transmissionTexture: 4, thickness: 0.5, thicknessTexture: 5 },
 } as Partial<MaterialDesc>;
-const COAT_MAPS = { factor: 1, texture: 1, roughnessTexture: 1, normalTexture: 2, roughnessFactor: 0.1 };
+const COAT_MAPS = { strength: 1, strengthTexture: 1, roughnessTexture: 1, normalTexture: 2, roughness: 0.1 };
 
 async function shot(tier: Tier, coat: MaterialDesc['clearcoat'] | undefined, glass: Partial<MaterialDesc> | null = null): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
@@ -119,28 +119,28 @@ async function shot(tier: Tier, coat: MaterialDesc['clearcoat'] | undefined, gla
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     const plain = await shot(tier, undefined);
-    const none = await shot(tier, { factor: 1, texture: 0, roughnessTexture: 1, normalTexture: 2, roughnessFactor: 0.1 });
+    const none = await shot(tier, { strength: 1, strengthTexture: 0, roughnessTexture: 1, normalTexture: 2, roughness: 0.1 });
     const dn = diffImages(none, plain, W), off = diffImages(none, plain, W, 1);
     check(`no strength ${tier}`, off.pixels === 0 && dn.pixels <= 64 && late === 0, { ...dn, late });
-    const textured = await shot(tier, { factor: 0.5, texture: 1, roughnessFactor: 0.2 });
-    const factors = await shot(tier, { factor: 0.5, roughnessFactor: 0.2 });
+    const textured = await shot(tier, { strength: 0.5, strengthTexture: 1, roughness: 0.2 });
+    const factors = await shot(tier, { strength: 0.5, roughness: 0.2 });
     const dw = diffImages(textured, factors, W);
     check(`white ${tier}`, (tier === 'medium' ? dw.pixels === 0 : dw.maxDiff <= 2 && dw.pixels <= 64) && late === 0, { ...dw, late });
-    const coated = await shot(tier, { factor: 1, roughnessFactor: 0 });
+    const coated = await shot(tier, { strength: 1, roughness: 0 });
     const dc = diffImages(coated, plain, W);
     check(`coated ${tier}`, dc.pixels > 500 && late === 0, { ...dc, late });
-    const rough = await shot(tier, { factor: 1, roughnessFactor: 1 });
+    const rough = await shot(tier, { strength: 1, roughness: 1 });
     const dr = diffImages(rough, coated, W);
     check(`rough coat ${tier}`, dr.pixels > 200, { ...dr });
     const glass = await shot(tier, undefined, {});
-    const gNone = await shot(tier, { factor: 1, texture: 0, roughnessTexture: 1, roughnessFactor: 0.1 }, {});
+    const gNone = await shot(tier, { strength: 1, strengthTexture: 0, roughnessTexture: 1, roughness: 0.1 }, {});
     const gn = diffImages(gNone, glass, W), gOff = diffImages(gNone, glass, W, 1);
     check(`glass no strength ${tier}`, gOff.pixels === 0 && gn.pixels <= 64 && late === 0, { ...gn, late });
-    const gTextured = await shot(tier, { factor: 0.5, texture: 1, roughnessTexture: 1, roughnessFactor: 0.2 }, {});
-    const gFactors = await shot(tier, { factor: 0.5, roughnessFactor: 0.2 }, {});
+    const gTextured = await shot(tier, { strength: 0.5, strengthTexture: 1, roughnessTexture: 1, roughness: 0.2 }, {});
+    const gFactors = await shot(tier, { strength: 0.5, roughness: 0.2 }, {});
     const gw = diffImages(gTextured, gFactors, W);
     check(`glass white ${tier}`, (tier === 'medium' ? gw.pixels === 0 : gw.maxDiff <= 2 && gw.pixels <= 64) && late === 0, { ...gw, late });
-    const gCoated = await shot(tier, { factor: 1, roughnessFactor: 0 }, {});
+    const gCoated = await shot(tier, { strength: 1, roughness: 0 }, {});
     const gc = diffImages(gCoated, glass, W);
     check(`glass coated ${tier}`, gc.pixels > 500 && late === 0 && errors === 0, { ...gc, late, errors });
     const gMap = await shot(tier, undefined, GLASS_MAP);

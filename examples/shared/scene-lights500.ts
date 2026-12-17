@@ -17,10 +17,10 @@ const AREA = 64;
 
 export async function buildLights500Scene(): Promise<DemoScene> {
   const c = contentBuilder();
-  const tFloor = addTexture(c, await bitmapTexture('floor', 'baseColor', 512, checker(16, 512, [150, 148, 142], [95, 93, 90])));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.55 });
-  const mStone = addMaterial(c, { name: 'stone', baseColorFactor: srgb(185, 180, 170), roughnessFactor: 0.7 });
-  const mMetal = addMaterial(c, { name: 'metal', baseColorFactor: srgb(200, 200, 205), metallicFactor: 1, roughnessFactor: 0.3 });
+  const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 512, checker(16, 512, [150, 148, 142], [95, 93, 90])));
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.55 });
+  const mStone = addMaterial(c, { name: 'stone', color: srgb(185, 180, 170), roughness: 0.7 });
+  const mMetal = addMaterial(c, { name: 'metal', color: srgb(200, 200, 205), metallic: 1, roughness: 0.3 });
   let b = builder(); plane(b, AREA + 8, AREA + 8, 8, 8, (AREA + 8) / 2);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });
   b = builder(); cylinder(b, 0.4, 4, 24, 1);

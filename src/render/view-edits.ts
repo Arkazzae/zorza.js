@@ -12,7 +12,7 @@ import type { MaterialDesc, MeshDesc } from '../scene-contract/content-types.ts'
 /** Whether material `m` samples one of `targets` (content indices of view targets) in its base colour or emissive slot. */
 function samples(m: MaterialDesc | undefined, targets: ReadonlySet<number>): boolean {
   if (m === undefined) return false;
-  return [m.baseColorTexture, m.emissiveTexture].some((t) => typeof t === 'number' && targets.has(t));
+  return [m.colorTexture, m.emissiveTexture].some((t) => typeof t === 'number' && targets.has(t));
 }
 
 /** Refuses, by name, what of `plan` would change which materials sample the scene's view targets or what draws with them. */

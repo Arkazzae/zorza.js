@@ -108,7 +108,7 @@ export interface MorphDesc {
  * What the texture is sampled as; decides the GPU format. 'specular' (KHR_materials_specular) is sRGB RGBA:
  * the specular colour in RGB, the specular weight in A, which an sRGB texture leaves linear.
  */
-export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm' | 'specular' | 'transmission' | 'thickness';
+export type TextureUsage = 'color' | 'emissive' | 'normal' | 'orm' | 'specular' | 'transmission' | 'thickness';
 export type ColorSpace = 'srgb' | 'linear';
 
 /**
@@ -201,11 +201,11 @@ export interface MaterialSampler {
  */
 export interface MaterialSpecular {
   /** specularFactor (default 1). */
-  readonly factor?: number;
+  readonly strength?: number;
   /** specularColorFactor, linear RGB, may exceed 1 (default [1, 1, 1]). */
-  readonly colorFactor?: ArrayLike<number>;
+  readonly color?: ArrayLike<number>;
   /** Index into SceneContent.textures (usage 'specular'): the weight, in its A channel. */
-  readonly texture?: number;
+  readonly strengthTexture?: number;
   /** Index into SceneContent.textures (usage 'specular'): the colour, in RGB. May be `texture`: one GPU texture then. */
   readonly colorTexture?: number;
   /**
@@ -225,11 +225,11 @@ export interface MaterialSpecular {
  */
 export interface MaterialClearcoat {
   /** clearcoatFactor, the coat's strength in [0, 1]; 0 (the default) draws the material as without the coat. */
-  readonly factor?: number;
+  readonly strength?: number;
   /** clearcoatRoughnessFactor in [0, 1] (default 0). */
-  readonly roughnessFactor?: number;
+  readonly roughness?: number;
   /** Index into SceneContent.textures (a linear usage, such as 'orm'): the strength, in R. */
-  readonly texture?: number;
+  readonly strengthTexture?: number;
   /** Index into SceneContent.textures (a linear usage): the roughness, in G. May be `texture`. */
   readonly roughnessTexture?: number;
   /** Index into SceneContent.textures (usage 'normal'): the coat's own normal map. */
@@ -248,17 +248,17 @@ export interface MaterialClearcoat {
  * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Scene.setTextureTransform): base colour,
  * normal, ORM, emissive, or the specular textures (one placement serves both).
  */
-export type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
+export type TextureSlot = 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
 
 /** Texture slots that can sample the mesh's independent material UVs. Base colour always uses the primary set. */
-export type SecondaryUvSlot = Exclude<TextureSlot, 'baseColor'> | 'specularColor';
+export type SecondaryUvSlot = Exclude<TextureSlot, 'color'> | 'specularColor';
 
 /** Dielectric transmission and volume (KHR_materials_transmission and KHR_materials_volume). */
 export interface MaterialGlass {
   /** Fraction of light transmitted through the dielectric, from 0 to 1. */
-  readonly transmissionFactor: number;
+  readonly transmission: number;
   /** Approximate distance across the volume in mesh units. Default 0, a thin surface. */
-  readonly thicknessFactor?: number;
+  readonly thickness?: number;
   /**
    * Fade refraction to the unrefracted background near screen edges. Width as a fraction of the shorter
    * viewport side, 0 to 0.5. Default 0 keeps the clamped exit. Thickness and absorption are unchanged.
@@ -292,13 +292,13 @@ export interface MaterialDesc {
   /** Label for diagnostics (default a name based on the material index). */
   readonly name?: string;
   /** Linear RGBA; multiplies the base colour texture (default [1, 1, 1, 1]). */
-  readonly baseColorFactor?: ArrayLike<number>;
+  readonly color?: ArrayLike<number>;
   /** Linear RGB, may exceed 1 (HDR); multiplies the emissive texture (default [0, 0, 0]). */
-  readonly emissiveFactor?: ArrayLike<number>;
+  readonly emissive?: ArrayLike<number>;
   /** Default 1. */
-  readonly roughnessFactor?: number;
+  readonly roughness?: number;
   /** Default 0, a dielectric. */
-  readonly metallicFactor?: number;
+  readonly metallic?: number;
   /** Default 1. */
   readonly normalScale?: number;
   /** Default 1. */
@@ -376,7 +376,7 @@ export interface MaterialDesc {
    */
   readonly fog?: boolean;
   /** Indices into SceneContent.textures; omitted means a neutral default. */
-  readonly baseColorTexture?: number;
+  readonly colorTexture?: number;
   readonly normalTexture?: number;
   /** R occlusion, G roughness, B metallic. */
   readonly ormTexture?: number;
@@ -429,7 +429,7 @@ export interface MaterialDesc {
    * pack reader sets it when the file's static transform rotates, which the packer does not write into the UVs of an
    * animated slot. Default: none.
    */
-  readonly baseColorUv?: ArrayLike<number>;
+  readonly colorUv?: ArrayLike<number>;
 }
 
 export interface LightmapPlacement {

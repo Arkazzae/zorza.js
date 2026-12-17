@@ -65,8 +65,8 @@ async function prepare(q: Quality, input: Blob | ImageBitmap, source?: HTMLCanva
     if (input instanceof Blob) decodes++;
     progress(q + ' · preparing scene');
     const scene = await engine.createScene({
-      textures: [{ usage: 'baseColor', image }, { usage: 'orm', image: { width: 4, height: 4, data: ridge } }],
-      meshes: [cliff], materials: [{ name: 'slate', baseColorTexture: 0, roughnessFactor: 0.8, hook: relief.name,
+      textures: [{ usage: 'color', image }, { usage: 'orm', image: { width: 4, height: 4, data: ridge } }],
+      meshes: [cliff], materials: [{ name: 'slate', colorTexture: 0, roughness: 0.8, hook: relief.name,
         hookParams: { relief: [player.parallax ? 0.025 : 0, 0, 0.5, 40], tile: [0, 0, 0, 0] }, hookTextures: { reliefHeight: 1 } }],
       statics: [{ mesh: 0 }], lights: [{ kind: 'directional', direction: [0, 0, -1], intensity: 1.6 }],
     }, { hooks: [relief], irradianceGrid: player.gi ? gi : undefined, screen: overlay })

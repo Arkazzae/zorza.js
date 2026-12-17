@@ -107,12 +107,12 @@ test('webgpu pipelines: a module per set of optional maps, group 1 with only tho
 
 /** Glass with every optional map: specular weight and colour, transmission, thickness, and a coat with its three. */
 const FULL: MaterialDesc = {
-  name: 'full', baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.2, metallicFactor: 0,
-  specular: { factor: 1, texture: 0, colorTexture: 1 },
-  glass: { transmissionFactor: 1, transmissionTexture: 2, thicknessTexture: 3, thicknessFactor: 0.5 },
-  clearcoat: { factor: 1, texture: 4, roughnessTexture: 5, normalTexture: 6 },
+  name: 'full', color: [1, 1, 1, 1], roughness: 0.2, metallic: 0,
+  specular: { strength: 1, strengthTexture: 0, colorTexture: 1 },
+  glass: { transmission: 1, transmissionTexture: 2, thicknessTexture: 3, thickness: 0.5 },
+  clearcoat: { strength: 1, strengthTexture: 4, roughnessTexture: 5, normalTexture: 6 },
 } as MaterialDesc;
-const SCENE = [resolveMaterial({ name: 'plain', baseColorFactor: [1, 1, 1, 1] } as MaterialDesc, 0), resolveMaterial(FULL, 1)];
+const SCENE = [resolveMaterial({ name: 'plain', color: [1, 1, 1, 1] } as MaterialDesc, 0), resolveMaterial(FULL, 1)];
 const TEXTURES = 8;
 
 /** console.warn's lines while `f` runs. */
@@ -153,11 +153,11 @@ test('webgpu fit: within 16 textures the coat leaves out its normal map, then it
   // The blended stand-in has no capture: one more map fits.
   assert.equal(left(fit(16, false, true)[0][1]), 'all');
   // A material without a normal map gives up its roughness map first; one with neither, its coat.
-  const noNormal = [resolveMaterial({ ...FULL, clearcoat: { factor: 1, texture: 4, roughnessTexture: 5 } }, 0)];
+  const noNormal = [resolveMaterial({ ...FULL, clearcoat: { strength: 1, strengthTexture: 4, roughnessTexture: 5 } }, 0)];
   const [out, lines] = warnings(() => fitWebGpuCoatGlass(noNormal, TEXTURES, null, false, false, 15));
   assert.equal(left(out[0]), 'no normal or roughness');
   assert.match(lines[0], /without its coat's roughness map,/);
-  const strengthOnly = [resolveMaterial({ ...FULL, clearcoat: { factor: 1, texture: 4 } }, 0)];
+  const strengthOnly = [resolveMaterial({ ...FULL, clearcoat: { strength: 1, strengthTexture: 4 } }, 0)];
   assert.equal(left(warnings(() => fitWebGpuCoatGlass(strengthOnly, TEXTURES, null, false, false, 14))[0][0]), 'none');
 });
 
@@ -173,7 +173,7 @@ test('webgl2 fit: at 16 units the same order, counted as the program declares th
   assert.equal(glSamplers(resolveMaterial(FULL, 0)), 14);
   assert.equal(left(fit([FULL])[0][0]), 'all');
   // With its four own maps 18: the normal map, then the roughness map give way.
-  const own = { ...FULL, baseColorTexture: 7, normalTexture: 6, ormTexture: 5, emissiveTexture: 7 } as MaterialDesc;
+  const own = { ...FULL, colorTexture: 7, normalTexture: 6, ormTexture: 5, emissiveTexture: 7 } as MaterialDesc;
   assert.equal(glSamplers(resolveMaterial(own, 0)), 18);
   const [out, lines] = fit([own]);
   assert.equal(left(out[0]), 'no normal or roughness');
@@ -187,7 +187,7 @@ test('webgl2 fit: at 16 units the same order, counted as the program declares th
 });
 
 test('webgl2 fit: a scene with volumetric glass keeps it, the coat\'s maps giving way', () => {
-  const own = { ...FULL, baseColorTexture: 7, normalTexture: 6 } as MaterialDesc;
+  const own = { ...FULL, colorTexture: 7, normalTexture: 6 } as MaterialDesc;
   const host = { record: { gl: context(16) }, programs: { hooks: { list: [] } } } as unknown as Parameters<typeof glVolumeMode>[0];
   const opts = { volumes: [{ glass: true }] } as unknown as Parameters<typeof glVolumeMode>[2];
   const materials = [resolveMaterial(own, 0)];

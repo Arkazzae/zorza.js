@@ -70,8 +70,8 @@ async function portal(engine: Engine, canvas: HTMLCanvasElement) {
   const panel = buildMesh({ name: 'portal', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices,
     uvs: [0, 1, 1, 1, 1, 0, 0, 0], material: 1 });
   const content: SceneContent = { meshes: [ramp, panel],
-    materials: [{ name: 'ramp', unlit: true }, { name: 'portal', unlit: true, baseColorTexture: 0, hook: portalHook.name }],
-    textures: [{ name: 'destination', target, usage: 'baseColor' }],
+    materials: [{ name: 'ramp', unlit: true }, { name: 'portal', unlit: true, colorTexture: 0, hook: portalHook.name }],
+    textures: [{ name: 'destination', target, usage: 'color' }],
     statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, visibility: 2 }],
   };
   const scene = await engine.createScene(content, { hooks: [portalHook], mergeStatics: false });

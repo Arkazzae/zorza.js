@@ -43,12 +43,12 @@ function grid(name: string, n: number, size: number): ReturnType<typeof buildMes
 
 const ground = buildMesh({ name: 'ground', positions: [-6, 0, -6, 6, 0, -6, 6, 0, 6, -6, 0, 6], indices: [0, 2, 1, 0, 3, 2] });
 const flag = grid('flag', 12, 1.6);
-const FLAG = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.35, 0.2, 1], roughnessFactor: 0.45, metallicFactor: 0.1 };
+const FLAG = { name: 'flag', doubleSided: true, color: [0.8, 0.35, 0.2, 1], roughness: 0.45, metallic: 0.1 };
 
 function content(flagMaterial: Record<string, unknown>, lightMask?: number, shadows = true): SceneContent {
   return {
     textures: [], meshes: [ground, flag],
-    materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { ...FLAG, ...flagMaterial }],
+    materials: [{ name: 'ground', color: [0.6, 0.6, 0.6, 1], roughness: 0.8 }, { ...FLAG, ...flagMaterial }],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, 0, 0], user: [1, 0, 0], ...(lightMask !== undefined ? { lightMask } : {}) }],
     lights: [
       { kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 2.5, castShadows: shadows },
@@ -111,9 +111,9 @@ interface Case {
 const CASES: readonly Case[] = [
   { name: 'engine term', hook: light('engineTerm', ENGINE_TERM) },
   { name: 'NoL gate', hook: light('nolGate', `${ENGINE_TERM} * select(0.0, 1.0, l.NoL > 0.0)`) },
-  { name: 'specular', hook: light('specTerm', ENGINE_TERM), flag: { specular: { factor: 0.7, colorFactor: [1, 0.6, 0.4] } }, plain: { specular: { factor: 0.7, colorFactor: [1, 0.6, 0.4] } } },
+  { name: 'specular', hook: light('specTerm', ENGINE_TERM), flag: { specular: { strength: 0.7, color: [1, 0.6, 0.4] } }, plain: { specular: { strength: 0.7, color: [1, 0.6, 0.4] } } },
   // The coat's lobe reads the radiance after the light term: it must carry the shadow there, hooked or not.
-  { name: 'coated', hook: light('coatTerm', ENGINE_TERM), flag: { clearcoat: { factor: 1, roughnessFactor: 0.6 } }, plain: { clearcoat: { factor: 1, roughnessFactor: 0.6 } } },
+  { name: 'coated', hook: light('coatTerm', ENGINE_TERM), flag: { clearcoat: { strength: 1, roughness: 0.6 } }, plain: { clearcoat: { strength: 1, roughness: 0.6 } } },
   { name: 'zero', hook: light('zero', 'vec3f(0.0)'), dark: true },
   { name: 'inputs one', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 1 } } },
   { name: 'inputs zero', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 0 } }, dark: true },
@@ -124,7 +124,7 @@ const CASES: readonly Case[] = [
   {
     name: 'surface too',
     hook: { name: 'halfLit', castShadows: true, wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }\nfn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return ${ENGINE_TERM}; }` },
-    plain: { baseColorFactor: [0.4, 0.175, 0.1, 1] },
+    plain: { color: [0.4, 0.175, 0.1, 1] },
   },
 ];
 
