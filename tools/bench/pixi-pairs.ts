@@ -1,0 +1,128 @@
+// The 2D comparison with PixiJS as launches that add up (plan-0.8.0 section 11, "2D against PixiJS"). Each launch opens
+// the checkout's own bench/render2d/pixi-compare page once per backend, alternating which backend goes first; the page
+// checks every pixel, then reports the median of its 24 measured pairs per case. One launch gives one paired sample per
+// case and backend; nine give a verdict.
+//
+//   node tools/bench/pixi-pairs.ts run --root <checkout> --pixi <dir holding node_modules/pixi.js> --out <dir>
+//        [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
+//   node tools/bench/pixi-pairs.ts judge --out <dir>
+//
+// The page, the engine and the build tool come from --root; this checkout supplies the driver and tools/shot.ts. A
+// launch whose JSON is on disk is not run again, so a part stopped by --deadline resumes with the same command.
+//
+// Judging: the paired ratio is PixiJS's median over Zorza's (above 1 favours Zorza), judged by gate.ts over nine
+// launches. The page has no Zorza-against-Zorza row, so the margin is a proxy: noiseMargin over the ratios between
+// every two launches of the same case and backend (their spread across browsers). It is not an A/A control; a
+// comparison inside that spread stays a tie, and fewer than nine launches leave it undecided.
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpus, hostname, loadavg, release, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { judgePairedRatios, noiseMargin, pairedRatio } from './gate.ts';
+
+export const CASES = ['sprites16', 'sprites17', 'labels'] as const;
+const SHOT = fileURLToPath(new URL('../shot.ts', import.meta.url));
+const PAGE = 'bench/render2d/pixi-compare/index.html';
+
+export interface LaunchResult {
+  launch: number; backend: string; ok: boolean; error: string | null; at: string; loadBefore: number[]; loadAfter: number[];
+  chrome: unknown; adapter: unknown; glRenderers: unknown; checks: { passed: number; failed: number } | null;
+  cases: Record<string, { zorza: number; pixi: number; api: unknown; changed: unknown; picking: unknown } | null>;
+}
+
+/** Odd launches run WebGPU first, even launches WebGL 2 first. */
+export function backendOrder(launch: number, backends: readonly string[]): string[] {
+  return launch % 2 ? [...backends] : [...backends].reverse();
+}
+
+/** The fields one launch keeps from the shot report: medians, counters and identity, not the samples. */
+export function summarizeShot(report: Record<string, any>, launch: number, backend: string, loads: { before: number[]; after: number[] }): LaunchResult {
+  const stats = report.stats ?? {};
+  const cases = Object.fromEntries(CASES.map(name => {
+    const row = stats.cases?.[name];
+    const t = row?.timing?.median;
+    return [name, t && Number.isFinite(t.zorza) && Number.isFinite(t.pixi)
+      ? { zorza: t.zorza, pixi: t.pixi, api: row.api ?? null, changed: row.changed ?? null, picking: row.picking?.medianMicroseconds ?? null } : null];
+  }));
+  const gpuErrors = report.gpuErrors?.count ?? 0, exceptions = report.exceptions?.length ?? 0;
+  return {
+    launch, backend, ok: report.ok === true && gpuErrors === 0 && exceptions === 0 && CASES.every(c => cases[c] !== null),
+    error: report.error ?? (gpuErrors ? `${gpuErrors} GPU errors` : exceptions ? `${exceptions} exceptions` : null),
+    at: new Date().toISOString(), loadBefore: loads.before, loadAfter: loads.after, chrome: report.chrome ?? null, adapter: report.adapter ?? null,
+    glRenderers: stats.glRenderers ?? null, checks: typeof stats.passed === 'number' ? { passed: stats.passed, failed: stats.failed } : null, cases,
+  };
+}
+
+export function judge(results: readonly LaunchResult[], launches = 9) {
+  const backends = [...new Set(results.map(r => r.backend))];
+  return backends.flatMap(backend => CASES.map(name => {
+    const kept = results.filter(r => r.backend === backend && r.ok && r.cases[name]).sort((a, b) => a.launch - b.launch);
+    const ratios = kept.map(r => pairedRatio(r.cases[name]!.zorza, r.cases[name]!.pixi)).filter((r): r is number => r !== null);
+    const between: number[] = [];
+    for (let i = 0; i < ratios.length; i++) for (let j = i + 1; j < ratios.length; j++) between.push(ratios[i] / ratios[j]);
+    const margin = noiseMargin(between);
+    const verdict = judgePairedRatios(ratios.slice(0, launches), margin, 9);
+    const word = verdict.verdict === 'win' ? 'ahead' : verdict.verdict === 'loss' ? 'behind' : verdict.verdict === 'tie' ? 'tie within the spread' : 'undecided';
+    return { backend, case: name, launches: ratios.length, ratios, marginProxy: margin, medianRatio: verdict.medianRatio,
+      favourZorza: verdict.higher, favourPixi: verdict.lower, verdict: word,
+      zorzaMs: kept.map(r => r.cases[name]!.zorza), pixiMs: kept.map(r => r.cases[name]!.pixi) };
+  }));
+}
+
+function readResults(out: string): LaunchResult[] {
+  return existsSync(out) ? readdirSync(out).filter(f => /^launch-\d+-\w+\.json$/.test(f))
+    .map(f => JSON.parse(readFileSync(join(out, f), 'utf8')) as LaunchResult) : [];
+}
+
+if (import.meta.main) {
+  const [command, ...rest] = process.argv.slice(2);
+  const { values } = parseArgs({ args: rest, options: {
+    root: { type: 'string' }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' },
+    backends: { type: 'string', default: 'webgpu,webgl2' }, deadline: { type: 'string' }, estimate: { type: 'string', default: '120' },
+  } });
+  if (!values.out) throw new Error('pixi-pairs: --out <dir> is required');
+  const out = resolve(values.out);
+  mkdirSync(out, { recursive: true });
+  if (command === 'run') {
+    if (!values.root || !values.pixi) throw new Error('pixi-pairs run: --root <checkout> and --pixi <dir> are required');
+    const root = resolve(values.root), pixiDir = join(resolve(values.pixi), 'node_modules/pixi.js');
+    const pinned = readFileSync(join(root, 'bench/render2d/pixi-compare/run.ts'), 'utf8').match(/Expected PixiJS ([\d.]+)/)?.[1];
+    const version = JSON.parse(readFileSync(join(pixiDir, 'package.json'), 'utf8')).version as string;
+    if (!pinned || version !== pinned) throw new Error(`the page pins PixiJS ${pinned ?? '(not found)'}, --pixi holds ${version}`);
+    const backends = values.backends!.split(','), launches = Number(values.launches), estimate = Number(values.estimate) * 1000;
+    const deadline = values.deadline === undefined ? null : Number(values.deadline) * 1000;
+    const revision = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(out, 'machine.json'), JSON.stringify({ revision, pixi: version, host: hostname(), os: release(), cpu: cpus()[0]?.model,
+      node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' }, null, 2));
+    const stage = mkdtempSync(join(tmpdir(), 'zorza-pixi-pairs-'));
+    try {
+      const { build } = await import(pathToFileURL(join(root, 'tools/build.ts')).href);
+      await build({ root, outDir: stage, dirs: ['src', 'shaders', 'bench/render2d/pixi-compare', 'bench/harness', 'examples/lifecycle'] });
+      copyFileSync(join(pixiDir, 'dist/pixi.min.mjs'), join(stage, 'bench/render2d/pixi-compare/pixi.min.mjs'));
+      outer: for (let launch = 1; launch <= launches; launch++) {
+        for (const backend of backendOrder(launch, backends)) {
+          const file = join(out, `launch-${launch}-${backend}.json`);
+          if (existsSync(file) && (JSON.parse(readFileSync(file, 'utf8')) as LaunchResult).ok) continue;
+          if (deadline !== null && Date.now() + estimate > deadline) { console.log(`stopping before launch ${launch} ${backend}: deadline`); break outer; }
+          const before = loadavg();
+          const shot = spawnSync(process.execPath, [SHOT, '--root', stage, '--page', PAGE, '--mode', 'plain', '--frames', '2', '--timeout', '90',
+            '--size', '1024x864', '--url-params', `backend=${backend}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
+          let report: Record<string, any>;
+          try { report = JSON.parse(shot.stdout); } catch { report = { ok: false, error: `no shot report (exit ${shot.status}): ${(shot.stderr ?? '').slice(-400)}` }; }
+          const result = summarizeShot(report, launch, backend, { before, after: loadavg() });
+          writeFileSync(file, JSON.stringify(result, null, 1));
+          if (launch === 1) copyFileSync(join(stage, `${backend}.png`), join(out, `${backend}.png`));
+          console.log(JSON.stringify({ launch, backend, ok: result.ok, error: result.error,
+            ratios: Object.fromEntries(CASES.map(c => [c, result.cases[c] ? Number((result.cases[c]!.pixi / result.cases[c]!.zorza).toFixed(3)) : null])) }));
+        }
+      }
+    } finally { rmSync(stage, { recursive: true, force: true }); }
+  } else if (command !== 'judge') {
+    throw new Error('usage: node tools/bench/pixi-pairs.ts run|judge --out <dir> …');
+  }
+  const verdicts = judge(readResults(out), Number(values.launches));
+  writeFileSync(join(out, 'verdicts.json'), JSON.stringify(verdicts, null, 2) + '\n');
+  for (const v of verdicts) console.log(`${v.backend} ${v.case}: ${v.verdict}, ${v.launches} launches, median ratio ${v.medianRatio}, margin proxy ${v.marginProxy}`);
+}

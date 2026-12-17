@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
+
+function report(zorza: number, pixi: number, extra: Record<string, unknown> = {}) {
+  const row = { changed: 900, timing: { median: { zorza, pixi }, samples: [] }, picking: { medianMicroseconds: { zorza: 3, pixi: 9 } },
+    api: { zorza: { update: { draws: 1 } }, pixi: { update: { draws: 2 } } } };
+  return { ok: true, error: null, gpuErrors: { count: 0 }, exceptions: [], chrome: { version: 'Chrome/158' },
+    stats: { passed: 10, failed: 0, cases: Object.fromEntries(CASES.map(c => [c, row])) }, ...extra };
+}
+
+const loads = { before: [1, 1, 1], after: [1, 1, 1] };
+const launches = (n: number, ratio: (i: number) => number): LaunchResult[] =>
+  Array.from({ length: n }, (_, i) => summarizeShot(report(1, ratio(i)), i + 1, 'webgpu', loads));
+
+test('launches alternate which backend runs first', () => {
+  assert.deepEqual(backendOrder(1, ['webgpu', 'webgl2']), ['webgpu', 'webgl2']);
+  assert.deepEqual(backendOrder(2, ['webgpu', 'webgl2']), ['webgl2', 'webgpu']);
+});
+
+test('a launch keeps medians and counters, and fails without timings or with errors', () => {
+  const kept = summarizeShot(report(0.2, 0.5), 1, 'webgl2', loads);
+  assert.equal(kept.ok, true);
+  assert.deepEqual(kept.cases.labels, { zorza: 0.2, pixi: 0.5, api: { zorza: { update: { draws: 1 } }, pixi: { update: { draws: 2 } } },
+    changed: 900, picking: { zorza: 3, pixi: 9 } });
+  const untimed = report(0.2, 0.5);
+  (untimed.stats.cases as Record<string, any>).labels = { changed: 0, timing: null };
+  assert.equal(summarizeShot(untimed, 1, 'webgl2', loads).ok, false);
+  assert.equal(summarizeShot(report(0.2, 0.5, { gpuErrors: { count: 1 } }), 1, 'webgl2', loads).ok, false);
+  assert.equal(summarizeShot(report(0.2, 0.5, { ok: false, error: 'check failed: sprites16 matches every pixel' }), 1, 'webgl2', loads).ok, false);
+});
+
+test('nine launches decide by the sign count beyond the spread between launches, fewer stay undecided', () => {
+  const ahead = judge(launches(9, i => 2 + (i % 3) * 0.02)).find(v => v.case === 'sprites16')!;
+  assert.equal(ahead.verdict, 'ahead');
+  assert.equal(ahead.favourZorza, 9);
+  const behind = judge(launches(9, i => 0.5 + (i % 3) * 0.01))[0];
+  assert.equal(behind.verdict, 'behind');
+  // Ratios that swing from 0.8 to 1.6 between launches make a margin as wide as their median's lead.
+  const noisy = judge(launches(9, i => [1.1, 0.8, 1.6, 1.2, 1.05, 1.3, 0.9, 1.15, 1.4][i]))[0];
+  assert.equal(noisy.verdict, 'tie within the spread');
+  assert.equal(judge(launches(8, () => 2))[0].verdict, 'undecided');
+});
