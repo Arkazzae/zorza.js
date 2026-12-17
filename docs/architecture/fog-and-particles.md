@@ -43,3 +43,7 @@ Soft particles (`soft > 0`) on `high`/`ultra` tiers request a §20 main-pass spl
 | Upload / frame | `27 KB` | `3.2 MB` | uniforms |
 
 Current limits: world-space only, teleporting smears for one frame, dead particles within the live ring span still invoke the vertex shader, no per-emitter tint, no sprite frame blending, no cross-emitter sorting, no drag + bounce, and uniform-scale instance attachment only.
+
+## Fog distance and cost
+
+The fragment shader reads the fog distance `d` straight from fragment depth, so fog adds no interpolant. Each fogged fragment adds one `exp()`. A scene built without `SceneOptions.fog` compiles no fog variants and adds nothing to the frame uniform.
