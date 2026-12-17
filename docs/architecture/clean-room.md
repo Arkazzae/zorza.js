@@ -35,7 +35,7 @@ Zorza.js ships zero runtime dependencies and uses no WebAssembly ([`ARCHITECTURE
 
 | Subsystem | Module | Specification / Reference |
 | --- | --- | --- |
-| Portable WGSL subset & GLSL ES 3.00 translator | `src/gpu/hooks/wgsl-subset.ts`, `src/gpu/hooks/wgsl-glsl.ts` | W3C WGSL & Khronos OpenGL ES Shading Language 3.00 (§20) |
+| Portable WGSL subset & GLSL ES 3.00 translator | `src/gpu/hooks/wgsl-subset.ts`, `src/gpu/hooks/wgsl-types.ts`, `src/gpu/hooks/wgsl-lex.ts`, `src/gpu/hooks/wgsl-builtins.ts`, `src/gpu/hooks/wgsl-glsl.ts` | W3C WGSL & Khronos OpenGL ES Shading Language 3.00 (§20) |
 | Forward PBR, refraction & multi-scatter BRDF | `src/render/`, `shaders/pbr.wgsl.ts`, `tools/brdf-fit.ts` | glTF 2.0 PBR, Heitz 2018 (VNDF), Turquin 2019 (§7) |
 | Deterministic 3D rigid-body physics | `src/physics/` | GJK/EPA, Quickhull, dynamic AABB trees, soft-constraint block TGS, CCD, water buoyancy (§12) |
 | Deterministic 2D rigid-body physics | `src/physics2d/` | Convex XY rigid bodies, manifolds, sensors, queries, CCD |
