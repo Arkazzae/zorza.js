@@ -495,7 +495,7 @@ It waits a quarter of a second at a time and looks at the workers between waits.
 
 The packer's compressor reads `level` as its search effort: 0 stores the data, 1 to 3 match greedily, 4 to 9 match lazily with longer hash chains. It reads `memLevel` as the size of its hash table (2^(memLevel + 7) entries) and of its blocks (at most 2^(memLevel + 6) symbols).
 
-`zstdDecompress` reads every frame and block kind of RFC 8878 and checks a frame's checksum. It is given the size the level should take and refuses data that would decompress to more, before allocating for it. It is slower than Node's native Zstandard, which the CLI uses.
+`zstdDecompress` reads every frame and block kind of RFC 8878 and checks a frame's checksum. It is given the size the level should take and refuses data that would decompress to more, before allocating for it. The CLI uses Node's own Zstandard where the Node release has it (22.15 or later on 22.x, 23.8 or later), and the packer's decoder on older releases.
 
 The `maxBytes` of a PNG comes from its IHDR: each row a filter byte and its samples, over the seven Adam7 passes for an interlaced image. That of a KTX2 level comes from its format and size.
 
