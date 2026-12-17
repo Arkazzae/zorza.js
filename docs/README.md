@@ -56,11 +56,12 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [Animation](guides/animation.md) | Skeletons, clips, layered state graphs, morph weights, IK, look-at, spring bones |
 | [Audio](guides/audio.md) | Buses, spatial sound, sprites, ducking, snapshots, reverb, music stems, dialogue |
-| [Input](guides/input.md) | Frame snapshots, action maps, contexts, look helper, orbit camera, touch, gestures, picking, replay |
+| [Input](guides/input.md) | Actions, keys by name, contexts, rebinding, fixed steps, look helper, orbit camera, touch, picking, replay |
 | [Physics](guides/physics.md) | Worlds, fixed stepping, bodies, handles, shapes, filtering, sensors, solver options |
 | [Physics: joints, queries, and replays](guides/physics-joints-and-queries.md) | Joints, ray and shape queries, events, CCD, character controller, builders, determinism |
 | [2D rendering and physics](guides/2d.md) | `zorzajs/2d` sprites/lines paired with `zorzajs/physics2d` bodies, coordinate mapping, events, snapshots |
 | [Coming from three.js](guides/coming-from-three.md) | Class and workflow mapping from three.js |
+| [Migrating to 0.8.0](guides/migrating-to-0.8.0.md) | The calls of 0.7.2 that changed or moved, module by module, with the calls that replace them |
 | [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |
 | [Performance rules](guides/performance.md) | Allocation-free update code, per-feature cost model, key stats |
 | [Troubleshooting](guides/troubleshooting.md) | Common WebGPU, scene, handle, asset, physics, and sandbox errors |

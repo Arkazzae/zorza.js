@@ -79,15 +79,15 @@ audio.setListener(camera.position, forward, up);
 Guide: [Input](../../guides/input.md).
 
 ```ts
-import { createActionMap, createInput, Key } from 'zorzajs/input';
+import { createActionMap, createInput } from 'zorzajs/input';
 
-const input = createInput({ target: canvas });
-const actions = createActionMap(input);
-actions.action('jump', { bindings: [Key.Space, 'pad:a'] });
+const input = createInput({ element: canvas });
+const map = createActionMap(input);
+const jump = map.action('jump', { bindings: ['Space', 'PadA'] });
 
 // Each frame:
 input.beginFrame();
-if (actions.pressed('jump')) playerJump();
+if (jump.pressed) playerJump();
 ```
 
 ### Devices, actions, and camera helpers
@@ -95,20 +95,88 @@ if (actions.pressed('jump')) playerJump();
 | Export / Member | Signature | Meaning |
 | --- | --- | --- |
 | `createInput` | `(options?: InputOptions) => Input` | Captures keyboard, mouse/pointer, touch, and gamepads into one per-frame snapshot (`input.beginFrame(nowMs?)`) |
-| `createActionMap` | `(input: Input) => ActionMap` | Maps named actions (`map.action(name, { kind?, context?, bindings? })`) to keyboard, mouse, and gamepad controls |
-| `createLook` | `(input: Input, options?: LookOptions) => Look` | First/third-person look helper supporting pointer lock, drag, touch, and stick (`LOOK_DRAG`, `LOOK_MOUSE`, `LOOK_STICK`, `LOOK_TOUCH`) |
+| `input.keyboard`, `input.mouse`, `input.pads` | `held('KeyW')`, `pressed('left')`, `held('A', 1)`, `stickX('left')` | Devices by name. The gamepad number comes last; without it, all gamepads answer together. An unknown name throws |
+| `input.claim`, `input.release`, `input.claimed` | `(what: 'keyboard' \| 'pointer' \| 'gamepad' \| 'all') => …` | The page's own text field or overlay takes a device from the game (reference-counted). A game menu uses a context |
+| `createActionMap` | `(input: Input) => ActionMap` | Makes a map of actions and contexts |
+| `map.action` | `(name, { kind?, context?, bindings?, interaction? }) => Action` | Makes an action. Without `context` it goes to the context `'default'`, made with priority 0 when first needed |
+| `map.context` | `(name, { priority?, exclusive?, block?, consume? }) => ActionContext` | Makes a context: enabled, priority 0, not exclusive, unless the options say otherwise |
+| `map.save`, `map.load` | `() => SavedBindings`, `(saved: unknown) => string[]` | `save` returns the bindings that differ from the defaults. `load` applies them, never throws, and returns a message for each entry it skipped |
+| `map.get`, `map.getContext`, `map.resetBindings` | `(name) => Action`, `(name) => ActionContext`, `() => void` | Find by name (throws when there is none); restore every default binding |
+| `Action` | `pressed`, `released`, `held`, `value`, `x`, `y`, `tapped`, `doubleTapped`, `longPressed`, `heldTime` | This frame's state, read without allocating; `bind`, `bindings`, `setBinding`, `removeBinding`, `resetBindings`, `conflicts`, `capture` for settings screens |
+| `ActionContext` | `enabled`, `priority` | A layer of actions. A new value reads back at once and changes the input in the next `beginFrame` |
+| `createLook` | `(input: Input, options?: LookOptions) => Look` | First/third-person look helper supporting pointer lock, drag, touch, and stick; `look.source` is `'mouse'`, `'drag'`, `'stick'`, `'touch'` or `''` |
 | `createTouchControls`, `createTouchOverlay`, `readSafeArea`, `createGestures` | touch & mobile | Virtual sticks/buttons, safe-area insets, and tap/pinch/pan gesture recognizers |
-| `Key`, `parseBinding`, `parseControl` | bindings | Key enum and string binding parsers |
-| `CLAIM_ALL`, `CLAIM_KEYBOARD`, `CLAIM_POINTER`, `CLAIM_GAMEPAD`, `DEFAULT_UI_SELECTOR`, `isUiTarget` | focus & UI | Device claim masks and DOM UI-element filtering |
-| `ACTION_BUTTON`, `ACTION_AXIS`, `ACTION_AXIS2`, `EDGE_*` | constants | Action kinds and edge triggers (`EDGE_PRESSED`, `EDGE_RELEASED`, `EDGE_TAP`, `EDGE_DOUBLE_TAP`, `EDGE_LONG_PRESS`) |
+| `DEFAULT_UI_SELECTOR`, `isUiTarget` | focus & UI | DOM UI-element filtering |
+
+### Binding names
+
+A binding is a string that names one control, or a pattern of them. Keys are `KeyboardEvent.code` values, as in `input.keyboard`.
+
+| Binding | What it reads |
+| --- | --- |
+| `PadA`, `PadB`, `PadX`, `PadY` | The face buttons: bottom, right, left, top. `PadA` is the cross on a PlayStation gamepad |
+| `PadLB`, `PadRB`, `PadLT`, `PadRT` | The shoulder buttons and the triggers. Triggers give 0 to 1 |
+| `PadSelect`, `PadStart`, `PadHome`, `PadTouchpad` | The middle buttons |
+| `PadLS`, `PadRS` | The sticks pressed down |
+| `PadUp`, `PadDown`, `PadLeft`, `PadRight` | The d-pad |
+| `PadLX`, `PadLY`, `PadRX`, `PadRY` | One stick axis, -1 to 1, with x right and y up |
+| `PadLX+`, `PadLX-`, `PadLY+`, … | One half of an axis, 0 to 1. `PadLY+` is the left stick pushed up |
+| `PadLStick`, `PadRStick` | A whole stick, for an `'axis2'` action |
+| `PadButton12`, `PadAxis5` | A button or axis by its index, for a gamepad without the standard layout |
+| `…@1` | The same control on one gamepad, 0 to 3. Without it, every gamepad |
+| `MouseLeft`, `MouseMiddle`, `MouseRight`, `MouseBack`, `MouseForward` | A mouse button |
+| `Pointer` | The first mouse button, pen tip or finger on the element |
+| `WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight`, `WheelX`, `WheelY` | The wheel: a pulse in a frame it turned, or the notches as a number |
+| `MouseX`, `MouseY`, `MouseDelta` | Mouse movement this frame in CSS pixels, x right and y up. `MouseDelta` is 2D |
+| `Touch:name`, `Touch:name.x`, `Touch:name.y` | A button or stick of `createTouchControls` |
+| `Control+KeyS`, `PadLB+PadA` | The last control, while every control before it is held |
+| `2d(up,down,left,right)`, `1d(negative,positive)` | An axis made of buttons. `None` leaves a part empty |
+
+The rule for gamepads: `Pad` and a name that `input.pads` takes. A binding of the wrong size fails: an `'axis2'` action refuses `PadLX` with an error. When several bindings of one action move at once, the one pushed furthest wins.
+
+`capture` takes the first key, mouse button or wheel turn that goes down after it starts, or a stick axis that moves past 0.6. A key held when it starts is not taken. Its `onDone` runs inside `beginFrame`, with `null` after a cancel.
 
 ### Ray & primitive picking, replay
 
+| Export | What it does |
+| --- | --- |
+| `rayFromCss` | `(out, cssX, cssY, cssW, cssH, invViewProj)`: writes the ray through a point on the canvas, in CSS pixels |
+| `rayFromNdc` | The same from normalised device coordinates, -1 to 1 |
+| `rayFromPointer` | The ray through a pointer of the input; returns `false` when the pointer is not there |
+| `rayFromCamera` | As `rayFromPointer`, with the inverse view-projection taken from the camera |
+| `createPickList` | `(capacity) => PickList`: a list of up to `capacity` spheres, boxes, oriented boxes and planes |
+| `addSphere` | `(list, id, cx, cy, cz, radius, mask?)`: adds a sphere and returns its shape index |
+| `setSphere` | `(list, index, cx, cy, cz, radius)`: moves a sphere |
+| `addBox` | `(list, id, minX, minY, minZ, maxX, maxY, maxZ, mask?)`: adds a box and returns its shape index |
+| `setBox` | `(list, index, minX, minY, minZ, maxX, maxY, maxZ)`: moves a box |
+| `addObb` | Adds an oriented box: centre, half sizes and a rotation. Returns its shape index |
+| `setObb` | Moves an oriented box |
+| `addPlane` | `(list, id, nx, ny, nz, d, mask?)`: an endless plane |
+| `pick` | `(list, ray, hit, mask?)`: the nearest shape whose mask meets `mask`. Returns its index, or -1 |
+| `createHit` | Makes the `Hit` that `pick` fills: `index`, `id`, the distance `t`, `point`, `normal` and `kind` |
+| `resetHit` | Clears a `Hit`: `kind` becomes `''`, `index` and `id` -1, `t` Infinity |
+| `createHover` | `(input, list) => Hover`: the id under the pointer and whether it changed this frame |
+| `createDrag` | `(input, list, options?) => Drag`: press, drag and drop of a shape; `drag.state` is `'idle'`, `'pressed'` or `'dragging'` |
+| `raycastSpheres` | `(ray, data, count, hit, stride?)`: a ray against packed spheres, without a list. Returns the nearest index, or -1 |
+| `raycastBoxes` | The same for packed boxes |
+| `raycastObbs` | The same for packed oriented boxes |
+| `raycastPlanes` | The same for packed planes |
+| `createRecorder` | Makes a recorder for `input.record` |
+| `clearRecorder` | Empties a recorder |
+| `recordingBytes` | The bytes recorded so far, for `input.replay` |
+| `InputScript` | Writes a recording from code, for tests |
+| `InputDocumentLike` | The part of `document` that `createInput` uses |
+
+### Integer ids and the event queue (`zorzajs/input/raw`)
+
+For code that reads `input.controls` and `input.controlEdges` by id, writes records into `input.queue` itself, or decodes a recording. A game that reads actions and keys by name does not import it.
+
 | Area | Exports |
 | --- | --- |
-| Ray builders | `rayFromCss(out, cssX, cssY, cssW, cssH, invViewProj)`, `rayFromNdc`, `rayFromPointer`, `rayFromCamera` |
-| Pick lists | `createPickList(capacity)`, `addSphere`, `addBox`, `addObb`, `addPlane`, `setSphere`, `setBox`, `setObb`, `createHover`, `createDrag`, `createHit`, `resetHit`, `pick`, `raycastSpheres`, `raycastBoxes`, `raycastObbs`, `raycastPlanes`, `PICK_SHAPE_*` |
-| Replay & low-level | `createRecorder`, `clearRecorder`, `recordingBytes`, `InputScript`, `InputEventQueue`, `pushInputEvent`, `InputDocumentLike` |
+| Control ids | `Key`, `KEY_CODES`, `keyIndex`, `keyName`, `CTRL_*`, `MOUSE_*`, `PAD_*`, `padButtonControl`, `padAxisControl`, `controlClass`, `CLASS_*`, `CONTROL_*` |
+| Pointers | `POINTER_MOUSE`, `POINTER_PEN`, `POINTER_TOUCH`, `MASK_*`, `OWNER_*`, `buttonsToMask` |
+| Event queue | `pushInputEvent`, `InputEventQueue`, `EV_*`, `P_*`, `POINTER_FIELDS`, `PAYLOAD`, `MOD_*`, `LOCK_ERR_*`, `WHEEL_LINE_PX`, `WHEEL_NOTCH_PX` |
+| Bindings and shapes | `parseBinding`, `parseControl`, `TOUCH_BUTTON`, `TOUCH_STICK`, `PICK_SHAPE_*`, `SHAPE_STRIDE` |
 
 ## Core and math (`zorzajs/core`, `src/core/index.ts`)
 

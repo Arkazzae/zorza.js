@@ -104,14 +104,12 @@ const JUMP_IMPULSE = 65;
 engine.start(scene, camera, (dt) => {
   input.beginFrame();
 
-  const mx = actions.x(move);
-  const my = actions.y(move);
-  if (mx !== 0 || my !== 0) {
+  if (move.x !== 0 || move.y !== 0) {
     // Forward is -Z, right is +X.
-    world.applyForce(playerBody, mx * MOVE_FORCE, 0, -my * MOVE_FORCE);
+    world.applyForce(playerBody, move.x * MOVE_FORCE, 0, -move.y * MOVE_FORCE);
   }
 
-  if (actions.pressed(jump)) {
+  if (jump.pressed) {
     world.getLinearVelocity(playerBody, playerVel);
     if (Math.abs(playerVel[1]) < 0.05) {
       world.applyImpulse(playerBody, 0, JUMP_IMPULSE, 0);

@@ -163,6 +163,7 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 //                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
 //                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore, cameraObstruction(world, { radius?, filter? })
 // zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips, nodes }; modelNodes(pack, model);  nodeJoint(nodes, name | id) -> joint;  createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
-// zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim, record, replay), createActionMap (action(name, { bindings?, kind?, context? })), createLook, createTouchControls, createGestures, createPickList, Key
+// zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim('keyboard'), record, replay, keyboard.held('KeyW')), createActionMap (action(name, { bindings?, kind?, context? }) -> Action: pressed, released, held, value, x, y), createLook, createTouchControls, createGestures, createPickList
+// zorzajs/input/raw: Key, EV_*, P_*, pushInputEvent, PICK_SHAPE_* (integer ids and the event queue)
 // zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb, music, dialogue)
 ```
