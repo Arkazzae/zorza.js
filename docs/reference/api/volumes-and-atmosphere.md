@@ -1,30 +1,92 @@
 # Volumetric media and atmosphere API
 
-Experimental 3D density boxes (`SceneOptions.volumes`) and the shared weather/cloud producer (`createAtmosphere`). For core engine and scene APIs, see [Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and anchors](camera-and-views.md) and [Post-processing](post-processing.md).
+> [!WARNING]
+> Volumes and `createAtmosphere` are experimental and may change in a later minor release. A scene without `volumes` is unaffected. Measurements against the slice stack are in the [0.7.0 release status](../../development/status-0.7.0.md#historical-evidence-before-h3-qualification).
+
+`SceneOptions.volumes` declares boxes of participating media, such as fog, smoke and clouds. `createAtmosphere` fills one such box with ground fog and clouds. Both import from `zorzajs`.
+
+```ts
+const size = { width: 32, height: 16, depth: 32 };
+const scene = await engine.createScene(content, {
+  volumes: [{
+    size, position: [0, 4, 0], halfSize: [20, 4, 20],
+    medium: { scattering: [0.9, 0.9, 0.9], extinction: 0.2 },
+    density: new Uint8Array(size.width * size.height * size.depth).fill(128), // half density
+  }],
+});
+```
 
 ## Volumetric media
 
-> [!WARNING]
-> Volumetric media are experimental and unqualified in 0.7.0. In measurements on the release machine the volume pass did not beat the slice stack it replaces, so by the release plan's rule volumes and their shadows, local lights, glass variant and packed density are held outside 0.7.0's supported features. The API draws on both backends and passes its checks, and it may change in a later minor release. A scene without `volumes` is unaffected. [Release status](../../development/status-0.7.0.md)
+Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow declaration order.
 
-Declare oriented density boxes in `SceneOptions.volumes`. Each has a fixed `size` in texels, a `position`, a `halfSize` in meters, an optional `rotation` quaternion, and a `medium` with linear `scattering` albedo, `extinction` per meter and optional `anisotropy` and linear `emission`. Box indices follow declaration order. The initial `density` is optional and defaults to zero. A `detail` grid multiplies the box density with a tile whose `scale` and `scroll` can change between frames.
+| `VolumeDesc` field | Default | Range and effect |
+| --- | --- | --- |
+| `size` | required | Density grid `{ width, height, depth }` in texels: positive integers within the device texture limit. Fixed for the scene |
+| `position` | required | Box centre, world metres |
+| `halfSize` | required | Half width, height and depth of the box, metres, each above 0 |
+| `rotation` | identity | Quaternion `[x, y, z, w]`, nonzero; the engine normalizes it |
+| `medium` | required | A `VolumeMedium` (below) |
+| `density` | all zero | R8 grid of `width × height × depth` bytes, x fastest, then y, then z; 255 is full density |
+| `detail` | none | A `VolumeDetail` tile (below) multiplied into the density |
+| `receiveShadows` | `false` | Samples the first directional light's shadow cascades, where the tier has them |
+| `localLights` | `false` | Scatters the scene's point and spot lights in the medium |
+| `localLightSteps` | the tier's cadence | Point and spot light samples per visible ray, an integer from 1 to 64. Needs `localLights: true` |
+| `glass` | `false` | Carries the volume through refracting glass in this scene |
+
+| `VolumeMedium` field | Default | Range and effect |
+| --- | --- | --- |
+| `scattering` | required | Scattering albedo, linear RGB, each 0 to 1 |
+| `extinction` | required | Extinction per metre at full density, 0 or more |
+| `anisotropy` | `0` | Henyey–Greenstein asymmetry, strictly between −1 and 1 |
+| `emission` | `[0, 0, 0]` | Emitted light per metre at full density, linear RGB, each 0 or more |
+
+| `VolumeDetail` field | Default | Range and effect |
+| --- | --- | --- |
+| `size` | required | Tile grid `{ width, height, depth }` in texels |
+| `density` | required | R8 tile bytes |
+| `scale` | required | Tile repeats per metre. `0` turns the detail off. Change it between frames |
+| `scroll` | none | Tile offset in fractions of a repeat. Change it between frames |
+
+A bad descriptor throws `EngineError` when the scene is built:
+
+- `volume pose requires a finite position and positive finite half size`;
+- `volume rotation must be a nonzero finite quaternion`;
+- `volume medium requires finite scattering, extinction, emission and anisotropy`;
+- `volume localLightSteps requires localLights: true`, and `volume localLightSteps must be an integer in [1, 64]`;
+- `volume grid dimensions must be positive integers within the device texture limit`.
 
 `scene.writeVolume(i, bytes)` replaces the full density. `scene.writeVolumeRegion(i, bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `setVolumePose(i, pose)` and `setVolumeMedium(i, medium)` update the box between frames.
 
-**Lighting, glass, and compositing:**
+### Lighting, glass and fading
 
-- The pass clips the march at opaque scene depth, lights it with the ambient cube and first directional light, and applies HDR scene fog. Under TAA, visible boxes blend with a clamped, reprojected previous-frame sample.
-- Set `receiveShadows: true` to sample directional cascades and `localLights: true` to scatter point and spot lights (clustered on WebGPU, flat list elsewhere).
-- Set `glass: true` on a volume for transport through refracting glass (requires exact glass, an HDR target, and sufficient samplers). Rough glass blurs the opaque capture and samples the low-resolution volume at the refracted point.
-- Set `volumeFade: true` on a blended material or particle kind to attenuate and scatter between the viewer and each fragment. Check `scene.volumeCaps` for HDR compositing, shadow, glass, and fade support.
+The volume pass stops each ray at opaque surfaces. It lights the medium with the ambient cube and the first directional light, and applies the scene's HDR fog.
 
-For narrow point or spot lights in deep fog, try `localLights: true, localLightSteps: 24` on that box. The optional integer `localLightSteps` (1–64) sets the number of local lighting samples over each visible ray. Each sample represents the midpoint of an equal interval. The renderer averages those intervals across the density steps they overlap. A ray that becomes opaque early can stop before spending the full budget. Raising this count improves narrow beams at the cost of more light evaluations. It leaves the density march, directional shadows, resolution and temporal filter unchanged.
+- `receiveShadows: true` adds the first directional light's cascades.
+- `localLights: true` adds point and spot lights: clustered on WebGPU, a flat list elsewhere.
+- `glass: true` carries the volume through refracting glass. It needs exact glass (`opaqueColor: 'exact'`), an HDR target and enough samplers.
+- `volumeFade: true` on a blended material or a particle kind fades and scatters it through the volume in front of it.
 
-Omit `localLightSteps` to retain the tier’s original cadence, which reuses a jittered density sample for several steps. A local light still has no volume shadow map. Very small lights can remain unresolved at the volume buffer’s half or quarter resolution.
+For narrow point or spot lights in dense fog, set `localLights: true, localLightSteps: 24` on that box. More steps give sharper beams, at the cost of more light evaluations. A ray that turns opaque early stops before it uses every step. The count leaves the density march, directional shadows, resolution and temporal filter unchanged.
+
+> [!NOTE]
+> A point or spot light casts no shadow inside a volume. A very small light can stay unresolved, because the volume draws at half or quarter resolution.
+
+`scene.volumeCaps` says what the scene's volumes can do on this device and tier. It is `null` when the scene draws no volumes.
+
+| `VolumeCapabilities` field | Meaning |
+| --- | --- |
+| `hdr` | The composite and low-resolution targets hold HDR radiance |
+| `receiveShadows` | The tier can sample the first directional light's shadow cascades |
+| `glass` | Refracting glass in this scene carries the volume |
+| `fade` | Blended items can use `volumeFade` |
+| `beforeBlended` | The volume pass runs before blended surfaces |
+
+How the march, its temporal filter and rough glass work is in [Fog and particles internals](../../architecture/fog-and-particles.md#volume-march).
 
 ### Shared atmosphere
 
-`createAtmosphere` is an experimental producer for the existing volumetric pass. A single world-aligned density box spans ground fog and the cloud layer, so a ray crosses the base and top using one extinction coefficient and sun direction. The [two-front check](../../../examples/weather-check/fronts.ts) separates transmission, the sun and a moving flash into color channels for measurement.
+`createAtmosphere` makes one world-aligned density box that holds ground fog and a cloud layer. A ray through it crosses both with one extinction and one sun direction.
 
 ```ts
 import { createAtmosphere } from 'zorzajs';
@@ -51,14 +113,69 @@ const scene = await engine.createScene({ ...content, lights: [...weather.lights,
 weather.update(seconds, scene);
 ```
 
-All horizontal pairs are XZ. Front centers move by `(wind + velocity) × t + acceleration × t² / 2` in meters. The acceleration is constant and nothing caps it, so the wind speed is `wind + acceleration × t` at any time: the values above give −178.5 m/s after an hour. Use it for a sequence of known length, and for a long session leave it at zero or wrap the time you pass to `update`. Coverage grows independently as `clamp(coverage + growth × t, 0, 1)`. Up to two circular fronts reduce the remaining clear fraction with a smooth radial falloff. Ground fog does not depend on coverage. Its density is `fog` at the bottom of the box and falls to zero at cloud base. Cloud density fades in and out over the bottom and top quarters of the layer. Positive `detailSize` adds two octaves of erosion carried by the wind. Wind, acceleration, growth, fog, coverage and detail all default to zero.
+All horizontal pairs are world X and Z, in metres.
 
-In this example, background coverage reaches 1 at 88 seconds and hides both fronts. Their circles leave the box by 168 seconds. At about 5,030 seconds the wind exceeds 250 m/s, moving the noise more than one grid cell per 60 Hz update. Double-precision drift can begin to merge adjacent grid coordinates at about 1.2 billion seconds.
+| `createAtmosphere` option | Default | Range and effect |
+| --- | --- | --- |
+| `position` | required | Box centre, world metres |
+| `halfSize` | required | Half extents, metres, each above 0 |
+| `size` | required | Grid in texels: at most 128 per axis and 262,144 cells in all |
+| `medium` | required | A `VolumeMedium`; `extinction` 0 or more |
+| `cloudBase` | required | Bottom of the cloud layer, world Y in metres |
+| `cloudTop` | required | Top of the cloud layer, world Y in metres, above `cloudBase` |
+| `fog` | `0` | Ground-fog density at the bottom of the box, 0 to 1, falling to 0 at `cloudBase` |
+| `coverage` | `0` | Cloud cover at time 0, 0 to 1 |
+| `growth` | `0` | Cover added per second. The cover is `clamp(coverage + growth × t, 0, 1)` |
+| `wind` | `[0, 0]` | Wind at time 0, metres per second |
+| `acceleration` | `[0, 0]` | Change of the wind, metres per second², constant and uncapped: the wind at time `t` is `wind + acceleration × t` |
+| `fronts` | none | At most two `AtmosphereFront` circles (below) |
+| `detailSize` | `0` | Size of the largest noise cells, metres. Above 0 adds two octaves of erosion carried by the wind |
+| `sun` | required | A `'directional'` light: the sun |
+| `flash` | none | `{ light, start, duration, velocity? }`: a `'point'` light that pulses once (below). `velocity` moves it from `light.position`, metres per second |
+| `localLightSteps` | none | Integer from 1 to 64, passed to the volume |
+| `budget` | none | Cells regenerated per `update`, a positive integer, or `true` for 12,288 |
 
-`update(seconds, scene?, volumeIndex = 0, flashIndex = 1)` seeks directly from time zero and returns density bytes submitted. Omit the scene to compute the CPU field only. A destroyed scene receives nothing and counts zero bytes. Keep the sun first among directional lights and reserve the supplied point slot for the optional flash. The point intensity follows a squared sine pulse, zero outside the interval. Use separate volumes for local spray. The ordinary volume pass handles opaque depth, tier-dependent directional shadows and optional local light sampling. Check `scene.volumeCaps?.receiveShadows` for cascade support.
+| `AtmosphereFront` field | Default | Range and effect |
+| --- | --- | --- |
+| `center` | required | Front centre at time 0, metres |
+| `radius` | required | Radius, metres, above 0 |
+| `velocity` | `[0, 0]` | Motion relative to the wind, metres per second |
+| `coverage` | required | Peak cover, 0 to 1. The front covers part of the remaining clear sky, with a smooth radial falloff |
 
-- Query `coverageAt(x, z)` for the continuous horizontal field or `densityAt(x, y, z)` for the shaped density inside the box. `transmittance(from, to, steps = 64)` clips the world segment to the volume and computes Beer–Lambert attenuation with 1–256 midpoint samples. These CPU queries exclude solid geometry, lighting, texture quantization and temporal filtering.
-- The grid is limited to 128 texels per axis and 262,144 cells total. The first update per scene uploads the entire R8 field, as does each field whose quantized density changed. A stationary field skips the transfer, and an update that repeats the time with no field in progress does no work. Treat the owned light and volume slots as exclusive.
-- **Bounded CPU updates (`budget`).** Without `budget`, every time change regenerates every cell on the CPU. Set `budget` to a cell count (or `true` for 12,288) to spread regeneration across frames into a staging buffer and publish `volume.density` atomically once complete (`ceil(cells / budget)` updates per field). `fieldTime` reports the published field's time and `pendingCells` the cells left in progress; the flash and CPU queries always follow the requested time.
-- The box clips all fog and cloud at its faces. This approximation uses one scattering medium and a fixed sun descriptor. Separate volumes retain the renderer's overlap and shadow limitations. The cloud coverage controls and flash are optional, and the engine allocates no weather resources without a volume.
+The returned volume has `receiveShadows: true`, and `localLights` is on when `flash` or `localLightSteps` is set. A bad option throws `EngineError`, for example `atmosphere grid exceeds 262144 cells` or `invalid atmosphere coverage, detail or motion, or more than two fronts`.
 
+Front centres move by `(wind + velocity) × t + acceleration × t² / 2` metres. Ground fog does not depend on cloud cover. Cloud density fades in and out over the bottom and top quarters of the layer.
+
+> [!NOTE]
+> `acceleration` grows the wind without a limit: the example reaches −178.5 m/s after an hour. For a long session, leave it at `[0, 0]` or wrap the time you pass to `update`.
+
+#### `update(seconds, scene?, volumeIndex = 0, flashIndex = 1)`
+
+Sets the weather to `seconds` after time 0 and returns the density bytes uploaded. It seeks directly from time 0, so no earlier call is needed. `volumeIndex` is the scene's volume to write, and `flashIndex` is the scene light that the flash drives. Call it before `engine.frame`.
+
+- Without `scene`, it computes the CPU field only. A destroyed scene receives nothing and counts 0 bytes.
+- The first update for a scene uploads the whole R8 field, and so does each field whose quantized density changed. A field that does not move uploads nothing.
+- A repeated time, with no field in progress, does no work.
+- The flash's intensity follows a squared sine pulse over `duration` seconds from `start`, and is 0 outside it.
+
+Keep the sun first among the scene's directional lights, and keep the light at `flashIndex` for the flash. Treat the light and volume slots the atmosphere writes as its own. For local spray, use separate volumes. `scene.volumeCaps?.receiveShadows` says whether the tier draws the sun's cascades in the box.
+
+Without `budget`, each `update` with a different time regenerates every cell. With `budget`, each update regenerates that many cells into a staging copy. The volume shows the next field only when every cell is done, after `ceil(cells / budget)` updates.
+
+| Member | Meaning |
+| --- | --- |
+| `volume` | The `VolumeDesc` to pass in `SceneOptions.volumes` |
+| `lights` | The sun, then the flash point light if any. Include them in the scene's lights at creation |
+| `fieldTime` | Time in seconds of the field in `volume.density`. With a budget it trails the time passed to `update` |
+| `pendingCells` | Cells left before the next field replaces `volume.density`; 0 when none is in progress |
+| `coverageAt(x, z)` | Horizontal cloud cover at a world point, before height shaping and erosion |
+| `densityAt(x, y, z)` | Density at a world point, 0 to 1, and 0 outside the box |
+| `transmittance(from, to, steps = 64)` | Beer–Lambert transmission along the world segment, clipped to the box, with 1 to 256 midpoint samples |
+
+The flash and the CPU queries always use the time passed to `update`, even while a budgeted field is in progress. The queries ignore solid geometry, lighting, texture quantization and temporal filtering.
+
+The box clips all fog and cloud at its faces. It uses one scattering medium and a fixed sun descriptor. Separate volumes keep the renderer's limits on overlap and shadows. The engine allocates no weather resources without a volume. The [two-front check](../../../examples/weather-check/fronts.ts) separates transmission, the sun and a moving flash into color channels for measurement. The example's timeline is in [Fog and particles internals](../../architecture/fog-and-particles.md#atmosphere-timeline).
+
+## See also
+
+[Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and anchors](camera-and-views.md) and [Post-processing](post-processing.md).

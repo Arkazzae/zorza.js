@@ -47,3 +47,13 @@ Current limits: world-space only, teleporting smears for one frame, dead particl
 ## Fog distance and cost
 
 The fragment shader reads the fog distance `d` straight from fragment depth, so fog adds no interpolant. Each fogged fragment adds one `exp()`. A scene built without `SceneOptions.fog` compiles no fog variants and adds nothing to the frame uniform.
+
+## Volume march
+
+The volume pass (`SceneOptions.volumes`) clips each march at opaque scene depth, lights it with the ambient cube and the first directional light, and applies HDR scene fog. Under TAA, visible boxes blend with a clamped, reprojected sample of the previous frame. With `glass: true`, rough glass blurs the opaque capture and samples the low-resolution volume at the refracted point.
+
+With `localLightSteps`, each local lighting sample stands for the midpoint of an equal interval of the visible ray. The renderer averages those intervals across the density steps they overlap. Without it, the tier's cadence reuses a jittered density sample for several steps.
+
+## Atmosphere timeline
+
+In the `createAtmosphere` example of the [volumes reference](../reference/api/volumes-and-atmosphere.md#shared-atmosphere), background cover reaches 1 at 88 seconds and hides both fronts. Their circles leave the box by 168 seconds. At about 5,030 seconds the wind exceeds 250 m/s, which moves the noise more than one grid cell per 60 Hz update. Double-precision drift can begin to merge adjacent grid coordinates at about 1.2 billion seconds.

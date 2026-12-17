@@ -28,7 +28,6 @@
     "docs/reference/api/scene-options.md": { "cells": 4 },
     "docs/reference/api/scene.md": { "paragraphs": 3, "cells": 16, "sentences": 2 },
     "docs/reference/api/shaders-and-hooks.md": { "paragraphs": 8, "cells": 9, "sentences": 4 },
-    "docs/reference/api/volumes-and-atmosphere.md": { "paragraphs": 3 },
     "docs/start/first-game.md": { "inFlight": "claude/api-input" },
     "docs/start/quick-start.md": { "sentences": 1 }
   }
