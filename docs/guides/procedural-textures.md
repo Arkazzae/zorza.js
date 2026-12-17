@@ -103,3 +103,5 @@ Use a `Float32Array` for gentle slopes, because 8-bit heights show faint steps. 
 To port `bumpScale` from three.js, start at `strength = bumpScale / (pixelsPerTexel * textureWidth)`, where `pixelsPerTexel` is the number of screen pixels one texel covers. Where one texel covers one pixel, that is `bumpScale / textureWidth`. Then adjust `normalScale` by eye.
 
 Open `examples/viewer/index.html?scene=procedural` to see canvas, `ImageData`, raw pixel and height-to-normal textures side by side.
+
+Reference: [Scene content](../reference/api/content-and-geometry.md#scene-content-scenecontent) and [Normal maps](../reference/api/content-and-geometry.md#normal-maps-normalmapfromheight).
