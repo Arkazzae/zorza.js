@@ -1,0 +1,948 @@
+zorzajs/input	ACTION_AXIS	1
+zorzajs/input	ACTION_AXIS2	2
+zorzajs/input	ACTION_BUTTON	0
+zorzajs/input	ActionKind	type 'button' | 'axis' | 'axis2'
+zorzajs/input	ActionMap	interface
+zorzajs/input	ActionMap.action	action(name: string, options?: ActionOptions): number
+zorzajs/input	ActionMap.actionCount	actionCount: number
+zorzajs/input	ActionMap.actionName	actionName(action: number): string
+zorzajs/input	ActionMap.active	active(action: number): boolean
+zorzajs/input	ActionMap.allConflicts	allConflicts(): Conflict[][]
+zorzajs/input	ActionMap.bind	bind(action: number, spec: string, options?: BindingOptions): number
+zorzajs/input	ActionMap.bindingCount	bindingCount(action: number): number
+zorzajs/input	ActionMap.bindingOptions	bindingOptions(action: number, slot: number): BindingOptions
+zorzajs/input	ActionMap.bindingSpec	bindingSpec(action: number, slot: number): string
+zorzajs/input	ActionMap.cancelCapture	cancelCapture(): void
+zorzajs/input	ActionMap.capture	capture(action: number, slot: number, options?: CaptureOptions): void
+zorzajs/input	ActionMap.captureResult	captureResult: RebindResult | null
+zorzajs/input	ActionMap.captureState	captureState: CaptureState
+zorzajs/input	ActionMap.conflicts	conflicts(action: number, slot?: number): Conflict[]
+zorzajs/input	ActionMap.context	context(name: string, options?: ContextOptions): number
+zorzajs/input	ActionMap.contextHandle	contextHandle(name: string): number
+zorzajs/input	ActionMap.doubleTapped	doubleTapped(action: number): boolean
+zorzajs/input	ActionMap.edges	edges(action: number): number
+zorzajs/input	ActionMap.enable	enable(context: number, enabled?: boolean): void
+zorzajs/input	ActionMap.enabled	enabled(context: number): boolean
+zorzajs/input	ActionMap.handle	handle(name: string): number
+zorzajs/input	ActionMap.heldTime	heldTime(action: number): number
+zorzajs/input	ActionMap.input	readonly input: Input
+zorzajs/input	ActionMap.load	load(saved: unknown): string[]
+zorzajs/input	ActionMap.longPressed	longPressed(action: number): boolean
+zorzajs/input	ActionMap.order	readonly order: number
+zorzajs/input	ActionMap.pressed	pressed(action: number): boolean
+zorzajs/input	ActionMap.released	released(action: number): boolean
+zorzajs/input	ActionMap.removeBinding	removeBinding(action: number, slot: number): void
+zorzajs/input	ActionMap.reset	reset?(): void
+zorzajs/input	ActionMap.resetBindings	resetBindings(action?: number): void
+zorzajs/input	ActionMap.save	save(): SavedBindings
+zorzajs/input	ActionMap.setBinding	setBinding(action: number, slot: number, spec: string, options?: { part?: number; policy?: ConflictPolicy; binding?: BindingOptions }): RebindResult
+zorzajs/input	ActionMap.setPriority	setPriority(context: number, priority: number): void
+zorzajs/input	ActionMap.tapped	tapped(action: number): boolean
+zorzajs/input	ActionMap.tick	tick?(): void
+zorzajs/input	ActionMap.update	update(input: Input): void
+zorzajs/input	ActionMap.value	value(action: number): number
+zorzajs/input	ActionMap.x	x(action: number): number
+zorzajs/input	ActionMap.y	y(action: number): number
+zorzajs/input	ActionOptions	interface
+zorzajs/input	ActionOptions.actuation	actuation?: number
+zorzajs/input	ActionOptions.bindings	bindings?: readonly BindingItem[]
+zorzajs/input	ActionOptions.context	context?: number
+zorzajs/input	ActionOptions.doubleTapTime	doubleTapTime?: number
+zorzajs/input	ActionOptions.holdTime	holdTime?: number
+zorzajs/input	ActionOptions.interaction	interaction?: Interaction
+zorzajs/input	ActionOptions.kind	kind?: ActionKind
+zorzajs/input	ActionOptions.tapTime	tapTime?: number
+zorzajs/input	BindingItem	type string | ({ s: string } & BindingOptions)
+zorzajs/input	BindingOptions	interface
+zorzajs/input	BindingOptions.deadZone	deadZone?: number
+zorzajs/input	BindingOptions.invert	invert?: boolean
+zorzajs/input	BindingOptions.invertX	invertX?: boolean
+zorzajs/input	BindingOptions.invertY	invertY?: boolean
+zorzajs/input	BindingOptions.normalize	normalize?: boolean
+zorzajs/input	BindingOptions.pressPoint	pressPoint?: number
+zorzajs/input	BindingOptions.scale	scale?: number
+zorzajs/input	CLAIM_ALL	7
+zorzajs/input	CLAIM_GAMEPAD	4
+zorzajs/input	CLAIM_KEYBOARD	1
+zorzajs/input	CLAIM_POINTER	2
+zorzajs/input	CLASS_GAMEPAD	4
+zorzajs/input	CLASS_KEYBOARD	1
+zorzajs/input	CLASS_POINTER	2
+zorzajs/input	CLASS_TOUCH	8
+zorzajs/input	CONTROL_COUNT	number
+zorzajs/input	CONTROL_PRESSED	1
+zorzajs/input	CONTROL_RELEASED	2
+zorzajs/input	CTRL_KEY_BASE	0
+zorzajs/input	CTRL_MOUSE_BASE	number
+zorzajs/input	CTRL_MOUSE_X	number
+zorzajs/input	CTRL_MOUSE_Y	number
+zorzajs/input	CTRL_PAD_BASE	number
+zorzajs/input	CTRL_POINTER	number
+zorzajs/input	CTRL_TOUCH_BASE	number
+zorzajs/input	CTRL_WHEEL_DOWN	number
+zorzajs/input	CTRL_WHEEL_LEFT	number
+zorzajs/input	CTRL_WHEEL_RIGHT	number
+zorzajs/input	CTRL_WHEEL_UP	number
+zorzajs/input	CTRL_WHEEL_X	number
+zorzajs/input	CTRL_WHEEL_Y	number
+zorzajs/input	CaptureOptions	interface
+zorzajs/input	CaptureOptions.cancelKey	cancelKey?: number
+zorzajs/input	CaptureOptions.devices	devices?: number
+zorzajs/input	CaptureOptions.onDone	onDone?: (result: RebindResult | null) => void
+zorzajs/input	CaptureOptions.part	part?: number
+zorzajs/input	CaptureOptions.policy	policy?: ConflictPolicy
+zorzajs/input	CaptureState	type 'idle' | 'listening' | 'done' | 'cancelled'
+zorzajs/input	Conflict	interface
+zorzajs/input	Conflict.action	action: number
+zorzajs/input	Conflict.actionName	actionName: string
+zorzajs/input	Conflict.control	control: string
+zorzajs/input	Conflict.slot	slot: number
+zorzajs/input	Conflict.spec	spec: string
+zorzajs/input	ConflictPolicy	type 'allow' | 'reject' | 'swap' | 'replace'
+zorzajs/input	ContextOptions	interface
+zorzajs/input	ContextOptions.block	block?: number
+zorzajs/input	ContextOptions.consume	consume?: boolean
+zorzajs/input	ContextOptions.enabled	enabled?: boolean
+zorzajs/input	ContextOptions.exclusive	exclusive?: boolean
+zorzajs/input	ContextOptions.group	group?: number
+zorzajs/input	ContextOptions.priority	priority?: number
+zorzajs/input	ControlRef	interface
+zorzajs/input	ControlRef.ctrl	ctrl: number
+zorzajs/input	ControlRef.ctrl2	ctrl2: number
+zorzajs/input	ControlRef.name	name: string
+zorzajs/input	ControlRef.pending	pending?: string
+zorzajs/input	ControlRef.read	read: number
+zorzajs/input	DEFAULT_UI_SELECTOR	"input,textarea,select,button,[contenteditable]:not([contenteditable=\"false\"]),[role=\"textbox\"],[data-input-ui]"
+zorzajs/input	DRAG_DRAGGING	2
+zorzajs/input	DRAG_IDLE	0
+zorzajs/input	DRAG_PRESSED	1
+zorzajs/input	DimsResolver	type (name: string) => number
+zorzajs/input	Drag	interface
+zorzajs/input	Drag.cancel	cancel(): void
+zorzajs/input	Drag.cancelled	cancelled: boolean
+zorzajs/input	Drag.clicked	clicked: boolean
+zorzajs/input	Drag.delta	readonly delta: Float32Array
+zorzajs/input	Drag.dropped	dropped: boolean
+zorzajs/input	Drag.grab	readonly grab: Float32Array
+zorzajs/input	Drag.hit	readonly hit: Hit
+zorzajs/input	Drag.id	id: number
+zorzajs/input	Drag.index	index: number
+zorzajs/input	Drag.moved	moved: boolean
+zorzajs/input	Drag.offset	readonly offset: Float32Array
+zorzajs/input	Drag.plane	readonly plane: Float32Array
+zorzajs/input	Drag.position	readonly position: Float32Array
+zorzajs/input	Drag.ray	readonly ray: Float32Array
+zorzajs/input	Drag.setPlane	setPlane(nx: number, ny: number, nz: number, d: number): void
+zorzajs/input	Drag.slot	slot: number
+zorzajs/input	Drag.started	started: boolean
+zorzajs/input	Drag.state	state: number
+zorzajs/input	Drag.update	update(invViewProj: ArrayLike<number>, mask?: number): void
+zorzajs/input	DragOptions	interface
+zorzajs/input	DragOptions.button	button?: number
+zorzajs/input	DragOptions.cancelKey	cancelKey?: number
+zorzajs/input	DragOptions.plane	plane?: 'horizontal' | 'camera' | 'surface'
+zorzajs/input	DragOptions.pointerTypes	pointerTypes?: number
+zorzajs/input	DragOptions.threshold	threshold?: number
+zorzajs/input	EDGE_DOUBLE_TAP	8
+zorzajs/input	EDGE_LONG_PRESS	16
+zorzajs/input	EDGE_PRESSED	1
+zorzajs/input	EDGE_RELEASED	2
+zorzajs/input	EDGE_TAP	4
+zorzajs/input	EV_BLUR	10
+zorzajs/input	EV_CONTEXT_MENU	16
+zorzajs/input	EV_FOCUS	11
+zorzajs/input	EV_KEY_DOWN	1
+zorzajs/input	EV_KEY_UP	2
+zorzajs/input	EV_LOCK_CHANGE	13
+zorzajs/input	EV_LOCK_ERROR	14
+zorzajs/input	EV_PTR_CANCEL	6
+zorzajs/input	EV_PTR_DOWN	3
+zorzajs/input	EV_PTR_LEAVE	8
+zorzajs/input	EV_PTR_MOVE	4
+zorzajs/input	EV_PTR_SAMPLE	7
+zorzajs/input	EV_PTR_UP	5
+zorzajs/input	EV_RESIZE	15
+zorzajs/input	EV_TEXT_FOCUS	17
+zorzajs/input	EV_VISIBILITY	12
+zorzajs/input	EV_WHEEL	9
+zorzajs/input	ElementLike	interface
+zorzajs/input	ElementLike.addEventListener	addEventListener(type: string, listener: Listener, options?: boolean | AddEventListenerOptions): void
+zorzajs/input	ElementLike.contains	contains?(other: unknown): boolean
+zorzajs/input	ElementLike.focus	focus?(options?: FocusOptions): void
+zorzajs/input	ElementLike.getBoundingClientRect	getBoundingClientRect(): RectLike
+zorzajs/input	ElementLike.hasAttribute	hasAttribute?(name: string): boolean
+zorzajs/input	ElementLike.releasePointerCapture	releasePointerCapture?(pointerId: number): void
+zorzajs/input	ElementLike.removeEventListener	removeEventListener(type: string, listener: Listener, options?: boolean | EventListenerOptions): void
+zorzajs/input	ElementLike.requestFullscreen	requestFullscreen?(options?: FullscreenOptions): Promise<void> | void
+zorzajs/input	ElementLike.requestPointerLock	requestPointerLock?(options?: { unadjustedMovement?: boolean }): Promise<void> | void
+zorzajs/input	ElementLike.setAttribute	setAttribute?(name: string, value: string): void
+zorzajs/input	ElementLike.setPointerCapture	setPointerCapture?(pointerId: number): void
+zorzajs/input	ElementLike.style	readonly style?: StyleLike
+zorzajs/input	GESTURE_KEY_DOWN	3
+zorzajs/input	GESTURE_POINTER_DOWN	1
+zorzajs/input	GESTURE_POINTER_UP	2
+zorzajs/input	GamepadButtonLike	interface
+zorzajs/input	GamepadButtonLike.pressed	readonly pressed: boolean
+zorzajs/input	GamepadButtonLike.value	readonly value: number
+zorzajs/input	GamepadLike	interface
+zorzajs/input	GamepadLike.axes	readonly axes: ArrayLike<number>
+zorzajs/input	GamepadLike.buttons	readonly buttons: ArrayLike<GamepadButtonLike>
+zorzajs/input	GamepadLike.connected	readonly connected: boolean
+zorzajs/input	GamepadLike.hapticActuators	readonly hapticActuators?: ArrayLike<HapticLike>
+zorzajs/input	GamepadLike.id	readonly id: string
+zorzajs/input	GamepadLike.index	readonly index: number
+zorzajs/input	GamepadLike.mapping	readonly mapping: string
+zorzajs/input	GamepadLike.timestamp	readonly timestamp: number
+zorzajs/input	GamepadLike.vibrationActuator	readonly vibrationActuator?: HapticLike | null
+zorzajs/input	GestureHook	type (kind: number, pointerType: number, key: number) => void
+zorzajs/input	GestureOptions	interface
+zorzajs/input	GestureOptions.claim	claim?: boolean
+zorzajs/input	GestureOptions.doubleTapSlop	doubleTapSlop?: number
+zorzajs/input	GestureOptions.doubleTapTime	doubleTapTime?: number
+zorzajs/input	GestureOptions.dragThreshold	dragThreshold?: number
+zorzajs/input	GestureOptions.longPressTime	longPressTime?: number
+zorzajs/input	GestureOptions.mouseButtons	mouseButtons?: number
+zorzajs/input	GestureOptions.pointerTypes	pointerTypes?: number
+zorzajs/input	GestureOptions.tapSlop	tapSlop?: number
+zorzajs/input	GestureOptions.tapTime	tapTime?: number
+zorzajs/input	Gestures	interface
+zorzajs/input	Gestures.centerX	centerX: number
+zorzajs/input	Gestures.centerY	centerY: number
+zorzajs/input	Gestures.doubleTap	doubleTap: boolean
+zorzajs/input	Gestures.doubleTapSlop	doubleTapSlop: number
+zorzajs/input	Gestures.doubleTapTime	doubleTapTime: number
+zorzajs/input	Gestures.dragCancelled	dragCancelled: boolean
+zorzajs/input	Gestures.dragDX	dragDX: number
+zorzajs/input	Gestures.dragDY	dragDY: number
+zorzajs/input	Gestures.dragEnd	dragEnd: boolean
+zorzajs/input	Gestures.dragStart	dragStart: boolean
+zorzajs/input	Gestures.dragStartX	dragStartX: number
+zorzajs/input	Gestures.dragStartY	dragStartY: number
+zorzajs/input	Gestures.dragThreshold	dragThreshold: number
+zorzajs/input	Gestures.dragTotalX	dragTotalX: number
+zorzajs/input	Gestures.dragTotalY	dragTotalY: number
+zorzajs/input	Gestures.dragging	dragging: boolean
+zorzajs/input	Gestures.longPress	longPress: boolean
+zorzajs/input	Gestures.longPressTime	longPressTime: number
+zorzajs/input	Gestures.order	readonly order: number
+zorzajs/input	Gestures.panX	panX: number
+zorzajs/input	Gestures.panY	panY: number
+zorzajs/input	Gestures.pinchEnd	pinchEnd: boolean
+zorzajs/input	Gestures.pinchStart	pinchStart: boolean
+zorzajs/input	Gestures.pinching	pinching: boolean
+zorzajs/input	Gestures.pointerType	pointerType: number
+zorzajs/input	Gestures.reset	reset?(): void
+zorzajs/input	Gestures.rotation	rotation: number
+zorzajs/input	Gestures.rotationDelta	rotationDelta: number
+zorzajs/input	Gestures.scale	scale: number
+zorzajs/input	Gestures.scaleDelta	scaleDelta: number
+zorzajs/input	Gestures.tap	tap: boolean
+zorzajs/input	Gestures.tapSlop	tapSlop: number
+zorzajs/input	Gestures.tapTime	tapTime: number
+zorzajs/input	Gestures.tick	tick?(): void
+zorzajs/input	Gestures.update	update(input: Input): void
+zorzajs/input	Gestures.x	x: number
+zorzajs/input	Gestures.y	y: number
+zorzajs/input	Gestures.zoom	zoom: number
+zorzajs/input	HapticLike	interface
+zorzajs/input	HapticLike.playEffect	playEffect?(type: string, params: Record<string, number>): Promise<unknown>
+zorzajs/input	HapticLike.pulse	pulse?(value: number, duration: number): Promise<unknown> | boolean
+zorzajs/input	Hit	interface
+zorzajs/input	Hit.id	id: number
+zorzajs/input	Hit.index	index: number
+zorzajs/input	Hit.kind	kind: number
+zorzajs/input	Hit.normal	readonly normal: Float32Array
+zorzajs/input	Hit.point	readonly point: Float32Array
+zorzajs/input	Hit.t	t: number
+zorzajs/input	Hover	interface
+zorzajs/input	Hover.changed	changed: boolean
+zorzajs/input	Hover.entered	entered: number
+zorzajs/input	Hover.hit	readonly hit: Hit
+zorzajs/input	Hover.id	id: number
+zorzajs/input	Hover.index	index: number
+zorzajs/input	Hover.left	left: number
+zorzajs/input	Hover.prevId	prevId: number
+zorzajs/input	Hover.ray	readonly ray: Float32Array
+zorzajs/input	Hover.update	update(invViewProj: ArrayLike<number>, mask?: number): void
+zorzajs/input	Input	interface
+zorzajs/input	Input.activationUsed	activationUsed: boolean
+zorzajs/input	Input.addProcessor	addProcessor(p: InputProcessor): void
+zorzajs/input	Input.beginFrame	beginFrame(now?: number): void
+zorzajs/input	Input.beginTick	beginTick(): void
+zorzajs/input	Input.claim	claim(mask: number): void
+zorzajs/input	Input.claimed	claimed(mask: number): boolean
+zorzajs/input	Input.controlByName	controlByName(name: string): number
+zorzajs/input	Input.controlEdges	readonly controlEdges: Uint8Array
+zorzajs/input	Input.controlSize	controlSize(name: string): number
+zorzajs/input	Input.controls	readonly controls: Float32Array
+zorzajs/input	Input.controlsVersion	readonly controlsVersion: number
+zorzajs/input	Input.defineControl	defineControl(name: string, count: number): number
+zorzajs/input	Input.detach	detach(): void
+zorzajs/input	Input.dpr	dpr: number
+zorzajs/input	Input.dt	dt: number
+zorzajs/input	Input.element	readonly element: ElementLike | null
+zorzajs/input	Input.exitPointerLock	exitPointerLock(): void
+zorzajs/input	Input.fixedStep	readonly fixedStep: boolean
+zorzajs/input	Input.focused	focused: boolean
+zorzajs/input	Input.frame	frame: number
+zorzajs/input	Input.frameEdges	readonly frameEdges: Uint8Array
+zorzajs/input	Input.height	height: number
+zorzajs/input	Input.keyPrevent	readonly keyPrevent: Uint8Array
+zorzajs/input	Input.keyboard	readonly keyboard: KeyboardView
+zorzajs/input	Input.keyboardBlocked	keyboardBlocked: boolean
+zorzajs/input	Input.lockError	lockError: number
+zorzajs/input	Input.lockErrorMessage	lockErrorMessage: string
+zorzajs/input	Input.lockErrorName	lockErrorName: string
+zorzajs/input	Input.lockEverSucceeded	lockEverSucceeded: boolean
+zorzajs/input	Input.locked	locked: boolean
+zorzajs/input	Input.mouse	readonly mouse: MouseView
+zorzajs/input	Input.onGesture	onGesture(hook: GestureHook): void
+zorzajs/input	Input.padBlocked	padBlocked: boolean
+zorzajs/input	Input.pads	readonly pads: PadView
+zorzajs/input	Input.pointerBlocked	pointerBlocked: boolean
+zorzajs/input	Input.pointers	readonly pointers: PointerState
+zorzajs/input	Input.queue	readonly queue: EventQueue
+zorzajs/input	Input.record	record(rec: Recorder): void
+zorzajs/input	Input.recording	recording: boolean
+zorzajs/input	Input.refreshRect	refreshRect(): void
+zorzajs/input	Input.release	release(mask: number): void
+zorzajs/input	Input.removeProcessor	removeProcessor(p: InputProcessor): void
+zorzajs/input	Input.replay	replay(bytes: Uint8Array, options?: { loop?: boolean; onEnd?: () => void }): void
+zorzajs/input	Input.replayFrame	replayFrame: number
+zorzajs/input	Input.replaying	replaying: boolean
+zorzajs/input	Input.requestFullscreen	requestFullscreen(target?: ElementLike): boolean
+zorzajs/input	Input.requestPointerLock	requestPointerLock(unadjustedMovement?: boolean): boolean
+zorzajs/input	Input.resetState	resetState(): void
+zorzajs/input	Input.setArea	setArea(width: number, height: number, dpr?: number): void
+zorzajs/input	Input.stateHash	stateHash(): number
+zorzajs/input	Input.stats	readonly stats: InputStats
+zorzajs/input	Input.stopRecording	stopRecording(): void
+zorzajs/input	Input.stopReplay	stopReplay(): void
+zorzajs/input	Input.textFocused	textFocused: boolean
+zorzajs/input	Input.time	time: number
+zorzajs/input	Input.visible	visible: boolean
+zorzajs/input	Input.width	width: number
+zorzajs/input	InputDocumentLike	interface
+zorzajs/input	InputDocumentLike.activeElement	readonly activeElement?: unknown
+zorzajs/input	InputDocumentLike.addEventListener	addEventListener(type: string, listener: Listener, options?: boolean | AddEventListenerOptions): void
+zorzajs/input	InputDocumentLike.exitPointerLock	exitPointerLock?(): void
+zorzajs/input	InputDocumentLike.fullscreenElement	readonly fullscreenElement?: unknown
+zorzajs/input	InputDocumentLike.hasFocus	hasFocus?(): boolean
+zorzajs/input	InputDocumentLike.pointerLockElement	readonly pointerLockElement?: unknown
+zorzajs/input	InputDocumentLike.removeEventListener	removeEventListener(type: string, listener: Listener, options?: boolean | EventListenerOptions): void
+zorzajs/input	InputDocumentLike.visibilityState	readonly visibilityState?: string
+zorzajs/input	InputEventQueue	interface
+zorzajs/input	InputEventQueue.capacity	readonly capacity: number
+zorzajs/input	InputEventQueue.code	readonly code: Int32Array
+zorzajs/input	InputEventQueue.count	count: number
+zorzajs/input	InputEventQueue.data	readonly data: Float32Array
+zorzajs/input	InputEventQueue.dropped	dropped: number
+zorzajs/input	InputEventQueue.droppedSamples	droppedSamples: number
+zorzajs/input	InputEventQueue.highWater	highWater: number
+zorzajs/input	InputEventQueue.kind	readonly kind: Uint8Array
+zorzajs/input	InputEventQueue.scratch	readonly scratch: Float32Array
+zorzajs/input	InputEventQueue.time	readonly time: Float64Array
+zorzajs/input	InputOptions	interface
+zorzajs/input	InputOptions.capture	capture?: boolean
+zorzajs/input	InputOptions.coalesced	coalesced?: boolean
+zorzajs/input	InputOptions.document	document?: InputDocumentLike | null
+zorzajs/input	InputOptions.element	element?: ElementLike | null
+zorzajs/input	InputOptions.events	events?: number
+zorzajs/input	InputOptions.fixedStep	fixedStep?: boolean
+zorzajs/input	InputOptions.focusOnPointerDown	focusOnPointerDown?: boolean
+zorzajs/input	InputOptions.height	height?: number
+zorzajs/input	InputOptions.navigator	navigator?: NavigatorLike | null
+zorzajs/input	InputOptions.now	now?: () => number
+zorzajs/input	InputOptions.padProbeInterval	padProbeInterval?: number
+zorzajs/input	InputOptions.pads	pads?: Partial<PadSettings>
+zorzajs/input	InputOptions.pointers	pointers?: number
+zorzajs/input	InputOptions.preventContextMenu	preventContextMenu?: boolean
+zorzajs/input	InputOptions.preventKeys	preventKeys?: 'bound' | 'all' | 'none'
+zorzajs/input	InputOptions.preventWheel	preventWheel?: boolean
+zorzajs/input	InputOptions.resizeObserver	resizeObserver?: ResizeObserverFactory | null
+zorzajs/input	InputOptions.samples	samples?: number
+zorzajs/input	InputOptions.timing	timing?: boolean
+zorzajs/input	InputOptions.touchAction	touchAction?: boolean
+zorzajs/input	InputOptions.uiSelector	uiSelector?: string
+zorzajs/input	InputOptions.width	width?: number
+zorzajs/input	InputOptions.window	window?: WindowLike | null
+zorzajs/input	InputProcessor	interface
+zorzajs/input	InputProcessor.order	readonly order: number
+zorzajs/input	InputProcessor.reset	reset?(): void
+zorzajs/input	InputProcessor.tick	tick?(): void
+zorzajs/input	InputProcessor.update	update(input: Input): void
+zorzajs/input	InputScript	class typeof InputScript
+zorzajs/input	InputScript.blur	blur(): this
+zorzajs/input	InputScript.contextMenu	contextMenu(prevented = true): this
+zorzajs/input	InputScript.event	event(kind: number, code: number, fields: ArrayLike<number> = [], time = this.now): this
+zorzajs/input	InputScript.finish	finish(): Uint8Array
+zorzajs/input	InputScript.focus	focus(): this
+zorzajs/input	InputScript.frame	frame(now: number): this
+zorzajs/input	InputScript.idle	idle(frames: number, stepMs = 1000 / 60): this
+zorzajs/input	InputScript.keyDown	keyDown(code: string, options:
+zorzajs/input	InputScript.keyTap	keyTap(code: string): this
+zorzajs/input	InputScript.keyUp	keyUp(code: string, options:
+zorzajs/input	InputScript.lockChange	lockChange(locked: boolean): this
+zorzajs/input	InputScript.lockError	lockError(code: number): this
+zorzajs/input	InputScript.now	now = 0
+zorzajs/input	InputScript.pad	pad(slot: number, axes: ArrayLike<number>, buttons: ArrayLike<number>, connected = true, standard = true): this
+zorzajs/input	InputScript.pointerCancel	pointerCancel(id: number): this
+zorzajs/input	InputScript.pointerDown	pointerDown(id: number, x: number, y: number, o: PointerScriptOptions =
+zorzajs/input	InputScript.pointerLeave	pointerLeave(id: number): this
+zorzajs/input	InputScript.pointerMove	pointerMove(id: number, x: number, y: number, o: PointerScriptOptions =
+zorzajs/input	InputScript.pointerSample	pointerSample(id: number, x: number, y: number, pressure = 0.5, time = this.now): this
+zorzajs/input	InputScript.pointerUp	pointerUp(id: number, x: number, y: number, o: PointerScriptOptions =
+zorzajs/input	InputScript.rec	readonly rec: Recorder
+zorzajs/input	InputScript.resize	resize(width: number, height: number, dpr = 1): this
+zorzajs/input	InputScript.scratch	readonly scratch = new Float32Array(PAYLOAD)
+zorzajs/input	InputScript.textFocus	textFocus(focused: boolean): this
+zorzajs/input	InputScript.visibility	visibility(visible: boolean): this
+zorzajs/input	InputScript.wheel	wheel(dx: number, dy: number, ctrl = false): this
+zorzajs/input	InputStats	interface
+zorzajs/input	InputStats.activePointers	activePointers: number
+zorzajs/input	InputStats.claims	claims: number
+zorzajs/input	InputStats.coalesced	coalesced: number
+zorzajs/input	InputStats.coalescedTotal	coalescedTotal: number
+zorzajs/input	InputStats.cpuMean	cpuMean: number
+zorzajs/input	InputStats.cpuMs	cpuMs: number
+zorzajs/input	InputStats.dropped	dropped: number
+zorzajs/input	InputStats.droppedSamples	droppedSamples: number
+zorzajs/input	InputStats.events	events: number
+zorzajs/input	InputStats.eventsTotal	eventsTotal: number
+zorzajs/input	InputStats.focused	focused: boolean
+zorzajs/input	InputStats.frame	frame: number
+zorzajs/input	InputStats.gamepads	gamepads: number
+zorzajs/input	InputStats.ignored	ignored: number
+zorzajs/input	InputStats.keysHeld	keysHeld: number
+zorzajs/input	InputStats.lockErrors	lockErrors: number
+zorzajs/input	InputStats.lockRequests	lockRequests: number
+zorzajs/input	InputStats.locked	locked: boolean
+zorzajs/input	InputStats.queueHighWater	queueHighWater: number
+zorzajs/input	InputStats.recordBytes	recordBytes: number
+zorzajs/input	InputStats.recordFull	recordFull: boolean
+zorzajs/input	InputStats.replayFrame	replayFrame: number
+zorzajs/input	InputStats.replayMismatches	replayMismatches: number
+zorzajs/input	InputStats.samples	samples: number
+zorzajs/input	InputStats.textFocused	textFocused: boolean
+zorzajs/input	InputStats.touches	touches: number
+zorzajs/input	InputStats.visible	visible: boolean
+zorzajs/input	Interaction	type 'press' | 'tap' | 'doubleTap' | 'hold' | 'longPress'
+zorzajs/input	KEY_ALT	number
+zorzajs/input	KEY_CAPACITY	256
+zorzajs/input	KEY_CODES	readonly ["Unidentified", "Escape", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "Backquote", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal", "Backspace", "Tab", "KeyQ", "KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyU", "KeyI", "KeyO", "KeyP", "BracketLeft", "BracketRight", "Backslash", "CapsLock", "KeyA", "KeyS", "KeyD", "KeyF", "KeyG", "KeyH", "KeyJ", "KeyK", "KeyL", "Semicolon", "Quote", "Enter", "ShiftLeft", "IntlBackslash", "KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma", "Period", "Slash", "ShiftRight", "ControlLeft", "MetaLeft", "AltLeft", "Space", "AltRight", "MetaRight", "ContextMenu", "ControlRight", "IntlRo", "IntlYen", "Convert", "NonConvert", "KanaMode", "Lang1", "Lang2", "Fn", "PrintScreen", "ScrollLock", "Pause", "Insert", "Home", "PageUp", "Delete", "End", "PageDown", "Help", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "NumLock", "NumpadDivide", "NumpadMultiply", "NumpadSubtract", "NumpadAdd", "NumpadEnter", "NumpadDecimal", "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "Numpad8", "Numpad9", "NumpadEqual", "NumpadComma", "NumpadParenLeft", "NumpadParenRight", "BrowserBack", "BrowserForward", "BrowserRefresh", "BrowserStop", "BrowserSearch", "BrowserFavorites", "BrowserHome", "AudioVolumeMute", "AudioVolumeDown", "AudioVolumeUp", "MediaTrackNext", "MediaTrackPrevious", "MediaStop", "MediaPlayPause", "MediaSelect", "LaunchMail", "LaunchApp1", "LaunchApp2", "Power", "Sleep", "WakeUp", "Eject", "Shift", "Control", "Alt", "Meta"]
+zorzajs/input	KEY_CONTROL	number
+zorzajs/input	KEY_META	number
+zorzajs/input	KEY_SHIFT	number
+zorzajs/input	Key	{ readonly Unidentified: number; readonly Escape: number; readonly F1: number; readonly F2: number; readonly F3: number; readonly F4: number; readonly F5: number; readonly F6: number; readonly F7: number; readonly F8: number; readonly F9: number; readonly F10: number; readonly F11: number; readonly F12: number; readonly F13: number; readonly F14: number; readonly F15: number; readonly F16: number; readonly F17: number; readonly F18: number; readonly F19: number; readonly F20: number; readonly F21: number; readonly F22: number; readonly F23: number; readonly F24: number; readonly Backquote: number; readonly Digit1: number; readonly Digit2: number; readonly Digit3: number; readonly Digit4: number; readonly Digit5: number; readonly Digit6: number; readonly Digit7: number; readonly Digit8: number; readonly Digit9: number; readonly Digit0: number; readonly Minus: number; readonly Equal: number; readonly Backspace: number; readonly Tab: number; readonly KeyQ: number; readonly KeyW: number; readonly KeyE: number; readonly KeyR: number; readonly KeyT: number; readonly KeyY: number; readonly KeyU: number; readonly KeyI: number; readonly KeyO: number; readonly KeyP: number; readonly BracketLeft: number; readonly BracketRight: number; readonly Backslash: number; readonly CapsLock: number; readonly KeyA: number; readonly KeyS: number; readonly KeyD: number; readonly KeyF: number; readonly KeyG: number; readonly KeyH: number; readonly KeyJ: number; readonly KeyK: number; readonly KeyL: number; readonly Semicolon: number; readonly Quote: number; readonly Enter: number; readonly ShiftLeft: number; readonly IntlBackslash: number; readonly KeyZ: number; readonly KeyX: number; readonly KeyC: number; readonly KeyV: number; readonly KeyB: number; readonly KeyN: number; readonly KeyM: number; readonly Comma: number; readonly Period: number; readonly Slash: number; readonly ShiftRight: number; readonly ControlLeft: number; readonly MetaLeft: number; readonly AltLeft: number; readonly Space: number; readonly AltRight: number; readonly MetaRight: number; readonly ContextMenu: number; readonly ControlRight: number; readonly IntlRo: number; readonly IntlYen: number; readonly Convert: number; readonly NonConvert: number; readonly KanaMode: number; readonly Lang1: number; readonly Lang2: number; readonly Fn: number; readonly PrintScreen: number; readonly ScrollLock: number; readonly Pause: number; readonly Insert: number; readonly Home: number; readonly PageUp: number; readonly Delete: number; readonly End: number; readonly PageDown: number; readonly Help: number; readonly ArrowUp: number; readonly ArrowLeft: number; readonly ArrowDown: number; readonly ArrowRight: number; readonly NumLock: number; readonly NumpadDivide: number; readonly NumpadMultiply: number; readonly NumpadSubtract: number; readonly NumpadAdd: number; readonly NumpadEnter: number; readonly NumpadDecimal: number; readonly Numpad0: number; readonly Numpad1: number; readonly Numpad2: number; readonly Numpad3: number; readonly Numpad4: number; readonly Numpad5: number; readonly Numpad6: number; readonly Numpad7: number; readonly Numpad8: number; readonly Numpad9: number; readonly NumpadEqual: number; readonly NumpadComma: number; readonly NumpadParenLeft: number; readonly NumpadParenRight: number; readonly BrowserBack: number; readonly BrowserForward: number; readonly BrowserRefresh: number; readonly BrowserStop: number; readonly BrowserSearch: number; readonly BrowserFavorites: number; readonly BrowserHome: number; readonly AudioVolumeMute: number; readonly AudioVolumeDown: number; readonly AudioVolumeUp: number; readonly MediaTrackNext: number; readonly MediaTrackPrevious: number; readonly MediaStop: number; readonly MediaPlayPause: number; readonly MediaSelect: number; readonly LaunchMail: number; readonly LaunchApp1: number; readonly LaunchApp2: number; readonly Power: number; readonly Sleep: number; readonly WakeUp: number; readonly Eject: number; readonly Shift: number; readonly Control: number; readonly Alt: number; readonly Meta: number; }
+zorzajs/input	KeyCodeName	type (typeof KEY_CODES)[number]
+zorzajs/input	KeyEventLike	interface
+zorzajs/input	KeyEventLike.altKey	readonly altKey?: boolean
+zorzajs/input	KeyEventLike.code	readonly code: string
+zorzajs/input	KeyEventLike.ctrlKey	readonly ctrlKey?: boolean
+zorzajs/input	KeyEventLike.isComposing	readonly isComposing?: boolean
+zorzajs/input	KeyEventLike.key	readonly key?: string
+zorzajs/input	KeyEventLike.metaKey	readonly metaKey?: boolean
+zorzajs/input	KeyEventLike.preventDefault	preventDefault?(): void
+zorzajs/input	KeyEventLike.repeat	readonly repeat?: boolean
+zorzajs/input	KeyEventLike.shiftKey	readonly shiftKey?: boolean
+zorzajs/input	KeyEventLike.target	readonly target?: unknown
+zorzajs/input	KeyEventLike.timeStamp	readonly timeStamp: number
+zorzajs/input	KeyboardState	interface
+zorzajs/input	KeyboardState.clock	readonly clock: Float64Array
+zorzajs/input	KeyboardState.down	readonly down: Uint8Array
+zorzajs/input	KeyboardState.held	held: number
+zorzajs/input	KeyboardState.owner	readonly owner: Uint8Array
+zorzajs/input	KeyboardState.pressCount	readonly pressCount: Uint8Array
+zorzajs/input	KeyboardState.pressTime	readonly pressTime: Float64Array
+zorzajs/input	KeyboardState.presses	presses: number
+zorzajs/input	KeyboardState.releaseCount	readonly releaseCount: Uint8Array
+zorzajs/input	KeyboardState.releaseTime	readonly releaseTime: Float64Array
+zorzajs/input	KeyboardState.repeatCount	readonly repeatCount: Uint8Array
+zorzajs/input	KeyboardState.text	readonly text: Int32Array
+zorzajs/input	KeyboardState.textCount	textCount: number
+zorzajs/input	KeyboardState.withMeta	readonly withMeta: Uint8Array
+zorzajs/input	KeyboardView	interface
+zorzajs/input	KeyboardView.held	held(key: number): boolean
+zorzajs/input	KeyboardView.heldFor	heldFor(key: number): number
+zorzajs/input	KeyboardView.pressTime	pressTime(key: number): number
+zorzajs/input	KeyboardView.pressed	pressed(key: number): boolean
+zorzajs/input	KeyboardView.rawHeld	rawHeld(key: number): boolean
+zorzajs/input	KeyboardView.released	released(key: number): boolean
+zorzajs/input	KeyboardView.repeated	repeated(key: number): boolean
+zorzajs/input	KeyboardView.state	readonly state: KeyboardState
+zorzajs/input	LOCK_ERR_BLOCKED	5
+zorzajs/input	LOCK_ERR_NONE	0
+zorzajs/input	LOCK_ERR_NOT_SUPPORTED	2
+zorzajs/input	LOCK_ERR_OTHER	3
+zorzajs/input	LOCK_ERR_SECURITY	1
+zorzajs/input	LOCK_ERR_UNAVAILABLE	4
+zorzajs/input	LOOK_DRAG	2
+zorzajs/input	LOOK_MOUSE	1
+zorzajs/input	LOOK_STICK	4
+zorzajs/input	LOOK_TOUCH	8
+zorzajs/input	Listener	type (event: any) => void
+zorzajs/input	ListenerTarget	interface
+zorzajs/input	ListenerTarget.addEventListener	addEventListener(type: string, listener: Listener, options?: boolean | AddEventListenerOptions): void
+zorzajs/input	ListenerTarget.removeEventListener	removeEventListener(type: string, listener: Listener, options?: boolean | EventListenerOptions): void
+zorzajs/input	LockState	type 'unsupported' | 'idle' | 'pending' | 'locked' | 'refused'
+zorzajs/input	Look	interface
+zorzajs/input	Look.dragging	dragging: boolean
+zorzajs/input	Look.enabled	enabled: boolean
+zorzajs/input	Look.exitLock	exitLock(): void
+zorzajs/input	Look.forward	forward(out: Float32Array | number[]): Float32Array | number[]
+zorzajs/input	Look.fullscreenThenLock	fullscreenThenLock(target?: ElementLike): void
+zorzajs/input	Look.invertX	invertX: boolean
+zorzajs/input	Look.invertY	invertY: boolean
+zorzajs/input	Look.lockAcquired	lockAcquired: boolean
+zorzajs/input	Look.lockAvailable	lockAvailable: boolean | null
+zorzajs/input	Look.lockLost	lockLost: boolean
+zorzajs/input	Look.lockOnClick	lockOnClick: boolean
+zorzajs/input	Look.lockOnNextGesture	lockOnNextGesture(): void
+zorzajs/input	Look.lockState	lockState: LockState
+zorzajs/input	Look.mouseAcceleration	mouseAcceleration: number
+zorzajs/input	Look.mouseAccelerationMax	mouseAccelerationMax: number
+zorzajs/input	Look.mouseSensitivity	mouseSensitivity: number
+zorzajs/input	Look.order	readonly order: number
+zorzajs/input	Look.pitch	pitch: number
+zorzajs/input	Look.pitchDelta	pitchDelta: number
+zorzajs/input	Look.pitchMax	pitchMax: number
+zorzajs/input	Look.pitchMin	pitchMin: number
+zorzajs/input	Look.requestLock	requestLock(): boolean
+zorzajs/input	Look.reset	reset?(): void
+zorzajs/input	Look.setAngles	setAngles(yaw: number, pitch: number): void
+zorzajs/input	Look.source	source: number
+zorzajs/input	Look.stickExponent	stickExponent: number
+zorzajs/input	Look.stickPitchRate	stickPitchRate: number
+zorzajs/input	Look.stickYawRate	stickYawRate: number
+zorzajs/input	Look.tick	tick?(): void
+zorzajs/input	Look.touchSensitivity	touchSensitivity: number
+zorzajs/input	Look.update	update(input: Input): void
+zorzajs/input	Look.yaw	yaw: number
+zorzajs/input	Look.yawDelta	yawDelta: number
+zorzajs/input	LookOptions	interface
+zorzajs/input	LookOptions.drag	drag?: boolean
+zorzajs/input	LookOptions.dragButtons	dragButtons?: number
+zorzajs/input	LookOptions.dragPointerTypes	dragPointerTypes?: number
+zorzajs/input	LookOptions.invertX	invertX?: boolean
+zorzajs/input	LookOptions.invertY	invertY?: boolean
+zorzajs/input	LookOptions.lockOnClick	lockOnClick?: boolean
+zorzajs/input	LookOptions.mouseAcceleration	mouseAcceleration?: number
+zorzajs/input	LookOptions.mouseAccelerationMax	mouseAccelerationMax?: number
+zorzajs/input	LookOptions.mouseSensitivity	mouseSensitivity?: number
+zorzajs/input	LookOptions.pad	pad?: number
+zorzajs/input	LookOptions.pitch	pitch?: number
+zorzajs/input	LookOptions.pitchMax	pitchMax?: number
+zorzajs/input	LookOptions.pitchMin	pitchMin?: number
+zorzajs/input	LookOptions.pointerLock	pointerLock?: boolean
+zorzajs/input	LookOptions.spikeLimit	spikeLimit?: number
+zorzajs/input	LookOptions.stick	stick?: number
+zorzajs/input	LookOptions.stickAccelDelay	stickAccelDelay?: number
+zorzajs/input	LookOptions.stickAccelMultiplier	stickAccelMultiplier?: number
+zorzajs/input	LookOptions.stickAccelThreshold	stickAccelThreshold?: number
+zorzajs/input	LookOptions.stickAccelTime	stickAccelTime?: number
+zorzajs/input	LookOptions.stickExponent	stickExponent?: number
+zorzajs/input	LookOptions.stickPitchRate	stickPitchRate?: number
+zorzajs/input	LookOptions.stickYawRate	stickYawRate?: number
+zorzajs/input	LookOptions.touchSensitivity	touchSensitivity?: number
+zorzajs/input	LookOptions.touchZone	touchZone?: [number, number, number, number] | null
+zorzajs/input	LookOptions.unadjustedMovement	unadjustedMovement?: boolean
+zorzajs/input	LookOptions.yaw	yaw?: number
+zorzajs/input	MASK_ALL_POINTERS	7
+zorzajs/input	MASK_MOUSE	1
+zorzajs/input	MASK_PEN	2
+zorzajs/input	MASK_TOUCH	4
+zorzajs/input	MAX_PADS	4
+zorzajs/input	MOD_ALT	4
+zorzajs/input	MOD_CTRL	2
+zorzajs/input	MOD_KNOWN	16
+zorzajs/input	MOD_META	8
+zorzajs/input	MOD_SHIFT	1
+zorzajs/input	MOUSE_BACK	3
+zorzajs/input	MOUSE_BUTTONS	5
+zorzajs/input	MOUSE_FORWARD	4
+zorzajs/input	MOUSE_LEFT	0
+zorzajs/input	MOUSE_MIDDLE	1
+zorzajs/input	MOUSE_RIGHT	2
+zorzajs/input	MouseView	interface
+zorzajs/input	MouseView.dx	dx: number
+zorzajs/input	MouseView.dy	dy: number
+zorzajs/input	MouseView.held	held(button: number): boolean
+zorzajs/input	MouseView.inside	inside: boolean
+zorzajs/input	MouseView.moveX	moveX: number
+zorzajs/input	MouseView.moveY	moveY: number
+zorzajs/input	MouseView.ndcX	ndcX: number
+zorzajs/input	MouseView.ndcY	ndcY: number
+zorzajs/input	MouseView.present	present: boolean
+zorzajs/input	MouseView.pressed	pressed(button: number): boolean
+zorzajs/input	MouseView.released	released(button: number): boolean
+zorzajs/input	MouseView.scrollX	scrollX: number
+zorzajs/input	MouseView.scrollY	scrollY: number
+zorzajs/input	MouseView.stepsX	stepsX: number
+zorzajs/input	MouseView.stepsY	stepsY: number
+zorzajs/input	MouseView.x	x: number
+zorzajs/input	MouseView.y	y: number
+zorzajs/input	MouseView.zoom	zoom: number
+zorzajs/input	NamedResolver	type (name: string) => number
+zorzajs/input	NavigatorLike	interface
+zorzajs/input	NavigatorLike.getGamepads	getGamepads?(): ArrayLike<GamepadLike | null>
+zorzajs/input	OWNER_DRAG	4
+zorzajs/input	OWNER_GESTURES	3
+zorzajs/input	OWNER_LOOK	2
+zorzajs/input	OWNER_NONE	0
+zorzajs/input	OWNER_TOUCH_CONTROLS	1
+zorzajs/input	OWNER_USER	16
+zorzajs/input	PAD_A	0
+zorzajs/input	PAD_AXIS_NAMES	readonly ["LX", "LY", "RX", "RY"]
+zorzajs/input	PAD_AXIS_SLOTS	8
+zorzajs/input	PAD_B	1
+zorzajs/input	PAD_BUTTON_NAMES	readonly ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Select", "Start", "LS", "RS", "Up", "Down", "Left", "Right", "Home", "Touchpad"]
+zorzajs/input	PAD_BUTTON_SLOTS	20
+zorzajs/input	PAD_CONTROL_STRIDE	number
+zorzajs/input	PAD_DOWN	13
+zorzajs/input	PAD_HOME	16
+zorzajs/input	PAD_LB	4
+zorzajs/input	PAD_LEFT	14
+zorzajs/input	PAD_LS	10
+zorzajs/input	PAD_LT	6
+zorzajs/input	PAD_LX	0
+zorzajs/input	PAD_LY	1
+zorzajs/input	PAD_RB	5
+zorzajs/input	PAD_RIGHT	15
+zorzajs/input	PAD_RS	11
+zorzajs/input	PAD_RT	7
+zorzajs/input	PAD_RX	2
+zorzajs/input	PAD_RY	3
+zorzajs/input	PAD_SELECT	8
+zorzajs/input	PAD_START	9
+zorzajs/input	PAD_TOUCHPAD	17
+zorzajs/input	PAD_UP	12
+zorzajs/input	PAD_X	2
+zorzajs/input	PAD_Y	3
+zorzajs/input	PAYLOAD	16
+zorzajs/input	PICK_SHAPE_BOX	2
+zorzajs/input	PICK_SHAPE_OBB	3
+zorzajs/input	PICK_SHAPE_PLANE	4
+zorzajs/input	PICK_SHAPE_SPHERE	1
+zorzajs/input	POINTER_FIELDS	15
+zorzajs/input	POINTER_MOUSE	0
+zorzajs/input	POINTER_PEN	1
+zorzajs/input	POINTER_TOUCH	2
+zorzajs/input	P_BUTTON	4
+zorzajs/input	P_BUTTONS	3
+zorzajs/input	P_HEIGHT	10
+zorzajs/input	P_MODIFIERS	14
+zorzajs/input	P_MOVE_X	12
+zorzajs/input	P_MOVE_Y	13
+zorzajs/input	P_PRESSURE	5
+zorzajs/input	P_PRIMARY	11
+zorzajs/input	P_TILT_X	6
+zorzajs/input	P_TILT_Y	7
+zorzajs/input	P_TWIST	8
+zorzajs/input	P_TYPE	0
+zorzajs/input	P_WIDTH	9
+zorzajs/input	P_X	1
+zorzajs/input	P_Y	2
+zorzajs/input	PadSettings	interface
+zorzajs/input	PadSettings.axisDeadZone	axisDeadZone: number
+zorzajs/input	PadSettings.stickInner	stickInner: number
+zorzajs/input	PadSettings.stickOuter	stickOuter: number
+zorzajs/input	PadSettings.triggerDeadZone	triggerDeadZone: number
+zorzajs/input	PadSettings.triggerThreshold	triggerThreshold: number
+zorzajs/input	PadState	interface
+zorzajs/input	PadState.axes	readonly axes: Float32Array
+zorzajs/input	PadState.buttons	readonly buttons: Float32Array
+zorzajs/input	PadState.connected	readonly connected: Uint8Array
+zorzajs/input	PadState.connectedEdge	readonly connectedEdge: Uint8Array
+zorzajs/input	PadState.count	count: number
+zorzajs/input	PadState.effect	readonly effect: Record<string, number>
+zorzajs/input	PadState.held	readonly held: Uint32Array
+zorzajs/input	PadState.ids	readonly ids: string[]
+zorzajs/input	PadState.known	known: boolean
+zorzajs/input	PadState.objects	readonly objects: (GamepadLike | null)[]
+zorzajs/input	PadState.pressed	readonly pressed: Uint32Array
+zorzajs/input	PadState.rawAxes	readonly rawAxes: Float32Array
+zorzajs/input	PadState.rawAxisCount	readonly rawAxisCount: Uint8Array
+zorzajs/input	PadState.rawButtonCount	readonly rawButtonCount: Uint8Array
+zorzajs/input	PadState.rawButtons	readonly rawButtons: Float32Array
+zorzajs/input	PadState.rawConnected	readonly rawConnected: Uint8Array
+zorzajs/input	PadState.rawDirty	readonly rawDirty: Uint8Array
+zorzajs/input	PadState.rawPressed	readonly rawPressed: Uint32Array
+zorzajs/input	PadState.rawStandard	readonly rawStandard: Uint8Array
+zorzajs/input	PadState.released	readonly released: Uint32Array
+zorzajs/input	PadState.settings	readonly settings: PadSettings
+zorzajs/input	PadState.standard	readonly standard: Uint8Array
+zorzajs/input	PadState.unavailable	unavailable: boolean
+zorzajs/input	PadState.zones	readonly zones: Float64Array
+zorzajs/input	PadView	interface
+zorzajs/input	PadView.axis	axis(pad: number, axis: number): number
+zorzajs/input	PadView.button	button(pad: number, button: number): number
+zorzajs/input	PadView.connected	connected(pad: number): boolean
+zorzajs/input	PadView.connectedNow	connectedNow(pad: number): boolean
+zorzajs/input	PadView.count	count: number
+zorzajs/input	PadView.disconnectedNow	disconnectedNow(pad: number): boolean
+zorzajs/input	PadView.held	held(pad: number, button: number): boolean
+zorzajs/input	PadView.id	id(pad: number): string
+zorzajs/input	PadView.pressed	pressed(pad: number, button: number): boolean
+zorzajs/input	PadView.released	released(pad: number, button: number): boolean
+zorzajs/input	PadView.rumble	rumble(pad: number, strong: number, weak: number, ms: number): boolean
+zorzajs/input	PadView.settings	readonly settings: PadSettings
+zorzajs/input	PadView.state	readonly state: PadState
+zorzajs/input	PadView.stickX	stickX(pad: number, stick: number): number
+zorzajs/input	PadView.stickY	stickY(pad: number, stick: number): number
+zorzajs/input	ParsedBinding	interface
+zorzajs/input	ParsedBinding.composite	composite: 0 | 1 | 2
+zorzajs/input	ParsedBinding.dims	dims: 1 | 2
+zorzajs/input	ParsedBinding.mods	mods: ControlRef[]
+zorzajs/input	ParsedBinding.parts	parts: ControlRef[]
+zorzajs/input	ParsedBinding.spec	spec: string
+zorzajs/input	PickList	interface
+zorzajs/input	PickList.capacity	readonly capacity: number
+zorzajs/input	PickList.count	count: number
+zorzajs/input	PickList.data	readonly data: Float32Array
+zorzajs/input	PickList.enabled	readonly enabled: Uint8Array
+zorzajs/input	PickList.id	readonly id: Int32Array
+zorzajs/input	PickList.kind	readonly kind: Uint8Array
+zorzajs/input	PickList.mask	readonly mask: Uint32Array
+zorzajs/input	PointerEventLike	interface
+zorzajs/input	PointerEventLike.altKey	readonly altKey?: boolean
+zorzajs/input	PointerEventLike.button	readonly button: number
+zorzajs/input	PointerEventLike.buttons	readonly buttons: number
+zorzajs/input	PointerEventLike.cancelable	readonly cancelable?: boolean
+zorzajs/input	PointerEventLike.clientX	readonly clientX: number
+zorzajs/input	PointerEventLike.clientY	readonly clientY: number
+zorzajs/input	PointerEventLike.ctrlKey	readonly ctrlKey?: boolean
+zorzajs/input	PointerEventLike.getCoalescedEvents	getCoalescedEvents?(): ArrayLike<PointerEventLike>
+zorzajs/input	PointerEventLike.height	readonly height?: number
+zorzajs/input	PointerEventLike.isPrimary	readonly isPrimary?: boolean
+zorzajs/input	PointerEventLike.metaKey	readonly metaKey?: boolean
+zorzajs/input	PointerEventLike.movementX	readonly movementX?: number
+zorzajs/input	PointerEventLike.movementY	readonly movementY?: number
+zorzajs/input	PointerEventLike.pointerId	readonly pointerId: number
+zorzajs/input	PointerEventLike.pointerType	readonly pointerType: string
+zorzajs/input	PointerEventLike.pressure	readonly pressure?: number
+zorzajs/input	PointerEventLike.preventDefault	preventDefault?(): void
+zorzajs/input	PointerEventLike.shiftKey	readonly shiftKey?: boolean
+zorzajs/input	PointerEventLike.target	readonly target?: unknown
+zorzajs/input	PointerEventLike.tiltX	readonly tiltX?: number
+zorzajs/input	PointerEventLike.tiltY	readonly tiltY?: number
+zorzajs/input	PointerEventLike.timeStamp	readonly timeStamp: number
+zorzajs/input	PointerEventLike.twist	readonly twist?: number
+zorzajs/input	PointerEventLike.width	readonly width?: number
+zorzajs/input	PointerSamples	interface
+zorzajs/input	PointerSamples.capacity	readonly capacity: number
+zorzajs/input	PointerSamples.count	count: number
+zorzajs/input	PointerSamples.dropped	dropped: number
+zorzajs/input	PointerSamples.pressure	readonly pressure: Float32Array
+zorzajs/input	PointerSamples.slot	readonly slot: Uint8Array
+zorzajs/input	PointerSamples.time	readonly time: Float64Array
+zorzajs/input	PointerSamples.x	readonly x: Float32Array
+zorzajs/input	PointerSamples.y	readonly y: Float32Array
+zorzajs/input	PointerScriptOptions	interface
+zorzajs/input	PointerScriptOptions.button	button?: number
+zorzajs/input	PointerScriptOptions.buttons	buttons?: number
+zorzajs/input	PointerScriptOptions.movementX	movementX?: number
+zorzajs/input	PointerScriptOptions.movementY	movementY?: number
+zorzajs/input	PointerScriptOptions.pressure	pressure?: number
+zorzajs/input	PointerScriptOptions.primary	primary?: boolean
+zorzajs/input	PointerScriptOptions.time	time?: number
+zorzajs/input	PointerScriptOptions.type	type?: 'mouse' | 'pen' | 'touch'
+zorzajs/input	PointerState	interface
+zorzajs/input	PointerState.active	active: number
+zorzajs/input	PointerState.areaHeight	areaHeight: number
+zorzajs/input	PointerState.areaWidth	areaWidth: number
+zorzajs/input	PointerState.began	readonly began: Uint8Array
+zorzajs/input	PointerState.buttons	readonly buttons: Uint8Array
+zorzajs/input	PointerState.cancelled	readonly cancelled: Uint8Array
+zorzajs/input	PointerState.capacity	readonly capacity: number
+zorzajs/input	PointerState.clock	readonly clock: Float64Array
+zorzajs/input	PointerState.coalesced	coalesced: number
+zorzajs/input	PointerState.contact	readonly contact: Uint8Array
+zorzajs/input	PointerState.downTime	readonly downTime: Float64Array
+zorzajs/input	PointerState.downX	readonly downX: Float32Array
+zorzajs/input	PointerState.downY	readonly downY: Float32Array
+zorzajs/input	PointerState.dpr	dpr: number
+zorzajs/input	PointerState.dx	readonly dx: Float32Array
+zorzajs/input	PointerState.dy	readonly dy: Float32Array
+zorzajs/input	PointerState.ended	readonly ended: Uint8Array
+zorzajs/input	PointerState.frameX	readonly frameX: Float32Array
+zorzajs/input	PointerState.frameY	readonly frameY: Float32Array
+zorzajs/input	PointerState.height	readonly height: Float32Array
+zorzajs/input	PointerState.id	readonly id: Int32Array
+zorzajs/input	PointerState.inside	readonly inside: Uint8Array
+zorzajs/input	PointerState.lastTime	readonly lastTime: Float64Array
+zorzajs/input	PointerState.lifted	readonly lifted: Uint8Array
+zorzajs/input	PointerState.mouse	mouse: number
+zorzajs/input	PointerState.moveX	readonly moveX: Float32Array
+zorzajs/input	PointerState.moveY	readonly moveY: Float32Array
+zorzajs/input	PointerState.ndcX	readonly ndcX: Float32Array
+zorzajs/input	PointerState.ndcY	readonly ndcY: Float32Array
+zorzajs/input	PointerState.owner	readonly owner: Int32Array
+zorzajs/input	PointerState.pressed	readonly pressed: Uint8Array
+zorzajs/input	PointerState.pressure	readonly pressure: Float32Array
+zorzajs/input	PointerState.primary	readonly primary: Uint8Array
+zorzajs/input	PointerState.released	readonly released: Uint8Array
+zorzajs/input	PointerState.samples	readonly samples: PointerSamples
+zorzajs/input	PointerState.tiltX	readonly tiltX: Float32Array
+zorzajs/input	PointerState.tiltY	readonly tiltY: Float32Array
+zorzajs/input	PointerState.touches	touches: number
+zorzajs/input	PointerState.twist	readonly twist: Float32Array
+zorzajs/input	PointerState.type	readonly type: Uint8Array
+zorzajs/input	PointerState.used	readonly used: Uint8Array
+zorzajs/input	PointerState.wheelX	wheelX: number
+zorzajs/input	PointerState.wheelY	wheelY: number
+zorzajs/input	PointerState.wheelZ	wheelZ: number
+zorzajs/input	PointerState.width	readonly width: Float32Array
+zorzajs/input	PointerState.x	readonly x: Float32Array
+zorzajs/input	PointerState.y	readonly y: Float32Array
+zorzajs/input	PointerState.zoom	zoom: number
+zorzajs/input	RebindResult	interface
+zorzajs/input	RebindResult.conflicts	conflicts: Conflict[]
+zorzajs/input	RebindResult.error	error?: string
+zorzajs/input	RebindResult.ok	ok: boolean
+zorzajs/input	RebindResult.removed	removed: Conflict[]
+zorzajs/input	RebindResult.spec	spec: string
+zorzajs/input	Recorder	interface
+zorzajs/input	Recorder.blockEvents	blockEvents: number
+zorzajs/input	Recorder.blockPads	blockPads: number
+zorzajs/input	Recorder.blockStart	blockStart: number
+zorzajs/input	Recorder.blocks	blocks: number
+zorzajs/input	Recorder.buffer	readonly buffer: ArrayBuffer
+zorzajs/input	Recorder.capacity	readonly capacity: number
+zorzajs/input	Recorder.full	full: boolean
+zorzajs/input	Recorder.length	length: number
+zorzajs/input	Recorder.view	readonly view: DataView
+zorzajs/input	RectLike	interface
+zorzajs/input	RectLike.height	readonly height: number
+zorzajs/input	RectLike.left	readonly left: number
+zorzajs/input	RectLike.top	readonly top: number
+zorzajs/input	RectLike.width	readonly width: number
+zorzajs/input	ResizeObserverFactory	type (callback: () => void) => ResizeObserverLike
+zorzajs/input	ResizeObserverLike	interface
+zorzajs/input	ResizeObserverLike.disconnect	disconnect(): void
+zorzajs/input	ResizeObserverLike.observe	observe(target: unknown): void
+zorzajs/input	SHAPE_STRIDE	10
+zorzajs/input	SavedBindings	interface
+zorzajs/input	SavedBindings.actions	actions: Record<string, BindingItem[]>
+zorzajs/input	SavedBindings.v	v: 1
+zorzajs/input	StyleLike	interface
+zorzajs/input	StyleLike.setProperty	setProperty(name: string, value: string): void
+zorzajs/input	TOUCH_BUTTON	1
+zorzajs/input	TOUCH_CONTROL_SLOTS	64
+zorzajs/input	TOUCH_STICK	0
+zorzajs/input	TouchButtonOptions	interface
+zorzajs/input	TouchButtonOptions.hitScale	hitScale?: number
+zorzajs/input	TouchButtonOptions.label	label?: string
+zorzajs/input	TouchButtonOptions.radius	radius?: number
+zorzajs/input	TouchButtonOptions.slideIn	slideIn?: boolean
+zorzajs/input	TouchButtonOptions.x	x: number
+zorzajs/input	TouchButtonOptions.y	y: number
+zorzajs/input	TouchControls	interface
+zorzajs/input	TouchControls.button	button(name: string, options: TouchButtonOptions): number
+zorzajs/input	TouchControls.centerX	readonly centerX: Float32Array
+zorzajs/input	TouchControls.centerY	readonly centerY: Float32Array
+zorzajs/input	TouchControls.controlId	readonly controlId: Int32Array
+zorzajs/input	TouchControls.count	count: number
+zorzajs/input	TouchControls.held	readonly held: Uint8Array
+zorzajs/input	TouchControls.index	index(name: string): number
+zorzajs/input	TouchControls.kind	readonly kind: Uint8Array
+zorzajs/input	TouchControls.knobX	readonly knobX: Float32Array
+zorzajs/input	TouchControls.knobY	readonly knobY: Float32Array
+zorzajs/input	TouchControls.labels	readonly labels: readonly string[]
+zorzajs/input	TouchControls.names	readonly names: readonly string[]
+zorzajs/input	TouchControls.order	readonly order: number
+zorzajs/input	TouchControls.originX	readonly originX: Float32Array
+zorzajs/input	TouchControls.originY	readonly originY: Float32Array
+zorzajs/input	TouchControls.radius	readonly radius: Float32Array
+zorzajs/input	TouchControls.reset	reset?(): void
+zorzajs/input	TouchControls.safeArea	readonly safeArea: Float32Array
+zorzajs/input	TouchControls.setSafeArea	setSafeArea(top: number, right: number, bottom: number, left: number): void
+zorzajs/input	TouchControls.stick	stick(name: string, options: TouchStickOptions): number
+zorzajs/input	TouchControls.tick	tick?(): void
+zorzajs/input	TouchControls.update	update(input: Input): void
+zorzajs/input	TouchControls.valueX	readonly valueX: Float32Array
+zorzajs/input	TouchControls.valueY	readonly valueY: Float32Array
+zorzajs/input	TouchControls.version	version: number
+zorzajs/input	TouchControls.visibility	visibility: 'auto' | 'always' | 'never'
+zorzajs/input	TouchControls.visible	visible: boolean
+zorzajs/input	TouchControlsOptions	interface
+zorzajs/input	TouchControlsOptions.onlyWhenVisible	onlyWhenVisible?: boolean
+zorzajs/input	TouchControlsOptions.pointerTypes	pointerTypes?: number
+zorzajs/input	TouchControlsOptions.safeArea	safeArea?: [number, number, number, number]
+zorzajs/input	TouchControlsOptions.visibility	visibility?: 'auto' | 'always' | 'never'
+zorzajs/input	TouchOverlay	interface
+zorzajs/input	TouchOverlay.canvas	readonly canvas: HTMLCanvasElement
+zorzajs/input	TouchOverlay.detach	detach(): void
+zorzajs/input	TouchOverlay.order	readonly order: number
+zorzajs/input	TouchOverlay.reset	reset?(): void
+zorzajs/input	TouchOverlay.tick	tick?(): void
+zorzajs/input	TouchOverlay.update	update(input: Input): void
+zorzajs/input	TouchStickOptions	interface
+zorzajs/input	TouchStickOptions.deadZone	deadZone?: number
+zorzajs/input	TouchStickOptions.floating	floating?: boolean
+zorzajs/input	TouchStickOptions.radius	radius?: number
+zorzajs/input	TouchStickOptions.x	x: number
+zorzajs/input	TouchStickOptions.y	y: number
+zorzajs/input	TouchStickOptions.zone	zone?: [number, number, number, number]
+zorzajs/input	WHEEL_LINE_PX	number
+zorzajs/input	WHEEL_NOTCH_PX	100
+zorzajs/input	WheelEventLike	interface
+zorzajs/input	WheelEventLike.ctrlKey	readonly ctrlKey?: boolean
+zorzajs/input	WheelEventLike.deltaMode	readonly deltaMode: number
+zorzajs/input	WheelEventLike.deltaX	readonly deltaX: number
+zorzajs/input	WheelEventLike.deltaY	readonly deltaY: number
+zorzajs/input	WheelEventLike.deltaZ	readonly deltaZ?: number
+zorzajs/input	WheelEventLike.preventDefault	preventDefault?(): void
+zorzajs/input	WheelEventLike.target	readonly target?: unknown
+zorzajs/input	WheelEventLike.timeStamp	readonly timeStamp: number
+zorzajs/input	WindowLike	interface
+zorzajs/input	WindowLike.addEventListener	addEventListener(type: string, listener: Listener, options?: boolean | AddEventListenerOptions): void
+zorzajs/input	WindowLike.devicePixelRatio	readonly devicePixelRatio?: number
+zorzajs/input	WindowLike.removeEventListener	removeEventListener(type: string, listener: Listener, options?: boolean | EventListenerOptions): void
+zorzajs/input	addBox	(l: PickList, id: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, mask?: number) => number
+zorzajs/input	addObb	(l: PickList, id: number, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, qx?: number, qy?: number, qz?: number, qw?: number, mask?: number) => number
+zorzajs/input	addPlane	(l: PickList, id: number, nx: number, ny: number, nz: number, d: number, mask?: number) => number
+zorzajs/input	addSphere	(l: PickList, id: number, cx: number, cy: number, cz: number, radius: number, mask?: number) => number
+zorzajs/input	axialDeadZone	(v: number, inner: number, outer?: number) => number
+zorzajs/input	buttonsToMask	(buttons: number) => number
+zorzajs/input	clearRecorder	(r: Recorder) => void
+zorzajs/input	controlClass	(id: number) => number
+zorzajs/input	createActionMap	(input: Input) => ActionMap
+zorzajs/input	createDrag	(input: Input, list: PickList, o?: DragOptions) => Drag
+zorzajs/input	createGestures	(input: Input, o?: GestureOptions) => Gestures
+zorzajs/input	createHit	() => Hit
+zorzajs/input	createHover	(input: Input, list: PickList) => Hover
+zorzajs/input	createInput	(options?: InputOptions) => Input
+zorzajs/input	createLook	(input: Input, o?: LookOptions) => Look
+zorzajs/input	createPickList	(capacity: number) => PickList
+zorzajs/input	createRecorder	(capacityBytes?: number) => Recorder
+zorzajs/input	createTouchControls	(input: Input, o?: TouchControlsOptions) => TouchControls
+zorzajs/input	createTouchOverlay	(tc: TouchControls, input: Input, container: HTMLElement) => TouchOverlay
+zorzajs/input	defaultPadSettings	() => PadSettings
+zorzajs/input	isModifierKey	(index: number) => boolean
+zorzajs/input	isUiTarget	(target: unknown, selector: string) => boolean
+zorzajs/input	keyIndex	(code: string) => number
+zorzajs/input	keyIndexOrRegister	(code: string) => number
+zorzajs/input	keyName	(index: number) => string
+zorzajs/input	padAxisControl	(pad: number, axis: number) => number
+zorzajs/input	padButtonControl	(pad: number, button: number) => number
+zorzajs/input	parseBinding	(specText: string, resolve: NamedResolver | null, dimsOf: DimsResolver | null) => ParsedBinding
+zorzajs/input	parseControl	(raw: string, resolve: NamedResolver | null) => ControlRef | null
+zorzajs/input	partNames	(composite: 1 | 2) => readonly string[]
+zorzajs/input	pick	(l: PickList, r: ArrayLike<number>, hit: Hit, mask?: number) => number
+zorzajs/input	pushInputEvent	(q: EventQueue, kind: number, code: number, time: number, fields: number) => boolean
+zorzajs/input	radialDeadZone	(out: Float32Array<ArrayBufferLike>, o: number, x: number, y: number, inner: number, outer: number) => void
+zorzajs/input	rayFromCamera	(out: Float32Array<ArrayBufferLike>, input: Input, slot: number, camera: Camera) => boolean
+zorzajs/input	rayFromCss	(out: Float32Array<ArrayBufferLike>, x: number, y: number, width: number, height: number, invViewProj: ArrayLike<number>) => Float32Array<ArrayBufferLike>
+zorzajs/input	rayFromNdc	(out: Ray, invViewProj: ArrayLike<number>, x: number, y: number) => Ray
+zorzajs/input	rayFromPointer	(out: Float32Array<ArrayBufferLike>, input: Input, slot: number, invViewProj: ArrayLike<number>) => boolean
+zorzajs/input	raycastBoxes	(r: ArrayLike<number>, data: ArrayLike<number>, count: number, hit: Hit, stride?: number) => number
+zorzajs/input	raycastObbs	(r: ArrayLike<number>, data: ArrayLike<number>, count: number, hit: Hit, stride?: number) => number
+zorzajs/input	raycastPlanes	(r: ArrayLike<number>, data: ArrayLike<number>, count: number, hit: Hit, stride?: number) => number
+zorzajs/input	raycastSpheres	(r: ArrayLike<number>, data: ArrayLike<number>, count: number, hit: Hit, stride?: number) => number
+zorzajs/input	readSafeArea	(doc: Document, out?: Float32Array<ArrayBufferLike> | number[]) => Float32Array<ArrayBufferLike> | number[]
+zorzajs/input	recordingBytes	(r: Recorder) => Uint8Array<ArrayBufferLike>
+zorzajs/input	resetHit	(h: Hit) => Hit
+zorzajs/input	setBox	(l: PickList, i: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number) => void
+zorzajs/input	setObb	(l: PickList, i: number, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, qx: number, qy: number, qz: number, qw: number) => void
+zorzajs/input	setSphere	(l: PickList, i: number, cx: number, cy: number, cz: number, radius: number) => void
+zorzajs/input	virtualModifierOf	(index: number) => number

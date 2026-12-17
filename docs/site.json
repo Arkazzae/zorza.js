@@ -11,7 +11,7 @@
       "guides": [
         {
           "label": "Getting started",
-          "pages": ["start/quick-start", "start/first-game", "start/installing", "start/standalone", "guides/init", "start/requirements", "start/conventions"]
+          "pages": ["start/quick-start", "start/first-game", "start/installing", "guides/migrating-to-0.8.0", "start/standalone", "guides/init", "start/requirements", "start/conventions"]
         },
         {
           "label": "Scene",
