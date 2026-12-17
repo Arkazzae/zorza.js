@@ -2,6 +2,10 @@
 // dist/, the published package.json, the specifier rewrite in JavaScript and in
 // declarations, a complete build of the real entries under Node, and the
 // development copy beside it (dist/dev, the "development" condition).
+//
+// This file takes longer than 15 s: it builds the real entries once (about 16 s alone on h3, 12 s of it TypeScript's
+// declaration emit), and a smaller tree could not show that this repository's package builds, strips and imports.
+// Every other build in it is of a one-module tree.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -467,11 +471,6 @@ describe('the published build of the entries', () => {
     });
   });
 
-  test('a second build replaces the first', async () => {
-    const again = await buildPackage({ root: ROOT, outDir: result.outDir });
-    assert.deepEqual(again.files, result.files);
-  });
-
   test('rewrites relative README images and links for npm without touching code fences', async () => {
     const sample = [
       '<source srcset="docs/assets/a.svg">',
@@ -496,6 +495,35 @@ describe('the published build of the entries', () => {
 });
 
 describe('safety', () => {
+  // A package of one module: the property is what happens to the output directory, which does not depend on what the
+  // entries hold (the build above checks that), and a build of the repository takes half a minute.
+  test('a second build replaces the first: the same files, and a file left in the package is gone', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'zorza-build-package-again-'));
+    try {
+      const files: Record<string, string> = {
+        'package.json': JSON.stringify({ name: repo.name, version: '0.0.0', exports: { '.': './src/index.ts', './package.json': './package.json' } }),
+        'src/index.ts': 'export const one: number = 1;\n',
+        'tools/cli.ts': 'export const cli: number = 1;\n',
+        'README.md': '# One\n',
+        'LICENSE': 'MIT\n',
+      };
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(dirname(join(root, path)), { recursive: true });
+        await writeFile(join(root, path), text);
+      }
+      const outDir = join(root, 'package');
+      const first = await buildPackage({ root, outDir, barrels: false });
+      assert.ok(first.files.includes(jsPathOf('src/index.ts')), first.files.join(' '));
+      const left = join(outDir, DIST, 'left.js');
+      await writeFile(left, 'export {};\n');
+      const again = await buildPackage({ root, outDir, barrels: false });
+      assert.deepEqual(again.files, first.files);
+      await assert.rejects(readFile(left), { code: 'ENOENT' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test('refuses to empty the repository, a part of it, or an unrelated directory', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'zorza-build-package-guard-'));
     try {
