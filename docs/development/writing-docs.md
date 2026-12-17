@@ -39,6 +39,8 @@ The page opens with one sentence on what the module is for, its import line and 
 
 Give each member its own row or heading. A row that lists three members under one signature hides two of them. A cell that grows past 200 characters becomes a section of its own. How the engine does the work (buffers, passes, float precision, threads) goes to `docs/architecture` and is linked from the entry.
 
+Mark an option or member table with `<!-- members: zorzajs/pack PackContentOptions -->` on the line above it, adding `; omit: a, b` for members documented elsewhere. `test/docs/members.test.ts` then checks that each row names a member, each member has a row, `required` matches the type, and each default equals its `@default` tag or the runtime value.
+
 ## TSDoc in the source
 
 Every export of a package entry has a comment, and its first sentence follows the reference rule above. Add `@param name` with the unit and range, then `@returns`, `@throws` and `@default` where they apply, and one `@example` for the common case. The package's type declarations keep these comments, so they are what an editor shows on hover.
