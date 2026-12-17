@@ -97,6 +97,53 @@ Before running any cells, `tools/bench.ts` probes the GPU adapter and records `m
 
 Physics-specific and quality-specific flags live in [bench/physics/README.md](physics/README.md) and [bench/quality/README.md](quality/README.md).
 
+## Checks against an older revision
+
+These tools run a check of plan-0.8.0 section 11 against any revision, such as the release tag and a candidate. The driver comes from this checkout and the page or engine from the checkout you name. Each one writes its raw results to `--out` and resumes a stopped run with the same command.
+
+`tools/bench/heap-windows.ts` measures retained memory over five windows of 900 frames, three fresh browsers per case. A case passes when the smallest growth over windows 2 to 5 is not above zero and the median growth is no larger than the largest single step of windows 3 to 5. Any other case is marked "look": run it again with `--snapshots` to name what retains the memory.
+
+```sh
+node tools/bench/heap-windows.ts run --root ../v072 --out out/heap --engines zorza,zorza-webgl2
+node tools/bench/heap-windows.ts judge --out out/heap
+```
+
+`tools/bench/pixi-pairs.ts` runs the PixiJS comparison page of `--root` once per launch and backend. Nine launches give a speed verdict.
+
+```sh
+node tools/bench/pixi-pairs.ts run --root ../v072 --pixi ../pixi-8.22.0 --out out/pixi --launches 9
+```
+
+`tools/bench/confluence-record.ts` captures the combined scene of a built site and writes `record.json` beside the pictures: wall times, browser, adapter and the per-frame figures of the page.
+
+```sh
+node tools/bench/confluence-record.ts --tree ../v072 --root ../v072/dist/site --out out/confluence
+```
+
+`bench/gi/pre-tracer.ts` checks that the GI room under test bakes the same probes as the producer before the tracer (`7adbd62d`), then times the two in alternating blocks.
+
+```sh
+node bench/gi/pre-tracer.ts check --tree ../v072 --baseline ../gi-7adbd62d --out out/gi
+node bench/gi/pre-tracer.ts time --tree ../v072 --baseline ../gi-7adbd62d --out out/gi --blocks 27
+```
+
+`tools/bench/cross-engine.sh` takes these variables for comparisons between versions:
+
+| Variable | Meaning |
+| --- | --- |
+| `XC_STATE` | Run directories and the build marker, outside the measured clone |
+| `XC_RES` | The one launch resolution of the run, default `1920x1080` |
+| `XC_MODES` | `capped,uncapped` (default), `capped` or `uncapped` |
+| `XC_ROWS_FILE` | JSON rows in place of the standard controls and competitors |
+| `XC_TREES` | Space-separated `name=path` checkouts for `tools/bench.ts --zorza-tree` |
+| `XC_DEADLINE`, `XC_BATCH_ESTIMATE` | Start no batch that would end past this Unix time; the run stops and resumes later |
+| `XC_REPROBE=0` | Reuse the WebGL renderers of an earlier `probe` of the same run |
+
+```sh
+XC_TREES="v071=../v071" XC_ROWS_FILE=rows/versions-071.json XC_RES=2560x1664 XC_MODES=uncapped \
+  bash tools/bench/cross-engine.sh run --name v071-2560 --commit "$(git rev-parse HEAD)" --reps 9 --scenes static10k --backends webgpu
+```
+
 ## Directory layout
 
 | Path | What's in it |

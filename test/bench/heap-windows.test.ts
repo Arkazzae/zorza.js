@@ -17,29 +17,37 @@ test('window steps count from the collection before the first window', () => {
   assert.deepEqual(windowSteps(launch([80_000, 3000, -2000, 1000, 500])), [80_000, 3000, -2000, 1000, 500]);
 });
 
-test('warm-up in the first window and noise in the others pass the plan rule', () => {
-  const v = judgeCase([launch([90_000, 4000, -3000, 2000, 1000], 1), launch([60_000, -2000, 5000, -1000, 0], 2), launch([70_000, 1000, 1000, -4000, 3000], 3)]);
-  assert.deepEqual(v.growth, [4000, 2000, 1000]);
-  assert.equal(v.spread, 3000);
-  assert.equal(v.plan, 'fail', 'the largest growth stands above the spread of these three');
-  const quiet = judgeCase([launch([90_000, 4000, -3000, 2000, -3000], 1), launch([60_000, -2000, 5000, -1000, 0], 2), launch([70_000, 1000, 1000, -4000, 2000], 3)]);
-  assert.deepEqual(quiet.growth, [0, 2000, 0]);
-  assert.equal(quiet.plan, 'pass');
-  assert.equal(quiet.growing, false);
-  assert.equal(v.looser, 'pass', 'the looser rule allows a late step of 5 kB');
+test('warm-up in the first window and noise around zero in the others pass', () => {
+  const v = judgeCase([launch([90_000, 4000, -3000, 2000, -3000], 1), launch([60_000, -2000, 5000, -1000, 0], 2), launch([70_000, 1000, 1000, -4000, 2000], 3)]);
+  assert.deepEqual(v.growth, [0, 2000, 0]);
+  assert.equal(v.smallest, 0);
+  assert.equal(v.median, 0);
+  assert.equal(v.largestLateStep, 5000);
+  assert.equal(v.verdict, 'pass');
+  assert.equal(v.growing, false);
 });
 
-test('a leak that grows alike in every repeat fails both rules and is marked growing', () => {
-  const v = judgeCase([1, 2, 3].map(n => launch([50_000, 20_000 + n, 20_000, 20_000, 20_000], n)));
-  assert.equal(v.plan, 'fail');
-  assert.equal(v.looser, 'fail');
+test('one repeat at -1 B does not carry two that grew 5 MB each: the median stands above every late step', () => {
+  const MB = 1_000_000;
+  const v = judgeCase([launch([90_000, 1, -1, -1, 0], 1), launch([60_000, 1.25 * MB, 1.25 * MB, 1.25 * MB, 1.25 * MB], 2),
+    launch([70_000, 1.25 * MB, 1.25 * MB, 1.25 * MB, 1.25 * MB], 3)]);
+  assert.deepEqual(v.growth, [-1, 5 * MB, 5 * MB]);
+  assert.ok(v.smallest <= 0, 'the first condition alone would pass it');
+  assert.equal(v.largestLateStep, 1.25 * MB);
+  assert.equal(v.verdict, 'look');
+});
+
+test('a steady small leak in all three repeats is a case to look at, and is marked growing', () => {
+  const v = judgeCase([1, 2, 3].map(n => launch([50_000, 2000 + n, 2000, 2000, 2000], n)));
+  assert.ok(v.smallest > 0);
+  assert.equal(v.verdict, 'look');
   assert.equal(v.growing, true);
 });
 
 test('missing repeats and failed launches leave a case incomplete', () => {
-  assert.equal(judgeCase([launch([1, 1, 1, 1, 1], 1), launch([1, 1, 1, 1, 1], 2)]).plan, 'incomplete');
+  assert.equal(judgeCase([launch([1, 1, 1, 1, 1], 1), launch([1, 1, 1, 1, 1], 2)]).verdict, 'incomplete');
   const failed = launch([1, 1, 1, 1, 1], 3, { ok: false, error: 'lost device' });
-  assert.equal(judgeCase([launch([1, 1, 1, 1, 1], 1), launch([1, 1, 1, 1, 1], 2), failed]).looser, 'incomplete');
+  assert.equal(judgeCase([launch([1, 1, 1, 1, 1], 1), launch([1, 1, 1, 1, 1], 2), failed]).verdict, 'incomplete');
   const short = launch([1, 1, 1, 1], 3);
   assert.equal(judgeCase([launch([1, 1, 1, 1, 1], 1), launch([1, 1, 1, 1, 1], 2), short]).launches, 2);
   assert.deepEqual(judgeAll([launch([1, 1, 1, 1, 1]), { ...launch([1, 1, 1, 1, 1]), scene: 'lights500' }]).map(v => v.scene), ['static10k', 'lights500']);
