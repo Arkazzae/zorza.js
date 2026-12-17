@@ -18,14 +18,17 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { BABYLON_SNAPSHOT, judgePairedRatios, noiseMargin, pairedRatio, STANDARD_FRAME_SCENES, validatedControlMargin,
+import { BABYLON_SNAPSHOT, isLoadScene, judgePairedRatios, noiseMargin, pairedRatio, STANDARD_FRAME_SCENES, validatedControlMargin,
   type PairedVerdict } from './gate.ts';
 
 export type CrossBackend = 'webgpu' | 'webgl2';
 export type WebGlProfile = 'hardware' | 'h3';
 export const CROSS_BACKENDS: readonly CrossBackend[] = ['webgpu', 'webgl2'];
-type Mode = 'capped' | 'uncapped';
-const MODES: readonly Mode[] = ['capped', 'uncapped'];
+type Mode = 'capped' | 'uncapped' | 'cold';
+const FRAME_MODES: readonly Mode[] = ['capped', 'uncapped'];
+/** A cold-load scene has one launch per row (bench.ts records it without a mode); a frame scene has two. */
+export const modesOf = (scene: string, frameModes: readonly Mode[] = FRAME_MODES): readonly Mode[] => (isLoadScene(scene) ? ['cold'] : frameModes);
+const launchMode = (r: LaunchRecord): Mode | undefined => (isLoadScene(String(r.scene)) ? 'cold' : r.mode);
 
 /** The five render workloads of the release evidence and S5 `particles`. `instances100k` is one of the five. */
 export const CROSS_SCENES: readonly string[] = [...STANDARD_FRAME_SCENES, 'particles'];
@@ -59,9 +62,11 @@ export function backendOf(engine: string): CrossBackend {
   return base.includes('webgl') || new URLSearchParams(params).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 }
 
+export type RowLayout = Readonly<Record<CrossBackend, BackendRows>>;
+
 /** Every row of one backend's batch, extra competitor variants last, rotated by the repetition like tools/bench.ts. */
-export function batchRows(backend: CrossBackend, rep: number, extra: readonly string[] = []): string[] {
-  const { controls, competitors, floor } = CROSS_ROWS[backend];
+export function batchRows(backend: CrossBackend, rep: number, extra: readonly string[] = [], layout: RowLayout = CROSS_ROWS): string[] {
+  const { controls, competitors, floor } = layout[backend];
   const rows = [...new Set([...floor, controls.a, controls.b, controls.c, controls.d, ...competitors,
     ...extra.filter(engine => backendOf(engine) === backend)])];
   return rows.map((_, i) => rows[(i + rep) % rows.length]);
@@ -92,6 +97,21 @@ export interface CrossParams {
   extra: string[];
   /** New campaigns require a renderer captured by every launch. Older runs used a probe per competitor. */
   webglProfile?: WebGlProfile;
+  /** Rows in place of CROSS_ROWS, e.g. Zorza against an older checkout named by `trees`. */
+  rows?: RowLayout;
+  /** `name=path` checkouts passed to tools/bench.ts as --zorza-tree. */
+  trees?: string[];
+  /** The one launch resolution of the run, `1920x1080` when absent. */
+  res?: string;
+  /** Frame modes of the run, both when absent; e.g. uncapped alone at a second resolution. */
+  modes?: ('capped' | 'uncapped')[];
+}
+
+/** The launch size of a run. */
+export function runSize(params: Pick<CrossParams, 'res'>): { width: number; height: number } {
+  const m = /^(\d+)x(\d+)$/.exec(params.res ?? '1920x1080');
+  if (!m) throw new Error(`cross-engine: resolution expects WIDTHxHEIGHT, got ${params.res}`);
+  return { width: Number(m[1]), height: Number(m[2]) };
 }
 
 export type LaunchRecord = Record<string, any>;
@@ -125,6 +145,7 @@ export interface MissingPlan {
   both: string[];
   capped: string[];
   uncapped: string[];
+  cold: string[];
   /** Launches no longer retried, with the reason. */
   given: { engine: string; mode: Mode; reason: string }[];
   /** Batches of this cell that recorded a launch, and the number the next batch takes. */
@@ -137,17 +158,18 @@ export const MAX_FAILED = 2, MAX_LAUNCHES = 4;
 
 /** What a cell (repetition, scene, backend) still lacks, in its rotated row order. */
 export function missingLaunches(batches: readonly BatchRecords[], rep: number, scene: string, backend: CrossBackend,
-  extra: readonly string[] = [], webglProfile?: WebGlProfile): MissingPlan {
+  extra: readonly string[] = [], webglProfile?: WebGlProfile, layout: RowLayout = CROSS_ROWS, frameModes: readonly Mode[] = FRAME_MODES): MissingPlan {
   const cell = batches.filter(b => b.id.rep === rep && b.id.backend === backend && b.id.slug === sceneSlug(scene));
   const records = cell.flatMap(b => b.records).filter(r => r.scene === scene);
   const plan: MissingPlan = {
-    both: [], capped: [], uncapped: [], given: [],
+    both: [], capped: [], uncapped: [], cold: [], given: [],
     parts: cell.filter(b => b.records.length).length, next: cell.reduce((n, b) => Math.max(n, b.id.part), 0) + 1,
   };
-  for (const engine of batchRows(backend, rep, extra)) {
+  const modes = modesOf(scene, frameModes);
+  for (const engine of batchRows(backend, rep, extra, layout)) {
     const lacking: Mode[] = [];
-    for (const mode of MODES) {
-      const launches = records.filter(r => r.engine === engine && r.mode === mode);
+    for (const mode of modes) {
+      const launches = records.filter(r => r.engine === engine && launchMode(r) === mode);
       if (launches.some(r => kept(r) && (backend !== 'webgl2' || (!webglProfile && !r.infoAtStart?.glRenderer)
         || !glRendererProblem(r.infoAtStart?.glRenderer, webglProfile)))) continue;
       const failed = launches.filter(r => r.ok !== true).length;
@@ -155,7 +177,7 @@ export function missingLaunches(batches: readonly BatchRecords[], rep: number, s
       else if (launches.length >= MAX_LAUNCHES) plan.given.push({ engine, mode, reason: `${launches.length} launches, none clean` });
       else lacking.push(mode);
     }
-    if (lacking.length === 2) plan.both.push(engine);
+    if (lacking.length === 2 && modes.length === 2) plan.both.push(engine);
     else if (lacking.length === 1) plan[lacking[0]].push(engine);
   }
   return plan;
@@ -167,14 +189,15 @@ export function runStatus(params: CrossParams, batches: readonly BatchRecords[])
   for (let rep = 0; rep < params.reps; rep++) {
     for (const scene of params.scenes) {
       for (const backend of params.backends) {
-        const rows = batchRows(backend, rep, params.extra);
-        const plan = missingLaunches(batches, rep, scene, backend, params.extra, params.webglProfile);
-        const lacking = plan.both.length * 2 + plan.capped.length + plan.uncapped.length;
-        status.required += rows.length * 2;
+        const rows = batchRows(backend, rep, params.extra, params.rows);
+        const plan = missingLaunches(batches, rep, scene, backend, params.extra, params.webglProfile, params.rows, params.modes);
+        const lacking = plan.both.length * 2 + plan.capped.length + plan.uncapped.length + plan.cold.length;
+        const launches = rows.length * modesOf(scene, params.modes).length;
+        status.required += launches;
         status.given += plan.given.length;
-        status.kept += rows.length * 2 - lacking - plan.given.length;
+        status.kept += launches - lacking - plan.given.length;
         for (const engine of plan.both) status.missing.push(`r${rep} ${scene} ${engine} capped+uncapped`);
-        for (const mode of MODES) for (const engine of plan[mode]) status.missing.push(`r${rep} ${scene} ${engine} ${mode}`);
+        for (const mode of [...FRAME_MODES, 'cold' as const]) for (const engine of plan[mode]) status.missing.push(`r${rep} ${scene} ${engine} ${mode}`);
         for (const g of plan.given) status.missing.push(`r${rep} ${scene} ${g.engine} ${g.mode} (given up: ${g.reason})`);
       }
     }
@@ -193,7 +216,11 @@ export const CROSS_METRICS: readonly CrossMetric[] = [
   { id: 'frame-time', title: 'Frame time, uncapped', mode: 'uncapped', path: 'intervals.msPerFrame', backends: CROSS_BACKENDS, unit: 'ms' },
   { id: 'frame-p99', title: 'Frame interval p99, capped', mode: 'capped', path: 'intervals.p99', backends: CROSS_BACKENDS, unit: 'ms' },
   { id: 'dropped', title: 'Dropped frames, capped', mode: 'capped', path: 'intervals.dropped', backends: CROSS_BACKENDS, unit: 'frames' },
+  { id: 'first-frame', title: 'First frame, cold load', mode: 'cold', path: 'firstFrameMs', backends: CROSS_BACKENDS, unit: 'ms' },
 ];
+/** The metrics a scene has: the cold first frame for a load scene, the frame metrics otherwise. */
+export const metricsOfScene = (scene: string, frameModes: readonly Mode[] = FRAME_MODES): readonly CrossMetric[] =>
+  CROSS_METRICS.filter(m => modesOf(scene, frameModes).includes(m.mode));
 
 function read(record: LaunchRecord, path: string): number {
   let value: unknown = record;
@@ -288,8 +315,9 @@ export function judgeLaunches(batches: readonly BatchRecords[], options: Analyse
   return judged(batches, options).map(({ note }) => note);
 }
 
-function judged(batches: readonly BatchRecords[], options: AnalyseOptions, webglProfile?: WebGlProfile): { note: LaunchNote; r: LaunchRecord }[] {
-  const all = batches.flatMap(b => b.records.filter(r => r.mode === 'capped' || r.mode === 'uncapped').map(r => ({ batch: b.id, r })));
+function judged(batches: readonly BatchRecords[], options: AnalyseOptions, webglProfile?: WebGlProfile,
+  size = { width: 1920, height: 1080 }): { note: LaunchNote; r: LaunchRecord }[] {
+  const all = batches.flatMap(b => b.records.filter(r => launchMode(r) !== undefined).map(r => ({ batch: b.id, r })));
   const strictRefs = all.map(({ r }) => r.strictReference).filter(Boolean);
   const refCpu = Math.min(...strictRefs.map((s: { cpu: number }) => s.cpu).filter(Number.isFinite));
   const refGpu = Math.min(...strictRefs.map((s: { gpu: number | null }) => s.gpu ?? NaN).filter(Number.isFinite));
@@ -303,19 +331,24 @@ function judged(batches: readonly BatchRecords[], options: AnalyseOptions, webgl
     for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
     return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
   };
-  const build = commonest(all.filter(({ r }) => r.ok).map(({ r }) => String(r.engineHash)));
+  // One build across the run, except that the rows of another checkout (tools/bench.ts --zorza-tree) keep that tree's.
+  const treeKey = (r: LaunchRecord): string => String(r.engineTree ?? '');
+  const builds = new Map([...new Set(all.map(({ r }) => treeKey(r)))].map(tree =>
+    [tree, commonest(all.filter(({ r }) => r.ok && treeKey(r) === tree).map(({ r }) => String(r.engineHash)))]));
   const chrome = commonest(all.filter(({ r }) => r.ok).map(({ r }) => String(r.chrome?.version)));
-  const flags = new Map<string, string | undefined>(CROSS_BACKENDS.flatMap(backend => MODES.map(mode => [`${backend}/${mode}`,
-    commonest(all.filter(({ batch, r }) => batch.backend === backend && r.mode === mode && kept(r))
+  const flags = new Map<string, string | undefined>(CROSS_BACKENDS.flatMap(backend => [...FRAME_MODES, 'cold' as const].map(mode => [`${backend}/${mode}`,
+    commonest(all.filter(({ batch, r }) => batch.backend === backend && launchMode(r) === mode && kept(r))
       .map(({ r }) => JSON.stringify(stripWindow(r.chrome?.flags))))] as const)));
   const notes = all.map(({ batch, r }): { note: LaunchNote; r: LaunchRecord } => {
     const refused: string[] = [];
+    const mode = launchMode(r)!;
     if (r.ok !== true) refused.push(`failed: ${String(r.error ?? r.errors?.[0] ?? 'no result').split('\n')[0]}`);
     if (r.superseded) refused.push('superseded by a retry');
     for (const reason of Array.isArray(r.dirty) ? r.dirty : []) refused.push(`dirty: ${reason}`);
     if (r.ok === true) {
       if (!r.strictReference) refused.push('not a strict launch');
-      const cpu = calibration(r, 'cpuMs'), gpu = calibration(r, 'gpuMs');
+      // A cold launch measures from navigation and runs no calibration (tools/bench.ts runLoad).
+      const cpu = mode === 'cold' ? refCpu : calibration(r, 'cpuMs'), gpu = mode === 'cold' ? NaN : calibration(r, 'gpuMs');
       if (!Number.isFinite(cpu)) refused.push('no calibration');
       else if (cpu > refCpu * (1 + REFERENCE_LIMITS.cpu)) refused.push(`CPU reference ${Math.round((cpu / refCpu - 1) * 100)} % slower than the run's quiet reference`);
       if (Number.isFinite(gpu) && Number.isFinite(refGpu) && gpu > refGpu * (1 + REFERENCE_LIMITS.gpu)) {
@@ -325,10 +358,11 @@ function judged(batches: readonly BatchRecords[], options: AnalyseOptions, webgl
       if (r.mode === 'uncapped' && best >= REFERENCE_LIMITS.updateMinMs && u > best * (1 + REFERENCE_LIMITS.update)) {
         refused.push(`shared scene update ${Math.round((u / best - 1) * 100)} % slower than this engine's fastest launch`);
       }
+      const build = builds.get(treeKey(r));
       if (String(r.engineHash) !== build) refused.push(`build ${r.engineHash} is not the run's ${build}`);
       if (String(r.chrome?.version) !== chrome) refused.push(`browser ${r.chrome?.version} is not the run's ${chrome}`);
-      if (JSON.stringify(stripWindow(r.chrome?.flags)) !== flags.get(`${batch.backend}/${r.mode}`)) refused.push('browser flags differ from the backend\'s other launches in this mode');
-      if (r.width !== 1920 || r.height !== 1080) refused.push('launch resolution differs from 1920×1080');
+      if (JSON.stringify(stripWindow(r.chrome?.flags)) !== flags.get(`${batch.backend}/${mode}`)) refused.push('browser flags differ from the backend\'s other launches in this mode');
+      if (r.width !== size.width || r.height !== size.height) refused.push(`launch resolution differs from ${size.width}×${size.height}`);
       if (batch.backend === 'webgpu' && (r.gpuAdapter?.fallback || r.adapter?.fallback ||
           SOFTWARE_GL.test(String(r.gpuAdapter?.description ?? r.adapter?.description ?? '')))) refused.push('software WebGPU');
       if (batch.backend === 'webgl2') {
@@ -341,7 +375,7 @@ function judged(batches: readonly BatchRecords[], options: AnalyseOptions, webgl
     const load1 = Array.isArray(r.background?.loadavg) ? Number(r.background.loadavg[0]) : null;
     if (options.maxLoad !== undefined && load1 !== null && load1 > options.maxLoad) refused.push(`host load ${load1} above ${options.maxLoad}`);
     return { r, note: {
-      batch: batch.name, engine: r.engine, scene: r.scene, mode: r.mode, rep: batch.rep, backend: batch.backend,
+      batch: batch.name, engine: r.engine, scene: r.scene, mode, rep: batch.rep, backend: batch.backend,
       startedAt: r.startedAt ?? null, load1, foreignCores: r.machine?.foreignCpu?.cores ?? null, idleGpuPercent: r.machine?.idleGpuPercent ?? null,
       calibrationCpuMs: finite(calibration(r, 'cpuMs')), calibrationGpuMs: finite(calibration(r, 'gpuMs')), refused,
       highLoad: options.flagLoad !== undefined && load1 !== null && load1 > options.flagLoad,
@@ -406,12 +440,12 @@ export interface CrossAnalysis {
 }
 
 export function analyse(params: CrossParams, batches: readonly BatchRecords[], options: AnalyseOptions = {}): CrossAnalysis {
-  const launches = judged(batches, options, params.webglProfile);
+  const launches = judged(batches, options, params.webglProfile, runSize(params));
   const notes = launches.map(({ note }) => note);
   const values = new Map<string, number>();
   for (const { note, r } of launches) {
     if (note.refused.length) continue;
-    for (const metric of CROSS_METRICS) {
+    for (const metric of metricsOfScene(note.scene, params.modes)) {
       if (metric.mode === note.mode) values.set(JSON.stringify([note.backend, note.scene, note.engine, metric.id, note.rep]), read(r, metric.path));
     }
   }
@@ -424,10 +458,10 @@ export function analyse(params: CrossParams, batches: readonly BatchRecords[], o
   const controls: ControlCheck[] = [];
   const comparisons: Comparison[] = [];
   for (const backend of params.backends) {
-    const rows = CROSS_ROWS[backend];
+    const rows = (params.rows ?? CROSS_ROWS)[backend];
     const competitors = [...rows.competitors, ...params.extra.filter(engine => backendOf(engine) === backend)];
     for (const scene of params.scenes) {
-      for (const metric of CROSS_METRICS) {
+      for (const metric of metricsOfScene(scene, params.modes)) {
         if (!metric.backends.includes(backend)) continue;
         const a = series(backend, scene, rows.controls.a, metric.id);
         const abRatios = paired(a, series(backend, scene, rows.controls.b, metric.id));
@@ -547,7 +581,9 @@ export function readParams(state: string): CrossParams {
 export async function runCrossEngineCli(argv = process.argv.slice(2)): Promise<void> {
   const [command, ...rest] = argv;
   if (command === 'webgl-rows') {
-    console.log(batchRows('webgl2', 0, rest[0] ? rest[0].split(',') : []).join('\n'));
+    // With a run directory, its own rows; otherwise the standard rows and the extra variants given.
+    const params = rest[0] === '--state' ? readParams(rest[1]) : null;
+    console.log(batchRows('webgl2', 0, params ? params.extra : rest[0] ? rest[0].split(',') : [], params?.rows).join('\n'));
     return;
   }
   if (command === 'webgl-renderer') {
@@ -568,12 +604,13 @@ export async function runCrossEngineCli(argv = process.argv.slice(2)): Promise<v
   if (command === 'missing') {
     const backend = values.backend as CrossBackend;
     if (!CROSS_BACKENDS.includes(backend) || values.rep === undefined || !values.scene) throw new Error('cross-engine missing: --rep, --scene and --backend are required');
-    const plan = missingLaunches(batches, Number(values.rep), values.scene, backend, params.extra, params.webglProfile);
+    const plan = missingLaunches(batches, Number(values.rep), values.scene, backend, params.extra, params.webglProfile, params.rows, params.modes);
     // One line per batch the runner should start, then what it no longer retries.
     console.log(`parts ${plan.parts} ${plan.next}`);
     if (plan.both.length) console.log(`both ${plan.both.join(',')}`);
     if (plan.capped.length) console.log(`capped ${plan.capped.join(',')}`);
     if (plan.uncapped.length) console.log(`uncapped ${plan.uncapped.join(',')}`);
+    if (plan.cold.length) console.log(`cold ${plan.cold.join(',')}`);
     for (const g of plan.given) console.log(`given ${g.engine} ${g.mode} ${g.reason}`);
   } else if (command === 'status') {
     const status = runStatus(params, batches);
