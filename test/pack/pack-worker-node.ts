@@ -1,8 +1,9 @@
 // A pack worker on a Node worker thread for test/pack/workers.test.ts: servePack over the MessagePort it is given,
 // honest, or misbehaving in the way `mode` names, at its first request of the kind the mode acts on.
 import { parentPort, workerData, type MessagePort } from 'node:worker_threads';
-import { shapeWords } from '../../src/pack/protocol.ts';
+import { PACK_PROTOCOL, shapeWords } from '../../src/pack/protocol.ts';
 import { servePack } from '../../src/pack/worker.ts';
+import { FLOOD_BYTES, FLOOD_MESSAGES } from './workers-flood.ts';
 
 export type WorkerMode =
   | 'honest'
@@ -11,7 +12,16 @@ export type WorkerMode =
   /** Build requests: no answer; a batch's texels one texel short; a batch larger than the budget allows; process.exit after its first batches. */
   | 'build-silent' | 'build-short-band' | 'build-oversize' | 'build-exit'
   /** Build requests: its first batches message one band of a whole 1024 × 1024 ASTC 4 × 4 level. */
-  | 'build-tall-band';
+  | 'build-tall-band'
+  /** Build requests: every one refused with an error of kind 'other', which is no refusal of the build. */
+  | 'build-other'
+  /** Build requests: those whose first input is poison.glb refused with an error of kind 'other'; honest otherwise. */
+  | 'build-poison'
+  /**
+   * The first build request: a malformed reply (the port fails), then FLOOD_MESSAGES batches messages of FLOOD_BYTES of
+   * texels each, transferred, as fast as it can, and 'flooded' on the worker's parent port. It serves nothing.
+   */
+  | 'build-flood';
 
 const { port, mode } = workerData as { port: MessagePort; mode: WorkerMode };
 type Listener = (event: { readonly data: unknown }) => void;
@@ -66,7 +76,24 @@ servePack({
     port.addEventListener('message', (event) => {
       const data = (event as unknown as { data: unknown }).data;
       if (mode === 'encode-error' && first('encode', data)) {
-        port.postMessage({ zorzaPack: 1, type: 'error', id: (data as { id: number }).id, kind: 'other', message: 'the encoder broke' });
+        port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'error', id: (data as { id: number }).id, kind: 'other', message: 'the encoder broke' });
+        return;
+      }
+      if (mode === 'build-poison' && (data as { type?: unknown })?.type === 'build' && (data as { inputs: { file: string }[] }).inputs[0]?.file === 'poison.glb') {
+        port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'error', id: (data as { id: number }).id, kind: 'other', message: 'out of memory' });
+        return;
+      }
+      if (mode === 'build-other' && (data as { type?: unknown })?.type === 'build') {
+        port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'error', id: (data as { id: number }).id, kind: 'other', message: 'the builder broke' });
+        return;
+      }
+      if (mode === 'build-flood' && first('build', data)) {
+        port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'prepared', id: (data as { id: number }).id + 1000 });
+        for (let i = 0; i < FLOOD_MESSAGES; i++) {
+          const shapes = shapeWords([{ format: 'bc7-rgba-unorm', width: 64, height: 128, channels: 'rgba' }]), rgba = new Uint8Array(FLOOD_BYTES);
+          port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'batches', id: (data as { id: number }).id, batches: [{ shapes, rgba }] }, [shapes.buffer, rgba.buffer]);
+        }
+        parentPort?.postMessage('flooded');
         return;
       }
       if ((mode === 'encode-silent' && first('encode', data)) || (mode === 'build-silent' && first('build', data))) return;

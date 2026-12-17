@@ -99,7 +99,10 @@ import { createPackWorkers, GlbError } from 'zorzajs/pack';
 
 const workers = Array.from({ length: Math.min(4, navigator.hardwareConcurrency) }, () =>
   new Worker(new URL('./pack-worker.ts', import.meta.url), { type: 'module' }));
-const packer = createPackWorkers(workers, { onWorkerError: (index, error) => console.warn(`pack worker ${index}`, error) });
+const packer = createPackWorkers(workers, {
+  // The pool lets a failed worker go; ending it is yours.
+  onWorkerError: (index, error) => { console.warn(`pack worker ${index}`, error); workers[index].terminate(); },
+});
 
 async function pack(file: File) {
   try {
@@ -111,7 +114,7 @@ async function pack(file: File) {
 }
 ```
 
-`build` resolves to the pack `buildPack` makes of the same inputs and options, byte for byte, with the same warnings, and refuses an input with the same `GlbError`. It copies the input bytes; `transferInputs: true` moves them instead and leaves your buffers empty. A worker that fails is reported through `onWorkerError` and its work is done again by another; if the worker that holds the build fails, or none is left, `build` is refused with a `PackError`. Nothing falls back to the page's thread. When the page is done packing, call `packer.dispose()` and terminate the workers; a new pool needs new workers.
+`build` resolves to the pack `buildPack` makes of the same inputs and options, byte for byte, with the same warnings, and refuses an input with the same `GlbError`. It copies the input bytes; `transferInputs: true` moves them instead and leaves your buffers empty. A worker that fails is reported through `onWorkerError` and its work is done again by another; if the worker that holds the build fails, or none is left, `build` is refused with a `PackError`. A builder that stops with an error that is not a `GlbError` or `PackError` is not reported at once: the build starts again on another worker, once, and the first is reported only if the second prepares the build. If the second stops the same way, the build is refused and both workers stay. With `transferInputs`, or one worker, the build cannot start again, and is refused. The pool stops using a failed worker but does not end it, and whatever that worker keeps posting waits in the page's memory until it is terminated: terminate it in `onWorkerError`, as above. The development build warns once when a pool is made without `onWorkerError`. Nothing falls back to the page's thread. When the page is done packing, call `packer.dispose()` and terminate the workers; a new pool needs new workers.
 
 Running `createPackWorkers` with four workers cuts multi-texture block-compression time roughly in half compared to single-threaded `buildPack` and keeps main-thread stalls to a few milliseconds.
 
