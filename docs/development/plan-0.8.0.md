@@ -108,6 +108,14 @@ The first plan was to raise the weight when the mean of the 3 × 3 neighbourhood
 
 **Gate.** The model agrees with both references on both backends: 48 agreements and no Zorza difference. The other 50 models keep their hashes, apart from any the same cause affected, and each of those is inspected.
 
+**Result (17 December 2026).** Not a fault, so nothing is changed and the first line of the gate stays unmet on purpose. At `0b18508d` on a Radeon host the model still scores 20.58 (WebGPU) and 20.74 (WebGL 2) against Babylon.js, over the limit of 18.46. With 17 edited copies of the file drawn by all three engines on both backends, the difference comes from the copper pot's normal map alone.
+
+The file has no tangents. glTF 2.0 says in section 3.7.2.1 that a client should then calculate them with MikkTSpace, and the packer does. Both references build the frame from screen-space derivatives instead. With the tangents written into the file, Zorza's picture does not change by a single value, the references move toward it, and the model agrees on both backends. Matching the references would leave the standard and change every normal-mapped model without tangents. [The quality page](../../bench/quality/README.md#normal-maps-on-files-without-tangents) holds the figures.
+
+None of the three named candidates plays a part: the copies without occlusion, without the dome's inputs and without animation leave the deciding tile as it was.
+
+The same run shows a second difference, on WebGL 2 only: `EnvironmentAndLights` is at its limit against Babylon.js (a mean of 6.17) and agrees on WebGPU. The [0.7.0 preflight](../../bench/results/070-quality-preflight.md) already had that figure, and this section missed it. It is being attributed.
+
 ## 7. Blend order at any distance
 
 **Problem.** Blended draws sort by a 30-bit key that divides [4,096 m](../../src/render/dynamic-draws.ts) into equal steps. Every blended item farther away gets the same key and draws in submission order, so distant transparent surfaces blend in the wrong order. Inside the range the steps are 3.8 µm, finer than a float32 distance can express beyond 32 m.
