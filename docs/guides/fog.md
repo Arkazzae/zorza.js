@@ -62,7 +62,16 @@ Blended materials (`'blend'`) mix toward the fog color before premultiplication,
 
 ## Match three.js fog
 
-Three.js `WebGLRenderer` mixes fog after tone mapping, in display sRGB. To do the same, build the scene with `space: 'srgb'` and give the color in display sRGB, each channel 0 to 1:
+Three.js mixes fog in one of two orders, depending on the renderer. Pick the Zorza fog space that matches yours:
+
+- `WebGLRenderer` mixes fog after tone mapping. `space: 'srgb'` does the same and matches it at every distance. It turns off bloom, auto exposure, volumes and `post.directOutput`. It throws for view targets, grade hooks and shader materials.
+- `WebGPURenderer` and Babylon.js mix fog before tone mapping. The default `space: 'hdr'` does the same and keeps bloom. With `sceneColorForDisplay`, the fully fogged distance and the sky show the three.js color, exactly while bloom, the color LUT, vignette and grain are off. In between, the picture differs from `WebGLRenderer`.
+
+A scene cannot have both bloom and fog that matches `WebGLRenderer` at every distance.
+
+### Match `WebGLRenderer` with `'srgb'` fog
+
+Build the scene with `space: 'srgb'` and give the color in display sRGB, each channel 0 to 1:
 
 ```ts
 import { sceneColorForDisplay } from 'zorzajs';
@@ -88,14 +97,15 @@ These throw `EngineError` in such a scene:
 - a screen hook with a `grade` function;
 - a material with a `shader` definition.
 
-### Keep linear fog and match a color
+### Match `WebGPURenderer` and keep bloom with `'hdr'` fog
 
-To keep the default `'hdr'` fog, convert the three.js color with `sceneColorForDisplay`:
+Keep the default `'hdr'` fog and convert the three.js color with `sceneColorForDisplay`. This example ports a three.js scene with `ACESFilmicToneMapping` at `toneMappingExposure` 1:
 
 ```ts
 import { sceneColorForDisplay } from 'zorzajs';
 
-const exposure = 1;
+engine.post.toneMapper = 'aces';
+const exposure = 1 / 0.6; // three.js toneMappingExposure 1
 const hex = 0xa0b8d0;
 const srgb = [(hex >> 16 & 255) / 255, (hex >> 8 & 255) / 255, (hex & 255) / 255];
 const fogColor = sceneColorForDisplay(
@@ -110,12 +120,12 @@ scene.exposure = exposure;
 scene.clearColor.set(fogColor);
 ```
 
-Zorza then mixes fog in linear light, before exposure and tone mapping, as three.js `WebGPURenderer` and Babylon.js do. Dark objects at mid-range look slightly brighter than in `WebGLRenderer`; lower the density a notch to bring mid-distances closer.
+Pass the same `exposure` to `sceneColorForDisplay` and to `scene.exposure`. Zorza then mixes fog in linear light, before exposure and tone mapping. Mid-distances look lighter than in `WebGLRenderer`. No single density fixes that, because the difference depends on the distance and the color; for an exact match, use `'srgb'`.
 
 | three.js or Babylon.js | Zorza |
 | --- | --- |
 | `ACESFilmicToneMapping` at `toneMappingExposure` `e` | `toneMapper = 'aces'`, `scene.exposure = e / 0.6` |
-| `NeutralToneMapping` | `toneMapper = 'neutral'` |
+| `NeutralToneMapping` at `toneMappingExposure` `e` | `toneMapper = 'neutral'`, `scene.exposure = e` |
 | Babylon.js `FOGMODE_EXP2` density `ρ` | `density = 1.483 * ρ` |
 
 Babylon.js raises visibility to the power `2.2`, which gives the factor 1.483.

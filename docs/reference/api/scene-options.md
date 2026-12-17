@@ -30,7 +30,7 @@ Capacity options accept whole numbers. `maxInstances` must be positive, and the 
 
 ## Fog
 
-`FogDesc.space` selects when the scene mixes exponential-squared fog. The default `'hdr'` uses scene-linear RGB and mixes before exposure and tone mapping. Use `'srgb'` to match the fog order of Three.js WebGL. Supply the displayed RGB components in `[0, 1]`.
+`FogDesc.space` selects when the scene mixes exponential-squared fog. The default `'hdr'` uses scene-linear RGB and mixes before exposure and tone mapping. Use `'srgb'` to match the fog order of three.js `WebGLRenderer`; it turns off bloom and auto exposure ([Match three.js fog](../../guides/fog.md#match-threejs-fog)). Supply the displayed RGB components in `[0, 1]`.
 
 ```ts
 const scene = await engine.createScene(content, {

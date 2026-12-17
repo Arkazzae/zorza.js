@@ -24,8 +24,8 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `new PerspectiveCamera(fovDeg, aspect, near, far)` | `engine.createCamera(fovRad, near)` | Radians; reverse-Z infinite far plane; aspect follows canvas |
 | `camera.position.set(...)` + `camera.lookAt(...)` | `lookAt(camera, ex, ey, ez, tx, ty, tz)` | |
 | `OrbitControls` | `createOrbit()`, `attachOrbit(orbit, canvas)`, `updateOrbit(orbit, dt)`, `applyOrbit(orbit, camera)` | Damping, inertia, pan, `zoomToCursor`, `focusOrbit` |
-| `ACESFilmicToneMapping` / `NeutralToneMapping` | `engine.post.toneMapper = 'aces'` / `'neutral'` | Also `'agx'` and `'none'`; three ACES equals `'aces'` with exposure `× toneMappingExposure / 0.6` |
-| `renderer.toneMappingExposure` | `scene.exposure` | |
+| `ACESFilmicToneMapping` / `NeutralToneMapping` | `engine.post.toneMapper = 'aces'` / `'neutral'` | Also `'agx'` and `'none'` |
+| `renderer.toneMappingExposure = e` | `scene.exposure = e / 0.6` with `'aces'`; `scene.exposure = e` with the other tone mappers | three.js ACES scales by `e / 0.6` inside the tone mapper; Zorza's `'aces'` does not |
 | `EffectComposer` + bloom/DoF passes | `engine.post.bloom`, `depthOfField`, `autoExposure`, `vignette`, `engine.setColorLut()` | Built into `engine.post` |
 | `scene.background = new Color(c)` | `scene.clearColor.set([r, g, b])` | Linear RGB |
 | Manual `.dispose()` | `scene.destroy()`, `engine.destroy()` | One call frees all GPU objects |
