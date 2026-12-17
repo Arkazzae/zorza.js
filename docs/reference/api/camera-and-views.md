@@ -8,13 +8,20 @@ Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`,
 
 Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `updateCamera(camera, aspect)` if you need recomputed matrices before the next render (for example, for picking).
 
+`up` defaults to `[0, 1, 0]`; change its contents with `camera.up.set(...)`. A camera that looks straight down works with the default `up`: +z points up the screen and −x points right.
+
+```ts
+import { lookAt } from 'zorzajs';
+
+lookAt(camera, 0, 25, 0, 0, 0, 0); // straight down: +z up the screen, -x to the right
+camera.up.set([0, 0, -1]); // now -z is up the screen and +x to the right
+```
+
 Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels measured from the top left of this camera's view. The camera target projects to the rectangle's center, keeping the view direction and scale. Update the rectangle with the layout when the view changes size. For picking or anchor projection before rendering, pass the output dimensions to `updateCamera(camera, width, height)`. Set `camera.safeArea = undefined` to restore the full view's center.
 
 `createCamera` and `frameBounds` reject a safe area whose `x`, `y`, `width` or `height` is negative or not finite. Neither the update nor `engine.frame` throws for it: each update clamps the rectangle into the view instead. A rectangle that ends a fraction past the view, as one computed from CSS pixels × `devicePixelRatio` can against a rounded canvas size, is cut at the view's edge. A rectangle left narrower or lower than one pixel, such as a zero width or one placed entirely outside the view, becomes one pixel at its near edge (its left or top edge, kept inside the view). The optical center so stays inside the view and moves continuously as a panel closes. `updateCamera(camera, aspect)` has no output size to place the rectangle in and keeps the view centered.
 
 `frameBounds(camera, bounds, { width, height, padding })` frames a box (`{ min, max }`) or a sphere (`{ center, radius }`) inside the padded safe area. Supply the view dimensions in output pixels. Padding defaults to zero. The function aims at the bounds center along the existing view direction, adjusts perspective distance or orthographic height, and updates the matrices. For an orbit, copy `camera.target` into `orbit.target` and assign the returned value to `orbit.distance`.
-
-`camera.safeArea` and `frameBounds` are available in 0.7.0. The limited measurement series covers only part of their planned performance comparisons. [0.7.0 performance qualification](../../development/release-notes-0.7.0.md#performance-qualification).
 
 ## Orthographic projection
 
@@ -78,15 +85,19 @@ const portal = width <= limit && height <= limit
   : null;
 ```
 
-A target takes positive integer dimensions and either `baseColor` or `emissive` usage. Check other scene constraints too. For instance, WebGPU rejects these targets with display-space fog. Allocate large targets with the rest of the scene so allocation failures surface before playback.
+A target takes positive integer dimensions and either `baseColor` or `emissive` usage. Check other scene constraints too. For instance, both backends reject these targets in a scene with `'srgb'` fog: `prepareViews` throws. Allocate large targets with the rest of the scene so allocation failures surface before playback.
 
 Number targets from zero in their order among the scene's target textures. Give the first view `destination: 0` and a visibility mask that excludes the screen sampling it. Draw the consuming camera afterwards with the default canvas destination. A view's `rect` uses output pixels from the top left of its destination. Release the list with `list.release()` when finished.
 
-Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. Views draw without jitter by default and preserve single-camera history between calls to `frame`. Set `temporalScale: 1` on an individual camera view to enable its own TAA. On a texture view, values from 0.5 to 1 select a fixed raster scale and reconstruct the full destination rectangle before a later camera samples it. A canvas view keeps the engine's render scale. Check `engine.caps.taa` first. The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [temporal rendering and its costs](../../development/temporal-0.7.2.md).
+Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. Views draw without jitter by default and preserve single-camera history between calls to `frame`.
+
+`temporalScale` alone decides which views get TAA: `engine.post.taa` neither turns it on nor off for them, and a temporal view reads `engine.post.taaBlend`. Set `temporalScale: 1` on a view for its own TAA. On a texture view, values from 0.5 to 1 select a fixed raster scale and reconstruct the full destination rectangle before a later camera samples it. A canvas view keeps the engine's render scale. Check `engine.caps.taa` first.
+
+The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [Per-view temporal antialiasing](../../guides/views-portals-and-temporal.md#per-view-temporal-antialiasing-and-upscaling).
 
 When a list has a temporal view, `prepareViews` makes every opaque material whose base color is a target sample it without that frame's jitter, so a portal stays as sharp as the view that drew it. Masked, blended, additive, glass and impostor materials, a target in the emissive slot, and meshes with morph targets or a secondary UV set still sample it jittered. `prepareViews` refuses such a material when it also names a `hook`, animates its base color placement (`animatedUv`) or reads a `secondaryUv` set.
 
-When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).
+When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. In a view list, call `list.cut(i)` for the view whose shot changed. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).
 
 ## Anchors
 

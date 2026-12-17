@@ -78,9 +78,9 @@ engine.cut();
 
 TAA smooths edges by blending each frame with the previous ones. It draws on WebGPU, and on WebGL 2 with float color targets; `engine.caps.taa` says which. `taaBlend` (default 0.1) is the weight of the current frame: higher follows motion faster.
 
-Call `engine.cut()` after a camera teleport, or the old view smears into the next one. Resizes, render-scale changes and scene or camera switches reset the history on their own. TAA's code loads the first time you turn it on.
+Call `engine.cut()` after a camera teleport, or the old view smears into the next one. With a view list, call `list.cut(i)` for the view that jumped. Resizes, render-scale changes and scene or camera switches reset the history on their own. TAA's code loads the first time you turn it on.
 
-Prepared views (`engine.prepareViews`) draw without TAA unless their `CameraView` sets `temporalScale` ([Camera views, portals, and temporal rendering](views-portals-and-temporal.md)).
+With a view list (`engine.prepareViews`), `engine.post.taa` does not apply: each view's `temporalScale` turns its TAA on ([Per-view temporal antialiasing](views-portals-and-temporal.md#per-view-temporal-antialiasing-and-upscaling)).
 
 > [!NOTE]
 > Moving alpha-masked cut-outs, and meshes with custom vertex hooks, can leave a trail. Uncovered thin high-contrast edges, such as railings, can show a faint trace for one frame. `engine.stats.taa` shows the jitter and the history age.

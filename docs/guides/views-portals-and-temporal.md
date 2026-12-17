@@ -19,6 +19,22 @@ views.release();
 
 The left camera fills the left half of the canvas and the right camera the rest.
 
+## Draw the list every frame
+
+`engine.start` draws one camera, so draw a view list from your own `requestAnimationFrame` loop:
+
+```ts
+function loop(now: number): void {
+  requestAnimationFrame(loop);
+  engine.frameViews(scene, views, now, (dt, time) => {
+    // Your game update: move cameras and objects here.
+  });
+}
+requestAnimationFrame(loop);
+```
+
+`now` is in milliseconds: pass the `requestAnimationFrame` timestamp, as `engine.start` does. The `update` callback runs once per frame, before any view draws. It receives `dt`, the seconds since the last frame (0 on the first frame, at most 0.1), and `time`, the sum of every `dt` so far. With `createEngine(canvas, { fixedDt })`, `dt` is always `fixedDt`.
+
 ## Split-screen and canvas views
 
 Prepare a `ViewList` once with `await engine.prepareViews(...)` and reuse it every frame. Each `CameraView` has its camera, an optional `rect` and an optional visibility `mask`.
@@ -29,18 +45,40 @@ Later views draw over earlier ones. For picture-in-picture, put a full-canvas vi
 
 ### Resizing
 
-A view without `rect` follows the canvas when it resizes. A view's `rect` stays as you gave it. A `rect` that no longer fits inside the canvas throws `EngineError` in `frameViews`. When the canvas size changes, release the list and prepare a new one with new rectangles:
+A view without `rect` follows the canvas when it resizes. A view's `rect` stays as you gave it. A `rect` that no longer fits inside the canvas throws `EngineError` in `frameViews`.
+
+`engine.resize(cssW, cssH, dpr)` sets `canvas.width` and `canvas.height` before it returns. Each is the CSS size times `min(dpr, engine.knobs.maxDpr)`, rounded, and at least 1. Read them right after the call and prepare a new list with new rectangles:
 
 ```ts
-const w = canvas.width, h = canvas.height, half = Math.floor(w / 2);
-views.release();
-views = await engine.prepareViews(scene, [
-  { camera: leftCam, rect: { x: 0, y: 0, width: half, height: h } },
-  { camera: rightCam, rect: { x: half, y: 0, width: w - half, height: h } },
-]);
+import type { ViewList } from 'zorzajs';
+
+let resizes = 0;
+
+async function onResize(): Promise<void> {
+  engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+  const mine = ++resizes;
+  const w = canvas.width, h = canvas.height, half = Math.floor(w / 2);
+  const next = await engine.prepareViews(scene, [
+    { camera: leftCam, rect: { x: 0, y: 0, width: half, height: h } },
+    { camera: rightCam, rect: { x: half, y: 0, width: w - half, height: h } },
+  ]);
+  if (mine !== resizes) { next.release(); return; } // a later resize replaces it
+  views.release();
+  views = next;
+}
+addEventListener('resize', () => void onResize());
+
+// Skip the frame while a rectangle of the old list lies outside the canvas.
+const fits = (list: ViewList): boolean => list.views.every(({ rect }) =>
+  !rect || (rect.x + rect.width <= canvas.width && rect.y + rect.height <= canvas.height));
+
+function loop(now: number): void {
+  requestAnimationFrame(loop);
+  if (fits(views)) engine.frameViews(scene, views, now);
+}
 ```
 
-`frameViews` throws on a released list, so draw no frame until the new list resolves.
+The old list keeps drawing until the new one resolves, so the canvas does not go blank. Only when the canvas shrinks below a `rect` would `frameViews` throw, and `fits` skips those frames. The counter drops a list whose resize a later one has overtaken. Release the old list only when the new one replaces it: `frameViews` throws on a released list.
 
 A view whose rectangle changes size starts its TAA history again.
 
@@ -96,7 +134,7 @@ const monitor: MaterialDesc = { name: 'monitor', emissiveTexture: 0, emissiveFac
 ```
 
 > [!NOTE]
-> WebGPU rejects view targets when display-space fog (`fog.space: 'srgb'`) is enabled. Allocate large targets up front with the scene so memory failures surface at load time.
+> In a scene with display-space fog (`fog.space: 'srgb'`), `prepareViews` throws for a view that draws into a target, on both backends. Allocate large targets up front with the scene so memory failures surface at load time.
 
 ## Per-view temporal antialiasing and upscaling
 
@@ -110,6 +148,8 @@ A prepared view draws without sub-pixel jitter unless it sets `temporalScale`, s
 | Any | omitted | No jitter and no TAA |
 
 Any other value throws `EngineError` in `prepareViews`. On WebGL 2, `temporalScale` also needs float colour targets, as `engine.caps.taa` reports.
+
+In a view list, `temporalScale` alone decides which views get TAA. `engine.post.taa` neither turns it on nor off for them. A temporal view reads `engine.post.taaBlend`.
 
 ```ts
 const views = await engine.prepareViews(scene, [
@@ -128,7 +168,7 @@ const views = await engine.prepareViews(scene, [
 
 ### Handling camera cuts and sharp portals
 
-When view `i` teleports or changes shots, call `views.cut(i)` so TAA drops its old history. Call `engine.cut()` when you go back to single-camera `engine.frame` after a cut.
+When view `i` teleports or changes shots, call `views.cut(i)` so TAA drops its old history. Called inside the `update` callback of `frameViews`, the cut applies to the same frame, because `update` runs before the views draw. Call `engine.cut()` when you go back to single-camera `engine.frame` after a cut.
 
 `views.framesSince(i)` counts frames since the list was made, the last cut, or the last change of the view's rectangle size. `views.temporal(i)` returns `{ historyFrames, jitterX, jitterY, renderWidth, renderHeight }`, or `null` when the view has no TAA.
 

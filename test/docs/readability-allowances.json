@@ -16,7 +16,7 @@
     "docs/guides/physics.md": { "cells": 1, "inFlight": "claude/api-physics" },
     "docs/guides/scenes-and-instances.md": { "sentences": 1 },
     "docs/reference/api/2d.md": { "paragraphs": 11, "cells": 8 },
-    "docs/reference/api/camera-and-views.md": { "paragraphs": 4, "cells": 1, "sentences": 1 },
+    "docs/reference/api/camera-and-views.md": { "paragraphs": 3, "cells": 1, "sentences": 1 },
     "docs/reference/api/content-and-geometry.md": { "paragraphs": 5, "cells": 5 },
     "docs/reference/api/engine.md": { "paragraphs": 2, "cells": 1, "sentences": 2 },
     "docs/reference/api/gi.md": { "paragraphs": 15, "cells": 2, "sentences": 6, "inFlight": "claude/080-gi" },
