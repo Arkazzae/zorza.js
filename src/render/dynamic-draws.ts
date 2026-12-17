@@ -88,7 +88,7 @@
 import type { PipelineLookup, PipelineTable } from './pipeline-table.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
-import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, F32, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantHook, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
@@ -110,12 +110,10 @@ import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
 import {
-  blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, signedItemKey, signedStateKey, sortKeys,
+  BLEND_KEY, blendDepth, CLASS_NO_CAST, createKeySorter, GLASS_KEY, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, signedItemKey, signedStateKey, sortKeys,
   type KeySorter,
 } from './sort.ts';
 
-/** Blend sort keys quantise view distance over this range (metres). */
-const BLEND_RANGE = 4096;
 /** Up to this many dirty transforms (and no bulk range) are uploaded one by one, as they come. */
 const SPARSE_UPLOADS = 64;
 /**
@@ -2401,8 +2399,8 @@ export function prepareDynamicAt(
   if (glassSeg >= segCount) set.glassStart = list.count;
   const t2 = performance.now();
 
-  // 4. Blended: cull, key by distance (or depth along an orthographic view axis), sort far to near, append. Equal
-  // distances keep the blend list's order.
+  // 4. Blended: cull, key by squared distance (or depth along an orthographic view axis, clamped at 0 behind the eye),
+  // sort far to near, append. Equal keys keep the blend list's order.
   const eyeX = eyeAxis[0], eyeY = eyeAxis[1], eyeZ = eyeAxis[2], axisX = eyeAxis[3], axisY = eyeAxis[4], axisZ = eyeAxis[5];
   const ortho = axisX !== 0 || axisY !== 0 || axisZ !== 0;
   if (set.blendOrderDirty) { if (set.blendMoveCount > BLEND_MOVES) sortBlendItems(set); else mergeBlendItems(set); }
@@ -2417,7 +2415,8 @@ export function prepareDynamicAt(
     if (p0 * x + p1 * y + p2 * z + p3 < r || p4 * x + p5 * y + p6 * z + p7 < r || p8 * x + p9 * y + p10 * z + p11 < r
       || p12 * x + p13 * y + p14 * z + p15 < r || p16 * x + p17 * y + p18 * z + p19 < r) { culled++; continue; }
     const dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;
-    keys[m] = blendKey(ortho ? dx * axisX + dy * axisY + dz * axisZ : Math.sqrt(dx * dx + dy * dy + dz * dz), BLEND_RANGE);
+    F32[0] = ortho ? Math.max(0, dx * axisX + dy * axisY + dz * axisZ) : dx * dx + dy * dy + dz * dz;
+    keys[m] = BLEND_KEY | blendDepth();
     values[m] = it;
     m++;
   }

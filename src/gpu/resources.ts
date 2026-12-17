@@ -289,8 +289,8 @@ export function createGlRenderbuffer(
 
 /** IEEE 754 binary16 from a float (round to nearest even), for rgba16float uploads. */
 export function toHalf(value: number): number {
-  f32[0] = value;
-  const x = u32[0];
+  F32[0] = value;
+  const x = F32_BITS[0];
   const sign = (x >>> 16) & 0x8000;
   const exp = (x >>> 23) & 0xff;
   let mant = x & 0x7fffff;
@@ -310,5 +310,9 @@ export function toHalf(value: number): number {
   return sign | (e << 10) | (mant >>> 13);
 }
 
-const f32 = new Float32Array(1);
-const u32 = new Uint32Array(f32.buffer);
+/**
+ * A float32 and its bits, for code that writes one and reads its bits back within a call: toHalf, and the blend keys
+ * of dynamic-draws.ts (sort.ts blendDepth). One pair in the start for both.
+ */
+export const F32 = new Float32Array(1);
+export const F32_BITS = new Uint32Array(F32.buffer);

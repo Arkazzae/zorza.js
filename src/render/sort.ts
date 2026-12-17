@@ -6,11 +6,13 @@
 // Key layout (high bits first):
 //   bits 30–31  class: 0 opaque, 1 mask, 2 blend, 3 solids that cast no shadow (ARCHITECTURE §20)
 //   classes 0, 1 and 3: bits 26–29 pipeline code, 16–25 material bind group, 0–15 geometry
-//   blend:       bits 0–29 inverted quantised view distance (far first)
+//   blend:       bits 0–29 the float32 squared view distance (or orthographic depth), inverted (far first)
 // The pipeline code of an engine item is its base variant (0–11); codes 12–14 are reserved for custom
 // definitions by layout (§20, step 1) and code 15 is the engine's glass, which takes class 3 when it is
 // opaque or masked. So the solids sort as: casters (classes 0 and 1), then class 3 with the glass last:
 // the dynamic shadow loops stop at the first class-3 key, and the main pass's part A at the first glass key.
+
+import { F32_BITS } from '../gpu/resources.ts';
 
 export const KEY_PIPELINE_BITS = 4;
 export const KEY_BIND_GROUP_BITS = 10;
@@ -57,10 +59,18 @@ export function itemKey(alpha: number, base: number, bindGroup: number, geometry
   return signedItemKey(alpha, base, bindGroup, geometry, glass) >>> 0;
 }
 
-/** Back-to-front key for blended draws; `distance` in metres, clamped to [0, maxDistance]. */
-export function blendKey(distance: number, maxDistance: number): number {
-  const t = distance <= 0 ? 0 : distance >= maxDistance ? 1 : distance / maxDistance;
-  return ((CLASS_BLEND << KEY_CLASS_SHIFT) | (BLEND_DEPTH_MAX - Math.floor(t * BLEND_DEPTH_MAX))) >>> 0;
+/**
+ * Back-to-front keys for blended draws. Write the squared distance from the eye, or under an orthographic view the
+ * depth along its axis clamped at 0, into F32[0] (gpu/resources.ts); the key is BLEND_KEY | blendDepth(). The depth
+ * bits are the float32's pattern below the sign, its lowest bit dropped and inverted: the pattern of a non-negative
+ * float orders as the number does, so the key needs no range and keeps a relative step of 2⁻²² of the squared
+ * distance at every distance. Infinity sorts as the farthest and NaN beyond it; a sign bit (−0, a NaN that carries
+ * one) is ignored. Reading the bits through the scratch allocates nothing, and blendDepth's result is a small integer.
+ */
+export const BLEND_KEY = CLASS_BLEND << KEY_CLASS_SHIFT;
+
+export function blendDepth(): number {
+  return ~(F32_BITS[0] >>> 1) & BLEND_DEPTH_MAX;
 }
 
 export function keyClass(key: number): number {
