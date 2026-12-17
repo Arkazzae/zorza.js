@@ -22,21 +22,41 @@ Speed and quality decide every choice below. The amount of code a design needs i
 
 ## 1. ASTC encoding time
 
-**Problem.** With the `a26f44aa` encoder on one thread of an AMD Ryzen 9 9900X, 18 of 30 profiles took more than 3× the KTX 4.4.2 time when KTX ran at the [preset that matches our PSNR](status-0.7.2.md#texture-encoding), up to 11.87× for UI at 6 × 6. At `ac7e26c4`, leaf, UI, social, photo and grey with alpha exceeded the limit at every footprint. The 6 × 6 icon moved from 1.43× to 5.63× only because its short KTX reference time fell.
+**Result: the gate is not met.** 14 of 30 profiles are within 3× of KTX 4.4.2, against 13 before this work. The worst is 8.65×, against 11.61×. Release notes name this as a known limit. On one thread of a Ryzen 9 9900X, a 1024 × 1024 photo takes about 3 s at 4 × 4 and at 6 × 6, against about 0.5 s for KTX at `medium`.
 
-The [encoder](../../src/pack/astc.ts) has one quality level, and the reference preset follows our PSNR. Lowering quality therefore moves the reference to a faster preset and wins nothing. The time has to fall at the PSNR the encoder reaches today.
+**Method.** [astc-time.ts](../../bench/texture/astc-time.ts) times one thread of our [encoder](../../src/pack/astc.ts) against KTX-Software 4.4.2, at the first of `medium`, `thorough` and `exhaustive` that reaches our PSNR less 0.15 dB. Each encode loops for at least 0.25 s, and the result is the median of nine alternating pairs. Eight held-out 512 × 512 images, none used for tuning, check every quality change.
 
-- Gate on the PSNR-matched row. The fixed `medium` row compares unequal quality: report it and do not gate on it.
-- Make the reference time long enough to trust. Encode each profile in a loop until both encoders have run for at least 0.25 s, and take the median of nine alternating pairs.
-- Profile before changing code. For each failing profile, record the share of time in partition search, second-plane search, mode ranking, candidate encoding and refinement, and keep the table with the result.
-- Reduce the work per block, since a scalar JavaScript loop will not match the reference's vector arithmetic operation for operation. Make three changes in this order:
-  1. **Reuse identical blocks.** Key each gathered block by its texels and copy the 16 bytes of the first encoding. `encodeBlock` reads the gathered texels and no position, so the bytes should not change. Prove it by encoding an image and a copy with its blocks shuffled.
-  2. **Encode fewer candidates in full.** Each block now encodes its four best-ranked candidates and stops early only when the first is exact. Measure on the P45 images how far the ranking model's estimate lies from the measured error, and stop as soon as the next candidate's estimate cannot beat the best measured error by that margin.
-  3. **Search what gets chosen.** Run the full search over the P45 images and a held-out set. Per footprint, leave out the block modes and partition counts it chose in too few blocks to matter. Tune that threshold on the P45 images and accept it on the held-out set.
-- The profile decides the order of work inside each failing class, not whether the three changes happen.
-- Add an `effort` option only after the default passes. A faster level for development packs is then gated the same way, against the KTX preset its own PSNR matches.
+Our time divided by KTX's on h3, revision `87cd4649`, with the control `1a867d4e` in brackets:
 
-**Gate.** 30 of 30 profiles within 3× on one thread. Decoded PSNR per profile is at least the control's minus 0.05 dB, and no profile's matched KTX preset becomes a faster one. Bytes stay identical across thread counts. ETC2/EAC keeps 7 of 7.
+| Profile | 4 × 4 | 6 × 6 | 8 × 8 |
+| --- | ---: | ---: | ---: |
+| leaf | 8.65 (8.97) | 5.42 (5.87) | 3.49 (3.77) |
+| icon | 1.17 (1.43) | 0.41 (1.17) | 0.33 (0.42) |
+| ui | 4.93 (7.06) | 6.93 (11.61) | 4.12 (5.09) |
+| social | 5.63 (6.20) | 3.81 (4.04) | 3.00 (3.19), just above 3 |
+| photo | 5.96 (5.96) | 6.21 (6.69) | 5.04 (5.48) |
+| grey | 1.62 (2.01) | 0.92 (1.16) | 2.85 (3.84) |
+| greyalpha | 5.29 (6.14) | 6.16 (7.28) | 3.17 (4.00) |
+| mosaic | 3.33 (3.99) | 1.91 (2.28) | 1.32 (1.54) |
+| normal | 0.23 (0.24) | 0.15 (0.15) | 0.10 (0.10) |
+| normal2 | 0.22 (0.22) | 1.21 (1.21) | 0.98 (0.98) |
+
+**The floor flatters us on six profiles.** KTX's `fast` preset already reaches our PSNR on 4 × 4 icon, social and mosaic, 6 × 6 leaf and mosaic, and 8 × 8 icon. Against `fast` the ratios there are 1.08, 14.4, 6.71, 11.3, 3.05 and 0.31, so 6 × 6 mosaic passes at `medium` and would fail at equal quality.
+
+**What landed.**
+
+- Repeated blocks reuse their bytes, through a table keyed by the texels. The output is the same on every profile. The time falls to 0.65 of the control on 6 × 6 UI and to between 0.38 and 0.74 on icons; noise costs at most 0.5%.
+- 4 × 4, 6 × 6 and 8 × 8 search at most three partitions, since four were chosen in at most 0.28% of blocks. PSNR falls by at most 0.030 dB, and no matched preset changes.
+
+**What was tried and dropped.**
+
+- Stopping once a candidate's estimate is above five times the best measured error: held-out 6 × 6 softdot lost 1.12 dB of alpha. The model's error is too wide for a safe margin.
+- One partition for blocks that are nearly exact: held-out 4 × 4 uvgrid lost 0.54 dB.
+- Reusing line factorisations: same bytes, at most 1% faster.
+
+**Why it stops here.** No function takes more than 17% of the time. The 4 × 4 leaf needs 2.9× and 6 × 6 UI 2.3×, while removing the largest phase whole would give 1.6×. This design does not reach 3× at today's quality on one thread. The next step is another execution, on the GPU or on more threads, and belongs to a later release.
+
+**The other gate lines.** PSNR, matched presets and identical bytes across thread counts hold. ETC2/EAC measured 6 of 7: `furnormal512` took 3.18× BC5's time against a limit of 3, with other work on the host. Its code did not change here. Section 11 repeats it beside 0.7.2 in the same run.
 
 ## 2. A start in at most ten files under esbuild
 
@@ -207,6 +227,7 @@ Run each check twice: at the 0.7.2 release revision, which gives 0.8.0 its contr
 | Combined scene | The [moving cut review](status-0.7.2.md#combined-scene) on both backends, with timestamps and per-pass data kept beside the captures. | Repeat it after sections 3, 5 and 7, which change what a frame draws. |
 | 2D against PixiJS | `node bench/render2d/pixi-compare/run.ts --out <directory>` on the final build, on both backends: 16 textures, 17 textures and the label edit. [The page](../../bench/render2d/pixi-compare/README.md) requires every RGB pixel to match before it times a case, discards 12 warm-up pairs and reports 24 measured pairs of CPU time for update and draw submission. | Run it on a quiet machine. Keep the draw calls, transfers and upload bytes of the changed label beside the times. |
 | Cross-engine timing | [`tools/bench/cross-engine.sh`](../../bench/render.md#cross-engine-comparison-on-a-shared-linux-host): nine repetitions of the five frame scenes and `particles` at 1920 × 1080 against the benchmark's other engines, with A/A controls, on both backends. Each engine variant's image is verified before its timed comparison. The WebGL 2 pilot at `fbadc1ff` ran one repetition and left all 12 comparisons undecided. | Keep it separate from the comparison with 0.7.1 and 0.7.2 in the first row. An undecided comparison is reported as undecided. |
+| ETC2/EAC encoding time | `node bench/texture/astc-time.ts etc2` on the P45 corpus: seven rows, each at most 3× BC7 or BC5 on one thread. Not carried: added on 17 December 2026, after `furnormal512` measured 3.18× beside other work on the host. | Alternate 0.7.2 and the candidate in one run. A row over 3× on both is the host or Node; a row over 3× only on the candidate blocks the release. |
 
 **Gate.** Every row has a result at the 0.7.2 release revision and on the candidate, with hardware, browser and revision. The record states plainly which speed claims 0.8.0 makes and which it does not.
 
