@@ -21,6 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripDevelopmentOnly } from './development-only.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -228,7 +229,9 @@ const scriptKind = (file: string): ts.ScriptKind => (file.endsWith('.js') ? ts.S
 function scan(code: string, file: string, asValue = false): Scan {
   const packer = isPacker(file);
   // A value is parsed in parentheses, so that `{…}` is an object (its positions are one more than in `code`).
-  const sf = ts.createSourceFile(file, asValue ? `(${code})` : code, ts.ScriptTarget.Latest, true, scriptKind(file));
+  // A development-only region holds no message: blanked in place, so every position stays that of `code`.
+  const text = asValue ? `(${code})` : stripDevelopmentOnly(code, file);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
   const sites: Scan['sites'] = [];
   const uncoded: Scan['uncoded'] = [];
   const lineOf = (x: ts.Node): number => sf.getLineAndCharacterOfPosition(x.getStart(sf)).line + 1;

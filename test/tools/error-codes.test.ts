@@ -176,6 +176,26 @@ test('the errors page lists warnings and phrases under their own headings, and s
   assert.match(doc, /\| \{0\}: \{1\} \(if the last value starts with a code, it is the message: look that code up\) \|/);
 });
 
+test('a development-only region holds no message: its warn is no packer warning, and an unbalanced marker throws', () => {
+  const code = [
+    "warn('kept');",
+    '// development only {',
+    "console.warn('[zorza] a development hint');",
+    "warn('in the region');",
+    '// } development only',
+    "fail('after it');",
+  ].join('\n');
+  const sites = errorSites(code, 'src/pack/p.ts').map(({ site }) => [site.template, site.kind, site.line]);
+  assert.deepEqual(sites, [['kept', 'warning', 1], ['after it', 'error', 6]]);
+  // Positions are those of the source: the transform replaces the messages outside the region, and only those.
+  const out = transformErrors(code, 'src/pack/p.ts').code;
+  assert.match(out, /console\.warn\('\[zorza\] a development hint'\);\nwarn\('in the region'\);/);
+  assert.doesNotMatch(out, /'kept'|'after it'/);
+  // The same markers as the production form, refused the same way.
+  assert.throws(() => errorSites("// development only {\nwarn('x');\n", 'src/pack/p.ts'), /without its own/);
+  assert.throws(() => errorSites("warn('x');\n// } development only\n", 'src/pack/p.ts'), /with no/);
+});
+
 test('moving an error keeps its code and earlier release codes remain resolvable', () => {
   const prior = '2D camera: expected a finite center and positive zoom';
   const text = `fail('${prior}')`;

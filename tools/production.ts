@@ -5,21 +5,24 @@
 //   - Error messages, and the packer's warnings, become a code and their values (tools/error-codes.ts;
 //     docs/reference/errors.md).
 //   - The shader text of shaders/ loses its comments (tools/shader-comments.ts).
+//   - What sits between a `// development only {` line and its `// } development only` line, whole statements that
+//     only the development copy runs (a warning about how the engine is used), is blanked (tools/development-only.ts).
 //
 // Both keep every module's line count.
 import { readFileSync, realpathSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { transformErrorClass, transformErrors, transformErrorsLink, transformWarningLink } from './error-codes.ts';
 import { commentIndex, stripShaderComments, type CommentIndex } from './shader-comments.ts';
+import { stripDevelopmentOnly } from './development-only.ts';
 
-export { commentIndex };
+export { commentIndex, stripDevelopmentOnly };
 
 /**
  * The production form of one module of src/ or shaders/. `file` is its repository path (`.ts`, or `.js` for a
  * type-stripped build of it); `index` is commentIndex of its tree, for the comments shader edits anchor on.
  */
 export function productionModule(code: string, file: string, index: CommentIndex, version?: string): string {
-  let out = transformErrors(code, file).code;
+  let out = stripDevelopmentOnly(transformErrors(code, file).code, file);
   if (/^(src\/core\/assert|src\/asset\/pack-format)\.[jt]s$/.test(file)) out = transformErrorClass(out);
   if (/^src\/core\/errors-link\.[jt]s$/.test(file)) out = transformErrorsLink(out, version);
   if (/^src\/pack\/build\.[jt]s$/.test(file)) out = transformWarningLink(out, version);

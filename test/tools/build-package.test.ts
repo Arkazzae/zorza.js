@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { build, rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { CODE_PATTERN, errorTable } from '../../tools/error-codes.ts';
-import { commentIndex, productionModule } from '../../tools/production.ts';
+import { commentIndex, productionModule, stripDevelopmentOnly } from '../../tools/production.ts';
 import {
   buildPackage, copyCrossing, declarationPathOf, DEV_DIST, devJsPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
@@ -498,4 +498,38 @@ describe('safety', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+test('the production form blanks development-only statements, keeping every line, and refuses a marker that is not a line of its own', async () => {
+  const code = 'a();\n// development only {\nwarn(1);\n// } development only\nb();\n';
+  const out = stripDevelopmentOnly(code, 'x.ts');
+  assert.deepEqual(out.split('\n').map((l) => l.trim()), ['a();', '', '', '', 'b();', '']);
+  assert.deepEqual(out.split('\n').map((l) => l.length), code.split('\n').map((l) => l.length));
+  assert.throws(() => stripDevelopmentOnly('// development only {\nwarn();\n', 'x.ts'), /without its own/);
+  assert.throws(() => stripDevelopmentOnly('// development only {\n// development only {\n// } development only\n', 'x.ts'), /without its own/);
+  assert.throws(() => stripDevelopmentOnly('a();\n// } development only\n', 'x.ts'), /with no/);
+  // A marker is a line comment alone on its line, and a region whole statements: anything else is refused, never read
+  // one way in development and another in production.
+  const O = '// development only {', C = '// } development only';
+  for (const [name, odd, refusal] of [
+    ['both markers in one string', `const a = '${O} x ${C}';\nexport const b = a.length;\n`, /alone on its line/],
+    ['an open marker in a string, a region after it', `const s = '${O}';\nkeep();\n${O}\nwarn();\n${C}\n`, /alone on its line/],
+    ['markers alone on lines of a template literal', 'const t = `\n' + O + '\nkept text\n' + C + '\n`;\nexport const n = t.length;\n', /alone on its line/],
+    ['a close marker in a string inside a region', `${O}\nconst x = '${C}'; warn(x);\n${C}\n`, /alone on its line/],
+    ['markers beside code', `keep(); ${O}\nwarn();\n${C} keep2();\n`, /alone on its line/],
+    ['markers inside block comments', `/* ${O} */\nkeep();\n/* ${C} */\n`, /alone on its line/],
+    ['markers alone on lines of a block comment', `/*\n${O}\n*/\nkeep();\n/*\n${C}\n*/\n`, /alone on its line/],
+    ['a region that opens a block and closes outside it', `if (a) {\n${O}\n}\nwarn();\n${C}\n`, /not whole statements/],
+    ['a region that closes inside a block it did not open', `${O}\nwarn();\nif (a) {\n${C}\n}\n`, /not whole statements/],
+  ] as const) assert.throws(() => stripDevelopmentOnly(odd, 'x.ts'), refusal, name);
+  // Indented, inside a function's body, as whole statements: blanked.
+  const body = `function f() {\n  ${O}\n  if (a) warn();\n  ${C}\n  return 1;\n}\n`;
+  assert.equal(stripDevelopmentOnly(body, 'x.ts').replace(/ +\n/g, '\n'), 'function f() {\n\n\n\n  return 1;\n}\n');
+  assert.throws(() => productionModule("warn('x');\n// } development only\n", 'src/pack/p.ts', commentIndex(ROOT)), /with no/);
+  // The pack workers' warning about a pool without onWorkerError is the development copy's alone.
+  const source = await readFile(join(ROOT, 'src/pack/workers.ts'), 'utf8');
+  const production = productionModule(source, 'src/pack/workers.ts', commentIndex(ROOT));
+  assert.match(source, /console\.warn\('\[zorza\] createPackWorkers has no onWorkerError/);
+  assert.doesNotMatch(production, /console\.warn|warnedUnreported/);
+  assert.equal(production.split('\n').length, source.split('\n').length);
 });
