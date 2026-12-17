@@ -65,10 +65,11 @@ const raised = buildMesh({ ...terrainInput, positions: editedPositions, ranges: 
 
 ## Change a mesh in a running scene
 
-Build the mesh with `mutable: true` and create the scene with `editable: true`. Later, build it again with its own `ranges` and stage the result with a scene edit's `updateMesh`:
+Build the mesh with `mutable: true` and pinned `ranges`, and create the scene with `editable: true`. Later, build it again with its own `ranges` and stage the result with a scene edit's `updateMesh`:
 
 ```ts
-const terrain = buildMesh({ ...terrainInput, mutable: true });
+const box = { aabbMin: [0, -4, 0], aabbMax: [63, 8, 63] }; // room for every height you will edit
+const terrain = buildMesh({ ...terrainInput, ranges: box, mutable: true });
 const scene = await engine.createScene({ meshes: [terrain] }, { editable: true });
 scene.spawn(0);
 
@@ -77,9 +78,24 @@ edit.updateMesh(0, buildMesh({ ...terrainInput, positions: editedPositions, rang
 await edit.commit();
 ```
 
-The engine uploads only the vertices whose bytes changed. An update keeps the vertex count, the triangles and the submeshes; to change them, use `edit.replaceMesh(index, mesh)`. `updateMesh` is refused while a merged static places the mesh: spawn it, or add its static in an edit with `merge: false`.
+A vertex moved outside the pinned box throws, so leave room in it. The engine uploads only the vertices whose bytes changed. An update keeps the vertex count, the triangles and the submeshes; to change them, use `edit.replaceMesh(index, mesh)`. `updateMesh` is refused while a merged static places the mesh: spawn it, or add its static in an edit with `merge: false`.
 
 To add a mesh the scene did not start with, call `edit.addMeshes([mesh])`. It returns the index of the first added mesh. [Runtime scene edits](world-streaming-and-edits.md) covers groups, statics and commit budgets.
+
+## Per-vertex colors
+
+Pass `colors`, four per vertex, as bytes from 0 to 255 or floats from 0 to 1:
+
+```ts
+const tile = buildMesh({
+  name: 'tile',
+  positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1],
+  indices: [0, 2, 1, 0, 3, 2],
+  colors: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]),
+});
+```
+
+The colors are linear RGBA and multiply the material's base color and alpha. With the default white material the corners show red, green, blue and white, blended across each triangle. A mesh with `colors` cannot take `lightmapUvs`.
 
 ## Your own vertex attributes
 
@@ -165,3 +181,5 @@ The same happens for wrong array lengths, values that are not finite as `float32
 | Missing normals | Flat normals (glTF spec) | Smooth area-weighted normals |
 | Out-of-range colors or lightmap UVs | Clamps with a warning | Throws `EngineError` |
 | Morph targets | Packed automatically | Attach `MeshDesc.morph` yourself |
+
+Reference: [Mesh builders](../reference/api/content-and-geometry.md#mesh-builders-buildmesh-buildmeshes) and [`MeshInput`](../reference/api/content-and-geometry.md#meshinput).
