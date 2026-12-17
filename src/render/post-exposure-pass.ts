@@ -26,9 +26,19 @@ export function createExposureState(device: GPUDevice, mem: GpuMemory): GPUBuffe
   return createBuffer(device, mem, 'exposure state', 16, GPUBufferUsage.STORAGE);
 }
 
+/**
+ * The meter's 1×1 attachment: a render pass needs one, the shader writes the storage buffer only. Made with the post
+ * chain, so the engine's memory does not grow when the meter's pipeline is issued later.
+ */
+export function createExposureTarget(device: GPUDevice, mem: GpuMemory): GPUTexture {
+  return createTexture(device, mem, { label: 'exposure (dummy target)', size: [1, 1], format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT }, true);
+}
+
 /** `transparent`: a transparent canvas's meter, which leaves out what nothing covered (EXPOSURE_TRANSPARENT_WGSL). */
-export async function initExposurePass(cache: PipelineCache, mem: GpuMemory, transparent = false): Promise<ExposurePass> {
+export async function initExposurePass(cache: PipelineCache, target: GPUTexture, transparent = false): Promise<ExposurePass> {
   const device = cache.device;
+  // Made with the pipeline's issue, not after it compiles: an engine destroyed meanwhile has created nothing more.
+  const sampler = device.createSampler({ label: 'exposure', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const name = transparent ? 'post.exposure.transparent' : 'post.exposure';
   const module = shaderModule(cache, name, transparent ? EXPOSURE_TRANSPARENT_WGSL : exposureWgsl);
   const layout = bindGroupLayout(cache, 'post.exposure.group0', [
@@ -44,10 +54,8 @@ export async function initExposurePass(cache: PipelineCache, mem: GpuMemory, tra
     fragment: { module, entryPoint: 'fs_exposure', targets: [{ format: 'r8unorm', writeMask: 0 }] },
     primitive: { topology: 'triangle-list' },
   });
-  const target = createTexture(device, mem, { label: 'exposure (dummy target)', size: [1, 1], format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT }, true);
   return {
-    pipeline, layout,
-    sampler: device.createSampler({ label: 'exposure', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),
+    pipeline, layout, sampler,
     desc: { label: 'auto exposure', colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: { r: 0, g: 0, b: 0, a: 0 } }] },
     bindGroup: null, source: null,
   };

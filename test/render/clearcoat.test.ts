@@ -164,8 +164,7 @@ function recordingCache() {
 
 test('the coat reaches the pipeline: its module, its layout and its constants, and nothing at start-up', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   assert.deepEqual(modules, [START]);
   const word = TEX_BASE | FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_NORMAL_MAP;
   const variant = featureIndex(forward.features, word, 'test') * BASE_VARIANTS + pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0) % BASE_VARIANTS;

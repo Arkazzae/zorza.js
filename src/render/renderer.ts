@@ -60,7 +60,7 @@ import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from 
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { checkViewContent, noteViewTargets } from './view-targets.ts';
 import {
-  createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
+  createPostChain, executePost, initBloomEffect, initDofEffect, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
   type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
@@ -70,6 +70,7 @@ import {
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
+import { initDepthResolve } from './post-depth-pass.ts';
 import type { SceneScreen } from './screen-output.ts';
 import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
@@ -131,15 +132,30 @@ export interface Renderer {
   /** The canvas is composited premultiplied: the scene clears to alpha 0 and keeps its coverage (RendererOptions). */
   readonly transparent: boolean;
   readonly forward: ForwardPipelines;
-  /** Depth-only shadow pipelines (null when the tier has no shadow maps). */
-  readonly shadowPipelines: ShadowPipelines | null;
-  readonly output: OutputPass;
+  /** Depth-only shadow pipelines: null until shadowsReady settles, and always without shadow maps. */
+  shadowPipelines: ShadowPipelines | null;
+  /** The shadow pipelines issued at the start (null when the tier has no shadow maps); a scene that casts awaits them. */
+  readonly shadowsReady: Promise<ShadowPipelines> | null;
+  /** Set when startup settles, before any scene exists. */
+  output: OutputPass;
   /** Screen hooks by name, for the engine's life (screen-hooks.ts; SceneOptions.screen). */
   readonly screenHooks: Map<string, ScreenHookDef>;
   /** Post chain: dynamic resolution, bloom, depth of field, auto exposure, the post settings and LUT. */
   readonly post: PostChain;
-  /** The pipeline that makes scenes' ambient cubes (ambient.ts). */
-  readonly ambient: AmbientPass;
+  /** The pipeline that makes scenes' ambient cubes (ambient.ts). Set when startup settles. */
+  ambient: AmbientPass;
+  /**
+   * The engine's pipelines every scene needs (output, ambient, mips, the depth resolve) and the compilation reports of the start's
+   * modules: issued by createRenderer, awaited by each createScene. A failure rejects every createScene with its text
+   * and is reported once (reportError).
+   */
+  readonly startup: Promise<void>;
+  /**
+   * The effects' pipelines once issued (ensureEffects): they settle, failed or not, and never reject. `issueRest`, called
+   * by the first frame of the engine or of a view, issues the rest for the engine's own chain (a view's renderer shares
+   * this record and has a chain of its own).
+   */
+  readonly effects: { bloom: Promise<void> | null; dof: Promise<void> | null; issuedAll: boolean; readonly issueRest: () => void };
   /** Reports a problem found during a frame without throwing: the engine's onError (Gpu.onError), else the console. */
   readonly reportError: (message: string) => void;
   readonly mips: MipGenerator;
@@ -177,21 +193,34 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   const frame = createFrameUniforms(device, mem);
   const res = createFrameResources(device, mem);
   const post = createPostChain(device, mem, knobs, res.black.createView(), timer);
-  // Every pipeline is issued before any await, so the driver compiles them all at once while this
-  // thread fills the environment cube; then their compilation reports and results are awaited.
-  const { forward, ready: forwardReady } = createForwardPipelines(cache, colorFormat, sampleCount, gpu.format);
-  const compiled = Promise.all([
-    forwardReady,
-    initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT], transparent),
-    createMipGenerator(cache),
-    initPostPipelines(cache, mem, post, colorFormat, sampleCount, transparent),
-    knobs.shadowMapSize > 0 ? createShadowPipelines(cache, forward) : Promise.resolve(null),
-    initAmbientPass(cache),
+  // The engine's pipelines, in three groups; the start awaits none of them, so createEngine resolves once the device is
+  // up and the scene's download and build overlap their compilation:
+  // - issued early, here: output, ambient, mips and the depth resolve, which every scene needs (startup), and the shadow
+  //   depth set, which a scene with a shadow-casting light needs (shadowsReady). createScene awaits them.
+  // - needed by a scene: its forward variants, which createScene compiles (ensureForwardVariants). None here.
+  // - needed by a setting: bloom with auto exposure, and depth of field (ensureEffects). createScene
+  //   awaits those whose setting is on then; the first frame's submit issues those turned on since, then the rest, to
+  //   compile in the background. The settings are plain fields: nothing watches a write.
+  const forward = createForwardPipelines(cache, colorFormat, sampleCount, gpu.format);
+  const mips = createMipGenerator(cache);
+  const shadowsReady = knobs.shadowMapSize > 0 ? createShadowPipelines(cache, forward) : null;
+  const passes = Promise.all([
+    initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT], transparent), initAmbientPass(cache),
+    // The scene depth resolve (MSAA): depth of field, temporal antialiasing, soft particles, the split pass and depth
+    // screen hooks read the resolved depth.
+    knobs.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
   ]);
-  compiled.catch(() => {}); // awaited below, after the compilation reports (clearer errors)
+  passes.catch(() => {}); // awaited by startup, after the compilation reports (clearer errors)
+  shadowsReady?.catch(() => {}); // awaited by the scenes that cast
+  const checks = shaderChecks(cache);
+  checks.catch(() => {});
   writeEnvironment(device, res);
-  await shaderChecks(cache);
-  const [, output, mips, , shadowPipelines, ambient] = await compiled;
+  const startup = (async () => {
+    await checks;
+    const [output, ambient, depth] = await passes;
+    await mips.ready;
+    return { output, ambient, depth };
+  })();
   // Scenes add the forward variants their materials need while they load; the cache is frozen at
   // the first frame (renderFrame), and anything compiled after it is a hitch and is counted.
   const stats = createStats();
@@ -199,8 +228,18 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   stats.colorFormat = colorFormat;
   stats.timestampQuery = timer.enabled;
   const targets = createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField);
-  return {
-    gpu, device, cache, mem, knobs, colorFormat, transparent, forward, shadowPipelines, output, screenHooks: new Map(), post, ambient, mips, frame, res,
+  const r: Renderer = {
+    gpu, device, cache, mem, knobs, colorFormat, transparent, forward, shadowPipelines: null, shadowsReady, screenHooks: new Map(), post, mips, frame, res,
+    output: null as unknown as OutputPass, ambient: null as unknown as AmbientPass,
+    startup: startup.then((made) => { r.output = made.output; r.ambient = made.ambient; post.depth = made.depth; }),
+    effects: {
+      bloom: null, dof: null, issuedAll: false,
+      issueRest: () => {
+        // Those whose setting is on now first (turned on after createScene), then the rest.
+        void ensureEffects(r, post.settings.bloom > 0 || post.settings.autoExposure, post.settings.depthOfField);
+        void ensureEffects(r, true, true);
+      },
+    },
     environments: createEnvironmentStore(device, mem, res, mips, knobs.environmentSize, () => { stats.textureBytes = mem.textureBytes; }),
     reportError: (message: string): void => {
       if (gpu.onError !== null) gpu.onError(message);
@@ -214,6 +253,37 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
     submitList: [null as unknown as GPUCommandBuffer],
   };
+  shadowsReady?.then((sp) => { r.shadowPipelines = sp; }, () => {});
+  // An engine that never makes a scene still hears of a failure, once; each createScene rejects with it too. A lost
+  // device has reported itself (gpu.ts).
+  Promise.all([r.startup, shadowsReady]).catch((error: unknown) => {
+    if (!mem.released && !gpu.lost) r.reportError(error instanceof Error ? error.message : String(error));
+  });
+  return r;
+}
+
+/**
+ * Issues the pipelines of the effects asked for that are not issued yet, as load work (never a late compile), and
+ * settles when they exist. Bloom brings auto exposure, as the knobs allow. A failure
+ * is reported once and leaves the effect off: preparePost draws without a member that is null.
+ */
+export function ensureEffects(r: Renderer, bloom: boolean, dof: boolean): Promise<unknown> {
+  const e = r.effects;
+  if (r.mem.released) return Promise.resolve();
+  const load = (init: () => Promise<void>): Promise<void> => {
+    const first = r.cache.checks.length;
+    beginLoad(r.cache);
+    let made: Promise<void>;
+    try { made = init(); } catch (error) { made = Promise.reject(error); } finally { endLoad(r.cache); }
+    made.catch(() => {}); // reported below, after the compilation reports
+    const checks = r.cache.checks.splice(first);
+    return Promise.all(checks).then(() => made).catch((error: unknown) => {
+      if (!r.mem.released && !r.gpu.lost) r.reportError(error instanceof Error ? error.message : String(error));
+    });
+  };
+  if (bloom && e.bloom === null && r.knobs.bloomMips > 0) e.bloom = load(() => initBloomEffect(r.cache, r.post, r.colorFormat, r.transparent));
+  if (dof && e.dof === null && r.knobs.depthOfField) e.dof = load(() => initDofEffect(r.cache, r.post));
+  return Promise.all([bloom ? e.bloom : null, dof ? e.dof : null]);
 }
 
 export interface SceneOptions {
@@ -648,11 +718,13 @@ async function buildRenderScene(
   // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);
+  // A scene with a shadow-casting light awaits the shadow pipelines issued at the start; one without never uses them.
+  const casts = r.shadowsReady !== null && content.lights.some(l => l.castShadows === true);
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
     : (await import('./irradiance-grid-webgpu.ts')).createGpuIrradianceGrid(device, mem, opts.irradianceGrid, r.forward);
   const frameSet = sceneFrameSet({
     clusters: clustersPossible(opts.lightCulling ?? 'auto', Math.max(1, lightCapacity)),
-    shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
+    shadows: casts,
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
   }) | volumeMode | (irradianceGrid?.mode ?? 0);
@@ -675,21 +747,32 @@ async function buildRenderScene(
   if (directOk) jobs.push(ensureForwardVariants(r.forward, variants, directFrame));
   // morph.ts itself, for the scene's deltas and blocks below.
   const morphLoad = morphed ? loadMorph() : null;
-  if (morphed && r.shadowPipelines !== null) jobs.push(ensureShadowMorph(r.shadowPipelines));
-  // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
-  if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
-  if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
-  // Hooked casters: the depth pipelines with the vertex hook composed (once per hook), so shadows follow the deformation.
-  if (r.shadowPipelines !== null) for (const h of usedHooks) if (h.castShadows) {
-    const castsStretched = stretchMaterials ? stretchMaterials.some((bits, i) => bits !== 0 && hookOf[i] === h.id) : stretched;
-    jobs.push(ensureShadowHook(r.shadowPipelines, h, castsStretched));
+  // The depth pipelines of what it casts: morph targets, stretched casters (4, and 4 for morph targets), made once by the
+  // first such scene, and hooked casters, with the vertex hook composed (once per hook), so shadows follow the deformation.
+  if (casts) {
+    jobs.push(r.shadowsReady!.then((sp) => {
+      r.shadowPipelines = sp;
+      const depth: Promise<unknown>[] = [];
+      if (morphed) depth.push(ensureShadowMorph(sp));
+      if (stretched) depth.push(ensureShadowStretch(sp, false));
+      if (stretchedMorph) depth.push(ensureShadowStretch(sp, true));
+      for (const h of usedHooks) if (h.castShadows) {
+        const castsStretched = stretchMaterials ? stretchMaterials.some((bits, i) => bits !== 0 && hookOf[i] === h.id) : stretched;
+        depth.push(ensureShadowHook(sp, h, castsStretched));
+      }
+      return Promise.all(depth).then(() => {});
+    }));
   }
+  // The effects whose setting is on draw in the first frame (ensureEffects).
+  const settings = r.post.settings;
+  const effectsReady = ensureEffects(r, settings.bloom > 0 || settings.autoExposure, settings.depthOfField);
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
   // A screen hook's output pipeline, made once per hook and shared (screen-output.ts).
-  const screenReady = screenValues === null ? null : import('./screen-output.ts').then(m =>
+  const screenReady = screenValues === null ? null : Promise.all([import('./screen-output.ts'), r.startup]).then(([m]) =>
     m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat));
-  const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
+  // The engine's own (startup: output, ambient, mips) are awaited with the scene's: a failure there rejects here.
+  const compiling = Promise.all([roughGlassReady, screenReady, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   // The block-compressed texture code only for content that has such a texture, requested before the texture upload
   // so that both arrive in one round.
@@ -776,7 +859,7 @@ async function buildRenderScene(
   const lights = createLightList(device, mem, lightCapacity);
   content.lights.forEach((l, i) => writeLight(lights, i, l));
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
-  const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
+  const shadows = createShadowSystem(device, mem, casts ? r.shadowPipelines : null, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
   if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
   if (usedHooks.some(h => h.vertex && h.castShadows)) {
@@ -1243,6 +1326,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
   afterSubmitTimer(r.timer);
+  // The effects not issued yet compile from here, in the background: first those turned on since createScene, which
+  // show a few frames later, then the rest, so turning one on later costs no hitch. One on at createScene compiled
+  // with its scene.
+  if (!r.effects.issuedAll) { r.effects.issuedAll = true; r.effects.issueRest(); }
   const c4 = performance.now();
 
   let staticDraws = 0, staticTriangles = 0;

@@ -54,7 +54,9 @@ test('an orthographic camera draws statics, glass and instances with no misuse; 
     engine.post.depthOfField = true;
     let now = 0;
     const frame = (): string[] => { labels.length = 0; engine.frame(scene, camera, (now += 16.7)); return [...labels]; };
+    // Turned on after createScene, depth of field compiles from the first frame and draws once its pipelines exist.
     frame();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const ortho = frame();
     assert.ok(ortho.some((l) => l.startsWith('forward')), `no forward pass in ${ortho}`);
     assert.deepEqual(ortho.filter((l) => l.startsWith('dof') || l === 'depth resolve'), [], 'no depth of field under the orthographic projection');

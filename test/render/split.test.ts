@@ -225,6 +225,7 @@ test('split=depth: part A\'s depth is resolved between the parts where the tier 
       if (readable) {
         // With depth of field on, the post chain resolves the depth again after part B (the glass's depth, G3).
         r.engine.post.depthOfField = true;
+        await new Promise((resolve) => setTimeout(resolve, 0)); // the first frame issued its pipelines; they settle here
         frame(r, scene);
         const labels = r.log.map(e => e.label);
         const b = labels.indexOf('forward B');

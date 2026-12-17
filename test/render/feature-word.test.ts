@@ -93,7 +93,7 @@ test('every variant number of the 12 × 256 × 2 × 5 that existed before the wo
 });
 
 test('the table: words above bit 11 numbered from 2 560 in the order scene builds meet them, kept for the engine\'s life', () => {
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const table = forward.features;
   assert.equal(FEATURE_INDEX_FIRST, 2560);
   const words = [FEATURE_MORPH, featureWord(TEX_ALL, 1, SPECULAR_FACTORS) | FEATURE_MORPH, 1 << 12, (1 << 30) | 5, (1 << 31) | 7];
@@ -120,13 +120,12 @@ test('the table: words above bit 11 numbered from 2 560 in the order scene build
   assert.equal(variantWord(table, variantOf(FEATURE_INDEX_FIRST + words.length, 0, 0, 0)), a | FEATURE_COLORS | FEATURE_MORPH);
   // The same content again (another scene of the same engine) asks for the very same numbers; a fresh engine's table starts over.
   assert.deepEqual([...forwardVariantsFor({ ...content, textures: textured }, forward)], [...first]);
-  assert.equal(createForwardPipelines(recordingCache().cache, 'rgba16float', 4).forward.features.next, FEATURE_INDEX_FIRST);
+  assert.equal(createForwardPipelines(recordingCache().cache, 'rgba16float', 4).features.next, FEATURE_INDEX_FIRST);
 });
 
 test('past index 5 119 a scene build fails with an EngineError naming the material; the variants stay below the custom pipelines and in 16 bits', async () => {
   const { cache } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   assert.equal(FEATURE_INDICES, 5120);
   assert.equal(CUSTOM_VARIANT_FIRST, FEATURE_INDICES * BASE_VARIANTS);
@@ -164,8 +163,7 @@ test('past index 5 119 a scene build fails with an EngineError naming the materi
 
 test('morph and specular combinations: each word picks its module, layout and constants; the base variant is untouched', async () => {
   const { cache, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   for (let specular = 0; specular < SPECULAR_STATES; specular++) for (let colors = 0; colors < 2; colors++) for (const morph of [false, true]) {
     for (const tex of [0, TEX_ALL, TEX_ALL | UVX_NORMAL, TEX_BASE | UNLIT]) {
       const word = featureWord(tex, colors, tex & UNLIT ? 0 : specular) | (morph ? FEATURE_MORPH : 0);
@@ -189,8 +187,7 @@ test('morph and specular combinations: each word picks its module, layout and co
 
 test('a pending morph depth module leaves only its own slot open while other loads finish', async () => {
   const { cache } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const pending = featureIndex(forward.features, FEATURE_MORPH, 'pending');
   const later = featureIndex(forward.features, UVX_NORMAL, 'later');

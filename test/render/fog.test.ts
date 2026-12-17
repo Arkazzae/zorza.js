@@ -268,8 +268,7 @@ const MATERIALS: MaterialDesc[] = [
 
 test('variants: a scene with fog compiles the fog variant of each material and the variant without fog of the one that opts out', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const content: SceneContent = { meshes: [quadMesh('q', 0), quadMesh('s', 0, 'skinned')], textures: [], materials: MATERIALS, statics: [], lights: [] };
   // Without fog: what the content always asked for, every word its own index, and no fog module.
@@ -318,8 +317,7 @@ test('variants: a scene with fog compiles the fog variant of each material and t
 
 test('display fog compiles colour conversion for every surface and mixes before premultiplying alpha', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rg11b10ufloat', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rg11b10ufloat', 4);
   const content: SceneContent = { meshes: [quadMesh('q', 0)], textures: [], materials: MATERIALS, statics: [], lights: [] };
   const variants = forwardVariantsFor(content, forward, 'srgb');
   await ensureForwardVariants(forward, variants);
@@ -454,7 +452,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
 test('static draw order: a scene with fog draws its statics in the order of the same scene without fog', async () => {
   // Fog words take variant numbers from the engine's table in the order scene builds meet them; inside a chunk the
   // statics sort where the word without fog would, so fog changes no overdraw (ARCHITECTURE §17, Cost).
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const words = [TEX_ALL, TEX_BASE, 0, TEX_BASE | UNLIT, TEX_ALL | (1 << 9)];
   // Met in an order unlike the words' own, as a scene's materials may be.
   for (const w of [...words].reverse()) featureIndex(forward.features, w | FEATURE_FOG, 'm');

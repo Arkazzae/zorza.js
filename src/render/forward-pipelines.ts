@@ -23,11 +23,9 @@
 // module and layout serve every word without such features; the others are
 // created by the first scene that needs them, while it loads.
 //
-// The engine compiles the 12 base variants of the common glTF texture set
-// (base colour, normal, ORM) when it starts, overlapping device setup and
-// downloads; a scene compiles the variants its materials need when it is
-// created (ensureForwardVariants), before its first frame. All creation is
-// asynchronous.
+// The engine compiles no variant when it starts: a scene compiles the variants
+// its materials need when it is created (ensureForwardVariants), before its
+// first frame, and an edit those it adds. All creation is asynchronous.
 
 import { PipelineTable } from './pipeline-table.ts';
 import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_IRRADIANCE_SET, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
@@ -69,7 +67,7 @@ export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 // Compact HDR has only five mantissa bits in blue. Keep subpixel precision when blending sRGB before the canvas.
 export const DISPLAY_COLOR_FORMAT: GPUTextureFormat = 'rgba16float';
 
-/** Texture set compiled with the engine (the common glTF PBR set). */
+/** The common glTF PBR texture set: base colour, normal and ORM. */
 export const TEX_DEFAULT = TEX_BASE | TEX_NORMAL | TEX_ORM;
 /**
  * The module-level features of a word (shaders/forward.wgsl.ts MODULE_*): a texture placed on its own needs the
@@ -308,12 +306,12 @@ export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iter
 }
 
 /**
- * The forward pipeline set: module and layouts at once, and the base variants of the common
- * texture set (TEX_DEFAULT) in the typical frame set issued for compilation; `ready` settles when they exist.
+ * The forward pipeline set: the module of the typical frame set and the layouts, at once. No variant is compiled here:
+ * each scene compiles the ones it draws (ensureForwardVariants).
  */
 export function createForwardPipelines(
   cache: PipelineCache, colorFormat: GPUTextureFormat, sampleCount: number, canvasFormat: GPUTextureFormat = colorFormat,
-): { forward: ForwardPipelines; ready: Promise<void> } {
+): ForwardPipelines {
   const module = shaderModule(cache, `forward${frameSetName(FRAME_TYPICAL)}`, frameSpecializedWgsl(forwardWgsl, FRAME_TYPICAL, 'forward'));
   const frameLayout = bindGroupLayout(cache, 'forward.frame', layoutEntries(FRAME_GROUP));
   const materialLayout = bindGroupLayout(cache, 'forward.material', layoutEntries(MATERIAL_GROUP));
@@ -325,8 +323,5 @@ export function createForwardPipelines(
     colorFormat, canvasFormat, sampleCount, module, layout, cache,
   };
   forward.byFrame.set(0, forward.pipelines);
-  const initial: number[] = [];
-  for (let base = 0; base < BASE_VARIANTS; base++) initial.push(TEX_DEFAULT * BASE_VARIANTS + base);
-  // In the frame set most scenes take (forward-frame.ts FRAME_TYPICAL), so their builds find these compiled.
-  return { forward, ready: ensureForwardVariants(forward, initial, FRAME_TYPICAL) };
+  return forward;
 }

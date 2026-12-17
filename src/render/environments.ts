@@ -84,6 +84,7 @@ export function createEnvironmentStore(
       if (mem.released) fail('createEnvironment: the engine was destroyed');
       pipelines ??= baker.initEnvironmentBake(device);
       const kernels = await pipelines;
+      await mips.ready;
       if (mem.released) fail('createEnvironment: the engine was destroyed');
       let textures: BakedEnvironment | undefined;
       try {

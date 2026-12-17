@@ -75,10 +75,11 @@ export async function initBloomPass(
     fragment: { module, entryPoint: `fs_bloom_${entry}`, targets: [{ format, blend }] },
     primitive: { topology: 'triangle-list' },
   });
+  // Made with the pipelines' issue, not after they compile: an engine destroyed meanwhile has created nothing more.
+  const sampler = device.createSampler({ label: 'bloom', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const [first, down, up] = await Promise.all([make('first'), make('down'), make('up', blendUp)]);
   return {
-    first, down, up, layout, postBuffer, format, maxMips, divisor,
-    sampler: device.createSampler({ label: 'bloom', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),
+    first, down, up, layout, postBuffer, format, maxMips, divisor, sampler,
     texture: null, desc: null, width: 0, height: 0, mips: 0, canvasWidth: 0, canvasHeight: 0, sceneView: null,
     views: [], downGroups: [], upGroups: [], downDescs: [], upDescs: [],
     blend: { r: 0, g: 0, b: 0, a: 0 },

@@ -101,7 +101,7 @@ function setup(capacity = 64) {
     createShaderModule: () => ({ getCompilationInfo: () => Promise.resolve({ messages: [] }) }), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}),
     createRenderPipelineAsync: () => Promise.resolve({}),
   } as unknown as GPUDevice);
-  const { forward } = createForwardPipelines(cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   for (const w of [FEATURE_STRETCH, FEATURE_STRETCH | FEATURE_MIRROR]) featureIndex(forward.features, w, 'm');
   const dyn = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, capacity, capacity, undefined, forward.features,
     { arena, listed: Uint8Array.from([1, 0]) });

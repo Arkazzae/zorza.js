@@ -408,8 +408,7 @@ test('pipelines: the bit takes its own name, module and bind-group key; a word w
     createPipelineLayout: (d: { label: string }) => ({ label: d.label }),
     createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => { pipelines.set(d.label as string, d); return Promise.resolve({ label: d.label }); },
   };
-  const { forward, ready } = createForwardPipelines(createPipelineCache(device as unknown as GPUDevice), 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(createPipelineCache(device as unknown as GPUDevice), 'rgba16float', 4);
   const word = materialFeatures(mat('fall', { unlit: true, baseColorTexture: 0, alphaMode: 'blend', animatedUv: ['baseColor'] }));
   const v = variantOf(featureIndex(forward.features, word, 'fall'), LAYOUT_STATIC, ALPHA_BLEND, 1);
   const plain = variantOf(featureIndex(forward.features, word & ~FEATURE_BASE_UV, 'fall'), LAYOUT_STATIC, ALPHA_BLEND, 1);

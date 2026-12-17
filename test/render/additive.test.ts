@@ -229,8 +229,7 @@ function descriptorOf(pipelines: Map<string, GPURenderPipelineDescriptor>, pipel
 
 test('variants: an additive material draws with fs_additive under the blend state, depth-tested, no depth write; others are untouched', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const meshes = [quadMesh('q', 0), quadMesh('s', 0, 'skinned')];
   // Without additive materials: the numbers the content always had, and no additive module.
@@ -515,7 +514,7 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
 });
 
 test('skinned and stretched additive content is numbered at build like any word above bit 11', () => {
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const meshes = [quadMesh('q', 0), quadMesh('s', 0, 'skinned')];
   const variants = forwardVariantsFor({ meshes, textures: [], materials: [ADDITIVE], statics: [], lights: [] }, forward, null, [1, 1]);
   const words = new Set([...variants].map((v) => variantWord(forward.features, v)));

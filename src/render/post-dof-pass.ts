@@ -58,12 +58,13 @@ export async function initDofPass(cache: PipelineCache, postBuffer: GPUBuffer): 
     fragment: { module, entryPoint: `fs_dof_${entry}`, targets: [{ format }] },
     primitive: { topology: 'triangle-list' },
   });
+  // Made with the pipelines' issue, not after they compile: an engine destroyed meanwhile has created nothing more.
+  const sampler = device.createSampler({ label: 'dof', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const [prefilter, tiles, gather] = await Promise.all([
     make('prefilter', prefilterLayout, COC_FORMAT), make('tiles', tilesLayout, TILE_FORMAT), make('gather', gatherLayout, COC_FORMAT),
   ]);
   return {
-    prefilter, tiles, gather, pipelines: [prefilter, tiles, gather], prefilterLayout, tilesLayout, gatherLayout, postBuffer,
-    sampler: device.createSampler({ label: 'dof', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),
+    prefilter, tiles, gather, pipelines: [prefilter, tiles, gather], prefilterLayout, tilesLayout, gatherLayout, postBuffer, sampler,
     canvasWidth: 0, canvasHeight: 0, textures: [null, null, null], descs: [null, null, null], resultView: null,
     passes: [], groups: [], sceneView: null, depthView: null,
   };

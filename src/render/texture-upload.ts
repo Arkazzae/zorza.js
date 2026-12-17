@@ -46,7 +46,7 @@ export async function uploadTextures(
     : await decode.decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, kit === null ? null : kit.webGpuBlockKit(device));
   try {
     checkSceneOpen(mem, 'scene textures');
-    const encoder = device.createCommandEncoder({ label: 'texture mips' });
+    const mipped: GPUTexture[] = [];
     let next = 0;
     const textures = descs.map((t) => {
       if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
@@ -66,9 +66,16 @@ export async function uploadTextures(
       } else {
         device.queue.copyExternalImageToTexture({ source }, { texture, premultipliedAlpha: false }, [width, height]);
       }
-      if (levels > 1) generateMips(mips, texture, encoder);
+      if (levels > 1) mipped.push(texture);
       return texture;
     });
+    if (mipped.length > 0) {
+      // The mip pipelines were issued when the engine started; they compile while the pictures decode and upload.
+      await mips.ready;
+      checkSceneOpen(mem, 'scene textures');
+    }
+    const encoder = device.createCommandEncoder({ label: 'texture mips' });
+    for (const texture of mipped) generateMips(mips, texture, encoder);
     device.queue.submit([encoder.finish()]);
     return textures;
   } finally {

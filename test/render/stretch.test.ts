@@ -106,8 +106,7 @@ function recordingCache() {
 
 test('pipelines: stretch twins use the stretch entry points; mirror twins the same with clockwise front faces; both cast with the stretch depth pipelines', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const before = pipelines.size;
   const word = TEX_DEFAULT;
@@ -157,7 +156,7 @@ function boxMesh(name: string, lo: V3, hi: V3, layout: 'static' | 'skinned' = 's
 }
 
 test('variants of a scene: twins add the stretch and mirror word of every material on each layout of the twin meshes, and nothing else', () => {
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const content: SceneContent = {
     meshes: [boxMesh('a', [-1, 0, -1], [1, 1, 1]), boxMesh('b', [-1, 0, -1], [1, 1, 1], 'skinned')], textures: [], statics: [], lights: [],
     materials: [{ ...MATERIAL, name: 'm' }, { ...MATERIAL, name: 'n', alphaMode: 'mask' }],
@@ -175,8 +174,7 @@ test('variants of a scene: twins add the stretch and mirror word of every materi
 
 test('fog and stretch: a fogged material on a twin row draws from the fog stretch module with the stretch entry points; one that opts out from the stretch module; depth ignores fog', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const content: SceneContent = {
     meshes: [boxMesh('a', [-1, 0, -1], [1, 1, 1])], textures: [], statics: [], lights: [],
@@ -389,7 +387,7 @@ interface Stretchy { device: GPUDevice; writes: { count: number; bytes: number }
 function stretchy(meshes: MeshDesc[], capacity = 64, listed: number[] = meshes.map(() => 1)): Stretchy {
   const { device, writes } = imageDevice();
   const arena = createMeshArena(device, createMemory(), meshes, 1, undefined, listed);
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const table = forward.features;
   for (const w of [FEATURE_STRETCH, FEATURE_STRETCH | FEATURE_MIRROR]) featureIndex(table, w, 'm');
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, capacity, capacity, undefined, table,

@@ -61,6 +61,15 @@ engine.post.focusDistance = Math.hypot(target[0] - p[0], target[1] - p[1], targe
 
 Objects nearer or farther than `focusDistance` blur. `maxBlur` (default 0.02 of the image height) caps the blur. An orthographic camera draws no depth of field.
 
+## Effects in the first picture (WebGPU)
+
+Bloom, auto exposure and depth of field have shader pipelines of their own. If the first picture must show an effect, turn it on before `engine.createScene`.
+
+- **On before `createScene`.** The scene waits for the effect's pipelines, so its first frame draws with the effect.
+- **On later.** The effect shows after a few frames. Its pipelines compile from the first frame on, in the background, and until they are ready the frames draw without it. Nothing stalls and nothing compiles inside a frame.
+
+WebGL 2 compiles its programs when a frame first needs them.
+
 ## Change the image after tone mapping
 
 The color LUT applies after tone mapping and sRGB conversion, so you grade it as an ordinary image (see [Color grading LUTs](#color-grading-luts)).

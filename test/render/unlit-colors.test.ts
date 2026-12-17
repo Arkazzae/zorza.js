@@ -112,9 +112,10 @@ function recordingCache() {
 
 test('the unlit and colour bits reach the pipeline: the extended module, UNLIT in the fragment stage, VERTEX_COLOR in the vertex stage', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
-  // Start-up compiles what it always did, from the default module, with no constants beyond MAP_*.
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
+  // The plain variants of the common texture set (the engine's start compiled them before 0.8.0) come from the
+  // default module, with no constants beyond MAP_*.
+  await ensureForwardVariants(forward, Array.from({ length: BASE_VARIANTS }, (_, b) => TEX_DEFAULT * BASE_VARIANTS + b), FRAME_TYPICAL);
   assert.deepEqual(modules, [START]);
   assert.equal(pipelines.size, 12);
   for (const d of pipelines.values()) {

@@ -657,9 +657,12 @@ for (const lostDeviceNoOps of [false, true]) {
       try {
         // A material on a texture set the engine has not compiled: the build awaits new pipelines after its uploads.
         const loading = r.engine.createScene(content([material('glow', { emissiveTexture: 0 })]));
-        const textures = r.fake.created.texture;
+        const textures = r.fake.created.texture, submits = r.fake.submits;
         if (when !== 'at once') for (let k = 0; k < 100 && r.fake.created.texture === textures; k++) await Promise.resolve();
         assert.ok(when === 'at once' ? r.fake.created.texture === textures : r.fake.created.texture > textures, when);
+        // Its textures exist and their mips wait for the mip pipelines (uploadTextures): the scene's scope, released by
+        // createScene's catch, destroys them.
+        if (when !== 'at once') assert.equal(r.fake.submits, submits, 'the upload waits for the mip pipelines');
         r.engine.destroy();
         const created = { ...r.fake.created };
         await assert.rejects(loading, (e: unknown) => e instanceof EngineError && /destroyed while the scene was loading/.test(e.message));

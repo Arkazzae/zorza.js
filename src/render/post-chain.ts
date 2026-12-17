@@ -1,7 +1,7 @@
 // The post chain between the main pass and the output pass: dynamic
 // resolution, the shared scene depth resolve, depth of field, bloom and auto
 // exposure, plus the post uniform and the colour LUT the output pass reads.
-// renderer.ts calls three things: initPostChain (load: every pipeline),
+// renderer.ts calls three things: initBloomEffect and initDofEffect (their pipelines; the depth resolve is the renderer's),
 // preparePost (per frame, before encoding: scale, lazy allocation, uniforms)
 // and executePost (per frame, after the main pass). Per-frame work allocates
 // nothing; textures are allocated the first frame an effect is on, and on
@@ -23,7 +23,7 @@ import {
   clampDynRes, createDynRes, dynResFrame, dynResSample, fixedRenderScale, MIN_FIXED_SCALE, renderedSize, type DynResConfig, type DynResState,
 } from './post-dynres.ts';
 import { executeBloomDown, executeBloomUp, initBloomPass, lastBloomDesc, resizeBloomPass, type BloomPass } from './bloom-pass.ts';
-import { bindExposurePass, createExposureState, executeExposurePass, initExposurePass, type ExposurePass } from './post-exposure-pass.ts';
+import { bindExposurePass, createExposureState, createExposureTarget, executeExposurePass, initExposurePass, type ExposurePass } from './post-exposure-pass.ts';
 import { bindDepthResolve, executeDepthResolve, initDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
 import { executeDofPass, initDofPass, resizeDofPass, type DofPass } from './post-dof-pass.ts';
 // Temporal antialiasing loads with the first scene or frame that turns it on (renderer.ts loadTaa): types only here.
@@ -66,6 +66,8 @@ export interface PostChain {
   readonly u32: Uint32Array;
   readonly frame: PostFrame;
   readonly exposureState: GPUBuffer;
+  /** The auto exposure meter's attachment (createExposureTarget); null without the bloom chain. */
+  readonly exposureTarget: GPUTexture | null;
   readonly black: GPUTextureView;
   readonly dynres: DynResState;
   readonly dynresConfig: DynResConfig;
@@ -110,6 +112,7 @@ export function createPostChain(
   const buffer = createBuffer(device, mem, 'post', PostStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   const f32 = new Float32Array(POST_FLOATS);
   const exposureState = createExposureState(device, mem);
+  const exposureTarget = knobs.bloomMips > 0 ? createExposureTarget(device, mem) : null;
   const lutDesc = lutDescriptor(LUT_DEFAULT_SIZE);
   const lut = createTexture(device, mem, lutDesc);
   const lutView = lut.createView({ dimension: '3d' });
@@ -122,7 +125,7 @@ export function createPostChain(
   });
   const maxScale = Math.min(1, knobs.maxRenderScale);
   return {
-    settings: createPostSettings(), knobs, buffer, f32, u32: new Uint32Array(f32.buffer), frame: createPostFrame(), exposureState, black,
+    settings: createPostSettings(), knobs, buffer, f32, u32: new Uint32Array(f32.buffer), frame: createPostFrame(), exposureState, exposureTarget, black,
     dynres: createDynRes(maxScale),
     dynresConfig: { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 },
     bloom: null, exposure: null, depth: null, dof: null, taa: null, taaOn: false, screenPass: null,
@@ -142,21 +145,36 @@ function lutDescriptor(size: number): GPUTextureDescriptor {
 }
 
 /** Compiles every post pipeline the knobs allow. Load time. `transparent`: a transparent canvas's variants. */
-export async function initPostPipelines(
-  cache: PipelineCache, mem: GpuMemory, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number, transparent = false,
-): Promise<void> {
+export async function initPostPipelines(cache: PipelineCache, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number, transparent = false): Promise<void> {
   const k = chain.knobs;
-  const [bloom, exposure, dof, depth] = await Promise.all([
-    initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer, transparent),
-    // Auto exposure meters the smallest bloom level, so it exists only with the bloom chain.
-    k.bloomMips > 0 ? initExposurePass(cache, mem, transparent) : Promise.resolve(null),
-    k.depthOfField ? initDofPass(cache, chain.buffer) : Promise.resolve(null),
+  const [, , depth] = await Promise.all([
+    initBloomEffect(cache, chain, colorFormat, transparent), initDofEffect(cache, chain),
     k.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
   ]);
-  chain.bloom = bloom;
-  chain.exposure = bloom ? exposure : null;
-  chain.dof = dof;
   chain.depth = depth;
+}
+
+/**
+ * Bloom and the auto exposure that meters its smallest level, as the knobs allow: both members are set at once, when
+ * both are compiled. Until then preparePost runs the frame without them, as with the setting off.
+ */
+export async function initBloomEffect(cache: PipelineCache, chain: PostChain, colorFormat: GPUTextureFormat, transparent = false): Promise<void> {
+  const k = chain.knobs;
+  const [bloom, exposure] = await Promise.all([
+    initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer, transparent),
+    // Auto exposure meters the smallest bloom level, so it exists only with the bloom chain.
+    chain.exposureTarget !== null ? initExposurePass(cache, chain.exposureTarget, transparent) : Promise.resolve(null),
+  ]);
+  chain.exposure = bloom ? exposure : null;
+  chain.bloom = bloom;
+}
+
+/**
+ * Depth of field, as the knobs allow. The scene depth resolve it reads (chain.depth) is not part of it: scenes read
+ * that depth for other things too, so the renderer makes it with the pipelines every scene waits for.
+ */
+export async function initDofEffect(cache: PipelineCache, chain: PostChain): Promise<void> {
+  chain.dof = chain.knobs.depthOfField ? await initDofPass(cache, chain.buffer) : null;
 }
 
 /** Replaces the colour LUT (null = neutral). Not for the frame loop: it uploads, and may reallocate. */

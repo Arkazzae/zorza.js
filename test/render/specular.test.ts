@@ -221,8 +221,7 @@ function recordingCache() {
 
 test('the specular state reaches the pipeline: its module, its layout and its constants, and nothing at start-up', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   assert.deepEqual(modules, [START]);
   assert.ok(!cache.bindGroupLayouts.has('forward.material.specular') && !cache.pipelineLayouts.has('forward.specular'));
   const factors = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_BASE, 0, SPECULAR_FACTORS);
@@ -257,8 +256,7 @@ test('the specular state reaches the pipeline: its module, its layout and its co
 
 test('a specular material on a mesh with morph targets: its word holds the state and the morph bit, with the morph specular module and layout', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const word = featureWord(TEX_ALL | UVX_NORMAL, 0, SPECULAR_BOTH_MAPS) | FEATURE_MORPH;
   const plainWord = featureWord(TEX_BASE, 0, SPECULAR_FACTORS) | FEATURE_MORPH;
   const twin = variantOf(featureIndex(forward.features, word, 'm'), LAYOUT_SKINNED, ALPHA_MASK, 0);
