@@ -106,8 +106,8 @@ test('astc: the footprint asked for, 4 × 4 for an image that is not whole block
   assert.deepEqual(['six', 'leaf', 'ten'].map((n) => formats(six.toc, n)), [['astc-6x6-unorm-srgb'], ['bc7-rgba-unorm-srgb', 'astc-4x4-unorm-srgb'], []]);
   assert.ok(six.warnings.includes("image 'six': no bc7-rgba-unorm-srgb variant (6 × 6 is not a whole number of 4 × 4 blocks); its image is stored and loads in its place"), six.warnings.join('\n'));
   assert.ok(six.warnings.includes("image 'ten': no bc7-rgba-unorm-srgb, astc-6x6-unorm-srgb variant (10 × 10 is not a whole number of 4 × 4 blocks; 10 × 10 is not a whole number of 6 × 6 blocks, nor of 4 × 4); its image is stored and loads in its place"), six.warnings.join('\n'));
-  assert.throws(() => build({ compress: ['astc'], astcBlock: [7, 7] as unknown as [number, number] }), /^GlbError: BuildOptions\.astcBlock \[7,7\] is not an ASTC footprint: 4x4, 5x4, .* or 12x12$/);
-  assert.throws(() => build({ compress: ['pvrtc'] as never }), /^GlbError: BuildOptions\.compress has "pvrtc"; it takes bc, astc and etc2$/);
+  assert.throws(() => build({ compress: ['astc'], astcBlock: [7, 7] as unknown as [number, number] }), /^GlbError: PackBuildOptions\.astcBlock \[7,7\] is not an ASTC footprint: 4x4, 5x4, .* or 12x12$/);
+  assert.throws(() => build({ compress: ['pvrtc'] as never }), /^GlbError: PackBuildOptions\.compress has "pvrtc"; it takes bc, astc and etc2$/);
 });
 
 test('several families in one pack: each image gets each family\'s variant, the reader picks the device\'s, the packer says what it costs', async () => {

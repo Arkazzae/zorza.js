@@ -27,7 +27,7 @@ test('a sparse accessor without a view cannot claim 2^26 vertices from 516 bytes
   const r = probe('sparseNoView', 2 ** 26);
   assert.ok(r.input < 600, `${r.input} bytes`);
   assert.equal(r.name, 'GlbError', r.message);
-  assert.match(r.message!, /^x\.glb: placing the scene's meshes needs \d+ bytes, bringing the file's total to \d+, over its budget of 268435456 bytes \(BuildOptions\.budget\.bytes\)$/);
+  assert.match(r.message!, /^x\.glb: placing the scene's meshes needs \d+ bytes, bringing the file's total to \d+, over its budget of 268435456 bytes \(PackBuildOptions\.budget\.bytes\)$/);
   assert.ok(r.growthMB < 64 && r.ms < 1000, `${r.growthMB} MB, ${r.ms} ms`);
   // The reviewer's own size is refused the same way.
   const small = probe('sparseNoView', 3_145_728);
@@ -93,7 +93,7 @@ test('BuildOptions.budget replaces the defaults, raising or lowering them', () =
   assert.ok(steps > defaultBudget(tri.length).steps);
   const impostor = { grid, tile };
   assert.throws(() => buildPack([{ file: 'tri.glb', bytes: tri, impostor }], { codecs: nodeCodecs }),
-    (e: unknown) => e instanceof GlbError && /^tri\.glb: impostor 16x64 needs \d+ steps, bringing the file's total to \d+, over its budget of 8388608 steps \(BuildOptions\.budget\.steps\)$/.test(e.message));
+    (e: unknown) => e instanceof GlbError && /^tri\.glb: impostor 16x64 needs \d+ steps, bringing the file's total to \d+, over its budget of 8388608 steps \(PackBuildOptions\.budget\.steps\)$/.test(e.message));
   assert.ok(buildPack([{ file: 'tri.glb', bytes: tri, impostor }], { codecs: nodeCodecs, budget: { steps: 2 * steps } }).bytes.length > 0);
   // Lowered: a triangle's own accessor is more than one byte.
   assert.throws(() => buildPack([{ file: 'tri.glb', bytes: tri }], { codecs: nodeCodecs, budget: { bytes: 1 } }), /^GlbError: tri\.glb: .* needs \d+ bytes, bringing the file's total to \d+, over its budget of 1 bytes/);
@@ -121,7 +121,7 @@ test('a budget option that is not a non-negative integer is refused before any i
   const junk = new Uint8Array([1, 2, 3]);
   for (const budget of [{ bytes: -1 }, { bytes: 1.5 }, { steps: Number.NaN }, { steps: 2 ** 60 }, { bytes: '5' as unknown as number }]) {
     assert.throws(() => buildPack([{ file: 'x.glb', bytes: junk }], { budget }),
-      (e: unknown) => e instanceof PackError && !(e instanceof GlbError) && /^BuildOptions\.budget\.(bytes|steps) .* is not a non-negative integer$/.test((e as Error).message), JSON.stringify(budget));
+      (e: unknown) => e instanceof PackError && !(e instanceof GlbError) && /^PackBuildOptions\.budget\.(bytes|steps) .* is not a non-negative integer$/.test((e as Error).message), JSON.stringify(budget));
   }
 });
 

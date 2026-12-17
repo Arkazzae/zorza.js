@@ -228,10 +228,10 @@ describe('tools/pack.ts', () => {
   test('--budget-bytes and --budget-steps replace the budget of every input; a value that is not a whole number is a usage error', async () => {
     const tight = run('hatch.glb', '--budget-bytes', '1', '--out', 'tight.bin');
     assert.equal(tight.status, 1, tight.stderr);
-    assert.match(tight.stderr, /^error: hatch\.glb: .* needs \d+ bytes, bringing the file's total to \d+, over its budget of 1 bytes \(BuildOptions\.budget\.bytes\)\n$/);
+    assert.match(tight.stderr, /^error: hatch\.glb: .* needs \d+ bytes, bringing the file's total to \d+, over its budget of 1 bytes \(PackBuildOptions\.budget\.bytes\)\n$/);
     const steps = run('hatch.glb', '--budget-steps', '1', '--out', 'steps.bin');
     assert.equal(steps.status, 1, steps.stderr);
-    assert.match(steps.stderr, /over its budget of 1 steps \(BuildOptions\.budget\.steps\)/);
+    assert.match(steps.stderr, /over its budget of 1 steps \(PackBuildOptions\.budget\.steps\)/);
     const wide = run('hatch.glb', '--budget-bytes', String(2 ** 40), '--budget-steps', String(2 ** 40), '--out', 'wide.bin');
     assert.equal(wide.status, 0, wide.stderr);
     assert.deepEqual(await readFile(join(dir, 'wide.bin')), Buffer.from(buildPack([{ file: 'hatch.glb', bytes: glb }], { codecs: nodeCodecs }).bytes));

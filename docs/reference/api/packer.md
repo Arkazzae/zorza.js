@@ -184,7 +184,7 @@ These numbers come from the 42 glTF sample models of the quality suite, packed w
 `budget` replaces the defaults with absolute numbers for every input, and a field left out keeps its default. A value that is not a non-negative integer is refused with a `PackError` before any input is read. A refusal names the file, what asked, how much, the running total and the budget:
 
 ```text
-x.glb: placing the scene's meshes needs 301990400 bytes, bringing the file's total to 301990400, over its budget of 268435456 bytes (BuildOptions.budget.bytes)
+x.glb: placing the scene's meshes needs 301990400 bytes, bringing the file's total to 301990400, over its budget of 268435456 bytes (PackBuildOptions.budget.bytes)
 ```
 
 Some counts have limits of their own, whatever the budget: the vertices that instances or nodes sharing a mesh bake (2^26 in all), the morph targets of a mesh (65,535, what a clip's weights channel can count) and the distinct warnings a pack lists (1,000).

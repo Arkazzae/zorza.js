@@ -62,6 +62,6 @@ export function resolveCodecs(codecs: PackCodecs = {}): ResolvedCodecs {
 /** The codec `name` of `codecs`, or a refusal naming `what` needs it and the missing codec. */
 export function requireCodec<N extends CodecName>(codecs: PackCodecs, name: N, what: string): NonNullable<PackCodecs[N]> {
   const codec = codecs[name];
-  if (codec === undefined) throw new GlbError(`${what} needs the ${name} codec (BuildOptions.codecs.${name})`);
+  if (codec === undefined) throw new GlbError(`${what} needs the ${name} codec (PackBuildOptions.codecs.${name})`);
   return codec as NonNullable<PackCodecs[N]>;
 }

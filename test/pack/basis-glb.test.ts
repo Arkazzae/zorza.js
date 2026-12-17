@@ -213,8 +213,8 @@ test('the decoded pixels of one GLB are charged to its budget before they are de
     globalData: encodeEtc1sGlobal({ endpoints: [[3, 10, 20, 30]], selectors: [[0x1b, 0x1b, 0x1b, 0x1b]], historySize: 1, images: [[0, slice.length, 0, 0]] }) });
   assert.ok(huge.length < 8192, `${huge.length} bytes`);
   const bytes = glb([{ name: 'huge', slot: 'baseColor', ktx2: huge }]);
-  assert.throws(() => buildPack([{ bytes, file: 'tiny.glb' }]), /decoding Basis image 'huge'.*BuildOptions.budget.bytes/);
-  assert.throws(() => buildPack([{ bytes, file: 'tiny.glb' }], { budget: { bytes: 2 ** 31 } }), /decoding Basis image 'huge'.*BuildOptions.budget.steps/);
+  assert.throws(() => buildPack([{ bytes, file: 'tiny.glb' }]), /decoding Basis image 'huge'.*PackBuildOptions.budget.bytes/);
+  assert.throws(() => buildPack([{ bytes, file: 'tiny.glb' }], { budget: { bytes: 2 ** 31 } }), /decoding Basis image 'huge'.*PackBuildOptions.budget.steps/);
   const t = performance.now();
   assert.throws(() => new ImageTable(resolveCodecs(), 64 << 20).add(huge, 'huge', 'image/ktx2', 'c.glb', warn),
     (e: unknown) => e instanceof GlbError && /^c\.glb: image 'huge': its 268435456 bytes of decoded pixels take c\.glb to 268435456, more than the 67108864 one file may decode$/.test(e.message));

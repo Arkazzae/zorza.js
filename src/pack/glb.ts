@@ -50,7 +50,7 @@ export function chargeBytes(glb: Glb, bytes: number, what: string): void {
   const budget = glb.budget, total = budget.bytes + bytes;
   // A NaN or negative amount is a fault in the caller's arithmetic, never a free pass.
   if (!(bytes >= 0 && total <= budget.maxBytes)) {
-    throw new GlbError(`${glb.file}: ${what} needs ${bytes} bytes, bringing the file's total to ${total}, over its budget of ${budget.maxBytes} bytes (BuildOptions.budget.bytes)`);
+    throw new GlbError(`${glb.file}: ${what} needs ${bytes} bytes, bringing the file's total to ${total}, over its budget of ${budget.maxBytes} bytes (PackBuildOptions.budget.bytes)`);
   }
   budget.bytes = total;
 }
@@ -59,7 +59,7 @@ export function chargeBytes(glb: Glb, bytes: number, what: string): void {
 export function chargeSteps(glb: Glb, steps: number, what: string): void {
   const budget = glb.budget, total = budget.steps + steps;
   if (!(steps >= 0 && total <= budget.maxSteps)) {
-    throw new GlbError(`${glb.file}: ${what} needs ${steps} steps, bringing the file's total to ${total}, over its budget of ${budget.maxSteps} steps (BuildOptions.budget.steps)`);
+    throw new GlbError(`${glb.file}: ${what} needs ${steps} steps, bringing the file's total to ${total}, over its budget of ${budget.maxSteps} steps (PackBuildOptions.budget.steps)`);
   }
   budget.steps = total;
 }

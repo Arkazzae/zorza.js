@@ -145,7 +145,7 @@ export function readKtx2(bytes: Uint8Array, file: string, codecs: PackCodecs = {
     else {
       const name = SUPERCOMPRESSION_CODEC[scheme];
       const decompress = codecs[name];
-      if (!decompress) return fail(`uses ${SCHEMES[scheme]} supercompression, which needs the ${name} codec (BuildOptions.codecs.${name}); without it, give its levels whole`);
+      if (!decompress) return fail(`uses ${SCHEMES[scheme]} supercompression, which needs the ${name} codec (PackBuildOptions.codecs.${name}); without it, give its levels whole`);
       // The length the index declares is checked before anything is decompressed.
       if (unpacked !== want) fail(`level ${k}'s index says ${unpacked} bytes; a ${w} × ${h} level of ${format} takes ${want}`);
       charge?.(want);
