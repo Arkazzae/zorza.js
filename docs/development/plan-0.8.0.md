@@ -55,15 +55,25 @@ The [encoder](../../src/pack/astc.ts) has one quality level, and the reference p
 
 **Scope.** This section changes the TAA resolve in [WGSL](../../shaders/taa.wgsl.ts) and [GLSL](../../shaders/gl/taa.glsl.ts), for single-camera and per-view use. That resolve remains WebGL 2's temporal path and WebGPU's fallback in 0.9.0. The 0.9.0 upscaler handles rejection in [its own passes](plan-0.9.0.md#u1-and-u2-zorza-temporal-upscaling).
 
-**Cause to confirm first.** A shading change without motion or a depth change passes the depth test and never reaches the 35% floor. Where the neighbourhood is wide enough to hold the old colour, the clip leaves it alone and it fades only at the default current weight of 0.1, which leaves 0.9⁸ = 43% after eight frames. Capture, per trail case and frame, whether each residual pixel was clipped.
+**Causes, measured on 17 December 2026** on a Radeon RDNA4 in Chrome 158, where `a26f44aa` and `0f8e6e96` draw the four cases byte for byte alike. From the frame after the change, 80% to 100% of the residual sits in pixels that were not clipped and blend at the base weight of 0.1. It has two causes:
 
-- Detect the change from the neighbourhood, not from the centre sample. Jitter moves the centre sample every frame, while the mean luminance of the 3 × 3 neighbourhood holds still until the shading changes.
-- Keep two values per pixel in a second attachment of the resolve: the previous neighbourhood mean and a response that decays over the following frames. Raise the current weight with the response, so the old colour leaves faster than the base weight allows, and only where the shading changed.
-- Store them as `rg8unorm`, the mean on a logarithmic scale, in two alternating copies like the colour histories. That adds 4 bytes per allocated pixel to today's 24. Both backends can render to the format without an extension.
-- Write both in the resolve pass. Add no pass and no start byte.
+- **A restarted history converges at 0.1.** When the shutter goes, most of the pixels that stay wrong had their history rejected by the depth test: 298 of 328 on WebGPU and 499 of 632 on WebGL 2. The frame after that keeps 90% of one jittered sample, so the pixel needs dozens of frames to converge.
+- **A light that goes off is not noticed.** Depth and motion stay the same and the clip range holds the old colour.
+
+The first plan was to raise the weight when the mean of the 3 × 3 neighbourhood changes. It cannot work: over stripes near the pixel size, jitter alone moves that mean by two stops (99th percentile), while the light moves it by 0.4 stops at the median. Only 50% (WebGPU) and 35% (WebGL 2) of the pixels that stay wrong there change by more than their own jitter.
+
+- **History age.** Keep how many frames a pixel's history holds, in an `r8unorm` second attachment of the resolve, in two alternating copies. It restarts at zero when the history is rejected. The current weight follows 0.1 / (1 − 0.9^(age + 1)), the exact mean of the frames so far, and settles at 0.1.
+- **Change of light, per tile.** Before the resolve, a small pass writes the mean logarithmic luminance of every 8 × 8 tile of the current raster and compares it with last frame's tiles around the reprojected tile. Averaging 64 samples removes most of the jitter, and comparing with the range of the neighbouring tiles keeps camera motion from counting as a change. Where a tile leaves that range, the resolve lowers the age in proportion. Check on the captured frames first that the tile mean separates the light from jitter. If it does not at 8 × 8 or 16 × 16, build the age alone and record the light cases as a known limit.
+- Both load with the temporal resolve and add no start byte.
 - Dropped before measurement: a higher base weight and a narrower clip for every pixel. Both trade static detail for the trail, and the rail gate measures exactly that trade.
 
-**Gate.** In all four cases on both backends, the largest channel residual at frame eight is at most 2/255 and the eight-frame sum is at most half its `a26f44aa` value. Rail contrast is no lower and rail variance no higher than the 0.7.2 figures at 100%, 75% and 50% and at both widths. The bright-edge, horizon, portal and lookup probes still pass. The added storage is at most 4 bytes per allocated pixel per temporal view, and the record states it.
+**Gate.** The bound is measured, not chosen: the same resolve with every history dropped exactly at the change, which no detector can beat. Its eight-frame sum on inner pixels is below half the `a26f44aa` value in three WebGPU cases and above it in the fourth (35,863 against 23,536), and on WebGL 2 its frame-eight residual is 6 to 7/255 on the finest stripes. Part of that is the reference still converging, so both sequences run at least 64 frames before the change.
+
+- In the two shutter cases on both backends, the frame-eight residual and the eight-frame sum are at most 1.1 times the bound, or 2/255 where that is larger.
+- In the two light cases, the frame-eight residual on the flat and wide-striped bands is at most 2/255 and the eight-frame sum is at most half its `a26f44aa` value. On the finest stripes the figure is recorded beside the bound.
+- Rail contrast is no lower and rail variance no higher than the 0.7.2 figures at 100%, 75% and 50% and at both widths, on the same host: both were identical to 0.7.2 at `0f8e6e96`.
+- The bright-edge, horizon, portal and lookup probes still pass, and a steady flickering light gains no variance. The lookup probe already fails on WebGL 2 on the Radeon host at 0.7.2, by up to 9/255; find out why first.
+- The added storage is at most 4 bytes per allocated pixel per temporal view, and the resolve's GPU time at 1920 × 1080 is recorded before and after.
 
 ## 4. Phones and Safari
 
