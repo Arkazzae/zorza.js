@@ -31,12 +31,13 @@ export const UNIT_ENV_BRDF = 18;
 export const UNIT_TRANSMISSION = 19;
 export const UNIT_THICKNESS = 20;
 export const UNIT_OPAQUE_COLOR = 21;
-// Exact glass cannot name a hook or a clear coat, so these units can share their numbers.
+// Exact glass cannot name a hook, and its coat's maps go to the hook units, so these units can share their numbers.
 export const UNIT_VOLUME_COLOR = 22;
 export const UNIT_VOLUME_INTERVAL = 31;
 /**
- * KHR_materials_clearcoat's strength (R), roughness (G) and normal (XY) maps. A coat is never glass (materials.ts
- * checkClearcoat), so the first two take the glass maps' units, which each material group binds again for itself.
+ * KHR_materials_clearcoat's strength (R), roughness (G) and normal (XY) maps. The first two take the glass maps' units,
+ * which each material group binds again for itself; a coat over glass takes the hook textures' units instead, as glass
+ * takes no hook (shaders/gl/coat-glass.glsl.ts).
  */
 export const UNIT_CLEARCOAT = UNIT_TRANSMISSION;
 export const UNIT_CLEARCOAT_ROUGHNESS = UNIT_THICKNESS;

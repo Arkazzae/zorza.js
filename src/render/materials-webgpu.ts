@@ -11,7 +11,7 @@ import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures,
+  FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures,
   materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
   withCapacity, type MaterialHook, type MaterialSet, type SamplerState,
 } from './materials.ts';
@@ -170,24 +170,28 @@ export function makeMaterialGroup(
   }
   if (!extra) return { group: plainGroup, plain: plainGroup };
   if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular, glass or a clear coat needs the extended material layout`);
+  const features = groupFeatures(word) | hookGroup;
   const group = device.createBindGroup({
     label,
-    layout: featureLayout(groupFeatures(word) | hookGroup),
+    layout: featureLayout(features),
     entries: [
       ...entries,
-      ...(spec === 0 ? [] : [
-        { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
-        { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
-      ]),
-      ...(coat === null ? [] : [
-        { binding: 19, resource: pick(coat.texture, 'orm', defaults.whiteLinear).createView() },
-        { binding: 20, resource: pick(coat.roughnessTexture, 'orm', defaults.whiteLinear).createView() },
-        { binding: 21, resource: pick(coat.normalTexture, 'normal', defaults.flatNormal).createView() },
-      ]),
-      ...(glass === null ? [] : [
-        { binding: 8, resource: pick(transmission, 'transmission', defaults.whiteLinear).createView() },
-        { binding: 9, resource: pick(thickness, 'thickness', defaults.whiteLinear).createView() },
-      ]),
+      // In the layout's order, less what a coat over glass leaves out (materials.ts GROUP_ABSENT_SHIFT).
+      ...[
+        ...(spec === 0 ? [] : [
+          { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
+          { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
+        ]),
+        ...(glass === null ? [] : [
+          { binding: 8, resource: pick(transmission, 'transmission', defaults.whiteLinear).createView() },
+          { binding: 9, resource: pick(thickness, 'thickness', defaults.whiteLinear).createView() },
+        ]),
+        ...(coat === null ? [] : [
+          { binding: 19, resource: pick(coat.texture, 'orm', defaults.whiteLinear).createView() },
+          { binding: 20, resource: pick(coat.roughnessTexture, 'orm', defaults.whiteLinear).createView() },
+          { binding: 21, resource: pick(coat.normalTexture, 'normal', defaults.flatNormal).createView() },
+        ]),
+      ].filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
     ],
   });
   return { group, plain: plainGroup };

@@ -45,7 +45,8 @@ import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_IMPOSTOR, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT,
   FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP,
-  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf,
+  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_ABSENT_SHIFT, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf,
+  coatGlassText,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
   UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, featureSpecular, groupFeatures,
 } from './materials.ts';
@@ -106,8 +107,10 @@ export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBi
   if (features === 0) return fp.materialLayout;
   return bindGroupLayout(fp.cache, `forward.material${groupSuffix(features)}`, layoutEntries([
     ...(features & GROUP_HOOK ? MATERIAL_GROUP_HOOK : MATERIAL_GROUP),
-    ...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []),
-    ...hookTextureBindings(features >>> GROUP_HOOK_TEXTURES_SHIFT), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : []),
+    // Less those a coat over glass leaves out (GROUP_ABSENT_SHIFT).
+    ...[...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : [])]
+      .filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
+    ...hookTextureBindings((features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15),
   ]));
 }
 
@@ -131,8 +134,8 @@ function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolea
 }
 
 function groupSuffix(features: number): string {
-  const textures = features >>> GROUP_HOOK_TEXTURES_SHIFT;
-  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_CLEARCOAT ? '.clearcoat' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}`;
+  const textures = (features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15, absent = features >>> GROUP_ABSENT_SHIFT;
+  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_CLEARCOAT ? '.clearcoat' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}${absent ? `.a${absent}` : ''}`;
 }
 
 export interface ForwardPipelines {
@@ -207,6 +210,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
   const displayColor = (word & FEATURE_DISPLAY_COLOR) !== 0;
   const glass = (word & FEATURE_GLASS) !== 0, glassFallback = (word & FEATURE_GLASS_FALLBACK) !== 0;
+  // A coat over glass has a text per set of optional maps it samples (shaders/coat-glass.wgsl.ts).
+  const coatGlass = glass && (word & FEATURE_CLEARCOAT) !== 0 ? coatGlassText.wgsl! : null;
   // A frame set that draws straight into the canvas (forward-frame.ts FRAME_DIRECT) targets the canvas's format.
   const colorFormat = displayColor ? DISPLAY_COLOR_FORMAT : (frame & FRAME_DIRECT) !== 0 ? fp.canvasFormat : fp.colorFormat;
   // An additive material is blended (ALPHA_BLEND) and draws with fs_additive, under the same blend state (materials.ts FEATURE_ADDITIVE).
@@ -222,10 +227,10 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const alpha = ((base % 6) / 2) | 0;
   const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook) ? fp.irradianceText : undefined;
   const moduleFrame = irradiance === undefined ? frame & ~(FRAME_IRRADIANCE_GRID | FRAME_IRRADIANCE_SET) : frame;
-  const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}`;
+  const moduleName = `${forwardModuleName(features)}${coatGlass ? `.cg${coatGlass.maps(word)}` : ''}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}`;
   // The cache keeps modules, so build a module's text only on its first use.
   const forwardText = (): string => {
-    const moduleText = forwardModuleWgsl(features);
+    const moduleText = coatGlass !== null ? coatGlass.text(forwardModuleWgsl(features), word) : forwardModuleWgsl(features);
     const text = irradiance?.(moduleText, (frame & FRAME_IRRADIANCE_SET) !== 0) ?? moduleText;
     let composed = volumeGlass ? fp.volumeText!.volumeGlassWgsl(text, fog)
       : hook === null ? text : shader !== null

@@ -18,7 +18,6 @@ import {
   MG_ATTENUATION, MG_DISPERSION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
   MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_HOOK, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
-  MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT,
 } from './material-layout.ts';
 
 export { FEATURE_COLORS, FEATURE_MORPH, FEATURE_SECONDARY_UV, geometryFeatures } from '../scene-contract/geometry-features.ts';
@@ -119,7 +118,9 @@ export const FEATURE_DISPERSION = 1 << 16;
 /**
  * KHR_materials_clearcoat (MaterialDesc.clearcoat): the coat, and which of its textures the pipeline samples. Its
  * variants draw with the coat text of their module (shaders/forward.wgsl.ts MODULE_CLEARCOAT) and the coat group-1
- * layout (GROUP_CLEARCOAT); a material without a coat keeps its word and its pipeline.
+ * layout (GROUP_CLEARCOAT). Over glass, the WebGPU layout keeps the coat's maps at 19–21 and leaves out the optional maps
+ * the word does not sample (groupFeatures, GROUP_ABSENT_SHIFT); WebGL 2 binds them at the hook textures' units
+ * (gl/coat-glass.ts). A material without a coat keeps its word and its pipeline.
  */
 export const FEATURE_CLEARCOAT = 1 << 17;
 export const FEATURE_CLEARCOAT_MAP = 1 << 18;
@@ -240,6 +241,25 @@ export const GROUP_HOOK = 4;
 export const GROUP_CLEARCOAT = 8;
 /** A hook's texture count (0–8) in a group features word, from this bit: group 1 binds them at 10… (hookTextureBindings). */
 export const GROUP_HOOK_TEXTURES_SHIFT = 4;
+/**
+ * From this bit, one bit for each of the specular, glass and coat textures the layout would declare, in that order,
+ * that it leaves out: a coat over glass declares only the maps it samples (coat-glass.ts coatGlassGroup).
+ */
+export const GROUP_ABSENT_SHIFT = 8;
+
+/**
+ * The coat code (coat.ts COAT): a scene build or an edit that declares a `clearcoat` loads it and sets it here before
+ * its content is checked (renderer.ts, gl/scene.ts, edit-checks.ts). A coat that reaches this file without it throws.
+ */
+export const coatCode: { m?: typeof import('./coat.ts').COAT } = {};
+
+/** Whether a material declares a coat, drawn or not: its checks need the coat code. */
+export function declaresCoat(m: MaterialDesc): boolean {
+  return m?.clearcoat != null;
+}
+
+/** The coat-over-glass text of WebGPU, set by the scene build that first declares such a material. */
+export const coatGlassText: { wgsl?: typeof import('./coat-glass.ts').COAT_GLASS } = {};
 
 /**
  * The group features a hook's materials and pipelines take: GROUP_HOOK when its vertex hook reads parameters or it
@@ -250,10 +270,14 @@ export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'texture
   return (textures > 0 || (h.vertex && h.params.length > 0) ? GROUP_HOOK : 0) | (textures << GROUP_HOOK_TEXTURES_SHIFT);
 }
 
-/** The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has. */
+/**
+ * The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has; a coat over
+ * glass's are its text's (coat-glass.ts coatGlassGroup).
+ */
 export function groupFeatures(word: number): number {
-  return ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
-    | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0);
+  return (word & (FEATURE_CLEARCOAT | FEATURE_GLASS)) === (FEATURE_CLEARCOAT | FEATURE_GLASS) ? coatGlassText.wgsl!.group(word)
+    : ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
+      | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0);
 }
 
 /**
@@ -555,26 +579,6 @@ export interface MaterialTables {
   readonly unseenIdentity: Uint8Array;
 }
 
-/** KHR_materials_clearcoat's numbers and textures (MaterialDesc.clearcoat); refuses a coat on transmission. */
-function checkClearcoat(m: MaterialDesc, where: string, textureCount: number): void {
-  const c = m.clearcoat!;
-  if (typeof c !== 'object') fail(`${where}: clearcoat must be an object`);
-  for (const key of ['factor', 'roughnessFactor'] as const) {
-    const v = c[key];
-    if (v !== undefined && !(typeof v === 'number' && v >= 0 && v <= 1)) fail(`${where}: clearcoat.${key} must be a number in [0, 1], not ${String(v)}`);
-  }
-  if (c.normalScale !== undefined && !(typeof c.normalScale === 'number' && Number.isFinite(c.normalScale))) fail(`${where}: clearcoat.normalScale must be a finite number`);
-  for (const key of ['texture', 'roughnessTexture', 'normalTexture'] as const) {
-    const t = c[key];
-    if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: clearcoat.${key} ${t} out of range`);
-  }
-  if (c.uv !== undefined) {
-    if (c.uv.length < 6) fail(`${where}: clearcoat.uv needs 6 numbers`);
-    for (let k = 0; k < 6; k++) if (!Number.isFinite(c.uv[k])) fail(`${where}: clearcoat.uv has a non-finite number`);
-  }
-  if (materialCoat(m) !== null && hasGlass(m)) fail(`${where}: clearcoat with transmission (glass) is not drawn yet; give the material one or the other`);
-}
-
 /**
  * An impostor material (MaterialDesc.impostor): a grid of 1 to 64, both atlases, mask mode, and none of what its text
  * does not draw (a hook, a coat, glass, specular, texture placements, a second UV set, animated UVs).
@@ -628,7 +632,7 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
       if (!bound || String(slot) === 'baseColor') fail(`${where}: secondaryUv names unavailable slot ${String(slot)}`);
     }
   }
-  if (m.clearcoat !== undefined && m.clearcoat !== null) checkClearcoat(m, where, textureCount);
+  if (m.clearcoat !== undefined && m.clearcoat !== null) coatCode.m!.check(m, where, textureCount);
   if (m.animatedUv !== undefined) {
     if (!Array.isArray(m.animatedUv)) fail(`${where}: animatedUv must be an array of texture slots`);
     const sampled = sampledSlots(m);
@@ -845,12 +849,7 @@ export function buildResolvedMaterialTables(
       data[b + MB_NORMAL_HANDED] = frame[2];
     }
     if (featuresOf[i] & FEATURE_CLEARCOAT) {
-      // The coat block (material-layout.ts MC_*): read by the coat variants only, so only a coated material writes one.
-      const c = m.clearcoat!, cb = (REGION_CLEARCOAT * n + i) * MATERIAL_FLOATS;
-      data[cb + MC_FACTORS] = c.factor ?? 0;
-      data[cb + MC_FACTORS + 1] = c.roughnessFactor ?? 0;
-      data[cb + MC_FACTORS + 2] = c.normalScale ?? 1;
-      place(cb + MC_UV_LINEAR, cb + MC_UV_OFFSET, p.clearcoat ?? IDENTITY_UV);
+      coatCode.m!.pack(data, n, i, m.clearcoat!, p.clearcoat ?? IDENTITY_UV, place);
     }
     if (base) {
       // Every material has the block when one has it; only an animated base colour's is read (FEATURE_BASE_UV).
@@ -1227,8 +1226,7 @@ export function materialGroupKeys(
   // And the animated base placement bit (it picks the base placement text), likewise only when set.
   const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
   // And the coat: its bits (which textures its variant samples) and the textures, only on a coated material's word.
-  const cc = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
-  const coatKey = cc === null ? '' : `|c${(word & FEATURE_CLEARCOAT_ALL) >> 17}|${cc.texture ?? -1}|${cc.roughnessTexture ?? -1}|${cc.normalTexture ?? -1}`;
+  const coatKey = word & FEATURE_CLEARCOAT ? coatCode.m!.key(word, m.clearcoat!) : '';
   // And the impostor bit (it picks the impostor text): a plain material on an impostor's textures draws with its own group.
   const impostorKey = word & FEATURE_IMPOSTOR ? '|imp' : '';
   // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a

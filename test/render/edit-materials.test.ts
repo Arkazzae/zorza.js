@@ -92,6 +92,8 @@ test('webgpu: a material that would change how the others draw, or glass, is ref
     };
     await refused([{ name: 'shiny', specular: { factor: 0.5 } }], /material \d+ \(shiny\) needs parameter regions or shadow groups the scene was built without/);
     await refused([{ name: 'pane', glass: { transmissionFactor: 1 } }], /material \d+ \(pane\) is glass/);
+    // A coat over glass in a scene without one: refused for its glass, before any coat-over-glass code is needed.
+    await refused([{ name: 'coated pane', glass: { transmissionFactor: 1 }, clearcoat: { factor: 1 } }], /material \d+ \(coated pane\) is glass/);
     assert.equal(scene.internal.materials.names.filter((n) => n !== '').length, 1);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);

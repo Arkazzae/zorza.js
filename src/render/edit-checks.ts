@@ -8,7 +8,8 @@ import { checkVisibilityBits } from '../scene-contract/views.ts';
 import { fail } from '../core/assert.ts';
 import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
-import { validateMaterial } from './materials.ts';
+import { COAT } from './coat.ts';
+import { coatCode, declaresCoat, validateMaterial } from './materials.ts';
 import { formatFor } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
@@ -45,6 +46,8 @@ export const EDIT_DESC_CHECKS = {
     }
     // Nor a rung-2 definition (material-shaders.ts) yet.
     if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
+    // Staging is synchronous, so a coat's code (coat.ts) comes with the editor, and the edit's build reads it too.
+    if (declaresCoat(desc)) coatCode.m ??= COAT;
     validateMaterial(resolveMaterial(desc, index), index, textureCount);
   },
   static(desc: StaticInstanceDesc, index: number): void {

@@ -19,7 +19,8 @@ import { createForwardPipelines, ensureForwardVariants, materialLayoutFor, pipel
 import { BASE_VARIANTS, featureIndex, variantWord } from '../../src/render/forward-variants.ts';
 import { MATERIAL_FLOATS, MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
 import {
-  ALPHA_OPAQUE, buildMaterialTables, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT, groupFeatures, TEX_BASE,
+  ALPHA_OPAQUE, buildMaterialTables, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, GROUP_CLEARCOAT,
+  coatCode, coatGlassText, GROUP_ABSENT_SHIFT, GROUP_GLASS, GROUP_SPECULAR, groupFeatures, TEX_BASE,
 } from '../../src/render/materials.ts';
 import { createMaterialSet, type MaterialDefaults } from '../../src/render/materials-webgpu.ts';
 import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
@@ -29,6 +30,8 @@ import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
 /** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
+// A scene build loads the coat code before it checks a coat (renderer.ts); these tables and groups are built directly.
+coatCode.m = (await import('../../src/render/coat.ts')).COAT;
 
 const MATERIAL: MaterialDesc = { name: 'm', baseColorFactor: [0.8, 0.7, 0.6, 1], roughnessFactor: 0.4 };
 const COATED: MaterialDesc = { ...MATERIAL, name: 'coated', clearcoat: { factor: 1, roughnessFactor: 0.2 } };
@@ -53,7 +56,7 @@ test('shader texts: each coat text is its module\'s text with the coat edits, wh
   }
 });
 
-test('coat bits: the coat and which maps it samples, only on a lit material with a factor above 0', () => {
+test('coat bits: the coat and which maps it samples, only on a lit material with a factor above 0', async () => {
   const words = (m: MaterialDesc, textures = 3): number => buildMaterialTables([m], textures).featuresOf[0];
   assert.equal(words(MATERIAL) & FEATURE_CLEARCOAT_ALL, 0);
   assert.equal(words(COATED) & FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT);
@@ -65,7 +68,14 @@ test('coat bits: the coat and which maps it samples, only on a lit material with
   assert.equal(words(MATERIAL), buildMaterialTables([{ ...MATERIAL, clearcoat: undefined }], 3).featuresOf[0]);
   assert.throws(() => words({ ...MATERIAL, clearcoat: { factor: 2 } }), /clearcoat.factor must be a number in \[0, 1\]/);
   assert.throws(() => words({ ...MATERIAL, clearcoat: { factor: 1, normalTexture: 3 } }), /clearcoat.normalTexture 3 out of range/);
-  assert.throws(() => words({ ...COATED, glass: { transmissionFactor: 1 } }), /clearcoat with transmission \(glass\) is not drawn yet/);
+  // Over glass the coat keeps its bits; its layout leaves out the optional maps it does not sample, one bit each in the
+  // order specular weight, specular colour, transmission, thickness, coat strength, roughness, normal (shaders/coat-glass.wgsl.ts).
+  coatGlassText.wgsl = (await import('../../src/render/coat-glass.ts')).COAT_GLASS;
+  const glassy = words({ ...COATED, glass: { transmissionFactor: 1 } });
+  assert.equal(glassy & (FEATURE_CLEARCOAT_ALL | FEATURE_GLASS), FEATURE_CLEARCOAT | FEATURE_GLASS);
+  assert.equal(groupFeatures(glassy), GROUP_SPECULAR | GROUP_GLASS | GROUP_CLEARCOAT | (0b1111111 << GROUP_ABSENT_SHIFT));
+  assert.equal(groupFeatures(words({ ...COATED, glass: { transmissionFactor: 1 }, clearcoat: { factor: 1, texture: 0, normalTexture: 2 } })),
+    GROUP_SPECULAR | GROUP_GLASS | GROUP_CLEARCOAT | (0b0101111 << GROUP_ABSENT_SHIFT));
 });
 
 test('material blocks: none without a coat; a coated material\'s block in region 9 with its factors and placement', () => {

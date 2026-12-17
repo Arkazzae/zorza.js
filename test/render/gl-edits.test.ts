@@ -98,6 +98,18 @@ test('webgl2: an application that draws no frame: the commit of a mesh and its s
   engine.destroy();
 });
 
+test('webgl2: glass, with a coat or without, is refused by name, before any coat-over-glass code is needed', async () => {
+  const { engine } = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  for (const [name, desc] of [['pane', {}], ['coated pane', { clearcoat: { factor: 1 } }]] as const) {
+    const edit = scene.edit();
+    edit.addMaterials([{ name, glass: { transmissionFactor: 1 }, ...desc }]);
+    await assert.rejects(edit.commit(), new RegExp(`material \\d+ \\(${name}\\) is glass`));
+    edit.abort();
+  }
+  engine.destroy();
+});
+
 test('webgl2: past its count the material set grows, its parameter table with it', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });

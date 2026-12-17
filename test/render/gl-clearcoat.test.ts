@@ -1,6 +1,6 @@
 // KHR_materials_clearcoat on WebGL 2 (shaders/gl/forward.glsl.ts CLEARCOAT): a coated word's program, the coat's light
 // beside the material's in both light loops and its layer over each lit return, the sampler count with its maps, their
-// units (the first two the glass maps', as a coat is never glass), the material group binding them, and a light hook on
+// units (the first two the glass maps'; over glass the hook textures'), the material group binding them, and a light hook on
 // a coated material whose coat still takes the light's shadow. On a GPU (Apple M5, Chrome)
 // examples/clearcoat-check?backend=webgl2 holds the coat to the uncoated material and the coat's own cases.
 
@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type MaterialDesc, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS } from '../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentGlsl, forwardFragmentSamplers, forwardVertexGlsl, UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { forwardKey, optionsOf, unsupportedFeatures } from '../../src/render/gl/programs.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
@@ -64,7 +64,7 @@ test('webgl2 coat under a light hook: the radiance takes its shadow again before
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 1, 2, 0, 2, 3], material: 0 });
 
-test('webgl2 coat: a scene draws it with its maps at their units; a coat with transmission is refused as on WebGPU', async () => {
+test('webgl2 coat: a scene draws it with its maps at their units, over glass at the hook textures\' units', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
   const camera = engine.createCamera();
@@ -94,7 +94,18 @@ test('webgl2 coat: a scene draws it with its maps at their units; a coat with tr
   for (const u of [UNIT_CLEARCOAT, UNIT_CLEARCOAT_ROUGHNESS, UNIT_CLEARCOAT_NORMAL]) assert.ok(bound.has(u), `unit ${u}`);
   assert.equal(engine.stats.lateCompiles, 0);
   scene.destroy();
-  await assert.rejects(engine.createScene({ ...content, materials: [{ ...coated, glass: { transmissionFactor: 1 } }] } as unknown as SceneContent), /clearcoat with transmission \(glass\) is not drawn yet/);
+  // Over glass, which takes no hook, the coat's maps go to the hook textures' units (shaders/gl/coat-glass.glsl.ts).
+  const glassy = await engine.createScene({ ...content, materials: [{ ...coated, glass: { transmissionFactor: 1 } }] } as unknown as SceneContent);
+  fake.calls.length = 0;
+  engine.frame(glassy, camera, 16);
+  bound.clear();
+  for (const c of fake.calls) {
+    if (c[0] === 'activeTexture') unit = (c[1] as number) - fake.gl.TEXTURE0;
+    if (c[0] === 'bindTexture' && c[2] !== null) bound.add(unit);
+  }
+  for (const u of [UNIT_HOOK_TEXTURES, UNIT_HOOK_TEXTURES + 1, UNIT_HOOK_TEXTURES + 2]) assert.ok(bound.has(u), `unit ${u}`);
+  assert.equal(engine.stats.lateCompiles, 0);
+  glassy.destroy();
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });

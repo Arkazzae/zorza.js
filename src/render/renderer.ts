@@ -34,7 +34,7 @@ import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgp
 import { writeLight, type LightList } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
-  checkMaterialOverride, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
+  checkMaterialOverride, coatCode, declaresCoat, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
   FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
@@ -577,6 +577,13 @@ async function buildRenderScene(
   const volumeMode = !glassFallback && fogSpace !== 'srgb' && opts.volumes?.length
     ? (await import('./volume-pass.ts')).gpuVolumeMode(readers, content.materials, opts) : 0;
   const volumeFade = (volumeMode & FRAME_VOLUME_FADE) !== 0;
+  // A coat: its code loads now (coat.ts). Over glass its text loads too, and its material gets what fits the device's
+  // stage (coat.ts fitCoatGlass).
+  if (content.materials.some(declaresCoat)) {
+    coatCode.m = (await import('./coat.ts')).COAT;
+    content = await coatCode.m.gpu(content, fogSpace, glassFallback, (volumeMode & FRAME_VOLUME_GLASS) !== 0, device);
+    checkSceneOpen(mem, 'createScene');
+  }
   const readsTargets = (m: number): boolean => readers[m] !== 0;
   const { listed, twins, stretchMaterials, own: optionsList } = await planStretch(content, opts, readsTargets);
   // Forward variants for every feature word the content can draw with (any of its materials on any of

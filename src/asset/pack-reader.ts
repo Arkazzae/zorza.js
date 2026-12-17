@@ -1090,11 +1090,9 @@ function toMaterialDesc(
   for (const note of uv.notes) warn(note);
   // KHR_materials_unlit: base colour, vertex colour and alpha only; its other slots are fallbacks for viewers without it.
   const lit = !m.unlit;
-  // KHR_materials_clearcoat: the coat's factors, textures and one placement (toMaterialClearcoat). Not with transmission,
-  // which the renderer does not draw under a coat yet; its slots take no second UV set here.
+  // KHR_materials_clearcoat: the coat's factors, textures and one placement (toMaterialClearcoat), over transmission too;
+  // its slots take no second UV set here.
   const coated = m.clearcoat !== undefined && lit;
-  const glassy = m.glass !== undefined && m.glass.transmissionFactor > 0;
-  if (coated && glassy) warn('KHR_materials_clearcoat over transmission is not drawn yet; shown without the coat');
   const secondary = lit ? rendererSecondary(uv) : [];
   const animatedUv = animatedSlotsOf(m, animated, orm, lit, warn);
   const sampler = placeMaterialSampler(m);
@@ -1123,7 +1121,7 @@ function toMaterialDesc(
     ...(uv.residual.orm && orm && lit ? { ormUv: uv.residual.orm } : {}),
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
     ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, secondary.length > 0, textureIndex, warn) } : {}),
-    ...(coated && !glassy ? { clearcoat: toMaterialClearcoat(m.clearcoat!, uv, textureIndex, warn) } : {}),
+    ...(coated ? { clearcoat: toMaterialClearcoat(m.clearcoat!, uv, textureIndex, warn) } : {}),
     ...(m.ior !== undefined && lit ? { ior: m.ior } : {}),
     ...(m.glass && lit ? { glass: {
       transmissionFactor: m.glass.transmissionFactor,

@@ -1023,7 +1023,7 @@ export function forwardModuleWgsl(features: number): string {
   // appended piece is vertex code only, so the fog edits find their anchors in the base text exactly as often as
   // without it, and the fog stretch text is the fog text of the base with the same piece appended.
   if (features & MODULE_FOG) return forwardFogWgsl(features);
-  // The coat edits the text with everything below it (glass excepted, which a coat refuses).
+  // The coat edits the text with everything below it, glass included (shaders/coat-glass.wgsl.ts edits that text further).
   if (features & MODULE_CLEARCOAT) return forwardClearcoatWgsl(features);
   if (features & MODULE_GLASS) return forwardGlassWgsl(features);
   if (features & MODULE_STRETCH) {

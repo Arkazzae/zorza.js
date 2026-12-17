@@ -37,8 +37,8 @@ import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
-  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
-  FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
+  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, FEATURE_CLEARCOAT, FEATURE_GLASS,
+  FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
@@ -81,12 +81,10 @@ export interface GlMaterialGroup {
   readonly transmission: GlTexture | null;
   readonly thickness: GlTexture | null;
   /**
-   * KHR_materials_clearcoat's strength (R) and roughness (G) maps, linear, and its normal map, or null (the coat's
-   * FEATURE_CLEARCOAT_* bits; materials-webgpu.ts makeMaterialGroup binds them at 19–21 on WebGPU).
+   * KHR_materials_clearcoat's strength (R) and roughness (G) maps, linear, and its normal map, each null where its word
+   * samples none (coat.ts glCoatMaps; WebGPU binds them at 19–21), or null for a material without a coat.
    */
-  readonly clearcoat: GlTexture | null;
-  readonly clearcoatRoughness: GlTexture | null;
-  readonly clearcoatNormal: GlTexture | null;
+  readonly coat: readonly (GlTexture | null)[] | null;
   /** Its hook's textures in binding order (MaterialDesc.hookTextures; materials.ts materialHookTextures), null for white. */
   readonly hookTextures: readonly (GlTexture | null)[];
   readonly sampler: WebGLSampler;
@@ -272,7 +270,7 @@ export function makeGlMaterialGroup(
     if (!target && ((texture as TextureSampledAs).sampledAs ?? format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
     return texture;
   };
-  return {
+  const group: GlMaterialGroup = {
     base: pick(m.baseColorTexture, 'baseColor', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
     orm: pick(m.ormTexture, 'orm', 'rgba8unorm'), emissive: pick(m.emissiveTexture, 'emissive', 'rgba8unorm-srgb'),
     // An unlit material samples no specular texture (its program declares none).
@@ -281,15 +279,14 @@ export function makeGlMaterialGroup(
     // Glass maps are linear, as on WebGPU (materials-webgpu.ts makeMaterialGroup: whiteLinear's format).
     transmission: word & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
     thickness: word & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
-    // A coat's maps, in the formats WebGPU's group takes them (materials-webgpu.ts makeMaterialGroup: whiteLinear, flatNormal).
-    clearcoat: word & FEATURE_CLEARCOAT_MAP ? pick(m.clearcoat?.texture, 'clearcoat', 'rgba8unorm') : null,
-    clearcoatRoughness: word & FEATURE_CLEARCOAT_ROUGHNESS_MAP ? pick(m.clearcoat?.roughnessTexture, 'clearcoat roughness', 'rgba8unorm') : null,
-    clearcoatNormal: word & FEATURE_CLEARCOAT_NORMAL_MAP ? pick(m.clearcoat?.normalTexture, 'clearcoat normal', 'rg8unorm') : null,
+    coat: word & FEATURE_CLEARCOAT ? coatCode.m!.glMaps(m.clearcoat!, word, pick) : null,
     // Its hook's textures (MaterialDesc.hookTextures): any texture of the scene, as on WebGPU (materials.ts
     // makeMaterialGroup), sampled with the material's sampler; null for white.
     hookTextures: materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),
     sampler: samplerFor(host, materialSamplerState(m)),
   };
+  // A coat over glass binds its maps elsewhere (gl/coat-glass.ts coatGlassGroup).
+  return (word & (FEATURE_GLASS | FEATURE_CLEARCOAT)) === (FEATURE_GLASS | FEATURE_CLEARCOAT) ? host.programs.coatGlass!.group(group) : group;
 }
 
 /**
@@ -348,6 +345,14 @@ export async function buildGlScene(
   // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
+  // A coat: its code loads now (coat.ts). Over glass its text loads too, and its material gets what fits the context's
+  // stage (coat.ts fitCoatGlass).
+  if (content.materials.some(declaresCoat)) {
+    coatCode.m = (await import('../coat.ts')).COAT;
+    content = await coatCode.m.gl(content, host.programs, host.record.gl, fog?.space ?? null, glassFallback, environment.ggx,
+      !glassFallback && fog?.space !== 'srgb' && opts.volumes?.some(v => v.glass) === true, () => import('./coat-glass.ts'));
+    checkSceneOpen(mem, 'createScene');
+  }
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
   const tools = usesHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];

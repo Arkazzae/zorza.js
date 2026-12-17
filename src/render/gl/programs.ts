@@ -141,6 +141,8 @@ export interface GlPrograms {
     bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;
   };
   volumeGlass?: typeof import('../../../shaders/gl/volume-glass.glsl.ts');
+  /** Clearcoat over glass (coat-glass.ts), set by the scene that first declares it, before its groups and programs. */
+  coatGlass?: typeof import('./coat-glass.ts').GL_COAT_GLASS;
   byMode?: GlVariant[][];
 }
 
@@ -173,7 +175,7 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     glass, volumeGlass: glass && (forwardMode & GL_VOLUME_GLASS) !== 0 && (word & FEATURE_GLASS_FALLBACK) === 0,
     volumeFade: (forwardMode & GL_VOLUME_FADE) !== 0 && (word & FEATURE_VOLUME_FADE) !== 0, mapTransmission: glass && (word & FEATURE_TRANSMISSION_MAP) !== 0, mapThickness: glass && (word & FEATURE_THICKNESS_MAP) !== 0,
     dispersion: glass && (word & FEATURE_DISPERSION) !== 0, glassFallback: glass && (word & FEATURE_GLASS_FALLBACK) !== 0,
-    // KHR_materials_clearcoat (materials.ts clearcoatFeatures: lit materials only, never glass).
+    // KHR_materials_clearcoat (materials.ts clearcoatFeatures: lit materials only; over glass, shaders/gl/coat-glass.glsl.ts).
     clearcoat: lit && (word & FEATURE_CLEARCOAT) !== 0, mapClearcoat: lit && (word & FEATURE_CLEARCOAT_MAP) !== 0,
     mapClearcoatRoughness: lit && (word & FEATURE_CLEARCOAT_ROUGHNESS_MAP) !== 0, mapClearcoatNormal: lit && (word & FEATURE_CLEARCOAT_NORMAL_MAP) !== 0,
     impostor,
@@ -232,7 +234,7 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
-  const stock = forwardFragmentGlsl(o, p.rangeCompressed);
+  const stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
   const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? 0) : stock;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
@@ -277,6 +279,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   bindSamplers(gl, program);
   p.irradianceText?.bind(gl, program);
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
+  p.coatGlass?.bind(gl, program);
   bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };

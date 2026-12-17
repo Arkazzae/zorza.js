@@ -77,7 +77,9 @@ These stock features draw on both WebGPU and WebGL 2:
 
 - **Glass (`glass`, `ior`).** `transmissionFactor` (`0–1`) enables real background refraction reading the opaque scene capture, with `ior` (default `1.5`), `thicknessFactor`, `attenuationColor`, `attenuationDistance`, `dispersion`, and roughness blur.
 - **Specular (`specular`).** Adjusts dielectric reflection strength (`factor`, default `1`) and tint (`colorFactor`, default `[1, 1, 1]`), with optional `texture` (alpha) and `colorTexture` (RGB), both `usage: 'specular'`. Metals are unaffected.
-- **Clearcoat (`clearcoat`).** Adds a clear coat layer with its own roughness and normal map. Cannot be combined with `glass`.
+- **Clearcoat (`clearcoat`).** Adds a clear coat layer with its own roughness and normal map. Over `glass`, the coat dims everything beneath it by its Fresnel term: the refracted background, the volume's color and the glass's own reflection.
+- **Clearcoat over glass with many maps.** A shader stage samples a limited number of textures (16 on many devices). When a coat over glass needs more, it is drawn without its normal map, then also without its roughness map, then without the coat. The console shows one `[zorza]` warning for each such material.
+- **What a coat over glass keeps.** The strength map is never dropped alone, because the coat would then cover what the map leaves bare. Volumetric glass is never turned off to make room for a coat. On WebGL 2 the count includes the material's own textures and a custom environment.
 - **Vertex colors (`COLOR_0`).** Stored in `uv.zw` as linear `unorm8` RGBA and multiplied into base color and alpha. They share storage with lightmap UVs, so a mesh cannot use both.
 
 ## Animating a material
