@@ -30,6 +30,11 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     backend: 'webgpu', gpu, renderer: r, stats: r.stats, mem: r.mem, caps: { ...gpu.caps, viewTargetMaxSize: gpu.device.limits.maxTextureDimension2D }, post: r.post.settings,
     defaultEnvironment: r.environments.studio,
     createEnvironment: (source, options) => r.environments.create(source, options),
+    holdEnvironment: (environment) => {
+      const binding = r.environments.acquire(environment);
+      let held = true;
+      return () => { if (held) { held = false; binding.users--; } };
+    },
     setColorLut: (lut) => setColorLut(r.device, r.mem, r.post, lut),
     createScene: async (content, options, decoder) => {
       if (options?.editable === true) edits ??= await import('./edit-webgpu.ts');

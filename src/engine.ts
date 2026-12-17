@@ -859,6 +859,85 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (loopAfter) loopAfter();
   };
 
+  /** The part of createScene after its checks, under the hold on the environment. */
+  const buildScene = async (e: EngineState, content: SceneContent, sceneOptions: SceneOptions | undefined): Promise<Scene> => {
+    // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
+    // picks nothing loads no picker. Without pick or lines the build starts in this call.
+    const pickMeshes = sceneOptions?.pick !== undefined || content.meshes.some((m) => m.pick === true);
+    const wantsPicking = pickMeshes || sceneOptions?.lines === true;
+    const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
+      pickMeshes ? import('./scene/mesh-picking.ts') : null,
+      sceneOptions?.lines === true ? import('./scene/line-picking.ts') : null,
+    ]) : [null, null];
+    const picker = meshPicking !== null ? meshPicking.createMeshPicker(content, sceneOptions?.pick) : null;
+    // Scene edits' code (engine-edits.ts) likewise, only for an editable scene; its backend loads its applier.
+    if (sceneOptions?.editable === true && editing === null) {
+      const edits = await import('./engine-edits.ts');
+      editing ??= { edits, queue: edits.createEditQueue() };
+    }
+    // Fetch the scene methods and texture decoder alongside the build (createScene holds the environment meanwhile).
+    const runtime = import('./engine-scene.ts');
+    void runtime.catch(() => {}); // handled below even when the backend takes longer to build
+    let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
+    try {
+      internal = await e.backend.createScene(content, sceneOptions, runtime);
+      ({ wrapScene } = await runtime);
+    } catch (err) {
+      // A failed build released itself. If the scene methods failed to load, release the completed build.
+      if (internal !== undefined) { e.backend.releaseScene(internal); syncMemory(e.backend); }
+      if (st === null) { syncMemory(e.backend); fail('createScene: the engine was destroyed while the scene was loading'); }
+      throw err;
+    }
+    if (st === null) {
+      // Destroyed while this scene loaded (a destroyed device turns the rest of the build into no-ops): nothing of it may stay.
+      e.backend.releaseScene(internal);
+      syncMemory(e.backend);
+      fail('createScene: the engine was destroyed while the scene was loading');
+    }
+    // Particles (ARCHITECTURE §18): their pipelines or programs and buffers, as load work of this scene.
+    let fx: ParticleSystemCore | null = null;
+    if (sceneOptions?.particles !== undefined) {
+      const backend = e.backend;
+      try {
+        if (backend.backend === 'webgpu') {
+          // Loaded with the first scene that has particles: a game without them does not download the module.
+          const { createParticles } = await import('./fx/particles.ts');
+          const system = await createParticles((backend as WebGpuBackend).renderer, internal as RenderScene, sceneOptions.particles);
+          fx = system;
+          if (st !== null) (internal as RenderScene).effects = system;
+        } else {
+          const { createGlParticles } = await import('./fx/particles-gl.ts');
+          const system = await createGlParticles((backend as GlBackend).particleHost, internal as GlRenderScene, sceneOptions.particles);
+          fx = system;
+          if (st !== null) (internal as GlRenderScene).effects = system;
+        }
+      } catch (err) {
+        e.backend.releaseScene(internal);
+        syncMemory(e.backend);
+        if (st === null) fail('createScene: the engine was destroyed while the scene was loading');
+        throw err;
+      }
+      if (st === null) {
+        e.backend.releaseScene(internal);
+        syncMemory(e.backend);
+        fail('createScene: the engine was destroyed while the scene was loading');
+      }
+    }
+    stats.sceneBuildMs = internal.buildMs;
+    const editor = sceneOptions?.editable === true ? editing!.edits.createEditor(e.backend, internal, content, editing!.queue) : null;
+    // Picking's copy of a mesh follows its vertex updates.
+    if (editor !== null && picker !== null && meshPicking !== null) {
+      editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) meshPicking.updatePickMesh(picker, u.index, u.desc); });
+    }
+    const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
+      canvas, camera: (s) => (shownScene === s ? shownCamera : null),
+    });
+    if (editor !== null) sceneEditors.set(scene, editor);
+    scenes.add(scene);
+    syncMemory(e.backend);
+    return scene;
+  };
+
   const engine: Engine = {
     backend: backend.backend,
     skippedBackends: Object.freeze(opened.skipped.slice()),
@@ -896,82 +975,15 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         }
         if (sceneOptions.lightCulling !== undefined) checkLightCulling(sceneOptions.lightCulling);
       }
-      // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
-      // picks nothing loads no picker. Without pick or lines the build starts in this call.
-      const pickMeshes = sceneOptions?.pick !== undefined || content.meshes.some((m) => m.pick === true);
-      const wantsPicking = pickMeshes || sceneOptions?.lines === true;
-      const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
-        pickMeshes ? import('./scene/mesh-picking.ts') : null,
-        sceneOptions?.lines === true ? import('./scene/line-picking.ts') : null,
-      ]) : [null, null];
-      const picker = meshPicking !== null ? meshPicking.createMeshPicker(content, sceneOptions?.pick) : null;
-      // Scene edits' code (engine-edits.ts) likewise, only for an editable scene; its backend loads its applier.
-      if (sceneOptions?.editable === true && editing === null) {
-        const edits = await import('./engine-edits.ts');
-        editing ??= { edits, queue: edits.createEditQueue() };
-      }
-      // Fetch the scene methods and texture decoder alongside the build. The backend must still begin now so it
-      // retains any shared environment before returning control to the caller.
-      const runtime = import('./engine-scene.ts');
-      void runtime.catch(() => {}); // handled below even when the backend takes longer to build
-      let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
+      // The environment counts as used from this call on, before anything below awaits (code, a pack's content, the
+      // backend's own modules): a game that destroys it right after the call gets the error a live scene gives. The
+      // build takes its own count; this one goes when the build has ended, whatever the way.
+      const letGo = e.backend.holdEnvironment(sceneOptions?.environment);
       try {
-        internal = await e.backend.createScene(content, sceneOptions, runtime);
-        ({ wrapScene } = await runtime);
-      } catch (err) {
-        // A failed build released itself. If the scene methods failed to load, release the completed build.
-        if (internal !== undefined) { e.backend.releaseScene(internal); syncMemory(e.backend); }
-        if (st === null) { syncMemory(e.backend); fail('createScene: the engine was destroyed while the scene was loading'); }
-        throw err;
+        return await buildScene(e, content, sceneOptions);
+      } finally {
+        letGo();
       }
-      if (st === null) {
-        // Destroyed while this scene loaded (a destroyed device turns the rest of the build into no-ops): nothing of it may stay.
-        e.backend.releaseScene(internal);
-        syncMemory(e.backend);
-        fail('createScene: the engine was destroyed while the scene was loading');
-      }
-      // Particles (ARCHITECTURE §18): their pipelines or programs and buffers, as load work of this scene.
-      let fx: ParticleSystemCore | null = null;
-      if (sceneOptions?.particles !== undefined) {
-        const backend = e.backend;
-        try {
-          if (backend.backend === 'webgpu') {
-            // Loaded with the first scene that has particles: a game without them does not download the module.
-            const { createParticles } = await import('./fx/particles.ts');
-            const system = await createParticles((backend as WebGpuBackend).renderer, internal as RenderScene, sceneOptions.particles);
-            fx = system;
-            if (st !== null) (internal as RenderScene).effects = system;
-          } else {
-            const { createGlParticles } = await import('./fx/particles-gl.ts');
-            const system = await createGlParticles((backend as GlBackend).particleHost, internal as GlRenderScene, sceneOptions.particles);
-            fx = system;
-            if (st !== null) (internal as GlRenderScene).effects = system;
-          }
-        } catch (err) {
-          e.backend.releaseScene(internal);
-          syncMemory(e.backend);
-          if (st === null) fail('createScene: the engine was destroyed while the scene was loading');
-          throw err;
-        }
-        if (st === null) {
-          e.backend.releaseScene(internal);
-          syncMemory(e.backend);
-          fail('createScene: the engine was destroyed while the scene was loading');
-        }
-      }
-      stats.sceneBuildMs = internal.buildMs;
-      const editor = sceneOptions?.editable === true ? editing!.edits.createEditor(e.backend, internal, content, editing!.queue) : null;
-      // Picking's copy of a mesh follows its vertex updates.
-      if (editor !== null && picker !== null && meshPicking !== null) {
-        editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) meshPicking.updatePickMesh(picker, u.index, u.desc); });
-      }
-      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
-        canvas, camera: (s) => (shownScene === s ? shownCamera : null),
-      });
-      if (editor !== null) sceneEditors.set(scene, editor);
-      scenes.add(scene);
-      syncMemory(e.backend);
-      return scene;
     },
     createCamera,
     resize(width, height, devicePixelRatio) {

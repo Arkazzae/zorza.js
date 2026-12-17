@@ -1272,6 +1272,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       async createEnvironment(source, options) {
         return environments!.create(source, options);
       },
+      holdEnvironment(environment) {
+        const binding = environments!.acquire(environment);
+        let held = true;
+        return () => { if (held) { held = false; binding.users--; } };
+      },
       setColorLut(next) {
         // As post-chain.ts setColorLut: null goes back to the neutral LUT at the current size; a new size reallocates.
         const data = next ?? neutralLut(lut.width);

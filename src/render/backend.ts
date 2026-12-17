@@ -128,6 +128,12 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   readonly defaultEnvironment: Environment;
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   setColorLut(lut: ColorLut | null): void;
+  /**
+   * Counts `environment` (default the studio) as used by a scene that is loading, at once, so that destroying it while
+   * createScene awaits anything throws as it does for a live scene. The returned call lets it go, once. Throws as
+   * createScene does for one that is not live in this engine.
+   */
+  holdEnvironment(environment?: Environment): () => void;
   createScene(content: SceneContent, options: SceneOptions | undefined, decoder: Promise<TextureDecoder>): Promise<S>;
   /** Scene.allocateJoints: hands out `count` joints, growing the scene's palette on the GPU when needed. */
   allocateJoints(scene: S, count: number): number;

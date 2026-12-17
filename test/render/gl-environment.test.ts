@@ -63,7 +63,10 @@ test('webgl2 environment: a bake\'s passes, the scene that uses it, its frames, 
   assert.equal(liveTextures(fake) - before, 4);
 
   const sources = fake.named('shaderSource').length;
-  const scene = await engine.createScene({ meshes: [panel], materials: [{ name: 'm' }], statics: [{ mesh: 0 }] }, { environment: env });
+  // The scene holds it from the call on, though its build first loads the scene's code.
+  const pending = engine.createScene({ meshes: [panel], materials: [{ name: 'm' }], statics: [{ mesh: 0 }] }, { environment: env });
+  assert.throws(() => env.destroy(), (e: unknown) => e instanceof EngineError && /a live or loading scene uses it/.test(e.message));
+  const scene = await pending;
   // Its lit programs are their own: the studio's text, and pixels, stay as they were.
   const texts = fake.named('shaderSource').slice(sources).map(c => c[2] as string).filter(t => t.includes('#define ALPHA'));
   assert.ok(texts.some(t => t.includes('#define CUSTOM_ENV')));

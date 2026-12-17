@@ -231,6 +231,38 @@ test('a shared environment is retained during scene loading and released after i
   }
 });
 
+test('a scene holds its environment from the call on, also when it loads code first, and lets go on failure', async () => {
+  const { engine, fake } = await rig();
+  try {
+    const environment = await engine.createEnvironment(hdr, { size: 16 });
+    // Each of these awaits before the backend's build begins: picking's code, lines, the edits' code, TAA's passes.
+    const ways: [string, () => Promise<Scene>][] = [
+      ['pick', () => engine.createScene(content(), { environment, pick: { meshes: ['crate'] } })],
+      ['lines', () => engine.createScene(content(), { environment, lines: true })],
+      ['editable', () => engine.createScene(content(), { environment, editable: true })],
+      ['taa', () => { engine.post.taa = true; return engine.createScene(content(), { environment }); }],
+    ];
+    for (const [way, make] of ways) {
+      const pending = make();
+      assert.throws(() => environment.destroy(), /loading scene uses it/, way);
+      const scene = await pending;
+      assert.throws(() => environment.destroy(), /live or loading scene/, way);
+      scene.destroy();
+    }
+    engine.post.taa = false;
+    // A build that fails after the hold, early (picking's options) and late (the content), gives it back.
+    await assert.rejects(engine.createScene(content(), { environment, pick: { meshes: [99] } }), /out of range/);
+    await assert.rejects(engine.createScene({ ...content(), meshes: [] }, { environment, lines: true }), /out of range/);
+    // A dead environment is refused at once.
+    environment.destroy();
+    assert.equal(environment.destroyed, true);
+    await assert.rejects(engine.createScene(content(), { environment, pick: { meshes: ['crate'] } }), /must be live and belong to this engine/);
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
 test('invalid input and GPU validation errors release allocations and allow a fresh environment bake', async () => {
   for (const validationErrorAt of [undefined, 1, 2]) {
     const { engine, fake } = await rig({ validationErrorAt });
