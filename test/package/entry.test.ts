@@ -329,7 +329,7 @@ test('the materials entry loads only core at run time, and no other entry reache
       if (!r.typeOnly && (r.specifier.startsWith('./') || r.specifier.startsWith('../'))) queue.push(resolve(dirname(file), r.specifier));
     }
   }
-  assert.deepEqual([...runtime].map(rel).filter(f => !f.startsWith('src/materials/')), ['src/core/assert.ts']);
+  assert.deepEqual([...runtime].map(rel).filter(f => !f.startsWith('src/materials/')), ['src/core/assert.ts', 'src/core/errors-link.ts']);
   for (const [entry, file] of Object.entries(ENTRIES)) {
     if (entry === './materials') continue;
     assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/materials/')), `${entry} reaches the materials entry`);

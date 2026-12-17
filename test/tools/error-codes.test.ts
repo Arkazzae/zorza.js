@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ERRORS_DOC, PACKER, errorCode, errorSites, errorTable, errorsDoc, transformErrorClass, transformErrors, transformWarningLink } from '../../tools/error-codes.ts';
+import { ERRORS_DOC, PACKER, errorCode, errorSites, errorTable, errorsDoc, transformErrorClass, transformErrors, transformErrorsLink, transformWarningLink } from '../../tools/error-codes.ts';
 import { productionModule } from '../../tools/production.ts';
 
 const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
@@ -79,16 +79,23 @@ test('a parenthesized `+` on the right is one value: the message prints the sum,
   assert.equal(new Function('i', `return ${message};`)(3), `${site.code} 4|3`);
 });
 
-test('a transformed module is transformed again to itself; EngineError links a coded message to the table', () => {
+test('a transformed module is transformed again to itself; both error classes link a coded message through one constant', () => {
   const once = transformErrors(SOURCE, 'src/x.ts').code;
   assert.equal(transformErrors(once, 'src/x.ts').code, once);
-  const assertTs = "export class EngineError extends Error {\n  constructor(message: string) {\n    super(message);\n    this.name = 'EngineError';\n  }\n}\n";
-  const linked = transformErrorClass(assertTs, '0.7.0');
-  assert.ok(linked.includes('/blob/v0.7.0/docs/reference/errors.md'));
-  assert.ok(transformErrorClass(assertTs, '0.8.0-dev').includes('/blob/main/docs/reference/errors.md'));
-  assert.ok(linked.includes('${message} https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md#${message.slice(0, 7).toLowerCase()}'));
+  const read = (file: string): string => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+  const index = { anchors: [], outside: [] };
+  const link = productionModule(read('src/core/errors-link.ts'), 'src/core/errors-link.ts', index, '0.7.0');
+  assert.ok(link.includes("export const ERRORS_LINK = 'https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/reference/errors.md';"));
+  assert.ok(transformErrorsLink(read('src/core/errors-link.ts'), '0.8.0-dev').includes('/blob/main/docs/reference/errors.md'));
+  assert.equal(link.split('\n').length, read('src/core/errors-link.ts').split('\n').length);
+  for (const file of ['src/core/assert.ts', 'src/asset/pack-format.ts']) {
+    const source = read(file), built = productionModule(source, file, index, '0.7.0');
+    assert.ok(built.includes('super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? `${message} ${ERRORS_LINK}#${message.slice(0, 7).toLowerCase()}` : message);'), file);
+    assert.ok(!built.includes(ERRORS_DOC), `${file} holds no link of its own`);
+    assert.equal(built.split('\n').length, source.split('\n').length, file);
+  }
   assert.throws(() => transformErrorClass('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
-  assert.equal(productionModule(assertTs, 'src/core/assert.ts', { anchors: [], outside: [] }, '0.7.0'), linked);
+  assert.throws(() => transformErrorsLink('export const ERRORS_LINK = "x";\n'), /no longer reads/);
 });
 
 const PACKER_SOURCE = `import { GlbError } from './glb.ts';

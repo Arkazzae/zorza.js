@@ -395,12 +395,21 @@ export function errorsUrl(version: string): string {
   return `${REPO_URL}/blob/${version.includes('-dev') ? 'main' : `v${version}`}/${ERRORS_DOC}`;
 }
 
-/** In the production build a coded error links to its full text. */
-export function transformErrorClass(code: string, version = ERRORS_VERSION): string {
-  const url = errorsUrl(version);
-  const anchor = '    super(message);\n';
-  if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: coded error constructor no longer reads `super(message);`');
-  return code.replace(anchor, `    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? \`\${message} ${url}#\${message.slice(0, 7).toLowerCase()}\` : message);\n`);
+/**
+ * In the production build a coded error links to its full text. The link is ERRORS_LINK of src/core/errors-link.ts
+ * (transformErrorsLink), which both error classes import, so a chunk that holds both holds the link once.
+ */
+export function transformErrorClass(code: string): string {
+  const anchor = '    super(message + ERRORS_LINK);\n';
+  if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: coded error constructor no longer reads `super(message + ERRORS_LINK);`');
+  return code.replace(anchor, '    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? `${message} ${ERRORS_LINK}#${message.slice(0, 7).toLowerCase()}` : message);\n');
+}
+
+/** The production form of src/core/errors-link.ts: the errors page of the version. */
+export function transformErrorsLink(code: string, version = ERRORS_VERSION): string {
+  const anchor = "export const ERRORS_LINK = '';\n";
+  if (code.split(anchor).length !== 2) throw new Error("error-codes.ts: errors-link.ts no longer reads `export const ERRORS_LINK = '';`");
+  return code.replace(anchor, `export const ERRORS_LINK = '${errorsUrl(version)}';\n`);
 }
 
 // Add links to the final, deduplicated warnings, including a possible warning about the list being truncated.

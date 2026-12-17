@@ -19,6 +19,7 @@
 // The TOC comes first so a sequential stream can hand out each section as
 // soon as its bytes have arrived (a host may not honour HTTP range requests).
 
+import { ERRORS_LINK } from '../core/errors-link.ts';
 import { roundStep } from '../core/math/round-step.ts';
 import type { BlockFormat } from '../gpu/texture-levels.ts';
 
@@ -35,7 +36,8 @@ export const PACK_MAX_SECTION_BYTES = 1024 * 1024 * 1024;
 
 export class PackError extends Error {
   constructor(message: string) {
-    super(message);
+    // ERRORS_LINK is empty here; the production build links a coded message to its row with it (errors-link.ts).
+    super(message + ERRORS_LINK);
     this.name = 'PackError';
   }
 }

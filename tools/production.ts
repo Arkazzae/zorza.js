@@ -9,7 +9,7 @@
 // Both keep every module's line count.
 import { readFileSync, realpathSync } from 'node:fs';
 import { relative, sep } from 'node:path';
-import { transformErrorClass, transformErrors, transformWarningLink } from './error-codes.ts';
+import { transformErrorClass, transformErrors, transformErrorsLink, transformWarningLink } from './error-codes.ts';
 import { commentIndex, stripShaderComments, type CommentIndex } from './shader-comments.ts';
 
 export { commentIndex };
@@ -20,7 +20,8 @@ export { commentIndex };
  */
 export function productionModule(code: string, file: string, index: CommentIndex, version?: string): string {
   let out = transformErrors(code, file).code;
-  if (/^(src\/core\/assert|src\/asset\/pack-format)\.[jt]s$/.test(file)) out = transformErrorClass(out, version);
+  if (/^(src\/core\/assert|src\/asset\/pack-format)\.[jt]s$/.test(file)) out = transformErrorClass(out);
+  if (/^src\/core\/errors-link\.[jt]s$/.test(file)) out = transformErrorsLink(out, version);
   if (/^src\/pack\/build\.[jt]s$/.test(file)) out = transformWarningLink(out, version);
   if (file.startsWith('shaders/')) out = stripShaderComments(out, file, index);
   return out;

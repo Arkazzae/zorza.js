@@ -1116,7 +1116,10 @@ export function versionlessErrorsLink(version: string): (code: Buffer) => Buffer
   };
 }
 
-/** How many times a file names the errors page; versionlessErrorsLink holds each to the one shape. */
+/**
+ * How many times a file names the errors page; versionlessErrorsLink holds each to the one shape. Both error classes
+ * read the link from src/core/errors-link.ts, so a chunk holds it at most once.
+ */
 export function errorsLinks(code: Buffer): number {
   let n = 0;
   for (let at = code.indexOf(ERRORS_DOC); at !== -1; at = code.indexOf(ERRORS_DOC, at + ERRORS_DOC.length)) n++;
@@ -1215,6 +1218,10 @@ function measureStarts(outDir: string, backends: Readonly<Record<string, string>
   return Object.fromEntries(Object.entries(files).map(([b, f]) => {
     const size = startSize(outDir, f, normalize);
     if (size.links === 0) throw new Error(`the start of ${b} holds no link to ${ERRORS_DOC}, so the version in it is not zeroed`);
+    for (const file of f) {
+      const links = errorsLinks(readFileSync(join(outDir, file)));
+      if (links > 1) throw new Error(`${file} of the start of ${b} holds the link to ${ERRORS_DOC} ${links} times: a chunk holds it once`);
+    }
     return [b, size];
   }));
 }
@@ -1880,6 +1887,7 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
           const size = { minified: 0, brotli: 0, served: 0, links: 0 };
           for (const file of files) {
             const one = sizeOf(file);
+            if (one.links > 1) throw new Error(`${file} holds the link to ${ERRORS_DOC} ${one.links} times: a chunk holds it once`);
             size.minified += one.minified; size.brotli += one.brotli; size.served += one.served; size.links += one.links;
           }
           // Every first frame holds the coded-error class: without its link the version would be measured unzeroed.
