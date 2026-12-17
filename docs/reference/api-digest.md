@@ -76,11 +76,11 @@ SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, ma
   keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: HemisphereLight,
   environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] }, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
-MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]; roughnessFactor?; metallicFactor?;
+MaterialDesc { name?; color?: '#rrggbb' | [r, g, b]; alpha? = 1; emissive?: '#rrggbb' | [r, g, b]; roughness?; metallic?;
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
-  unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
-  wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv?; animatedUv?; baseColorUv? }
-TextureDesc { name?; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
+  unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; colorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
+  wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv?; animatedUv?; colorUv? }
+TextureDesc { name?; usage: 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
   & ({ image: TextureImage } | { bytes: Uint8Array; mime: string } | { compressed: CompressedLevels { format: 'bc7-rgba-unorm-srgb' | 'bc7-rgba-unorm' | 'bc5-rg-unorm' | `astc-${WxH}-unorm[-srgb]` | 'etc2-rgb8unorm[-srgb]' | 'etc2-rgba8unorm[-srgb]' | 'eac-rg11unorm'; width; height; levels: Uint8Array[] } })
 normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels
 LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (

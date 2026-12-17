@@ -51,13 +51,13 @@ import { color } from 'zorzajs/core';
 const orange = color.fromHex([0, 0, 0], 0xff8800); // linear RGB
 ```
 
-This rule covers `baseColorFactor`, `emissiveFactor`, `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `SpawnOptions.tint`, vertex colors and particle colors. The one exception is `Model.add(..., { color: 0xff8800 })`, which converts hex for you.
+This rule covers the numbers of a material's colors (`color`, `emissive`, `specular.color`, `glass.attenuationColor`), `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `SpawnOptions.tint`, vertex colors and particle colors. Two places convert sRGB for you: a material color also takes a hex string such as `'#ff8800'` or `'#f80'`, and `Model.add(..., { color: 0xff8800 })` takes a hex number.
 
 A texture's `colorSpace` defaults by its `usage`:
 
 | `usage` | Default `colorSpace` |
 | --- | --- |
-| `baseColor`, `emissive`, `specular` | `'srgb'` (alpha stays linear) |
+| `color`, `emissive`, `specular` | `'srgb'` (alpha stays linear) |
 | `normal`, `orm`, `transmission`, `thickness` | `'linear'` |
 
 The renderer shades in linear HDR and converts to sRGB at the end of the output pass, after exposure and tone mapping. The HDR target formats are in [GPU and shaders](../architecture/gpu-and-shaders.md).

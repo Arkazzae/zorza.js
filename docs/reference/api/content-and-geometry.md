@@ -30,30 +30,32 @@ A static's scale can be a number or three axis scales. Each scale component must
 **Block-compressed textures (`CompressedLevels`).** Supply a WebGPU block format, first-level dimensions in whole blocks, and pre-encoded mip levels largest first (no mips are generated; `mipmaps: false` keeps only level 0):
 
 - **Formats ([variant formats](../pack-format.md#texture-variants)):** `'bc7-rgba-unorm-srgb'`, `'bc7-rgba-unorm'`, `'bc5-rg-unorm'`; `'astc-<W>x<H>-unorm-srgb'` / `'astc-<W>x<H>-unorm'` (all 14 footprints `4x4`–`12x12`); `'etc2-rgb8unorm-srgb'`, `'etc2-rgb8unorm'`, `'etc2-rgba8unorm-srgb'`, `'etc2-rgba8unorm'`, `'eac-rg11unorm'`.
-- **Usage & limits:** sRGB formats serve `baseColor`, `emissive`, and `specular`; linear formats serve `orm`, `transmission`, and `thickness`; BC5, linear ASTC (X in R, Y in G), or EAC RG11 serve normal maps. Levels exceeding the tier texture limit are dropped while remaining levels stay in whole blocks; `createScene` fails naming the texture if no valid level fits the device limit or the device lacks the format family (`engine.caps.bc`, `.astc`, `.etc2`).
+- **Usage & limits:** sRGB formats serve `color`, `emissive`, and `specular`; linear formats serve `orm`, `transmission`, and `thickness`; BC5, linear ASTC (X in R, Y in G), or EAC RG11 serve normal maps. Levels exceeding the tier texture limit are dropped while remaining levels stay in whole blocks; `createScene` fails naming the texture if no valid level fits the device limit or the device lacks the format family (`engine.caps.bc`, `.astc`, `.etc2`).
 
 ### Material defaults
 
 | Fields | Default |
 | --- | --- |
 | `name` | `material${index}` for diagnostics |
-| `baseColorFactor`, `emissiveFactor` | Linear RGBA `[1, 1, 1, 1]` and linear RGB `[0, 0, 0]` |
-| `roughnessFactor`, `metallicFactor` | `1` and `0`. Packed materials retain the glTF values, including glTF's metallic default. |
+| `color` | `[1, 1, 1]`. A hex string `'#rrggbb'` or `'#rgb'` (sRGB), or three linear numbers. |
+| `alpha` | `1`. A number from `0` to `1`, multiplied with the color texture's alpha. |
+| `emissive` | `[0, 0, 0]`. A hex string (sRGB) or three linear numbers, which may exceed `1`. |
+| `roughness`, `metallic` | `1` and `0`. Packed materials retain the glTF values, including glTF's metallic default. |
 | `normalScale`, `occlusionStrength` | `1` and `1` |
 | `alphaMode`, `alphaCutoff` | `'opaque'` and `0.5`. Other modes are `'mask'`, `'blend'` and `'additive'`. The cutoff applies to masks. |
 | `doubleSided`, `unlit`, `fog` | False, false and true |
-| `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
+| `colorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
 | `ior`, `glass` | Index of refraction `1.5` and zero transmission |
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
-| `animatedUv`, `baseColorUv` | No animated slots or starting base-color transform. List the slots that `Scene.setTextureTransform` can change at run time. |
+| `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Scene.setTextureTransform` can change at run time. |
 | `hook` | None. The name of a portable shader hook the scene registers (`SceneOptions.hooks`); see [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `hookTextures` | None. The textures the hook samples (`HookDesc.textures`) by name, each an index into `SceneContent.textures` (any colour space); white where none is given. Materials with other textures draw with groups of their own |
 | `hookParams` | None. Values of the hook's parameters (`HookDesc.params`) by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `Scene.setHookParam` |
 | `shader` | None. The name of a custom material definition the scene registers (`SceneOptions.shaders`), which draws the material with its own vertex and fragment programs; `hookParams` and `hookTextures` give its values. The material takes the definition's blend and cull, and no `hook`, engine textures or extensions. On WebGL 2 its `compat` stand-in draws it; see [Custom material definitions](shaders-and-hooks.md#custom-material-definitions) |
 
-Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. Increase `roughnessFactor` to blur the transmitted image when `ior` is greater than 1. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
+Set `glass.transmission` from 0 to 1 to enable transmission on a lit material. Increase `roughness` to blur the transmitted image when `ior` is greater than 1. `glass.thickness` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
 
 For water seen at a grazing angle, try `glass.refractionEdgeFade: 0.06`. This fades the transmitted color to the background directly behind the surface over the outer 6% of the shorter viewport dimension, measured at the projected ray exit. An exit outside the view or behind the camera uses the unrefracted sample. The transition takes a second color sample at the same roughness. Thickness and absorption still follow the full ray. The allowed range is 0 to 0.5. Zero (the default) keeps the previous clamp to the last texel. The blended glass fallback ignores this setting.
 

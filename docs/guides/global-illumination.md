@@ -36,7 +36,7 @@ const gi = createDiffuseGi({
 });
 const scene = await engine.createScene({
   meshes: parts.map((part, material) => buildMesh({ ...part.geometry, name: `part-${material}`, material })),
-  materials: parts.map((part, i) => ({ name: `matte-${i}`, baseColorFactor: [...part.albedo, 1] as const })),
+  materials: parts.map((part, i) => ({ name: `matte-${i}`, color: part.albedo })),
   statics: parts.map((part, mesh) => ({ mesh, position: part.position })),
   lights: [{ ...lamp, castShadows: true }],
 }, { irradianceGrid: gi.bake() });

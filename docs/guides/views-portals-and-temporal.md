@@ -87,7 +87,7 @@ A view whose rectangle changes size starts its TAA history again.
 A view can render into a texture target that a material in the scene samples in the same frame.
 
 1. Check the device limit first. `engine.caps.viewTargetMaxSize` is the largest target side in pixels. It is `0` on WebGL 2 when the device cannot render to float colour (`EXT_color_buffer_float`).
-2. Declare the target in `SceneContent.textures`, with `usage: 'baseColor'` or `'emissive'` and `target: { width, height }`.
+2. Declare the target in `SceneContent.textures`, with `usage: 'color'` or `'emissive'` and `target: { width, height }`.
 3. Render the target view first. Point it at `destination: 0`; targets are numbered from `0` in their declaration order. Leave the portal mesh out of its `mask` so the view does not draw it.
 4. Render the main camera second. It draws to the canvas, the default destination, and sees the target rendered this frame.
 
@@ -97,17 +97,17 @@ const width = 1024;
 const height = 512;
 
 const portalTex = width <= limit && height <= limit
-  ? { name: 'portal', usage: 'baseColor' as const, target: { width, height } }
+  ? { name: 'portal', usage: 'color' as const, target: { width, height } }
   : null;
 
 const scene = await engine.createScene({
   meshes: [roomMesh, portalScreenMesh],
   textures: portalTex ? [portalTex] : [],
   materials: [
-    { name: 'room', baseColorFactor: [0.7, 0.7, 0.7, 1] },
+    { name: 'room', color: [0.7, 0.7, 0.7] },
     portalTex
-      ? { name: 'portal', unlit: true, baseColorTexture: 0 }
-      : { name: 'portal', unlit: true, baseColorFactor: [0.1, 0.15, 0.2, 1] },
+      ? { name: 'portal', unlit: true, colorTexture: 0 }
+      : { name: 'portal', unlit: true, color: [0.1, 0.15, 0.2] },
   ],
   statics: [
     { mesh: 0, position: [0, 0, 0] },
@@ -125,12 +125,12 @@ const views = portalTex
 
 The portal screen has `visibility: 2`, and the portal camera's `mask: 1` leaves it out. View 0 draws the room into target 0. View 1 draws the room and the screen, whose material shows target 0.
 
-For a security monitor, declare the target with `usage: 'emissive'` and show it in the monitor material's `emissiveTexture`. Set `emissiveFactor`, which multiplies the texture and defaults to `[0, 0, 0]`:
+For a security monitor, declare the target with `usage: 'emissive'` and show it in the monitor material's `emissiveTexture`. Set `emissive`, which multiplies the texture and defaults to `[0, 0, 0]`:
 
 ```ts
 import type { MaterialDesc } from 'zorzajs';
 
-const monitor: MaterialDesc = { name: 'monitor', emissiveTexture: 0, emissiveFactor: [1, 1, 1] };
+const monitor: MaterialDesc = { name: 'monitor', emissiveTexture: 0, emissive: [1, 1, 1] };
 ```
 
 > [!NOTE]

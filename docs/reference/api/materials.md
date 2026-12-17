@@ -10,7 +10,7 @@ import { toon } from 'zorzajs/materials';
 
 const scene = await engine.createScene({
   ...content,
-  materials: [{ name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
+  materials: [{ name: 'hero', color: [0.9, 0.4, 0.2], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
 }, { hooks: [toon({ bands: 3 })] });
 ```
 
@@ -40,7 +40,7 @@ import { matcap } from 'zorzajs/materials';
 
 const content = {
   meshes,
-  textures: [{ usage: 'baseColor', image: clayBitmap }],
+  textures: [{ usage: 'color', image: clayBitmap }],
   materials: [{ name: 'clay', unlit: true, wrap: 'clamp', hook: 'matcap', hookTextures: { matcap: 0 } }],
 };
 const scene = await engine.createScene(content, { hooks: [matcap()] });
@@ -64,7 +64,7 @@ Each light reaching the surface lights it in `bands` flat tones instead of a smo
 import { toon } from 'zorzajs/materials';
 
 const look = toon({ bands: 4 });
-const material = { name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.08, 0.08, 0.12], rim: 0.4 } };
+const material = { name: 'hero', color: [0.9, 0.4, 0.2], hook: 'toon', hookParams: { fill: [0.08, 0.08, 0.12], rim: 0.4 } };
 ```
 
 | Option | Default | Meaning |
@@ -98,7 +98,7 @@ A glow at the silhouette, over the material's own lighting. It adds `color` × (
 import { rim } from 'zorzajs/materials';
 
 const look = rim({ power: 2 });
-const material = { name: 'ghost', baseColorFactor: [0.2, 0.3, 0.4, 1], hook: 'rim', hookParams: { color: [0.4, 0.8, 1.6] } };
+const material = { name: 'ghost', color: [0.2, 0.3, 0.4], hook: 'rim', hookParams: { color: [0.4, 0.8, 1.6] } };
 ```
 
 | Option | Default | Meaning |

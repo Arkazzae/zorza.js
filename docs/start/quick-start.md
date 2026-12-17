@@ -39,8 +39,8 @@ async function main() {
       buildMesh({ name: 'crate', ...geometry.box(), material: 1 }),
     ],
     materials: [
-      { baseColorFactor: [0.3, 0.28, 0.25, 1], roughnessFactor: 0.9 },
-      { baseColorFactor: [0.58, 0.045, 0.021, 1], roughnessFactor: 0.4 },
+      { color: [0.3, 0.28, 0.25], roughness: 0.9 },
+      { color: [0.58, 0.045, 0.021], roughness: 0.4 },
     ],
     statics: [{ mesh: 0, position: [0, -0.5, 0] }],
     lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],

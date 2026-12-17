@@ -13,7 +13,7 @@ async function main() {
   const engine = await createEngine(canvas);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-    materials: [{ baseColorFactor: [0.2, 0.55, 1, 1] }],
+    materials: [{ color: [0.2, 0.55, 1] }],
     lights: [{ kind: 'directional', direction: [-0.4, -1, -0.3], intensity: 3 }],
   });
   const cube = scene.spawn('cube');
@@ -391,7 +391,7 @@ async function main() {
   const engine = await createEngine(canvas);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'crate', ...geometry.box() })],
-    materials: [{ baseColorFactor: [0.85, 0.45, 0.2, 1] }],
+    materials: [{ color: [0.85, 0.45, 0.2] }],
     lights: [{ kind: 'directional', direction: [-0.4, -1, -0.3], intensity: 3 }],
   });
   const crate = scene.spawn('crate');

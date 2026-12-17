@@ -78,7 +78,7 @@ async function main() {
   const engine = await createEngine(canvas);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-    materials: [{ baseColorFactor: [0.6, 0.12, 0.08, 1], roughnessFactor: 0.4 }],
+    materials: [{ color: [0.6, 0.12, 0.08], roughness: 0.4 }],
     lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
   });
   const cube = scene.spawn('cube');

@@ -13,9 +13,9 @@ const canvas = new OffscreenCanvas(512, 512);
 const ctx = canvas.getContext('2d')!;
 ctx.fillStyle = 'rgb(96, 140, 60)';
 ctx.fillRect(0, 0, 512, 512);
-const grass = textures.push({ name: 'grass', usage: 'baseColor', colorSpace: 'srgb', image: canvas }) - 1;
+const grass = textures.push({ name: 'grass', usage: 'color', colorSpace: 'srgb', image: canvas }) - 1;
 
-materials.push({ name: 'grass', baseColorTexture: grass });
+materials.push({ name: 'grass', colorTexture: grass });
 ```
 
 Pass `textures` and `materials` in the content you give `engine.createScene`. A mesh drawn with material `grass` shows the canvas's green.
@@ -26,7 +26,7 @@ A `TextureDesc` takes these fields, and one source: an in-memory `image`, or enc
 
 | Field | Default | Values |
 | --- | --- | --- |
-| `usage` | required | `'baseColor'`, `'emissive'`, `'normal'`, `'orm'`, `'specular'`, `'transmission'` or `'thickness'` |
+| `usage` | required | `'color'`, `'emissive'`, `'normal'`, `'orm'`, `'specular'`, `'transmission'` or `'thickness'` |
 | `colorSpace` | by `usage` | `'srgb'` for `baseColor`, `emissive` and `specular`; `'linear'` for the others. The other value throws. |
 | `name` | from the texture's index | A label for error messages |
 | `mipmaps` | `true` | Generate a full mip chain on the GPU |

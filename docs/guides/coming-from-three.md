@@ -54,7 +54,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 
 | three.js | Zorza.js | Notes |
 | --- | --- | --- |
-| `MeshStandardMaterial` | `MaterialDesc` | `baseColorTexture`, `normalTexture`, `ormTexture` (R=AO, G=rough, B=metal), `emissiveTexture` |
+| `MeshStandardMaterial` | `MaterialDesc` | `colorTexture`, `normalTexture`, `ormTexture` (R=AO, G=rough, B=metal), `emissiveTexture` |
 | `MeshBasicMaterial` | `MaterialDesc` with `unlit: true` | |
 | `MeshPhysicalMaterial` specular | `MaterialDesc.specular` (`KHR_materials_specular`) | |
 | `transparent: true` / `alphaTest` / `AdditiveBlending` | `alphaMode: 'blend'` / `'mask'` (`alphaCutoff`) / `'additive'` | |
@@ -100,7 +100,7 @@ try {
 import { createModel, geometry, type MeshDesc, type StaticInstanceDesc } from 'zorzajs';
 
 const wood = 0, paint = 1, metal = 2;
-const materials = [{ name: 'wood' }, { name: 'paint' }, { name: 'metal', metallicFactor: 1 }];
+const materials = [{ name: 'wood' }, { name: 'paint' }, { name: 'metal', metallic: 1 }];
 const cart = createModel();
 cart.add(geometry.box(2, 0.5, 1), {
   position: [0, 0.6, 0],
@@ -130,8 +130,6 @@ await edit.commit();
 ## Euler rotations and colors
 
 ```ts
-import { color } from 'zorzajs/core';
-
 scene.setTransform(h, { euler: [pitch, yaw, roll, 'YXZ'] });
-const material = { baseColorFactor: color.rgbaFromHex(0xff8800) };
+const material = { color: '#ff8800' };
 ```

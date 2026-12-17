@@ -24,7 +24,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `setUvTransform` | `(h, su, sv, ou, ov) => void` | Per-instance UV scale/offset (use with `spriteCell()`); applies after the material's placement, before it on a material whose first textured slot is animated |
 | `setHookParam` | `(material, name, x, y?, z?, w?) => void` | Sets a parameter of the material's [hook](shaders-and-hooks.md#portable-shader-hooks) (`HookDesc.params`) for everything drawn with the material, its shadow included; an unchanged value writes nothing; allocation-free. Throws `EngineError` on an undeclared name or a missing or non-finite number |
 | `setScreenParam` | `(name, x, y?, z?, w?) => void` | Sets a parameter of the scene's [screen hook](shaders-and-hooks.md#screen-hooks) (`ScreenHookDesc.params`) for the next frame; an unchanged value writes nothing; allocation-free. Throws `EngineError` when the scene has no screen hook, on an undeclared name or a missing or non-finite number |
-| `setTextureTransform` | `(material, slot, offsetU, offsetV, rotation, scaleU, scaleV) => void` | Moves a material's texture slot (`TextureSlot`: `'baseColor' \| 'normal' \| 'orm' \| 'emissive' \| 'specular' \| 'transmission' \| 'thickness'`) for every instance and static drawn with it: its whole `KHR_texture_transform` from the mesh UVs. The slot must be in `MaterialDesc.animatedUv`, else `EngineError`; one upload of the changed parameter blocks per frame; unchanged values write nothing; allocation-free. [Animating a material](../../guides/materials.md#animating-a-material) |
+| `setTextureTransform` | `(material, slot, offsetU, offsetV, rotation, scaleU, scaleV) => void` | Moves a material's texture slot (`TextureSlot`: `'color' \| 'normal' \| 'orm' \| 'emissive' \| 'specular' \| 'transmission' \| 'thickness'`) for every instance and static drawn with it: its whole `KHR_texture_transform` from the mesh UVs. The slot must be in `MaterialDesc.animatedUv`, else `EngineError`; one upload of the changed parameter blocks per frame; unchanged values write nothing; allocation-free. [Animating a material](../../guides/materials.md#animating-a-material) |
 | `setMaterial` | `(h, material, submesh?) => void` | Swap material in place (zero shader compile) |
 | `setMorphWeights` | `(h, weights, offset = 0) => void` | Update morph target weights (uploads changed blocks only) |
 | `setLight`, `setLightPosition`, `setLightDirection`, `setLayerIntensity` | `(index, ...)` | Runtime light updates (`layer` 0–7) |
@@ -77,7 +77,7 @@ A prepared edit publishes at the next frame's publish point, before the frame's 
 const scene = await engine.createScene(content, { editable: true });
 const edit = scene.edit();
 const texture = edit.addTextures([crateTexture], { group: 1 });
-const material = edit.addMaterials([{ name: 'crate', baseColorTexture: texture }], { group: 1 });
+const material = edit.addMaterials([{ name: 'crate', colorTexture: texture }], { group: 1 });
 const mesh = edit.addMeshes([crateMesh(material)], { group: 1 });
 edit.addStatics([{ mesh, position: [4, 0, 2], group: 1 }]);
 const report = await edit.commit();

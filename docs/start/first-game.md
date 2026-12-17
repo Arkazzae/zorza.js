@@ -4,11 +4,10 @@ Build a small playable scene: a floor, a controllable cube, and a stack of crate
 
 ## 1. Engine and materials
 
-Start with a full-viewport `<canvas id="view">`, create the engine, and define three simple materials. Use `color.rgbaFromHex` to turn an sRGB hex color into a linear material color.
+Start with a full-viewport `<canvas id="view">`, create the engine, and define three simple materials. A material color can be an sRGB hex string, which the engine turns into linear numbers.
 
 ```ts
 import { buildMesh, createEngine, geometry, type SceneContent } from 'zorzajs';
-import { color } from 'zorzajs/core';
 import { createActionMap, createInput } from 'zorzajs/input';
 import { World, boxShape, EVENT_CONTACT_BEGIN } from 'zorzajs/physics';
 
@@ -16,9 +15,9 @@ const canvas = document.getElementById('view') as HTMLCanvasElement;
 const engine = await createEngine(canvas, { tier: 'high' });
 
 const materials = [
-  { name: 'floor', baseColorFactor: color.rgbaFromHex(0x5c6168), roughnessFactor: 0.9 },
-  { name: 'player', baseColorFactor: color.rgbaFromHex(0x2d8cff), roughnessFactor: 0.35 },
-  { name: 'crate', baseColorFactor: color.rgbaFromHex(0xd97336), roughnessFactor: 0.55 },
+  { name: 'floor', color: '#5c6168', roughness: 0.9 },
+  { name: 'player', color: '#2d8cff', roughness: 0.35 },
+  { name: 'crate', color: '#d97336', roughness: 0.55 },
 ];
 ```
 

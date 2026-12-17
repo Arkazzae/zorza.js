@@ -11,24 +11,25 @@ A material is a plain object in `SceneContent.materials`. Every field is optiona
 ```ts
 const scene = await engine.createScene({
   meshes: [crate],
-  materials: [{ name: 'painted', baseColorFactor: [0.8, 0.2, 0.1, 1], roughnessFactor: 0.6 }],
+  materials: [{ name: 'painted', color: [0.8, 0.2, 0.1], roughness: 0.6 }],
   statics: [{ mesh: 0, position: [0, 0, 0] }],
 });
 ```
 
-Shading runs in linear HDR. Texture usage sets the default color space: `baseColor`, `emissive`, and `specular` use sRGB; `normal`, `orm`, `transmission`, and `thickness` use linear data. Normal maps are `+Y` (green up), UVs start at the top-left, and roughness clamps at `0.045`.
+Shading runs in linear HDR. Texture usage sets the default color space: `color`, `emissive`, and `specular` use sRGB; `normal`, `orm`, `transmission`, and `thickness` use linear data. Normal maps are `+Y` (green up), UVs start at the top-left, and roughness clamps at `0.045`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `name` | `material0`, `material1`, ... | Shown in error messages |
-| `baseColorFactor` | `[1, 1, 1, 1]` | Linear RGBA multiplied with `baseColorTexture`, vertex color, and `scene.setTint` |
-| `roughnessFactor` | `1` | Multiplied by `ormTexture.g`, clamped to `>= 0.045` |
-| `metallicFactor` | `0` | Multiplied by `ormTexture.b` (`0` dielectric, `1` metal) |
-| `emissiveFactor` | `[0, 0, 0]` | Linear RGB multiplied by `emissiveTexture` (HDR values `> 1` allowed) |
+| `color` | `[1, 1, 1]` | A hex string `'#rrggbb'` or `'#rgb'` (sRGB), or three linear numbers; multiplied with `colorTexture`, the vertex color, and the tint (`scene.setTint`) |
+| `alpha` | `1` | Opacity from `0` to `1`, multiplied with `colorTexture`'s alpha; read by `'mask'`, `'blend'` and `'additive'` |
+| `roughness` | `1` | Multiplied by `ormTexture.g`, clamped to `>= 0.045` |
+| `metallic` | `0` | Multiplied by `ormTexture.b` (`0` dielectric, `1` metal) |
+| `emissive` | `[0, 0, 0]` | A hex string (sRGB) or three linear numbers, multiplied by `emissiveTexture` (linear values `> 1` allowed) |
 | `normalScale`, `occlusionStrength` | `1`, `1` | Normal map intensity and indirect-light occlusion (`1 + occlusionStrength × (ormTexture.r - 1)`) |
 | `alphaMode`, `alphaCutoff` | `'opaque'`, `0.5` | Transparency mode and `'mask'` discard threshold (see [Alpha modes](#alpha-modes)) |
 | `doubleSided` | `false` | Set `true` to disable back-face culling |
-| `unlit` | `false` | Draws `baseColor × baseColorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
+| `unlit` | `false` | Draws `color × colorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
 | `fog` | `true` | Set `false` to skip scene fog (for example, on a sky dome) |
 
 ## Alpha modes
@@ -40,7 +41,7 @@ Shading runs in linear HDR. Texture usage sets the default color space: `baseCol
 | `'blend'` | Mixes the surface with what sits behind it by alpha | No (sorted far-to-near) | No |
 | `'additive'` | Adds `color × alpha` without darkening anything | No (sorted with blend) | No |
 
-Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `baseColorFactor` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
+Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `color` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
 
 ## Textures, samplers, and placement
 
@@ -50,16 +51,16 @@ Textures go in `SceneContent.textures`, referenced by index from materials. Each
 const content = {
   meshes: [wall],
   textures: [
-    { usage: 'baseColor', image: bricksBitmap },
+    { usage: 'color', image: bricksBitmap },
     { usage: 'normal', image: bricksNormalBitmap },
   ],
-  materials: [{ name: 'bricks', baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [4, 2, 0, 0] }],
+  materials: [{ name: 'bricks', colorTexture: 0, normalTexture: 1, uvScaleOffset: [4, 2, 0, 0] }],
 };
 ```
 
 | Slot | Usage | Format & channels |
 | --- | --- | --- |
-| `baseColorTexture` | `'baseColor'` | sRGB color, alpha coverage |
+| `colorTexture` | `'color'` | sRGB color, alpha coverage |
 | `normalTexture` | `'normal'` | Linear tangent-space XY (green up), Z reconstructed |
 | `ormTexture` | `'orm'` | Linear: **R** occlusion, **G** roughness, **B** metallic |
 | `emissiveTexture` | `'emissive'` | sRGB emission |
@@ -75,8 +76,8 @@ A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ 
 
 These stock features draw on both WebGPU and WebGL 2:
 
-- **Glass (`glass`, `ior`).** `transmissionFactor` (`0–1`) enables real background refraction reading the opaque scene capture, with `ior` (default `1.5`), `thicknessFactor`, `attenuationColor`, `attenuationDistance`, `dispersion`, and roughness blur.
-- **Specular (`specular`).** Adjusts dielectric reflection strength (`factor`, default `1`) and tint (`colorFactor`, default `[1, 1, 1]`), with optional `texture` (alpha) and `colorTexture` (RGB), both `usage: 'specular'`. Metals are unaffected.
+- **Glass (`glass`, `ior`).** `transmission` (`0–1`) enables real background refraction reading the opaque scene capture, with `ior` (default `1.5`), `thickness`, `attenuationColor`, `attenuationDistance`, `dispersion`, and roughness blur.
+- **Specular (`specular`).** Adjusts dielectric reflection strength (`strength`, default `1`) and tint (`color`, default `[1, 1, 1]`), with optional `strengthTexture` (alpha) and `colorTexture` (RGB), both `usage: 'specular'`. Metals are unaffected.
 - **Clearcoat (`clearcoat`).** Adds a clear coat layer with its own roughness and normal map. Over `glass`, the coat dims everything beneath it by its Fresnel term: the refracted background, the volume's color and the glass's own reflection.
 - **Clearcoat over glass with many maps.** A shader stage samples a limited number of textures (16 on many devices). When a coat over glass needs more, it is drawn without its normal map, then also without its roughness map, then without the coat. The console shows one `[zorza]` warning for each such material.
 - **What a coat over glass keeps.** The strength map is never dropped alone, because the coat would then cover what the map leaves bare. Volumetric glass is never turned off to make room for a coat. On WebGL 2 the count includes the material's own textures and a custom environment.
@@ -94,18 +95,18 @@ const scene = await engine.createScene({
   materials: [
     {
       name: 'water',
-      baseColorTexture: 0,
+      colorTexture: 0,
       normalTexture: 1,
       uvScaleOffset: [3, 3, 0, 0],
       normalUv: [1.5, 0, 0, 1.5, 0, 0],
-      animatedUv: ['baseColor', 'normal'],
+      animatedUv: ['color', 'normal'],
     },
   ],
   lights,
 });
 
 // Every frame: pass the full transform from mesh UVs (offsetU, offsetV, rotation, scaleU, scaleV).
-scene.setTextureTransform(WATER, 'baseColor', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
+scene.setTextureTransform(WATER, 'color', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
 scene.setTextureTransform(WATER, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
 ```
 
@@ -115,7 +116,7 @@ scene.setTextureTransform(WATER, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05
 > Only slots listed in `MaterialDesc.animatedUv` can be moved at runtime so pipelines compile during `createScene` (`lateCompiles === 0`). Passing an unlisted slot throws an `EngineError`.
 
 - **Composition with `setUvTransform`.** On animated materials, instance UVs apply before the material transform so every instance scrolls by the same amount regardless of its own tiling.
-- **Alpha-tested shadows.** An alpha-tested material with animated `baseColor` evaluates shadows at mesh UVs without the animated offset.
+- **Alpha-tested shadows.** An alpha-tested material with an animated `'color'` slot evaluates shadows at mesh UVs without the animated offset.
 - **glTF `KHR_animation_pointer`.** Packed texture-transform clips are sampled via `zorzajs/anim`:
 
 ```ts
@@ -159,7 +160,7 @@ import { toon } from 'zorzajs/materials';
 const scene = await engine.createScene(
   {
     ...content,
-    materials: [{ name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
+    materials: [{ name: 'hero', color: [0.9, 0.4, 0.2], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
   },
   { hooks: [toon({ bands: 3 })] },
 );

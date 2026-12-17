@@ -7,7 +7,7 @@ const scene = await engine.createScene(baseContent, { editable: true });
 
 const edit = scene.edit();
 const tex = edit.addTextures([crateTexture], { group: 1 });
-const mat = edit.addMaterials([{ name: 'crate', baseColorTexture: tex }], { group: 1 });
+const mat = edit.addMaterials([{ name: 'crate', colorTexture: tex }], { group: 1 });
 const mesh = edit.addMeshes([crateMesh(mat)], { group: 1 });
 edit.addStatics([{ mesh, position: [4, 0, 2], group: 1 }]);
 
