@@ -366,7 +366,7 @@ export function uncodedSites(code: string, file: string): PackerFinding[] {
  * string or one piece of template text as the production form holds it.
  */
 export const TEXT_ALLOWED: readonly string[] = [
-  // The generator a pack records (src/pack/build.ts GENERATOR): data written into every pack.
+  // The generator a pack records (src/pack/build-write.ts GENERATOR, re-exported by build.ts): data written into every pack.
   'Zorza.js tools/pack.ts v1',
 ];
 
