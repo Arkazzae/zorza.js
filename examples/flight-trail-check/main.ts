@@ -1,4 +1,6 @@
-// Measure persistence through one and two portal histories against phase-matched neutral frames.
+// Measure persistence through one and two portal histories against phase-matched neutral frames. Each sequence draws
+// `change` frames of neutral history (64 and more, so the reference has settled), eight frames of stimulus, then eight
+// after the change (test/render/flight-trail-compare.ts).
 import { createEngine, type LightDesc, type MaterialDesc } from '../../src/engine.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
@@ -6,6 +8,8 @@ import { plane, backend, destroy } from '../flight-check/shared.ts';
 import { expectViewFrame } from '../taa-check/view-history.ts';
 
 const width = 320, height = 180, source = 1, front = 2, ppm = 40;
+// The first frame after the stimulus: a whole number of jitter cycles from the start.
+const change = 72, length = change + 8;
 const unlit: MaterialDesc = { unlit: true, baseColorFactor: [1, 1, 1, 1] };
 const lamp = (x: number, intensity: number): LightDesc =>
   ({ kind: 'point', position: [x, 0, 1.5], color: [1, 1, 1], intensity, range: 4, castShadows: false });
@@ -74,8 +78,8 @@ async function sample(dual: boolean) {
     const samples: Record<string, { history: (number[] | null)[][]; stats: number[][]; frames: string[] }> = {};
     const label = dual ? 'dual' : 'source';
     function draw(name: Stimulus, frame: number) {
-      const active = frame >= 8 && frame < (name === 'delayed' ? 17 : 16);
-      const x = (Math.min(15, frame) - 11.5) * 0.25 / ppm;
+      const active = frame >= change - 8 && frame < (name === 'delayed' ? change + 1 : change);
+      const x = (Math.min(change - 1, frame) - (change - 4.5)) * 0.25 / ppm;
       scene.setPosition(shutter, active && (name === 'shutter' || name === 'delayed') ? x : 10, 0, 0.5);
       const lightOn = active && name === 'light';
       scene.setLight(0, lamp(lightOn ? x : 0, lightOn ? 6 : 0));
@@ -88,7 +92,7 @@ async function sample(dual: boolean) {
       views.cut(0);
       views.cut(1);
       const reads: Uint8ClampedArray<ArrayBuffer>[] = [], history: (number[] | null)[][] = [], stats: number[][] = [];
-      for (let f = 0; f < 24; f++) {
+      for (let f = 0; f < length; f++) {
         const pixels = draw(name, f);
         expectViewFrame(views, 0, f + 1);
         expectViewFrame(views, 1, f + 1, dual);
@@ -97,7 +101,7 @@ async function sample(dual: boolean) {
           return t ? [t.historyFrames, t.jitterX, t.jitterY, t.renderWidth, t.renderHeight] : null;
         }));
         stats.push([engine.stats.gpuErrors, engine.stats.lateCompiles]);
-        if (f === 7 || f >= 15) reads.push(pixels);
+        if (f === change - 9 || f >= change - 1) reads.push(pixels);
       }
       if (dual) show(reads[1]);
       samples[name] = { history, stats, frames: await Promise.all(reads.map(encode)) };
@@ -114,7 +118,7 @@ async function sample(dual: boolean) {
 }
 
 async function main(): Promise<void> {
-  Object.assign(harness.stats, { backend, width, height, checks, frameIds: [7, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+  Object.assign(harness.stats, { backend, width, height, checks, frameIds: [change - 9, ...Array.from({ length: 9 }, (_, i) => change - 1 + i)],
     source: await sample(false), dual: await sample(true) });
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };

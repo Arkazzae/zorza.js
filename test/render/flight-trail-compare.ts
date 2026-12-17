@@ -1,16 +1,20 @@
-// Compares matched native portal persistence captures from tools/shot.ts.
+// Compares matched native portal persistence captures from tools/shot.ts (examples/flight-trail-check): each sequence
+// draws `change` frames of neutral history, eight of stimulus and eight after the change. Each case is also reported over
+// the pixels the stimulus reached on its last frame, the image border left out, and by band of rows (the wall's fine
+// stripes, wide stripes and flat colour, top to bottom).
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { taaJitter } from '../../src/render/taa-math.ts';
 
-const frameIds = [7, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+const change = 72, length = change + 8;
+const frameIds = [change - 9, ...Array.from({ length: 9 }, (_, i) => change - 1 + i)];
 const width = 320, height = 180, byteCount = width * height * 4;
 const modes = ['source', 'dual'] as const;
 const stimuli = ['shutter', 'light'] as const;
 const trialNames = ['neutral', ...stimuli, 'delayed', 'repeat'] as const;
 const pages = ['examples/flight-trail-check/index.html', 'examples/trail-review/index.html'];
-const nativePhases = Array.from({ length: 24 }, (_, age) => {
+const nativePhases = Array.from({ length }, (_, age) => {
   const offset = new Float32Array(2);
   taaJitter(age, offset);
   return [age, offset[0], offset[1], width, height];
@@ -28,7 +32,7 @@ function requireInput(condition: unknown, detail: string): asserts condition {
 
 function decodeTrial(value: unknown, label: string, dual: boolean) {
   const { frames, history, stats } = object(value);
-  requireInput(Array.isArray(history) && history.length === nativePhases.length, `${label}: expected 24 history samples`);
+  requireInput(Array.isArray(history) && history.length === nativePhases.length, `${label}: expected ${length} history samples`);
   requireInput(history.every((sample, index) => {
     const expected = nativePhases[index];
     const valid = (row: unknown) => Array.isArray(row) && row.length === expected.length
@@ -46,6 +50,31 @@ function decodeTrial(value: unknown, label: string, dual: boolean) {
     requireInput(data.length === byteCount, `${label}: wrong frame size`);
     return data;
   });
+}
+
+const inner = (i: number): boolean => {
+  const x = i % width, y = Math.floor(i / width);
+  return x > 0 && y > 0 && x < width - 1 && y < height - 1;
+};
+
+/**
+ * Over the inner pixels `mask` holds: the largest channel residual of each band of rows at the last frame, and the
+ * eight frames' sum.
+ */
+function masked(neutral: Buffer[], shot: Buffer[], mask: Uint8Array) {
+  const bands = [0, 0, 0];
+  let total = 0;
+  for (let f = 2; f < shot.length; f++) {
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
+      for (let k = 0; k < 3; k++) {
+        const d = Math.abs(neutral[f][i * 4 + k] - shot[f][i * 4 + k]);
+        total += d;
+        if (f === shot.length - 1) { const b = Math.min(2, Math.floor(Math.floor(i / width) * 3 / height)); bands[b] = Math.max(bands[b], d); }
+      }
+    }
+  }
+  return { bands, total };
 }
 
 function difference(before: Buffer, after: Buffer) {
@@ -121,14 +150,20 @@ function readCapture(value: unknown, label: string) {
     requireInput(delayed[0].equals(shutter[0]) && delayed[1].equals(shutter[1]),
       `${label} ${mode}: delayed shutter differs before its extra active frame`);
     requireInput(difference(neutral[2], delayed[2]).total > difference(neutral[2], shutter[2]).total,
-      `${label} ${mode}: delayed shutter is no stronger at frame 16`);
+      `${label} ${mode}: delayed shutter is no stronger at frame ${change}`);
     return stimuli.map(stimulus => {
       const shot = stimulus === 'shutter' ? shutter : decode('light');
       requireInput(shot[0].equals(neutral[0]) && difference(neutral[1], shot[1]).total > 0,
         `${label} ${mode} ${stimulus}: unmatched neutral frame or stimulus did not reach RGB`);
       const frames = shot.slice(2).map((frame, i) => difference(neutral[i + 2], frame));
+      // The pixels the stimulus reached on its last frame, inside the border.
+      const mask = new Uint8Array(width * height);
+      for (let i = 0; i < mask.length; i++) {
+        if (inner(i) && [0, 1, 2].some(k => shot[1][i * 4 + k] !== neutral[1][i * 4 + k])) mask[i] = 1;
+      }
       return { mode, stimulus, frames, total: frames.reduce((sum, frame) => sum + frame.total, 0),
-        peak: Math.max(...frames.map(frame => frame.peak)), last: frames.at(-1)!.total };
+        peak: Math.max(...frames.map(frame => frame.peak)), last: frames.at(-1)!.total, lastPeak: frames.at(-1)!.peak,
+        inner: masked(neutral, shot, mask) };
     });
   });
   return { environment, rows };

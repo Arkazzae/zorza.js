@@ -71,7 +71,7 @@ The [0.8.0 criteria](plan-0.8.0.md#11-checks-carried-from-072) require higher co
 
 ### Checking portal trails
 
-Run the [persistence probe](../../examples/flight-trail-check/main.ts) on each backend for both revisions when changing history acceptance or blending. It draws a moving occluder and switches a light off while the wall, cameras and histories stay in place. The portal source and the two-history output are measured separately against a neutral sequence from the same revision, at the same jitter phase.
+Run the [persistence probe](../../examples/flight-trail-check/main.ts) on each backend for both revisions when changing history acceptance or blending. It settles 64 frames, then draws a moving occluder or switches a light off while the wall, cameras and histories stay in place. The portal source and the two-history output are measured separately against a neutral sequence from the same revision, at the same jitter phase.
 
 Use the same probe and shot runner for both builds. Set `target` to the built site directory and `report` to the JSON output path for the revision and backend being captured. For a revision that predates the probe, copy the candidate build's `dist/examples/flight-trail-check/` directory into the baseline site after building it.
 
@@ -82,7 +82,9 @@ node "$harness" --root "$target" --page examples/flight-trail-check/index.html \
 node test/render/flight-trail-compare.ts --baseline "$before" --candidate "$after"
 ```
 
-The comparator verifies the captured jitter, raster sizes and neutral repeat. The delayed shutter must match the ordinary shutter in the captures through frame 15 and make a larger RGB difference at frame 16. Compare the total and last-frame absolute RGB error and the largest channel difference over the eight frames after the change. The tool returns 1 for an increase and 2 for incomplete or incompatible captures. Keep the accompanying rail comparison to check static detail as well.
+The comparator verifies the captured jitter, raster sizes and neutral repeat. The delayed shutter must match the ordinary shutter in the captures through frame 71 and make a larger RGB difference at frame 72. Compare the total and last-frame absolute RGB error and the largest channel difference over the eight frames after the change; each case is also reported over the pixels the stimulus reached, by band of the wall (fine stripes, wide stripes, flat). The tool returns 1 for an increase and 2 for incomplete or incompatible captures. Keep the accompanying rail comparison to check static detail as well.
+
+The [motion probe](../../examples/flight-check/motion.ts) only measures. It settles the portal probe's rails for 64 frames and then reveals them in one frame, crosses them with an occluder at 0.3, 1 and 3 pixels a frame, or pans the source camera at 0.1, 0.3 and 0.6, at each scale. Capture it with the portal probe's command and `--url-params "native=1&motion=1&backend=$backend&width=$width"` (or `motion=upscale50` for one scale) for both revisions, and compare the recorded rail rows with each other offline.
 
 The [perspective probe](../../examples/flight-check/isolation.ts) draws eight transparent frames into a 256 × 144 rectangle. It repeats after another camera has updated shared transforms, cutting that other camera during the sequence. Every RGBA byte matched, including partial alpha. History ages ended at 7 and 2. Releasing both lists left exactly the same tracked bytes as releasing the first.
 

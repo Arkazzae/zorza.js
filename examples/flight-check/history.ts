@@ -6,10 +6,11 @@ import { timer } from '../lifecycle/gpu-timer.ts';
 import { check, harness } from '../lifecycle/harness.ts';
 import { backend, bytes, destroy, height, plane, progress } from './shared.ts';
 
-type Mode = 'portal' | 'split' | 'temporal' | 'native' | 'upscale75' | 'upscale50';
-const rasterScale = (mode: Mode) => mode === 'upscale75' ? 0.75 : mode === 'upscale50' ? 0.5 : mode === 'native' ? 1 : undefined;
+export type Mode = 'portal' | 'split' | 'temporal' | 'native' | 'upscale75' | 'upscale50';
+export const rasterScale = (mode: Mode) => mode === 'upscale75' ? 0.75 : mode === 'upscale50' ? 0.5 : mode === 'native' ? 1 : undefined;
 const frames = 24, cut = 22;
-const sky = 1, front = 2;
+export const sky = 1;
+const front = 2;
 const colour = (rgb: number[]): MaterialDesc => ({ unlit: true, baseColorFactor: [...rgb, 1] });
 
 // Thin slanted rails behind the moving foreground give the jitter sequence subpixel detail.
@@ -38,7 +39,7 @@ function content(width: number, part: 'both' | 'source' | 'front', native: boole
   };
 }
 
-async function open(width: number, mode: Mode, part: 'both' | 'source' | 'front') {
+export async function open(width: number, mode: Mode, part: 'both' | 'source' | 'front') {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height(width);
   const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend, transparent: part === 'front' });
@@ -60,7 +61,15 @@ async function open(width: number, mode: Mode, part: 'both' | 'source' | 'front'
       { camera: main, mask: front, temporalScale: native ? 1 : undefined },
     ]) : null;
     return {
-      canvas, engine, views, gpu: timer(canvas, engine),
+      canvas, engine, views, scene, other, gpu: timer(canvas, engine),
+      // One frame without the comparison's cuts and colour switches, the movers parked (motion.ts).
+      step(f: number) {
+        if (back !== null) scene.setMaterial(back, 0);
+        if (red !== null) scene.setPosition(red, -2.5, 0, 0.5);
+        if (green !== null) scene.setPosition(green, 5, 0, 0.5);
+        if (views) engine.frameViews(scene, views, f * 1000 / 60);
+        else engine.frame(scene, main, f * 1000 / 60);
+      },
       draw(f: number, x: number, y: number) {
         if (native && f === 0) { views!.cut(0); views!.cut(1); }
         if (f === 1 || f === cut) {
@@ -195,6 +204,14 @@ export async function history(width: number, native = false): Promise<void> {
   canvas.width = width; canvas.height = height(width);
   document.body.append(canvas);
   const output = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!;
+  if (native && new URLSearchParams(location.search).has('motion')) {
+    // ?motion=1 runs the three scales, ?motion=upscale50 one of them (a slow host runs them as separate pages).
+    const only = new URLSearchParams(location.search).get('motion');
+    for (const mode of ['native', 'upscale75', 'upscale50'] as const) {
+      if (only === '1' || only === mode) await (await import('./motion.ts')).motion(width, mode, output, open, sky);
+    }
+    return;
+  }
   if (native) {
     await (await import('./isolation.ts')).isolation();
     await (await import('./horizon.ts')).horizon();
