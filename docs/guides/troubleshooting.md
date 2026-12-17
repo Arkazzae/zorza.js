@@ -1,70 +1,90 @@
 # Troubleshooting
 
-Quick fixes for the most common setup, rendering, asset, and sandbox errors.
+Find what you see in the first column. The second column says how to confirm the cause, and the third what to change.
 
-If the installed package prints a short code such as `ZEK65WU`, look up the code in the [error table](../reference/errors.md) for your package version. Read the values after the code in order, starting at `{0}`. For an older package, open its [release tag](https://github.com/Arkazzae/zorza.js/tags) and navigate to `docs/reference/errors.md`. Production builds print codes. The Vite dev server and `node --conditions=development` load the package's development copy, which prints the full message ([Error messages](../start/installing.md#error-messages)).
+Start with `checkSupport()` when the engine does not start or runs slowly. It names the problem before you create an engine:
+
+```ts
+import { checkSupport } from 'zorzajs';
+
+const support = await checkSupport();
+console.log(support.status, support.message); // 'ok', 'fallback-adapter', 'insecure-context', 'no-webgpu' or 'no-adapter'
+```
+
+A production build prints a short code, the values and a link, such as `EngineError: ZEW5LEC crate https://…#zew5lec`. Open the link, or look the code up in the [error table](../reference/errors.md). The values fill `{0}`, `{1}` and so on, in order. The Vite dev server and `node --conditions=development` print the full message instead ([Error messages](../start/installing.md#error-messages)).
 
 ## WebGPU & startup errors
 
-| Error / symptom | Cause & fix |
-| --- | --- |
-| `insecure-context` / `navigator.gpu is missing` on HTTP | Browsers expose WebGPU only on `https://` or `localhost`. Serve locally on `localhost` and over HTTPS in production. |
-| `no-adapter` on Linux headless Chrome | Plain headless Chrome on Linux has no hardware Vulkan WebGPU adapter. Run via `tools/chrome-gamescope.sh` ([GPU testing](../development/gpu-testing.md)). |
-| `adapter.fallback === true` (very slow rendering) | Browser fell back to software rasterization (SwiftShader). Enable hardware acceleration and update GPU drivers. |
-| `createEngine` fails on a destroyed canvas | Do not reuse a canvas whose `engine.destroy()` was called without creating a fresh engine; inspect `checkSupport()` before startup. |
+| What you see | How to confirm | What to change |
+| --- | --- | --- |
+| The engine does not start on an `http://` page | `checkSupport()` returns status `'insecure-context'` | Serve the page from `localhost` while you develop and over `https://` in production. Browsers offer WebGPU only there. |
+| The engine does not start in headless Chrome on Linux | `checkSupport()` returns status `'no-adapter'` | Plain headless Chrome on Linux has no hardware Vulkan adapter. Run Chrome under a compositor such as gamescope ([GPU testing](../development/gpu-testing.md)). |
+| Frames are very slow | `checkSupport()` returns status `'fallback-adapter'`, or `engine.caps.isFallbackAdapter` is `true` | The browser draws in software. Turn on hardware acceleration in the browser settings and update the GPU driver. |
+| `createEngine` throws on a canvas an earlier engine used | The message says a canvas keeps the first context type it was given: WebGPU or WebGL 2 | Create a new `<canvas>` for every new engine, and always when you change `backend`. |
 
 ## Scene & handle errors
 
-| Error / symptom | Cause & fix |
-| --- | --- |
-| `spawn` throws on a mesh that exists in `content.meshes` | Single-placement static meshes are merged into chunk geometry and not uploaded separately. Pass `keepMergedSources: true` in `SceneOptions` or remove the static placement. |
-| An error starting `setScale:` names a mesh (from `setScale`, `setTransform`, `spawn`, `attach` or `setAttachmentOffset`) | Per-axis or negative scales require listing that mesh in `SceneOptions.stretch: ['meshName']` (or `true`). |
-| `setMaterial` or `spawn({ materials })` throws about UV mismatch | A material whose glTF transform was baked into a specific mesh's vertices cannot be swapped onto unrelated geometry. |
-| `setTransform` / `setTint` silently does nothing | The handle is dead (already despawned or scene destroyed). Check `scene.isAlive(handle)` or store `scene.handleEpoch(handle)` across long periods of heavy churn. |
-| Direct writes to `scene.transforms` stop working after more spawns | Buffer growth replaces the `Float32Array` view. Always re-read `scene.transforms` (and `scene.stretch` / `scene.joints`) after calling `spawn` or `allocateJoints`. |
-| Skinned or morphed mesh pops out of view while still on screen | Animation, IK, springs, or large morph weights pushed vertices outside the mesh's bind/clip culling box. Widen `MeshDesc.boundsMin` and `boundsMax` before `createScene`. |
-| `stats.lateCompiles > 0` | A shader or pipeline compiled after frame 1. Declare fog, particles, stretch meshes, and all materials up front in `createScene`. |
+| What you see | How to confirm | What to change |
+| --- | --- | --- |
+| `spawn` throws on a mesh that is in `content.meshes` | The message says "was merged into static geometry and not uploaded" | Pass `keepMergedSources: true` to `createScene`, or remove the mesh's only static placement. |
+| An error starting `setScale:` names a mesh | The message says "unequal or negative components need the mesh listed in SceneOptions.stretch" | List the mesh in `stretch: ['meshName']` (or pass `true`) in `createScene`. `setScale`, `setTransform`, `spawn`, `attach` and `setAttachmentOffset` all check this. |
+| `setMaterial` or `spawn({ materials })` throws "so its textures would be misplaced here" | The message says the texture transform was written into the UVs of one material's geometry | Swap only between materials packed with the same texture transform, or remove the rotation or mirroring from the texture transform in your exporter. |
+| `setTransform` or `setTint` does nothing | `scene.isAlive(handle)` is `false`: the instance was despawned or the scene destroyed | Drop handles of things you despawn. For a handle you keep for long, store `scene.handleEpoch(handle)` and test it with `scene.isAliveSince`. |
+| Writes to `scene.transforms` stop showing after more spawns | `scene.transforms` is no longer the array you stored | Read `scene.transforms` again after `spawn` or `allocateJoints`; growth replaces the array. The same holds for `scene.stretch` and `scene.joints`. |
+| A skinned or morphed mesh disappears while still on screen | It happens only in some poses: animation, IK, springs or large morph weights move vertices outside the culling box | Widen `MeshDesc.boundsMin` and `boundsMax` before `createScene`. |
+| `engine.stats.lateCompiles` is above `0` | A shader or pipeline compiled after frame 1. Read the count after the first frames and again after an effect first shows | Declare fog, particles, stretch meshes and every material in `createScene`. |
 
 ```ts
-// Common scene options that prevent spawn/scale errors:
 const scene = await engine.createScene(content, {
-  keepMergedSources: true,      // allow spawning meshes also placed in content.statics
-  stretch: ['crate', 'door'],   // allow per-axis or negative scales on named meshes
+  keepMergedSources: true,      // spawn meshes that are also placed in content.statics
+  stretch: ['crate', 'door'],   // allow per-axis or negative scales on these meshes
 });
 
-// Always re-read typed-array views after spawn() or allocateJoints() grows buffers:
 const handle = scene.spawn('crate');
-const transforms = scene.transforms;
+const transforms = scene.transforms; // read again after every spawn() or allocateJoints()
 ```
 
 ## Assets, textures, and colors
 
-| Symptom | Cause & fix |
+| What you see | How to confirm | What to change |
+| --- | --- | --- |
+| Colors look washed out or too dark | You passed sRGB values, such as a hex color from a design tool | Material factors, lights, tints, fog and `clearColor` are linear RGB. Convert with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core`. |
+| Textures are upside down | The mesh is your own, with UVs from three.js or another bottom-left convention | Zorza uses the glTF top-left UV origin and never flips. Write `v = 1 - v`; `geometry.*` primitives already use top-left. |
+| `npx zorzajs pack` refuses a `.glb` | The error names what it refused | See [The packer refuses a GLB](#the-packer-refuses-a-glb). |
+| `npx zorzajs pack` succeeds, but ambient occlusion or a material extension is missing | stderr `warning:` lines, or `PackContent.warnings` after loading | Pack occlusion and metallic-roughness into one ORM image (R occlusion, G roughness, B metallic). The packer skips unsupported optional extensions with a warning. |
+| A 2D canvas texture is black in headless Chrome on Linux | It happens only under headless Vulkan or gamescope, where an accelerated 2D canvas reads back as transparent black | Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', …)`. |
+
+A clear coat is drawn on both backends.
+
+## The packer refuses a GLB
+
+The packer reads meshopt-compressed buffers, Draco-compressed primitives, and PNG, JPEG, WebP and KTX2/Basis textures. Its error names what it refused. Re-export from your tool as a GLB with embedded textures, then match the error:
+
+| The error says | What to change |
 | --- | --- |
-| Colors look washed out or too dark | All material factors, lights, tints, fog, and `clearColor` are **linear** RGB. Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)`. |
-| Textures appear upside down | Zorza uses glTF top-left UV origin (`flipY` is never applied). Built-in `geometry.*` primitives handle this automatically; custom three.js UVs need `v = 1 - v`. |
-| `npx zorzajs pack` refuses a `.glb` | Check the error: external/data URIs, or unsupported `extensionsRequired` are rejected. Re-export as a standard GLB with embedded PNG/JPEG/WebP textures (meshopt-compressed buffers, Draco-compressed primitives and KTX2/Basis textures are read). A KTX2/Basis error names the image: a cube map, texture array, 3D texture or animation is refused. A meshopt error names the buffer view whose stream is broken, a Draco error the primitive. Re-export it. |
-| `npx zorzajs pack` succeeded, but ambient occlusion or a material extension is missing | Check stderr warnings and `PackContent.warnings`. Separate occlusion and metallic-roughness maps must be packed into one ORM image (R=O, G=R, B=M), and unsupported optional extensions are skipped with a warning. A clear coat is drawn on both backends. |
-| 2D canvas procedural textures are black in Linux `tools/shot.ts` | Accelerated 2D canvases read back as transparent black under headless Vulkan/gamescope. Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', ...)`. |
+| "external and data URIs are not supported" | Embed the buffers and images in the GLB. |
+| "requires extension …, which the packer does not support" | Turn that extension off in the exporter. |
+| A KTX2/Basis image "is a cube map", a texture array, a 3D texture or "an animation" | Export that image as one 2D texture. |
+| It names a meshopt buffer view or a Draco primitive | The compressed stream is broken. Re-export it. |
 
 ## Physics & determinism
 
-| Symptom | Cause & fix |
-| --- | --- |
-| Physics boxes look half or twice the rendered size | Pass the same full width, height and depth to `boxShape` and `geometry.box`. |
-| Physics replay diverges between Node and Chrome | Native `Math.sin`/`Math.cos` differ by 1 ULP across JS engines. Build initial rotations with `axisAngle()` from `zorzajs/physics` instead of `Math.sin`/`Math.cos`. |
-| Fast thin object tunnels through a wall | Enable `ccd: true` on `BodyDef` (or `world.setBullet(body, true)`). |
+| What you see | How to confirm | What to change |
+| --- | --- | --- |
+| Physics boxes look half or twice the rendered size | Compare the numbers passed to `boxShape` and `geometry.box` | Pass the same full width, height and depth to both. |
+| A physics replay diverges between Node and Chrome | Initial rotations come from `Math.sin` or `Math.cos`, which differ by 1 ULP between JavaScript engines | Build them with `axisAngle()` from `zorzajs/physics`. |
+| A fast thin object passes through a wall | In one step it moves farther than its own thickness | Set `ccd: true` on its `BodyDef`, or call `world.setBullet(body, true)`. |
 
 ## Sandbox / embed & TypeScript issues
 
-| Error / symptom | Cause & fix |
-| --- | --- |
-| Asset `fetch()` fails in `tools/serve.ts --mode opaque` | Hard-coded `/assets/...` paths break under launch-keyed bases, and custom headers trigger rejected CORS preflights. Use `new URL('./file.bin', import.meta.url).href` with no custom headers. |
-| `TS` errors on WebGPU types or duplicate declarations | Use TypeScript 5.7.2+ with `"DOM"` in `compilerOptions.lib`. On TypeScript 5.x, install `@webgpu/types` and add `"@webgpu/types"` to `compilerOptions.types`; on TypeScript 6.0+, WebGPU types are built into `lib.dom`, so remove `@webgpu/types`. |
-| `node tools/build.ts` rejects TypeScript syntax | Only erasable TypeScript is allowed inside this repository (no `enum`, `namespace`, parameter properties, or decorators). |
+| What you see | How to confirm | What to change |
+| --- | --- | --- |
+| An asset fetch fails inside a portal's sandboxed iframe | The browser's Network panel shows a `/assets/...` path, or a CORS preflight caused by a custom header | Use `new URL('./file.bin', import.meta.url).href` with no custom headers ([Restrictive embeds](restrictive-embeds.md)). |
+| TypeScript errors on WebGPU types, or duplicate declarations | Check the TypeScript version and `compilerOptions.types` | Use TypeScript 5.7.2 or later with `"DOM"` in `lib`. On 5.x, install `@webgpu/types` and list it in `types`. On 6.0 and later, remove `@webgpu/types`: `lib.dom` has the types. |
+| In a clone of the repository, `node tools/build.ts` rejects TypeScript syntax | The code uses `enum`, `namespace`, parameter properties or decorators | Write only erasable TypeScript inside the repository. |
 
 ```ts
-// Safe relative URL inside opaque-origin sandbox iframes (no custom headers):
+// A relative URL works inside an opaque-origin sandbox iframe. Send no custom headers.
 const packUrl = new URL('./world.bin', import.meta.url).href;
 const pack = await fetchPackStream(packUrl);
 ```
