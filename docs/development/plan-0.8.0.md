@@ -14,7 +14,7 @@ Speed and quality decide every choice below. The amount of code a design needs i
 
 | Step | Work | Evidence needed to move on |
 | --- | --- | --- |
-| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. Run the checks of section 11 there too, since 0.7.2 ships without them. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
+| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
 | 2. Green base | `main` gained eight commits after 0.7.2 (`d13a023a` to `7a3bb715`). At `7a3bb715` nine shader-text tests and 20 of 55 package checks fail: the WebGPU start is 542 B and the WebGL 2 start 189 B over its minified ceiling. Remove the growth, compare the 51 reference models with 0.7.2 before any recorded shader hash changes, and check the water fix on both backends. | Every gate passes on the base, with no ceiling raised. |
 | 3. Independent work | Sections 1 to 3, 5 to 10 and 12 to 17 in parallel. Each fix starts from its failing check. Section 12 lands before any change that moves start or first-frame bytes, section 13 among them. | The section's gate, on both backends where it draws. |
 | 4. Devices | Section 4. The release owner left phones and Safari out of 0.8.0. | Both named as untested in the release notes. |

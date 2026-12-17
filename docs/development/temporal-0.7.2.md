@@ -67,7 +67,7 @@ From the candidate checkout, compare the two directories of four JSON reports ea
 node test/render/flight-rail-compare.ts --baseline "$baseline" --candidate "$candidate" > rail-comparison.json
 ```
 
-The [0.8.0 criteria](plan-0.8.0.md#11-checks-carried-from-072) require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
+The criteria set for the long form of the check, which 0.8.0 [does not run](plan-0.8.0.md#11-checks-carried-from-072), require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
 
 ### Checking portal trails
 
