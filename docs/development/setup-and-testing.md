@@ -110,3 +110,18 @@ Check out the tag that matches the engine version your game installed, so the pa
 | Development dependencies | Run `npm ci` for tests, type-checking, architecture checks and package builds |
 | `ffmpeg` and `ffprobe` (optional) | Only for the audio prep scripts in `tools/audio/` |
 | Chrome and `gamescope` (Linux only) | For automated browser tests (`tools/shot.ts`) and benchmarks (`tools/bench.ts`). macOS uses headless Chrome directly |
+
+## Build the standalone archive
+
+End users download `zorza-standalone.zip` from [GitHub Releases](https://github.com/Arkazzae/zorza.js/releases). To build and check it yourself, you need a clone with Node 24 or later, `zip` and `unzip`. These commands use the same compiled package and pinned esbuild version as the release workflow:
+
+```sh
+npm ci --ignore-scripts
+node tools/build-package.ts
+version=$(node -p "require('./bench/vendor-package.json').dependencies.esbuild")
+npm install --prefix .shots/bundler --ignore-scripts --no-audit --no-fund "esbuild@$version"
+node tools/build-standalone.ts --esbuild .shots/bundler/node_modules/.bin/esbuild
+node tools/check-standalone.ts
+```
+
+The builder writes `.shots/zorza-standalone.zip` and refuses to replace an existing file. For a second build, pass a new filename with `--out` and the same filename to the checker with `--zip`. A manual run of the [standalone workflow](../../.github/workflows/standalone.yml) produces an artifact for review. Only a published release event attaches the verified ZIP to the release.
