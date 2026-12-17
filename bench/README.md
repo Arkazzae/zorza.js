@@ -99,13 +99,19 @@ Physics-specific and quality-specific flags live in [bench/physics/README.md](ph
 
 ## Checks against an older revision
 
-These tools run a check of plan-0.8.0 section 11 against any revision, such as the release tag and a candidate. The driver comes from this checkout and the page or engine from the checkout you name. Each one writes its raw results to `--out` and resumes a stopped run with the same command.
+These tools compare two revisions, such as a release tag and a candidate. The driver comes from this checkout and the page or engine from the checkout you name. Each one writes its raw results to `--out` and resumes a stopped run with the same command.
 
-`tools/bench/heap-windows.ts` measures retained memory over five windows of 900 frames, three fresh browsers per case. A case passes when the smallest growth over windows 2 to 5 is not above zero and the median growth is no larger than the largest single step of windows 3 to 5. Any other case is marked "look": run it again with `--snapshots` to name what retains the memory.
+`tools/bench/heap-windows.ts` measures retained memory over five windows of 900 frames, three fresh browsers per case, on five render scenes by default. A case passes when the smallest growth over windows 2 to 5 is not above zero and the median growth is no larger than the largest single step of windows 3 to 5. Any other case is marked "look": run it again with `--snapshots` to name what retains the memory.
 
 ```sh
 node tools/bench/heap-windows.ts run --root ../v072 --out out/heap --engines zorza,zorza-webgl2
 node tools/bench/heap-windows.ts judge --out out/heap
+```
+
+0.8.0 runs `skinned200` with five windows of 300 frames:
+
+```sh
+node tools/bench/heap-windows.ts run --root ../v072 --out out/heap --scenes skinned200 --frames 300
 ```
 
 `tools/bench/pixi-pairs.ts` runs the PixiJS comparison page of `--root` once per launch and backend. Nine launches give a speed verdict.

@@ -139,6 +139,8 @@ The final candidate is `38739c9f`. It ran with `tools/qualify-072.ts --steps bui
 
 On 15 December 2026 the release owner moved the [two-resolution temporal flight](temporal-0.7.2.md#reproducing-the-comparison), the [GI room check](#gi-and-cluster-lod), the [combined-scene moving-cut review](#combined-scene) and the quiet-machine performance comparison of the five render workloads, cold load and 900-frame heap windows to 0.8.0. Their criteria are in the [0.8.0 plan](plan-0.8.0.md#11-checks-carried-from-072). 0.7.2 makes no speed claim.
 
+On 17 December 2026 the owner shortened these checks to one short run, and 0.8.0 derives no speed claim from them ([section 11](plan-0.8.0.md#11-checks-carried-from-072)).
+
 On 15 December 2026 the release owner moved residual trails, ASTC encoding time, the esbuild file-count target, phone tests and Safari browser replays, and clear coat with glass on one material to 0.8.0. In 0.7.2 they are [known limits](release-notes-0.7.2.md#experimental-and-known-limits), not release conditions.
 
 The AMD adapter tested at `bda9eada` lacked native ASTC and ETC2. BC and fallback images worked. Mac codec checks passed 8/8 at `b2e0a88e`. No phone test or Safari browser replay result is recorded. Both moved to 0.8.0. The JavaScriptCore shell on macOS and Node each matched all 539 digests from 17 scenes at `d00fb4d7`.
