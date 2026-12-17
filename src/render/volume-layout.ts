@@ -1,5 +1,5 @@
 // The volume passes' uniform blocks, defined once: the WGSL structs of
-// shaders/volume.wgsl.ts, the std140 blocks of shaders/gl/volume.glsl.ts (struct-layout.ts glslBlock) and the float
+// shaders/volume.wgsl.ts, the std140 blocks of shaders/gl/volume.glsl.ts (gl/struct-glsl.ts glslBlock) and the float
 // indices the writers fill them at (volume-parameters.ts, volume-history.ts) all come from these tables. Kept without
 // WGSL text of its own so WebGL 2 code may import it, and imported only by the volume modules, which load lazily.
 

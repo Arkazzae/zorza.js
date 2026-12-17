@@ -24,7 +24,7 @@ import {
   UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR,
 } from '../../src/render/material-layout.ts';
 import { MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
-import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
+import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';

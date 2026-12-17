@@ -71,7 +71,7 @@ test('struct layout follows WGSL alignment (vec3 padding, arrays, matrices)', ()
   assert.deepEqual({ ...s.offset }, { a: 0, b: 16, c: 28, d: 32, e: 48, m: 80, z: 144 });
   assert.equal(s.size, 160);
   check(s, s.wgsl);
-  assert.throws(() => defineStruct('Bad', [['meta', 'f32']]), /reserved/);
+  // A field named like a word WGSL reserves: struct-names.test.ts holds every struct the engine defines to it.
   assert.throws(() => defineStruct('Bad', [['a', 'f32'], ['a', 'u32']]), /duplicate/);
 });
 
@@ -189,8 +189,9 @@ test('no host-shared struct or uniform block is declared by hand outside the lis
   const all = [...texts.values()].join('\n');
   const found: string[] = [];
   for (const [path, text] of texts) {
-    // The tables' own generator, and the portable hook translator, which declares what a game's hook declares.
-    if (path === 'src/render/struct-layout.ts' || path === 'src/gpu/hooks/wgsl-glsl.ts') continue;
+    // The tables' own generator (its WGSL and its GLSL forms), and the portable hook translator, which declares what a
+    // game's hook declares.
+    if (path === 'src/render/struct-layout.ts' || path === 'src/render/gl/struct-glsl.ts' || path === 'src/gpu/hooks/wgsl-glsl.ts') continue;
     for (const m of text.matchAll(/\bstruct (\w+) \{/g)) {
       if (new RegExp(`var<(uniform|storage[^>]*)> \\w+: (array<)?${m[1]}\\b`).test(all)) found.push(`${path}:${m[1]}`);
     }

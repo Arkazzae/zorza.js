@@ -11,7 +11,7 @@
 // WGSL's round() rounds halves to even; GLSL's round() may round them either way, so the gather uses roundEven().
 
 import { DOF_TILE, PostStruct } from '../../src/render/post-settings.ts';
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 
 export type DofStage = 'prefilter' | 'tiles' | 'gather';

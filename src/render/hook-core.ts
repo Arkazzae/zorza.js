@@ -7,7 +7,7 @@
 import { fail } from '../core/assert.ts';
 import type { ShaderDef } from './material-shaders.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
-import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import type { ReservedWords } from '../gpu/hooks/glsl-reserved.ts';
 import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 
 /** A hook parameter's type: one to four floats. */
@@ -174,20 +174,20 @@ const VEC4_WORDS = ['no', 'one', 'two', 'three', 'four'];
 /**
  * Named floats (hook parameters, instance fields) packed in declaration order: each at the next float that keeps it
  * within one vec4f, `max` floats at most. Names are a lower-case letter and up to 31 letters or digits, and neither
- * WGSL nor GLSL may reserve them, as the engine declares them as spelled. `glslReserves` is glsl-reserved.ts's, passed
- * in so that its list loads with the code that declares names (the hook modules, or a scene's instance fields) and not
- * with every start.
+ * WGSL nor GLSL may reserve them, as the engine declares them as spelled. `words` is glsl-reserved.ts's RESERVED_WORDS,
+ * passed in so that both lists load with the code that declares names (the hook modules, or a scene's instance fields)
+ * and not with every start.
  */
 export function packNamedFloats(
-  where: string, noun: string, decl: Readonly<Record<string, unknown>>, max: number, glslReserves: (name: string) => boolean,
+  where: string, noun: string, decl: Readonly<Record<string, unknown>>, max: number, words: ReservedWords,
 ): HookParam[] {
   const out: HookParam[] = [];
   let at = 0;
   for (const [name, type] of Object.entries(decl)) {
     if (!PARAM_NAME.test(name)) fail(`${where}: ${noun} name ${name} is not a lower-case letter followed by up to 31 letters or digits`);
     // The engine declares the name in its WGSL and its GLSL glue as spelled: neither language may keep it.
-    if (WGSL_RESERVED.has(name)) fail(`${where}: ${noun} name ${name} is a word WGSL reserves`);
-    if (glslReserves(name)) fail(`${where}: ${noun} name ${name} is a word GLSL reserves, so the hook could not run on WebGL 2`);
+    if (words.wgsl.has(name)) fail(`${where}: ${noun} name ${name} is a word WGSL reserves`);
+    if (words.glsl(name)) fail(`${where}: ${noun} name ${name} is a word GLSL reserves, so the hook could not run on WebGL 2`);
     if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`${where}: ${noun} ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
     const width = PARAM_WIDTH[type as HookParamType];
     if ((at & 3) + width > 4) at = (at + 3) & ~3;

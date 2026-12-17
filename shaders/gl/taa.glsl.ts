@@ -12,7 +12,7 @@
 // sceneDepth (texelFetch .r), velocityTex (rg), historyTex (RGBA16F, LINEAR filtering, clamped to the edge). Output:
 // the resolved colour, which is next frame's history.
 
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { TAA_GAMMA, TAA_INVALID_VELOCITY, TAA_PARAMS } from '../../src/render/taa-math.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 

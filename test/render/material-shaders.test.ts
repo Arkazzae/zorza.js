@@ -62,6 +62,8 @@ test('a definition needs both programs with their signatures, maxDisplacement an
   bad({ blend: 'premultiplied' }, /a premultiplied definition casts no shadow/);
   bad({ attributes: { bend: 'f32' } }, /attributes: not in rung 2 yet/);
   bad({ varyings: Object.fromEntries(Array.from({ length: 9 }, (_, k) => [`v${k}`, 'f32'])) }, /9 varyings; a definition has 8 at most/);
+  bad({ varyings: { loop: 'f32' } }, /varying name loop is a word WGSL reserves/);
+  bad({ varyings: { input: 'f32' } }, /varying name input is a word GLSL reserves, so the definition could not run on WebGL 2/);
   bad({ wgsl: `fn shadeSurface() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shadeSurface' is a name of the engine's shaders/);
   bad({ wgsl: `fn shaderFetched() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shaderFetched' is a name of the engine's shaders/);
   bad({ wgsl: `${PLAIN.wgsl}\nfn helper() { discard; }` }, /discard/);

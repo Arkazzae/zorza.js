@@ -58,6 +58,7 @@ test('a hook may not take a name of the output shader, of the composition, or on
   }
   assert.throws(() => checkScreenHookDesc({ name: 'clash', wgsl: `fn sceneColorAt(uv: vec2f) -> vec3f { return vec3f(uv, 1.0); }\n${IDENTITY.wgsl}` }, NAMES));
   assert.throws(() => checkScreenHookDesc({ name: 'clash', wgsl: `fn sample(x: f32) -> f32 { return x; }\n${IDENTITY.wgsl}` }, NAMES), /GLSL reserves/);
+  assert.throws(() => checkScreenHookDesc({ name: 'clash', wgsl: IDENTITY.wgsl, params: { loop: 'f32' } }, NAMES), /screen hook clash: parameter name loop is a word WGSL reserves/);
 });
 
 test('parameters pack in declaration order within vec4f, 16 floats at most; the composed module reads them by swizzle', () => {

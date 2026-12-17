@@ -14,7 +14,8 @@ import { volumeCompositeGlsl, volumeMarchGlsl } from '../../shaders/gl/volume.gl
 import type { Fog } from '../../src/render/fog.ts';
 import { F_CAMERA, F_TIME, FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
 import { createLightRecords, L_COLOR, L_DIR, L_INFO, LIGHT_FLOATS } from '../../src/render/lights.ts';
-import { glslBlock, type StructLayout } from '../../src/render/struct-layout.ts';
+import type { StructLayout } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { VolumeField, type VolumeDesc } from '../../src/render/volume-fields.ts';
 import { HISTORY_FLOATS, VolumeHistoryClock } from '../../src/render/volume-history.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../../src/render/volume-layout.ts';

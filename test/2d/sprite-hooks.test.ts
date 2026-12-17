@@ -19,6 +19,12 @@ test('sprite hooks use the portable shader subset and validate entry points at r
   assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: body, params: {
     a: 'vec3f', b: 'vec3f', c: 'vec3f', d: 'vec3f', e: 'vec3f',
   } }]), /64-byte block/);
+  // Names a game gives: none may be a word WGSL or GLSL reserves.
+  for (const name of ['loop', 'input', 'gl_x']) {
+    assert.throws(() => checkSpriteHooks([{ name, wgsl: body }]), new RegExp(`2D sprite hook: invalid name '${name}'`));
+    assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: body, params: { [name]: 'f32' } }]), new RegExp(`2D sprite hook: invalid name '${name}'`));
+    assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: body, textures: { [name]: 'r8' } }]), new RegExp(`2D sprite hook: invalid name '${name}'`));
+  }
   // The SDR bloom path's second output in every WebGL 2 sprite program.
   assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: body, textures: { bloomEmission: 'r8' } }]), /reserved texture name 'bloomEmission'/);
   assert.throws(() => checkSpriteHooks([{ name: 'plain', wgsl: `fn bloomEmission() -> f32 { return 1.0; }\n${body}` }]),

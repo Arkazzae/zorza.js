@@ -1,3 +1,5 @@
+import { WGSL_RESERVED } from './wgsl-reserved.ts';
+
 // The names GLSL ES 3.00 keeps for itself: the WGSL→GLSL translation (gl/wgsl-glsl.ts) renames a hook's own names
 // away from them, and an environment name, which the engine's GLSL glue declares as spelled, must not be one
 // (hooks.ts refuses such a hook parameter when it is declared, and a scene such an instance field, on either backend).
@@ -30,3 +32,12 @@ export const GLSL_RESERVED: ReadonlySet<string> = new Set((
 export function glslReserves(name: string): boolean {
   return GLSL_RESERVED.has(name) || name.startsWith('gl_') || name.includes('__');
 }
+
+/** The words a name a game gives (a hook parameter or instance field, an instance field of a scene) may not be. */
+export interface ReservedWords {
+  readonly wgsl: ReadonlySet<string>;
+  glsl(name: string): boolean;
+}
+
+/** Both languages' words, which load with the code that takes names from a game and not with any start. */
+export const RESERVED_WORDS: ReservedWords = { wgsl: WGSL_RESERVED, glsl: glslReserves };

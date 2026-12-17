@@ -1,6 +1,6 @@
 import { FRAME_GLSL, TABLE_GLSL } from './common.glsl.ts';
 import { LightStruct } from '../../src/render/lights.ts';
-import { glslBlock, glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
+import { glslBlock, glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CompositeStruct, HistoryStruct, VolumeStruct } from '../../src/render/volume-layout.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 

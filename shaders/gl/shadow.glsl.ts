@@ -11,7 +11,7 @@
 // mirrors the winding, which no depth program culls.
 
 import { MaterialStruct } from '../../src/render/material-layout.ts';
-import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
+import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CLIP_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL } from './common.glsl.ts';
 import { FETCH_DECLARATIONS_GLSL, FETCH_GLSL } from './forward.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';

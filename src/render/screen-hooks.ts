@@ -27,7 +27,7 @@
 
 import { editText } from '../../shaders/edit-text.ts';
 import { fail } from '../core/assert.ts';
-import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
+import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
@@ -116,7 +116,7 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   if (d.params !== undefined && (d.params === null || typeof d.params !== 'object' || Array.isArray(d.params))) {
     fail(`${where}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
-  const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS, glslReserves);
+  const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS, RESERVED_WORDS);
   const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params, d.depth) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {

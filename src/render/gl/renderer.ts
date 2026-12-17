@@ -272,7 +272,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     emptyVao = gl.createVertexArray();
     if (drawFbo === null || resolveFbo === null || opaqueFbo === null || opaqueDepthFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
 
-    // The frame uniform: std140 places FrameStruct's fields where WGSL does (struct-layout.ts glslBlock).
+    // The frame uniform: std140 places FrameStruct's fields where WGSL does (gl/struct-glsl.ts glslBlock).
     // Sized for the fog programs' block (FrameFogStruct); the fog field is uploaded only for a scene with fog.
     const frameBuffer: GlBuffer = createGlBuffer(record, mem, 'frame uniforms', FrameFogStruct.size, gl.UNIFORM_BUFFER);
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);

@@ -44,6 +44,7 @@ test('a hook names up to 8 textures, legal in WGSL and GLSL and none of the engi
   bad(['normalTex', 'grime'], /texture name normalTex is a name of the engine's shaders/);
   bad(['hookSampler', 'grime'], /texture name hookSampler is a name of the engine's shaders/);
   bad(['sample', 'grime'], /texture name sample is a word GLSL reserves/);
+  bad(['loop', 'grime'], /texture name loop is a word WGSL reserves/);
   assert.throws(() => checkHookDesc({ ...TINT, textures: ['colour'] }, NAMES), /grime/, 'an undeclared texture');
   // The engine's bindings are its names too (engineModuleNames reads past their attributes): a hook may not take one.
   assert.throws(() => checkHookDesc({ ...TINT, wgsl: `${TINT.wgsl}\nfn transforms() -> f32 { return 1.0; }` }, NAMES), /'transforms' is a name of the engine's shaders/);

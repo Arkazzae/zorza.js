@@ -12,11 +12,11 @@ import { pathToFileURL } from 'node:url';
 import { splitFetches, type SplitMeta } from '../../tools/bench/bundles.ts';
 import { usesHooks } from '../../src/render/hook-tools.ts';
 
-/** The modules that load only for a scene that uses hooks (the words GLSL reserves also for one with instance fields). */
+/** The modules that load only for a scene that uses hooks (the words WGSL and GLSL reserve also for one with instance fields). */
 const LAZY = [
   'src/render/hooks.ts', 'src/gpu/hooks/wgsl-subset.ts', 'src/render/screen-hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts',
   'src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', 'src/gpu/hooks/wgsl-glsl.ts', 'src/render/hook-engine-names.ts',
-  'src/gpu/hooks/glsl-reserved.ts', 'src/render/screen-depth-pass.ts', 'src/render/gl/screen-depth-pass.ts',
+  'src/gpu/hooks/glsl-reserved.ts', 'src/gpu/hooks/wgsl-reserved.ts', 'src/render/screen-depth-pass.ts', 'src/render/gl/screen-depth-pass.ts',
 ];
 
 // The bench's vendored esbuild (sh bench/fetch-vendors.sh), as the bundle census uses it.

@@ -20,7 +20,7 @@ import { MIN_ROUGHNESS } from '../brdf.ts';
 import { checkHookDesc, registerCheckedHooks, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';
-import { glslStruct, glslTableReader } from '../struct-layout.ts';
+import { glslStruct, glslTableReader } from './struct-glsl.ts';
 import {
   GL_IDS_ANCHOR, GL_LIGHT_TERM, GL_LIGHTS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_HOOK_ANCHOR, GL_VERTEX_MAIN_ANCHOR,
 } from '../../../shaders/gl/forward.glsl.ts';

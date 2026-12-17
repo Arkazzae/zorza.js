@@ -3,7 +3,7 @@
 // (gl/bloom.ts) loads only when a scene or a frame turns bloom or auto exposure on.
 
 import { PostStruct } from '../../src/render/post-settings.ts';
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 import { DOWN13_GLSL } from './down13-kernel.glsl.ts';
 

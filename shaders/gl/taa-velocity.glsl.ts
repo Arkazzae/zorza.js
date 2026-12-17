@@ -13,7 +13,7 @@
 // .r). Output: RG velocity.
 
 import { TAA_INVALID_VELOCITY, TAA_VELOCITY_PARAMS } from '../../src/render/taa-math.ts';
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);

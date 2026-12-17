@@ -15,7 +15,7 @@ import {
   FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DISPLAY_COLOR, FLAG_DITHER, FLAG_DOF, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE,
   PostStruct,
 } from '../../src/render/post-settings.ts';
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { editText } from '../edit-text.ts';
 import { FRAME_GLSL, GLSL_HEADER } from './common.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';

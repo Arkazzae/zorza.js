@@ -374,9 +374,9 @@ export async function buildGlScene(
   const morphStorage = content.meshes.some(m => m.morph !== undefined)
     ? (await Promise.all([loadMorph(), import('./morph-tables.ts')]))[1] : null;
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
-  // as on WebGPU (renderer.ts), with the words GLSL reserves loaded only for a scene that declares fields.
+  // as on WebGPU (renderer.ts), with the words WGSL and GLSL reserve loaded only for a scene that declares fields.
   const fieldLayout = opts.instanceFields === undefined ? null
-    : packInstanceFields(opts.instanceFields, (await import('../../gpu/hooks/glsl-reserved.ts')).glslReserves);
+    : packInstanceFields(opts.instanceFields, (await import('../../gpu/hooks/glsl-reserved.ts')).RESERVED_WORDS);
   const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
   if (fieldLayout !== null && stretched) {
     const byStatic = content.statics.some(s => staticAxes(s.scale) !== null);
