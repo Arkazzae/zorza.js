@@ -17,7 +17,7 @@ Speed and quality decide every choice below. The amount of code a design needs i
 | 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. Run the checks of section 11 there too, since 0.7.2 ships without them. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
 | 2. Green base | `main` gained eight commits after 0.7.2 (`d13a023a` to `7a3bb715`). At `7a3bb715` nine shader-text tests and 20 of 55 package checks fail: the WebGPU start is 542 B and the WebGL 2 start 189 B over its minified ceiling. Remove the growth, compare the 51 reference models with 0.7.2 before any recorded shader hash changes, and check the water fix on both backends. | Every gate passes on the base, with no ceiling raised. |
 | 3. Independent work | Sections 1 to 3, 5 to 10 and 12 to 17 in parallel. Each fix starts from its failing check. Section 12 lands before any change that moves start or first-frame bytes, section 13 among them. | The section's gate, on both backends where it draws. |
-| 4. Devices | Section 4, once the release owner names the phones. | A result or a documented limit per device and backend. |
+| 4. Devices | Section 4. The release owner left phones and Safari out of 0.8.0. | Both named as untested in the release notes. |
 | 5. Qualify | Source, installed package, GPU manifest, 51 reference models per backend, replays and the checks of section 11 on one clean candidate. | A verification record with the revision of every result. |
 
 ## 1. ASTC encoding time
@@ -107,15 +107,11 @@ The stage is now judged against the control and not against the bound: the rails
 
 ## 4. Phones and Safari
 
-**Problem.** No phone test and no Safari browser replay has run. Desktop emulation cannot establish phone support. The tested AMD adapter has neither native ASTC nor native ETC2. The Mac codec checks passed 8/8, and no phone GPU has uploaded either format.
+On 17 December 2026 the release owner left phones and Safari out of 0.8.0. Neither is tested for this release, and the release notes say so. Desktop emulation cannot establish phone support, and no phone GPU has uploaded native ASTC or ETC2.
 
-- **Android.** `tools/shot.ts` and `tools/gpu-pass.ts` already [drive Chrome on a phone over adb](../reference/tools.md#android-and-devtools-targets), and no phone has been attached. Run `node tools/gpu-pass.ts --only compressed-check --device android --case-timeout 120` first, then the GPU manifest on both backends and the 539 replay digests. Devices: _to be named by the release owner, with at least one Adreno and one Mali GPU._
-- Give `tools/bench.ts` the same `--device` transport, so the five render workloads run on a phone with its thermal state in the report.
-- **iOS.** Safari offers no DevTools endpoint, so the existing transports cannot reach it. Add a WebDriver transport to the shot runner that returns the same report. WebGPU needs a secure context and the phone cannot reach the host's `localhost`, so serve the pages over HTTPS with a certificate the phone trusts. Device: _to be named by the release owner._
-- **Safari on macOS.** Run `node tools/replay-browsers.ts --browsers safari` for all 539 digests. Through the WebDriver transport, start both backends on the smoke pages and `compressed-check`.
-- A backend that does not start on a device is recorded as a limit with the adapter and the reason. It is not a pass.
+Both checks move to a later release. The tools stay as they are: the [Chrome transport over adb](../reference/tools.md#android-and-devtools-targets), untested on a device, and `node tools/replay-browsers.ts --browsers safari` for the 539 replay digests. Drawing in Safari would need a WebDriver transport in the shot runner.
 
-**Gate.** Every named device and Safari has a row with OS, browser, adapter, backend, native formats found, checks passed and digests matched. Native ASTC and ETC2 uploads are each exercised on at least one phone. The record makes no speed claim from a phone without its thermal state.
+**Gate.** The release notes name phones and Safari as untested. No text of the release claims support or speed on them.
 
 ## 5. Clearcoat over glass
 
