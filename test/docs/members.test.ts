@@ -1,7 +1,8 @@
 // Tables marked `<!-- members: <entry> <TypeName> -->` in the pages under docs/start, docs/guides and
 // docs/reference/api match their TypeScript type: every row names a member, every member has a row (or is omitted),
 // `required` agrees with `?`, and a default value equals the runtime default or the `@default` tag. The counts of
-// unmarked Default tables and of unchecked defaults per page are in members-allowances.json and can only fall.
+// unmarked Default tables and of unchecked defaults are in members-allowances.json per page and can only fall; a page
+// marked inFlight in readability-allowances.json has its counts reported, not enforced.
 // See test/docs/members.ts for the marker and the rules.
 
 import { test } from 'node:test';
@@ -10,12 +11,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkMemberAllowances, checkPage, checkTree, formatValue, isComparable, normalizeDefault, packageEntries, parseMarker,
-  parseTables, rowNames, TypeIndex, type MemberAllowances, type PageResult,
+  checkMemberAllowances, checkPage, checkTree, formatValue, inFlightPages, isComparable, normalizeDefault, packageEntries,
+  parseMarker, parseTables, rowNames, TypeIndex, type MemberAllowances, type PageCounts, type PageResult,
 } from './members.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const allowances = JSON.parse(readFileSync(join(ROOT, 'test/docs/members-allowances.json'), 'utf8')) as MemberAllowances;
+const readability = JSON.parse(readFileSync(join(ROOT, 'test/docs/readability-allowances.json'), 'utf8')) as Parameters<typeof inFlightPages>[0];
 
 const SRC = `
 export * from './types.ts';
@@ -109,7 +111,7 @@ test('a row may name several members, a call, or a name with ? or ()', () => {
 test('a correct table passes, with inherited members, methods and an @internal member left out', () => {
   const r = run(table('pkg Opts', ...OPTS_ROWS));
   assert.equal(r.failures.join('\n'), '');
-  assert.equal(r.unmarked, 0);
+  assert.equal(r.unmarked.length, 0);
   assert.equal(r.unchecked.length, 0);
 });
 
@@ -227,36 +229,62 @@ test('package entries map export names to repo paths', () => {
   assert.equal(Object.entries(e).map(([k, v]) => `${k}=${v}`).join(' '), 'zorzajs=src/index.ts zorzajs/pack=src/pack/index.ts');
 });
 
-test('unmarked Default tables are counted', () => {
-  assert.equal(run('| A | Default |\n| --- | --- |\n| x | 1 |\n\n| A | B |\n| --- | --- |\n| x | 1 |\n').unmarked, 1);
+test('unmarked Default tables are listed by their header line', () => {
+  assert.equal(run('| A | Default |\n| --- | --- |\n| x | 1 |\n\n| A | B |\n| --- | --- |\n| x | 1 |\n').unmarked.join(' '), 'docs/p.md:1');
 });
 
-const result = (unmarked: number, unchecked: number): PageResult =>
-  ({ failures: [], unmarked, unchecked: Array.from({ length: unchecked }, (_, i) => `docs/a.md:${i + 1}: T.m = x`) });
+const result = (unmarked: number, unchecked: number, page = 'docs/a.md'): PageResult => ({
+  failures: [],
+  unmarked: Array.from({ length: unmarked }, (_, i) => `${page}:${10 * (i + 1)}`),
+  unchecked: Array.from({ length: unchecked }, (_, i) => `${page}:${i + 1}: T.m = x`),
+});
+const allow = (results: [string, PageResult][], allowances: MemberAllowances, inFlight: [string, string][] = []): { failures: string; notes: string } => {
+  const r = checkMemberAllowances(new Map(results), allowances, new Map(inFlight));
+  return { failures: r.failures.join('\n'), notes: r.notes.join('\n') };
+};
 
-test('allowances: counts must match; more fails with the list, fewer fails with the change to make', () => {
-  const ok = { unmarkedDefaultTables: 2, uncheckedDefaults: { 'docs/a.md': 1 } };
-  assert.equal(checkMemberAllowances(new Map([['docs/a.md', result(2, 1)]]), ok).join('\n'), '');
-  assert.equal(checkMemberAllowances(new Map([['docs/a.md', result(1, 2)]]), ok).join('\n'),
-    'lower "unmarkedDefaultTables" from 2 to 1\ndocs/a.md: 2 unchecked defaults, 1 allowed:\n  docs/a.md:1: T.m = x\n  docs/a.md:2: T.m = x');
-  assert.equal(checkMemberAllowances(new Map([['docs/a.md', result(3, 0)]]), ok).join('\n'),
-    '3 tables with a Default column have no members marker, 2 allowed; mark the new one:\n  docs/a.md: 3\nlower "docs/a.md" in "uncheckedDefaults" from 1 to 0 (remove the page)');
+test('allowances: each page matches its counts; more fails with the list, fewer with the change to make', () => {
+  const entry = { 'docs/a.md': { unmarked: 2, unchecked: 1 } };
+  assert.equal(allow([['docs/a.md', result(2, 1)], ['docs/b.md', result(0, 0)]], entry).failures, '');
+  assert.equal(allow([['docs/a.md', result(1, 2)]], entry).failures,
+    'lower docs/a.md "unmarked" from 2 to 1\ndocs/a.md: 2 unchecked defaults, 1 allowed; give the members @default tags, or a defaults: module:\n  docs/a.md:1: T.m = x\n  docs/a.md:2: T.m = x');
+  assert.equal(allow([['docs/a.md', result(3, 0)]], entry).failures,
+    'docs/a.md: 3 Default tables without a members marker, 2 allowed; mark the table (docs/development/writing-docs.md, "A reference page"):\n  docs/a.md:10\n  docs/a.md:20\n  docs/a.md:30\nlower docs/a.md "unchecked" from 1 to 0 (remove the key, and the page when no key is left)');
 });
 
-test('allowances: an unlisted page with unchecked defaults, a zero entry and a missing page fail', () => {
-  assert.match(checkMemberAllowances(new Map([['docs/a.md', result(0, 1)]]), { unmarkedDefaultTables: 0, uncheckedDefaults: {} }).join('\n'),
-    /^docs\/a\.md: 1 unchecked defaults, none allowed/);
-  assert.equal(checkMemberAllowances(new Map(), { unmarkedDefaultTables: 0, uncheckedDefaults: { 'docs/a.md': 0 } }).join('\n'),
-    'docs/a.md: "uncheckedDefaults" is 0; a count is a positive integer, and 0 is written by removing the page');
-  assert.equal(checkMemberAllowances(new Map(), { unmarkedDefaultTables: 0, uncheckedDefaults: { 'docs/gone.md': 1 } }).join('\n'),
-    'docs/gone.md is not a page in scope, or it has moved; remove its entry');
+test('allowances: an unlisted page with counts, a zero or unknown key, an empty entry and a missing page fail', () => {
+  assert.equal(allow([['docs/b.md', result(1, 0, 'docs/b.md')]], {}).failures,
+    'docs/b.md: 1 Default tables without a members marker, 0 allowed; mark the table (docs/development/writing-docs.md, "A reference page"):\n  docs/b.md:10');
+  assert.equal(allow([['docs/a.md', result(1, 0)]], { 'docs/a.md': { unmarked: 1, unchecked: 0 } }).failures,
+    'docs/a.md: "unchecked" is 0; a count is a positive integer, and 0 is written by removing the key');
+  assert.equal(allow([['docs/a.md', result(0, 0)]], { 'docs/a.md': JSON.parse('{"tables":1}') as PageCounts }).failures,
+    'docs/a.md: unknown key "tables"; the keys are unmarked and unchecked');
+  assert.equal(allow([['docs/a.md', result(0, 0)]], { 'docs/a.md': {} }).failures, 'docs/a.md: the entry allows nothing; remove it');
+  assert.equal(allow([], { 'docs/gone.md': { unmarked: 1 } }).failures, 'docs/gone.md is not a page in scope, or it has moved; remove its entry');
+});
+
+test('allowances: a page in flight is reported, not enforced, above or below its counts, and may not exist yet', () => {
+  const r = allow([['docs/a.md', result(4, 0)], ['docs/c.md', result(1, 0, 'docs/c.md')]],
+    { 'docs/a.md': { unmarked: 2, unchecked: 1 }, 'docs/new.md': { unmarked: 1 } },
+    [['docs/a.md', 'claude/lane'], ['docs/c.md', 'claude/lane'], ['docs/new.md', 'claude/other']]);
+  assert.equal(r.failures, '');
+  assert.equal(r.notes, 'docs/a.md (in flight on claude/lane): unmarked 4 (base 2), unchecked 0 (base 1)\n'
+    + 'docs/c.md (in flight on claude/lane): unmarked 1 (base 0), unchecked 0 (base 0)\n'
+    + 'docs/new.md (in flight on claude/other): not in the tree');
+  assert.equal(inFlightPages({ pages: { 'docs/a.md': { inFlight: 'x' }, 'docs/b.md': {} } }).size, 1);
+});
+
+test('checkPage knows no lanes: a wrong member fails on any page, in flight or not', () => {
+  assert.equal(fails(table('pkg Literal', '| `a` | | |', '| `b` | | |', '| `z` | | |')).length, 1);
 });
 
 test('every marked table in the docs matches its type, and the counts match members-allowances.json', async (t) => {
   const results = await checkTree(ROOT);
   const failures = [...results.values()].flatMap((r) => r.failures);
-  failures.push(...checkMemberAllowances(results, allowances));
-  const unmarked = [...results.values()].reduce((n, r) => n + r.unmarked, 0);
+  const counts = checkMemberAllowances(results, allowances, inFlightPages(readability));
+  failures.push(...counts.failures);
+  for (const note of counts.notes) t.diagnostic(note);
+  const unmarked = [...results.values()].reduce((n, r) => n + r.unmarked.length, 0);
   t.diagnostic(`tables with a Default column and no members marker: ${unmarked}`);
   for (const [page, r] of results) {
     if (r.unchecked.length) t.diagnostic(`${page}: ${r.unchecked.length} unchecked defaults:\n  ${r.unchecked.join('\n  ')}`);

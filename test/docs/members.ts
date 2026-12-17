@@ -408,8 +408,10 @@ export function packageEntries(pkg: { name: string; exports: Record<string, stri
 /** Runtime defaults by `defaults:` key (`path name`): the object, or a message saying why it could not be read. */
 export type DefaultsMap = ReadonlyMap<string, Record<string, unknown> | string>;
 
-/** What one page gives: failures, unchecked defaults (`page:line: Type.member = value`) and unmarked Default tables. */
-export interface PageResult { failures: string[]; unchecked: string[]; unmarked: number }
+/**
+ * What one page gives: failures, unchecked defaults (`page:line: Type.member = value`) and unmarked Default tables (`page:line`, the header row).
+ */
+export interface PageResult { failures: string[]; unchecked: string[]; unmarked: string[] }
 
 const where = (m: Member): string => `${m.file}:${m.line}`;
 
@@ -419,13 +421,13 @@ export function checkPage(page: string, markdown: string, types: TypeIndex, defa
   const unchecked: string[] = [];
   const { tables, stray } = parseTables(markdown);
   for (const s of stray) failures.push(`${page}:${s.line}: a members marker with no table below it: ${s.text}`);
-  let unmarked = 0;
+  const unmarked: string[] = [];
   // Tables grouped by type, for coverage over all tables of one type on the page.
   const groups = new Map<string, { marker: Marker; line: number; members: Members; covered: Set<string>; unknown: string[]; omit: Set<string> }>();
   for (const table of tables) {
     const col = defaultColumn(table.header);
     if (!table.marker) {
-      if (col >= 0) unmarked++;
+      if (col >= 0) unmarked.push(`${page}:${table.line}`);
       continue;
     }
     const marker = parseMarker(table.marker.text);
@@ -527,46 +529,75 @@ function checkDefault(page: string, line: number, type: string, member: Member, 
 // ---------------------------------------------------------------------------
 // The tree and its allowances
 
-export interface MemberAllowances {
-  /** Tables with a Default column and no marker, over every page in scope. */
-  unmarkedDefaultTables: number;
-  /** Unchecked defaults per page; a page with none has no entry. */
-  uncheckedDefaults: Record<string, number>;
-}
+/** A page's allowed counts; a missing key means 0. */
+export interface PageCounts { unmarked?: number; unchecked?: number }
+/** Allowed counts by page (`docs/...md`); a page with none has no entry. */
+export type MemberAllowances = Record<string, PageCounts>;
+
+const COUNT_KEYS = ['unmarked', 'unchecked'] as const;
+const COUNT_TEXT = { unmarked: 'Default tables without a members marker', unchecked: 'unchecked defaults' } as const;
 
 /**
- * Compares the counts of a run with the allowances. Each count must equal its entry: more fails with the list, fewer
- * fails with the change to make, so the counts can only fall.
+ * Compares the counts of each page with its allowance. A listed page must have exactly its counts, so they can only
+ * fall: more fails with the list, fewer fails with the change to make. A page not listed may have none. A page in
+ * flight on a lane branch (`inFlight`, from readability-allowances.json) is only reported, in `notes`; the errors of
+ * its marked tables still fail in checkPage.
  */
-export function checkMemberAllowances(results: ReadonlyMap<string, PageResult>, allowances: MemberAllowances): string[] {
+export function checkMemberAllowances(results: ReadonlyMap<string, PageResult>, allowances: MemberAllowances,
+  inFlight: ReadonlyMap<string, string> = new Map()): { failures: string[]; notes: string[] } {
   const failures: string[] = [];
-  const unmarked = [...results.values()].reduce((n, r) => n + r.unmarked, 0);
-  if (unmarked > allowances.unmarkedDefaultTables) {
-    const pages = [...results].filter(([, r]) => r.unmarked).map(([p, r]) => `  ${p}: ${r.unmarked}`).join('\n');
-    failures.push(`${unmarked} tables with a Default column have no members marker, ${allowances.unmarkedDefaultTables} allowed; mark the new one:\n${pages}`);
-  } else if (unmarked < allowances.unmarkedDefaultTables) {
-    failures.push(`lower "unmarkedDefaultTables" from ${allowances.unmarkedDefaultTables} to ${unmarked}`);
-  }
-  for (const [page, allowed] of Object.entries(allowances.uncheckedDefaults)) {
+  const notes: string[] = [];
+  const have = (r: PageResult | undefined, key: (typeof COUNT_KEYS)[number]): string[] =>
+    !r ? [] : key === 'unmarked' ? r.unmarked : r.unchecked;
+  const pages = new Set([...Object.keys(allowances), ...[...results].filter(([, r]) => r.unmarked.length || r.unchecked.length).map(([p]) => p)]);
+  for (const page of [...pages].sort()) {
+    const entry = allowances[page];
     const r = results.get(page);
-    if (!Number.isInteger(allowed) || allowed < 1) {
-      failures.push(`${page}: "uncheckedDefaults" is ${String(allowed)}; a count is a positive integer, and 0 is written by removing the page`);
+    if (entry) {
+      let bad = false;
+      for (const [key, value] of Object.entries(entry)) {
+        if (!(COUNT_KEYS as readonly string[]).includes(key)) {
+          failures.push(`${page}: unknown key "${key}"; the keys are ${COUNT_KEYS.join(' and ')}`);
+          bad = true;
+        } else if (!Number.isInteger(value) || (value as number) < 1) {
+          failures.push(`${page}: "${key}" is ${String(value)}; a count is a positive integer, and 0 is written by removing the key`);
+          bad = true;
+        }
+      }
+      if (bad) continue;
+    }
+    const lane = inFlight.get(page);
+    if (lane !== undefined) {
+      const counts = COUNT_KEYS.map((k) => `${k} ${have(r, k).length} (base ${entry?.[k] ?? 0})`).join(', ');
+      notes.push(`${page} (in flight on ${lane}): ${r ? counts : 'not in the tree'}`);
       continue;
     }
-    if (!r) {
+    if (entry && !r) {
       failures.push(`${page} is not a page in scope, or it has moved; remove its entry`);
       continue;
     }
-    const have = r.unchecked.length;
-    if (have > allowed) failures.push(`${page}: ${have} unchecked defaults, ${allowed} allowed:\n  ${r.unchecked.join('\n  ')}`);
-    else if (have < allowed) failures.push(`lower "${page}" in "uncheckedDefaults" from ${allowed} to ${have}${have ? '' : ' (remove the page)'}`);
-  }
-  for (const [page, r] of results) {
-    if (r.unchecked.length && allowances.uncheckedDefaults[page] === undefined) {
-      failures.push(`${page}: ${r.unchecked.length} unchecked defaults, none allowed; add the page with ${r.unchecked.length}, or give the members @default tags:\n  ${r.unchecked.join('\n  ')}`);
+    if (entry && !COUNT_KEYS.some((k) => (entry[k] ?? 0) > 0)) {
+      failures.push(`${page}: the entry allows nothing; remove it`);
+      continue;
+    }
+    for (const key of COUNT_KEYS) {
+      const items = have(r, key);
+      const allowed = entry?.[key] ?? 0;
+      if (items.length > allowed) {
+        const hint = key === 'unmarked' ? 'mark the table (docs/development/writing-docs.md, "A reference page")' : 'give the members @default tags, or a defaults: module';
+        failures.push(`${page}: ${items.length} ${COUNT_TEXT[key]}, ${allowed} allowed; ${hint}:\n  ${items.join('\n  ')}`);
+      } else if (items.length < allowed) {
+        const tail = items.length === 0 ? ' (remove the key, and the page when no key is left)' : '';
+        failures.push(`lower ${page} "${key}" from ${allowed} to ${items.length}${tail}`);
+      }
     }
   }
-  return failures;
+  return { failures, notes };
+}
+
+/** The pages marked `inFlight` in readability-allowances.json, with their lane branches. */
+export function inFlightPages(readability: { pages: Record<string, { inFlight?: string }> }): Map<string, string> {
+  return new Map(Object.entries(readability.pages).flatMap(([p, e]) => (e.inFlight ? [[p, e.inFlight] as [string, string]] : [])));
 }
 
 /** Imports each `defaults:` module named on the pages and reads its export: a const object or a zero-argument function. */

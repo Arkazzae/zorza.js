@@ -1,8 +1,22 @@
 {
-  "unmarkedDefaultTables": 31,
-  "uncheckedDefaults": {
-    "docs/guides/fog.md": 3,
-    "docs/reference/api/pack-reader.md": 1,
-    "docs/reference/api/streaming.md": 6
-  }
+  "docs/guides/attachments-and-anchors.md": { "unmarked": 1 },
+  "docs/guides/audio.md": { "unmarked": 1 },
+  "docs/guides/custom-meshes.md": { "unmarked": 1 },
+  "docs/guides/fog.md": { "unchecked": 3 },
+  "docs/guides/geometry-in-code.md": { "unmarked": 1 },
+  "docs/guides/lights-and-shadows.md": { "unmarked": 2 },
+  "docs/guides/materials.md": { "unmarked": 1 },
+  "docs/guides/physics.md": { "unmarked": 2 },
+  "docs/guides/procedural-textures.md": { "unmarked": 2 },
+  "docs/guides/world-streaming-and-edits.md": { "unmarked": 1 },
+  "docs/reference/api/content-and-geometry.md": { "unmarked": 2 },
+  "docs/reference/api/engine.md": { "unmarked": 1 },
+  "docs/reference/api/materials.md": { "unmarked": 3 },
+  "docs/reference/api/pack-reader.md": { "unchecked": 1 },
+  "docs/reference/api/packer.md": { "unmarked": 3 },
+  "docs/reference/api/particles.md": { "unmarked": 1 },
+  "docs/reference/api/scene-options.md": { "unmarked": 1 },
+  "docs/reference/api/scene.md": { "unmarked": 1 },
+  "docs/reference/api/streaming.md": { "unmarked": 2, "unchecked": 6 },
+  "docs/reference/api/volumes-and-atmosphere.md": { "unmarked": 5 }
 }
