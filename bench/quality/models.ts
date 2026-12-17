@@ -69,6 +69,11 @@ export interface ModelSpec {
    * Marked by whoever reads the report; taken out when three runs in a row give one picture.
    */
   readonly unsteady?: readonly { readonly engine: string; readonly seen: string }[];
+  /**
+   * A fixture of our own, made by the suite instead of fetched (FIXTURES): the file every engine loads is written next
+   * to the packs, so it has no licence or metadata.
+   */
+  readonly generated?: 'coat-glass';
 }
 
 /** Launches of an engine marked unsteady for a model: ARCHITECTURE owner decision 19. */
@@ -201,5 +206,22 @@ export const MODELS: readonly ModelSpec[] = [
       scales: [[1.5, 0.7, 1], [0.8, 1.3, 2.2], [-1, 1.4, 0.8], [-1.2, -0.8, -1.5]],
     },
     reason: 'per-axis scale on a smooth and a normal-mapped sphere: stretched along each axis, mirrored on one axis and on all three, the mirrors unequal too',
+  },
+];
+
+/**
+ * Fixtures of our own (ModelSpec.generated): run only when named with --models, never part of the default set above
+ * or of the calibration sample. Take the tolerance of a full run with --tolerance-from.
+ */
+export const FIXTURES: readonly ModelSpec[] = [
+  // bench/gen/coat-glass-glb.ts: coat strength and roughness across, glass roughness and volume down, in front of a
+  // checkered wall, under the fitted point lights alone and again with the shared panorama and hemisphere.
+  {
+    name: 'CoatOverGlass', feature: 'clearcoat', view: FRONT, generated: 'coat-glass',
+    reason: 'KHR_materials_clearcoat over KHR_materials_transmission, with and without KHR_materials_volume: the coat dims the refracted wall, the volume\'s colour and the glass\'s own highlight by its Fresnel term',
+  },
+  {
+    name: 'CoatOverGlassEnvironment', feature: 'clearcoat', view: FRONT, generated: 'coat-glass', lighting: 'mixed',
+    reason: 'the same grid with the shared HDR panorama and hemisphere added to the point lights: the coat\'s reflection of the environment over glass',
   },
 ];

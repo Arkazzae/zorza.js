@@ -27,7 +27,8 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ASSETS_COMMIT, ASSETS_REPO, MODELS, UNSTEADY_LAUNCHES, fileOf, pictureExtensions, type ModelSpec } from './models.ts';
+import { ASSETS_COMMIT, ASSETS_REPO, FIXTURES, MODELS, UNSTEADY_LAUNCHES, fileOf, pictureExtensions, type ModelSpec } from './models.ts';
+import { buildCoatGlassGlb } from '../gen/coat-glass-glb.ts';
 import { makeEnvironmentSky } from '../gen/environment-sky.ts';
 import { SKY_FILE } from '../shared/lighting.ts';
 import { isolateLightingMaterials, withBenchmarkLighting } from './lighting.ts';
@@ -205,12 +206,14 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const rel = (p: string): string => relative(o.engineRoot, p).split('\\').join('/');
 
   const wanted = o.models ?? MODELS.map((m) => m.name);
-  const unknown = wanted.filter((n) => !MODELS.some((m) => m.name === n));
+  const known = [...MODELS, ...FIXTURES];
+  const unknown = wanted.filter((n) => !known.some((m) => m.name === n));
   if (unknown.length) throw new Error(`quality: no model ${unknown.join(', ')} in bench/quality/models.ts`);
-  const list = MODELS.filter((m) => wanted.includes(m.name));
+  const list = known.filter((m) => wanted.includes(m.name));
   const fetched = (await readFile(join(modelsDir, 'commit.txt'), 'utf8').catch(() => '')).trim();
   if (fetched !== ASSETS_COMMIT) throw new Error(`quality: bench/.models ${fetched ? `holds commit ${fetched}, not ${ASSETS_COMMIT}` : 'is missing'}: run sh bench/fetch-models.sh`);
   for (const m of list) {
+    if (m.generated) continue;
     const file = fileOf(m);
     if (!(await stat(join(modelsDir, file, `${file}.glb`)).catch(() => null))) throw new Error(`quality: bench/.models/${file}/${file}.glb is missing: run sh bench/fetch-models.sh`);
   }
@@ -306,7 +309,8 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   try {
     for (const [index, spec] of list.entries()) {
       const file = fileOf(spec), dir = join(modelsDir, file);
-      const source = join(dir, `${file}.glb`);
+      const source = spec.generated ? join(packDir, `${spec.name}.glb`) : join(dir, `${file}.glb`);
+      if (spec.generated === 'coat-glass') await writeFile(source, buildCoatGlassGlb());
       const glb = spec.lighting && spec.lighting !== 'mixed' ? join(packDir, `${spec.name}.glb`) : source;
       const metadata = JSON.parse(await readFile(join(dir, 'metadata.json'), 'utf8').catch(() => '{}'));
       const licences: Licence[] = (Array.isArray(metadata.legal) ? metadata.legal : []).map((l: any) => ({ spdx: String(l.spdx ?? l.license ?? '?'), artist: l.artist, owner: l.owner, what: l.what }));
@@ -348,7 +352,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
         if (!result.scene) outcome = { ok: false, failure: 'no-scene', error: result.sceneError ?? '', warnings: [], notes: [], attempts: 0 };
         else if (engine === zorza && !result.pack.ok) outcome = { ok: false, failure: 'no-pack', error: 'the packer rejected the file', warnings: [], notes: [], attempts: 0 };
         else {
-          const referenceUrl = glb === source ? `/models/${file}/${file}.glb` : `/data/quality/${spec.name}.glb`;
+          const referenceUrl = glb === source && !spec.generated ? `/models/${file}/${file}.glb` : `/data/quality/${spec.name}.glb`;
           const url = engine === zorza ? `/data/quality/${spec.name}.bin` : referenceUrl;
           const launches = unsteady.has(engine) ? UNSTEADY_LAUNCHES : 1;
           outcome = await cell(engine, url, result.scene, join(shotsDir, spec.name, shotName(engine, 0)));
