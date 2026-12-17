@@ -1,8 +1,6 @@
 # Post-processing and quality tiers
 
-Post-processing settings live on `engine.post`. Change any field whenever you like and the next frame picks it up with zero allocations. Effects you leave off don't run a pass and leave the image bit-identical to the plain output pass.
-
-## `engine.post` settings
+Post-processing settings are fields of `engine.post`. A change applies on the next frame and allocates nothing. An effect at its off value, such as `bloom = 0` or `vignette = 0`, is skipped.
 
 ```ts
 import { generateLut } from 'zorzajs';
@@ -22,78 +20,128 @@ engine.setColorLut(
 );
 ```
 
-| Field | Default | What it does |
+Every field, with its default and range, is in the [Post-processing API](../reference/api/post-processing.md#enginepost-fields).
+
+## Change the look
+
+| To get | Set | What you see |
 | --- | --- | --- |
-| `toneMapper` | `'neutral'` | `'neutral'` (Khronos PBR Neutral), `'aces'` (ACES SDR fit), `'agx'` (AgX base), or `'none'` |
-| `bloom`, `bloomRadius` | `0`, `0.7` | Energy-conserving mix `mix(scene, blur, bloom)` (`0` skips bloom completely); `bloomRadius` in `[0, 1]` |
-| `lutStrength` | `1` | Blend strength for the LUT uploaded via `engine.setColorLut(lut)` |
-| `vignette` | `0` | Corner darkening (`0` to `1`) |
-| `grain`, `grainSeed` | `0`, `-1` | Monochrome midtone film grain (`0.03–0.08` is visible); `-1` animates per frame, ≥ 0 fixes the seed |
-| `dither` | `1` | Triangular 8-bit dither amplitude (`0` turns it off) |
-| `autoExposure` | `false` | GPU log-luminance metering multiplying `scene.exposure` (zero CPU readback) |
-| `exposureCompensation`, `autoExposureMin`, `autoExposureMax` | `0`, `-4`, `4` | Metering bias and clamp bounds in EV stops |
-| `adaptBrighter`, `adaptDarker` | `3`, `1` | Adaptation speed (`1/s`) |
-| `depthOfField`, `focusDistance`, `aperture`, `maxBlur` | `false`, `5`, `0.05`, `0.02` | Thin-lens DoF (`high` and `ultra` tiers only): focus and entrance pupil in meters, max blur as a fraction of height. Skipped under an orthographic camera |
-| `taa`, `taaBlend` | `false`, `0.1` | Temporal antialiasing (WebGPU, and WebGL 2 with float colour targets; check `engine.caps.taa`). `taaBlend` sets the current frame's weight; see [Temporal antialiasing](#temporal-antialiasing) below |
-| `dynamicResolution`, `targetGpuMs` | `false`, `14` | Adaptive internal resolution targeting `targetGpuMs` |
-| `renderScale`, `sharpen` | `1`, `0.5` | Fixed internal resolution scale (when `dynamicResolution` is off) and CAS upscaling sharpness (`0–1`) |
-| `directOutput` | `false` | `true` draws straight into the canvas when nothing needs the HDR scene color (see below); `false` always uses the HDR target and output pass |
+| A different tone curve | `post.toneMapper = 'agx'` | Scene light maps to screen color through `'neutral'` (default), `'aces'`, `'agx'` or `'none'` |
+| Glow around bright lights | `post.bloom = 0.04` | A soft halo around highlights. `bloomRadius` (default 0.7) widens it |
+| Dark corners | `post.vignette = 0.3` | The corners darken; `1` is the strongest |
+| Film grain | `post.grain = 0.05` | Grain in the midtones; 0.03 to 0.08 is visible. Set `grainSeed = 0` for a still pattern |
+| No banding in dark gradients | `post.dither = 1` (default) | The dither hides banding in dark gradients; `0` turns it off |
 
-The output pass samples the scene (with CAS sharpening when upscaled), composites depth of field and bloom, then applies vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, the 3D LUT, grain and dither.
+## Fix an image that is too dark or too bright
 
-```text
-  Forward Pass (HDR)
-        │
-        ▼  [optional: depth screen hook / createWaterScreen]
-        ▼  [optional: TAA resolve]
-        ▼  [optional: Depth of Field & Bloom]
-        ▼  Output Pass:
-           CAS Upscale ─► Vignette ─► Exposure ─► Tone Map ─► sRGB ─► 3D LUT ─► Grain/Dither
-        │
-        ▼  [optional: display screen hook]
-     Canvas
+`scene.exposure` multiplies the scene's light before tone mapping. Raise it to brighten every frame:
+
+```ts
+scene.exposure = 1.5;
+
+// Or let the engine meter each frame:
+engine.post.autoExposure = true;
+engine.post.exposureCompensation = 0.5; // half a stop brighter than the metered value
 ```
 
-On WebGPU and WebGL 2, a [screen hook](../reference/api/shaders-and-hooks.md#screen-hooks) can move the input samples, grade the HDR mix and adjust the display color after the LUT. It runs once per canvas view inside the output draw. Views rendered to textures skip this pass.
+With `autoExposure` on, the image adapts over time: toward brighter at `adaptBrighter` (3 per second) and toward darker at `adaptDarker` (1 per second). `autoExposureMin` and `autoExposureMax` (−4 and 4 stops) bound how far it moves from `scene.exposure`.
 
-### Temporal antialiasing
+## Focus on an object
 
-With `engine.post.taa = true` (when `engine.caps.taa` is `true`), the projection jitters by a sub-pixel offset each frame and a resolve pass blends the current frame with reprojected history before depth of field and bloom. Reprojection uses camera motion and each moving instance's previous transform, per-axis scale, and skinning pose (morph targets use current-frame weights and take the current sample where weights changed).
+Depth of field draws on the `high` and `ultra` tiers. Set the focus distance each frame from the camera to the point you want sharp:
 
-- **On-demand loading & cuts.** TAA code loads the first time it is enabled. Turning it on after a scene loads compiles moving-instance motion programs between frames. Call `engine.cut()` on camera teleports to reset history (resizes, render-scale changes, and scene/camera switches also reset history).
-- **Per-view TAA.** Prepared views (`engine.prepareViews`) draw unjittered by default; set `temporalScale` on a `CameraView` for independent per-view TAA or texture-target upscaling ([Camera views, portals, and temporal rendering](views-portals-and-temporal.md)).
-- **Known limits.** Custom vertex hooks fall back to the current sample (on WebGPU, a moving static vertex hook can still trail). Moving alpha-masked cut-outs reproject with camera motion only and can trail. Uncovering thin high-contrast geometry (such as railings) can leave a faint one-frame trace (up to 13/255). Inspect `engine.stats.taa` for jitter and history age.
+```ts
+engine.post.depthOfField = true;
+engine.post.aperture = 0.08; // metres; wider blurs more
 
-### Drawing straight into the canvas (WebGPU)
+// Per frame, with `target` the point to keep sharp:
+const p = camera.position;
+engine.post.focusDistance = Math.hypot(target[0] - p[0], target[1] - p[1], target[2] - p[2]);
+```
 
-Direct output is off by default. Set `engine.post.directOutput = true` to use it. It can save GPU time on simple opaque scenes, but can be significantly slower on alpha-tested foliage on tile-based GPUs, so measure it on your own content first.
+Objects nearer or farther than `focusDistance` blur. `maxBlur` (default 0.02 of the image height) caps the blur. An orthographic camera draws no depth of field.
 
-When a frame needs nothing from the HDR scene color, its solids apply exposure, the tone mapper, sRGB and the dither in their own fragments and draw straight into the canvas (multisampled, resolved into the swap-chain texture). The frame then has no HDR target and no output pass. Away from edges the picture matches an HDR path with an `rgba16float` target to 1 step. Against the compact `rg11b10ufloat` target, used where the GPU can render to it, the two differ by up to 3 steps: that target rounds the radiance to 6- and 5-bit mantissas before tone mapping, so here the direct path is the more accurate one. Antialiased edges differ more, because the direct path tone-maps each sample before the resolve averages them, as engines that tone-map in the material do. `stats.direct` shows which path the last frame took.
+## Change the image after tone mapping
 
-The engine switches to the HDR path for any frame where one of these is on, and switches back when it is off, compiling nothing per frame. The pipelines for both paths compile when the scene loads. Each path makes its color targets on its first frame (and on resize) and keeps them, and the two share one depth target once the HDR path's exists at the canvas's size. At 1920×1080 with 4× MSAA that is about 66 MB for a game that only draws straight in, 75 MB for one that only uses the HDR path, and 108 MB once it has used both.
+The color LUT applies after tone mapping and sRGB conversion, so you grade it as an ordinary image (see [Color grading LUTs](#color-grading-luts)).
 
-- Settings: `bloom`, `depthOfField`, `autoExposure`, `vignette`, `grain`, a color LUT at `lutStrength > 0`, `dynamicResolution`, a `renderScale` below 1, the debug ramp, or `directOutput = false`. The `low` tier, which renders below full size, never draws straight in.
-- Scene: a screen hook, particles, `SceneOptions.lines`, `SceneOptions.editable`, display-space fog (`fog.space: 'srgb'`), any blended, additive, glass, impostor or display-color material, a rung-2 material shader definition, or a light hook that declares one of the direct path's function names.
+A [screen hook](../reference/api/shaders-and-hooks.md#screen-hooks) can move the input samples, grade the HDR mix before tone mapping, and change the display color after the LUT. It works on WebGPU and WebGL 2, and runs once per canvas view inside the output draw. Views rendered to textures skip it. The full order of the passes is in [Rendering pipeline internals](../architecture/rendering-pipeline.md#post-processing-and-dynamic-resolution).
+
+## Temporal antialiasing
+
+```ts
+if (engine.caps.taa) engine.post.taa = true;
+
+// When the camera jumps to another place:
+engine.cut();
+```
+
+TAA smooths edges by blending each frame with the previous ones. It draws on WebGPU, and on WebGL 2 with float color targets; `engine.caps.taa` says which. `taaBlend` (default 0.1) is the weight of the current frame: higher follows motion faster.
+
+Call `engine.cut()` after a camera teleport, or the old view smears into the next one. Resizes, render-scale changes and scene or camera switches reset the history on their own. TAA's code loads the first time you turn it on.
+
+Prepared views (`engine.prepareViews`) draw without TAA unless their `CameraView` sets `temporalScale` ([Camera views, portals, and temporal rendering](views-portals-and-temporal.md)).
+
+> [!NOTE]
+> Moving alpha-masked cut-outs, and meshes with custom vertex hooks, can leave a trail. Uncovered thin high-contrast edges, such as railings, can show a faint trace for one frame. `engine.stats.taa` shows the jitter and the history age.
+
+How TAA reprojects each kind of mesh is in [Rendering pipeline internals](../architecture/rendering-pipeline.md#temporal-antialiasing).
+
+## Drawing straight into the canvas (WebGPU)
+
+```ts
+engine.post.directOutput = true; // WebGPU only; default false
+```
+
+With `directOutput` on, a frame that needs nothing from the HDR scene color draws straight into the canvas. That frame skips the HDR target and the output pass. `engine.stats.direct` shows which way the last frame went.
+
+To see whether it helps your game, compare `engine.stats.gpuMsMean` with it on and off. That figure needs `stats.timestampQuery`. Alpha-tested foliage on tile-based GPUs, such as phones, is the case to check first.
+
+Away from edges the image matches the HDR path to within 3 steps of 255 ([direct-check](../development/gpu-testing.md)). Antialiased edges differ more, because each sample is tone-mapped before the resolve averages them.
+
+A frame goes the HDR way when any of the following is on:
+
+- Settings: `bloom`, `depthOfField`, `autoExposure`, `taa`, `vignette`, `grain`, a color LUT at `lutStrength > 0`, `dynamicResolution`, a `renderScale` below 1, the debug ramp, or `directOutput = false`. The `low` tier, which renders below full size, never draws straight in.
+- Scene: a screen hook, particles, `SceneOptions.lines` or `SceneOptions.editable`. Also display-space fog (`fog.space: 'srgb'`), and any blended, additive, glass, impostor or display-color material.
+- Scene shaders: a rung-2 material shader definition, or a light hook that declares one of the direct path's function names.
 - Frame: camera views and view targets (`frameViews`), the glass split, or a transparent canvas (`EngineOptions.transparent`).
 
-WebGL 2 always draws through the HDR target and output pass.
+The engine switches back when the setting is off, and compiles nothing per frame. WebGL 2 always draws through the HDR target and output pass. Precision and memory of both paths are in [Rendering pipeline internals](../architecture/rendering-pipeline.md#drawing-straight-into-the-canvas).
 
 ## Color grading LUTs
 
-Because the LUT applies after sRGB conversion, you grade it just like a normal image:
+To build a grade in code, change the display color in place, each channel 0 to 1:
 
-- `generateLut(size, fn)` builds a LUT in code from a callback operating on `[0, 1]` RGB.
-- `neutralStrip(size = 32)` returns a neutral RGBA8 strip you can save as PNG, grade in an image editor, and load back with `lutFromImage(bitmap)` or `lutFromStrip(pixels, width, height)` (horizontal or vertical strips).
-- `engine.setColorLut(null)` or `neutralLut(size = 32)` resets to identity.
+```ts
+engine.setColorLut(generateLut(32, (rgb) => { rgb[1] *= 0.95; }));
+```
+
+To grade in an image editor:
+
+1. Save `neutralStrip(32)` as a PNG.
+2. Grade the PNG in the editor.
+3. Load it with `lutFromImage(bitmap)`, or pass its pixels to `lutFromStrip(pixels, width, height)`. Horizontal and vertical strips both work.
+
+`engine.setColorLut(null)` or `neutralLut(32)` resets the grade to identity. `post.lutStrength` (0 to 1) blends the grade with the ungraded image.
 
 > [!WARNING]
-> Call `engine.setColorLut()` at load time or on scene changes, not every frame. Each call uploads a new 3D texture to the GPU.
+> Call `engine.setColorLut()` at load time or on scene changes, not every frame. Each call uploads a 3D texture to the GPU.
 
 ## Dynamic resolution
 
-Zorza can render the 3D scene at a lower internal scale and upscale to the canvas while keeping HTML overlays at native resolution. Targets allocate once at the tier's `maxRenderScale` and render into their top-left sub-rectangle, so changing scale allocates nothing and triggers no pipeline rebuilds.
+```ts
+// Hold 12 ms of GPU time by lowering the 3D resolution when needed:
+engine.post.dynamicResolution = true;
+engine.post.targetGpuMs = 12;
 
-Leave `dynamicResolution = false` and write `post.renderScale` for a fixed scale, or enable `dynamicResolution = true` with `targetGpuMs` to adapt automatically (stepping by `0.025` with `timestamp-query`, or watching missed display refreshes without it). Track what it's doing via `stats.renderScale`, `renderWidth`, `renderHeight`, `renderScaleMin`, and `renderScaleChanges`.
+// Or a fixed 75 % resolution:
+engine.post.dynamicResolution = false;
+engine.post.renderScale = 0.75;
+```
+
+Only the 3D scene changes resolution; HTML over the canvas stays sharp. The dynamic scale stays within the tier's `minRenderScale` and `maxRenderScale` (see [Quality tiers](#quality-tiers)). Changing the scale allocates nothing and rebuilds no pipeline.
+
+`stats.renderScale`, `renderWidth` and `renderHeight` show the current values. `stats.renderScaleMin` is the lowest scale used so far, and `renderScaleChanges` counts the changes. How the controller steps is in [Rendering pipeline internals](../architecture/rendering-pipeline.md#post-processing-and-dynamic-resolution).
 
 ## Quality tiers
 
@@ -115,3 +163,8 @@ Pass `tier` to `createEngine(canvas, { tier })` (`'low'`, `'medium'`, `'high'` d
 | `opaqueColor` (refraction read) | `'exact'` | `'exact'` | `'exact'` | `'exact'` |
 
 Try tiers in the viewer with `?scene=post&tier=low` or `?scene=dynres`.
+
+## Reference
+
+- [Post-processing API](../reference/api/post-processing.md): every `engine.post` field and the LUT helpers.
+- [Engine](../reference/api/engine.md): `createEngine`, `engine.caps`, `engine.knobs` and `engine.stats`.
