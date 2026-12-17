@@ -1,7 +1,7 @@
 // The build the suites serve: the type-stripped engine and suite sources in bench/.out, each competitor's adapter
 // bundle made with the vendored esbuild, Zorza's bundle and its split build, and the named engine trees; and the
 // sizes of the render bundles for the `bundle` scene.
-import { readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from '../build.ts';
@@ -9,7 +9,7 @@ import { bundleSizes, largestInputs, splitCensus, type SplitMeta } from '../benc
 import { hashTree } from './hash-and-load.ts';
 import type { BenchOptions } from './options.ts';
 import { bytesFmt, type Run } from '../bench/report.ts';
-import type { BenchBuild, BenchTree } from '../bench/trees.ts';
+import { TREE_ADAPTER_DIRS, TREE_ADAPTER_ENTRY, treeAdapterEntry, type BenchBuild, type BenchTree } from '../bench/trees.ts';
 import {
   BUNDLES, currentBuild, ENGINE_ROOT, engineBuild, engineTrees, OUT, PHYSICS_BUNDLES, QUALITY_BUNDLES, treeOf, VENDOR,
 } from './suite-paths.ts';
@@ -120,11 +120,20 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
   return bundleBytes;
 }
 
-async function buildEngineTrees(skip: boolean, bundles: boolean): Promise<void> {
+export async function buildEngineTrees(skip: boolean, bundles: boolean): Promise<void> {
+  const isFile = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isFile() === true;
+  const isDir = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() === true;
   for (const tree of engineTrees.values()) {
-    const source = await stat(join(tree.root, 'src', 'engine.ts')).catch(() => null);
-    if (!source?.isFile()) throw new Error(`--zorza-tree ${tree.name} does not contain src/engine.ts: ${tree.root}`);
-    const engineHash = await hashTree(['src', 'shaders'], tree.root);
+    if (!await isFile(join(tree.root, 'src', 'engine.ts'))) throw new Error(`--zorza-tree ${tree.name} does not contain src/engine.ts: ${tree.root}`);
+    // The tree's own adapter and what it imports (trees.ts TREE_ADAPTER); a tree without one uses this checkout's.
+    tree.ownAdapter = await isFile(join(tree.root, 'bench', 'adapters', 'zorza.ts'));
+    const own: string[] = [];
+    if (tree.ownAdapter) for (const dir of TREE_ADAPTER_DIRS) if (await isDir(join(tree.root, dir))) own.push(dir);
+    if (tree.ownAdapter) {
+      const [ours, theirs] = await Promise.all([ENGINE_ROOT, tree.root].map(root => readFile(join(root, 'bench', 'harness', 'adapter.ts'), 'utf8').catch(() => '')));
+      if (ours !== theirs) console.warn(`bench: ${tree.name} has another bench/harness/adapter.ts than this checkout: its adapter must still fit this harness`);
+    }
+    const engineHash = await hashTree(['src', 'shaders', ...own], tree.root);
     const infoFile = join(tree.output, 'build-info.json');
     if (skip) {
       const info = JSON.parse(await readFile(infoFile, 'utf8').catch(() => '{}')) as Partial<BenchBuild>;
@@ -133,7 +142,12 @@ async function buildEngineTrees(skip: boolean, bundles: boolean): Promise<void> 
       }
       tree.build = { engineHash, builtAt: info.builtAt };
     } else {
-      const result = await build({ root: tree.root, outDir: tree.output, dirs: ['src', 'shaders'] });
+      const result = await build({ root: tree.root, outDir: tree.output, dirs: ['src', 'shaders', ...own] });
+      // build() removes what it did not emit, so the entry and the bundles are written after it.
+      if (tree.ownAdapter) {
+        await mkdir(join(tree.output, dirname(TREE_ADAPTER_ENTRY)), { recursive: true });
+        await writeFile(join(tree.output, TREE_ADAPTER_ENTRY), treeAdapterEntry());
+      }
       if (bundles) await buildBundles([renderBundle('zorza', tree)], result.warnings);
       for (const warning of result.warnings) console.warn(`bench: ${tree.name} build warning: ${warning}`);
       tree.build = { engineHash, builtAt: new Date().toISOString() };
