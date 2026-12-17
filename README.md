@@ -36,7 +36,7 @@
 > A fast, self-contained 3D & 2D game engine for WebGPU and WebGL 2. Zero runtime dependencies, zero WebAssembly.
 
 - **WebGPU first, WebGL 2 fallback.** One codebase and one asset pack format across both backends.
-- **Tiny startup.** Starts in **113 kB** (3D WebGPU), **76 kB** (3D WebGL 2), or **20 kB** (2D, Brotli) with zero dependencies.
+- **Tiny startup.** CI holds the first download to **121.9 kB** (3D WebGPU), **82.6 kB** (3D WebGL 2) or **21.3 kB** (2D), Brotli-compressed, with zero dependencies ([limits](tools/start-ceiling.json)).
 - **Modern 3D rendering.** PBR & refractive glass, clustered lighting, cascaded shadows, GPU particles, TAA, portals, and world streaming.
 - **Standalone 2D renderer.** Sprites, shape batches, data textures, palettes, text, and bloom (`zorzajs/2d`), sharing zero runtime code with 3D.
 - **Deterministic physics.** Built-in 3D (`zorzajs/physics`) and 2D (`zorzajs/physics2d`) rigid bodies, joints, queries, CCD, and bit-identical replays.
@@ -95,7 +95,7 @@ Run `npx vite`, or open the **[live Playground](https://zorzajs.vercel.app/playg
 
 ## Load a GLB model
 
-Pack assets ahead of time with `npx zorzajs pack`, or pack a `.glb` directly in the browser using `zorzajs/pack` (experimental, zero WASM — decodes Draco, Meshopt, KTX2 ETC1S/UASTC, Zstd, PNG, and HDR, and encodes BC7/BC5, ASTC, and ETC2 in pure TypeScript with no external `.wasm` files or `wasm-unsafe-eval` CSP exceptions):
+Pack assets ahead of time with `npx zorzajs pack`, or pack a `.glb` in the browser with `zorzajs/pack` (experimental). The packer is pure TypeScript: it decodes Draco, Meshopt, KTX2 ETC1S/UASTC, Zstd, PNG and HDR, and encodes BC7/BC5, ASTC and ETC2, with no `.wasm` files and no `wasm-unsafe-eval` CSP exception:
 
 ```js
 import { placeModel } from 'zorzajs';
