@@ -5,7 +5,12 @@
 //   node bench/first-picture/run.ts --site <dir>/site [--out samples.jsonl] [--samples 1] [--warm]
 //     [--backends webgpu,webgl2] [--only <regex>] [--modes observe,dcl,submit] [--size 1280x720]
 //     [--latency <ms>] [--delay <regex>=<ms>] [--delay-pipeline <ms>] [--timeout 20]
-//     [--chrome-flags '<flags added to CHROME_FLAGS>']
+//     [--chrome-flags '<flags added to CHROME_FLAGS>'] [--check]
+//
+// --check is the readiness check: every page on every backend is loaded once with a screenshot taken when the rule of
+// --modes (default for the check: submit) says the picture is ready, and the run fails (exit 1) on any screenshot that
+// does not show the settled picture, on a page whose engine started another backend, and on any page error.
+// `--check --modes dcl` is its failing control: the readiness of the 0.7.2 playground check, which shot too early.
 //
 // Each sample starts Chrome with a fresh profile and a fresh Mesa shader cache (MESA_SHADER_CACHE_DIR in the profile),
 // so the GPU shader caches are cold; --warm loads the page once more in a new tab of the same browser (warm caches,
@@ -196,6 +201,7 @@ async function main(): Promise<number> {
       backends: { type: 'string', default: 'webgpu,webgl2' }, only: { type: 'string' }, modes: { type: 'string', default: 'observe' },
       size: { type: 'string', default: '1280x720' }, latency: { type: 'string', default: '0' }, delay: { type: 'string' },
       'delay-pipeline': { type: 'string', default: '0' }, timeout: { type: 'string', default: '20' }, 'chrome-flags': { type: 'string', default: '' },
+      check: { type: 'boolean', default: false },
     },
   });
   if (!values.site) throw new Error('--site <dir> is required (the site/ that prepare.ts wrote)');
@@ -204,7 +210,8 @@ async function main(): Promise<number> {
   const only = values.only ? new RegExp(values.only) : null;
   const chosen = workloads.filter(w => !only || only.test(w.name));
   const backends = values.backends!.split(',');
-  const modes = values.modes!.split(',');
+  const modes = values.check && values.modes === 'observe' ? ['submit'] : values.modes!.split(',');
+  if (values.check && (modes.length !== 1 || modes[0] === 'observe')) throw new Error('--check takes one capture rule in --modes: submit or dcl');
   const samples = Number(values.samples);
   const latency = Number(values.latency);
   const [width, height] = values.size!.split('x').map(Number);
@@ -257,7 +264,29 @@ async function main(): Promise<number> {
     server.close();
   }
   process.stdout.write(`${table(all)}\n`);
+  if (values.check) {
+    const problems = checkProblems(all);
+    process.stdout.write(problems.length === 0 ? `first-picture check: ${all.length} loads, every screenshot shows the picture\n`
+      : `first-picture check FAILED, ${problems.length} of ${all.length} loads:\n${problems.map(p => `  ${p}`).join('\n')}\n`);
+    return problems.length === 0 ? 0 : 1;
+  }
   return all.some(s => s.errors.length > 0) ? 1 : 0;
+}
+
+/**
+ * What the readiness check fails on, one line per load: an error, an engine on another backend than asked, no
+ * screenshot, or a screenshot that does not show the settled picture (blank, or a canvas not drawn yet).
+ */
+export function checkProblems(samples: readonly Pick<Sample, 'workload' | 'backend' | 'cache' | 'engine' | 'shot' | 'errors'>[]): string[] {
+  const out: string[] = [];
+  for (const s of samples) {
+    const where = `${s.workload} on ${s.backend} (${s.cache})`;
+    if (s.errors.length > 0) out.push(`${where}: ${s.errors[0]}`);
+    else if (s.engine !== s.backend) out.push(`${where}: the engine started ${s.engine ?? 'no backend'}`);
+    else if (s.shot === null) out.push(`${where}: no screenshot was taken`);
+    else if (s.shot.shows !== 'picture') out.push(`${where}: the screenshot asked for at ${s.shot.requested} ms (rule ${s.shot.rule}) shows ${s.shot.shows === 'blank' ? 'only the page' : 'no finished frame'}`);
+  }
+  return out;
 }
 
 /** One sample in a line, for the log. */

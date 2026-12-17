@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { checkProblems } from '../../bench/first-picture/run.ts';
 import { classify, hasContent, matchShare, median, probeScript, scriptRounds, type ProbeOptions } from '../../bench/first-picture/probe.ts';
 
 const OPTIONS: ProbeOptions = { noWebGpu: false, shootAt: 'none', delayPipelineMs: 0 };
@@ -152,4 +153,23 @@ test('content: a canvas still showing the page background is blank, a cleared or
   assert.equal(classify(picture([0, 0, 0]), settled, region, background), 'other', 'an opaque canvas not drawn yet');
   assert.equal(median([3, null, 1, 2, undefined]), 2);
   assert.equal(median([]), null);
+});
+
+test('the readiness check fails a blank or unfinished screenshot, another backend, a missing shot and an error', () => {
+  const ok = { workload: 'scene', backend: 'webgpu', cache: 'cold' as const, engine: 'webgpu' as const, errors: [] as string[],
+    shot: { rule: 'submit', requested: 400, taken: 450, shows: 'picture' as const } };
+  assert.deepEqual(checkProblems([ok]), []);
+  assert.deepEqual(checkProblems([
+    { ...ok, shot: { ...ok.shot, rule: 'dcl', requested: 20, shows: 'blank' as const } },
+    { ...ok, shot: { ...ok.shot, shows: 'other' as const } },
+    { ...ok, engine: 'webgl2' as const },
+    { ...ok, shot: null },
+    { ...ok, errors: ['boom'] },
+  ]), [
+    'scene on webgpu (cold): the screenshot asked for at 20 ms (rule dcl) shows only the page',
+    'scene on webgpu (cold): the screenshot asked for at 400 ms (rule submit) shows no finished frame',
+    'scene on webgpu (cold): the engine started webgl2',
+    'scene on webgpu (cold): no screenshot was taken',
+    'scene on webgpu (cold): boom',
+  ]);
 });
