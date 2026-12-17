@@ -7,7 +7,6 @@
     "docs/guides/audio.md": { "inFlight": "claude/api-audio" },
     "docs/guides/coming-from-three.md": { "cells": 5 },
     "docs/guides/custom-meshes.md": { "sentences": 1 },
-    "docs/guides/geometry-in-code.md": { "paragraphs": 2 },
     "docs/guides/global-illumination.md": { "paragraphs": 2, "inFlight": "claude/080-gi" },
     "docs/guides/input.md": { "inFlight": "claude/api-input" },
     "docs/guides/lights-and-shadows.md": { "paragraphs": 3, "cells": 2, "sentences": 3 },
