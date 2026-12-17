@@ -1,6 +1,6 @@
 # Performance rules for game code
 
-Zorza is built so frame cost tracks what's visible and what moved, with zero allocations per frame. Game code can easily undo both if it allocates scratch objects or rewrites untouched transforms every tick.
+Zorza is built so frame cost tracks what's visible and what moved, with zero allocations per frame. Game code undoes both when it allocates scratch objects or rewrites untouched transforms every tick.
 
 ## Four habits that keep frames flat
 
