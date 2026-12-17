@@ -56,7 +56,7 @@ A comment that repeats the type adds nothing: `@param color The color.` Say what
 - Every figure, and every "faster" or "smaller", names its measurement: the file, the revision and the host. Cut a claim that has none.
 - Leave "now", "new", "currently" and "soon" out of guides and reference pages. Release notes say what changed and when.
 - An experimental module opens with one `> [!WARNING]` that says what may change. Its sections do not repeat it.
-- `test/docs/readability.test.ts` checks these limits and the patterns below on every page under `docs/start`, `docs/guides` and `docs/reference/api`, and a page that is over a limit today keeps its count in `test/docs/readability-allowances.json`, which may only go down.
+- `test/docs/readability.test.ts` checks the three length limits and the word patterns listed in `test/docs/readability.ts` on every page under `docs/start`, `docs/guides` and `docs/reference/api`. A page over a limit today keeps its count in `test/docs/readability-allowances.json`, which may only go down.
 
 ## Patterns to cut
 
