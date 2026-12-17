@@ -43,7 +43,7 @@ const CONTENT = {
     { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 },
     { name: 'red', color: [0.8, 0.2, 0.15], roughness: 0.5 },
     { name: 'blue', color: [0.15, 0.3, 0.85], roughness: 0.3, metallic: 0.5 },
-    { name: 'lamp', color: [1, 1, 1], emissive: [1, 0.8, 0.4], emissiveStrength: 8 },
+    { name: 'lamp', color: [1, 1, 1], emissive: [1, 0.8, 0.4] },
   ],
   statics: [
     { mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1.2, 0.5, 0] }, { mesh: 2, position: [0.9, 0.6, -0.5] },

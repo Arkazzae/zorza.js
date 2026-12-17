@@ -6,7 +6,7 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
-import type { MaterialClearcoat, MaterialDesc, MaterialSampler, TextureSlot } from '../scene-contract/content-types.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
 import { FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial } from './content-defaults.ts';
@@ -599,8 +599,71 @@ function validateImpostor(m: MaterialDesc, where: string): void {
   for (const [bad, what] of not) if (bad) fail(`${where}: an impostor takes no ${what}`);
 }
 
+// development only {
+/**
+ * The fields of a material and of its specular, clearcoat and glass objects: a name outside these is refused in the
+ * development build, since JavaScript points at no misspelt or old field and the material would draw as if it were
+ * absent. `satisfies` keeps each list equal to its type's keys. The production build has neither the lists nor the check.
+ */
+const MATERIAL_FIELDS = {
+  name: 1, color: 1, alpha: 1, emissive: 1, roughness: 1, metallic: 1, normalScale: 1, occlusionStrength: 1, alphaMode: 1, volumeFade: 1,
+  alphaCutoff: 1, doubleSided: 1, hook: 1, hookParams: 1, hookTextures: 1, shader: 1, unlit: 1, specular: 1, ior: 1, clearcoat: 1,
+  impostor: 1, glass: 1, fog: 1, colorTexture: 1, normalTexture: 1, ormTexture: 1, emissiveTexture: 1, wrap: 1, sampler: 1,
+  uvScaleOffset: 1, normalUv: 1, ormUv: 1, emissiveUv: 1, uvBaked: 1, secondaryUv: 1, animatedUv: 1, colorUv: 1,
+} satisfies Record<keyof MaterialDesc, 1>;
+const SPECULAR_FIELDS = { strength: 1, color: 1, strengthTexture: 1, colorTexture: 1, uv: 1, colorUv: 1 } satisfies Record<keyof MaterialSpecular, 1>;
+const CLEARCOAT_FIELDS = {
+  strength: 1, roughness: 1, strengthTexture: 1, roughnessTexture: 1, normalTexture: 1, normalScale: 1, uv: 1,
+} satisfies Record<keyof MaterialClearcoat, 1>;
+const GLASS_FIELDS = {
+  transmission: 1, thickness: 1, refractionEdgeFade: 1, dispersion: 1, attenuationDistance: 1, attenuationColor: 1, transmissionTexture: 1,
+  thicknessTexture: 1, transmissionUv: 1, thicknessUv: 1, thicknessScale: 1,
+} satisfies Record<keyof MaterialGlass, 1>;
+/** The names of 0.7, by what they are now. */
+const RENAMED: Readonly<Record<string, string>> = {
+  baseColorFactor: 'color (and alpha for its fourth number)', emissiveFactor: 'emissive', roughnessFactor: 'roughness', metallicFactor: 'metallic',
+  baseColorTexture: 'colorTexture', baseColorUv: 'colorUv', factor: 'strength', colorFactor: 'color', texture: 'strengthTexture',
+  transmissionFactor: 'transmission', thicknessFactor: 'thickness',
+};
+
+/** Edit distance of two names, letters compared without case. */
+function distance(a: string, b: string): number {
+  a = a.toLowerCase(); b = b.toLowerCase();
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** Refuses a field `object` does not have, naming the material, the field and the closest name it has. */
+function checkFields(object: object, known: Readonly<Record<string, 1>>, where: string, prefix: string): void {
+  for (const key of Object.keys(object)) {
+    if (Object.hasOwn(known, key)) continue;
+    const renamed = RENAMED[key];
+    let closest = '', best = Infinity;
+    for (const name of Object.keys(known)) { const d = distance(key, name); if (d < best) { best = d; closest = name; } }
+    const hint = renamed !== undefined && Object.hasOwn(known, renamed.split(' ')[0]) ? `${prefix}${renamed}` : `${prefix}${closest}`;
+    fail(`${where}: unknown field ${prefix}${key}; did you mean ${hint}?`);
+  }
+}
+
+/** Every field of the material and of its specular, clearcoat and glass objects is one their types have. */
+function checkMaterialFields(m: MaterialDesc, where: string): void {
+  checkFields(m, MATERIAL_FIELDS, where, '');
+  if (m.specular != null && typeof m.specular === 'object') checkFields(m.specular, SPECULAR_FIELDS, where, 'specular.');
+  if (m.clearcoat != null && typeof m.clearcoat === 'object') checkFields(m.clearcoat, CLEARCOAT_FIELDS, where, 'clearcoat.');
+  if (m.glass != null && typeof m.glass === 'object') checkFields(m.glass, GLASS_FIELDS, where, 'glass.');
+}
+// } development only
+
 export function validateMaterial(m: ResolvedMaterial, i: number, textureCount: number): void {
   const where = `material ${i} (${m.name})`;
+  // development only {
+  checkMaterialFields(m, where);
+  // } development only
   // resolveMaterial has turned every colour string into numbers.
   const colour = (a: ArrayLike<number> | undefined, key: string): void => {
     if (key === 'color' && a !== undefined && a.length === 4) fail(`${where}: color has four numbers; alpha is a field of its own (color: [r, g, b], alpha: a)`);

@@ -59,7 +59,7 @@ import {
 import { centroid, countMask, decodeSrgbByte, iouFloor, maskIoU, pixelDiff, projectToPixels } from '../shared/temporal-measures.ts';
 import { castFrame, expectedReflection, reflectionMask, type ExpectedScene } from './expected.ts';
 import {
-  ENV_INTENSITY, MAP_HEIGHT, MAP_HOLD_FRAMES, MAP_OFFSET, MAP_PAN_FRAMES, MARKER_RADIANCE, MIRROR_EYE, MIRROR_EYE_B, MIRROR_HEIGHTS,
+  ENV_INTENSITY, MAP_HEIGHT, MAP_HOLD_FRAMES, MAP_OFFSET, MAP_PAN_FRAMES, MIRROR_EYE, MIRROR_EYE_B, MIRROR_HEIGHTS,
   MIRROR_PROP_HALF, MIRROR_TARGET, mapScene, mapTarget, mirrorProps, mirrorScene, type Vec3,
 } from './layout.ts';
 
@@ -75,7 +75,7 @@ const unitBox = (() => { const g = box(1, 1, 1); return buildMesh({ name: 'box',
 function contentOf(s: ExpectedScene): SceneContent {
   const materials: Record<string, unknown>[] = s.floor.map((f, i) => ({ name: `floor${i}`, color: [1, 1, 1], metallic: 1, roughness: f.roughness }));
   const marker = materials.length;
-  materials.push({ name: 'marker', color: [0, 0, 0], emissive: [1, 1, 1], emissiveStrength: MARKER_RADIANCE, roughness: 1, metallic: 0 });
+  materials.push({ name: 'marker', color: [0, 0, 0], emissive: [1, 1, 1], roughness: 1, metallic: 0 });
   const statics: Record<string, unknown>[] = s.floor.map((f, i) => ({
     mesh: 0, position: [(f.x0 + f.x1) / 2, 0, (f.z0 + f.z1) / 2], scale: [f.x1 - f.x0, 1, f.z1 - f.z0], materials: [i],
   }));

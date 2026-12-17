@@ -23,7 +23,7 @@ export const CONTENT = {
     { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 },
     { name: 'red', color: [0.8, 0.2, 0.15], roughness: 0.5 },
     { name: 'blue', color: [0.15, 0.3, 0.85], roughness: 0.3, metallic: 0.5 },
-    { name: 'lamp', color: [1, 1, 1], emissive: [1, 0.8, 0.4], emissiveStrength: 8 },
+    { name: 'lamp', color: [1, 1, 1], emissive: [1, 0.8, 0.4] },
     { name: 'cutout', color: [0.2, 0.75, 0.3], alpha: 0.8, alphaMode: 'mask', alphaCutoff: 0.5, roughness: 0.6 },
   ],
   statics: [

@@ -64,9 +64,9 @@ function content(markers: boolean, target: boolean): SceneContent {
     materials: [
       { name: 'ground', color: [0.5, 0.5, 0.5], roughness: 0.9 },
       { name: 'box', color: [0.2, 0.45, 0.8], roughness: 0.5 },
-      { name: 'blue', color: [0, 0, 0], emissive: [0, 0, 1], emissiveStrength: 6 },
-      { name: 'red', color: [0, 0, 0], emissive: [1, 0, 0], emissiveStrength: 6 },
-      { name: 'green', color: [0, 0, 0], emissive: [0, 1, 0], emissiveStrength: 6 },
+      { name: 'blue', color: [0, 0, 0], emissive: [0, 0, 1] },
+      { name: 'red', color: [0, 0, 0], emissive: [1, 0, 0] },
+      { name: 'green', color: [0, 0, 0], emissive: [0, 1, 0] },
       target ? { name: 'monitor', unlit: true, colorTexture: 0 } : { name: 'monitor', unlit: true, color: [0, 0, 0] },
     ],
     statics,
