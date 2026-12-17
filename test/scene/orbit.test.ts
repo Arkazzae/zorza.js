@@ -1,11 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit } from '../../src/scene/orbit.ts';
 import { createCamera, updateCamera } from '../../src/scene-contract/camera.ts';
 import { clamp } from '../../src/core/math/scalar.ts';
-import { runProbe } from '../support/probe-process.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 // --- A fake element: listeners, pointer capture, size and style, and plain-object events --------------
 
@@ -441,31 +439,10 @@ test('orbit: detach removes every listener, releases capture and restores touch-
   assert.equal(el.listenerCount, 0);
 });
 
-test('orbit: no allocation per frame in updateOrbit and applyOrbit', () => {
-  const steps: number[] = [{} as unknown as number]; // tagged numbers: the harness must not box (see test/input/alloc.test.ts)
-  steps.length = 0;
-  for (let i = 0; i < 1000; i++) steps.push(1 / 60 + (i % 3) * 1e-4);
-  const o = createOrbit(0, 0, 10, { damping: 0.1, inertia: 0.4, zoomToCursor: true }), el = new FakeElement();
-  attachOrbit(o, asElement(el));
-  const cam = createCamera();
-  const run = (n: number): void => {
-    for (let i = 0; i < n; i++) {
-      const m = o.motion;
-      m[0] = 0.01; m[2] = 0.001; m[3] = 0.01; m[7] = 0.01; m[14] = 0.001; m[19] = 0.5; // input, glide, focus, cursor
-      updateOrbit(o, steps[i % 1000]);
-      applyOrbit(o, cam);
-    }
-  };
-  checkFrameAllocations('updateOrbit and applyOrbit', run, 8);
-});
-
-test('orbit: still no allocation when V8 inlines less', async () => {
-  // How much V8 inlines into a loop depends on what else it inlined, and that on when its compiles land: under load the
-  // check above once saw step's moves passed as arguments to a call left in place, boxed, 48 B a frame. The same check
-  // with a smaller budget, where step and zoomShift stay calls, puts that case in every run.
-  const r = await runProbe(['--max-inlined-bytecode-size=100', '--test-name-pattern=^orbit: no allocation per frame in updateOrbit and applyOrbit$', fileURLToPath(import.meta.url)], {
-    env: { NODE_TEST_CONTEXT: undefined }, // a run of its own, reporting in text
-  });
-  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  assert.match(r.stdout, /pass 1\n/, 'the check ran');
+test('orbit: no allocation per frame in updateOrbit and applyOrbit', async () => {
+  const outputs = await checkAllocationProbe(new URL('./orbit-alloc-probe.ts', import.meta.url));
+  for (const output of outputs) {
+    assert.match(output, /"name":"updateOrbit and applyOrbit","sampledBytes":0,/);
+    assert.match(output, /"name":"updateOrbit and applyOrbit after orbits of other shapes","sampledBytes":0,/);
+  }
 });

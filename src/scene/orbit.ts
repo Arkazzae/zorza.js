@@ -12,7 +12,7 @@
 // under both projections, and places it halfway through its depth range, where zoom moves no geometry
 // across the near or far plane.
 
-import { lookAt, type Camera } from '../scene-contract/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { clamp } from '../core/math/scalar.ts';
 
 // Layout of Orbit.motion: three blocks of six channels (yaw, pitch, log distance, target x, y, z).
@@ -24,6 +24,8 @@ const FOCUS_TIME = 18, CURSOR_X = 19, CURSOR_Y = 20, ASPECT = 21;
 // V8 does not inline is boxed, one heap number a call, and whether step is inlined depends on what else the caller
 // inlined (with the default budget an orbit loop inlined it alone, and under load not).
 const STEP = 22, SHIFT = 23, MOTION = 24;
+/** updateOrbit's factors for the three blocks, written at the top of each call. */
+const KEEP = new Float64Array(3);
 
 /**
  * The projection matrix of the camera each orbit was last applied to (applyOrbit), which updateCamera rewrites in
@@ -136,7 +138,9 @@ export function applyOrbit(o: Orbit, cam: Camera): void {
   const x = o.target[0] + Math.sin(o.yaw) * cp * r;
   const y = o.target[1] + Math.sin(o.pitch) * r;
   const z = o.target[2] + Math.cos(o.yaw) * cp * r;
-  lookAt(cam, x, y, z, o.target[0], o.target[1], o.target[2]);
+  // Written here, not through lookAt: six doubles passed to a call V8 does not inline are boxed, 80 B a frame.
+  cam.position[0] = x; cam.position[1] = y; cam.position[2] = z;
+  cam.target[0] = o.target[0]; cam.target[1] = o.target[1]; cam.target[2] = o.target[2];
   if (ortho) cam.height = 2 * o.distance * Math.tan(cam.fovY / 2);
   o.fovY = cam.fovY;
   if (lensOf.get(o) !== cam.proj) lensOf.set(o, cam.proj);
@@ -154,9 +158,14 @@ export function updateOrbit(o: Orbit, dt: number): boolean {
     for (let i = 0; i < FOCUS_TIME; i++) if (m[i] !== 0) moving = true;
     return moving;
   }
+  // What each block keeps over dt, read back from an array. Chosen per block from two fields and a slot, the time was a
+  // value V8 kept boxed once a damping other than a number had gone through here: one to three heap numbers a call.
+  const d = o.damping, g = o.inertia, f = m[FOCUS_TIME];
+  KEEP[0] = d > 0 ? Math.exp(-dt / d) : 0;
+  KEEP[1] = g > 0 ? Math.exp(-dt / g) : 0;
+  KEEP[2] = f > 0 ? Math.exp(-dt / f) : 0;
   for (let b = INPUT; b <= FOCUS; b += 6) {
-    const time = b === INPUT ? o.damping : b === GLIDE ? o.inertia : m[FOCUS_TIME];
-    const keep = time > 0 ? Math.exp(-dt / time) : 0;
+    const keep = KEEP[b / 6];
     for (let c = 0; c < 6; c++) {
       const v = m[b + c];
       if (v === 0) continue;
