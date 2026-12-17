@@ -70,7 +70,7 @@ async function run(when: When): Promise<{ firstEffectFrame: number; onAt: number
 }
 
 /** engine.frame's CPU time for frames 2 to 60 of a scene with no effect on, one frame per animation frame. */
-async function cpuFrames(): Promise<{ median: number; worst: number; late: number }> {
+async function cpuFrames(): Promise<{ median: number; worst: number; late: number; slowest: string }> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
@@ -79,17 +79,20 @@ async function cpuFrames(): Promise<{ median: number; worst: number; late: numbe
     const scene = await engine.createScene(CONTENT, { mergeStatics: false });
     const camera = engine.createCamera();
     aimCamera(camera);
-    const times: number[] = [];
+    const times: number[] = [], frameMs: number[] = [];
     for (let f = 0; f < 60; f++) {
       const t0 = performance.now();
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f > 0) times.push(performance.now() - t0);
+      if (f > 0) frameMs[f] = performance.now() - t0;
       await nextFrame();
     }
     times.sort((a, b) => a - b);
     const late = engine.stats.lateCompiles;
     scene.destroy();
-    return { median: times[times.length >> 1], worst: times[times.length - 1], late };
+    // The five slowest frames, as frame:ms, to tell a one-off from a run of slow frames.
+    const slowest = frameMs.map((ms, f) => [f, ms]).filter((x) => x[1] !== undefined).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([f, ms]) => `${f}:${ms.toFixed(1)}`).join(' ');
+    return { median: times[times.length >> 1], worst: times[times.length - 1], late, slowest };
   } finally {
     engine.destroy();
     canvas.remove();
