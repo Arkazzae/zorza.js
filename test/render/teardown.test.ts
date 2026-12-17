@@ -22,6 +22,7 @@ import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts'
 import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { isAnchorAlive } from '../../src/ui/anchors.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -136,16 +137,16 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   assert.equal(textured.internal.materials.names[0], 'material0');
   assert.ok([...fake.live].some(r => r.label === 'texture0' && r.kind === 'texture'));
 
-  const rewrite = (): void => {
-    for (let frame = 0; frame < 20_000; frame++) short.setLight(0, sun);
-  };
-  rewrite();
-  gc(); gc();
-  const heap = process.memoryUsage().heapUsed;
-  rewrite();
-  const bytes = process.memoryUsage().heapUsed - heap;
-  assert.ok(bytes < 4 * 20_000, `setLight grew the heap by ${bytes} B over 20 000 calls`);
+  short.setLight(0, sun);
   assert.deepEqual(short.internal.lights.f32, explicit.internal.lights.f32);
+});
+
+test('setLight allocates nothing a call, for one light and after lights of every shape', async () => {
+  const outputs = await checkAllocationProbe(new URL('./set-light-alloc-probe.ts', import.meta.url));
+  for (const output of outputs) {
+    assert.match(output, /"name":"setLight, directional","sampledBytes":0,/);
+    assert.match(output, /"name":"setLight, directional after lights of every shape","sampledBytes":0,/);
+  }
 });
 
 let now = 0;
