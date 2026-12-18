@@ -84,6 +84,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     assert.deepEqual([...scene.upload.slice(corners, corners + 8)], [-2, -2, 0.75, 0.125, 1, 0, 0, 0.5]);
     assert.deepEqual([...scene.upload.slice(corners + 24, corners + 28)], [6, 2, 0.25, 0.375]);
     assert.equal(scene.upload[corners + 39], 0.25);
+    assert.equal(scene.packed?.plain, false);
     engine.render(scene, camera);
     assert.equal(engine.stats.instanceUploadBytes, 0);
     assert.equal(engine.stats.drawCalls, 2);
@@ -296,6 +297,29 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     }
   }));
 
+  test(backend + ' rechecks tint and opacity when a block reuses the tail slots', () => run(async engine => {
+    const a = engine.createTexture({ width: 4, height: 4 }), b = engine.createTexture({ width: 4, height: 4 });
+    const camera = engine.createCamera();
+    for (const style of [{ alpha: 0.5 }, { tint: 0xff0000 }]) {
+      const scene = engine.createScene({ spriteCapacity: n * 2 }) as DrawScene;
+      const lead = addMany2D(scene, a, n), white = addMany2D(scene, b, n);
+      await scene.ready;
+      lead.changed();
+      white.changed();
+      engine.render(scene, camera);
+      assert.equal(scene.packed?.plain, true);
+      white.remove();
+      const replacement = addMany2D(scene, b, n, style);
+      replacement.changed();
+      engine.render(scene, camera);
+      assert.equal(scene.packed?.plain, false);
+      assert.equal(engine.stats.instanceUploadBytes, bytes);
+      assert.deepEqual([...scene.upload.slice(n * 6 + 36, n * 6 + 40)],
+        style.alpha ? [1, 1, 1, 0.5] : [1, 0, 0, 1]);
+      scene.destroy();
+    }
+  }));
+
   test(backend + ' keeps adjacent blocks on one texture in one draw', () => run(async engine => {
     const scene = engine.createScene({ spriteCapacity: n * 2 });
     const camera = engine.createCamera();
@@ -364,7 +388,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     const texture = engine.createTexture({ width: 2, height: 2 });
     const a = addMany2D(scene, texture, n);
     await scene.ready;
-    assert.equal(restore(), 1);
+    assert.equal(restore(), backend === 'webgpu' ? 2 : 1);
     const next = engine.createScene({ spriteCapacity: n });
     const b = addMany2D(next, texture, n);
     await next.ready;
@@ -384,6 +408,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     await first.ready;
     initial.changed();
     engine.render(first, camera);
+    assert.equal(first.packed?.plain, true);
     const draw = first.packed!.draw;
     first.destroy();
     const next = engine.createScene({ spriteCapacity: n }) as DrawScene;

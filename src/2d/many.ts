@@ -12,7 +12,8 @@ const MIN_BLOCK = 256, MAX_EXTENT = 65536;
 // the vertices so that both backends can upload the whole scene in one contiguous write.
 export interface PackedBlocks {
   bytes: number;
-  draw(scene: Pick<DrawScene, 'buffer' | 'batchStart' | 'batchTexture' | 'batchCount' | 'visible'>,
+  plain?: boolean;
+  draw(scene: Pick<DrawScene, 'buffer' | 'batchStart' | 'batchTexture' | 'batchCount' | 'visible' | 'packed'>,
     projection: Float32Array, pass?: GPURenderPassEncoder): void;
 }
 
@@ -52,7 +53,7 @@ function prepare(s: DrawScene, gather: ReturnType<typeof denseBlocks>): void {
     pipelines.set(base, pipeline);
   }
   s.ready = Promise.all([s.ready, pipeline]).then(([, draw]) => {
-    if (draw && !s.destroyed && s.direct === gather && !s.styles) gather.packed = { draw, bytes: 0 };
+    if (draw && !s.destroyed && s.direct === gather && !s.styles) gather.packed = { draw, bytes: 0, plain: false };
   });
   s.ready.catch(() => {});
 }
@@ -324,7 +325,7 @@ function denseBlocks(s: DrawScene) {
     return true;
   }
   const starts: number[] = [];
-  let eligible = 0;
+  let eligible = 0, plain = true;
   function pack(blocks: Many2D[], packed: PackedBlocks): boolean {
     const count = gather.capacity, n = starts.length;
     let start = 0, batch = 0;
@@ -342,6 +343,7 @@ function denseBlocks(s: DrawScene) {
     s.batchTexture.fill(null, n, s.batchCount);
     s.batchCount = s.quadBatches = n;
     s.visible = count;
+    packed.plain = plain;
     packed.bytes = count * 12 + n * 128;
     s.packed = packed;
     return true;
@@ -403,6 +405,10 @@ function denseBlocks(s: DrawScene) {
     if (eligible !== start || block.capacity < MIN_BLOCK) return;
     if (!start || s.textureOf(start) !== s.textureOf(start - 1)) starts.push(start);
     else if (!sameCorners(start - 1, start)) return;
+    // Immutable per block. Keep one pipeline per scene, even for alternating tints.
+    // Removing a tinted tail can conservatively leave the general pipeline selected.
+    const q = s.objects.quads, t = start * Q + 10;
+    if (q[t] !== 1 || q[t + 1] !== 1 || q[t + 2] !== 1 || q[t + 3] !== 1) plain = false;
     eligible = gather.capacity;
   };
   gather.packed = undefined as PackedBlocks | undefined;
