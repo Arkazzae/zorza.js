@@ -74,3 +74,44 @@ test('mixed rotations require a separate series on both backends', () => {
   assert.throws(() => summarize(rows, 1, request.pixi, 'unique'));
   assert.throws(() => summarize(rows, 1, request.pixi, 'other'));
 });
+
+function gpuReport(input = request) {
+  const { stats, ...base } = report(input);
+  const { raw, times, ...common } = stats;
+  const metric = input.backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs';
+  return { ...base, stats: { ...common, paints: 1, gpu: {
+    name: names[input.order], metric, ms: Array.from({ length: 48 }, (_, i) => i % 2 ? 0.1 : 0.2),
+    counts: Array(48).fill(2), first: { passes: [{}, {}] },
+  } } };
+}
+
+test('GPU timing needs a full window from the requested renderer with consistent passes', () => {
+  const edits: ((r: ReturnType<typeof gpuReport>) => void)[] = [
+    r => r.stats.gpu.ms.pop(),
+    r => r.stats.gpu.ms.fill(0),
+    r => r.stats.gpu.ms[1] = NaN,
+    r => r.stats.gpu.counts[42] = 1,
+    r => r.stats.gpu.name = 'Sprite',
+    r => r.stats.gpu.metric = 'elapsedMs',
+  ];
+  for (const edit of edits) {
+    const r = gpuReport();
+    edit(r);
+    assert.throws(() => readLaunch(r, request, true));
+  }
+  assert.throws(() => readLaunch(gpuReport(), request));
+  assert.throws(() => readLaunch(report(), request, true));
+});
+
+test('separate GPU windows run each implementation once per group in alternating order', () => {
+  const rows = [0, 1, 2, 3, 3, 2, 1, 0].flatMap(order => ['webgpu', 'webgl2'].map(backend => {
+    const input = { ...request, backend, order };
+    return readLaunch(gpuReport(input), input, true);
+  }));
+  const summary = summarize(rows, 2, request.pixi, 'repeat', true);
+  assert.deepEqual(summary.map(row => row.metric), ['passBusyMs', 'elapsedMs']);
+  for (const row of summary) for (const n of names) assert.ok(Math.abs(row.medianMs[n] - 0.15) < 1e-12);
+  assert.throws(() => summarize(rows, 8, request.pixi, 'repeat'));
+  rows[1] = rows[3];
+  assert.throws(() => summarize(rows, 2, request.pixi, 'repeat', true));
+});

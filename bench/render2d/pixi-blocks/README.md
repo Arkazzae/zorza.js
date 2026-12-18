@@ -29,3 +29,13 @@ The runner records the build hashes in `machine.json`, individual browser report
 Each launch uses 16 warm-up samples and 48 measured samples. Each sample times four updates and draw submissions per implementation, rotating and reversing the execution order. The unit is milliseconds of CPU time per update. GPU completion, display latency, generating the input poses and readbacks are outside the timer.
 
 These are diagnostic timings. The [0.8.0 plan](../../../docs/development/plan-0.8.0.md#20-2d-rendering-against-pixijs) defines the independent controls, GPU measurements and additional checks needed before making a release claim.
+
+## Separate GPU run
+
+```sh
+node tools/bench/pixi-blocks.ts --gpu --angles unique --launches 1 --pixi .shots/pixi823 --out .shots/gpu823
+```
+
+One launch per backend and pattern opens four browsers in GPU mode. Each browser checks the four images and then times one implementation, with 16 warm-up frames and 48 measured frames. The measured implementation opens its device first. Each subsequent group reverses the order. The raw samples are in `stats.gpu` in the per-launch files.
+
+On WebGPU, `passBusyMs` merges timestamp intervals from the application's render and compute passes. Uploads and copies outside those passes are excluded. The runner checks pass counts and rejects skipped timestamps. On WebGL 2, `elapsedMs` uses an elapsed-time query around the draw submission, including Zorza's final presentation draw. A disjoint clock invalidates the run. Both measurements exclude the system compositor. Compare the two libraries within the same backend.

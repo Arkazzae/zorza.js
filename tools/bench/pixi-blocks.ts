@@ -1,6 +1,6 @@
-// node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks [--launches 9] [--angles repeat|unique|mixed]
-// CPU milliseconds per update and render of 10,000 moving sprites. Each browser contributes one
-// median per implementation. There is no A/A control here, so the summary gives no verdict.
+// node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks [--gpu] [--launches 9] [--angles repeat|unique|mixed]
+// CPU submission or separate GPU timings for 10,000 moving sprites. The GPU mode opens one
+// browser per implementation. There is no A/A control here, so the summary gives no verdict.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,14 +24,14 @@ function median(values: number[]): number {
   return (values[(values.length - 1) >> 1] + values[values.length >> 1]) / 2;
 }
 
-export function readLaunch(report: Record<string, any>, request: Request) {
+export function readLaunch(report: Record<string, any>, request: Request, gpu = false) {
   const { stats: s, chrome, adapter } = report;
   assert(report.ok === true && !report.error && report.gpuErrors?.count === 0, 'shot or GPU error');
   assert.deepEqual(report.exceptions, []);
   assert(chrome?.version && Array.isArray(chrome.flags), 'missing Chrome identity');
   assert.deepEqual(report.size, { width: 1000, height: 1000 });
   assert.equal(report.devicePixelRatio, 1);
-  for (const [key, value] of Object.entries({ ...request, N: 10000, W: 1000, H: 1000, warmup: 16, paints: 4, samples: 48,
+  for (const [key, value] of Object.entries({ ...request, N: 10000, W: 1000, H: 1000, warmup: 16, paints: gpu ? 1 : 4, samples: 48,
     checksDone: true, passed: 27, failed: 0 })) assert.equal(s[key], value, key);
   assert.deepEqual(s.errors, []);
   assert(Array.isArray(s.checks) && s.checks.length === 27 && s.checks.every((c: any) => c.pass === true), 'failed checks');
@@ -54,6 +54,23 @@ export function readLaunch(report: Record<string, any>, request: Request) {
   assert.deepEqual(s.renderers, names.map(() => renderer));
   if (request.backend === 'webgpu') assert(adapter?.vendor && adapter.fallback === false, 'missing or fallback WebGPU adapter');
 
+  const identity = { ...request, chrome: { version: chrome.version, flags: chrome.flags }, renderer, adapter };
+  if (gpu) {
+    const data = s.gpu;
+    assert(!s.raw && !s.times, 'mixed CPU and GPU samples');
+    assert.equal(data.name, names[request.order]);
+    assert.equal(data.metric, request.backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs');
+    assert(Array.isArray(data.ms) && data.ms.length === 48 && data.ms.every((t: number) => Number.isFinite(t) && t >= 0));
+    if (request.backend === 'webgpu') {
+      const passes = data.first.passes.length;
+      assert(passes > 0);
+      assert.deepEqual(data.counts, Array(48).fill(passes));
+    }
+    const value = median([...data.ms]);
+    assert(value > 0, 'GPU median below timer resolution');
+    return { ...identity, ms: { [names[request.order]]: value } };
+  }
+  assert(!s.gpu, 'unexpected GPU samples');
   assert(Array.isArray(s.raw) && s.raw.length === 48, 'incomplete sample series');
   for (const [i, sample] of s.raw.entries()) {
     const shift = (request.order + (i >> 1)) % 4;
@@ -66,26 +83,38 @@ export function readLaunch(report: Record<string, any>, request: Request) {
     assert.equal(s.times.find((t: any) => t.name === name)?.medianMs, value, 'inconsistent median for ' + name);
     return [name, value];
   }));
-  return { ...request, chrome: { version: chrome.version, flags: chrome.flags }, renderer, adapter, ms };
+  return { ...identity, ms };
 }
 
-export function summarize(rows: ReturnType<typeof readLaunch>[], launches: number, pixi: string, selection?: string) {
+export function summarize(rows: ReturnType<typeof readLaunch>[], launches: number, pixi: string, selection?: string, gpu = false) {
   const cases = workloads(selection);
-  assert(Number.isSafeInteger(launches) && launches > 0 && rows.length === launches * cases.length, 'incomplete series');
+  const size = gpu ? launches * names.length : launches;
+  assert(Number.isSafeInteger(launches) && launches > 0 && rows.length === size * cases.length, 'incomplete series');
   return cases.map(({ backend, angles }) => {
     const group = rows.filter(r => r.backend === backend && r.angles === angles);
-    assert.equal(group.length, launches);
+    assert.equal(group.length, size);
     for (const [i, row] of group.entries()) {
       assert.equal(row.pixi, pixi);
-      assert.equal(row.order, i % 4);
+      assert.equal(row.order, launchOrder(i, gpu));
+      assert.deepEqual(Object.keys(row.ms).sort(), gpu ? [names[row.order]] : [...names].sort());
       assert.deepEqual(row.chrome, rows[0].chrome);
       const first = rows.find(r => r.backend === backend)!;
       assert.equal(row.renderer, first.renderer);
       assert.deepEqual(row.adapter, first.adapter);
     }
-    const medianMs = Object.fromEntries(names.map(name => [name, median(group.map(r => r.ms[name]))]));
-    return { backend, angles, launches, medianMs };
+    const medianMs = Object.fromEntries(names.map((name, k) => {
+      const series = gpu ? group.filter(r => r.order === k) : group;
+      assert.equal(series.length, launches);
+      return [name, median(series.map(r => r.ms[name]))];
+    }));
+    const metric = gpu ? (backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs') : 'submissionMs';
+    return { backend, angles, metric, launches, medianMs };
   });
+}
+
+// In GPU mode one browser measures one row. Alternate the order of complete groups.
+function launchOrder(i: number, gpu: boolean): number {
+  return gpu && Math.floor(i / 4) % 2 ? 3 - i % 4 : i % 4;
 }
 
 function sha256(file: string): string {
@@ -94,10 +123,10 @@ function sha256(file: string): string {
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
-    pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' }, angles: { type: 'string' },
+    gpu: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' }, angles: { type: 'string' },
   } });
   assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
-  const launches = Number(values.launches);
+  const launches = Number(values.launches), gpu = !!values.gpu;
   const cases = workloads(values.angles);
   assert(Number.isSafeInteger(launches) && launches > 0, '--launches must be a positive integer');
   const root = process.cwd(), out = resolve(values.out), vendor = resolve(values.pixi, 'node_modules/pixi.js');
@@ -112,22 +141,22 @@ if (import.meta.main) {
   const stage = mkdtempSync(join(tmpdir(), 'zorza-pixi-blocks-'));
   try {
     const page = 'bench/render2d/pixi-blocks';
-    await esbuild.build({ entryPoints: [page + '/page.ts'], outdir: stage, format: 'esm', target: 'es2022',
+    await esbuild.build({ entryPoints: [page + '/page.ts'], outdir: stage, define: { PIXI_BLOCKS_GPU: String(gpu) }, format: 'esm', target: 'es2022',
       splitting: true, minify: true, bundle: true, external: ['./pixi.min.mjs'], plugins: [productionPlugin([root])] });
     copyFileSync(page + '/index.html', join(stage, 'index.html'));
     copyFileSync(join(vendor, 'dist/pixi.min.mjs'), join(stage, 'pixi.min.mjs'));
     const identity = {
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-      pixi, launches, cases, production: true, esbuild: esbuild.version, node: process.version,
+      pixi, launches, cases, gpu, production: true, esbuild: esbuild.version, node: process.version,
       host: hostname(), os: release(), cpu: cpus()[0]?.model, device: process.env.DRI_PRIME,
       runnerSha256: sha256(import.meta.filename), shotSha256: sha256('tools/shot.ts'),
       siteSha256: Object.fromEntries(readdirSync(stage).sort().map(file => [file, sha256(join(stage, file))])),
     };
     writeFileSync(join(out, 'machine.json'), JSON.stringify(identity, null, 2), { flag: 'wx' });
     const rows = [];
-    for (let i = 0; i < launches; i++) {
+    for (let i = 0; i < (gpu ? launches * names.length : launches); i++) {
       for (const item of i % 2 ? [...cases].reverse() : cases) {
-        const request: Request = { ...item, pixi, order: i % 4 };
+        const request: Request = { ...item, pixi, order: launchOrder(i, gpu) };
         const file = 'launch-' + (i + 1) + '-' + item.backend + '-' + item.angles;
         const params: URLSearchParams = new URLSearchParams({ ...request, order: String(request.order) });
         const before = loadavg();
@@ -138,12 +167,12 @@ if (import.meta.main) {
         writeFileSync(path, shot.stdout ?? '', { flag: 'wx' });
         if (shot.error) throw shot.error;
         assert.equal(shot.status, 0, file + ' failed, see ' + path + '\n' + shot.stderr.slice(-500));
-        const result = readLaunch(JSON.parse(shot.stdout), request);
+        const result = readLaunch(JSON.parse(shot.stdout), request, gpu);
         rows.push({ launch: i + 1, ...result, loadBefore: before, loadAfter: loadavg(), file: file + '.json', sha256: sha256(path) });
         console.log(file, result.ms);
       }
     }
-    const summary = summarize(rows, launches, pixi, values.angles);
+    const summary = summarize(rows, launches, pixi, values.angles, gpu);
     writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, summary, rows }, null, 2) + '\n', { flag: 'wx' });
     console.log(JSON.stringify(summary, null, 2));
   } finally { rmSync(stage, { recursive: true, force: true }); }

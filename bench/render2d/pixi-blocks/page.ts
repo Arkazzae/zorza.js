@@ -3,6 +3,7 @@ import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } fr
 import { glCount, gpuCounters, type Counts } from '../pixi-compare/counters.ts';
 import { count, expected, half, height, motion, pixels, width } from './fixture.ts';
 
+declare const PIXI_BLOCKS_GPU: boolean;
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'] as const;
 type Name = typeof names[number];
 interface Row {
@@ -274,6 +275,8 @@ async function main(): Promise<void> {
   if (version !== '8.22.0' && version !== '8.23.0') throw new Error('Unknown Pixi version ' + version);
   if (!/^[0-3]$/.test(offset)) throw new Error('Invalid order ' + offset);
   const order = Number(offset), modulePath = './pixi.min.mjs';
+  const gpu = typeof PIXI_BLOCKS_GPU !== 'undefined' && PIXI_BLOCKS_GPU
+    ? (await import('./gpu.ts')).prepareGpu(backend === 'webgpu') : null;
   const P: Pixi = await import(modulePath);
   if (P.VERSION !== version) throw new Error('Expected Pixi ' + version + ', got ' + P.VERSION);
   const sheet = document.querySelector('canvas')!.getContext('2d')!;
@@ -289,7 +292,12 @@ async function main(): Promise<void> {
     const changed = diffImages(before, after, width).pixels;
     check('motion', changed > 0, { changed });
     if (checks.some(c => !c.pass)) return;
-    Object.assign(stats, await measure(rows, poses, order));
+    if (gpu) {
+      const row = rows[order];
+      await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
+      stats.paints = 1;
+      stats.gpu = { name: row.name, ...await gpu(row.canvas, devices[0], n => row.frame(poses[n % poses.length]), warmup, samples) };
+    } else Object.assign(stats, await measure(rows, poses, order));
     proof(0, poses[0], rows, sheet);
     // Count one separate moving frame. Timing excludes readbacks and instrumentation.
     const counter = backend === 'webgpu' ? gpuCounters() : null;
