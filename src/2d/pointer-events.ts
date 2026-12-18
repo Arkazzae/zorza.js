@@ -30,7 +30,7 @@ const types = ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'poin
 
 export function listen(
   canvas: HTMLCanvasElement, engine: Engine2D, scene: Scene2D, camera: Camera2D | (() => Camera2D | undefined),
-  onEvent: (event: SpritePointerEvent2D) => void, options: PointerOptions2D = {},
+  onEvent: (event: SpritePointerEvent2D, held: Sprite2D | undefined) => void, options: PointerOptions2D = {},
 ): PointerEvents2D & { receive(event: PointerEvent): void } {
   // Report a missing picking declaration during registration, before installing a listener.
   scene.pick(0, 0);
@@ -88,7 +88,7 @@ export function listen(
     function emit(type: SpritePointerEvent2D['type'], sprite?: Sprite): void {
       const target = live(sprite);
       if (target && !closed && !scene.destroyed && !engine.lost) {
-        onEvent({ type, pointerId, target, hit: live(current), x, y, originalEvent });
+        onEvent({ type, pointerId, target, hit: live(current), x, y, originalEvent }, held);
       }
     }
 
@@ -132,17 +132,16 @@ export function connect(scene: DrawScene, canvas: HTMLCanvasElement, queue: Poin
   }
   scene.unlisten?.();
   const link = scene.link!;
-  const pressed = new Map<number, Sprite2D>();
-  const route = listen(canvas, link.engine as Engine2D, scene, () => scene.camera, event => {
+  // Capture already owns the press and releases it even when the sprite removes itself.
+  const route = listen(canvas, link.engine as Engine2D, scene, () => scene.camera, (event, held) => {
     const { target, type, originalEvent, pointerId, x, y } = event;
-    if (type === 'cancel') { pressed.delete(pointerId); return; }
-    if (type === 'down') pressed.set(pointerId, target);
-    const click = type === 'up' && pressed.get(pointerId) === target && event.hit === target;
-    if (type === 'up') pressed.delete(pointerId);
+    if (type === 'cancel') return;
+    const click = type === 'up' && held === target && event.hit === target;
     const value = { object: target, pointerId, x, y, button: originalEvent.button };
     const kind = type === 'enter' ? 'pointerover' : type === 'leave' ? 'pointerout' : `pointer${type}` as const;
-    target.listeners?.get(kind)?.forEach(fn => fn(value));
-    if (click && target.alive) target.listeners?.get('click')?.forEach(fn => fn(value));
+    const notify = (fn: (e: typeof value) => void) => { if (target.alive) fn(value); };
+    target.listeners?.get(kind)?.forEach(notify);
+    if (click && target.alive) target.listeners?.get('click')?.forEach(notify);
   }, { viewport: link.viewport });
   scene.unlisten = route.destroy;
   for (const event of queue) route.receive(event);

@@ -128,8 +128,9 @@ function checkLayer(layer: number): void {
 }
 
 function checkSprite(x: number, y: number, width: number, height: number, angle: number, pivotX: number, pivotY: number): void {
-  if (!finite32(x) || !finite32(y) || !finite32(width) || !finite32(height) || !Number.isFinite(angle) ||
-    Math.fround(width) <= 0 || Math.fround(height) <= 0 || !(pivotX >= 0 && pivotX <= 1 && pivotY >= 0 && pivotY <= 1) ||
+  // With positive dimensions each bound also checks both dimensions and the coordinate.
+  if (!Number.isFinite(angle) || !(Math.fround(width) > 0 && Math.fround(height) > 0) ||
+    !(pivotX >= 0 && pivotX <= 1 && pivotY >= 0 && pivotY <= 1) ||
     !finite32(Math.abs(x) + width + height) || !finite32(Math.abs(y) + width + height)) {
     fail('2D sprite: expected finite coordinates, positive size and a pivot in [0, 1]');
   }

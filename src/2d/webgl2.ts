@@ -203,16 +203,13 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     ): void {
       gl.bindTexture(TEXTURE_2D, texture.texture.handle);
       const info = texture.formatInfo, external = gl[info.external], element = gl[info.element];
-      if (stride % info.bytesPerTexel === 0) {
-        gl.pixelStorei(UNPACK_ROW_LENGTH, stride / info.bytesPerTexel);
-        gl.texSubImage2D(TEXTURE_2D, 0, x, y, width, height, external, element, data, offset / info.bytesPerElement);
-        gl.pixelStorei(UNPACK_ROW_LENGTH, 0);
-      } else {
-        // UNPACK_ROW_LENGTH counts whole pixels: a stride that is not one takes a row at a time.
-        for (let row = 0; row < height; row++) {
-          gl.texSubImage2D(TEXTURE_2D, 0, x, y + row, width, 1, external, element, data, (offset + row * stride) / info.bytesPerElement);
-        }
+      // UNPACK_ROW_LENGTH counts whole pixels. For a fractional stride, submit one row at a time.
+      const whole = stride % info.bytesPerTexel === 0, rows = whole ? height : 1;
+      if (whole) gl.pixelStorei(UNPACK_ROW_LENGTH, stride / info.bytesPerTexel);
+      for (let row = 0; row < height; row += rows) {
+        gl.texSubImage2D(TEXTURE_2D, 0, x, y + row, width, rows, external, element, data, (offset + row * stride) / info.bytesPerElement);
       }
+      if (whole) gl.pixelStorei(UNPACK_ROW_LENGTH, 0);
     }
 
     /** The offscreen target, sized to the canvas: on the first frame and after a resize, never in between. */
@@ -230,11 +227,15 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       }
     }
 
+    function pointAttribute(location: number, size: number, offset: number): void {
+      gl.vertexAttribPointer(location, size, FLOAT, false, QUAD_BYTES, offset);
+    }
+
     function pointQuadAttributes(base: number): void {
-      gl.vertexAttribPointer(ORIGIN_AND_X, 4, FLOAT, false, QUAD_BYTES, base);
-      gl.vertexAttribPointer(Y_AND_UV, 4, FLOAT, false, QUAD_BYTES, base + 16);
-      gl.vertexAttribPointer(UV_SIZE, 2, FLOAT, false, QUAD_BYTES, base + 32);
-      gl.vertexAttribPointer(TINT, 4, FLOAT, false, QUAD_BYTES, base + 40);
+      pointAttribute(ORIGIN_AND_X, 4, base);
+      pointAttribute(Y_AND_UV, 4, base + 16);
+      pointAttribute(UV_SIZE, 2, base + 32);
+      pointAttribute(TINT, 4, base + 40);
     }
 
     function presentTarget(): void {

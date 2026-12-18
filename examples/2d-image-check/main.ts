@@ -114,6 +114,19 @@ async function main(): Promise<void> {
     [0, 8, 16].every(x => [0, 1, 2].every(c => Math.abs(reflected[x * 4 + c] - filtered[(16 - x) * 4 + c]) <= 1)),
     { x: image.x, width: image.width });
 
+  // A quarter of a single atlas texel must never pull in the texel to its left.
+  const cropped = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
+  const panel = cropped.addGroup();
+  panel.addSprite({ texture: raw, region: { x: 2, y: 0, width: 1, height: 1 }, width: 16, height: 16 });
+  panel.clip = { x: 0, y: 0, width: 4, height: 16 };
+  await cropped.ready;
+  const edge = await engine.capture(cropped, camera, { width: WIDTH, height: HEIGHT });
+  const at = (8 * WIDTH + 1) * 4;
+  check('a fractional clip of a linear atlas region samples only its texel',
+    [0, 1, 2].every(c => Math.abs(edge[at + c] - filtered[at + c]) <= 2),
+    { actual: edge.slice(at, at + 3).join(','), expected: filtered.slice(at, at + 3).join(',') });
+  cropped.destroy();
+
   // Real missing resources produce a browser console error even when the caller handles the rejection.
   // Inject only these two responses. The relative and absolute PNG loads above use the server.
   const fetchImage = window.fetch;

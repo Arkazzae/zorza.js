@@ -158,6 +158,22 @@ test('picking sees the written pose before any render', () => {
   assert.ok(scene.pick(-200, 0) === member, 'pick(-200, 0) is not the member');
 });
 
+test('a rejected final pose still uploads earlier writes at unchanged camera bounds', () => {
+  const scene = makeScene(2, true);
+  const good = scene.addSprite({ texture: gun });
+  const bad = scene.addSprite({ texture: gun, x: 80 });
+  const prepare = () => scene.prepare(0, 0, 100, 100);
+  assert.ok(prepare());
+  assert.equal(prepare(), false);
+  good.x = 40;
+  bad.x = Infinity;
+  assert.throws(prepare, /outside the drawable range/);
+  assert.ok(scene.pick(41, 1) === good);
+  assert.ok(prepare());
+  assert.equal(scene.upload[0], 40);
+  assert.equal(prepare(), false);
+});
+
 test('a pose that cannot be placed leaves the writes after it marked for the next flush', () => {
   const scene = makeScene();
   const bad = scene.addSprite({ texture: bunny }), good = scene.addSprite({ texture: gun });
@@ -292,6 +308,29 @@ test("objects write the same quad bits as 0.7.2's calls", () => {
   assert.deepEqual(quad(fresh, member.slot), todayGroup(30, 40, 1.1, 2, 5, -7, 0.4, 8, 30, 0.5, 0.5));
 });
 
+test('moving an ancestor and a sprite places the sprite once and preserves unrelated edits', () => {
+  const scene = makeScene(4, true);
+  const root = scene.addGroup(), child = root.addGroup();
+  const member = child.addSprite({ texture: gun, anchor: 0.5 });
+  const loose = scene.addSprite({ texture: bunny, anchor: 0.5 });
+  scene.flushObjects();
+  const host = scene.objects, quad = host.quad;
+  let calls = 0;
+  host.quad = (slot, pick) => {
+    if (slot === member.slot) calls++;
+    quad.call(host, slot, pick);
+  };
+  member.x = 10;
+  root.x = 100;
+  loose.x = 200;
+  assert.ok(scene.pick(110, 0) === member);
+  assert.ok(scene.pick(200, 0) === loose);
+  assert.equal(calls, 1);
+  member.x = 20;
+  assert.ok(scene.pick(120, 0) === member);
+  assert.equal(calls, 2);
+});
+
 test('a member keeps its own pose while its group moves', () => {
   const scene = makeScene();
   const tank = scene.addGroup();
@@ -342,6 +381,30 @@ test('a text object reads its label, and refuses writes once removed or its scen
   rig.engine.destroy();
   assert.throws(() => { other.x = 1; }, /scene was destroyed/);
   rig.destroy();
+});
+
+test('a flipped one-texel region hits its own row at the top edge of a non-power-of-two atlas', () => {
+  const scene = makeScene(1, true);
+  const pixels = new Uint8Array(gun.width * gun.height * 4);
+  pixels[3 * gun.width * 4 + 3] = 255;
+  scene.setHitMask(gun, pixels);
+  const sprite = scene.addSprite({ texture: gun, region: { x: 0, y: 3, width: 1, height: 1 } });
+  assert.ok(scene.pick(0, 0) === sprite);
+  sprite.flipY = true;
+  assert.ok(scene.pick(0, 0) === sprite);
+  assert.equal(scene.pick(0, 1), null);
+});
+
+test('a clipped fractional start keeps its position inside a texel for picking', () => {
+  const scene = makeScene(1, true);
+  const pixels = new Uint8Array(gun.width * gun.height * 4);
+  pixels[3] = 255;
+  scene.setHitMask(gun, pixels);
+  const group = scene.addGroup();
+  const sprite = group.addSprite({ texture: gun });
+  group.clip = { x: 0.75, y: 0, width: 1, height: 1 };
+  assert.ok(scene.pick(0.875, 0) === sprite);
+  assert.equal(scene.pick(1.125, 0), null);
 });
 
 test('a flipped atlas region mirrors its hit mask without moving the anchor', () => {

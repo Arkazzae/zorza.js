@@ -5,7 +5,7 @@
 // arrives with the renderer and a WebGPU start never downloads it. Asking the canvas for its context is gl-context.ts.
 
 import { EngineError } from '../core/assert.ts';
-import { isSoftwareRenderer } from './gl-context.ts';
+import { isSoftwareRenderer } from './support.ts';
 
 export interface GlCaps {
   /** EXT_color_buffer_float: float and half-float colour attachments (the HDR path). */
@@ -48,7 +48,7 @@ export interface GlOptions {
 }
 
 /** The 2D renderer needs no compressed formats, array layers, MSAA or renderbuffers. */
-type SharedCaps = Pick<GlCaps, 'floatColor' | 'timerQuery' | 'parallelCompile' | 'maxTextureSize' | 'maxViewport' | 'vendor' | 'renderer' | 'isSoftware'>;
+type SharedCaps = Pick<GlCaps, 'floatColor' | 'timerQuery' | 'parallelCompile' | 'maxTextureSize' | 'maxViewport' | 'renderer' | 'isSoftware'>;
 export type GlBase = Gl<SharedCaps>;
 
 export interface Gl<C extends SharedCaps = GlCaps> {
@@ -70,14 +70,14 @@ function extensions(gl: WebGL2RenderingContext, disabled: readonly string[] = []
   return (name: string): boolean => offered.includes(name) && !disabled.includes(name);
 }
 
-function sharedCaps(gl: WebGL2RenderingContext, has: (name: string) => boolean): SharedCaps {
-  let vendor = String(gl.getParameter(gl.VENDOR) ?? ''), renderer = String(gl.getParameter(gl.RENDERER) ?? '');
+function rendererInfo(gl: WebGL2RenderingContext, has: (name: string) => boolean) {
+  return has('WEBGL_debug_renderer_info') ? gl.getExtension('WEBGL_debug_renderer_info') : null;
+}
+
+function sharedCaps(gl: WebGL2RenderingContext, has: (name: string) => boolean, debug = rendererInfo(gl, has)): SharedCaps {
   // Chrome and Safari still answer the debug query; Firefox reports a sanitized string through RENDERER itself.
-  const debug = has('WEBGL_debug_renderer_info') ? gl.getExtension('WEBGL_debug_renderer_info') : null;
-  if (debug) {
-    vendor = String(gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) ?? vendor);
-    renderer = String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) ?? renderer);
-  }
+  let renderer = String(gl.getParameter(gl.RENDERER) ?? '');
+  if (debug) renderer = String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) ?? renderer);
   const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array | null;
   return {
     floatColor: has('EXT_color_buffer_float'),
@@ -85,15 +85,18 @@ function sharedCaps(gl: WebGL2RenderingContext, has: (name: string) => boolean):
     parallelCompile: has('KHR_parallel_shader_compile'),
     maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
     maxViewport: viewport ? Math.min(viewport[0], viewport[1]) : 0,
-    vendor, renderer, isSoftware: isSoftwareRenderer(renderer),
+    renderer, isSoftware: isSoftwareRenderer(renderer),
   };
 }
 
 /** Reads the capabilities of a live context; disabled names extensions to report as absent. */
 export function capsFromGl(gl: WebGL2RenderingContext, disabled?: readonly string[]): GlCaps {
-  const has = extensions(gl, disabled);
+  const has = extensions(gl, disabled), debug = rendererInfo(gl, has);
+  // Only 3D exposes the vendor through engine.caps.
+  let vendor = String(gl.getParameter(gl.VENDOR) ?? '');
+  if (debug) vendor = String(gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) ?? vendor);
   return {
-    ...sharedCaps(gl, has),
+    ...sharedCaps(gl, has, debug), vendor,
     floatLinear: has('OES_texture_float_linear'),
     s3tc: has('WEBGL_compressed_texture_s3tc'),
     bptc: has('EXT_texture_compression_bptc'),

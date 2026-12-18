@@ -11,8 +11,9 @@
 import { EngineError, fail } from '../core/assert.ts';
 import type { Gpu, GpuOptions, GpuStartFailure } from './gpu.ts';
 import type { GlBase, GlOptions } from './gl.ts';
-import { acquireGl, isSoftwareRenderer, NO_WEBGL2 } from './gl-context.ts';
-import { checkSupport, requestAdapter, REQUIREMENTS_URL, supportError, supportReason, type WebGPUSupport } from './support.ts';
+import {
+  acquireGl, checkSupport, isSoftwareRenderer, NO_WEBGL2, requestAdapter, REQUIREMENTS_URL, supportError, supportReason, type WebGPUSupport,
+} from './support.ts';
 
 export type Backend = 'webgpu' | 'webgl2';
 /** What a factory's `backend` option accepts. */
@@ -59,6 +60,9 @@ export interface OpenBackendOptions {
   disableExtensions?: readonly string[];
 }
 
+/** Shared by start-up and cleanup when a renderer fails after the device started. */
+export function loadGpu() { return import('./gpu.ts'); }
+
 /** The `backend` option, validated; undefined means 'auto'. */
 export function checkBackendPreference(value: unknown, what: string): BackendPreference {
   if (value === undefined) return 'auto';
@@ -82,13 +86,13 @@ export async function openBackend<M extends GlStart>(
     const gpuOptions: GpuOptions = { powerPreference: options.powerPreference, disableFeatures: options.disableFeatures, onError: options.onError };
     // gpu.ts loads while the adapter is asked for (the request checkSupport makes), where the browser has a WebGPU to
     // ask; without one the request alone names the reason, as startGpu's would.
-    const loading = typeof navigator !== 'undefined' && navigator.gpu !== undefined ? import('./gpu.ts') : null;
+    const loading = typeof navigator !== 'undefined' && navigator.gpu !== undefined ? loadGpu() : null;
     loading?.catch(() => {}); // awaited only once an adapter answered
     const result = await requestAdapter(gpuOptions.powerPreference ?? 'high-performance');
     let failure: GpuStartFailure;
     if (!result.adapter) failure = { stage: 'adapter', error: supportError(result), message: supportReason(result), canvasBound: false };
     else {
-      const start = await (await (loading ?? import('./gpu.ts'))).startGpuOn(result.adapter, canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
+      const start = await (await (loading ?? loadGpu())).startGpuOn(result.adapter, canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
       if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, glModule: null, skipped };
       failure = start.failure;
     }

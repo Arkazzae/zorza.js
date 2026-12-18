@@ -11,7 +11,8 @@ fn readQuad(i:Vertex)->vec4f {
   }
   let s=vec2f(textureDimensions(source));
   let h=round(i.r*s.xyxy);
-  let p=clamp(i.uv*s-.5,min(h.xy,h.zw),max(h.xy,h.zw)-1.);
+  let t=i.uv*s;
+  let p=select(clamp(t-.5,min(h.xy,h.zw),max(h.xy,h.zw)-select(vec2f(1.),vec2f(0.),h.xy==h.zw)),floor(t),h.xy==h.zw);
   let q=vec4i(vec4f(p,ceil(p)));
   let f=fract(p);
   return mix(mix(tap(q.xy),tap(q.zy),f.x),mix(tap(q.xw),tap(q.zw),f.x),f.y)*vec4f(i.tint.rgb,1)*-i.tint.a;

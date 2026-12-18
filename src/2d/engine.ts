@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
-import { openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
+import { loadGpu, openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
 import type { GpuOptions } from '../gpu/gpu.ts';
 import { createMemory, releaseScope } from '../gpu/resources.ts';
 import { Camera2D, checkBounds, finite32, placeCameraOrigin, screenOffset,
@@ -153,7 +153,7 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
     return engineOn(canvas, await opened.glModule.createWebGL2Renderer2D(opened.gl, rendererOptions), opened.skipped, optional);
   } catch (error) {
     // gpu.ts is loaded: it started the device.
-    if (opened.gpu) (await import('../gpu/gpu.ts')).destroyGpu(opened.gpu);
+    if (opened.gpu) (await loadGpu()).destroyGpu(opened.gpu);
     else opened.glModule.destroyGl(opened.gl);
     throw error;
   }
@@ -248,8 +248,8 @@ function engineOn<R extends TextureRecord, B>(
   function onDestroy(scene: DrawScene<R, B>): void { scenes.delete(scene); }
 
   function write(
-    record: R, data: Pixels2D, x = 0, y = 0, width = record.width, height = record.height,
-    bytesPerTexel = 4, stride = width * bytesPerTexel, offset = 0,
+    record: R, data: Pixels2D, x: number, y: number, width: number, height: number,
+    bytesPerTexel: number, stride = width * bytesPerTexel, offset = 0,
   ): void {
     renderer.writeTexture(record, data, x, y, width, height, stride, offset);
     textureUploadBytes += width * height * bytesPerTexel;

@@ -33,7 +33,9 @@ vec4 readQuad(){
   }
   vec2 s=vec2(textureSize(source,0));
   vec4 h=round(r*s.xyxy);
-  vec2 p=clamp(uv*s-.5,min(h.xy,h.zw),max(h.xy,h.zw)-1.);
+  vec2 t=uv*s;
+  vec2 p=clamp(t-.5,min(h.xy,h.zw),max(h.xy,h.zw)-1.+vec2(equal(h.xy,h.zw)));
+  p=mix(p,floor(t),equal(h.xy,h.zw));
   ivec4 q=ivec4(p,ceil(p));
   vec2 f=fract(p);
   return mix(mix(tap(q.xy),tap(q.zy),f.x),mix(tap(q.xw),tap(q.zw),f.x),f.y)*vec4(color.rgb,1)*-color.a;

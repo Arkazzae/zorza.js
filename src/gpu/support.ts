@@ -4,6 +4,9 @@
 
 import { EngineError } from '../core/assert.ts';
 
+// Both factories check the same two APIs before loading a renderer. Keep the probes in one startup module.
+export { acquireGl, isSoftwareRenderer, NO_WEBGL2 } from './gl-context.ts';
+
 /**
  * 'ok': a hardware adapter. 'fallback-adapter': only a software one; createEngine starts, slowly.
  * 'insecure-context': the page is not a secure context, so the browser hides WebGPU.
@@ -21,20 +24,25 @@ export interface WebGPUSupport {
 
 export const REQUIREMENTS_URL = 'https://github.com/Arkazzae/zorza.js/blob/main/docs/start/requirements.md#browser';
 
-const MESSAGES: Readonly<Record<WebGPUStatus, string>> = {
-  'ok': '',
-  'fallback-adapter': 'Only a slower software WebGPU adapter is available. Enable hardware acceleration and check for a blocked GPU or driver.',
+type Unavailable = Exclude<WebGPUStatus, 'ok' | 'fallback-adapter'>;
+const MESSAGES: Readonly<Record<Unavailable, string>> = {
   'insecure-context': 'WebGPU needs HTTPS. This is not a secure context. Use https:// or localhost for development.',
   'no-webgpu': 'This browser does not offer WebGPU (navigator.gpu is missing). Use a current browser with WebGPU enabled on a supported system.',
   'no-adapter': 'The browser offers WebGPU but no GPU adapter. Enable hardware acceleration, update the driver and check for a blocked or missing GPU, especially on virtual or headless systems.',
 };
 
-export interface AdapterResult {
-  readonly status: WebGPUStatus;
-  readonly adapter: GPUAdapter | null;
+interface MissingAdapter {
+  readonly status: Unavailable;
+  readonly adapter: null;
   /** The browser's own message when requestAdapter rejected. */
   readonly detail: string;
 }
+
+export type AdapterResult = MissingAdapter | {
+  readonly status: 'ok' | 'fallback-adapter';
+  readonly adapter: GPUAdapter;
+  readonly detail: string;
+};
 
 /** Classifies an adapter request on the given `navigator.gpu` and `isSecureContext` (the testable core). */
 export async function requestAdapterFrom(gpu: GPU | undefined, secure: boolean | undefined, powerPreference: GPUPowerPreference): Promise<AdapterResult> {
@@ -60,17 +68,20 @@ export function requestAdapter(powerPreference: GPUPowerPreference): Promise<Ada
 
 /** The text of a support status: what is missing and what to do. */
 export function supportMessage(status: WebGPUStatus): string {
+  // A factory starts even with a software adapter. Only support queries need the warning.
+  if (status === 'ok') return '';
+  if (status === 'fallback-adapter') return 'Only a slower software WebGPU adapter is available. Enable hardware acceleration and check for a blocked GPU or driver.';
   return MESSAGES[status];
 }
 
 /** Why an adapter request found no adapter, with the browser's own message: supportError without prefix or link. */
-export function supportReason(result: AdapterResult): string {
+export function supportReason(result: MissingAdapter): string {
   const detail = result.detail ? ` (${result.detail})` : '';
   return `${MESSAGES[result.status]}${detail}`;
 }
 
 /** The EngineError createEngine throws when it gets no adapter. */
-export function supportError(result: AdapterResult): EngineError {
+export function supportError(result: MissingAdapter): EngineError {
   return new EngineError(`createEngine: ${supportReason(result)} See ${REQUIREMENTS_URL}`);
 }
 
@@ -81,7 +92,7 @@ export function supportError(result: AdapterResult): EngineError {
  */
 export async function checkSupport(options: { powerPreference?: GPUPowerPreference } = {}): Promise<WebGPUSupport> {
   const { status } = await requestAdapter(options.powerPreference ?? 'high-performance');
-  return { supported: status === 'ok' || status === 'fallback-adapter', status, message: MESSAGES[status] };
+  return { supported: status === 'ok' || status === 'fallback-adapter', status, message: supportMessage(status) };
 }
 
 /** True when createEngine can get an adapter here, a software fallback included (checkSupport tells them apart). */

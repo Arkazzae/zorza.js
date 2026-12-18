@@ -159,6 +159,27 @@ test('removal during enter suppresses the press, and removal between events ends
   assert.equal(captures.size, 0);
 });
 
+test('sprite.on stops dispatch on removal and a replacement cannot inherit the press', async t => {
+  const { engine, scene, camera, texture, send, a, captures } = await fixture(t);
+  const calls: string[] = [];
+  a.on('pointerdown', () => {
+    calls.push('down');
+    a.remove();
+    const next = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
+    next.on('click', () => { calls.push('click'); });
+  });
+  a.on('pointerdown', () => { calls.push('stale'); });
+  await scene.ready;
+  engine.render(scene, camera);
+  send('pointerdown', 1, 230, 'touch');
+  assert.equal(captures.size, 0);
+  send('pointerup', 1, 230, 'touch');
+  assert.deepEqual(calls, ['down']);
+  send('pointerdown', 2, 230, 'touch');
+  send('pointerup', 2, 230, 'touch');
+  assert.deepEqual(calls, ['down', 'click']);
+});
+
 test('sprite.on queues the first press, checks the release target and supports off', async t => {
   const { engine, camera, texture, send } = await fixture(t);
   const scene = engine.createScene();

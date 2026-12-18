@@ -243,30 +243,30 @@ export class ObjectHost2D {
     if (this.followers?.size) this.#syncBodies();
     const groups = this.#markedGroups, count = this.#markedGroupCount;
     if (!count && !this.#markedCount) return;
-    if (count) {
-      for (let i = 0; i < count; i++) {
-        const group = groups[i];
-        if (group.alive && !group.underMarked()) this.#placeGroup(group, 1);
-      }
-      for (let i = 0; i < count; i++) groups[i].marked = false;
-      this.#markedGroupCount = 0;
+    // Earlier writes must reach the upload even when the last pose throws.
+    this.scene.touch();
+    for (let i = 0; i < count; i++) {
+      const group = groups[i];
+      if (group.alive && !group.underMarked()) this.#placeGroup(group, 1);
     }
-    const list = this.#markedList, marked = this.#marked, creation = this.creation, marks = this.#markedCount;
+    const list = this.#markedList, marked = this.#marked, marks = this.#markedCount;
     let i = 0;
     try {
       for (; i < marks; i++) {
         const slot = list[i];
         marked[slot] = 0;
-        // A slot removed after its write holds nothing to place; one taken again holds its new owner's scalars.
-        if (creation[slot] !== 0 && this.isSprite(slot)) this.place(slot);
+        // A marked ancestor already placed this sprite. Freed slots have no owner.
+        const parent = count && this.parents[slot];
+        if (this.isSprite(slot) && !(parent && (parent.marked || parent.underMarked()))) this.place(slot);
       }
     } finally {
       // A pose that cannot be placed throws: the slots after it stay marked for the next flush, and the bad one is
       // marked again by its next write.
+      for (let j = 0; j < count; j++) groups[j].marked = false;
+      this.#markedGroupCount = 0;
       list.copyWithin(0, i + 1, marks);
       this.#markedCount = i < marks ? marks - i - 1 : 0;
     }
-    this.scene.touch();
   }
 
   place(slot: number): void {

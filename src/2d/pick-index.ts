@@ -272,7 +272,11 @@ export class PickIndex2D {
     if (mask === undefined) return true;
     // The texel the GPU samples there: the region's normalized corner plus the local coordinate across its size.
     const r = this.#source.quads, o = slot * QUAD_FLOATS + 6, w = mask.width, h = mask.height;
-    const sampleX = (r[o] + u * r[o + 2]) * w, sampleY = (r[o + 1] + v * r[o + 3]) * h;
+    // An atlas region starts and ends on integer texels. Undo float32 rounding
+    // before testing a texel boundary. Clips and resized targets can cut through a texel.
+    const fractional = (this.#source.owners[slot] as Sprite2D).uv || this.#source.textures[slot]!.renderTarget;
+    const sampleX = fractional ? (r[o] + u * r[o + 2]) * w : Math.round(r[o] * w) + u * Math.round(r[o + 2] * w);
+    const sampleY = fractional ? (r[o + 1] + v * r[o + 3]) * h : Math.round(r[o + 1] * h) + v * Math.round(r[o + 3] * h);
     const tx = Math.min(w - 1, Math.max(0, r[o + 2] < 0 ? Math.ceil(sampleX) - 1 : Math.floor(sampleX)));
     const ty = Math.min(h - 1, Math.max(0, r[o + 3] < 0 ? Math.ceil(sampleY) - 1 : Math.floor(sampleY)));
     const texel = ty * w + tx;
