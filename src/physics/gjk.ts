@@ -184,7 +184,11 @@ function solve4(r: GjkResult): boolean {
     const e2x = w[3 * k] - ax, e2y = w[3 * k + 1] - ay, e2z = w[3 * k + 2] - az;
     const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
     const sp = -(ax * nx + ay * ny + az * nz);
-    if (interior !== 0 && sp * interior >= 0) continue;
+    if (interior !== 0 && sp * interior >= 0) {
+      // The subtetrahedron volume weights the vertex opposite this face.
+      r.lambda[6 - i - j - k] = Math.abs(sp);
+      continue;
+    }
     anyOutside = true;
     const mask = triangleClosest(w, i, j, k);
     const d = vout[0] * vout[0] + vout[1] * vout[1] + vout[2] * vout[2];
@@ -195,6 +199,8 @@ function solve4(r: GjkResult): boolean {
     }
   }
   if (!anyOutside) {
+    const l = r.lambda, sum = l[0] + l[1] + l[2] + l[3];
+    for (let i = 0; i < 4; i++) l[i] = sum > 0 ? l[i] / sum : 0.25;
     r.count = 4;
     vout[0] = 0; vout[1] = 0; vout[2] = 0;
     return true;
@@ -256,11 +262,7 @@ export function gjk(A: Convex, B: Convex, seed: Float64Array, so: number, r: Gjk
     vv = nvv;
   }
   r.iterations = it;
-  if (overlap) {
-    r.distance = 0;
-    return;
-  }
-  // Closest points from barycentric weights.
+  // Casts also need fresh witnesses when the cores overlap.
   let pax = 0, pay = 0, paz = 0, pbx = 0, pby = 0, pbz = 0;
   for (let i = 0; i < r.count; i++) {
     const l = r.lambda[i];
@@ -269,7 +271,7 @@ export function gjk(A: Convex, B: Convex, seed: Float64Array, so: number, r: Gjk
   }
   r.pa[0] = pax; r.pa[1] = pay; r.pa[2] = paz;
   r.pb[0] = pbx; r.pb[1] = pby; r.pb[2] = pbz;
-  const d = Math.sqrt(vv);
+  const d = overlap ? 0 : Math.sqrt(vv);
   r.distance = d;
   if (d > 0) { r.n[0] = vx / d; r.n[1] = vy / d; r.n[2] = vz / d; }
 }

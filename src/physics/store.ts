@@ -434,6 +434,9 @@ export class ContactStore {
       if (i >= this.capacity) return -1;
       this.meta[0] = i + 1;
     }
+    // A previous pair can disappear before the final collision substep.
+    this.beginEvent[i] = -1;
+    this.stepImpulse[i] = 0;
     this.live[i] = 1;
     this.meta[2]++;
     return i;

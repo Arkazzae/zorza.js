@@ -195,6 +195,7 @@ export function continuousCollision(w: World): void {
           const db = C.body[d];
           if (db === b || (C.flags[d] & CF_SENSOR)) continue;
           if (ti === 1 && B.type[db] !== BODY_KINEMATIC) continue;
+          if (!w._shouldCollide(c, d)) continue;
           const ds = w.shapes[C.shape[d]];
           if (ds.type === SHAPE_MESH || ds.type === SHAPE_HEIGHTFIELD) {
             const tc = ds.triangles!, nt = tc.collect(w, d, ds, sweptBox, candidates);

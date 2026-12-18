@@ -697,7 +697,7 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
           probe.p[0] = sx + ux * t; probe.p[1] = sy + uy * t; probe.p[2] = sz + uz * t;
           const dist = probeDistance(w, c);
           if (dist <= tol) {
-            found = true; startIn = it === 0 && dist < 0;
+            found = true; startIn = it === 0 && dist <= 0;
             // Normal from the collider towards the probe: −(A→B with A = probe).
             nx = -gr.n[0]; ny = -gr.n[1]; nz = -gr.n[2];
             if (gr.distance === 0) { nx = -ux; ny = -uy; nz = -uz; }
