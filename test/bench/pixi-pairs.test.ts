@@ -28,6 +28,7 @@ function report(zorza: number, pixi: number, backend = 'webgpu', first = 'zorza'
 }
 
 const loads = { before: [1, 1, 1], after: [1, 1, 1] };
+const clock = { isolated: true, minimumStepMs: 0.005, increments: 73 };
 const launches = (n: number, ratio: (i: number) => number): LaunchResult[] =>
   Array.from({ length: n }, (_, i) => summarizeShot(report(1, ratio(i), 'webgpu', i % 2 ? 'pixi' : 'zorza'), i + 1, 'webgpu', loads));
 
@@ -44,6 +45,20 @@ test('small CPU controls require all 72 matching observations and identical work
   const result = summarizeControls(rows);
   assert.equal(result.length, 6);
   for (const r of result) assert.equal(r.verdict.decision.verdict, 'win');
+  const isolated = structuredClone(rows);
+  for (const row of isolated) {
+    row.clock = { ...clock };
+    for (const name of CASES) {
+      const sample = row.cases[name]!;
+      sample.medianWindowSteps = { zorza: sample.zorza * 32 / clock.minimumStepMs, pixi: sample.pixi * 32 / clock.minimumStepMs };
+    }
+  }
+  assert.deepEqual(summarizeControls(isolated, true), result.map(r => ({ ...r, isolatedClock: true })));
+  assert.throws(() => summarizeControls(isolated, false), /unexpected isolated clock/);
+  isolated[71].cases.labels!.medianWindowSteps!.pixi++;
+  assert.throws(() => summarizeControls(isolated, true), /labels invalid pixi median window/);
+  delete isolated[71].clock;
+  assert.throws(() => summarizeControls(isolated), /invalid isolated clock/);
   assert.throws(() => summarizeControls(rows.slice(1)));
   const edits: ((input: typeof rows) => void)[] = [
     r => r[3].role = 'A', r => r[4].receipt = r[6].receipt, r => r[5].chrome.version = 'other',
@@ -55,6 +70,50 @@ test('small CPU controls require all 72 matching observations and identical work
     const changed = structuredClone(rows);
     edit(changed);
     assert.throws(() => summarizeControls(changed));
+  }
+});
+
+test('isolated clocks require a measured step and ten steps in each full median window', () => {
+  const shot = report(0.05 / 32, 0.1 / 32);
+  for (const name of CASES) Object.assign(shot.stats.cases[name].timing, { paintsPerSample: 32 });
+  const read = (evidence: unknown) => summarizeShot({ ...shot, clock: evidence }, 1, 'webgpu', loads, 32, true);
+  const row = read(clock);
+  assert.equal(row.ok, true, row.error ?? '');
+  assert.deepEqual(row.clock, clock);
+  for (const name of CASES) assert.deepEqual(row.cases[name]?.medianWindowSteps, { zorza: 10, pixi: 20 });
+  for (const bad of [undefined, null, {}, { ...clock, isolated: false }, { ...clock, isolated: 1 },
+    ...[0, -1, 0.1, 0.09999999999999, NaN, Infinity, '0.005'].map(minimumStepMs => ({ ...clock, minimumStepMs })),
+    ...[0, 0.5, 10001, '73'].map(increments => ({ ...clock, increments }))]) {
+    assert.match(read(bad).error!, /invalid isolated clock/);
+  }
+  const ordinary = summarizeShot(shot, 1, 'webgpu', loads, 32);
+  assert.equal(ordinary.ok, true);
+  assert.ok(!('clock' in ordinary));
+  assert.throws(() => judge([ordinary, row]), /mixed clock/);
+  const labels = shot.stats.cases.labels.timing;
+  Object.assign(labels.median, { pixi: 0.045 / 32 });
+  for (const pair of labels.samples) pair.pixi = labels.median.pixi;
+  assert.match(read(clock).error!, /labels invalid pixi median window/);
+  assert.equal(summarizeShot(shot, 1, 'webgpu', loads, 32).ok, true);
+});
+
+test('resuming a diagnostic rechecks isolated clock evidence and refuses a change of mode', () => {
+  const out = mkdtempSync(join(tmpdir(), 'pixi-clock-'));
+  try {
+    const machine = { paints: 8, isolatedClock: true };
+    const file = join(out, 'launch-1-webgpu.json');
+    const row = summarizeShot({ ...report(0.01, 0.02), clock }, 1, 'webgpu', loads, 8, true);
+    writeFileSync(join(out, 'machine.json'), JSON.stringify(machine));
+    writeFileSync(file, JSON.stringify(row));
+    checkResume(out, machine);
+    assert.throws(() => checkResume(out, { paints: 8 }), /other inputs/);
+    row.cases.sprites17!.medianWindowSteps!.zorza++;
+    writeFileSync(file, JSON.stringify(row));
+    assert.throws(() => checkResume(out, machine), /sprites17 invalid zorza median window/);
+    writeFileSync(file, JSON.stringify(launches(1, () => 1)[0]));
+    assert.throws(() => checkResume(out, machine), /invalid isolated clock/);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
   }
 });
 

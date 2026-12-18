@@ -4,7 +4,7 @@
 // case and backend; nine give a verdict.
 //
 //   node tools/bench/pixi-pairs.ts run --root <checkout> --pixi <dir holding node_modules/pixi.js> --out <dir>
-//        [--production] [--controls] [--pixi-version 8.23.0] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
+//        [--production] [--controls] [--isolated-clock] [--pixi-version 8.23.0] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
 //   node tools/bench/pixi-pairs.ts judge --out <dir>   (legacy summaries are diagnostic only)
 //
 // The page, the engine and the build tool come from --root; this checkout supplies the driver and tools/shot.ts. A
@@ -33,13 +33,16 @@ const PAGE = 'bench/render2d/pixi-compare/index.html';
 const FORMAT = 2;
 const engines = ['zorza', 'pixi'] as const;
 type Pair = Record<typeof engines[number], number>;
+interface Clock { isolated: boolean; minimumStepMs: number; increments: number }
 type Case = Pair & {
+  medianWindowSteps?: Pair;
   samples: Pair[]; paintsPerSample: number; changed: number; picking: Pair | null;
   api: Record<typeof engines[number], Record<'idle' | 'update', { draws: number; bufferBytes: number; textureBytes: number }>>;
 };
 interface Check { name: string; pass: boolean; measured: Record<string, unknown> }
 
 export interface LaunchResult {
+  clock?: Clock;
   format?: number; first?: string;
   launch: number; backend: string; ok: boolean; error: string | null; at: string; loadBefore: number[]; loadAfter: number[];
   chrome: unknown; adapter: unknown; glRenderers: unknown;
@@ -57,8 +60,13 @@ function positiveCount(value: unknown): value is number {
 }
 
 /** Recheck the saved evidence on resume as well as when the page first reports it. */
-function invalidEvidence(result: LaunchResult, paints: number): string | null {
-  const { checks, cases } = result;
+function invalidEvidence(result: LaunchResult, paints: number, isolatedClock: boolean): string | null {
+  const { checks, cases, clock } = result;
+  // Subtracting timestamps can put a 100 µs step just below 0.1 ms.
+  if (isolatedClock) {
+    if (clock?.isolated !== true || !Number.isFinite(clock.minimumStepMs) || clock.minimumStepMs <= 0 ||
+      clock.minimumStepMs >= 0.1 - 1e-9 || !positiveCount(clock.increments) || clock.increments > 10000) return 'invalid isolated clock';
+  } else if (clock !== undefined) return 'unexpected isolated clock';
   if (result.first !== firstRenderer(result.launch)) return 'wrong renderer order';
   if (paints !== 8 && paints !== 32) return 'unsupported number of paints';
   if (!checks || checks.done !== true || checks.passed !== 15 || checks.failed !== 0 ||
@@ -102,21 +110,31 @@ function invalidEvidence(result: LaunchResult, paints: number): string | null {
       values.sort((a, b) => a - b);
       const median = (values[11] + values[12]) / 2;
       if (!Number.isFinite(median) || median <= 0 || row[engine] !== median) return `${name} invalid ${engine} median`;
+      if (clock) {
+        const steps = median * paints / clock.minimumStepMs;
+        if (!Number.isFinite(steps) || steps < 10 - 1e-9 || row.medianWindowSteps?.[engine] !== steps) {
+          return `${name} invalid ${engine} median window (requires at least 10 clock steps)`;
+        }
+      } else if (row.medianWindowSteps !== undefined) return 'unexpected clock steps';
     }
   }
   return null;
 }
 
 /** Keep the original pairs in measurement order alongside their independently checked medians. */
-export function summarizeShot(report: Record<string, any>, launch: number, backend: string, loads: { before: number[]; after: number[] }, paints = 8): LaunchResult {
+export function summarizeShot(report: Record<string, any>, launch: number, backend: string, loads: { before: number[]; after: number[] },
+  paints = 8, isolatedClock = false): LaunchResult {
   const stats = report.stats ?? {};
+  const clock: Clock | undefined = report.clock;
   const cases = Object.fromEntries(CASES.map(name => {
     const row = stats.cases?.[name];
     const t = row?.timing?.median;
     return [name, t ? { zorza: t.zorza, pixi: t.pixi, samples: row.timing.samples, paintsPerSample: row.timing.paintsPerSample,
+      ...(clock && { medianWindowSteps: { zorza: t.zorza * paints / clock.minimumStepMs, pixi: t.pixi * paints / clock.minimumStepMs } }),
       api: row.api, changed: row.changed, picking: row.picking?.medianMicroseconds ?? null } : null];
   }));
   const result: LaunchResult = {
+    ...(clock !== undefined && { clock }),
     format: FORMAT, launch, backend, first: stats.first, ok: false, error: null,
     at: new Date().toISOString(), loadBefore: loads.before, loadAfter: loads.after, chrome: report.chrome ?? null, adapter: report.adapter ?? null,
     glRenderers: stats.glRenderers ?? null, cases,
@@ -124,7 +142,7 @@ export function summarizeShot(report: Record<string, any>, launch: number, backe
   };
   result.error = report.error ?? (report.ok !== true ? 'shot failed' : report.gpuErrors?.count !== 0 ? 'GPU errors or missing counter' :
     !Array.isArray(report.exceptions) || report.exceptions.length ? 'exceptions or missing exception log' :
-    stats.backend !== backend || !['webgpu', 'webgl2'].includes(backend) ? 'wrong backend' : invalidEvidence(result, paints));
+    stats.backend !== backend || !['webgpu', 'webgl2'].includes(backend) ? 'wrong backend' : invalidEvidence(result, paints, isolatedClock));
   result.ok = result.error === null;
   return result;
 }
@@ -132,6 +150,8 @@ export function summarizeShot(report: Record<string, any>, launch: number, backe
 function firstRenderer(launch: number) { return launch % 2 ? 'zorza' : 'pixi'; }
 
 export function judge(results: readonly LaunchResult[], launches = 9) {
+  const isolatedClock = results.find(row => row.ok)?.clock !== undefined;
+  assert(results.every(row => !row.ok || (row.clock !== undefined) === isolatedClock), 'mixed clock modes');
   const diagnosticOnly = results.some(r => r.format !== FORMAT);
   const backends = [...new Set(results.map(r => r.backend))];
   return backends.flatMap(backend => CASES.map(name => {
@@ -142,7 +162,7 @@ export function judge(results: readonly LaunchResult[], launches = 9) {
     const margin = noiseMargin(between);
     const verdict = judgePairedRatios(ratios.slice(0, launches), margin, 9);
     const word = verdict.verdict === 'win' ? 'ahead' : verdict.verdict === 'loss' ? 'behind' : verdict.verdict === 'tie' ? 'tie within the spread' : 'undecided';
-    return { backend, case: name, diagnosticOnly, launches: ratios.length, ratios, marginProxy: margin, medianRatio: verdict.medianRatio,
+    return { backend, case: name, diagnosticOnly, ...(isolatedClock && { isolatedClock }), launches: ratios.length, ratios, marginProxy: margin, medianRatio: verdict.medianRatio,
       favourZorza: verdict.higher, favourPixi: verdict.lower, verdict: word,
       zorzaMs: kept.map(r => r.cases[name]!.zorza), pixiMs: kept.map(r => r.cases[name]!.pixi) };
   }));
@@ -162,7 +182,7 @@ export function checkResume(out: string, machine: { paints?: number; [key: strin
   if (!existsSync(path) || JSON.stringify(JSON.parse(readFileSync(path, 'utf8'))) !== JSON.stringify(machine)) {
     throw new Error('Saved PixiJS launches have other inputs. Use a separate --out directory.');
   }
-  readResults(out, machine.paints ?? 8);
+  readResults(out, machine.paints ?? 8, machine.isolatedClock === true);
 }
 
 /** Hash each output by relative name and content. Temporary directory names change between launches. */
@@ -176,15 +196,15 @@ export function pageDigest(stage: string): string {
   return hash.digest('hex');
 }
 
-function readResults(out: string, requestedPaints?: number): LaunchResult[] {
+function readResults(out: string, requestedPaints?: number, isolatedClock = false): LaunchResult[] {
   return existsSync(out) ? readdirSync(out).filter(f => /^launch-\d+-\w+\.json$/.test(f))
     .map(f => {
       const row = JSON.parse(readFileSync(join(out, f), 'utf8')) as LaunchResult;
-      if (row.format === undefined && requestedPaints === undefined) return row; // Legacy judge only.
+      if (row.format === undefined && requestedPaints === undefined && !isolatedClock && row.clock === undefined) return row; // Legacy judge only.
       if (row.format !== FORMAT || f !== `launch-${row.launch}-${row.backend}.json` || !positiveCount(row.launch) ||
         !['webgpu', 'webgl2'].includes(row.backend)) throw new Error(`Invalid or old launch in ${f}. Use a separate --out directory.`);
       if (row.ok) {
-        const error = row.error ?? invalidEvidence(row, requestedPaints ?? row.cases?.labels?.paintsPerSample ?? 0);
+        const error = row.error ?? invalidEvidence(row, requestedPaints ?? row.cases?.labels?.paintsPerSample ?? 0, isolatedClock);
         if (error !== null) throw new Error(`${f}: ${error}`);
       }
       return row;
@@ -193,7 +213,7 @@ function readResults(out: string, requestedPaints?: number): LaunchResult[] {
 
 type ControlRow = LaunchResult & { role: string; receipt: string };
 
-export function summarizeControls(rows: ControlRow[]) {
+export function summarizeControls(rows: ControlRow[], isolatedClock = rows[0]?.clock !== undefined) {
   assert.equal(rows.length, 72, 'incomplete controls');
   assert.equal(new Set(rows.map(r => r.receipt)).size, rows.length, 'reused shot report');
   const backends = ['webgpu', 'webgl2'];
@@ -203,7 +223,7 @@ export function summarizeControls(rows: ControlRow[]) {
       for (const backend of backendOrder(group, backends)) {
         const row = rows[next++];
         assert(row.ok && !row.error && row.format === FORMAT && row.launch === group && row.role === role && row.backend === backend);
-        assert.equal(invalidEvidence(row, 32), null);
+        assert.equal(invalidEvidence(row, 32, isolatedClock), null);
         const first = rows.find(r => r.backend === backend)!;
         const chrome = row.chrome as { version: string; flags: string[] };
         const initial = rows[0].chrome as typeof chrome;
@@ -238,13 +258,14 @@ export function summarizeControls(rows: ControlRow[]) {
       group: row.launch, role: row.role, receipt: row.receipt,
       zorza: row.cases[name]!.zorza, pixi: row.cases[name]!.pixi,
     }));
-    return { backend, case: name, metric: 'submissionMs', verdict: controlVerdict(samples) };
+    return { backend, case: name, metric: 'submissionMs', ...(isolatedClock && { isolatedClock }), verdict: controlVerdict(samples) };
   }));
 }
 
 if (import.meta.main) {
   const [command, ...rest] = process.argv.slice(2);
   const { values } = parseArgs({ args: rest, options: {
+    'isolated-clock': { type: 'boolean', default: false },
     controls: { type: 'boolean', default: false }, root: { type: 'string' }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' },
     'pixi-version': { type: 'string' }, production: { type: 'boolean', default: false }, paints: { type: 'string', default: '8' },
     backends: { type: 'string', default: 'webgpu,webgl2' }, deadline: { type: 'string' }, estimate: { type: 'string', default: '120' },
@@ -255,9 +276,12 @@ if (import.meta.main) {
   mkdirSync(out, { recursive: true });
   const controlled = values.controls;
   if (controlled && (command !== 'run' || readdirSync(out).length)) throw new Error('--controls requires run and an empty directory');
-  if (existsSync(join(out, 'machine.json')) && JSON.parse(readFileSync(join(out, 'machine.json'), 'utf8')).controls) {
+  const saved = existsSync(join(out, 'machine.json')) && JSON.parse(readFileSync(join(out, 'machine.json'), 'utf8'));
+  if (saved?.controls) {
     throw new Error('Controls use a separate directory. See controls.json for completed runs.');
   }
+  if (command !== 'run' && values['isolated-clock']) throw new Error('--isolated-clock applies only to run');
+  const isolatedClock = command === 'run' ? values['isolated-clock'] : saved?.isolatedClock === true;
   if (command === 'run') {
     if (!values.root || !values.pixi) throw new Error('pixi-pairs run: --root <checkout> and --pixi <dir> are required');
     const root = resolve(values.root), pixiDir = join(resolve(values.pixi), 'node_modules/pixi.js');
@@ -292,7 +316,7 @@ if (import.meta.main) {
       const pixiFile = join(stage, 'bench/render2d/pixi-compare/pixi.min.mjs');
       copyFileSync(join(pixiDir, 'dist/pixi.min.mjs'), pixiFile);
       const pixiSha256 = createHash('sha256').update(readFileSync(pixiFile)).digest('hex');
-      const machine = { format: FORMAT, controls: controlled,
+      const machine = { format: FORMAT, controls: controlled, ...(isolatedClock && { isolatedClock }),
         runnerSha256: createHash('sha256').update(readFileSync(import.meta.filename)).digest('hex'),
         controlsSha256: createHash('sha256').update(readFileSync(new URL('./pixi-controls.ts', import.meta.url))).digest('hex'),
         shotSha256: createHash('sha256').update(readFileSync(SHOT)).digest('hex'), revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, pageSha256, pixiSha256,
@@ -310,10 +334,11 @@ if (import.meta.main) {
           if (deadline !== null && Date.now() + estimate > deadline) { console.log(`stopping before launch ${launch} ${backend}: deadline`); break outer; }
           const before = loadavg();
           const shot: SpawnSyncReturns<string> = spawnSync(process.execPath, [SHOT, '--root', stage, '--page', PAGE, '--mode', 'plain', '--frames', '2', '--timeout', '90',
+            ...(isolatedClock ? ['--isolated-clock'] : []),
             '--size', '1024x864', '--url-params', `backend=${backend}&paints=${paints}&first=${firstRenderer(launch)}${query}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
           let report: Record<string, any>;
           try { report = JSON.parse(shot.stdout); } catch { report = { ok: false, error: `no shot report (exit ${shot.status}): ${(shot.stderr ?? '').slice(-400)}` }; }
-          const result = summarizeShot(report, launch, backend, { before, after: loadavg() }, paints);
+          const result = summarizeShot(report, launch, backend, { before, after: loadavg() }, paints, isolatedClock);
           if (controlled) {
             writeFileSync(file, shot.stdout, { flag: 'wx' });
             assert(shot.status === 0 && result.ok, name + ' failed: ' + result.error);
@@ -325,7 +350,7 @@ if (import.meta.main) {
         }
       }
       if (controlled) {
-        const controls = summarizeControls(rows);
+        const controls = summarizeControls(rows, isolatedClock);
         writeFileSync(join(out, 'controls.json'), JSON.stringify({ rows, controls }, null, 2) + '\n', { flag: 'wx' });
         for (const r of controls) console.log(r.backend, r.case, r.verdict.decision.verdict, r.verdict.decision.medianRatio);
       }
@@ -334,7 +359,7 @@ if (import.meta.main) {
     throw new Error('usage: node tools/bench/pixi-pairs.ts run|judge --out <dir> …');
   }
   if (!controlled) {
-    const verdicts = judge(readResults(out, command === 'run' ? Number(values.paints) : undefined), Number(values.launches));
+    const verdicts = judge(readResults(out, command === 'run' ? Number(values.paints) : undefined, isolatedClock), Number(values.launches));
     if (verdicts.some(v => v.diagnosticOnly)) console.warn('Diagnostic only. Legacy launches lack the original pairs and page checks.');
     writeFileSync(join(out, 'verdicts.json'), JSON.stringify(verdicts, null, 2) + '\n');
     for (const v of verdicts) console.log(`${v.backend} ${v.case}: ${v.verdict}, ${v.launches} launches, median ratio ${v.medianRatio}, margin proxy ${v.marginProxy}`);

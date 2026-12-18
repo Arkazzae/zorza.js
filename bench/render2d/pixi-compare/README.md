@@ -34,6 +34,18 @@ Keep the defaults of nine groups and both backends. Controls require 32 updates 
 
 Read `controls.json` directly. It contains the launch rows and six `controls` entries, one per scene and backend. Each entry reports the ratios, validated margin and `verdict.decision` for CPU update and draw submission. The `judge` command only handles diagnostic runs. A CPU win still requires a separate GPU regression check. Measure frame rate separately.
 
+### Isolated clock diagnostic
+
+With a 100 µs clock step, a sample of 32 updates changes in increments of 3.125 µs per update. Repeat the CPU comparison in a separate directory to check sensitivity to clock resolution.
+
+```sh
+node tools/bench/pixi-pairs.ts run --root . --pixi .shots/pixi823 --pixi-version 8.23.0 --production --paints 32 --controls --isolated-clock --out .shots/pairs823-controls-isolated
+```
+
+`--isolated-clock` asks `tools/shot.ts` to enable cross-origin isolation and measure the smallest positive increment of `performance.now()` in 10,000 reads. Each launch must confirm `crossOriginIsolated`, observe a positive increment below 100 µs and cover at least ten such steps in each renderer's median sample for all three scenes. The launch records `clock` and each case records `medianWindowSteps`, calculated as the per-update median in milliseconds times the number of updates divided by `clock.minimumStepMs`. The A/A controls and decision thresholds stay the same.
+
+The flag also works without `--controls` for diagnostic runs with 8 or 32 updates. Resume those runs with the same flag. The `judge` command reads the mode from `machine.json`. Keep the two modes separate when reporting results.
+
 ### How the controls decide
 
 The [shared procedure](../../../tools/bench/pixi-controls.ts) rotates the launch order of A, B, C and D. Each launch times both libraries in the same order within a group. The roles are fixed before timing.
