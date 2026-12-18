@@ -263,7 +263,7 @@ async function main(): Promise<void> {
   const backend = params.get('backend') ?? 'webgpu', angles = params.get('angles') ?? 'repeat';
   const version = params.get('pixi') ?? '8.22.0', offset = params.get('order') ?? '0';
   if (backend !== 'webgpu' && backend !== 'webgl2') throw new Error('Unknown backend ' + backend);
-  if (angles !== 'repeat' && angles !== 'unique') throw new Error('Unknown angles ' + angles);
+  if (angles !== 'repeat' && angles !== 'unique' && angles !== 'mixed') throw new Error('Unknown angles ' + angles);
   if (version !== '8.22.0' && version !== '8.23.0') throw new Error('Unknown Pixi version ' + version);
   if (!/^[0-3]$/.test(offset)) throw new Error('Invalid order ' + offset);
   const order = Number(offset), modulePath = './pixi.min.mjs';

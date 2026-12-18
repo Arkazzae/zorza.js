@@ -1,4 +1,4 @@
-// node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks [--launches 9]
+// node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks [--launches 9] [--angles repeat|unique|mixed]
 // CPU milliseconds per update and render of 10,000 moving sprites. Each browser contributes one
 // median per implementation. There is no A/A control here, so the summary gives no verdict.
 import assert from 'node:assert/strict';
@@ -12,7 +12,11 @@ import { parseArgs } from 'node:util';
 import { productionPlugin } from '../production.ts';
 
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'];
-const cases = ['webgpu', 'webgl2'].flatMap(backend => ['repeat', 'unique'].map(angles => ({ backend, angles })));
+function workloads(selection?: string) {
+  const patterns = selection === undefined ? ['repeat', 'unique'] : [selection];
+  assert(patterns.every(p => ['repeat', 'unique', 'mixed'].includes(p)), 'expected --angles repeat, unique or mixed');
+  return ['webgpu', 'webgl2'].flatMap(backend => patterns.map(angles => ({ backend, angles })));
+}
 interface Request { backend: string; angles: string; pixi: string; order: number }
 
 function median(values: number[]): number {
@@ -65,7 +69,8 @@ export function readLaunch(report: Record<string, any>, request: Request) {
   return { ...request, chrome: { version: chrome.version, flags: chrome.flags }, renderer, adapter, ms };
 }
 
-export function summarize(rows: ReturnType<typeof readLaunch>[], launches: number, pixi: string) {
+export function summarize(rows: ReturnType<typeof readLaunch>[], launches: number, pixi: string, selection?: string) {
+  const cases = workloads(selection);
   assert(Number.isSafeInteger(launches) && launches > 0 && rows.length === launches * cases.length, 'incomplete series');
   return cases.map(({ backend, angles }) => {
     const group = rows.filter(r => r.backend === backend && r.angles === angles);
@@ -89,10 +94,11 @@ function sha256(file: string): string {
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
-    pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' },
+    pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' }, angles: { type: 'string' },
   } });
   assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
   const launches = Number(values.launches);
+  const cases = workloads(values.angles);
   assert(Number.isSafeInteger(launches) && launches > 0, '--launches must be a positive integer');
   const root = process.cwd(), out = resolve(values.out), vendor = resolve(values.pixi, 'node_modules/pixi.js');
   const manifest = JSON.parse(readFileSync(join(vendor, 'package.json'), 'utf8'));
@@ -112,7 +118,7 @@ if (import.meta.main) {
     copyFileSync(join(vendor, 'dist/pixi.min.mjs'), join(stage, 'pixi.min.mjs'));
     const identity = {
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-      pixi, launches, production: true, esbuild: esbuild.version, node: process.version,
+      pixi, launches, cases, production: true, esbuild: esbuild.version, node: process.version,
       host: hostname(), os: release(), cpu: cpus()[0]?.model, device: process.env.DRI_PRIME,
       runnerSha256: sha256(import.meta.filename), shotSha256: sha256('tools/shot.ts'),
       siteSha256: Object.fromEntries(readdirSync(stage).sort().map(file => [file, sha256(join(stage, file))])),
@@ -137,7 +143,7 @@ if (import.meta.main) {
         console.log(file, result.ms);
       }
     }
-    const summary = summarize(rows, launches, pixi);
+    const summary = summarize(rows, launches, pixi, values.angles);
     writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, summary, rows }, null, 2) + '\n', { flag: 'wx' });
     console.log(JSON.stringify(summary, null, 2));
   } finally { rmSync(stage, { recursive: true, force: true }); }

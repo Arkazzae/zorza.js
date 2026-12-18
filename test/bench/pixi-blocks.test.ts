@@ -63,3 +63,14 @@ test('each launch contributes one CPU median and all inputs must agree', () => {
   rows[4].renderer = 'other';
   assert.throws(() => summarize(rows, 3, request.pixi));
 });
+
+test('mixed rotations require a separate series on both backends', () => {
+  const rows = ['webgpu', 'webgl2'].map(backend => {
+    const input = { ...request, backend, angles: 'mixed' };
+    return readLaunch(report(input), input);
+  });
+  assert.equal(summarize(rows, 1, request.pixi, 'mixed').length, 2);
+  assert.throws(() => summarize(rows, 1, request.pixi));
+  assert.throws(() => summarize(rows, 1, request.pixi, 'unique'));
+  assert.throws(() => summarize(rows, 1, request.pixi, 'other'));
+});

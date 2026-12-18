@@ -1,0 +1,31 @@
+# Moving 10,000 sprites
+
+The [runner](../../../tools/bench/pixi-blocks.ts) compares `addSprite` with `Sprite` and `addMany2D` with `ParticleContainer` on WebGL 2 and WebGPU. The page uses minified builds for both libraries. Each launch creates new contexts and verifies the adapter. Both libraries receive positions and rotations from the same precomputed array.
+
+## Run
+
+From the repository root, install the [benchmark dependencies](../../fetch-vendors.sh). The default vendor directory contains PixiJS 8.22.0. Follow the [separate install instructions](../pixi-compare/README.md#production-comparison) to test 8.23.0. Give each run an empty output directory.
+
+```sh
+node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks822
+node tools/bench/pixi-blocks.ts --pixi .shots/pixi823 --out .shots/blocks823
+node tools/bench/pixi-blocks.ts --pixi .shots/pixi823 --angles mixed --out .shots/mixed823
+```
+
+By default the runner measures both `repeat` and `unique` with nine launches per backend and pattern. Use `--launches 1` for a quick check. To isolate one pattern, use `--angles` with a value from the table.
+
+| Pattern | Directions in one frame | Rotations changing per frame |
+| --- | ---: | ---: |
+| `repeat` | 32 | 10,000 |
+| `unique` | 10,000 | 10,000 |
+| `mixed` | 10,000 | The first 256 in each block, 512 in total |
+
+Two blocks of 5,000 sprites use one texture each. Every position changes every frame. The [fixture](fixture.ts) keeps each 6 × 4 sprite inside a 10 × 10 cell. It avoids nearest-texel ties. The distinct angles add small offsets to the 32 base directions to exercise rotation updates while keeping the pixel samples stable. The mixed case catches an optimisation that assumes every angle changed after looking only at the beginning of a block.
+
+## Read the results
+
+The runner records the build hashes in `machine.json`, individual browser reports in `launch-*.json` and medians across launches in `summary.json`. It checks three poses against an independent CPU calculation in RGBA, validates the requested poses and counts draw calls outside the timed frames.
+
+Each launch uses 16 warm-up samples and 48 measured samples. Each sample times four updates and draw submissions per implementation, rotating and reversing the execution order. The unit is milliseconds of CPU time per update. GPU completion, display latency, generating the input poses and readbacks are outside the timer.
+
+These are diagnostic timings. The [0.8.0 plan](../../../docs/development/plan-0.8.0.md#20-2d-rendering-against-pixijs) defines the independent controls, GPU measurements and additional checks needed before making a release claim.
