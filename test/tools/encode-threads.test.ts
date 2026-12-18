@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { buildPack, type BuildOptions } from '../../src/pack/build.ts';
 import { encodeJob, type EncodeJob } from '../../src/pack/texture-variants.ts';
 import { bandsOf, encodeThreads } from '../../tools/pack/encode-threads.ts';
@@ -120,5 +121,49 @@ port.on('message', ({ job }) => { if (job.name === 'exits') process.exit(3); });
     await fails(pathToFileURL(join(dir, 'missing.mjs')), 'leaf', 1500 + 5000, /did not start within 1\.5 s$/, { startMs: 1500 });
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A single block row large enough to leave the inline path. Only the first worker gets a band.
+const singleBand: EncodeJob = { format: 'bc7-rgba-unorm', rgba: pixels(1024, 4, 5), width: 1024, height: 4, channels: 'rgba' };
+
+test('a synchronous failure starting the second worker terminates the first', async t => {
+  const terminate = t.mock.method(Worker.prototype, 'terminate');
+  let starts = 0;
+  const threads = encodeThreads(2, {
+    get worker() { return ++starts === 1 ? new URL('data:text/javascript,void%200') : new URL('node:invalid'); },
+  });
+  try {
+    assert.throws(() => threads.run([singleBand]), { code: 'ERR_INVALID_URL_SCHEME' });
+    assert.equal(starts, 2);
+    assert.equal(terminate.mock.callCount(), 1);
+  } finally {
+    await threads.close();
+  }
+});
+
+test('a reply posted between the empty poll and worker exit survives the wake-up', async t => {
+  const worker = new URL('data:text/javascript,' + encodeURIComponent(`
+    import { workerData } from 'node:worker_threads';
+    const { port, signal } = workerData;
+    port.once('message', ({ band }) => {
+      Atomics.wait(signal, 0, 0);
+      port.postMessage({ band, kind: 'glb', error: 'final refusal' });
+      Atomics.store(signal, 1, 2);
+      Atomics.notify(signal, 1);
+    });
+  `));
+  // Release the worker only after the first empty poll, and resume the caller only after WORKER_GONE.
+  const wait = Atomics.wait;
+  t.mock.method(Atomics, 'wait', (signal: Int32Array) => {
+    Atomics.store(signal, 0, 1);
+    Atomics.notify(signal, 0);
+    assert.notEqual(wait(signal, 1, 0, 10_000), 'timed-out');
+  });
+  const threads = encodeThreads(2, { worker });
+  try {
+    assert.throws(() => threads.run([singleBand]), { name: 'GlbError', message: 'final refusal' });
+  } finally {
+    await threads.close();
   }
 });
