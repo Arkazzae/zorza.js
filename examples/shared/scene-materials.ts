@@ -4,6 +4,7 @@
 // point lights in four light layers with animated layer intensities, and a
 // baked per-layer lightmap on the ground so flicker moves bounce light too.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { toHalf } from '../../src/gpu/resources.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
@@ -139,7 +140,7 @@ export async function buildMaterialsScene(): Promise<DemoScene> {
 
   const content = finishContent(c, { lightmaps: { width: LM, height: LM, layersPerAtlas: 4, atlasCount: 1, data: lightmapData() } });
 
-  let panelH = 0, bigH = 0, capsuleH = 0, jointBase = 0;
+  let panelH: Instance, bigH: Instance, capsuleH: Instance, jointBase = 0;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -155,19 +156,21 @@ export async function buildMaterialsScene(): Promise<DemoScene> {
     exposure: 1.0,
     orbit: { yaw: 0, pitch: 0.2, distance: 8.6, target: [0, 1.35, -1.2] },
     setup(scene: Scene) {
-      panelH = scene.spawn(panelMesh);
-      bigH = scene.spawn(bigSphere);
+      panelH = scene.add(panelMesh);
+      bigH = scene.add(bigSphere);
       jointBase = scene.allocateJoints(3);
-      capsuleH = scene.spawn(capsuleMesh, { jointOffset: jointBase });
-      scene.setTransform(capsuleH, 3.9, 0, -1.6, 0, 0, 0, 1, 1);
+      capsuleH = scene.add(capsuleMesh, { jointOffset: jointBase });
+      capsuleH.position.set(3.9, 0, -1.6);
       scene.exposure = 1.0;
       scene.envIntensity = 0.55;
     },
     update(scene: Scene, t: number) {
       const a = t * 0.9;
-      scene.setTransform(panelH, -3.5, 0.75, -0.2, 0, Math.sin(a / 2), 0, Math.cos(a / 2), 1);
+      panelH.position.set(-3.5, 0.75, -0.2);
+      panelH.quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2));
       const ba = t * 0.25;
-      scene.setTransform(bigH, 3.0, 0.5, 0.4, 0, Math.sin(ba / 2), 0, Math.cos(ba / 2), 1);
+      bigH.position.set(3.0, 0.5, 0.4);
+      bigH.quaternion.set(0, Math.sin(ba / 2), 0, Math.cos(ba / 2));
       // Light layers: 0 steady key, 1 lamp flicker, 2 slow window pulse, 3 blinking red.
       scene.setLayerIntensity(0, 1);
       scene.setLayerIntensity(1, 0.78 + 0.14 * Math.sin(t * 13.1) + 0.08 * Math.sin(t * 29.7 + 1.3) + 0.05 * Math.sin(t * 51.0));

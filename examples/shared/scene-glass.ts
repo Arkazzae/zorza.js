@@ -75,7 +75,7 @@ export async function buildGlassScene(still = false, dispersion = 0, smooth = fa
     exposure: 1,
     orbit: { yaw: 0, pitch: 0, distance: 9.5, target: [0, 0, 0] },
     setup(scene: Scene) {
-      scene.setPosition(scene.spawn(ball, { materials: [blended] }), 1.4, 0, 0.35);
+      scene.add(ball, { materials: [blended] }).position.set(1.4, 0, 0.35);
     },
     update(scene: Scene, t: number) {
       if (still) return;

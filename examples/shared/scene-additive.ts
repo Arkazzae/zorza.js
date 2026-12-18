@@ -15,6 +15,7 @@
 //               never towards the fog colour
 // URL: fog=1 builds it with the viewer's fog (density 0.03).
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { builder, capsule, finish, plane, quad, sphere } from './mesh-gen.ts';
@@ -100,9 +101,10 @@ export async function buildAdditiveScene(): Promise<DemoScene> {
     { kind: 'point', position: [-2.4, 1.6, 1.4], color: [0.7, 0.8, 1], intensity: 6, range: 6, layer: 0 },
   );
 
-  const sparks = new Int32Array(SPARKS);
-  const drift = [0, 0];
-  let capsuleHandle = 0, jointBase = 0;
+  const fade = [1, 1, 1, 1];
+  const sparks = new Array<Instance>(SPARKS);
+  const drift: Instance[] = [];
+  let capsuleHandle: Instance, jointBase = 0;
   return {
     content: finishContent(c),
     options: { dynamicCapacity: 32 },
@@ -110,27 +112,32 @@ export async function buildAdditiveScene(): Promise<DemoScene> {
     exposure: 1,
     orbit: { yaw: 0, pitch: 0.04, distance: 8, target: [0, 1.7, -1.5] },
     setup(scene: Scene) {
-      for (let i = 0; i < SPARKS; i++) sparks[i] = scene.spawn(sparkMesh);
+      for (let i = 0; i < SPARKS; i++) sparks[i] = scene.add(sparkMesh);
       // Two spawned puffs drifting over the seam, at full and at half strength (tint alpha).
-      drift[0] = scene.spawn(puffMesh, { materials: [mFire] });
-      drift[1] = scene.spawn(puffMesh, { materials: [mBlue], tint: [1, 1, 1, 0.5] });
+      drift[0] = scene.add(puffMesh, { materials: [mFire] });
+      drift[1] = scene.add(puffMesh, { materials: [mBlue], tint: [1, 1, 1, 0.5] });
       // The blended pane, in front of the lower half of the fire and behind the sparks: spawned, so it sorts with them.
-      const pane = scene.spawn(puffMesh, { materials: [mGlass] });
-      scene.setTransform(pane, 0, 0.65, -0.95, 0, 0, 0, 1, 1.1);
+      const pane = scene.add(puffMesh, { materials: [mGlass] });
+      pane.position.set(0, 0.65, -0.95);
+      pane.scale = 1.1;
       // A skinned lit additive capsule among the lit spheres (the skinned layout's variant).
       jointBase = scene.allocateJoints(3);
-      capsuleHandle = scene.spawn(capsuleMesh, { jointOffset: jointBase });
-      scene.setTransform(capsuleHandle, -1.65, 0.2, 0.25, 0, Math.sin(0.3), 0, Math.cos(0.3), 1);
+      capsuleHandle = scene.add(capsuleMesh, { jointOffset: jointBase });
+      capsuleHandle.position.set(-1.65, 0.2, 0.25);
+      capsuleHandle.quaternion.set(0, Math.sin(0.3), 0, Math.cos(0.3));
       scene.envIntensity = 0.25;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       for (let i = 0; i < SPARKS; i++) {
         const phase = i / SPARKS, h = (t * 0.45 + phase) % 1, a = phase * Math.PI * 6 + t * 1.7;
-        scene.setPosition(sparks[i], 0.32 * Math.sin(a) * (0.4 + h), 0.25 + 2.4 * h, -0.55 + 0.22 * Math.cos(a));
-        scene.setTint(sparks[i], 1, 1, 1, 1 - h);
+        sparks[i].position.set(0.32 * Math.sin(a) * (0.4 + h), 0.25 + 2.4 * h, -0.55 + 0.22 * Math.cos(a));
+        fade[3] = 1 - h;
+        sparks[i].tint = fade;
       }
-      scene.setTransform(drift[0], 0.9 * Math.sin(t * 0.5), 2.45, -2.0, 0, 0, 0, 1, 0.9);
-      scene.setTransform(drift[1], -0.9 * Math.sin(t * 0.5), 2.7, -1.95, 0, 0, 0, 1, 1.1);
+      drift[0].position.set(0.9 * Math.sin(t * 0.5), 2.45, -2.0);
+      drift[0].scale = 0.9;
+      drift[1].position.set(-0.9 * Math.sin(t * 0.5), 2.7, -1.95);
+      drift[1].scale = 1.1;
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 2.0, 6.4, 0, 1.9, -3);

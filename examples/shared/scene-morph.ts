@@ -2,13 +2,14 @@
 // under a shadowed spot light so the shadow pass draws the morphed shapes too:
 //   left    a static sphere placed twice with fixed weights (squashed; squashed and dented): static instances,
 //           never merged, blocks written once at scene build
-//   middle  five spawned spheres whose two weights follow waves of their own (Scene.setMorphWeights every
+//   middle  five spawned spheres whose two weights follow waves of their own (Instance.setMorphWeights every
 //           frame): position and normal deltas, uploaded only for the blocks that change
 //   right   a skinned capsule that bends on two joints while a morph target swells its middle: morph first,
 //           then skin, as glTF orders them
 // A plain box and the floor come first in the static vertex buffer, so a morphed mesh's vertices never start
 // at its first vertex (the block header folds the mesh's first arena vertex into its delta base).
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { MeshDesc, Scene } from '../../src/engine.ts';
@@ -117,9 +118,9 @@ export async function buildMorphScene(): Promise<DemoScene> {
     { kind: 'point', position: [-3, 2.4, 2.4], color: [0.6, 0.75, 1], intensity: 8, range: 9, layer: 0 },
   );
 
-  const balls: number[] = [];
+  const balls: Instance[] = [];
   const weights = new Float32Array(2);
-  let capsuleHandle = 0, jointBase = 0;
+  let capsuleHandle: Instance, jointBase = 0;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -136,13 +137,13 @@ export async function buildMorphScene(): Promise<DemoScene> {
     orbit: { yaw: 0, pitch: 0.25, distance: 7.5, target: [0, 0.7, -0.3] },
     setup(scene: Scene) {
       for (let i = 0; i < 5; i++) {
-        const h = scene.spawn(ball, i === 2 ? { morphWeights: [0.5, 0.5], materials: [mSteel] } : {});
-        scene.setPosition(h, -0.4 + i * 0.75, 0.5, 0.6 + (i % 2) * 0.5);
+        const h = scene.add(ball, i === 2 ? { morphWeights: [0.5, 0.5], materials: [mSteel] } : {});
+        h.position.set(-0.4 + i * 0.75, 0.5, 0.6 + (i % 2) * 0.5);
         balls.push(h);
       }
       jointBase = scene.allocateJoints(3);
-      capsuleHandle = scene.spawn(bendy, { jointOffset: jointBase });
-      scene.setPosition(capsuleHandle, 0.9, 0, -2.2);
+      capsuleHandle = scene.add(bendy, { jointOffset: jointBase });
+      capsuleHandle.position.set(0.9, 0, -2.2);
     },
     update(scene: Scene, t: number) {
       // The middle ball keeps the weights it was spawned with: its block is never uploaded again.
@@ -150,7 +151,7 @@ export async function buildMorphScene(): Promise<DemoScene> {
         if (i === 2) continue;
         weights[0] = 0.5 + 0.5 * Math.sin(t * 1.3 + i);
         weights[1] = Math.max(0, Math.sin(t * 0.9 + i * 1.7));
-        scene.setMorphWeights(balls[i], weights);
+        balls[i].setMorphWeights(weights);
       }
       rotZAbout(j1, 0.35 * Math.sin(t * 1.2), 1.3 * 0.25);
       rotZAbout(k, 0.55 * Math.sin(t * 1.2 + 0.8), 1.3 * 0.6);
@@ -159,7 +160,7 @@ export async function buildMorphScene(): Promise<DemoScene> {
       mat34.write(scene.joints, (jointBase + 2) * 12, j2);
       scene.markJoints(jointBase, 3);
       weights[0] = 0.5 + 0.5 * Math.sin(t * 2.1);
-      scene.setMorphWeights(capsuleHandle, weights, 0);
+      capsuleHandle.setMorphWeights(weights, 0);
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 2.6, 5.8, 0, 0.6, -0.3);

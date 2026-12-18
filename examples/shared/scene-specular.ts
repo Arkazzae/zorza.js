@@ -15,6 +15,7 @@
 //   sides      a sphere with a morph target (squash) and the banded specular texture, placed with a fixed weight
 //              on the right and spawned with a moving one on the left (the morph specular module, its shadow)
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -116,9 +117,9 @@ export async function buildSpecularScene(): Promise<DemoScene> {
     { kind: 'point', position: [-3.4, 2.0, 2.4], color: [0.6, 0.75, 1], intensity: 12, range: 9, layer: 0 },
   );
 
-  const spawned: number[] = [];
+  const spawned: Instance[] = [];
   const weight = new Float32Array(1);
-  let morphed = 0;
+  let morphed: Instance;
   return {
     content: finishContent(c),
     options: { dynamicCapacity: 8 },
@@ -127,18 +128,18 @@ export async function buildSpecularScene(): Promise<DemoScene> {
     orbit: { yaw: 0, pitch: 0.3, distance: 7.5, target: [0, 0.6, -0.2] },
     setup(scene: Scene) {
       for (let i = 0; i < 2; i++) {
-        const h = scene.spawn(ball, { materials: [mDynamic] });
-        scene.setPosition(h, 1.5 + i * 1.0, 0.42, 1.3);
+        const h = scene.add(ball, { materials: [mDynamic] });
+        h.position.set(1.5 + i * 1.0, 0.42, 1.3);
         spawned.push(h);
       }
-      morphed = scene.spawn(morphBall, { morphWeights: [0.3] });
-      scene.setPosition(morphed, -3.4, 0.42, 0.4);
+      morphed = scene.add(morphBall, { morphWeights: [0.3] });
+      morphed.position.set(-3.4, 0.42, 0.4);
       scene.envIntensity = 0.3;
     },
-    update(scene: Scene, t: number) {
-      scene.setPosition(spawned[1], 2.5, 0.42 + 0.25 * (1 + Math.sin(t * 1.3)), 1.3);
+    update(_scene: Scene, t: number) {
+      spawned[1].position.set(2.5, 0.42 + 0.25 * (1 + Math.sin(t * 1.3)), 1.3);
       weight[0] = 0.5 + 0.5 * Math.sin(t * 1.7);
-      scene.setMorphWeights(morphed, weight);
+      morphed.setMorphWeights(weight);
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 2.8, 5.8, 0, 0.6, -0.2);

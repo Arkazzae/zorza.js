@@ -8,6 +8,7 @@
 //   - a pillar close to the camera and a far wall: depth-of-field near and far fields.
 // Bloom is on by default here (PostSettings.bloom 0.04); every effect has a viewer URL switch.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { srgbToLinear } from '../../src/core/math/color.ts';
@@ -107,7 +108,7 @@ export async function buildPostScene(): Promise<DemoScene> {
   );
 
   const content = finishContent(c);
-  let drifter = 0;
+  let drifter: Instance;
   return {
     content,
     options: { dynamicCapacity: 8 },
@@ -116,14 +117,15 @@ export async function buildPostScene(): Promise<DemoScene> {
     post: { bloom: 0.04 },
     orbit: { yaw: 0, pitch: 0.12, distance: 7.2, target: [0, 1.4, -2.5] },
     setup(scene: Scene) {
-      drifter = scene.spawn(ball, { materials: [mDrifter] });
-      scene.setTransform(drifter, 0, 3.6, -4.6, 0, 0, 0, 1, 0.016);
+      drifter = scene.add(ball, { materials: [mDrifter] });
+      drifter.position.set(0, 3.6, -4.6);
+      drifter.scale = 0.016;
       scene.exposure = 1;
       scene.envIntensity = 0.12;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       // Sub-pixel drift: the bloom of a moving point source must not flicker.
-      scene.setPosition(drifter, 0.9 * Math.sin(t * 0.37), 3.6 + 0.1 * Math.sin(t * 0.9), -4.6);
+      drifter.position.set(0.9 * Math.sin(t * 0.37), 3.6 + 0.1 * Math.sin(t * 0.9), -4.6);
     },
     shotCamera(camera: Camera, frame: number) {
       const yaw = 0.12 * Math.sin((frame / 900) * Math.PI * 2);

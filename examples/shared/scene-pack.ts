@@ -65,8 +65,8 @@ export async function buildPackScene(url: string | null, info: PackSceneInfo, co
     orbit: { yaw: 0.35, pitch: 0.18, distance, target },
     setup(scene: Scene) {
       for (const s of skinned) {
-        const h = scene.spawn(s.mesh);
-        scene.setTransform(h, s.position[0], s.position[1], s.position[2], 0, 0, 0, 1, 1);
+        const h = scene.add(s.mesh);
+        h.position.set(s.position[0], s.position[1], s.position[2]);
       }
       scene.envIntensity = 0.8;
     },

@@ -16,6 +16,7 @@
 //   static=1      the same materials without animatedUv, placed statically at the transforms of time `at`
 //   tile=0        no tiling (uvScaleOffset absent): with track=still and static=1 at=0 every placement is the identity
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { MaterialDesc, Scene } from '../../src/engine.ts';
 import * as uvAffine from '../../src/core/math/uv-affine.ts';
@@ -151,7 +152,7 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     { kind: 'point', position: [3, 2.2, 2.8], color: [0.7, 0.8, 1], intensity: 10, range: 10, layer: 0 },
   );
 
-  const tiles: number[] = [];
+  const tiles: Instance[] = [];
   const v = slot();
   const set = (scene: Scene, material: number, name: 'color' | 'normal', track: Track, t: number): void => {
     track(v, t);
@@ -166,20 +167,20 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     orbit: { yaw: 0, pitch: 0.42, distance: 7.6, target: [0, 0.6, 0.4] },
     setup(scene: Scene) {
       for (let i = 0; i < 3; i++) {
-        const h = scene.spawn(tileMesh);
-        scene.setPosition(h, -2.4 + i * 2.4, 0.35 + 0.1 * i, -0.2);
+        const h = scene.add(tileMesh);
+        h.position.set(-2.4 + i * 2.4, 0.35 + 0.1 * i, -0.2);
         tiles.push(h);
       }
       // Tiled ×2 per instance. On the animated material it applies before the material's placement T (T ∘ P); in
       // static mode the material folds T and the instance's transform applies after it (P ∘ T), so that mode gives the
       // instance the P' with P' ∘ T = T ∘ P: the same scale, offset (1 − 2) × T's offset.
-      if (staticMode) scene.setUvTransform(tiles[0], 2, 2, -base[0], -base[1]);
-      else scene.setUvTransform(tiles[0], 2, 2, 0, 0);
+      if (staticMode) { tiles[0].uvScale.set(2, 2); tiles[0].uvOffset.set(-base[0], -base[1]); }
+      else { tiles[0].uvScale.set(2, 2); tiles[0].uvOffset.set(0, 0); }
       scene.envIntensity = 0.35;
     },
     update(scene: Scene, t: number) {
       // Into and out of the animated material: water for 1.5 s, stone for 1.5 s.
-      scene.setMaterial(tiles[2], Math.floor(t / 1.5) % 2 === 0 ? mWater : mStone);
+      tiles[2].material = Math.floor(t / 1.5) % 2 === 0 ? mWater : mStone;
       if (staticMode || track === 'still') return;
       const time = track === 'const' ? 0 : t;
       set(scene, mWater, 'color', tr.waterBase, time);

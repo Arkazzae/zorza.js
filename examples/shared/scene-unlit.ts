@@ -15,6 +15,7 @@
 // Every object is lit or shadowed differently from its neighbours, so the
 // picture shows at a glance which surfaces ignore the light.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
@@ -107,8 +108,8 @@ export async function buildUnlitScene(): Promise<DemoScene> {
     { kind: 'point', position: [-3.2, 2.2, 2.2], color: [0.6, 0.75, 1], intensity: 10, range: 9, layer: 0 },
   );
 
-  const balls: number[] = [];
-  let caps = [0, 0], jointBase = [0, 0];
+  const balls: Instance[] = [];
+  let caps: Instance[] = [], jointBase = [0, 0];
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -125,14 +126,14 @@ export async function buildUnlitScene(): Promise<DemoScene> {
     orbit: { yaw: 0, pitch: 0.25, distance: 7.5, target: [0, 0.9, -0.3] },
     setup(scene: Scene) {
       for (let i = 0; i < 4; i++) {
-        const h = scene.spawn(ball);
-        scene.setPosition(h, -1.5 + i * 0.6, 0.22, 1.5);
+        const h = scene.add(ball);
+        h.position.set(-1.5 + i * 0.6, 0.22, 1.5);
         balls.push(h);
       }
       jointBase = [scene.allocateJoints(3), scene.allocateJoints(3)];
-      caps = [scene.spawn(capsuleMesh, { jointOffset: jointBase[0] }), scene.spawn(capsuleMesh, { jointOffset: jointBase[1], materials: [mUnlitWhite] })];
-      scene.setPosition(caps[0], 1.4, 0, 1.6);
-      scene.setPosition(caps[1], 2.3, 0, 1.6);
+      caps = [scene.add(capsuleMesh, { jointOffset: jointBase[0] }), scene.add(capsuleMesh, { jointOffset: jointBase[1], materials: [mUnlitWhite] })];
+      caps[0].position.set(1.4, 0, 1.6);
+      caps[1].position.set(2.3, 0, 1.6);
       scene.envIntensity = 0.3;
     },
     update(scene: Scene, t: number) {

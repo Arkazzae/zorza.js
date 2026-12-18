@@ -9,6 +9,7 @@
 // buildParticlesScene(false) builds every kind without soft fading (viewer `soft=0`), so the pictures can be compared.
 // The particle clock follows the simulation time: in shot mode it stops with it at `hold`, so the picture repeats.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Particles, ParticleKindDesc, Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane } from './mesh-gen.ts';
@@ -111,7 +112,7 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
     },
   ];
 
-  let mover = 0, sparks = 0, burst = 0, lastBurst = -1, lastTime = -1;
+  let mover: Instance, sparks = 0, burst = 0, lastBurst = -1, lastTime = -1;
   let particles: Particles | null = null;
   return {
     content: finishContent(c),
@@ -128,17 +129,18 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
       sparks = p.addEmitter('sparks', { position: [2.2, 0.9, 0.6] });
       p.addEmitter('mist', { position: [0, 0.15, 2.2] });
       burst = p.addEmitter('burst', { position: [0, 1.6, -2.5] });
-      mover = scene.spawn(cube);
+      mover = scene.add(cube);
       p.addEmitter('trail', { attach: mover, offset: [0, 0, 0] });
       scene.envIntensity = 0.5;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       // The particle clock follows the simulation time (it stops with it in shot mode, at hold).
       const p = particles!;
       p.timeScale = t > lastTime ? 1 : 0;
       lastTime = t;
       const a = t * 0.9;
-      scene.setTransform(mover, Math.cos(a) * 3.2, 1.1 + 0.4 * Math.sin(2 * a), Math.sin(a) * 2.4, 0, Math.sin(a), 0, Math.cos(a), 1);
+      mover.position.set(Math.cos(a) * 3.2, 1.1 + 0.4 * Math.sin(2 * a), Math.sin(a) * 2.4);
+      mover.quaternion.set(0, Math.sin(a), 0, Math.cos(a));
       const n = Math.floor(t / 2);
       if (n !== lastBurst) {
         lastBurst = n;

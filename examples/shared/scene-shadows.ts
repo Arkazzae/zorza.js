@@ -14,6 +14,7 @@
 // point light (cube faces) low between the ramp, the red cube and the table,
 // plus one unshadowed fill.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -97,8 +98,8 @@ export async function buildShadowsScene(): Promise<DemoScene> {
     { kind: 'point', position: [4, 4, 6], color: [0.5, 0.55, 0.7], intensity: 1.5, range: 10, layer: 0 },
   );
   const content = finishContent(c);
-  const cubes = new Int32Array(4);
-  let bounceH = 0, panelH = 0, figureH = 0, jointBase = 0;
+  const cubes = new Array<Instance>(4);
+  let bounceH: Instance, panelH: Instance, figureH: Instance, jointBase = 0;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -113,24 +114,26 @@ export async function buildShadowsScene(): Promise<DemoScene> {
     exposure: 1,
     orbit: { yaw: 0.35, pitch: 0.45, distance: 13, target: [0, 0.8, 0] },
     setup(scene: Scene) {
-      for (let i = 0; i < cubes.length; i++) cubes[i] = scene.spawn(smallCube);
-      bounceH = scene.spawn(bouncer);
-      panelH = scene.spawn(panel);
+      for (let i = 0; i < cubes.length; i++) cubes[i] = scene.add(smallCube);
+      bounceH = scene.add(bouncer);
+      panelH = scene.add(panel);
       jointBase = scene.allocateJoints(3);
-      figureH = scene.spawn(figure, { jointOffset: jointBase });
-      scene.setTransform(figureH, 1.8, 0, -2.2, 0, 0, 0, 1, 1);
+      figureH = scene.add(figure, { jointOffset: jointBase });
+      figureH.position.set(1.8, 0, -2.2);
       scene.envIntensity = 0.12;
     },
     update(scene: Scene, t: number) {
       for (let i = 0; i < cubes.length; i++) {
         const a = t * 0.6 + (i / cubes.length) * Math.PI * 2;
         const s = Math.sin(t + i), cs = Math.cos(t + i);
-        scene.setTransform(cubes[i], Math.cos(a) * 1.8, 1.6 + 0.3 * Math.sin(t * 1.3 + i), Math.sin(a) * 1.8, s * 0.38, 0.6 * s, 0, cs, 1);
+        cubes[i].position.set(Math.cos(a) * 1.8, 1.6 + 0.3 * Math.sin(t * 1.3 + i), Math.sin(a) * 1.8);
+        cubes[i].quaternion.set(s * 0.38, 0.6 * s, 0, cs);
       }
       const phase = (t * 0.9) % 1;
-      scene.setPosition(bounceH, -0.8, 0.3 + 2.2 * 4 * phase * (1 - phase), 3.2);
+      bounceH.position.set(-0.8, 0.3 + 2.2 * 4 * phase * (1 - phase), 3.2);
       const pa = t * 0.7;
-      scene.setTransform(panelH, 4.6, 1.2, 0.4, Math.sin(pa / 2) * 0.6, Math.sin(pa / 2) * 0.8, 0, Math.cos(pa / 2), 1);
+      panelH.position.set(4.6, 1.2, 0.4);
+      panelH.quaternion.set(Math.sin(pa / 2) * 0.6, Math.sin(pa / 2) * 0.8, 0, Math.cos(pa / 2));
       rotZAbout(j1, 0.35 * Math.sin(t * 1.5), 1.5 * 0.25);
       rotZAbout(k, 0.55 * Math.sin(t * 1.5 + 0.8), 1.5 * 0.6);
       mat34.mul(j2, j1, k);

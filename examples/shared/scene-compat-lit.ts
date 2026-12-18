@@ -14,6 +14,7 @@
 //   uv1       with `uv1`, a panel at the right whose normal, ORM and emissive maps sample a secondary UV set turned a
 //             quarter and repeated twice (MeshDesc.secondaryUv, MaterialDesc.secondaryUv), its base colour the primary
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
@@ -91,7 +92,7 @@ export async function buildCompatLitScene(keep: string | null = null, uv1 = fals
     { kind: 'spot', position: [-3.5, 3.5, 2.5], direction: [0.4, -1, -0.3], color: [0.5, 0.7, 1], intensity: 40, range: 9, innerAngle: 0.25, outerAngle: 0.45, layer: 2 },
   );
 
-  let joints = 0, bend = 0;
+  let joints = 0, bend: Instance;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -112,8 +113,8 @@ export async function buildCompatLitScene(keep: string | null = null, uv1 = fals
         for (let i = 0; i < 3; i++) scene.setLayerIntensity(i, layers.has(i) ? 1 : 0);
       }
       joints = scene.allocateJoints(3);
-      bend = scene.spawn(capsuleMesh, { jointOffset: joints });
-      scene.setPosition(bend, 2.2, 0, 1.2);
+      bend = scene.add(capsuleMesh, { jointOffset: joints });
+      bend.position.set(2.2, 0, 1.2);
     },
     update(scene: Scene, t: number) {
       rotZAbout(j1, 0.4 * Math.sin(t * 1.5), 1.2 * 0.25);

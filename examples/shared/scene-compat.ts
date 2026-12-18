@@ -16,6 +16,7 @@
 //              segment from behind the camera into the scene (clipped at the near plane) and a set turned by setWorld
 // No lights: unlit surfaces ignore them. Lit surfaces have their own fixture, scene=compat-lit (scene-compat-lit.ts).
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -90,7 +91,7 @@ export async function buildCompatScene(jointPad = 0, lines = false): Promise<Dem
   addStatic(c, { mesh: addMesh(c, finish(b, 'far wall', { material: mWall })), position: [0, 20, -50] });
 
   b = builder(); quad(b, 1.2, 1.2);
-  const panel = addMesh(c, finish(b, 'corners', { material: mCorners }));
+  const panel = addMesh(c, { ...finish(b, 'corners', { material: mCorners }), stretch: true });
   addStatic(c, { mesh: panel, position: [-2.4, 1.0, 0] });
   addStatic(c, { mesh: panel, position: [-1.0, 1.0, 0], scale: [-1, 1, 1] });
   addStatic(c, { mesh: panel, position: [0.4, 1.0, 0], rotation: quatY(Math.PI) });
@@ -108,7 +109,7 @@ export async function buildCompatScene(jointPad = 0, lines = false): Promise<Dem
   b = builder(); capsule(b, 0.16, 1.2, 20, 24, true);
   const capsuleMesh = addMesh(c, painted(finish(b, 'capsule', { layout: 'skinned', material: mWhite }), (_x, y) => [1, 0.3 + 0.5 * y, 0.2, 1]));
 
-  let joints = 0, bend = 0;
+  let joints = 0, bend: Instance;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -119,23 +120,23 @@ export async function buildCompatScene(jointPad = 0, lines = false): Promise<Dem
 
   return {
     content: finishContent(c),
-    options: { dynamicCapacity: 16, stretch: ['corners'], lines },
+    options: { dynamicCapacity: 16, lines },
     envIntensity: 1,
     exposure: 1,
     orbit: { yaw: 0, pitch: 0.2, distance: 6.6, target: [0, 0.9, 0] },
     setup(scene: Scene) {
-      for (let i = 0; i < 4; i++) scene.setPosition(scene.spawn(ball), -1.2 + i * 0.55, 0.22, 1.9);
-      const mirrored = scene.spawn(panel);
-      scene.setPosition(mirrored, -3.6, 1.0, 1.0);
-      scene.setScale(mirrored, -1.3, 1, 1);
+      for (let i = 0; i < 4; i++) scene.add(ball).position.set(-1.2 + i * 0.55, 0.22, 1.9);
+      const mirrored = scene.add(panel);
+      mirrored.position.set(-3.6, 1.0, 1.0);
+      mirrored.scale.set(-1.3, 1, 1);
       if (jointPad > 0) scene.allocateJoints(jointPad);
       joints = scene.allocateJoints(3);
-      bend = scene.spawn(capsuleMesh, { jointOffset: joints });
-      scene.setPosition(bend, 1.2, 0, 1.6);
+      bend = scene.add(capsuleMesh, { jointOffset: joints });
+      bend.position.set(1.2, 0, 1.6);
       // 0.6 m in front of the shot camera, low and to the right: it covers the floor behind it.
-      const near = scene.spawn(cube);
-      scene.setPosition(near, 0.22, 1.86, 5.95);
-      scene.setScale(near, 0.12, 0.12, 0.12);
+      const near = scene.add(cube);
+      near.position.set(0.22, 1.86, 5.95);
+      near.scale.set(0.12, 0.12, 0.12);
       if (lines) addCompatLines(scene);
     },
     update(scene: Scene, t: number) {

@@ -78,9 +78,9 @@ export async function buildInstances100kScene(): Promise<DemoScene> {
     setup(scene: Scene) {
       // A fresh scene hands out consecutive slots, so the instances are one slot range.
       for (let i = 0; i < N; i++) {
-        const h = scene.spawn(meshes[i & 3], { tint: PALETTE[i % PALETTE.length] });
-        if (i === 0) first = scene.slotOf(h);
-        else if (scene.slotOf(h) !== first + i) throw new Error('instances100k: slots are not consecutive');
+        const h = scene.add(meshes[i & 3], { tint: PALETTE[i % PALETTE.length] });
+        if (i === 0) first = h.slot;
+        else if (h.slot !== first + i) throw new Error('instances100k: slots are not consecutive');
       }
       scene.envIntensity = 0.6;
     },

@@ -6,6 +6,7 @@
 // 10 m, so the near cascade covers the street ahead and the far ones the
 // blocks beyond.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -92,7 +93,7 @@ export async function buildSunScene(): Promise<DemoScene> {
     castShadows: true, shadow: { cascades: 4, distance: 110, split: 0.8, blend: 0.15 },
   });
   const content = finishContent(c);
-  const cars = new Int32Array(CARS), rotors = new Int32Array(roofs.length / 3);
+  const cars = new Array<Instance>(CARS), rotors = new Array<Instance>(roofs.length / 3);
   const carStreet = new Int32Array(CARS), carPhase = new Float32Array(CARS), carSpeed = new Float32Array(CARS);
   for (let i = 0; i < CARS; i++) { carStreet[i] = i % (BLOCKS - 1); carPhase[i] = rng(); carSpeed[i] = (6 + rng() * 6) * (i % 2 === 0 ? 1 : -1); }
   const span = (BLOCKS - 1) * SPACING;
@@ -122,23 +123,24 @@ export async function buildSunScene(): Promise<DemoScene> {
     autoCamera: true,
     orbit: { yaw: 0.6, pitch: 0.5, distance: 120, target: [0, 0, 0] },
     setup(scene: Scene) {
-      for (let i = 0; i < CARS; i++) cars[i] = scene.spawn(car);
-      for (let i = 0; i < rotors.length; i++) rotors[i] = scene.spawn(rotor);
+      for (let i = 0; i < CARS; i++) cars[i] = scene.add(car);
+      for (let i = 0; i < rotors.length; i++) rotors[i] = scene.add(rotor);
       scene.envIntensity = 0.45;
       scene.exposure = 0.9;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       for (let i = 0; i < CARS; i++) {
         // Drive along street lines, x-aligned for even cars and z-aligned for odd ones, wrapping around.
         let u = (carPhase[i] * span + t * carSpeed[i]) % span;
         if (u < 0) u += span;
         const along = u - half, across = carStreet[i] * SPACING - half + SPACING / 2 + (carSpeed[i] > 0 ? 1.6 : -1.6);
-        if (i % 4 < 2) scene.setTransform(cars[i], along, 0.7, across, 0, Math.SQRT1_2, 0, Math.SQRT1_2, 1);
-        else scene.setTransform(cars[i], across, 0.7, along, 0, 0, 0, 1, 1);
+        if (i % 4 < 2) { cars[i].position.set(along, 0.7, across); cars[i].quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2); }
+        else cars[i].position.set(across, 0.7, along);
       }
       for (let i = 0; i < rotors.length; i++) {
         const a = t * 1.5 + i;
-        scene.setTransform(rotors[i], roofs[i * 3], roofs[i * 3 + 1] + 1.2, roofs[i * 3 + 2], 0, Math.sin(a / 2), 0, Math.cos(a / 2), 1);
+        rotors[i].position.set(roofs[i * 3], roofs[i * 3 + 1] + 1.2, roofs[i * 3 + 2]);
+        rotors[i].quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2));
       }
     },
     shotCamera(camera: Camera, frame: number) { path(camera, frame / 60); },

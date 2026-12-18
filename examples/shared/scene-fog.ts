@@ -8,6 +8,7 @@
 // the fog, and the fully fogged far ground meets it at the horizon in the same colour. The clear colour is the fog
 // colour too. URL: fogdensity=, fogcolor=r,g,b (linear); fog=0 builds it without fog.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
@@ -66,7 +67,7 @@ export async function buildFogScene(): Promise<DemoScene> {
     kind: 'directional', direction: [-0.4, -0.75, -0.53], color: [1, 0.95, 0.86], intensity: 3, layer: 0,
     castShadows: true, shadow: { cascades: 4, distance: 180, split: 0.8, blend: 0.15 },
   });
-  const spinners = new Int32Array(ROWS.length);
+  const spinners = new Array<Instance>(ROWS.length);
   return {
     content: finishContent(c),
     options: { dynamicCapacity: 16, chunkSize: 32, fog: { color: FOG_COLOR, density: FOG_DENSITY } },
@@ -74,14 +75,16 @@ export async function buildFogScene(): Promise<DemoScene> {
     exposure: 1,
     orbit: { yaw: 0, pitch: 0.12, distance: 10, target: [0, 2, -6] },
     setup(scene: Scene) {
-      for (let i = 0; i < ROWS.length; i++) spinners[i] = scene.spawn(cube, { materials: [mSpin] });
+      for (let i = 0; i < ROWS.length; i++) spinners[i] = scene.add(cube, { materials: [mSpin] });
       scene.clearColor.set(FOG_COLOR);
       scene.envIntensity = 0.4;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       for (let i = 0; i < ROWS.length; i++) {
         const s = ROWS[i] / 10, a = t * 0.8 + i;
-        scene.setTransform(spinners[i], 3.6 * s, 0.9 * s, -ROWS[i], 0, Math.sin(a / 2), 0, Math.cos(a / 2), 0.6 * s);
+        spinners[i].position.set(3.6 * s, 0.9 * s, -ROWS[i]);
+        spinners[i].quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2));
+        spinners[i].scale = 0.6 * s;
       }
     },
     shotCamera(camera: Camera) {

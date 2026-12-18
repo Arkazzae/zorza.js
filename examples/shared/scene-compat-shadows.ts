@@ -13,6 +13,7 @@
 // time (a dynamic caster redrawing the faces it passes). `jointPad` unused joints allocated first place the skinned
 // palette that far into the joint table; the image must not change.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -79,7 +80,7 @@ export async function buildCompatShadowsScene(keep: string | null = null, jointP
     { kind: 'directional', direction: [0.75, -1, -0.15], color: [1, 0.95, 0.85], intensity: 1.6, layer: 2, castShadows: true, shadow: { cascades: 2, distance: 30 } },
   );
 
-  let joints = 0, bend = 0, orbit = 0;
+  let joints = 0, bend: Instance, orbit: Instance;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -101,13 +102,13 @@ export async function buildCompatShadowsScene(keep: string | null = null, jointP
       }
       if (jointPad > 0) scene.allocateJoints(jointPad);
       joints = scene.allocateJoints(3);
-      bend = scene.spawn(capsuleMesh, { jointOffset: joints });
-      scene.setPosition(bend, -1.6, 0, 1.0);
+      bend = scene.add(capsuleMesh, { jointOffset: joints });
+      bend.position.set(-1.6, 0, 1.0);
       // Tilted 66° about Z, so the sheet rises gently along +X and faces the spot above it.
-      const sheet = scene.spawn(maskedSheet, { jointOffset: joints });
-      scene.setPosition(sheet, -3.4, 0.25, -0.1);
-      scene.setRotation(sheet, 'z', -1.15);
-      orbit = scene.spawn(orbiter);
+      const sheet = scene.add(maskedSheet, { jointOffset: joints });
+      sheet.position.set(-3.4, 0.25, -0.1);
+      sheet.rotation.set(0, 0, -1.15);
+      orbit = scene.add(orbiter);
     },
     update(scene: Scene, t: number) {
       rotZAbout(j1, 0.4 * Math.sin(t * 1.5), 1.1 * 0.25);
@@ -116,7 +117,7 @@ export async function buildCompatShadowsScene(keep: string | null = null, jointP
       mat34.write(scene.joints, (joints + 1) * 12, j1);
       mat34.write(scene.joints, (joints + 2) * 12, j2);
       scene.markJoints(joints, 3);
-      scene.setPosition(orbit, 0.9 * Math.cos(t * 0.7), 0.8, 0.9 * Math.sin(t * 0.7));
+      orbit.position.set(0.9 * Math.cos(t * 0.7), 0.8, 0.9 * Math.sin(t * 0.7));
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0.5, 4.2, 6.8, -1.2, 0.3, -0.8);

@@ -14,6 +14,7 @@
 //                spawned and turning
 // The primitives are statics (merged); the robot is a dynamic instance.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { createModel, geometry, buildMesh, type Scene } from '../../src/engine.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import { bitmapTexture, checker, rivetNormal, uvGrid } from './texture-gen.ts';
@@ -119,7 +120,7 @@ export async function buildPrimitivesScene(): Promise<DemoScene> {
     { kind: 'point', position: [-5, 3, 3], color: [0.6, 0.75, 1], intensity: 10, range: 12, layer: 0 },
   );
 
-  let robotHandle = 0;
+  let robotHandle: Instance;
   return {
     content: finishContent(c),
     options: { dynamicCapacity: 8 },
@@ -127,12 +128,13 @@ export async function buildPrimitivesScene(): Promise<DemoScene> {
     exposure: 1,
     orbit: { yaw: 0, pitch: 0.45, distance: 9.5, target: [0, 0.4, -0.5] },
     setup(scene: Scene) {
-      robotHandle = scene.spawn(robotMesh);
-      scene.setTransform(robotHandle, ROBOT_X, 0, front, 0, 0, 0, 1, 1);
+      robotHandle = scene.add(robotMesh);
+      robotHandle.position.set(ROBOT_X, 0, front);
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       const a = 0.6 * Math.sin(t * 0.8) - 0.3;
-      scene.setTransform(robotHandle, ROBOT_X, 0, front, 0, Math.sin(a / 2), 0, Math.cos(a / 2), 1);
+      robotHandle.position.set(ROBOT_X, 0, front);
+      robotHandle.quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2));
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 4.4, 8.6, 0, 0.5, -0.4);
