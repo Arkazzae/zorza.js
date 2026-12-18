@@ -67,7 +67,7 @@ function sweepTriangle(w: World, c: number, s: Shape, t: number, probe: Convex, 
   const sx = A[0], sy = A[1], sz = A[2], ux = A[3], uy = A[4], uz = A[5], tol = A[7];
   if ((sx - triW[0]) * nx0 + (sy - triW[1]) * ny0 + (sz - triW[2]) * nz0 < 0) return;
   const limit = R[8] >= 0 ? R[0] + 1e-9 : A[6];
-  let time = 0;
+  let time = 0, lastX = 0, lastY = 0, lastZ = 0;
   for (let it = 0; it < 64; it++) {
     probe.p[0] = sx + ux * time; probe.p[1] = sy + uy * time; probe.p[2] = sz + uz * time;
     seed[0] = proxy.p[0] - probe.p[0]; seed[1] = proxy.p[1] - probe.p[1]; seed[2] = proxy.p[2] - probe.p[2];
@@ -77,9 +77,14 @@ function sweepTriangle(w: World, c: number, s: Shape, t: number, probe: Convex, 
       const inside = time === 0 && dist < 0;
       const faceDotU = nx0 * ux + ny0 * uy + nz0 * uz;
       let nx = nx0, ny = ny0, nz = nz0;
-      if (gr.distance > 0) {
-        // gr.n points from the probe to the triangle.
-        nx = -gr.n[0]; ny = -gr.n[1]; nz = -gr.n[2];
+      if (gr.distance > 0 || time > 0) {
+        // At exact contact GJK has no direction. The last separating plane still
+        // distinguishes a hit on the front from one on the back of an edge.
+        if (gr.distance > 1e-10 || time === 0) {
+          nx = -gr.n[0]; ny = -gr.n[1]; nz = -gr.n[2];
+        } else {
+          nx = lastX; ny = lastY; nz = lastZ;
+        }
         const dn = nx * nx0 + ny * ny0 + nz * nz0;
         if (dn <= 1e-6) return;
         if (dn < 0.99999 && (inside || faceDotU < 0) && !onActiveEdge(s.type === SHAPE_MESH ? s.mesh!.edgeFlags[t] : 0, triW, gr.pb, 0)) {
@@ -96,6 +101,7 @@ function sweepTriangle(w: World, c: number, s: Shape, t: number, probe: Convex, 
     }
     const closing = gr.n[0] * ux + gr.n[1] * uy + gr.n[2] * uz;
     if (closing <= 1e-9) return;
+    lastX = -gr.n[0]; lastY = -gr.n[1]; lastZ = -gr.n[2];
     time += dist / closing;
     if (time > limit) return;
   }

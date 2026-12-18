@@ -46,7 +46,7 @@ for (const field of [false, true]) {
       const x = hero.position.x, y = hero.position.y;
       for (let i = 0; i < 20; i++) hero.move(0.1, 0, 0, 0);
       if (slope < 1) {
-        assert.ok(hero.position.x > 1.8);
+        assert.ok(hero.position.x - x > 1.8);
         assert.ok(Math.abs(hero.position.y - y - slope * (hero.position.x - x)) < 0.02);
       } else assert.ok(hero.position.x - x < 0.03);
     }

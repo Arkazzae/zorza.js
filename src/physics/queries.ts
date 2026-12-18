@@ -542,6 +542,8 @@ export function rayCastCollider(w: World, collider: number, ox: number, oy: numb
 // ---- shape queries ------------------------------------------------------------------
 
 const shapeMat = new Float64Array(9);
+// Keep the nearest distance unboxed across triangle queries, as for rayBest.
+const queryBest = new Float64Array(1);
 const triangleArgs = new Float64Array(14);
 const triangleResult = new Float64Array(9);
 const shapeAabb = new Float64Array(6);
@@ -653,7 +655,7 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
   const a0 = shapeAabb[0] + Math.min(0, ux * maxDistance), a1 = shapeAabb[1] + Math.min(0, uy * maxDistance), a2 = shapeAabb[2] + Math.min(0, uz * maxDistance);
   const a3 = shapeAabb[3] + Math.max(0, ux * maxDistance), a4 = shapeAabb[4] + Math.max(0, uy * maxDistance), a5 = shapeAabb[5] + Math.max(0, uz * maxDistance);
   queryBox[0] = a0; queryBox[1] = a1; queryBox[2] = a2; queryBox[3] = a3; queryBox[4] = a4; queryBox[5] = a5;
-  let best = maxDistance;
+  queryBest[0] = maxDistance;
   const tol = 1e-6 + 1e-4 * s.boundingRadius;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
@@ -672,7 +674,7 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
         const gap = pnx * T[0] + pny * T[1] + pnz * T[2] - probe.radius - proxy.hx;
         const den = pnx * ux + pny * uy + pnz * uz;
         if (gap <= 0) { t = 0; found = true; startIn = true; }
-        else if (den < 0) { t = -gap / den; found = t <= best; }
+        else if (den < 0) { t = -gap / den; found = t <= queryBest[0]; }
         nx = pnx; ny = pny; nz = pnz;
         if (found) {
           // Project the translated core support onto the plane, including for a cast that starts inside.
@@ -684,7 +686,7 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
       } else if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
         const a = triangleArgs, r = triangleResult;
         a[0] = sx; a[1] = sy; a[2] = sz;
-        a[3] = ux; a[4] = uy; a[5] = uz; a[6] = best; a[7] = tol;
+        a[3] = ux; a[4] = uy; a[5] = uz; a[6] = queryBest[0]; a[7] = tol;
         a.set(shapeAabb, 8);
         if (!cs.triangles!.sweep(w, c, cs, probe, a, r)) continue;
         found = true; t = r[0]; nx = r[1]; ny = r[2]; nz = r[3]; startIn = r[7] !== 0;
@@ -705,11 +707,11 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
           const closing = gr.n[0] * ux + gr.n[1] * uy + gr.n[2] * uz;
           if (closing <= 1e-9) break;
           t += dist / closing;
-          if (t > best) break;
+          if (t > queryBest[0]) break;
         }
       }
-      if (found && t <= best) {
-        best = t;
+      if (found && t <= queryBest[0]) {
+        queryBest[0] = t;
         hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]]; hit.distance = t; hit.startsOverlapping = startIn;
         const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         hit.normal[0] = nx / nl; hit.normal[1] = ny / nl; hit.normal[2] = nz / nl;
@@ -731,7 +733,7 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
   probe.m[0] = 1; probe.m[1] = 0; probe.m[2] = 0; probe.m[3] = 0; probe.m[4] = 1; probe.m[5] = 0; probe.m[6] = 0; probe.m[7] = 0; probe.m[8] = 1;
   queryBox[0] = x - maxDistance; queryBox[1] = y - maxDistance; queryBox[2] = z - maxDistance;
   queryBox[3] = x + maxDistance; queryBox[4] = y + maxDistance; queryBox[5] = z + maxDistance;
-  let best = maxDistance;
+  queryBest[0] = maxDistance;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
     const end = tree.query(queryBox, 0, cand, 0);
@@ -741,11 +743,11 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
       const cs = w.shapes[w.colliders.shape[c]];
       if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
         const a = triangleArgs, r = triangleResult;
-        a[0] = x; a[1] = y; a[2] = z; a[3] = best;
+        a[0] = x; a[1] = y; a[2] = z; a[3] = queryBest[0];
         if (!cs.triangles!.closest(w, c, cs, a, r)) continue;
-        best = r[0];
+        queryBest[0] = r[0];
         hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]];
-        hit.distance = best; hit.inside = false;
+        hit.distance = queryBest[0]; hit.inside = false;
         hit.point[0] = r[1]; hit.point[1] = r[2]; hit.point[2] = r[3];
         hit.normal[0] = r[4]; hit.normal[1] = r[5]; hit.normal[2] = r[6];
         continue;
@@ -756,8 +758,8 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
         const nx = proxy.triN[0], ny = proxy.triN[1], nz = proxy.triN[2];
         const d = nx * x + ny * y + nz * z - proxy.hx;
         const dd = d > 0 ? d : 0;
-        if (dd <= best) {
-          best = dd;
+        if (dd <= queryBest[0]) {
+          queryBest[0] = dd;
           hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]]; hit.distance = dd; hit.inside = d < 0;
           hit.point[0] = x - nx * d; hit.point[1] = y - ny * d; hit.point[2] = z - nz * d;
           hit.normal[0] = nx; hit.normal[1] = ny; hit.normal[2] = nz;
@@ -766,8 +768,8 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
       }
       const d = probeDistance(w, c);
       const dd = d > 0 ? d : 0;
-      if (dd <= best) {
-        best = dd;
+      if (dd <= queryBest[0]) {
+        queryBest[0] = dd;
         hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]]; hit.distance = dd; hit.inside = d <= 0;
         if (gr.distance > 0) {
           // gr.n points from the probe (A) to the collider core (B).

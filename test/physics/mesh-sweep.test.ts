@@ -272,7 +272,7 @@ test('shape casts against a bumpy heightfield match the reference over all its t
   const w = new World();
   w._createBody({ type: 'static', shape, position, quaternion: q });
   const tris = worldTriangles(w, shape, position, q);
-  const hits = compareSweeps('heightfield', w, tris, 20, 200, () => {
+  const hits = compareSweeps('heightfield', w, tris, 32, 200, () => {
     const from: V = [(r() - 0.5) * 4, 2.2 + r() * 1.5, (r() - 0.5) * 4];
     const to: V = [from[0] + (r() - 0.5) * 6, from[1] - 1 - 4 * r(), from[2] + (r() - 0.5) * 6];
     return { from, to };
