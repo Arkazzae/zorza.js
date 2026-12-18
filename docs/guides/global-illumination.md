@@ -1,8 +1,5 @@
 # Diffuse global illumination
 
-> [!WARNING]
-> Diffuse GI is experimental. The `zorzajs/gi` API and `irradianceGrid` may change in a minor release.
-
 A world-space probe grid carries light reflected by opaque surfaces. A colored wall can tint a nearby floor even when the camera faces away from the wall. The CPU traces the rays and WebGPU or WebGL 2 samples the grid.
 
 ## Make a scene and bake its first grid
@@ -174,8 +171,16 @@ The producer also keeps each probe ray's primary hit, 4 bytes per ray, allocated
 
 Start with a small grid and around 16–72 probes per update so CPU ray tracing stays within your frame budget. Larger scenes or higher ray counts should run on a worker via `zorzajs/gi/worker` to move tracing off the main thread. See [bench/results](../../bench/results/README.md) for measured hardware diagnostics.
 
-Stock opaque and masked PBR surfaces receive diffuse GI. Fully metallic, unlit and lightmapped surfaces keep their existing lighting. Glass and blended materials keep their usual shading. Lit opaque and masked hooks can [opt in](../reference/api/gi.md#rendering-the-grid). When you pass `sky`, the grid replaces [ambient light](../reference/api/gi.md#rendering-the-grid) where probes see the surface. Place probes on both sides of important walls and compare received light across thin partitions.
+Stock opaque and masked PBR surfaces receive diffuse GI. Fully metallic and unlit surfaces keep their existing lighting.
+
+A lightmapped surface can opt into a separate grid with `addToLightmaps: true` for a moving lamp. Leave sky and baked lights out of that grid. Glass and blended materials keep their usual shading. Lit opaque and masked hooks can [opt in](../reference/api/gi.md#rendering-the-grid). When you pass `sky`, the grid replaces [ambient light](../reference/api/gi.md#rendering-the-grid) where probes see the surface. Place probes on both sides of important walls and compare received light across thin partitions.
 
 If a backend cannot fit the requested grid alongside the scene materials, the caps report `supported: false` and provide a reason. The scene keeps rendering its ordinary lighting. Destroy it to release the grid with the scene resources.
 
 [Producer and receiver API](../reference/api/gi.md)
+
+## Choose geometry and lighting for a room
+
+Use [baked HDR lightmaps](../reference/api/gi.md#baking-lightmaps) for fixed walls with unique UV2 coordinates. Keep direct sunlight and its shadow map live. Capture reflected light in a regular probe grid for moving objects. Keep a moving spotlight in its own producer when the room already has baked lighting. Deploy the main bundle and `zorzajs/gi/worker` together so their protocol versions match.
+
+Supply [cluster meshes](../reference/api/cluster-lod.md) and pass the same `raysPerProbe` to `diffuseGiMeshes` and the producer. Set `clusterProxy: false` to compare a full-resolution reference. Thin walls and small openings deserve this check before shipping a room.

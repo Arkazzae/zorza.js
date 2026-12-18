@@ -91,7 +91,7 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
   var sum = vec4f(0.0);
   var total = 0.0;
   var coverage = 0.0;
-  let count = u32(probes[0].w);
+  let count = u32(abs(probes[0].w));
   for (var i = 0u; i < count; i++) {
     let entry = probes[i];
     if (entry.y <= 0.0) { continue; }
@@ -116,8 +116,9 @@ export function irradianceGridWgsl(text: string, multiple = false): string {
   const ambient = 'indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;';
   return (multiple ? gridSet() : GRID) + editText(text, [
     [branch, `  var gridLight = vec4f(0.0);
-  if (!lightmapped) { gridLight = gridDiffuse(P, N, s.ng); }
+  if (!lightmapped || probes[0].w < 0.0) { gridLight = gridDiffuse(P, N, s.ng); }
   if (!lightmapped && frame.time.w == 0.0 && all(gridLight.rgb == vec3f(0.0)))`, 1],
+    ['indirectDiffuse = lm;', 'indirectDiffuse = lm + gridLight.xyz;', 1],
     // Alpha is 0 unless the grid holds the sky, and x × (1 − 0) + y keeps the bits of x + y.
     [ambient, editText(ambient, [['.rgb;', '.rgb * (1.0 - gridLight.a) + gridLight.rgb;', 1]], 'irradiance ambient'), 1],
   ], 'irradiance grid');

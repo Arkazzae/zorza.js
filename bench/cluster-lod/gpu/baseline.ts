@@ -9,7 +9,7 @@
 // | 4 + 4k    | level k: first index word, index count, error (f32), triangle count       |
 // | 4 + 4L    | vertex records, 4 words each (pool.ts layout, origin 0)                   |
 // | then      | indices of level 0, then level 1, …                                       |
-import type { ClusterLodDag } from '../dag/types.ts';
+import type { ClusterLodDag } from '../../../src/cluster-lod/dag/types.ts';
 import { fixedErrorCuts } from './cuts.ts';
 import type { WrittenPool } from './pool.ts';
 

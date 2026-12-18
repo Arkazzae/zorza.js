@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
+import { buildClusterLodDag } from '../../src/cluster-lod/dag/build.ts';
 import { fixedErrorCuts } from '../../bench/cluster-lod/gpu/cuts.ts';
 import { fixtures } from '../../bench/cluster-lod/gpu/fixtures.ts';
 import { enclosingSphere } from '../../bench/cluster-lod/gpu/levels.ts';

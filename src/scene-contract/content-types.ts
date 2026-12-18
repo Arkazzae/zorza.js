@@ -28,6 +28,10 @@ export interface VertexAttributeDesc {
 }
 
 export interface MeshDesc {
+  /** Indexed cuts supplied by buildClusterMesh from zorzajs/cluster-lod. */
+  readonly clusterLod?: import('../core/cluster-lod.ts').ClusterLodData;
+  /** A resident fixed cut awaiting a streamed hierarchy. Keep initial statics eligible for view-dependent draws. */
+  readonly clusterStream?: boolean;
   readonly name: string;
   readonly layout: VertexLayoutName;
   readonly vertexCount: number;
@@ -520,6 +524,8 @@ export interface ShadowDesc {
    * (default 0: any move). Until then shadows keep the last pose, so small sways cost no static re-render.
    */
   readonly moveThreshold?: number;
+  /** Optional world-space [x, y, z, radius] for one fixed directional shadow map covering a room. */
+  readonly fixedSphere?: ArrayLike<number>;
   /** Directional lights: cascade count 1–4, capped by the tier (default 4). */
   readonly cascades?: number;
   /** Directional lights: shadowed distance from the camera in metres (default 60); shadows fade out at its end. */
@@ -553,8 +559,8 @@ export interface LightOptions {
   readonly castShadows?: boolean;
 }
 
-type LocalShadow = Omit<ShadowDesc, 'cascades' | 'distance' | 'split' | 'blend'> & {
-  readonly cascades?: never; readonly distance?: never; readonly split?: never; readonly blend?: never;
+type LocalShadow = Omit<ShadowDesc, 'fixedSphere' | 'cascades' | 'distance' | 'split' | 'blend'> & {
+  readonly fixedSphere?: never; readonly cascades?: never; readonly distance?: never; readonly split?: never; readonly blend?: never;
 };
 export type DirectionalShadow = Omit<ShadowDesc, 'near' | 'moveThreshold'> & {
   readonly near?: never; readonly moveThreshold?: never;

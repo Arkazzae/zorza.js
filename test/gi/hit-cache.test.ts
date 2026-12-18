@@ -49,7 +49,7 @@ function assertFresh(gi: DiffuseGi, poses: readonly Pose[], lights: readonly Dif
 
 test('cached primary hits reproduce a fresh solve bit for bit across light and mesh moves', () => {
   const poses = start.map(pose => ({ ...pose }));
-  const lights = [point, sun];
+  const lights: DiffuseGiLight[] = [point, sun];
   const gi = createDiffuseGi(options(poses, lights));
   gi.bake();
   assertFresh(gi, poses, lights, 'initial');

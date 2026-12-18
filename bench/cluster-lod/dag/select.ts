@@ -1,6 +1,6 @@
 import type { ClusterLodBounds } from '../types.ts';
 import { createClusterLodSelector, type ClusterLodHierarchy, type ClusterLodInstance, type ClusterLodView } from '../selector.ts';
-import type { ClusterLodDag } from './types.ts';
+import type { ClusterLodDag } from '../../../src/cluster-lod/dag/types.ts';
 
 export interface ClusterLodDagSelection {
   /** Reused by the next select call. Only elements before count are selected. */

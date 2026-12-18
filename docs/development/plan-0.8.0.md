@@ -435,7 +435,7 @@ This section first quoted 939 MiB and 72 MiB for the last and the first row. The
 
 ## 19. Image quality
 
-**Scope.** Four optional candidates remain after the [GI decision](#21-cluster-lod-and-diffuse-gi): ambient occlusion on indirect light only, reflections captured from the scene with a box correction, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`), and shadows that soften with distance. None of them holds the release: each lands when its own gate passes. Screen-space reflections and screen-space GI wait for the temporal work in the [0.9.0 plan](plan-0.9.0.md).
+**Scope.** [Cluster LOD and GI](#21-cluster-lod-and-diffuse-gi) and [interior rendering](#22-interior-lighting-materials-and-visibility) are required. The latter includes box-projected local reflections and short-range contact shading. Three candidates remain optional. They cover ambient occlusion on indirect light only, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`) and shadows that soften with distance. Temporal screen-space reflections and GI remain in the [0.9.0 plan](plan-0.9.0.md).
 
 **Gate.** Every effect is off by default. A scene without it compiles the same shader text, draws the same pixels and loads the same bytes, and the 51 reference models keep their hashes on both backends. Each effect is compared with a reference integral or with three.js and Babylon.js, and its record states GPU time per pass and memory per view at 1920 × 1080 and 2560 × 1664.
 
@@ -497,9 +497,19 @@ In the [production runs at `ff7e118b`](status-0.8.0.md#2d-comparisons-with-pixij
 - Derive GI proxies from the scene's clusters independently of the camera. Preserve material sidedness, UVs and placement. Budget the whole scene. Compare proxies against the full mesh and sampling variation. Reject cuts that exceed their error allowance.
 - Run the image checks from section 19, the dense instance and terrain measurements from [C1](plan-0.9.0.md#c1-cluster-lod-runtime-and-streaming) and the installed-package tests. Record results for each backend, including limitations. Automatic use on ordinary meshes requires a win over discrete levels at matched error.
 
+## 22. Interior lighting, materials and visibility
+
+**Release decision, 18 December 2026.** Ship the engine techniques behind the [Afterlight lighting study](https://developers.openai.com/blog/building-afterlight-with-astra) in 0.8.0. Use independent implementations, an original scene and the existing dependencies. Compare each contribution in isolation, then together. The public browser shaders show the receivers. The offline implementation is described in the article.
+
+- Bake HDR irradiance on UV2 charts and at probes for moving objects. Keep direct sunlight separate from sky and reflected light. Support five diffuse bounces and 768 samples per texel offline. Compare a constant sky with the analytic integral, a closed wall with black and a coloured return with the reference at doubled sampling. Test seams, padding, overlaps and a moved blocker.
+- Reuse the static sun shadow when only the camera moves. Test a moving caster and a moving spot, including a single reflected bounce, local occlusion, contact shading and visible scattering. Check a wall between source and receiver, switch-off latency in frames and temporal history after a camera cut. Report direct and indirect energy separately.
+- Exercise local reflection probes, planar reflection, refraction, surface normals, roughness, wetness, caustics, dust and HDR exposure. Use a hidden object visible only in a reflection, grazing angles and an above/below water crossing. Measure the error and cost of each switch on WebGPU and WebGL 2.
+- Cull dense detail by room openings and conservative depth. Compare visible pixels with culling disabled, including near-plane crossings and the first frame after a cut. Report submitted triangles, draws, memory, CPU and GPU p50/p95 at both resolutions in section 19. Confirm that shadow, GI and reflected views keep independent visibility.
+- Record the inputs, revision and measurements in [the 3D verification record](cluster-gi-0.8.0.md). Apply section 19 to each effect and the combined scene. A planned test is not a passing result.
+
 ## Release checks
 
-Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate. Include the gates of sections 1 to 18, [section 21](#21-cluster-lod-and-diffuse-gi) and [section 20](#20-2d-rendering-against-pixijs). Apply section 19 to each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record.
+Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate. Include the gates of sections 1 to 18, [section 21](#21-cluster-lod-and-diffuse-gi), [section 22](#22-interior-lighting-materials-and-visibility) and [section 20](#20-2d-rendering-against-pixijs). Apply section 19 to each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record.
 
 For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
 

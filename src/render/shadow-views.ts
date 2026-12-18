@@ -101,6 +101,7 @@ export interface ShadowViews {
   // Directional cascades (one light).
   cascadeEntry: number;
   cascadeCount: number;
+  fixedSphere?: Float64Array;
   cascadeDistance: number;
   cascadeLambda: number;
   cascadeBlend: number;

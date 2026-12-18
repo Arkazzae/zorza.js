@@ -1,10 +1,8 @@
 /**
  * A world-space vector or RGB triplet for the diffuse GI producer.
- * @experimental
  */
 export type DiffuseGiVec3 = readonly [number, number, number];
 
-/** @experimental */
 export interface DiffuseGiGrid {
   readonly bounds: { readonly min: DiffuseGiVec3; readonly max: DiffuseGiVec3 };
   readonly size: DiffuseGiVec3;
@@ -27,7 +25,6 @@ export interface DiffuseGiGrid {
   readonly includesSky?: boolean;
 }
 
-/** @experimental */
 export interface DiffuseGiMesh {
   /** Indexed opaque, consistently wound triangles in local space. */
   readonly positions: ArrayLike<number>;
@@ -44,11 +41,18 @@ export interface DiffuseGiMesh {
 
 interface LightCommon { readonly intensity: number; readonly color?: ArrayLike<number> }
 
-/** @experimental */
 export type DiffuseGiLight = (LightCommon & {
   readonly kind: 'point';
   readonly position: ArrayLike<number>;
   /** Smooth finite range, in world units. Defaults to no range cutoff. */
+  readonly range?: number;
+}) | (LightCommon & {
+  readonly kind: 'spot';
+  readonly position: ArrayLike<number>;
+  /** Axis from the light into the scene. Cone half-angles in radians. */
+  readonly direction: ArrayLike<number>;
+  readonly innerAngle: number;
+  readonly outerAngle: number;
   readonly range?: number;
 }) | (LightCommon & {
   readonly kind: 'directional';
@@ -56,7 +60,6 @@ export type DiffuseGiLight = (LightCommon & {
   readonly direction: ArrayLike<number>;
 });
 
-/** @experimental */
 export interface DiffuseGiOptions {
   readonly bounds: DiffuseGiGrid['bounds'];
   readonly size: ArrayLike<number>;
@@ -76,7 +79,6 @@ export interface DiffuseGiOptions {
   readonly bounces?: number;
 }
 
-/** @experimental */
 export interface DiffuseGiUpdate {
   readonly start: number;
   readonly count: number;
@@ -87,11 +89,9 @@ export interface DiffuseGiUpdate {
 
 /**
  * Caller-owned storage for an update result. Omit it to receive an independent snapshot, which allocates.
- * @experimental
  */
 export type DiffuseGiUpdateTarget = { -readonly [K in keyof DiffuseGiUpdate]: DiffuseGiUpdate[K] };
 
-/** @experimental */
 export interface DiffuseGi {
   readonly grid: DiffuseGiGrid;
   readonly pendingProbes: number;
@@ -112,14 +112,13 @@ export interface DiffuseGi {
   bake(): DiffuseGiGrid;
 }
 
-/** @experimental */
 export interface DynamicDiffuseGiOptions extends DiffuseGiOptions {
   /** Keep the last solve while a probe is stale (default), or black out the stale irradiance until it is replaced. */
   readonly stale?: 'keep' | 'dark';
 }
 
 /** Reused on every update. Consume the first rangeCount entries of both arrays before calling update again.
- * @experimental */
+ */
 export interface DynamicDiffuseGiUpdate extends Omit<DiffuseGiUpdate, 'start'> {
   /** Total probes to upload, including any blackouts. count only counts solves. */
   readonly changed: number;
@@ -129,7 +128,7 @@ export interface DynamicDiffuseGiUpdate extends Omit<DiffuseGiUpdate, 'start'> {
   readonly counts: Uint16Array;
 }
 
-/** One-bounce probe field with automatic spatial invalidation. @experimental */
+/** One-bounce probe field with automatic spatial invalidation. */
 export interface DynamicDiffuseGi extends Omit<DiffuseGi, 'update' | 'setMeshTransform' | 'setSky' | 'setMeshEmission'> {
   /** Replace the rigid pose and invalidate intersecting primary and shadow paths at either pose. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;

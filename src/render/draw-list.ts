@@ -14,6 +14,8 @@ export const D_INSTANCE_COUNT = 4;
 
 export interface DrawList {
   readonly data: Uint32Array;
+  /** Absolute first index and count per draw for a view with cluster selections. */
+  ranges?: Uint32Array;
   count: number;
   readonly capacity: number;
 }

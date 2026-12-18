@@ -61,7 +61,7 @@ import type { MeshDesc } from '../../../src/scene-contract/content-types.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../../src/engine.ts';
 import { createLodPolicy, createLodState, projectedHeight, selectLevels, type LodPolicy } from '../../../src/scene/lod.ts';
 import { createCamera, lookAt, type Camera as EngineCamera } from '../../../src/scene-contract/camera.ts';
-import type { ClusterLodDag } from '../dag/types.ts';
+import type { ClusterLodDag } from '../../../src/cluster-lod/dag/types.ts';
 import { seeded } from './cameras.ts';
 import { fixedErrorCuts, type FixedErrorCut } from './cuts.ts';
 import { delay, fail, failure, finish, harness } from './harness.ts';

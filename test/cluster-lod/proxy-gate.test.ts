@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
+import { buildClusterLodDag } from '../../src/cluster-lod/dag/build.ts';
 import { fixtures } from '../../bench/cluster-lod/gpu/fixtures.ts';
 import { bakeField, type ProbeField } from '../../bench/cluster-lod/proxy/field.ts';
 import { gate, passes } from '../../bench/cluster-lod/proxy/gate.ts';

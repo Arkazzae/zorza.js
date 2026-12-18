@@ -10,3 +10,5 @@ export type {
   DiffuseGiContentMaterialSource, DiffuseGiContentMesh, DiffuseGiContentMeshSource, DiffuseGiContentOptions, DiffuseGiContentSource,
   DiffuseGiContentStaticSource, DiffuseGiContentTextureSource,
 } from './content.ts';
+export { bakeLightmaps } from './lightmaps.ts';
+export type { LightmapBake, LightmapBakeOptions } from './lightmaps.ts';

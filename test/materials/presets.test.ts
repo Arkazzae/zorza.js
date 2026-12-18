@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matcap, rim, toon } from '../../src/materials/index.ts';
+import { localReflection, planarReflection, reflectCamera, reflectionProjection, matcap, rim, toon } from '../../src/materials/index.ts';
 import { checkHookDesc, hookForwardWgsl } from '../../src/render/hooks.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
@@ -16,7 +16,7 @@ import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward
 import { TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { lookAt } from '../../src/scene-contract/camera.ts';
+import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
 const names = new Set(HOOK_ENGINE_NAMES);
@@ -108,4 +108,23 @@ test('a WebGL 2 scene builds and draws each look, and refuses the toon on an unl
   await assert.rejects(engine.createScene(unlitToon, { hooks: [toon()] }), /hook 'toon' has a light function, and an unlit material draws its base colour without lights/);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('planar and box-projected reflection hooks are portable and reflection reverses twice', () => {
+  const planar = checkHookDesc(planarReflection(), names), local = checkHookDesc(localReflection(), names);
+  assert.equal(planar.adjustUv, true);
+  assert.ok(local.surface && local.receiveIrradianceGrid);
+  const a = createCamera({ position: [1,3,4], target: [0,1,0] }), b = createCamera(), c = createCamera();
+  reflectCamera(a, b, [0,2,0,-2]);
+  assert.deepEqual(Array.from(b.position), [1,-1,4]);
+  assert.deepEqual(Array.from(b.up), [0,-1,0]);
+  reflectCamera(b, c, [0,2,0,-2]);
+  assert.deepEqual(c.position, a.position);
+  assert.deepEqual(c.target, a.target);
+  assert.deepEqual(c.up, a.up);
+  assert.throws(() => reflectCamera(a, b, [0,0,0,0]), /plane/);
+  updateCamera(b, 640, 480);
+  const params: Record<string, number | readonly number[]> = {};
+  reflectionProjection(params, b.viewProj);
+  assert.deepEqual(params.mirrorW, [b.viewProj[3], b.viewProj[7], b.viewProj[11], b.viewProj[15]]);
 });

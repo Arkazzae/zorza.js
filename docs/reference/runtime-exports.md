@@ -52,6 +52,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `AudioEvents`, `EVENT_NAMES`, `EV_ENDED`, `EV_ERROR`, `EV_EXPIRED`, `EV_REAL`, `EV_REFUSED`, `EV_STALLED`
 - `EV_STATE`, `EV_STOLEN`, `EV_STOPPED`, `EV_UNLOCKED`, `EV_VIRTUAL`
 
+## `zorzajs/cluster-lod`
+
+- `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterMesh`
+
 ## `zorzajs/core`
 
 - `EngineError`, `Stepper`, `aabb`, `color`, `mat34`, `mat4`, `quat`, `ray`
@@ -66,7 +70,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/gi`
 
-- `createDiffuseGi`, `createDynamicDiffuseGi`, `createWorkerDiffuseGi`, `createWorkerDynamicDiffuseGi`, `diffuseGiMeshes`
+- `bakeLightmaps`, `createDiffuseGi`, `createDynamicDiffuseGi`, `createWorkerDiffuseGi`, `createWorkerDynamicDiffuseGi`, `diffuseGiMeshes`
 
 ## `zorzajs/gi/worker`
 
@@ -103,7 +107,8 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/materials`
 
-- `matcap`, `rim`, `toon`
+- `contactLighting`, `localReflection`, `matcap`, `planarReflection`, `reflectCamera`, `reflectionProjection`, `rim`, `toon`
+- `wetSurface`
 
 ## `zorzajs/pack`
 

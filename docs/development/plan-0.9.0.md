@@ -20,7 +20,7 @@ Keep the 0.7.2 pack reader and startup budget. Load each new subsystem on demand
 | P2 | P1 | Shader and asset analysis, replay and regression dashboard | Link findings to source assets and show matched runs from two revisions. |
 | M1 | M0 | Shared per-view coordinates, history lifetime, depth rules and debug counters | Prove two interleaved views agree with isolated runs. |
 | R1 | M0 | WGSL traversal of the existing GI trees | Compare closest and shadow hits with the TypeScript implementation. |
-| R2 | R1 | Progressive path tracer, lightmap baker and GPU probes | Check convergence, seams, leaks and throughput independently. |
+| R2 | R1 | Progressive path tracer, GPU acceleration of the 0.8.0 lightmap baker and GPU probes | Check convergence, seams, leaks and throughput independently. |
 | V1 | M1 | CPU hierarchy, projected-size and distance policies | Keep the flat loop for workloads where it wins. |
 | U1 | M1 | Zorza temporal upscaler for a fixed-scale main camera | Compare against spatial scaling and the existing temporal resolve. |
 | V2 | V1 | WebGPU indexed indirect draws and two-phase Hi-Z | Prove visibility before measuring savings. |
@@ -94,7 +94,7 @@ Write original WGSL compute passes from a prose specification and [AMD's FSR 2 d
 | Output | Implementation | Evidence |
 | --- | --- | --- |
 | Progressive camera image | Start with diffuse surfaces, direct lighting, shadow rays, sky and emission. Add indirect bounces and Russian roulette. Accumulate at a fixed pose. Reset on camera, light, material or geometry changes. | Compare fixed seeds and increasing sample counts with a high-sample reference. Measure raw and denoised errors separately. A reset must match a fresh first sample. |
-| Lightmaps | Use authored UV2 charts and pack atlas layers. Rasterize positions and normals, correct embedded texels, run the same integrator, dilate, blend seams and filter with surface guides. Bake probes for moving receivers. | Match the converged diffuse camera solution. Target a maximum seam step below 1/255 after tone mapping. Load the result on both backends. Automatic UV unwrapping is deferred. |
+| GPU lightmaps | Compare with the [0.8.0 offline bake](plan-0.8.0.md#22-interior-lighting-materials-and-visibility). Use authored UV2 charts and pack atlas layers. Rasterize positions and normals, correct embedded texels, run the same integrator, dilate, blend seams and filter with surface guides. Bake probes for moving receivers. | Match the converged diffuse camera solution. Target a maximum seam step below 1/255 after tone mapping. Load the result on both backends. Automatic UV unwrapping is deferred. |
 | Live GI probes | Run the existing probe queries in compute. Give changing probes more rays within a fixed budget. Preserve the CPU and application-owned worker routes. | Compare probe fields, edge leaks and convergence with [GI fixtures](../../bench/gi/README.md). Target 10× worker ray throughput at equal work. Report transfers and end-to-end update time too. |
 
 Use the full mesh as the accuracy control. Evaluate a fixed-error [cluster proxy](../../bench/cluster-lod/proxy/README.md#for-the-090-path-tracer-not-built) or a caller override separately. Tighten the proxy as sample noise falls. Preserve material sidedness, UVs and scale-adjusted surface error. Reject a proxy whose bias exceeds measured sampling noise.

@@ -119,3 +119,14 @@ const material = { name: 'ghost', color: [0.2, 0.3, 0.4], hook: 'rim', hookParam
 The looks are ordinary hooks, so the rules for [portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) apply: a hooked material draws with pipelines of its own, compiled while the scene loads, and `createScene` refuses a hook on an additive or glass material, or on a mesh with morph targets or a secondary UV set. A material names one hook, so two looks do not combine on one material.
 
 The check page `examples/material-presets-check` draws each look on both backends and compares every pixel with these definitions.
+
+## Interior lighting
+
+These helpers from `zorzajs/materials` run on both renderers. The [interior checks](../../../examples/cluster-gi-check/main.ts) show the complete setup.
+
+- `planarReflection()` projects a view texture onto a mirror. Call `reflectCamera(camera, mirror, [nx, ny, nz, d])` with a separate camera for the plane `n·x + d = 0`. Update that camera's matrices for the target size. Call `reflectionProjection(material.params, mirror.viewProj)`. Render the reflected view into the mirror's `colorTexture` before the main view. Use visibility masks to exclude the mirror and objects behind it.
+- `localReflection()` samples a linear equirectangular texture named `localRadiance`. Set `boxMin` to the lower XYZ corner and intensity, `boxMax` to the upper XYZ corner and maximum mip, and `capture` to the probe position and edge fade in world units. The hook corrects parallax inside the box. Roughness selects the mip.
+
+  The probe adds to environment specular light. Reduce `scene.envIntensity` or the probe gain if both contain the same reflection. Longitude is arbitrary at the poles. Use constant rows there and match the left and right edges of the panorama.
+- `wetSurface()` shapes the normal and roughness of tiled walls and floors. Set `tile` to repetitions in U and V, bevel width in cells and slope. Set `water` to the waterline, height of the damp band, wetness from zero to one and caustic gain. The animated caustics approximate two crossing wave families. Set gain to zero to disable them.
+- `contactLighting()` is a depth-reading `SceneOptions.screen` hook. Set `screenParams.contact` to pixel radius, world-space cutoff, obscurance and incoming colour gain. Start with `[8, 0.3, 0.8, 0.4]`. It takes eight taps from the current HDR view. Objects outside the view need a separate source of indirect light. Water already occupies this screen hook slot.

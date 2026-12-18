@@ -15,7 +15,7 @@ import type {
 type Message = (event: { readonly data: unknown }) => void;
 type Fault = (event: { readonly message?: string; readonly error?: unknown }) => void;
 
-/** An application-owned, dedicated channel to a GI worker. A browser Worker or MessagePort fits directly. @experimental */
+/** An application-owned, dedicated channel to a GI worker. A browser Worker or MessagePort fits directly. */
 export interface DiffuseGiWorkerPort {
   postMessage(message: unknown, transfer: ArrayBuffer[]): void;
   addEventListener(type: 'message', listener: Message): void;
@@ -25,7 +25,6 @@ export interface DiffuseGiWorkerPort {
   start?(): void;
 }
 
-/** @experimental */
 export interface DiffuseGiWorkerOptions {
   /**
    * Called once for each failed port. Its index is the position in the array passed to the factory. An error it throws
@@ -45,13 +44,11 @@ interface WorkerLifecycle {
   dispose(): void;
 }
 
-/** @experimental */
 export interface WorkerDiffuseGi extends Omit<DiffuseGi, 'bake'>, WorkerLifecycle {}
 
-/** @experimental */
 export interface WorkerDynamicDiffuseGi extends Omit<DynamicDiffuseGi, 'bake'>, WorkerLifecycle {}
 
-/** A sweep distributed across the application-owned ports in fixed probe order. @experimental */
+/** A sweep distributed across the application-owned ports in fixed probe order. */
 export function createWorkerDiffuseGi(
   options: DiffuseGiOptions, ports: readonly DiffuseGiWorkerPort[], transport?: DiffuseGiWorkerOptions,
 ): WorkerDiffuseGi {
@@ -63,7 +60,7 @@ export function createWorkerDiffuseGi(
   };
 }
 
-/** A spatially invalidated producer using application-owned ports. @experimental */
+/** A spatially invalidated producer using application-owned ports. */
 export function createWorkerDynamicDiffuseGi(
   options: DynamicDiffuseGiOptions, ports: readonly DiffuseGiWorkerPort[], transport?: DiffuseGiWorkerOptions,
 ): WorkerDynamicDiffuseGi {
@@ -91,7 +88,6 @@ interface Channel {
   failed: boolean;
 }
 
-const WHITE = [1, 1, 1];
 const CLOSE: CloseMessage = { zorzaGiClose: true };
 const NO_TRANSFER: ArrayBuffer[] = [];
 
@@ -138,7 +134,7 @@ class WorkerPool {
     if (!ports.length || new Set(ports).size !== ports.length) fail('GI requires distinct worker ports');
     const core = this.#core = createDiffuseGiCore(options, dynamic);
     const local = core.producer;
-    const scene = workerOptions(options, local.grid.includesSky ? core.sky.subarray(0, core.skySize()) : null);
+    const scene = workerOptions(options, local.grid.includesSky ? core.sky.subarray(0, core.skySize()) : null, core.light);
     this.schedule = core.schedule;
     this.#grid = local.grid;
     this.#total = this.#grid.irradiance.length / 18;
@@ -206,12 +202,9 @@ class WorkerPool {
         const version = core.version();
         core.producer.setLight(index, light);
         if (version === core.version()) return;
-        const point = light.kind === 'point', vector = point ? light.position : light.direction;
-        const color = light.color ?? WHITE, slot = this.#change.zorzaGiChange;
-        slot[0] = SET_LIGHT; slot[1] = index; slot[2] = point ? 0 : 1;
-        slot[3] = vector[0]; slot[4] = vector[1]; slot[5] = vector[2]; slot[6] = light.intensity;
-        slot[7] = color[0]; slot[8] = color[1]; slot[9] = color[2];
-        slot[10] = point ? light.range ?? NaN : NaN;
+        const slot = this.#change.zorzaGiChange;
+        slot[0] = SET_LIGHT; slot[1] = index;
+        slot.set(core.light(index), 2);
         this.#sendChange();
       },
       setSky: radiance => {

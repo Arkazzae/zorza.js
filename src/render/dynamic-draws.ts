@@ -437,6 +437,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   /** Sorts dirty indices into upload runs (sized for slots and items). */
   uploadSorter: KeySorter;
   list: DrawList;
+  clusterDraws?: import('./cluster-draws.ts').ClusterDraws;
   /**
    * Draws [0, glassStart) are the solids of a split main pass's part A (opaque and mask, then class-3 solids that are not
    * glass), [glassStart, opaqueEnd) the glass, which part B draws first, and [opaqueEnd, list.count) the blended items.

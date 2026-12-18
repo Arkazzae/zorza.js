@@ -15,13 +15,16 @@
 // The input types are structural (the fields of SceneContent this module reads), so it depends on core and on the
 // producer's limits only.
 
+import { checkClusterMesh, clusterIndices, type ClusterLodData } from '../core/cluster-lod.ts';
 import { hexToLinear } from '../core/math/color.ts';
 import { fail } from '../core/assert.ts';
 import { MAX_INDICES, MAX_MESHES } from './producer.ts';
 import type { DiffuseGiMesh, DiffuseGiVec3 } from './types.ts';
 
-/** @experimental The fields of a mesh (MeshDesc) that diffuseGiMeshes reads. */
+/** The fields of a mesh (MeshDesc) that diffuseGiMeshes reads. */
 export interface DiffuseGiContentMeshSource {
+  readonly clusterLod?: ClusterLodData;
+  readonly clusterStream?: boolean;
   readonly name: string;
   readonly layout: string;
   readonly vertexCount: number;
@@ -44,7 +47,7 @@ export interface DiffuseGiContentMeshSource {
   readonly submeshes: readonly { readonly firstIndex: number; readonly indexCount: number; readonly baseVertex?: number; readonly material: number }[];
 }
 
-/** @experimental The fields of a texture (TextureDesc) that diffuseGiMeshes reads. */
+/** The fields of a texture (TextureDesc) that diffuseGiMeshes reads. */
 export interface DiffuseGiContentTextureSource {
   readonly usage: string;
   readonly colorSpace?: string;
@@ -55,7 +58,7 @@ export interface DiffuseGiContentTextureSource {
   readonly target?: unknown;
 }
 
-/** @experimental The fields of a material (MaterialDesc) that diffuseGiMeshes reads. */
+/** The fields of a material (MaterialDesc) that diffuseGiMeshes reads. */
 export interface DiffuseGiContentMaterialSource {
   readonly name?: string;
   readonly color?: string | ArrayLike<number>;
@@ -81,7 +84,7 @@ export interface DiffuseGiContentMaterialSource {
   readonly colorUv?: ArrayLike<number>;
 }
 
-/** @experimental The fields of a static placement (StaticInstanceDesc) that diffuseGiMeshes reads. */
+/** The fields of a static placement (StaticInstanceDesc) that diffuseGiMeshes reads. */
 export interface DiffuseGiContentStaticSource {
   readonly mesh: number;
   readonly position?: ArrayLike<number>;
@@ -92,7 +95,7 @@ export interface DiffuseGiContentStaticSource {
   readonly morphWeights?: ArrayLike<number>;
 }
 
-/** @experimental The fields of scene content (SceneContent) that diffuseGiMeshes reads. */
+/** The fields of scene content (SceneContent) that diffuseGiMeshes reads. */
 export interface DiffuseGiContentSource {
   readonly meshes: readonly DiffuseGiContentMeshSource[];
   readonly textures?: readonly DiffuseGiContentTextureSource[];
@@ -100,8 +103,14 @@ export interface DiffuseGiContentSource {
   readonly statics?: readonly DiffuseGiContentStaticSource[];
 }
 
-/** @experimental */
 export interface DiffuseGiContentOptions {
+  /** Match the producer's rays per probe. Automatic cluster error is calibrated at 64 and 256 rays. */
+  readonly raysPerProbe?: number;
+  /** Maximum object-space error as a fraction of each cluster mesh's radius. False forces the full mesh.
+   * Without an override, unknown ray counts keep the full mesh. */
+  readonly clusterProxy?: number | false;
+  /** Hard triangle budget across all placements. The converter never increases the error to fit. */
+  readonly maxTriangles?: number;
   /**
    * Names of meshes to keep as entries of their own, in local space, for setMeshTransform: one entry per name, so a
    * repeated name gives one more. They come last in the result, in this order. Rigid and unscaled.
@@ -113,7 +122,7 @@ export interface DiffuseGiContentOptions {
   readonly onWarning?: (message: string) => void;
 }
 
-/** @experimental One entry of diffuseGiMeshes: a DiffuseGiMesh that says where it came from. */
+/** One entry of diffuseGiMeshes: a DiffuseGiMesh that says where it came from. */
 export interface DiffuseGiContentMesh extends DiffuseGiMesh {
   readonly positions: Float64Array;
   readonly indices: Uint32Array;
@@ -284,6 +293,30 @@ function sampleTriangle(p: Pyramid, uv: Float64Array, modeU: number, modeV: numb
   }
 }
 
+function proxyMesh(mesh: DiffuseGiContentMeshSource, lod: ClusterLodData, fraction: number): DiffuseGiContentMeshSource {
+  const sub = mesh.submeshes[0];
+  checkClusterMesh(mesh, lod);
+  const bytes = mesh.indices;
+  const pool = mesh.indexFormat === 'uint16' ? new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2)
+    : new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+  const cut = fraction > 0 ? clusterIndices(lod, pool, fraction * lod.radius) : new Uint32Array(pool.subarray(0, sub.indexCount));
+  if (!cut.length) throw new RangeError('GI proxy has no triangles');
+  const remap = new Int32Array(mesh.vertexCount).fill(-1);
+  const vertices = new Uint8Array(24 * Math.min(cut.length, mesh.vertexCount));
+  let vertexCount = 0;
+  for (let i = 0; i < cut.length; i++) {
+    const v = cut[i];
+    if (v >= mesh.vertexCount) throw new RangeError('GI proxy vertex outside the mesh');
+    if (remap[v] < 0) {
+      vertices.set(mesh.vertices.subarray(v * 24, v * 24 + 24), vertexCount * 24);
+      remap[v] = vertexCount++;
+    }
+    cut[i] = remap[v];
+  }
+  return { ...mesh, clusterLod: undefined, vertexCount, vertices: vertices.subarray(0, 24 * vertexCount),
+    indexFormat: 'uint32', indices: new Uint8Array(cut.buffer), submeshes: [{ ...sub, indexCount: cut.length }] };
+}
+
 /** One placed mesh: its triangles' world (or, for a dynamic entry, local) corners, materials and UVs. */
 interface Decoded {
   /** xyz per vertex. */
@@ -298,7 +331,7 @@ interface Decoded {
   readonly colors: Float32Array | null;
 }
 
-function decodeMesh(m: DiffuseGiContentMeshSource, index: number, morphWeights: ArrayLike<number> | undefined): Decoded {
+export function decodeMesh(m: DiffuseGiContentMeshSource, index: number, morphWeights: ArrayLike<number> | undefined): Decoded {
   const where = `GI content: mesh ${index} (${m.name})`;
   const vc = m.vertexCount, stride = m.layout === 'skinned' ? 32 : 24;
   if (!(Number.isInteger(vc) && vc >= 0) || m.vertices.byteLength !== vc * stride) fail(`${where}: expected ${vc} × ${stride} vertex bytes`);
@@ -362,7 +395,7 @@ function decodeMesh(m: DiffuseGiContentMeshSource, index: number, morphWeights: 
 }
 
 /** Places decoded positions in place: world = position + rotate(q, scale ⊙ local). Returns whether it mirrors. */
-function place(positions: Float64Array, s: DiffuseGiContentStaticSource): boolean {
+export function place(positions: Float64Array, s: DiffuseGiContentStaticSource): boolean {
   const p = s.position, q = s.rotation, sc = s.scale ?? 1;
   const sx = typeof sc === 'number' ? sc : sc[0], sy = typeof sc === 'number' ? sc : sc[1], sz = typeof sc === 'number' ? sc : sc[2];
   let x = q ? q[0] : 0, y = q ? q[1] : 0, z = q ? q[2] : 0, w = q ? q[3] : 1;
@@ -528,10 +561,26 @@ function clampColor(r: number, g: number, b: number): DiffuseGiVec3 {
  * entries with one linear albedo each, then one entry per name in `options.dynamic`. Pass the result as
  * DiffuseGiOptions.meshes. Reads texture pixels where it can; a texture it cannot read gives 0.5 × the factor and a
  * warning. Leaves out blended, additive, glass, unlit and impostor materials and masked ones that are mostly empty.
- * @experimental
  */
 export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: DiffuseGiContentOptions = {}): Promise<DiffuseGiContentMesh[]> {
-  const meshes = content.meshes, materials = content.materials ?? DEFAULT_MATERIALS, textures = content.textures ?? [], statics = content.statics ?? [];
+  const rays = options.raysPerProbe ?? 64;
+  if (!Number.isInteger(rays) || rays < 16 || rays > 1024) throw new RangeError('GI raysPerProbe must be an integer from 16 to 1024');
+  const budgetTriangles = options.maxTriangles ?? MAX_INDICES / 3;
+  if (!(Number.isInteger(budgetTriangles) && budgetTriangles > 0 && budgetTriangles <= MAX_INDICES / 3)) {
+    throw new RangeError('GI maxTriangles must be an integer from 1 to 262144');
+  }
+  const fraction = options.clusterProxy ?? (rays === 64 ? 1 / 128 : rays === 256 ? 2 ** -9.5 : false);
+  if (fraction !== false && !(Number.isFinite(fraction) && fraction > 0)) throw new RangeError('GI clusterProxy must be positive and finite or false');
+  // Select in local space once, independently of camera visibility. UVs, winding and per-instance overrides
+  // then follow the same path as exact geometry. Compact the used vertices before duplicating placements.
+  const meshes = content.meshes.map(m => {
+    if (m.clusterStream && !m.clusterLod) throw new RangeError('GI requires a fully loaded cluster hierarchy');
+    if (('material' in m && typeof m.material === 'string') || m.submeshes.some(s => typeof s.material === 'string')) {
+      throw new RangeError('Resolve named materials to numeric indices before GI conversion');
+    }
+    return m.clusterLod ? proxyMesh(m, m.clusterLod, fraction || 0) : m;
+  });
+  const materials = content.materials ?? DEFAULT_MATERIALS, textures = content.textures ?? [], statics = content.statics ?? [];
   if (materials.length === 0) fail('GI content: the scene has no materials; omit the list for one default material');
   const warn = options.onWarning ?? ((message: string) => console.warn(message));
   const dynamic: number[] = [];
@@ -622,6 +671,9 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
   let extra = 0;
   /** Stops as soon as the kept triangles and `adding` more pass the producer's bound, before anything larger is made. */
   const bound = (adding: number): void => {
+    if (budgetTriangles < MAX_INDICES / 3 && tris.count + extra + adding > budgetTriangles) {
+      throw new RangeError('GI content exceeds maxTriangles at the requested cluster error');
+    }
     if (tris.count + extra + adding > MAX_INDICES / 3) fail("GI content: the scene keeps more than 262,144 triangles, the producer's bound; pass content with fewer statics");
   };
   const corner = new Float64Array(6), samples = new Float64Array(16);

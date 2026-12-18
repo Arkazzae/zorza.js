@@ -29,7 +29,7 @@ import { editText } from '../../shaders/edit-text.ts';
 import { packNamedFloats } from './named-floats.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
-import { SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
+import { SCREEN_PARAMS_GROUP, type HookParam, type ScreenHookDesc } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
@@ -38,19 +38,7 @@ export const SCREEN_PARAM_FLOATS = 16;
 /** Screen hooks an engine registers at most in its life: each keeps an output pipeline for that life. */
 export const MAX_SCREEN_HOOKS = 64;
 
-export interface ScreenHookDesc {
-  /** Unique in the engine among screen hooks: another scene may give it only with the same source and parameters. */
-  readonly name: string;
-  /** WGSL declaring any of `fn distort`, `fn grade` and `fn display`, and their helpers. */
-  readonly wgsl: string;
-  /** Expose sceneDepthAt, sceneWorldAt and sceneProject. May require a depth resolve under MSAA. */
-  readonly depth?: boolean;
-  /**
-   * Parameters the scene sets (SceneOptions.screenParams, scene.screen.params), by name and type, 16 floats at most:
-   * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
-   */
-  readonly params?: Readonly<Record<string, HookParamType>>;
-}
+export type { ScreenHookDesc } from './hook-core.ts';
 
 /**
  * A screen hook whose WGSL is still loading (water.ts createWater): its name, depth and parameters stand, `wgsl` is a

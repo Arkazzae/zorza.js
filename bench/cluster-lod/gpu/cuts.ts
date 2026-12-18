@@ -2,7 +2,7 @@
 // error e takes every cluster whose producing group's error is at most e (a source cluster's is 0) and whose
 // group's error is above e (a root cluster's is infinite). Group errors never fall from a group to the groups
 // built from it, so the cut is the C4 rule under a constant projection and crack-free by construction.
-import type { ClusterLodDag } from '../dag/types.ts';
+import type { ClusterLodDag } from '../../../src/cluster-lod/dag/types.ts';
 
 export interface FixedErrorCut {
   /** The object-space error the cut was taken at: 0 for the source mesh, otherwise a group's error. */

@@ -347,12 +347,10 @@ export interface Scene {
   readonly volumeCaps: VolumeCapabilities | null;
   /**
    * Diffuse GI grid support and uploaded bytes. Null when the scene has no grid or has been destroyed.
-   * @experimental
    */
   readonly irradianceGridCaps: IrradianceGridCaps | null;
   /**
    * Update a consecutive probe range, or change a grid’s weight within a set.
-   * @experimental
    */
   updateIrradianceGrid(update: IrradianceGridChange): void;
   /** Density boxes by name or declaration index. @experimental */
@@ -845,6 +843,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
     try {
       internal = await e.backend.createScene(content, sceneOptions, runtime);
+      if (sceneOptions?.clusterVisibility || content.meshes.some(m => m.clusterLod)) {
+        internal.dynamic.clusterDraws = new (await import('./render/cluster-draws.ts')).ClusterDraws(content.meshes, sceneOptions?.clusterVisibility);
+      }
       ({ wrapScene } = await runtime);
       if (internal.dynamic.st !== null) await (stretch ?? loadStretchAttachments());
     } catch (err) {

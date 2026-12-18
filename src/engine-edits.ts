@@ -24,9 +24,17 @@ export { createEditQueue, publishEdits } from './scene/edits.ts';
  */
 export function createEditor(backend: RenderBackend, internal: SceneCore, content: SceneContent, queue: EditQueue): SceneEditor {
   const applier: EditApplier<PreparedEdit> = {
-    prepare: (plan) => backend.prepareEdit(internal, plan),
+    prepare: async (plan) => {
+      if (!internal.dynamic.clusterDraws &&
+          (plan.addMeshes.descs.some(m => m.clusterLod) || plan.replaceMeshes.some(r => r.desc.clusterLod))) {
+        internal.dynamic.clusterDraws = new (await import('./render/cluster-draws.ts')).ClusterDraws([]);
+      }
+      internal.dynamic.clusterDraws?.stage(plan);
+      return backend.prepareEdit(internal, plan);
+    },
     publish: (prepared, plan) => {
       backend.publishEdit(internal, prepared, plan);
+      internal.dynamic.clusterDraws?.publish(plan, internal.meshArena);
       // A released material's slot, or a released mesh's arena index and rows, may go to another, and a replaced mesh's
       // rows draw other vertices: no released instance slot keeps items drawn with them.
       if (plan.release.materials.length > 0 || plan.release.meshes.length > 0 || plan.replaceMeshes.length > 0) forgetReleasedItems(internal.dynamic);

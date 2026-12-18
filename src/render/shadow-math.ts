@@ -266,6 +266,14 @@ export function fitCascade(
       r = Math.sqrt(Math.max(nearX ** 2 + nearY ** 2 + (d0 - c) ** 2, farX ** 2 + farY ** 2 + (d1 - c) ** 2));
     }
   }
+  fitShadowSphere(fit, wx, wy, wz, r, lx, ly, lz, sceneNear, res, snap);
+}
+
+/** Shared reverse-Z fit for a camera slice or a world-space room. */
+export function fitShadowSphere(
+  fit: CascadeFit, wx: number, wy: number, wz: number, r: number, lx: number, ly: number, lz: number,
+  sceneNear: number, res: number, snap: boolean,
+): void {
   const last = cascadeDirection, rotation = cascadeView;
   if (lx !== last[0] || ly !== last[1] || lz !== last[2]) {
     lightRotation(rotation, lx, ly, lz);

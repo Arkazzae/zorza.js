@@ -1,5 +1,5 @@
 // An independent measure of how far two triangle surfaces are apart, for the simplifier tests. It shares no code
-// with bench/cluster-lod/dag/distance.ts: it samples both surfaces densely and finds the exact nearest point of the
+// with src/cluster-lod/dag/distance.ts: it samples both surfaces densely and finds the exact nearest point of the
 // other surface for every sample through the engine's triangle hierarchy.
 //
 // Every triangle is cut into k² equal sub-triangles, k = ceil(longest edge / spacing), and sampled at their

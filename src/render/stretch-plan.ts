@@ -20,7 +20,7 @@ export function buildStretchPlan(content: ResolvedContent, opts: StretchOptions,
   const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false);
   const own = readsTargets === null ? undefined : listed.slice();
   if (readsTargets !== null) for (const s of content.statics) {
-    if (staticAxes(s.scale) && staticReadsTargets(content.meshes, s, readsTargets)) listed[s.mesh] = twins[s.mesh] = 1;
+    if (staticAxes(s.scale) && (content.meshes[s.mesh].clusterLod || content.meshes[s.mesh].clusterStream || staticReadsTargets(content.meshes, s, readsTargets))) listed[s.mesh] = twins[s.mesh] = 1;
   }
   // GL keeps every twin variant unless the caller chose static-only stretch.
   const fixed = readsTargets === null ? opts.stretch === 'static' : !listed.includes(1);

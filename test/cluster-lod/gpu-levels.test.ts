@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
-import type { ClusterLodDag } from '../../bench/cluster-lod/dag/types.ts';
+import { buildClusterLodDag } from '../../src/cluster-lod/dag/build.ts';
+import type { ClusterLodDag } from '../../src/cluster-lod/dag/types.ts';
 import { fixedErrorCuts } from '../../bench/cluster-lod/gpu/cuts.ts';
 import { fixtures } from '../../bench/cluster-lod/gpu/fixtures.ts';
 import { handLevels } from '../../bench/cluster-lod/gpu/hand.ts';

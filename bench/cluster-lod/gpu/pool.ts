@@ -41,7 +41,7 @@
 // group (so each group's outputs are contiguous), source clusters last, ordered by the group they feed.
 // Each cluster's vertices and indices follow one another in the payload in the same order, so a later
 // release can page the payload (decision C8) without changing a record.
-import type { ClusterLodDag } from '../dag/types.ts';
+import type { ClusterLodDag } from '../../../src/cluster-lod/dag/types.ts';
 import type { ClusterLodBounds } from '../types.ts';
 
 export const POOL_MAGIC = 0x504c435a; // 'ZCLP'

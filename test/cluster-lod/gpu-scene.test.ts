@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
+import { buildClusterLodDag } from '../../src/cluster-lod/dag/build.ts';
 import { BASELINE_MAGIC, readBaseline, writeBaseline } from '../../bench/cluster-lod/gpu/baseline.ts';
 import { seeded } from '../../bench/cluster-lod/gpu/cameras.ts';
 import { fixedErrorCuts } from '../../bench/cluster-lod/gpu/cuts.ts';

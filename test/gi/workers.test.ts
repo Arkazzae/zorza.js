@@ -430,3 +430,28 @@ test('the worker rejects malformed requests before solving or gathering', worker
     });
   }
 });
+
+test('a shadowed spot bounces off the floor only inside the cone, and rotates identically on workers', workerTest, async t => {
+  const spot = { kind: 'spot', position: [0, 2, 0], direction: [0, -2, 0], innerAngle: 0.3, outerAngle: 0.55,
+    range: 6, intensity: 30 } as const;
+  const options = {
+    bounds: { min: [-0.5, 0.5, -0.5], max: [0.5, 1, 0.5] }, size: [3, 3, 3],
+    maxRayDistance: 8, raysPerProbe: 128, lights: [spot],
+    meshes: [{ ...box(9, 0.1, 9), position: [0, -0.05, 0], albedo: [0.9, 0.4, 0.1] }],
+  } as const;
+  const errors: Error[] = [];
+  const gi = createWorkerDynamicDiffuseGi(options, workers(t, 2), { onWorkerError: (_, e) => errors.push(e) });
+  const sync = createDynamicDiffuseGi(options);
+  equalGrid(await gi.bake(), sync.bake());
+  assert.ok(sync.grid.irradiance.some(v => v > 0));
+  const away = { ...spot, direction: [0, 1, 0] };
+  let reads = 0;
+  gi.setLight(0, { ...away, get direction() { assert.equal(++reads, 1); return away.direction; } });
+  sync.setLight(0, away);
+  equalGrid(await gi.settle(), sync.bake());
+  assert.ok(sync.grid.irradiance.every(v => v === 0));
+  assert.throws(() => gi.setLight(0, { ...spot, innerAngle: 1 }), /spot/);
+  assert.throws(() => gi.setLight(0, { ...spot, direction: [0,0,0] }), /spot/);
+  assert.equal(gi.pendingProbes, 0);
+  assert.deepEqual(errors, []);
+});
