@@ -174,7 +174,9 @@ export function wrapScene(
     camera: () => (view === null ? null : view.camera(scene)),
   });
   let screenObject: Scene['screen'] = null;
+  const labelHost: Scene['labelHost'] = { canvas: view?.canvas ?? null, labels: null };
   const scene: Scene = {
+    labelHost,
     get destroyed() { return st === null; },
     add(mesh, options) { return addObject(objectRoot(), mesh, options); },
     // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
@@ -477,6 +479,9 @@ export function wrapScene(
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
       editor?.destroy();
       if (fx !== null) fx.release();
+      // The labels go with their elements (createLabels).
+      labelHost.labels?.release();
+      labelHost.canvas = null;
       release(scene, s.internal);
     },
   };

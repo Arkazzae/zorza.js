@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zorza labels check</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 13px 0 0 21px; background: #101010; color: #ddd; font: 12px/1.4 ui-monospace, Menlo, monospace; }
+  header { height: 37px; }
+  /* The canvas sits off the page's origin, inside a block with padding, so the labels' div must find it. */
+  #frame { padding: 7px 0 0 11px; position: relative; width: 640px; }
+  #frame > canvas { display: block; width: 640px; height: 360px; }
+  /* The container a game gives in the second half: it covers the canvas. */
+  #given { position: absolute; left: 11px; top: 7px; width: 640px; height: 360px; overflow: hidden; pointer-events: none; }
+  .tag { width: 40px; height: 16px; background: rgba(255, 210, 122, 0.8); box-sizing: border-box; }
+  #error { white-space: pre-wrap; color: #f88; display: none; }
+</style>
+</head>
+<body>
+<header>createLabels against the anchors of the same places</header>
+<div id="frame"><canvas id="view"></canvas><div id="given"></div></div>
+<pre id="error" role="alert"></pre>
+<!-- ?backend=webgpu|webgl2 -->
+<script type="module" src="./main.js"></script>
+</body>
+</html>

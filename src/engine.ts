@@ -40,7 +40,7 @@ import type { InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
-import type { ViewRect } from './scene-contract/views.ts';
+import { CANVAS, type ViewRect } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
 export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
@@ -58,6 +58,7 @@ import { sceneEditors } from './scene/scene-editors.ts';
 import type { MeshHit, PickOptions } from './scene/mesh-picking.ts';
 import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 import { projectAnchors, type Anchors } from './ui/anchors.ts';
+import type { LabelHost } from './ui/labels.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
 import type { LightDesc, SceneContent, TextureSlot } from './scene-contract/content-types.ts';
@@ -561,6 +562,8 @@ export interface Scene {
   destroy(): void;
   /** True once destroy() was called, by the game or by engine.destroy(). */
   readonly destroyed: boolean;
+  /** @internal The slot createLabels fills (src/ui/labels.ts): null until then, and the frame then makes no call. */
+  readonly labelHost: LabelHost<Camera>;
 }
 
 export interface Engine {
@@ -801,6 +804,12 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       projectAnchors(anchors, camera, dyn, cssWidth, cssHeight);
       t4 = performance.now();
     } else anchors.visible = 0;
+    // The labels (createLabels) move with this camera, over the whole canvas.
+    const labels = scene.labelHost.labels;
+    if (labels !== null) {
+      labels.frame(camera, 0, 0, cssWidth, cssHeight);
+      t4 = performance.now();
+    }
     stats.cpuMs.update = t1 - t0;
     stats.cpuMs.lifecycle = (t2 - t1) + (t4 - t3);
     stats.cpuMs.total = t4 - t0;
@@ -830,6 +839,20 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
     follow?.apply();
     cameraViews.frameViews(scene, list, now, update);
+    const labels = scene.destroyed ? null : scene.labelHost.labels;
+    if (labels !== null && st !== null && !list.released) labelsInViews(labels, list, st.canvas);
+  };
+
+  /** The labels of a view list's frame move with the last view that drew into the canvas, inside its rectangle. */
+  const labelsInViews = (labels: NonNullable<Scene['labelHost']['labels']>, list: ViewList, canvas: HTMLCanvasElement | OffscreenCanvas): void => {
+    const views = list.views;
+    for (let i = views.length - 1; i >= 0; i--) {
+      if ((views[i].destination ?? CANVAS) !== CANVAS) continue;
+      // The rectangle is in output pixels, the canvas's backing store; the labels are in CSS pixels.
+      const r = list.rects[i], kx = cssWidth / canvas.width, ky = cssHeight / canvas.height;
+      labels.frame(views[i].camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+      return;
+    }
   };
 
   const stopLoop = (): void => {

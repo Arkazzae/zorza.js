@@ -472,6 +472,17 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | --- | --- |
 | `Scene.setScreenParam(name, x, y, z)` | `scene.screen!.params[name] = [x, y, z]`. Assign a number for an `f32`. Without a custom hook, `scene.screen` is null. |
 
+### HTML labels
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `createAnchorElements(scene.anchors)`, `bindAnchorElement` | `const labels = createLabels(scene)`, then `labels.add(element, options)` |
+| `Scene.addAnchor(x, y, z)` | `const tag = labels.add(element, { position: [x, y, z] })` |
+| `Scene.addInstanceAnchor(handle, x, y, z)` | `labels.add(element, { follow: crate, offset: [x, y, z] })` with the instance returned by `scene.add` |
+| `Scene.setAnchorPosition`, `Scene.removeAnchor` | `tag.position.set(x, y, z)`, `tag.remove()` |
+| `applyAnchorElements`, `rebindAnchorElement` | The engine moves labels after drawing. To reuse an element, remove its label and add it again. |
+| `Scene.anchors`, `anchorOffset`, `isAnchorAlive`, `A_X`, `A_Y`, `A_VISIBLE` | Read `tag.x`, `tag.y`, `tag.visible` and `tag.removed`. |
+
 ## `zorzajs/asset`
 
 | 0.7.2 | 0.8.0 |

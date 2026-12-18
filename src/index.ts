@@ -52,6 +52,8 @@ export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, Str
 export {
   addWorldAnchor, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition, type AnchorCamera2D,
 } from './ui/anchors.ts';
+export { createLabels, type Label3D as Label, type Labels3D as Labels, type LabelOptions, type LabelTarget } from './ui/labels-3d.ts';
+export type { LabelPosition, LabelsOptions } from './ui/labels.ts';
 export {
   checkBackendSupport, type Backend, type BackendFailure, type BackendPreference, type BackendSupport,
   type WebGL2Status, type WebGL2Support,

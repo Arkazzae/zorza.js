@@ -129,6 +129,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/ui': [
     { to: 'src/core', why: '§3: anchors.ts depends on core only and reads the scene through structural types' },
+    {
+      to: 'src/engine.ts', from: ['src/ui/labels-3d.ts'], typeOnly: true, back: true,
+      why: 'createLabels takes the Scene type, so a game cannot hand it a 2D scene; it reads the scene through structural types',
+    },
   ],
   'src/engine.ts': [
     { to: 'src/*', why: '§3: engine.ts is the public entry point and runs the modules' },

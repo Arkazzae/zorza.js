@@ -139,6 +139,45 @@ When a list has a temporal view, `prepareViews` makes every opaque material whos
 
 When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. In a view list, call `list.cut(i)` for the view whose shot changed. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).
 
+## Labels
+
+`createLabels(scene, options?)` moves HTML elements over the canvas with places and instances of a scene. After each rendered frame the engine moves every element to where its place is on the canvas, through the camera that drew the frame.
+
+```ts
+import { createLabels } from 'zorzajs';
+
+const labels = createLabels(scene);
+const name = labels.add(element, { follow: crate, offset: [0, 0.8, 0], anchor: [0.5, 1] });
+const flag = labels.add(other, { position: [4, 2, 0] });
+flag.position.y += 1;
+name.remove();
+```
+
+| Member | What it does |
+| --- | --- |
+| `createLabels(scene, { container? })` | Creates the labels of `scene`. Throws for a destroyed scene, or one that has labels already. |
+| `container` option | An element that covers the canvas and holds the labels. Default: a `<div>` after the canvas, with `pointer-events: none`. |
+| `labels.add(element, options?)` | Moves `element` into the container and returns its `Label`. Load time: it allocates. |
+| `follow` option | An instance of the scene. A removed instance removes its label. Default: `null`. |
+| `position` option | The place in world units, for a label that follows nothing. Default: `[0, 0, 0]`. |
+| `offset` option | The place in the followed instance's own space; it turns and scales with the instance. Default: `[0, 0, 0]`. |
+| `anchor` option | The point of the element on the place, 0 to 1 of its width and height. Default: `[0.5, 0.5]`. |
+| `enabled` option | Whether the label shows. Default: `true`. |
+| `labels.container` | The element that holds the labels. |
+| `labels.count` | The labels alive. |
+| `labels.remove()` | Removes every label and the `<div>` createLabels made. Destroying the scene does the same. |
+| `label.position` | The place: `x`, `y`, `z` and `set(x, y, z)`. The offset for a label that follows an instance. |
+| `label.follow` | The instance the label follows, or `null`. |
+| `label.element` | The element the label moves. |
+| `label.visible` | Whether the place was in the camera's view at the last frame. |
+| `label.x` | The place at the last frame, in CSS pixels from the canvas's left edge. |
+| `label.y` | The place at the last frame, in CSS pixels from the canvas's top edge. |
+| `label.enabled` | Whether the label shows. A disabled label is still placed. Default: `true`. |
+| `label.removed` | Whether the label was removed. Writing to a removed label throws. |
+| `label.remove()` | Takes the element out of the page. Safe to call twice. |
+
+An element is written only when its place moved by more than 0.1 CSS pixels. A still camera writes nothing and allocates nothing. Under `engine.frameViews`, the labels follow the last view that draws into the canvas, inside its rectangle.
+
 ## Anchors
 
 | Export | Signature |

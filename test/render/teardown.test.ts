@@ -392,6 +392,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
     const expect: Record<string, [unknown[], Expect]> = {
       destroyed: [[], { returns: true }], instancesAlive: [[], { returns: 0 }],
       joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
+      labelHost: [[], { check: (v) => (v as Scene['labelHost']).labels === null }],
       anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
       clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], particles: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],

@@ -87,52 +87,20 @@ if (nodeWorldPose(scene, meshA, houseA, mount, pose)) placeCamera(pose);
 
 A model with no skin and a selection is drawn as one skinned mesh (32 B vertices), even when nothing moves. It is not merged into static batches. `placeModel` skips skinned meshes, so spawn the model as shown above. Its cull bounds cover the rest pose and any clips. As with IK, widen `MeshDesc.boundsMin`/`boundsMax` before `createScene` if the game swings a part beyond them. For a large static level with one moving part, export that part as a GLB of its own and attach it instead. The level then keeps its static bake.
 
-## Anchors for HTML interfaces
+## Labels for HTML interfaces
 
-Rather than rendering text on the GPU, you can build crisp HUDs and tooltips in normal HTML over the canvas and let Zorza project their 3D coordinates every frame.
-
-Put an overlay `<div id="labels">` on top of your canvas (`position: absolute; inset: 0; pointer-events: none`), then bind elements to anchors:
+Use an instance from `scene.add` to keep a name above a moving object. The offset turns and scales with the instance. The label disappears when the instance is removed.
 
 ```ts
-import {
-  applyAnchorElements,
-  bindAnchorElement,
-  createAnchorElements,
-} from 'zorzajs';
+import { createLabels } from 'zorzajs';
 
-const overlay = document.getElementById('labels')!;
-const anchor = scene.addInstanceAnchor(crate, 0, 0.8, 0); // 0.8 m above the crate
-const labels = createAnchorElements(scene.anchors, 16);
-
-const el = document.createElement('div');
-el.style.cssText = 'position:absolute; left:0; top:0; will-change:transform';
+const labels = createLabels(scene);
+const el = document.createElement('span');
 el.textContent = 'Crate';
-overlay.append(el);
-
-const slot = bindAnchorElement(labels, anchor, el);
-
-engine.start(scene, camera, update, () => {
-  applyAnchorElements(labels); // skips DOM writes if movement <= 0.1 CSS px
-});
+const name = labels.add(el, { follow: crate, offset: [0, 0.8, 0], anchor: [0.5, 1] });
 ```
 
-Use `scene.addAnchor(x, y, z)` and `scene.setAnchorPosition(anchor, x, y, z)` for fixed world points, or `scene.addInstanceAnchor(handle, ox, oy, oz)` to track a moving instance (it hides automatically once the instance despawns). Call `rebindAnchorElement(labels, slot, newAnchor)` to recycle a DOM element, and `scene.removeAnchor(anchor)` when you're done with an anchor.
-
-> [!NOTE]
-> Anchor positions are always in CSS pixels matching `engine.resize(cssWidth, cssHeight, dpr)`, regardless of device pixel ratio or `post.renderScale`. Because HTML sits over the WebGPU canvas, scene meshes don't occlude labels automatically; if you need occlusion, raycast against simplified shapes with `pick()` from `zorzajs/input` or `world.rayCast()` from `zorzajs/physics`.
-
-If you'd rather position elements yourself without the DOM helper, read `scene.anchors.out` directly:
-
-```ts
-import { A_DEPTH, A_VISIBLE, A_X, A_Y, anchorOffset } from 'zorzajs';
-
-const o = anchorOffset(scene.anchors, anchor);
-if (o >= 0 && scene.anchors.out[o + A_VISIBLE] > 0) {
-  const x = scene.anchors.out[o + A_X];
-  const y = scene.anchors.out[o + A_Y];
-  const depth = scene.anchors.out[o + A_DEPTH];
-}
-```
+For a fixed point, use `labels.add(element, { position: [x, y, z] })`. Move it with `label.position.set(x, y, z)`. The engine updates the elements after drawing. Read `name.visible`, `name.x` and `name.y` in CSS pixels. Meshes do not occlude HTML. Set `name.enabled = false` to hide the element, or call `name.remove()` to take it out of the page.
 
 ## Framing a selection beside a panel
 

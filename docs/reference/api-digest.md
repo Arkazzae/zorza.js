@@ -127,6 +127,8 @@ createWater({ bounds: [minX, minZ, maxX, maxZ], height? = 0, waves? = 0.035, rea
 createAtmosphere({ position, halfSize, size, medium, cloudBase, cloudTop, sun, fog? = 0, coverage? = 0, growth? = 0, wind? = [0, 0], acceleration? = [0, 0],
   fronts? (≤ 2), detailSize?, flash?, localLightSteps?, budget?: cells | true (12,288) }): Atmosphere   // experimental; SceneOptions.volumes: [volume]
 Atmosphere: volume, lights, update(seconds, scene?, volumeIndex = 0, flashIndex = 1) -> bytes, fieldTime, pendingCells, coverageAt(x, z), densityAt(x, y, z), transmittance(from, to, steps = 64)
+createLabels(scene, { container? }) -> Labels { add(element, { follow?: Instance, position? = [0, 0, 0] | offset? = [0, 0, 0], anchor? = [0.5, 0.5], enabled? = true }) -> Label, container, count, remove() }
+Label { element, position { x, y, z, set }, follow, visible, x, y (CSS px), enabled, removed, remove() }   // moved after each rendered frame; written past 0.1 px
 createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
 sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage
 
