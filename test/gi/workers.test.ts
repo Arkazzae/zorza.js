@@ -455,3 +455,23 @@ test('a shadowed spot bounces off the floor only inside the cone, and rotates id
   assert.equal(gi.pendingProbes, 0);
   assert.deepEqual(errors, []);
 });
+
+test('worker-local hit slots shade probes on lit faces and corners', workerTest, async t => {
+  const options: DiffuseGiOptions = {
+    bounds: { min: [-1, 0, -1], max: [1, 1, 1] }, size: [3, 2, 3], raysPerProbe: 64, maxRayDistance: 8,
+    meshes: [
+      { positions: [-1,0,-1, -1,0,1, 1,0,1, 1,0,-1], indices: [0,1,2, 0,2,3], albedo: [1,0,0] },
+      { positions: [-1,0,-1, -1,2,-1, -1,2,1, -1,0,1], indices: [0,1,2, 0,2,3], albedo: [0,1,0] },
+    ],
+    lights: [{ kind: 'directional', direction: [-1,-2,0], intensity: 3 }],
+  };
+  const expected = createDiffuseGi(options).bake();
+  for (const create of [createWorkerDiffuseGi, createWorkerDynamicDiffuseGi]) {
+    const faults: Error[] = [];
+    const gi = create(options, workers(t, 2), { onWorkerError: (_, error) => faults.push(error) });
+    try {
+      equalGrid(await gi.settle(), expected);
+      assert.deepEqual(faults, []);
+    } finally { gi.dispose(); }
+  }
+});
