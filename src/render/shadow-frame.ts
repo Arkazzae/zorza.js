@@ -118,15 +118,18 @@ function markViewData(sys: ShadowViews, v: number): void {
   if (v + 1 > sys.viewDirtyEnd) sys.viewDirtyEnd = v + 1;
 }
 
-/** Derives the sampling matrix, clamp rectangle, parameters and planes of view v from viewData (its viewProj). */
-function finishView(sys: ShadowViews, v: number, texel: number): void {
+/**
+ * Derives the sampling matrix, clamp rectangle, remaining parameters and planes from viewProj.
+ * The caller writes the texel size directly into paramData to avoid boxing it on each cascade refit.
+ */
+function finishView(sys: ShadowViews, v: number): void {
   const vp = sys.viewProjOf[v], m = sys.sampleOf[v];
   const P = sys.pageSize, x = sys.x[v], y = sys.y[v], s = sys.size[v];
   atlasTransform(m, vp, x, y, s, P);
   mat4.frustumPlanes(sys.planes[v], vp);
   const r = sys.rectData, q = sys.paramData, o = v * 4;
   r[o] = (x + 0.5) / P; r[o + 1] = (y + 0.5) / P; r[o + 2] = (x + s - 0.5) / P; r[o + 3] = (y + s - 0.5) / P;
-  q[o] = sys.page[v]; q[o + 1] = texel; q[o + 2] = sys.normalBias[v]; q[o + 3] = sys.depthBias[v];
+  q[o] = sys.page[v]; q[o + 2] = sys.normalBias[v]; q[o + 3] = sys.depthBias[v];
   sys.staticValid[v] = 0;
   markViewData(sys, v);
 }
@@ -155,10 +158,10 @@ function updateLocalPose(sys: ShadowViews, e: LightEntry, lf: Float32Array): voi
   for (let k = 0; k < e.count; k++) {
     const v = e.first + k;
     const vp = sys.viewProjOf[v];
-    const texel = e.kind === SHADOW_SPOT
+    sys.paramData[v * 4 + 1] = e.kind === SHADOW_SPOT
       ? spotShadowMatrix(vp, px, py, pz, dx, dy, dz, Math.acos(Math.max(-1, Math.min(1, cosOuter))), sys.near[v], sys.size[v])
       : pointFaceMatrix(vp, px, py, pz, k, sys.near[v], sys.size[v]);
-    finishView(sys, v, texel);
+    finishView(sys, v);
   }
 }
 
@@ -242,7 +245,8 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
       && lx === p[b + 5] && ly === p[b + 6] && lz === p[b + 7]) continue;
     p[b] = k[0]; p[b + 1] = k[1]; p[b + 2] = k[2]; p[b + 3] = k[3]; p[b + 4] = k[4]; p[b + 5] = lx; p[b + 6] = ly; p[b + 7] = lz; p[b + 9] = 1;
     sys.viewProjOf[v].set(fit.viewProj);
-    finishView(sys, v, fit.texel);
+    sys.paramData[v * 4 + 1] = fit.texel;
+    finishView(sys, v);
   }
 }
 
