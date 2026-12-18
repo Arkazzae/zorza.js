@@ -21,6 +21,8 @@ import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
 import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
+import { createLabels } from '../../src/ui/labels-3d.ts';
+import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -154,24 +156,27 @@ function frames(r: Rig, scene: Scene, n: number, update?: (k: number) => void): 
   for (let k = 0; k < n; k++) r.engine.frame(scene, r.camera, (now += 16.7), update ? () => update(k) : undefined);
 }
 
-/** Spawns past every initial capacity (instances, items, joints, shadow caster lists), moves things, removes some. */
+/** Grow the instance, item, joint and shadow caster storage, then move and remove objects. */
 function exercise(r: Rig, scene: Scene): void {
-  const handles: number[] = [];
+  const handles: ReturnType<Scene['add']>[] = [];
   for (let i = 0; i < 40; i++) {
-    const h = scene.spawn(i % 3 === 0 ? 'glass' : 'crate');
-    scene.setPosition(h, (i % 8) - 4, 0.5, -Math.floor(i / 8));
-    if (i % 4 === 1) scene.setUvTransform(h, 0.5, 0.5, 0.25 * (i & 3), 0);
+    const h = scene.add(i % 3 === 0 ? 'glass' : 'crate');
+    h.position.set((i % 8) - 4, 0.5, -Math.floor(i / 8));
+    if (i % 4 === 1) {
+      h.uvScale.set(0.5, 0.5);
+      h.uvOffset.set(0.25 * (i & 3), 0);
+    }
     // Some crates become glass and some glass crate: their items move between the sorted list and the blend list.
-    if (i % 5 === 2) scene.setMaterial(h, i % 3 === 0 ? 1 : 2);
+    if (i % 5 === 2) h.material = i % 3 === 0 ? 1 : 2;
     handles.push(h);
   }
   const first = scene.allocateJoints(600);
-  const fig = scene.spawn('figure', { jointOffset: first });
-  scene.setPosition(fig, 0, 0, 1);
-  scene.attach(handles[1], fig, { offset: [0, 1, 0, 1, 0, 0, 0, 1] });
+  const fig = scene.add('figure', { jointOffset: first, position: [0, 0, 1] });
+  handles[1].position.set(0, 1, 0);
+  handles[1].parent = fig;
   frames(r, scene, 3);
-  for (let i = 0; i < 40; i += 3) scene.despawn(handles[i]);
-  frames(r, scene, 2, (k) => { if (k === 0) scene.setPosition(fig, 0.5, 0, 1); });
+  for (let i = 0; i < 40; i += 3) handles[i].remove();
+  frames(r, scene, 2, (k) => { if (k === 0) fig.position.x = 0.5; });
 }
 
 const memory = (e: Engine): number[] => [e.stats.bufferBytes, e.stats.textureBytes, e.stats.targetBytes];
@@ -425,21 +430,32 @@ test('scene.destroy releases what the scene owns, grown storage included, to the
   }
 });
 
-test('a destroyed scene: every handle dead, every call a no-op or an EngineError at the call, nothing reaches the GPU', async () => {
+test('a destroyed scene: every object dead, every call a no-op or an EngineError at the call, nothing reaches the GPU', async () => {
   const r = await rig();
   try {
     const scene = await r.engine.createScene(content());
     const h = scene.add('crate');
+    const position = h.position;
+    const element = new FakeElement();
+    const labels = createLabels(scene, { container: new FakeContainer() as unknown as HTMLElement });
+    labels.add(element as unknown as HTMLElement, { follow: h, offset: [0, 2, 0] });
     frames(r, scene, 1);
+    assert.equal(element.removed, 0);
     scene.destroy();
     const submits = r.fake.submits;
     const dead = (e: unknown): boolean => e instanceof EngineError && /destroyed/.test(e.message);
+    assert.equal(element.removed, 1);
+    assert.equal(h.alive, false);
+    assert.equal(h.remove(), false);
+    assert.throws(() => h.slot, dead);
+    assert.throws(() => position.set(1, 2, 3), dead);
     // Every own property of a Scene is listed here: a new method must say what it does on a destroyed scene.
     type Expect = { returns: unknown } | { throws: true } | { check: (v: unknown) => boolean };
     const expect: Record<string, [unknown[], Expect]> = {
       destroyed: [[], { returns: true }], instancesAlive: [[], { returns: 0 }],
-      add: [["crate"], { throws: true }],
+      add: [['crate'], { throws: true }],
       lights: [[], { throws: true }], addLight: [[content().lights[0]], { throws: true }],
+      addEmitter: [['smoke'], { throws: true }],
       joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
       labelHost: [[], { check: (v) => (v as Scene['labelHost']).labels === null }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
@@ -452,20 +468,12 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       ambient: [[], { check: (v) => (v as Scene['ambient']).sky.length === 3 && (v as Scene['ambient']).intensity === 0 }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
       lightCulling: [[], { returns: 'auto' }],
-      spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }],
-      despawn: [[h], { returns: false }], isAlive: [[h], { returns: false }], handleEpoch: [[h], { returns: -1 }],
-      isAliveSince: [[h, 0], { returns: false }], slotOf: [[h], { returns: -1 }], parentOf: [[h], { returns: 0 }],
-      attach: [[h, h], { returns: false }], detach: [[h], { returns: false }], setAttachmentOffset: [[h, [0, 0, 0, 1, 0, 0, 0, 1]], { returns: false }],
-      setTransform: [[h, 1, 2, 3, 0, 0, 0, 1, 1], { returns: undefined }], setPosition: [[h, 1, 2, 3], { returns: undefined }],
-      setRotation: [[h, 'y', Math.PI], { returns: undefined }],
-      syncBody: [[h, null, 0], { returns: false }],
-      markMoved: [[1, 1], { returns: undefined }], setTint: [[h, 1, 0, 0, 1], { returns: undefined }], setUser: [[h, 1, 2, 3], { returns: undefined }], setField: [[h, 'k', 1], { returns: undefined }],
+      allocateJoints: [[4], { throws: true }],
+      markMoved: [[1, 1], { returns: undefined }],
       fields: [[], { check: (v) => (v as Float32Array).length === 0 }], fieldStride: [[], { returns: 0 }], fieldOffset: [['k'], { returns: -1 }],
-      markFields: [[0, 1], { returns: undefined }], setVisible: [[h, false], { returns: undefined }],
-      stretch: [[], { check: (v) => (v as Float32Array).length === 0 }], setScale: [[h, 1, 2, 3], { returns: undefined }],
-      setTransformAxes: [[h, 1, 2, 3, 0, 0, 0, 1, 1, 2, 3], { returns: undefined }], markStretched: [[1, 1], { returns: undefined }],
-      setMorphWeights: [[h, [0.5]], { returns: undefined }], setUvTransform: [[h, 0.5, 0.5, 0.25, 0], { returns: undefined }],
-      setMaterial: [[h, 1], { returns: undefined }],
+      markFields: [[0, 1], { returns: undefined }],
+      stretch: [[], { check: (v) => (v as Float32Array).length === 0 }],
+      markStretched: [[1, 1], { returns: undefined }],
       materials: [[], { throws: true }],
       screen: [[], { returns: null }],
       setLayerIntensity: [[0, 2], { returns: undefined }],
