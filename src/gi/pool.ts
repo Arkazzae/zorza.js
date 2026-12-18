@@ -220,7 +220,9 @@ class WorkerPool {
         const version = core.version();
         core.producer.setSky(radiance);
         if (version === core.version()) return;
-        this.#writeVector(SET_SKY, 0, radiance);
+        const slot = this.#change.zorzaGiChange;
+        slot[0] = SET_SKY; slot[1] = radiance.length;
+        for (let i = 0; i < slot[1]; i++) slot[2 + i] = radiance[i];
         this.#sendChange();
       },
       setMeshEmission: (index, emission) => {

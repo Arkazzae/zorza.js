@@ -61,6 +61,16 @@ for (const [producer, create] of [
     return { gi, port: port1 };
   }
 
+  test(`${producer} switches between directional and constant skies while work is in flight`, workerTest, async t => {
+    const { gi } = producerOnChannel(t);
+    const sky = Float64Array.from({ length: 18 }, (_, i) => (i + 1) / 9);
+    gi.update(3);
+    gi.setSky(sky);
+    equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky }).bake());
+    gi.setSky([0, 0, 0]);
+    equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky: [0, 0, 0] }).bake());
+  });
+
   test(`${producer} settles a sky change queued just after an idle settle`, workerTest, async t => {
     const { gi } = producerOnChannel(t);
     const initial = await gi.settle();

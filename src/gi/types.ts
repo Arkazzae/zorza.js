@@ -65,8 +65,8 @@ export interface DiffuseGiOptions {
   readonly meshes: readonly DiffuseGiMesh[];
   readonly lights: readonly DiffuseGiLight[];
   /**
-   * Linear RGB radiance of a ray that leaves the scene, the same in every direction. A ray leaves the scene when it
-   * finds no surface within maxRayDistance. Defaults to black.
+   * Radiance beyond maxRayDistance. One linear RGB triplet for a constant sky or six consecutive
+   * triplets (+X, −X, +Y, −Y, +Z, −Z) blended by squared world direction components. Defaults to black.
    */
   readonly sky?: ArrayLike<number>;
   /**
@@ -99,7 +99,7 @@ export interface DiffuseGi {
   /** Replace the rigid pose and invalidate the grid. Omitted rotation retains the current orientation. */
   setMeshTransform(index: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void;
   setLight(index: number, light: DiffuseGiLight): void;
-  /** Replace the sky radiance and invalidate the grid. Allocates nothing, so it can run every frame. */
+  /** Replace the sky (3 or 18 values, as in DiffuseGiOptions.sky) and invalidate the grid. Allocates nothing, so it can run every frame. */
   setSky(radiance: ArrayLike<number>): void;
   /** Replace a mesh's emission, linear outgoing radiance, and invalidate the grid. Allocates nothing. */
   setMeshEmission(index: number, emission: ArrayLike<number>): void;

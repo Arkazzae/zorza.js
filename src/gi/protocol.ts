@@ -2,9 +2,9 @@ import type { DynamicDiffuseGiOptions } from './types.ts';
 import { RECORD_WORDS } from './schedule.ts';
 
 /** The pool sends an init scene, then small mutations and reusable request buffers, in that order. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 export const SET_TRANSFORM = 1, SET_LIGHT = 2, SET_SKY = 3, SET_EMISSION = 4;
-export const CHANGE_WORDS = 12;
+export const CHANGE_WORDS = 20;
 
 /** Request: [id, generation (0 = solve), probe count, field flag, probe indices..., optional field...]. */
 export const REQUEST_HEADER = 4;
@@ -50,7 +50,8 @@ export function workerOptions(options: DynamicDiffuseGiOptions): DynamicDiffuseG
     ...(options.bounces === undefined ? {} : { bounces: options.bounces }),
     ...(options.sky === undefined ? {} : { sky: Array.from(options.sky) }),
     meshes: options.meshes.map(mesh => ({
-      positions: Float64Array.from(mesh.positions), indices: Uint32Array.from(mesh.indices), albedo: Array.from(mesh.albedo),
+      positions: Object.prototype.toString.call(mesh.positions) === '[object Float32Array]'
+        ? Float32Array.from(mesh.positions) : Float64Array.from(mesh.positions), indices: Uint32Array.from(mesh.indices), albedo: Array.from(mesh.albedo),
       ...(mesh.emission === undefined ? {} : { emission: Array.from(mesh.emission) }),
       ...(mesh.position === undefined ? {} : { position: Array.from(mesh.position) }),
       ...(mesh.rotation === undefined ? {} : { rotation: Array.from(mesh.rotation) }),

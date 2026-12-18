@@ -2,7 +2,7 @@
 
 **Start with a slow frame.** A developer should be able to select it in a timeline, inspect the work submitted for that view, test one suspected cause on a repeatable scene and keep the result as a regression check. The [performance tooling plan](plan-0.9.0-performance.md) defines the first deliverables, the proposed API and CLI, and how to verify their cost.
 
-**Draft for review.** The 14 December roadmap calls for an independent FSR 2-class temporal upscaler and a progressive path tracer. Both target WebGPU compute. The shared tracing core also serves lightmap baking and live GI probes. Cluster LOD moves from the benchmark towards an experimental renderer module with streaming and motion vectors.
+**Draft for review.** The 14 December roadmap calls for an independent FSR 2-class temporal upscaler and a progressive path tracer. Both target WebGPU compute. The shared tracing core also serves lightmap baking and live GI probes. The [0.8.0 release](plan-0.8.0.md#21-cluster-lod-and-diffuse-gi) owns the Cluster LOD runtime, streaming and diffuse GI integration.
 
 **New proposal for this cycle.** Evaluate hierarchical visibility and two-phase Hi-Z alongside those commitments. The key integration test is a fast turn through a doorway at half resolution. The room must appear on the first frame it becomes visible, without a trail from the wall. A failed occlusion experiment must leave the upscaler and path tracer usable.
 
@@ -25,7 +25,7 @@ Keep the 0.7.2 pack reader and startup budget. Load each new subsystem on demand
 | U1 | M1 | Zorza temporal upscaler for a fixed-scale main camera | Compare against spatial scaling and the existing temporal resolve. |
 | V2 | V1 | WebGPU indexed indirect draws and two-phase Hi-Z | Prove visibility before measuring savings. |
 | U2 | U1 | Reactive surfaces, prepared views, dynamic resolution and fallback checks | Test each scale transition and view cut independently. |
-| C1 | M1 | Indexed cluster draws, motion, depth and streaming | Compare with discrete LOD at equal image error. |
+| C1 | M1 | Recheck cluster motion and depth with the new temporal pipeline | Compare with discrete LOD at equal image error. |
 | V3 | V2 + C1 | Cone, shadow and terrain trials | Promote each part only on its own evidence. |
 | M2 | P1 + U2 + R2 + C1, plus V2 if promoted | Combined flight, compatibility and package checks | Publish supported combinations, actual costs, profiler overhead and remaining limits. |
 
@@ -101,9 +101,9 @@ Use the full mesh as the accuracy control. Evaluate a fixed-error [cluster proxy
 
 ## C1. Cluster LOD runtime and streaming
 
-- Move the [benchmark](../../bench/cluster-lod/README.md) into a lazy experimental path in stages. Replace the unshared 384-vertex draw with indexed geometry, then add stock materials and shadow views. Retain the proven cumulative error bound until a tighter source-relative bound passes the same tests.
+- The [runtime and streaming work](plan-0.8.0.md#21-cluster-lod-and-diffuse-gi) moved to 0.8.0. Use the [benchmark](../../bench/cluster-lod/README.md) as a control when integrating the new temporal and visibility passes. Retain the proven cumulative error bound until a tighter source-relative bound passes the same tests.
 - Keep static and moving buckets separate. Derive camera motion from depth. Keep moving cluster lists and indirect arguments alive for the velocity pass with previous transforms. Verify a level switch during a pan at 50% scale. Test WebGL 2 fixed cuts against the same projected error.
-- Page both vertices and indices coarse-to-fine. Start with 128 KiB pages, a resident group table and resident roots. Switch a whole group only after all replacements are ready. Simulate late and missing pages. Track bytes resident, upload spikes, fallback frames and peak frame time as pages arrive.
+- Retest coarse-to-fine streaming with 128 KiB pages, a resident group table and resident roots. Switch a whole group only after all replacements are ready. Simulate late and missing pages. Track bytes resident, upload spikes, fallback frames and peak frame time as pages arrive.
 - Repeat the 100 million source triangle test and the large terrain with the camera inside its bounds. At matched error, retain the half-full-mesh GPU budget on the first test and beat per-instance fixed cuts before automatic selection. Require full-detail equivalence at zero error. Measure with occlusion off first.
 
 ## V1 and V2. Proposed visibility work

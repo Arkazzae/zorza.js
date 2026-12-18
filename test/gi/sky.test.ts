@@ -131,3 +131,38 @@ test('a grid given a sky replaces an ambient equal to that sky, so an unoccluded
   // The same field without the flag adds the sky to the ambient: twice the unoccluded value.
   assert.deepEqual(read({ ...solved, includesSky: false }), sky.map(v => 2 * v));
 });
+
+test('directional sky agrees with the exact cosine-weighted hemisphere integral along every axis', () => {
+  // For normal n along one of the six axes, E[(n·w)^2] under cosine sampling is 1/2.
+  // The opposite lobe is invisible and each signed transverse component contributes 1/8.
+  for (let side = 0; side < 6; side++) {
+    const sky = new Float32Array(18);
+    sky.set([1, 0.5, 2], side * 3);
+    const grid = createDiffuseGi({ ...open, meshes: [], sky }).bake();
+    for (let i = 0; i < grid.irradiance.length; i++) {
+      const lobe = Math.floor(i / 3) % 6;
+      const weight = lobe === side ? 0.5 : lobe === (side ^ 1) ? 0 : 0.125;
+      assert.ok(Math.abs(grid.irradiance[i] - weight * sky[side * 3 + i % 3]) < 0.001, `side ${side}, component ${i}`);
+    }
+  }
+});
+
+test('directional sky edits are atomic, reuse cached misses and converge with bounces', () => {
+  const sky = Float64Array.from({ length: 18 }, (_, i) => 0.01 * i);
+  const scene = { ...open, sky, bounces: 2, raysPerProbe: 128 };
+  const gi = createDynamicDiffuseGi(scene);
+  gi.bake();
+  gi.setSky(sky);
+  assert.equal(gi.pendingProbes, 0);
+  sky[0] = 4;
+  sky[17] = NaN;
+  assert.throws(() => gi.setSky(sky), /invalid component/);
+  assert.equal(gi.pendingProbes, 0);
+  sky[17] = 0.17;
+  gi.setSky(sky);
+  assert.ok(gi.pendingProbes > 0);
+  for (let i = 0; i < 32 && gi.pendingProbes; i++) assert.equal(gi.update(2).rays, 0);
+  assert.equal(gi.pendingProbes, 0);
+  assert.deepEqual(field(gi.grid), field(createDiffuseGi(scene).bake()));
+  assert.throws(() => createDiffuseGi({ ...scene, sky: new Float32Array(17) }), /six RGB/);
+});
