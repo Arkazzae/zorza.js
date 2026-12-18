@@ -154,7 +154,7 @@ export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
     // The device probe is released before engine.stats becomes available.
     if (!webgpu && peakTargetBytes !== peak) throw new Error('WebGL target accounting mismatch');
     peakTargetBytes = Math.max(peakTargetBytes, peak);
-    return { name: row.name, firstUseMs: after - started, firstDrawMs: after - before, firstImage: true,
+    return { name, firstUseMs: after - started, firstDrawMs: after - before, firstImage: true,
       peakTargetBytes, attachments, passes, lateCompiles: stats?.lateCompiles, gpuErrors: stats?.gpuErrors,
       warmup, intervals: Array.from(intervals), draws: Array.from(draws) };
   };
