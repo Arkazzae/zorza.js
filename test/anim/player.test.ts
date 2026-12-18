@@ -172,6 +172,11 @@ test('playing a held clip without restart sends no second end until it reaches t
   hero.play('walk', { loop: false });
   players.update(0.1);
   assert.deepEqual(ends, [1]);
+  // Cancelling a reversal before the next update never leaves the held endpoint.
+  hero.play('walk', { loop: false, speed: -1 });
+  hero.play('walk', { loop: false, speed: 1 });
+  players.update(0.1);
+  assert.deepEqual(ends, [1]);
   hero.play('walk', { loop: false, speed: -1 });
   players.update(2);
   assert.deepEqual(ends, [1, 0]);

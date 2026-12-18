@@ -234,6 +234,8 @@ export class AnimPlayer<T = unknown> {
   /** @internal The clip play() started (−1: none or stopped), and the state it went to. */ _clip = -1;
   /** @internal The name play() went to under a graph, null when none or stopped. */ _stateName: string | null = null;
   /** @internal The state played once whose 'end' is still to come (−1 none). */ _endState = -1;
+  /** @internal Endpoint already sent, until the clip moves away or restarts. */
+  _heldEnd = -1;
   /** @internal Dispatch in which this watch started, or −1 when absent from the watch list. */ _endFrame = -1;
   /** @internal Listeners by event name. */ _listeners: Map<string, AnimListener<T>[]> | null = null;
   /** @internal The listeners of each event id of the running graph; the last entry is 'end'. */ _byId: (AnimListener<T>[] | undefined)[] = [];
@@ -312,6 +314,7 @@ export class AnimPlayer<T = unknown> {
       gi.xfDuration = fade; gi.xfOffset = speed < 0 ? 1 : 0;
       this._fade(gi, state);
     }
+    this._heldEnd = -1;
     this._watchEnd(loop ? -1 : state);
   }
 
@@ -581,8 +584,13 @@ function dispatch(set: PlayerSet): void {
     if (L.state !== state) continue;
     const c = p._clip, d = c >= 0 ? p.model._durations[c] : 0;
     const backward = gi.params[p.model._speedParam[c]] < 0;
+    if (p._heldEnd >= 0) {
+      if (L.phase === p._heldEnd) continue;
+      p._heldEnd = -1;
+    }
     // A clip of no length ends at the first update after it started.
     if (!(d === 0 || (backward ? L.phase <= 0 : L.phase >= 1))) continue;
+    p._heldEnd = L.phase;
     p._endState = -1;
     unwatch(set, i); i--;
     const list = p._byId[p._byId.length - 1];
