@@ -168,7 +168,7 @@ test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: stati
   assert.ok(hit.object === null);
   assert.equal(hit.staticIndex, 1, 'the mirrored static');
   assert.ok(scene.pick(down(-6.2, 0.3), hit));
-  assert.ok(hit.object === spawned);
+  assert.ok(Object.is(hit.object, spawned));
   assert.equal(hit.staticIndex, -1);
   spawned.visible = false;
   assert.ok(!scene.pick(down(-6.2, 0.3), hit), 'hidden');

@@ -68,7 +68,7 @@ test('vector fields read as frozen arrays, new after a write only', () => {
   const read = lake.absorption;
   assert.ok(Object.isFrozen(read) && Object.isFrozen(lake.bounds) && Object.isFrozen(lake.sky));
   assert.ok(lake.absorption === read);
-  assert.throws(() => { (read as number[])[0] = 5; }, TypeError);
+  assert.throws(() => { (read as unknown as number[])[0] = 5; }, TypeError);
   lake.absorption = [1, 2, 3];
   assert.ok(lake.absorption !== read);
   assert.deepEqual(lake.absorption, [1, 2, 3]);

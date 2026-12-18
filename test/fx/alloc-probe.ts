@@ -33,7 +33,7 @@ const scale = Number(process.env.PROBE_SCALE ?? 1);
 const use = (only.length > 0 ? kinds.filter(k => only.includes(k.name)) : kinds)
   .map(k => ({ ...k, capacity: k.capacity * scale, rate: (k.rate ?? 0) * scale }));
 const moving = process.env.PROBE_MOVING === '1';
-if (moving) use.push({ name: 'moving', capacity: 1, maxEmitters: 100, life: 1, rate: 0 });
+if (moving) use.push({ name: 'moving', capacity: 1, maxEmitters: 100, life: 1, size: 1, rate: 0 });
 const has = (name: string): boolean => use.some(k => k.name === name);
 const fake = installFakeWebGpu();
 const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60 });
