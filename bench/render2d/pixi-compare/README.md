@@ -61,3 +61,19 @@ node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --controls --case sprites16 -
 ```
 
 Choose one of `sprites16`, `sprites17` or `labels` per directory. The nine groups on each backend require 90 fresh browsers in total. Each group places a PixiJS launch next to A and reverses the order on alternate groups. B/A calibrates the margin and D/C validates it, as in the [CPU controls](#how-the-controls-decide). Read `summary[].verdict.decision` in `summary.json` for the two GPU results. A failed control leaves that result open.
+
+## First use and frame intervals
+
+Run each scene separately with PixiJS 8.23.0. Use a fresh output directory for each command.
+
+```sh
+node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --frames --case sprites16 --out .shots/frames16
+node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --frames --case sprites17 --out .shots/frames17
+node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --frames --case labels --out .shots/frames-labels
+```
+
+Each command runs nine groups by default. Use `--launches 1` for a quick check. Each group opens four browsers, one per engine and backend. Alternate groups reverse the order. The page measures one engine before opening the other to check both images and replay the starting pose. Run `--controls` separately.
+
+In `summary.json`, `firstUseMs` covers setup through the first draw submission and `firstDrawMs` covers the first draw call to the adapter, including its update. Both exclude image readback. The page counts draw commands in the first frame, 16 warm-up frames and 120 measured frames. Each count must match a separate instrumented draw. The raw reports retain all counts and animation callback intervals in `stats.frames`. The summary gives the median of each timing across launches, including the per-launch 99th percentile of intervals (`frameP99Ms`). Browser scheduling and display refresh affect these intervals.
+
+`peakTargetBytes` reports the maximum logical offscreen storage. The small scenes size the canvas before renderer setup, so Zorza uses one 512 × 288 WebGL 2 presentation target (589,824 bytes). WebGPU uses a four-byte startup probe. PixiJS draws directly to the canvas in these scenes. The counts exclude sampled textures, browser swap chains and driver overhead.

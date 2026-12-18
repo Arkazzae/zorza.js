@@ -3,7 +3,10 @@ import type { Backend } from '../workloads/setup.ts';
 import { fontHeight, fontName, fontPixels, fontWidth, glyphs, height, labels, labelSize, spriteHeight, sprites,
   spriteWidth, texturePixels, width } from './fixture.ts';
 
+declare const PIXI_SMALL_FRAMES: boolean;
+
 export interface Adapter {
+  stats?: { readonly targetBytes: number; readonly lateCompiles: number; readonly gpuErrors: number };
   draw(phase: number): void;
   pick?(x: number, y: number): number;
   close(): void;
@@ -27,6 +30,7 @@ export async function zorza(canvas: HTMLCanvasElement, backend: Backend, texture
     await scene.ready;
     let lastPhase = 0;
     return {
+      ...(typeof PIXI_SMALL_FRAMES !== 'undefined' && PIXI_SMALL_FRAMES && { stats: engine.stats }),
       draw(phase) {
         if (phase !== lastPhase) {
           for (let i = 0; i < items.length; i++) {
@@ -50,6 +54,7 @@ export async function zorza(canvas: HTMLCanvasElement, backend: Backend, texture
   const texts = labelItems.map(label => scene.addText({ ...label, font, size: labelSize }));
   await scene.ready;
   return {
+    ...(typeof PIXI_SMALL_FRAMES !== 'undefined' && PIXI_SMALL_FRAMES && { stats: engine.stats }),
     draw(phase) {
       texts[edited].text = editValues[phase];
       engine.render(scene, camera);

@@ -20,17 +20,26 @@ export function framePlan(launches: number, pixi: string, angles?: string) {
 export function readFrameWindow(data: Record<string, any>, name: string, backend: string): {
   firstDrawMs: number; firstUseMs: number; peakTargetBytes: number; p99Ms: number;
 } {
+  assert(names.includes(name));
+  return validateFrameWindow(data, name, backend, name === 'addMany2D', 1000 * 1000, 2,
+    name === 'addMany2D' && backend === 'webgl2' ? 3 : 2);
+}
+
+export function validateFrameWindow(data: Record<string, any>, name: string, backend: string,
+  zorza: boolean, pixels: number, glTargets: 1 | 2, draws: number): {
+  firstDrawMs: number; firstUseMs: number; peakTargetBytes: number; p99Ms: number;
+} {
   assert.equal(data.name, name);
-  assert(names.includes(name) && data.firstImage === true && data.warmup === 16, 'missing first frame or warmup');
+  assert(data.firstImage === true && data.warmup === 16, 'missing first frame or warmup');
   const { firstDrawMs, firstUseMs, peakTargetBytes, intervals } = data;
   assert(Number.isFinite(firstDrawMs) && Number.isFinite(firstUseMs) && firstUseMs >= firstDrawMs && firstDrawMs > 0);
-  const presentation = name === 'addMany2D' && backend === 'webgl2';
-  assert.deepEqual(data.draws, Array(137).fill(presentation ? 3 : 2), 'missing or unexpected draws during frame timing');
-  const probe = name === 'addMany2D' && backend === 'webgpu';
-  assert.equal(data.attachments, presentation ? 2 : Number(probe));
-  assert.equal(peakTargetBytes, presentation ? 4 * 1000 * 1000 : probe ? 4 : 0);
+  const presentation = zorza && backend === 'webgl2';
+  assert.deepEqual(data.draws, Array(137).fill(draws), 'missing or unexpected draws during frame timing');
+  const probe = zorza && backend === 'webgpu';
+  assert.equal(data.attachments, presentation ? glTargets : Number(probe));
+  assert.equal(peakTargetBytes, presentation ? 4 * pixels : probe ? 4 : 0);
   assert.equal(data.passes, backend === 'webgpu' ? 137 + Number(probe) : 0);
-  if (name === 'addMany2D') {
+  if (zorza) {
     assert.equal(data.lateCompiles, 0);
     assert.equal(data.gpuErrors, 0);
   }

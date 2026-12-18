@@ -4,9 +4,12 @@ import { pixi, zorza, type Adapter } from './adapters.ts';
 import { glCount, gpuCounters, type Counts } from './counters.ts';
 import { height, opaquePixelsMatch, width } from './fixture.ts';
 
+declare const PIXI_SMALL_FRAMES: boolean;
+const frames = typeof PIXI_SMALL_FRAMES !== 'undefined' && PIXI_SMALL_FRAMES;
+
 type Engine = 'zorza' | 'pixi';
 interface Row { name: Engine; canvas: HTMLCanvasElement; adapter: Adapter }
-const warmup = 16, samples = 48;
+const warmup = 16, samples = frames ? 120 : 48;
 const software = /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|warp/i;
 const tick = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
 
@@ -41,7 +44,13 @@ async function main(): Promise<void> {
     checks, errors, renderers, api });
 
   // Wrap the timer's requestDevice so the first device can be checked against the measured canvas.
-  const measure = prepareGpu(backend === 'webgpu');
+  const measure = frames ? null : prepareGpu(backend === 'webgpu');
+  let firstImage: Uint8ClampedArray | undefined;
+  if (frames) {
+    // Preload PixiJS before timing setup, as in the block comparison.
+    const path = './pixi.min.mjs';
+    await import(path);
+  }
   const request = backend === 'webgpu' ? GPUAdapter.prototype.requestDevice : undefined;
   if (request) {
     GPUAdapter.prototype.requestDevice = async function (this: GPUAdapter, options?: GPUDeviceDescriptor) {
@@ -60,8 +69,19 @@ async function main(): Promise<void> {
   try {
     for (const name of order) {
       const canvas = document.createElement('canvas');
+      const sample = frames && !rows.length ? (await import('../pixi-blocks/frames.ts')).startFrameWindow(backend === 'webgpu', 1) : null;
+      if (sample) {
+        canvas.width = width;
+        canvas.height = height;
+      }
       const adapter = name === 'zorza' ? await zorza(canvas, backend, textures, errors) : await pixi(canvas, backend, textures);
       rows.push({ name, canvas, adapter });
+      if (sample) {
+        stats.frames = await sample(name, n => adapter.draw(n & 1), () => {
+          if (canvas.width !== width || canvas.height !== height) throw new Error('Unexpected first canvas dimensions');
+          firstImage = readCanvas(canvas);
+        }, adapter.stats);
+      }
       if (backend === 'webgpu') {
         if (devices.length !== rows.length) throw new Error('Expected one WebGPU device per engine');
       } else {
@@ -74,7 +94,7 @@ async function main(): Promise<void> {
       }
     }
     if (new Set(renderers).size !== 1) throw new Error('Different adapters ' + renderers.join(', '));
-    const initial = rows.map(row => capture(row, 0));
+    const initial = rows.map((row, i) => i === 0 && firstImage ? firstImage : capture(row, 0));
     // PixiJS can configure its presentation canvas on the first render.
     if (backend === 'webgpu') {
       for (const [i, row] of rows.entries()) {
@@ -94,9 +114,11 @@ async function main(): Promise<void> {
     if (checks.some(c => !c.pass)) return;
 
     await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
-    const first = rows[0];
-    const result = await measure(first.canvas, devices[0], n => first.adapter.draw(n & 1), warmup, samples);
-    stats.gpu = { name: engine, ...result };
+    if (measure) {
+      const first = rows[0];
+      const result = await measure(first.canvas, devices[0], n => first.adapter.draw(n & 1), warmup, samples);
+      stats.gpu = { name: engine, ...result };
+    }
 
     // Both rows are in phase 1 after the even number of alternating frames.
     for (const [i, row] of rows.entries()) compare(row.name + ' replay', initial[i], capture(row, 0));

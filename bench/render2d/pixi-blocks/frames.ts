@@ -103,23 +103,30 @@ function monitor(webgpu: boolean) {
 // Open only the measured row before sampling. The remaining three rows start
 // afterwards for the same image and work checks as in the paired runs.
 export function startFrames(webgpu: boolean) {
+  const sample = startFrameWindow(webgpu, 2);
+  return (row: Row, poses: Float64Array[]) =>
+    sample(row.name, n => row.frame(poses[n % poses.length]), () => {
+      row.verify(poses[0]);
+      const image = readCanvas(row.canvas), reference = expected(poses[0]);
+      if (diffImages(image, reference, width).pixels || image.length !== width * height * 4 ||
+        image.some((channel, i) => (i & 3) === 3 && channel !== reference[i])) throw new Error('First frame mismatch');
+    }, row.stats);
+}
+
+// Start monitoring before creating the first renderer. The caller retains its first image for verification.
+export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
   const stop = monitor(webgpu);
   const commands = watchDraws(webgpu);
   const started = performance.now();
-  return async (row: Row, poses: Float64Array[]) => {
+  return async (name: string, draw: (n: number) => void, verify: () => void, stats?: Row['stats']) => {
     const warmup = 16, samples = 120, draws = new Uint32Array(1 + warmup + samples);
     const init = commands.read();
     const before = performance.now();
-    row.frame(poses[0]);
+    draw(0);
     const after = performance.now();
     draws[0] = commands.read() - init;
-    const stats = row.stats;
     let peakTargetBytes = stats?.targetBytes ?? 0;
-    row.verify(poses[0]);
-    const image = readCanvas(row.canvas), reference = expected(poses[0]);
-    if (diffImages(image, reference, width).pixels || image.length !== width * height * 4 ||
-      image.some((channel, i) => (i & 3) === 3 && channel !== reference[i])) throw new Error('First frame mismatch');
-
+    verify();
     const intervals = new Float64Array(samples);
     await new Promise<void>((resolve, reject) => {
       let n = 0, previous = 0;
@@ -128,7 +135,7 @@ export function startFrames(webgpu: boolean) {
           if (n >= warmup) intervals[n - warmup] = now - previous;
           previous = now;
           const previousDraws = commands.read();
-          row.frame(poses[(n + 1) % poses.length]);
+          draw(n + 1);
           draws[n + 1] = commands.read() - previousDraws;
           peakTargetBytes = Math.max(peakTargetBytes, stats?.targetBytes ?? 0);
           if (++n < warmup + samples) requestAnimationFrame(frame);
@@ -139,9 +146,9 @@ export function startFrames(webgpu: boolean) {
     });
     commands.stop();
     const { attachments, passes, peak } = stop();
-    // On WebGL the canvas starts at 300 × 150. The first draw after resize
-    // replaces that target, freeing its storage before attaching the new one.
-    if (attachments !== (stats ? webgpu ? 1 : 2 : 0) || (webgpu && passes !== warmup + samples + 1 + attachments)) {
+    // The block page replaces its initial 300 × 150 target on resize.
+    // The small scenes size the canvas before opening the renderer.
+    if (attachments !== (stats ? webgpu ? 1 : glTargets : 0) || (webgpu && passes !== warmup + samples + 1 + attachments)) {
       throw new Error('Unexpected render targets or missing passes ' + JSON.stringify({ attachments, passes }));
     }
     // The device probe is released before engine.stats becomes available.

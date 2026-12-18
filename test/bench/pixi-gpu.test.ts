@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gpuPlan, gpuVerdicts, readGpuShot } from '../../tools/bench/pixi-gpu.ts';
+import { frameSummary, gpuPlan, gpuVerdicts, readGpuShot } from '../../tools/bench/pixi-gpu.ts';
 
 const request = { backend: 'webgpu', case: 'sprites16', engine: 'zorza' };
 
@@ -160,5 +160,43 @@ test('small GPU controls reject missing, reused and inconsistent reports includi
     const copy = structuredClone(rows);
     change(copy.find(r => r.launch === 9 && r.role === 'P' && r.backend === 'webgpu')!);
     assert.throws(() => gpuVerdicts(copy, 'labels'), String(change));
+  }
+});
+
+test('frame runs isolate one scene and check each draw against the independent work counters', () => {
+  assert.throws(() => gpuPlan(1, false, undefined, true));
+  assert.throws(() => gpuPlan(9, true, 'labels', true));
+  assert.throws(() => gpuPlan(1, false, 'unknown', true));
+  for (const scene of ['sprites16', 'sprites17', 'labels']) {
+    const plan = gpuPlan(2, false, scene, true);
+    assert.equal(plan[0].length, 4);
+    assert.deepEqual(plan[1], [...plan[0]].reverse());
+    const rows = plan.flat().map(({ request: input }, i) => {
+      const shot = report(input), webgpu = input.backend === 'webgpu', local = input.engine === 'zorza';
+      const intervals = Array(120).fill(16);
+      intervals[0] = 100;
+      intervals[1] = 20;
+      const frame = { name: input.engine, firstImage: true, warmup: 16, draws: Array(137).fill(1), intervals,
+        firstUseMs: 8, firstDrawMs: 2, gpuErrors: 0, lateCompiles: 0, attachments: Number(local),
+        passes: webgpu ? 137 + Number(local) : 0, peakTargetBytes: local ? webgpu ? 4 : 512 * 288 * 4 : 0 };
+      Object.assign(shot.stats, { samples: 120, frames: frame });
+      assert.throws(() => readGpuShot(shot, input, true));
+      Reflect.deleteProperty(shot.stats, 'gpu');
+      const result = readGpuShot(shot, input, true);
+      frame.draws[102] = 0;
+      assert.throws(() => readGpuShot(shot, input, true));
+      frame.draws[102] = 1;
+      frame.attachments++;
+      assert.throws(() => readGpuShot(shot, input, true));
+      frame.attachments--;
+      frame.peakTargetBytes++;
+      assert.throws(() => readGpuShot(shot, input, true));
+      return { ...result, launch: i < 4 ? 1 : 2, sha256: String(i).repeat(64) };
+    });
+    const summary = frameSummary(rows, scene, 2);
+    assert.equal(summary.length, 4);
+    assert(summary.every(r => r.frameP99Ms === 20 && r.firstUseMs === 8 && r.firstDrawMs === 2 && r.draws === 1));
+    rows[1].sha256 = rows[0].sha256;
+    assert.throws(() => frameSummary(rows, scene, 2));
   }
 });
