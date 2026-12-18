@@ -61,8 +61,9 @@ On the canvas a left drag or one finger turns the camera. A right drag, a Shift 
 | `stop()` | Drops input not yet eased in, a glide and a focus move. The pose stays. |
 | `remove()` | Takes the listeners off, releases pointer capture and restores `touch-action`. `update` keeps working. A second call does nothing. |
 
-Every field is a plain value your code may read and write; the next `update` writes it into the camera.
+The options set the initial orbit. Read `orbit.camera` for the camera it controls. Change the orbit fields and call `update` to apply them.
 
+<!-- members: zorzajs OrbitOptions -->
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `yaw` | `0.6` | Radians about +Y. 0 puts the camera on the +Z side of the target. |
@@ -87,7 +88,7 @@ Every field is a plain value your code may read and write; the next `update` wri
 | `panSpeed` | `1` | At 1 the grabbed point stays under the cursor. |
 | `zoomSpeed` | `0.001` | The distance is multiplied by `exp(deltaY × zoomSpeed)` per wheel event. |
 | `zoomToCursor` | `false` | Whether the wheel and a pinch zoom towards the point under the cursor. With a safe area, the cursor is measured from where the target appears. |
-| `camera` | | The camera the orbit writes into. Read-only. |
+| `keyTarget` | the canvas | Where to listen for keyboard input when `enableKeys` is on. Set this at creation. |
 
 To frame a sphere of radius `r`, call `orbit.focus(center, { distance: r / Math.sin(camera.fovY / 2) })`.
 

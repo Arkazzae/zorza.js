@@ -60,6 +60,10 @@ export class Thing {
   get area(): number { return 1; }
 }
 export interface Ticks { /** @default 1/60 */ step?: number; /** @default the world's value */ sleep?: number }
+export interface Capacity {
+  /** @default twice the limit (min(5, n)) */
+  size?: number;
+}
 export interface Indexed { [k: string]: number }
 export interface Broken extends Nowhere { x: number }
 `;
@@ -182,7 +186,17 @@ test('rule 4: a default with no source, or written as a sentence, is unchecked a
   assert.equal(r.unchecked.join('\n'), "docs/p.md:9: Opts.count = 2 × the other, at most 8\ndocs/p.md:11: Opts.label = `'a'`");
 });
 
+test('formula defaults must agree with the whole tag, including the final parentheses', () => {
+  const capacity = (value: string) => run(table('pkg Capacity', '| `size` | ' + value + ' | x |'));
+  const match = capacity('twice the `limit` (min(5, n))');
+  assert.deepEqual(match.failures, []);
+  assert.deepEqual(match.unchecked, []);
+  assert.equal(capacity('twice the limit (min(6, n))').unchecked.length, 1);
+  assert.equal(capacity('twice the limit').unchecked.length, 1);
+});
+
 test('defaults are normalized before comparing', () => {
+  assert.equal(normalizeDefault('`0xffffffff`'), '4294967295');
   assert.equal(normalizeDefault('`1 / 60`'), normalizeDefault('1/60'));
   assert.equal(normalizeDefault('−4'), '-4');
   assert.equal(normalizeDefault('524,280'), '524280');

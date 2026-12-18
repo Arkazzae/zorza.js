@@ -12,6 +12,7 @@ Store the [Instance](../reference/api/scene.md#instance) returned by `scene.add`
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `buildMesh`, `geometry.buildMesh` | A numeric material index still returns `MeshDesc`. A material name now returns `NamedMesh`. |
 | `Scene.spawn(mesh, options)`, `SpawnOptions` | `const crate = scene.add(mesh, options)`, `AddOptions`. Rename `euler` to `rotation` and `fields` to `params`. |
 | `Scene.despawn(h)` | `crate.remove()` |
 | `Scene.isAlive(h)`, `Scene.handleEpoch(h)`, `Scene.isAliveSince(h, epoch)` | `crate.alive`. Drop the saved epoch. |
@@ -490,6 +491,7 @@ A removed body, joint or volume reads zeros and ignores writes; `alive` tells yo
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `World.createBody` | Returns a `Body`. Read `body.id` for its numeric handle. |
 | `World.getPosition(body, out)` | `body.position.x`, `.y`, `.z`, or `body.position.toArray(out)` |
 | `World.getRotation(body, out)` | `body.quaternion.x`, `.y`, `.z`, `.w`, or `body.quaternion.toArray(out)` |
 | `World.setTransform(body, position, rotation)` | `body.position.set(x, y, z)` and `body.quaternion.set(x, y, z, w)`; `body.rotation.set(x, y, z)` takes angles in radians |
@@ -626,6 +628,8 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `World2D.createBody` | Returns a `Body2D`. Read `body.id` for its numeric handle. |
+| `World2D.snapshot` | Pass a `Uint8Array` to reuse its storage. The output parameter is now explicitly optional. |
 | `BodyDef2D.position` | `x` and `y` |
 | `BodyDef2D.angle` | `rotation`, in radians |
 | `BodyDef2D.linearVelocity` | `velocity: [x, y]` |
@@ -653,6 +657,12 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | `Events2D.push(type, pairs, offset)` | Takes the approach speed as a fourth number; the world calls it, a game does not |
 
 `world.createBody()` returns the `Body2D`, and `body.id` is the handle in `world.events`. In the development copy the old names `position`, `angle` and `linearVelocity` throw, with a message that names the new ones.
+
+## `zorzajs/geometry`
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `buildMesh` | A numeric material index still returns `MeshDesc`. A material name now returns `NamedMesh`. |
 
 ## `zorzajs/asset`
 

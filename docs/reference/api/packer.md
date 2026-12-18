@@ -65,9 +65,10 @@ const hero = await loadGlb('models/hero.glb');
 const content = await hero.pack.content();
 ```
 
+<!-- members: zorzajs/pack LoadGlbOptions -->
 | `LoadGlbOptions` | Default | Meaning |
 | --- | --- | --- |
-| `worker` | its own worker | Where the file packs: a pool from `createPackWorkers`, or `false` for the calling thread. |
+| `worker` | `undefined` (its own worker) | Where the file packs: a pool from `createPackWorkers`, or `false` for the calling thread. |
 | `pack` | `{}` | `PackBuildOptions` without `encode` and `codecs`, which are refused on every path. |
 | `signal` | none | An `AbortSignal` that gives up the load. |
 

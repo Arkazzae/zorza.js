@@ -192,25 +192,41 @@ export interface OrbitOptions {
   distance?: number;
   /** Three numbers, world units. @default [0, 0, 0] */
   target?: ArrayLike<number>;
+  /** @default 0.5 */
   minDistance?: number;
+  /** @default 100 */
   maxDistance?: number;
+  /** @default -1.45 */
   minPitch?: number;
+  /** @default 1.45 */
   maxPitch?: number;
+  /** @default -Infinity */
   minYaw?: number;
+  /** @default Infinity */
   maxYaw?: number;
   /** Three numbers, world units. @default [-Infinity, -Infinity, -Infinity] */
   minTarget?: ArrayLike<number>;
   /** Three numbers, world units. @default [Infinity, Infinity, Infinity] */
   maxTarget?: ArrayLike<number>;
+  /** @default 0 */
   damping?: number;
+  /** @default 0 */
   inertia?: number;
+  /** @default true */
   enableRotate?: boolean;
+  /** @default true */
   enablePan?: boolean;
+  /** @default true */
   enableZoom?: boolean;
+  /** @default false */
   enableKeys?: boolean;
+  /** @default 0.005 */
   rotateSpeed?: number;
+  /** @default 1 */
   panSpeed?: number;
+  /** @default 0.001 */
   zoomSpeed?: number;
+  /** @default false */
   zoomToCursor?: boolean;
   /**
    * Where the orbit listens for keys when `enableKeys` is on. The canvas then needs a `tabindex`; pass `window` to take

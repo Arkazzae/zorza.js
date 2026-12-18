@@ -11,8 +11,8 @@
 //   2. each member of the type has a row in some table of that type on the page, or is in `omit`;
 //   3. with a Default column, `required` belongs to a required member, and a required member has `required`, an empty
 //      cell or `—` (or a runtime value from `defaults:`);
-//   4. with a Default column, a value equals the runtime default (`defaults:`) or the member's `@default` tag; when
-//      neither exists, or either side is a sentence rather than one literal or one name, it is unchecked.
+//   4. a documented default matches the runtime value (`defaults:`) or the member's `@default` tag.
+//      Prose and formula tags must match in full. Without a comparable value the row counts as unchecked.
 
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
@@ -127,6 +127,7 @@ export function normalizeDefault(text: string): string {
   let s = text.replace(/`/g, '').trim();
   s = s.replace(/\s+\([^()]*\)$/, '').trim();
   s = s.replace(/\u2212/g, '-');
+  if (/^0x[0-9a-f]+$/i.test(s)) return String(Number(s));
   s = s.replace(/(?<=\d),(?=\d{3}(?!\d))/g, '');
   s = s.replace(/\s+/g, ' ').replace(/\s*([-+*/%<>=!&|^,:?])\s*/g, '$1');
   const dq = /^"([^"'\\]*)"$/.exec(s);
@@ -519,6 +520,11 @@ function checkDefault(page: string, line: number, type: string, member: Member, 
     from = `@default ${member.tag}`;
   }
   const tagged = !fromRuntime;
+  // Compare the entire tag before stripping parenthetical comments. Formulas can end in parentheses.
+  if (tagged && member.tag && !isComparable(source!, true)) {
+    const full = (s: string) => s.replace(/`/g, '').replace(/−/g, '-').replace(/\s+/g, ' ').trim();
+    if (full(raw) === full(member.tag)) return;
+  }
   if (source === undefined || !isComparable(doc, tagged) || !isComparable(source, tagged)) {
     unchecked.push(`${page}:${line}: ${type}.${member.name} = ${cell}`);
     return;

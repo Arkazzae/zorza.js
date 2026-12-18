@@ -55,7 +55,7 @@ The queries are in [Queries](#queries).
 | `maxBodies` | `256` | Live bodies at most, 1 to 65,535. |
 | `maxColliders` | `2 × maxBodies` | Live colliders at most, 1 to 131,070. |
 | `maxContacts` | `4 × maxColliders` | Touching pairs per tick; more go to `stats.droppedContacts`. |
-| `maxEvents` | `2 × maxContacts` | Events one step keeps; more go to `events.dropped`. |
+| `maxEvents` | 2 × `maxContacts`, at most 524,280 | Events one step keeps; more go to `events.dropped`. |
 | `sleepDelay` | `0.6` | Seconds of rest before an island sleeps; 0 turns sleep off. |
 | `sleepSpeed` | `0.035` | Speed below which a body rests, m/s; twice this in rad/s for turning. |
 

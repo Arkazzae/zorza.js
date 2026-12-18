@@ -193,6 +193,7 @@ river.height += 0.1 * dt;
 
 Every option is a field of the returned `Water` with the same name, range and default. A write reaches the next frame, compiles nothing and allocates nothing. A write that changes nothing uploads nothing. A value out of range throws an `EngineError` that names the field, and the field keeps its value.
 
+<!-- members: zorzajs WaterOptions -->
 | Field | Unit and range | Default | What it does |
 | --- | --- | --- | --- |
 | `bounds` | `[minX, minZ, maxX, maxZ]`, world units, each minimum below its maximum | required | The rectangle the surface covers |

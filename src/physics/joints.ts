@@ -55,9 +55,9 @@ export interface JointDef {
   axis?: ArrayLike<number>;
   /** Whether the two bodies still collide with each other. @default false */
   collideConnected?: boolean;
-  /** Lower limit: a hinge's angle (rad), a slider's travel (m) or a distance joint's shortest length (m). @default -Infinity; a distance joint's length */
+  /** Lower limit: a hinge's angle (rad), a slider's travel (m) or a distance joint's shortest length (m). @default -Infinity, or the length of a distance joint */
   lower?: number;
-  /** Upper limit, in the unit of `lower`. @default Infinity; a distance joint's length */
+  /** Upper limit, in the unit of `lower`. @default Infinity, or the length of a distance joint */
   upper?: number;
   /** Whether the limits hold. @default true when lower or upper is given */
   enableLimit?: boolean;

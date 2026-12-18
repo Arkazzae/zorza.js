@@ -71,7 +71,7 @@ The queries are in [Queries](#queries).
 | `maxJoints` | `1024` | Live joints at most. |
 | `maxWaters` | `16` | Live water volumes at most, 0 to 32. |
 | `maxEvents` | `4096` | Events one step keeps. |
-| `maxContacts` | the largest of 1024, 12 × `maxBodies`, 4 × `maxColliders` | Contact pairs reserved; the store grows past it. |
+| `maxContacts` | the largest of 1024, 12 × `maxBodies` and 4 × `maxColliders` | Contact pairs reserved; the store grows past it. |
 | `maxManifolds` | the larger of 1024 and 8 × `maxBodies` | Manifolds reserved; the store grows past it. |
 | `enableSleep` | `true` | Whether resting islands sleep. |
 | `sleepThreshold` | `0.05` | Speed below which a body gathers sleep time, m/s. |
@@ -88,7 +88,33 @@ The queries are in [Queries](#queries).
 | `aabbMargin` | `0.05` | Cap on a collider's broad-phase margin, m. |
 | `touchSlop` | `0.0005` | Gap that counts as touching for events, m. |
 
-The defaults suit objects from 1 cm to 10 m. The remaining solver fields, each with its default, are in the TSDoc of `WorldOptions`.
+The defaults suit objects from 1 cm to 10 m. For finer control of the solver, pass these settings in the same options object.
+
+<!-- members: zorzajs/physics WorldOptions -->
+| Solver field | Default | What it sets |
+| --- | --- | --- |
+| `relaxIterations` | `1` | Minimum unbiased passes per substep. |
+| `maxRelaxIterations` | `16` | Maximum passes while contact velocities are still changing. |
+| `relaxTolerance` | `0.005` | Fraction of gravity times substep duration below which a velocity change counts as settled. |
+| `relaxBudget` | `4096` | Extra constraints the adaptive solver can process per substep. |
+| `contactHertz` | 30, or 0 with `contactMode` `'ngs'` | Frequency of the contact correction, Hz. |
+| `contactDampingRatio` | `10` | Damping ratio for contact correction. |
+| `jointHertz` | `60` | Frequency of joint drift correction, Hz. |
+| `jointDampingRatio` | `2` | Damping ratio for joint drift correction. |
+| `faceTolerance` | `0.0002` | Extra separation needed to switch the contact face, m. |
+| `matchDistance` | `0.005` | Distance within which a new contact can reuse an old impulse after a feature change, m. |
+| `softnessBlend` | `0` | Fraction of the previous impulse protected from decay in a soft contact, from 0 to 1. |
+| `speculativeScale` | `0.25` | Fraction of body thickness used for the contact gap, capped by `speculativeDistance`. |
+| `sleepDamping` | `0.3` | Fraction of velocity removed per step after resting for 60% of `timeToSleep`. Excludes bodies with joints. |
+| `blockSweeps` | `4` | Gauss–Seidel sweeps over a manifold's points per solver pass. |
+| `baumgarte` | `0.2` | Fraction of overlap removed per position pass in `'ngs'` mode. |
+| `supportPass` | `true` | In `'rigid'` mode, corrects the remaining approach speed in resting stacks from the ground up. |
+| `positionIterations` | `3` | Position passes per fixed step in `'ngs'` mode. |
+| `maxCorrection` | `0.02` | Maximum position correction per pass, m. |
+| `jointSubstepProjection` | `2` | Joint projection passes after each substep's position update. |
+| `jointPasses` | `4` | Extra velocity passes over joints per substep. |
+| `jointIterations` | `3` | Joint drift projection passes per fixed step. |
+| `jointBaumgarte` | `0.5` | Fraction of joint drift removed per projection pass. |
 
 ## Body
 
@@ -129,7 +155,9 @@ The defaults suit objects from 1 cm to 10 m. The remaining solver fields, each w
 
 ## BodyDef
 
-<!-- members: zorzajs/physics BodyDef -->
+For the initial shapes, `BodyDef` also accepts the material, collision filters, sensor flag, `userData` and `events` in [ColliderDef](#colliderdef).
+
+<!-- members: zorzajs/physics BodyDef; omit: density, friction, restitution, rollingResistance, spinningResistance, frictionCombine, restitutionCombine, sensor, category, mask, group, userData, events -->
 | Field | Default | What it sets |
 | --- | --- | --- |
 | `type` | `'dynamic'` | How the body moves. |
@@ -141,7 +169,7 @@ The defaults suit objects from 1 cm to 10 m. The remaining solver fields, each w
 | `shape` | none | The first collider's shape. A compound makes one collider per child. |
 | `shapePosition` | `[0, 0, 0]` | The shape's offset in the body frame, m. |
 | `shapeQuaternion` | `[0, 0, 0, 1]` | The shape's turn in the body frame. |
-| `mass` | from the shapes | Total mass, kg; overrides `density`. |
+| `mass` | from the shapes and density | Total mass, kg; overrides `density`. |
 | `centerOfMass` | the shapes' centroid | The point it turns about, body frame, m. |
 | `linearDamping` | `0` | 1/s. |
 | `angularDamping` | `0` | 1/s. |
@@ -152,7 +180,7 @@ The defaults suit objects from 1 cm to 10 m. The remaining solver fields, each w
 | `awake` | `true` | Whether it starts awake. |
 | `ccd` | `false` | Continuous collision. |
 | `gyroscopic` | `true` | Keeps angular momentum as the body turns. |
-| `sleepThreshold` | the world's | Speed below which it gathers sleep time, m/s. |
+| `sleepThreshold` | the world's `sleepThreshold` | Speed below which it gathers sleep time, m/s. |
 | `buoyancySlices` | `1` | Slices for buoyancy on curved water, 1 to 4. |
 
 The first collider's material fields below go in the same object.
@@ -232,7 +260,7 @@ On a miss, a reused hit record has `hit: false`, `body: null` and `collider: 0`.
 
 `ShapeHit` has `hit`, `body`, `collider`, `distance`, `point`, `normal`, and `startsOverlapping`, true when the shape touched at the start. `PointHit` has `hit`, `body`, `collider`, `distance` (0 inside), `point`, `normal` from the surface towards the query point, and `inside`.
 
-<!-- members: zorzajs/physics QueryFilter -->
+<!-- members: zorzajs/physics QueryFilter; defaults: test/docs/physics-defaults.ts queryDefaults -->
 | `QueryFilter` field | Default | What it keeps |
 | --- | --- | --- |
 | `mask` | `0xffffffff` | Colliders whose `category` shares a bit. |
@@ -270,20 +298,20 @@ A plain object with some of these fields works as a filter too. `rayCastCollider
 | `anchorA` | `anchor` | World point on `bodyA` for a distance or spring joint. |
 | `anchorB` | `anchor` | World point on `bodyB`. |
 | `axis` | `[1, 0, 0]` | World axis of a hinge, slider or cone. |
-| `lower` | −∞; a distance joint's length | Lower limit: rad for a hinge, m for a slider or distance joint. |
-| `upper` | ∞; a distance joint's length | Upper limit, in the unit of `lower`. |
-| `enableLimit` | true when `lower` or `upper` is set | Whether the limits hold. |
+| `lower` | `-Infinity`, or the length of a distance joint | Lower limit: rad for a hinge, m for a slider or distance joint. |
+| `upper` | `Infinity`, or the length of a distance joint | Upper limit, in the unit of `lower`. |
+| `enableLimit` | true when `lower` or `upper` is given | Whether the limits hold. |
 | `motorSpeed` | `0` | rad/s for a hinge, m/s for a slider. |
 | `maxMotorForce` | `0` | N·m for a hinge, N for a slider. |
 | `enableMotor` | `false` | Whether the motor runs. |
-| `length` | the anchors' distance | Rest length of a distance or spring joint, m. |
-| `hertz` | `4` for a spring, else `0` | Spring frequency, Hz. |
-| `dampingRatio` | `0.5` for a spring, else `0` | 1 stops without bouncing. |
+| `length` | the distance between the anchors | Rest length of a distance or spring joint, m. |
+| `hertz` | `4` for a spring joint, else `0` | Spring frequency, Hz. |
+| `dampingRatio` | `0.5` for a spring joint, else `0` | 1 stops without bouncing. |
 | `coneAngle` | `π` | Largest swing of a cone joint, rad. |
 | `twistLower` | `−π` | Lowest twist of a cone joint, rad. |
 | `twistUpper` | `π` | Highest twist of a cone joint, rad. |
-| `breakForce` | `∞` | Force that breaks the joint, N. |
-| `breakTorque` | `∞` | Torque that breaks the joint, N·m. |
+| `breakForce` | `Infinity` | Force that breaks the joint, N. |
+| `breakTorque` | `Infinity` | Torque that breaks the joint, N·m. |
 | `collideConnected` | `false` | Whether the two bodies still collide. |
 | `userData` | `0` | A number of your own. |
 
@@ -309,22 +337,43 @@ A removed joint reads zeros and ignores writes. Removing either body removes the
 
 `createWaterVolume(world, def)` returns a `WaterVolume`; `prepareWater(world)` makes the water store ahead of the first volume. The volume has `id`, `alive` and `remove()`.
 
-<!-- members: zorzajs/physics WaterDef -->
-| `WaterDef` field | Default | What it sets |
+All four kinds of `WaterDef` share these properties.
+
+<!-- members: zorzajs/physics WaterProperties -->
+| Shared field | Default | What it sets |
 | --- | --- | --- |
-| `kind` | required | `'plane'`, `'box'`, `'waves'` or `'heightfield'`. |
-| `density` | `1000` | kg/m³. |
-| `linearDrag` | `1` | 1/s, for a body all under. |
-| `angularDrag` | `1` | 1/s, for a body all under. |
+| `density` | `1000` | Density, kg/m³. |
+| `linearDrag` | `1` | Linear drag for a fully submerged body, 1/s. |
+| `angularDrag` | `1` | Angular drag for a fully submerged body, 1/s. |
 | `velocity` | `[0, 0, 0]` | Flow, m/s. |
-| `normal` | `[0, 1, 0]` | `'plane'`: points out of the fluid. |
-| `offset` | `0` | `'plane'`: surface offset along the normal, m. |
-| `min` | required | `'box'`: lower corner, m. |
-| `max` | required | `'box'`: upper corner, m; its Y face is the surface. |
-| `height` | `0` | `'waves'`: mean surface height, m. |
-| `waves` | required | `'waves'`: one to eight `GerstnerWave`s. |
-| `field` | required | `'heightfield'`: the heightfield's data. |
-| `origin` | `[0, 0, 0]` | `'heightfield'`: world position of the grid's corner, m. |
+
+<!-- members: zorzajs/physics PlaneWaterDef; omit: density, linearDrag, angularDrag, velocity -->
+| `PlaneWaterDef` field | Default | What it sets |
+| --- | --- | --- |
+| `kind` | required | `'plane'` |
+| `normal` | `[0, 1, 0]` | Points out of the fluid. |
+| `offset` | `0` | Surface offset along the normal, m. |
+
+<!-- members: zorzajs/physics BoxWaterDef; omit: density, linearDrag, angularDrag, velocity -->
+| `BoxWaterDef` field | Default | What it sets |
+| --- | --- | --- |
+| `kind` | required | `'box'` |
+| `min` | required | Lower corner, m. |
+| `max` | required | Upper corner, m. Its Y coordinate sets the surface height. |
+
+<!-- members: zorzajs/physics WavesWaterDef; omit: density, linearDrag, angularDrag, velocity -->
+| `WavesWaterDef` field | Default | What it sets |
+| --- | --- | --- |
+| `kind` | required | `'waves'` |
+| `height` | `0` | Mean surface height, m. |
+| `waves` | required | One to eight `GerstnerWave` entries. |
+
+<!-- members: zorzajs/physics HeightfieldWaterDef; omit: density, linearDrag, angularDrag, velocity -->
+| `HeightfieldWaterDef` field | Default | What it sets |
+| --- | --- | --- |
+| `kind` | required | `'heightfield'` |
+| `field` | required | The data returned by `heightfield()`. |
+| `origin` | `[0, 0, 0]` | World position of the grid's corner, m. |
 
 <!-- members: zorzajs/physics GerstnerWave -->
 | `GerstnerWave` field | Default | What it sets |
@@ -332,7 +381,7 @@ A removed joint reads zeros and ignores writes. Removing either body removes the
 | `direction` | required | Direction on XZ, `[x, z]`. |
 | `amplitude` | required | Crest height, m. |
 | `wavelength` | required | Crest to crest, m. |
-| `period` | the deep-water period | s. |
+| `period` | the deep-water period, √(2π · `wavelength` / 9.81) | s. |
 | `phase` | `0` | rad. |
 | `steepness` | `0.6` | Horizontal travel as a fraction of `amplitude`. |
 
