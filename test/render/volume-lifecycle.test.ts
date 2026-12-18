@@ -33,7 +33,8 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     await assert.rejects(engine.createScene(content, { volumes: [{ ...volume, localLightSteps: 16 }] }), /requires localLights/);
     assert.equal(fake.live.size, before);
     const scene = await engine.createScene(content, { volumes: { smoke: volume } });
-    const smoke = scene.volumes.smoke;
+    const retained = scene.volumes;
+    const smoke = retained.smoke;
     assert.ok(smoke === scene.volumes[0]);
     assert.throws(() => scene.volumes[1].write(new Uint8Array(8)), EngineError);
     smoke.write(new Uint8Array(8));
@@ -49,6 +50,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     assert.throws(() => smoke.write(new Uint8Array(8)), EngineError);
     assert.throws(() => { smoke.position.x = 4; }, EngineError);
     assert.equal(smoke.position.x, 1);
+    assert.throws(() => retained.smoke.rotation, EngineError);
     assert.deepEqual(fake.misuse, []);
     engine.destroy();
     assert.equal(fake.live.size, 0);

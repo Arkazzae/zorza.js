@@ -18,32 +18,36 @@ export interface Volume {
 }
 
 export function volumeObjects(getStorage: () => VolumeStorage | undefined): NamedObjects<Volume> {
-  const fields = getStorage()?.fields ?? [];
-  return namedObjects<Volume>(fields.map(f => f.name), i => {
-    const field = fields[i], data = field.box.slice(12, 15);
-    const pose: VolumePose = { position: data, halfSize: field.halfSize, rotation: field.rotation };
+  const names = getStorage()?.fields.map(f => f.name) ?? [];
+  return namedObjects<Volume>(names, i => {
+    // Retain only the pose arrays. A kept position must not keep the density texture alive.
+    const { box, halfSize, rotation } = getStorage()!.fields[i];
+    const data = box.slice(12, 15);
+    const pose: VolumePose = { position: data, halfSize, rotation };
     function update() {
       try {
-        getStorage();
-        field.setPose(pose);
+        getStorage()!.fields[i].setPose(pose);
       } finally {
-        data[0] = field.box[12]; data[1] = field.box[13]; data[2] = field.box[14];
-        pose.position = data; pose.halfSize = field.halfSize; pose.rotation = field.rotation;
+        data[0] = box[12]; data[1] = box[13]; data[2] = box[14];
+        pose.position = data; pose.halfSize = halfSize; pose.rotation = rotation;
       }
     }
     const position = new LiveVector(data, 0, update, `volume ${i} position`);
     return {
       position,
-      get rotation() { getStorage(); return Array.from(field.rotation); },
+      get rotation() { getStorage(); return Array.from(rotation); },
       set rotation(value: ArrayLike<number>) { pose.rotation = value; update(); },
-      set medium(value: VolumeMedium) { getStorage(); field.setMedium(value); },
+      set medium(value: VolumeMedium) { getStorage()!.fields[i].setMedium(value); },
       set(value) {
         if (value.position !== undefined) pose.position = value.position;
         if (value.halfSize !== undefined) pose.halfSize = value.halfSize;
         if (value.rotation !== undefined) pose.rotation = value.rotation;
         update();
       },
-      write(density, region) { getStorage()!.uploadBytes += field.density.write(density, region); },
+      write(density, region) {
+        const storage = getStorage()!;
+        storage.uploadBytes += storage.fields[i].density.write(density, region);
+      },
     };
   }, 'volume');
 }

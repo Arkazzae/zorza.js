@@ -466,6 +466,7 @@ export function wrapScene(
       screenObject = null;
       models?.destroy();
       st = null;
+      materials = volumes = undefined;
       if (objects !== null) releaseObjects(objects);
       if (lights !== null) destroyLights(lights);
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
