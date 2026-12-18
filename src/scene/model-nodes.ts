@@ -3,16 +3,13 @@
 // to that joint is placed with (attachments.ts writeJointWorld), so a camera read from the node and a prop attached
 // to it agree. The pose is the one the last AnimWorld.update computed.
 //
-// Per-frame code: no allocation; a stale scene handle or a removed animated instance answers false, as
-// scene.syncBody does for a dead body.
+// Per-frame code: no allocation; a removed object or animated instance answers false.
 
 import { fail } from '../core/assert.ts';
 import { writeJointWorld, type JointSource } from './attachments.ts';
 
 /** What nodeWorldPose reads of the scene (the engine's Scene has this shape). */
 export interface NodePlacementSource {
-  /** Transform slot of a live handle, or −1. */
-  slotOf(handle: number): number;
   /** 8 floats per slot: px, py, pz, uniform scale, qx, qy, qz, qw. */
   readonly transforms: Float32Array;
 }
@@ -26,20 +23,20 @@ export interface NodePoseSource extends JointSource {
 const scratch = new Float64Array(11);
 
 /**
- * Writes the world pose of joint `joint` of `source`, the animated instance that poses the scene instance `handle`,
+ * Writes the world pose of joint `joint` of `source`, the animated instance that poses the scene instance `object`,
  * to out[offset..offset+8) as px, py, pz, uniform scale, qx, qy, qz, qw (Scene.transforms' layout): position through
  * the full joint matrix, rotation from its columns normalised, scale their RMS length times the placement's.
- * Returns false, writing nothing, when `handle` is not live or `source` was removed. The placement's per-axis
+ * Returns false, writing nothing, when `object` is not live or `source` was removed. The placement's per-axis
  * stretch (SceneOptions.stretch) is not applied. Throws for a joint outside the skeleton.
  */
 export function nodeWorldPose(
-  scene: NodePlacementSource, handle: number, source: NodePoseSource, joint: number, out: Float32Array | Float64Array, offset = 0,
+  scene: NodePlacementSource, object: { readonly alive: boolean; readonly slot: number }, source: NodePoseSource, joint: number, out: Float32Array | Float64Array, offset = 0,
 ): boolean {
   if (!(Number.isInteger(joint) && joint >= 0 && joint < source.skeleton.jointCount)) {
     fail(`nodeWorldPose: joint ${joint} is outside the skeleton (${source.skeleton.jointCount} joints)`);
   }
-  const slot = scene.slotOf(handle);
-  if (slot < 0 || !source.alive) return false;
+  if (!object.alive || !source.alive) return false;
+  const slot = object.slot;
   const t = scene.transforms, b = slot * 8, m = source.model, j = joint * 12, s = scratch;
   s[8] = m[j + 3]; s[9] = m[j + 7]; s[10] = m[j + 11];
   writeJointWorld(

@@ -46,7 +46,7 @@ const graph = compileGraph(
 
 const world = createAnimWorld();
 const hero = world.add(skeleton, { graph, sink: scene });
-const body = scene.spawn(model.meshes[0], { jointOffset: hero.jointOffset });
+const body = scene.add(model.meshes[0], { jointOffset: hero.jointOffset });
 const speedParam = graph.param('speed');
 const waveParam = graph.param('wave');
 ```
@@ -57,11 +57,12 @@ Each frame inside `update(dt)`, update parameters and transforms before calling 
 world.setParam(hero, speedParam, moving ? 1 : 0);
 if (greetPressed) world.trigger(hero, waveParam);
 world.setWorldTransform(hero, x, 0, z, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
-scene.setTransform(body, x, 0, z, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
+body.position.set(x, 0, z);
+body.rotation.set(0, yaw, 0);
 world.update(dt);
 ```
 
-`setWorldTransform` tells the animation world where the character stands so IK, look-at, and spring targets convert from world space correctly; `scene.setTransform` positions the rendered mesh. Calling `world.update(dt)` inside `update` ensures fresh joints upload before the renderer draws.
+`setWorldTransform` tells the animation world where the character stands so IK, look-at, and spring targets convert from world space correctly; `body.position` positions the rendered mesh. Calling `world.update(dt)` inside `update` ensures fresh joints upload before the renderer draws.
 
 ## Graphs, layers, and events
 
@@ -123,8 +124,8 @@ if (morph && morph.skeleton >= 0) {
   );
   const g = compileGraph({ layers: [{ states: { play: morphClips[0].name } }] }, skel, morphClips);
   const animInst = world.add(skel, { graph: g, sink: scene });
-  const handle = scene.spawn(content.models.get('face')!.meshes[0]); // add jointOffset if also skinned
-  world.bindMorph(animInst, handle, morph.firstWeight);
+  const face = scene.add(content.models.get('face')!.meshes[0]); // add jointOffset if also skinned
+  world.bindMorph(animInst, face, morph.firstWeight);
 }
 ```
 
@@ -164,7 +165,7 @@ world.addSpringChain(hero, {
 ## Joint attachments, removal, and stats
 
 > [!IMPORTANT]
-> When removing an animated character, call both `scene.despawn(body)` and `world.remove(hero)` so its joint buffer slice returns to the pool.
+> When removing an animated character, call both `body.remove()` and `world.remove(hero)` so its joint buffer slice returns to the pool.
 
 To pin a weapon or prop to a joint (including node-animated wheels), pass `joint: { source: hero, index: handIndex }` to `scene.attach()` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
 

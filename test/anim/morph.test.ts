@@ -146,20 +146,23 @@ test('graph: crossfades blend the weights; override layers masked with clipMask 
   close(inst.pose.w, [0.5, 0.75, 0.5]);
 });
 
-test('the world writes the bound instances\' weights through the sink only on updates that evaluate the pose', () => {
+test('the world writes the bound instances\' weights only on updates that evaluate the pose', () => {
   const sk = skeleton([0, 0.5]);
   const calls: number[][] = [];
   const sink: JointSink = {
     joints: new Float32Array(12 * 8), markJoints() {},
-    setMorphWeights(handle, weights, offset) { calls.push([handle, offset, weights[offset]]); },
   };
+  const target = (id: number) => ({
+    alive: true,
+    setMorphWeights(weights: ArrayLike<number>, offset: number) { calls.push([id, offset, weights[offset]]); },
+  });
   const c = createClip(sk, clip('w', [0, 2], [[0, 2, 1, [0, 0, 1, 1]]]));
   const graph = compileGraph({ layers: [{ states: { a: { motion: 'w', loop: false } } }] }, sk, { w: c });
   const world = createAnimWorld({ timings: false });
   const inst = world.add(sk, { graph, sink, jointOffset: 0 });
-  assert.throws(() => world.bindMorph(inst, 7, 2), /has no morph weight 2/);
-  world.bindMorph(inst, 7, 0);
-  world.bindMorph(inst, 9, 1);
+  assert.throws(() => world.bindMorph(inst, target(7), 2), /has no morph weight 2/);
+  world.bindMorph(inst, target(7), 0);
+  world.bindMorph(inst, target(9), 1);
   world.update(1);
   assert.deepEqual(calls, [[7, 0, 0.5], [9, 1, 0.5]]);
   calls.length = 0;

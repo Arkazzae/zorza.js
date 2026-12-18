@@ -36,7 +36,7 @@ function joint(scene: Scene, owner: Instance, player: AnimPlayer, name: string):
   const source = player.instance, index = indexByName(source.skeleton.names, name, 'joint');
   const pose = new Float64Array(8);
   function axis(i: number): number {
-    if (!nodeWorldPose(scene, owner._handle, source, index, pose)) fail('joint: the model was removed');
+    if (!nodeWorldPose(scene, owner, source, index, pose)) fail('joint: the model was removed');
     return pose[i];
   }
   return {
@@ -90,7 +90,13 @@ export async function prepareModels(models: SceneModel[]) {
         });
         parts.push(part);
         const morph = toc.meshes[entry.meshes[i]].morph;
-        if (player && morph && morph.skeleton === m.skeleton) players!.world.bindMorph(player.instance, part._handle, morph.firstWeight);
+        if (player && morph && morph.skeleton === m.skeleton) {
+          // The first part later gains a model-wide setter. Each animation binding writes only its own part.
+          players!.world.bindMorph(player.instance, {
+            get alive() { return part.alive; },
+            setMorphWeights: part.setMorphWeights.bind(part),
+          }, morph.firstWeight);
+        }
       }
     } catch (error) {
       for (const part of parts) part.remove();
@@ -120,7 +126,7 @@ export async function prepareModels(models: SceneModel[]) {
         o._slot();
         for (let i = 0; i < parts.length; i++) {
           const morph = toc.meshes[entry.meshes[i]].morph;
-          if (morph) scene.setMorphWeights(parts[i]._handle, weights, offset + morph.firstWeight);
+          if (morph) proto.setMorphWeights.call(parts[i], weights, offset + morph.firstWeight);
         }
       } },
     };

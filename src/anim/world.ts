@@ -15,7 +15,7 @@
 //
 //   const world = createAnimWorld()
 //   const actor = world.add(skeleton, { graph, sink: scene })      // allocates its joints
-//   scene.spawn(mesh, { jointOffset: actor.jointOffset })
+//   scene.add(mesh, { jointOffset: actor.jointOffset })
 //   engine.start(scene, camera, dt => { world.setParam(actor, speed, 1); world.update(dt) })
 //   world.remove(actor)                                             // gives its joints back
 //
@@ -47,11 +47,12 @@ export interface JointSink {
   allocateJoints?(count: number): number;
   /** Gives back joints from allocateJoints (called by remove for joints the world allocated). */
   freeJoints?(first: number, count: number): void;
-  /**
-   * Morph weights of a scene instance (the engine's Scene.setMorphWeights): weights[offset …], one per morph target
-   * of its mesh. Called by the output stage for the instances bound with AnimWorld.bindMorph.
-   */
-  setMorphWeights?(handle: number, weights: ArrayLike<number>, offset: number): void;
+}
+
+/** An object whose mesh takes a range of the skeleton's morph weights. */
+interface MorphTarget {
+  readonly alive: boolean;
+  setMorphWeights(weights: ArrayLike<number>, offset: number): void;
 }
 
 export interface AnimInstanceOptions {
@@ -108,10 +109,10 @@ export interface AnimInstance {
   readonly opKind: number[];
   readonly opIndex: number[];
   /**
-   * Scene instances whose morph weights this pose drives (bindMorph), as pairs: the instance's handle, then the
+   * Scene instances whose morph weights this pose drives (bindMorph), each with the
    * first of the skeleton's morph weights that are its mesh's (TocMorph.firstWeight).
    */
-  readonly morphTargets: number[];
+  readonly morphTargets: { target: MorphTarget; firstWeight: number }[];
   /** Joints written on the last update (0 when skipped). */
   written: number;
   /** Scratch flags for subtree refresh after procedural edits. */
@@ -190,11 +191,11 @@ export interface AnimWorld {
   /** Root motion of the last update rotated and scaled into world space (x, y, z) into out. */
   rootMotionWorld(inst: AnimInstance, out: Float32Array): void;
   /**
-   * Makes the instance's morph weights drive a scene instance (`handle`, spawned from a mesh whose morph targets
+   * Makes the instance's morph weights drive a scene instance (`target`, added from a mesh whose morph targets
    * are the skeleton's weights from `firstWeight` on: TocMorph.skeleton and firstWeight). From the next update
-   * on, each update that evaluates the pose calls sink.setMorphWeights(handle, pose.w, firstWeight). Load time.
+   * on, each update that evaluates the pose calls target.setMorphWeights(pose.w, firstWeight). Load time.
    */
-  bindMorph(inst: AnimInstance, handle: number, firstWeight: number): void;
+  bindMorph(inst: AnimInstance, target: MorphTarget, firstWeight: number): void;
   /**
    * Runs `graph` on the instance from the next update on, from its initial states, in place of the graph it had (or
    * none): its id, joints, procedural layers and morph bindings stay. The graph must be compiled for the instance's
@@ -438,8 +439,9 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       written += inst.written;
       // Morph weights of the bound scene instances; the scene uploads only those that changed.
       const mt = inst.morphTargets;
-      if (mt.length !== 0 && sink.setMorphWeights !== undefined) {
-        for (let k = 0; k < mt.length; k += 2) sink.setMorphWeights(mt[k], inst.pose.w, mt[k + 1]);
+      for (let k = 0; k < mt.length; k++) {
+        const binding = mt[k];
+        if (binding.target.alive) binding.target.setMorphWeights(inst.pose.w, binding.firstWeight);
       }
     }
     const t6 = now();
@@ -510,12 +512,12 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       inst.opKind.push(OP_SPRING); inst.opIndex.push(inst.springs.length - 1);
       return sc;
     },
-    bindMorph(inst, handle, firstWeight) {
+    bindMorph(inst, target, firstWeight) {
       if (!inst.alive) return;
       if (!(Number.isInteger(firstWeight) && firstWeight >= 0 && firstWeight < inst.skeleton.weightCount)) {
         fail(`anim: skeleton '${inst.skeleton.name}' has no morph weight ${firstWeight} (it has ${inst.skeleton.weightCount})`);
       }
-      inst.morphTargets.push(handle, firstWeight);
+      inst.morphTargets.push({ target, firstWeight });
       inst.dirty = true;
     },
     setGraph(inst, graph) {
