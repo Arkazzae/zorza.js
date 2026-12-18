@@ -67,15 +67,17 @@ export const PROBE_CLEAR_RGBA8: readonly number[] = [255, 0, 0, 255];
 export const PROBE_TIMEOUT_MS = 2000;
 
 const PROBE_WGSL = /* wgsl */ `
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-  return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+@vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+  let p=vec2f(f32((i<<1u)&2u),f32(i&2u));
+  return vec4f(p*2.-1.,0,1);
 }
-@fragment fn fs() -> @location(0) vec4f {
+@fragment fn fs()->@location(0) vec4f {
   return vec4f(${PROBE_RGBA8.map((v) => (v / 255).toFixed(1)).join(', ')});
 }
 `;
 
+const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
+const drawFailure = (error: unknown) => ({ stage: 'draw' as const, message: `The device failed a test draw: ${errorMessage(error)}` });
 const rgba = (p: ArrayLike<number>): string => `rgba(${Array.from(p).join(', ')})`;
 
 /**
@@ -99,16 +101,16 @@ export async function probeDevice(device: GPUDevice, timeoutMs = PROBE_TIMEOUT_M
   try {
     let buffer: GPUBuffer;
     try {
-      const texture = createTexture(device, mem, { label: 'zorza.probe', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-      buffer = createBuffer(device, mem, 'zorza.probe', 4, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
-      const module = device.createShaderModule({ label: 'zorza.probe', code: PROBE_WGSL });
+      const label = 'zorza.probe', format = 'rgba8unorm';
+      const texture = createTexture(device, mem, { label, size: [1, 1], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+      buffer = createBuffer(device, mem, label, 4, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
+      const module = device.createShaderModule({ label, code: PROBE_WGSL });
       const pipeline = await device.createRenderPipelineAsync({
-        label: 'zorza.probe', layout: 'auto',
+        label, layout: 'auto',
         vertex: { module, entryPoint: 'vs' },
-        fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
-        primitive: { topology: 'triangle-list' },
+        fragment: { module, entryPoint: 'fs', targets: [{ format }] },
       });
-      const encoder = device.createCommandEncoder({ label: 'zorza.probe' });
+      const encoder = device.createCommandEncoder({ label });
       const c = PROBE_CLEAR_RGBA8;
       const pass = encoder.beginRenderPass({
         colorAttachments: [{ view: texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: c[0] / 255, g: c[1] / 255, b: c[2] / 255, a: c[3] / 255 } }],
@@ -119,7 +121,7 @@ export async function probeDevice(device: GPUDevice, timeoutMs = PROBE_TIMEOUT_M
       encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: 256 }, [1, 1]);
       device.queue.submit([encoder.finish()]);
     } catch (error) {
-      return { stage: 'draw', message: `The device failed a test draw: ${error instanceof Error ? error.message : String(error)}` };
+      return drawFailure(error);
     }
     const mapped = buffer.mapAsync(GPUMapMode.READ);
     mapped.catch(() => {}); // a timed-out map rejects once the scope destroys the buffer
@@ -127,13 +129,13 @@ export async function probeDevice(device: GPUDevice, timeoutMs = PROBE_TIMEOUT_M
     try {
       await Promise.race([mapped, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new EngineError(`no result within ${timeoutMs} ms`)), timeoutMs); })]);
     } catch (error) {
-      return { stage: 'readback', message: `The device did not return a test draw: ${error instanceof Error ? error.message : String(error)}` };
+      return { stage: 'readback', message: `The device did not return a test draw: ${errorMessage(error)}` };
     } finally {
       clearTimeout(timer);
     }
     const pixel = new Uint8Array(buffer.getMappedRange(0, 4)).slice();
     buffer.unmap();
-    if (reported !== null) return { stage: 'draw', message: `The device failed a test draw: ${reported}` };
+    if (reported !== null) return drawFailure(reported);
     for (let k = 0; k < 4; k++) {
       if (Math.abs(pixel[k] - PROBE_RGBA8[k]) > 1) {
         return { stage: 'pixel', message: `The device drew ${rgba(pixel)} in a test draw of ${rgba(PROBE_RGBA8)} over ${rgba(PROBE_CLEAR_RGBA8)}.` };
@@ -178,7 +180,7 @@ export async function startGpu(
 export async function startGpuOn(
   adapter: GPUAdapter, canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false, alphaMode: GPUCanvasAlphaMode = 'opaque',
 ): Promise<GpuStart> {
-  const failed = (stage: GpuStartStage, error: unknown, message = error instanceof Error ? error.message : String(error)): GpuStart =>
+  const failed = (stage: GpuStartStage, error: unknown, message = errorMessage(error)): GpuStart =>
     ({ gpu: null, failure: { stage, error, message, canvasBound: stage === 'configure' } });
   const features = requestableFeatures(adapter, options.disableFeatures);
   // Default device limits are far below the adapter's (ARCHITECTURE §14): ask for the
@@ -200,7 +202,7 @@ export async function startGpuOn(
   try {
     probe = await probeDevice(device);
   } catch (error) {
-    probe = { stage: 'draw', message: `The device failed a test draw: ${error instanceof Error ? error.message : String(error)}` };
+    probe = drawFailure(error);
   }
   if (probe !== null) {
     device.destroy();
