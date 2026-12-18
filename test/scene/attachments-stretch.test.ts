@@ -10,7 +10,7 @@ import {
   liveSlot, markDirty, prepareDynamic, setDynamicScale, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
 import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
-import { attach, createAttachments, detach, resolveAttachments, setOffset, type Attachments, type JointSource } from '../../src/scene/attachments.ts';
+import { attach, createAttachments, detach, resolveAttachments, useStretchAttachments, setOffset, type Attachments, type JointSource } from '../../src/scene/attachments.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import type { MeshArena } from '../../src/render/meshes.ts';
 import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
@@ -19,9 +19,13 @@ import { FEATURE_MIRROR, FEATURE_STRETCH, type MaterialSet } from '../../src/ren
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createAnchors, addInstanceAnchor, projectAnchors, ANCHOR_FIELDS } from '../../src/ui/anchors.ts';
+import { STRETCH_ATTACHMENTS } from '../../src/scene/attachments-stretch.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import { countingDevice } from '../render/fakes.ts';
+
+// The per-axis attachment module arrives with a scene that has a stretch store (engine.ts createScene); these tests make the set themselves.
+useStretchAttachments(STRETCH_ATTACHMENTS);
 
 type M4 = number[];
 type Q = [number, number, number, number];

@@ -358,6 +358,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/gl/screen-hooks.ts', why: 'screen hooks on WebGL 2 (RFC 20)' },
   { path: 'src/gpu/hooks/wgsl-glsl.ts', why: 'portable hooks on WebGL 2: the WGSL to GLSL translator' },
   { path: 'src/gpu/hooks/glsl-reserved.ts', why: 'the words GLSL reserves, which hook names and instance fields (SceneOptions.instanceFields) may not be' },
+  { path: 'src/scene/attachments-stretch.ts', why: 'attachments under per-axis instance scale (SceneOptions.stretch, statics with a per-axis scale)' },
   { path: 'src/gpu/hooks/wgsl-reserved.ts', why: 'the words WGSL reserves, which hook names and instance fields (SceneOptions.instanceFields) may not be' },
   { path: 'shaders/gl/taa.glsl.ts', why: 'TAA on WebGL 2' },
   { path: 'shaders/gl/impostor-draw.glsl.ts', why: 'baked impostors drawn in a scene on WebGL 2 (MaterialDesc.impostor)' },

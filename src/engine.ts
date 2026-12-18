@@ -49,7 +49,7 @@ import type { Water, WaterScene } from './render/water.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import type { GlBackend } from './render/gl/renderer.ts';
 import type { GlRenderScene } from './render/gl/scene.ts';
-import { resolveAttachments, type Attachments } from './scene/attachments.ts';
+import { resolveAttachments, useStretchAttachments, type Attachments } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
 import type { EditQueue, SceneEdit } from './scene/edits.ts';
 import { sceneEditors } from './scene/scene-editors.ts';
@@ -515,6 +515,17 @@ function destroyedEngine(what: string): never {
   return fail(`${what}: the engine was destroyed`);
 }
 
+// Instanced statics can need the per-axis store too. WebGPU bakes ordinary statics into the static world.
+function mayStretch(content: SceneContent, options: SceneOptions | undefined, webgl2: boolean): boolean {
+  if (options?.stretch === true || content.meshes.some(m => m.stretch)) return true;
+  if (!content.statics?.some(s => s.scale !== undefined && (typeof s.scale !== 'number' || s.scale <= 0))) return false;
+  return webgl2 || !!content.materials?.some(m => m.glass != null || (m.volumeFade && options?.volumes));
+}
+
+async function loadStretchAttachments(): Promise<void> {
+  useStretchAttachments((await import('./scene/attachments-stretch.ts')).STRETCH_ATTACHMENTS);
+}
+
 /** v when it is finite and above 0, else 1 (a size or pixel ratio from resize). */
 function positiveOrOne(v: number): number {
   return v > 0 && v < Infinity ? v : 1;
@@ -784,10 +795,14 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // Fetch the scene methods and texture decoder alongside the build (createScene holds the environment meanwhile).
     const runtime = import('./engine-scene.ts');
     void runtime.catch(() => {}); // handled below even when the backend takes longer to build
+    // Start the optional module in the same round as the scene methods. The final store decides if we need it.
+    const stretch = mayStretch(content, sceneOptions, e.backend.backend === 'webgl2') ? loadStretchAttachments() : null;
+    void stretch?.catch(() => {});
     let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
     try {
       internal = await e.backend.createScene(content, sceneOptions, runtime);
       ({ wrapScene } = await runtime);
+      if (internal.dynamic.st !== null) await (stretch ?? loadStretchAttachments());
     } catch (err) {
       // A failed build released itself. If the scene methods failed to load, release the completed build.
       if (internal !== undefined) { e.backend.releaseScene(internal); syncMemory(e.backend); }

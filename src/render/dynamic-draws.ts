@@ -1985,9 +1985,10 @@ export function writeUniformScale(set: DynamicSet, h: number, s: number): void {
 /**
  * Ratios of stretch-capable slot h written by the attachment resolver (its world under a stretched parent): queued for
  * upload when they changed, a tracked caster marked changed, the items moved to the other rows when the mirror flips.
- * Allocation-free.
+ * Pass the source array and offset so a non-inlined call never boxes fractional ratios.
  */
-export function setSlotRatios(set: DynamicSet, h: number, rx: number, ry: number, rz: number): void {
+export function setSlotRatios(set: DynamicSet, h: number, source: Float64Array, offset: number): void {
+  const rx = source[offset], ry = source[offset + 1], rz = source[offset + 2];
   const st = set.st!, r = st.ratios, o = h * STRETCH_FLOATS;
   if (r[o] === Math.fround(rx) && r[o + 1] === Math.fround(ry) && r[o + 2] === Math.fround(rz)) return;
   r[o] = rx; r[o + 1] = ry; r[o + 2] = rz;
