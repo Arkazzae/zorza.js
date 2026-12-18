@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import { makeAllocationScene } from '../../examples/gl-frame-alloc/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { measureFrameAllocations } from '../support/frame-allocations.ts';
+import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
 
+const element = (tag: 'div' | 'span') => (tag === 'div' ? new FakeContainer() : new FakeElement()) as unknown as HTMLElement;
+const poses = process.argv.includes('--poses');
 const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
 // These programs have no custom vertex hooks. Real GL returns null for the absent uniform.
 const getUniformLocation = fake.gl.getUniformLocation;
 fake.gl.getUniformLocation = (program, name) => name === 'shadowHook' ? null : getUniformLocation(program, name);
-const recording = await makeAllocationScene(new FakeCanvas(fake.gl, 320, 200).canvas);
+const recording = await makeAllocationScene(new FakeCanvas(fake.gl, 320, 200).canvas, poses, element);
 fake.calls.length = 0;
 recording.frame(8);
 recording.frameViews(8);
@@ -17,7 +20,7 @@ recording.engine.destroy();
 
 // Copy the warmed context to eliminate the proxy and its recording arguments from the measured loop.
 const gl = Object.defineProperties({} as WebGL2RenderingContext, Object.getOwnPropertyDescriptors(fake.gl));
-const { engine, frame, frameViews } = await makeAllocationScene(new FakeCanvas(gl, 320, 200).canvas);
+const { engine, frame, frameViews } = await makeAllocationScene(new FakeCanvas(gl, 320, 200).canvas, poses, element);
 if (engine.stats.lateCompiles !== 0 || fake.misuse.length > 0) throw new Error(`late compiles ${engine.stats.lateCompiles}, misuse ${fake.misuse}`);
 const noop = () => {};
 for (const name of commands) {
@@ -30,6 +33,7 @@ performance.now = () => 0;
 
 const renders = [['one view', frame], ['two views', frameViews]] as const;
 for (const [label, render] of renders) {
+  if (poses && render === frameViews) continue;
   const result = measureFrameAllocations(frames => {
     for (let n = 0; n < frames; n++) render(n);
   }, 8, { frames: 2_000, settleMs: 15_000 });

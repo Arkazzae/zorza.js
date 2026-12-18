@@ -5,8 +5,9 @@ const status = { ready: false, frame: 0, backend: { selected: 'webgl2' }, gpuErr
 (globalThis as typeof globalThis & { __zorza: typeof status }).__zorza = status;
 
 try {
-  const { engine, frame, frameViews } = await makeAllocationScene(document.querySelector('canvas')!);
-  const draw = new URLSearchParams(location.search).has('views') ? frameViews : frame;
+  const query = new URLSearchParams(location.search);
+  const { engine, frame, frameViews } = await makeAllocationScene(document.querySelector('canvas')!, query.has('poses'));
+  const draw = query.has('views') ? frameViews : frame;
   const tick = () => {
     try {
       draw(status.frame);

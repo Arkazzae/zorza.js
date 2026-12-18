@@ -18,16 +18,19 @@ const generic: unknown[] = [null];
 generic.pop();
 for (let k = 0; k < 64; k++) generic.push(Math.sin(k * 0.37) * 2.5 + 0.01);
 const offsets = generic as number[];
-export async function makeAllocationScene(canvas: HTMLCanvasElement) {
+export async function makeAllocationScene(
+  canvas: HTMLCanvasElement, poses = false,
+  element: (tag: 'div' | 'span') => HTMLElement = tag => document.createElement(tag),
+) {
   const engine = await createEngine(canvas, {
     backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, timestamps: false, onError: message => { throw new Error(message); },
   });
   const scene = await engine.createScene(content, { fog: { space: 'srgb', color: [0.6, 0.7, 0.8], density: 0.03 } });
-  const handles = Array.from({ length: 8 }, (_, i) => scene.add('panel', { materials: [i & 1] }));
-  const labels = createLabels(scene, { container: document.createElement('div') });
-  labels.add(document.createElement('span'), { position: [0, 1, 0], enabled: false });
-  labels.add(document.createElement('span'), { follow: handles[0], offset: [0, 1, 0], enabled: false });
-  labels.add(document.createElement('span'), { follow: handles[5], offset: [0.5, 0, 0], enabled: false });
+  const panels = Array.from({ length: poses ? 1000 : 8 }, (_, i) => scene.add('panel', { materials: [i & 1], scale: poses ? 0.02 : 1 }));
+  const labels = createLabels(scene, { container: element('div') });
+  labels.add(element('span'), { position: [0, 1, 0], enabled: false });
+  labels.add(element('span'), { follow: panels[0], offset: [0, 1, 0], enabled: false });
+  labels.add(element('span'), { follow: panels[5], offset: [0.5, 0, 0], enabled: false });
   const camera = engine.createCamera();
   lookAt(camera, 0, 2, 7, 0, 0, 0);
   const left = engine.createCamera(), right = engine.createCamera({ projection: 'orthographic', height: 7, far: 50 });
@@ -39,11 +42,20 @@ export async function makeAllocationScene(canvas: HTMLCanvasElement) {
   ]);
 
   const move = (n: number): void => {
-    for (let i = 0; i < handles.length; i++) handles[i].position.set(offsets[(n + i) & 63], offsets[(n + 3 * i) & 63], offsets[(n + 5 * i + 1) & 63]);
+    for (let i = 0; i < panels.length; i++) panels[i].position.set(offsets[(n + i) & 63], offsets[(n + 3 * i) & 63], offsets[(n + 5 * i + 1) & 63]);
   };
   let now = 0;
   const frame = (n: number) => { move(n); engine.frame(scene, camera, now += 16); };
+  // Keep the computed doubles and the render call in one function to expose V8's inlining budget.
+  const poseFrame = (n: number) => {
+    for (let i = 0; i < panels.length; i++) {
+      const t = ((n + i) & 7) * 0.01;
+      panels[i].position.set((i % 40) * 0.1 - 2 + t, Math.floor(i / 40) * 0.08 - 1 + t, t);
+    }
+    engine.frame(scene, camera, now += 16);
+  };
+  const draw = poses ? poseFrame : frame;
   const frameViews = (n: number) => { move(n); engine.frameViews(scene, views, now += 16); };
-  for (let n = 0; n < 8; n++) { frame(n); frameViews(n); }
-  return { engine, scene, frame, frameViews };
+  for (let n = 0; n < 8; n++) { draw(n); frameViews(n); }
+  return { engine, scene, frame: draw, frameViews };
 }
