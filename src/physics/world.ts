@@ -1836,7 +1836,7 @@ export class World {
       S.warmStart(B, false);
       // Joints are few: extra passes over them alone tighten chains and loaded
       // limits; the coupled passes below then let the contacts have the last word.
-      if (J !== null && J.count > 0) for (let it = 0; it < cfg.jointPasses; it++) J.solve(this);
+      if (J !== null && J.count > 0) for (let it = 0; it < cfg.jointPasses; it++) J.solve(this, it === 0);
       if (rigid) {
         // Velocity passes with the push-out bias, repeated on the bodies that
         // still change, so the positions integrated next are consistent.
@@ -1847,7 +1847,7 @@ export class World {
         for (let it = 0; it < cfg.maxRelaxIterations; it++) {
           const full = it < minPasses;
           cur.fill(0, 0, B.high);
-          J?.solve(this);
+          J?.solve(this, it === 0);
           S.solve(B, true, false, false, full ? null : prev, cur);
           if (!full) budget -= S.visited;
           if (it + 1 >= minPasses && (S.res[0] <= tol || budget <= 0)) break;
@@ -1867,7 +1867,7 @@ export class World {
           S.beginStage();
           for (let it = 0; it < cfg.maxRelaxIterations; it++) {
             rc.fill(0, 0, B.high);
-            J?.solve(this);
+            J?.solve(this, it === 0);
             S.solve(B, false, false, (it & 1) === 1, rp, rc);
             rbudget -= S.visited;
             if (S.visited === 0 || S.res[0] <= tol || rbudget <= 0) break;
@@ -1883,7 +1883,7 @@ export class World {
       if (!ngs) {
         S.beginStage();
         for (let it = 0; it < cfg.iterations; it++) {
-          J?.solve(this);
+          J?.solve(this, it === 0);
           S.solve(B, true, false, (it & 1) === 1, null, null);
         }
         if (support) S.supportPass(B, false);
@@ -1899,7 +1899,7 @@ export class World {
       for (let it = 0; it < cfg.maxRelaxIterations; it++) {
         const full = it < minPasses;
         cur.fill(0, 0, B.high);
-        J?.solve(this);
+        J?.solve(this, it === 0);
         S.solve(B, false, false, false, full ? null : prev, cur);
         if (!full) budget -= S.visited;
         if (it + 1 >= minPasses && (S.res[0] <= tol || budget <= 0)) break;

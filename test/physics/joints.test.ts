@@ -53,6 +53,28 @@ test('pendulum: period matches the physical pendulum and energy drift is small',
   assert.ok(maxErr < 1e-3, `anchor error ${maxErr}`);
 });
 
+test('hinge and cone limits follow the integrated rotation within a fixed step', () => {
+  // At 4 rad/s the first 50 ms turns the body by about 0.2 rad. A 0.3 rad
+  // limit leaves only 0.1 rad for the next 50 ms. No projection can hide a stale angle.
+  for (const contactMode of ['rigid', 'soft', 'ngs'] as const) {
+    for (const kind of ['hinge', 'twist', 'swing'] as const) {
+      const substeps = contactMode === 'ngs' ? 2 : 1;
+      const w = new World({ gravity: [0, 0, 0], timestep: 0.05 * substeps, collisionSubsteps: 1,
+        contactMode, substeps, iterations: 2, jointPasses: 0, jointSubstepProjection: 0, jointIterations: 0 });
+      const spin = kind === 'swing' ? 'y' : 'x';
+      const body = w.createBody({ shape: S.sphereShape(0.5), angularVelocity: spin === 'y' ? [0, 4, 0] : [4, 0, 0] });
+      createJoint(w, { type: kind === 'hinge' ? 'hinge' : 'cone', bodyA: w.staticBody(), bodyB: body,
+        axis: [1, 0, 0], lower: -0.3, upper: 0.3, coneAngle: 0.3, twistLower: -0.3, twistUpper: 0.3 });
+      w.fixedStep();
+      const q = body.quaternion, angle = 2 * Math.atan2(q[spin], q.w), speed = body.angularVelocity[spin];
+      const label = `${contactMode} ${kind}: angle ${angle}, speed ${speed}`;
+      // NGS integrates a second time. Rigid and soft relax velocity after the first integration.
+      assert.ok(Math.abs(angle - (substeps === 2 ? 0.3 : 0.2)) < 0.001, label);
+      assert.ok(Math.abs(speed - 2) < 0.02, label);
+    }
+  }
+});
+
 test('hinge: limits hold and the motor reaches its speed', () => {
   const w = new World({ enableSleep: false });
   const post = w.staticBody().id;

@@ -100,8 +100,9 @@ const soft: Softness = { biasRate: 0, massScale: 1, impulseScale: 0 };
 export class JointStore {
   /** Per-step scalars set by the world: [substep h, projection fraction]. */
   readonly stepParams = new Float64Array(2);
-  /** Bias rate and mass and impulse scales, derived once per step. */
-  private readonly softness: Float64Array;
+  /** Three scratch values per joint. Springs use bias rate and two scales for the step.
+   * Hinges and cones use the first two slots for limit angles until poses change. */
+  private readonly prepared: Float64Array;
   readonly capacity: number;
   readonly live: Uint8Array;
   readonly type: Uint8Array;
@@ -140,7 +141,7 @@ export class JointStore {
   constructor(n: number, split: HandleSplit) {
     this.capacity = n;
     this._objs = new Array<Joint | null>(n).fill(null);
-    this.softness = new Float64Array(3 * n);
+    this.prepared = new Float64Array(3 * n);
     this.slotBits = split.slotBits;
     this.genLimit = split.genLimit;
     // Simulation state is registered here and nowhere else; scratch rebuilt every step is not registered.
@@ -338,9 +339,9 @@ export class JointStore {
       const po = NPARAM * j;
       if (!(this.flags[j] & JF_SPRING) || !(P[po + J_HERTZ] > 0)) continue;
       makeSoft(soft, P[po + J_HERTZ], P[po + J_DAMPING], this.stepParams[0]);
-      this.softness[3 * j] = soft.biasRate;
-      this.softness[3 * j + 1] = soft.massScale;
-      this.softness[3 * j + 2] = soft.impulseScale;
+      this.prepared[3 * j] = soft.biasRate;
+      this.prepared[3 * j + 1] = soft.massScale;
+      this.prepared[3 * j + 2] = soft.impulseScale;
     }
   }
 
@@ -414,8 +415,10 @@ export class JointStore {
     }
   }
 
-  /** One Gauss–Seidel pass over the joint rows. */
-  solve(w: World): void {
+  /** One velocity pass. Set first on the first pass of each loop so integration
+   * between loops cannot leave stale angles. Only velocities change within a loop. */
+  solve(w: World, first = true): void {
+    const angles = this.prepared;
     const high = this.meta[0];
     const I = this.impulse, P = this.param;
     bind(w);
@@ -494,8 +497,8 @@ export class JointStore {
           applyAngular(a, b);
         }
         if (f & JF_LIMIT) {
-          hingeAngle();
-          const angle = ANG[0];
+          if (first) { hingeAngle(); angles[3 * j] = ANG[0]; }
+          const angle = angles[3 * j];
           LIM[0] = angle - P[po + J_LOWER]; LIM[1] = m; LIM[2] = invH; LIM[3] = 1;
           this.angularLimit(j, a, b, I_LO);
           LIM[0] = P[po + J_UPPER] - angle; LIM[3] = -1;
@@ -551,7 +554,7 @@ export class JointStore {
         const springOn = (f & JF_SPRING) !== 0 && P[po + J_HERTZ] > 0;
         if (springOn) {
           // Soft row: implicit spring–damper towards the rest length.
-          const S = this.softness, oS = 3 * j;
+          const S = this.prepared, oS = 3 * j;
           anchorVel(a, b, raFar);
           const cdot = cv[0] * AX[0] + cv[1] * AX[1] + cv[2] * AX[2];
           const C = len - P[po + J_LENGTH];
@@ -578,8 +581,13 @@ export class JointStore {
         const c = ax[0] * bx[0] + ax[1] * bx[1] + ax[2] * bx[2];
         const sx = ax[1] * bx[2] - ax[2] * bx[1], sy = ax[2] * bx[0] - ax[0] * bx[2], sz = ax[0] * bx[1] - ax[1] * bx[0];
         const s = Math.sqrt(sx * sx + sy * sy + sz * sz);
-        ANG[0] = s; ANG[1] = c; atan2Into(ANG, 0);
-        const swing = ANG[0];
+        if (first) {
+          ANG[0] = s; ANG[1] = c; atan2Into(ANG, 0);
+          angles[3 * j] = ANG[0];
+          twistAngle();
+          angles[3 * j + 1] = ANG[0];
+        }
+        const swing = angles[3 * j];
         const cone = P[po + J_CONE];
         if (cone < 3.14159 && s > 1e-9) {
           swingAxis();
@@ -601,8 +609,7 @@ export class JointStore {
           applyAngular(a, b);
         } else I[o + I_SWING] = 0;
         // Twist about B's twist axis.
-        twistAngle();
-        const tw = ANG[0];
+        const tw = angles[3 * j + 1];
         angularMass(a, b);
         symQ(bx, 0, 0, 0);
         const k = Q[0];
