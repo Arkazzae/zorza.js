@@ -301,7 +301,6 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       get lateCompiles() { return base.variants?.lateCompiles ?? 0; },
       fallbackAdapter: caps.isSoftware,
       makeTexture,
-      copyImage(record, bitmap, copies) { copies.webgl2(gl, record.texture.handle, bitmap); },
       writeTexture,
       releaseTexture(texture) {
         base.variants?.releaseTexture(texture);
@@ -333,20 +332,14 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
           gl.uniform4fv(camera, projection);
           gl.bindVertexArray(quadArray);
           gl.enable(gl.BLEND);
-          let currentBlend = 0;
-          for (let i = 0; i < scene.batchCount; i++) {
-            const blend = scene.batchBlend?.[i] ?? 0;
-            if (blend !== currentBlend) {
-              scene.styles!.blendGl(gl, blend);
-              currentBlend = blend;
-            }
+          if (scene.batchBlend) scene.styles!.drawBlendedGl(gl, pointQuadAttributes);
+          else for (let i = 0; i < scene.batchCount; i++) {
             const start = scene.batchStart[i];
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
             gl.bindTexture(TEXTURE_2D, scene.batchTexture[i]!.texture.handle);
             pointQuadAttributes(start * QUAD_BYTES);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
           }
-          if (currentBlend !== 0) gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA);
           gl.disable(gl.BLEND);
         }
         gl.bindBuffer(ARRAY_BUFFER, null);

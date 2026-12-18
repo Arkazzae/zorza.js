@@ -39,3 +39,15 @@ export async function prepare(base: GlBase2D): Promise<Resolve> {
     }
   };
 }
+
+// Nearest stock sprites can reuse the premultiplied attachment. Quantization can put RGB just above coverage.
+export const layerFragment: string = /* glsl */ `#version 300 es
+precision highp float;
+uniform highp sampler2D source;
+in vec2 uv;
+flat in vec4 color;
+out vec4 fragColor;
+void main(){
+  vec4 c=textureLod(source,uv,0.);
+  fragColor=vec4(min(c.rgb,vec3(c.a))*color.rgb,c.a)*color.a;
+}`;

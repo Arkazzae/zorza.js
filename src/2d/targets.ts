@@ -1,8 +1,17 @@
+import { layerDraws } from './group-layer-hook.ts';
 import { fail } from '../core/assert.ts';
 import { screenOffset, type Camera2D } from './camera.ts';
 import type { Engine2D } from './engine.ts';
 import type { Renderer2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type Scene2D, type Texture2D, type TextureRecord } from './scene.ts';
+
+/** Effects write straight RGBA directly, without a second resolve surface. */
+export const effectTargets = new WeakMap<Engine2D, {
+  base: Renderer2D['base'];
+  textures: ReadonlyMap<Texture2D, TextureRecord>;
+  create(width: number, height: number): Texture2D;
+  checkOpen(): void;
+}>();
 
 /** What capture reads of its engine: the frames drawn so far and the logical viewport. */
 export interface TargetView2D { readonly frame: number; readonly width: number; readonly height: number }
@@ -12,7 +21,7 @@ export function installTargets<R extends TextureRecord, B>(
   engine: Engine2D, renderer: Renderer2D<R, B>, textures: Map<Texture2D, R>, checkOpen: () => void,
   checkSize: (width: number, height: number, maximum: number) => void, ownedTarget: (target: Texture2D) => R,
   ownedScene: (scene: Scene2D) => DrawScene<R, B>,
-  view: TargetView2D,
+  view: TargetView2D, scenes: Set<DrawScene<R, B>>,
 ): () => void {
   const projection = new Float32Array(4);
   /** Draws `scene` into `target` (pixelsX × pixelsY) framed as the logical viewport, as render draws the canvas. */
@@ -24,17 +33,29 @@ export function installTargets<R extends TextureRecord, B>(
     projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
     const v = scene.view;
     v[0] = -x / zoom; v[1] = -y / zoom; v[2] = (width - x) / zoom; v[3] = (height - y) / zoom; v[4] = zoom; v[5] = pixelsX / width;
+    scene.layers?.update();
     const upload = scene.prepareView() ? scene.uploadCount * QUAD_BYTES : 0;
     renderer.draw(scene, projection, upload, view.frame + 1, target, scene.shapeStream ? width / (pixelsX * zoom) : undefined);
   }
   const canvasLimit = renderer.maxCanvasSize;
   let idleCapture: R | undefined, destroyed = false;
+  // Slot words survive pose-only changes. Invalidate those words only on transitions, not every frame.
+  function useScratch(this: import('./target-layer.ts').Layer, target: TextureRecord, enabled: boolean) {
+    // A filter can reuse scratch for its intermediate image. Only the resolved
+    // target contains the final colour, including for a single-pass filter.
+    if (this.extraPasses !== undefined) enabled = false;
+    if (!!this.source === enabled) return;
+    this.source = enabled ? this.scratch : undefined;
+    if (target.users) for (const scene of scenes) {
+      if (scene.features && scene.referencesTexture(target as R)) scene.touch();
+    }
+  }
   function allocate(width: number, height: number, resolve?: import('./target-layer.ts').Resolve): R {
     const record = renderer.makeTexture(width, height, true);
     if (resolve) {
       try {
         const scratch = renderer.makeTexture(width, height, true);
-        record.layer = { scratch, resolve, release: () => renderer.releaseTexture(scratch) };
+        record.layer = { scratch, resolve, useScratch, release: () => renderer.releaseTexture(scratch) };
       } catch (error) {
         renderer.releaseTexture(record);
         throw error;
@@ -57,10 +78,13 @@ export function installTargets<R extends TextureRecord, B>(
       const record = ownedTarget(target);
       checkSize(width, height, canvasLimit);
       if (record.width === width && record.height === height) return;
+      if (record.layer?.extraPasses !== undefined) fail('2D target: remove filters before resizing');
       const next = allocate(width, height, record.layer?.resolve);
+      record.layer?.useScratch(record, false);
       renderer.releaseTexture(record);
       next.users = record.users;
       Object.assign(record, next);
+      record.revision = (record.revision ?? 0) + 1;
     },
     async capture(scene, camera, { width, height, out }) {
       checkOpen();
@@ -92,6 +116,13 @@ export function installTargets<R extends TextureRecord, B>(
       }
     },
   };
+  if (renderer.base.options.transparent) layerDraws.set(engine, (scene, target, matrix, upload) => {
+    const source = ownedScene(scene), record = ownedTarget(target);
+    if (source.referencesTexture(record)) fail('2D render: the scene samples its destination');
+    renderer.draw(source, matrix, upload ? source.uploadCount * QUAD_BYTES : 0, view.frame + 1, record);
+    record.revision = (record.revision ?? 0) + 1;
+  });
+  if (renderer.base.options.transparent) effectTargets.set(engine, { base: renderer.base, textures, create, checkOpen });
   Object.assign(engine, methods);
   return () => { destroyed = true; idleCapture = undefined; };
 }

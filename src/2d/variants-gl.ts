@@ -70,10 +70,16 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   }
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
+  let layerQuad: WebGLProgram, layerCamera: WebGLUniformLocation | null;
   if (options.transparent) {
     const attrs = gl.getContextAttributes();
     if (!attrs?.alpha || !attrs.premultipliedAlpha) fail('2D transparency requires a fresh canvas with premultiplied alpha');
-    options.resolveLayer = await (await import('./target-layer-gl.ts')).prepare(base);
+    const { prepare, layerFragment } = await import('./target-layer-gl.ts');
+    options.resolveLayer = await prepare(base);
+    compile('2D layer quads', quadVertex(false), layerFragment, program => {
+      layerQuad = program;
+      layerCamera = gl.getUniformLocation(program, 'camera');
+    }, startup);
   }
   // An ordinary canvas draw can precede this module's first draw.
   let passCount = base.framebuffer ? 2 : 1;
@@ -211,7 +217,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     if (maps & MAP_FLOAT) compileMap('float', emission, waits);
     if (maps & MAP_UINT) compileMap('uint', emission, waits);
     if (hooks && emission) for (const state of hooks.values()) compileHook(state.source, true, waits);
-    if (shapeBlends) compileShapes(waits);
+    if (shapeBlends & 7) compileShapes(waits);
     return waits.length ? Promise.all(waits).then(() => undefined) : null;
   }
 
@@ -225,7 +231,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   } });
 
   loading = 0;
-  return {
+  const variants = {
     get lateCompiles() { return lateCompiles; },
     /** Whether the canvas frame draws into bloom's scene target instead of the engine's own. */
     get bloomEnabled() { return bloom?.enabled ?? false; },
@@ -294,16 +300,22 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       const batching = scene.features;
       if (batching && upload > 0) extraUpload += features!.upload(scene);
       if (scene.batchCount > 0 && !shapes && !emission && !batching && !scene.batchBlend && !scene.batchEffect) {
-        gl.useProgram(baseQuad);
+        let current: WebGLProgram | undefined;
         // Offscreen textures keep the top world row at v=0, just like uploaded textures.
         const y = destination ? -1 : 1;
-        gl.uniform4f(baseCamera, projection[0], y * projection[1], projection[2], y * projection[3]);
         gl.bindVertexArray(quadArray);
         gl.enable(gl.BLEND);
         for (let i = 0; i < scene.batchCount; i++) {
           const start = scene.batchStart[i];
           const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-          gl.bindTexture(gl.TEXTURE_2D, scene.batchTexture[i]!.texture.handle);
+          const texture = scene.batchTexture[i]!;
+          const scratch = !texture.linear && texture.layer?.source as GlTextureRecord | undefined;
+          const selected = scratch ? layerQuad : baseQuad;
+          if (current !== selected) {
+            gl.useProgram(current = selected);
+            gl.uniform4f(scratch ? layerCamera : baseCamera, projection[0], y * projection[1], projection[2], y * projection[3]);
+          }
+          gl.bindTexture(gl.TEXTURE_2D, (scratch || texture).texture.handle);
           base.pointQuadAttributes(start * QUAD_BYTES);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
         }
@@ -322,7 +334,10 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
             scene.styles!.blendGl(gl, blend);
             currentBlend = blend;
           }
-          if (batch) {
+          if (batch?.triangles) {
+            extraUpload += batch.triangles.draw(projection, y);
+            currentProgram = undefined;
+          } else if (batch) {
             if (currentProgram !== shape!.program) {
               currentProgram = shape!.program;
               gl.useProgram(currentProgram);
@@ -349,11 +364,12 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
             const hooked = hook ? hooks!.get(hook.definition)!.programs[index] : undefined;
             // A batch of several textures reads each quad's by its slot; one of a single texture draws as before.
             const several = batching !== null && batching.slotCounts[i] > 1 ? features!.batched[index] : undefined;
-            const selected = several?.program ?? mapping?.program ?? hooked?.program ?? styledQuad;
+            const scratch = !blend && !emission && !shapes && !several && !effect && !texture.linear && texture.layer?.source as GlTextureRecord | undefined;
+            const selected = scratch ? layerQuad : several?.program ?? mapping?.program ?? hooked?.program ?? styledQuad;
             if (currentProgram !== selected) {
               currentProgram = selected;
               gl.useProgram(selected);
-              const uniform = several?.camera ?? mapping?.camera ?? hooked?.camera ?? (emission ? emissive!.camera : baseCamera);
+              const uniform = scratch ? layerCamera : several?.camera ?? mapping?.camera ?? hooked?.camera ?? (emission ? emissive!.camera : baseCamera);
               gl.uniform4f(uniform, projection[0], y * projection[1], projection[2], y * projection[3]);
               if (hooked && hooked.derivativeY !== null) gl.uniform1f(hooked.derivativeY, -y);
               gl.bindVertexArray(several?.array ?? (emission ? emissive!.array : quadArray));
@@ -364,7 +380,11 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
               gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
               gl.vertexAttribPointer(EMISSION, 1, gl.FLOAT, false, 4, start * 4);
             }
-            if (several) features!.bind(scene, i, start, several);
+            if (several) {
+              features!.bind(scene, i, start, several);
+              gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
+              continue;
+            }
             // Hook-only quads still have the scene's buffer from the pass setup.
             if (shapes || emission || !hooked || batching) gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
             if (map) {
@@ -382,7 +402,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
               }
               if (hook.textures.length > 1) gl.activeTexture(gl.TEXTURE0);
             }
-            if (!several) gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
+            gl.bindTexture(gl.TEXTURE_2D, (scratch || texture).texture.handle);
             base.pointQuadAttributes(start * QUAD_BYTES);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
           }
@@ -403,7 +423,8 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       if (destination) {
         if (layer) {
           layer.resolve(layer.scratch, destination);
-          passCount++;
+          layer.useScratch(destination, !!options.transparent);
+          passCount += 1 + (layer.extraPasses ?? 0);
         }
         gl.bindVertexArray(null);
         return extraUpload;
@@ -447,4 +468,23 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       }
     },
   };
+  if (options.transparent) {
+    // GL mutates scratch immediately. Keep the last resolved target readable if the new draw fails.
+    const draw = variants.draw;
+    variants.draw = (scene, projection, upload, frame, destination, pixelWorld) => {
+      try {
+        return draw(scene, projection, upload, frame, destination, pixelWorld);
+      } catch (error) {
+        if (destination?.layer) {
+          destination.layer.useScratch(destination, false);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.disable(gl.BLEND);
+          gl.bindVertexArray(null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
+        throw error;
+      }
+    };
+  }
+  return variants;
 }

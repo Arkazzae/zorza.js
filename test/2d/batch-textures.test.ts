@@ -8,6 +8,7 @@ import { createColorMap, createEngine2D, createShapes, type Engine2D, type Engin
 import { QUAD_BYTES, type DrawScene } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
+import { height, sprites, spriteHeight, spriteWidth, texturePixels, width } from '../../bench/render2d/pixi-compare/fixture.ts';
 
 type Rig = { engine: Engine2D; gpu: FakeWebGpu | null; gl: FakeGl | null };
 
@@ -295,7 +296,7 @@ test('WebGL 2 keeps the shared textures of consecutive full batches and restores
         // Match every sampled slot to its original texture, including a partial final batch and a stock tail.
         for (const c of fake.calls) {
           if (c[0] === 'drawArrays') break; // presentation
-          if (c[0] === 'vertexAttribIPointer') drawing = true;
+          if (c[0] === 'bindVertexArray' && c[1]) drawing = true;
           if (c[0] === 'uniform1ui') offset = c[2] as number;
           if (!drawing) continue;
           if (c[0] === 'activeTexture') { active = (c[1] as number) - fake.gl.TEXTURE0; switches++; }
@@ -322,6 +323,61 @@ test('WebGL 2 keeps the shared textures of consecutive full batches and restores
       scene.destroy();
     }
   });
+});
+
+test('WebGL 2 rebinds all sampled units and reuses only private batch state across moving frames', async () => {
+  const fake = createFakeGl({ maxTextureImageUnits: 32 }), gl = fake.gl;
+  const engine = await createEngine2D(new FakeCanvas(gl, width, height).canvas, { backend: 'webgl2', text: true });
+  try {
+    const camera = engine.createCamera({ x: width / 2, y: height / 2 });
+    fake.calls.length = 0;
+    const set = Array.from({ length: 33 }, (_, i) => engine.createTexture({ width: 2, height: 2, data: texturePixels(i % 17) }));
+    const handles = fake.named('createTexture').map(c => c[1]);
+    function panel(n: number) {
+      const items = sprites(n);
+      const scene = engine.createScene({ spriteCapacity: items.length, lineCapacity: 0, batchTextures: true, picking: true });
+      const drawn = items.map(({ texture, x, y }) => scene.addSprite({ texture: set[texture], x, y, width: spriteWidth, height: spriteHeight }));
+      return { scene, drawn, items };
+    }
+    const a = panel(16), b = panel(17), many = panel(33);
+    await Promise.all([a.scene.ready, b.scene.ready, many.scene.ready]);
+    function draw(row: typeof a, count: number, setup: boolean, remap: boolean, replacement = false) {
+      fake.calls.length = 0;
+      engine.render(row.scene, camera);
+      const calls = fake.calls.slice(0, fake.calls.findIndex(c => c[0] === 'drawArraysInstanced'));
+      const units = calls.filter(c => c[0] === 'activeTexture').map(c => Number(c[1]) - gl.TEXTURE0);
+      assert.deepEqual(units, Array.from({ length: count }, (_, i) => count - 1 - i));
+      const expected = handles.slice(0, count);
+      if (replacement) expected[5] = handles[22];
+      assert.deepEqual(calls.filter(c => c[0] === 'bindTexture').map(c => c[2]).reverse(), expected);
+      assert.equal(fake.named('vertexAttribPointer').length, setup ? 4 : 0);
+      assert.equal(fake.named('vertexAttribIPointer').length, setup ? 1 : 0);
+      assert.equal(fake.named('uniform1iv').length, remap ? 1 : 0);
+      if (remap) assert.deepEqual(Array.from(fake.named('uniform1iv')[0][2] as Int32Array),
+        Array.from({ length: 32 }, (_, i) => i < count ? i : 0));
+      assert.equal(engine.stats.drawCalls, 1);
+    }
+    for (const row of [a, b]) {
+      const n = row === a ? 16 : 17;
+      draw(row, n, true, true);
+      draw(row, n, false, false);
+      for (let i = 0; i < row.items.length; i++) {
+        row.drawn[i].x = row.items[i].x + 1;
+        row.drawn[i].y = row.items[i].y;
+      }
+      draw(row, n, false, false);
+      assert.equal(engine.stats.instanceUploadBytes, 270 * QUAD_BYTES);
+    }
+    fake.calls.length = 0;
+    engine.render(many.scene, camera);
+    assert.equal(engine.stats.drawCalls, Math.ceil(270 / 32));
+    assert.deepEqual(Array.from(fake.named('uniform1iv')[0][2] as Int32Array), Array.from({ length: 32 }, (_, i) => i));
+    draw(a, 16, true, true);
+    for (let i = 5; i < a.drawn.length; i += 16) a.drawn[i].texture = set[22];
+    draw(a, 16, false, false, true);
+    engine.writeTexture(set[22], texturePixels(0));
+    draw(a, 16, false, false, true);
+  } finally { engine.destroy(); }
 });
 
 test('WebGL 2 selects the fragment sampler limit per engine and preserves slot order at both boundaries', async () => {

@@ -256,6 +256,8 @@ function engineOn<R extends TextureRecord, B>(
     bytesPerTexel: number, stride = width * bytesPerTexel, offset = 0,
   ): void {
     renderer.writeTexture(record, data, x, y, width, height, stride, offset);
+    record.revision = (record.revision ?? 0) + 1;
+    record.layer?.useScratch(record, false);
     textureUploadBytes += width * height * bytesPerTexel;
   }
 
@@ -344,22 +346,22 @@ function engineOn<R extends TextureRecord, B>(
         if (shapes?.length && typeof first?.stream !== 'function') {
           fail('2D scene: shapes must be distinct batches from createShapes, each drawn by one scene');
         }
-        const shapeStream = first?.stream(shapes!, renderer, sceneMem) ?? null;
+        const shapeStream = first?.stream(shapes!, renderer, sceneMem, textures) ?? null;
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new (glyphs ? textSystem!.Scene : DrawScene)(sceneMem, buffer, [r * a, g * a, b * a, a], spriteCapacity + glyphs, lineCapacity,
           textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer.effects, hooks,
           maps ? Object.freeze(colorMaps!.slice()) : undefined);
-        if (shapeStream) for (const batch of shapeStream.batches) batch.adopt(emission);
+        shapeStream?.adopt(emission);
         if (glyphs) textSystem!.attach(scene, spriteCapacity, textCapacity!, glyphs);
         let pending: Promise<void> | null = null;
         if (blendMask !== 1 || emission || shapeStream || maps || batchTextures || hooks) {
-          const styles = { blends: blendMask, emission, shapeBlends: shapeStream?.blends ?? 0, maps, features: Number(batchTextures) };
-          if (prepareScene) pending = prepareScene(scene, renderer, styles, checkOpen);
+          const shapeBlends = shapeStream?.blends ?? 0;
+          if (prepareScene) pending = prepareScene(scene, renderer, checkOpen, blendMask, emission, shapeBlends, maps, batchTextures);
           else pending = import('./scene-features.ts').then(module => {
             checkOpen();
             prepareScene = module.prepareScene;
-            return prepareScene(scene, renderer, styles, checkOpen) ?? undefined;
+            return prepareScene(scene, renderer, checkOpen, blendMask, emission, shapeBlends, maps, batchTextures) ?? undefined;
           });
         }
         if (picking) {
@@ -419,9 +421,8 @@ function engineOn<R extends TextureRecord, B>(
       renderer.releaseTexture(record);
     },
     loadTexture(source, options) {
-      return import('./load-texture.ts').then(module => module.loadTexture(source, options, {
-        renderer, textures, checkOpen, uploaded(bytes: number) { textureUploadBytes += bytes; },
-      }));
+      return import('./load-texture.ts').then(module =>
+        module.loadTexture(source, options, renderer, textures, checkOpen, bytes => { textureUploadBytes += bytes; }));
     },
     resize(width, height, dpr = 1) {
       checkOpen();
@@ -492,10 +493,12 @@ function engineOn<R extends TextureRecord, B>(
       const view = drawScene.view;
       view[0] = -x / zoom; view[1] = -y / zoom; view[2] = (width - x) / zoom; view[3] = (height - y) / zoom;
       view[4] = zoom; view[5] = pixelsX / width;
+      drawScene.layers?.update();
       const changed = drawScene.prepareView();
       const upload = changed ? drawScene.packed?.bytes ?? drawScene.uploadCount * QUAD_BYTES : 0;
       const pixelWorld = drawScene.shapeStream ? width / (pixelsX * zoom) : undefined;
       last.instanceUploadBytes = upload + renderer.draw(drawScene, projection, upload, last.frame + 1, destination, pixelWorld);
+      if (destination) destination.revision = (destination.revision ?? 0) + 1;
       if (!destination) drawScene.labelHost.labels?.frame(zoom, x, y, width, height);
       last.frame++;
       last.cpuMs = performance.now() - started;
@@ -578,7 +581,7 @@ function engineOn<R extends TextureRecord, B>(
       stopFollowing = undefined;
     };
   }
-  const clearTargets = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, ownedTarget, ownedScene, view);
+  const clearTargets = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, ownedTarget, ownedScene, view, scenes);
   // Installs createFont and destroyFont.
   const textSystem = textModule?.attachText(engine as TextEngine2D, textures, limit, checkOpen);
   return engine;

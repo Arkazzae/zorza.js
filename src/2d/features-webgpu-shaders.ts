@@ -22,11 +22,16 @@ ${cases}    default: { return textureSampleLevel(source0, nearest, uv, 0.0); }
 }
 
 /** Quads whose batch binds several textures: each reads the one its slot names. */
-export function batchShader(emission: boolean): string {
+export function batchShader(emission: boolean, transparent = false): string {
   const read = { source: slotRead(), color: 'let color = sampleSlot(in.slot, in.uv) * in.tint;', sampler: true, glow: '' };
+  if (transparent) read.color = `let t=sampleSlot(in.slot & 31u, in.uv);
+  if (in.slot & 32u)!=0u {
+    return vec4f(min(t.rgb,vec3f(t.a))*in.tint.rgb,t.a)*in.tint.a;
+  }
+  let color=t*in.tint;`;
   return editText(quadShader(emission, read), [
     ['@location(3) tint: vec4f,', '@location(3) tint: vec4f,\n  @location(5) item: u32,', 1],
     [',\n}\n\n@vertex', ',\n  @location(5) @interpolate(flat) slot: u32,\n}\n\n@vertex', 1],
-    [/(return Vertex\(.*)\);/, '$1, item & 31u);', 1],
+    [/(return Vertex\(.*)\);/, transparent ? '$1, item);' : '$1, item & 31u);', 1],
   ], 'WebGPU batched quads');
 }

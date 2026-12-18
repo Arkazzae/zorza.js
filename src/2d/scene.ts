@@ -48,9 +48,9 @@ export interface SceneOptions2D {
   /** Allocate the retained-item emission stream. @default false */
   emission?: boolean;
   /**
-   * Shapes from `createShapes`, drawn by this scene: each at its layer, equal layers in this order. A batch belongs to
+   * Shapes from `createShapes` or `createMesh`, drawn by this scene: each at its layer, equal layers in this order. A batch belongs to
    * one scene. @default [] */
-  shapes?: readonly ShapeBatch2D[];
+  shapes?: readonly (ShapeBatch2D | import('./mesh.ts').Mesh2D)[];
   /** Data formats of the textures the scene draws through colour maps. @default [] */
   colorMaps?: readonly TextureFormat2D[];
   /** Linear RGB or straight RGBA. Defaults to transparent black with transparent enabled and opaque black otherwise. */
@@ -85,6 +85,8 @@ export interface Scene2D {
 
 /** The engine's record of a texture; each backend extends it with its GPU objects. */
 export interface TextureRecord extends Texture2D {
+  /** Successful writes to this backing, including renders and resizes. */
+  revision?: number;
   linear?: boolean;
   readonly renderTarget?: boolean;
   /** @internal Scratch surface and resolve pass for transparent output. */
@@ -95,6 +97,10 @@ export interface TextureRecord extends Texture2D {
 
 export interface ShapeStream2D<B> {
   readonly batches: readonly ShapeBatch[];
+  adopt(emission: boolean): void;
+  uses(texture: TextureRecord): boolean;
+  close(): void;
+  readonly blends: number;
   readonly buffer: B;
   readonly offsets: Uint32Array;
 }
@@ -188,6 +194,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   declare readonly mem: GpuMemory;
   /** Internal: set by the engine that made the scene. */
   link: EngineLink2D | null = null;
+  /** @internal Optional cached children. */
+  declare layers?: { update(): void; removed(slot: number): void; release(): void };
   camera?: import('./camera.ts').Camera2D;
   unlisten?: () => void;
   replay?: () => void;
@@ -650,6 +658,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (texture !== this.#white) this.#spriteCount--;
     freeSlot(this.#slots, slot);
     this.#dirty = 2;
+    this.layers?.removed(slot);
   }
 
   // Text (text-scene.ts) builds a label from sprite slots through these. A label's glyphs order by its serial plus a
@@ -679,7 +688,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
 
   referencesTexture(texture: R): boolean {
-    return texture.users > 0 && this.#textures.includes(texture);
+    return texture.users > 0 && (this.#textures.includes(texture) || !!this.shapeStream?.uses(texture));
   }
 
   /** Scene-local views are lent to the lazy gatherer and spatial index. */
@@ -768,7 +777,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#creation.fill(0);
     this.#textures.fill(null);
     this.batchTexture.fill(null);
-    if (this.shapeStream) for (const batch of this.shapeStream.batches) batch.close();
+    this.shapeStream?.close();
+    this.layers?.release();
     releaseScope(this.mem);
     this.#onDestroy(this);
   }

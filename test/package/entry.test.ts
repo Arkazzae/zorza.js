@@ -79,9 +79,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './2d': {
-    values: ['createEngine2D', 'createLabels2D', 'createMask2D', 'nineSlice', 'tile', 'addTiledSprite', 'tiledSpriteHook', 'addMany2D', 'fitCamera', 'createColorMap', 'createShapes', 'createChunkedSurface', 'Camera2D', 'checkBackendSupport'],
+    values: ['createEngine2D', 'createLabels2D', 'createMask2D', 'nineSlice', 'tile', 'addTiledSprite', 'tiledSpriteHook', 'addMany2D', 'addCachedGroup', 'addRenderGroup', 'createMesh', 'createMeshGrid', 'projectQuad', 'updateRope', 'createPath2D', 'updatePathMesh', 'fitCamera', 'createColorMap', 'createShapes', 'createChunkedSurface', 'Camera2D', 'checkBackendSupport'],
     types: [
       'Engine2D', 'EngineOptions2D', 'Stats2D', 'Scene2D', 'SpriteOptions2D', 'LineOptions2D', 'Texture2D', 'Point2D', 'TiledSprite2D', 'TiledSpriteOptions2D',
+      'CachedGroup2D', 'GroupLayerOptions2D', 'Mesh2D', 'MeshOptions2D', 'VectorPath2D', 'PathStyle2D', 'PathGeometry2D', 'LinearGradient2D',
       'Backend', 'BackendPreference', 'BackendFailure', 'BackendSupport', 'WebGL2Support', 'WebGL2Status',
     ],
   },

@@ -1,6 +1,6 @@
 import { fail } from '../core/assert.ts';
 import { F32_LIMIT, finite32 } from './camera.ts';
-import type { Color2D } from './scene.ts';
+import type { Color2D, Texture2D, TextureRecord } from './scene.ts';
 
 export type BlendMode2D = 'alpha' | 'add' | 'multiply';
 export type ShapeCap2D = 'butt' | 'square' | 'round';
@@ -104,6 +104,8 @@ export class ShapeBatch implements ShapeBatch2D {
   readonly blend: BlendMode2D;
   readonly code: number;
   readonly records: Float32Array<ArrayBuffer>;
+  /** @internal */
+  declare triangles?: import('./mesh.ts').TriangleBatch;
   #count = 0;
   #dropped = 0;
   #crisp: number;
@@ -127,9 +129,9 @@ export class ShapeBatch implements ShapeBatch2D {
   }
 
   /** Validate all batches together before any is adopted. Only createShapes brings this code into a game. */
-  stream<B, M>(input: readonly ShapeBatch2D[], renderer: {
-    maxBufferBytes: number; createQuadBuffer(mem: M, bytes: number): B;
-  }, mem: M) {
+  stream<B, M>(input: readonly (ShapeBatch2D | import('./mesh.ts').Mesh2D)[], renderer: {
+    white: TextureRecord; maxBufferBytes: number; createQuadBuffer(mem: M, bytes: number): B;
+  }, mem: M, lookup: ReadonlyMap<Texture2D, TextureRecord>) {
     const batches = Object.freeze(input.slice() as ShapeBatch[]), offsets = new Uint32Array(batches.length);
     let bytes = 0, blends = 0;
     for (let i = 0; i < batches.length; i++) {
@@ -140,9 +142,21 @@ export class ShapeBatch implements ShapeBatch2D {
       offsets[i] = bytes;
       bytes += batch.capacity * SHAPE_BYTES;
       if (bytes > Math.min(renderer.maxBufferBytes, 0x7fff_ffff)) fail('2D shape batches exceed the buffer limit');
-      blends |= 1 << batch.code;
+      // Bits 0–2 are shape blends. Bit 9 becomes ledger bit 27, after the texture batching bits.
+      if (batch.triangles) {
+        batch.triangles.validate(lookup, renderer.white, renderer.maxBufferBytes);
+        blends |= 1 << 9;
+      } else blends |= 1 << batch.code;
     }
-    return { batches, offsets, blends, buffer: renderer.createQuadBuffer(mem, Math.max(4, bytes)) };
+    return {
+      batches, offsets, blends, buffer: renderer.createQuadBuffer(mem, Math.max(4, bytes)),
+      adopt(emission: boolean) { for (const batch of batches) batch.adopt(emission); },
+      uses(texture: TextureRecord) {
+        for (let i = 0; i < batches.length; i++) if (batches[i].triangles?.source === texture) return true;
+        return false;
+      },
+      close() { for (const batch of batches) batch.close(); },
+    };
   }
 
   get count(): number { return this.#count; }

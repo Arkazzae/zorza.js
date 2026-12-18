@@ -1,3 +1,4 @@
+import { GPU_READ, QUAD_WGSL } from './quad-webgpu-shaders.ts';
 import { withErrorScope } from '../gpu/gpu.ts';
 import { checkShader, compilePipeline } from '../gpu/pipeline-compile.ts';
 
@@ -47,3 +48,11 @@ export async function prepare(base: GpuBase2D, canvas = false) {
     pass.end();
   };
 }
+
+// Same stock vertex layout, with nearest reads of premultiplied texels.
+export const layerShader = QUAD_WGSL.replace(GPU_READ, /* wgsl */ `
+@group(1) @binding(0) var source: texture_2d<f32>;
+fn readQuad(i:Vertex)->vec4f {
+  let c=textureSampleLevel(source,nearest,i.uv,0.);
+  return vec4f(min(c.rgb,vec3f(c.a))*i.tint.rgb,c.a)*i.tint.a;
+}`);
