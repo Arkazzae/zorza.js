@@ -48,7 +48,7 @@ export function createGroupLayer(engine: Engine2D, options: GroupLayerOptions2D)
   source.view.set([0, 0, width, height, 1, 1]);
   const { textures } = source.tables();
   const inputs: TextureRecord[] = [], versions: number[] = [];
-  let dirty = true;
+  let dirty = true, retryUpload = false;
   const group = new LayerGroup(source.objects, null);
   group.dispose = remove;
   function update(): boolean {
@@ -62,8 +62,16 @@ export function createGroupLayer(engine: Engine2D, options: GroupLayerOptions2D)
     }
     dirty = true;
     try {
-      draw(source, texture, projection, changed);
+      // A text scene compares gathered records against its previous upload. After a
+      // failed write those records may never have reached the device.
+      if (retryUpload) {
+        source.firstUpload = 0;
+        source.uploadCount = source.visible;
+      }
+      draw(source, texture, projection, changed || retryUpload);
+      retryUpload = false;
     } catch (error) {
+      retryUpload = true;
       source.touch();
       throw error;
     }

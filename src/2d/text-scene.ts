@@ -415,7 +415,10 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     }
     if (first >= 0) return this.#changes(first, first + this.#t.drawn[this.#t.dirtyList[0]]);
     if (!super.prepareView()) return false;
-    return this.#changes();
+    // A cached layer must redraw after a gather even when the quad bytes match.
+    // The texture may have changed, or the last visible glyph or sprite may have left.
+    this.#changes();
+    return true;
   }
 
   /** Preserve matching prefix and suffix records in the GPU buffers. Check the

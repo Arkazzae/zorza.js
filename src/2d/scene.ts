@@ -716,7 +716,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
   // } development only
 
-  /** Gathers the visible quads of `view` in painter order. False if the resident stream needs no upload. */
+  /** Gathers the visible quads of `view` in painter order. A gather can require a redraw even with zero upload bytes. */
   prepareView(): boolean {
     this.flushObjects();
     const v = this.view;

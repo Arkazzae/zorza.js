@@ -8,7 +8,7 @@ import { installFakeWebGpu } from '../render/fakes.ts';
 for (const backend of ['webgl2', 'webgpu'] as const) {
   for (const text of [false, true]) test(backend + ' cached group tracks visible content and writes, text=' + text, async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
-    const { gl } = createFakeGl();
+    const fake = createFakeGl(), { gl } = fake;
     Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
     const canvas = gpu?.canvas ?? new FakeCanvas(gl, 64, 48).canvas;
     try {
@@ -23,7 +23,15 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       assert.equal(layer.update(), true);
       assert.equal(layer.update(), false);
       child.x = 5;
+      if (backend === 'webgl2') {
+        const upload = gl.bufferSubData;
+        gl.bufferSubData = () => { throw new Error('injected panel write failure'); };
+        try { assert.throws(() => layer.update(), /injected panel write failure/); }
+        finally { gl.bufferSubData = upload; }
+        fake.calls.length = 0;
+      }
       assert.equal(layer.update(), true);
+      if (backend === 'webgl2') assert.equal(fake.named('bufferSubData').length, 1);
       assert.equal(layer.update(), false);
       engine.writeTexture(unused, new Uint8Array(16));
       assert.equal(layer.update(), false);

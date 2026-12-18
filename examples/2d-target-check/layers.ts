@@ -178,7 +178,8 @@ async function checkTextLayer(backend: Engine2D['backend']): Promise<void> {
     function expect(label: string, r: number, g: number) {
       engine.render(scene, camera);
       const rgba = readCanvas(canvas);
-      const wrong = rgba.findIndex((v, i) => v !== (i % 4 === 0 ? r : i % 4 === 1 ? g : i % 4 === 2 ? 0 : r + g));
+      const expected = [r, g, 0, r + g];
+      const wrong = rgba.findIndex((v, i) => v !== expected[i % 4]);
       check('text-enabled cached layer ' + label, wrong === -1 && !engine.stats.gpuErrors, { wrong, value: rgba[wrong] });
     }
     expect('initial', 255, 0);
