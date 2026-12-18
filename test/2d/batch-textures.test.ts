@@ -268,3 +268,21 @@ test('WebGL 2 keeps the shared textures of consecutive full batches and restores
     }
   });
 });
+
+test('WebGL 2 selects the fragment sampler limit per engine and preserves slot order at both boundaries', async () => {
+  const narrow = createFakeGl({ maxTextureImageUnits: 24 }), wide = createFakeGl({ maxTextureImageUnits: 32 });
+  const a = await createEngine2D(new FakeCanvas(narrow.gl, 64, 48).canvas, { backend: 'webgl2' });
+  const b = await createEngine2D(new FakeCanvas(wide.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    for (const [engine, limit] of [[a, 16], [b, 32], [a, 16], [b, 32]] as const) {
+      const scene = engine.createScene({ batchTextures: true, spriteCapacity: 66 });
+      const set = textures(engine, 33);
+      for (let i = 0; i < 66; i++) scene.addSprite({ texture: set[i % 33], x: 1, y: 1 });
+      await scene.ready;
+      engine.render(scene, engine.createCamera({ x: 32, y: 24 }));
+      assert.equal(engine.stats.drawCalls, Math.ceil(66 / limit));
+      assert.deepEqual(slots(scene), Array.from({ length: 66 }, (_, i) => i % limit));
+      scene.destroy();
+    }
+  } finally { a.destroy(); b.destroy(); }
+});

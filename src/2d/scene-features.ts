@@ -1,5 +1,5 @@
 // What a scene declares beyond the stock items, loaded by engine.ts once a scene declares one: batches that bind up
-// to 16 textures (SceneOptions2D.batchTextures). The scene keeps its items and their painter order (scene.ts); for a
+// to 16 or 32 textures (SceneOptions2D.batchTextures). The scene keeps its items and their painter order (scene.ts); for a
 // scene with features, prepare() here replaces its gather. It writes the same batch tables, plus a word per drawn quad
 // (its texture's slot in the batch) and the textures each batch binds. A scene that declares nothing never loads this.
 
@@ -11,6 +11,8 @@ import type { SpriteHookRecord } from './sprite-hook-record.ts';
 
 /** Textures a batch binds at most: the sampled textures a fragment stage has on every WebGPU device and WebGL 2 context. */
 export const BATCH_TEXTURES = 16;
+/** WebGL 2 registers its engine scope when its optional 32-sampler variant loads, before scene.ready. */
+export const wideTextureBatches = new WeakSet<import('../gpu/resources.ts').GpuMemory>();
 
 /** Feature bits of a scene's declaration, which select its pipeline variants (SceneStyles2D.features). */
 export const FEATURE_TEXTURES = 1;
@@ -101,6 +103,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     const blends = t.blends, effects = t.effects, emissions = t.emissions, upload = scene.upload, uploadEmission = scene.uploadEmission;
     const batchStart = scene.batchStart, batchTexture = scene.batchTexture, batchEffects = scene.batchEffect;
     const batchBlend = scene.batchBlend, batchShape = scene.batchShape;
+    const limit = scene.mem.parent && wideTextureBatches.has(scene.mem.parent) ? 32 : BATCH_TEXTURES;
     const items = this.items, counts = this.slotCounts, slotTextures = this.slotTextures, mixing = this.textures;
     let visible = 0, batches = 0, quads = 0, shapes = 0, used = 0, previousBlend = 0, lastSlot = 0;
     // The texture that opened the batch, and the last quad's (whose slot repeats in runs of one texture).
@@ -128,7 +131,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
       const texture = t.textures[slot]!, blend = blends ? blends[slot] : 0, effect = effects?.[slot]?.effect ?? null;
       let word = 0, joined = false;
       if (open && !texture.linear && effect === null && blend === previousBlend) {
-        // A plain quad joins the open batch on a texture it binds already, or on a free slot. Searching at most 16
+        // A plain quad joins the open batch on a texture it binds already, or on a free slot. Searching at most 32
         // slots leaves the texture records, which scenes share, as they are.
         if (texture === last) {
           word = lastSlot;
@@ -137,7 +140,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
           const first = batchStart[batches - 1];
           let k = 0;
           while (k < used && slotTextures[first + k] !== texture) k++;
-          if (k < BATCH_TEXTURES) {
+          if (k < limit) {
             if (k === used) {
               slotTextures[first + k] = texture;
               counts[batches - 1] = ++used;

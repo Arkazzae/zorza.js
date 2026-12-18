@@ -1,11 +1,11 @@
 // The WebGL 2 side of a scene's features (scene-features.ts), the twin of features-webgpu.ts, loaded by variants-gl.ts
-// with the first scene that declares one: programs of quads that read one of up to 16 textures by their slot, their
-// attribute arrays, the upload of the slot words, and a batch's textures bound to units 0 to 15.
+// with the first scene that declares one: programs of quads that read one of up to 32 textures by their slot, their
+// attribute arrays, the upload of the slot words, and a batch's textures bound to consecutive units.
 
 import { EngineError } from '../core/assert.ts';
 import type { GlBuffer } from '../gpu/resources.ts';
 import { batchFragment, batchVertex, ITEM_ATTRIBUTE } from './features-gl-shaders.ts';
-import { BATCH_TEXTURES } from './scene-features.ts';
+import { BATCH_TEXTURES, wideTextureBatches } from './scene-features.ts';
 import type { DrawScene } from './scene.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
 
@@ -25,7 +25,9 @@ export function createGlFeatures2D(
   base: GlBase2D, sdr: boolean, compile: (...args: [...Parameters<GlBase2D['compile']>, Promise<void>[]]) => void,
 ) {
   const gl = base.record.gl;
-  const units = Int32Array.from({ length: BATCH_TEXTURES }, (_, unit) => unit);
+  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 32 ? 32 : BATCH_TEXTURES;
+  if (limit === 32) wideTextureBatches.add(base.mem);
+  const units = Int32Array.from({ length: limit }, (_, unit) => unit);
   /** Batched quads, without and with emission. */
   const batched: BatchProgram[] = [];
 
@@ -50,12 +52,12 @@ export function createGlFeatures2D(
     prepare(emission: boolean, waits: Promise<void>[]): void {
       const slot = Number(emission);
       if (batched[slot]) return;
-      compile(`2D batched quads${emission ? ' with emission' : ''}`, batchVertex(emission), batchFragment(emission, sdr), program => {
+      compile(`2D batched quads${emission ? ' with emission' : ''}`, batchVertex(emission, limit), batchFragment(emission, sdr, limit), program => {
         const array = attributes(emission);
         gl.useProgram(program);
         gl.uniform1iv(gl.getUniformLocation(program, 'sources'), units);
         gl.useProgram(null);
-        for (let unit = 0; unit < BATCH_TEXTURES; unit++) gl.bindSampler(unit, base.sampler);
+        for (let unit = 0; unit < limit; unit++) gl.bindSampler(unit, base.sampler);
         batched[slot] = { program, array, camera: gl.getUniformLocation(program, 'camera'),
           firstUnit: gl.getUniformLocation(program, 'firstUnit'), offset: 0 };
       }, waits);
@@ -75,8 +77,8 @@ export function createGlFeatures2D(
       // A full batch immediately before this one used the same program and set every unit in this pass.
       // Keep its first texture on the same unit if it recurs. In a cycle just over the unit limit this
       // aligns the shared run, without changing the order of the quads or their uploaded slot words.
-      const mask = BATCH_TEXTURES - 1;
-      const previous = batch > 0 && features.slotCounts[batch - 1] === BATCH_TEXTURES ? scene.batchStart[batch - 1] : -1;
+      const mask = limit - 1;
+      const previous = batch > 0 && features.slotCounts[batch - 1] === limit ? scene.batchStart[batch - 1] : -1;
       const old = program.offset;
       let offset = 0;
       if (previous >= 0) {

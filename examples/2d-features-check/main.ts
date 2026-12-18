@@ -25,6 +25,8 @@ async function main(): Promise<void> {
   }));
   const plain = engine.createScene(), batch = engine.createScene({ batchTextures: true, textCapacity: 2, picking: true });
   await Promise.all([plain.ready, batch.ready]);
+  const gl = engine.backend === 'webgl2' ? canvas.getContext('webgl2') : null;
+  const slots = gl && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 32 ? 32 : 16;
   const sprites: Sprite2D[] = [];
   let last: Sprite2D | null = null;
   for (let i = 0; i < 17; i++) {
@@ -39,7 +41,7 @@ async function main(): Promise<void> {
     engine.render(batch, camera);
     const mixed = await engine.capture(batch, camera, { width, height });
     check(`${i + 1} alternating textures match stock painter order and pixels`,
-      draws === i + 1 && engine.stats.drawCalls === i - 14 && raw.every((byte, j) => byte === mixed[j]) &&
+      draws === i + 1 && engine.stats.drawCalls === Math.ceil((i + 1) / slots) && raw.every((byte, j) => byte === mixed[j]) &&
       mixed[4 * (width * 40 + 10) + 1] > 100, { draws, batched: engine.stats.drawCalls });
   }
 
