@@ -66,9 +66,9 @@ const ORIGIN_AND_X = 0, Y_AND_UV = 1, UV_SIZE = 2, TINT = 3;
 
 // One triangle over the viewport: (-1, -1), (3, -1), (-1, 3).
 const PRESENT_VERTEX = /* glsl */ `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+void main(){
+  vec2 p=vec2(gl_VertexID<<1&2,gl_VertexID&2);
+  gl_Position=vec4(p*2.-1.,0,1);
 }
 `;
 
@@ -76,11 +76,9 @@ const PRESENT_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 uniform highp sampler2D scene;
 out vec4 fragColor;
-
-void main() {
-  vec3 c = texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb;
-  vec3 encoded = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
-  fragColor = vec4(encoded, 1.0);
+void main(){
+  vec3 c=texelFetch(scene,ivec2(gl_FragCoord.xy),0).rgb;
+  fragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c)),1);
 }
 `;
 
@@ -98,6 +96,7 @@ export const glStart2D = { createGl, destroyGl, createWebGL2Renderer2D };
 /** Takes over `record`: a failed start releases what it made, and the caller lets go of the context. */
 export async function createWebGL2Renderer2D(record: Gl, options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
   const gl = record.gl, mem = createMemory();
+  const { TEXTURE_2D, FRAMEBUFFER, ARRAY_BUFFER, ONE_MINUS_SRC_ALPHA, FLOAT, ONE, UNPACK_ROW_LENGTH } = gl;
   const programs: WebGLProgram[] = [];
   const arrays: WebGLVertexArrayObject[] = [];
   const owned: { destroy(): void }[] = [];
@@ -168,17 +167,12 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     const startup: Promise<void>[] = [];
     let quad: WebGLProgram = null!, present: WebGLProgram = null!;
     let camera: WebGLUniformLocation | null = null;
+    // Each stock program has one sampler on unit zero, the initial value of a linked sampler uniform.
     compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
       quad = program;
       camera = gl.getUniformLocation(program, 'camera');
-      gl.useProgram(program);
-      gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
     }, startup);
-    compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => {
-      present = program;
-      gl.useProgram(program);
-      gl.uniform1i(gl.getUniformLocation(program, 'scene'), 0);
-    }, startup);
+    compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }, startup);
 
     // The quad attributes step per instance; each batch points them at its first quad (draw).
     const quadArray = gl.createVertexArray();
@@ -188,7 +182,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     if (!quadArray || !emptyArray || !framebuffer || !sampler) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
     arrays.push(quadArray, emptyArray);
     gl.bindVertexArray(quadArray);
-    for (const location of [ORIGIN_AND_X, Y_AND_UV, UV_SIZE, TINT]) {
+    for (let location = ORIGIN_AND_X; location <= TINT; location++) {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribDivisor(location, 1);
     }
@@ -201,7 +195,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindSampler(0, sampler);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA);
     // Dithering is on by default and may perturb the last bit of a blended pixel on some GPUs; WebGPU never dithers.
     gl.disable(gl.DITHER);
     // Uploads read rows as the caller laid them out: no flip, no premultiplication, no colour conversion.
@@ -224,16 +218,16 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     function writeTexture(
       texture: GlTextureRecord, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number,
     ): void {
-      gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
+      gl.bindTexture(TEXTURE_2D, texture.texture.handle);
       const info = texture.formatInfo, external = gl[info.external], element = gl[info.element];
       if (stride % info.bytesPerTexel === 0) {
-        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, stride / info.bytesPerTexel);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, external, element, data, offset / info.bytesPerElement);
-        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        gl.pixelStorei(UNPACK_ROW_LENGTH, stride / info.bytesPerTexel);
+        gl.texSubImage2D(TEXTURE_2D, 0, x, y, width, height, external, element, data, offset / info.bytesPerElement);
+        gl.pixelStorei(UNPACK_ROW_LENGTH, 0);
       } else {
         // UNPACK_ROW_LENGTH counts whole pixels: a stride that is not one takes a row at a time.
         for (let row = 0; row < height; row++) {
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y + row, width, 1, external, element, data, (offset + row * stride) / info.bytesPerElement);
+          gl.texSubImage2D(TEXTURE_2D, 0, x, y + row, width, 1, external, element, data, (offset + row * stride) / info.bytesPerElement);
         }
       }
     }
@@ -245,25 +239,25 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       target = null;
       const next = createGlTexture(record, mem, { label: '2d target', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 }, 'target');
       target = next;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, next.handle, 0);
-      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(FRAMEBUFFER, gl.COLOR_ATTACHMENT0, TEXTURE_2D, next.handle, 0);
+      const status = gl.checkFramebufferStatus(FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
         record.report(`2D WebGL 2 target ${width}×${height} is incomplete (0x${status.toString(16)})`);
       }
     }
 
     function pointQuadAttributes(base: number): void {
-      gl.vertexAttribPointer(ORIGIN_AND_X, 4, gl.FLOAT, false, QUAD_BYTES, base);
-      gl.vertexAttribPointer(Y_AND_UV, 4, gl.FLOAT, false, QUAD_BYTES, base + 16);
-      gl.vertexAttribPointer(UV_SIZE, 2, gl.FLOAT, false, QUAD_BYTES, base + 32);
-      gl.vertexAttribPointer(TINT, 4, gl.FLOAT, false, QUAD_BYTES, base + 40);
+      gl.vertexAttribPointer(ORIGIN_AND_X, 4, FLOAT, false, QUAD_BYTES, base);
+      gl.vertexAttribPointer(Y_AND_UV, 4, FLOAT, false, QUAD_BYTES, base + 16);
+      gl.vertexAttribPointer(UV_SIZE, 2, FLOAT, false, QUAD_BYTES, base + 32);
+      gl.vertexAttribPointer(TINT, 4, FLOAT, false, QUAD_BYTES, base + 40);
     }
 
     function presentTarget(): void {
       gl.useProgram(present);
       gl.bindVertexArray(emptyArray);
-      gl.bindTexture(gl.TEXTURE_2D, target!.handle);
+      gl.bindTexture(TEXTURE_2D, target!.handle);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
     }
@@ -305,7 +299,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
     // What an engine declares compiles with it: targets, bloom and hooks need the variants now.
     if (options.renderTargets || options.bloom || options.spriteHookDefinitions?.size) await loadVariants(startup);
     if (!variants?.bloomEnabled && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0) fitTarget(gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(FRAMEBUFFER, null);
     checkGlError(gl, '2D WebGL 2 setup');
 
     await Promise.all(startup);
@@ -337,8 +331,8 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       // The unpack state set above keeps the bitmap's straight alpha and its bytes; UNPACK_ROW_LENGTH is back at 0.
       uploadImage(bitmap) {
         const texture = makeTexture(bitmap.width, bitmap.height);
-        gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        gl.bindTexture(TEXTURE_2D, texture.texture.handle);
+        gl.texSubImage2D(TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
         return texture;
       },
       writeTexture,
@@ -347,8 +341,8 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         release(mem, texture.texture);
       },
       createQuadBuffer(sceneMem, bytes) {
-        const buffer = createGlBuffer(record, sceneMem, '2d instances', bytes, gl.ARRAY_BUFFER);
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        const buffer = createGlBuffer(record, sceneMem, '2d instances', bytes, ARRAY_BUFFER);
+        gl.bindBuffer(ARRAY_BUFFER, null);
         return buffer;
       },
       // Maps and hooks bind at draw time; their programs compiled with the engine and the scene (prepareStyles). Each
@@ -370,15 +364,15 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
         fitTarget(width, height);
         timer?.begin(frame);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
         gl.viewport(0, 0, width, height);
         const c = scene.clear;
         clear[0] = c.r; clear[1] = c.g; clear[2] = c.b; clear[3] = c.a;
         gl.clearBufferfv(gl.COLOR, 0, clear);
-        gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
+        gl.bindBuffer(ARRAY_BUFFER, scene.buffer.handle);
         if (upload > 0) {
           const start = scene.firstUpload * QUAD_BYTES;
-          gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
+          gl.bufferSubData(ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
         }
         if (scene.batchCount > 0) {
           gl.useProgram(quad);
@@ -389,21 +383,21 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
           for (let i = 0; i < scene.batchCount; i++) {
             const blend = scene.batchBlend?.[i] ?? 0;
             if (blend !== currentBlend) {
-              gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : gl.ONE, blend === 1 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-                gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+              gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : ONE, blend === 1 ? ONE : ONE_MINUS_SRC_ALPHA,
+                ONE, ONE_MINUS_SRC_ALPHA);
               currentBlend = blend;
             }
             const start = scene.batchStart[i];
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-            gl.bindTexture(gl.TEXTURE_2D, scene.batchTexture[i]!.texture.handle);
+            gl.bindTexture(TEXTURE_2D, scene.batchTexture[i]!.texture.handle);
             pointQuadAttributes(start * QUAD_BYTES);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
           }
-          if (currentBlend !== 0) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          if (currentBlend !== 0) gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA);
           gl.disable(gl.BLEND);
         }
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindBuffer(ARRAY_BUFFER, null);
+        gl.bindFramebuffer(FRAMEBUFFER, null);
         presentTarget();
         timer?.end();
         return 0;
