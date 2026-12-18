@@ -146,6 +146,59 @@ test('a clip of no length ends at the first update', () => {
   assert.equal(ends, 1);
 });
 
+test('restarting a zero-duration clip in end waits for the next update', () => {
+  const still = createClip(skel, { ...humanoidClip(spec, 'pose', 0, 30, 0), duration: 0 });
+  const players = createAnimPlayers({ timings: false });
+  const hero = players.add(createAnimModel('statue', skel, [still]), testSink(n));
+  let ends = 0;
+  hero.on('end', () => {
+    // Limit re-entry so a regression fails instead of hanging the test process.
+    if (++ends === 1) hero.play('pose', { loop: false, restart: true });
+  });
+  hero.play('pose', { loop: false });
+  players.update(1 / 60);
+  assert.equal(ends, 1);
+  players.update(1 / 60);
+  assert.equal(ends, 2);
+});
+
+test('playing a held clip without restart sends no second end until it reaches the opposite end', () => {
+  const { players, heroes: [hero] } = setup();
+  const ends: number[] = [];
+  hero.on('end', e => ends.push(e.time));
+  hero.play('walk', { fade: 0, loop: false });
+  players.update(2);
+  assert.deepEqual(ends, [1]);
+  hero.play('walk', { loop: false });
+  players.update(0.1);
+  assert.deepEqual(ends, [1]);
+  hero.play('walk', { loop: false, speed: -1 });
+  players.update(2);
+  assert.deepEqual(ends, [1, 0]);
+});
+
+test('a marker can replace an active end watch without dispatching the new end in the same frame', () => {
+  const still = createClip(skel, { ...humanoidClip(spec, 'pose', 0, 30, 0), duration: 0 });
+  const players = createAnimPlayers({ timings: false });
+  const model = createAnimModel('hero', skel, [A, still], events);
+  const sink = testSink(2 * n);
+  const first = players.add(model, sink), second = players.add(model, sink);
+  const ends: string[] = [];
+  first.on('step', () => {
+    first.stop({ fade: 0 });
+    first.play('pose', { loop: false, fade: 0 });
+  });
+  first.on('end', () => ends.push('first'));
+  second.on('end', () => ends.push('second'));
+  first.play('walk', { loop: false, fade: 0 });
+  second.play('pose', { loop: false, fade: 0 });
+  players.update(0.2);
+  assert.deepEqual(ends, ['second']);
+  players.update(0.2);
+  players.update(0.2);
+  assert.deepEqual(ends, ['second', 'first']);
+});
+
 test('stop fades to the rest pose', () => {
   const { players, sink, heroes: [hero] } = setup();
   hero.play('walk', { fade: 0 });

@@ -231,6 +231,7 @@ export class AnimPlayer<T = unknown> {
   /** @internal The clip play() started (−1: none or stopped), and the state it went to. */ _clip = -1;
   /** @internal The name play() went to under a graph, null when none or stopped. */ _stateName: string | null = null;
   /** @internal The state played once whose 'end' is still to come (−1 none). */ _endState = -1;
+  /** @internal Dispatch in which this watch started, or −1 when absent from the watch list. */ _endFrame = -1;
   /** @internal Listeners by event name. */ _listeners: Map<string, AnimListener<T>[]> | null = null;
   /** @internal The listeners of each event id of the running graph; the last entry is 'end'. */ _byId: (AnimListener<T>[] | undefined)[] = [];
   _params: object;
@@ -293,8 +294,14 @@ export class AnimPlayer<T = unknown> {
     const state = loop ? model._loopState[c] : model._onceState[c];
     gi.params[model._speedParam[c]] = speed;
     if (c === this._clip && !restart) {
+      if (L.state === state) {
+        // A held clip can reach its other end after a change of direction.
+        if (!loop && this._endState < 0 && model._durations[c] > 0 &&
+          ((speed < 0 && L.phase > 0) || (speed > 0 && L.phase < 1))) this._watchEnd(state);
+        return;
+      }
       // The same clip with another loop: its other state at the same phase, without a fade.
-      if (L.state !== state) { gi.xfDuration = 0; gi.xfOffset = L.phase; this._fade(gi, state); }
+      gi.xfDuration = 0; gi.xfOffset = L.phase; this._fade(gi, state);
     } else {
       this._clip = c;
       // Backwards from the last frame.
@@ -331,9 +338,11 @@ export class AnimPlayer<T = unknown> {
 
   /** @internal Waits for the 'end' of `state` (−1: none). */
   _watchEnd(state: number): void {
-    const had = this._endState >= 0;
     this._endState = state;
-    if (state >= 0 && !had) watch(this._set, this as AnimPlayer);
+    if (state < 0) return;
+    // A stop followed by play before dispatch can reuse the pending entry.
+    if (this._endFrame < 0) watch(this._set, this as AnimPlayer);
+    this._endFrame = this._set.frame;
   }
 
   /** Fades to the rest pose; `playing` reads null after it. */
@@ -445,6 +454,7 @@ interface PlayerSet {
    */
   readonly watching: (AnimPlayer | null)[];
   watchCount: number;
+  frame: number;
   readonly event: AnimEvent;
   /** Events lost to a full queue since the last update, for the warning. */
   lost: number;
@@ -470,7 +480,7 @@ export interface AnimPlayers {
 
 /** A set of players over a world of their own (options as createAnimWorld's). */
 export function createAnimPlayers(options: { eventCapacity?: number; timings?: boolean; trackChanges?: boolean } = {}): AnimPlayers {
-  const set: PlayerSet = { world: createAnimWorld(options), bySlot: [], watching: [], watchCount: 0, event: eventRecord(), lost: 0 };
+  const set: PlayerSet = { world: createAnimWorld(options), bySlot: [], watching: [], watchCount: 0, frame: 0, event: eventRecord(), lost: 0 };
   const players: AnimPlayers = {
     world: set.world,
     add<T>(model: AnimModel, sink: JointSink | null, object?: T): AnimPlayer<T> {
@@ -507,6 +517,7 @@ function watch(set: PlayerSet, p: AnimPlayer): void {
 
 /** Takes entry `i` out of the watched ones: the last one takes its place. */
 function unwatch(set: PlayerSet, i: number): void {
+  set.watching[i]!._endFrame = -1;
   const last = --set.watchCount;
   set.watching[i] = set.watching[last];
   set.watching[last] = null;
@@ -526,6 +537,7 @@ function grow(set: PlayerSet): void {
 /** The listeners of the frame's clip events, then the ends it reached. */
 function dispatch(set: PlayerSet): void {
   const world = set.world, q = world.events, ev = set.event;
+  const frame = ++set.frame;
   if (q.dropped > 0) set.lost += q.dropped;
   // Listeners may push into the queue (play inside a listener sends no state events, but the world might): only
   // what the update sent.
@@ -552,6 +564,8 @@ function dispatch(set: PlayerSet): void {
     const p = watching[i]!;
     const state = p._endState;
     if (state < 0 || !p.instance.alive) { unwatch(set, i); i--; continue; }
+    // A clip started from a marker or end listener gets its first update next frame.
+    if (p._endFrame === frame) continue;
     const gi = p.instance.graph!, L = gi.layers[0];
     if (L.state !== state) continue;
     const c = p._clip, d = c >= 0 ? p.model._durations[c] : 0;
