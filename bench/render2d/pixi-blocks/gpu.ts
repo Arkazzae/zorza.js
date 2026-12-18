@@ -47,6 +47,9 @@ async function elapsed(gl: WebGL2RenderingContext, paint: (n: number) => void, w
       await tick();
       gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
       try { paint(i + warmup); } finally { gl.endQuery(ext.TIME_ELAPSED_EXT); }
+      // These offscreen canvases never present. Submit the end marker with the draw
+      // so ANGLE cannot leave it queued until a later animation tick.
+      gl.flush();
     }
     const pending = () => queries.some(query => !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE));
     for (let poll = 0; poll < 120 && pending(); poll++) await tick();

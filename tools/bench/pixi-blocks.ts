@@ -45,8 +45,12 @@ export function readLaunch(report: Record<string, any>, request: Request, gpu = 
         assert.equal(diff?.alphaDiff, 0);
       }
     }
-    const draws = s.api[name].draws;
-    assert(Number.isInteger(draws) && draws > 0 && draws === checks.get(name + ' draws')?.draws, 'invalid draws');
+    const work = s.api[name], measured = checks.get(name + ' draws');
+    for (const key of ['draws', 'bufferBytes', 'textureBytes']) {
+      const value = work[key];
+      assert(Number.isSafeInteger(value) && value >= (key === 'textureBytes' ? 0 : 1), name + ' invalid ' + key);
+      assert.equal(value, measured?.[key], name + ' inconsistent ' + key);
+    }
   }
 
   const renderer = s.renderers[0];
@@ -62,9 +66,19 @@ export function readLaunch(report: Record<string, any>, request: Request, gpu = 
     assert.equal(data.metric, request.backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs');
     assert(Array.isArray(data.ms) && data.ms.length === 48 && data.ms.every((t: number) => Number.isFinite(t) && t >= 0));
     if (request.backend === 'webgpu') {
-      const passes = data.first.passes.length;
-      assert(passes > 0);
-      assert.deepEqual(data.counts, Array(48).fill(passes));
+      assert.equal(data.first.frame, 0);
+      const passes = data.first.passes;
+      assert(Array.isArray(passes) && passes.some(p => p.kind === 'render'), 'missing WebGPU render pass');
+      assert.deepEqual(data.counts, Array(48).fill(passes.length));
+      // Busy time is the union of pass intervals. Allow rounding well below one nanosecond.
+      for (const window of [data.spans, data.sums]) {
+        assert(Array.isArray(window) && window.length === data.ms.length, 'incomplete WebGPU timings');
+        for (const [i, t] of window.entries()) {
+          const busy = data.ms[i];
+          assert(Number.isFinite(t) && t >= 0 && busy <= t + 1e-12, 'invalid WebGPU interval');
+          if (passes.length === 1) assert(Math.abs(t - busy) <= 1e-12, 'inconsistent single-pass timing');
+        }
+      }
     }
     const value = median([...data.ms]);
     assert(value > 0, 'GPU median below timer resolution');
