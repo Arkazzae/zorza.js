@@ -69,13 +69,20 @@ The result has these limits:
 
 - Each entry has one albedo, and there are at most 64 entries. A scene with more colours is grouped by closest colour.
 - The triangles of each emitting material that emit, and each dynamic mesh, keep an entry of their own.
-- The call throws when the kept triangles pass the producer's bound of 262,144. Pass content with fewer statics.
+- The call counts all placements against `maxTriangles`, up to 262,144 triangles. For [cluster meshes](../reference/api/cluster-lod.md), load the complete hierarchy and match `raysPerProbe` to the producer. A GI proxy can then reduce geometry independently of the camera.
 - Compressed textures and view targets cannot be read. In Node, images and encoded bytes cannot be read either, because Node has no 2D canvas.
 - An unreadable texture counts as half its factor, and you get a warning. Set that material's colour with `options.albedo`.
 - `setMeshTransform` moves and turns a dynamic mesh. Nothing scales or deforms it.
 - Blended, glass and unlit materials are left out, and so are masked materials that are mostly empty.
 
 [Reference](../reference/api/gi.md#from-scene-content)
+
+## Light a room with a moving lamp
+
+1. Give the walls separate UV2 charts. [Bake lightmaps](../reference/api/gi.md#baking-lightmaps) with the stationary lights and sky. Keep the sun in the scene for direct light and shadows. Only its reflected light belongs in the bake.
+2. Build a second grid for the moving lamp. Leave out the sky and stationary lights. A spot uses the same position, direction and cone angles in the scene and the GI producer. The producer's first generation already picks up the reflection from a lit wall.
+3. Set `addToLightmaps: true` on the lamp's grid when you pass it to the scene. When a door moves, update its pose in both places. The lamp's bounce changes when the grid updates. Moving a wall used in the original bake requires a new bake.
+4. Check the [room example](../../examples/cluster-gi-check/README.md) with the spot on, turned away and behind a blocker. Switching the lamp off should restore the original baked colour on the receiver.
 
 ## Update after a light or object moves
 
