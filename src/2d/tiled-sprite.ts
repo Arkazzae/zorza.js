@@ -40,9 +40,11 @@ export function addTiledSprite(scene: Scene2D, options: TiledSpriteOptions2D): T
   }
   checkOffset(offsetX, offsetY);
   const panel = [width, height, (offsetX % w + w) % w, (offsetY % h + h) % h];
+  const sampling = { rect: [x, y, w, h], panel };
   const sprite = scene.addSprite({ texture, width, height, x: options.x, y: options.y,
     layer: options.layer, scale: options.scale, rotation: options.rotation,
-    hook: { name: tiledSpriteHook.name, params: { rect: [x, y, w, h], panel } } });
+    hook: { name: tiledSpriteHook.name, params: sampling } });
+  sprite.tiled = sampling;
   const params = sprite.params;
   return {
     sprite,
