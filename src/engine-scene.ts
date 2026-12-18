@@ -94,6 +94,7 @@ export function wrapScene(
   materialNames: (string | undefined)[] = [],
   models?: import('./engine-models.ts').SceneModels,
   volumeObjects?: typeof import('./scene/volume-object.ts').volumeObjects,
+  makeMaterials: typeof import('./engine-edits.ts').editableMaterials = materialObjects,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -222,7 +223,7 @@ export function wrapScene(
     },
     get materials() {
       if (!st) destroyedScene('materials');
-      return materials ??= materialObjects(() => (st ?? destroyedScene('materials')).internal, editor);
+      return materials ??= makeMaterials(() => (st ?? destroyedScene('materials')).internal, editor!);
     },
     get screen() {
       if (screenObject !== null) return screenObject;

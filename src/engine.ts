@@ -837,7 +837,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
       canvas, camera: (s) => (shownScene === s ? shownCamera : null),
-    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects);
+    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined);
     if (models) modelScenes.set(scene, models);
     if (editor !== null) sceneEditors.set(scene, editor);
     scenes.add(scene);

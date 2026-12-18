@@ -4,8 +4,7 @@ import type { HookParam } from '../render/hook-core.ts';
 import { MATERIAL_FLOATS, REGION_HOOK } from '../render/material-layout.ts';
 import { hookIn, setTextureTransform, writeHookParam } from '../render/materials.ts';
 import type { TextureSlot } from '../scene-contract/content-types.ts';
-import type { SceneEditor } from './edits.ts';
-import { namedObjects, indexByName, type NamedObjects } from './object-names.ts';
+import { namedObjects, type NamedObjects } from './object-names.ts';
 import { makeParamsClass, type Params } from './params-object.ts';
 
 export interface Material {
@@ -15,10 +14,10 @@ export interface Material {
   setTextureTransform(slot: TextureSlot, offsetU: number, offsetV: number, rotation: number, scaleU: number, scaleV: number): void;
 }
 
-const classes = new WeakMap<readonly HookParam[], new (o: Entry) => Params>();
+const classes = new WeakMap<readonly HookParam[], new (o: MaterialEntry) => Params>();
 const empty: readonly HookParam[] = [];
 
-class Entry implements Material {
+export class MaterialEntry implements Material {
   readonly core: () => SceneCore;
   readonly index: number;
   private fields?: Params;
@@ -40,7 +39,7 @@ class Entry implements Material {
     const layout = this.core().materials.hookParamsOf?.[slot] ?? empty;
     let P = classes.get(layout);
     if (!P) {
-      P = makeParamsClass<Entry>(layout, {
+      P = makeParamsClass<MaterialEntry>(layout, {
         input: hookIn,
         base: o => (REGION_HOOK * o.core().materials.count + o.slot()) * MATERIAL_FLOATS,
         values: o => o.core().materials.data,
@@ -57,35 +56,6 @@ class Entry implements Material {
   }
 }
 
-export function materialObjects(core: () => SceneCore, editor?: SceneEditor | null): NamedObjects<Material> {
-  const map = core().materialSlot;
-  if (!map) return namedObjects(core().materials.names, i => new Entry(core, i), 'material');
-  // Edits append content indices and reuse renderer slots. Keep identity by content index, resolving each use afresh.
-  const entries = new Map<number, Entry>();
-  editor?.onPublished(plan => {
-    for (const index of plan.release.materials) entries.delete(index);
-  });
-  function read(i: number): Entry {
-    let entry = entries.get(i);
-    if (!entry) {
-      entry = new Entry(core, i);
-      entry.slot();
-      entries.set(i, entry);
-    }
-    return entry;
-  }
-  function* iterate() {
-    for (let i = 0; i < map!.length; i++) if (map![i] >= 0) yield read(i);
-  }
-  return new Proxy(Object.create(null) as NamedObjects<Material>, {
-    get(_, key) {
-      if (key === Symbol.iterator) return iterate;
-      if (typeof key !== 'string') return undefined;
-      if (/^(0|[1-9]\d*)$/.test(key)) return read(Number(key));
-      const names = core().materials.names;
-      const live = map!.map(slot => names[slot]);
-      if ((key === 'then' || key === 'toJSON') && !live.includes(key)) return undefined;
-      return read(indexByName(live, key, 'material'));
-    },
-  });
+export function materialObjects(core: () => SceneCore): NamedObjects<Material> {
+  return namedObjects(core().materials.names, i => new MaterialEntry(core, i), 'material');
 }

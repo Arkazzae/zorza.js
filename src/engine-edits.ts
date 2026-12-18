@@ -9,6 +9,8 @@ import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/dynamic-draws.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
+import { MaterialEntry, materialObjects, type Material } from './scene/material-object.ts';
+import { indexByName, type NamedObjects } from './scene/object-names.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';
 import { countDynamicReferences } from './scene/edit-references.ts';
 import { createSceneEditor, type EditApplier, type EditQueue, type SceneEditor } from './scene/edits.ts';
@@ -60,6 +62,40 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
       const message = error instanceof Error ? error.message : String(error);
       if (sink !== null) sink(message);
       else console.error('[zorza]', message);
+    },
+  });
+}
+
+/** Material access for an editable scene. Other scenes use the fixed list in material-object.ts. */
+export function editableMaterials(core: () => SceneCore, editor: SceneEditor): NamedObjects<Material> {
+  const map = core().materialSlot;
+  if (!map) return materialObjects(core);
+  // Edits append content indices and reuse renderer slots. Keep identity by content index, resolving each use afresh.
+  const entries = new Map<number, MaterialEntry>();
+  editor.onPublished(plan => {
+    for (const index of plan.release.materials) entries.delete(index);
+  });
+  function read(i: number): MaterialEntry {
+    let entry = entries.get(i);
+    if (!entry) {
+      entry = new MaterialEntry(core, i);
+      entry.slot();
+      entries.set(i, entry);
+    }
+    return entry;
+  }
+  function* iterate() {
+    for (let i = 0; i < map!.length; i++) if (map![i] >= 0) yield read(i);
+  }
+  return new Proxy(Object.create(null) as NamedObjects<Material>, {
+    get(_, key) {
+      if (key === Symbol.iterator) return iterate;
+      if (typeof key !== 'string') return undefined;
+      if (/^(0|[1-9]\d*)$/.test(key)) return read(Number(key));
+      const names = core().materials.names;
+      const live = map!.map(slot => names[slot]);
+      if ((key === 'then' || key === 'toJSON') && !live.includes(key)) return undefined;
+      return read(indexByName(live, key, 'material'));
     },
   });
 }
