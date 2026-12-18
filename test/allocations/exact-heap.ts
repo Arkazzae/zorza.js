@@ -31,15 +31,15 @@ const codeBytes = (): number => {
 /** Observer windows a loop the observer cannot settle on runs at least, however few its 3 s of CPU time fit. */
 const UNSETTLED_WINDOWS = 12;
 
-export async function checkExactHeap(name: string, run: RunFrames, frames?: number, observerLimit: number | null = 0.01): Promise<void> {
+export async function checkExactHeap(name: string, run: RunFrames, frames?: number, observerLimit: number | null | 'empty' = 0.01): Promise<void> {
   // V8, which compiles on this thread in these probes, tiers a function up at a point fixed by how far the loop has
   // run, so a slow machine, fitting fewer windows in the time, can sample frames a compile lands in: on the Linux
   // runner, whenever only four windows fitted, the 2D text scene's prepare was compiled for TurboFan in the sampled
   // frames, and the profiler charged the 9,744 B the compile made to the probe's frame. A fixed count could not replace
   // the deadline: the pose probe without inlining still allocates after 32 of its short windows, of which a fast
   // machine fits some 280.
-  const measured = measureFrameAllocations(run, observerLimit ?? 0.01,
-    { settleMs: 3000, frames, windows: observerLimit === null ? UNSETTLED_WINDOWS : 4 });
+  const measured = measureFrameAllocations(run, typeof observerLimit === 'number' ? observerLimit : 0.01,
+    { settleMs: 3000, frames, matchEmptyWindow: observerLimit === 'empty', windows: observerLimit === null ? UNSETTLED_WINDOWS : 4 });
   if (observerLimit !== null) assert.ok(measured.settled, `${name}: global heap grew ${measured.perFrame} B/frame`);
   await sampleExactly(name, run, { observerInclusiveBPerFrame: measured.perFrame, observerWindows: measured.windows });
 }

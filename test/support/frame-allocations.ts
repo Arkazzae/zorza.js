@@ -25,6 +25,8 @@ export interface FrameAllocationOptions {
   readonly windows?: number;
   /** Full runs before the first window (default 2): 0 for a caller that warmed the loop up itself. */
   readonly warmups?: number;
+  /** Require identical growth in an empty window before the loop, the loop and an empty window after it, with no GC. */
+  readonly matchEmptyWindow?: boolean;
 }
 
 export interface FrameAllocations {
@@ -68,11 +70,14 @@ export function measureFrameAllocations(run: (frames: number) => void, limit: nu
   const least = options.windows ?? 4;
   while (clean < 2 && (window < least || cpuMs() < deadline)) {
     profiler.start();
+    const start = options.matchEmptyWindow ? used() : 0;
     const before = used();
     run(frames);
     const after = used();
+    const end = options.matchEmptyWindow ? used() : 0;
     let freed = 0, full = 0;
-    for (const c of profiler.stop()?.statistics ?? []) {
+    const collections = profiler.stop()?.statistics ?? [];
+    for (const c of collections) {
       freed += c.beforeGC.heapStatistics.usedHeapSize - c.afterGC.heapStatistics.usedHeapSize;
       if (c.gcType !== 'Scavenge' && c.gcType !== 'MinorMarkSweep') full++;
     }
@@ -82,7 +87,13 @@ export function measureFrameAllocations(run: (frames: number) => void, limit: nu
     reportProbeProgress(`window ${window}: ${perFrame.toFixed(3)} B/frame${full ? `, ${full} full collection(s)` : ''}`);
     // Sweeping can outlive a collection and release memory in the next window. Negative growth is not
     // an allocation rate. Break the streak and require two fresh windows within the same CPU deadline.
-    if (full === 0 && perFrame >= 0 && perFrame < limit) {
+    // Short loops cannot amortize the heap read itself. Compare all three deltas
+    // exactly, rejecting a changing observer cost or even a minor collection.
+    const empty = options.matchEmptyWindow;
+    const ok = empty
+      ? collections.length === 0 && before >= start && before - start === after - before && after - before === end - after
+      : full === 0 && perFrame >= 0 && perFrame < limit;
+    if (ok) {
       clean++;
     } else {
       clean = 0;
