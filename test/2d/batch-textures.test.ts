@@ -93,7 +93,7 @@ test('2D batchTextures: pose updates reuse uploaded slots until culling changes 
           write(buffer, offset, data, source, size);
         }) as GPUQueue['writeBuffer'];
       }
-      function draw(expected: number[], gather: boolean): void {
+      function draw(expected: number[], gather: boolean, shift = false): void {
         bytes = 0;
         if (gl) gl.calls.length = 0;
         engine.render(scene, camera);
@@ -108,11 +108,15 @@ test('2D batchTextures: pose updates reuse uploaded slots until culling changes 
         assert.deepEqual(slots(scene), expected, backend);
         assert.deepEqual(Array.from(resident.subarray(0, expected.length)), expected, backend);
         assert.equal(bytes, gather ? expected.length * 4 : 0, backend);
-        assert.equal(engine.stats.instanceUploadBytes, expected.length * QUAD_BYTES + bytes, backend);
+        assert.equal(engine.stats.instanceUploadBytes, shift ? 0 : expected.length * QUAD_BYTES + bytes, backend);
+        if (shift) {
+          assert.equal(gl!.named('bufferSubData').length, 0);
+          assert.deepEqual(gl!.named('uniform2f').map(call => call.slice(2)), [[1, 0]]);
+        }
       }
       draw([0, 1, 0, 1], true);
       for (const sprite of sprites) sprite.x++;
-      draw([0, 1, 0, 1], false);
+      draw([0, 1, 0, 1], false, backend === 'webgl2');
       sprites[1].x = 100; // A B A B becomes A A B. The old prefix would sample the wrong textures.
       draw([0, 0, 1], true);
       sprites[1].x = 18;

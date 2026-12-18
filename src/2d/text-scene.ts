@@ -534,6 +534,8 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   }
 
   #refreshGlyphs(slots: Uint32Array, first: number, count: number): boolean {
+    // A partial edit writes world-space positions. Rebuild a shifted stream first.
+    if (this.features?.shiftX || this.features?.shiftY) return false;
     const records = this.records, upload = this.upload;
     for (let k = 0; k < count; k++) {
       const slot = slots[k], src = slot * QUAD_FLOATS, dst = (first + k) * QUAD_FLOATS;

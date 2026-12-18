@@ -14,6 +14,9 @@ interface BatchProgram {
   readonly program: WebGLProgram;
   readonly camera: WebGLUniformLocation | null;
   readonly firstUnit: WebGLUniformLocation | null;
+  readonly shift: WebGLUniformLocation | null;
+  shiftX: number;
+  shiftY: number;
   /** Value of firstUnit in this program. The linked default is zero. */
   offset: number;
   readonly array: WebGLVertexArrayObject;
@@ -61,6 +64,7 @@ export function createGlFeatures2D(
         const array = attributes(emission);
         for (let unit = 0; unit < limit; unit++) gl.bindSampler(unit, base.sampler);
         batched[slot] = { program, array, camera: gl.getUniformLocation(program, 'camera'),
+          shift: gl.getUniformLocation(program, 'shift'), shiftX: 0, shiftY: 0,
           firstUnit: gl.getUniformLocation(program, 'firstUnit'), offset: 0,
           sources: gl.getUniformLocation(program, 'sources'), mapped: 0, item: null };
       }, waits);
@@ -76,6 +80,12 @@ export function createGlFeatures2D(
     /** Points the item word at the batch's first quad and binds its textures, one per unit (spares: its first). */
     bind(scene: DrawScene<GlTextureRecord, GlBuffer>, batch: number, first: number, program: BatchProgram): void {
       const features = scene.features!, textures = features.slotTextures, count = features.slotCounts[batch];
+      // The program is shared by scenes, including ones whose first batch uses a different shader.
+      if (program.shiftX !== features.shiftX || program.shiftY !== features.shiftY) {
+        gl.uniform2f(program.shift, features.shiftX, features.shiftY);
+        program.shiftX = features.shiftX;
+        program.shiftY = features.shiftY;
+      }
       // The private VAO holds both buffer bindings. Only a sole batch starts at zero on every draw.
       // Each scene owns a unique pair of buffers. Keep no reference to the scene or its CPU tables.
       const single = scene.batchCount === 1;

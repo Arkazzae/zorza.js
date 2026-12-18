@@ -41,6 +41,15 @@ export const wideTextureBatches = new WeakSet<import('../gpu/resources.ts').GpuM
 export const FEATURE_TEXTURES = 1;
 
 const QUAD = QUAD_BYTES / 4;
+const MIN_NORMAL = 2 ** -126;
+
+// Require the same displacement for every stored origin, including the inverse operation.
+// A GL implementation may flush subnormal operands or results to zero.
+function shifted(before: number, after: number, delta: number): boolean {
+  if (!delta) return before === after;
+  return after - before === delta && Math.fround(before + delta) === after && Math.fround(after - delta) === before &&
+    (before === 0 || Math.abs(before) >= MIN_NORMAL) && (after === 0 || Math.abs(after) >= MIN_NORMAL);
+}
 
 /** The item tables a scene lends its features (DrawScene.attach). */
 export interface SceneTables2D<R extends TextureRecord> {
@@ -69,6 +78,11 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly items: Uint32Array<ArrayBuffer>;
   /** A successful pose refresh leaves the existing GPU texture slots intact. */
   reuseSlots = false;
+  /** World offset of all visible quads relative to the unchanged GPU buffer. */
+  shiftX = 0;
+  shiftY = 0;
+  readonly #gl: boolean;
+  #canShift = false;
   readonly itemBuffer!: B; // Only the texture-batching variant uses it.
   /** Per batch: how many textures it binds; a batch of one draws as a stock batch does. */
   readonly slotCounts: Uint8Array;
@@ -104,9 +118,10 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     if (currentBlend !== 0) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
 
-  constructor(scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D) {
+  constructor(scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer' | 'backend'>, options: SceneFeatureOptions2D) {
     const capacity = scene.upload.length / QUAD, batches = scene.batchStart.length;
     this.scene = scene;
+    this.#gl = renderer.backend === 'webgl2';
     this.#tables = scene.tables();
     const shapes = scene.shapeStream?.batches;
     this.#sortedShapes = shapes ? Array.from(shapes.keys()).sort((a, b) => shapes[a].layer - shapes[b].layer || a - b) : null;
@@ -117,11 +132,37 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);
   }
 
+  /** Compare against the last actual upload, never against a previously shifted frame. */
+  #translate(v: Float64Array, count: number): boolean {
+    const { quads: q, order } = this.#tables, resident = this.scene.upload;
+    const first = order[0] * QUAD;
+    const dx = Math.fround(q[first] - resident[0]), dy = Math.fround(q[first + 1] - resident[1]);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) ||
+      (dx !== 0 && Math.abs(dx) < MIN_NORMAL) || (dy !== 0 && Math.abs(dy) < MIN_NORMAL)) return false;
+    for (let i = 0; i < count; i++) {
+      const o = order[i] * QUAD, start = i * QUAD;
+      const x = q[o], y = q[o + 1];
+      if (x < v[0] || x > v[2] || y < v[1] || y > v[3] ||
+        !shifted(resident[start], x, dx) || !shifted(resident[start + 1], y, dy) ||
+        q[o + 2] !== resident[start + 2] || q[o + 3] !== resident[start + 3] ||
+        q[o + 4] !== resident[start + 4] || q[o + 5] !== resident[start + 5]) return false;
+    }
+    this.shiftX = dx;
+    this.shiftY = dy;
+    return true;
+  }
+
   /** If all quads stay visible, their batch boundaries and item words survive a pose-only change.
    * Any quad leaving the view falls back to the full gather, which overwrites this prefix. */
   refreshPoses(v: Float64Array): boolean {
     const t = this.#tables, count = t.count;
     if (this.scene.visible !== count) return false;
+    if (this.#canShift && this.#translate(v, count)) {
+      this.scene.uploadCount = 0;
+      this.reuseSlots = true;
+      return true;
+    }
+    this.shiftX = this.shiftY = 0;
     const q = t.quads, order = t.order, upload = this.scene.upload;
     for (let i = 0; i < count; i++) {
       const o = order[i] * QUAD, start = i * QUAD;
@@ -132,6 +173,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
       upload[start + 2] = q[o + 2]; upload[start + 3] = q[o + 3];
       upload[start + 4] = q[o + 4]; upload[start + 5] = q[o + 5];
     }
+    this.scene.uploadCount = count;
     this.reuseSlots = true;
     return true;
   }
@@ -149,6 +191,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   /** Gathers the quads inside the view v (x0, y0, x1, y1, as DrawScene.view). */
   gather(v: Float64Array): void {
     this.reuseSlots = false;
+    this.shiftX = this.shiftY = 0;
     const x0 = v[0], y0 = v[1], x1 = v[2], y1 = v[3];
     const scene = this.scene, t = this.#tables, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
     const sortedShapes = this.#sortedShapes, shapeBatches = scene.shapeStream?.batches;
@@ -246,12 +289,15 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     scene.quadBatches = quads;
     scene.batchCount = batches;
     scene.visible = visible;
+    // Only the multi-texture GL program applies the offset. A stock tail or a shape rules it out.
+    this.#canShift = this.#gl && mixing && visible > 0 && visible === t.count;
+    for (let i = 0; this.#canShift && i < batches; i++) if (counts[i] < 2) this.#canShift = false;
   }
 }
 
 /** Loads a scene's features into it (engine.ts createScene, once this module has loaded). */
 export function attachFeatures<R extends TextureRecord, B>(
-  scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D,
+  scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer' | 'backend'>, options: SceneFeatureOptions2D,
 ): void {
   scene.styles = new SceneFeatures2D(scene, renderer, options);
   if (options.textures) scene.features = scene.styles;

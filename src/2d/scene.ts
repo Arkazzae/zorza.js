@@ -716,7 +716,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   }
   // } development only
 
-  /** Gathers the visible quads of `view` in painter order; false when nothing changed since the last call. */
+  /** Gathers the visible quads of `view` in painter order. False if the resident stream needs no upload. */
   prepareView(): boolean {
     this.flushObjects();
     const v = this.view;
@@ -724,8 +724,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       if (!this.#dirty) return false;
       if (this.features?.refreshPoses(v)) {
         this.#dirty = 0;
-        this.uploadCount = this.visible;
-        return true;
+        return !!this.uploadCount;
       }
     }
     this.#bounds.set(v);

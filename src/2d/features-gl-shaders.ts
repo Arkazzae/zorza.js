@@ -29,6 +29,9 @@ vec4 sampleSlot(vec2 p) {
 
 export function batchVertex(emission: boolean, limit = BATCH_TEXTURES, transparent = false): string {
   return editText(quadVertex(emission), [
+    // Restore the submitted origin in world coordinates before adding either axis or projecting it.
+    ['void main()', 'uniform vec2 shift;\nvoid main()', 1],
+    ['a.xy+a.zw', '(a.xy+shift)+a.zw', 1],
     ['uniform vec4 camera;', `layout(location = ${ITEM_ATTRIBUTE}) in uint item;\nflat out uint slot;\nuniform highp uint firstUnit;\nuniform vec4 camera;`, 1],
     ['color = tint;', `color = tint;\n  slot = (item + firstUnit) & ${limit - 1}u;${transparent ? ' slot |= item & 32u;' : ''}`, 1],
   ], 'WebGL 2 batched quad vertex');
