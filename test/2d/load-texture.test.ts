@@ -128,6 +128,11 @@ test('2D loadTexture on WebGPU: the bitmap is copied with straight alpha into a 
 test('2D loadTexture reports the HTTP status and URL from a real missing resource', async () => {
   const { engine } = await glEngine();
   const server = createServer((_req, res) => { res.writeHead(404); res.end(); });
+  // Node has fetch but no image decoder. The request must be refused before decoding.
+  const decode = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+  Object.defineProperty(globalThis, 'createImageBitmap', {
+    configurable: true, value: () => { throw new Error('decoded a missing image'); },
+  });
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -138,6 +143,8 @@ test('2D loadTexture reports the HTTP status and URL from a real missing resourc
     const url = new URL(`http://127.0.0.1:${address.port}/missing-image.png`);
     await assert.rejects(engine.loadTexture(url), { message: `2D loadTexture: ${url.href} answered with status 404` });
   } finally {
+    if (decode) Object.defineProperty(globalThis, 'createImageBitmap', decode);
+    else Reflect.deleteProperty(globalThis, 'createImageBitmap');
     server.close();
     engine.destroy();
   }
