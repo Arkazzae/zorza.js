@@ -1,5 +1,6 @@
 import { diffImages, readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { expected, height, width } from './fixture.ts';
+import { height as smallHeight, width as smallWidth } from '../pixi-compare/fixture.ts';
 
 interface Row {
   name: string;
@@ -32,17 +33,51 @@ function watchDraws(webgpu: boolean) {
 // Count WebGL presentation targets (none for direct sRGB) and the one-pixel
 // WebGPU startup probe. Reject other attachments. Usage flags alone include sampled
 // textures that PixiJS never renders into.
-function monitor(webgpu: boolean) {
+function monitor(webgpu: boolean, glTargets: 1 | 2) {
   let attachments = 0, passes = 0;
   if (!webgpu) {
     const gl = WebGL2RenderingContext.prototype;
     const { framebufferTexture2D, framebufferTextureLayer, framebufferRenderbuffer, deleteTexture } = gl;
+    const { activeTexture, bindTexture, texStorage2D } = gl;
+    // A fresh context starts on TEXTURE0. Keep auxiliary contexts' bindings separate.
+    const units = new WeakMap<WebGL2RenderingContext, number>();
+    const bindings = new WeakMap<WebGL2RenderingContext, (WebGLTexture | null)[]>();
+    const storage = new WeakMap<WebGLTexture, { levels: number; format: number; w: number; h: number }>();
+    gl.activeTexture = function (unit) {
+      units.set(this, unit - this.TEXTURE0);
+      activeTexture.call(this, unit);
+    };
+    gl.bindTexture = function (target, texture) {
+      if (target === this.TEXTURE_2D) {
+        let bound = bindings.get(this);
+        if (!bound) bindings.set(this, bound = []);
+        bound[units.get(this) ?? 0] = texture;
+      }
+      bindTexture.call(this, target, texture);
+    };
+    gl.texStorage2D = function (target, levels, format, w, h) {
+      const texture = target === this.TEXTURE_2D && bindings.get(this)?.[units.get(this) ?? 0];
+      if (texture) storage.set(texture, { levels, format, w, h });
+      texStorage2D.call(this, target, levels, format, w, h);
+    };
+    let setup = true;
+    function finishSetup() {
+      setup = false;
+      Object.assign(gl, { activeTexture, bindTexture, texStorage2D });
+    }
     let active: WebGLTexture | null = null, peak = 0;
     gl.framebufferTexture2D = function (...args) {
       if (args[3]) {
         if (active) throw new Error('Overlapping WebGL targets');
+        const image = storage.get(args[3]);
+        const [w, h] = glTargets === 1 ? [smallWidth, smallHeight] : attachments ? [width, height] : [300, 150];
+        if (!setup || args[1] !== this.COLOR_ATTACHMENT0 || args[2] !== this.TEXTURE_2D || args[4] !== 0 ||
+          image?.levels !== 1 || image.format !== this.SRGB8_ALPHA8 || image.w !== w || image.h !== h ||
+          this.drawingBufferWidth !== w || this.drawingBufferHeight !== h) {
+          throw new Error('Unexpected WebGL presentation target ' + JSON.stringify({ image, w, h }));
+        }
         active = args[3];
-        peak = Math.max(peak, this.drawingBufferWidth * this.drawingBufferHeight * 4);
+        peak = Math.max(peak, image.w * image.h * 4);
         attachments++;
       }
       framebufferTexture2D.apply(this, args);
@@ -59,10 +94,11 @@ function monitor(webgpu: boolean) {
       if (args[3]) throw new Error('Unexpected renderbuffer');
       framebufferRenderbuffer.apply(this, args);
     };
-    return () => {
+    function stop() {
       Object.assign(gl, { framebufferTexture2D, framebufferTextureLayer, framebufferRenderbuffer, deleteTexture });
       return { attachments, passes, peak };
-    };
+    }
+    return { stop, finishSetup };
   }
   const canvas = new WeakSet<object>(), probes = new WeakSet<GPUTextureView>();
   const { getCurrentTexture } = GPUCanvasContext.prototype;
@@ -92,12 +128,13 @@ function monitor(webgpu: boolean) {
     passes++;
     return beginRenderPass.call(this, desc);
   };
-  return () => {
+  function stop() {
     GPUCanvasContext.prototype.getCurrentTexture = getCurrentTexture;
     GPUTexture.prototype.createView = createView;
     GPUCommandEncoder.prototype.beginRenderPass = beginRenderPass;
     return { attachments, passes, peak: 4 * attachments };
-  };
+  }
+  return { stop, finishSetup: undefined };
 }
 
 // Open only the measured row before sampling. The remaining three rows start
@@ -115,7 +152,7 @@ export function startFrames(webgpu: boolean) {
 
 // Start monitoring before creating the first renderer. The caller retains its first image for verification.
 export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
-  const stop = monitor(webgpu);
+  const { stop, finishSetup } = monitor(webgpu, glTargets);
   const commands = watchDraws(webgpu);
   const started = performance.now();
   return async (name: string, draw: (n: number) => void, verify: () => void, canvas: HTMLCanvasElement, stats?: Row['stats']) => {
@@ -124,6 +161,8 @@ export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
     const before = performance.now();
     draw(0);
     const after = performance.now();
+    // No unit or texture binding instrumentation in the warm-up or interval samples.
+    finishSetup?.();
     draws[0] = commands.read() - init;
     let peakTargetBytes = stats?.targetBytes ?? 0;
     const gl = !webgpu && stats ? canvas.getContext('webgl2') : null;

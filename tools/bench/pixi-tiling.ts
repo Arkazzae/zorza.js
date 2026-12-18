@@ -56,7 +56,7 @@ function readShot(report: Record<string, any>, backend: string, expectedPaints: 
     assert(median > 0, 'timer resolution insufficient');
     return median;
   };
-  return { backend, paints, renderer: s.renderers[0], medianSubmissionUs: { zorza: medianUs('zorza'), pixi: medianUs('pixi') } };
+  return { backend, paints, renderer: s.renderers[0], presentation: s.presentation as Presentation, medianSubmissionUs: { zorza: medianUs('zorza'), pixi: medianUs('pixi') } };
 }
 
 const backends = ['webgpu', 'webgl2'];
@@ -72,13 +72,38 @@ export function tilingPlan() {
 type Entry = ReturnType<typeof tilingPlan>[number];
 interface Counts { draws: number; bufferBytes: number; textureBytes: number }
 type Launch = Entry & ReturnType<typeof readShot> & Identity;
+interface Presentation { drawingBufferFormat: number | null; passCount: number; targetBytes: number }
 interface Identity {
+  presentation: Presentation;
   backend: string;
   renderer: string;
   sha256: string;
   chrome: { version: string; flags: string[] };
   adapter: { vendor?: string; fallback?: boolean } | null;
   api: Record<'zorza' | 'pixi', Counts>;
+}
+
+function checkWork(row: Pick<Identity, 'backend' | 'presentation' | 'api'>) {
+  const { backend, presentation } = row;
+  const { drawingBufferFormat, passCount, targetBytes } = presentation;
+  if (backend === 'webgpu') assert.equal(drawingBufferFormat, null);
+  else {
+    assert.equal(backend, 'webgl2');
+    // SRGB8_ALPHA8, RGBA8, RGB8 or no drawingBufferFormat property.
+    assert(drawingBufferFormat === 0x8c43 || drawingBufferFormat === 0x8058 ||
+      drawingBufferFormat === 0x8051 || drawingBufferFormat === null, 'unexpected drawing buffer format');
+  }
+  const fallback = backend === 'webgl2' && drawingBufferFormat !== 0x8c43;
+  assert.equal(passCount, fallback ? 2 : 1);
+  assert.equal(targetBytes, fallback ? 1920 * 1080 * 4 : 0);
+  assert.equal(row.api.zorza.draws, passCount);
+  assert.equal(row.api.pixi.draws, 1);
+  for (const work of [row.api.zorza, row.api.pixi]) {
+    assert(Number.isSafeInteger(work.draws) && work.draws > 0);
+    assert(Number.isSafeInteger(work.bufferBytes) && work.bufferBytes >= 0);
+    if (backend === 'webgpu') assert(work.bufferBytes > 0, 'scrolling must update a WebGPU buffer');
+    assert.equal(work.textureBytes, 0, 'scrolling should not upload any texture');
+  }
 }
 
 function checkIdentity(row: Identity, first: Identity, base: Identity) {
@@ -89,14 +114,8 @@ function checkIdentity(row: Identity, first: Identity, base: Identity) {
   assert.equal(row.renderer, base.renderer);
   if (backend === 'webgpu') assert(row.adapter?.vendor && row.adapter.fallback === false);
   assert.deepEqual(row.adapter, base.adapter);
-  assert.equal(row.api.zorza.draws, backend === 'webgpu' ? 1 : 2);
-  assert.equal(row.api.pixi.draws, 1);
-  for (const work of [row.api.zorza, row.api.pixi]) {
-    assert(Number.isSafeInteger(work.draws) && work.draws > 0);
-    assert(Number.isSafeInteger(work.bufferBytes) && work.bufferBytes >= 0);
-    if (backend === 'webgpu') assert(work.bufferBytes > 0, 'scrolling must update a WebGPU buffer');
-    assert.equal(work.textureBytes, 0, 'scrolling should not upload any texture');
-  }
+  checkWork(row);
+  assert.deepEqual(row.presentation, base.presentation, 'presentation changed on ' + backend);
   assert.deepEqual(row.api, base.api, 'work counters changed on ' + backend);
 }
 
@@ -116,7 +135,7 @@ export function summarizeTiling(rows: Launch[]) {
     const verdict = controlVerdict(series.map(r => ({
       group: r.group, role: r.role, receipt: r.sha256, ...r.medianSubmissionUs,
     })));
-    return { backend, metric: 'submissionUs', use: series[0].paints === 32 ? 'decision' : 'sensitivity', verdict };
+    return { backend, presentation: series[0].presentation, metric: 'submissionUs', use: series[0].paints === 32 ? 'decision' : 'sensitivity', verdict };
   });
 }
 
@@ -155,9 +174,10 @@ export function summarizeTilingGpu(rows: GpuLaunch[], backend: string, controls:
     assert(Number.isFinite(row.ms) && row.ms > 0);
     checkIdentity(row, rows[0], rows[0]);
   }
+  const presentation = rows[0].presentation;
   // An isolated diagnostic pair has no validated A/A margin.
-  if (!controls) return { backend, metric, diagnostic: true, rows };
-  return { backend, metric, diagnostic: false, rows, ...gpuComparison(rows, r => r.ms, 'zorza', 'pixi') };
+  if (!controls) return { backend, presentation, metric, diagnostic: true, rows };
+  return { backend, presentation, metric, diagnostic: false, rows, ...gpuComparison(rows, r => r.ms, 'zorza', 'pixi') };
 }
 
 if (import.meta.main) {
@@ -220,8 +240,10 @@ if (import.meta.main) {
         assert.equal(shot.status, 0, 'shot failed, see ' + join(out, file + '.json'));
         const report = JSON.parse(shot.stdout);
         checkImages(report, backend);
+        const { presentation, api } = report.stats;
+        checkWork({ backend, presentation, api });
         if (values.images) {
-          const image = { backend, checks: report.stats.passed, api: report.stats.api };
+          const image = { backend, checks: report.stats.passed, presentation, api };
           rows.push(image);
           console.log(JSON.stringify(image));
           continue;
@@ -230,7 +252,7 @@ if (import.meta.main) {
           const { chrome, adapter, stats } = report;
           const timing = readTilingWindow(stats, entry.engine, backend);
           gpuRows.push({ ...entry, ...timing, chrome: { version: chrome.version, flags: chrome.flags },
-            renderer: stats.renderers[0], adapter, api: stats.api, sha256: hash(join(out, file + '.json')) });
+            renderer: stats.renderers[0], adapter, presentation, api, sha256: hash(join(out, file + '.json')) });
           console.log(file, timing.metric, timing.ms);
           continue;
         }
@@ -239,7 +261,7 @@ if (import.meta.main) {
           assert.equal(report.stats.first, entry.first);
           const { chrome, adapter } = report;
           launches.push({ ...entry, ...row, chrome: { version: chrome.version, flags: chrome.flags },
-            adapter, api: report.stats.api, sha256: hash(join(out, file + '.json')) });
+            adapter, api, sha256: hash(join(out, file + '.json')) });
           console.log(file, row.medianSubmissionUs);
         } else {
           rows.push(row);

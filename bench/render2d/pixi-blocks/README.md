@@ -67,6 +67,10 @@ Read `summary[].verdict.decision` in `summary.json`. B/A calibrates timing noise
 
 ## First use and frame intervals
 
+On a machine expected to support direct sRGB, run `examples/2d-check/?backend=webgl2&requireDirect=1` without timing options. The candidate must use direct sRGB and match the forced fallback byte for byte. Omit `requireDirect` to allow older contexts to use the fallback on both canvases.
+
+The WebGL monitor checks each attached texture against its `texStorage2D` allocation and the expected dimensions before and after resize. It requires a single `SRGB8_ALPHA8` level attached at level zero. Allocation and binding checks contribute to startup and first draw timings and stop before warm-up. Later attachments fail the run.
+
 ```sh
 node tools/bench/pixi-blocks.ts --pixi .shots/pixi823 --frames --angles unique --out .shots/frames-unique823
 ```

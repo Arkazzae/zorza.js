@@ -14,9 +14,15 @@ test('tiling controls rotate roles and alternate backend and submission order ac
   }
 });
 
+function presentation(backend: string, direct: boolean) {
+  const fallback = backend === 'webgl2' && !direct;
+  return { drawingBufferFormat: backend === 'webgpu' ? null : direct ? 0x8c43 : 0x8058,
+    passCount: fallback ? 2 : 1, targetBytes: fallback ? 1920 * 1080 * 4 : 0 };
+}
+
 function shots() {
   return tilingPlan().map((entry, i) => ({
-    ...entry, paints: 32, sha256: (i + 1).toString(16).padStart(64, '0'),
+    ...entry, presentation: presentation(entry.backend, false), paints: 32, sha256: (i + 1).toString(16).padStart(64, '0'),
     chrome: { version: 'Chrome/158', flags: [] }, adapter: { vendor: 'amd', fallback: false }, renderer: 'AMD',
     api: {
       zorza: { draws: entry.backend === 'webgpu' ? 1 : 2, bufferBytes: entry.backend === 'webgpu' ? 32 : 0, textureBytes: 0 },
@@ -118,7 +124,7 @@ test('tiling GPU pairs stay diagnostic until independent controls validate each 
   for (const backend of ['webgpu', 'webgl2']) {
     const fixture = shots().find(s => s.backend === backend)!;
     const series = (controls: boolean) => tilingGpuPlan(backend, controls).map((entry, i) => ({
-      ...entry, chrome: fixture.chrome, adapter: fixture.adapter, renderer: fixture.renderer, api: structuredClone(fixture.api),
+      ...entry, presentation: { ...fixture.presentation }, chrome: fixture.chrome, adapter: fixture.adapter, renderer: fixture.renderer, api: structuredClone(fixture.api),
       sha256: (i + 1).toString(16).padStart(64, '0'), metric: backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs',
       ms: entry.engine === 'pixi' ? 0.25 : 0.125,
     }));
@@ -135,6 +141,16 @@ test('tiling GPU pairs stay diagnostic until independent controls validate each 
       assert.equal(group.filter(s => s.engine === 'pixi').length, 1);
     }
     const judge = (rows: typeof full) => summarizeTilingGpu(rows, backend, true);
+    if (backend === 'webgl2') {
+      const direct = structuredClone(full);
+      for (const row of direct) {
+        row.presentation = presentation(backend, true);
+        row.api.zorza.draws = 1;
+      }
+      assert.equal(judge(direct).presentation.drawingBufferFormat, 0x8c43);
+      direct[1] = full[1]; // A valid fallback shot cannot be paired with the direct path.
+      assert.throws(() => judge(direct), /presentation changed/);
+    }
     const result = judge(full);
     assert('verdict' in result && result.verdict?.decision.verdict === 'win');
     assert.throws(() => judge(pair));
@@ -144,6 +160,9 @@ test('tiling GPU pairs stay diagnostic until independent controls validate each 
       s => s[1].metric = 'submissionMs',
       s => s[1].ms = NaN,
       s => s[1].api.zorza.bufferBytes++,
+      s => s[1].presentation.passCount++,
+      s => s[1].presentation.targetBytes++,
+      s => s[1].presentation.drawingBufferFormat = 0x8c43,
       s => s.reverse(),
     ];
     for (const edit of edits) {
@@ -155,4 +174,34 @@ test('tiling GPU pairs stay diagnostic until independent controls validate each 
     const failed = judge(full);
     assert('verdict' in failed && failed.verdict?.decision.verdict === 'incomplete');
   }
+});
+
+test('tiling CPU controls require format, pass count, live target bytes and draw counts to agree', () => {
+  const rows = shots();
+  const gl = rows.filter(row => row.backend === 'webgl2');
+  for (const row of gl) row.presentation.drawingBufferFormat = null;
+  assert.equal(summarizeTiling(rows)[1].presentation.passCount, 2);
+  gl[0].presentation.drawingBufferFormat = 0x8058;
+  assert.throws(() => summarizeTiling(rows), /presentation changed/);
+  for (const row of gl) {
+    row.presentation = presentation('webgl2', true);
+    row.api.zorza.draws = 1;
+  }
+  assert.equal(summarizeTiling(rows)[1].presentation.drawingBufferFormat, 0x8c43);
+  const edits: ((row: typeof gl[number]) => void)[] = [
+    row => row.presentation.drawingBufferFormat = null,
+    row => row.presentation.drawingBufferFormat = 0x8058,
+    row => row.presentation.passCount = 2,
+    row => row.presentation.targetBytes = 1920 * 1080 * 4,
+    row => row.api.zorza.draws = 2,
+    row => row.api.pixi.draws = 2,
+  ];
+  for (const edit of edits) {
+    const changed = structuredClone(rows);
+    for (const row of changed) if (row.backend === 'webgl2') edit(row);
+    assert.throws(() => summarizeTiling(changed), String(edit));
+  }
+  gl[0].presentation = presentation('webgl2', false);
+  gl[0].api.zorza.draws = 2;
+  assert.throws(() => summarizeTiling(rows), /presentation changed/);
 });

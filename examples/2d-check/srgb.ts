@@ -59,8 +59,10 @@ async function sample(fallback: boolean) {
 }
 
 export async function checkSrgb(): Promise<void> {
+  const requireDirect = new URLSearchParams(location.search).get('requireDirect') === '1';
   const candidate = await sample(false), reference = await sample(true);
   const differences = candidate.frames.map((frame, i) => frame.findIndex((b, j) => b !== reference.frames[i][j]));
-  check('sRGB canvas matches alpha-disabled presentation', !reference.direct && differences.every(x => x < 0),
+  check('sRGB canvas matches alpha-disabled presentation',
+    (!requireDirect || candidate.direct) && !reference.direct && differences.every(x => x < 0),
     { direct: candidate.direct, differences: differences.join(',') });
 }

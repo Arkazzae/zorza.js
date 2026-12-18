@@ -122,6 +122,19 @@ async function main(): Promise<void> {
     }
     pixi ??= await openPixi(right, backend);
     stats.pixi = pixi.version;
+    // As in pixi-blocks/frames.ts, direct presentation requires a confirmed sRGB drawing buffer.
+    // Always inspect Zorza's canvas, including when PixiJS opened its device first.
+    const gl = backend === 'webgl2' ? left.getContext('webgl2')! : null;
+    const format = () => gl ? Reflect.get(gl, 'drawingBufferFormat') ?? null : null;
+    const drawingBufferFormat = format();
+    const direct = gl !== null && drawingBufferFormat === gl.SRGB8_ALPHA8;
+    const passes = gl && !direct ? 2 : 1;
+    function verifyPresentation() {
+      const { passCount, targetBytes } = engine.stats;
+      if (format() !== drawingBufferFormat || passCount !== passes || targetBytes !== (passes === 2 ? width * height * 4 : 0)) {
+        throw new Error('Unexpected or changing presentation path');
+      }
+    }
     for (const [x, y] of offsets) {
       const group = tile(reference, { texture, region, width, height, offsetX: x, offsetY: y });
       engine.render(reference, camera);
@@ -129,6 +142,7 @@ async function main(): Promise<void> {
       const expected = readCanvas(left);
       group.remove();
       draw(x, y);
+      verifyPresentation();
       const actual = readCanvas(left);
       pixi.draw(x, y);
       const other = readCanvas(right);
@@ -173,11 +187,13 @@ async function main(): Promise<void> {
         stats.gpu = { name: gpu, phases, warmup, samples, paints: 1, ...window };
       } else stats.cpu = await cpu(draw, pixi.draw, first, paints);
     }
+    verifyPresentation();
     draw(1, -1);
+    verifyPresentation();
     compare('zorza replay', sheet.getImageData(0, 0, width, height).data, readCanvas(left));
     pixi.draw(1, -1);
     compare('pixi replay', sheet.getImageData(0, 0, width, height).data, readCanvas(right));
-    if (gpu || query.has('first') || query.has('images')) {
+    {
       // Count a separate scrolling frame after timing and image checks.
       const { glCount, gpuCounters } = await import('../pixi-compare/counters.ts');
       const counter = backend === 'webgpu' ? gpuCounters() : null;
@@ -191,6 +207,8 @@ async function main(): Promise<void> {
     await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
     await tick();
     await tick();
+    verifyPresentation();
+    stats.presentation = { drawingBufferFormat, passCount: engine.stats.passCount, targetBytes: engine.stats.targetBytes };
     if (backend === 'webgl2') for (const canvas of [left, right]) {
       const gl = canvas.getContext('webgl2')!;
       if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) errors.push('WebGL context lost or invalid');
