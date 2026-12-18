@@ -314,7 +314,9 @@ const scene = await engine.createScene(
 
 `receivers` lists distinct indices into `content.statics` and defaults to all placements. Other placements still block rays. The baker uses full geometry. Load the complete hierarchy and resolve names to numeric material indices before converting geometry. Replacing an atlas clears old bindings even on omitted receivers. With `padding: 0` the tile endpoints move to texel centres to avoid sampling the next tile.
 
-It keeps `content` intact and returns updated placements, two half-float RGBA layers per atlas, `coveredTexels` and `paths`. Layer zero holds unoccluded sky. Layer one holds visible emission and reflected light. Both store linear irradiance divided by π. Keep direct lights in the renderer. The optional `probes` field also produces a grid for movable receivers. Zero bounces keep only the visible sky and emission in both outputs. A progress callback cannot change the probe lights after the bake starts.
+The baker keeps `content` intact and returns updated placements, two half-float RGBA layers per atlas, `coveredTexels` and `paths`. Layer zero holds unoccluded sky. Layer one holds visible emission and reflected light. Both store linear irradiance divided by π. Keep direct lights in the renderer.
+
+The optional `probes` field also produces a grid for movable receivers. Zero bounces keep only the visible sky and emission in both outputs. A progress callback cannot change the probe lights after the bake starts.
 
 `tileSize` defaults to 64 pixels including the gutter and `padding` to 2 pixels. `tilesPerSide` defaults to the smallest square that holds the receivers, capped at eight tiles per side. The output is limited to 8192 pixels per edge, 255 atlases and 67,108,864 pixels across atlases.
 
