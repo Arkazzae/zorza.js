@@ -134,7 +134,7 @@ export interface TextureOptions {
   /** Label for diagnostics (default a name based on the texture index). */
   readonly name?: string;
   readonly usage: TextureUsage;
-  /** Defaults to 'srgb' for baseColor, emissive and specular, or 'linear' for normal, orm, transmission and thickness. */
+  /** Defaults to 'srgb' for color, emissive and specular, or 'linear' for normal, orm, transmission and thickness. */
   readonly colorSpace?: ColorSpace;
   /** Generate a full mip chain on the GPU (default true). */
   readonly mipmaps?: boolean;
@@ -143,7 +143,7 @@ export interface TextureOptions {
 /**
  * A texture from a decoded image, from encoded bytes and their MIME type, or from block-compressed levels. Compressed
  * levels are uploaded as given, without decoding or generating mips (`mipmaps: false` keeps only the first level);
- * their format must serve the usage (an sRGB format of BC7, ASTC or ETC2 for baseColor, emissive and specular, a linear
+ * their format must serve the usage (an sRGB format of BC7, ASTC or ETC2 for color, emissive and specular, a linear
  * one for orm, transmission and thickness, BC5, linear ASTC or EAC RG11 for normal) and the device must offer its
  * family (engine.caps.bc, astc, etc2), else createScene fails naming the texture. Levels larger than the tier's
  * texture size are left out, as an image is downsized, while the next level is still whole blocks of the format; a
@@ -195,18 +195,18 @@ export interface MaterialSampler {
 
 /**
  * KHR_materials_specular: the strength and the f0 colour of the dielectric's specular reflection. The
- * dielectric's f0 becomes min(0.04 × colorFactor × colour texture RGB, 1) × weight and its f90 the weight,
- * weight = factor × weight texture A; its diffuse part is weighted by 1 − the largest channel of its Fresnel
+ * dielectric's f0 becomes min(((ior − 1) / (ior + 1))² × color × colour texture RGB, 1) × weight and its f90 the weight,
+ * weight = strength × weight texture A; its diffuse part is weighted by 1 − the largest channel of its Fresnel
  * term. The metal is not affected. Every field is optional; the defaults draw as a material without it.
  */
 export interface MaterialSpecular {
-  /** specularFactor (default 1). */
+  /** Strength of the reflection in [0, 1] (default 1). */
   readonly strength?: number;
-  /** specularColorFactor: '#rrggbb' (sRGB) or linear RGB, which may exceed 1 (default [1, 1, 1]). */
+  /** Reflection colour as '#rrggbb' (sRGB) or linear RGB, which may exceed 1 (default [1, 1, 1]). */
   readonly color?: string | ArrayLike<number>;
   /** Index into SceneContent.textures (usage 'specular'): the weight, in its A channel. */
   readonly strengthTexture?: number;
-  /** Index into SceneContent.textures (usage 'specular'): the colour, in RGB. May be `texture`: one GPU texture then. */
+  /** Index into SceneContent.textures (usage 'specular'): the colour, in RGB. May share `strengthTexture`: one GPU texture then. */
   readonly colorTexture?: number;
   /**
    * Placement of both specular textures relative to the others, applied to the placed uv0 in the fragment shader:
@@ -224,17 +224,17 @@ export interface MaterialSpecular {
  * normal map of its own the coat follows the geometry's normal, not the material's normal map.
  */
 export interface MaterialClearcoat {
-  /** clearcoatFactor, the coat's strength in [0, 1]; 0 (the default) draws the material as without the coat. */
+  /** The coat's strength in [0, 1]; 0 (the default) draws the material as without the coat. */
   readonly strength?: number;
-  /** clearcoatRoughnessFactor in [0, 1] (default 0). */
+  /** Coat roughness in [0, 1] (default 0). */
   readonly roughness?: number;
   /** Index into SceneContent.textures (a linear usage, such as 'orm'): the strength, in R. */
   readonly strengthTexture?: number;
-  /** Index into SceneContent.textures (a linear usage): the roughness, in G. May be `texture`. */
+  /** Index into SceneContent.textures (a linear usage): the roughness, in G. May share `strengthTexture`. */
   readonly roughnessTexture?: number;
   /** Index into SceneContent.textures (usage 'normal'): the coat's own normal map. */
   readonly normalTexture?: number;
-  /** clearcoatNormalTexture.scale (default 1). */
+  /** Scale of the coat normal map (default 1). */
   readonly normalScale?: number;
   /**
    * Placement of the three coat textures relative to the others, applied to the placed uv0 in the fragment shader:
@@ -354,16 +354,16 @@ export interface MaterialDesc {
   /** Dielectric index of refraction. Defaults to 1.5. Zero selects glTF's perfectly reflective compatibility mode. */
   readonly ior?: number;
   /**
-   * KHR_materials_clearcoat. A material with a coat (factor above 0) is drawn with pipeline variants of its own and
+   * KHR_materials_clearcoat. A material with a coat (strength above 0) is drawn with pipeline variants of its own and
    * three more textures in its group (ARCHITECTURE §6); ignored on an unlit material, which the extension excludes.
-   * Supported on both backends. Cannot be combined with transmission (`glass`).
+   * Both backends support a coat over glass.
    */
   readonly clearcoat?: MaterialClearcoat;
   /**
    * A baked impostor (src/pack/impostor.ts): the material draws its mesh,
    * which must be an impostor quad (src/asset/impostor-mesh.ts impostorQuad: the bounding sphere's cube), as a quad
    * facing the camera that shows the model from the atlas tiles nearest the view, lit by the normal atlas. Its
-   * `baseColorTexture` is the colour atlas (sRGB, straight coverage in alpha) and its `ormTexture` the normal atlas (a
+   * `colorTexture` is the colour atlas (sRGB, straight coverage in alpha) and its `ormTexture` the normal atlas (a
    * linear RGBA texture, usage 'orm': the model-frame normal octahedral in rg, depth toward the viewer in b, coverage in
    * a); it takes no normal or emissive texture; the factors apply as usual. Mask mode only (the coverage meets
    * `alphaCutoff`); casts no shadow. Supported on both backends (on WebGL 2 by shaders/gl/impostor-draw.glsl.ts).
@@ -427,7 +427,7 @@ export interface MaterialDesc {
   readonly animatedUv?: readonly TextureSlot[];
   /**
    * Starting placement of the base colour texture relative to the placed uv0, [a, b, c, d, tx, ty] as normalUv, on a
-   * material whose base colour is animated (animatedUv lists 'baseColor'; given otherwise, the scene build fails). The
+   * material whose base colour is animated (animatedUv lists 'color'; given otherwise, the scene build fails). The
    * pack reader sets it when the file's static transform rotates, which the packer does not write into the UVs of an
    * animated slot. Default: none.
    */
