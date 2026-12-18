@@ -27,10 +27,11 @@ async function checkSlots(engine: Engine2D, camera: Camera2D, slots: number): Pr
   for (const n of [16, 17, 32, 33]) {
     const plain = engine.createScene({ spriteCapacity: count });
     const batch = engine.createScene({ spriteCapacity: count, batchTextures: true });
+    const stock: Sprite2D[] = [], batched: Sprite2D[] = [];
     for (let i = 0; i < count; i++) {
       const sprite = { texture: textures[i % n], x: 4 + i % 30 * 10, y: 6 + Math.floor(i / 30) * 18, width: 12, height: 12 };
-      plain.addSprite(sprite);
-      batch.addSprite(sprite);
+      stock.push(plain.addSprite(sprite));
+      batched.push(batch.addSprite(sprite));
     }
     await Promise.all([plain.ready, batch.ready]);
     // capture draws to a separate attachment and leaves the last canvas counters intact.
@@ -45,6 +46,25 @@ async function checkSlots(engine: Engine2D, camera: Camera2D, slots: number): Pr
       at === -1 && reference[4 * (width * 8 + 6) + 1] > 100 && stockDraws === count &&
       visibleItems === count && drawCalls === (n <= slots ? 1 : Math.ceil(count / slots)),
       { at, visibleItems, slots, stockDraws, drawCalls });
+    // Both positions must match across translucent edges, including calls to capture before the canvas.
+    // A non-uniform change after the shift also exercises the text scene's shadow of the uploaded quads.
+    for (const step of [1, 0, -1, 2]) {
+      for (let i = 0; i < count; i++) {
+        const x = 4 + i % 30 * 10 + step, y = 6 + Math.floor(i / 30) * 18 - step;
+        stock[i].x = batched[i].x = x;
+        stock[i].y = batched[i].y = y;
+      }
+      if (step === 2) stock[count - 1].rotation = batched[count - 1].rotation = 0.125;
+      const expected = await engine.capture(plain, camera, { width, height });
+      if (step === -1) await engine.capture(batch, camera, { width, height });
+      engine.render(batch, camera);
+      const bytes = engine.stats.instanceUploadBytes;
+      const moved = await engine.capture(batch, camera, { width, height });
+      const mismatch = expected.findIndex((v, i) => v !== moved[i]);
+      check(`${n} textures, shift ${step} restores RGBA and sends the expected range`,
+        mismatch === -1 && (step === 0 || expected.some((v, i) => v !== reference[i])) &&
+        engine.stats.drawCalls === drawCalls && bytes === (step === 2 ? count * 56 : 0), { mismatch, bytes });
+    }
     plain.destroy();
     batch.destroy();
   }

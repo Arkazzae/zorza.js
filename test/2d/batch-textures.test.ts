@@ -127,6 +127,91 @@ test('2D batchTextures: pose updates reuse uploaded slots until culling changes 
   }
 });
 
+test('WebGL batch shifts use resident origins across scenes, sparse edits, rotations and view changes', async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    const [a, b] = textures(engine, 2);
+    const make = () => {
+      const scene = engine.createScene({ batchTextures: true, spriteCapacity: 3, picking: true });
+      const sprites = [a, b, a].map((texture, i) => scene.addSprite({ texture, x: 8 + 8 * i, y: 8, width: 4, height: 4 }));
+      return { scene, sprites };
+    };
+    const { scene, sprites } = make(), second = make();
+    await Promise.all([scene.ready, second.scene.ready]);
+    const place = (x: number, y: number) => sprites.forEach((s, i) => { s.x = 8 + 8 * i + x; s.y = 8 + y; });
+    const render = (offset: number[], uploads: number, target = scene) => {
+      fake.calls.length = 0;
+      engine.render(target, camera);
+      assert.deepEqual(fake.named('uniform2f').map(c => c.slice(2)), offset.length ? [offset] : []);
+      assert.equal(engine.stats.instanceUploadBytes, uploads);
+      assert.equal(fake.named('bufferSubData').reduce((n, c) => n + 4 * Number(c[5]), 0), uploads);
+    };
+    render([], 180);
+    const uploaded = (scene as unknown as DrawScene).upload;
+    place(1.5, -0.5);
+    render([1.5, -0.5], 0);
+    assert.equal(uploaded[0], 8);
+    assert.equal(scene.pick(9.75, 7.75), sprites[0]);
+    render([], 0);
+    render([0, 0], 180, second.scene);
+    render([1.5, -0.5], 0);
+    place(-2, 3);
+    render([-2, 3], 0);
+    place(0, 0);
+    render([0, 0], 0);
+    place(1, 0);
+    render([1, 0], 0);
+    sprites[2].x++;
+    render([0, 0], 168);
+    assert.equal(uploaded[0], 9);
+    assert.equal(uploaded[28], 26);
+    for (const s of sprites) s.y++;
+    render([0, 1], 0);
+    sprites[2].rotation = 0.125;
+    render([0, 0], 168);
+    for (const s of sprites) s.x++;
+    render([1, 0], 0);
+    sprites[0].scale = 2;
+    render([0, 0], 168);
+    for (const s of sprites) s.x++;
+    render([1, 0], 0);
+    sprites[1].flipX = true;
+    render([0, 0], 180);
+    for (const s of sprites) s.x++;
+    render([1, 0], 0);
+    camera.setView(33, 24, 1);
+    render([0, 0], 180);
+    sprites[0].x = 100;
+    render([], 120);
+    assert.equal(engine.stats.visibleItems, 2);
+  });
+});
+
+test('WebGL rejects irreversible float shifts and mixed batches with a stock tail', async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    const set = textures(engine, 17);
+    const scene = engine.createScene({ batchTextures: true, spriteCapacity: 17 });
+    const pair = [0, 1].map(i => scene.addSprite({ texture: set[i], x: 2 ** -30, y: 2 + i }));
+    await scene.ready;
+    engine.render(scene, camera);
+    fake.calls.length = 0;
+    for (const s of pair) s.x = 1;
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, 112);
+    assert.equal(fake.named('uniform2f').length, 0, 'a one-way rounded displacement lost the old origin');
+    for (let i = 2; i < set.length; i++) pair.push(scene.addSprite({ texture: set[i], x: 1, y: 2 + i }));
+    engine.render(scene, camera);
+    assert.equal(engine.stats.drawCalls, 2);
+    fake.calls.length = 0;
+    for (const s of pair) s.x++;
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, 17 * QUAD_BYTES);
+    assert.equal(fake.named('uniform2f').length, 0);
+    assert.deepEqual(fake.named('drawArraysInstanced').map(c => c[4]), [16, 1]);
+  });
+});
+
 test('2D batchTextures: blend modes, colour maps and shape batches break batches, and a line joins its neighbours', async () => {
   for (const backend of backends) {
     await onBackend(backend, async ({ engine }) => {
