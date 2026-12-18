@@ -37,7 +37,7 @@ for (let i = 0; i < 60; i++) world.stepFixed();
 function scene(): { scene: DrawScene; sprites: Sprite2D[] } {
   const record = (): TextureRecord => ({ width: 1, height: 1, users: 0 });
   const texture = { width: 1, height: 1 };
-  const drawn = new DrawScene<TextureRecord, unknown>(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, count, 0, new Map([[texture, record()]]), record(), () => {});
+  const drawn = new DrawScene<TextureRecord, unknown>(createMemory(), null, [0, 0, 0, 1], count, 0, new Map([[texture, record()]]), record(), () => {});
   const sprites: Sprite2D[] = [];
   for (let i = 0; i < count; i++) sprites.push(drawn.addSprite({ texture, width: 16, height: 16, anchor: 0.5 }));
   return { scene: drawn, sprites };

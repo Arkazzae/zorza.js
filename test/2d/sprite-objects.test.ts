@@ -13,7 +13,7 @@ const bunny = { width: 26, height: 37 }, gun = { width: 8, height: 30 };
 
 function makeScene(capacity = 64, picking = false, lines = 0): DrawScene {
   const lookup = new Map([[bunny, record(26, 37)], [gun, record(8, 30)]]);
-  const scene = new DrawScene<TextureRecord, unknown>(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, capacity, lines, lookup, record(1, 1), () => {});
+  const scene = new DrawScene<TextureRecord, unknown>(createMemory(), null, [0, 0, 0, 1], capacity, lines, lookup, record(1, 1), () => {});
   if (picking) attachPicking(scene);
   return scene;
 }
