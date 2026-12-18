@@ -9,10 +9,12 @@ import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } fr
 const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 
 async function run(): Promise<void> {
-  if (new URLSearchParams(location.search).has('profile')) return (await import('./profile.ts')).profile(backend);
+  const options = new URLSearchParams(location.search);
+  if (options.has('profile')) return (await import('./profile.ts')).profile(backend);
+  const streaming = options.has('stream');
   const canvas = document.createElement('canvas');
-  const w = canvas.width = 480;
-  canvas.height = 256;
+  const w = canvas.width = streaming ? innerWidth : 480;
+  canvas.height = streaming ? innerHeight : 256;
   document.body.append(canvas);
   const engine = await createEngine(canvas, { backend, tier: 'medium', fixedDt: 1 / 60 });
   engine.post.directOutput = false;
@@ -39,6 +41,11 @@ async function run(): Promise<void> {
     const original = buildMesh(source), reduced = buildClusterMesh(source, { pixelError: 6 });
     if (!reduced.clusterLod) throw new Error(reduced.fallbackReason ?? 'No cluster hierarchy');
     const exact = { ...reduced, clusterLod: { ...reduced.clusterLod, pixelError: 0 } };
+    if (streaming) {
+      await (await import('./stream.ts')).measureStream(engine, camera, exact, backend);
+      finishChecks();
+      return;
+    }
     const materials = [{ color: [0.8,0.28,0.1], roughness: 0.8, metallic: 0 }];
     const lights = [{ kind: 'directional' as const, direction: [0.2,-0.5,-1], color: [1,1,1], intensity: 2, castShadows: true }];
     async function compare(mesh: MeshDesc) {
