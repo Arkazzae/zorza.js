@@ -34,7 +34,7 @@ import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, pushDraw, type DrawList, type DrawResources, type HookDrawStreams } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
-import { writeGivenFields, type InstanceFieldLayout } from './instance-fields.ts';
+import type { InstanceFieldLayout } from './instance-fields.ts';
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import { wordIndexOf } from './forward-variants.ts';
 import {
@@ -221,7 +221,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     const s = input.statics[si];
     if (s.lightmap && !(s.lightmap.atlas >= 0 && s.lightmap.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
     const slot = nextSlot++;
-    if (fieldValues !== null) writeGivenFields(fieldLayout!, fieldValues, slot * fieldLayout!.floats, s.fields, `static ${si}`);
+    if (fieldValues !== null) fieldLayout!.write(fieldValues, slot * fieldLayout!.floats, s.fields, `static ${si}`);
     else if (s.fields !== undefined) fail(`static ${si}: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)`);
     const axes = staticAxes(s.scale);
     writeTransform(transforms, slot, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes === null ? staticUniform(s.scale) : 1);

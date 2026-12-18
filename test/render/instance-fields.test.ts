@@ -17,8 +17,7 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { prepareDynamic, setDynamicField, spawnDynamic } from '../../src/render/dynamic-draws.ts';
 import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { checkHookFields } from '../../src/render/hook-streams.ts';
-import { packInstanceFields, writeGivenFields } from '../../src/render/instance-fields.ts';
-import { RESERVED_WORDS } from '../../src/gpu/hooks/glsl-reserved.ts';
+import { packInstanceFields } from '../../src/render/instance-fields.ts';
 import { countingDevice, fakeContent, frustum, installFakeWebGpu } from './fakes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
@@ -32,30 +31,30 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.i
 const defOf = (d: HookDesc): HookDef => ({ id: 1, ...checkHookDesc(d, NAMES) });
 
 test('the layout packs as hook parameters do, 16 floats at most, with each field\'s default', () => {
-  const layout = packInstanceFields(FIELDS, RESERVED_WORDS)!;
+  const layout = packInstanceFields(FIELDS)!;
   assert.deepEqual(layout.fields.map((f) => [f.name, f.offset, f.width]), [['dir', 0, 3], ['amount', 3, 1], ['shade', 4, 4], ['spare', 8, 1]]);
   assert.deepEqual([layout.vec4s, layout.floats], [3, 12]);
   assert.deepEqual([...layout.defaults], [0, 0, 0, 0, 1, 0.5, 0.25, 1, 0, 0, 0, 0]);
-  assert.equal(packInstanceFields(undefined, RESERVED_WORDS), null);
-  assert.equal(packInstanceFields({}, RESERVED_WORDS), null);
-  assert.throws(() => packInstanceFields({ a: 'vec4f', b: 'vec4f', c: 'vec4f', d: 'vec4f', e: 'f32' }, RESERVED_WORDS), /instanceFields: fields take at most 16 floats \(four vec4f, each field within one\); e does not fit/);
-  assert.throws(() => packInstanceFields({ a: { type: 'vec2f', default: [1] } }, RESERVED_WORDS), /instanceFields: a's default: a is a vec2f, which takes 2 numbers/);
-  assert.throws(() => packInstanceFields({ a: { type: 'f32', default: Number.NaN } }, RESERVED_WORDS), /a has NaN, not a finite number/);
-  assert.throws(() => packInstanceFields({ input: 'f32' }, RESERVED_WORDS), /field name input is a word GLSL reserves/);
-  assert.throws(() => packInstanceFields({ loop: 'f32' }, RESERVED_WORDS), /instanceFields: field name loop is a word WGSL reserves/);
-  assert.throws(() => packInstanceFields(['f32'], RESERVED_WORDS), /instanceFields: expected an object/);
+  assert.equal(packInstanceFields(undefined), null);
+  assert.equal(packInstanceFields({}), null);
+  assert.throws(() => packInstanceFields({ a: 'vec4f', b: 'vec4f', c: 'vec4f', d: 'vec4f', e: 'f32' }), /instanceFields: fields take at most 16 floats \(four vec4f, each field within one\); e does not fit/);
+  assert.throws(() => packInstanceFields({ a: { type: 'vec2f', default: [1] } }), /instanceFields: a's default: a is a vec2f, which takes 2 numbers/);
+  assert.throws(() => packInstanceFields({ a: { type: 'f32', default: Number.NaN } }), /a has NaN, not a finite number/);
+  assert.throws(() => packInstanceFields({ input: 'f32' }), /field name input is a word GLSL reserves/);
+  assert.throws(() => packInstanceFields({ loop: 'f32' }), /instanceFields: field name loop is a word WGSL reserves/);
+  assert.throws(() => packInstanceFields(['f32']), /instanceFields: expected an object/);
 });
 
 test('a hook reads the first fields of the scene\'s layout, in its order, or the scene is refused naming it', () => {
-  const layout = packInstanceFields(FIELDS, RESERVED_WORDS);
+  const layout = packInstanceFields(FIELDS);
   const def = defOf(HOOK);
   assert.equal(def.instanceBlocks, 2);
   assert.doesNotThrow(() => checkHookFields(def, layout));
   assert.doesNotThrow(() => checkHookFields(defOf({ ...HOOK, name: 'none', instance: undefined, wgsl: HOOK.wgsl.replaceAll('v.instance.dir * v.instance.amount', 'vec3f(0.0)').replace('s.instance.shade.rgb', 'vec3f(1.0)') }), null));
   assert.throws(() => checkHookFields(def, null), /hook fields reads instance fields \(dir: vec3f, amount: f32, shade: vec4f\), but the scene declares none/);
-  assert.throws(() => checkHookFields(def, packInstanceFields({ amount: 'f32', dir: 'vec3f', shade: 'vec4f' }, RESERVED_WORDS)),
+  assert.throws(() => checkHookFields(def, packInstanceFields({ amount: 'f32', dir: 'vec3f', shade: 'vec4f' })),
     /which must be the first fields of the scene's, in its order \(amount: f32, dir: vec3f, shade: vec4f\)/);
-  assert.throws(() => checkHookFields(def, packInstanceFields({ dir: 'vec3f', amount: 'f32' }, RESERVED_WORDS)), /must be the first fields/);
+  assert.throws(() => checkHookFields(def, packInstanceFields({ dir: 'vec3f', amount: 'f32' })), /must be the first fields/);
   // A hook's own instance fields are a game's names too.
   assert.throws(() => checkHookDesc({ name: 'words', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }', instance: { loop: 'f32' } }, NAMES),
     /hook words: instance field name loop is a word WGSL reserves/);
@@ -155,7 +154,7 @@ test('one setDynamicField uploads one block and an unchanged value none; a set w
   const gc = runInNewContext('gc') as () => void;
   const { device, counts } = countingDevice();
   const { arena, materials } = fakeContent([1]);
-  const layout = packInstanceFields(FIELDS, RESERVED_WORDS)!;
+  const layout = packInstanceFields(FIELDS)!;
   const N = 1000;
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, N, N, undefined, null, null, 0, layout);
   const stock = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, N, N);
@@ -188,7 +187,7 @@ test('one setDynamicField uploads one block and an unchanged value none; a set w
         setDynamicField(set, slots[i], 'amount', v);
         setDynamicField(set, slots[i], 'shade', v, 0.5, v, 1);
       }
-      writeGivenFields(layout, scratch, 0, given, 'spawn');
+      layout.write(scratch, 0, given, 'spawn');
       prepareDynamic(set, arena, planes, 0, 0, 10);
     };
     for (let f = 0; f < 600; f++) frame(f);

@@ -102,7 +102,7 @@ import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshe
 // Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
 export { INSTANCE_FLOATS, I_MATERIAL, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
 export type { MeshArena } from './meshes.ts';
-import { writeGivenFields, type InstanceFieldLayout } from './instance-fields.ts';
+import type { InstanceFieldLayout } from './instance-fields.ts';
 import type { DynamicMorph, MorphBlockStore, MorphTables, WebGpuMorphStore } from './morph.ts';
 // morph.ts's functions: a set has blocks (set.morph) only in a scene that loaded it.
 import { morph } from './morph-load.ts';
@@ -1039,7 +1039,7 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   if (fl !== null) {
     const at = slot * fl.layout.floats;
     fl.values.set(packed ?? fl.layout.defaults, at);
-    if (!packed) writeGivenFields(fl.layout, fl.values, at, opts.fields, 'spawn');
+    if (!packed) fl.layout.write(fl.values, at, opts.fields, 'spawn');
     markFieldsDirty(fl, slot);
   } else if (opts.fields !== undefined) fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
   const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
@@ -1354,7 +1354,7 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
     const fl = set.fields ?? fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
     packed = fl.incoming;
     packed.set(fl.layout.defaults);
-    writeGivenFields(fl.layout, packed, 0, opts.fields, 'spawn');
+    fl.layout.write(packed, 0, opts.fields, 'spawn');
   }
   if (opts.morphWeights !== undefined) {
     const mm = set.morph ?? fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
