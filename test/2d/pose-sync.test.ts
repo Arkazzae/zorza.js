@@ -229,3 +229,46 @@ test('placing sprites from y-up poses allocates nothing, early or settled', asyn
     assert.match(output, /"name":"y-up pose write, one sprite","sampledBytes":0,/);
   }
 });
+
+test('follow converts y-up poses for sprites and groups and releases a removed body', () => {
+  const { scene, texture } = fixture();
+  const sprite = scene.addSprite({ texture }), group = scene.addGroup();
+  const body = {
+    alive: true, id: 1,
+    world: {
+      writePose(_id: number, out: Float64Array) { out.set([2, 3, 0.5]); },
+      _drawPose(_id: number, out: Float64Array) { out.set([1, 2, 0.25]); },
+    },
+  };
+  sprite.follow(body, { originX: 20, originY: 40, pixelsPerMeter: 10 });
+  group.follow(body, { interpolate: false });
+  scene.flushObjects();
+  assert.deepEqual([sprite.x, sprite.y, sprite.rotation], [30, 20, -0.25]);
+  assert.deepEqual([group.x, group.y, group.rotation], [2, -3, -0.5]);
+  assert.throws(() => { sprite.x = 0; }, /follow\(null\)/);
+  assert.throws(() => { group.rotation = 0; }, /follow\(null\)/);
+  group.follow(null);
+  group.x = 8;
+  body.alive = false;
+  scene.flushObjects();
+  assert.equal(sprite.x, 30);
+  sprite.x = 42;
+  assert.equal(group.x, 8);
+});
+
+test('drawing interpolates the last two fixed ticks without changing simulation poses', async () => {
+  const { World2D } = await import('../../src/physics2d/world.ts');
+  const world = new World2D({ timestep: 0.125, gravity: [0, -8] });
+  const body = world.createBody();
+  const id = typeof body === 'number' ? body : (body as { id: number }).id;
+  const pose = new Float64Array(3);
+  world._drawPose(id, pose);
+  world.step(0.3125);
+  world._drawPose(id, pose);
+  assert.equal(pose[1], -0.25);
+  world.writePose(id, pose);
+  assert.equal(pose[1], -0.375);
+  world.stepFixed();
+  world._drawPose(id, pose);
+  assert.equal(pose[1], -0.75);
+});

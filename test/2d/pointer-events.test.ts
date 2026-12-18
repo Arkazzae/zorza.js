@@ -158,3 +158,28 @@ test('removal during enter suppresses the press, and removal between events ends
   assert.deepEqual(named(seen, { a, b }, false), [['enter', 'a'], ['enter', 'b'], ['down', 'b']]);
   assert.equal(captures.size, 0);
 });
+
+test('sprite.on queues the first press, checks the release target and supports off', async t => {
+  const { engine, camera, texture, send } = await fixture(t);
+  const scene = engine.createScene();
+  const sprite = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
+  engine.render(scene, camera);
+  const received: string[] = [];
+  const clicked = (): void => { received.push('click'); };
+  sprite.on('pointerdown', e => {
+    assert.ok(e.object === sprite);
+    assert.deepEqual([e.x, e.y, e.pointerId], [8, 5, 1]);
+    received.push('down');
+  });
+  sprite.on('click', clicked);
+  send('pointerdown', 1, 230);
+  send('pointerup', 1, 230);
+  await scene.ready;
+  assert.deepEqual(received, ['down', 'click']);
+  send('pointerdown', 1, 230);
+  send('pointerup', 1, 270);
+  sprite.off('click', clicked);
+  send('pointerdown', 1, 230);
+  send('pointerup', 1, 230);
+  assert.deepEqual(received, ['down', 'click', 'down', 'down']);
+});

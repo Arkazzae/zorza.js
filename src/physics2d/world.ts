@@ -496,6 +496,35 @@ export class World2D {
     return out;
   }
 
+  // Render history stays outside the deterministic snapshot. Only the last tick of a step needs saving.
+  #history?: Float64Array;
+
+  /** @internal Read the interpolated origin for a 2D drawable. */
+  _drawPose(handle: number, out: Float64Array): void {
+    this.writePose(handle, out);
+    const slots = this.#store.bodySlots;
+    const history = this.#history ??= new Float64Array(slots.handles.length * 4);
+    const at = slots.require(handle) * 4;
+    if (history[at] !== handle) return;
+    const t = this.#clock[ACCUMULATOR] / this.timestep;
+    out[0] = history[at + 1] + t * (out[0] - history[at + 1]);
+    out[1] = history[at + 2] + t * (out[1] - history[at + 2]);
+    out[2] = history[at + 3] + t * wrapAngle(out[2] - history[at + 3]);
+  }
+
+  #savePoses(): void {
+    const history = this.#history!, slots = this.#store.bodySlots.handles, b = this.#store.bodies;
+    for (let i = 0; i < slots.length; i++) {
+      const o = i * BODY_STRIDE, at = i * 4;
+      history[at] = slots[i];
+      if (!slots[i]) continue;
+      const x = b[o + B.localX], y = b[o + B.localY], c = b[o + B.cos], s = b[o + B.sin];
+      history[at + 1] = b[o + B.x] - c * x + s * y;
+      history[at + 2] = b[o + B.y] - s * x - c * y;
+      history[at + 3] = b[o + B.angle];
+    }
+  }
+
   /**
    * Writes the poses of the first `count` bodies as consecutive x, y, angle triples, the values writePose gives each,
    * so a caller syncs many bodies without a call per body. Allocates nothing.
@@ -540,6 +569,7 @@ export class World2D {
     this.#stats.droppedTime = Math.max(0, total - max);
     while (this.#clock[ACCUMULATOR] + h * 1e-12 >= h && this.#stats.steps < this.#maxSteps) {
       this.#clock[ACCUMULATOR] = Math.max(0, this.#clock[ACCUMULATOR] - h);
+      if (this.#history && this.#clock[ACCUMULATOR] + h * 1e-12 < h) this.#savePoses();
       this.#tick();
       if (this.#listened) this.#dispatchGuarded();
     }
@@ -550,6 +580,7 @@ export class World2D {
   stepFixed(): void {
     if (this.#inListener) notInListener('stepFixed');
     this.#resetStep();
+    this.#history?.fill(0);
     this.#tick();
     if (this.#listened) this.#dispatchGuarded();
   }
@@ -791,6 +822,7 @@ export class World2D {
     if (this.#inListener) notInListener('restore');
     const state = this.#contacts.frame;
     this.#state.restore(snapshot, read => this.#validSnapshot(read));
+    this.#history?.fill(0);
     state.clear();
     state.count = this.#clock[CONTACT_COUNT];
     for (let i = 0; i < state.count; i++) state.insert(i);

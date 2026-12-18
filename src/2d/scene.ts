@@ -678,6 +678,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** Places the quads that sprites and groups marked since the last call. */
   flushObjects(): void {
     const objects = this.objects;
+    if (objects.followers?.size) objects.syncBodies();
     let marked = objects.markedCount !== 0;
     marked ||= objects.markedGroupCount !== 0;
     if (marked) objects.flush();
@@ -737,6 +738,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       this.effects?.free(slot);
     }
     this.effects = this.batchEffect = null;
+    this.objects.followers?.clear();
     this.#creation.fill(0);
     this.#textures.fill(null);
     this.batchTexture.fill(null);

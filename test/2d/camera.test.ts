@@ -159,3 +159,32 @@ test('fractional camera transforms have no sampled steady-state allocations', as
     assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'camera allocation probe failed'}`);
   }
 });
+
+test('start reports step and elapsed seconds and stop inside update cancels the next frame', async t => {
+  const { engine } = await rig(80, 60, 1);
+  const camera = engine.createCamera(), scene = engine.createScene();
+  let callback: FrameRequestCallback | undefined, scheduled = 0;
+  const request = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+  const cancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+  t.after(() => {
+    engine.destroy();
+    if (request) Object.defineProperty(globalThis, 'requestAnimationFrame', request);
+    else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    if (cancel) Object.defineProperty(globalThis, 'cancelAnimationFrame', cancel);
+    else Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+  });
+  globalThis.requestAnimationFrame = fn => { callback = fn; return ++scheduled; };
+  globalThis.cancelAnimationFrame = () => { callback = undefined; };
+  const seen: number[] = [];
+  engine.start(scene, camera, (dt, elapsed) => {
+    seen.push(dt, elapsed);
+    if (elapsed === 0.05) engine.stop();
+  });
+  callback!(500);
+  callback!(520);
+  callback!(550);
+  assert.deepEqual(seen, [0, 0, 0.02, 0.02, 0.03, 0.05]);
+  assert.equal(scheduled, 3);
+  scene.destroy();
+  assert.throws(() => engine.start(scene, camera), /destroyed/);
+});

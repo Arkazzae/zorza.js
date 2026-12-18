@@ -16,7 +16,7 @@ Keep the object returned by each add call. Change its properties before renderin
 | `SpriteOptions2D.tint` | Split RGBA into `tint: [r, g, b]` and `alpha: a`. |
 | `Scene2D.setSpritePose`, `TextScene2D.setSpritePose` | `sprite.x = x; sprite.y = y; sprite.rotation = angle` |
 | `Scene2D.setSpriteTransform`, `TextScene2D.setSpriteTransform` | Set `sprite.width` and `sprite.height` as well as the pose. |
-| `Scene2D.setSpritePoseYUp`, `TextScene2D.setSpritePoseYUp` | `sprite.x = ox + x * k; sprite.y = oy - y * k; sprite.rotation = -angle` |
+| `Scene2D.setSpritePoseYUp`, `TextScene2D.setSpritePoseYUp` | `sprite.follow(body, { originX: ox, originY: oy, pixelsPerMeter: k })` |
 | `Scene2D.setSpritePosesYUp`, `TextScene2D.setSpritePosesYUp` | Convert each pose as above. For a crowd, write the converted triples to `addMany`'s `poses` and call `changed()`. |
 | `Scene2D.setSpriteRegion`, `TextScene2D.setSpriteRegion` | `sprite.region = { x, y, width, height }` |
 | `Scene2D.addLine`, `TextScene2D.addLine` | Returns a `Line2D`. |

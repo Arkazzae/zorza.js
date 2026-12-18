@@ -114,8 +114,70 @@ export function readTint(q: Float32Array, o: number): number {
   return encode(q[o]) << 16 | encode(q[o + 1]) << 8 | encode(q[o + 2]);
 }
 
+/** The live pose of a Body2D, independent of the physics module at runtime. */
+interface FollowBody {
+  readonly alive: boolean;
+  readonly id: number;
+  readonly world: { writePose(id: number, out: Float64Array): unknown };
+}
+
+interface FollowOptions {
+  /** World units per metre. @default 1 */
+  pixelsPerMeter?: number;
+  /** Horizontal origin in world units. @default 0 */
+  originX?: number;
+  /** Vertical origin in world units. @default 0 */
+  originY?: number;
+  /** Blend the last two fixed ticks. @default true */
+  interpolate?: boolean;
+}
+
+type Follower = Sprite2D | Group2D;
+interface Binding { body: FollowBody; k: number; x: number; y: number; interpolate: boolean }
+
+function follow(host: ObjectHost2D, item: Follower, body: FollowBody | null,
+  { pixelsPerMeter: k = 1, originX: x = 0, originY: y = 0, interpolate = true }: FollowOptions = {}): void {
+  item.check();
+  if (!body) {
+    host.followers?.delete(item);
+    item.binding = undefined;
+    return;
+  }
+  if (!body.alive || !(k > 0 && k < LIMIT && Math.abs(x) < LIMIT && Math.abs(y) < LIMIT)) {
+    fail('2D follow: expected a live body, finite origin and positive pixelsPerMeter');
+  }
+  (host.followers ??= new Set()).add(item);
+  item.binding = { body, k, x, y, interpolate };
+  sync(item);
+}
+
+const sample = new Float64Array(3);
+function sync(item: Follower): void {
+  const { body, k, x, y, interpolate } = item.binding!;
+  const world = body.world as FollowBody['world'] & { _drawPose(id: number, out: Float64Array): void };
+  if (interpolate) world._drawPose(body.id, sample);
+  else world.writePose(body.id, sample);
+  const p = item.p, o = item.o;
+  const px = x + sample[0] * k, py = y - sample[1] * k, rotation = -sample[2];
+  if (p[o] === px && p[o + 1] === py && p[o + 2] === rotation) return;
+  p[o] = px; p[o + 1] = py; p[o + 2] = rotation;
+  item.moved();
+}
+
+function locked(): never { fail('2D pose: call follow(null) before writing a followed pose'); }
+
 /** What a scene lends its objects: its own arrays, shared, plus the scalars and marks only objects use. */
 export class ObjectHost2D {
+  followers?: Set<Follower>;
+  syncBodies(): void {
+    for (const item of this.followers!) {
+      if (item.alive && item.binding!.body.alive) sync(item);
+      else {
+        this.followers!.delete(item);
+        item.binding = undefined;
+      }
+    }
+  }
   readonly scene: DrawScene;
   readonly quads: Float32Array;
   readonly layout: Float64Array;
@@ -422,7 +484,14 @@ export class Sprite2D extends Item2D {
   /** Internal: the sprite's quad is placed again at the next flush. */
   moved(): void { this.h.changed(this.slot); }
   /** Lazy pose write: checks the sprite, marks it and returns the index of pose value i. */
+  binding?: Binding;
+  /** Copy a physics pose before each draw or pick. Pass null to keep the last pose. */
+  follow(body: FollowBody | null, options?: FollowOptions): void {
+    follow(this.h, this, body, options);
+  }
+
   at(i: number): number {
+    if (i < 3 && this.binding?.body.alive) locked();
     const s = this.live();
     this.h.changed(s);
     return s * 4 + i;
@@ -632,7 +701,14 @@ export class Group2D {
 
   moved(): void { this.#h.groupMoved(this); }
   /** Lazy pose write: checks the group, marks it and returns the index of pose value i. */
+  binding?: Binding;
+  /** Copy a physics pose before each draw or pick. Pass null to keep the last pose. */
+  follow(body: FollowBody | null, options?: FollowOptions): void {
+    follow(this.#h, this, body, options);
+  }
+
   at(i: number): number {
+    if (i < 3 && this.binding?.body.alive) locked();
     this.check();
     this.#h.groupMoved(this);
     return i;
@@ -647,17 +723,17 @@ export class Group2D {
   get x(): number { this.check(); return this.p[0]; }
   set x(v: number) {
     this.check();
-    if (this.p[0] !== v) this.p[this.at(0)] = v;
+    if (this.binding || this.p[0] !== v) this.p[this.at(0)] = v;
   }
   get y(): number { this.check(); return this.p[1]; }
   set y(v: number) {
     this.check();
-    if (this.p[1] !== v) this.p[this.at(1)] = v;
+    if (this.binding || this.p[1] !== v) this.p[this.at(1)] = v;
   }
   get rotation(): number { this.check(); return this.p[2]; }
   set rotation(v: number) {
     this.check();
-    if (this.p[2] !== v) this.p[this.at(2)] = v;
+    if (this.binding || this.p[2] !== v) this.p[this.at(2)] = v;
   }
   get scale(): number { this.check(); return this.p[3]; }
   set scale(v: number) {
