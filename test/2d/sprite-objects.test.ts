@@ -259,6 +259,10 @@ test('a flipped atlas region mirrors its hit mask without moving the anchor', ()
   scene.setHitMask(gun, pixels);
   const sprite = scene.addSprite({ texture: gun, region: { x: 2, y: 3, width: 3, height: 2 } });
   assert.ok(scene.pick(2, 0) === sprite);
+  sprite.pickable = false;
+  assert.ok(!sprite.pickable && scene.pick(2, 0) === null);
+  sprite.pickable = true;
+  assert.ok(sprite.pickable);
   const before = quad(scene, sprite.slot);
   sprite.flipX = true;
   assert.ok(scene.pick(0, 0) === sprite && scene.pick(2, 0) === null);

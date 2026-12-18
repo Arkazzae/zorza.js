@@ -124,6 +124,8 @@ export class PickIndex2D {
     for (let slot = 0; slot < leaf.length; slot++) if (leaf[slot] >= 0) this.moved(slot);
   }
 
+  isPickable(slot: number): boolean { return !this.#off[slot]; }
+
   setPickable(slot: number, pickable: boolean): void {
     const source = this.#source;
     if (source.textures[slot] === source.white) fail('2D scene: expected a sprite');

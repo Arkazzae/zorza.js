@@ -190,3 +190,7 @@ A filter takes `category`, `mask` and `includeSensors` (true).
 ## Debug lines
 
 `debugDraw2D(world, out)` writes the outline of every collider into `out` as `x0, y0, x1, y1` segments in metres, +Y up, and returns the segment count. A polygon gives one segment per edge, a circle 16. It stops at the last whole segment that fits and allocates nothing.
+
+## Following a body
+
+To display a physics body with [the 2D renderer](2d.md#following-physics-bodies), call `sprite.follow(body)`. For many bodies, convert the output of `writePoses` to [crowd poses](../../guides/2d.md#move-a-crowd) by reversing Y and rotation. Try 2D physics live in the [Playground](https://zorzajs.vercel.app/playground/).

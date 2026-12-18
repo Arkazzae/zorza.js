@@ -646,6 +646,10 @@ export class Sprite2D extends Item2D {
   /** Internal: a read through params. */
   readParam(field: HookParam2D): number | number[] { const slot = this.live(); return this.h.scene.spriteEffects().read(slot, field); }
   /** Whether picking and pointer events see this sprite. */
+  get pickable(): boolean {
+    const slot = this.live();
+    return this.h.scene.pickIndex?.isPickable(slot) ?? true;
+  }
   set pickable(v: boolean) { this.h.scene.spritePickable(this.live(), v); }
 
 
