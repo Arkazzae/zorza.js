@@ -1547,7 +1547,6 @@ pack.release();
 engine.frame(scene, engine.createCamera(), performance.now());`);
 const GPU_START = ['src/gpu/gpu.ts', 'src/render/webgpu-backend.ts'], GL_START = ['src/render/gl/renderer.ts'];
 const GPU_SCENE = ['src/engine-scene.ts', 'src/render/forward-direct-text.ts'], GL_SCENE = ['src/engine-scene.ts', 'src/render/gl/scene.ts'];
-const HOOKS = ['src/render/hook-streams.ts', 'src/render/hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts', 'src/render/screen-hooks.ts'];
 
 /** The kinds of content whose first frame the check measures, and the ceiling file names. */
 export const FIRST_FRAME_KINDS: Readonly<Record<string, FirstFrameKind>> = {
@@ -1610,8 +1609,8 @@ const options = {};`),
 const content = { meshes: [quad], textures: [], materials: [{ name: 'paint' }], statics: [{ mesh: 0 }] };
 const options = { screen: fog };`),
     imports: {
-      webgpu: [GPU_START, ['src/engine-scene.ts', ...HOOKS], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
-      webgl2: [GL_START, GL_SCENE, ['src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', ...HOOKS], ['src/render/gl/screen-depth-pass.ts']],
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/screen-hooks.ts'], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
+      webgl2: [GL_START, GL_SCENE, ['src/render/gl/screen-hooks.ts'], ['src/render/gl/screen-depth-pass.ts']],
     },
   },
   gi: {
