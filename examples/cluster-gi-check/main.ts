@@ -42,7 +42,7 @@ async function run(): Promise<void> {
     if (!reduced.clusterLod) throw new Error(reduced.fallbackReason ?? 'No cluster hierarchy');
     const exact = { ...reduced, clusterLod: { ...reduced.clusterLod, pixelError: 0 } };
     if (streaming) {
-      await (await import('./stream.ts')).measureStream(engine, camera, exact, backend);
+      await (await import('./stream.ts')).measureStream(engine, camera, exact, backend, options.has('images') ? canvas : undefined);
       finishChecks();
       return;
     }
