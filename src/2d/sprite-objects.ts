@@ -193,15 +193,15 @@ export class ObjectHost2D {
       }
     }
   }
-  readonly scene: DrawScene;
-  readonly quads: Float32Array;
-  readonly layout: Float64Array;
-  readonly creation: Float64Array;
+  declare readonly scene: DrawScene;
+  declare readonly quads: Float32Array;
+  declare readonly layout: Float64Array;
+  declare readonly creation: Float64Array;
   /** x, y, rotation, scale for each sprite slot; x0, y0, x1, y1 for each line slot. */
-  readonly scalars: Float64Array;
-  readonly parents: (Group2D | null)[];
+  declare readonly scalars: Float64Array;
+  declare readonly parents: (Group2D | null)[];
   /** The object on each slot, for picking and pointer events. */
-  readonly owners: (Item2D | null)[];
+  declare readonly owners: (Item2D | null)[];
   readonly #marked: Uint8Array;
   readonly #markedList: Int32Array;
   #markedCount = 0;
@@ -348,11 +348,11 @@ export class ObjectHost2D {
 /** What sprites, lines and text labels share: one slot, its tint, alpha, layer, visibility, blend and emission. */
 export class Item2D {
   /** Internal: the scene's object storage. */
-  readonly h: ObjectHost2D;
+  declare readonly h: ObjectHost2D;
   /** Internal: the record this item draws; a removed item's slot goes to the next item added. */
-  readonly slot: number;
+  declare readonly slot: number;
   /** Internal: the creation serial the slot held when this item was made; live() compares it. */
-  readonly serial: number;
+  declare readonly serial: number;
 
   constructor(host: ObjectHost2D, slot: number) {
     this.h = host;
@@ -399,9 +399,7 @@ export class Item2D {
     const slot = this.live();
     if (typeof v !== 'boolean') fail('2D visibility: expected a boolean');
     this.#visible = v;
-    const parent = this.h.parents[slot];
-    if (parent !== null && !parent.shown) v = false;
-    this.h.scene.itemVisible(slot, v && !this.clipped);
+    this.showWith(this.h.parents[slot]?.shown ?? true);
   }
 
   /** Internal: a group's visibility changed. */
@@ -448,9 +446,9 @@ function badPose(): never {
 /** A sprite. Fields read and write the scene's records; remove() frees its slot. */
 export class Sprite2D extends Item2D {
   /** Internal: the pose, x, y, rotation and scale of each slot. */
-  readonly p: Float64Array;
+  declare readonly p: Float64Array;
   /** Internal: where this sprite's pose starts in p. */
-  readonly o: number;
+  declare readonly o: number;
 
   listeners?: Map<PointerKind, Set<Listener>>;
   /** Subscribe to world-space pointer events. Await scene.ready for the initial picking index. */
@@ -590,17 +588,18 @@ export class Sprite2D extends Item2D {
   }
 
   /** Pixel region of the texture this sprite draws; its size stays. */
-  set region(v: Region2D) { const x = this.flipX, y = this.flipY;
-    this.h.scene.spriteRegion(this.live(), v);
-    this.uv = undefined;
-    this.flipX = x; this.flipY = y;
-    if (this.parent) this.moved(); }
+  set region(v: Region2D) { this.#source(v, true); }
   /** Another texture of the same engine and format, drawn whole. */
-  set texture(v: Texture2D) { const x = this.flipX, y = this.flipY;
-    this.h.scene.spriteTexture(this.live(), v);
+  set texture(v: Texture2D) { this.#source(v, false); }
+
+  #source(value: Texture2D | Region2D, region: boolean): void {
+    const x = this.flipX, y = this.flipY, scene = this.h.scene;
+    if (region) scene.spriteRegion(this.live(), value as Region2D);
+    else scene.spriteTexture(this.live(), value);
     this.uv = undefined;
     this.flipX = x; this.flipY = y;
-    if (this.parent) this.moved(); }
+    if (this.parent) this.moved();
+  }
   /** Another colour map, or hook binding, in place of the one the sprite was made with. */
   set colorMap(v: ColorMap2D) { this.#replace(v, 'map'); }
   set hook(v: SpriteHookBinding2D) { this.#replace(v, 'hook'); }
@@ -649,7 +648,8 @@ export class Line2D extends Item2D {
   get width(): number { return this.h.layout[this.live() * 4 + 2]; }
   set width(v: number) {
     const s = this.h.scalars, o = this.live() * 4, e = this.h.pose;
-    e[0] = s[o]; e[1] = s[o + 1]; e[2] = s[o + 2]; e[3] = s[o + 3]; e[4] = v;
+    for (let i = 0; i < 4; i++) e[i] = s[o + i];
+    e[4] = v;
     this.h.scene.writeLine(this.slot);
   }
 
@@ -664,7 +664,7 @@ export class Line2D extends Item2D {
 /** A group: members keep their own pose, which the group's composes with. */
 export class Group2D {
   readonly #h: ObjectHost2D;
-  readonly parent: Group2D | null;
+  declare readonly parent: Group2D | null;
   readonly sprites: Sprite2D[] = [];
   readonly items: Item2D[] = [];
   #clip: Region2D | null = null;

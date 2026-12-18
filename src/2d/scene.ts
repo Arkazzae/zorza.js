@@ -108,7 +108,16 @@ const TINT = 10;
 const BLENDS: readonly BlendMode2D[] = ['alpha', 'add', 'multiply'];
 const F32_LIMIT = 2 ** 128 - 2 ** 103;
 /** Linear RGB of a tint while it is checked, before a slot is taken. */
-const TINT_SCRATCH = new Float32Array(3);
+const TINT_SCRATCH = new Float32Array(4);
+
+/** Validate before reserving a slot, then copy the four packed channels together. */
+function itemColor(tint: Tint2D | undefined, alpha: number): Float32Array {
+  const packed = TINT_SCRATCH;
+  if (tint !== undefined) writeTint(packed, 0, tint);
+  else packed[0] = packed[1] = packed[2] = 1;
+  packed[3] = alpha;
+  return packed;
+}
 
 export function validColor(r: number, g: number, b: number, a: number): boolean {
   return r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1 && a >= 0 && a <= 1;
@@ -139,8 +148,7 @@ function checkRegion(texture: Texture2D, x: number, y: number, width: number, he
 function checkLine(e: Float64Array): void {
   const x0 = e[0], y0 = e[1], x1 = e[2], y1 = e[3], width = e[4], L = F32_LIMIT;
   const ax = Math.abs(x0) + Math.abs(x1) + width, ay = Math.abs(y0) + Math.abs(y1) + width;
-  if (!(Math.abs(x0) < L && Math.abs(y0) < L && Math.abs(x1) < L && Math.abs(y1) < L && Math.fround(width) > 0 &&
-    width < L && ax < L && ay < L)) {
+  if (!(Math.fround(width) > 0 && ax < L && ay < L)) {
     fail('2D line: expected finite endpoints and positive width');
   }
 }
@@ -176,28 +184,28 @@ export interface EngineLink2D {
 export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> implements Scene2D {
   /** @internal */
   readonly labelHost: LabelHost<number> = { canvas: null, labels: null };
-  readonly mem: GpuMemory;
+  declare readonly mem: GpuMemory;
   /** Internal: set by the engine that made the scene. */
   link: EngineLink2D | null = null;
   camera?: import('./camera.ts').Camera2D;
   unlisten?: () => void;
   replay?: () => void;
   eventsReady?: Promise<void>;
-  readonly buffer: B;
-  readonly clear: ClearColor2D;
-  upload: Float32Array<ArrayBuffer>;
+  declare readonly buffer: B;
+  declare readonly clear: ClearColor2D;
+  declare upload: Float32Array<ArrayBuffer>;
   /** A dense sprite block can lend its records directly when no compaction is needed. */
   direct?: () => boolean;
-  readonly batchStart: Uint32Array;
-  readonly batchTexture: (R | null)[];
+  declare readonly batchStart: Uint32Array;
+  declare readonly batchTexture: (R | null)[];
   batchEffect: (SpriteEffect2D<R> | null)[] | null = null;
   /** Null for the stock alpha-only path. */
-  readonly batchBlend: Uint8Array | null;
+  declare readonly batchBlend: Uint8Array | null;
   /** Zero for a retained batch, otherwise the shape batch's declaration index plus one. */
-  readonly batchShape: Uint32Array | null;
-  readonly uploadEmission: Float32Array<ArrayBuffer> | null;
-  readonly shapeStream: ShapeStream2D<B> | null;
-  readonly emissionBuffer: B | null;
+  declare readonly batchShape: Uint32Array | null;
+  declare readonly uploadEmission: Float32Array<ArrayBuffer> | null;
+  declare readonly shapeStream: ShapeStream2D<B> | null;
+  declare readonly emissionBuffer: B | null;
   batchCount = 0;
   quadBatches = 0;
   visible = 0;
@@ -244,7 +252,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   #serial = 0;
   pickIndex: PickIndex2D | null = null;
   /** The objects' own tables: scalars, owners, marks. */
-  readonly objects: ObjectHost2D;
+  declare readonly objects: ObjectHost2D;
 
   constructor(
     mem: GpuMemory, buffer: B, clear: ClearColor2D, spriteCapacity: number, lineCapacity: number,
@@ -259,11 +267,11 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.buffer = buffer;
     this.clear = clear;
     this.upload = new Float32Array(capacity * QUAD_FLOATS);
-    const shapeCount = shapeStream?.batches.length ?? 0;
-    this.batchStart = new Uint32Array(capacity + shapeCount);
-    this.batchTexture = Array<R | null>(capacity + shapeCount).fill(null);
-    this.batchBlend = blendModes === 1 ? null : new Uint8Array(capacity + shapeCount);
-    this.batchShape = shapeCount ? new Uint32Array(capacity + shapeCount) : null;
+    const shapeCount = shapeStream?.batches.length ?? 0, batches = capacity + shapeCount;
+    this.batchStart = new Uint32Array(batches);
+    this.batchTexture = Array<R | null>(batches).fill(null);
+    this.batchBlend = blendModes === 1 ? null : new Uint8Array(batches);
+    this.batchShape = shapeCount ? new Uint32Array(batches) : null;
     this.shapeStream = shapeStream;
     this.emissionBuffer = emissionBuffer;
     this.uploadEmission = emissionBuffer === null ? null : new Float32Array(capacity);
@@ -434,9 +442,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const definition = options.colorMap ?? options.hook;
     if (!definition && (texture.format ?? 'rgba8') !== 'rgba8') fail('2D sprite: a data texture requires a colour map or hook');
     // A tint fails before anything is allocated.
-    const tint = TINT_SCRATCH;
-    if (options.tint !== undefined) writeTint(tint, 0, options.tint);
-    else tint[0] = tint[1] = tint[2] = 1;
+    const tint = itemColor(options.tint, alpha);
     let effect: RetainedEffect2D<R> | null = null;
     if (definition) {
       effect = this.#effectsFor(definition).retain(definition, texture);
@@ -445,24 +451,23 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const slot = this.#allocate(texture, layer, blend, emission);
     if (effect) this.effects!.slots[slot] = effect;
     this.#spriteCount++;
-    const l = slot * 4, layout = this.#spriteLayout, sc = this.objects.scalars;
+    const objects = this.objects, l = slot * 4, layout = this.#spriteLayout, sc = objects.scalars;
     layout[l] = px; layout[l + 1] = py; layout[l + 2] = width; layout[l + 3] = height;
     sc[l] = x; sc[l + 1] = y; sc[l + 2] = angle; sc[l + 3] = scale;
     try {
-      this.objects.place(slot);
+      objects.place(slot);
     } catch (error) {
       this.free(slot);
       throw error;
     }
     this.#writeRegion(slot, texture, rx, ry, rw, rh);
     this.#quads.set(tint, slot * QUAD_FLOATS + TINT);
-    this.#quads[slot * QUAD_FLOATS + TINT + 3] = alpha;
-    const sprite = new Sprite2D(this.objects, slot);
+    const sprite = new Sprite2D(objects, slot);
     if (options.flipX) sprite.flipX = true;
     if (options.flipY) sprite.flipY = true;
     if (parent !== null) {
-      this.objects.parents[slot] = parent as Group2D;
-      this.objects.changed(slot);
+      objects.parents[slot] = parent as Group2D;
+      objects.changed(slot);
     }
     if (options.visible === false) sprite.visible = false;
     else if (parent !== null && !(parent as Group2D).shown) sprite.showWith(false);
@@ -519,9 +524,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     e[0] = x0; e[1] = y0; e[2] = x1; e[3] = y1; e[4] = width;
     checkLine(e);
     if (!(alpha >= 0 && alpha <= 1)) fail('2D line: expected an alpha in [0, 1]');
-    const tint = TINT_SCRATCH;
-    if (options.tint !== undefined) writeTint(tint, 0, options.tint);
-    else tint[0] = tint[1] = tint[2] = 1;
+    const tint = itemColor(options.tint, alpha);
     const blend = this.#checkBlend(options.blend ?? 'alpha'), emission = options.emission ?? 0;
     this.#checkEmission(emission);
     const slot = this.#allocate(this.#white, layer, blend, emission);
@@ -529,7 +532,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.writeLine(slot);
     this.#writeRegion(slot, this.#white, 0, 0, 1, 1);
     this.#quads.set(tint, slot * QUAD_FLOATS + TINT);
-    this.#quads[slot * QUAD_FLOATS + TINT + 3] = alpha;
     const line = new Line2D(this.objects, slot);
     if (options.visible === false) line.visible = false;
     return line;
