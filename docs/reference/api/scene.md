@@ -238,9 +238,11 @@ canvas.addEventListener('pointerdown', (e) => {
 
 ## Scene edits
 
-A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the edit publishes whole between two frames. `commit()` resolves then, with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`, `slices`, `longestSliceMs`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
+A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the whole edit takes effect between two frames.
 
-A prepared edit publishes at the next frame's publish point, before the frame's removals and draws. An application that draws on demand (an editor, a configurator) need not draw frames to get there. When no frame comes within 50 ms of the edit's prepare, the edit publishes by itself, still between two frames. `await edit.commit()` then resolves, and the next `engine.frame` draws the change. A game that draws at least every 50 ms publishes each edit at a frame, one edit a frame.
+At that point `commit()` resolves with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`, `slices`, `longestSliceMs`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
+
+A prepared edit publishes at the next frame's publish point, before the frame's removals and draws. Editors and configurators can draw on demand. If 50 ms pass after preparation without a frame, the edit publishes automatically. `await edit.commit()` then resolves, and the next `engine.frame` draws the change. A game that draws at least every 50 ms publishes each edit at a frame, one edit a frame.
 
 ```ts
 const scene = await engine.createScene(content, { editable: true });
@@ -369,7 +371,9 @@ actor.play('walk', { fade: 0.3 });
 
 For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Edit shared materials through `scene.materials['hero/skin']`. A model rejects the `material` and `materials` options, access to `actor.material` and calls to `actor.setMaterial`. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
 
-The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`. A non-looping clip holds its final pose and sends `end` once. Starting another clip inside a listener defers its first update until the next frame, including a zero-duration clip. Changing the graph preserves the names of markers already queued. With a graph, use `actor.setGraph(desc)`, `actor.params.speed` and `actor.trigger(name)`.
+The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`.
+
+A non-looping clip holds its final pose and sends `end` once. Starting another clip inside a listener defers its first update until the next frame, including a zero-duration clip. Changing the graph preserves the names of markers already queued. With a graph, use `actor.setGraph(desc)`, `actor.params.speed` and `actor.trigger(name)`.
 
 Add clip markers to `hero.events` before creating the scene. The player rejects `end` as a marker name. On model instances, `on` and `off` always route `click`, `pointerdown`, `pointerup`, `pointermove`, `pointerover` and `pointerout` to pointer handling. Use a distinct marker name such as `button-click` for a click in a clip.
 

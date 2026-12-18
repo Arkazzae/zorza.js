@@ -30,6 +30,9 @@ engine.start(scene, camera, (dt, time) => {
 - To drive the pose from physics, replace the rotation update with a single `crate.follow(body)` before starting the loop. Call `crate.follow(null)` to take control again.
 - Set `pick: true` on a mesh before scene creation to receive pointer events. Read `hit.object` in place of `hit.handle`. A static, a bulk instance or a miss gives you `null`.
 - Use `crate.remove()` in place of `scene.despawn`. Check `crate.alive` before using a saved pose after another part of the game may have removed the crate.
+- For [a block of instances](../reference/api/scene.md#many), call `changed(i, 1)` for each isolated edit. Two distant edits now skip the upload between them. Returning a single caster to its pose before a bulk edit refreshes its cached spot shadow.
+
+On [animated models](../reference/api/scene.md#packed-models), switching graphs inside a listener preserves the names of queued markers. A clip started from a marker or `end` listener can send its own `end` no earlier than the next update. Removing a model with its parent releases its player in the same frame.
 
 ### 2D scenes
 
@@ -41,6 +44,8 @@ const hull = ship.addSprite({ texture, width: 24, height: 24, anchor: 0.5 });
 ship.addLine({ x0: 12, y0: 0, x1: 32, y1: 0 });
 hull.on('click', () => { ship.rotation += Math.PI / 2; });
 ```
+
+In [a sprite block](../guides/2d.md#move-a-crowd), `changed(first, count)` skips uploads for empty or hidden ranges. If an invalid pose throws, the next render still shows the valid poses applied before the error.
 
 ### Materials and textures
 
@@ -66,12 +71,17 @@ Replace `audio.music` and `audio.dialogue` with `createMusic(audio)` and `create
 
 In 3D, create joints and water volumes with `createJoint(world, …)` and `createWaterVolume(world, …)`. Read `world.snapshotSize` again after adding the first joint or the first water volume. Each adds state to the snapshot.
 
+In 2D and 3D, calling `body.remove()` inside a contact listener stops the remaining listeners for that body. If you remove the other body, later listeners on this body see `hit.other` as `null`.
+
+In 3D, if a contact listener throws, dispatch stops for that batch. You can still read `world.events`. The next step resumes without replaying the completed tick or its callbacks. Wait until the listener returns before stepping, clearing events, taking a snapshot or restoring one.
+
 `restore` rejects 0.7.2 snapshots. Before restoring a 0.8.0 snapshot with joints or water into a fresh world, call `prepareJoints(world)` or `prepareWater(world)` as needed.
 
 The [character controller](../reference/api/physics.md#character-controller) can walk on triangle meshes and heightfields. Characters and shape casts meet only the front of a triangle. Wind floor triangles counterclockwise as seen from above. Replace `character.setPosition(x, y, z)` with `character.position.set(x, y, z)` to teleport.
 
 ### Rendering
 
+- **[Multiple views](../guides/views-portals-and-temporal.md).** `engine.frameViews(scene, views, now, update)` runs `update` once, moves physics followers and advances model animations before resolving attachments. All cameras see the same pose.
 - **WebGPU start.** If a shared engine pipeline fails, every `createScene` call rejects and `onError` reports the failure once. Handle the rejection at `createScene` even if `createEngine` succeeded.
 - **Instance scale.** A mirrored or stretched glass or volume-faded static used to allow other instances of its mesh to stretch on WebGPU. On both backends, set `stretch: true` on the mesh before creating the scene to allow a negative or per-axis scale.
 - **Canvas size.** With `ResizeObserver`, a page canvas without width or height attributes follows its CSS size and pixel ratio. Calling `engine.resize` switches it to manual sizing for good.
@@ -89,6 +99,7 @@ In [nine cold pairs](plan-0.8.0.md#10-time-to-the-first-picture) on a Radeon AI 
 
 ## Materials and lighting
 
+- **Secondary UVs.** WebGL 2 now honours the UV set chosen separately for transmission and thickness maps on glass. On both backends, double-sided materials orient UV1 normal maps correctly on back faces, including mirrored UVs.
 - **Clearcoat over glass.** WebGPU and WebGL 2 draw the coat over the glass. The packer keeps a glTF coat over transmission. If texture slots run out, the engine drops the coat's normal map first, then its roughness map, then the coat. [Glass limits and comparison](plan-0.8.0.md#5-clearcoat-over-glass)
 - **Blend order.** In 0.7.2, blended items beyond 4,096 m shared a sort key and drew in submission order. The [distance key](plan-0.8.0.md#7-blend-order-at-any-distance) has no such cutoff. Equal keys still keep submission order.
 - **Diffuse GI** (experimental). In `zorzajs/gi`, [`await diffuseGiMeshes(content)`](../reference/api/gi.md#from-scene-content) builds the probe solver's input from `SceneContent` with arrays and numeric indices. It places the statics and groups triangles by material and colour.
