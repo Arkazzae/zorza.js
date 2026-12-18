@@ -284,3 +284,15 @@ test('a destroyed scene: its lights throw, and so does scene.lights', async () =
     restore();
   }
 });
+
+test('a light hidden in the content can be switched on without resetting its intensity', async () => {
+  await withScene({ sun: { ...sun, visible: false } }, scene => {
+    const light = scene.lights.sun;
+    assert.equal(light.visible, false);
+    assert.equal(light.intensity, 3);
+    assert.throws(() => light.set({ intensity: -1, visible: true }));
+    assert.equal(light.visible, false);
+    light.visible = true;
+    assert.deepEqual(recordAt(scene.internal.lights, 0), recordOf(sun));
+  });
+});

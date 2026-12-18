@@ -35,7 +35,7 @@ test('webgpu: an added mesh goes into a page of the arena, takes an arena index 
     assert.equal(arenaMeshes, 2, 'the floor and its merged copy');
     const added = tri('spike');
     const edit = scene.edit();
-    assert.equal(edit.addMeshes([added]), 1);
+    assert.equal(edit.addMeshes([{ ...added, material: 'm' }]), 1);
     const done = edit.commit();
     await settle();
     assert.equal(gpu.arena.submeshCount.length, 2, 'nothing changes before the publish point');
@@ -44,9 +44,6 @@ test('webgpu: an added mesh goes into a page of the arena, takes an arena index 
     assert.equal(report.uploadBytes, added.vertices.byteLength + added.indices.byteLength);
     // Content index 1 is arena index 2; its row draws from page 1 (slot page × 2 + layout), whose start it takes.
     assert.deepEqual(gpu.meshArena, [0, 2]);
-    const spike = scene.add('spike');
-    assert.equal(gpu.dynamic.mesh[spike.slot], 2);
-    spike.remove();
     assert.equal(scene.internal.meshNames?.get('spike'), 1);
     const row = gpu.arena.firstGeometry[2];
     assert.deepEqual([gpu.arena.geometry.vertexSlot[row], gpu.arena.geometry.indexSlot[row], gpu.arena.geometry.baseVertex[row], gpu.arena.geometry.firstIndex[row]], [2, 2, 0, 0]);
@@ -57,9 +54,12 @@ test('webgpu: an added mesh goes into a page of the arena, takes an arena index 
     assert.deepEqual([...gpu.arena.bounds.subarray(8, 12)], [...want.bounds.subarray(0, 4)]);
     assert.deepEqual([gpu.arena.cullRadius[2], gpu.arena.submeshCount[2], gpu.arena.geometry.indexCount[row]], [want.cullRadius[0], want.submeshCount[0], want.geometry.indexCount[0]]);
     fresh.destroy();
-    // Spawned by its content index, drawn from the page.
-    const h = scene.add(1, { position: [0, 0, -3] });
-    assert.ok(h.alive);
+    const spike = scene.add('spike', { position: [0, 0, -3], material: 'm' });
+    assert.equal(gpu.dynamic.mesh[spike.slot], 2);
+    assert.equal(spike.material, 'm');
+    const next = scene.edit();
+    next.addStatics([{ mesh: spike, materials: ['m'] }]);
+    next.abort();
     engine.frame(scene, camera, 32);
     assert.equal(engine.stats.lateCompiles, 0);
     engine.destroy();

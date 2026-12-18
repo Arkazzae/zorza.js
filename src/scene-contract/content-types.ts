@@ -531,6 +531,8 @@ export interface ShadowDesc {
 }
 
 export interface LightOptions {
+  /** Whether the light starts switched on. Hidden lights keep their intensity. @default true */
+  readonly visible?: boolean;
   /**
    * The light's name in `scene.lights`, for an entry of a list or `Scene.addLight`; in a record the key is the name.
    * Not empty, not an index, not a member of every list (`length`, `map`).

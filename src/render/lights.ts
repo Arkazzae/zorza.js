@@ -154,7 +154,7 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
     f[o + L_POS] = d.position[0]; f[o + L_POS + 1] = d.position[1]; f[o + L_POS + 2] = d.position[2]; f[o + L_POS + 3] = d.range;
   }
   // A light rewritten keeps whether it is visible; a new one is.
-  if (list.descs[i] === null) own[w + O_VISIBLE] = 1;
+  if (list.descs[i] === null) own[w + O_VISIBLE] = d.visible === false ? 0 : 1;
   own[w + O_COLOR] = color[0]; own[w + O_COLOR + 1] = color[1]; own[w + O_COLOR + 2] = color[2]; own[w + O_INTENSITY] = intensity;
   own[w + O_DIR] = dir[0]; own[w + O_DIR + 1] = dir[1]; own[w + O_DIR + 2] = dir[2];
   own[w + O_INNER] = name === 'spot' ? d.innerAngle : 0; own[w + O_OUTER] = name === 'spot' ? d.outerAngle : 0;

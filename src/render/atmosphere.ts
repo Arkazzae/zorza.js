@@ -161,6 +161,7 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
     receiveShadows: true, localLights: !!flash || localLightSteps !== undefined, localLightSteps };
   const lights: LightDesc[] = [options.sun];
   const point = flash && { ...flash.light, position: [0, 0, 0], intensity: 0 };
+  const updateLight = point && { position: point.position, intensity: 0 };
   if (flash && point) {
     if (!finite(flash.start) || !finite(flash.duration) || Math.fround(flash.duration) <= 0
         || !finite(flash.light.intensity ?? 1) || (flash.light.intensity ?? 1) < 0) {
@@ -323,7 +324,8 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
         bytes = density.byteLength;
       }
       if (point && (state.time !== seconds || state.flash !== flashIndex)) {
-        scene.lights[flashIndex].set({ position: point.position, intensity: point.intensity });
+        updateLight!.intensity = point.intensity;
+        scene.lights[flashIndex].set(updateLight!);
         state.time = seconds;
         state.flash = flashIndex;
       }

@@ -117,12 +117,12 @@ export class Light {
     if (this._state !== ALIVE) dead(this, 'intensity');
     return this._list.own[this.index * LIGHT_OWN + O_INTENSITY];
   }
-  private _checkintensity(v: number): void {
+  private _checkIntensity(v: number): void {
     if (this._state !== ALIVE) dead(this, 'intensity');
     if (!finite(v, 0)) refuse(this, 'intensity', 'a finite number, 0 or more', v);
   }
   set intensity(v: number) {
-    this._checkintensity(v);
+    this._checkIntensity(v);
     this._list.own[this.index * LIGHT_OWN + O_INTENSITY] = v;
     writeLightColor(this._list, this.index);
   }
@@ -185,13 +185,13 @@ export class Light {
     if (this._list.kind[this.index] === LIGHT_DIRECTIONAL) noMember(this, 'range');
     return this._list.f32[this.index * LIGHT_FLOATS + L_POS + 3];
   }
-  private _checkrange(v: number): void {
+  private _checkRange(v: number): void {
     if (this._state !== ALIVE) dead(this, 'range');
     if (this._list.kind[this.index] === LIGHT_DIRECTIONAL) noMember(this, 'range');
     if (!finite(v, 0) || v === 0) refuse(this, 'range', 'a finite number above 0', v);
   }
   set range(v: number) {
-    this._checkrange(v);
+    this._checkRange(v);
     this._list.f32[this.index * LIGHT_FLOATS + L_POS + 3] = v;
     markLight(this._list, this.index);
   }
@@ -205,13 +205,13 @@ export class Light {
     if (this._list.kind[this.index] !== LIGHT_SPOT) noMember(this, 'innerAngle');
     return this._list.own[this.index * LIGHT_OWN + O_INNER];
   }
-  private _checkinnerAngle(v: number): void {
+  private _checkInnerAngle(v: number): void {
     if (this._state !== ALIVE) dead(this, 'innerAngle');
     if (this._list.kind[this.index] !== LIGHT_SPOT) noMember(this, 'innerAngle');
     if (!(typeof v === 'number' && v >= 0 && v <= Math.PI)) refuse(this, 'innerAngle', 'radians from 0 to π', v);
   }
   set innerAngle(v: number) {
-    this._checkinnerAngle(v);
+    this._checkInnerAngle(v);
     this._list.own[this.index * LIGHT_OWN + O_INNER] = v;
     writeSpotCone(this._list, this.index);
   }
@@ -225,13 +225,13 @@ export class Light {
     if (this._list.kind[this.index] !== LIGHT_SPOT) noMember(this, 'outerAngle');
     return this._list.own[this.index * LIGHT_OWN + O_OUTER];
   }
-  private _checkouterAngle(v: number): void {
+  private _checkOuterAngle(v: number): void {
     if (this._state !== ALIVE) dead(this, 'outerAngle');
     if (this._list.kind[this.index] !== LIGHT_SPOT) noMember(this, 'outerAngle');
     if (!(typeof v === 'number' && v >= 0 && v <= Math.PI)) refuse(this, 'outerAngle', 'radians from 0 to π', v);
   }
   set outerAngle(v: number) {
-    this._checkouterAngle(v);
+    this._checkOuterAngle(v);
     this._list.own[this.index * LIGHT_OWN + O_OUTER] = v;
     writeSpotCone(this._list, this.index);
   }
@@ -272,6 +272,8 @@ export class Light {
         fail(`${label(this)}: set has no field '${key}'${hint(key, SET_FIELDS)}`);
       }
     }
+    if (fields.visible !== undefined && typeof fields.visible !== 'boolean') refuse(this, 'visible', 'true or false', fields.visible);
+    if (fields.intensity !== undefined) this._checkIntensity(fields.intensity);
     const list = this._list, i = this.index;
     const kind = fields.kind ?? KINDS[list.kind[i]];
     if (fields.castShadows === true && list.shadowView[i] < 0) noShadowViews(label(this));
