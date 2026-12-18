@@ -164,7 +164,7 @@ function checkColliderShape(type: number, shape: Shape): void {
 }
 
 // Scalar state kept in a registered array so snapshots capture it.
-const S_ACC = 0, S_TIME = 1, S_STEPS = 2, S_ALPHA = 3;
+const S_ACC = 0, S_TIME = 1, S_STEPS = 2, S_ALPHA = 3, S_STATIC_ANCHOR = 4;
 
 export interface WorldStats {
   bodies: number;
@@ -1122,12 +1122,12 @@ export class World {
   /** @internal Sets the joint store; prepareJoints(world) makes it. */
   _setJoints(J: JointStore): JointStore { (this as { joints: JointStore | null }).joints = J; return J; }
 
-  /** Handle of the shared static anchor (0: none yet). */
-  private staticAnchor = 0;
   /** A shared static body without colliders, for attaching joints to the world (created again if it was destroyed). */
   staticBody(): Body {
-    if (this.slotOf(this.staticAnchor) < 0) this.staticAnchor = this._createBody({ type: 'static' });
-    return this._objs[this.staticAnchor & this.slotMask]!;
+    // Restore rewinds handle generations, so the cached handle must rewind with them.
+    let anchor = this.scalars[S_STATIC_ANCHOR];
+    if (this.slotOf(anchor) < 0) this.scalars[S_STATIC_ANCHOR] = anchor = this._createBody({ type: 'static' });
+    return this._objs[anchor & this.slotMask]!;
   }
 
   // ---- sleeping -----------------------------------------------------------------

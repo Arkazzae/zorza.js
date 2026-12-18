@@ -83,3 +83,17 @@ test('a snapshot taken at another contact capacity restores, and the world runs 
   assert.equal(w.contacts.capacity, 16);
   assert.deepEqual(hashes(w, 60), first);
 });
+
+test('restore rewinds the shared static body even when another body gets its handle', () => {
+  const w = new World({ maxBodies: 4 });
+  const empty = w.snapshot();
+  const anchor = w.staticBody(), saved = w.snapshot();
+  w.restore(empty);
+  const ball = w.createBody({ shape: sphereShape(1) });
+  assert.equal(ball.id, anchor.id);
+  const next = w.staticBody();
+  assert.notEqual(next, ball);
+  assert.equal(w.staticBody(), next);
+  w.restore(saved);
+  assert.equal(w.staticBody(), anchor);
+});
