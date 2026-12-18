@@ -471,7 +471,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   castShadow: Uint8Array;
   /** Movement tracking for shadow caching (only when trackMoves). */
   trackMoves: boolean;
-  /** Transform each instance had when last compared (8 floats per slot). */
+  /** Last prepared pose, including bulk writes (8 floats per slot). */
   shadowXf: Float32Array;
   /** Instances that moved this frame: flag per slot, and their list. */
   moved: Uint8Array;
@@ -2270,7 +2270,15 @@ export function prepareDynamicAt(
     set.changedCount = 0;
   }
   const rf = set.rangeFirst, re = set.rangeEnd, dl = set.dirtyList;
-  if (re > rf) moved += re - rf;
+  if (re > rf) {
+    moved += re - rf;
+    // The range counts as moved without a comparison. A later single-slot write
+    // must compare against this pose, even when it restores the pre-range pose.
+    if (track) {
+      const t = set.transforms, s = set.shadowXf;
+      for (let i = rf * TRANSFORM_FLOATS, end = re * TRANSFORM_FLOATS; i < end; i++) s[i] = t[i];
+    }
+  }
   if (re <= rf && set.dirtyCount <= SPARSE_UPLOADS) {
     // A few movers: one write each.
     for (let k = 0; k < set.dirtyCount; k++) {

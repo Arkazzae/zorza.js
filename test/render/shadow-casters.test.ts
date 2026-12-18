@@ -280,6 +280,27 @@ test('shadow views: a view is refreshed exactly when a caster it kept moved, lie
   assert.deepEqual(got, []);
 });
 
+test('a single caster returning to its pre-bulk pose refreshes the cached spot shadow', () => {
+  const fx = fixture(), { set, sys } = fx;
+  const slot = fx.edge.inside, x = slot * 8;
+  set.transforms[x + 1] = 0; // At the centre of the spot, in view at both positions.
+  fx.render();
+  fx.render();
+  assert.equal(sys.updated, 0);
+
+  set.transforms[x] = 1;
+  markDirtyRange(set, slot, 1);
+  fx.render();
+  assert.ok(updatedViews(sys).includes(2));
+  set.transforms[x] = 0;
+  markDirty(set, slot);
+  fx.render();
+  assert.ok(updatedViews(sys).includes(2), 'the return trip must move the shadow back');
+  markDirty(set, slot);
+  fx.render();
+  assert.equal(sys.updated, 0, 'marking the same pose again leaves the cache intact');
+});
+
 test('shadow views: a caster rewritten in place with another material is drawn in that material\'s state, and in no view once it is blended', () => {
   const fx = fixture(), { sys, set, arena } = fx;
   // The fixture's two materials and more: 2 is opaque on another texture set, so another state segment.
