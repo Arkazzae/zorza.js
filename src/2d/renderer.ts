@@ -10,6 +10,12 @@ import type { ColorMapBackend } from './color-map.ts';
 import type { TextureFormat2D } from './texture-formats.ts';
 import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
 
+/** Bitmap upload operations supplied by the image loader, absent on a procedural-texture start. */
+export interface ImageCopies2D {
+  webgpu(queue: GPUQueue, texture: GPUTexture, extent: GPUExtent3DDict, bitmap: ImageBitmap): void;
+  webgl2(gl: WebGL2RenderingContext, texture: WebGLTexture, bitmap: ImageBitmap): void;
+}
+
 export interface RendererOptions2D {
   /** Sample GPU pass time where the backend can. */
   timestamps?: boolean;
@@ -60,12 +66,9 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   readonly gpuSamples: number;
   readonly gpuSampleFrame: number;
   /** A zero-filled RGBA texture. */
-  makeTexture(width: number, height: number, renderTarget?: boolean, format?: TextureFormat2D): R;
-  /**
-   * A new RGBA8 texture holding a decoded image as it is: straight alpha, no colour conversion, top row first. The
-   * caller checked its size and closes the bitmap.
-   */
-  uploadImage(bitmap: ImageBitmap): R;
+  makeTexture(width: number, height: number, renderTarget?: boolean, format?: TextureFormat2D, image?: boolean): R;
+  /** Copy into an RGBA8 texture made for an image. The loader owns and closes the bitmap. */
+  copyImage(record: R, bitmap: ImageBitmap, copies: ImageCopies2D): void;
   /** Writes a validated rectangle; the caller may reuse `data` afterwards. */
   writeTexture(record: R, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number): void;
   releaseTexture(record: R): void;

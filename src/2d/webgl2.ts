@@ -328,13 +328,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       get gpuSamples() { return timer?.samples ?? 0; },
       get gpuSampleFrame() { return timer?.frame ?? 0; },
       makeTexture,
-      // The unpack state set above keeps the bitmap's straight alpha and its bytes; UNPACK_ROW_LENGTH is back at 0.
-      uploadImage(bitmap) {
-        const texture = makeTexture(bitmap.width, bitmap.height);
-        gl.bindTexture(TEXTURE_2D, texture.texture.handle);
-        gl.texSubImage2D(TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-        return texture;
-      },
+      copyImage(record, bitmap, copies) { copies.webgl2(gl, record.texture.handle, bitmap); },
       writeTexture,
       releaseTexture(texture) {
         variants?.releaseTexture(texture);

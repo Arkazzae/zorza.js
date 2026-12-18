@@ -5,15 +5,26 @@
 // fetch either (docs/guides/restrictive-embeds.md). Other addresses, `blob:` ones included, go through fetch.
 //
 // The browser decodes to an ImageBitmap with straight alpha and no colour conversion, and the renderer copies it into
-// an sRGB RGBA8 texture as it is (Renderer2D.uploadImage): the bytes the file holds are the bytes a sprite samples.
+// an sRGB RGBA8 texture as it is (Renderer2D.copyImage): the bytes the file holds are the bytes a sprite samples.
 import { EngineError, fail } from '../core/assert.ts';
 import { linearFilter } from './texture-formats.ts';
-import type { Renderer2D } from './renderer.ts';
+import type { ImageCopies2D, Renderer2D } from './renderer.ts';
 import type { Texture2D, TextureRecord } from './scene.ts';
+
+const copies: ImageCopies2D = {
+  webgpu(queue, texture, extent, bitmap) {
+    queue.copyExternalImageToTexture({ source: bitmap }, { texture, premultipliedAlpha: false }, extent);
+  },
+  webgl2(gl, texture, bitmap) {
+    // The renderer leaves UNPACK_ROW_LENGTH at zero and the bitmap's bytes and alpha unchanged.
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  },
+};
 
 /** What loadTexture needs of its engine. */
 export interface TextureLoader2D<R extends TextureRecord> {
-  readonly renderer: Pick<Renderer2D<R>, 'maxTextureSize' | 'uploadImage'>;
+  readonly renderer: Pick<Renderer2D<R>, 'maxTextureSize' | 'makeTexture' | 'copyImage' | 'releaseTexture'>;
   /** The engine's textures; the new one joins them. */
   readonly textures: Map<Texture2D, R>;
   /** Throws when the engine was destroyed or lost its device. */
@@ -97,7 +108,13 @@ export async function loadTexture<R extends TextureRecord>(
     engine.checkOpen();
     const { width, height } = bitmap, limit = engine.renderer.maxTextureSize;
     if (width > limit || height > limit) fail(`2D loadTexture: ${shown} is ${width}×${height}, over the GPU limit of ${limit} texels a side`);
-    const record = engine.renderer.uploadImage(bitmap);
+    const record = engine.renderer.makeTexture(width, height, false, 'rgba8', true);
+    try {
+      engine.renderer.copyImage(record, bitmap, copies);
+    } catch (error) {
+      engine.renderer.releaseTexture(record);
+      throw error;
+    }
     record.linear = linear;
     engine.uploaded(width * height * 4);
     const texture: Texture2D = Object.freeze({ width, height, format: 'rgba8' as const });

@@ -157,17 +157,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       get gpuSamples() { return timer?.samples ?? 0; },
       get gpuSampleFrame() { return timer?.sampleTag ?? 0; },
       makeTexture,
-      // premultipliedAlpha false keeps the bitmap's straight alpha; the sRGB bytes are copied without conversion.
-      uploadImage(bitmap) {
-        const record = makeTexture(bitmap.width, bitmap.height, false, 'rgba8', true);
-        try {
-          queue.copyExternalImageToTexture({ source: bitmap }, { texture: record.texture, premultipliedAlpha: false }, record.extent);
-        } catch (error) {
-          releaseTexture(mem, record.texture);
-          throw error;
-        }
-        return record;
-      },
+      copyImage(record, bitmap, copies) { copies.webgpu(queue, record.texture, record.extent, bitmap); },
       writeTexture,
       releaseTexture(record) {
         variants?.releaseTexture(record);
