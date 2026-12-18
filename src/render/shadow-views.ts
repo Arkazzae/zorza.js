@@ -10,14 +10,11 @@
 // device goes through the backend's hooks (ShadowHooks): the order ranges, the view matrices and the static casters
 // of a view.
 
-import { SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
 import * as aabb from '../core/math/aabb.ts';
-import { fail } from '../core/assert.ts';
-import type { LightDesc } from '../scene-contract/content-types.ts';
 import { createDrawList, type DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
-import { MAX_CASCADES, MAX_SHADOW_VIEWS } from './frame-uniforms.ts';
-import { LIGHT_DIRECTIONAL, LIGHT_POINT, writeShadowWord, type LightList } from './lights.ts';
+import { MAX_CASCADES } from './frame-uniforms.ts';
+import type { LightList } from './lights.ts';
 import type { MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
 import type { CascadeFit } from './shadow-math.ts';
@@ -159,100 +156,25 @@ export interface ShadowViews {
   ms: number;
 }
 
-function shadowOf(d: LightDesc | null): NonNullable<LightDesc['shadow']> {
-  return d?.shadow ?? {};
-}
-
-/**
- * Assigns views to the lights that ask for shadows (LightDesc.castShadows), capped by the tier's knobs, and places
- * them in the atlas (pages of side knobs.shadowMapSize). A null frame module (no shadow pipelines or lights) assigns none.
- */
+/** Keep the same view storage shape for both backends, including scenes without shadows. */
 export function createShadowViews(knobs: QualityKnobs, lights: LightList, frame: ShadowFrame | null): ShadowViews {
-  const pageSize = knobs.shadowMapSize;
-  const entries: LightEntry[] = [];
-  const tiles: number[] = [];
-  const kinds: number[] = [], subs: number[] = [], owners: number[] = [];
-  const nears: number[] = [], thresholds: number[] = [], normalBiases: number[] = [], depthBiases: number[] = [];
-  let locals = 0, cascadeEntry = -1, cascadeCount = 0;
-  let cascadeDistance: number = SHADOW_DEFAULTS.distance, cascadeLambda: number = SHADOW_DEFAULTS.split, cascadeBlend: number = SHADOW_DEFAULTS.blend;
-  if (frame && pageSize > 0) {
-    for (let i = 0; i < lights.count; i++) {
-      if (lights.wantsShadow[i] === 0) continue;
-      const s = shadowOf(lights.descs[i]);
-      const kind = lights.kind[i];
-      let count = 0, viewKind = SHADOW_SPOT, res = 1;
-      if (kind === LIGHT_DIRECTIONAL) {
-        if (cascadeEntry >= 0 || knobs.shadowCascades <= 0) continue;
-        count = Math.max(1, Math.min(s.cascades ?? SHADOW_DEFAULTS.cascades, knobs.shadowCascades, MAX_CASCADES));
-        viewKind = SHADOW_CASCADE;
-        res = s.resolution ?? SHADOW_DEFAULTS.cascadeResolution;
-      } else {
-        if (locals >= knobs.shadowCasters) continue;
-        count = kind === LIGHT_POINT ? 6 : 1;
-        viewKind = kind === LIGHT_POINT ? SHADOW_POINT : SHADOW_SPOT;
-        res = s.resolution ?? (kind === LIGHT_POINT ? SHADOW_DEFAULTS.pointResolution : SHADOW_DEFAULTS.spotResolution);
-      }
-      if (tiles.length + count > MAX_SHADOW_VIEWS) continue;
-      if (!(res > 0 && res <= 1)) fail(`light ${i}: shadow.resolution must be in (0, 1] (a fraction of the tier's shadow map size)`);
-      const first = tiles.length;
-      for (let k = 0; k < count; k++) {
-        tiles.push(pageSize * res);
-        kinds.push(viewKind); subs.push(k); owners.push(i);
-        nears.push(s.near ?? SHADOW_DEFAULTS.near);
-        thresholds.push(s.moveThreshold ?? SHADOW_DEFAULTS.moveThreshold);
-        normalBiases.push(s.normalBias ?? SHADOW_DEFAULTS.normalBias);
-        depthBiases.push(s.depthBias ?? SHADOW_DEFAULTS.depthBias);
-      }
-      entries.push({ light: i, kind: viewKind, first, count });
-      lights.shadowView[i] = first;
-      if (viewKind === SHADOW_CASCADE) {
-        cascadeEntry = entries.length - 1; cascadeCount = count;
-        cascadeDistance = s.distance ?? SHADOW_DEFAULTS.distance;
-        cascadeLambda = s.split ?? SHADOW_DEFAULTS.split;
-        cascadeBlend = s.blend ?? SHADOW_DEFAULTS.blend;
-        if (!(cascadeDistance > 0)) fail(`light ${i}: shadow.distance must be positive`);
-      } else locals++;
-      if (!(nears[first] > 0)) fail(`light ${i}: shadow.near must be positive`);
-    }
-  }
-  const V = tiles.length;
-  for (const e of entries) writeShadowWord(lights, e.light, true);
-  const layout = frame ? frame.allocateAtlas(tiles, Math.max(1, pageSize))
-    : { pages: 0, page: new Int32Array(0), x: new Int32Array(0), y: new Int32Array(0), size: new Int32Array(0) };
-  const pages = V > 0 ? layout.pages : 0;
-  const pageTiles = new Int32Array(Math.max(1, pages));
-  for (let v = 0; v < V; v++) pageTiles[layout.page[v]]++;
-  const pageFirst = new Int32Array(Math.max(1, pages) + 1), pageViews = new Int32Array(Math.max(1, V));
-  for (let p = 0; p < pages; p++) pageFirst[p + 1] = pageFirst[p] + pageTiles[p];
-  const fill = pageFirst.slice();
-  for (let v = 0; v < V; v++) pageViews[fill[layout.page[v]]++] = v;
-  // Per-view subarrays made once: subarray() allocates, and poses change every frame for moving lights.
-  const planes: Float32Array[] = [], viewProjOf: Float32Array[] = [], sampleOf: Float32Array[] = [];
-  const planeData = new Float32Array(Math.max(1, V) * 24);
-  const viewData = new Float32Array(Math.max(1, V) * (VIEW_STRIDE >> 2)), sampleMatrix = new Float32Array(Math.max(1, V) * 16);
-  for (let v = 0; v < V; v++) {
-    planes.push(planeData.subarray(v * 24, v * 24 + 24));
-    const viewProjection = v * (VIEW_STRIDE >> 2) + SHADOW_VIEW_PROJECTION;
-    viewProjOf.push(viewData.subarray(viewProjection, viewProjection + 16));
-    sampleOf.push(sampleMatrix.subarray(v * 16, v * 16 + 16));
-    // Until its first fit a view samples as lit: every point to depth 1 (nearest, reverse-Z) at w 1. A light idle
-    // from the start (layer intensity or colour 0) is never fitted, yet the shader still looks its shadow up for the
-    // fragments in its range, and a zero matrix would divide 0 by 0 there: NaN, which even a zero radiance keeps.
-    sampleMatrix[v * 16 + 14] = 1;
-    sampleMatrix[v * 16 + 15] = 1;
-  }
+  const layout = frame ? frame.assignViews(knobs, lights) : {
+    viewCount: 0, pages: 0, entries: [],
+    kind: new Uint8Array(0), sub: new Uint8Array(0), lightOf: new Int32Array(0),
+    page: new Int32Array(0), x: new Int32Array(0), y: new Int32Array(0), size: new Int32Array(0),
+    near: new Float32Array(0), threshold: new Float32Array(0), normalBias: new Float32Array(0), depthBias: new Float32Array(0),
+    viewData: new Float32Array(VIEW_STRIDE >> 2), sampleMatrix: new Float32Array(16), planes: [], viewProjOf: [], sampleOf: [],
+    pageFirst: new Int32Array(2), pageViews: new Int32Array(1), pageTiles: new Int32Array(1),
+    cascadeEntry: -1, cascadeCount: 0, cascadeDistance: SHADOW_DEFAULTS.distance, cascadeLambda: SHADOW_DEFAULTS.split,
+    cascadeBlend: SHADOW_DEFAULTS.blend, fits: [],
+  };
+  const { viewCount: V, pages } = layout;
   return {
-    frame, viewCount: V, pageSize, pages, entries,
-    kind: Uint8Array.from(kinds), sub: Uint8Array.from(subs), lightOf: Int32Array.from(owners),
-    page: layout.page, x: layout.x, y: layout.y, size: layout.size,
-    near: Float32Array.from(nears), threshold: Float32Array.from(thresholds),
-    normalBias: Float32Array.from(normalBiases), depthBias: Float32Array.from(depthBiases),
-    pose: new Float64Array(Math.max(1, V) * POSE), viewData, sampleMatrix, planes, viewProjOf, sampleOf,
+    ...layout, frame, pageSize: knobs.shadowMapSize,
+    pose: new Float64Array(Math.max(1, V) * POSE),
     rectData: new Float32Array(Math.max(1, V) * 4), paramData: new Float32Array(Math.max(1, V) * 4),
     staticValid: new Uint8Array(V), liveValid: new Uint8Array(V), dynCount: new Int32Array(V),
-    pageFirst, pageViews, pageTiles,
-    cascadeEntry, cascadeCount, cascadeDistance, cascadeLambda, cascadeBlend,
-    splits: new Float32Array(MAX_CASCADES), fits: frame ? Array.from({ length: MAX_CASCADES }, frame.createCascadeFit) : [],
+    splits: new Float32Array(MAX_CASCADES),
     staticList: new Int32Array(Math.max(1, V)), staticCount: 0, updateList: new Int32Array(Math.max(1, V)), updateCount: 0,
     pageUpdates: new Int32Array(Math.max(1, pages)), pageStatic: new Int32Array(Math.max(1, pages)),
     viewDirtyFirst: 0, viewDirtyEnd: 0,

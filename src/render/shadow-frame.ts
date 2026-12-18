@@ -1,19 +1,113 @@
 // Camera fitting, caster culling and atlas updates shared by the two backends.
 // Shadow views are fixed at scene build. A light added later cannot request a new view.
 import * as mat4 from '../core/math/mat4.ts';
+import { fail } from '../core/assert.ts';
+import type { LightDesc } from '../scene-contract/content-types.ts';
+import type { QualityKnobs } from './quality.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { pushDraw } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
-import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME } from './frame-uniforms.ts';
+import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME, MAX_CASCADES, MAX_SHADOW_VIEWS } from './frame-uniforms.ts';
 import { TRANSFORM_FLOATS } from './instance-layout.ts';
-import { SHADOW_VIEW_HOOK } from './lighting-layout.ts';
-import { LIGHT_FLOATS, L_COLOR, L_DIR, L_INFO, L_POS, type LightList } from './lights.ts';
+import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
+import { LIGHT_DIRECTIONAL, LIGHT_POINT, writeShadowWord, LIGHT_FLOATS, L_COLOR, L_DIR, L_INFO, L_POS, type LightList } from './lights.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
-import { atlasTransform, cascadeSplits, fitCascade, orthoBoxDepths, pointFaceMatrix, spotShadowMatrix } from './shadow-math.ts';
-import { POSE, SHADOW_CASCADE, SHADOW_SPOT, VIEW_STRIDE, type LightEntry, type ShadowViews } from './shadow-views.ts';
+import { allocateAtlas, createCascadeFit, atlasTransform, cascadeSplits, fitCascade, orthoBoxDepths, pointFaceMatrix, spotShadowMatrix } from './shadow-math.ts';
+import { POSE, SHADOW_CASCADE, SHADOW_SPOT, SHADOW_POINT, SHADOW_DEFAULTS, VIEW_STRIDE, type LightEntry, type ShadowViews } from './shadow-views.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 
-export { allocateAtlas, createCascadeFit } from './shadow-math.ts';
+function shadowOf(d: LightDesc | null): NonNullable<LightDesc['shadow']> {
+  return d?.shadow ?? {};
+}
+
+/**
+ * Assigns views to the lights that ask for shadows (LightDesc.castShadows), capped by the tier's knobs, and places
+ * them in the atlas (pages of side knobs.shadowMapSize). Only a scene with a shadow-casting light needs this layout.
+ */
+export function assignViews(knobs: QualityKnobs, lights: LightList) {
+  const pageSize = knobs.shadowMapSize;
+  const entries: LightEntry[] = [];
+  const tiles: number[] = [];
+  const kinds: number[] = [], subs: number[] = [], owners: number[] = [];
+  const nears: number[] = [], thresholds: number[] = [], normalBiases: number[] = [], depthBiases: number[] = [];
+  let locals = 0, cascadeEntry = -1, cascadeCount = 0;
+  let cascadeDistance: number = SHADOW_DEFAULTS.distance, cascadeLambda: number = SHADOW_DEFAULTS.split, cascadeBlend: number = SHADOW_DEFAULTS.blend;
+  if (pageSize > 0) {
+    for (let i = 0; i < lights.count; i++) {
+      if (lights.wantsShadow[i] === 0) continue;
+      const s = shadowOf(lights.descs[i]);
+      const kind = lights.kind[i];
+      let count = 0, viewKind = SHADOW_SPOT, res = 1;
+      if (kind === LIGHT_DIRECTIONAL) {
+        if (cascadeEntry >= 0 || knobs.shadowCascades <= 0) continue;
+        count = Math.max(1, Math.min(s.cascades ?? SHADOW_DEFAULTS.cascades, knobs.shadowCascades, MAX_CASCADES));
+        viewKind = SHADOW_CASCADE;
+        res = s.resolution ?? SHADOW_DEFAULTS.cascadeResolution;
+      } else {
+        if (locals >= knobs.shadowCasters) continue;
+        count = kind === LIGHT_POINT ? 6 : 1;
+        viewKind = kind === LIGHT_POINT ? SHADOW_POINT : SHADOW_SPOT;
+        res = s.resolution ?? (kind === LIGHT_POINT ? SHADOW_DEFAULTS.pointResolution : SHADOW_DEFAULTS.spotResolution);
+      }
+      if (tiles.length + count > MAX_SHADOW_VIEWS) continue;
+      if (!(res > 0 && res <= 1)) fail(`light ${i}: shadow.resolution must be in (0, 1] (a fraction of the tier's shadow map size)`);
+      const first = tiles.length;
+      for (let k = 0; k < count; k++) {
+        tiles.push(pageSize * res);
+        kinds.push(viewKind); subs.push(k); owners.push(i);
+        nears.push(s.near ?? SHADOW_DEFAULTS.near);
+        thresholds.push(s.moveThreshold ?? SHADOW_DEFAULTS.moveThreshold);
+        normalBiases.push(s.normalBias ?? SHADOW_DEFAULTS.normalBias);
+        depthBiases.push(s.depthBias ?? SHADOW_DEFAULTS.depthBias);
+      }
+      entries.push({ light: i, kind: viewKind, first, count });
+      lights.shadowView[i] = first;
+      if (viewKind === SHADOW_CASCADE) {
+        cascadeEntry = entries.length - 1; cascadeCount = count;
+        cascadeDistance = s.distance ?? SHADOW_DEFAULTS.distance;
+        cascadeLambda = s.split ?? SHADOW_DEFAULTS.split;
+        cascadeBlend = s.blend ?? SHADOW_DEFAULTS.blend;
+        if (!(cascadeDistance > 0)) fail(`light ${i}: shadow.distance must be positive`);
+      } else locals++;
+      if (!(nears[first] > 0)) fail(`light ${i}: shadow.near must be positive`);
+    }
+  }
+  const V = tiles.length;
+  for (const e of entries) writeShadowWord(lights, e.light, true);
+  const layout = allocateAtlas(tiles, Math.max(1, pageSize));
+  const pages = V > 0 ? layout.pages : 0;
+  const pageTiles = new Int32Array(Math.max(1, pages));
+  for (let v = 0; v < V; v++) pageTiles[layout.page[v]]++;
+  const pageFirst = new Int32Array(Math.max(1, pages) + 1), pageViews = new Int32Array(Math.max(1, V));
+  for (let p = 0; p < pages; p++) pageFirst[p + 1] = pageFirst[p] + pageTiles[p];
+  const fill = pageFirst.slice();
+  for (let v = 0; v < V; v++) pageViews[fill[layout.page[v]]++] = v;
+  // Per-view subarrays made once: subarray() allocates, and poses change every frame for moving lights.
+  const planes: Float32Array[] = [], viewProjOf: Float32Array[] = [], sampleOf: Float32Array[] = [];
+  const planeData = new Float32Array(Math.max(1, V) * 24);
+  const viewData = new Float32Array(Math.max(1, V) * (VIEW_STRIDE >> 2)), sampleMatrix = new Float32Array(Math.max(1, V) * 16);
+  for (let v = 0; v < V; v++) {
+    planes.push(planeData.subarray(v * 24, v * 24 + 24));
+    const viewProjection = v * (VIEW_STRIDE >> 2) + SHADOW_VIEW_PROJECTION;
+    viewProjOf.push(viewData.subarray(viewProjection, viewProjection + 16));
+    sampleOf.push(sampleMatrix.subarray(v * 16, v * 16 + 16));
+    // Until its first fit a view samples as lit: every point to depth 1 (nearest, reverse-Z) at w 1. A light idle
+    // from the start (layer intensity or colour 0) is never fitted, yet the shader still looks its shadow up for the
+    // fragments in its range, and a zero matrix would divide 0 by 0 there: NaN, which even a zero radiance keeps.
+    sampleMatrix[v * 16 + 14] = 1;
+    sampleMatrix[v * 16 + 15] = 1;
+  }
+  return {
+    viewCount: V, pages, entries,
+    kind: Uint8Array.from(kinds), sub: Uint8Array.from(subs), lightOf: Int32Array.from(owners),
+    page: layout.page, x: layout.x, y: layout.y, size: layout.size,
+    near: Float32Array.from(nears), threshold: Float32Array.from(thresholds),
+    normalBias: Float32Array.from(normalBiases), depthBias: Float32Array.from(depthBiases),
+    viewData, sampleMatrix, planes, viewProjOf, sampleOf, pageFirst, pageViews, pageTiles,
+    cascadeEntry, cascadeCount, cascadeDistance, cascadeLambda, cascadeBlend,
+    fits: Array.from({ length: MAX_CASCADES }, createCascadeFit),
+  };
+}
 
 /** Casters behind the scene's static bounds (towards the light) still inside the cascade depth range. */
 const CASCADE_BACK_MARGIN = 20;
