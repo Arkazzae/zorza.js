@@ -20,7 +20,7 @@ import {
 import { createDynamicSet, enableDynamicMorph } from '../../src/render/dynamic-draws-webgpu.ts';
 import {
   BASE_VARIANTS, baseVariant, createForwardPipelines, CUSTOM_VARIANT_FIRST, ensureForwardVariants, FEATURE_INDEX_FIRST, featureIndex, featureIndexOf,
-  pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, VARIANT_SLOTS, variantWord, type ForwardPipelines,
+  pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, variantWord, type ForwardPipelines,
 } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';

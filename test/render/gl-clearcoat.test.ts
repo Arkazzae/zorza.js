@@ -15,7 +15,7 @@ import { forwardKey, optionsOf, unsupportedFeatures } from '../../src/render/gl/
 import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { checkHookDesc } from '../../src/render/hooks.ts';
 import {
-  FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_FOG,
+  FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_FOG,
   FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, UNLIT,
 } from '../../src/render/materials.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';

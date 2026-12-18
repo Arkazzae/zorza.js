@@ -1,7 +1,7 @@
 import type { Group2D } from './sprite-objects.ts';
 import { fail } from '../core/assert.ts';
 import type { Engine2D } from './engine.ts';
-import { validRegion, type Region2D, type Scene2D, type SpriteOptions2D, type Texture2D } from './scene.ts';
+import { validRegion, type Scene2D, type SpriteOptions2D, type Texture2D } from './scene.ts';
 
 export interface GroupOptions2D {
   /** Horizontal position in world units, positive to the right. @default 0 */

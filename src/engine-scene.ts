@@ -54,9 +54,8 @@ function destroyedScene(what: string): never {
 }
 
 /**
- * An instance's uniform scale `s` for live slot `slot`: a negative one fails as setScale's does when the slot cannot
- * mirror (its mesh is not listed in SceneOptions.stretch). The callers ask before they write anything, so a refused
- * scale leaves the slot as it was. Allocation-free.
+ * A negative uniform scale requires a stretch-capable mesh. Check before writing so a refused scale leaves the
+ * slot as it was. Allocation-free.
  */
 function refuseNegativeScale(st: SceneState, slot: number, s: number): void {
   if (s < 0 && !st.dyn.st?.capable[slot]) checkUniformMeshScale(st.dyn.mesh[slot], st.internal.arena.names, s, s, s);
@@ -154,8 +153,8 @@ export function wrapScene(
   });
   let screenObject: Scene['screen'] = null;
   const labelHost: Scene['labelHost'] = { canvas: view?.canvas ?? null, labels: null };
-  // scene.lights, made at its first read or the first addLight.
   let materials: ReturnType<typeof materialObjects> | undefined;
+  // scene.lights, made at its first read or the first addLight.
   let lights: LightRoot | null = null;
   const lightRoot = (what: string): LightRoot => {
     const s = st ?? destroyedScene(what);

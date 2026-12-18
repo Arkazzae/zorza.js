@@ -258,10 +258,9 @@ export interface Scene {
    * Bulk per-axis scale of stretch-capable instances: 4 floats per slot, [rx, ry, rz, 0] at stretch[object.slot * 4],
    * each axis scale divided by the slot's word 3 (transforms[slot * 8 + 3]), which must be the largest |axis scale|:
    * ratios in [−1, 1], negative on a mirrored axis (writeScale splits a scale). Unchecked, as `transforms` is: a ratio
-   * beyond 1 can let the cull drop a visible part. Write, then call markStretched. Empty in a scene without
-   * SceneOptions.stretch, unless a static drawn as an instance has a per-axis or negative scale: on WebGL 2 any such
-   * static, on WebGPU one with a glass or volume-faded material; their slots hold their ratios. Replaced when spawning
-   * grows storage.
+   * beyond 1 can let the cull drop a visible part. Write, then call markStretched. Set `stretch: true` on each
+   * mesh that needs per-axis scale, or on the scene for all meshes. Statics drawn as instances with per-axis or
+   * negative scale also use this array. Read it again when adding instances grows storage.
    */
   readonly stretch: Float32Array;
   /** Uploads the ratios of slots [firstSlot, firstSlot + count) and counts them as moved; a slot whose mirror changed is re-sorted. */
@@ -440,15 +439,16 @@ export interface Engine {
   /** Bakes a shared environment from linear HDR or sRGB pixels. Call during loading. */
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   /**
-   * Builds a scene from `content`. Lights may come as a list or as a record by name (`lights: { sun: { … } }`); a
-   * record's key is the light's name in `scene.lights`.
-   * Builds a scene from its content: meshes, textures, materials, statics and lights, and loaded models by key
-   * (`models: { hero: await loadModel('hero.zpack') }`), whose meshes, textures and materials it reads here, in the
-   * texture formats the device samples, and names `'hero/…'`. A static `{ model: 'room', position }` places every mesh
-   * of a model that is neither skinned nor animated.
-   * `water` beside the meshes (createWater) takes the scene's one screen hook, so
-   * SceneOptions.screen and screenParams are refused with it; a Water another live scene has is refused too.
-   * @throws {EngineError} On a light name that is empty, an index or a member of every list (`length`).
+   * Builds a scene from meshes, textures, materials, statics, lights and loaded models. Lights may be a list or
+   * a record. With `lights: { sun: daylight }`, update the light through `scene.lights.sun`.
+   *
+   * With `models: { hero: await loadModel('hero.zpack') }`, the engine prefixes the model's resource names with
+   * `hero/` and selects texture formats the device supports. A static `{ model: 'room', position }` places every
+   * mesh of a model that is neither skinned nor animated.
+   *
+   * Pass `water` from `createWater` alongside the meshes. It uses the scene's screen hook.
+   * @throws {EngineError} If a light name is empty, numeric or reserved, or if water conflicts with another live
+   * scene, `SceneOptions.screen` or `SceneOptions.screenParams`.
    */
   createScene<K extends string = never>(content: SceneInput & { models?: Readonly<Record<K, import('./asset/loaded-model.ts').LoadedModel>> }, options?: SceneOptions): Promise<ModelScene<K>>;
   createCamera(options?: CameraOptions): Camera;
@@ -763,9 +763,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (list !== boxes) sceneOptions = { ...options, volumes: list };
     }
     // Records and names (src/scene/named.ts), loaded only for content that has one.
-    let content = given as SceneContent, lightsByName = false;
     const input = (given.meshes === undefined ? { ...given, meshes: [] } : given) as NamedContent;
-    content = input as SceneContent;
+    let content = input as SceneContent, lightsByName = false;
     if (hasNames(input)) ({ content, lightsByName } = (await import('./scene/named.ts')).resolveNames(input));
     let models: SceneModels | undefined;
     const withModels = content as ModelSceneContent;
