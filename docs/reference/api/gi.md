@@ -64,19 +64,21 @@ Blended, additive, glass, unlit and impostor materials are left out. A masked ma
 
 ### Colour
 
+For `color` and `emissive`, three numbers are linear and a hex string such as `'#808000'` is sRGB. The material's `alpha` defaults to 1 and multiplies the coverage mask.
+
 A triangle's albedo is a product of linear values, clamped to 0 to 1:
 
 - the mean of the base colour texture over the triangle's UV area;
-- `baseColorFactor`;
+- `color`;
 - the vertex colours;
 - the static's `tint`;
-- 1 − metalness, where metalness is `metallicFactor` × the ORM texture's blue channel.
+- 1 − metalness, where metalness is `metallic` × the ORM texture's blue channel.
 
 Each texture is reduced once to linear levels. Level 0 has at most 1,024 texels on its longer side: a larger image is box-filtered from its bytes. A triangle reads four points on the level where its UV area is at most four texels. A mesh painted from a palette texture keeps the colours of its cells, and a tiled floor takes the mean of the whole texture.
 
-The function honours `uvScaleOffset`, the `baseColorUv` of an animated base colour and the slot placements of the ORM and emissive textures. It reads those slots through the secondary UV set when the material asks for it, and it follows the sampler's address modes. `uvBaked` is already in the stored UVs.
+The function honours `uvScaleOffset`, the `colorUv` of an animated base colour and the slot placements of the ORM and emissive textures. It reads those slots through the secondary UV set when the material asks for it, and it follows the sampler's address modes. `uvBaked` is already in the stored UVs.
 
-Emission is `emissiveFactor` × the emissive texture's mean over the triangle. Emission below 1/256 of the factor counts as none, because a compressed black texel is seldom exactly 0.
+Emission is `emissive` × the emissive texture's mean over the triangle. Emission below 1/256 of the factor counts as none, because a compressed black texel is seldom exactly 0.
 
 `albedo` replaces the factor, the textures and metalness of a material. Vertex colours and `tint` still apply.
 

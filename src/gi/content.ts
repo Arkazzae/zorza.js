@@ -15,6 +15,7 @@
 // The input types are structural (the fields of SceneContent this module reads), so it depends on core and on the
 // producer's limits only.
 
+import { hexToLinear } from '../core/math/color.ts';
 import { fail } from '../core/assert.ts';
 import { MAX_INDICES, MAX_MESHES } from './producer.ts';
 import type { DiffuseGiMesh, DiffuseGiVec3 } from './types.ts';
@@ -57,16 +58,17 @@ export interface DiffuseGiContentTextureSource {
 /** @experimental The fields of a material (MaterialDesc) that diffuseGiMeshes reads. */
 export interface DiffuseGiContentMaterialSource {
   readonly name?: string;
-  readonly baseColorFactor?: ArrayLike<number>;
-  readonly emissiveFactor?: ArrayLike<number>;
-  readonly metallicFactor?: number;
+  readonly color?: string | ArrayLike<number>;
+  readonly alpha?: number;
+  readonly emissive?: string | ArrayLike<number>;
+  readonly metallic?: number;
   readonly alphaMode?: string;
   readonly alphaCutoff?: number;
   readonly doubleSided?: boolean;
   readonly unlit?: boolean;
   readonly glass?: unknown;
   readonly impostor?: unknown;
-  readonly baseColorTexture?: number;
+  readonly colorTexture?: number;
   readonly ormTexture?: number;
   readonly emissiveTexture?: number;
   readonly wrap?: string;
@@ -76,7 +78,7 @@ export interface DiffuseGiContentMaterialSource {
   readonly emissiveUv?: ArrayLike<number>;
   readonly secondaryUv?: readonly string[];
   readonly animatedUv?: readonly string[];
-  readonly baseColorUv?: ArrayLike<number>;
+  readonly colorUv?: ArrayLike<number>;
 }
 
 /** @experimental The fields of a static placement (StaticInstanceDesc) that diffuseGiMeshes reads. */
@@ -565,25 +567,43 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
     if (p === undefined) {
       const t = textures[index];
       if (t === undefined) fail(`GI content: texture ${index} is not in the content`);
-      const linear = (t.colorSpace ?? (t.usage === 'baseColor' || t.usage === 'emissive' || t.usage === 'specular' ? 'srgb' : 'linear')) === 'linear';
+      const linear = (t.colorSpace ?? (t.usage === 'color' || t.usage === 'emissive' || t.usage === 'specular' ? 'srgb' : 'linear')) === 'linear';
       p = pixelsOf(t).then(pixels => typeof pixels === 'string' ? pixels : pyramidOf(pixels, linear, index));
       pyramids.set(index, p);
     }
     return p;
   };
-  interface MaterialTextures { base: Readable | null; orm: Readable | null; emissive: Readable | null }
+  const linear = (i: number, field: 'color' | 'emissive'): ArrayLike<number> | undefined => {
+    const value = materials[i][field];
+    if (typeof value !== 'string') {
+      if (value !== undefined && value.length !== 3) fail(`GI content: ${label(i)}: ${field} needs 3 numbers. Give alpha separately`);
+      return value;
+    }
+    const rgb = [0, 0, 0];
+    if (!hexToLinear(rgb, value)) fail(`GI content: ${label(i)}: ${field} is '${value}', not a colour`);
+    return rgb;
+  };
+  interface MaterialTextures {
+    color: ArrayLike<number> | undefined;
+    emission: ArrayLike<number> | undefined;
+    base: Readable | null;
+    orm: Readable | null;
+    emissive: Readable | null;
+  }
   const materialTextures = new Map<number, MaterialTextures>();
   const texturesOf = async (i: number): Promise<MaterialTextures> => {
     let t = materialTextures.get(i);
     if (t === undefined) {
       const m = materials[i], own = given.has(i);
-      const emits = m.emissiveFactor !== undefined && Math.max(m.emissiveFactor[0], m.emissiveFactor[1], m.emissiveFactor[2]) > 0;
+      const emission = linear(i, 'emissive');
+      const emits = emission !== undefined && Math.max(emission[0], emission[1], emission[2]) > 0;
       t = {
-        base: own ? null : await (readable(m.baseColorTexture) ?? null),
+        color: linear(i, 'color'), emission,
+        base: own ? null : await (readable(m.colorTexture) ?? null),
         orm: own ? null : await (readable(m.ormTexture) ?? null),
         emissive: emits ? await (readable(m.emissiveTexture) ?? null) : null,
       };
-      for (const [slot, value, index] of [['base colour', t.base, m.baseColorTexture], ['emissive', t.emissive, m.emissiveTexture]] as const) {
+      for (const [slot, value, index] of [['base colour', t.base, m.colorTexture], ['emissive', t.emissive, m.emissiveTexture]] as const) {
         if (typeof value !== 'string') continue;
         const hint = m.name === undefined ? 'name the material and set options.albedo for it' : `set options.albedo[${JSON.stringify(m.name)}]`;
         warn(`GI content: ${label(i)}: its ${slot} texture ${index} cannot be read (${value}), so it counts as 0.5 × its factor; ${hint} to give its colour`);
@@ -628,12 +648,13 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
       if (own !== undefined) {
         r *= own[0]; g *= own[1]; bl *= own[2];
       } else {
-        const f = m.baseColorFactor;
+        const f = tex.color;
         let tr = 1, tg = 1, tb = 1;
-        if (f !== undefined) { r *= f[0]; g *= f[1]; bl *= f[2]; alpha *= f[3] ?? 1; }
+        if (f !== undefined) { r *= f[0]; g *= f[1]; bl *= f[2]; }
+        alpha *= m.alpha ?? 1;
         const cutoff = m.alphaCutoff ?? 0.5;
         if (typeof tex.base === 'string') { tr = tg = tb = 0.5; } else if (tex.base !== null) {
-          uvOf(false, m.animatedUv?.includes('baseColor') ? m.baseColorUv : undefined);
+          uvOf(false, m.animatedUv?.includes('color') ? m.colorUv : undefined);
           sampleTriangle(tex.base, corner, modeU, modeV, samples);
           tr = tg = tb = 0; coverage = 0;
           for (let k = 0; k < 4; k++) {
@@ -642,7 +663,7 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
           }
         } else coverage = alpha >= cutoff ? 1 : 0;
         r *= tr; g *= tg; bl *= tb;
-        let metallic = m.metallicFactor ?? 0;
+        let metallic = m.metallic ?? 0;
         if (tex.orm !== null && typeof tex.orm !== 'string' && metallic > 0) {
           uvOf(m.secondaryUv?.includes('orm') === true, m.ormUv);
           sampleTriangle(tex.orm, corner, modeU, modeV, samples);
@@ -652,7 +673,7 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
       }
       const albedo = clampColor(r, g, bl);
       tris.values[o] = albedo[0]; tris.values[o + 1] = albedo[1]; tris.values[o + 2] = albedo[2];
-      const e = m.emissiveFactor;
+      const e = tex.emission;
       let er = 0, eg = 0, eb = 0;
       if (e !== undefined && Math.max(e[0], e[1], e[2]) > 0) {
         er = e[0]; eg = e[1]; eb = e[2];

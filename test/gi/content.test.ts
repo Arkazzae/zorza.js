@@ -78,7 +78,7 @@ const quad = (size = 1, uv = [0, 0, 1, 0, 1, 1, 0, 1]): MeshSpec => ({
 function pixels(width: number, height: number, at: (x: number, y: number) => [number, number, number, number]): TextureDesc {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(at(x, y), (y * width + x) * 4);
-  return { usage: 'baseColor', image: { width, height, data } };
+  return { usage: 'color', image: { width, height, data } };
 }
 
 const srgb = (byte: number) => { const c = byte / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -115,7 +115,7 @@ test('a palette texture gives each triangle the colour of the cells it covers', 
   const inCell = (cx: number, cy: number) => { const u = (cx * 8 + 4) / 16, v = (cy * 8 + 4) / 16; return [u - 0.1, v - 0.1, u + 0.1, v - 0.1, u + 0.1, v + 0.1, u - 0.1, v + 0.1]; };
   const content: SceneContent = {
     meshes: [mesh({ ...quad(1, inCell(0, 0)), name: 'red' }), mesh({ ...quad(1, inCell(1, 1)), name: 'white' })],
-    textures: [palette], materials: [{ name: 'kit', baseColorTexture: 0 }],
+    textures: [palette], materials: [{ name: 'kit', colorTexture: 0 }],
     statics: [{ mesh: 0 }, { mesh: 1, position: [3, 0, 0] }],
   };
   const entries = await diffuseGiMeshes(content);
@@ -129,20 +129,20 @@ test('a tiled surface takes the mean of its whole texture, and uvScaleOffset pla
   // Cells of 4 × 4 texels, so that bilinear reads inside a cell see only its colour.
   const checker = pixels(32, 32, (x, y) => (((x >> 2) ^ (y >> 2)) & 1 ? [255, 255, 255, 255] : [0, 0, 0, 255]));
   const content: SceneContent = {
-    meshes: [mesh(quad(4, [0, 0, 20, 0, 20, 20, 0, 20]))], textures: [checker], materials: [{ baseColorTexture: 0 }], statics: [{ mesh: 0 }],
+    meshes: [mesh(quad(4, [0, 0, 20, 0, 20, 20, 0, 20]))], textures: [checker], materials: [{ colorTexture: 0 }], statics: [{ mesh: 0 }],
   };
   const [tiled] = await diffuseGiMeshes(content);
   close(tiled.albedo, [0.5, 0.5, 0.5], 1e-6, 'tiled');
   // A small square at the middle of cell (1, 0), white, then moved by the placement onto cell (0, 0), black.
   const spot = [5.8 / 32, 1.8 / 32, 6.2 / 32, 1.8 / 32, 6.2 / 32, 2.2 / 32, 5.8 / 32, 2.2 / 32];
   const one = (m: MaterialDesc) => diffuseGiMeshes({ meshes: [mesh(quad(1, spot))], textures: [checker], materials: [m], statics: [{ mesh: 0 }] });
-  close((await one({ baseColorTexture: 0 }))[0].albedo, [1, 1, 1], 1e-3, 'unplaced');
-  close((await one({ baseColorTexture: 0, uvScaleOffset: [1, 1, -4 / 32, 0] }))[0].albedo, [0, 0, 0], 1e-3, 'placed');
+  close((await one({ colorTexture: 0 }))[0].albedo, [1, 1, 1], 1e-3, 'unplaced');
+  close((await one({ colorTexture: 0, uvScaleOffset: [1, 1, -4 / 32, 0] }))[0].albedo, [0, 0, 0], 1e-3, 'placed');
   // uvBaked describes what is already in the stored UVs: nothing changes.
-  close((await one({ baseColorTexture: 0, uvBaked: [2, 0, 0, 2, 1] }))[0].albedo, [1, 1, 1], 1e-3, 'baked');
+  close((await one({ colorTexture: 0, uvBaked: [2, 0, 0, 2, 1] }))[0].albedo, [1, 1, 1], 1e-3, 'baked');
   // Clamped addressing reads the edge texel beyond [0, 1].
   const outside = [1.1, 0.01, 1.2, 0.01, 1.2, 0.02, 1.1, 0.02];
-  const edge = await diffuseGiMeshes({ meshes: [mesh(quad(1, outside))], textures: [checker], materials: [{ baseColorTexture: 0, wrap: 'clamp' }], statics: [{ mesh: 0 }] });
+  const edge = await diffuseGiMeshes({ meshes: [mesh(quad(1, outside))], textures: [checker], materials: [{ colorTexture: 0, wrap: 'clamp' }], statics: [{ mesh: 0 }] });
   close(edge[0].albedo, [1, 1, 1], 1e-3, 'clamped to cell (7, 0)');
 });
 
@@ -153,7 +153,7 @@ test('100 materials make at most 64 entries whose area-weighted mean colour is t
   for (let i = 0; i < 100; i++) {
     const color = [(i * 37 % 100) / 100, (i * 53 % 100) / 100, (i * 71 % 100) / 100];
     const size = 0.5 + (i % 7) * 0.25;
-    materials.push({ name: `m${i}`, baseColorFactor: [...color, 1] });
+    materials.push({ name: `m${i}`, color });
     meshes.push({ ...mesh(quad(size)), name: `q${i}`, submeshes: [{ firstIndex: 0, indexCount: 6, material: i }] });
     statics.push({ mesh: i, position: [i * 5, 0, 0] });
     const a = 4 * size * size;
@@ -182,8 +182,8 @@ test('emitters and the two sidednesses never merge, and dynamic entries keep the
   const materials: MaterialDesc[] = [], meshes: MeshDesc[] = [], statics: StaticInstanceDesc[] = [];
   for (let i = 0; i < 70; i++) {
     // All the same grey: only the rules keep them apart.
-    materials.push({ name: `m${i}`, baseColorFactor: [0.5, 0.5, 0.5, 1], ...(i === 3 ? { doubleSided: true } : {}),
-      ...(i === 5 || i === 6 ? { emissiveFactor: [i, 1, 1] } : {}) });
+    materials.push({ name: `m${i}`, color: [0.5, 0.5, 0.5], ...(i === 3 ? { doubleSided: true } : {}),
+      ...(i === 5 || i === 6 ? { emissive: [i, 1, 1] } : {}) });
     meshes.push({ ...mesh(quad()), name: `q${i}`, submeshes: [{ firstIndex: 0, indexCount: 6, material: i }] });
     statics.push({ mesh: i, position: [i * 3, 0, 0] });
   }
@@ -207,7 +207,7 @@ test('a mirrored placement matches hand-made input wound the other way', async (
   // Off-centre, so that mirroring moves it: x from 0.5 to 2.5 before the mirror.
   const shifted = p.map((v, i) => i % 3 === 0 ? v + 1.5 : v);
   const content: SceneContent = {
-    meshes: [mesh({ positions: shifted, indices: faces })], materials: [{ baseColorFactor: [0.6, 0.6, 0.6, 1] }],
+    meshes: [mesh({ positions: shifted, indices: faces })], materials: [{ color: [0.6, 0.6, 0.6] }],
     statics: [{ mesh: 0, scale: [-1, 1, 1] }],
   };
   const entries = await diffuseGiMeshes(content);
@@ -230,7 +230,7 @@ test('a mirrored placement matches hand-made input wound the other way', async (
 
 test('a double-sided material matches hand-made double-sided input', async () => {
   const content: SceneContent = {
-    meshes: [mesh(quad(2))], materials: [{ baseColorFactor: [0.7, 0.4, 0.2, 1], doubleSided: true }], statics: [{ mesh: 0, position: [0, 1, 0] }],
+    meshes: [mesh(quad(2))], materials: [{ color: [0.7, 0.4, 0.2], doubleSided: true }], statics: [{ mesh: 0, position: [0, 1, 0] }],
   };
   const [entry] = await diffuseGiMeshes(content);
   assert.equal(entry.doubleSided, true);
@@ -263,12 +263,21 @@ test('materials that do not reflect diffusely leave, and masked ones that are mo
   const holes = pixels(4, 4, x => [255, 255, 255, x === 0 ? 255 : 0]);
   const solid = pixels(4, 4, x => [255, 255, 255, x === 0 ? 0 : 255]);
   const kinds: MaterialDesc[] = [
-    { name: 'opaque' }, { alphaMode: 'blend' }, { alphaMode: 'additive' }, { glass: { transmissionFactor: 1 } }, { unlit: true },
-    { alphaMode: 'mask', baseColorTexture: 0 }, { name: 'leaves', alphaMode: 'mask', baseColorTexture: 1 },
+    { name: 'opaque' }, { alphaMode: 'blend' }, { alphaMode: 'additive' }, { glass: { transmission: 1 } }, { unlit: true },
+    { alphaMode: 'mask', colorTexture: 0 }, { name: 'leaves', alphaMode: 'mask', colorTexture: 1 },
+    { alphaMode: 'mask', alpha: 0.25, colorTexture: 1 },
   ];
   const meshes = kinds.map((_, i) => ({ ...mesh(quad()), name: `q${i}`, submeshes: [{ firstIndex: 0, indexCount: 6, material: i }] }));
   const entries = await diffuseGiMeshes({ meshes, textures: [holes, solid], materials: kinds, statics: kinds.map((_, i) => ({ mesh: i, position: [i * 3, 0, 0] })) });
   assert.deepEqual(entries.flatMap(e => e.materials).sort(), [0, 6]);
+});
+
+test('GI reads hex colour and emission in linear space', async () => {
+  const scene = { meshes: [mesh(quad())], statics: [{ mesh: 0 }] };
+  const [entry] = await diffuseGiMeshes({ ...scene, materials: [{ color: '#808000', emissive: '#08f' }] });
+  close(entry.albedo, [srgb(128), srgb(128), 0], 1e-6);
+  close(entry.emission, [0, srgb(136), 1], 1e-6);
+  await assert.rejects(diffuseGiMeshes({ ...scene, materials: [{ name: 'wall', color: 'blue' }] }), /material 0 \(wall\): color is 'blue'/);
 });
 
 test('vertex colours, tint, metalness and emission multiply as the renderer draws them', async () => {
@@ -277,7 +286,7 @@ test('vertex colours, tint, metalness and emission multiply as the renderer draw
   const content: SceneContent = {
     meshes: [mesh({ ...quad(), colors: new Array(16).fill(0).map((_, i) => [1, 0.5, 0.25, 1][i % 4]) })],
     textures: [orm, glow],
-    materials: [{ baseColorFactor: [0.8, 0.8, 0.8, 1], metallicFactor: 0.5, ormTexture: 0, emissiveFactor: [2, 2, 2], emissiveTexture: 1 }],
+    materials: [{ color: [0.8, 0.8, 0.8], metallic: 0.5, ormTexture: 0, emissive: [2, 2, 2], emissiveTexture: 1 }],
     statics: [{ mesh: 0, tint: [1, 1, 0.5, 1] }],
   };
   const [entry] = await diffuseGiMeshes(content);
@@ -291,7 +300,7 @@ test('an emissive texture on the secondary UV set is read through it', async () 
   const left = [0.1, 0.4, 0.2, 0.4, 0.2, 0.6, 0.1, 0.6], right = left.map((v, i) => i % 2 === 0 ? v + 0.6 : v);
   const content = (secondary: boolean): SceneContent => ({
     meshes: [mesh({ ...quad(1, left), secondary: right })], textures: [half],
-    materials: [{ emissiveFactor: [1, 1, 1], emissiveTexture: 0, ...(secondary ? { secondaryUv: ['emissive'] as const } : {}) }],
+    materials: [{ emissive: [1, 1, 1], emissiveTexture: 0, ...(secondary ? { secondaryUv: ['emissive'] as const } : {}) }],
     statics: [{ mesh: 0 }],
   });
   close((await diffuseGiMeshes(content(false)))[0].emission, [1, 1, 1], 1e-6, 'primary');
@@ -313,8 +322,8 @@ test('a morphed static takes its weights and a placement scales per axis', async
 
 test('options name meshes and materials that exist, and a given albedo wins over an unreadable texture', async () => {
   const content: SceneContent = {
-    meshes: [{ ...mesh(quad()), name: 'crate' }], materials: [{ name: 'wood', baseColorFactor: [0.6, 0.6, 0.6, 1], baseColorTexture: 0 }],
-    textures: [{ usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16)] } } as unknown as TextureDesc],
+    meshes: [{ ...mesh(quad()), name: 'crate' }], materials: [{ name: 'wood', color: [0.6, 0.6, 0.6], colorTexture: 0 }],
+    textures: [{ usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16)] } } as unknown as TextureDesc],
     statics: [{ mesh: 0 }],
   };
   await assert.rejects(diffuseGiMeshes(content, { dynamic: ['barrel'] }), /options\.dynamic names no mesh "barrel"; the meshes are "crate"/);
@@ -331,7 +340,7 @@ test('options name meshes and materials that exist, and a given albedo wins over
 test('the worker copy of an entry keeps the scene and leaves its sources', async () => {
   const content: SceneContent = {
     meshes: [mesh(quad(3)), { ...mesh(quad(0.5)), name: 'door', submeshes: [{ firstIndex: 0, indexCount: 6, material: 1 }] }],
-    materials: [{ baseColorFactor: [0.5, 0.5, 0.5, 1] }, { baseColorFactor: [0.9, 0.2, 0.2, 1], emissiveFactor: [1, 0, 0] }],
+    materials: [{ color: [0.5, 0.5, 0.5] }, { color: [0.9, 0.2, 0.2], emissive: [1, 0, 0] }],
     statics: [{ mesh: 0 }],
   };
   const entries = await diffuseGiMeshes(content, { dynamic: ['door'] });
@@ -363,7 +372,7 @@ test('only the triangles of an emitting material that emit share its entry; the 
   const inCell = (cx: number, cy: number) => { const u = (cx * 8 + 4) / 16, v = (cy * 8 + 4) / 16; return [u - 0.1, v - 0.1, u + 0.1, v - 0.1, u + 0.1, v + 0.1, u - 0.1, v + 0.1]; };
   const content: SceneContent = {
     meshes: [mesh({ ...quad(1, inCell(0, 0)), name: 'red' }), mesh({ ...quad(1, inCell(1, 0)), name: 'green' }), mesh({ ...quad(0.1, inCell(0, 1)), name: 'lamp' })],
-    textures: [base, glow], materials: [{ name: 'atlas', baseColorTexture: 0, emissiveTexture: 1, emissiveFactor: [4, 4, 4] }],
+    textures: [base, glow], materials: [{ name: 'atlas', colorTexture: 0, emissiveTexture: 1, emissive: [4, 4, 4] }],
     statics: [{ mesh: 0 }, { mesh: 1, position: [3, 0, 0] }, { mesh: 2, position: [0, 2, 0] }],
   };
   const entries = await diffuseGiMeshes(content);

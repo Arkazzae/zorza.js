@@ -145,14 +145,14 @@ const PARQUET = 0, WALLPAPER = 1, CEILING = 2, FABRIC = 3, PALETTE = 4, LINEN = 
 
 export function furnishedRoom(): FurnishedRoom {
   const pixels = textures();
-  const materials: MaterialDesc[] = [
-    { name: 'parquet', baseColorTexture: 0, uvScaleOffset: [4, 3, 0, 0] },
-    { name: 'wallpaper', baseColorTexture: 1, uvScaleOffset: [6, 1, 0, 0] },
-    { name: 'ceiling', baseColorFactor: [0.82, 0.82, 0.8, 1] },
-    { name: 'fabric', baseColorTexture: 2 },
-    { name: 'palette', baseColorTexture: 3 },
-    { name: 'linen', baseColorTexture: 2, baseColorFactor: [0.9, 0.9, 0.95, 1], doubleSided: true },
-  ];
+  const materials = [
+    { name: 'parquet', colorTexture: 0, uvScaleOffset: [4, 3, 0, 0] },
+    { name: 'wallpaper', colorTexture: 1, uvScaleOffset: [6, 1, 0, 0] },
+    { name: 'ceiling', color: [0.82, 0.82, 0.8] },
+    { name: 'fabric', colorTexture: 2 },
+    { name: 'palette', colorTexture: 3 },
+    { name: 'linen', colorTexture: 2, color: [0.9, 0.9, 0.95], doubleSided: true },
+  ] satisfies MaterialDesc[];
   const parts: { part: Part; name: string }[] = [];
   const statics: StaticInstanceDesc[] = [];
   const add = (name: string, part: Part, placements: { position?: number[]; angle?: number; scale?: number[] }[]) => {
@@ -264,13 +264,13 @@ export function furnishedRoom(): FurnishedRoom {
     }
   }
   const truthMaterials: TruthMaterial[] = materials.map(m => ({
-    factor: [m.baseColorFactor?.[0] ?? 1, m.baseColorFactor?.[1] ?? 1, m.baseColorFactor?.[2] ?? 1],
-    texture: m.baseColorTexture ?? -1,
+    factor: [m.color?.[0] ?? 1, m.color?.[1] ?? 1, m.color?.[2] ?? 1],
+    texture: m.colorTexture ?? -1,
     uvScaleOffset: [m.uvScaleOffset?.[0] ?? 1, m.uvScaleOffset?.[1] ?? 1, m.uvScaleOffset?.[2] ?? 0, m.uvScaleOffset?.[3] ?? 0],
     doubleSided: m.doubleSided === true,
   }));
   return {
-    content: { meshes, materials, statics, textures: pixels.map(image => ({ usage: 'baseColor', image })) },
+    content: { meshes, materials, statics, textures: pixels.map(image => ({ usage: 'color', image })) },
     textures: pixels,
     truth: { positions: Float64Array.from(tri), uvs: Float64Array.from(triUv), materials: Int32Array.from(triMaterial), triangles: triMaterial.length },
     materials: truthMaterials,

@@ -52,11 +52,11 @@ function flatContent(room: FurnishedRoom): SceneContent {
   const means = room.textures.map(meanColor);
   return {
     ...room.content,
-    materials: room.content.materials!.map(m => {
-      const { baseColorTexture: texture, ...rest } = m;
+    materials: room.content.materials!.map((m, i) => {
+      const { colorTexture: texture, ...rest } = m;
       if (texture === undefined) return m;
-      const f = m.baseColorFactor ?? [1, 1, 1, 1], c = means[texture];
-      return { ...rest, baseColorFactor: [f[0] * c[0], f[1] * c[1], f[2] * c[2], 1] };
+      const f = room.materials[i].factor, c = means[texture];
+      return { ...rest, color: [f[0] * c[0], f[1] * c[1], f[2] * c[2]] };
     }),
   };
 }
