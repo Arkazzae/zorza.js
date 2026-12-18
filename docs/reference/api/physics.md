@@ -185,6 +185,10 @@ For the initial shapes, `BodyDef` also accepts the material, collision filters, 
 
 The first collider's material fields below go in the same object.
 
+Keep the largest principal moment of inertia within 10¹² times the smallest. A long thin shape or a `centerOfMass` far from the colliders can exceed this ratio. The development build warns when it detects this. Reduce the offset or widen the shape.
+
+In the [sphere test](../../development/plan-0.8.0.md#sphere-diagnostic), the 95th percentile of relative angular velocity error stayed below 2⁻⁵² times the ratio. This describes the sample as a whole. Individual impulses can give much larger errors and even reverse the spin at a ratio of 10¹⁶.
+
 ## ColliderDef
 
 `body.addCollider(def)` takes a `shape` and the fields below. `createBody` takes the same material fields for its first collider.

@@ -428,3 +428,23 @@ This section first quoted 939 MiB and 72 MiB for the last and the first row. The
 ## Release checks
 
 Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate, with the gates of sections 1 to 18 added, and those of section 19 for each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
+
+### Sphere diagnostic
+
+On h3 at `573b7286` with Node 26.13.0, the [sphere test](../../test/physics/inertia-ratio.test.ts) applied an axial impulse to a unit mass sphere at 128 directions per radius (0.1, 1 and 10 m, seed 19). For radius *r* and ratio *R*, the centre of mass moved by *r*√(0.4(*R* − 1)) along the impulse axis. The expected angular speed along that axis was 1 rad/s. Run `node --test test/physics/inertia-ratio.test.ts` to repeat the measurement.
+
+The 95th percentile of absolute relative error ranged from 0.366 to 0.480 times 2⁻⁵²*R*. At 10¹⁶, five of the 384 responses were zero or reversed. The [development warning](../reference/api/physics.md#bodydef) starts above 10¹².
+
+| Ratio | 95th percentile | 95th percentile / (2⁻⁵²*R*) | Worst error |
+| ---: | ---: | ---: | ---: |
+| 1e+06 | 8.94059e-11 | 0.402649 | 1.49011e-10 |
+| 1e+07 | 8.39234e-10 | 0.377957 | 1.75505e-09 |
+| 1e+08 | 8.8213e-09 | 0.397276 | 1.5625e-08 |
+| 1e+09 | 9.04096e-08 | 0.407169 | 1.78371e-07 |
+| 1e+10 | 9.62559e-07 | 0.433498 | 1.69984e-06 |
+| 1e+11 | 9.38255e-06 | 0.422552 | 1.75287e-05 |
+| 1e+12 | 9.17164e-05 | 0.413054 | 0.000159417 |
+| 1e+13 | 0.000919487 | 0.4141 | 0.00142931 |
+| 1e+14 | 0.0088351 | 0.397897 | 0.0139239 |
+| 1e+15 | 0.0811846 | 0.365623 | 0.1466 |
+| 1e+16 | 1.06465 | 0.479475 | 18.2593 |
