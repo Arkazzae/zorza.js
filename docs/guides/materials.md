@@ -211,3 +211,16 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 | `KHR_texture_transform`, `EXT_texture_webp`, `KHR_texture_basisu` | Transforms, UV sets, WebP, and KTX2/Basis Universal decoded and preserved |
 | `KHR_animation_pointer` | Texture-transform tracks packed into clips and listed in `animatedUv` |
 | Unrecognized `extensionsRequired` or external/data URIs | Fails packing, naming the file and feature |
+
+### Keep a separate occlusion map
+
+From a repository checkout with Node 26, run the [offline converter](../../tools/pack/prepare-orm.ts) before packing. Give it a new output path. It leaves the original GLB untouched.
+
+```sh
+node tools/pack/prepare-orm.ts source.glb prepared.glb
+node tools/pack.ts prepared.glb --out prepared.bin
+```
+
+The converter writes the occlusion map’s red channel and the roughness and metallic map’s green and blue channels into one linear PNG. With only occlusion, it sets green and blue to 255. The material keeps its strength and factors. Existing images remain available to other slots. The intermediate file can grow.
+
+Use a GLB with one embedded BIN chunk and embedded PNG sources of up to 8 bits per channel. The images must match in size, UV set and transform. Texture slots on the same material need compatible samplers. The converter rejects animated texture bindings, APNG, JPEG and compressed texture sources. It accepts up to 256 MiB per file, 16,777,216 pixels per image and 67,108,864 decoded pixels in total. Check the packer’s warnings after conversion.
