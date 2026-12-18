@@ -6,6 +6,7 @@ import { World, S, rng } from './helpers.ts';
 // unchanged and raises both transverse moments to I + d². An angular impulse Iu
 // should therefore produce unit angular speed along u at every offset.
 test('axial impulse error as the ratio of principal moments grows', t => {
+  t.mock.method(console, 'warn', () => {});
   const w = new World({ maxBodies: 8 });
   for (let exponent = 6; exponent <= 16; exponent++) {
     const ratio = 10 ** exponent, scale = Number.EPSILON * ratio;
@@ -28,5 +29,19 @@ test('axial impulse error as the ratio of principal moments grows', t => {
     const median = errors[errors.length >> 1], p95 = errors[Math.floor(0.95 * errors.length)];
     t.diagnostic(JSON.stringify({ ratio, median, p95, scaled: p95 / scale, worst: errors.at(-1), reversed }));
     assert.ok(errors.every(Number.isFinite));
+    assert.ok(p95 <= scale, `ratio ${ratio}: p95 ${p95} exceeds ${scale}`);
+    if (ratio <= 1e12) assert.equal(reversed, 0);
   }
+});
+
+test('the development warning follows the moments even away from the coordinate axes', t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const w = new World({ maxBodies: 8 });
+  for (const distance of [6e5, 7e5]) {
+    const d = distance / Math.sqrt(3);
+    w.createBody({ shape: S.sphereShape(1), centerOfMass: [d, d, d] });
+    assert.equal(warn.mock.callCount(), distance < 7e5 ? 0 : 1);
+  }
+  w.createBody({ shape: S.boxShape(1, 1, 2e6) });
+  assert.equal(warn.mock.callCount(), 2);
 });

@@ -680,6 +680,17 @@ export class World {
       B.mass[b] = m; B.invMass[b] = 1 / m;
       I[o6] = ixx; I[o6 + 1] = iyy; I[o6 + 2] = izz; I[o6 + 3] = ixy; I[o6 + 4] = ixz; I[o6 + 5] = iyz;
       invertSym(B.invInertia, o6, I, o6);
+      // development only {
+      // For physical moments a ≤ b ≤ c we have c ≤ a + b. Near c/a = 1e12,
+      // b and c differ by at most one part in 1e12. Compare a with half the
+      // trace divided by the limit using the sign of the shifted determinant.
+      const limit = 1e12, shift = (ixx + iyy + izz) / (2 * limit + 1);
+      const xx = ixx - shift, yy = iyy - shift, zz = izz - shift;
+      const extreme = ixy === 0 && ixz === 0 && iyz === 0
+        ? Math.max(ixx, iyy, izz) > limit * Math.min(ixx, iyy, izz)
+        : xx * (yy * zz - iyz * iyz) + ixy * (ixz * iyz - ixy * zz) + ixz * (ixy * iyz - ixz * yy) < 0;
+      if (extreme) console.warn('zorza: principal moments of inertia differ by more than 1e12. Angular impulses can give unreliable results. Check the shape dimensions and centerOfMass.');
+      // } development only
       const iso = Math.abs(ixx - iyy) <= 1e-9 * ixx && Math.abs(ixx - izz) <= 1e-9 * ixx && ixy === 0 && ixz === 0 && iyz === 0;
       // An isotropic tensor needs no gyroscopic term; a collider added or removed later can change
       // that either way, so the flag follows the tensor unless the body was created without it.

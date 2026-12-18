@@ -440,6 +440,18 @@ describe('the published build of the entries', () => {
     assert.deepEqual(copyImportProblems(files), []);
   });
 
+  test('only the development copy warns about extreme principal moments', async t => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8'));
+    for (const key of ['default', 'development']) {
+      const file = manifest.exports['./physics'][key];
+      const { World, sphereShape } = await import(pathToFileURL(join(result.outDir, file)).href);
+      const w = new World();
+      w.createBody({ shape: sphereShape(1), centerOfMass: [1e6, 0, 0] });
+      assert.equal(warn.mock.callCount(), key === 'development' ? 1 : 0);
+    }
+  });
+
   test('the development entries throw EngineErrors with the text as written, of their own class', async () => {
     const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { exports: Record<string, Record<string, string> | string> };
     const load = async (subpath: string, condition: 'development' | 'default'): Promise<Record<string, unknown>> => {
