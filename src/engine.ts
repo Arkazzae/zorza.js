@@ -748,22 +748,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const buildScene = async (e: EngineState, given: SceneInput, options: SceneOptions | undefined): Promise<Scene> => {
     const particles = options?.particles;
     const kinds = particles === undefined ? undefined : (await import('./fx/particle-system.ts')).particleList(particles);
-    let volumes: VolumeDesc[] | undefined;
     const boxes = options?.volumes;
-    if (boxes !== undefined) {
-      if (!boxes || typeof boxes !== 'object') fail('volumes must be a list or a record');
-      const list = Array.isArray(boxes) ? boxes as VolumeDesc[] : Object.entries(boxes).map(([name, box]) => {
-        if (box?.name !== undefined && box.name !== name) fail(`volumes.${name}: use the record key as the name`);
-        return { ...box, name } as VolumeDesc;
-      });
-      for (const box of list) {
-        const name = box?.name;
-        if (name !== undefined && (typeof name !== 'string' || !name || /^\d+$/.test(name) || name in Array.prototype)) {
-          fail(`invalid volume name ${String(name)}`);
-        }
-      }
-      volumes = list;
-    }
+    const volumeModule = boxes === undefined ? null : await import('./scene/volume-object.ts');
+    const volumes = boxes === undefined ? undefined : volumeModule!.volumeList(boxes);
     const sceneOptions = options && { ...options, volumes, particles: kinds };
     // Records and names (src/scene/named.ts), loaded only for content that has one.
     const input = (given.meshes === undefined ? { ...given, meshes: [] } : given) as NamedContent;
@@ -850,7 +837,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
       canvas, camera: (s) => (shownScene === s ? shownCamera : null),
-    }, lightsByName, content.materials?.map(m => m.name), models);
+    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects);
     if (models) modelScenes.set(scene, models);
     if (editor !== null) sceneEditors.set(scene, editor);
     scenes.add(scene);

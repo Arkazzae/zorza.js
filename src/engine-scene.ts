@@ -24,11 +24,10 @@ import type { LightCulling } from './render/cluster-lights.ts';
 import { makeParamsClass } from './scene/params-object.ts';
 import { materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
-import { volumeObjects } from './scene/volume-object.ts';
 import type { Camera } from './scene-contract/camera.ts';
 import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';
-import { closestNames, indexByName } from './scene/object-names.ts';
+import { closestNames, indexByName, namedObjects } from './scene/object-names.ts';
 import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
 
 export { decodeTextures } from './render/texture-decode.ts';
@@ -94,13 +93,14 @@ export function wrapScene(
   lightsByName = false,
   materialNames: (string | undefined)[] = [],
   models?: import('./engine-models.ts').SceneModels,
+  volumeObjects?: typeof import('./scene/volume-object.ts').volumeObjects,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
   let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, poseScratch: new Float64Array(7) };
   let lightCulling: LightCulling = internal.clusters.mode;
   let linePicker: LinePicker | null = null;
-  let volumes: ReturnType<typeof volumeObjects> | undefined;
+  let volumes: Scene['volumes'] | undefined;
   editor?.onPublished(plan => {
     plan.addMaterials.descs.forEach((m, i) => { materialNames[plan.addMaterials.first + i] = m.name; });
     for (const index of plan.release.materials) materialNames[index] = undefined;
@@ -197,7 +197,9 @@ export function wrapScene(
     },
     get volumes() {
       if (!st) destroyedScene('volumes');
-      return volumes ??= volumeObjects(() => (st ?? destroyedScene('volumes')).internal.volumes);
+      return volumes ??= volumeObjects
+        ? volumeObjects(() => (st ?? destroyedScene('volumes')).internal.volumes)
+        : namedObjects([], () => fail('no volumes in the scene'), 'volume');
     },
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,

@@ -1,5 +1,7 @@
+import { fail } from '../core/assert.ts';
+import type { Named } from '../scene-contract/content-types.ts';
 import type { VolumeDensityRegion } from '../render/volume-density.ts';
-import type { VolumeMedium, VolumePose, VolumeStorage } from '../render/volume-fields.ts';
+import type { VolumeDesc, VolumeMedium, VolumePose, VolumeStorage } from '../render/volume-fields.ts';
 import { LiveVector } from './live-vector.ts';
 import { namedObjects, type NamedObjects } from './object-names.ts';
 
@@ -15,6 +17,21 @@ export interface Volume {
   set(pose: Partial<VolumePose>): void;
   /** Replace all R8 density bytes or a rectangular region. */
   write(density: Uint8Array, region?: VolumeDensityRegion): void;
+}
+
+export function volumeList(boxes: Named<VolumeDesc>): readonly VolumeDesc[] {
+  if (!boxes || typeof boxes !== 'object') fail('volumes must be a list or a record');
+  const list = Array.isArray(boxes) ? boxes as VolumeDesc[] : Object.entries(boxes).map(([name, box]) => {
+    if (box?.name !== undefined && box.name !== name) fail(`volumes.${name}: use the record key as the name`);
+    return { ...box, name } as VolumeDesc;
+  });
+  for (const box of list) {
+    const name = box?.name;
+    if (name !== undefined && (typeof name !== 'string' || !name || /^\d+$/.test(name) || name in Array.prototype)) {
+      fail(`invalid volume name ${String(name)}`);
+    }
+  }
+  return list;
 }
 
 export function volumeObjects(getStorage: () => VolumeStorage | undefined): NamedObjects<Volume> {
