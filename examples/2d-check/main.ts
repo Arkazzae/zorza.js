@@ -21,7 +21,51 @@ function blend(layers: [number, number, number, number][]): number[] {
   return out.map(toSrgb);
 }
 
+async function checkCanvasSize(): Promise<void> {
+  const probe = document.createElement('canvas');
+  probe.style.cssText = 'width:auto;height:auto;max-width:640px;max-height:320px';
+  document.body.appendChild(probe);
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  };
+  const measure = () => ({ cssWidth: probe.clientWidth, cssHeight: probe.clientHeight, width: probe.width, height: probe.height });
+  try {
+    const auto = await createEngine2D(probe, { backend });
+    try {
+      await settle();
+      check('intrinsic size stays fixed at double resolution', probe.clientWidth === 300 && probe.clientHeight === 150 &&
+        probe.width === 600 && probe.height === 300, measure());
+    } finally { auto.destroy(); }
+    check('destroy restores intrinsic sizing', !probe.hasAttribute('width') && !probe.hasAttribute('height') &&
+      probe.style.width === 'auto' && probe.style.height === 'auto' && probe.width === 300 && probe.height === 150, measure());
+
+    probe.width = 120; probe.height = 60;
+    probe.style.width = '200px'; probe.style.height = '100px';
+    const responsive = await createEngine2D(probe, { backend });
+    try {
+      await settle();
+      probe.style.width = '260px';
+      await settle();
+      check('a CSS resize still reaches the backing store', probe.width === 520 && probe.height === 200, measure());
+    } finally { responsive.destroy(); }
+    check('destroy restores explicit attributes without undoing a CSS edit',
+      probe.width === 120 && probe.height === 60 && probe.style.width === '260px', measure());
+
+    probe.style.width = probe.style.height = 'auto';
+    const manual = await createEngine2D(probe, { backend });
+    try {
+      await settle();
+      manual.resize(75, 35, 2);
+      await settle();
+      check('manual resize releases the pinned CSS', probe.style.width === 'auto' && probe.style.height === 'auto' &&
+        probe.width === 150 && probe.height === 70, measure());
+    } finally { manual.destroy(); }
+    check('destroy keeps the manual size', probe.width === 150 && probe.height === 70, measure());
+  } finally { probe.remove(); }
+}
+
 async function main(): Promise<void> {
+  if (devicePixelRatio === 2 && !location.search.includes('timings')) await checkCanvasSize();
   const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: (m) => { throw new Error(m); } });
   const timing = new URLSearchParams(location.search).get('timings');
   if (timing === 'engine' || timing === 'canvas2d') {

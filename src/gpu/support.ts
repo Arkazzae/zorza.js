@@ -26,9 +26,9 @@ export const REQUIREMENTS_URL = 'https://github.com/Arkazzae/zorza.js/blob/main/
 
 type Unavailable = Exclude<WebGPUStatus, 'ok' | 'fallback-adapter'>;
 const MESSAGES: Readonly<Record<Unavailable, string>> = {
-  'insecure-context': 'WebGPU needs HTTPS. This is not a secure context. Use https:// or localhost for development.',
-  'no-webgpu': 'This browser does not offer WebGPU (navigator.gpu is missing). Use a current browser with WebGPU enabled on a supported system.',
-  'no-adapter': 'The browser offers WebGPU but no GPU adapter. Enable hardware acceleration, update the driver and check for a blocked or missing GPU, especially on virtual or headless systems.',
+  'insecure-context': 'This is not a secure context. Use https:// or localhost for WebGPU.',
+  'no-webgpu': 'This browser does not offer WebGPU (navigator.gpu is missing). Enable WebGPU or update your browser.',
+  'no-adapter': 'The browser offers WebGPU but no GPU adapter. Enable hardware acceleration and update the GPU driver.',
 };
 
 interface MissingAdapter {

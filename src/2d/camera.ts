@@ -100,12 +100,11 @@ const stockSetOrigin = Camera2D.prototype.setScreenOrigin;
 type SetPackedScreenOrigin = (this: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number) => void;
 
 export function placeCameraOrigin(camera: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number): void {
-  const x = origin[0], y = origin[1], zoom = origin[2], setOrigin = camera.setScreenOrigin;
+  const setOrigin = camera.setScreenOrigin;
   if (setOrigin === stockSetOrigin) {
-    origin[0] = x; origin[1] = y; origin[2] = zoom;
     (setOrigin as unknown as SetPackedScreenOrigin)
       .call(camera, origin, width, height, pixelsX, pixelsY);
-  } else setOrigin.call(camera, x, y, zoom, width, height, pixelsX, pixelsY);
+  } else setOrigin.call(camera, origin[0], origin[1], origin[2], width, height, pixelsX, pixelsY);
 }
 
 /** A number this large or larger in magnitude rounds to an infinite float32. Comparing against it allocates nothing,

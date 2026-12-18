@@ -301,12 +301,10 @@ function engineOn<R extends TextureRecord, B>(
   const engine: Engine2D = {
     backend: renderer.backend,
     bloomMode: outputs?.bloomMode ?? 'off',
-    setBloom(strength, radius = outputs?.bloomRadius ?? 0) {
+    setBloom: bloom?.bloomSetter(outputs, checkOpen) ?? ((_strength: number) => {
       checkOpen();
-      if (!outputs || outputs.bloomMode === 'off') fail('2D bloom was not declared at engine creation');
-      bloom!.checkBloomControls(strength, radius);
-      outputs.configureBloom(strength, radius);
-    },
+      fail('2D bloom was not declared at engine creation');
+    }),
     textureFormats: textureFormats2D,
     skippedBackends: Object.freeze(skipped.slice()),
     stats,
@@ -427,8 +425,7 @@ function engineOn<R extends TextureRecord, B>(
         !Number.isFinite(dpr) || dpr <= 0 || w > canvasLimit || h > canvasLimit) {
         fail('2D resize: invalid viewport size or device pixel ratio');
       }
-      following?.disconnect();
-      following = undefined;
+      stopFollowing?.();
       sizeCanvas(width, height, w, h);
     },
     clampCamera,
@@ -509,12 +506,12 @@ function engineOn<R extends TextureRecord, B>(
     destroy() {
       if (destroyed) return;
       engine.stop();
-      following?.disconnect();
       destroyed = true;
       for (const scene of scenes) scene.destroy();
       textures.clear();
       clearTargets?.();
       renderer.destroy();
+      stopFollowing?.();
     },
   };
   // development only {
@@ -531,22 +528,50 @@ function engineOn<R extends TextureRecord, B>(
     check(scene) { checkOpen(); ownedScene(scene as Scene2D); },
   };
   engineViews.set(engine, view);
-  let frame = 0, loop: FrameRequestCallback | undefined, following: ResizeObserver | undefined;
-  if (typeof ResizeObserver === 'function' && typeof HTMLCanvasElement === 'function' && canvas instanceof HTMLCanvasElement) {
+  let frame = 0, loop: FrameRequestCallback | undefined, stopFollowing: (() => void) | undefined;
+  // A page canvas has size attributes, even in another window. OffscreenCanvas has none.
+  if (typeof ResizeObserver === 'function' && 'getAttribute' in canvas) {
+    const { style } = canvas;
+    const follow = (key: 'width' | 'height') => {
+      const original = canvas.getAttribute(key);
+      let written = -1, pin = '', previous = '';
+      return (before?: string) => {
+        if (before !== undefined) {
+          written = canvas[key];
+          if (!pin && getComputedStyle(canvas)[key] !== before) {
+            previous = style[key];
+            style[key] = pin = before;
+          }
+        } else {
+          if (pin && style[key] === pin) style[key] = previous;
+          if (destroyed && canvas[key] === written) {
+            if (original === null) canvas.removeAttribute(key);
+            else canvas.setAttribute(key, original);
+          }
+        }
+      };
+    };
+    const followWidth = follow('width'), followHeight = follow('height');
     const observer = new ResizeObserver(entries => {
       const entry = entries[entries.length - 1], box = entry.contentBoxSize[0], device = entry.devicePixelContentBoxSize?.[0];
-      if (!following || destroyed || renderer.lost || !box || box.inlineSize <= 0 || box.blockSize <= 0) return;
-      const ratio = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
-      const w = Math.min(canvasLimit, device ? device.inlineSize : Math.round(box.inlineSize * ratio));
-      const h = Math.min(canvasLimit, device ? device.blockSize : Math.round(box.blockSize * ratio));
-      sizeCanvas(box.inlineSize, box.blockSize, w, h);
+      if (!stopFollowing || renderer.lost || !box || box.inlineSize <= 0 || box.blockSize <= 0) return;
+      const ratio = !device && globalThis.devicePixelRatio > 0 ? devicePixelRatio : 1, pixels = device ?? box;
+      // Measure both axes around the same write. An intrinsic dimension follows the backing store.
+      const { width, height } = getComputedStyle(canvas);
+      sizeCanvas(box.inlineSize, box.blockSize, Math.min(canvasLimit, Math.round(pixels.inlineSize * ratio)),
+        Math.min(canvasLimit, Math.round(pixels.blockSize * ratio)));
+      followWidth(width); followHeight(height);
     });
     try {
       observer.observe(canvas, { box: 'device-pixel-content-box' });
     } catch {
       observer.observe(canvas);
     }
-    following = observer;
+    stopFollowing = () => {
+      observer.disconnect();
+      followWidth(); followHeight();
+      stopFollowing = undefined;
+    };
   }
   const clearTargets = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, ownedTarget, ownedScene, view);
   // Installs createFont and destroyFont.

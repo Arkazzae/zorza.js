@@ -109,7 +109,7 @@ export function capsFromGl(gl: WebGL2RenderingContext, disabled?: readonly strin
   };
 }
 
-export const CONTEXT_LOST = 'The WebGL 2 context is lost; destroy the engine and create a new one once the browser restores it.';
+export const CONTEXT_LOST = 'The WebGL 2 context is lost. Destroy the engine and recreate it after restoration.';
 
 export function createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options: GlOptions = {}, held: Event | null = null): Gl {
   return openGl(canvas, gl, options, held, (gl, disabled) => {

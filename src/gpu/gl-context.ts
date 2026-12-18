@@ -10,8 +10,7 @@ export function isSoftwareRenderer(renderer: string): boolean {
 }
 
 /** Why a webgl2 context could not be had on this canvas, for an error message. */
-export const NO_WEBGL2 = 'The browser gave no WebGL 2 context. Check for disabled, unsupported or blocked WebGL 2. ' +
-  'If the canvas already has another context type, use a fresh canvas.';
+export const NO_WEBGL2 = 'The browser gave no WebGL 2 context. Enable WebGL 2 or try a fresh canvas.';
 
 /**
  * Binds `canvas` to a webgl2 context with the given attributes. Returns null when the browser gives none (the

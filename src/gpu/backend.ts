@@ -99,7 +99,7 @@ export async function openBackend<M extends GlStart>(
     // Bound to WebGPU, the canvas can give no other context: forced or not, the start ends with WebGPU's reason.
     if (failure.canvasBound) {
       throw new EngineError(`${what}: WebGPU failed after the canvas was bound to it (${failure.stage}): ${failure.message} ` +
-        'A canvas keeps its first context type, so a WebGL 2 start needs a fresh canvas.');
+        'Use a fresh canvas for WebGL 2.');
     }
     if (preference === 'webgpu') throw failure.error;
     skipped.push({ backend: 'webgpu', stage: failure.stage, message: failure.message });

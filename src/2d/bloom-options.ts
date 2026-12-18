@@ -29,6 +29,22 @@ export function checkBloomControls(strength: number, radius: number): void {
   }
 }
 
+interface BloomOutputs {
+  readonly bloomMode: BloomMode2D;
+  readonly bloomRadius: number;
+  configureBloom(strength: number, radius: number): void;
+}
+
+/** Only a renderer that has bloom installs these controls. */
+export function bloomSetter(outputs: BloomOutputs | undefined, checkOpen: () => void) {
+  if (!outputs || outputs.bloomMode === 'off') return;
+  return (strength: number, radius = outputs.bloomRadius): void => {
+    checkOpen();
+    checkBloomControls(strength, radius);
+    outputs.configureBloom(strength, radius);
+  };
+}
+
 export function bloomConfig(options: BloomOptions2D): BloomConfig2D {
   const { strength = 0.35, radius = 0.7, levels = 4, divisor = 2, forceSdr = false } = options;
   checkBloomControls(strength, radius);
