@@ -297,3 +297,15 @@ test('instance anchors follow the stretched surface: p + s Â· rotate(q, ratios â
   assert.ok(dyn.st !== null);
   void markDirty;
 });
+
+test('keepWorld reads the current ratios of an unresolved stretched parent', () => {
+  const { dyn, att, spawn, slot, place, frame } = setup();
+  const root = spawn(), parent = spawn(), child = spawn();
+  place(root, [2, 3, 4], [0, 0, 0, 1], [-2, 1, 0.5]);
+  place(child, [1, 2, 3], [0, 0, 0, 1], [1, 2, 1]);
+  const before = slotMatrix(dyn, slot(child));
+  attach(att, dyn, parent, root, undefined);
+  attach(att, dyn, child, parent, { keepWorld: true });
+  frame();
+  assert.ok(diff(slotMatrix(dyn, slot(child)), before) < 1e-5);
+});

@@ -300,3 +300,20 @@ test('webgl2: an edit that adds a block-compressed texture counts the bytes of e
   assert.equal(report.uploadBytes, (128 + 32 + 16 * 3) + (64 + 16 * 3) + 4 * 4 * 4);
   engine.destroy();
 });
+
+test('webgl2: new materials compile stretched and mirrored variants', async () => {
+  const { engine } = await start();
+  try {
+    const scene = await engine.createScene({ meshes: [{ ...quad('panel', 0), stretch: true }], materials: [{ name: 'base' }] }, { editable: true });
+    const clock = { t: 0 };
+    let material = -1;
+    await publish(engine, scene, e => { material = e.addMaterials([{ name: 'two-sided', doubleSided: true }]); }, clock);
+    const panel = scene.add(0, { materials: [material], position: [0, 0, -3] });
+    const camera = engine.createCamera({ position: [0, 0, 0], target: [0, 0, -3] });
+    for (const x of [2, -2]) {
+      panel.scale.set(x, 1, 1);
+      engine.frame(scene, camera, clock.t += 16);
+      assert.equal(engine.stats.dynamicVisible, 1);
+    }
+  } finally { engine.destroy(); }
+});
