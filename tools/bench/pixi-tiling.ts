@@ -98,6 +98,7 @@ export function summarizeTiling(rows: Launch[]) {
     for (const work of [row.api.zorza, row.api.pixi]) {
       assert(Number.isSafeInteger(work.draws) && work.draws > 0);
       assert(Number.isSafeInteger(work.bufferBytes) && work.bufferBytes >= 0);
+      if (backend === 'webgpu') assert(work.bufferBytes > 0, 'scrolling must update a WebGPU buffer');
       assert.equal(work.textureBytes, 0, 'scrolling should not upload any texture');
     }
     assert.deepEqual(row.api, base.api, 'work counters changed on ' + backend);
@@ -107,7 +108,7 @@ export function summarizeTiling(rows: Launch[]) {
     const verdict = controlVerdict(series.map(r => ({
       group: r.group, role: r.role, receipt: r.sha256, ...r.medianSubmissionUs,
     })));
-    return { backend, metric: 'submissionUs', verdict };
+    return { backend, metric: 'submissionUs', use: series[0].paints === 32 ? 'decision' : 'sensitivity', verdict };
   });
 }
 
@@ -135,7 +136,8 @@ if (import.meta.main) {
     copyFileSync(page + '/index.html', join(stage, 'index.html'));
     copyFileSync(join(vendor, 'dist/pixi.min.mjs'), join(stage, 'pixi.min.mjs'));
     const revision = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
-    const identity = { images: values.images, paints, diagnostic: !controls,
+    const diagnostic = !controls || paints !== 32;
+    const identity = { images: values.images, paints, diagnostic,
       ...(controls && { controls, controlsSha256: hash('tools/bench/pixi-controls.ts'), gateSha256: hash('tools/bench/gate.ts') }),
       revision: revision.status === 0 ? revision.stdout.trim() : null,
       host: hostname(), device: process.env.DRI_PRIME, node: process.version, pixi: manifest.version, esbuild: esbuild.version,
@@ -185,7 +187,7 @@ if (import.meta.main) {
         process.exitCode = 1;
       }
     }
-    const summary = controls ? { diagnostic: false, rows: launches, controls: summarizeTiling(launches) }
+    const summary = controls ? { diagnostic, rows: launches, controls: summarizeTiling(launches) }
       : { diagnostic: true, rows };
     if (controls) console.log(JSON.stringify(summary.controls, null, 2));
     writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' });

@@ -20,7 +20,7 @@ function shots() {
     chrome: { version: 'Chrome/158', flags: [] }, adapter: { vendor: 'amd', fallback: false }, renderer: 'AMD',
     api: {
       zorza: { draws: entry.backend === 'webgpu' ? 1 : 2, bufferBytes: entry.backend === 'webgpu' ? 32 : 0, textureBytes: 0 },
-      pixi: { draws: 1, bufferBytes: 0, textureBytes: 0 },
+      pixi: { draws: 1, bufferBytes: entry.backend === 'webgpu' ? 352 : 0, textureBytes: 0 },
     },
     medianSubmissionUs: { zorza: 10, pixi: entry.role !== 'A' ? 100 : entry.backend === 'webgpu' ? 20 : 10 },
   }));
@@ -31,12 +31,24 @@ test('tiling uses A for the comparison and validates independent controls for ea
   assert.equal(gpu.backend, 'webgpu');
   assert.equal(gl.backend, 'webgl2');
   for (const row of [gpu, gl]) {
+    assert.equal(row.use, 'decision');
     assert.deepEqual(row.verdict.calibration, Array(5).fill(1));
     assert.deepEqual(row.verdict.replay, Array(9).fill(1));
   }
   assert.deepEqual(gpu.verdict.comparison, Array(9).fill(2));
   assert.equal(gpu.verdict.decision.verdict, 'win');
   assert.equal(gl.verdict.decision.verdict, 'tie');
+});
+
+test('eight submissions only check sensitivity and missing WebGPU writes invalidate even consistent reports', () => {
+  const rows = shots();
+  for (const row of rows) row.paints = 8;
+  for (const result of summarizeTiling(rows)) assert.equal(result.use, 'sensitivity');
+  for (const engine of ['zorza', 'pixi'] as const) {
+    const missing = shots();
+    for (const row of missing) row.api[engine].bufferBytes = 0;
+    assert.throws(() => summarizeTiling(missing), /WebGPU buffer/);
+  }
 });
 
 test('tiling rejects mixed work, reused reports, wrong order and incomplete groups', () => {
