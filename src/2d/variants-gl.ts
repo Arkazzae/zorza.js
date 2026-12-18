@@ -182,8 +182,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   function loadFeatures(): Promise<GlFeatures2D> {
     if (!loadingFeatures) {
       loadingFeatures = import('./features-gl.ts').then(module => {
-        if (mem.released) throw base.destroyed();
-        if (record.lost || gl.isContextLost()) throw base.lost();
+        base.checkActive();
         return features = module.createGlFeatures2D(base, sdr, compile);
       });
       loadingFeatures.catch(() => { loadingFeatures = undefined; });
@@ -424,8 +423,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
           // Leave time for the copy before polling again. Repeated zero-delay
           // polls reach the browser's nested-timer minimum before a large copy completes.
           await new Promise<void>(resolve => setTimeout(resolve, 1));
-          if (mem.released) throw base.destroyed();
-          if (record.lost || gl.isContextLost()) throw base.lost();
+          base.checkActive();
           status = gl.clientWaitSync(fence, 0, 0);
         } while (status === gl.TIMEOUT_EXPIRED);
         if (status === gl.WAIT_FAILED) throw new EngineError('2D WebGL 2 capture fence failed');

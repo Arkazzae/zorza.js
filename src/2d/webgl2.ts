@@ -57,9 +57,6 @@ export interface GlBase2D {
   pointQuadAttributes(base: number): void;
   /** Copies the canvas frame's target to the canvas. */
   present(): void;
-  /** The errors of work that outlived the engine or its context (made here, so their codes stay this file's). */
-  destroyed(): EngineError;
-  lost(): EngineError;
 }
 
 const ORIGIN_AND_X = 0, Y_AND_UV = 1, UV_SIZE = 2, TINT = 3;
@@ -124,11 +121,10 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
   }
 
   const destroyed = (): EngineError => new EngineError('2D engine was destroyed');
-  const lost = (): EngineError => new EngineError('2D engine lost its WebGL 2 context');
 
   function checkActive(): void {
     if (mem.released) throw destroyed();
-    if (record.lost || gl.isContextLost()) throw lost();
+    if (record.lost || gl.isContextLost()) throw new EngineError('2D engine lost its WebGL 2 context');
   }
 
   /** Hand a program to the driver now. Once it settles, check it and let setup read its uniforms. */
@@ -258,7 +254,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       get camera() { return camera; },
       get framebuffer() { return framebuffer!; },
       releaseTarget() { release(mem, target); target = null; },
-      compile, fitTarget, pointQuadAttributes, present: presentTarget, destroyed, lost, checkActive,
+      compile, fitTarget, pointQuadAttributes, present: presentTarget, checkActive,
     };
     /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
     function loadVariants(startup: Promise<void>[] = []): Promise<GlVariants2D> {
@@ -273,7 +269,10 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     }
     // What an engine declares compiles with it: targets, bloom and hooks need the variants now.
     if (options.renderTargets || options.bloom || options.spriteHookDefinitions?.size) await loadVariants(startup);
-    if (!variants?.bloomEnabled && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0) fitTarget(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    if (!variants?.bloomEnabled) {
+      const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+      if (width > 0 && height > 0) fitTarget(width, height);
+    }
     gl.bindFramebuffer(FRAMEBUFFER, null);
     checkGlError(gl, '2D WebGL 2 setup');
 
