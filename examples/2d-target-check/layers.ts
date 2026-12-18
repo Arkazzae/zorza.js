@@ -29,7 +29,14 @@ export async function checkLayers(engine: Engine2D, canvas: HTMLCanvasElement, w
   pixel('RGBA clear in straight capture', raw, 3, 5, [137, 255, 0, 128]);
   engine.render(rgba, camera);
   pixel('RGBA clear on the browser canvas', readCanvas(canvas), 3, 5, [137, 255, 0, 128]);
+  engine.resize(width + 2, height + 2);
+  engine.render(rgba, camera);
+  pixel('RGBA clear after canvas resize', readCanvas(canvas), 0, 0, [137, 255, 0, 128]);
+  engine.resize(width, height);
   rgba.destroy();
+  let invalid = false;
+  try { engine.createScene({ clearColor: [0, 0, 0, 1.1] }); } catch { invalid = true; }
+  check('invalid clear alpha rejected', invalid, { invalid });
   engine.render(source, camera);
   const screen = readCanvas(canvas);
   pixel('translucent red edge on canvas', screen, 8, 8, [255, 0, 0, 128]);
