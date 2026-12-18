@@ -8,8 +8,8 @@
 //                  store follows and the CSS size stays;
 //   hidden         display: none keeps the last size while the box changes; shown again, the new size comes;
 //   resize         engine.resize ends the following for good, and gives back a pinned CSS size;
-//   20 changes     the box changes width on 20 frames in a row, and no frame shows a cleared canvas: the centre pixel,
-//                  read at the start of each frame, still has the box's red from the frame before;
+//   20 changes     the box changes width on 20 frames in a row, and no frame shows a cleared canvas:
+//                  each frame draws a red centre and the backing store stays untouched until the next frame;
 //   attributes     a canvas with width and height attributes keeps them under any CSS size;
 //   game size      a canvas whose width the game writes is no longer followed.
 // Every case also checks that no GPU error came. ?backend=webgl2 runs every case on WebGL 2. Run at both ratios:
@@ -51,11 +51,9 @@ async function make(boxStyle: string, canvasStyle: string, attributes?: [number,
 
 const nextFrame = (): Promise<number> => new Promise(resolve => requestAnimationFrame(resolve));
 
-/** Draws `n` frames, calling `before(i)` at the start of each, before the engine's frame. */
-async function frames(run: Run, n: number, before?: (i: number) => void): Promise<void> {
+async function frames(run: Run, n: number): Promise<void> {
   for (let i = 0; i < n; i++) {
     const now = await nextFrame();
-    before?.(i);
     run.engine.frame(run.scene, run.camera, now);
   }
 }
@@ -85,6 +83,35 @@ function centreRed(canvas: HTMLCanvasElement): number {
   probe.clearRect(0, 0, 1, 1);
   probe.drawImage(canvas, canvas.width >> 1, canvas.height >> 1, 1, 1, 0, 0, 1, 1);
   return probe.getImageData(0, 0, 1, 1).data[0];
+}
+
+/**
+ * A presented WebGPU texture can no longer be read reliably with drawImage in the next animation frame.
+ * Copy each centre pixel before presentation, on the same queue as the draw. Map once after all the frames
+ * so that waiting for a readback cannot insert a frame between size changes.
+ */
+function gpuCentres(canvas: HTMLCanvasElement, count: number) {
+  const context = canvas.getContext('webgpu') as GPUCanvasContext;
+  const config = context.getConfiguration()!;
+  const { device, format } = config;
+  context.configure({ ...config, usage: (config.usage ?? GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC });
+  const buffer = device.createBuffer({ size: count * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  return {
+    copy(i: number) {
+      const texture = context.getCurrentTexture();
+      const encoder = device.createCommandEncoder();
+      encoder.copyTextureToBuffer({ texture, origin: [canvas.width >> 1, canvas.height >> 1] }, { buffer, offset: i * 4 }, [1, 1]);
+      device.queue.submit([encoder.finish()]);
+    },
+    async read() {
+      await buffer.mapAsync(GPUMapMode.READ);
+      const pixels = new Uint8Array(buffer.getMappedRange()), red = format === 'bgra8unorm' ? 2 : 0;
+      const reds = Array.from({ length: count }, (_, i) => pixels[i * 4 + red]);
+      buffer.unmap();
+      return reds;
+    },
+    destroy() { buffer.destroy(); },
+  };
 }
 
 async function main(): Promise<void> {
@@ -160,21 +187,41 @@ async function main(): Promise<void> {
   }
   {
     const run = await make('width: 400px; height: 300px', 'display: block; width: 100%; height: 100%');
-    await frames(run, 3);
-    let empty = 0, changed = 0, last = run.canvas.width;
-    const reds: number[] = [];
-    await frames(run, 21, i => {
-      if (i > 0) {
-        const red = centreRed(run.canvas);
-        reds.push(red);
-        if (red < 128) empty++;
-        if (run.canvas.width !== last) changed++;
-        last = run.canvas.width;
+    const count = 20, { canvas } = run;
+    const gpu = BACKEND === 'webgpu' ? gpuCentres(canvas, count) : null;
+    const glReds: number[] = [];
+    let changed = 0, clears = 0;
+    // A resize in the engine's ResizeObserver would clear the submitted frame before presentation.
+    // Watch only between draws. Even writing the same attribute value clears a canvas.
+    const writes = new MutationObserver(records => { clears += records.length; });
+    try {
+      await frames(run, 3);
+      let last = canvas.width;
+      for (let i = 0; i <= count; i++) {
+        const now = await nextFrame();
+        if (i > 0) {
+          clears += writes.takeRecords().length;
+          writes.disconnect();
+          if (!gpu) glReds.push(centreRed(canvas));
+          if (canvas.width !== last) changed++;
+          last = canvas.width;
+        }
+        run.box.style.width = `${400 + (i % 2 === 0 ? 37 + i : -23 - i)}px`;
+        run.engine.frame(run.scene, run.camera, now);
+        if (i < count) {
+          gpu?.copy(i);
+          writes.observe(canvas, { attributeFilter: ['width', 'height'] });
+        }
       }
-      run.box.style.width = `${400 + (i % 2 === 0 ? 37 + i : -23 - i)}px`;
-    });
-    check('20 changes: the backing store changed on every frame', changed >= 19, { changed });
-    check('20 changes: no frame shows a cleared canvas', empty === 0, { empty, reds: reds.join(' ') });
+      const reds = gpu ? await gpu.read() : glReds;
+      const empty = reds.filter(red => red < 128).length;
+      check('20 changes: the backing store changed on every frame', changed >= 19, { changed });
+      check('20 changes: no frame shows a cleared canvas', reds.length === count && empty === 0 && clears === 0,
+        { empty, clears, reds: reds.join(' ') });
+    } finally {
+      writes.disconnect();
+      gpu?.destroy();
+    }
     finish(run, '20 changes');
   }
   {
