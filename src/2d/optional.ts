@@ -34,7 +34,8 @@ void main(){
 }
 `;
 
-  return { prepareScene, rendererOptions, targets, bloom, hooks, textModule };
+  const alphaMode = transparent ? 'premultiplied' as const : undefined;
+  return { prepareScene, rendererOptions, targets, bloom, hooks, textModule, alphaMode };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;

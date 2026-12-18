@@ -144,7 +144,7 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   const rendererOptions = optional?.rendererOptions ?? { timestamps: options.timestamps };
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
   const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
-    ...options, srgbView: true, alphaMode: transparent ? 'premultiplied' : 'opaque',
+    ...options, srgbView: true, alphaMode: optional?.alphaMode,
     // Both native sRGB storage and transparent presentation need an alpha channel.
     glAttributes: { alpha: !bloom, depth: false, antialias: false },
   });
