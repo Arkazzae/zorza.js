@@ -257,6 +257,23 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     assert.equal(engine.stats.visibleItems, n - 1);
   }));
 
+  test(backend + ' rechecks an unchanged packed block when only device pixel ratio changes', () => run(async engine => {
+    const scene = engine.createScene({ spriteCapacity: n }) as DrawScene;
+    const camera = engine.createCamera({ x: 40000 });
+    const block = addMany2D(scene, engine.createTexture({ width: 1, height: 1 }), n,
+      { x: 40000.005, anchorX: 0.0025 });
+    await scene.ready;
+    block.changed();
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, bytes / 2);
+    engine.resize(128, 96, 2);
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, n * QUAD_BYTES);
+    assert.equal(scene.upload[0], Math.fround(40000.005 - 0.0025));
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, 0);
+  }));
+
   test(backend + ' rechecks position precision on zoom and backing scale changes', () => run(async engine => {
     const scene = engine.createScene({ spriteCapacity: n }) as DrawScene;
     const camera = engine.createCamera({ x: 32768 });

@@ -357,7 +357,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   #sameView(): boolean {
     const b = this.#bounds, v = this.view;
-    return b[0] === v[0] && b[1] === v[1] && b[2] === v[2] && b[3] === v[3];
+    // Packed poses also depend on device-pixel precision, even at unchanged world bounds.
+    for (let i = this.packed ? 6 : 4; i--;) if (b[i] !== v[i]) return false;
+    return true;
   }
 
   /** Position in the last gathered stream when all slots were visible and the view and order still match. */
