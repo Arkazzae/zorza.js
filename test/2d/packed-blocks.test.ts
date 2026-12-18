@@ -4,8 +4,14 @@ import { addMany2D, createEngine2D, type Engine2D } from '../../src/2d/index.ts'
 import { type DrawScene, QUAD_BYTES } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 const n = 256, bytes = 2 * (n * 12 + 128);
+
+test('packing 10,000 moving sprites allocates no steady frame data', async () => {
+  const outputs = await checkAllocationProbe(new URL('./packed-blocks-alloc-probe.ts', import.meta.url));
+  for (const output of outputs) assert.match(output, /"sampledBytes":0,/);
+});
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
   async function run(check: (engine: Engine2D) => Promise<void>): Promise<void> {

@@ -206,7 +206,7 @@ export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/']
 /** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
 export const GL_CODE: readonly string[] = [
   'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts', 'src/2d/quad-gl-shaders.ts', 'src/2d/quad-gl-variants.ts', 'src/2d/variants-gl.ts',
-  'src/2d/bloom-gl.ts', 'src/2d/bloom-gl-shaders.ts', 'src/2d/features-gl.ts', 'src/2d/features-gl-shaders.ts',
+  'src/2d/bloom-gl.ts', 'src/2d/bloom-gl-shaders.ts', 'src/2d/features-gl.ts', 'src/2d/features-gl-shaders.ts', 'src/2d/many-gl.ts',
   // WebGL 2's particles and the CPU side they share with WebGPU's.
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
 ];
@@ -214,7 +214,7 @@ export const GL_CODE: readonly string[] = [
 const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$|^src\/2d\/.*-webgpu-shaders\.ts$/;
 /** The 2D WebGPU renderer (§3): it loads no GLSL module, as its WebGL 2 twin loads no WGSL. */
 export const WEBGPU_2D_CODE: readonly string[] = [
-  'src/2d/webgpu.ts', 'src/2d/quad.ts', 'src/2d/variants-webgpu.ts', 'src/2d/bloom-webgpu.ts', 'src/2d/features-webgpu.ts',
+  'src/2d/webgpu.ts', 'src/2d/quad.ts', 'src/2d/variants-webgpu.ts', 'src/2d/bloom-webgpu.ts', 'src/2d/features-webgpu.ts', 'src/2d/many-webgpu.ts',
 ];
 /** GLSL modules: the shared WebGL 2 shaders, the 2D renderer's own GLSL modules and its hook translation. */
 const GLSL_MODULE = /^shaders\/gl\/.*\.glsl\.ts$|^src\/2d\/.*(-gl-shaders|-glsl)\.ts$/;
@@ -259,6 +259,8 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/2d/text-canvas.ts', why: 'optional 2D text loaded at engine creation' },
   { path: 'src/2d/pick-index.ts', why: 'optional 2D picking loaded at engine creation' },
   // A 2D engine starts with the stock canvas pipeline; the variants arrive with the engine or scene that declares one.
+  { path: 'src/2d/many-gl.ts', why: 'WebGL 2 pose stream for dense sprite blocks' },
+  { path: 'src/2d/many-webgpu.ts', why: 'WebGPU pose stream for dense sprite blocks' },
   { path: 'src/2d/variants-webgpu.ts', why: 'WebGPU 2D variants (render targets, bloom, sprite hooks and a scene\'s blend modes, emission, shapes and colour maps)' },
   { path: 'src/2d/quad-webgpu-variants.ts', why: 'optional WebGPU quad shader composition' },
   { path: 'src/2d/shape-webgpu-shaders.ts', why: 'WebGPU 2D shapes, compiled once a scene declares them' },
