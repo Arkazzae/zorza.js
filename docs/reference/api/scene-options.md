@@ -22,7 +22,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](shaders-and-hooks.md#custom-material-definitions). WebGL 2 draws each with its `compat` stand-in |
 | `screen` | none | One [screen hook](shaders-and-hooks.md#screen-hooks) (`ScreenHookDesc`) for the scene's canvas output on WebGPU and WebGL 2 |
-| `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `setScreenParam` |
+| `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `scene.screen.params` |
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](scene.md#scene-edits). A scene that is never edited draws as it would without the option |
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. Spawns, statics and `setField` set them, and [hooks](shaders-and-hooks.md#portable-shader-hooks) read them, on both backends. Not yet with `stretch` |
 

@@ -47,7 +47,7 @@ async function effects(engine: Engine, canvas: HTMLCanvasElement, transparent: b
   } });
   let time = 0;
   for (const mode of ['bypass', 'flash', 'shift', 'band', 'exposure', 'mirror', 'all']) {
-    scene.setScreenParam('solo', mode === 'all' ? 0 : mode === 'bypass' ? -1 : stack.solo(mode));
+    scene.screen!.params.solo = mode === 'all' ? 0 : mode === 'bypass' ? -1 : stack.solo(mode);
     engine.frame(scene, camera, time += 16);
     const pixels = readCanvas(canvas), d = compare(plain, pixels, mode);
     const empty = !transparent || pixels.slice(0, width * 4).every(v => v === 0);

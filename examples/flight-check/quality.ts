@@ -79,7 +79,7 @@ async function prepare(q: Quality, input: Blob | ImageBitmap, source?: HTMLCanva
     const draw = (profileName: Quality) => {
       const { width, tier } = profiles[profileName];
       const [r, g, b, a] = hud();
-      scene.setScreenParam('status', r, g, b, a);
+      scene.screen!.params.status = [r, g, b, a];
       engine.frame(scene, camera, player.seconds * 1000);
       probe.drawImage(canvas, 0, 0, 8, 24);
       const data = probe.getImageData(4, 0, 1, 13).data;

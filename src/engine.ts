@@ -370,13 +370,10 @@ export interface Scene {
    */
   setHookParam(material: number, name: string, x: number, y?: number, z?: number, w?: number): void;
   /**
-   * Sets parameter `name` of the scene's screen hook (ScreenHookDesc.params; SceneOptions.screenParams gave its value
-   * at creation): `x` for an `f32`, `x, y` for a `vec2f`, up to `x, y, z, w` for a `vec4f`. The next frame uploads the
-   * hook's block, once; an unchanged value writes nothing. Throws an EngineError when the scene has no screen hook, on
-   * a parameter the hook does not declare or a missing or non-finite number. No-op on a destroyed scene.
-   * Allocation-free.
+   * The custom screen hook, or null without one, with water or after destruction. Assign a number or an array
+   * of the declared width. Vector reads return copies. Only changed float32 values trigger a block upload.
    */
-  setScreenParam(name: string, x: number, y?: number, z?: number, w?: number): void;
+  readonly screen: { readonly params: import('./scene/params-object.ts').Params } | null;
   /**
    * Gives submesh `submesh` of a dynamic instance another of the scene's materials (an index into
    * SceneContent.materials), or every submesh when `submesh` is omitted, in place: the handle, transform, per-axis scale

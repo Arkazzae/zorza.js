@@ -125,7 +125,7 @@ export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLPro
 
 /**
  * Before the output pass (or a depth hook's pass) draws with the scene's hook: its block bound, and written when
- * Scene.setScreenParam changed it.
+ * scene.screen.params changed it.
  */
 export function bindGlScreen(gl: WebGL2RenderingContext, screen: GlScreen): number {
   if (screen.buffer === null) return 0;

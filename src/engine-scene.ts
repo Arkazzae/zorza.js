@@ -24,7 +24,7 @@ import { addInstanceAnchor, addWorldAnchor, createAnchors, removeAnchor, setAnch
 import { setLightDirection, setLightPosition, writeLight } from './render/lights.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { setHookParam, setTextureTransform } from './render/materials.ts';
-import { hookTools } from './render/hook-tools.ts';
+import { makeParamsClass } from './scene/params-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { VolumeDensityRegion } from './render/volume-density.ts';
 import type { Camera } from './scene-contract/camera.ts';
@@ -173,6 +173,7 @@ export function wrapScene(
     canvas: view?.canvas ?? (null as unknown as HTMLCanvasElement),
     camera: () => (view === null ? null : view.camera(scene)),
   });
+  let screenObject: Scene['screen'] = null;
   const scene: Scene = {
     get destroyed() { return st === null; },
     add(mesh, options) { return addObject(objectRoot(), mesh, options); },
@@ -344,13 +345,21 @@ export function wrapScene(
     setHookParam(material, name, x, y, z, w) {
       if (st !== null) setHookParam(st.internal.materials, liveMaterial(st.internal, material, 'setHookParam'), name, x, y, z, w);
     },
-    setScreenParam(name, x, y, z, w) {
-      if (st === null) return;
-      const screen = st.internal.screen ?? null;
-      if (screen === null) fail('setScreenParam: the scene has no screen hook (SceneOptions.screen)');
-      if (screen.values.def.name === 'zorzaWater') fail('setScreenParam: the scene\'s screen hook is its water; write the fields of the Water instead (height, bounds, absorption and the others)');
-      // A scene with a screen hook loaded the hook modules while it loaded (hook-tools.ts).
-      hookTools().screen.setScreenParam(screen.values, name, x, y, z, w);
+    get screen() {
+      if (screenObject !== null) return screenObject;
+      const values = st?.internal.screen?.values;
+      if (!values || values.def.name === 'zorzaWater') return null;
+      const input = new Float64Array(4);
+      const Params = makeParamsClass<NonNullable<typeof values>>(values.def.params, {
+        input, base: () => 0, values: v => v.data, where: v => v.def.name,
+        write(v, p) {
+          for (let k = 0; k < p.width; k++) {
+            const x = Math.fround(input[k]), i = p.offset + k;
+            if (v.data[i] !== x) { v.data[i] = x; v.dirty = true; }
+          }
+        },
+      });
+      return screenObject = { params: new Params(values) };
     },
     setMaterial(h, material, submesh) {
       if (st === null) return;
@@ -462,6 +471,7 @@ export function wrapScene(
       const s = st;
       if (s === null) return;
       lightCulling = s.internal.clusters.mode;
+      screenObject = null;
       st = null;
       if (objects !== null) releaseObjects(objects);
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.

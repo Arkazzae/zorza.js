@@ -1321,7 +1321,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           checkOpen(mem, 'createScene');
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
           if (options.editable === true) glEdits!.initGlEdits(scene, host, resolved, host.glassFallback());
-          // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
+          // SceneCore.screen, which scene.screen.params writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = makeScreen?.(record, sceneMem) ?? null;
           return scene;
         } catch (error) {

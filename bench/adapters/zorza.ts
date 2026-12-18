@@ -317,9 +317,9 @@ export function createAdapter(): Adapter {
       hazeFrame = undefined;
       if (s.post?.distort) {
         // The distortion is a screen hook fused into the output pass; its phase is a parameter set each frame.
-        if (typeof es.setScreenParam !== 'function') throw new Error('post distort=1 needs a Zorza checkout with screen hooks');
-        hazeFrame = (frame) => es.setScreenParam('phase', hazePhase(frame));
-        notes.push('distort: a screen hook (SceneOptions.screen) in the output pass, its phase set each frame by Scene.setScreenParam');
+        if (!es.screen) throw new Error('post distort=1 needs a Zorza checkout with screen hooks');
+        hazeFrame = (frame) => { es.screen!.params.phase = hazePhase(frame); };
+        notes.push('distort: a screen hook (SceneOptions.screen) in the output pass, its phase set each frame by scene.screen.params');
       }
       if (s5) {
         closedParticles = bindNativeS5(es, s5);

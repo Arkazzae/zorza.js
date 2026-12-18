@@ -64,7 +64,7 @@ export interface SceneCore extends JointState {
   readonly lines: { readonly sets: readonly LineSet[] } | null;
   /** What asks its frames to split the main pass around an opaque colour capture (split-request.ts; test switches for now). */
   readonly split: SplitRequest;
-  /** Its screen hook's parameter values (SceneOptions.screen; Scene.setScreenParam), or null; absent where screen hooks are refused. */
+  /** Its screen hook's parameter values (SceneOptions.screen; scene.screen.params), or null; absent where screen hooks are refused. */
   readonly screen?: { readonly values: ScreenParamValues } | null;
   /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
   readonly dynamicResources: { readonly pipelines: PipelineLookup };

@@ -11,7 +11,7 @@ import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-ty
 import { hookGlsl } from '../../src/gpu/hooks/wgsl-glsl.ts';
 import { engineModuleNames } from '../../src/render/hooks.ts';
 import {
-  checkScreenHookDesc, composeScreenHook, MAX_SCREEN_HOOKS, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, SCREEN_ENGINE_NAMES, screenHookOf, screenParamValues, setScreenParam,
+  checkScreenHookDesc, composeScreenHook, MAX_SCREEN_HOOKS, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, SCREEN_ENGINE_NAMES, screenHookOf, screenParamValues,
   type ScreenHookDef, type ScreenHookDesc,
 } from '../../src/render/screen-hooks.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -156,20 +156,13 @@ test('an engine keeps 64 screen hook names for its life; a known name returns it
   assert.throws(() => screenHookOf(registry, def('h64'), false), /at most 64 screen hooks in its life/);
 });
 
-test('screenParams start the values; setScreenParam writes one and marks the block', () => {
+test('screenParams start the values; the block starts dirty', () => {
   const def = checkScreenHookDesc(HAZE, NAMES);
   const v = screenParamValues(def, { tint: [1, 0.5, 0.25], centre: [0.5, 0.5] });
   assert.deepEqual([...v.data], [0, 1, 0.5, 0.25, 0.5, 0.5, 0, 0]);
   assert.equal(v.dirty, true);
-  v.dirty = false;
-  setScreenParam(v, 'strength', 2);
-  setScreenParam(v, 'centre', 0.25, 0.75);
-  assert.deepEqual([...v.data], [2, 1, 0.5, 0.25, 0.25, 0.75, 0, 0]);
-  assert.equal(v.dirty, true);
   assert.throws(() => screenParamValues(def, { speed: 1 }), /'speed' is not a parameter of screen hook 'haze' \(strength, tint, centre\)/);
   assert.throws(() => screenParamValues(def, { tint: 1 }), /tint is a vec3f, which takes 3 numbers/);
-  assert.throws(() => setScreenParam(v, 'tint', 1, 2), /tint is a vec3f: 3 finite numbers/);
-  assert.throws(() => setScreenParam(v, 'speed', 1), /has no parameter speed/);
 });
 
 function quad(): MeshDesc {
@@ -228,17 +221,22 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
     engine.frame(hooked, camera, 32);
     assert.deepEqual(labels.slice(made).filter((l) => l.startsWith('output')), ['output.screen.haze.bgra8unorm']);
     assert.equal(engine.stats.pipelines, before + 1);
-    // Scene.setScreenParam: the next frame uploads the block once; an unchanged value uploads nothing.
+    // scene.screen.params: the next frame uploads the block once; an unchanged value uploads nothing.
     assert.equal(paramUploads.length, 0, 'the values given at creation went up with the buffer');
-    hooked.setScreenParam('strength', 2);
-    hooked.setScreenParam('centre', 0.25, 0.75);
+    hooked.screen!.params.strength = 2;
+    const params = hooked.screen!.params;
+    params.centre = [0.25, 0.75];
+    assert.deepEqual(params.centre, [0.25, 0.75]);
+    assert.notEqual(params.centre, params.centre);
+    assert.equal(params.strength, 2);
+    assert.throws(() => { params.speed = 1; }, /speed/);
     engine.frame(hooked, camera, 40);
     assert.deepEqual(paramUploads, [[2, 1, 1, 1, 0.25, 0.75, 0, 0]]);
-    hooked.setScreenParam('strength', 2);
+    hooked.screen!.params.strength = 2;
     engine.frame(hooked, camera, 44);
     assert.equal(paramUploads.length, 1);
-    assert.throws(() => hooked.setScreenParam('tint', 1), /tint is a vec3f: 3 finite numbers/);
-    assert.throws(() => plain.setScreenParam('strength', 1), /the scene has no screen hook/);
+    assert.throws(() => { hooked.screen!.params.tint = 1; }, /tint/);
+    assert.equal(plain.screen, null);
     // Another scene with the same hook takes its pipeline; one with the name and other source is refused.
     const again = await engine.createScene(content, { screen: HAZE });
     engine.frame(again, camera, 48);
@@ -255,7 +253,7 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     for (const s of [plain, hooked, again, shown]) s.destroy();
-    hooked.setScreenParam('strength', 3); // no-op on a destroyed scene
+    assert.equal(hooked.screen, null);
     engine.destroy();
   } finally {
     fake.restore();
@@ -306,7 +304,7 @@ test('WebGL 2 draws a screen hook with a program of its own per hook, its parame
     const before = writes();
     engine.frame(hooked, camera, 40);
     assert.equal(writes(), before, 'an unchanged block is not written');
-    hooked.setScreenParam('strength', 2);
+    hooked.screen!.params.strength = 2;
     engine.frame(hooked, camera, 48);
     assert.equal(writes(), before + 1);
     const last = gl.named('bufferSubData').filter((c) => (c[3] as Float32Array).length === 8).at(-1)!;
@@ -319,7 +317,7 @@ test('WebGL 2 draws a screen hook with a program of its own per hook, its parame
     await assert.rejects(engine.createScene(content, { screen: HAZE, fog: { density: 0.01, space: 'srgb' } }), /display-space fog/);
     await assert.rejects(engine.createScene(content, { screenParams: { strength: 1 } }), /no screen hook/);
     await assert.rejects(engine.createScene(content, { screen: { ...HAZE, wgsl: HAZE.wgsl.replace('40.0', '41.0') } }), /keep their name for the engine's life/);
-    assert.throws(() => plain.setScreenParam('strength', 1), /the scene has no screen hook/);
+    assert.equal(plain.screen, null);
     for (const sc of [plain, hooked, again]) sc.destroy();
   } finally {
     engine.destroy();

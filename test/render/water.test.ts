@@ -149,7 +149,7 @@ test('a scene with water packs the fields into the hook block and a write reache
       assert.ok(block.dirty, field);
       assert.ok(block.data[at] === Math.fround(expected), field);
     }
-    assert.throws(() => scene.setScreenParam('waterPlane', 0, 1, 0, 0), /screen hook is its water; write the fields of the Water/);
+    assert.equal(scene.screen, null);
     scene.destroy();
     lake.height = 2;
     assert.ok(block.data[4] === Math.fround(0.1), 'a write after destroy does not reach the dead scene');

@@ -466,6 +466,12 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | `createWaterScreen(options)` | `const lake = createWater(options)` returns immediately. Pass `water: lake` beside `meshes` in the first argument of `engine.createScene`. |
 | `WaterScreenOptions`, `WaterScreenOptions.slope` | `WaterOptions`, `waves`. Change a field directly, for example `lake.height += 0.01`. |
 
+### Screen hooks
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Scene.setScreenParam(name, x, y, z)` | `scene.screen!.params[name] = [x, y, z]`. Assign a number for an `f32`. Without a custom hook, `scene.screen` is null. |
+
 ## `zorzajs/asset`
 
 | 0.7.2 | 0.8.0 |

@@ -131,7 +131,7 @@ const haze: ScreenHookDesc = {
   }`,
 };
 const scene = await engine.createScene(content, { screen: haze, screenParams: { strength: 2 } });
-scene.setScreenParam('strength', 4);
+scene.screen!.params.strength = 4;
 ```
 
 | `ScreenHookDesc` field | Meaning |
@@ -207,7 +207,7 @@ Every option is a field of the returned `Water` with the same name, range and de
 
 Reading `bounds`, `absorption` or `sky` gives a frozen array of linear numbers; assign a whole array to change one.
 
-A `Water` belongs to one live scene. Giving it to a second scene throws; after the first scene's `destroy()` it may be given to another and keeps its numbers. The water takes the scene's one screen hook, so `SceneOptions.screen` and `screenParams` beside it throw, as does `Scene.setScreenParam` on a scene with water. It needs scene-linear colour: a scene with fog in `'srgb'` space refuses it.
+A `Water` belongs to one live scene. Giving it to a second scene throws; after the first scene's `destroy()` it may be given to another and keeps its numbers. The water takes the scene's one screen hook, so `SceneOptions.screen` and `screenParams` beside it throw. With water, `scene.screen` is null. It needs scene-linear colour: a scene with fog in `'srgb'` space refuses it.
 
 **Optical model & reflection march:**
 

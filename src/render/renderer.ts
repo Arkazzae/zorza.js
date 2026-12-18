@@ -353,7 +353,7 @@ export interface SceneOptions {
    * grades. Not run under the benchmarks' internal output override. Both backends (WebGL 2: gl/screen-hooks.ts).
    */
   screen?: ScreenHookDesc;
-  /** Values of the screen hook's parameters, by name (Scene.setScreenParam changes them); the others are 0. */
+  /** Values of the screen hook's parameters, by name (scene.screen.params changes them); the others are 0. */
   screenParams?: Readonly<Record<string, number | readonly number[]>>;
   /**
    * Named floats every instance carries beyond `user`, in order (instance-fields.ts): each a type ('f32' up to
@@ -1310,7 +1310,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   // Material placements moved since the last frame (Scene.setTextureTransform): one range.
   uploadBytes += uploadMaterialParams(device, scene.materials);
-  // The screen hook's parameters, when Scene.setScreenParam changed them.
+  // The screen hook's parameters, when scene.screen.params changed them.
   const screen = scene.screen;
   if (screen !== null && screen.values.dirty) {
     if (screen.buffer !== null) { device.queue.writeBuffer(screen.buffer, 0, screen.values.data); uploadBytes += screen.values.data.byteLength; }
