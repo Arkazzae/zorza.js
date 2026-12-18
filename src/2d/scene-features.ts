@@ -15,7 +15,7 @@ import type { GlVariants2D } from './variants-gl.ts';
  * Share a pending load across concurrent scenes. A subsequent declaration can retry a failed load. */
 export function loadGlVariants(base: GlBase2D, startup: Promise<void>[] = []): Promise<GlVariants2D> {
   if (!base.loading) {
-    base.loading = import('./variants-gl.ts').then(async module => {
+    base.loading = base.load().then(async module => {
       base.checkActive();
       return base.variants = await module.createGlVariants2D(base, startup);
     });

@@ -37,6 +37,7 @@ export interface GlTextureRecord extends TextureRecord {
 export interface GlBase2D {
   variants?: GlVariants2D;
   loading?: Promise<GlVariants2D>;
+  load(): Promise<typeof import('./variants-gl.ts')>;
   readonly record: GlBase;
   readonly options: RendererOptions2D;
   readonly mem: GpuMemory;
@@ -270,6 +271,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
 
     const base: GlBase2D = {
       record, options, mem, sampler, white, quadArray, emptyArray, timer, arrays, owned,
+      load: () => import('./variants-gl.ts'),
       get quad() { return quad; },
       get camera() { return camera; },
       framebuffer,
