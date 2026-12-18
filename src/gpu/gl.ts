@@ -183,8 +183,7 @@ export function destroyGl(record: GlBase): void {
 }
 
 /** Throws the first pending GL error with `what` in the message. Load time only: getError stalls the pipeline. */
-export function checkGlError(gl: WebGL2RenderingContext, what: string): void {
-  const error = gl.getError();
+export function checkGlError(gl: WebGL2RenderingContext, what: string, error = gl.getError()): void {
   if (error !== gl.NO_ERROR && error !== gl.CONTEXT_LOST_WEBGL) {
     throw new EngineError(`${what}: WebGL error 0x${error.toString(16)}`);
   }

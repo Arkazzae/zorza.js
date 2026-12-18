@@ -143,7 +143,8 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
   const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
     backend: options.backend, powerPreference: options.powerPreference, onError: options.onError, srgbView: true,
-    glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
+    // Native sRGB storage requires alpha. The clear and every blend still leave the canvas opaque.
+    glAttributes: { alpha: !bloom && 'drawingBufferStorage' in (globalThis.WebGL2RenderingContext?.prototype ?? {}), depth: false, antialias: false },
   });
   // Only the selected renderer is loaded.
   try {

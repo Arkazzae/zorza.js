@@ -1,8 +1,8 @@
 // The WebGL 2 renderer of the 2D engine, drawing what webgpu.ts draws.
 //
-// Linear-light blending: a WebGL drawing buffer is never sRGB, so quads blend into an SRGB8_ALPHA8 target, which
-// stores sRGB bytes and blends in linear light as WebGPU's sRGB canvas view does. A present pass fetches each texel
-// (decoded to linear) and encodes it again in the shader, so the canvas receives the target's bytes unchanged.
+// Linear-light blending: use SRGB8_ALPHA8 on the drawing buffer where supported. Bloom and older contexts blend
+// into a texture of the same format. A present pass fetches each texel (decoded to linear) and encodes it again
+// in the shader, so the canvas receives the target's bytes unchanged.
 // blitFramebuffer is not used: its sRGB conversion differs between implementations.
 //
 // WebGL 2 has no first-instance draw parameter, so each batch points the instanced attributes at its first quad.
@@ -49,7 +49,7 @@ export interface GlBase2D {
   /** The stock quad program and its camera, and the canvas frame's framebuffer, once the engine has started. */
   readonly quad: WebGLProgram;
   readonly camera: WebGLUniformLocation | null;
-  readonly framebuffer: WebGLFramebuffer;
+  readonly framebuffer: WebGLFramebuffer | null;
   compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void): Promise<void>;
   checkActive(): void;
   fitTarget(width: number, height: number): void;
@@ -79,9 +79,10 @@ void main(){
 }
 `;
 
-/** Context attributes the 2D engine asks for: no depth, stencil or MSAA; opaque presentation as on WebGPU. */
-export const GL_ATTRIBUTES_2D: WebGLContextAttributes = {
-  alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false,
+// Newer than some versions of lib.dom. A context without format reporting stays on the texture path.
+type Surface = WebGL2RenderingContext & {
+  readonly drawingBufferFormat?: GLenum;
+  drawingBufferStorage?(format: GLenum, width: number, height: number): void;
 };
 
 /**
@@ -92,7 +93,7 @@ export const glStart2D = { createGl: createGl2D, destroyGl, createWebGL2Renderer
 
 /** Takes over `record`: a failed start releases what it made, and the caller lets go of the context. */
 export async function createWebGL2Renderer2D(record: GlBase, options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
-  const gl = record.gl, mem = createMemory();
+  const gl = record.gl as Surface, mem = createMemory();
   const { TEXTURE_2D, FRAMEBUFFER, ARRAY_BUFFER, ONE_MINUS_SRC_ALPHA, FLOAT, ONE, UNPACK_ROW_LENGTH } = gl;
   const programs: WebGLProgram[] = [];
   const arrays: WebGLVertexArrayObject[] = [];
@@ -102,6 +103,11 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
   let variants: GlVariants2D | undefined, loading: Promise<GlVariants2D> | undefined;
   // Programs the driver has not finished yet. A destroy drops them.
   const pending = new Set<StartedProgram>();
+  let direct = false;
+
+  function storage(format: GLenum): void {
+    gl.drawingBufferStorage!(format, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  }
 
   function deleteObjects(): void {
     for (const object of owned) object.destroy();
@@ -114,6 +120,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       for (const array of arrays) gl.deleteVertexArray(array);
       gl.deleteFramebuffer(framebuffer);
       gl.deleteSampler(sampler);
+      if (direct && !gl.isContextLost()) storage(gl.RGBA8);
     }
     pending.clear(); programs.length = 0; arrays.length = 0;
     framebuffer = null; sampler = null; target = null;
@@ -145,6 +152,16 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
   }
 
   try {
+    // The chosen format survives canvas resizes. Read it once, before making any resources. A canvas can
+    // already have an alpha-disabled context. Bloom's final shader always encodes its output itself.
+    if (gl.drawingBufferStorage && gl.drawingBufferFormat && gl.getContextAttributes()?.alpha) {
+      if (!options.bloom) {
+        storage(gl.SRGB8_ALPHA8);
+        const error = gl.getError();
+        if (error !== gl.INVALID_ENUM && error !== gl.INVALID_OPERATION) checkGlError(gl, '2D WebGL 2 setup', error);
+        direct = gl.drawingBufferFormat === gl.SRGB8_ALPHA8;
+      } else if (gl.drawingBufferFormat === gl.SRGB8_ALPHA8) storage(gl.RGBA8);
+    }
     // Only an engine that samples GPU time loads the timer.
     if (options.timestamps) timer = await import('../gpu/gl-timer.ts').then(m => m.createGlTimer(record));
     const startup: Promise<void>[] = [];
@@ -155,15 +172,18 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       quad = program;
       camera = gl.getUniformLocation(program, 'camera');
     }));
-    startup.push(compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }));
+    if (!direct) {
+      startup.push(compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }));
+      framebuffer = gl.createFramebuffer();
+    }
 
     // The quad attributes step per instance; each batch points them at its first quad (draw).
     const quadArray = gl.createVertexArray();
-    const emptyArray = gl.createVertexArray();
-    framebuffer = gl.createFramebuffer();
+    if (quadArray) arrays.push(quadArray);
+    const emptyArray = direct ? quadArray : gl.createVertexArray();
+    if (!direct && emptyArray) arrays.push(emptyArray);
     sampler = gl.createSampler();
-    if (!quadArray || !emptyArray || !framebuffer || !sampler) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
-    arrays.push(quadArray, emptyArray);
+    if (!quadArray || !emptyArray || (!direct && !framebuffer) || !sampler) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
     gl.bindVertexArray(quadArray);
     for (let location = ORIGIN_AND_X; location <= TINT; location++) {
       gl.enableVertexAttribArray(location);
@@ -211,7 +231,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
 
     /** The offscreen target, sized to the canvas: on the first frame and after a resize, never in between. */
     function fitTarget(width: number, height: number): void {
-      if (target !== null && target.width === width && target.height === height) return;
+      if (!framebuffer || (target?.width === width && target.height === height)) return;
       release(mem, target);
       target = null;
       const next = createGlImage(record, mem, '2d target', width, height, gl.SRGB8_ALPHA8, 4, true);
@@ -281,7 +301,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       backend: 'webgl2', base, mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
       lostWhat: 'WebGL 2 context',
       outputs: variants, timer,
-      get passCount() { return variants?.passCount ?? 2; },
+      get passCount() { return variants?.passCount ?? (direct ? 1 : 2); },
       get lost() { return record.lost; },
       get gpuErrors() { return record.errorCount; },
       get lateCompiles() { return variants?.lateCompiles ?? 0; },
@@ -349,8 +369,11 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
           gl.disable(gl.BLEND);
         }
         gl.bindBuffer(ARRAY_BUFFER, null);
-        gl.bindFramebuffer(FRAMEBUFFER, null);
-        presentTarget();
+        if (direct) gl.bindVertexArray(null);
+        else {
+          gl.bindFramebuffer(FRAMEBUFFER, null);
+          presentTarget();
+        }
         timer?.end();
         return 0;
       },

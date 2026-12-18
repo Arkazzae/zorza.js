@@ -71,7 +71,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
   // An ordinary canvas draw can precede this module's first draw.
-  let passCount = 2;
+  let passCount = base.framebuffer ? 2 : 1;
   const bloom = options.bloom ? await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom) : undefined;
   if (bloom) base.owned.push(bloom);
   const sdr = bloom?.hdr === false;
@@ -394,8 +394,9 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         if (!destination) timer?.end();
         return extraUpload;
       }
-      if (destination) {
+      if (destination || !framebuffer) {
         gl.bindVertexArray(null);
+        if (!destination) timer?.end();
         return extraUpload;
       }
       base.present();
