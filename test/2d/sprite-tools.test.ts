@@ -78,6 +78,29 @@ test('moving an intact group allocates no steady frame data', async () => {
   assert.match(result.stdout, /"sampledBytes":0/);
 });
 
+test('panels apply opacity independently of tint to every slice and partial tile', async () => {
+  const { engine, scene, texture } = await setup();
+  const size = { texture, width: 10, height: 10 };
+  const edges = { left: 1, right: 1, top: 1, bottom: 1 };
+  for (const alpha of [0, 0.5, 1]) {
+    const panel = nineSlice(scene, { ...size, ...edges, tint: [1, 0, 0], alpha });
+    const tiles = tile(scene, { ...size, tint: [1, 0, 0], alpha });
+    assert.equal(panel.sprites.length, 9);
+    assert.equal(tiles.sprites.length, 4);
+    for (const sprite of [...panel.sprites, ...tiles.sprites]) {
+      assert.equal(sprite.alpha, alpha);
+      assert.equal(sprite.tint, 0xff0000);
+    }
+    panel.remove();
+    tiles.remove();
+  }
+  assert.equal(nineSlice(scene, { ...size, ...edges }).sprites[0].alpha, 1);
+  assert.equal(tile(scene, size).sprites[0].alpha, 1);
+  assert.throws(() => nineSlice(scene, { ...size, ...edges, alpha: -1 }), /alpha/);
+  assert.throws(() => tile(scene, { ...size, alpha: 2 }), /alpha/);
+  engine.destroy();
+});
+
 test('nine-slice panels preserve corners and proportionally collapse when narrower than both edges', async () => {
   const { engine, scene, camera, texture } = await setup();
   const options = { texture, x: 10, y: 6, width: 60, height: 18, left: 2, right: 3, top: 1, bottom: 2 };

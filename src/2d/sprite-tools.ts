@@ -27,7 +27,7 @@ function createGroup(scene: Scene2D, options: GroupOptions2D): Group2D {
 
 /** One atlas region drawn across a local rectangle, starting at the group's origin. */
 export interface PanelOptions2D extends GroupOptions2D,
-  Pick<SpriteOptions2D, 'texture' | 'region' | 'layer' | 'tint' | 'blend' | 'emission' | 'hook' | 'colorMap'> {
+  Pick<SpriteOptions2D, 'texture' | 'region' | 'layer' | 'tint' | 'alpha' | 'blend' | 'emission' | 'hook' | 'colorMap'> {
   width: number;
   height: number;
 }
@@ -61,9 +61,9 @@ function part(
   sx: number, sy: number, sw: number, sh: number,
 ): void {
   if (width <= 0 || height <= 0 || sw === 0 || sh === 0) return;
-  const { texture, layer, tint, blend, emission, hook, colorMap } = options;
+  const { texture, layer, tint, alpha, blend, emission, hook, colorMap } = options;
   group.addSprite({ texture, x, y, width, height, region: { x: sx, y: sy, width: sw, height: sh },
-    layer, tint, blend, emission, hook, colorMap });
+    layer, tint, alpha, blend, emission, hook, colorMap });
 }
 
 function borders(size: number, before: number, after: number): number[] {
