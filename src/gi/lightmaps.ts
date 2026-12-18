@@ -191,8 +191,10 @@ function dilate(data: Uint16Array, coverage: Uint16Array, side: number, pad: num
   }
 }
 
-function edge(ax: number, ay: number, bx: number, by: number): boolean {
-  return ay < by || (ay === by && ax < bx);
+// Break ties towards -X, then +Y. At an unpadded tile boundary choose the inward
+// direction instead, so even corner texels have one owner along a shared diagonal.
+function edge(ax: number, ay: number, bx: number, by: number, left: boolean, bottom: boolean): boolean {
+  return ay === by ? (bottom ? ax > bx : ax < bx) : (left ? ay > by : ay < by);
 }
 
 /** Rasterize the authored unorm16 UV2 coordinates of each static, never the material UV transform. */
@@ -223,7 +225,7 @@ export async function bakeLightmaps<T extends DiffuseGiContentStaticSource>(
     delete clean.lightmap;
     return clean;
   });
-  const span = tile - 2 * pad;
+  const inset = pad || 0.5, span = tile - 2 * inset;
   let coveredTexels = 0;
   for (let slot = 0; slot < ids.length; slot++) {
     options.signal?.throwIfAborted();
@@ -234,10 +236,10 @@ export async function bakeLightmaps<T extends DiffuseGiContentStaticSource>(
     const atlas = Math.floor(slot / (side * side)), left = (slot % side) * tile, top = Math.floor(slot / side) % side * tile;
     const start = atlas * 2 * pixels + top * width + left, before = coveredTexels;
     // Without a gutter keep both endpoints on texel centres, even across a shared atlas edge.
-    const inset = pad || 0.5, scaleUv = (tile - 2 * inset) / width;
+    const scaleUv = span / width;
     statics[id] = { ...s, lightmap: { atlas, scale: [scaleUv, scaleUv], offset: [(left + inset) / width, (top + inset) / width] } };
     const view = new DataView(m.vertices.buffer, m.vertices.byteOffset, m.vertices.byteLength);
-    const uv = (v: number, k: number) => pad + view.getUint16(v * 24 + 20 + k * 2, true) * span / 65535;
+    const uv = (v: number, k: number) => inset + view.getUint16(v * 24 + 20 + k * 2, true) * span / 65535;
     coverage.fill(0);
     for (let t = 0; t < indices.length; t += 3) {
       const a = indices[t], b = indices[t + 1], c = indices[t + 2];
@@ -257,8 +259,11 @@ export async function bakeLightmaps<T extends DiffuseGiContentStaticSource>(
           const u = ((px - ax) * (cy - ay) - (py - ay) * (cx - ax)) / det;
           const v = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / det;
           const w = 1 - u - v;
-          if (Math.min(u, v, w) < -1e-10 || (Math.abs(u) < 1e-10 && edge(cx, cy, ax, ay) === reversed) ||
-              (Math.abs(v) < 1e-10 && edge(ax, ay, bx, by) === reversed) || (Math.abs(w) < 1e-10 && edge(bx, by, cx, cy) === reversed)) continue;
+          const leftEdge = !pad && x === 0, bottomEdge = !pad && y === tile - 1;
+          if (Math.min(u, v, w) < -1e-10 ||
+              (Math.abs(u) < 1e-10 && edge(cx, cy, ax, ay, leftEdge, bottomEdge) === reversed) ||
+              (Math.abs(v) < 1e-10 && edge(ax, ay, bx, by, leftEdge, bottomEdge) === reversed) ||
+              (Math.abs(w) < 1e-10 && edge(bx, by, cx, cy, leftEdge, bottomEdge) === reversed)) continue;
           const i = y * tile + x;
           if (coverage[i]) throw new RangeError('Overlapping lightmap UV2 charts');
           coverage[i] = 1;
