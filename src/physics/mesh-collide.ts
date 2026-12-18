@@ -13,7 +13,7 @@ import { gjk, GjkResult } from './gjk.ts';
 import { heightfieldQuery, heightfieldTriangle } from './heightfield.ts';
 import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
 import { closestOnTriangles, sweepTriangles } from './mesh-sweep.ts';
-import { meshQuery } from './mesh.ts';
+import { meshQuery, onActiveEdge } from './mesh.ts';
 import { collideConvexPair } from './narrowphase.ts';
 import { SHAPE_MESH, type Shape, type TriangleCollision } from './shapes.ts';
 import type { World } from './world.ts';
@@ -129,21 +129,7 @@ function activeFeature(flags: Uint8Array | null, t: number, m: ManifoldBuilder, 
   if (f === 0) return false;
   let k = 0;
   for (let i = 1; i < m.count; i++) if (m.sep[i] < m.sep[k]) k = i;
-  // Barycentric coordinates of the point projected on the triangle plane.
-  const V = T.tri;
-  const px = m.pts[3 * k], py = m.pts[3 * k + 1], pz = m.pts[3 * k + 2];
-  const e0x = V[3] - V[0], e0y = V[4] - V[1], e0z = V[5] - V[2];
-  const e1x = V[6] - V[0], e1y = V[7] - V[1], e1z = V[8] - V[2];
-  const qx = px - V[0], qy = py - V[1], qz = pz - V[2];
-  const d00 = e0x * e0x + e0y * e0y + e0z * e0z, d01 = e0x * e1x + e0y * e1y + e0z * e1z, d11 = e1x * e1x + e1y * e1y + e1z * e1z;
-  const d20 = qx * e0x + qy * e0y + qz * e0z, d21 = qx * e1x + qy * e1y + qz * e1z;
-  const den = d00 * d11 - d01 * d01;
-  if (!(den > 0)) return false;
-  const v = (d11 * d20 - d01 * d21) / den, wv = (d00 * d21 - d01 * d20) / den, u = 1 - v - wv;
-  const eps = 0.02;
-  // Edge k runs from vertex k to k+1: edge 0 (u, v), edge 1 (v, w), edge 2 (w, u).
-  const onE0 = wv < eps, onE1 = u < eps, onE2 = v < eps;
-  return (onE0 && (f & 1) !== 0) || (onE1 && (f & 2) !== 0) || (onE2 && (f & 4) !== 0);
+  return onActiveEdge(f, T.tri, m.pts, 3 * k);
 }
 
 function addToGroups(ctx: MeshCollideContext, m: ManifoldBuilder): void {

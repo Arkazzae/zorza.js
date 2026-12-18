@@ -16,7 +16,7 @@ import { Convex } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import type { HeightfieldData } from './heightfield.ts';
 import { heightfieldTriangle } from './heightfield.ts';
-import type { MeshData } from './mesh.ts';
+import { onActiveEdge, type MeshData } from './mesh.ts';
 import { SHAPE_MESH, type Shape } from './shapes.ts';
 import type { World } from './world.ts';
 
@@ -53,24 +53,6 @@ function toWorld(w: World, c: number): void {
   }
 }
 
-/** True when the point lies on an active edge of triangle t (world corners in triW), by the contacts' rule. */
-function onActiveEdge(flags: Uint8Array | null, t: number, p: Float64Array): boolean {
-  if (flags === null) return false;
-  const f = flags[t];
-  if (f === 0) return false;
-  const V = triW;
-  const e0x = V[3] - V[0], e0y = V[4] - V[1], e0z = V[5] - V[2];
-  const e1x = V[6] - V[0], e1y = V[7] - V[1], e1z = V[8] - V[2];
-  const qx = p[0] - V[0], qy = p[1] - V[1], qz = p[2] - V[2];
-  const d00 = e0x * e0x + e0y * e0y + e0z * e0z, d01 = e0x * e1x + e0y * e1y + e0z * e1z, d11 = e1x * e1x + e1y * e1y + e1z * e1z;
-  const d20 = qx * e0x + qy * e0y + qz * e0z, d21 = qx * e1x + qy * e1y + qz * e1z;
-  const den = d00 * d11 - d01 * d01;
-  if (!(den > 0)) return false;
-  const v = (d11 * d20 - d01 * d21) / den, wv = (d00 * d21 - d01 * d20) / den, u = 1 - v - wv;
-  const eps = 0.02;
-  return (wv < eps && (f & 1) !== 0) || (u < eps && (f & 2) !== 0) || (v < eps && (f & 4) !== 0);
-}
-
 /**
  * Sweeps the probe against triangle t of collider c and keeps the hit in R when it is the best so far.
  * A: start xyz, direction xyz, max distance, tolerance.
@@ -100,7 +82,7 @@ function sweepTriangle(w: World, c: number, s: Shape, t: number, probe: Convex, 
         nx = -gr.n[0]; ny = -gr.n[1]; nz = -gr.n[2];
         const dn = nx * nx0 + ny * ny0 + nz * nz0;
         if (dn <= 1e-6) return;
-        if (dn < 0.99999 && (inside || faceDotU < 0) && !onActiveEdge(s.type === SHAPE_MESH ? s.mesh!.edgeFlags : null, t, gr.pb)) {
+        if (dn < 0.99999 && (inside || faceDotU < 0) && !onActiveEdge(s.type === SHAPE_MESH ? s.mesh!.edgeFlags[t] : 0, triW, gr.pb, 0)) {
           nx = nx0; ny = ny0; nz = nz0;
         }
       }
@@ -119,9 +101,9 @@ function sweepTriangle(w: World, c: number, s: Shape, t: number, probe: Convex, 
   }
 }
 
-/** Entry time of the local sweep (L) into node box o of B grown by the probe's extents, up to `limit`; into L[9]. */
-function enter(B: Float64Array, o: number, limit: number): void {
-  let t0 = 0, t1 = limit;
+/** Entry time of the local sweep (L) into node box o of B grown by the probe's extents, up to the current best hit plus tolerance; into L[9]. */
+function enter(B: Float64Array, o: number, A: Float64Array): void {
+  let t0 = 0, t1 = R[0] + A[7];
   for (let k = 0; k < 3; k++) {
     const org = L[k], d = L[3 + k], e = L[6 + k];
     const lo = B[o + k] - e, hi = B[o + 3 + k] + e;
@@ -137,31 +119,26 @@ function enter(B: Float64Array, o: number, limit: number): void {
   L[9] = t0 <= t1 ? t0 : Infinity;
 }
 
-/** The current cut: the best hit's time, or the sweep's length. */
-function cut(A: Float64Array): number {
-  return (R[8] >= 0 ? R[0] : A[6]) + A[7];
-}
-
 function sweepMesh(w: World, c: number, s: Shape, m: MeshData, probe: Convex, A: Float64Array): void {
   const B = m.nodeBox;
-  enter(B, 0, cut(A));
+  enter(B, 0, A);
   if (L[9] === Infinity) return;
   let sp = 0;
   nodes[0] = 0; enters[0] = L[9]; sp = 1;
   while (sp > 0) {
     sp--;
     const node = nodes[sp];
-    if (enters[sp] > cut(A)) continue;
+    if (enters[sp] > R[0] + A[7]) continue;
     const na = m.nodeA[node];
     if (na < 0) {
       const first = -1 - na, count = m.nodeB[node];
       for (let i = 0; i < count; i++) sweepTriangle(w, c, s, m.triOrder[first + i], probe, A);
       continue;
     }
-    const nb = m.nodeB[node], limit = cut(A);
-    enter(B, 6 * na, limit);
+    const nb = m.nodeB[node];
+    enter(B, 6 * na, A);
     const ta = L[9];
-    enter(B, 6 * nb, limit);
+    enter(B, 6 * nb, A);
     const tb = L[9];
     // The nearer child goes on top. The depth of a median-split tree stays far below the stack's size.
     if (ta <= tb) {
@@ -178,7 +155,7 @@ function sweepHeightfield(w: World, c: number, s: Shape, h: HeightfieldData, pro
   const cw = h.cols - 1, rw = h.rows - 1, cx = h.cellX, cz = h.cellZ, H = h.heights, cols = h.cols;
   const ox = L[0], oy = L[1], oz = L[2], dx = L[3], dy = L[4], dz = L[5], ex = L[6], ey = L[7], ez = L[8];
   // Clip the sweep to the field's box grown by the probe.
-  let t0 = 0, t1 = cut(A);
+  let t0 = 0, t1 = R[0] + A[7];
   for (let k = 0; k < 3; k++) {
     const org = L[k], d = L[3 + k], e = L[6 + k];
     const lo = (k === 0 ? 0 : k === 1 ? h.minHeight : 0) - e, hi = (k === 0 ? cw * cx : k === 1 ? h.maxHeight : rw * cz) + e;
@@ -193,7 +170,7 @@ function sweepHeightfield(w: World, c: number, s: Shape, h: HeightfieldData, pro
   // skipping those the previous slice tested.
   const step = Math.max(cx < cz ? cx : cz, ex > ez ? ex : ez);
   let pi0 = 1, pi1 = 0, pk0 = 1, pk1 = 0, py0 = 0, py1 = 0;
-  for (let ta = t0; ta <= t1 && ta <= cut(A); ta += step) {
+  for (let ta = t0; ta <= t1 && ta <= R[0] + A[7]; ta += step) {
     const tb = ta + step;
     const ax = ox + dx * ta, bx = ox + dx * tb, ay = oy + dy * ta, by = oy + dy * tb, az = oz + dz * ta, bz = oz + dz * tb;
     const x0 = (ax < bx ? ax : bx) - ex, x1 = (ax < bx ? bx : ax) + ex;
@@ -232,7 +209,7 @@ export function sweepTriangles(w: World, c: number, s: Shape, probe: Convex, A: 
     L[3 + r] = m0 * ux + m1 * uy + m2 * uz;
     L[6 + r] = Math.abs(m0) * hx + Math.abs(m1) * hy + Math.abs(m2) * hz + grow;
   }
-  R[8] = -1;
+  R[0] = A[6]; R[8] = -1;
   if (s.type === SHAPE_MESH) sweepMesh(w, c, s, s.mesh!, probe, A);
   else sweepHeightfield(w, c, s, s.heightfield!, probe, A);
   probe.p[0] = A[0]; probe.p[1] = A[1]; probe.p[2] = A[2];
@@ -243,7 +220,7 @@ export function sweepTriangles(w: World, c: number, s: Shape, probe: Convex, A: 
 
 // ---- closest points ---------------------------------------------------------------
 
-/** Squared distance from Q's point to segment (a, b) of tri (vertex offsets); keeps the nearer point in Q[8..11). */
+/** Writes to Q[11] the squared distance from Q's point to segment (a, b) of tri (vertex offsets); keeps the nearer point in Q[8..11). */
 function nearSegment(a: number, b: number): void {
   const px = Q[0], py = Q[1], pz = Q[2];
   const ax = tri[a], ay = tri[a + 1], az = tri[a + 2];
@@ -302,20 +279,21 @@ function nearest(s: Shape, t: number): void {
   if (Q[11] <= Q[3]) { Q[3] = Q[11]; Q[4] = Q[8]; Q[5] = Q[9]; Q[6] = Q[10]; Q[7] = t; }
 }
 
-/** Squared distance from Q's point to a box (min xyz at B[o..], max xyz at B[o+3..]). */
-function boxDistance2(B: Float64Array, o: number): number {
+/** Writes to Q[11] the squared distance from Q's point to a box (min xyz at B[o..], max xyz at B[o+3..]). */
+function boxDistance2(B: Float64Array, o: number): void {
   let d2 = 0;
   for (let k = 0; k < 3; k++) {
     const v = Q[k], lo = B[o + k], hi = B[o + 3 + k];
     if (v < lo) d2 += (lo - v) * (lo - v); else if (v > hi) d2 += (v - hi) * (v - hi);
   }
-  return d2;
+  Q[11] = d2;
 }
 
 function nearestMesh(s: Shape, m: MeshData): void {
   const B = m.nodeBox;
   let sp = 0;
-  nodes[sp] = 0; enters[sp] = boxDistance2(B, 0); sp++;
+  boxDistance2(B, 0);
+  nodes[sp] = 0; enters[sp] = Q[11]; sp++;
   while (sp > 0) {
     sp--;
     const node = nodes[sp];
@@ -326,7 +304,11 @@ function nearestMesh(s: Shape, m: MeshData): void {
       for (let i = 0; i < count; i++) nearest(s, m.triOrder[first + i]);
       continue;
     }
-    const nb = m.nodeB[node], da = boxDistance2(B, 6 * na), db = boxDistance2(B, 6 * nb);
+    const nb = m.nodeB[node];
+    boxDistance2(B, 6 * na);
+    const da = Q[11];
+    boxDistance2(B, 6 * nb);
+    const db = Q[11];
     if (da <= db) {
       if (db <= Q[3]) { nodes[sp] = nb; enters[sp] = db; sp++; }
       if (da <= Q[3]) { nodes[sp] = na; enters[sp] = da; sp++; }
@@ -361,10 +343,9 @@ function nearestHeightfield(s: Shape, h: HeightfieldData): void {
   for (let r = 0; r <= rings; r++) {
     const gap = (r - 1) * cell;
     if (gap > 0 && gap * gap > Q[3]) return;
-    for (let k = ck - r; k <= ck + r; k++) {
-      if (k < 0 || k > rw - 1) continue;
+    for (let k = Math.max(0, ck - r); k <= Math.min(rw - 1, ck + r); k++) {
       if (k === ck - r || k === ck + r) {
-        for (let i = ci - r; i <= ci + r; i++) if (i >= 0 && i <= cw - 1) nearestCell(s, h, i, k);
+        for (let i = Math.max(0, ci - r); i <= Math.min(cw - 1, ci + r); i++) nearestCell(s, h, i, k);
       } else {
         if (ci - r >= 0) nearestCell(s, h, ci - r, k);
         if (r > 0 && ci + r <= cw - 1) nearestCell(s, h, ci + r, k);
@@ -391,6 +372,7 @@ export function closestOnTriangles(w: World, c: number, s: Shape, A: Float64Arra
   const py = M[mo + 3] * lx + M[mo + 4] * ly + M[mo + 5] * lz + P[po + 1];
   const pz = M[mo + 6] * lx + M[mo + 7] * ly + M[mo + 8] * lz + P[po + 2];
   const dx = A[0] - px, dy = A[1] - py, dz = A[2] - pz, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (d > A[3]) return false;
   out[0] = d; out[1] = px; out[2] = py; out[3] = pz; out[7] = Q[7];
   if (d > 0) { out[4] = dx / d; out[5] = dy / d; out[6] = dz / d; return true; }
   loadLocal(s, Q[7]);
