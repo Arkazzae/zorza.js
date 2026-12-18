@@ -1,4 +1,4 @@
-// Triangle picking against the meshes a scene opts into (SceneOptions.pick). When the scene is built, the picker
+// Triangle picking against the meshes a scene opts into (MeshDesc.pick). When the scene is built, the picker
 // copies the positions, uv0 and indices of those meshes and the static placements that use them. A pick tests a
 // ray against every static placement and live, visible dynamic instance of those meshes, in the instance's local
 // space. Nothing of it is on the GPU, so every backend picks alike. Scenes without the option hold none of it.
@@ -59,7 +59,7 @@ export interface PickContentSource {
   readonly statics?: readonly PickStaticSource[];
 }
 
-/** SceneOptions.pick: the meshes a pick can hit. */
+/** Internal selection for standalone picker clients. */
 export interface PickOptions {
   /** Mesh names or indices. Each mesh must use the static vertex layout and have no morph targets. */
   readonly meshes: readonly (string | number)[];
@@ -69,8 +69,6 @@ export interface PickOptions {
 export interface MeshHit {
   /** The object of scene.add hit, or null for a static placement, an instance made otherwise, or no hit. */
   object: Instance | null;
-  /** Handle of the dynamic instance hit, or 0 for a static placement. */
-  handle: number;
   /** Index of the static placement hit in SceneContent.statics, or −1 for a dynamic instance. */
   staticIndex: number;
   /** Mesh index, −1 when nothing was hit. */
@@ -117,6 +115,8 @@ const LEAF = 8;
 const STATIC_FLOATS = 10;
 
 export interface MeshPicker {
+  /** Renderer handle from the latest query. Zero on a miss or a static hit. */
+  handle: number;
   /** Per mesh index: its picking copy, or null for a mesh that does not take part. */
   readonly meshes: readonly (PickMesh | null)[];
   /** Static placements of the meshes that take part. */
@@ -180,7 +180,7 @@ export function createMeshPicker(content: PickContentSource, options?: PickOptio
     k++;
   }
   bytes += place.byteLength + staticMesh.byteLength + staticIndex.byteLength + staticVisibility.byteLength;
-  return { meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, bytes };
+  return { handle: 0, meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, bytes };
 }
 
 /**
@@ -345,6 +345,7 @@ function enterBox(nodes: Float32Array, node: number): number {
  * by the caller). Allocation-free.
  */
 export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstances, hit: MeshHit, mask = 0xffffffff): boolean {
+  p.handle = 0;
   resetMeshHit(hit);
   for (let k = 0; k < 6; k++) wray[k] = r[k];
   const sp = p.staticPlace;
@@ -352,7 +353,7 @@ export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstan
   for (let i = 0; i < p.staticCount; i++) {
     if (((p.staticVisibility[i] & mask) >>> 0) === 0) continue;
     for (let k = 0; k < STATIC_FLOATS; k++) place[k] = sp[i * STATIC_FLOATS + k];
-    testInstance(p.meshes[p.staticMesh[i]]!, p.staticMesh[i], 0, p.staticIndex[i], hit);
+    testInstance(p, p.meshes[p.staticMesh[i]]!, p.staticMesh[i], 0, p.staticIndex[i], hit);
   }
   const tr = inst.transforms, st = inst.stretch, stretched = st.length > 0, meshes = p.meshes, n = meshes.length;
   for (let slot = 1; slot < inst.count; slot++) {
@@ -366,13 +367,13 @@ export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstan
     place[0] = tr[b]; place[1] = tr[b + 1]; place[2] = tr[b + 2];
     place[3] = tr[b + 4]; place[4] = tr[b + 5]; place[5] = tr[b + 6]; place[6] = tr[b + 7];
     if (stretched) { place[7] = s * st[slot * 4]; place[8] = s * st[slot * 4 + 1]; place[9] = s * st[slot * 4 + 2]; } else { place[7] = s; place[8] = s; place[9] = s; }
-    testInstance(pm, mesh, handle, -1, hit);
+    testInstance(p, pm, mesh, handle, -1, hit);
   }
   return hit.t < Infinity;
 }
 
 /** Tests the instance in `place` and writes a nearer hit to h. */
-function testInstance(pm: PickMesh, mesh: number, handle: number, staticIndex: number, h: MeshHit): void {
+function testInstance(picker: MeshPicker, pm: PickMesh, mesh: number, handle: number, staticIndex: number, h: MeshHit): void {
   const ax = place[7], ay = place[8], az = place[9];
   if (ax === 0 || ay === 0 || az === 0) return;
   // The ray in local space: rotate by the conjugate, divide by the axis scale.
@@ -433,7 +434,7 @@ function testInstance(pm: PickMesh, mesh: number, handle: number, staticIndex: n
   if (found < 0) return;
   let sub = 0;
   while (pm.submeshStart[sub + 1] <= found) sub++;
-  h.t = best; h.handle = handle; h.staticIndex = staticIndex; h.mesh = mesh; h.submesh = sub; h.triangle = found - pm.submeshStart[sub];
+  h.t = best; picker.handle = handle; h.staticIndex = staticIndex; h.mesh = mesh; h.submesh = sub; h.triangle = found - pm.submeshStart[sub];
   h.point[0] = wray[0] + wray[3] * best; h.point[1] = wray[1] + wray[4] * best; h.point[2] = wray[2] + wray[5] * best;
   const j0 = idx[found * 3], j1 = idx[found * 3 + 1], j2 = idx[found * 3 + 2], w0 = 1 - bu - bv;
   const uv = pm.uv, um = pm.uvMin, us = pm.uvScale;

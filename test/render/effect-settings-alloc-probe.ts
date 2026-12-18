@@ -17,7 +17,7 @@ const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high'
 if (fast) console.log(JSON.stringify({ fastProperties: fast(engine.post), at: 'createEngine' }));
 const triangle = buildMesh({ name: 'triangle', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
 const scene = await engine.createScene({ meshes: [triangle], materials: [{ unlit: true }] });
-scene.spawn(0);
+scene.add(0);
 const camera = engine.createCamera();
 lookAt(camera, 0, 1, 5, 0, 0, 0);
 const post = engine.post;

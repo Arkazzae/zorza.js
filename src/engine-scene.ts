@@ -9,12 +9,12 @@ import { ALL_VISIBILITY } from './scene-contract/views.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import {
-  checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markFieldsRange, markStretchedRange, setDynamicField,
-  setDynamicMorphWeights, setDynamicScale,
-  setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, viewVisibleOf, writeUniformScale, type DynamicSet,
+  checkUniformMeshScale, despawnDynamic, markDirty, markDirtyRange, markFieldsRange, markStretchedRange,
+  setDynamicScale,
+  setDynamicMaterial, setDynamicVisible, spawnDynamic, viewVisibleOf, writeUniformScale, type DynamicSet,
 } from './render/dynamic-draws.ts';
 import {
-  attach, createAttachments, detach, ensureSlots, parentOf, setOffset, type Attachments,
+  createAttachments, ensureSlots, type Attachments,
 } from './scene/attachments.ts';
 import type { SceneEditor } from './scene/edits.ts';
 import type { MeshPicker, PickInstances } from './scene/mesh-picking.ts';
@@ -26,7 +26,7 @@ import { materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import { volumeObjects } from './scene/volume-object.ts';
 import type { Camera } from './scene-contract/camera.ts';
-import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectRoot } from './scene/instance.ts';
+import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';
 import { closestNames, indexByName } from './scene/named.ts';
 import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
@@ -53,37 +53,13 @@ function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
 }
 
-function finiteFloat(value: number): boolean {
-  return typeof value === 'number' && Number.isFinite(Math.fround(value));
-}
-
-// The midpoint from the largest finite float32 to 2**128 rounds to infinity.
-const F32_OVERFLOW = 2 ** 128 - 2 ** 103;
-
-function checkFloats(what: string, a: number, b: number, c: number, d: number): void {
-  if (!finiteFloat(a) || !finiteFloat(b) || !finiteFloat(c) || !finiteFloat(d)) fail(`${what}: expected finite float32 values`);
-}
-
 /**
- * setTransform's uniform scale `s` for live slot `slot`: a negative one fails as setScale's does when the slot cannot
+ * An instance's uniform scale `s` for live slot `slot`: a negative one fails as setScale's does when the slot cannot
  * mirror (its mesh is not listed in SceneOptions.stretch). The callers ask before they write anything, so a refused
  * scale leaves the slot as it was. Allocation-free.
  */
 function refuseNegativeScale(st: SceneState, slot: number, s: number): void {
   if (s < 0 && !st.dyn.st?.capable[slot]) checkUniformMeshScale(st.dyn.mesh[slot], st.internal.arena.names, s, s, s);
-}
-
-/**
- * The uniform scale of an attachment offset (attach, setAttachmentOffset) for child handle `child`, under
- * refuseNegativeScale's rule, since the resolver writes it, times the parent's scale, to the child's word 3. A dead
- * child, and with `attached` an unattached one, is let through, so attach and setOffset still return their false.
- * Allocation-free.
- */
-function refuseNegativeOffset(st: SceneState, child: number, offset: InstanceTransform | ArrayLike<number> | undefined, attached: boolean): void {
-  const slot = liveSlot(st.dyn, child);
-  if (!offset || slot < 0 || attached && !(st.att.rowOf[slot] >= 0)) return;
-  const s = 'length' in offset ? offset[3] : offset.scale;
-  if (typeof s === 'number') refuseNegativeScale(st, slot, s);
 }
 
 function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
@@ -111,7 +87,7 @@ function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTr
 export function wrapScene(
   renderer: RenderBackend, internal: SceneCore, release: (scene: Scene, internal: SceneCore) => void, fx: ParticleSystemCore | null = null,
   picker: MeshPicker | null = null, editor: SceneEditor | null = null,
-  // Picking's code, loaded by createScene once SceneOptions.pick or SceneOptions.lines asks for it.
+  // Picking's code, loaded by createScene once MeshDesc.pick or SceneOptions.lines asks for it.
   meshPicking: typeof import('./scene/mesh-picking.ts') | null = null, linePicking: typeof import('./scene/line-picking.ts') | null = null,
   // The canvas, and the camera of the last frame drawn into it when it showed `scene` (the objects' pointer events).
   view: { readonly canvas: HTMLCanvasElement | OffscreenCanvas; camera(scene: Scene): Camera | null } | null = null,
@@ -137,8 +113,8 @@ export function wrapScene(
     const near = closestNames(name, [...internal.arena.names.keys(), ...(internal.meshNames?.keys() ?? [])]);
     return fail('no mesh named ' + name + (near.length ? '. Did you mean ' + near.join(', ') + '?' : ''));
   }
-  function spawnInstance(mesh: number | string, options: Parameters<Scene['spawn']>[1]): number {
-    const s = st ?? destroyedScene('spawn');
+  function spawnInstance(mesh: number | string, options: Parameters<ObjectOps['spawn']>[1]): number {
+    const s = st ?? destroyedScene('add');
     const content = typeof mesh === 'string' ? meshIndex(mesh) : mesh;
     // An editable scene's arena has indices of its own for the meshes edits added (SceneCore.meshArena).
     const index = arenaMesh(s.internal, content);
@@ -237,129 +213,11 @@ export function wrapScene(
     generationLimit: internal.dynamic.genLimit,
     exposure: 1,
     envIntensity: 1,
-    spawn: spawnInstance,
-    despawn(h) {
-      return st !== null && despawnDynamic(st.dyn, h);
-    },
-    isAlive(h) {
-      return st !== null && liveSlot(st.dyn, h) >= 0;
-    },
-    handleEpoch(h) {
-      return st !== null ? handleEpoch(st.dyn, h) : -1;
-    },
-    isAliveSince(h, epoch) {
-      return st !== null && isAliveSince(st.dyn, h, epoch);
-    },
-    slotOf(h) {
-      return st !== null ? liveSlot(st.dyn, h) : -1;
-    },
-    setTransform(h, transform: InstanceTransform | number, py: number = 0, pz: number = 0,
-      qx: number = 0, qy: number = 0, qz: number = 0, qw: number = 1, scale: number = 1) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      const t = dyn.transforms, o = slot * 8;
-      if (typeof transform === 'number') {
-        checkFloats('setTransform', transform, py, pz, scale);
-        checkFloats('setTransform', qx, qy, qz, qw);
-        refuseNegativeScale(st, slot, scale);
-        t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
-        t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-        if (dyn.st === null) t[o + 3] = scale;
-        else writeUniformScale(dyn, slot, scale);
-      } else {
-        writeNamedTransform(st, slot, transform, readTransformRotation(transform, st.poseScratch));
-        return;
-      }
-      markDirty(dyn, slot);
-    },
-    setPosition(h, px, py, pz) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      // Validate before writing any lane. The hot setter's doubles stay in this call.
-      if (typeof px !== 'number' || typeof py !== 'number' || typeof pz !== 'number'
-        || !(px > -F32_OVERFLOW && px < F32_OVERFLOW && py > -F32_OVERFLOW && py < F32_OVERFLOW && pz > -F32_OVERFLOW && pz < F32_OVERFLOW)) {
-        fail('setPosition: expected finite float32 values');
-      }
-      const t = dyn.transforms, o = slot * 8;
-      t[o] = px; t[o + 1] = py; t[o + 2] = pz;
-      markDirty(dyn, slot);
-    },
-    setRotation(h, axis, radians) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      if (axis !== 'x' && axis !== 'y' && axis !== 'z') fail('setRotation: axis must be x, y or z');
-      if (!Number.isFinite(radians)) fail('setRotation: radians must be finite');
-      const t = dyn.transforms, o = slot * 8;
-      const half = radians * 0.5, sin = Math.sin(half);
-      t[o + 4] = axis === 'x' ? sin : 0;
-      t[o + 5] = axis === 'y' ? sin : 0;
-      t[o + 6] = axis === 'z' ? sin : 0;
-      t[o + 7] = Math.cos(half);
-      markDirty(dyn, slot);
-    },
-    syncBody(h, world, body, interpolate = true) {
-      if (st === null) return false;
-      const dyn = st.dyn, slot = liveSlot(dyn, h), pose = st.poseScratch;
-      if (slot < 0 || !world.writePose(body, pose, interpolate)) return false;
-      const t = dyn.transforms, o = slot * 8;
-      t[o] = pose[0]; t[o + 1] = pose[1]; t[o + 2] = pose[2];
-      t[o + 4] = pose[3]; t[o + 5] = pose[4]; t[o + 6] = pose[5]; t[o + 7] = pose[6];
-      markDirty(dyn, slot);
-      return true;
-    },
     markMoved(first, count) {
       if (st !== null) markDirtyRange(st.dyn, first, count);
     },
-    setScale(h, sx, sy, sz) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot < 0) return;
-      checkFloats('setScale', sx, sy, sz, 0);
-      setDynamicScale(st.dyn, slot, sx, sy, sz, st.internal.arena.names);
-    },
-    setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz) {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      checkFloats('setTransformAxes', px, py, pz, 0);
-      checkFloats('setTransformAxes', qx, qy, qz, qw);
-      checkFloats('setTransformAxes', sx, sy, sz, 0);
-      setDynamicScale(dyn, slot, sx, sy, sz, st.internal.arena.names);
-      const t = dyn.transforms, o = slot * 8;
-      t[o] = px; t[o + 1] = py; t[o + 2] = pz;
-      t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-    },
     markStretched(first, count) {
       if (st !== null) markStretchedRange(st.dyn, first, count);
-    },
-    setTint(h, r, g, b, a) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot < 0) return;
-      checkFloats('setTint', r, g, b, a);
-      setDynamicTint(st.dyn, slot, r, g, b, a);
-    },
-    setField(h, name, x, y, z, w) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicField(st.dyn, slot, name, x, y, z, w);
-    },
-    setUser(h, a, b, c) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot < 0) return;
-      checkFloats('setUser', a, b, c, 0);
-      setDynamicUser(st.dyn, slot, a, b, c);
-    },
-    setUvTransform(h, su, sv, ou, ov) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot < 0) return;
-      checkFloats('setUvTransform', su, sv, ou, ov);
-      setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
     },
     get materials() {
       if (!st) destroyedScene('materials');
@@ -381,22 +239,6 @@ export function wrapScene(
       });
       return screenObject = { params: new Params(values) };
     },
-    setMaterial(h, material, submesh) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot < 0) return;
-      setDynamicMaterial(st.dyn, st.internal.arena, st.internal.materials, slot, liveMaterial(st.internal, material, 'setMaterial'), submesh, st.internal.dynamicResources.pipelines);
-    },
-    setVisible(h, v) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicVisible(st.dyn, st.internal.arena, slot, v);
-    },
-    setMorphWeights(h, weights, offset = 0) {
-      if (st === null) return;
-      const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicMorphWeights(st.dyn, slot, weights, offset);
-    },
     setLayerIntensity(layer, value) {
       if (st !== null && layer >= 0 && layer < LIGHT_LAYERS) st.internal.layers[layer] = value;
     },
@@ -416,22 +258,6 @@ export function wrapScene(
     markJoints(first, count) {
       if (st !== null) markJoints(st.internal, first, count);
     },
-    attach(child, parent, options) {
-      if (st === null) return false;
-      if (options?.keepWorld !== true && liveSlot(st.dyn, parent) >= 0) refuseNegativeOffset(st, child, options?.offset, false);
-      return attach(st.att, st.dyn, child, parent, options);
-    },
-    detach(child) {
-      return st !== null && detach(st.att, st.dyn, child);
-    },
-    setAttachmentOffset(child, offset) {
-      if (st === null) return false;
-      refuseNegativeOffset(st, child, offset, true);
-      return setOffset(st.att, st.dyn, child, offset);
-    },
-    parentOf(child) {
-      return st !== null ? parentOf(st.att, st.dyn, child) : 0;
-    },
     pick(ray, hit, mask = ALL_VISIBILITY) {
       if (st === null) return false;
       if (picker === null) fail('pick: no mesh of the scene says pick: true');
@@ -440,7 +266,7 @@ export function wrapScene(
       pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
       pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
       const found = meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
-      hit.object = found && objects !== null ? objectAt(objects, hit.handle) : null;
+      hit.object = found && objects !== null ? objectAt(objects, picker.handle) : null;
       return found;
     },
     get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
@@ -468,7 +294,7 @@ export function wrapScene(
       models?.destroy();
       st = null;
       materials = volumes = undefined;
-      if (objects !== null) releaseObjects(objects);
+      if (objects !== null) { releaseObjects(objects); objects = null; }
       if (lights !== null) destroyLights(lights);
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
       editor?.destroy();
@@ -511,7 +337,7 @@ function liveMaterial(core: SceneCore, material: number, call: string): number {
 }
 
 /**
- * `options` with `materials` (its SpawnOptions.materials) as slots of an editable scene's set: itself when every one
+ * `options` with `materials` (its AddOptions.materials) as slots of an editable scene's set: itself when every one
  * is its own slot, as the build's materials are, else a copy (a spawn naming a material an edit added allocates it).
  */
 function inMaterialSlots<O extends { readonly materials?: readonly number[] }>(core: SceneCore, options: O, materials: readonly number[]): O {

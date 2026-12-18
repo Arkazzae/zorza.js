@@ -95,7 +95,7 @@ test('mesh picking: rotated, stretched and mirrored dynamic instances return the
       const position = [rng() * 20 - 10, rng() * 5, rng() * 20 - 10], q = randomQuat(rng);
       put(inst, 3, (7 << 12) | 3, 0, position, q, axes);
       const hit = aimAtTop((r, h) => pickMeshes(picker, r, inst, h), rng, position, q, axes, `axes ${axes}`);
-      assert.equal(hit.handle, (7 << 12) | 3);
+      assert.equal(picker.handle, (7 << 12) | 3);
       assert.equal(hit.staticIndex, -1);
       assert.equal(hit.mesh, 0);
       assert.equal(hit.submesh, 1, 'the top face is submesh 1');
@@ -119,7 +119,7 @@ test('mesh picking: static placements with per-axis and mirrored scales, and nea
     const axes = typeof s.scale === 'number' ? [s.scale, s.scale, s.scale] : s.scale!;
     for (let k = 0; k < 30; k++) {
       const hit = aimAtTop((r, h) => pickMeshes(picker, r, inst, h), rng, s.position, s.rotation ?? [0, 0, 0, 1], axes, `static ${j}`);
-      assert.equal(hit.handle, 0);
+      assert.equal(picker.handle, 0);
       assert.equal(hit.staticIndex, j, 'the index in SceneContent.statics');
     }
   }
@@ -127,7 +127,7 @@ test('mesh picking: static placements with per-axis and mirrored scales, and nea
   put(inst, 1, 0x1001, 0, [-4, 6, 0], [0, 0, 0, 1], [1, 1, 1]);
   const hit = createMeshHit();
   assert.ok(pickMeshes(picker, ray([-4, 20, 0.3], [0, -1, 0]), inst, hit));
-  assert.equal(hit.handle, 0x1001);
+  assert.equal(picker.handle, 0x1001);
   close(hit.point, [-4, 7, 0.3], 1e-4, 'the dynamic top');
   assert.ok(pickMeshes(picker, ray([-4, -20, 0.3], [0, 1, 0]), inst, hit));
   assert.equal(hit.staticIndex, 2, 'from below, the static is nearer');
@@ -144,7 +144,7 @@ test('mesh picking: static placements with per-axis and mirrored scales, and nea
   assert.equal(hit.staticIndex, 2, 'a mesh not taking part is not hit');
   put(inst, 1, 0x3001, 0, [-4, 6, 0], [0, 0, 0, 1], [1, 1, 1]);
   assert.ok(pickMeshes(picker, ray([-4, 20, 0.3], [0, -1, 0]), inst, hit));
-  assert.equal(hit.handle, 0x3001);
+  assert.equal(picker.handle, 0x3001);
   // From inside: the face ahead, hit from behind, not the one behind the origin; the normal is still the outward one.
   assert.ok(pickMeshes(picker, ray([-4, 6.2, 0.3], [0, 1, 0]), inst, hit));
   close(hit.point, [-4, 7, 0.3], 1e-4, 'from inside');
@@ -294,7 +294,7 @@ test('mesh picking: the BVH finds what testing every triangle in the world finds
     hits++;
     assert.ok(Math.abs(hit.t - want.t) <= 1e-4 * (1 + want.t), `ray ${k}: t ${hit.t} vs ${want.t}`);
     // The same instance, unless two surfaces lie within the tolerance of each other there.
-    if (Math.abs(hit.t - want.t) < 1e-7) assert.equal(hit.handle, want.id, `ray ${k}: instance`);
+    if (Math.abs(hit.t - want.t) < 1e-7) assert.equal(picker.handle, want.id, `ray ${k}: instance`);
   }
   assert.ok(hits > 1000, `only ${hits} hits`);
 });

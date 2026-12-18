@@ -747,7 +747,7 @@ async function stable(): Promise<void> {
           const picked = scenes[i].pick(ray, hit[i]);
           return {
             viewProj: Array.from(cams[i].viewProj).join(), anchors: points[i].map(p => [p.x, p.y, p.visible].join()).join(),
-            pick: picked ? `${hit[i].handle}@${hit[i].t}` : 'none', culled: o.engine.stats.culled, visible: o.engine.stats.dynamicVisible,
+            pick: picked ? `${hit[i].object === handles[i] ? 'mover' : hit[i].staticIndex}@${hit[i].t}` : 'none', culled: o.engine.stats.culled, visible: o.engine.stats.dynamicVisible,
           };
         });
         for (const k of Object.keys(seen[0]) as (keyof typeof seen[0])[]) {

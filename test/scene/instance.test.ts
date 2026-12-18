@@ -466,7 +466,7 @@ test('a listener of a removed object never reaches the next owner of its slot [c
   parent.remove();
   s.frame();
   const core = s.scene.internal;
-  assert.equal(spawnDynamic(core.dynamic, core.arena, core.materials, s.scene.meshIndex('box')), slot);
+  assert.equal(spawnDynamic(core.dynamic, core.arena, core.materials, core.arena.names.get('box')!), slot);
   s.frame();
   s.press('pointerdown'); s.press('pointerup');
   assert.equal(calls, 1);
@@ -486,7 +486,7 @@ test('on() needs pick: true on the mesh and names it; Scene.pick reaches statics
   made.remove(); s.frame();
   const bulk = addMany(s.scene, 'box', 1);
   bulk.transforms[2] = 3; bulk.changed();
-  assert.ok(s.scene.pick(new Float32Array([0, 0, 10, 0, 0, -1]), hit) && hit.object === null && hit.handle !== 0);
+  assert.ok(s.scene.pick(new Float32Array([0, 0, 10, 0, 0, -1]), hit) && hit.object === null && hit.staticIndex === -1);
 });
 
 test('a block: fresh slots in a row, storage, removal and count', async (t) => {

@@ -42,23 +42,15 @@ export function checkStaticScale(scale: number | ArrayLike<number>, i: number): 
 }
 
 /**
- * The meshes `stretch` (SceneOptions.stretch) lists or that say `stretch: true` (MeshDesc.stretch), every instance of which is stretch-capable, and those that get
+ * Meshes enabled globally or with `stretch: true` (MeshDesc.stretch), every instance of which is stretch-capable, and those that get
  * stretch and mirror twin rows and pipelines: the listed ones and those of statics placed with a per-axis or negative
- * scale that stay instanced (merged ones bake theirs; `merge` is SceneOptions.mergeStatics). Fails, naming it, on a
- * listed mesh that does not exist.
+ * scale that stay instanced (merged ones bake theirs; `merge` is SceneOptions.mergeStatics).
  */
 function stretchMeshes(
   content: ResolvedContent, stretch: StretchOptions['stretch'], merge: boolean,
 ): { listed: Uint8Array; twins: Uint8Array } {
   const n = content.meshes.length, listed = new Uint8Array(n), twins = new Uint8Array(n);
   if (stretch === true) listed.fill(1);
-  else if (Array.isArray(stretch)) {
-    for (const entry of stretch as readonly (number | string)[]) {
-      const i = typeof entry === 'number' ? entry : content.meshes.findIndex(m => m.name === entry);
-      if (!(Number.isInteger(i) && i >= 0 && i < n)) fail(`SceneOptions.stretch: no mesh ${typeof entry === 'string' ? `named ${entry}` : entry}`);
-      listed[i] = 1;
-    }
-  }
   for (let i = 0; i < n; i++) if (content.meshes[i].stretch === true) listed[i] = 1;
   twins.set(listed);
   const statics = content.statics;

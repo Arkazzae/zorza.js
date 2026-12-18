@@ -399,15 +399,15 @@ export interface SceneOptions {
   /** Shared diffuse and specular environment from this engine. Defaults to its studio. */
   environment?: Environment;
   /**
-   * Meshes (indices or names; true: every mesh) whose dynamic instances may take a per-axis scale, mirrors included
-   * (Scene.setScale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
+   * Set true to enable unequal scales and mirrors on every mesh, or set stretch on individual meshes
+   * (Instance.scale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
    * and one load more per vertex than an instance of an unlisted mesh); the stretch and mirror twin pipelines (every
    * material on each layout of them) are compiled while the scene loads, and the dynamic set gets the stretch region
    * (16 B per slot). Instances of unlisted meshes use uniform scale. The default is no listed meshes. Statics placed
    * with three scales get their twins independently of this option. Use 'static' for fixed placements with
    * uniform-only spawns. Editable worlds keep all variants.
    */
-  stretch?: boolean | 'static' | readonly (number | string)[];
+  stretch?: boolean | 'static';
   /**
    * The scene draws points and lines (Scene.createLines): their pipelines (WebGPU) or programs (WebGL 2) are made while
    * it loads. Default false: a scene without it makes nothing for them, and Scene.createLines throws.

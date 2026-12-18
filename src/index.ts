@@ -30,7 +30,7 @@ export {
   createFollowCamera, resetFollowCamera, updateFollowCamera, type FollowCamera, type FollowCameraOptions, type ObstructionQuery,
 } from './scene/follow-camera.ts';
 export { createSimulationUpdate, type SimulatedWorld, type SimulationUpdateOptions } from './scene/simulation-update.ts';
-export type { MeshHit, PickOptions } from './scene/mesh-picking.ts';
+export type { MeshHit } from './scene/mesh-picking.ts';
 export { createMeshHit, resetMeshHit, createPrimitiveHit, resetPrimitiveHit } from './scene/pick-hits.ts';
 export type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 export type { HookDesc, HookParamType } from './render/hooks.ts';

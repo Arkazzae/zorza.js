@@ -40,6 +40,7 @@ import type { BodyPoseSource } from './body-bindings.ts';
 import type { MeshHit } from './mesh-picking.ts';
 
 interface SceneCore {
+  readonly meshArena?: readonly number[];
   readonly arena: Parameters<typeof writeDynamicUvTransform>[1];
   readonly materials: Parameters<typeof writeDynamicUvTransform>[2];
 }
@@ -91,9 +92,13 @@ export function releaseObjects(root: ObjectRoot): void {
   root.objects = [];
   root.events?.stop();
   root.events = null;
+  // A game may retain a view after destruction. Drop the render resources, attachments and canvas callbacks.
+  Object.defineProperties(root, {
+    core: { value: null }, att: { value: null }, ops: { value: null },
+  });
 }
 
-// The midpoint from the largest finite float32 to 2**128 rounds to infinity (engine-scene.ts F32_OVERFLOW).
+// The midpoint from the largest finite float32 to 2**128 rounds to infinity.
 const F32_OVERFLOW = 2 ** 128 - 2 ** 103;
 
 /** Fails for a value that is not a finite float32 number (the check is inline in each setter; this only throws). */
@@ -628,7 +633,7 @@ export class Instance {
     return this;
   }
 
-  /** @internal The handle of today's calls. */
+  /** @internal The renderer's packed handle. */
   readonly _handle: number;
   /** @internal */
   readonly _root: ObjectRoot;

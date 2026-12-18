@@ -5,10 +5,10 @@
 //
 //   const engine = await createEngine(canvas, { tier: 'high' })
 //   const scene  = await engine.createScene(content)   // static world → chunked bundles
-//   const crate  = scene.spawn('crate')                 // dynamic instance
+//   const crate  = scene.add('crate')                 // dynamic instance
 //   const camera = engine.createCamera()
 //   engine.start(scene, camera, (dt, t) => game.update(dt, t))
-//   scene.despawn(crate)                                // gone at this frame's flush
+//   crate.remove()                                // gone at this frame's flush
 //   scene.destroy()                                     // the level ends: everything it owns is released
 //   engine.destroy()                                    // the page drops the canvas: nothing of the engine stays
 //
@@ -36,7 +36,6 @@ import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import { CanvasSize, followsCanvas } from './core/canvas-size.ts';
-import type { InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
@@ -50,12 +49,11 @@ import type { Water, WaterScene } from './render/water.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import type { GlBackend } from './render/gl/renderer.ts';
 import type { GlRenderScene } from './render/gl/scene.ts';
-import type { SpawnOptions as DrawSpawnOptions } from './render/dynamic-draws.ts';
-import { resolveAttachments, type AttachOptions, type Attachments } from './scene/attachments.ts';
+import { resolveAttachments, type Attachments } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
 import type { EditQueue, SceneEdit } from './scene/edits.ts';
 import { sceneEditors } from './scene/scene-editors.ts';
-import type { MeshHit, PickOptions } from './scene/mesh-picking.ts';
+import type { MeshHit } from './scene/mesh-picking.ts';
 import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 import type { LabelHost } from './ui/labels.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
@@ -70,7 +68,6 @@ import type { Fog } from './render/fog.ts';
 import type { IrradianceGridCaps, IrradianceGridChange } from './render/irradiance-grid.ts';
 import type { Ambient } from './render/ambient.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
-import type { BodyPoseSource } from './scene/body-bindings.ts';
 import type { LineSet, LineSetOptions } from './render/line-pass.ts';
 import type { LinesDesc } from './render/lines.ts';
 export type { Volume } from './scene/volume-object.ts';
@@ -117,23 +114,15 @@ export interface SceneOptions extends Omit<RenderSceneOptions, 'volumes'> {
    * them is compiled, allocated or drawn.
    */
   particles?: ParticleKinds;
-  /**
-   * Meshes Scene.pick can hit (src/scene/mesh-picking.ts): names or indices of meshes in the static vertex layout
-   * without morph targets. Their positions, uv0 and indices, and the static placements that use them, are copied
-   * while the scene loads. Absent: nothing is kept, and Scene.pick throws.
-   */
-  pick?: PickOptions;
 }
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
 export type { IrradianceGridCaps, IrradianceGridChange, IrradianceGridDesc, IrradianceGridSetDesc, IrradianceGridSource, IrradianceGridUpdate, IrradianceGridWeight } from './render/irradiance-grid.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
-/** Initial pose and appearance of a dynamic instance. Omitted pose components use identity. */
-export interface SpawnOptions extends DrawSpawnOptions, InstanceTransform {}
 export type { LightKind, ShadowDesc } from './scene-contract/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
 export { lookAt, updateCamera } from './scene-contract/camera.ts';
-export type { AttachOptions, Attachments, JointSource } from './scene/attachments.ts';
+export type { Attachments, JointSource } from './scene/attachments.ts';
 export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
 export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
 export { spriteCell, writeScale } from './render/instance-layout.ts';
@@ -210,8 +199,6 @@ export interface EngineOptions {
   gpu?: Omit<GpuOptions, 'onError'>;
 }
 
-export type { InstanceTransform } from './scene/instance-transform.ts';
-
 export type { BodyPoseSource } from './scene/body-bindings.ts';
 
 import type { ModelInstance, SceneModels } from './engine-models.ts';
@@ -253,83 +240,22 @@ export interface Scene {
    * `visible: false`.
    */
   addLight(light: LightDesc): Light;
-  /**
-   * Spawns a dynamic instance of a mesh (by index or name) and returns its handle (slot and
-   * generation, src/core/handle.ts). Reuses the slot of a removed instance when one is free
-   * (allocation-free then); storage grows only when none is.
-   *
-   * Handles are small integers, so a slot's handles repeat after `generationLimit` reuses of that
-   * slot (16 383 with the default maxInstances; free slots are reused oldest first, per kind of
-   * mesh). A handle kept across that many reuses may name a newer instance, and isAlive cannot
-   * tell: drop handles of things you remove, re-check kept ones with isAlive more often than that,
-   * or keep handleEpoch(handle) with a handle you keep for long and test it with isAliveSince.
-   */
-  spawn(mesh: number | string, options?: SpawnOptions): number;
   /** SceneOptions.maxInstances as used (the handle's slot bits allow this many live instances). */
   readonly maxInstances: number;
   /** Reuses of one slot before its handles repeat. */
   readonly generationLimit: number;
-  /**
-   * Removes an instance. The handle is dead from this call on (isAlive is false and every call
-   * with it is a no-op); the instance disappears at this frame's flush, after the update and
-   * before uploads, where its attachments follow their policies. O(1). False for a dead handle.
-   */
-  despawn(handle: number): boolean;
-  isAlive(handle: number): boolean;
-  /**
-   * The epoch of a live handle (−1 for a dead one): how many times its slot's handles had
-   * repeated when the instance was spawned. Store it next to a handle you keep for long.
-   */
-  handleEpoch(handle: number): number;
-  /**
-   * Like isAlive, and also false when the handle now names a later instance that reused the
-   * slot after its handles repeated: `epoch` is what handleEpoch returned while this one lived.
-   * Exact until 2^31 − 1 spawns into one slot. O(1), allocation-free.
-   */
-  isAliveSince(handle: number, epoch: number): boolean;
-  /** Transform slot of a live handle (for `transforms` and `markMoved`), or −1. */
-  slotOf(handle: number): number;
   /** Live instances. */
   readonly instancesAlive: number;
   /**
-   * Updates only the supplied fields. Use a scalar scale to keep axis ratios (the rules of the overload below) or three
-   * components to set new ones (setScale's rules). A refused scale leaves the instance as it was.
-   */
-  setTransform(handle: number, transform: InstanceTransform): void;
-  /**
-   * Position, rotation (unit quaternion) and uniform scale. On an instance of a mesh SceneOptions.stretch lists the scale
-   * sets its largest axis and keeps its ratios (setScale), and a negative one reflects it through its origin, drawn as
-   * a mirror. On an instance of any other mesh a negative scale throws an EngineError naming the mesh, as setScale does,
-   * and nothing is written. SpawnOptions.scale follows the same rule, and so does an attachment's offset (attach).
-   */
-  setTransform(handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
-  setPosition(handle: number, px: number, py: number, pz: number): void;
-  /** Replaces the orientation with a rotation about one axis, in radians. Preserves position and scale. */
-  setRotation(handle: number, axis: 'x' | 'y' | 'z', radians: number): void;
-  /** Copies the body's origin and orientation while preserving instance scale. Returns false for a dead body or instance. */
-  syncBody(handle: number, world: BodyPoseSource, body: number, interpolate?: boolean): boolean;
-  /**
-   * Per-axis scale (ARCHITECTURE §5): word 3 of the slot becomes the largest |component| and the ratios the components
-   * divided by it. Negative components mirror the instance (an odd number of them reverses its winding, which it then
-   * draws with clockwise front faces). Unequal or negative components need the instance's mesh listed in
-   * SceneOptions.stretch (it throws an EngineError naming the mesh otherwise; equal non-negative ones write the uniform
-   * scale), and finite components. Allocation-free; a change of mirror moves the instance's items in the draw order once.
-   */
-  setScale(handle: number, sx: number, sy: number, sz: number): void;
-  /** setTransform with a per-axis scale (setScale's rules). */
-  setTransformAxes(
-    handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, sx: number, sy: number, sz: number,
-  ): void;
-  /**
    * Bulk access for many movers: 8 floats per slot, [px, py, pz, scale, qx, qy, qz, qw]
-   * at transforms[slotOf(handle) * 8]. Write them, then call markMoved for the slot range. The
+   * at transforms[object.slot * 8]. Write them, then call markMoved for the slot range. The
    * array is replaced when spawning grows storage, so read it after spawning. Attached children
    * are written by the resolver; move them through their offset.
    */
   readonly transforms: Float32Array;
   markMoved(firstSlot: number, count: number): void;
   /**
-   * Bulk per-axis scale of stretch-capable instances: 4 floats per slot, [rx, ry, rz, 0] at stretch[slotOf(handle) * 4],
+   * Bulk per-axis scale of stretch-capable instances: 4 floats per slot, [rx, ry, rz, 0] at stretch[object.slot * 4],
    * each axis scale divided by the slot's word 3 (transforms[slot * 8 + 3]), which must be the largest |axis scale|:
    * ratios in [−1, 1], negative on a mirrored axis (writeScale splits a scale). Unchecked, as `transforms` is: a ratio
    * beyond 1 can let the cull drop a visible part. Write, then call markStretched. Empty in a scene without
@@ -340,24 +266,10 @@ export interface Scene {
   readonly stretch: Float32Array;
   /** Uploads the ratios of slots [firstSlot, firstSlot + count) and counts them as moved; a slot whose mirror changed is re-sorted. */
   markStretched(firstSlot: number, count: number): void;
-  setTint(handle: number, r: number, g: number, b: number, a: number): void;
   /**
-   * The instance's three user values, which portable hooks read as `user` (VertexHookIn.user, SurfaceHookIn.user;
-   * SpawnOptions.user sets them at spawn, StaticInstanceDesc.user on statics). A change redraws the shadows the
-   * instance casts, as a move does. Allocation-free; a stale handle does nothing.
-   */
-  setUser(handle: number, a: number, b: number, c: number): void;
-  /**
-   * Sets instance field `name` (SceneOptions.instanceFields) of a dynamic instance: `x` for an `f32` up to `x, y, z, w`
-   * for a `vec4f`. Portable hooks read it (HookDesc.instance); it goes up with the next frame, once, when a float
-   * changed. Throws an EngineError in a scene without the field, or on a missing or non-finite number.
-   * Allocation-free; a stale handle does nothing.
-   */
-  setField(handle: number, name: string, x: number, y?: number, z?: number, w?: number): void;
-  /**
-   * Bulk instance fields: `fieldStride` floats per slot, field `name` at fields[slotOf(handle) * fieldStride +
+   * Bulk instance fields: `fieldStride` floats per slot, field `name` at fields[object.slot * fieldStride +
    * fieldOffset(name)]. Write, then call markFields. Empty in a scene without SceneOptions.instanceFields; replaced
-   * when spawning grows storage. A spawn sets its slot's block to the defaults and its SpawnOptions.fields.
+   * when spawning grows storage. A spawn sets its slot's block to the defaults and its AddOptions.params.
    */
   readonly fields: Float32Array;
   /** Floats per slot of `fields` (0 in a scene without instance fields). */
@@ -366,18 +278,6 @@ export interface Scene {
   fieldOffset(name: string): number;
   /** Slots [firstSlot, firstSlot + count) of `fields` were written: they go up with the next frame. */
   markFields(firstSlot: number, count: number): void;
-  /**
-   * Per-instance UV transform of a dynamic instance: uv = uv0 × (scaleU, scaleV) + (offsetU, offsetV), applied after
-   * the material's own placement (uvScaleOffset, a texture transform), on every submesh, so it moves the material's
-   * textures as one, in the instance's shadow too (a mask's cutout). For sprite sheets (spriteCell) and scrolling
-   * (offset += speed × dt, kept within one tile with % 1, the sampler repeating). A spawn starts at (1, 1, 0, 0). Only
-   * a changed value is written and uploaded, once, with the instance's records. No rotation. Throws on a non-finite
-   * value; no-op for a dead handle. Allocation-free (the scene's first call allocates its per-instance state). On a
-   * material whose first textured slot is animated (MaterialDesc.animatedUv) it applies before the material's placement,
-   * which that material places in the fragment stage: every instance's texture then moves by the same amount under
-   * setTextureTransform, whatever its own scale.
-   */
-  setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
   /** Shared materials by name or content index. */
   readonly materials: import('./scene/named.ts').NamedObjects<import('./scene/material-object.ts').Material>;
   /**
@@ -385,31 +285,6 @@ export interface Scene {
    * of the declared width. Vector reads return copies. Only changed float32 values trigger a block upload.
    */
   readonly screen: { readonly params: import('./scene/params-object.ts').Params } | null;
-  /**
-   * Gives submesh `submesh` of a dynamic instance another of the scene's materials (an index into
-   * SceneContent.materials), or every submesh when `submesh` is omitted, in place: the handle, transform, per-axis scale
-   * and mirror, tint, UV transform, joints, morph weights, visibility, shadow flag and attachments are kept. The material
-   * must fit the UVs the submesh was packed with (as SpawnOptions.materials must), and any alpha mode may replace any
-   * other. Only a submesh whose material changes is written and uploaded (its record, once); a shadow caster whose depth
-   * changes (a mask's texture, or the alpha mode) refreshes the shadow views that hold it. Every material of the scene
-   * has its pipelines on every mesh of the scene, compiled when the scene was built; a material without one throws
-   * naming it, as do a material or submesh out of range and a material that does not fit, before anything changes.
-   * No-op for a dead handle. Allocation-free (the first instance given a new combination of mesh and materials, or of
-   * pipeline state, allocates as a spawn of it would). Statics are baked into bundles and cannot change material.
-   */
-  setMaterial(handle: number, material: number, submesh?: number): void;
-  /**
-   * Shows or hides an instance; hiding a shadow caster refreshes the cached shadow views that held
-   * it, and showing one refreshes the views that hold it then.
-   */
-  setVisible(handle: number, visible: boolean): void;
-  /**
-   * Morph weights of an instance of a mesh with morph targets: weights[offset …], one per target (fewer when
-   * `weights` ends sooner; the rest keep theirs). Only a weight that changed is uploaded, at the next frame.
-   * An animation world bound to the instance (AnimWorld.bindMorph) calls it with its pose's weights. No-op for
-   * a dead handle or a mesh without targets. Allocation-free.
-   */
-  setMorphWeights(handle: number, weights: ArrayLike<number>, offset?: number): void;
   /** Intensity multiplier of light layer 0–7 (direct and baked light). */
   setLayerIntensity(layer: number, value: number): void;
   /**
@@ -418,7 +293,7 @@ export interface Scene {
    * 'clustered' or with a light capacity of at least CLUSTER_THRESHOLD.
    */
   lightCulling: LightCulling;
-  /** Reserves `count` joint matrices (identity); returns the first joint index for SpawnOptions.jointOffset. Reuses freed ranges first. */
+  /** Reserves `count` joint matrices (identity); returns the first joint index for AddOptions.jointOffset. Reuses freed ranges first. */
   allocateJoints(count: number): number;
   /** Gives joints back to the allocator (freeing twice or a range never allocated is ignored). */
   freeJoints(first: number, count: number): void;
@@ -426,26 +301,9 @@ export interface Scene {
   readonly joints: Float32Array;
   markJoints(first: number, count: number): void;
   /**
-   * Attaches `child` to `parent` (handles) with a local offset, or to a joint of the animated instance
-   * that skins `parent` (options.joint). The resolver then writes the child's transform every frame
-   * its parent moves. False (nothing done) when either handle is dead. When SceneOptions.stretch does
-   * not list the child's mesh, an offset with factors per axis or a negative scale throws an
-   * EngineError (setScale's rule for that mesh) and nothing is attached.
-   */
-  attach(child: number, parent: number, options?: AttachOptions): boolean;
-  /** Detaches a child where it is (its world transform does not change). */
-  detach(child: number): boolean;
-  /**
-   * Replaces the child's local transform, with attach's rules for the offset. Omitted components take their identity
-   * values. False (nothing done) for a dead or unattached child.
-   */
-  setAttachmentOffset(child: number, offset: InstanceTransform | ArrayLike<number>): boolean;
-  /** Parent handle of an attached child, else 0. */
-  parentOf(child: number): number;
-  /**
    * Nearest triangle along a ray (Float32Array(6): origin, direction; rayFromCss and rayFromCamera in zorzajs/input
    * give one from the near plane with a unit direction) among the static placements and the live, visible dynamic
-   * instances of the meshes that say `pick: true` (or SceneOptions.pick lists). Writes it to hit (createMeshHit) and
+   * instances of the meshes that say `pick: true`. Writes it to hit (createMeshHit) and
    * returns whether there was one; hit.object is the object of scene.add that was hit, or null. Allocation-free. Instances are tested where their transforms are now, attached children where the last
    * frame put them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed.
    */
@@ -539,9 +397,8 @@ export interface Scene {
    * createScene, to the byte, unless the engine allocated objects of its own in between (frames
    * allocate render targets on the first frame and on resize, the bloom and depth-of-field
    * chains when they are switched on, and opaqueColor on its first capture); its instances, lights, joints, line sets, attachments and labels. What the engine shares
-   * between scenes (pipelines, layouts, the environment) stays. Afterwards every handle of the scene
-   * is dead: calls that query or write are no-ops with the dead-handle answer (isAlive false, slotOf
-   * −1, despawn false, joints and transforms empty), calls that create something (spawn,
+   * between scenes (pipelines, layouts, the environment) stays. Afterwards an instance reports alive === false,
+   * and accessing its pose throws. The joint and transform arrays are empty. Calls that create something (add,
    * allocateJoints, createLines) and `internal`/`attachments` throw an
    * EngineError, and so does engine.frame with the scene. Called inside the update of the frame that
    * renders this scene, that frame ends when the update returns: nothing of it is drawn and the
@@ -922,13 +779,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
     // picks nothing loads no picker. Without pick or lines the build starts in this call.
-    const pickMeshes = sceneOptions?.pick !== undefined || content.meshes.some((m) => m.pick === true);
+    const pickMeshes = content.meshes.some((m) => m.pick === true);
     const wantsPicking = pickMeshes || sceneOptions?.lines === true;
     const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
       pickMeshes ? import('./scene/mesh-picking.ts') : null,
       sceneOptions?.lines === true ? import('./scene/line-picking.ts') : null,
     ]) : [null, null];
-    const picker = meshPicking !== null ? meshPicking.createMeshPicker(content, sceneOptions?.pick) : null;
+    const picker = meshPicking !== null ? meshPicking.createMeshPicker(content) : null;
     // Scene edits' code (engine-edits.ts) likewise, only for an editable scene; its backend loads its applier.
     if (sceneOptions?.editable === true && editing === null) {
       const edits = await import('./engine-edits.ts');
