@@ -185,6 +185,42 @@ test('a sprite block preserves its initial pose, scale and tint through partial 
   assert.throws(() => addMany2D(scene, gun, 1, { scale: 0 }), /positive scale/);
 });
 
+test('a failed block edit still uploads the valid prefix beside an ordinary sprite', () => {
+  const scene = makeScene();
+  const sprite = scene.addSprite({ texture: bunny, x: 1 });
+  const block = addMany2D(scene, gun, 2);
+  const prepare = () => scene.prepare(0, 0, 100, 100);
+  prepare();
+  block.poses[0] = 15;
+  block.poses[3] = Infinity;
+  assert.throws(() => block.changed(), /finite poses/);
+  assert.equal(scene.records[QUAD_FLOATS], 15);
+  assert.ok(prepare(), 'a quad changed before the invalid pose');
+  assert.equal(scene.upload[QUAD_FLOATS], 15);
+  assert.equal(scene.upload[0], sprite.x);
+  block.poses[3] = 33;
+  block.changed(1, 1);
+  prepare();
+  assert.equal(scene.upload[2 * QUAD_FLOATS], 33);
+});
+
+test('empty or hidden block writes leave the visible upload alone until the prefix grows', () => {
+  const scene = makeScene();
+  const block = addMany2D(scene, gun, 2);
+  block.count = 1;
+  const prepare = () => scene.prepare(0, 0, 100, 100);
+  prepare();
+  block.changed(0, 0);
+  assert.equal(prepare(), false);
+  block.poses[3] = 25;
+  block.changed(1, 1);
+  assert.equal(prepare(), false);
+  block.count = 2;
+  assert.ok(prepare());
+  assert.equal(scene.upload[QUAD_FLOATS], 25);
+  assert.equal(scene.visible, 2);
+});
+
 test('a sprite block created hidden can show its entire prefix', () => {
   const scene = makeScene();
   const block = addMany2D(scene, gun, 2, { visible: false });

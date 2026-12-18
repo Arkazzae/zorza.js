@@ -64,6 +64,10 @@ export class Many2D {
     if (!Number.isInteger(first) || !Number.isInteger(count) || first < 0 || count < 0 || first + count > this.capacity) {
       fail('2D sprite block: changed range lies outside the block');
     }
+    if (count === 0) return;
+    // A later pose can throw after earlier quads were written. Hidden slots
+    // are gathered when the visible prefix grows, which already dirties the scene.
+    if (first < this.#count) this.#scene.touch();
     const h = this.#scene.objects, slots = this.#slots, poses = this.poses, pose = h.pose;
     pose[4] = h.scalars[slots[0] * 4 + 3];
     for (let i = first; i < first + count; i++) {
@@ -76,7 +80,6 @@ export class Many2D {
       pose[0] = x; pose[1] = y; pose[2] = angles[at + 1]; pose[3] = angles[at + 2];
       h.quad(slots[i], false);
     }
-    this.#scene.touch();
   }
 
   remove(): void {
