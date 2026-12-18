@@ -77,12 +77,19 @@ function finish(run: Run, name: string): void {
   run.box.remove();
 }
 
-const probe = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
-/** The red channel of the canvas's centre pixel as the page shows it now. */
-function centreRed(canvas: HTMLCanvasElement): number {
-  probe.clearRect(0, 0, 1, 1);
-  probe.drawImage(canvas, canvas.width >> 1, canvas.height >> 1, 1, 1, 0, 0, 1, 1);
-  return probe.getImageData(0, 0, 1, 1).data[0];
+/** The output pass leaves the canvas bound for reading. Sample it before presentation can discard it. */
+function centreRed(gl: WebGL2RenderingContext): number {
+  // Do not change the renderer's bindings or accidentally sample an intermediate target.
+  if (gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) !== null || gl.getParameter(gl.READ_BUFFER) !== gl.BACK ||
+      gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) !== null) {
+    throw new Error('Expected the WebGL canvas bound for direct readback');
+  }
+  const pixel = new Uint8Array(4);
+  const x = gl.drawingBufferWidth >> 1, y = gl.drawingBufferHeight - 1 - (gl.drawingBufferHeight >> 1);
+  gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  const error = gl.getError();
+  if (error !== gl.NO_ERROR) throw new Error(`WebGL canvas readback failed (0x${error.toString(16)})`);
+  return pixel[0];
 }
 
 /**
@@ -189,6 +196,7 @@ async function main(): Promise<void> {
     const run = await make('width: 400px; height: 300px', 'display: block; width: 100%; height: 100%');
     const count = 20, { canvas } = run;
     const gpu = BACKEND === 'webgpu' ? gpuCentres(canvas, count) : null;
+    const gl = gpu ? null : canvas.getContext('webgl2')!;
     const glReds: number[] = [];
     let changed = 0, clears = 0;
     // A resize in the engine's ResizeObserver would clear the submitted frame before presentation.
@@ -202,14 +210,14 @@ async function main(): Promise<void> {
         if (i > 0) {
           clears += writes.takeRecords().length;
           writes.disconnect();
-          if (!gpu) glReds.push(centreRed(canvas));
           if (canvas.width !== last) changed++;
           last = canvas.width;
         }
         run.box.style.width = `${400 + (i % 2 === 0 ? 37 + i : -23 - i)}px`;
         run.engine.frame(run.scene, run.camera, now);
         if (i < count) {
-          gpu?.copy(i);
+          if (gpu) gpu.copy(i);
+          else glReds.push(centreRed(gl!));
           writes.observe(canvas, { attributeFilter: ['width', 'height'] });
         }
       }
