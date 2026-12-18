@@ -6,7 +6,7 @@ import { fontHeight, fontName, fontPixels, fontWidth, glyphs, height, labels, la
 declare const PIXI_SMALL_FRAMES: boolean;
 
 export interface Adapter {
-  stats?: { readonly targetBytes: number; readonly lateCompiles: number; readonly gpuErrors: number };
+  stats?: { readonly passCount: number; readonly targetBytes: number; readonly lateCompiles: number; readonly gpuErrors: number };
   draw(phase: number): void;
   pick?(x: number, y: number): number;
   close(): void;

@@ -1,0 +1,41 @@
+import type { Resolve } from './target-layer.ts';
+import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
+
+const vertex = /* glsl */ `#version 300 es
+void main(){
+  vec2 p=vec2(gl_VertexID<<1&2,gl_VertexID&2);
+  gl_Position=vec4(p*2.-1.,0,1);
+}`;
+
+// Both attachments are sRGB. Fetch decodes RGB before division, the
+// framebuffer re-encodes the result, and alpha stays linear throughout.
+const fragment = /* glsl */ `#version 300 es
+precision highp float;
+uniform highp sampler2D source;
+out vec4 result;
+void main(){
+  vec4 c=texelFetch(source,ivec2(gl_FragCoord.xy),0);
+  result=c.a>0. ? vec4(c.rgb/c.a,c.a) : vec4(0.);
+}`;
+
+export async function prepare(base: GlBase2D): Promise<Resolve> {
+  base.checkActive();
+  const gl = base.record.gl;
+  let program!: WebGLProgram;
+  await base.compile('2D straight alpha', vertex, fragment, p => { program = p; });
+  base.checkActive();
+  return (scratch, target) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, (target as GlTextureRecord).framebuffer);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, (scratch as GlTextureRecord).texture.handle);
+    gl.bindVertexArray(base.emptyArray);
+    gl.disable(gl.BLEND);
+    gl.useProgram(program);
+    try { gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    finally {
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindVertexArray(null);
+    }
+  };
+}

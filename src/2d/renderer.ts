@@ -23,6 +23,11 @@ export interface RendererOptions2D {
   spriteHookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
   /** Render targets and capture were declared: their pipelines compile at creation. */
   renderTargets?: boolean;
+  /** Supplied by optional.ts when an engine needs WebGL variants at startup. */
+  loadGlVariants?: typeof import('./scene-features.ts').loadGlVariants;
+  transparent?: boolean;
+  present?: string;
+  resolveLayer?: import('./target-layer.ts').Resolve;
 }
 
 /** What a scene declared that selects pipeline variants. */
@@ -86,7 +91,7 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
    * emission, shape batches and colour maps, each for every declared hook, render targets and bloom. Called while a
    * scene is created; the scene draws once the promise settles. Null when every variant it needs is compiled already.
    */
-  prepareStyles(styles: SceneStyles2D): Promise<void> | null;
+  prepareStyles(styles: SceneStyles2D, prepareGl?: typeof import('./scene-features.ts').prepareGlStyles): Promise<void> | null;
   /**
    * Clears the canvas to the scene's colour and draws its prepared batches; the `upload` bytes starting at
    * scene.firstUpload in the quad stream changed since the last draw of this scene. `frame` is the number this frame will have.

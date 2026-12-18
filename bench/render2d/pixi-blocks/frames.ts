@@ -6,7 +6,7 @@ interface Row {
   canvas: HTMLCanvasElement;
   frame(poses: Float64Array): void;
   verify(poses: Float64Array): void;
-  stats?: { readonly targetBytes: number; readonly lateCompiles: number; readonly gpuErrors: number };
+  stats?: { readonly passCount: number; readonly targetBytes: number; readonly lateCompiles: number; readonly gpuErrors: number };
 }
 
 // Sample actual commands on every callback, including frames that have no image readback.
@@ -29,8 +29,8 @@ function watchDraws(webgpu: boolean) {
   };
 }
 
-// These scenes use Zorza's WebGL presentation target and one-pixel WebGPU
-// startup probe. Reject other attachments. Usage flags alone include sampled
+// Count WebGL presentation targets (none for direct sRGB) and the one-pixel
+// WebGPU startup probe. Reject other attachments. Usage flags alone include sampled
 // textures that PixiJS never renders into.
 function monitor(webgpu: boolean) {
   let attachments = 0, passes = 0;
@@ -110,7 +110,7 @@ export function startFrames(webgpu: boolean) {
       const image = readCanvas(row.canvas), reference = expected(poses[0]);
       if (diffImages(image, reference, width).pixels || image.length !== width * height * 4 ||
         image.some((channel, i) => (i & 3) === 3 && channel !== reference[i])) throw new Error('First frame mismatch');
-    }, row.stats);
+    }, row.canvas, row.stats);
 }
 
 // Start monitoring before creating the first renderer. The caller retains its first image for verification.
@@ -118,7 +118,7 @@ export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
   const stop = monitor(webgpu);
   const commands = watchDraws(webgpu);
   const started = performance.now();
-  return async (name: string, draw: (n: number) => void, verify: () => void, stats?: Row['stats']) => {
+  return async (name: string, draw: (n: number) => void, verify: () => void, canvas: HTMLCanvasElement, stats?: Row['stats']) => {
     const warmup = 16, samples = 120, draws = new Uint32Array(1 + warmup + samples);
     const init = commands.read();
     const before = performance.now();
@@ -126,6 +126,16 @@ export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
     const after = performance.now();
     draws[0] = commands.read() - init;
     let peakTargetBytes = stats?.targetBytes ?? 0;
+    const gl = !webgpu && stats ? canvas.getContext('webgl2') : null;
+    const srgb = () => gl && Reflect.get(gl, 'drawingBufferFormat') === gl.SRGB8_ALPHA8;
+    const direct = srgb();
+    let directPasses = 0;
+    function verifyPass() {
+      if (!gl) return;
+      if (stats!.passCount !== (direct ? 1 : 2)) throw new Error('Unexpected WebGL pass count');
+      if (direct) directPasses++;
+    }
+    verifyPass();
     verify();
     const intervals = new Float64Array(samples);
     await new Promise<void>((resolve, reject) => {
@@ -137,6 +147,7 @@ export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
           const previousDraws = commands.read();
           draw(n + 1);
           draws[n + 1] = commands.read() - previousDraws;
+          verifyPass();
           peakTargetBytes = Math.max(peakTargetBytes, stats?.targetBytes ?? 0);
           if (++n < warmup + samples) requestAnimationFrame(frame);
           else resolve();
@@ -148,14 +159,16 @@ export function startFrameWindow(webgpu: boolean, glTargets: 1 | 2) {
     const { attachments, passes, peak } = stop();
     // The block page replaces its initial 300 × 150 target on resize.
     // The small scenes size the canvas before opening the renderer.
-    if (attachments !== (stats ? webgpu ? 1 : glTargets : 0) || (webgpu && passes !== warmup + samples + 1 + attachments)) {
+    if (srgb() !== direct || attachments !== (stats ? webgpu ? 1 : direct ? 0 : glTargets : 0) ||
+      (webgpu && passes !== warmup + samples + 1 + attachments)) {
       throw new Error('Unexpected render targets or missing passes ' + JSON.stringify({ attachments, passes }));
     }
     // The device probe is released before engine.stats becomes available.
     if (!webgpu && peakTargetBytes !== peak) throw new Error('WebGL target accounting mismatch');
     peakTargetBytes = Math.max(peakTargetBytes, peak);
     return { name, firstUseMs: after - started, firstDrawMs: after - before, firstImage: true,
-      peakTargetBytes, attachments, passes, lateCompiles: stats?.lateCompiles, gpuErrors: stats?.gpuErrors,
+      peakTargetBytes, attachments, passes, ...(direct && { drawingBufferFormat: gl!.SRGB8_ALPHA8, directPasses }),
+      lateCompiles: stats?.lateCompiles, gpuErrors: stats?.gpuErrors,
       warmup, intervals: Array.from(intervals), draws: Array.from(draws) };
   };
 }

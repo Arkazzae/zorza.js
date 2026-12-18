@@ -80,7 +80,7 @@ async function main(): Promise<void> {
         stats.frames = await sample(name, n => adapter.draw(n & 1), () => {
           if (canvas.width !== width || canvas.height !== height) throw new Error('Unexpected first canvas dimensions');
           firstImage = readCanvas(canvas);
-        }, adapter.stats);
+        }, canvas, adapter.stats);
       }
       if (backend === 'webgpu') {
         if (devices.length !== rows.length) throw new Error('Expected one WebGPU device per engine');

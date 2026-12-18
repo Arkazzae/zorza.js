@@ -14,7 +14,7 @@ function fixture() {
   const record = (): TextureRecord => ({ width: 4, height: 4, users: 0 });
   const a = { width: 4, height: 4 }, b = { width: 4, height: 4 };
   const white = record(), first = record(), second = record();
-  const scene = new DrawScene(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, 1000, 4,
+  const scene = new DrawScene(createMemory(), null, [0, 0, 0, 1], 1000, 4,
     new Map([[a, first], [b, second]]), white, () => {});
   return { scene, a, b, first, second, white };
 }
@@ -171,7 +171,7 @@ test('2D scene update and batch preparation reuse their frame storage', t => {
 function orderHarness(spriteCapacity = 10, lineCapacity = 4) {
   const record = (): TextureRecord => ({ width: 4, height: 4, users: 0 });
   const a = { width: 4, height: 4 };
-  const scene = new DrawScene(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, spriteCapacity, lineCapacity,
+  const scene = new DrawScene(createMemory(), null, [0, 0, 0, 1], spriteCapacity, lineCapacity,
     new Map([[a, record()]]), record(), () => {});
   // The reference keeps what a painter order is defined by: layer, then creation order of live, visible items.
   const items: { item: Item2D; id: number; layer: number; shown: boolean; line: boolean }[] = [];

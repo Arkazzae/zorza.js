@@ -29,21 +29,35 @@ export function installTargets<R extends TextureRecord, B>(
   }
   const canvasLimit = renderer.maxCanvasSize;
   let idleCapture: R | undefined, destroyed = false;
+  function allocate(width: number, height: number, resolve?: import('./target-layer.ts').Resolve): R {
+    const record = renderer.makeTexture(width, height, true);
+    if (resolve) {
+      try {
+        const scratch = renderer.makeTexture(width, height, true);
+        record.layer = { scratch, resolve, release: () => renderer.releaseTexture(scratch) };
+      } catch (error) {
+        renderer.releaseTexture(record);
+        throw error;
+      }
+    }
+    return record;
+  }
+  function create(width: number, height: number, resolve?: import('./target-layer.ts').Resolve): Texture2D {
+    checkOpen();
+    checkSize(width, height, canvasLimit);
+    const record = allocate(width, height, resolve);
+    const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; }, format: 'rgba8' as const });
+    textures.set(handle, record);
+    return handle;
+  }
   const methods: Pick<Engine2D, 'createRenderTarget' | 'resizeRenderTarget' | 'capture'> = {
-    createRenderTarget(width, height) {
-      checkOpen();
-      checkSize(width, height, canvasLimit);
-      const record = renderer.makeTexture(width, height, true);
-      const handle = Object.freeze({ get width() { return record.width; }, get height() { return record.height; }, format: 'rgba8' as const });
-      textures.set(handle, record);
-      return handle;
-    },
+    createRenderTarget(width, height) { return create(width, height, renderer.base.options.resolveLayer); },
     resizeRenderTarget(target, width, height) {
       checkOpen();
       const record = ownedTarget(target);
       checkSize(width, height, canvasLimit);
       if (record.width === width && record.height === height) return;
-      const next = renderer.makeTexture(width, height, true);
+      const next = allocate(width, height, record.layer?.resolve);
       renderer.releaseTexture(record);
       next.users = record.users;
       Object.assign(record, next);
@@ -63,7 +77,7 @@ export function installTargets<R extends TextureRecord, B>(
         renderer.releaseTexture(target);
         target = undefined;
       }
-      target ??= renderer.makeTexture(width, height, true);
+      target ??= allocate(width, height, renderer.base.options.resolveLayer);
       let reusable = false;
       try {
         drawTo(drawScene, camera, width, height, target);
