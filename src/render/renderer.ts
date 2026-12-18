@@ -88,7 +88,7 @@ import { checkSceneOpen, type FrameTime, type RenderOutputOverride } from './bac
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
 export { forwardVariantsFor } from './forward-variants.ts';
-import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
+import { createShadowSystem, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
 import {
@@ -798,7 +798,7 @@ async function buildRenderScene(
   const screenReady = screenValues === null ? null : Promise.all([import('./screen-output.ts'), r.startup]).then(([m]) =>
     issueChecked(r.cache, () => m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat)));
   // The engine's own (startup: output, ambient, mips) are awaited with the scene's: a failure there rejects here.
-  const compiling = Promise.all([roughGlassReady, screenReady, casts ? import('./shadow-frame.ts') : null, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
+  const compiling = Promise.all([roughGlassReady, screenReady, casts ? import('./shadow-pass.ts') : null, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   // The block-compressed texture code only for content that has such a texture, requested before the texture upload
   // so that both arrive in one round.
@@ -964,7 +964,7 @@ async function buildRenderScene(
   const viewStaticBits = noteViewTargets(content, viewTargetIndices, dynamic);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
-  bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
+  shadowFrame?.bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   // The statics spawned stretch-capable; SceneOptions.stretch's list alone makes the game's spawns so, as on WebGL 2.
   if (optionsList) listed.set(optionsList);
@@ -1309,7 +1309,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     screen.values.dirty = false;
   }
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
-  prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
+  scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
   if (scene.fog !== null) writeFogUniforms(f, scene.fog);
   uploadFrameUniforms(device, r.frame, scene.fog !== null);
@@ -1324,7 +1324,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     const c = r.direct.color.clearValue as GPUColorDict;
     c.r = targetClear[0]; c.g = targetClear[1]; c.b = targetClear[2];
   } else setClearColor(r.fpass, r.transparent ? null : targetClear);
-  const shadowPasses = encodeShadows(scene.shadows, encoder);
+  const shadowPasses = scene.shadows.frame?.encodeShadows(scene.shadows, encoder) ?? 0;
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
   const dynTriangles = direct ? executeDirectPass(r.direct, r.fpass, encoder, canvasView(r), sd!, scene.vis, dyn)

@@ -19,8 +19,9 @@ import { createFeatureTable, featureIndex, type FeatureTable } from '../../src/r
 import { INSTANCE_FLOATS, I_MATERIAL } from '../../src/render/instance-layout.ts';
 import { LIGHT_FLOATS, L_POS, writeLight, type LightList } from '../../src/render/lights.ts';
 import { createLightList } from '../../src/render/lights-webgpu.ts';
-import * as shadowFrame from '../../src/render/shadow-frame.ts';
-import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } from '../../src/render/shadow-maps.ts';
+import * as shadowFrame from '../../src/render/shadow-pass.ts';
+import { bindShadowScene, prepareShadows } from '../../src/render/shadow-pass.ts';
+import { createShadowSystem, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } from '../../src/render/shadow-maps.ts';
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { DRAW_FIELDS, D_GEOMETRY, D_INSTANCE_COUNT } from '../../src/render/draw-list.ts';
