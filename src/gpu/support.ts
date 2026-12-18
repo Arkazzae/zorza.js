@@ -23,10 +23,10 @@ export const REQUIREMENTS_URL = 'https://github.com/Arkazzae/zorza.js/blob/main/
 
 const MESSAGES: Readonly<Record<WebGPUStatus, string>> = {
   'ok': '',
-  'fallback-adapter': 'The only WebGPU adapter is a software fallback: the game runs, but far slower than on a GPU. Hardware acceleration may be off in the browser settings, or the GPU or its driver blocklisted.',
-  'insecure-context': 'This page is not a secure context, and browsers offer WebGPU only to secure ones. Serve it over https://, or from localhost while developing.',
-  'no-webgpu': 'This browser does not offer WebGPU (navigator.gpu is missing): it may be too old, have WebGPU switched off, or not support WebGPU on this system yet. Use a current browser with WebGPU switched on.',
-  'no-adapter': 'The browser offers WebGPU but no GPU adapter: hardware acceleration may be off, the GPU or its driver blocklisted, or the machine (a headless or virtual one) without a usable GPU. Turn hardware acceleration on in the browser settings and update the GPU driver.',
+  'fallback-adapter': 'Only a slower software WebGPU adapter is available. Enable hardware acceleration and check for a blocked GPU or driver.',
+  'insecure-context': 'WebGPU needs HTTPS. This is not a secure context. Use https:// or localhost for development.',
+  'no-webgpu': 'This browser does not offer WebGPU (navigator.gpu is missing). Use a current browser with WebGPU enabled on a supported system.',
+  'no-adapter': 'The browser offers WebGPU but no GPU adapter. Enable hardware acceleration, update the driver and check for a blocked or missing GPU, especially on virtual or headless systems.',
 };
 
 export interface AdapterResult {

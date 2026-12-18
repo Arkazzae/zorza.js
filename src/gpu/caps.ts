@@ -39,14 +39,15 @@ export function requestableFeatures(adapter: GPUAdapter, disabled: readonly stri
 
 export function capsFromDevice(device: GPUDevice, adapter: GPUAdapter): Caps {
   const f = device.features;
+  const [bc, astc, etc2, timestamps, hdr, floats] = OPTIONAL_FEATURES;
   const info = adapter.info;
   return {
-    bc: f.has('texture-compression-bc'),
-    astc: f.has('texture-compression-astc'),
-    etc2: f.has('texture-compression-etc2'),
-    timestampQuery: f.has('timestamp-query'),
-    hdrCompact: f.has('rg11b10ufloat-renderable'),
-    floatFilter: f.has('float32-filterable'),
+    bc: f.has(bc),
+    astc: f.has(astc),
+    etc2: f.has(etc2),
+    timestampQuery: f.has(timestamps),
+    hdrCompact: f.has(hdr),
+    floatFilter: f.has(floats),
     vendor: info?.vendor ?? '',
     architecture: info?.architecture ?? '',
     isFallbackAdapter: !!(info as { isFallbackAdapter?: boolean } | undefined)?.isFallbackAdapter,
