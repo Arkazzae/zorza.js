@@ -16,7 +16,7 @@ import { humanoid40, humanoidClip, skeletonData, testSink } from './fixtures.ts'
 
 const observer = process.argv.includes('--sites') ? null : 0.01;
 // Amortize the fixed cost of reading V8 heap statistics across a full window.
-const FRAMES = 100_000;
+const FRAMES = 160_000;
 const params = process.argv.includes('--params-all') || !process.execArgv.some(a => a.startsWith('--max-inlined-bytecode-size'));
 
 const spec = humanoid40(), skel = createSkeleton(skeletonData(spec));
