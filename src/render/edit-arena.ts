@@ -6,6 +6,7 @@ import { EngineError } from '../core/assert.ts';
 import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { INDEX_U32, type GeometryTable, type MeshArena } from './meshes.ts';
+import { FEATURE_MIRROR, FEATURE_STRETCH } from './materials.ts';
 import { strideOf } from './vertex-layout.ts';
 
 export interface PreparedMeshes {
@@ -161,13 +162,22 @@ export function placeInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, free: 
  * words those of the new mesh.
  */
 export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: number): MeshArena<B> {
-  const first = arena.firstGeometry[a], subs = arena.submeshCount[a];
+  const first = arena.firstGeometry[a], twin = arena.twinGeometry[a], subs = arena.submeshCount[a];
   if (t.submeshCount[0] !== subs) throw new EngineError(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
   const tg = t.geometry, geometry: Mutable<GeometryTable> = { ...arena.geometry };
   const out: Mutable<MeshArena<B>> = { ...arena, geometry };
   const replaceRow = <K extends RowTable>(key: K): void => {
     const copy = geometry[key].slice() as GeometryTable[K];
-    for (let s = 0; s < subs; s++) copy[first + s] = tg[key][t.firstGeometry[0] + s];
+    for (let s = 0; s < subs; s++) {
+      const value = tg[key][t.firstGeometry[0] + s];
+      copy[first + s] = value;
+      // The stretch and mirror entries have their own pipeline flags but use the same relocated bytes.
+      // Keep every existing row ID so that live instances and their previous transforms remain valid.
+      if (twin >= 0) {
+        copy[twin + s] = key === 'features' ? value | FEATURE_STRETCH : value;
+        copy[twin + subs + s] = key === 'features' ? value | FEATURE_STRETCH | FEATURE_MIRROR : value;
+      }
+    }
     geometry[key] = copy;
   };
   const replaceMesh = <K extends MeshTable>(key: K): void => {

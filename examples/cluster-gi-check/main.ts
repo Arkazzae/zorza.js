@@ -59,39 +59,49 @@ async function run(): Promise<void> {
     const delta = diffImages(coarse.image, reference.image, w, 2);
     check('static and moving reliefs reduce submitted triangles while preserving coverage', coarse.triangles < sourceCount &&
       coarse.triangles > 0 && delta.pixels < w * canvas.height * 0.02, { ...delta, full: sourceCount, coarse: coarse.triangles });
-    const { manifest, pages } = packClusterMesh(reduced, 4096);
-    const stream = await ClusterStream.open(manifest, async i => pages[i], manifest.levels.reduce((sum, l) => sum + l.bytes, 0));
-    const scene = await engine.createScene({ meshes: [stream.mesh], materials, lights, statics: [{ mesh: 0, position: [-1,0,0] }] }, { editable: true });
-    try {
-      scene.add(0, { position: [1,0,0] });
-      draw(scene);
-      const root = engine.stats.dynamicTriangles;
-      if (!await stream.request(0)) throw new Error('Full cut did not arrive');
-      const edit = scene.edit();
-      edit.replaceMesh(0, stream.mesh);
-      const done = edit.commit();
-      let complete = false;
-      void done.then(() => { complete = true; }, () => { complete = true; });
-      for (let k = 0; k < 120 && !complete; k++) {
+    for (const mode of ['ordinary', 'stretch', 'mirror']) {
+      const { manifest, pages } = packClusterMesh({ ...reduced, stretch: mode === 'stretch' }, 4096);
+      const stream = await ClusterStream.open(manifest, async i => pages[i], manifest.levels.reduce((sum, l) => sum + l.bytes, 0));
+      const scene = await engine.createScene({ meshes: [stream.mesh], materials, lights,
+        statics: [{ mesh: 0, position: [-1,0,0], scale: mode === 'mirror' ? -1 : 1 }] }, { editable: true });
+      try {
+        scene.add(0, { position: [1,0,0] });
         draw(scene);
-        await new Promise(resolve => setTimeout(resolve, 0));
-      }
-      const published = await done;
-      draw(scene);
-      const fine = engine.stats.dynamicTriangles;
-      check('a committed replacement publishes a complete cut', manifest.pixelError === 6 && stream.mesh.clusterLod?.pixelError === 6 &&
-        root === coarse.triangles && fine === coarse.triangles && fine < sourceCount,
-        { root, fine, pages: pages.length, payload: stream.uploadBytes, gpuUpload: published.uploadBytes });
-      camera.height = 0.02;
-      draw(scene);
-      check('streamed static and movable cuts refine when the view changes', engine.stats.dynamicTriangles > fine,
-        { coarse: fine, near: engine.stats.dynamicTriangles });
-      camera.height = 2.4;
-      engine.post.taa = true;
-      for (let k = 0; k < 6; k++) { camera.position[0] += 0.01; draw(scene); }
-      engine.post.taa = false;
-      camera.position[0] = 0;
-    } finally { scene.destroy(); }
+        const root = engine.stats.dynamicTriangles;
+        if (!await stream.request(0)) throw new Error('Full cut did not arrive');
+        const edit = scene.edit();
+        edit.replaceMesh(0, stream.mesh);
+        const done = edit.commit();
+        let complete = false;
+        void done.then(() => { complete = true; }, () => { complete = true; });
+        for (let k = 0; k < 120 && !complete; k++) {
+          draw(scene);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        const published = await done;
+        const loaded = draw(scene);
+        const fine = engine.stats.dynamicTriangles;
+        check(mode + ' committed replacement publishes a complete cut', manifest.pixelError === 6 && stream.mesh.clusterLod?.pixelError === 6 &&
+          root === coarse.triangles && fine === coarse.triangles && fine < sourceCount,
+          { root, fine, pages: pages.length, payload: stream.uploadBytes, gpuUpload: published.uploadBytes });
+        const fresh = await engine.createScene({ meshes: [stream.mesh], materials, lights,
+          statics: [{ mesh: 0, position: [-1,0,0], scale: mode === 'mirror' ? -1 : 1 }] }, { editable: true });
+        try {
+          fresh.add(0, { position: [1,0,0] });
+          const change = diffImages(loaded, draw(fresh), w);
+          check(mode + ' published rows match a fresh placement', !change.pixels, change);
+        } finally { fresh.destroy(); }
+        camera.height = 0.02;
+        draw(scene);
+        check(mode + ' streamed static and movable cuts refine when the view changes', engine.stats.dynamicTriangles > fine,
+          { coarse: fine, near: engine.stats.dynamicTriangles });
+        camera.height = 2.4;
+        engine.post.taa = true;
+        for (let k = 0; k < 6; k++) { camera.position[0] += 0.01; draw(scene); }
+        engine.post.taa = false;
+        camera.position[0] = 0;
+      } finally { scene.destroy(); }
+    }
 
     const door = { corners: [-2,-1,1, 2,-1,1, 2,1,1, -2,1,1], enabled: false };
     const visibility = new ClusterVisibility([door]);

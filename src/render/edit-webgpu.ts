@@ -125,7 +125,7 @@ async function prepareMeshes(
     if (a < 0) fail(`${where} is not in the scene`);
     const why = desc.morph !== undefined || edits.meshes[index]?.morph !== undefined ? 'has morph targets'
       : desc.secondaryUv !== undefined ? 'has a secondary UV set' : (desc.attributes?.length ?? 0) > 0 ? 'has vertex attributes'
-        : base.twinGeometry[a] >= 0 ? 'has stretch twins (SceneOptions.stretch)' : null;
+        : base.twinGeometry[a] >= 0 && !(edits.meshes[index]?.clusterStream && desc.clusterStream) ? 'has stretch twins (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where} ${why}, which an edit does not replace yet; give the scene the mesh at createScene`);
     for (const sm of desc.submeshes) {
       const tables = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
