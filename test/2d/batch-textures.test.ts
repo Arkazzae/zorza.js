@@ -4,7 +4,7 @@
 // stock batch does, and steady frames make nothing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createEngine2D, type Engine2D, type EngineOptions2D, type Texture2D } from '../../src/2d/index.ts';
+import { createColorMap, createEngine2D, createShapes, type Engine2D, type EngineOptions2D, type Sprite2D, type Texture2D } from '../../src/2d/index.ts';
 import { QUAD_BYTES, type DrawScene } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
@@ -74,19 +74,20 @@ test('2D batchTextures: blend modes, colour maps and shape batches break batches
       const [a, b, c] = textures(engine, 3);
       const map = engine.createTexture({ width: 1, height: 1, format: 'r8', data: new Uint8Array(1) });
       const palette = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) });
+      const circles = createShapes({ capacity: 1, layer: 2 });
       const scene = engine.createScene({
         spriteCapacity: 16, lineCapacity: 2, batchTextures: true, blendModes: ['alpha', 'add'], colorMaps: ['r8'],
-        shapeBatches: [{ capacity: 1, layer: 2 }],
+        shapes: [circles],
       });
-      const sprite = (texture: Texture2D, layer = 0, blend?: 'add'): number =>
-        scene.addSprite({ texture, x: 8, y: 8, width: 4, height: 4, layer, blend });
+      const sprite = (texture: Texture2D, layer = 0, blend?: 'add'): void =>
+        void scene.addSprite({ texture, x: 8, y: 8, width: 4, height: 4, layer, blend });
       sprite(a); sprite(b); scene.addLine({ x0: 0, y0: 0, x1: 4, y1: 0 }); sprite(c);
       sprite(a, 1, 'add'); sprite(b, 1, 'add');
       sprite(c, 1);
-      scene.addSprite({ texture: map, colorMap: { mode: 'index', palette }, x: 8, y: 8, width: 4, height: 4, layer: 1 });
+      scene.addSprite({ texture: map, colorMap: createColorMap({ mode: 'index', palette }), x: 8, y: 8, width: 4, height: 4, layer: 1 });
       sprite(a, 1);
       sprite(b, 3); sprite(c, 3);
-      scene.shapeBatches[0].pushCircle(8, 8, 2);
+      circles.circle(8, 8, 2);
       await scene.ready;
       engine.render(scene, camera);
       // [a b line c] [a b add] [c] [map] [a] [shapes] [b c]
@@ -156,13 +157,14 @@ test('2D batchTextures on WebGPU: batch bind groups are made once and reused whi
     const camera = engine.createCamera({ x: 32, y: 24 });
     const set = textures(engine, 8);
     const scene = engine.createScene({ spriteCapacity: 64, batchTextures: true });
-    const handles: number[] = [];
-    for (let i = 0; i < 64; i++) handles.push(scene.addSprite({ texture: set[i % 8], x: 8, y: 8, width: 4, height: 4 }));
+    const sprites: Sprite2D[] = [];
+    for (let i = 0; i < 64; i++) sprites.push(scene.addSprite({ texture: set[i % 8], x: 8, y: 8, width: 4, height: 4 }));
     await scene.ready;
     engine.render(scene, camera);
     const groups = gpu!.created.bindGroup ?? 0;
     for (let frame = 0; frame < 4; frame++) {
-      scene.setSpritePose(handles[frame], 8 + frame, 8);
+      const s = sprites[frame];
+      s.x = 8 + frame; s.y = 8; s.rotation = 0;
       engine.render(scene, camera);
       assert.equal(engine.stats.drawCalls, 1);
     }

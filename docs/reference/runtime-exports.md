@@ -19,7 +19,8 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/2d`
 
-- `Camera2D`, `checkBackendSupport`, `createEngine2D`, `createPointerEvents2D`, `loadSpriteTools2D`
+- `Camera2D`, `addMany`, `checkBackendSupport`, `createChunkedSurface`, `createColorMap`, `createEngine2D`, `createPointerEvents2D`, `createShapes`
+- `fitCamera`, `loadSpriteTools2D`
 
 ## `zorzajs/anim`
 

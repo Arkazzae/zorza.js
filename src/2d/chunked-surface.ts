@@ -2,7 +2,8 @@ import { fail } from '../core/assert.ts';
 import { finite32 } from './camera.ts';
 import type { ColorMap2D } from './color-map.ts';
 import type { Engine2D, PixelLayout2D } from './engine.ts';
-import { validRegion, type Region2D, type Scene2D, type Texture2D } from './scene.ts';
+import { DrawScene, validRegion, type Region2D, type Scene2D, type Texture2D } from './scene.ts';
+import type { Sprite2D } from './sprite-objects.ts';
 import { checkTexturePixels, textureFormatInfo, type Pixels2D, type TextureFormat2D } from './texture-formats.ts';
 
 export interface ChunkedSurfaceOptions2D {
@@ -37,11 +38,11 @@ export interface ChunkedSurface2D {
 }
 
 type SurfaceEngine = Pick<Engine2D, 'createTexture' | 'destroyTexture' | 'writeTextureRegion'>;
-type SurfaceScene = Pick<Scene2D, 'addSprite' | 'remove' | 'destroyed'>;
+type SurfaceScene = Pick<Scene2D, 'addSprite' | 'destroyed'>;
 
 interface Page {
   readonly texture: Texture2D;
-  readonly sprite: number;
+  readonly sprite: Sprite2D;
   readonly tileX: number;
   readonly tileY: number;
   readonly columns: number;
@@ -53,6 +54,19 @@ function allocate(format: TextureFormat2D, width: number, height: number): Pixel
   if (format === 'r16uint') return new Uint16Array(size);
   if (format === 'r32float') return new Float32Array(size);
   return new Uint8Array(size * textureFormatInfo(format).bytesPerTexel);
+}
+
+/**
+ * A large texture split into pages of sprites in `scene`, whose dirty tiles upload on `flush()`. Imported beside the
+ * engine, so a game without chunked surfaces downloads none of this code.
+ */
+export function createChunkedSurface(scene: Scene2D, options: ChunkedSurfaceOptions2D): ChunkedSurface2D {
+  const link = scene instanceof DrawScene ? scene.link : null;
+  if (!link) fail('2D scene is destroyed or belongs to another engine');
+  link.check(scene as DrawScene);
+  // Before any page texture exists; addSprite would fail too, after the surface had made its pages.
+  if (options?.colorMap !== undefined) (scene as DrawScene).checkColorMap(options.format ?? 'rgba8');
+  return buildChunkedSurface(link.engine as SurfaceEngine, scene, options, link.limit, link.gone);
 }
 
 /** Surface pages stay in the engine's existing texture and sprite lifetime tables. */
@@ -112,7 +126,7 @@ export function buildChunkedSurface(
   function destroyPages(): void {
     for (let i = pages.length - 1; i >= 0; i--) {
       const page = pages[i];
-      if (!scene.destroyed) scene.remove(page.sprite);
+      if (!scene.destroyed) page.sprite.remove();
       engine.destroyTexture(page.texture);
     }
     pages.length = 0;
@@ -136,7 +150,7 @@ export function buildChunkedSurface(
         const pageWidth = Math.min(width - tx * tileSize, tilesX * tileSize);
         const pageHeight = Math.min(height - ty * tileSize, tilesY * tileSize);
         const texture = allocatePageTexture({ width: pageWidth, height: pageHeight, format });
-        let sprite: number;
+        let sprite: Sprite2D;
         try {
           sprite = scene.addSprite({ texture, x: x + tx * tileSize, y: y + ty * tileSize, layer, colorMap });
         } catch (problem) {

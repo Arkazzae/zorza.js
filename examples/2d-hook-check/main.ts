@@ -60,7 +60,7 @@ async function disabled(): Promise<void> {
         const texture = engine.createTexture({ width: 2, height: 2, data: Uint8Array.of(
           221, 12, 72, 220, 4, 140, 161, 255, 24, 200, 190, 160, 177, 80, 12, 112,
         ) });
-        scene.addSprite({ texture, width: 16, height: 8, tint: [0.85, 0.92, 0.76, 0.8] });
+        scene.addSprite({ texture, width: 16, height: 8, tint: [0.85, 0.92, 0.76], alpha: 0.8 });
         engine.render(scene, camera);
         const pixels = await engine.capture(scene, camera, { width: 16, height: 8 });
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(pixels)));
@@ -107,14 +107,14 @@ async function main(): Promise<void> {
     221, 12, 72, 220, 4, 140, 161, 255, 24, 200, 190, 160, 177, 80, 12, 112,
   ]) });
   const out = { width: 16, height: 8 };
-  const make = { texture, width: 16, height: 8, tint: [0.85, 0.92, 0.76, 0.8] as const };
+  const make = { texture, width: 16, height: 8, tint: [0.85, 0.92, 0.76] as const, alpha: 0.8 };
   const plain = scene.addSprite(make);
   const expected = await engine.capture(scene, camera, out);
-  scene.remove(plain);
+  plain.remove();
   const identity = scene.addSprite({ ...make, hook: { name: 'identity' } });
   const same = await engine.capture(scene, camera, out);
   check('identity hook reproduces stock RGBA output', same.every((v, i) => v === expected[i]), {});
-  scene.remove(identity);
+  identity.remove();
 
   const ramp = engine.createTexture({ width: 2, height: 1, data: new Uint8Array([0, 0, 255, 255, 255, 0, 0, 255]) });
   const pressure = engine.createTexture({ width: 2, height: 1, format: 'r32float', data: new Float32Array([0.1, 0.4]) });
@@ -126,24 +126,24 @@ async function main(): Promise<void> {
   let blocked = false;
   try { engine.destroyTexture(ramp); } catch { blocked = true; }
   check('hook texture references protect palette lifetime', blocked, {});
-  scene.remove(field);
+  field.remove();
   engine.destroyTexture(ramp);
 
   const water = scene.addSprite({ texture, width: 16, height: 8, blend: 'add', hook: {
     name: 'water', params: { phase: 0, dark: [0, 0, 1], light: [0, 1, 1] },
   } });
   const one = await engine.capture(scene, camera, out);
-  scene.setSpriteHookParam(water, 'phase', 0.5);
+  water.params.phase = 0.5;
   const two = await engine.capture(scene, camera, out);
   check('strategy water animates with packed parameters and optional blend state', one[1] === 0 && two[1] === 255 && two[2] === 255,
     { start: one[1], end: two[1] });
-  scene.remove(water);
+  water.remove();
 
   const ids = engine.createTexture({ width: 2, height: 1, format: 'r16uint', data: new Uint16Array([65535, 32768]) });
   const integers = scene.addSprite({ texture: ids, width: 16, height: 8, hook: { name: 'uintData' } });
   const integer = await engine.capture(scene, camera, out);
   check('integer texture load retains all index bits', integer[0] === 255 && integer[15 * 4] === 0, {});
-  scene.remove(integers);
+  integers.remove();
 
   const deriv = scene.addSprite({ texture, width: 16, height: 8, hook: { name: 'derivatives' } });
   engine.render(scene, camera);
@@ -152,7 +152,7 @@ async function main(): Promise<void> {
   const diff = diffImages(raster, offscreen, out.width);
   check('derivative orientation agrees in canvas and offscreen views', diff.pixels === 0 && raster[0] === 255, { pixels: diff.pixels, red: raster[0] });
   let late = false;
-  try { scene.setSpriteHook(deriv, { name: 'unregistered' }); } catch { late = true; }
+  try { deriv.hook = { name: 'unregistered' }; } catch { late = true; }
   check('an item cannot select an unregistered hook', late, {});
   check('hook draws emit no GPU errors or late compiles', engine.stats.gpuErrors === 0 && engine.stats.lateCompiles === 0,
     { errors: engine.stats.gpuErrors, late: engine.stats.lateCompiles });

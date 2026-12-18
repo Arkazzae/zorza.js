@@ -1,10 +1,12 @@
 import { attachFeatures } from './scene-features.ts';
+import { createSceneEffects } from './scene-effects.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, sameType, type FnDecl, type StructDecl } from '../gpu/hooks/wgsl-subset.ts';
 import {
-  checkedHookFormat, retainHook, releaseHook, setSpriteHookParam, type HookParam2D, type SceneHooks2D, type SpriteHookDef2D,
+  checkedHookFormat, readHookField, retainHook, releaseHook, writeHookField, type HookParam2D, type HookParamOwner2D, type HookParams2D,
+  type SceneHooks2D, type SpriteHookDef2D,
   type SpriteHookDesc2D, type SpriteHookParamType2D,
 } from './sprite-hook-record.ts';
 
@@ -21,7 +23,29 @@ function checkName(name: string): void {
 
 /** The scene's side of the declared hooks (scene.ts): their records load with the declarations. */
 export function sceneHooks(definitions: ReadonlyMap<string, SpriteHookDef2D>): SceneHooks2D {
-  return { definitions, attachFeatures, retain: retainHook, release: releaseHook, setParam: setSpriteHookParam };
+  return { definitions, attachFeatures, sceneEffects: createSceneEffects, retain: retainHook, release: releaseHook, write: writeHookField, read: readHookField, params };
+}
+
+// One prototype per hook: an accessor per parameter, which hands the write to the sprite that owns the object. The
+// owner sits under a symbol, so that a parameter may have any name, `owner` too.
+const prototypes = new WeakMap<SpriteHookDef2D, object>();
+const OWNER = Symbol('owner');
+
+function params(definition: SpriteHookDef2D, owner: HookParamOwner2D): HookParams2D {
+  let prototype = prototypes.get(definition);
+  if (!prototype) {
+    prototype = Object.create(null) as object;
+    for (const field of definition.params) {
+      Object.defineProperty(prototype, field.name, {
+        enumerable: true,
+        get(this: { [OWNER]: HookParamOwner2D }) { return this[OWNER].readParam(field); },
+        set(this: { [OWNER]: HookParamOwner2D }, value: unknown) { this[OWNER].writeParam(field, value); },
+      });
+    }
+    prototypes.set(definition, Object.freeze(prototype));
+  }
+  // The owner is not enumerable, so the object lists the parameters alone; it refuses names the hook does not declare.
+  return Object.preventExtensions(Object.create(prototype, { [OWNER]: { value: owner } })) as HookParams2D;
 }
 
 export function checkSpriteHooks(descs: readonly SpriteHookDesc2D[]): ReadonlyMap<string, SpriteHookDef2D> {

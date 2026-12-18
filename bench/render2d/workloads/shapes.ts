@@ -1,4 +1,4 @@
-import { createEngine2D, type ShapeStyle2D } from '../../../src/2d/index.ts';
+import { createEngine2D, createShapes, type ShapeStyle2D } from '../../../src/2d/index.ts';
 import { pixi, type Fixture, type Inputs } from './setup.ts';
 
 interface Path {
@@ -10,6 +10,11 @@ interface Path {
 
 const ARM = 0.45, LENGTH = 1.8;
 const FLOW_STYLE: ShapeStyle2D = { width: 1 };
+
+interface LineScene060 {
+  addLine(options: { x0: number; y0: number; x1: number; y1: number }): number;
+  setLine(handle: number, x0: number, y0: number, x1: number, y1: number, width?: number): void;
+}
 
 function arrow(path: Path, x: number, y: number): void {
   path.rect(x, y - 0.5, LENGTH - ARM / 2, 1);
@@ -102,14 +107,16 @@ export async function overlay(inputs: Inputs): Promise<Fixture> {
   const create = retained ? (await import(legacy) as { createEngine2D: typeof createEngine2D }).createEngine2D : createEngine2D;
   const engine = await create(canvas, { backend, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
-  const scene2d = engine.createScene(retained ? { spriteCapacity: 0, lineCapacity: count * (flow ? 3 : 1) }
-    : { spriteCapacity: 0, lineCapacity: 0, shapeBatches: [{ capacity: count, crisp: true }] });
+  const batch = retained ? undefined : createShapes({ capacity: count, crisp: true });
+  const scene2d = engine.createScene(batch ? { spriteCapacity: 0, lineCapacity: 0, shapes: [batch] }
+    : { spriteCapacity: 0, lineCapacity: count * (flow ? 3 : 1) });
   // The 0.6.0 engine has no scene.ready; awaiting undefined is a no-op there.
   await scene2d.ready;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
+  // Retained lines run only on the 0.6.0 engine, which keeps its handle API: a line is a number, moved through its scene.
+  const lines060 = scene2d as unknown as LineScene060;
   const handles = new Uint32Array(retained ? count * (flow ? 3 : 1) : 0);
-  for (let i = 0; i < handles.length; i++) handles[i] = scene2d.addLine({ x0: 0, y0: 0, x1: 1, y1: 0 });
-  const batch = scene2d.shapeBatches?.[0];
+  for (let i = 0; i < handles.length; i++) handles[i] = lines060.addLine({ x0: 0, y0: 0, x1: 1, y1: 0 });
   return { backend: engine.backend, verify, metrics() {
     return { shapes: count, lateCompiles: engine.stats.lateCompiles, gpuErrors: engine.stats.gpuErrors,
       uploadBytes: engine.stats.instanceUploadBytes };
@@ -117,16 +124,16 @@ export async function overlay(inputs: Inputs): Promise<Fixture> {
     coordinates(frame);
     if (batch) {
       batch.clear();
-      if (flow) batch.pushArrows(coords, count, FLOW_STYLE, ARM);
-      else batch.pushSegments(coords, count);
+      if (flow) batch.arrows(coords, count, FLOW_STYLE, ARM);
+      else batch.segments(coords, count);
     } else {
       let handle = 0;
       for (let i = 0; i < coords.length; i += 4) {
         const x = coords[i], y = coords[i + 1], end = coords[i + 2];
-        scene2d.setLine(handles[handle++], x, y, end, y);
+        lines060.setLine(handles[handle++], x, y, end, y);
         if (flow) {
-          scene2d.setLine(handles[handle++], end - ARM, y - 0.5, end, y, 0.4);
-          scene2d.setLine(handles[handle++], end - ARM, y + 0.5, end, y, 0.4);
+          lines060.setLine(handles[handle++], end - ARM, y - 0.5, end, y, 0.4);
+          lines060.setLine(handles[handle++], end - ARM, y + 0.5, end, y, 0.4);
         }
       }
     }

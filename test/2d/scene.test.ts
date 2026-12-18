@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { Camera2D, screenOffset } from '../../src/2d/camera.ts';
 import { DrawScene, QUAD_FLOATS, type TextureRecord } from '../../src/2d/scene.ts';
+import type { Item2D, Sprite2D } from '../../src/2d/sprite-objects.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
+import { commentIndex, productionModule } from '../../tools/production.ts';
 
 function fixture() {
   const record = (): TextureRecord => ({ width: 4, height: 4, users: 0 });
@@ -41,11 +45,15 @@ test('2D scene groups consecutive textures in painter order and keeps creation o
   const batches = (): (string | undefined)[] => scene.batchTexture.slice(0, scene.batchCount).map(t => names.get(t));
   assert.deepEqual(batches(), ['b', 'a', 'b', 'a', 'white']);
 
-  scene.setLayer(bottom, 0);
-  scene.remove(middle);
+  bottom.layer = 0;
+  middle.remove();
   const newest = scene.addSprite({ texture: b, x: 5 });
-  assert.notEqual(newest, middle);
-  assert.throws(() => scene.remove(middle), /stale or invalid/);
+  // The new sprite takes the freed slot; the removed object stays dead and a second remove does nothing.
+  assert.ok(newest !== middle);
+  assert.equal(newest.slot, middle.slot);
+  assert.throws(() => { middle.layer = 0; }, /removed/);
+  middle.remove();
+  assert.equal(newest.x, 5);
   scene.prepare(0, 0, 32, 32);
   assert.deepEqual(batches(), ['b', 'a', 'b', 'white']);
   assert.deepEqual(Array.from(scene.batchStart.slice(0, scene.batchCount)), [0, 2, 3, 4]);
@@ -58,11 +66,59 @@ test('2D scene groups consecutive textures in painter order and keeps creation o
   assert.throws(() => scene.addSprite({ texture: a }), /destroyed/);
 });
 
+test('2D removed sprites and lines: writes and reads fail, alive is false, a second remove does nothing', () => {
+  const { scene, a } = fixture();
+  const sprite = scene.addSprite({ texture: a, x: 1 }), line = scene.addLine({ x0: 0, y0: 0, x1: 4, y1: 0 });
+  const kept = scene.addSprite({ texture: a, x: 7 });
+  for (const item of [sprite, line]) {
+    const alive = (): boolean => item.alive;
+    assert.ok(alive());
+    item.remove();
+    assert.ok(!alive());
+    assert.throws(() => { item.alpha = 0.5; }, /2D item was removed/);
+    assert.throws(() => item.alpha, /2D item was removed/);
+    assert.throws(() => item.layer, /2D item was removed/);
+    item.remove();
+    assert.ok(!alive());
+  }
+  assert.throws(() => { sprite.x = 2; }, /2D item was removed/);
+  assert.throws(() => sprite.x, /2D item was removed/);
+  assert.throws(() => line.set(0, 0, 2, 0), /2D item was removed/);
+  assert.throws(() => line.x1, /2D item was removed/);
+  // The second removes freed nothing: two new sprites take the two slots left, one each, and the kept one is untouched.
+  const next = scene.addSprite({ texture: a, x: 9 }), last = scene.addSprite({ texture: a, x: 11 });
+  assert.deepEqual([next.slot, last.slot].sort(), [sprite.slot, line.slot].sort());
+  assert.ok(next !== sprite && last !== sprite);
+  assert.throws(() => sprite.x, /2D item was removed/);
+  assert.equal(kept.x, 7);
+  assert.equal(next.x, 9);
+  assert.equal(last.x, 11);
+  scene.destroy();
+  assert.throws(() => kept.x, /2D scene was destroyed/);
+  assert.throws(() => { kept.x = 1; }, /2D scene was destroyed/);
+  kept.remove();
+});
+
+test('2D options: the development form fails on the names from before 0.8.0, and the production form holds no such check', () => {
+  const { scene, a } = fixture();
+  const renamed = /angle, pivotX, pivotY and color are now rotation, anchorX, anchorY, and tint with alpha/;
+  for (const old of [{ angle: 1 }, { pivotX: 0 }, { pivotY: 0 }, { color: 0xffffff }]) {
+    assert.throws(() => scene.addSprite({ texture: a, ...old } as never), renamed, Object.keys(old)[0]);
+    assert.throws(() => scene.addLine({ x0: 0, y0: 0, x1: 1, y1: 0, ...old } as never), renamed, Object.keys(old)[0]);
+  }
+  const root = new URL('../../', import.meta.url).pathname, index = commentIndex(root);
+  for (const file of ['src/2d/sprite-objects.ts', 'src/2d/scene.ts', 'src/2d/text-scene.ts']) {
+    const source = readFileSync(root + file, 'utf8'), production = productionModule(source, file, index);
+    assert.ok(source.includes('checkRenamed'), file);
+    assert.ok(!production.includes('checkRenamed') && !production.includes('are now rotation'), `${file}: production form`);
+  }
+});
+
 test('a sprite pose keeps its resized dimensions and rotates around its pivot', () => {
   const { scene, a } = fixture();
-  const sprite = scene.addSprite({ texture: a, pivotX: 0.5, pivotY: 1 });
-  scene.setSpriteTransform(sprite, 0, 0, 10, 4);
-  scene.setSpritePose(sprite, 20, 30, Math.PI / 2);
+  const sprite = scene.addSprite({ texture: a, anchorX: 0.5, anchorY: 1 });
+  sprite.x = 0; sprite.y = 0; sprite.width = 10; sprite.height = 4; sprite.rotation = 0;
+  sprite.x = 20; sprite.y = 30; sprite.rotation = Math.PI / 2;
   scene.prepare(0, 0, 80, 80);
   const [x, y, xx, xy, yx, yy] = scene.upload;
   assert.deepEqual([x, y, xy, yx], [24, 25, 10, -4]);
@@ -72,8 +128,8 @@ test('a sprite pose keeps its resized dimensions and rotates around its pivot', 
 test('2D scene packs 1,000 sprites from one atlas in one batch and validates atlas bounds', () => {
   const { scene, a } = fixture();
   for (let i = 0; i < 1000; i++) {
-    const handle = scene.addSprite({ texture: a, x: i % 40, y: Math.floor(i / 40) });
-    scene.setSpriteRegion(handle, 2, 3, 2, 1);
+    const sprite = scene.addSprite({ texture: a, x: i % 40, y: Math.floor(i / 40) });
+    sprite.region = { x: 2, y: 3, width: 2, height: 1 };
   }
   assert.throws(() => scene.addSprite({ texture: a }), /sprite capacity/);
   scene.prepare(0, 0, 80, 80);
@@ -81,17 +137,23 @@ test('2D scene packs 1,000 sprites from one atlas in one batch and validates atl
   assert.equal(scene.visible, 1000);
   assert.deepEqual(Array.from(scene.upload.slice(6, 10)), [0.5, 0.75, 0.5, 0.25]);
   const line = scene.addLine({ x0: 5, y0: 5, x1: 5, y1: 5 });
-  assert.throws(() => scene.setSpriteRegion(line, 0, 0, 1, 1), /expected a sprite handle/);
+  // A line has no region: the type refuses it, and nothing at run time provides one.
+  // @ts-expect-error a line has no region
+  void line.region;
+  assert.ok(!('region' in line));
   assert.throws(() => fixture().scene.addSprite({ texture: { width: 4, height: 4 } }), /belongs to another engine/);
 });
 
 test('2D scene update and batch preparation reuse their frame storage', t => {
   const { scene, a } = fixture();
-  const handles = new Uint32Array(64);
-  for (let i = 0; i < handles.length; i++) handles[i] = scene.addSprite({ texture: a, x: i });
+  const sprites: Sprite2D[] = [];
+  for (let i = 0; i < 64; i++) sprites.push(scene.addSprite({ texture: a, x: i }));
+  // Regions are made once: the measured frames write fields and assign existing objects only.
+  const regions = [{ x: 0, y: 0, width: 3, height: 4 }, { x: 1, y: 0, width: 3, height: 4 }];
   const frame = (i: number): void => {
-    scene.setSpriteTransform(handles[i & 63], i & 63, i & 1, 4, 4);
-    scene.setSpriteRegion(handles[(i + 1) & 63], i & 1, 0, 3, 4);
+    const s = sprites[i & 63];
+    s.x = i & 63; s.y = i & 1; s.width = 4; s.height = 4; s.rotation = 0;
+    sprites[(i + 1) & 63].region = regions[i & 1];
     scene.prepare(0, 0, 80, 80);
   };
   setFlagsFromString('--expose-gc');
@@ -112,15 +174,15 @@ function orderHarness(spriteCapacity = 10, lineCapacity = 4) {
   const scene = new DrawScene(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, spriteCapacity, lineCapacity,
     new Map([[a, record()]]), record(), () => {});
   // The reference keeps what a painter order is defined by: layer, then creation order of live, visible items.
-  const items: { handle: number; id: number; layer: number; shown: boolean; line: boolean }[] = [];
+  const items: { item: Item2D; id: number; layer: number; shown: boolean; line: boolean }[] = [];
   let next = 0, flip = 0;
   const lines = (): number => items.filter(item => item.line).length;
   const add = (line: boolean, layer: number): void => {
     const id = next++;
-    const handle = line
+    const item: Item2D = line
       ? scene.addLine({ x0: id, y0: 1, x1: id + 2, y1: 1, layer })
       : scene.addSprite({ texture: a, x: id, y: 1, layer });
-    items.push({ handle, id, layer, shown: true, line });
+    items.push({ item, id, layer, shown: true, line });
   };
   const compare = (): void => {
     // Alternating bounds make every call rebuild the upload buffer.
@@ -135,15 +197,15 @@ function orderHarness(spriteCapacity = 10, lineCapacity = 4) {
     full: (line: boolean): boolean => line ? lines() >= lineCapacity : items.length - lines() >= spriteCapacity,
     add,
     remove(index: number): void {
-      scene.remove(items[index].handle);
+      items[index].item.remove();
       items.splice(index, 1);
     },
     setLayer(index: number, layer: number): void {
-      scene.setLayer(items[index].handle, layer);
+      items[index].item.layer = layer;
       items[index].layer = layer;
     },
     setVisible(index: number, shown: boolean): void {
-      scene.setVisible(items[index].handle, shown);
+      items[index].item.visible = shown;
       items[index].shown = shown;
     },
   };
@@ -214,4 +276,8 @@ test('2D scene painter order after hiding then moving, same-layer changes, edge 
   for (const layer of [1, -1, 0, -1, 1, 0]) h.add(false, layer);
   h.add(true, 0);
   h.compare();
+});
+
+test('2D writes on sprites of every kind, lines and labels, then render, allocate nothing under each inlining flag set', { timeout: 240_000 }, async () => {
+  await checkAllocationProbe(new URL('./mixed-alloc-probe.ts', import.meta.url));
 });

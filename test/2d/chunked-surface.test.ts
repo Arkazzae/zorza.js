@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildChunkedSurface } from '../../src/2d/chunked-surface.ts';
+import { createColorMap } from '../../src/2d/color-map-object.ts';
 import type { PixelLayout2D } from '../../src/2d/engine.ts';
 import type { Region2D, SpriteOptions2D, Texture2D } from '../../src/2d/scene.ts';
+import type { Sprite2D } from '../../src/2d/sprite-objects.ts';
 import type { Pixels2D } from '../../src/2d/texture-formats.ts';
 
 function fixture() {
@@ -18,10 +20,14 @@ function fixture() {
       writes.push({ texture, region: { ...region }, data, layout: { ...layout } });
     },
   };
+  // A sprite is a stand-in that removes its own options: the surface only adds pages and removes them.
   const scene = {
     destroyed: false,
-    addSprite(options: SpriteOptions2D) { sprites.set(++serial, options); return serial; },
-    remove(handle: number) { assert.ok(sprites.delete(handle)); },
+    addSprite(options: SpriteOptions2D): Sprite2D {
+      const id = ++serial;
+      sprites.set(id, options);
+      return { remove() { assert.ok(sprites.delete(id)); } } as unknown as Sprite2D;
+    },
   };
   return { engine, scene, textures, sprites, writes, rejectUploads: (value: boolean) => { rejectUpload = value; } };
 }
@@ -77,7 +83,7 @@ test('chunked data pages keep byte offsets aligned and retain the supplied array
     const { engine, scene, writes } = fixture();
     const palette = { width: 16, height: 1 };
     const surface = buildChunkedSurface(engine, scene, {
-      format, data, width: 8, height: 4, tileSize: 2, colorMap: { palette, mode: 'range', min: 0, max: 1 },
+      format, data, width: 8, height: 4, tileSize: 2, colorMap: createColorMap({ palette, mode: 'range', min: 0, max: 1 }),
     }, 4, () => false);
     assert.equal(surface.pageCount, 2);
     assert.deepEqual(writes.map(({ data, layout }) => [data, layout]), [

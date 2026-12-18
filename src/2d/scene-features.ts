@@ -65,8 +65,8 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   }
 
   countShapes(last: { drawCalls: number; visibleItems: number; droppedShapes: number }): void {
-    const shapes = this.scene.shapeBatches;
-    for (let i = 0; i < shapes.length; i++) {
+    const shapes = this.scene.shapeStream?.batches;
+    if (shapes) for (let i = 0; i < shapes.length; i++) {
       const batch = shapes[i];
       if (batch.count) last.drawCalls++;
       last.visibleItems += batch.count;
@@ -74,7 +74,9 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     }
   }
 
-  gather(x0: number, y0: number, x1: number, y1: number): void {
+  /** Gathers the quads inside the view v (x0, y0, x1, y1, as DrawScene.view). */
+  gather(v: Float64Array): void {
+    const x0 = v[0], y0 = v[1], x1 = v[2], y1 = v[3];
     const scene = this.scene, t = this.#tables, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
     const sortedShapes = this.#sortedShapes, shapeBatches = scene.shapeStream?.batches;
     const blends = t.blends, effects = t.effects, emissions = t.emissions, upload = scene.upload, uploadEmission = scene.uploadEmission;

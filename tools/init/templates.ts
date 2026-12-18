@@ -35,14 +35,16 @@ const pixel = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(25
 
 const trail = Array.from({ length: 16 }, (_, i) => scene.addSprite({
   texture: pixel, x: 0, y: 0, width: 8 + i * 2, height: 8 + i * 2,
-  pivotX: 0.5, pivotY: 0.5, tint: [0.05, 0.1 + i * 0.05, 1, 1],
+  anchor: 0.5, tint: [0.05, 0.1 + i * 0.05, 1],
 }));
 
 const draw = (ms = 0) => {
   const radius = Math.min(canvas.clientWidth, canvas.clientHeight) * 0.3;
   for (let i = 0; i < trail.length; i++) {
-    const angle = ms * 0.0015 + i * 0.14;
-    scene.setSpritePose(trail[i], Math.cos(angle) * radius, Math.sin(angle) * radius, angle);
+    const sprite = trail[i], angle = ms * 0.0015 + i * 0.14;
+    sprite.x = Math.cos(angle) * radius;
+    sprite.y = Math.sin(angle) * radius;
+    sprite.rotation = angle;
   }
   engine.render(scene, camera);
   requestAnimationFrame(draw);

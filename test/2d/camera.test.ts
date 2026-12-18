@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createEngine2D } from '../../src/2d/index.ts';
+import { createEngine2D, fitCamera } from '../../src/2d/index.ts';
 import { A_DEPTH, A_VISIBLE, A_X, A_Y, addInstanceAnchor, addWorldAnchor, anchorOffset, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition } from '../../src/ui/anchors.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { runProbe } from '../support/probe-process.ts';
+import { commentIndex, productionModule } from '../../tools/production.ts';
 
 async function rig(width: number, height: number, dpr: number) {
   const { gl } = createFakeGl();
@@ -23,21 +25,34 @@ test('fit contains or covers a bounded rectangle, accounts for CSS padding and u
   const camera = engine.createCamera({ pixelSnap: true });
   const point = { x: 0, y: 0 };
   const bounds = { x: -0.13, y: 4.12, width: 110, height: 80 };
-  engine.fitCamera(camera, bounds, { padding: 10 });
+  fitCamera(engine, camera, bounds, { padding: 10 });
   close(camera.zoom, 2.25);
   close(engine.worldToScreen(camera, bounds.x, bounds.y, point).y, 10);
   close(engine.worldToScreen(camera, bounds.x + bounds.width, bounds.y + bounds.height, point).y, 190);
-  engine.fitCamera(camera, bounds, { mode: 'cover', padding: 10 });
+  fitCamera(engine, camera, bounds, { mode: 'cover', padding: 10 });
   close(engine.worldToScreen(camera, bounds.x, bounds.y, point).x, 10);
   close(engine.worldToScreen(camera, bounds.x + bounds.width, bounds.y + bounds.height, point).x, 310);
-  engine.fitCamera(camera, bounds, { padding: 10, integerZoom: true });
+  fitCamera(engine, camera, bounds, { padding: 10, integerZoom: true });
   close(camera.zoom * 1.5, 3);
-  assert.throws(() => engine.fitCamera(camera, bounds, { padding: 100 }), /viewport/);
-  assert.throws(() => engine.fitCamera(camera, { ...bounds, width: 0 }), /bounds/);
+  assert.throws(() => fitCamera(engine, camera, bounds, { padding: 100 }), /viewport/);
+  assert.throws(() => fitCamera(engine, camera, { ...bounds, width: 0 }), /bounds/);
   engine.resize(120, 330, 1.35);
-  engine.fitCamera(camera, { ...bounds, width: 1000 }, { integerZoom: true });
+  fitCamera(engine, camera, { ...bounds, width: 1000 }, { integerZoom: true });
   close(camera.zoom, 0.12);
   engine.destroy();
+});
+
+test('fitCamera is an import: the development form names it when the old method is called, the production form lacks the text', async () => {
+  const { engine } = await rig(320, 200, 1);
+  const camera = engine.createCamera();
+  assert.throws(() => (engine as unknown as { fitCamera(): void }).fitCamera(), /fitCamera is now an import: fitCamera\(engine, camera, bounds, options\)/);
+  assert.throws(() => fitCamera({} as never, camera, { x: 0, y: 0, width: 1, height: 1 }), /needs an engine from createEngine2D/);
+  engine.destroy();
+  assert.throws(() => fitCamera(engine, camera, { x: 0, y: 0, width: 1, height: 1 }), /destroyed/);
+  const root = new URL('../../', import.meta.url).pathname, file = 'src/2d/engine.ts';
+  const source = readFileSync(root + file, 'utf8'), production = productionModule(source, file, commentIndex(root));
+  assert.ok(source.includes('fitCamera is now an import'));
+  assert.ok(!production.includes('fitCamera is now') && !production.includes('.fitCamera ='), 'production form');
 });
 
 test('clamp respects exact world edges and centers a smaller axis with pixel snapping', async () => {
@@ -123,7 +138,7 @@ test('numeric origin placement and nested output setters keep camera coordinates
   const origin = camera.setScreenOrigin;
   let received: number[] = [];
   camera.setScreenOrigin = (...args) => { received = args; origin.call(camera, ...args); };
-  engine.fitCamera(camera, { x: 0, y: 0, width: 160, height: 100 });
+  fitCamera(engine, camera, { x: 0, y: 0, width: 160, height: 100 });
   assert.deepEqual(received, [0, 0, 2, 320, 200, 480, 300]);
 
   const ordinary = engine.worldToScreen(camera, 13.5, 7.25, { x: 0, y: 0 });

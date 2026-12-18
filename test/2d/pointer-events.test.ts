@@ -1,7 +1,20 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine2D, createPointerEvents2D, type SpritePointerEvent2D } from '../../src/2d/index.ts';
+import { createEngine2D, createPointerEvents2D, type Sprite2D, type SpritePointerEvent2D } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+
+/**
+ * The events as [type, target, hit] with each sprite by name and a missing hit as 0, so that a failing comparison
+ * prints names instead of whole sprites and their engine.
+ */
+function named(seen: readonly SpritePointerEvent2D[], sprites: Record<string, Sprite2D>, hit = true): (string | number)[][] {
+  const name = (sprite: Sprite2D | null): string | number => {
+    if (sprite === null) return 0;
+    for (const key in sprites) if (sprites[key] === sprite) return key;
+    return '?';
+  };
+  return seen.map(e => hit ? [e.type, name(e.target), name(e.hit)] : [e.type, name(e.target)]);
+}
 
 async function fixture(t: TestContext) {
   const { gl } = createFakeGl();
@@ -42,17 +55,17 @@ test('2D pointer events use the current camera and CSS scale, retaining each dra
   send('pointerup', 1, 270);
   send('lostpointercapture', 1, 270);
   send('pointercancel', 2, 270);
-  assert.deepEqual(seen.map(e => [e.type, e.target, e.hit]), [
-    ['enter', a, a], ['down', a, a], ['enter', b, b], ['down', b, b],
-    ['leave', a, b], ['enter', b, b], ['move', a, b], ['up', a, b], ['leave', b, 0], ['cancel', b, 0],
+  assert.deepEqual(named(seen, { a, b }), [
+    ['enter', 'a', 'a'], ['down', 'a', 'a'], ['enter', 'b', 'b'], ['down', 'b', 'b'],
+    ['leave', 'a', 'b'], ['enter', 'b', 'b'], ['move', 'a', 'b'], ['up', 'a', 'b'], ['leave', 'b', 0], ['cancel', 'b', 0],
   ]);
   assert.equal(captures.size, 0);
   camera.setView(18, 5, 3);
   send('pointerdown', 3, 230);
-  assert.equal(seen.at(-1)?.target, b);
+  assert.ok(seen.at(-1)?.target === b);
   send('pointermove', 3, -100);
-  assert.equal(seen.at(-1)?.target, b);
-  assert.equal(seen.at(-1)?.hit, 0);
+  assert.ok(seen.at(-1)?.target === b);
+  assert.ok(seen.at(-1)?.hit === null);
   events.destroy();
   events.destroy();
   assert.equal(captures.size, 0);
@@ -72,28 +85,31 @@ test('without capture, a release goes only to the current hit, including when th
   send('pointerup', 2, 270);
   send('pointerdown', 3, 230);
   send('pointercancel', 3, 230);
-  assert.deepEqual(seen.map(e => [e.type, e.target, e.hit]), [
-    ['enter', a, a], ['down', a, a], ['leave', a, 0],
-    ['enter', a, a], ['down', a, a], ['leave', a, b], ['enter', b, b], ['up', b, b],
-    ['enter', a, a], ['down', a, a], ['leave', a, 0], ['cancel', a, 0],
+  assert.deepEqual(named(seen, { a, b }), [
+    ['enter', 'a', 'a'], ['down', 'a', 'a'], ['leave', 'a', 0],
+    ['enter', 'a', 'a'], ['down', 'a', 'a'], ['leave', 'a', 'b'], ['enter', 'b', 'b'], ['up', 'b', 'b'],
+    ['enter', 'a', 'a'], ['down', 'a', 'a'], ['leave', 'a', 0], ['cancel', 'a', 0],
   ]);
 });
 
 test('removing a pressed sprite drops all of its captures and never transfers a drag to a reused slot', async t => {
   const { canvas, engine, scene, camera, texture, seen, send, captures, viewport, a, b } = await fixture(t);
-  let replacement = 0;
+  // A holder, not a let: the callback assigns it, which narrowing cannot see.
+  const made: { replacement: Sprite2D | null } = { replacement: null };
   const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
     seen.push(e);
     if (e.type === 'down' && e.pointerId === 2) {
-      scene.remove(e.target);
-      replacement = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
+      e.target.remove();
+      made.replacement = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
     }
   }, { viewport });
   t.after(() => events.destroy());
   send('pointerdown', 1, 230);
   send('pointerdown', 3, 270);
   send('pointerdown', 2, 230);
-  assert.notEqual(replacement, a);
+  const replacement = made.replacement;
+  assert.ok(replacement !== null && replacement !== a);
+  assert.equal(a.alive, false);
   assert.deepEqual([...captures], [3]);
   seen.length = 0;
   send('pointermove', 1, 330);
@@ -102,8 +118,8 @@ test('removing a pressed sprite drops all of its captures and never transfers a 
   send('lostpointercapture', 2, 230);
   send('pointermove', 1, 230);
   send('pointerup', 3, 330);
-  assert.deepEqual(seen.map(e => [e.type, e.target, e.hit]), [
-    ['enter', replacement, replacement], ['move', replacement, replacement], ['leave', b, 0], ['up', b, 0],
+  assert.deepEqual(named(seen, { a, b, replacement }), [
+    ['enter', 'replacement', 'replacement'], ['move', 'replacement', 'replacement'], ['leave', 'b', 0], ['up', 'b', 0],
   ]);
 });
 
@@ -111,15 +127,15 @@ test('event callbacks may remove an upcoming target or the current hit before th
   const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
   const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
     seen.push(e);
-    if (e.type === 'leave' && e.hit) scene.remove(e.hit);
-    if (e.type === 'up') scene.remove(e.target);
+    if (e.type === 'leave' && e.hit) e.hit.remove();
+    if (e.type === 'up') e.target.remove();
   }, { viewport });
   t.after(() => events.destroy());
   send('pointerdown', 1, 230, 'touch');
   send('pointermove', 1, 270, 'touch');
   send('pointerup', 1, 230, 'touch');
-  assert.deepEqual(seen.map(e => [e.type, e.target, e.hit]), [
-    ['enter', a, a], ['down', a, a], ['leave', a, b], ['move', a, 0], ['enter', a, a], ['up', a, a],
+  assert.deepEqual(named(seen, { a, b }), [
+    ['enter', 'a', 'a'], ['down', 'a', 'a'], ['leave', 'a', 'b'], ['move', 'a', 0], ['enter', 'a', 'a'], ['up', 'a', 'a'],
   ]);
   assert.equal(captures.size, 0);
 });
@@ -128,15 +144,15 @@ test('removal during enter suppresses the press, and removal between events ends
   const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
   const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
     seen.push(e);
-    if (e.type === 'enter' && e.target === a) scene.remove(a);
+    if (e.type === 'enter' && e.target === a) a.remove();
   }, { viewport });
   t.after(() => events.destroy());
   send('pointerdown', 1, 230);
   send('pointerdown', 2, 270);
   assert.deepEqual([...captures], [2]);
-  scene.remove(b);
+  b.remove();
   send('pointermove', 2, 270);
   send('pointerup', 2, 270);
-  assert.deepEqual(seen.map(e => [e.type, e.target]), [['enter', a], ['enter', b], ['down', b]]);
+  assert.deepEqual(named(seen, { a, b }, false), [['enter', 'a'], ['enter', 'b'], ['down', 'b']]);
   assert.equal(captures.size, 0);
 });

@@ -22,30 +22,36 @@ export async function zorza(canvas: HTMLCanvasElement, backend: Backend, texture
     const items = sprites(textureCount);
     const scene = engine.createScene({ spriteCapacity: items.length, lineCapacity: 0, batchTextures: true, picking: true });
     const textures = Array.from({ length: textureCount }, (_, i) => engine.createTexture({ width: 2, height: 2, data: texturePixels(i) }));
-    const handles = items.map(({ x, y, texture }) => scene.addSprite({ texture: textures[texture], x, y, width: spriteWidth, height: spriteHeight }));
-    const ids = new Map(handles.map((handle, i) => [handle, i + 1]));
+    const drawn = items.map(({ x, y, texture }) => scene.addSprite({ texture: textures[texture], x, y, width: spriteWidth, height: spriteHeight }));
+    const ids = new Map(drawn.map((sprite, i) => [sprite, i + 1]));
     await scene.ready;
     let lastPhase = 0;
     return {
       draw(phase) {
         if (phase !== lastPhase) {
-          for (let i = 0; i < items.length; i++) scene.setSpritePose(handles[i], items[i].x + phase, items[i].y);
+          for (let i = 0; i < items.length; i++) {
+            const sprite = drawn[i];
+            sprite.x = items[i].x + phase; sprite.y = items[i].y;
+          }
           lastPhase = phase;
         }
         engine.render(scene, camera);
       },
-      pick: (x, y) => ids.get(scene.pick(x, y)) ?? 0,
+      pick: (x, y) => {
+        const hit = scene.pick(x, y);
+        return hit === null ? 0 : ids.get(hit) ?? 0;
+      },
       close: () => engine.destroy(),
     };
   }
   const scene = engine.createScene({ spriteCapacity: 0, lineCapacity: 0, textCapacity: labelItems.length, batchTextures: true });
   const texture = engine.createTexture({ width: fontWidth, height: fontHeight, data: fontPixels() });
   const font = engine.createFont({ kind: 'bitmap', pages: [texture], size: labelSize, lineHeight: labelSize, base: labelSize, chars: glyphs });
-  const handles = labelItems.map(label => scene.addText({ ...label, font, size: labelSize }));
+  const texts = labelItems.map(label => scene.addText({ ...label, font, size: labelSize }));
   await scene.ready;
   return {
     draw(phase) {
-      scene.setText(handles[edited], editValues[phase]);
+      texts[edited].text = editValues[phase];
       engine.render(scene, camera);
     },
     close: () => engine.destroy(),

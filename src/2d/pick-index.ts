@@ -10,6 +10,7 @@
 
 import { fail } from '../core/assert.ts';
 import { QUAD_FLOATS, type TextureRecord, type Texture2D, type DrawScene } from './scene.ts';
+import type { Sprite2D } from './sprite-objects.ts';
 
 /** What the index reads from its scene: the arrays the scene owns, shared, never copied. */
 export interface PickSource2D {
@@ -18,12 +19,12 @@ export interface PickSource2D {
   readonly layers: Int32Array;
   /** Creation serial per slot, negative while the item is hidden. */
   readonly creation: Float64Array;
-  readonly handles: Uint32Array;
+  /** The object on each slot; picking answers with these. */
+  readonly owners: readonly (object | null)[];
   readonly textures: readonly (TextureRecord | null)[];
   /** The texture record of lines, which are not picked. */
   readonly white: TextureRecord;
   readonly lookup: ReadonlyMap<Texture2D, TextureRecord>;
-  spriteSlot(handle: number): number;
   checkOpen(): void;
 }
 
@@ -40,7 +41,7 @@ export function spriteWorldQuad(source: PickSource2D, slot: number, out: Float64
   out[0] = q[o]; out[1] = q[o + 1]; out[2] = q[o + 2]; out[3] = q[o + 3]; out[4] = q[o + 4]; out[5] = q[o + 5];
 }
 
-type Writable = { [index: number]: number; readonly length: number };
+type Writable = (Sprite2D | null)[];
 
 export class PickIndex2D {
   readonly #source: PickSource2D;
@@ -125,7 +126,7 @@ export class PickIndex2D {
 
   setPickable(slot: number, pickable: boolean): void {
     const source = this.#source;
-    if (source.textures[slot] === source.white) fail('2D scene: expected a sprite handle');
+    if (source.textures[slot] === source.white) fail('2D scene: expected a sprite');
     if (typeof pickable !== 'boolean') fail('2D picking: expected a boolean');
     if (pickable === !this.#off[slot]) return;
     if (pickable) {
@@ -159,14 +160,14 @@ export class PickIndex2D {
     for (let i = 0; i < texels; i++) if (data[i * 4 + 3] > threshold) bits[i >>> 5] |= 1 << (i & 31);
   }
 
-  /** Handle of the topmost visible pickable sprite under the world point, or 0. */
-  pick(x: number, y: number): number {
+  /** The topmost visible pickable sprite under the world point, or null. */
+  pick(x: number, y: number): Sprite2D | null {
     this.#point(x, y);
     return this.pickPoint(this.#query);
   }
 
   /** pick, reading the point from p[0], p[1]: for callers whose coordinates are computed doubles. */
-  pickPoint(p: Float64Array): number {
+  pickPoint(p: Float64Array): Sprite2D | null {
     const q = this.#query;
     if (p !== q) { q[0] = p[0]; q[1] = p[1]; }
     if (!Number.isFinite(q[0]) || !Number.isFinite(q[1])) fail('2D picking: expected a finite point');
@@ -186,7 +187,7 @@ export class PickIndex2D {
         (layers[slot] === layers[best] && creation[slot] < creation[best])))) continue;
       if (this.#hasPoint(slot)) best = slot;
     }
-    return best < 0 ? 0 : source.handles[best];
+    return best < 0 ? null : source.owners[best] as Sprite2D | null;
   }
 
   /** Every visible pickable sprite under the world point, topmost first, up to out.length; returns the count written. */
@@ -305,8 +306,8 @@ export class PickIndex2D {
       }
       hits[j + 1] = slot;
     }
-    const written = Math.min(count, out.length), handles = this.#source.handles;
-    for (let i = 0; i < written; i++) out[i] = handles[hits[i]];
+    const written = Math.min(count, out.length), owners = this.#source.owners;
+    for (let i = 0; i < written; i++) out[i] = owners[hits[i]] as Sprite2D | null;
     return written;
   }
 
@@ -473,10 +474,14 @@ export function createPickIndex2D(source: PickSource2D, capacity: number): PickI
 export function attachPicking<R extends TextureRecord, B>(scene: DrawScene<R, B>): void {
   const tables = scene.tables();
   scene.pickIndex = new PickIndex2D(tables, tables.textures.length);
-  const index = (): PickIndex2D => { tables.checkOpen(); return scene.pickIndex!; };
+  const index = (): PickIndex2D => {
+    tables.checkOpen();
+    // Sprites that compute their quads late place them before any query.
+    scene.flushObjects();
+    return scene.pickIndex!;
+  };
   scene.pick = (x, y) => index().pick(x, y);
   scene.pickAll = (x, y, out) => index().pickAll(x, y, out);
   scene.pickRect = (x0, y0, x1, y1, out) => index().pickRect(x0, y0, x1, y1, out);
-  scene.setPickable = (handle, pickable) => index().setPickable(tables.spriteSlot(handle), pickable);
   scene.setHitMask = (texture, data, threshold) => index().setHitMask(texture, data, threshold);
 }

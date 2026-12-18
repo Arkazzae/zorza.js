@@ -1,4 +1,4 @@
-import { createEngine2D, type BackendPreference, type ColorMap2D, type Pixels2D, type TextureFormat2D } from '../../src/2d/index.ts';
+import { createColorMap, createEngine2D, type BackendPreference, type ColorMapOptions2D, type Pixels2D, type TextureFormat2D } from '../../src/2d/index.ts';
 import { timeData } from './timing.ts';
 import { check, finishChecks, harness } from '../lifecycle/harness.ts';
 
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   const maxDiffs: Record<string, number> = {};
   async function fixture(
     format: TextureFormat2D, input: Pixels2D, patch: readonly number[], elements: number,
-    map: ColorMap2D, reference: (n: number, m: number) => number,
+    options: ColorMapOptions2D, reference: (n: number, m: number) => number,
   ) {
     const start = engine.stats.textureBytes;
     const texture = engine.createTexture({ width, height, format, data: input });
@@ -42,6 +42,7 @@ async function main(): Promise<void> {
     let rejected = false;
     try { scene.addSprite({ texture }); } catch { rejected = true; }
     check(`${format}: data texture needs a colour map`, rejected, {});
+    const map = createColorMap(options);
     const marker = scene.addSprite({ texture, colorMap: map });
     const checkPixels = async (label: string, expected: Pixels2D): Promise<Uint8Array> => {
       const got = await engine.capture(scene, camera, sameSize);
@@ -80,15 +81,15 @@ async function main(): Promise<void> {
     const got = await checkPixels('strided bottom-right upload maps every texel', expected);
     if (format === 'rg8') {
       const swapped = engine.createTexture({ width: 4, height: 2, data: new Uint8Array(32).fill(255) });
-      scene.setSpriteColorMap(marker, { mode: 'index', palette: swapped });
+      marker.colorMap = createColorMap({ mode: 'index', palette: swapped });
       const alternate = await engine.capture(scene, camera, sameSize);
       check('palette swap changes the existing sprite without rewriting its source', alternate.every(v => v === 255), {});
       let referenced = false;
       try { engine.destroyTexture(swapped); } catch { referenced = true; }
       check('a referenced palette cannot be destroyed', referenced, {});
-      scene.setSpriteColorMap(marker, map);
+      marker.colorMap = map;
       engine.destroyTexture(swapped);
-      brighter.addSprite({ texture, colorMap: { ...map, emissionPalette }, emission: 1 });
+      brighter.addSprite({ texture, colorMap: createColorMap({ ...options, emissionPalette }), emission: 1 });
       const values = await engine.capture(brighter, camera, sameSize);
       const at = (width - 1) * 4;
       const brighten = (code: number) => Math.round((((code / 255 + 0.055) / 1.055) ** 2.4 * (1 + 128 / 255)) ** (1 / 2.4) * 1.055 * 255 - 0.055 * 255);
@@ -96,7 +97,7 @@ async function main(): Promise<void> {
         Math.abs(values[at + 2] - brighten(110)) <= 1 && values[0] === got[0], { green: values[at + 1], blue: values[at + 2] });
       brighter.destroy();
     }
-    scene.remove(marker);
+    marker.remove();
     engine.destroyTexture(texture);
   }
   const bytes = [0, 1, 2, 3, 5, 255, 1, 8, 3, 1, 2, 3, 0, 1, 2, 8];
@@ -109,13 +110,14 @@ async function main(): Promise<void> {
   await fixture('r32float', new Float32Array(floats), [0, 1 / 3], 1, { mode: 'range', palette, min: 0, max: 1, row: 1 },
     n => 4 + (!(n > 0) ? 0 : Math.round(Math.min(n, 1) * 3)));
   const scalar = engine.createTexture({ width: 1, height: 1, format: 'r32float', data: new Float32Array([0.5]) });
-  const ranged = scene.addSprite({ texture: scalar, width, height, colorMap: { mode: 'range', palette, min: 0, max: 1, filter: 'linear' } });
+  const heat = createColorMap({ mode: 'range', palette, min: 0, max: 1, filter: 'linear' });
+  scene.addSprite({ texture: scalar, width, height, colorMap: heat });
   const linear = await engine.capture(scene, camera, sameSize);
   check('linear only blends the two adjacent palette texels in linear light',
     linear[0] === 0 && Math.abs(linear[1] - 188) <= 1 && Math.abs(linear[2] - 188) <= 1,
     { r: linear[0], g: linear[1], b: linear[2] });
   // The same texel at the bottom of a new range reads the first palette entry, written in place.
-  scene.setSpriteColorMapRange(ranged, 0.5, 1.5);
+  heat.setRange(0.5, 1.5);
   const shifted = await engine.capture(scene, camera, sameSize);
   check('a range change reaches the existing sprite', shifted[0] === 255 && shifted[1] === 0 && shifted[2] === 0,
     { r: shifted[0], g: shifted[1], b: shifted[2] });

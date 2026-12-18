@@ -4,7 +4,7 @@
 // coordinates are: a caller that unboxes a double and passes it to a call it did not inline boxes it again, which is
 // the caller's allocation, not the engine's.
 
-import { createEngine2D } from '../../src/2d/index.ts';
+import { createEngine2D, fitCamera } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
 
@@ -30,7 +30,7 @@ for (const pixelSnap of [true, false]) {
   const camera = engine.createCamera({ pixelSnap });
   const kind = pixelSnap ? 'snapped' : 'smooth';
   await checkExactHeap(`fitCamera, ${kind}`, frames => {
-    for (let n = 0; n < frames; n++) engine.fitCamera(camera, bounds, fit);
+    for (let n = 0; n < frames; n++) fitCamera(engine, camera, bounds, fit);
   });
   await checkExactHeap(`zoomCameraAt and clampCamera, ${kind}`, frames => {
     for (let n = 0; n < frames; n++) {

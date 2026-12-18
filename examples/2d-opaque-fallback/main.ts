@@ -1,4 +1,4 @@
-import { createEngine2D } from '../../src/2d/index.ts';
+import { createColorMap, createEngine2D, createShapes } from '../../src/2d/index.ts';
 import { check, fail, finishChecks, harness } from '../lifecycle/harness.ts';
 
 const canvas = document.querySelector('canvas')!;
@@ -51,8 +51,9 @@ async function main(): Promise<void> {
     { ...textureFormats });
 
   engine.resize(WIDTH, HEIGHT);
+  const shapes = createShapes({ capacity: 1, layer: 1, crisp: true });
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 2, clearColor: [0, 0, 0], emission: true,
-    shapeBatches: [{ capacity: 1, layer: 1, crisp: true }], colorMaps: ['r8'] });
+    shapes: [shapes], colorMaps: ['r8'] });
   await scene.ready;
   const camera = engine.createCamera({ x: WIDTH / 2, y: HEIGHT / 2 });
   const white = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
@@ -61,9 +62,9 @@ async function main(): Promise<void> {
   const palette = engine.createTexture({ width: 4, height: 1, data: new Uint8Array(swatches.flat()) });
   const emissionPalette = engine.createTexture({ width: 4, height: 1, format: 'r8', data: Uint8Array.of(255, 255, 255, 255) });
   scene.addSprite({ texture: white, x: 20, y: 8, width: 18, height: 20 });
-  scene.addSprite({ texture: field, colorMap: { palette, emissionPalette, mode: 'index' }, emission: 4,
+  scene.addSprite({ texture: field, colorMap: createColorMap({ palette, emissionPalette, mode: 'index' }), emission: 4,
     x: 168, y: 77, width: 18, height: 20 });
-  scene.shapeBatches[0].pushCircle(95, 92, 3, { color: [0, 1, 1, 1], emission: 4 });
+  shapes.circle(95, 92, 3, { color: [0, 1, 1, 1], emission: 4 });
 
   const size = { width: WIDTH, height: HEIGHT };
   const target = engine.createRenderTarget(WIDTH, HEIGHT);

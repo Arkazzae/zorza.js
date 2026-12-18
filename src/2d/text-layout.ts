@@ -189,6 +189,11 @@ export class LayoutScratch<G> {
   /** Decoded code points of the text being laid out, and a cluster string per item on the slow path. */
   codes = new Uint32Array(0);
   text: (string | null)[] = [];
+  /**
+   * The label's letter spacing and the width its lines break at, in face units: written here rather than passed, so
+   * that a call V8 does not inline boxes neither.
+   */
+  readonly measure = new Float64Array(2);
 
   /** Room for `n` items; grows geometrically, so steady layouts reuse it. */
   reserve(n: number): void {
@@ -217,12 +222,12 @@ function endLine<G>(s: LayoutScratch<G>, start: number, end: number, line: numbe
 }
 
 /**
- * Places items on lines: a line ends at a NEWLINE item, and a line wider than `maxWidth` breaks after its last break
+ * Places items on lines: a line ends at a NEWLINE item, and a line wider than `s.measure[1]` breaks after its last break
  * opportunity, or before the item that overflows when it has none. Spaces hang at the end of a line. Returns the
  * line count (at least one).
  */
-export function breakLines<G>(s: LayoutScratch<G>, maxWidth: number): number {
-  const n = s.items, flags = s.flags, advance = s.advance, kern = s.kern, x = s.x, lineOf = s.line;
+export function breakLines<G>(s: LayoutScratch<G>): number {
+  const maxWidth = s.measure[1], n = s.items, flags = s.flags, advance = s.advance, kern = s.kern, x = s.x, lineOf = s.line;
   let line = 0, start = 0, pen = 0, opportunity = -1;
   for (let i = 0; i < n; i++) {
     const f = flags[i];

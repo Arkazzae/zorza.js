@@ -68,7 +68,7 @@ Scene instances, anchors, particle emitters, audio voices, and physics bodies, c
 
 In a 3D scene, removing an instance invalidates its handle immediately. `scene.isAlive(handle)` returns false, `slotOf` returns −1, and setters ignore the handle. In 3D physics, `world.isValid(body)` checks a body. Creating a dependent collider on a dead body throws an `EngineError`.
 
-The 2D APIs throw on stale handles when updating sprites or reading a body pose. Drop the sprite handle after `scene.remove(sprite)` and use `world.isBodyValid(body)` when a 2D body may have been destroyed.
+A removed 2D sprite, line or text label throws on every read and write, and `item.alive` turns false; a second `item.remove()` does nothing. Reading a 2D body pose throws on a destroyed body: use `world.isBodyValid(body)` when a 2D body may have been destroyed.
 
 ## Frame execution order
 

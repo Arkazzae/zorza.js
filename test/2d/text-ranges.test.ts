@@ -48,23 +48,23 @@ for (const backend of ['webgl2', 'webgpu'] as const) for (const styled of [false
       };
       assert.deepEqual(draw(), expected(0, 106));
       t.diagnostic(`initial 106 quads: ${engine.stats.instanceUploadBytes} B`);
-      scene.setText(label, prefix + 'AAAAAB');
+      label.text = prefix + 'AAAAAB';
       draw();
       t.diagnostic(`last glyph: ${engine.stats.instanceUploadBytes} B, first write offset ${writes[0]?.[0]} B`);
       assert.deepEqual(writes, expected(105, 1));
-      scene.setText(label, prefix + 'BBBBBA');
+      label.text = prefix + 'BBBBBA';
       assert.deepEqual(draw(), expected(100, 6));
-      scene.setText(label, prefix + 'BBABBA');
+      label.text = prefix + 'BBABBA';
       assert.deepEqual(draw(), expected(102, 1));
-      scene.setText(label, prefix + 'BBABBA');
+      label.text = prefix + 'BBABBA';
       assert.deepEqual(draw(), []);
       if (styled) {
-        scene.setEmission(label, 0.5);
+        label.emission = 0.5;
         assert.deepEqual(draw(), expected(0, 106), 'an emission-only edit still reaches the GPU');
       }
-      scene.setText(label, prefix + 'B');
+      label.text = prefix + 'B';
       assert.deepEqual(draw(), [], 'shrinking the draw leaves a matching prefix');
-      scene.setText(label, prefix + 'BA');
+      label.text = prefix + 'BA';
       assert.deepEqual(draw(), expected(101, 1));
     } finally {
       engine.destroy();

@@ -8,7 +8,7 @@ const engine = await createEngine2D(canvas, { backend: 'webgl2' });
 const texture = engine.createTexture({ width: 4, height: 4 });
 const scene = engine.createScene({ spriteCapacity: 256 });
 const group = (await loadSpriteTools2D()).createGroup(scene);
-for (let i = 0; i < 256; i++) group.addSprite({ texture, x: i % 16 * 4.5, y: (i >> 4) * 4.5, angle: i * 0.1 });
+for (let i = 0; i < 256; i++) group.addSprite({ texture, x: i % 16 * 4.5, y: (i >> 4) * 4.5, rotation: i * 0.1 });
 await checkExactHeap('a group of 256 rotating sprites', frames => {
   for (let n = 0; n < frames; n++) group.setTransform(n & 31, 12, (n + 5) & 7, 1);
 }, 200, null);

@@ -4,7 +4,7 @@
 // worldToScreen puts it and screenToWorld must give back its world point. Each probe is recorded in stats.probes, so
 // the two backends' runs can be compared value for value (they must agree within 1 step).
 
-import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
+import { createEngine2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
 import {
   A_X, A_Y, addWorldAnchor, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements,
   createAnchors, projectAnchors2D, setAnchorPosition,
@@ -43,15 +43,15 @@ async function main(): Promise<void> {
   const red = tex(255, 0, 0), green = tex(0, 255, 0);
   // Stacks of alternating textures: green under red at half, and red, green at half, red at half.
   scene.addSprite({ texture: green, x: 20, y: 20, width: 40, height: 40, layer: 0 });
-  scene.addSprite({ texture: red, x: 20, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 1 });
+  scene.addSprite({ texture: red, x: 20, y: 20, width: 40, height: 40, alpha: 0.5, layer: 1 });
   scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, layer: 0 });
-  scene.addSprite({ texture: green, x: 80, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 1 });
-  scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 2 });
+  scene.addSprite({ texture: green, x: 80, y: 20, width: 40, height: 40, alpha: 0.5, layer: 1 });
+  scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, alpha: 0.5, layer: 2 });
   // A texture written every frame: the last write is what shows.
   const live = engine.createTexture({ width: 2, height: 2 });
   const pixels = new Uint8Array(16);
   scene.addSprite({ texture: live, x: 140, y: 20, width: 40, height: 40 });
-  scene.addLine({ x0: 200, y0: 40, x1: 260, y1: 40, width: 6, color: [0, 0, 1, 1], layer: 3 });
+  scene.addLine({ x0: 200, y0: 40, x1: 260, y1: 40, width: 6, tint: [0, 0, 1], layer: 3 });
   const color = (f: number): number[] => [(f * 37) % 256, (f * 91) % 256, 255 - ((f * 53) % 256)];
   let f = 0;
   for (; f < 6; f++) {
@@ -112,7 +112,7 @@ async function main(): Promise<void> {
     canvas.style.height = `${height}px`;
     engine.resize(width, height, dpr);
     const portrait = height > width;
-    engine.fitCamera(view, sandbox, { mode: portrait ? 'cover' : 'contain', padding: portrait ? 0 : 12 });
+    fitCamera(engine, view, sandbox, { mode: portrait ? 'cover' : 'contain', padding: portrait ? 0 : 12 });
     view.setView(view.x + 14.37, view.y - 2.71);
     engine.clampCamera(view, sandbox);
     engine.screenToWorld(view, 0, 0, point);
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
       }
       applyAnchorElements(elements);
       flags &&= inspector.style.visibility === 'visible';
-      board.setSpritePose(marker, world.x - 2, world.y - 2);
+      marker.x = world.x - 2; marker.y = world.y - 2;
       engine.render(board, view);
       const hitX = Math.floor(x * canvas.width / width), hitY = Math.floor(y * canvas.height / height);
       flags &&= near(at(readCanvas(canvas), hitX, hitY, canvas.width), [0, 255, 0]);

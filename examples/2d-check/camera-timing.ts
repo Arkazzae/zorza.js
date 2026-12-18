@@ -1,5 +1,5 @@
 import { frames } from '../lifecycle/harness.ts';
-import type { CameraFitOptions2D, Engine2D } from '../../src/2d/index.ts';
+import { fitCamera, type CameraFitOptions2D, type Engine2D } from '../../src/2d/index.ts';
 import { A_DEPTH, A_VISIBLE, A_X, A_Y, ANCHOR_FIELDS, addWorldAnchor, createAnchors, projectAnchors2D } from '../../src/ui/anchors.ts';
 
 const width = 391, height = 739, dpr = 1.35;
@@ -16,7 +16,7 @@ export function createCameraSweep(engine: Engine2D, canvas: HTMLCanvasElement) {
   const pointerX = width * 0.63, pointerY = height * 0.71;
   const zooms = Float64Array.from({ length: steps }, (_, i) => 2.95 + i * 0.075);
   function engineStep(step: number): void {
-    if (step === 0) engine.fitCamera(camera, bounds, fit);
+    if (step === 0) fitCamera(engine, camera, bounds, fit);
     engine.zoomCameraAt(camera, pointerX, pointerY, zooms[step]);
     engine.clampCamera(camera, bounds);
     projectAnchors2D(anchors, camera, width, height, canvas.width, canvas.height);

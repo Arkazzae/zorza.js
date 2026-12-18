@@ -5,6 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEngine2D, type EngineOptions2D } from '../../src/2d/engine.ts';
 import { QUAD_BYTES } from '../../src/2d/scene.ts';
+import { createChunkedSurface } from '../../src/2d/chunked-surface.ts';
+import { createShapes } from '../../src/2d/shapes.ts';
+import { createColorMap } from '../../src/2d/color-map-object.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 async function rig(width = 64, height = 48, onError?: (message: string) => void, options: EngineOptions2D = {}) {
@@ -175,7 +178,7 @@ test('2D targets reject a feedback loop, retain their handle when resized and re
   assert.equal(engine.stats.targetBytes, start + 12 * 12 * 4);
   engine.render(sink, camera);
   assert.equal(engine.stats.visibleItems, 1);
-  sink.remove(marker);
+  marker.remove();
   engine.destroyTexture(target);
   assert.equal(engine.stats.targetBytes, start);
   engine.destroy();
@@ -233,7 +236,7 @@ test('WebGL 2 data regions count bytes and convert padded offsets to source elem
   const scene = engine.createScene({ colorMaps: ['r16uint'] }), camera = engine.createCamera();
   assert.throws(() => scene.addSprite({ texture: data }), /data texture requires/);
   const palette = engine.createTexture({ width: 4, height: 1 });
-  const map = { mode: 'index', palette } as const;
+  const map = createColorMap({ mode: 'index', palette });
   assert.throws(() => engine.createScene().addSprite({ texture: data, colorMap: map }), /colour maps over r16uint textures were not declared/);
   assert.throws(() => engine.render(scene, camera), /still compiling/);
   await scene.ready;
@@ -243,20 +246,74 @@ test('WebGL 2 data regions count bytes and convert padded offsets to source elem
   assert.equal(engine.stats.drawCalls, 1);
   assert.equal(engine.stats.textureUploadBytes, 8);
   assert.throws(() => engine.destroyTexture(palette), /referenced/);
-  scene.remove(item1);
+  item1.remove();
   assert.throws(() => engine.destroyTexture(palette), /referenced/);
-  scene.remove(item2);
+  item2.remove();
   engine.destroyTexture(palette);
   engine.destroyTexture(data);
   engine.destroy();
   assert.equal(fake.live.size, 0);
 });
 
+test('2D shapes from createShapes belong to the one scene that takes them', async () => {
+  const { engine } = await rig();
+  const sparks = createShapes({ capacity: 2 });
+  assert.throws(() => sparks.circle(1, 1, 1, { emission: 1 }), /emission was not declared/, 'no scene took the batch yet');
+  const scene = engine.createScene({ emission: true, shapes: [sparks] });
+  assert.ok(sparks.circle(1, 1, 1, { emission: 1 }));
+  assert.throws(() => engine.createScene({ shapes: [sparks] }), /distinct batches from createShapes/);
+  const twice = createShapes({ capacity: 1 });
+  assert.throws(() => engine.createScene({ shapes: [twice, twice] }), /distinct batches from createShapes/);
+  assert.throws(() => engine.createScene({ shapes: [{ capacity: 1 } as never] }), /distinct batches from createShapes/);
+  scene.destroy();
+  assert.throws(() => sparks.circle(1, 1, 1), /destroyed/);
+  engine.destroy();
+});
+
+test('2D colour maps come from createColorMap, and setRange reaches every scene that draws one', async () => {
+  const { fake, engine } = await rig();
+  const palette = engine.createTexture({ width: 4, height: 1 });
+  const data = engine.createTexture({ width: 2, height: 2, format: 'r8' });
+  const first = engine.createScene({ colorMaps: ['r8'] }), second = engine.createScene({ colorMaps: ['r8'] });
+  assert.throws(() => first.addSprite({ texture: data, colorMap: { mode: 'index', palette } as never }), /createColorMap/);
+  const heat = createColorMap({ mode: 'range', palette, min: 0, max: 1 });
+  const a = first.addSprite({ texture: data, colorMap: heat }), b = second.addSprite({ texture: data, colorMap: heat });
+  await Promise.all([first.ready, second.ready]);
+  heat.setRange(2, 6);
+  const camera = engine.createCamera();
+  for (const scene of [first, second]) {
+    fake.calls.length = 0;
+    engine.render(scene, camera);
+    const words = fake.named('uniform4fv').map(call => [...(call[2] as Float32Array)]);
+    assert.ok(words.some(w => w[2] === 2 && w[3] === 0.25), 'both scenes draw the new range');
+  }
+  a.remove();
+  b.remove();
+  heat.setRange(0, 1);
+  first.destroy();
+  heat.setRange(0, 2);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('2D createChunkedSurface takes only an open scene of an open engine', async () => {
+  const { engine } = await rig();
+  const other = await rig();
+  const scene = engine.createScene({ spriteCapacity: 4, lineCapacity: 0 });
+  const foreign = other.engine.createScene({ spriteCapacity: 4, lineCapacity: 0 });
+  assert.throws(() => createChunkedSurface({} as never, { width: 4, height: 4, tileSize: 4 }), /destroyed or belongs to another engine/);
+  other.engine.destroy();
+  assert.throws(() => createChunkedSurface(foreign, { width: 4, height: 4, tileSize: 4 }), /destroyed/);
+  scene.destroy();
+  assert.throws(() => createChunkedSurface(scene, { width: 4, height: 4, tileSize: 4 }), /destroyed|another engine/);
+  engine.destroy();
+});
+
 test('2D chunked surface drops its page textures after its scene is destroyed', async () => {
   const { fake, engine } = await rig();
   const originalTextureBytes = engine.stats.textureBytes;
   const scene = engine.createScene({ spriteCapacity: 4, lineCapacity: 0 });
-  const surface = engine.createChunkedSurface(scene, { width: 21, height: 17, tileSize: 8, pageLimit: 16 });
+  const surface = createChunkedSurface(scene, { width: 21, height: 17, tileSize: 8, pageLimit: 16 });
   assert.equal(surface.pageCount, 4);
   assert.equal(engine.stats.textureBytes - originalTextureBytes, 21 * 17 * 4);
   scene.destroy();
@@ -278,14 +335,14 @@ test('WebGL 2 2D compiles declared programs with the scene, never while drawing,
   const plain = engine.createScene();
   assert.equal(fake.named('linkProgram').length, linked, 'a scene that declares nothing compiles nothing');
   engine.render(plain, camera);
-  const scene = engine.createScene({ emission: true, shapeBatches: [{ capacity: 2 }], colorMaps: ['r8', 'r16uint'] });
+  const scene = engine.createScene({ emission: true, shapes: [createShapes({ capacity: 2 })], colorMaps: ['r8', 'r16uint'] });
   // Emissive quads, shapes, two colour maps and the emissive hook, handed to the driver as the scene is created.
   assert.equal(fake.named('linkProgram').length, linked + 5);
   const data = engine.createTexture({ width: 2, height: 2, format: 'r8' });
   const palette = engine.createTexture({ width: 4, height: 1 });
-  assert.throws(() => engine.createChunkedSurface(plain, { width: 4, height: 4, tileSize: 4, format: 'rg8', colorMap: { mode: 'index', palette } }),
+  assert.throws(() => createChunkedSurface(plain, { width: 4, height: 4, tileSize: 4, format: 'rg8', colorMap: createColorMap({ mode: 'index', palette }) }),
     /colour maps over rg8 textures were not declared/);
-  scene.addSprite({ texture: data, colorMap: { mode: 'index', palette }, emission: 1 });
+  scene.addSprite({ texture: data, colorMap: createColorMap({ mode: 'index', palette }), emission: 1 });
   scene.addSprite({ texture: palette, hook: { name: 'tinted' } });
   assert.throws(() => engine.render(scene, camera), /still compiling; await scene.ready/);
   await scene.ready;
@@ -323,7 +380,7 @@ test('WebGL 2 2D loads its variants with the first scene that declares a program
   assert.throws(() => engine.render(scene, camera), /still compiling; await scene.ready/);
   await scene.ready;
   assert.equal(fake.named('linkProgram').length, linked + 1);
-  const shapes = engine.createScene({ shapeBatches: [{ capacity: 1 }] });
+  const shapes = engine.createScene({ shapes: [createShapes({ capacity: 1 })] });
   assert.equal(fake.named('linkProgram').length, linked + 2, 'once they are loaded, a scene\'s program starts as the scene is created');
   await shapes.ready;
   engine.render(scene, camera);
@@ -349,7 +406,7 @@ test('WebGL 2 2D shapes on the SDR bloom path write the emission output its quad
   const { fake, engine } = await rig(64, 48, undefined, { bloom: { strength: 0.5, forceSdr: true } });
   assert.equal(engine.bloomMode, 'sdr');
   fake.calls.length = 0;
-  const scene = engine.createScene({ shapeBatches: [{ capacity: 1 }] });
+  const scene = engine.createScene({ shapes: [createShapes({ capacity: 1 })] });
   await scene.ready;
   const shape = fake.named('shaderSource').map(call => call[2] as string).find(source => source.includes('uPixelWorld') && source.includes('outColor'));
   assert.match(shape!, /layout\(location = 1\) out vec4 bloomEmission;/);

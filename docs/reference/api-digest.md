@@ -30,7 +30,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | [Pick a sprite](api/2d.md#picking-and-pointer-events) | Declare `picking: true` on the 2D engine and scene. Use `scene.pick(x, y)` in world space or attach `createPointerEvents2D` to a canvas. |
 | [Draw a label](api/2d.md#text) | Create an engine with `text: true`, a font with `createFont` and a scene with `textCapacity`. Update `addText` handles with `setText` or `setTextNumber`. Enable `batchTextures` to combine adjacent textures. |
 | [Draw a changing grid](api/2d.md#data-textures-and-colour-maps) | Use `createEngine2D` from `zorzajs/2d`. Declare `colorMaps` on the scene. For a single texture use `writeTextureRegion`. For a tiled world use `createChunkedSurface`, `markDirty` and `flush`. |
-| [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapeBatches` on each scene that uses them. Await `scene.ready` before drawing or capturing. |
+| [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapes` (from `createShapes`) on each scene that uses them. Await `scene.ready` before drawing or capturing. |
 | [Render offscreen](api/2d.md#render-targets-and-capture) | `createRenderTarget` returns a texture. Pass it to `render` as the destination and sample it in a later pass. Use `resizeRenderTarget` to replace its storage and `capture` to read pixels. |
 | [Frame the world](api/camera-and-views.md#camera) | `frameBounds` uses output pixels for the 3D view and padding. In 2D, `fitCamera` and `zoomCameraAt` take CSS pixels. `clampCamera` confines the 2D view to a world rectangle. |
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createAnchors`, `addWorldAnchor`, `setAnchorPosition`, `projectAnchors2D` and `removeAnchor` from `zorzajs`. Use a zero z coordinate for 2D. |
@@ -154,8 +154,9 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 // 2D
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
 //                   engine.createScene(), createTexture(), createCamera(), render(scene, camera);
-//                   scene.addSprite({ texture, x?, y?, width?, height?, angle?, ... }), setSpritePose(h, x, y, angle = 0)
-//                   setSpritePosesYUp(handles, poses, count, scale?, originX?, originY?): y-up poses, flipped for you
+//                   scene.addSprite({ texture, x?, y?, width?, height?, rotation?, anchor?, tint?, alpha?, ... }) -> Sprite2D
+//                   sprite.x, y, rotation, scale, tint, alpha, layer, visible (fields; placed at the next render); sprite.remove()
+//                   y-up poses: sprite.x = ox + x * k; sprite.y = oy - y * k; sprite.rotation = -angle
 // zorzajs/physics2d: new World2D(opts?); world.createBody({ x?, y?, shape?, ... }) -> Body2D (x, y, rotation, velocity, on(name, fn), remove()), step(dt), stepFixed(), writePose(id, out), writePoses(ids, out, count?), debugDraw2D(world, out)
 
 // Standalone modules

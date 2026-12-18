@@ -1,14 +1,15 @@
 import type { Camera2D } from './camera.ts';
 import type { Engine2D } from './engine.ts';
-import type { DrawScene, Scene2D } from './scene.ts';
+import type { Scene2D } from './scene.ts';
+import type { Sprite2D } from './sprite-objects.ts';
 
 export interface SpritePointerEvent2D {
   readonly type: 'enter' | 'leave' | 'move' | 'down' | 'up' | 'cancel';
   readonly pointerId: number;
   /** Sprite receiving the event. During a drag this is the sprite pressed. */
-  readonly target: number;
-  /** Current topmost hit, or zero when outside the canvas or over empty space. */
-  readonly hit: number;
+  readonly target: Sprite2D;
+  /** Current topmost hit, or null when outside the canvas or over empty space. */
+  readonly hit: Sprite2D | null;
   /** World position through the current camera. */
   readonly x: number;
   readonly y: number;
@@ -33,14 +34,13 @@ export function listen(
   // Report a missing picking declaration during registration, before installing a listener.
   scene.pick(0, 0);
   // A listener can remove a sprite between any two callbacks, including callbacks for the same DOM event.
-  // Keep the slot alongside the generation-tagged handle so a replacement never inherits a drag.
-  type Sprite = { handle: number; slot: number };
-  const { handles, spriteSlot } = (scene as DrawScene).tables();
+  // A sprite object is never reused, so a replacement never inherits a drag.
+  type Sprite = Sprite2D;
   const hover = new Map<number, Sprite>(), captured = new Map<number, Sprite>();
   let closed = false;
 
-  function live(sprite?: Sprite): number {
-    return sprite && handles[sprite.slot] === sprite.handle ? sprite.handle : 0;
+  function live(sprite?: Sprite | null): Sprite | null {
+    return sprite && sprite.alive ? sprite : null;
   }
 
   function release(id: number): void {
@@ -79,9 +79,9 @@ export function listen(
     const v = box.height ? (clientY - box.top) / box.height : -1;
     const { x, y } = engine.screenToWorld(camera, u * viewport.width, v * viewport.height, { x: 0, y: 0 });
     const cancel = type === 'pointercancel' || type === 'lostpointercapture';
-    const hit = !cancel && type !== 'pointerleave' && u >= 0 && u < 1 && v >= 0 && v < 1 ? scene.pick(x, y) : 0;
+    const hit = !cancel && type !== 'pointerleave' && u >= 0 && u < 1 && v >= 0 && v < 1 ? scene.pick(x, y) : null;
     const previous = hover.get(pointerId);
-    const current = !hit ? undefined : previous?.handle === hit ? previous : { handle: hit, slot: spriteSlot(hit) };
+    const current = hit ?? undefined;
     function emit(type: SpritePointerEvent2D['type'], sprite?: Sprite): void {
       const target = live(sprite);
       if (target && !closed && !scene.destroyed && !engine.lost) {

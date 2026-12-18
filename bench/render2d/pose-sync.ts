@@ -1,6 +1,7 @@
-// Syncing 5,000 physics bodies to sprites each frame: the per-sprite loop docs/guides/2d.md used to recommend
-// (world.writePose, then scene.setSpritePose with Y and the angle negated by hand) against the two bulk calls
-// (world.writePoses, then scene.setSpritePosesYUp). Pure JavaScript in Node: no GPU is involved in either path.
+// Syncing 5,000 physics bodies to sprites each frame: one world.writePose per body, each followed by its sprite's
+// field writes with Y and the angle negated by hand, against one bulk world.writePoses followed by one loop of field
+// writes over the pose array (the loop that replaced scene.setSpritePosesYUp). Both time scene.flushObjects(), which
+// computes the written quads, so each variant measures the whole sync. Pure JavaScript in Node: no GPU is involved.
 //
 //   node bench/render2d/pose-sync.ts [--bodies 5000] [--frames 300] [--reps 9] [--check]
 //
@@ -10,6 +11,7 @@
 import { arch, cpus, platform } from 'node:os';
 import { parseArgs } from 'node:util';
 import { DrawScene, QUAD_FLOATS, type TextureRecord } from '../../src/2d/scene.ts';
+import type { Sprite2D } from '../../src/2d/sprite-objects.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { World2D, boxShape2D, circleShape2D } from '../../src/physics2d/index.ts';
 
@@ -32,27 +34,36 @@ for (let i = 0; i < count; i++) {
 }
 for (let i = 0; i < 60; i++) world.stepFixed();
 
-function scene(): { scene: DrawScene; sprites: Uint32Array } {
+function scene(): { scene: DrawScene; sprites: Sprite2D[] } {
   const record = (): TextureRecord => ({ width: 1, height: 1, users: 0 });
   const texture = { width: 1, height: 1 };
   const drawn = new DrawScene<TextureRecord, unknown>(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, count, 0, new Map([[texture, record()]]), record(), () => {});
-  const sprites = new Uint32Array(count);
-  for (let i = 0; i < count; i++) sprites[i] = drawn.addSprite({ texture, width: 16, height: 16, pivotX: 0.5, pivotY: 0.5 });
+  const sprites: Sprite2D[] = [];
+  for (let i = 0; i < count; i++) sprites.push(drawn.addSprite({ texture, width: 16, height: 16, anchor: 0.5 }));
   return { scene: drawn, sprites };
 }
 const loop = scene(), bulk = scene();
 const pose = new Float64Array(3), poses = new Float64Array(count * 3);
 
 function syncLoop(): void {
+  const sprites = loop.sprites;
   for (let i = 0; i < count; i++) {
     world.writePose(bodies[i], pose);
-    loop.scene.setSpritePose(loop.sprites[i], pose[0] * PIXELS_PER_METER, -pose[1] * PIXELS_PER_METER, -pose[2]);
+    const sprite = sprites[i];
+    sprite.x = pose[0] * PIXELS_PER_METER; sprite.y = -pose[1] * PIXELS_PER_METER; sprite.rotation = -pose[2];
   }
+  loop.scene.flushObjects();
 }
 
+// The arithmetic of the removed setSpritePosesYUp with a zero origin: x * k, -(y * k) and -angle.
 function syncBulk(): void {
   world.writePoses(bodies, poses);
-  bulk.scene.setSpritePosesYUp(bulk.sprites, poses, count, PIXELS_PER_METER);
+  const sprites = bulk.sprites, k = PIXELS_PER_METER;
+  for (let i = 0; i < count; i++) {
+    const sprite = sprites[i];
+    sprite.x = poses[i * 3] * k; sprite.y = -(poses[i * 3 + 1] * k); sprite.rotation = -poses[i * 3 + 2];
+  }
+  bulk.scene.flushObjects();
 }
 
 function time(sync: () => void): number {

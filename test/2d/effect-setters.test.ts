@@ -7,7 +7,11 @@ import { test, type TestContext } from 'node:test';
 import { getHeapCodeStatistics, setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { createEngine2D, type Engine2D } from '../../src/2d/engine.ts';
+import { createColorMap } from '../../src/2d/color-map-object.ts';
+import type { ColorMap2D } from '../../src/2d/color-map.ts';
 import type { Scene2D } from '../../src/2d/scene.ts';
+import type { HookParams2D } from '../../src/2d/sprite-hook-record.ts';
+import type { Sprite2D } from '../../src/2d/sprite-objects.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { sampledSites } from '../support/sampled-sites.ts';
@@ -20,11 +24,15 @@ const spriteHooks = [{
 
 interface Rig {
   readonly scene: Scene2D;
-  readonly mapped: number;
-  readonly shared: number;
-  readonly indexed: number;
-  readonly hooked: number;
-  readonly replaced: number;
+  readonly range: ColorMap2D;
+  readonly index: ColorMap2D;
+  readonly mapped: Sprite2D;
+  readonly shared: Sprite2D;
+  readonly indexed: Sprite2D;
+  readonly hooked: Sprite2D;
+  readonly replaced: Sprite2D;
+  /** The params object of a hooked sprite that was removed since. */
+  readonly removedParams: HookParams2D;
 }
 
 async function fill(engine: Engine2D): Promise<Rig> {
@@ -32,43 +40,51 @@ async function fill(engine: Engine2D): Promise<Rig> {
   const data = engine.createTexture({ width: 2, height: 2, format: 'r32float' });
   const bytes = engine.createTexture({ width: 2, height: 2, format: 'r8' });
   const palette = engine.createTexture({ width: 4, height: 2 });
-  const range = { mode: 'range', palette, min: 0, max: 1, row: 1 } as const;
+  const range = createColorMap({ mode: 'range', palette, min: 0, max: 1, row: 1 }), index = createColorMap({ mode: 'index', palette });
   const mapped = scene.addSprite({ texture: data, colorMap: range });
   const shared = scene.addSprite({ texture: data, colorMap: range });
-  const indexed = scene.addSprite({ texture: bytes, colorMap: { mode: 'index', palette } });
+  const indexed = scene.addSprite({ texture: bytes, colorMap: index });
   const hooked = scene.addSprite({ texture: palette, hook: { name: 'water', params: { phase: 0.25, dark: [0, 0, 1] } } });
   const replaced = scene.addSprite({ texture: palette, hook: { name: 'water' } });
+  const removed = scene.addSprite({ texture: palette, hook: { name: 'water' } }), removedParams = removed.params;
+  removed.remove();
   await scene.ready;
-  return { scene, mapped, shared, indexed, hooked, replaced };
+  return { scene, range, index, mapped, shared, indexed, hooked, replaced, removedParams };
 }
 
-function checkValidation({ scene, mapped, indexed, hooked }: Rig): void {
-  assert.throws(() => scene.setSpriteColorMapRange(hooked, 0, 1), /expected a sprite drawn through a colour map/);
-  assert.throws(() => scene.setSpriteColorMapRange(indexed, 0, 1), /bounds apply to range mode only/);
+function checkValidation({ range, index, mapped, hooked, removedParams }: Rig): void {
+  assert.throws(() => index.setRange(0, 1), /bounds apply to range mode only/);
   for (const [min, max] of [[1, 1], [2, 1], [NaN, 1], [0, Infinity], [0, 1e39], ['0', 1]] as const) {
-    assert.throws(() => scene.setSpriteColorMapRange(mapped, min as number, max), /invalid range/);
+    assert.throws(() => range.setRange(min as number, max), /invalid range/);
   }
-  assert.throws(() => scene.setSpriteHookParam(mapped, 'phase', 1), /expected a sprite drawn through a hook/);
-  assert.throws(() => scene.setSpriteHookParam(hooked, 'depth', 1), /unknown parameter 'depth'/);
-  assert.throws(() => scene.setSpriteHookParam(hooked, 'phase', 1, 2), /invalid parameter 'phase'/);
-  assert.throws(() => scene.setSpriteHookParam(hooked, 'dark', 1, 2), /invalid parameter 'dark'/);
-  assert.throws(() => scene.setSpriteHookParam(hooked, 'dark', 1, 2, 3, 4), /invalid parameter 'dark'/);
-  assert.throws(() => scene.setSpriteHookParam(hooked, 'dark', 1, NaN, 3), /invalid parameter 'dark'/);
-  assert.throws(() => scene.setSpriteHookParam(hooked, 'phase', Infinity), /invalid parameter 'phase'/);
-  assert.throws(() => scene.setSpriteHookParam(0, 'phase', 1), /stale or invalid item handle/);
+  assert.throws(() => { mapped.params.phase = 1; }, /expected a sprite drawn through a hook/);
+  // The params object holds the declared names only and refuses new ones (strict mode: a TypeError naming the name).
+  assert.throws(() => { hooked.params.depth = 1; }, (e: unknown) => e instanceof TypeError && /depth/.test(e.message));
+  assert.ok(!('depth' in hooked.params));
+  assert.ok(hooked.params.depth === undefined);
+  assert.throws(() => { hooked.params.phase = [1, 2]; }, /invalid parameter 'phase'/);
+  assert.throws(() => { hooked.params.dark = [1, 2]; }, /invalid parameter 'dark'/);
+  assert.throws(() => { hooked.params.dark = [1, 2, 3, 4]; }, /invalid parameter 'dark'/);
+  assert.throws(() => { hooked.params.dark = [1, NaN, 3]; }, /invalid parameter 'dark'/);
+  assert.throws(() => { hooked.params.phase = Infinity; }, /invalid parameter 'phase'/);
+  assert.throws(() => { removedParams.phase = 1; }, /removed/);
 }
 
 // Arguments stay small integers: a double passed to a call that the caller's tier does not inline is boxed by that
-// caller, which is outside what the setters allocate.
-function animate(scene: Scene2D, mapped: number, hooked: number, frame: number): void {
+// caller, which is outside what the setters allocate. The vector is one array made here and mutated per frame, so
+// the loop makes no arrays.
+const dark = [0, 0, 1];
+
+function animate(range: ColorMap2D, params: HookParams2D, frame: number): void {
   const step = frame & 63;
-  scene.setSpriteColorMapRange(mapped, step, step + 8);
-  scene.setSpriteHookParam(hooked, 'phase', step);
-  scene.setSpriteHookParam(hooked, 'dark', 0, step, 1);
+  range.setRange(step, step + 8);
+  params.phase = step;
+  dark[1] = step;
+  params.dark = dark;
 }
 
-function replaceBinding(scene: Scene2D, replaced: number, frame: number): void {
-  scene.setSpriteHook(replaced, { name: 'water', params: { phase: frame & 63, dark: [0, frame & 63, 1] } });
+function replaceBinding(replaced: Sprite2D, frame: number): void {
+  replaced.hook = { name: 'water', params: { phase: frame & 63, dark: [0, frame & 63, 1] } };
 }
 
 /**
@@ -76,14 +92,16 @@ function replaceBinding(scene: Scene2D, replaced: number, frame: number): void {
  * until one reads under the limit, then what 600 frames replacing a binding allocate instead; returns how many frames
  * the setters animated in all.
  */
-async function sampledBytes(t: TestContext, { scene, mapped, hooked, replaced }: Rig): Promise<number> {
+async function sampledBytes(t: TestContext, { range, hooked, replaced }: Rig): Promise<number> {
   let animated = 0;
+  // The params object is taken once, as a game keeps it; the loop writes its fields.
+  const params = hooked.params;
   function animateFrames(frames: number): void {
-    for (let frame = 0; frame < frames; frame++) animate(scene, mapped, hooked, frame);
+    for (let frame = 0; frame < frames; frame++) animate(range, params, frame);
     animated += frames;
   }
   function replaceFrames(frames: number): void {
-    for (let frame = 0; frame < frames; frame++) replaceBinding(scene, replaced, frame);
+    for (let frame = 0; frame < frames; frame++) replaceBinding(replaced, frame);
   }
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
@@ -162,7 +180,7 @@ test('WebGPU 2D range and hook setters write the bound uniform buffers in place 
       write(buffer, offset, data);
     }) as GPUQueue['writeBuffer'];
     const rig = await fill(engine);
-    const { scene, mapped, shared, hooked } = rig;
+    const { scene, hooked } = rig;
     const bound = (label: string, first: number): [GPUBuffer, Float32Array] =>
       [...words].find(([buffer, data]) => buffer.label === label && data[0] === first)!;
     const [mapBuffer, mapWords] = bound('2d colour map', 2), [hookBuffer, hookWords] = bound('2d sprite hook', 0.25);
@@ -177,11 +195,11 @@ test('WebGPU 2D range and hook setters write the bound uniform buffers in place 
     assert.equal(writes.get(mapBuffer), 1);
     assert.equal(writes.get(hookBuffer), 1);
 
-    scene.setSpriteColorMapRange(shared, -2, 6);
+    rig.range.setRange(-2, 6);
     assert.equal(writes.get(mapBuffer), 2, 'sprites sharing a map object and source share its buffer');
     assert.deepEqual([...mapWords], [2, 1, -2, 0.125]);
-    scene.setSpriteHookParam(hooked, 'phase', 0.5);
-    scene.setSpriteHookParam(hooked, 'dark', 0, 1, 1);
+    hooked.params.phase = 0.5;
+    hooked.params.dark = [0, 1, 1];
     assert.equal(writes.get(hookBuffer), 3);
     assert.equal(words.get(hookBuffer), hookWords);
     assert.deepEqual([...hookWords], [0.5, 0, 1, 1]);
@@ -211,7 +229,7 @@ test('WebGL 2 2D range and hook setters reach the next draw\'s uniforms and allo
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   const engine = await createEngine2D(canvas.canvas, { backend: 'webgl2', spriteHooks });
   const rig = await fill(engine);
-  const { scene, mapped, hooked } = rig;
+  const { scene, hooked } = rig;
   const camera = engine.createCamera();
   engine.render(scene, camera);
   fake.calls.length = 0;
@@ -225,8 +243,8 @@ test('WebGL 2 2D range and hook setters reach the next draw\'s uniforms and allo
   assert.deepEqual([...mapWords], [2, 1, 0, 1], 'a failed call leaves the words alone');
   assert.deepEqual([...hookWords], [0.25, 0, 0, 1]);
 
-  scene.setSpriteColorMapRange(mapped, -2, 6);
-  scene.setSpriteHookParam(hooked, 'dark', 0, 1, 1);
+  rig.range.setRange(-2, 6);
+  hooked.params.dark = [0, 1, 1];
   fake.calls.length = 0;
   engine.render(scene, camera);
   const next = fake.named('uniform4fv').map(call => call[2] as Float32Array);

@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   const bottom = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([236, 20, 33, 180]) });
   scene.addSprite({ texture: top, x: 0, y: 0, width: 128, height: 20 });
   scene.addSprite({ texture: bottom, x: 0, y: 20, width: 128, height: 20 });
-  scene.addLine({ x0: 0, y0: 12, x1: 128, y1: 12, width: 2, color: [0, 0, 1, 1] });
+  scene.addLine({ x0: 0, y0: 12, x1: 128, y1: 12, width: 2, tint: [0, 0, 1] });
   const leftCamera = engine.createCamera({ x: width / 2, y: height / 2 });
   const rightCamera = engine.createCamera({ x: width / 2 + 11, y: height / 2 + 3 });
   engine.render(scene, leftCamera);
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   try { engine.destroyTexture(right); } catch { blocked++; }
   check('feedback and destruction of a sampled target are rejected', blocked === 2, { blocked });
 
-  composite.remove(item);
+  item.remove();
   engine.destroyTexture(right);
   const before = engine.stats.targetBytes;
   engine.resizeRenderTarget(left, width / 2, height / 2);

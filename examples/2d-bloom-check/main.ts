@@ -1,4 +1,4 @@
-import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
+import { createColorMap, createEngine2D, createShapes, type BackendPreference } from '../../src/2d/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const harness = { frame: 0, ready: false, error: null as string | null, stats: {}, backend: null as { selected: string } | null };
@@ -28,25 +28,25 @@ async function main(): Promise<void> {
   }
   engine.resize(WIDTH, HEIGHT, 1);
   const camera = engine.createCamera({ x: WIDTH / 2, y: HEIGHT / 2 });
+  const shapes = createShapes({ capacity: 1, layer: 1 });
   const scene = engine.createScene({ spriteCapacity: 8, lineCapacity: 0, emission: true, clearColor: CLEAR,
-    shapeBatches: [{ capacity: 1, layer: 1 }], colorMaps: ['r8'] });
+    shapes: [shapes], colorMaps: ['r8'] });
   await scene.ready;
   const white = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
   const densityBytes = Uint8Array.of(0);
   const density = engine.createTexture({ width: 1, height: 1, format: 'r8', data: densityBytes });
   const palette = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(250, 122, 34, 255) });
   const emissionPalette = engine.createTexture({ width: 1, height: 1, format: 'r8', data: Uint8Array.of(255) });
-  scene.addSprite({ texture: white, x: 20, y: 8, width: 18, height: 20, tint: [0.8, 0.8, 0.8, 1] });
+  scene.addSprite({ texture: white, x: 20, y: 8, width: 18, height: 20, tint: [0.8, 0.8, 0.8] });
   for (let i = 0; i < 6; i++) {
-    scene.addSprite({ texture: white, x: 48 + i * 22, y: 40, width: 12, height: 14, emission: i, tint: [0.5, 0.18, 0.05, 1] });
+    scene.addSprite({ texture: white, x: 48 + i * 22, y: 40, width: 12, height: 14, emission: i, tint: [0.5, 0.18, 0.05] });
   }
   scene.addSprite({
-    texture: density, colorMap: { palette, emissionPalette, mode: 'index' }, emission: 4,
+    texture: density, colorMap: createColorMap({ palette, emissionPalette, mode: 'index' }), emission: 4,
     x: 168, y: 77, width: 18, height: 20,
   });
   const shapeStyle = { color: [0.1, 0.45, 0.75, 1], emission: 4 } as const;
-  const shapes = scene.shapeBatches[0];
-  shapes.pushCircle(95, 92, 3, shapeStyle);
+  shapes.circle(95, 92, 3, shapeStyle);
 
   const options = { width: WIDTH, height: HEIGHT };
   const target = engine.createRenderTarget(WIDTH, HEIGHT);
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
     if (allocationWorkload) {
       engine.writeTexture(density, densityBytes);
       shapes.clear();
-      shapes.pushCircle(95, 92, 3, shapeStyle);
+      shapes.circle(95, 92, 3, shapeStyle);
     }
     engine.render(scene, camera);
     stats.lateCompiles = engine.stats.lateCompiles;

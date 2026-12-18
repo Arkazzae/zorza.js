@@ -1,6 +1,5 @@
 import { fail } from '../core/assert.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
-import { finite32 } from './camera.ts';
 import type { Texture2D } from './scene.ts';
 import { textureFormats2D, type TextureFormat2D } from './texture-formats.ts';
 
@@ -11,18 +10,51 @@ export interface Palette2D {
   readonly emissionPalette?: Texture2D;
 }
 
-export type ColorMap2D = Palette2D & (
-  | { readonly mode: 'index' }
+/** Options of `createColorMap`: the palette and how a source value picks its colour. */
+export type ColorMapOptions2D = Palette2D & (
   | {
+    /** Byte or integer sources: the value is the palette column; rg8 sources take the row from their second channel. */
+    readonly mode: 'index';
+  }
+  | {
+    /** The value between `min` and `max` walks along one palette row. */
     readonly mode: 'range';
+    /** Source value drawn with the row's first texel. Finite, below `max`. */
     readonly min: number;
+    /** Source value drawn with the row's last texel. */
     readonly max: number;
+    /** Palette row, from 0 to the palette's height minus one. @default 0 */
     readonly row?: number;
+    /** Between palette texels. @default 'nearest' */
     readonly filter?: 'nearest' | 'linear';
   }
 );
 
-interface ColorMapTexture extends Texture2D {
+/**
+ * A colour map made by `createColorMap`. Sprites and chunked surfaces take it as their `colorMap`; sprites that draw
+ * one map over one source texture batch together.
+ */
+export interface ColorMap2D {
+  readonly palette: Texture2D;
+  readonly emissionPalette: Texture2D | undefined;
+  readonly mode: 'index' | 'range';
+  /**
+   * Moves a range map's bounds in every sprite and surface that draws it, from the next render. Validates like
+   * `createColorMap` and allocates nothing.
+   */
+  setRange(min: number, max: number): void;
+}
+
+/** Internal: what a scene asks of a map. The map validates and makes a record per source texture. */
+export interface ColorMapSource2D extends ColorMap2D {
+  readonly sceneEffects: typeof import('./scene-effects.ts')['createSceneEffects'];
+  record<R extends ColorMapTexture>(format: TextureFormat2D, textures: ReadonlyMap<Texture2D, R>): ColorMapRecord<R>;
+  /** Called once the scene bound the record; setRange writes it from then on. */
+  retain<R extends ColorMapTexture>(record: ColorMapRecord<R>, backend: ColorMapBackend<R> | undefined): void;
+  release<R extends ColorMapTexture>(record: ColorMapRecord<R>): void;
+}
+
+export interface ColorMapTexture extends Texture2D {
   readonly format?: TextureFormat2D;
   readonly renderTarget?: boolean;
 }
@@ -43,8 +75,6 @@ export interface ColorMapBackend<R extends ColorMapTexture> {
   releaseColorMap(scope: GpuMemory, map: ColorMapRecord<R>): void;
 }
 
-const INDEX = 0, INDEX_RG = 1, RANGE_NEAREST = 2, RANGE_LINEAR = 3;
-
 /** Colour-map shader variants by how they read the source: bit 0 filters floats, bit 1 loads r16uint integers. */
 export const MAP_FLOAT = 1, MAP_UINT = 2;
 
@@ -62,57 +92,4 @@ export function colorMapSamples(formats: readonly TextureFormat2D[] | undefined)
   let bits = 0;
   for (const format of formats) bits |= colorMapSample(format);
   return bits;
-}
-
-export function createColorMapRecord<R extends ColorMapTexture>(
-  map: ColorMap2D, format: TextureFormat2D, textures: ReadonlyMap<Texture2D, R>,
-): ColorMapRecord<R> {
-  const palette = textures.get(map.palette);
-  if (!palette || palette.renderTarget || (palette.format ?? 'rgba8') !== 'rgba8') fail('2D colour map: expected an owned RGBA8 palette');
-  const emission = map.emissionPalette === undefined ? null : textures.get(map.emissionPalette);
-  if (emission !== null && (!emission || emission.format !== 'r8' || emission.width !== palette.width || emission.height !== palette.height)) {
-    fail('2D colour map: expected an owned r8 emission palette matching the colour palette dimensions');
-  }
-
-  if (format === 'rgba8') fail('2D colour map: expected a data texture');
-  const words = new Float32Array(4);
-  if (map.mode === 'index') {
-    if (format === 'r32float') fail('2D colour map: index mode requires a byte or integer source');
-    words[0] = format === 'rg8' ? INDEX_RG : INDEX;
-  } else if (map.mode === 'range') {
-    const row = map.row ?? 0;
-    if (!Number.isInteger(row) || row < 0 || row >= palette.height ||
-      (map.filter !== undefined && map.filter !== 'nearest' && map.filter !== 'linear')) {
-      fail('2D colour map: invalid row or filter');
-    }
-    writeRange(words, map.min, map.max);
-    words[0] = map.filter === 'linear' ? RANGE_LINEAR : RANGE_NEAREST;
-    words[1] = row;
-  } else {
-    fail('2D colour map: unknown mode');
-  }
-
-  return { kind: 'map', palette, emission: emission ?? null, words };
-}
-
-/** Rewrites a range map's bounds in its existing words, validating before it writes and allocating nothing. */
-export function setColorMapRange(map: ColorMapRecord<ColorMapTexture>, min: number, max: number): void {
-  if (map.words[0] < RANGE_NEAREST) fail('2D colour map: bounds apply to range mode only');
-  writeRange(map.words, min, max);
-}
-
-// The shader takes the minimum and the reciprocal span, both as the 32-bit floats it reads. Math.fround sees only
-// numbers: one call with another type would leave optimised code calling the generic builtin, which allocates.
-function writeRange(words: Float32Array, min: number, max: number): void {
-  if (typeof min !== 'number' || typeof max !== 'number' || !validRange(Math.fround(min), Math.fround(max))) {
-    fail('2D colour map: invalid range');
-  }
-  const low = Math.fround(min);
-  words[2] = low;
-  words[3] = 1 / (Math.fround(max) - low);
-}
-
-function validRange(low: number, high: number): boolean {
-  const inverse = Math.fround(1 / (high - low));
-  return finite32(low) && finite32(high) && high > low && finite32(inverse) && inverse > 0;
 }

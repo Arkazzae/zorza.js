@@ -12,9 +12,10 @@ export interface GroupOptions2D {
 }
 
 export interface SpriteGroup2D {
-  /** Live sprite handles in insertion order. The group owns their lifetime, poses, visibility and regions. */
+  /** Its sprites' slots in insertion order. The panel owns their lifetime, poses, visibility and regions. */
   readonly handles: readonly number[];
   readonly destroyed: boolean;
+  /** Returns the sprite's slot. */
   addSprite(options: SpriteOptions2D): number;
   setTransform(x: number, y: number, angle?: number, scale?: number): void;
   /** Clip axis-aligned children in group coordinates. The whole group may rotate. */
@@ -70,22 +71,23 @@ class Group implements SpriteGroup2D {
   addSprite(options: SpriteOptions2D): number {
     this.#checkOpen();
     const child: Child = {
-      x: options.x ?? 0, y: options.y ?? 0, angle: options.angle ?? 0,
+      x: options.x ?? 0, y: options.y ?? 0, angle: options.rotation ?? 0,
       width: options.width ?? options.region?.width ?? options.texture.width,
       height: options.height ?? options.region?.height ?? options.texture.height,
-      pivotX: options.pivotX ?? 0, pivotY: options.pivotY ?? 0,
+      pivotX: options.anchorX ?? options.anchor ?? 0, pivotY: options.anchorY ?? options.anchor ?? 0,
       u: 0, v: 0, du: 0, dv: 0, clippedOut: false,
     };
     if (this.#clip && child.angle) fail('2D group: a clip requires axis-aligned children');
-    const handle = this.#scene.addSprite(options);
-    const q = this.#scene.records, offset = this.#scene.slotOf(handle) * QUAD_FLOATS + 6;
+    // The member answers picks and pointer events like any sprite; the group places it.
+    const handle = this.#scene.addSprite(options).slot;
+    const q = this.#scene.records, offset = handle * QUAD_FLOATS + 6;
     child.u = q[offset]; child.v = q[offset + 1]; child.du = q[offset + 2]; child.dv = q[offset + 3];
     try {
       this.#validate(child, this.#x, this.#y, this.#angle, this.#scale);
       this.#place(child, handle);
-      if (!this.#visible) this.#scene.setVisible(handle, false);
+      if (!this.#visible) this.#scene.itemVisible(handle, false);
     } catch (error) {
-      this.#scene.remove(handle);
+      this.#scene.free(handle);
       throw error;
     }
     this.handles.push(handle);
@@ -103,7 +105,7 @@ class Group implements SpriteGroup2D {
   }
 
   #place(child: Child, handle: number): void {
-    const scene = this.#scene, slot = scene.slotOf(handle), at = slot * QUAD_FLOATS;
+    const scene = this.#scene, slot = handle, at = slot * QUAD_FLOATS;
     // Keep the entire composed pose in the typed-array writer. Passing computed
     // doubles to separate setters would box each argument in a large group.
     const q = scene.records, clip = this.#clip;
@@ -119,7 +121,7 @@ class Group implements SpriteGroup2D {
     }
     const hidden = left >= right || top >= bottom;
     if (hidden !== child.clippedOut) {
-      scene.setVisible(handle, !hidden && this.#visible);
+      scene.itemVisible(handle, !hidden && this.#visible);
       child.clippedOut = hidden;
     }
     if (hidden) return;
@@ -172,14 +174,14 @@ class Group implements SpriteGroup2D {
     this.#checkOpen();
     if (typeof visible !== 'boolean') fail('2D group visibility: expected a boolean');
     this.#visible = visible;
-    for (let i = 0; i < this.handles.length; i++) this.#scene.setVisible(this.handles[i], visible && !this.#children[i].clippedOut);
+    for (let i = 0; i < this.handles.length; i++) this.#scene.itemVisible(this.handles[i], visible && !this.#children[i].clippedOut);
   }
 
   remove(handle: number): void {
     this.#checkOpen();
     const index = this.handles.indexOf(handle);
     if (index < 0) fail('2D group: expected a member sprite');
-    this.#scene.remove(handle);
+    this.#scene.free(handle);
     this.handles.splice(index, 1);
     this.#children.splice(index, 1);
   }
@@ -187,12 +189,12 @@ class Group implements SpriteGroup2D {
   destroy(): void {
     if (this.#closed) return;
     this.#closed = true;
-    if (!this.#scene.destroyed) for (let i = this.handles.length - 1; i >= 0; i--) this.#scene.remove(this.handles[i]);
+    if (!this.#scene.destroyed) for (let i = this.handles.length - 1; i >= 0; i--) this.#scene.free(this.handles[i]);
     this.handles.length = this.#children.length = 0;
   }
 }
 
-/** Adds ordinary sprite handles to the scene and transforms them as a unit. */
+/** Adds sprites to the scene and transforms them as a unit; `handles` holds their slots. */
 export function createGroup(scene: Scene2D, options: GroupOptions2D = {}): SpriteGroup2D {
   return new Group(scene, options);
 }

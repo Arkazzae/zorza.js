@@ -1,20 +1,25 @@
 // Text items of a 2D scene (docs/reference/api/2d.md, Text). A label is a run of ordinary sprite slots, one per glyph
-// with ink, on its font's atlas pages, so glyphs batch with today's sprites: one draw per page run. The label's handle
-// is its first glyph slot's handle; its glyphs order by the label's serial plus a fraction, so a label that grows
+// with ink, on its font's atlas pages, so glyphs batch with today's sprites: one draw per page run. The label's object
+// holds its first glyph slot; its glyphs order by the label's serial plus a fraction, so a label that grows
 // keeps them together. Setters record the text and mark the label; prepare() lays out marked labels once per frame
 // at the camera's scale and writes their glyph records, so an unchanged label costs nothing per frame.
 
 import { fail } from '../core/assert.ts';
 import { acquire, createIndexPool, release, type IndexPool } from '../core/pool.ts';
 import { finite32 } from './camera.ts';
-import { DrawScene, QUAD_FLOATS, validColor, type SpriteOptions2D, type TextureRecord } from './scene.ts';
+import { DrawScene, QUAD_FLOATS, type SpriteOptions2D, type TextureRecord } from './scene.ts';
+import { Item2D, readTint, writeTint, type Sprite2D, type Tint2D } from './sprite-objects.ts';
+// development only {
+import { checkRenamed } from './sprite-objects.ts';
+// } development only
 import type { BlendMode2D } from './shapes.ts';
 import { BitmapFont, DynamicFont, type Face, type Glyph } from './text-font.ts';
 import {
   EMPTY, LayoutScratch, MAX_CODES, NEWLINE, SPACE, breakLines, codeCount, codeFlags, decode, formatNumber,
   joins, markBreaks, rightToLeft, shaped,
 } from './text-layout.ts';
-import type { Font2D, TextOptions2D, TextScene2D } from './text-types.ts';
+import type { Font2D, Text2D, TextOptions2D, TextScene2D } from './text-types.ts';
+import type { BlendMode2D as Blend } from './shapes.ts';
 
 export type TextFont<R extends TextureRecord> = BitmapFont<R> | DynamicFont<R>;
 
@@ -60,9 +65,8 @@ interface Labels<R extends TextureRecord> {
   readonly generation: Uint32Array;
   readonly codes: Uint32Array[];
   readonly codeCount: Uint32Array;
-  /** Glyph slots and their handles; the first is the label's handle. */
+  /** Glyph slots; the first is the label's object's. */
   readonly slots: Uint32Array[];
-  readonly handles: Uint32Array[];
   readonly slotCount: Uint32Array;
   /** Slots that drew a glyph at the last layout. */
   readonly drawn: Uint32Array;
@@ -99,17 +103,14 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       ordinal: new Float64Array(textCapacity), generation: new Uint32Array(textCapacity),
       codes: Array.from({ length: textCapacity }, () => new Uint32Array(0)), codeCount: new Uint32Array(textCapacity),
       slots: Array.from({ length: textCapacity }, () => new Uint32Array(0)),
-      handles: Array.from({ length: textCapacity }, () => new Uint32Array(0)),
       slotCount: new Uint32Array(textCapacity), drawn: new Uint32Array(textCapacity),
       dirty: new Uint8Array(textCapacity), dirtyList: new Uint32Array(textCapacity), dirtyCount: 0,
       labelOf: new Int32Array(slots).fill(-1), sprite: new Uint8Array(slots), scale: 1, bucket: 1, resets: shared.resets,
     };
   }
 
-  #label(handle: number): number {
-    const label = this.#t.labelOf[this.slotOf(handle)];
-    if (label < 0) fail('2D text: expected a text handle');
-    return label;
+  #label(slot: number): number {
+    return this.#t.labelOf[slot];
   }
 
   #mark(label: number): void {
@@ -136,42 +137,41 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
 
   #grow(label: number, need: number): void {
     const t = this.#t;
-    let slots = t.slots[label], handles = t.handles[label];
+    let slots = t.slots[label];
     if (slots.length < need) {
       const size = Math.max(need, slots.length * 2, 4);
-      const nextSlots = new Uint32Array(size), nextHandles = new Uint32Array(size);
+      const nextSlots = new Uint32Array(size);
       nextSlots.set(slots);
-      nextHandles.set(handles);
       t.slots[label] = slots = nextSlots;
-      t.handles[label] = handles = nextHandles;
     }
     const records = this.records, blend = t.blend[label], emission = t.emission[label];
     for (let k = t.slotCount[label]; k < need; k++) {
-      const handle = this.addGlyph(t.shared.placeholder, t.layer[label], t.ordinal[label] + k * GLYPH_STEP);
-      const slot = this.slotOf(handle);
-      handles[k] = handle;
+      const slot = this.addGlyph(t.shared.placeholder, t.layer[label], t.ordinal[label] + k * GLYPH_STEP);
       slots[k] = slot;
       records[slot * QUAD_FLOATS] = PARKED;
       records[slot * QUAD_FLOATS + 1] = PARKED;
-      if (blend !== 'alpha') super.setBlend(handle, blend);
-      if (emission !== 0) super.setEmission(handle, emission);
-      if (t.hidden[label]) super.setVisible(handle, false);
+      if (blend !== 'alpha') super.itemBlend(slot, blend);
+      if (emission !== 0) super.itemEmission(slot, emission);
+      if (t.hidden[label]) super.itemVisible(slot, false);
       t.slotCount[label] = k + 1;
       t.glyphs++;
     }
   }
 
-  addText(options: TextOptions2D): number {
+  addText(options: TextOptions2D): Text2D {
     const t = this.#t;
     if (this.destroyed) fail('2D scene was destroyed');
+    // development only {
+    checkRenamed(options);
+    // } development only
     const font = t.shared.fonts.get(options.font);
     if (!font) fail('2D text: font is destroyed or belongs to another engine');
     const text = options.text ?? '';
     if (typeof text !== 'string') fail('2D text: text must be a string');
-    const x = options.x ?? 0, y = options.y ?? 0, angle = options.angle ?? 0, layer = options.layer ?? 0;
-    const size = options.size ?? (font.kind === 'bitmap' ? font.px : 16), color = options.color ?? WHITE;
+    const x = options.x ?? 0, y = options.y ?? 0, angle = options.rotation ?? 0, layer = options.layer ?? 0;
+    const size = options.size ?? (font.kind === 'bitmap' ? font.px : 16), alpha = options.alpha ?? 1;
     const maxWidth = options.maxWidth ?? Infinity, lineHeight = options.lineHeight ?? NaN, spacing = options.letterSpacing ?? 0;
-    const pivotX = options.pivotX ?? 0, pivotY = options.pivotY ?? 0, align = options.align ?? 'left';
+    const pivotX = options.anchorX ?? options.anchor ?? 0, pivotY = options.anchorY ?? options.anchor ?? 0, align = options.align ?? 'left';
     const capacity = options.capacity ?? 0, emission = options.emission ?? 0, blend = options.blend ?? 'alpha';
     if (!finite32(x) || !finite32(y) || !Number.isFinite(angle) || !(pivotX >= 0 && pivotX <= 1 && pivotY >= 0 && pivotY <= 1)) {
       fail('2D text: expected a finite position and angle and a pivot in [0, 1]');
@@ -183,7 +183,11 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     if (!Object.hasOwn(ALIGN, align)) fail('2D text: align must be left, center or right');
     if (!Number.isInteger(capacity) || capacity < 0) fail('2D text: capacity must be a non-negative integer');
     if ((layer | 0) !== layer) fail('2D layer: expected a signed 32-bit integer');
-    if (!Array.isArray(color) || color.length !== 4 || !validColor(color[0], color[1], color[2], color[3])) fail('2D tint: expected RGBA components in [0, 1]');
+    if (!(alpha >= 0 && alpha <= 1)) fail('2D tint: expected an alpha in [0, 1]');
+    const color = COLOR;
+    if (options.tint !== undefined) writeTint(color, 0, options.tint);
+    else color[0] = color[1] = color[2] = 1;
+    color[3] = alpha;
     const label = acquire(t.pool);
     if (label < 0) fail('2D scene text capacity exceeded');
     const o = label * STRIDE, n = t.numbers;
@@ -202,8 +206,8 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       const count = codeCount(text);
       this.#reserve(label, Math.max(count, capacity));
       // The first glyph checks the blend mode and emission like any item.
-      super.setBlend(t.handles[label][0], blend);
-      super.setEmission(t.handles[label][0], emission);
+      super.itemBlend(t.slots[label][0], blend);
+      super.itemEmission(t.slots[label][0], emission);
     } catch (error) {
       this.#free(label);
       throw error;
@@ -211,21 +215,23 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     t.blend[label] = blend;
     t.emission[label] = emission;
     for (let k = 1; k < t.slotCount[label]; k++) {
-      super.setBlend(t.handles[label][k], blend);
-      super.setEmission(t.handles[label][k], emission);
+      super.itemBlend(t.slots[label][k], blend);
+      super.itemEmission(t.slots[label][k], emission);
     }
     t.codeCount[label] = decode(text, t.codes[label]);
     t.labelOf[t.slots[label][0]] = label;
     font.labels++;
     this.#mark(label);
-    return t.handles[label][0];
+    const object = new TextLabel(this.objects, t.slots[label][0]);
+    if (options.visible === false) object.visible = false;
+    return object;
   }
 
   #free(label: number): void {
     const t = this.#t;
     for (let k = 0; k < t.slotCount[label]; k++) {
       t.labelOf[t.slots[label][k]] = -1;
-      super.remove(t.handles[label][k]);
+      super.free(t.slots[label][k]);
     }
     t.glyphs -= t.slotCount[label];
     t.slotCount[label] = t.drawn[label] = 0;
@@ -235,16 +241,16 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     release(t.pool, label);
   }
 
-  setText(handle: number, text: string): void {
-    const label = this.#label(handle), t = this.#t;
+  setText(slot: number, text: string): void {
+    const label = this.#label(slot), t = this.#t;
     if (typeof text !== 'string') fail('2D text: text must be a string');
     const codes = this.#reserve(label, codeCount(text));
     t.codeCount[label] = decode(text, codes);
     this.#mark(label);
   }
 
-  setTextNumber(handle: number, value: number, fractionDigits = 0): void {
-    const label = this.#label(handle), t = this.#t;
+  setTextNumber(slot: number, value: number, fractionDigits = 0): void {
+    const label = this.#label(slot), t = this.#t;
     if (typeof value !== 'number' || !Number.isInteger(fractionDigits) || fractionDigits < 0 || fractionDigits > 9) {
       fail('2D text: expected a number and 0 to 9 fraction digits');
     }
@@ -255,8 +261,8 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     this.#mark(label);
   }
 
-  setTextCodes(handle: number, codes: ArrayLike<number>, count = codes.length): void {
-    const label = this.#label(handle), t = this.#t;
+  setTextCodes(slot: number, codes: ArrayLike<number>, count = codes.length): void {
+    const label = this.#label(slot), t = this.#t;
     if (!Number.isInteger(count) || count < 0 || count > codes.length) fail('2D text: count exceeds the code array');
     for (let i = 0; i < count; i++) {
       const code = codes[i];
@@ -268,99 +274,119 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     this.#mark(label);
   }
 
-  setTextPose(handle: number, x: number, y: number, angle = 0): void {
-    const label = this.#label(handle), n = this.#t.numbers, o = label * STRIDE;
+  /** One of the label's numbers (X, Y, ANGLE). */
+  textValue(slot: number, at: number): number {
+    return this.#t.numbers[this.#label(slot) * STRIDE + at];
+  }
+
+  /** Component i of a label's linear colour, its tint and alpha as set. */
+  labelColor(slot: number, i: number): number {
+    return this.#t.color[this.#label(slot) * 4 + i];
+  }
+
+  textString(slot: number): string {
+    const label = this.#label(slot), t = this.#t;
+    return String.fromCodePoint(...t.codes[label].subarray(0, t.codeCount[label]));
+  }
+
+  /** Writes one of the label's numbers (X, Y, ANGLE) and marks it. */
+  setTextValue(slot: number, at: number, v: number): void {
+    const label = this.#label(slot), n = this.#t.numbers, o = label * STRIDE;
+    if (!(at === ANGLE ? Number.isFinite(v) : finite32(v))) fail('2D text: expected a finite position and angle');
+    if (n[o + at] === v) return;
+    n[o + at] = v;
+    this.#mark(label);
+  }
+
+  setTextPose(slot: number, x: number, y: number, angle = 0): void {
+    const label = this.#label(slot), n = this.#t.numbers, o = label * STRIDE;
     if (!finite32(x) || !finite32(y) || !Number.isFinite(angle)) fail('2D text: expected a finite position and angle');
     if (n[o + X] === x && n[o + Y] === y && n[o + ANGLE] === angle) return;
     n[o + X] = x; n[o + Y] = y; n[o + ANGLE] = angle;
     this.#mark(label);
   }
 
-  // Scene setters: a text handle applies to every glyph of its label.
+  // Item fields: on a label's first glyph slot they apply to every glyph of the label.
 
-  override addSprite(options: SpriteOptions2D): number {
+  override addSprite(options: SpriteOptions2D, parent: unknown = null): Sprite2D {
     const t = this.#t;
     if (t.sprites >= t.spriteCapacity) fail('2D scene sprite capacity exceeded');
-    const handle = super.addSprite(options);
-    t.sprite[this.slotOf(handle)] = 1;
+    const sprite = super.addSprite(options, parent);
+    t.sprite[sprite.slot] = 1;
     t.sprites++;
-    return handle;
+    return sprite;
   }
 
-  override remove(handle: number): void {
-    const t = this.#t, slot = this.slotOf(handle), label = t.labelOf[slot];
+  override free(slot: number): void {
+    const t = this.#t, label = t.labelOf[slot];
     if (label >= 0) {
+      this.checkOpen();
       t.font[label]!.labels--;
       this.#free(label);
       return;
     }
-    super.remove(handle);
+    super.free(slot);
     if (t.sprite[slot]) {
       t.sprite[slot] = 0;
       t.sprites--;
     }
   }
 
-  override setTint(handle: number, r: number, g: number, b: number, a = 1): void {
-    const t = this.#t, label = t.labelOf[this.slotOf(handle)];
-    if (label < 0) {
-      super.setTint(handle, r, g, b, a);
-      return;
-    }
-    if (!validColor(r, g, b, a)) fail('2D tint: expected RGBA components in [0, 1]');
-    const c = t.color, o = label * 4;
-    c[o] = r; c[o + 1] = g; c[o + 2] = b; c[o + 3] = a;
-    const records = this.records, slots = t.slots[label];
+  #color(label: number): void {
+    const t = this.#t, c = t.color, o = label * 4, records = this.records, slots = t.slots[label];
     for (let k = 0; k < t.drawn[label]; k++) {
       const q = slots[k] * QUAD_FLOATS + TINT;
-      records[q] = r; records[q + 1] = g; records[q + 2] = b; records[q + 3] = a;
+      records[q] = c[o]; records[q + 1] = c[o + 1]; records[q + 2] = c[o + 2]; records[q + 3] = c[o + 3];
     }
     this.touch();
   }
 
-  override setLayer(handle: number, layer: number): void {
-    const t = this.#t, label = t.labelOf[this.slotOf(handle)];
-    if (label < 0) {
-      super.setLayer(handle, layer);
-      return;
-    }
-    for (let k = 0; k < t.slotCount[label]; k++) super.setLayer(t.handles[label][k], layer);
+  override itemTint(slot: number, tint: Tint2D): void {
+    const label = this.#t.labelOf[slot];
+    if (label < 0) return super.itemTint(slot, tint);
+    writeTint(this.#t.color, label * 4, tint);
+    this.#color(label);
+  }
+
+  override itemAlpha(slot: number, alpha: number): void {
+    const label = this.#t.labelOf[slot];
+    if (label < 0) return super.itemAlpha(slot, alpha);
+    if (!(alpha >= 0 && alpha <= 1)) fail('2D tint: expected an alpha in [0, 1]');
+    this.#t.color[label * 4 + 3] = alpha;
+    this.#color(label);
+  }
+
+  override itemLayer(slot: number, layer: number): void {
+    const t = this.#t, label = t.labelOf[slot];
+    if (label < 0) return super.itemLayer(slot, layer);
+    for (let k = 0; k < t.slotCount[label]; k++) super.itemLayer(t.slots[label][k], layer);
     t.layer[label] = layer;
   }
 
-  override setVisible(handle: number, visible: boolean): void {
-    const t = this.#t, label = t.labelOf[this.slotOf(handle)];
-    if (label < 0) {
-      super.setVisible(handle, visible);
-      return;
-    }
-    for (let k = 0; k < t.slotCount[label]; k++) super.setVisible(t.handles[label][k], visible);
+  override itemVisible(slot: number, visible: boolean): void {
+    const t = this.#t, label = t.labelOf[slot];
+    if (label < 0) return super.itemVisible(slot, visible);
+    for (let k = 0; k < t.slotCount[label]; k++) super.itemVisible(t.slots[label][k], visible);
     t.hidden[label] = visible ? 0 : 1;
   }
 
-  override setBlend(handle: number, blend: BlendMode2D): void {
-    const t = this.#t, label = t.labelOf[this.slotOf(handle)];
-    if (label < 0) {
-      super.setBlend(handle, blend);
-      return;
-    }
-    for (let k = 0; k < t.slotCount[label]; k++) super.setBlend(t.handles[label][k], blend);
+  override itemBlend(slot: number, blend: Blend): void {
+    const t = this.#t, label = t.labelOf[slot];
+    if (label < 0) return super.itemBlend(slot, blend);
+    for (let k = 0; k < t.slotCount[label]; k++) super.itemBlend(t.slots[label][k], blend);
     t.blend[label] = blend;
   }
 
-  override setEmission(handle: number, strength: number): void {
-    const t = this.#t, label = t.labelOf[this.slotOf(handle)];
-    if (label < 0) {
-      super.setEmission(handle, strength);
-      return;
-    }
-    for (let k = 0; k < t.slotCount[label]; k++) super.setEmission(t.handles[label][k], strength);
+  override itemEmission(slot: number, strength: number): void {
+    const t = this.#t, label = t.labelOf[slot];
+    if (label < 0) return super.itemEmission(slot, strength);
+    for (let k = 0; k < t.slotCount[label]; k++) super.itemEmission(t.slots[label][k], strength);
     t.emission[label] = strength;
   }
 
-  override prepare(x0: number, y0: number, x1: number, y1: number, zoom = 1, ratio = 1): boolean {
+  override prepareView(): boolean {
     try {
-      this.#layOut(zoom, ratio);
+      this.#layOut();
     } catch (error) {
       // A failure can occur halfway through the dirty list or during atlas upload.
       // Keep every label eligible for retry, including ones already processed.
@@ -379,7 +405,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       this.#markAll(false);
       throw error;
     }
-    if (!super.prepare(x0, y0, x1, y1)) return false;
+    if (!super.prepareView()) return false;
     return this.#changes();
   }
 
@@ -429,8 +455,9 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     }
   }
 
-  #layOut(zoom: number, ratio: number): void {
-    const t = this.#t;
+  /** Lays out the marked labels for the zoom and pixel ratio in view[4] and view[5]. */
+  #layOut(): void {
+    const t = this.#t, zoom = this.view[4], ratio = this.view[5];
     // Dynamic text rasterizes at the device pixel ratio times the zoom rounded to an eighth of an octave.
     const scale = zoom * ratio, bucket = ratio * 2 ** (Math.round(Math.log2(zoom) * 8) / 8);
     if (scale !== t.scale || bucket !== t.bucket) {
@@ -473,27 +500,27 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   }
 
   /** Fills the scratch items of a label: one per code point, or per cluster and shaped run on the slow path. */
-  #resolve(face: Face<R>, codes: Uint32Array, count: number, spacing: number, bitmap: boolean): void {
+  #resolve(face: Face<R>, codes: Uint32Array, count: number, bitmap: boolean): void {
     const s = this.#t.shared.scratch;
     s.reserve(count);
     let complex = false;
     if (!bitmap) for (let i = 0; i < count && !complex; i++) complex = joins(codes[i]);
     if (complex) {
-      this.#resolveClusters(face, codes, count, spacing);
+      this.#resolveClusters(face, codes, count);
       return;
     }
     let n = 0, previous: Glyph<R> | null = null;
     for (let i = 0; i < count; i++) {
       const code = codes[i];
       if (code === 0x0a && i > 0 && codes[i - 1] === 0x0d) continue;
-      n = this.#item(face, n, code, spacing, previous);
+      n = this.#item(face, n, code, previous);
       previous = s.glyph[n - 1];
     }
     s.items = n;
     markBreaks(s.flags, n);
   }
 
-  #item(face: Face<R>, n: number, code: number, spacing: number, previous: Glyph<R> | null): number {
+  #item(face: Face<R>, n: number, code: number, previous: Glyph<R> | null): number {
     const s = this.#t.shared.scratch, flags = codeFlags(code);
     s.flags[n] = flags;
     s.text[n] = null;
@@ -504,14 +531,14 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     }
     const glyph = face.glyph(code === 0x09 ? 0x20 : code);
     s.glyph[n] = glyph;
-    s.advance[n] = glyph.advance + spacing;
+    s.advance[n] = glyph.advance + s.measure[0];
     s.kern[n] = previous === null ? 0 : face.kern(previous, glyph);
     return n + 1;
   }
 
   /** The slow path: grapheme clusters, and runs of shaped or right-to-left script rasterized whole. Allocates. */
-  #resolveClusters(face: Face<R>, codes: Uint32Array, count: number, spacing: number): void {
-    const s = this.#t.shared.scratch;
+  #resolveClusters(face: Face<R>, codes: Uint32Array, count: number): void {
+    const s = this.#t.shared.scratch, spacing = s.measure[0];
     let text = '';
     for (let i = 0; i < count; i++) text += String.fromCodePoint(codes[i]);
     const clusters: string[] = [];
@@ -547,12 +574,12 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
         i = end;
       } else if (cluster.length === 1 || (cluster.length === 2 && code > 0xffff)) {
         if (!(code === 0x0a && i > 0 && clusters[i - 1] === '\r')) {
-          n = this.#item(face, n, code, spacing, previous);
+          n = this.#item(face, n, code, previous);
           previous = s.glyph[n - 1];
         }
         i++;
       } else if (cluster === '\r\n') {
-        n = this.#item(face, n, 0x0a, spacing, null);
+        n = this.#item(face, n, 0x0a, null);
         previous = null;
         i++;
       } else {
@@ -577,7 +604,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     let face: Face<R>, unitsPerWorld: number, worldPerUnit: number, round: boolean;
     if (font.kind === 'dynamic') {
       // Drawn one texel per device pixel, unless the size is above the font's largest raster size.
-      const want = size * t.bucket, dynamic = font.face(Math.min(want, font.maxPx));
+      const want = size * t.bucket, dynamic = font.face(Math.max(1, Math.round(Math.min(want, font.maxPx) * 16)));
       const stretch = want > font.maxPx ? want / dynamic.px : 1;
       face = dynamic;
       unitsPerWorld = t.bucket / stretch;
@@ -590,10 +617,12 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       round = false;
     }
     t.generation[label] = font.generation;
-    const s = t.shared.scratch;
-    this.#resolve(face, t.codes[label], t.codeCount[label], n[o + SPACING] * unitsPerWorld, font.kind === 'bitmap');
-    const maxWidth = n[o + MAX_WIDTH] * unitsPerWorld;
-    const lines = breakLines(s, maxWidth);
+    const s = t.shared.scratch, measure = s.measure;
+    measure[0] = n[o + SPACING] * unitsPerWorld;
+    measure[1] = n[o + MAX_WIDTH] * unitsPerWorld;
+    this.#resolve(face, t.codes[label], t.codeCount[label], font.kind === 'bitmap');
+    const maxWidth = measure[1];
+    const lines = breakLines(s);
     let blockWidth = maxWidth;
     if (!(blockWidth < Infinity)) {
       blockWidth = 0;
@@ -642,4 +671,31 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   }
 }
 
-const WHITE = [1, 1, 1, 1] as const;
+/** Linear RGBA of a label's colour while it is checked. */
+const COLOR = new Float32Array(4), TINT_READ = new Float32Array(3);
+
+/** A text label: its first glyph slot is its object's. */
+class TextLabel extends Item2D implements Text2D {
+  get #scene(): TextScene { return this.h.scene as unknown as TextScene; }
+
+  get text(): string { return this.#scene.textString(this.live()); }
+  set text(v: string) { this.#scene.setText(this.live(), v); }
+  /** Shows `value` with `fractionDigits` (0 to 9) digits after the point, formatted without allocating. */
+  setNumber(value: number, fractionDigits?: number): void { this.#scene.setTextNumber(this.live(), value, fractionDigits); }
+  /** Shows `count` code points from `codes`, read without allocating. */
+  setCodes(codes: ArrayLike<number>, count?: number): void { this.#scene.setTextCodes(this.live(), codes, count); }
+  get x(): number { return this.#scene.textValue(this.live(), X); }
+  set x(v: number) { this.#scene.setTextValue(this.live(), X, v); }
+  get y(): number { return this.#scene.textValue(this.live(), Y); }
+  set y(v: number) { this.#scene.setTextValue(this.live(), Y, v); }
+  get rotation(): number { return this.#scene.textValue(this.live(), ANGLE); }
+  set rotation(v: number) { this.#scene.setTextValue(this.live(), ANGLE, v); }
+  override get alpha(): number { return this.#scene.labelColor(this.live(), 3); }
+  override get tint(): Tint2D {
+    const slot = this.live(), s = this.#scene, c = TINT_READ;
+    c[0] = s.labelColor(slot, 0); c[1] = s.labelColor(slot, 1); c[2] = s.labelColor(slot, 2);
+    return readTint(c, 0);
+  }
+  override set tint(v: Tint2D) { super.tint = v; }
+  override set alpha(v: number) { super.alpha = v; }
+}

@@ -10,7 +10,7 @@
     "docs/guides/materials.md": { "inFlight": "claude/api-materials" },
     "docs/guides/packing-in-the-browser.md": { "paragraphs": 7, "sentences": 3 },
     "docs/guides/scenes-and-instances.md": { "sentences": 1 },
-    "docs/reference/api/2d.md": { "paragraphs": 11, "cells": 8 },
+    "docs/reference/api/2d.md": { "paragraphs": 10, "cells": 8 },
     "docs/reference/api/camera-and-views.md": { "paragraphs": 3, "cells": 1, "sentences": 1 },
     "docs/reference/api/content-and-geometry.md": { "paragraphs": 5, "cells": 5 },
     "docs/reference/api/engine.md": { "paragraphs": 2, "cells": 1, "sentences": 2 },

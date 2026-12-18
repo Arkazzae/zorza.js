@@ -23,8 +23,8 @@ for (const flow of [false, true]) {
         coords[offset + 2] = x + length; coords[offset + 3] = y;
       }
       batch.clear();
-      if (flow) batch.pushArrows(coords, count, style, 0.45);
-      else batch.pushSegments(coords, count);
+      if (flow) batch.arrows(coords, count, style, 0.45);
+      else batch.segments(coords, count);
       batch.uploaded();
     }
   };
@@ -52,8 +52,8 @@ for (const flow of [false, true]) {
   const rebuild = (frames: number): void => {
     for (const end = frame + frames; frame < end; frame++) {
       batch.clear();
-      batch.pushSegments(packed, count, style);
-      batch.pushArrow(frame % 448, 10, 0, 0, style);
+      batch.segments(packed, count, style);
+      batch.arrow(frame % 448, 10, 0, 0, style);
       batch.uploaded();
     }
   };

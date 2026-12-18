@@ -1,0 +1,97 @@
+// Many sprites on one texture posed from one array, as a function of its own module, so that a
+// game that does not call it does not download it. They are not objects each and cannot be picked: a game that needs
+// to know which one is under the pointer tests the poses itself, or makes those sprites with addSprite.
+import { fail } from '../core/assert.ts';
+import type { DrawScene, Scene2D, Texture2D } from './scene.ts';
+import { writeTint, type SpriteOptions2D } from './sprite-objects.ts';
+
+const Q = 14, TINT = 10, LIMIT = 2 ** 128 - 2 ** 103;
+
+/** Many sprites on one texture, posed from one array of x, y, rotation triples. */
+export class Many2D {
+  readonly #scene: DrawScene;
+  readonly #slots: Int32Array;
+  readonly #serial: number;
+  readonly capacity: number;
+  /** x, y and clockwise rotation of each sprite. Write it, then call changed(). */
+  readonly poses: Float64Array;
+  #count: number;
+
+  constructor(scene: DrawScene, slots: Int32Array) {
+    this.#scene = scene;
+    this.#slots = slots;
+    this.#serial = scene.objects.creation[slots[0]];
+    this.capacity = slots.length;
+    this.#count = slots.length;
+    this.poses = new Float64Array(slots.length * 3);
+  }
+
+  get alive(): boolean {
+    const c = this.#scene.objects.creation[this.#slots[0]];
+    return c === this.#serial || c === -this.#serial;
+  }
+
+  #live(): void {
+    if (!this.alive) fail(this.#scene.destroyed ? '2D scene was destroyed' : '2D sprite block was removed');
+  }
+
+  /** Sprites drawn, the first `count` of the block. */
+  get count(): number { this.#live(); return this.#count; }
+  set count(v: number) {
+    this.#live();
+    if (!Number.isInteger(v) || v < 0 || v > this.capacity) fail('2D sprite block: count must be an integer from 0 to its capacity');
+    const scene = this.#scene, slots = this.#slots;
+    for (let i = Math.min(v, this.#count); i < Math.max(v, this.#count); i++) scene.itemVisible(slots[i], i < v);
+    this.#count = v;
+  }
+
+  /** Places sprites first … first + count − 1 from `poses`. */
+  changed(first = 0, count = this.#count - first): void {
+    this.#live();
+    if (!Number.isInteger(first) || !Number.isInteger(count) || first < 0 || count < 0 || first + count > this.capacity) {
+      fail('2D sprite block: changed range lies outside the block');
+    }
+    const h = this.#scene.objects, slots = this.#slots, poses = this.poses, pose = h.pose;
+    pose[4] = 1;
+    for (let i = first; i < first + count; i++) {
+      const x = poses[i * 3], y = poses[i * 3 + 1], a = poses[i * 3 + 2];
+      if (!(Math.abs(x) < LIMIT && Math.abs(y) < LIMIT && Number.isFinite(a))) fail('2D sprite block: expected finite poses');
+      pose[0] = x; pose[1] = y; pose[2] = Math.cos(a); pose[3] = Math.sin(a);
+      h.quad(slots[i], false);
+    }
+    this.#scene.touch();
+  }
+
+  remove(): void {
+    if (!this.alive) return;
+    const scene = this.#scene, slots = this.#slots;
+    for (let i = slots.length - 1; i >= 0; i--) scene.free(slots[i]);
+  }
+}
+
+/** `count` sprites on one texture of `scene`, posed from one array. */
+export function addMany(scene: Scene2D, texture: Texture2D, count: number, options: Omit<SpriteOptions2D, 'texture'> = {}): Many2D {
+  const s = scene as DrawScene;
+  s.checkOpen();
+  if (!Number.isInteger(count) || count < 1) fail('2D sprite block: count must be a positive integer');
+  const alpha = options.alpha ?? 1;
+  if (!(alpha >= 0 && alpha <= 1)) fail('2D sprite: expected an alpha in [0, 1]');
+  const slots = new Int32Array(count), q = s.objects.quads;
+  let made = 0;
+  try {
+    for (; made < count; made++) {
+      const slot = slots[made] = s.addSprite({ ...options, texture, x: 0, y: 0, rotation: 0, scale: 1 }).slot;
+      // Not an object: the block writes the slot, and the object made on the way is dropped.
+      s.objects.owners[slot] = null;
+      // Not objects, so not picked.
+      s.pickIndex?.removed(slot);
+      if (options.tint !== undefined) writeTint(q, slot * Q + TINT, options.tint);
+      q[slot * Q + TINT + 3] = alpha;
+      if (options.visible === false) s.itemVisible(slot, false);
+    }
+  } catch (error) {
+    for (let i = made - 1; i >= 0; i--) s.free(slots[i]);
+    throw error;
+  }
+  return new Many2D(s, slots);
+}

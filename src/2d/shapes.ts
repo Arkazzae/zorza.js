@@ -31,16 +31,16 @@ export interface ShapeBatch2D {
   /** Number of pushes past capacity since the last clear. */
   readonly dropped: number;
   clear(): void;
-  pushSegment(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D): boolean;
+  segment(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D): boolean;
   /** Push packed (x0, y0, x1, y1) segments, returning the accepted count. */
-  pushSegments(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, flipY?: boolean): number;
+  segments(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, flipY?: boolean): number;
   /** Push packed (x0, y0, x1, y1) arrows with a shared style and head length. */
-  pushArrows(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, headLength?: number, flipY?: boolean): number;
+  arrows(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, headLength?: number, flipY?: boolean): number;
   /** Omit head length to use three times the stroke width. */
-  pushArrow(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D, headLength?: number): boolean;
-  pushCircle(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean;
-  pushRing(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean;
-  pushRect(x: number, y: number, width: number, height: number, style?: ShapeStyle2D): boolean;
+  arrow(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D, headLength?: number): boolean;
+  circle(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean;
+  ring(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean;
+  rect(x: number, y: number, width: number, height: number, style?: ShapeStyle2D): boolean;
 }
 
 export const SHAPE_FLOATS = 12;
@@ -86,6 +86,14 @@ function stroke(style: ShapeStyle2D | undefined): number {
   return width;
 }
 
+/**
+ * Shapes drawn each frame: segments, arrows, circles, rings and rectangles, written again after `clear()`. Give the
+ * result to one scene's `shapes` option. Imported beside the engine, so a game without shapes downloads none of this.
+ */
+export function createShapes(options: ShapeBatchOptions2D): ShapeBatch2D {
+  return new ShapeBatch(options);
+}
+
 /** Fixed CPU storage for the batch's instance stream. */
 export class ShapeBatch implements ShapeBatch2D {
   readonly capacity: number;
@@ -96,11 +104,12 @@ export class ShapeBatch implements ShapeBatch2D {
   #count = 0;
   #dropped = 0;
   #crisp: number;
-  readonly #emissionAllowed: boolean;
+  #emissionAllowed = false;
+  #adopted = false;
   #destroyed = false;
   #dirty = true;
 
-  constructor(options: ShapeBatchOptions2D, emissionAllowed = true) {
+  constructor(options: ShapeBatchOptions2D) {
     const { capacity, layer = 0, blend = 'alpha', crisp = false } = options;
     if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > Math.floor(0x7fff_ffff / SHAPE_BYTES)) {
       fail('2D shape capacity: expected a non-negative integer within the buffer limit');
@@ -111,7 +120,6 @@ export class ShapeBatch implements ShapeBatch2D {
     this.layer = layer;
     this.blend = blend;
     this.#crisp = crisp ? CRISP : 0;
-    this.#emissionAllowed = emissionAllowed;
     this.records = new Float32Array(capacity * SHAPE_FLOATS);
   }
 
@@ -121,6 +129,13 @@ export class ShapeBatch implements ShapeBatch2D {
 
   /** Called after copying the records to the backend's buffer. */
   uploaded(): void { this.#dirty = false; }
+
+  /** Internal: the scene that draws the batch takes it, once; emission is allowed when that scene declared it. */
+  get adopted(): boolean { return this.#adopted; }
+  adopt(emission: boolean): void {
+    this.#adopted = true;
+    this.#emissionAllowed = emission;
+  }
 
   /** The scene owns the batch and invalidates it on destruction. */
   close(): void { this.#destroyed = true; }
@@ -144,15 +159,15 @@ export class ShapeBatch implements ShapeBatch2D {
     return this.#write(data, 1, style, kind, width, false, headLength) !== 0;
   }
 
-  pushSegment(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D): boolean {
+  segment(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D): boolean {
     return this.#append(x0, y0, x1, y1, capCode(style?.cap), stroke(style), style);
   }
 
-  pushSegments(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, flipY?: boolean): number {
+  segments(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, flipY?: boolean): number {
     return this.#packed(data, count, style, flipY, false);
   }
 
-  pushArrows(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, headLength?: number, flipY?: boolean): number {
+  arrows(data: Float32Array | Float64Array, count: number, style?: ShapeStyle2D, headLength?: number, flipY?: boolean): number {
     return this.#packed(data, count, style, flipY, true, headLength);
   }
 
@@ -210,24 +225,24 @@ export class ShapeBatch implements ShapeBatch2D {
     return available;
   }
 
-  pushArrow(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D, headLength?: number): boolean {
+  arrow(x0: number, y0: number, x1: number, y1: number, style?: ShapeStyle2D, headLength?: number): boolean {
     return this.#append(x0, y0, x1, y1, ARROW, stroke(style), style, headLength);
   }
 
-  pushCircle(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean {
+  circle(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean {
     if (!extent(radius)) fail('2D circle: expected a positive radius');
     checkBounds(x, y, x, y, radius);
     return this.#append(x, y, radius, 0, CIRCLE, 0, style);
   }
 
-  pushRing(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean {
+  ring(x: number, y: number, radius: number, style?: ShapeStyle2D): boolean {
     const width = stroke(style);
     if (!extent(radius)) fail('2D ring: expected a positive radius');
     checkBounds(x, y, x, y, radius + width);
     return this.#append(x, y, radius, 0, RING, width, style);
   }
 
-  pushRect(x: number, y: number, width: number, height: number, style?: ShapeStyle2D): boolean {
+  rect(x: number, y: number, width: number, height: number, style?: ShapeStyle2D): boolean {
     const lineWidth = stroke(style);
     if (!extent(width) || !extent(height)) fail('2D rectangle: expected positive width and height');
     checkBounds(x, y, x + width, y + height, lineWidth);

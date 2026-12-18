@@ -2,7 +2,8 @@
 // which load at engine creation when the engine declares `text: true`.
 
 import type { Engine2D } from './engine.ts';
-import type { Color2D, Scene2D, SceneOptions2D, Texture2D } from './scene.ts';
+import type { Scene2D, SceneOptions2D, Texture2D } from './scene.ts';
+import type { Item2D, Tint2D } from './sprite-objects.ts';
 import type { BlendMode2D } from './shapes.ts';
 
 /** A font the engine owns: glyphs rasterized on demand, or a prebuilt bitmap font. */
@@ -98,8 +99,9 @@ export interface TextOptions2D {
   y?: number;
   /** Em size in world units. Defaults to 16, or a bitmap font's own size. */
   size?: number;
-  /** Linear RGB with straight alpha. Defaults to opaque white. */
-  color?: Color2D;
+  /** Defaults to white. */
+  tint?: Tint2D;
+  alpha?: number;
   /** Aligns lines within the block: `maxWidth` when it is set, otherwise the widest line. */
   align?: TextAlign2D;
   /** Wraps lines wider than this many world units. */
@@ -109,27 +111,34 @@ export interface TextOptions2D {
   /** Extra advance after each character, in world units. */
   letterSpacing?: number;
   layer?: number;
-  /** Normalized pivot within the laid-out block, defaults to its top-left corner. */
-  pivotX?: number;
-  pivotY?: number;
-  /** Clockwise radians around the pivot. */
-  angle?: number;
+  /** Normalized anchor within the laid-out block on both axes, defaults to its top-left corner. */
+  anchor?: number;
+  anchorX?: number;
+  anchorY?: number;
+  /** Clockwise radians around the anchor. */
+  rotation?: number;
+  visible?: boolean;
   blend?: BlendMode2D;
   emission?: number;
   /** Glyph slots to reserve, so later longer text keeps its painter order without growing. Defaults to the text's length. */
   capacity?: number;
 }
 
-/** A scene that declared `textCapacity`. Text handles also work with setTint, setLayer, setVisible, setBlend, setEmission and remove. */
+/** A scene that declared `textCapacity`. */
 export interface TextScene2D extends Scene2D {
-  addText(options: TextOptions2D): number;
-  setText(handle: number, text: string): void;
+  addText(options: TextOptions2D): Text2D;
+}
+
+/** A text label: an item with its text and its pose. */
+export interface Text2D extends Item2D {
+  text: string;
   /** Shows `value` with `fractionDigits` (0 to 9) digits after the point, formatted without allocating. */
-  setTextNumber(handle: number, value: number, fractionDigits?: number): void;
+  setNumber(value: number, fractionDigits?: number): void;
   /** Shows `count` code points from `codes`, read without allocating. */
-  setTextCodes(handle: number, codes: ArrayLike<number>, count?: number): void;
-  /** Places the pivot and sets its clockwise angle in radians. */
-  setTextPose(handle: number, x: number, y: number, angle?: number): void;
+  setCodes(codes: ArrayLike<number>, count?: number): void;
+  x: number;
+  y: number;
+  rotation: number;
 }
 
 export interface TextSceneOptions2D extends SceneOptions2D {
