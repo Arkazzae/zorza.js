@@ -84,12 +84,34 @@ export class LiveVector implements ArrayLike<number> {
     this._changed();
   }
 
+  // V8 does not inline numeric getters. Keep the last float and its boxed return value
+  // separate so comparing the float does not unbox and rebox the result on every read.
+  // Number.MAX_VALUE is outside float32. Object.is distinguishes the two signs of zero.
+  #lastX = Number.MAX_VALUE;
+  #lastY = Number.MAX_VALUE;
+  #lastZ = Number.MAX_VALUE;
+  #boxedX?: number;
+  #boxedY?: number;
+  #boxedZ?: number;
+
   /** `x`, read by index. */
-  get 0(): number { return this._data[this._at]; }
+  get 0(): number {
+    const v = this._data[this._at];
+    if (!Object.is(v, this.#lastX)) { this.#lastX = v; this.#boxedX = v; }
+    return this.#boxedX!;
+  }
   /** `y`, read by index. */
-  get 1(): number { return this._data[this._at + 1]; }
+  get 1(): number {
+    const v = this._data[this._at + 1];
+    if (!Object.is(v, this.#lastY)) { this.#lastY = v; this.#boxedY = v; }
+    return this.#boxedY!;
+  }
   /** `z`, read by index. */
-  get 2(): number { return this._data[this._at + 2]; }
+  get 2(): number {
+    const v = this._data[this._at + 2];
+    if (!Object.is(v, this.#lastZ)) { this.#lastZ = v; this.#boxedZ = v; }
+    return this.#boxedZ!;
+  }
 
   /**
    * Writes all three numbers at once; the owner is told once.

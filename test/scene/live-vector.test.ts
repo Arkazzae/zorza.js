@@ -34,6 +34,18 @@ test('reads by index and length make it an ArrayLike of three', () => {
   assert.deepEqual(Array.prototype.slice.call(v), [1, 2, 3]);
 });
 
+test('indexed reads follow direct changes, signed zero and detachment', () => {
+  const { data, v } = owner(0);
+  v.set(0.5, 1, 0);
+  assert.deepEqual(Array.from(v), [0.5, 1, 0]);
+  data.set([1.5, -2, -0]);
+  assert.deepEqual(Array.from(v), [1.5, -2, -0]);
+  v._detach();
+  data.fill(0);
+  v.z = 1.25;
+  assert.deepEqual(Array.from(v), [1.5, -2, 1.25]);
+});
+
 test('values are stored as float32', () => {
   const { v } = owner();
   v.x = 0.1;
