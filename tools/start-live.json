@@ -329,8 +329,6 @@
       "loaded": [
         "dist/shaders/edit-text.js",
         "dist/shaders/gl/common.glsl.js",
-        "dist/shaders/gl/down13-kernel.glsl.js",
-        "dist/shaders/gl/down13.glsl.js",
         "dist/shaders/gl/forward-units.glsl.js",
         "dist/shaders/gl/forward.glsl.js",
         "dist/shaders/gl/morph.glsl.js",
@@ -339,7 +337,6 @@
         "dist/shaders/gl/particle-units.glsl.js",
         "dist/shaders/gl/pbr.glsl.js",
         "dist/shaders/gl/shadow-sample.glsl.js",
-        "dist/shaders/gl/shadow.glsl.js",
         "dist/shaders/gl/tonemap.glsl.js",
         "dist/src/asset/curves.js",
         "dist/src/asset/geometry.js",
@@ -477,8 +474,6 @@
       "live": [
         "dist/shaders/edit-text.js",
         "dist/shaders/gl/common.glsl.js",
-        "dist/shaders/gl/down13-kernel.glsl.js",
-        "dist/shaders/gl/down13.glsl.js",
         "dist/shaders/gl/forward.glsl.js",
         "dist/shaders/gl/morph.glsl.js",
         "dist/shaders/gl/output-anchors.js",
@@ -486,7 +481,6 @@
         "dist/shaders/gl/particle-units.glsl.js",
         "dist/shaders/gl/pbr.glsl.js",
         "dist/shaders/gl/shadow-sample.glsl.js",
-        "dist/shaders/gl/shadow.glsl.js",
         "dist/shaders/gl/tonemap.glsl.js",
         "dist/src/asset/mesh-builder.js",
         "dist/src/asset/pack-codec.js",
