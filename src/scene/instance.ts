@@ -35,6 +35,7 @@ import {
 } from '../render/dynamic-draws.ts';
 import { attach, detach, readChainWorld, type Attachments } from './attachments.ts';
 import type { InstanceTransform } from './instance-transform.ts';
+import type { BodyPoseSource } from './body-bindings.ts';
 import type { MeshHit } from './mesh-picking.ts';
 
 interface SceneCore {
@@ -67,6 +68,7 @@ export interface ObjectRoot {
   readonly core: SceneCore;
   readonly ops: ObjectOps;
   /** The object made by add() for each slot; an entry is trusted only after objectAt's checks. */
+  followers: Instance[];
   objects: (Instance | undefined)[];
   /** The pointer events' state once the first on() loaded them (instance-events.ts), else null. */
   events: { stop(): void } | null;
@@ -77,11 +79,13 @@ export interface ObjectRoot {
 }
 
 export function createObjectRoot(dyn: DynamicSet, att: Attachments, core: SceneCore, ops: ObjectOps): ObjectRoot {
-  return { dyn, att, core, ops, objects: [], events: null, eventsLoading: null, paramsClass: null };
+  return { dyn, att, core, ops, followers: [], objects: [], events: null, eventsLoading: null, paramsClass: null };
 }
 
 /** The scene's part of destroy(): every object of it refuses from now on, and the canvas listeners go. */
 export function releaseObjects(root: ObjectRoot): void {
+  for (const o of root.followers) o._binding = null;
+  root.followers.length = 0;
   root.dyn = null;
   root.objects = [];
   root.events?.stop();
@@ -142,6 +146,7 @@ function gone(o: Instance): never {
 
 /** The array holding the object's pose (its slot, or its offset row as a child), from index tb; marks it moved. */
 function pose(o: Instance): Float32Array | Float64Array {
+  writable(o);
   const s = o._slot(), t = target(o, s);
   marked(o, s);
   return t;
@@ -228,13 +233,14 @@ export class Rotation extends View {
   get x(): number { this._check(); return this.x_; }
   get y(): number { this._check(); return this.y_; }
   get z(): number { this._check(); return this.z_; }
-  set x(v: number) { this._check(); if (!(typeof v === 'number' && v - v === 0)) notAngle(); this.x_ = v; this._write(); }
-  set y(v: number) { this._check(); if (!(typeof v === 'number' && v - v === 0)) notAngle(); this.y_ = v; this._write(); }
-  set z(v: number) { this._check(); if (!(typeof v === 'number' && v - v === 0)) notAngle(); this.z_ = v; this._write(); }
+  set x(v: number) { this._check(); writable(this._o); if (!(typeof v === 'number' && v - v === 0)) notAngle(); this.x_ = v; this._write(); }
+  set y(v: number) { this._check(); writable(this._o); if (!(typeof v === 'number' && v - v === 0)) notAngle(); this.y_ = v; this._write(); }
+  set z(v: number) { this._check(); writable(this._o); if (!(typeof v === 'number' && v - v === 0)) notAngle(); this.z_ = v; this._write(); }
   /** Sets all three angles in radians, and the order when given (it is kept for later one-angle writes). */
   set(x: number, y: number, z: number, order?: EulerOrder): this {
     this._o._slot();
     if (!(typeof x === 'number' && typeof y === 'number' && typeof z === 'number' && x - x === 0 && y - y === 0 && z - z === 0)) notAngle();
+    writable(this._o);
     this.order_ = orderIndex(order, this.order_);
     this.x_ = x; this.y_ = y; this.z_ = z;
     this._write();
@@ -544,11 +550,85 @@ export interface AddOptions {
   jointOffset?: number;
 }
 
+interface FollowBody {
+  readonly world: BodyPoseSource;
+  readonly id: number;
+  readonly alive: boolean;
+}
+
+interface Binding {
+  index: number;
+  body: FollowBody;
+  interpolate: boolean;
+  x: number;
+  y: number;
+  z: number;
+}
+
+const bodyPose = new Float64Array(7);
+
+function unbind(o: Instance): void {
+  if (!o._binding) return;
+  const list = o._root.followers, i = o._binding.index;
+  o._binding = null;
+  list[i] = list[list.length - 1];
+  list.pop();
+  if (i < list.length) list[i]._binding!.index = i;
+  if (!list.length) o._root.dyn!.syncFollowers = undefined;
+}
+
+function writable(o: Instance): void {
+  if (o._binding?.body.alive) fail('instance: call object.follow(null) before changing its pose or parent');
+  if (o._binding) unbind(o);
+}
+
+function syncFollowers(root: ObjectRoot): void {
+  const d = root.dyn!, t = d.transforms, p = bodyPose;
+  for (let i = root.followers.length - 1; i >= 0; i--) {
+    const o = root.followers[i], b = o._binding!, body = b.body;
+    if (!o.alive || !body.alive || !body.world.writePose(body.id, p, b.interpolate)) {
+      unbind(o);
+      continue;
+    }
+    const slot = o.slot, k = slot * 8;
+    const x = p[3], y = p[4], z = p[5], w = p[6];
+    // Rotate the local offset by the body's quaternion.
+    const u = 2 * (y * b.z - z * b.y), v = 2 * (z * b.x - x * b.z), r = 2 * (x * b.y - y * b.x);
+    t[k] = p[0] + b.x + w * u + y * r - z * v;
+    t[k + 1] = p[1] + b.y + w * v + z * u - x * r;
+    t[k + 2] = p[2] + b.z + w * r + x * v - y * u;
+    t[k + 4] = x; t[k + 5] = y; t[k + 6] = z; t[k + 7] = w;
+    (o._rotation ??= new Rotation(o)).x_ = Number.NaN;
+    markDirty(d, slot);
+  }
+}
+
 /**
  * One instance of a mesh in a scene, made by scene.add. Its members read and write the scene's arrays at once. Every
  * member but `alive`, `remove` and `off` throws once the object was removed or its scene destroyed.
  */
 export class Instance {
+  /** @internal */
+  _binding: Binding | null = null;
+
+  /**
+   * Copy a physics body's pose each frame before children move. The offset is in metres in the body's frame.
+   * Interpolation defaults to true. A removed body or follow(null) leaves the last pose in place.
+   */
+  follow(body: FollowBody | null, options?: { interpolate?: boolean; offset?: ArrayLike<number> }): this {
+    this._slot();
+    if (body === null) { unbind(this); return this; }
+    if (!body.alive) fail('follow: expected a live body');
+    if (this.parent) fail('follow: set object.parent = null first');
+    const a = options?.offset, x = a ? a[0] : 0, y = a ? a[1] : 0, z = a ? a[2] : 0;
+    checkF32(x, 'follow offset'); checkF32(y, 'follow offset'); checkF32(z, 'follow offset');
+    const root = this._root;
+    const index = this._binding?.index ?? root.followers.push(this) - 1;
+    this._binding = { index, body, interpolate: options?.interpolate ?? true, x, y, z };
+    root.dyn!.syncFollowers ??= () => syncFollowers(root);
+    return this;
+  }
+
   /** @internal The handle of today's calls. */
   readonly _handle: number;
   /** @internal */
@@ -756,6 +836,7 @@ export class Instance {
   /** @internal The parent setter with the policy for the parent's removal: AddOptions.onParentRemoved, or the row's own. */
   _attach(p: Instance, policy: 'remove' | 'detach'): void {
     const s = this._slot(), dyn = this._root.dyn!, att = this._root.att;
+    writable(this);
     if (!(p instanceof Instance)) fail('parent: expected an object of scene.add, or null');
     if (p._root !== this._root) fail('parent: the parent is in another scene');
     p._slot();
@@ -777,6 +858,7 @@ export class Instance {
     const h = this._handle, s = h & d.slotMask;
     if (d.handles[s] !== h || d.slotInfo[s * SLOT_INFO + S_GEN] !== this._gen) return false;
     if (root.objects[s] === this) root.objects[s] = undefined;
+    unbind(this);
     this._on = null;
     // despawnDynamic, written out: the handle is dead from here, the slot is released at the frame's flush.
     d.handles[s] = 0;

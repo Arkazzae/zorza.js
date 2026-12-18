@@ -751,6 +751,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // The removal point, then children follow their parents, before anything is uploaded. A frame
     // with nothing queued and no attachment rows (nor last frame's resolver state to clear) makes
     // no call and reads the clock no more often than before lifecycles: four comparisons.
+    dyn.syncFollowers?.();
     let t2 = t1;
     if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
       flushRemovals(dyn, rs.arena, att);

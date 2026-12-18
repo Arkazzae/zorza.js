@@ -9,6 +9,7 @@ import { EngineError } from '../../src/core/assert.ts';
 import { fromEuler, toEuler, type EulerOrder } from '../../src/core/math/quat.ts';
 import { World } from '../../src/physics/world.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { spawnDynamic } from '../../src/render/dynamic-draws.ts';
 import { addMany } from '../../src/scene/many.ts';
 import type { Instance, InstancePointerEvent } from '../../src/scene/instance.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -20,7 +21,7 @@ const throwsEngine = (fn: () => unknown, re?: RegExp): void => {
   assert.throws(fn, (e: unknown) => e instanceof EngineError && (re === undefined || re.test(e.message)));
 };
 const slotPose = (scene: Scene, o: Instance): number[] => {
-  const b = scene.slotOf(o._handle) * 8;
+  const b = o.slot * 8;
   return Array.from(scene.transforms.subarray(b, b + 8));
 };
 /** Degrees between the rotation in slot pose p and quaternion q (from the chord, which keeps its precision near 0). */
@@ -44,8 +45,7 @@ test('removed object: reads and writes throw, alive is false [check: slot holds 
   throwsEngine(() => q.x, /removed/);
   throwsEngine(() => a.position, /removed/);
   throwsEngine(() => a.tint, /removed/);
-  // A handle killed through today's call is the same.
-  s.scene.despawn(other._handle);
+  other.remove();
   throwsEngine(() => { other.position.y = 1; }, /removed/);
   assert.equal(a.remove(), false);
 });
@@ -84,16 +84,17 @@ test('wrapped generation: a handle that repeats still refuses [check: full gener
   const a = s.scene.add('tri', { position: [1, 0, 0] });
   const handle = a._handle;
   a.remove(); s.frame();
-  let h = 0;
+  let h: Instance | undefined;
   for (let reuse = 0; reuse < 200; reuse++) {
-    h = s.scene.spawn('tri');
-    if (h === handle) break;
-    s.scene.despawn(h); s.frame();
+    h = s.scene.add('tri');
+    if (h._handle === handle) break;
+    h.remove(); s.frame();
   }
-  assert.equal(h, handle, 'the handle repeated');
+  assert.ok(h);
+  assert.equal(h._handle, handle, 'the handle repeated');
   assert.equal(a.alive, false);
   throwsEngine(() => { a.position.x = 99; });
-  const b = s.scene.slotOf(h) * 8;
+  const b = h.slot * 8;
   assert.notEqual(s.scene.transforms[b], 99);
 });
 
@@ -116,7 +117,7 @@ test('storage grew: the object and the block write the new array [check: arrays 
   assert.equal(s.scene.transforms[block._first * 8], 42);
 });
 
-for (const writer of ['physics', 'bulk array', 'setTransform (animation copying a node pose)'] as const) {
+for (const writer of ['physics', 'bulk array', 'animation copying a node pose'] as const) {
   test(`another writer (${writer}): one angle refuses, read and write [check: last written quaternion]`, async (t) => {
     const s = await objectScene(); t.after(s.close);
     const a = s.scene.add('tri', { position: [0, 0, 0] });
@@ -125,14 +126,14 @@ for (const writer of ['physics', 'bulk array', 'setTransform (animation copying 
     fromEuler(q, 0, 2 * Math.PI / 3, 0);
     if (writer === 'physics') {
       const world = new World();
-      const body = world.createBody({ position: [0, 1, 0], rotation: [q[0], q[1], q[2], q[3]] });
-      assert.equal(s.scene.syncBody(a._handle, world, body, false), true);
+      const body = world.createBody({ position: [0, 1, 0], quaternion: q });
+      a.follow(body, { interpolate: false }); s.frame(); a.follow(null);
     } else if (writer === 'bulk array') {
       const o = a.slot * 8, tr = s.scene.transforms;
       tr[o + 4] = q[0]; tr[o + 5] = q[1]; tr[o + 6] = q[2]; tr[o + 7] = q[3];
       s.scene.markMoved(a.slot, 1);
     } else {
-      s.scene.setTransform(a._handle, 0, 0, 0, q[0], q[1], q[2], q[3], 1);
+      a.quaternion.set(q[0], q[1], q[2], q[3]);
     }
     const written = slotPose(s.scene, a).slice(4);
     throwsEngine(() => { a.rotation.y += 10 * DEG; }, /rotation\.set/);
@@ -154,8 +155,8 @@ test('the error\'s two lines, run as written, take a heading over 90° back and 
   const world = new World(), q = new Float64Array(4), want = new Float64Array(4);
   for (const [pitch, heading, roll] of [[0, 120, 0], [0.3, 150, -0.2], [-0.25, -135, 0.4]]) {
     fromEuler(q, pitch, heading * DEG, roll, 'YXZ');
-    const body = world.createBody({ position: [0, 1, 0], rotation: [q[0], q[1], q[2], q[3]] });
-    s.scene.syncBody(car._handle, world, body, false);
+    const body = world.createBody({ position: [0, 1, 0], quaternion: q });
+    car.follow(body, { interpolate: false }); s.frame(); car.follow(null);
     let message = '';
     try { void car.rotation.y; } catch (e) { message = (e as Error).message; }
     // Both lines name the object's own order.
@@ -224,7 +225,7 @@ test('objects made with a quaternion refuse one angle and name rotation.set; the
 test('quaternion reads never throw on a live object; after remove or destroy they refuse and alive says so', async (t) => {
   const s = await objectScene(); t.after(s.close);
   const a = s.scene.add('tri', { rotation: [0, 1, 0] });
-  s.scene.setTransform(a._handle, 0, 0, 0, 0, 0, 0, 1, 1);
+  a.quaternion.set(0, 0, 0, 1);
   assert.equal(a.quaternion.w, 1);
   a.quaternion.set(0, 1, 0, 0);
   assert.equal(a.quaternion.y, 1);
@@ -460,16 +461,17 @@ test('a listener of a removed object never reaches the next owner of its slot [c
   s.press('pointerdown'); s.press('pointerup');
   assert.equal(calls, 1);
   const slot = a.slot;
-  // Removed through today's call (or by a parent's policy): the object did not clear its own entry.
-  s.scene.despawn(a._handle);
+  const parent = s.scene.add('tri');
+  a.parent = parent;
+  parent.remove();
   s.frame();
-  const h = s.scene.spawn('box');
-  assert.equal(s.scene.slotOf(h), slot);
+  const core = s.scene.internal;
+  assert.equal(spawnDynamic(core.dynamic, core.arena, core.materials, s.scene.meshIndex('box')), slot);
   s.frame();
   s.press('pointerdown'); s.press('pointerup');
   assert.equal(calls, 1);
   const hit = createMeshHit();
-  assert.ok(s.scene.pick(new Float32Array([0, 0, 10, 0, 0, -1]), hit) && hit.handle === h && hit.object === null);
+  assert.ok(s.scene.pick(new Float32Array([0, 0, 10, 0, 0, -1]), hit) && hit.object === null);
 });
 
 test('on() needs pick: true on the mesh and names it; Scene.pick reaches statics and objects of pick: true meshes', async (t) => {
@@ -480,9 +482,10 @@ test('on() needs pick: true on the mesh and names it; Scene.pick reaches statics
   // In front of the box at the origin that the line above left, so the ray meets this one first.
   const made = s.scene.add('box', { position: [0, 0, 3] });
   assert.ok(s.scene.pick(new Float32Array([0, 0, 10, 0, 0, -1]), hit) && hit.object === made);
-  // An instance made by today's call has no object.
+  // A bulk instance blocks the ray but has no object.
   made.remove(); s.frame();
-  s.scene.spawn('box', { position: [0, 0, 3] });
+  const bulk = addMany(s.scene, 'box', 1);
+  bulk.transforms[2] = 3; bulk.changed();
   assert.ok(s.scene.pick(new Float32Array([0, 0, 10, 0, 0, -1]), hit) && hit.object === null && hit.handle !== 0);
 });
 
@@ -525,7 +528,7 @@ test('look and the rest: tint by text and numbers, visible, material, uv, user, 
   a.params.wind = [0.5, -1];
   assert.deepEqual(a.params.wind, [0.5, -1]);
   assert.throws(() => { (a.params as Record<string, number>).glwo = 1; }, TypeError);
-  assert.equal(a.slot, s.scene.slotOf(a._handle));
+  assert.ok(a.slot >= 0);
 });
 
 test('visible takes the truth value, from add and from the setter [check: no === true]', async (t) => {
@@ -543,4 +546,22 @@ test('visible takes the truth value, from add and from the setter [check: no ===
   assert.equal(vis()[o.slot], 1);
   o.visible = '' as unknown as boolean;
   assert.equal(o.visible, false);
+});
+
+test('follow copies a body before children resolve and leaves its last pose on removal', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const world = new World();
+  const body = world.createBody({ position: [3, 4, 5], quaternion: [0, 0, 1, 0] });
+  const a = s.scene.add('box', { scale: 2 });
+  const child = s.scene.add('tri', { parent: a, position: [1, 0, 0] });
+  a.follow(body, { interpolate: false, offset: [1, 0, 0] });
+  throwsEngine(() => { a.position.x = 2; }, /follow\(null\)/);
+  throwsEngine(() => a.rotation.set(0, 0, 1), /follow/);
+  s.frame();
+  assert.deepEqual(slotPose(s.scene, a).slice(0, 4), [2, 4, 5, 2]);
+  assert.equal(slotPose(s.scene, child)[0], 0);
+  body.remove(); s.frame();
+  assert.equal(a.position.x, 2);
+  a.position.x = 7; s.frame();
+  assert.equal(a.position.x, 7);
 });
