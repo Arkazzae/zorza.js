@@ -25,6 +25,7 @@
 // instance-events.ts, loaded by the first on().
 
 import { fail } from '../core/assert.ts';
+import { makeParamsClass, type Params } from './params-object.ts';
 import { hexToLinear } from '../core/math/color.ts';
 import type { EulerOrder } from '../core/math/quat.ts';
 import type { Camera } from '../scene-contract/camera.ts';
@@ -440,33 +441,22 @@ function userAt(o: Instance, k: number): number {
  * An instance's values of the scene's instance fields (SceneOptions.instanceFields), by name: a number for an f32, an
  * array of 2 to 4 numbers for a vector. Reading a vector gives a new array.
  */
-export type Params = Record<string, number | readonly number[]>;
+export type { Params } from './params-object.ts';
 
 /** The class of `params` for the scene of `root`: one accessor per field of its layout. */
 function paramsClass(root: ObjectRoot): new (o: Instance) => Params {
   if (root.paramsClass !== null) return root.paramsClass;
   const fl = root.dyn!.fields ?? fail('params: the scene declares no instance fields (SceneOptions.instanceFields)');
-  // Not extensible: a misspelt name throws (a TypeError in strict code) instead of making a field nobody reads.
-  class P { readonly _o: Instance; constructor(o: Instance) { this._o = o; Object.preventExtensions(this); } }
-  for (const f of fl.layout.fields) {
-    const name = f.name, width = f.width, offset = f.offset;
-    Object.defineProperty(P.prototype, name, {
-      enumerable: true,
-      get(this: P) {
-        const s = this._o._slot(), d = this._o._root.dyn!.fields!, at = s * d.layout.floats + offset;
-        return width === 1 ? d.values[at] : Array.from(d.values.subarray(at, at + width));
-      },
-      set(this: P, v: number | readonly number[]) {
-        const s = this._o._slot(), n = FIELD_IN;
-        if (typeof v === 'number') { n[0] = v; n[1] = Number.NaN; n[2] = Number.NaN; n[3] = Number.NaN; } else {
-          if (v === null || typeof v !== 'object') fail(`params.${name}: expected ${width === 1 ? 'a number' : `${width} numbers`}`);
-          for (let k = 0; k < 4; k++) n[k] = k < v.length ? v[k] : Number.NaN;
-        }
-        writeDynamicField(this._o._root.dyn!, s, name);
-      },
-    });
-  }
-  return root.paramsClass = P as unknown as new (o: Instance) => Params;
+  return root.paramsClass = makeParamsClass<Instance>(fl.layout.fields, {
+    input: FIELD_IN,
+    base: o => o._slot() * fl.layout.floats,
+    values: o => o._root.dyn!.fields!.values,
+    write: (o, p) => {
+      const slot = o._slot();
+      writeDynamicField(o._root.dyn!, slot, p.name);
+    },
+    where: () => 'instance',
+  });
 }
 
 // ---- events ---------------------------------------------------------------------------------------------------------

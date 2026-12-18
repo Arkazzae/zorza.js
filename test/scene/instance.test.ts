@@ -527,6 +527,9 @@ test('look and the rest: tint by text and numbers, visible, material, uv, user, 
   assert.equal(a.params.glow, 2);
   a.params.wind = [0.5, -1];
   assert.deepEqual(a.params.wind, [0.5, -1]);
+  assert.throws(() => { a.params.wind = [1, 2, 3]; }, /wind/);
+  assert.throws(() => { a.params.glow = [1]; }, /glow/);
+  assert.deepEqual(a.params.wind, [0.5, -1]);
   assert.throws(() => { (a.params as Record<string, number>).glwo = 1; }, TypeError);
   assert.ok(a.slot >= 0);
 });
