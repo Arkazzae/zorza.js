@@ -315,6 +315,12 @@ function axisScale(o: Instance, k: number): number {
   return st !== null && st.capable[s] !== 0 ? t[b + 3] * st.ratios[s * 4 + k] : t[b + 3];
 }
 
+function readHexTint(v: string, n = new Float64Array(4)): Float64Array {
+  if (!hexToLinear(n, v)) fail(`tint: ${v} is not a colour '#rgb' or '#rrggbb' (names are refused; alpha goes in [r, g, b, a])`);
+  n[3] = 1;
+  return n;
+}
+
 /** An instance's tint, linear numbers multiplied into its material's colour and alpha. */
 export class Tint extends View {
   get r(): number { return tintAt(this._o, 0); }
@@ -758,8 +764,7 @@ export class Instance {
   set tint(v: string | ArrayLike<number>) {
     const s = this._slot(), n = DRAW_IN;
     if (typeof v === 'string') {
-      if (!hexToLinear(n, v)) fail(`tint: ${v} is not a colour '#rgb' or '#rrggbb' (names are refused; alpha goes in [r, g, b, a])`);
-      n[3] = 1;
+      readHexTint(v, n);
     } else {
       if (v === null || typeof v !== 'object' || !(v.length >= 3)) fail('tint: expected \'#rgb\', \'#rrggbb\' or 3 or 4 linear numbers');
       checkF32(v[0], 'tint'); checkF32(v[1], 'tint'); checkF32(v[2], 'tint');
@@ -942,7 +947,7 @@ export function addObject(root: ObjectRoot, mesh: number | string, options?: Add
   // The options go to the spawn as they are; only the names that differ get a copy (rotation, params, a tint by text).
   let spawn = options as (SpawnOptions & InstanceTransform) | undefined;
   if (rotation !== undefined || params !== undefined || typeof tint === 'string') {
-    spawn = { ...options, euler: rotation as readonly [number, number, number, EulerOrder?] | undefined, fields: params, tint: typeof tint === 'string' ? undefined : tint };
+    spawn = { ...options, euler: rotation as readonly [number, number, number, EulerOrder?] | undefined, fields: params, tint: typeof tint === 'string' ? readHexTint(tint) : tint };
     if (rotation !== undefined) orderIndex(rotation[3] as EulerOrder | undefined, 0);
   }
   const handle = root.ops.spawn(mesh, spawn);
@@ -958,7 +963,6 @@ export function addObject(root: ObjectRoot, mesh: number | string, options?: Add
       r.x_ = Number.NaN;
     }
   }
-  if (typeof tint === 'string') o.tint = tint;
   if (options?.material !== undefined) {
     try { o.material = options.material; }
     catch (error) { o.remove(); throw error; }

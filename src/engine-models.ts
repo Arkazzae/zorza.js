@@ -32,7 +32,7 @@ export type ModelInstance = Instance & Pick<AnimPlayer, 'clips' | 'playing' | 'p
   off(name: string, fn?: AnimListener<ModelInstance>): ModelInstance;
 };
 
-function joint(scene: Scene, owner: Instance, player: AnimPlayer, name: string): ModelJoint {
+function joint(scene: Scene, owner: Instance, player: AnimPlayer<ModelInstance>, name: string): ModelJoint {
   const source = player.instance, index = indexByName(source.skeleton.names, name, 'joint');
   const pose = new Float64Array(8);
   function axis(i: number): number {
@@ -78,18 +78,33 @@ export async function prepareModels(models: SceneModel[]) {
     function material(): never { return fail("use scene.materials['" + m.owner + "/…'] for a model"); }
     if (options?.material !== undefined || options?.materials !== undefined) material();
     const animation = animations.get(m.owner);
-    const player = animation && players!.add<ModelInstance>(animation, scene);
     const parts: Instance[] = [];
     const toc = m.model.pack.toc;
     const entry = toc.models[m.model.pack.modelIndex(m.model.name)];
+    const weights = options?.morphWeights;
+    if (weights !== undefined) {
+      let count = 0;
+      for (const mesh of entry.meshes) {
+        const morph = toc.meshes[mesh].morph;
+        if (morph) count = Math.max(count, morph.firstWeight + morph.targets);
+      }
+      if (weights.length !== count) fail(`scene.add: model ${key} takes ${count} morph weights`);
+    }
+    const player = animation && players!.add<ModelInstance>(animation, scene);
     try {
       for (let i = 0; i < m.meshes.length; i++) {
+        const morph = toc.meshes[entry.meshes[i]].morph;
         const part = addObject(root, m.meshes[i], {
-          ...(i === 0 ? options : { parent: parts[0], tint: options?.tint, visible: options?.visible }),
+          ...(i === 0 ? options : {
+            parent: parts[0], tint: options?.tint, visible: options?.visible,
+            castShadows: options?.castShadows, visibility: options?.visibility, lightMask: options?.lightMask,
+            user: options?.user, params: options?.params,
+          }),
           jointOffset: player?.instance.jointOffset,
+          morphWeights: weights && morph
+            ? Array.from({ length: morph.targets }, (_, j) => weights[morph.firstWeight + j]) : undefined,
         });
         parts.push(part);
-        const morph = toc.meshes[entry.meshes[i]].morph;
         if (player && morph && morph.skeleton === m.skeleton) {
           // The first part later gains a model-wide setter. Each animation binding writes only its own part.
           players!.world.bindMorph(player.instance, {
@@ -145,7 +160,8 @@ export async function prepareModels(models: SceneModel[]) {
     for (const method of ['on', 'off'] as const) {
       props[method] = { value(name: string, fn: AnimListener<ModelInstance> | InstancePointerListener) {
         if (EVENT_TYPES.includes(name as InstanceEventType)) proto[method].call(o, name as InstanceEventType, fn as InstancePointerListener);
-        else active()[method](name, fn as AnimListener<ModelInstance>);
+        else if (method === 'off') player?.off(name, fn as AnimListener<ModelInstance>);
+        else active().on(name, fn as AnimListener<ModelInstance>);
         return o;
       } };
     }

@@ -459,7 +459,7 @@ export interface AnimPlayers {
    */
   add<T = unknown>(model: AnimModel, sink: JointSink | null, object?: T): AnimPlayer<T>;
   /** Removes a player: its joints go back to the sink, every member of it throws from now on. No-op when removed. */
-  remove(player: AnimPlayer<unknown>): void;
+  remove<T>(player: AnimPlayer<T>): void;
   /**
    * Advances every player by `dt` seconds, writes their joints, then runs the listeners of the events and the ends
    * the frame reached. A full event queue grows here, at the next update, and the development build says how many

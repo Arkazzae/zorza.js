@@ -640,6 +640,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // The update may have destroyed the scene or the engine: the frame ends here, before anything reads them.
       if (st === null || scene.destroyed) return;
     }
+    // World-space animation targets and joint queries need this frame's interpolated body poses.
+    scene.internal.dynamic.syncFollowers?.();
     const models = modelScenes.get(scene);
     if (models) {
       models.update(clock.dt);
@@ -653,7 +655,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // The removal point, then children follow their parents, before anything is uploaded. A frame
     // with nothing queued and no attachment rows (nor last frame's resolver state to clear) makes
     // no call and reads the clock no more often than before lifecycles: four comparisons.
-    dyn.syncFollowers?.();
     let t2 = t1;
     if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
       flushRemovals(dyn, rs.arena, att);
