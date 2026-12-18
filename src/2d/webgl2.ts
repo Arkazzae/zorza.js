@@ -342,8 +342,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
           for (let i = 0; i < scene.batchCount; i++) {
             const blend = scene.batchBlend?.[i] ?? 0;
             if (blend !== currentBlend) {
-              gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : ONE, blend === 1 ? ONE : ONE_MINUS_SRC_ALPHA,
-                ONE, ONE_MINUS_SRC_ALPHA);
+              scene.styles!.blendGl(gl, blend);
               currentBlend = blend;
             }
             const start = scene.batchStart[i];

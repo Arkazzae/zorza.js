@@ -21,10 +21,11 @@ async function sample(fallback: boolean) {
     scene.addSprite({ texture: ramp, y: 0, height: 2 });
     for (const [i, blend] of (['alpha', 'alpha', 'add', 'multiply'] as const).entries()) {
       const group = scene.addGroup();
-      group.y = 2 + i * 3;
+      // Keep boundaries off pixel centres on both Y axes, including at a fractional pixel ratio.
+      group.y = 2 + i * 2;
       const textures = i === 1 ? [coverage, ramp] : [ramp, coverage];
       for (const texture of textures) {
-        group.addSprite({ texture, height: 3, blend, alpha: texture === ramp ? 0.375 : 0.75, flipX: texture === ramp });
+        group.addSprite({ texture, height: 2, blend, alpha: texture === ramp ? 0.375 : 0.75, flipX: texture === ramp });
       }
     }
     await scene.ready;
@@ -42,7 +43,7 @@ async function sample(fallback: boolean) {
       check('sRGB canvas, GL and capture agree', at < 0 && !gpuErrors && !lateCompiles && !gl.getError() &&
         passCount === (direct ? 1 : 2) && targetBytes === passCount * captured.length,
       { direct, dpr, at, passCount, targetBytes, gpuErrors, lateCompiles });
-      frames.push(captured);
+      frames.push(new Uint8Array(image));
     }
     return { direct, frames };
   } finally {

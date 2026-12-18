@@ -312,8 +312,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
           if (batch && !batch.count) continue;
           const blend = batch?.code ?? scene.batchBlend?.[i] ?? 0;
           if (blend !== currentBlend) {
-            gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : gl.ONE, blend === 1 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-              gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            scene.styles!.blendGl(gl, blend);
             currentBlend = blend;
           }
           if (batch) {

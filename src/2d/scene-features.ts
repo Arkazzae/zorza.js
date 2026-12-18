@@ -79,6 +79,12 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly #tables: SceneTables2D<R>;
   readonly #sortedShapes: number[] | null;
 
+  /** Shared by the stock and styled GL draws. Alpha stays source-over in all three modes. */
+  blendGl(gl: WebGL2RenderingContext, blend: number): void {
+    gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : gl.ONE, blend === 1 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+      gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
+
   constructor(scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D) {
     const capacity = scene.upload.length / QUAD, batches = scene.batchStart.length;
     this.scene = scene;
