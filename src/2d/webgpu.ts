@@ -159,20 +159,20 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       createQuadBuffer(sceneMem, bytes) {
         return createBuffer(device, sceneMem, '2d instances', bytes, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST);
       },
-      // Bind groups only: the variants these draw with compiled when their scene was created (prepareStyles).
-      prepareColorMap(scope, source, map) {
-        if (variants) variants.colorMaps.prepare(map, source, white.view, scope);
-        else waitingMaps.set(map, { source, scope });
+      effects: {
+        // A hook is declared at engine creation, which loaded the variants.
+        hookBackend: variants,
+        prepareColorMap(scope, source, map) {
+          if (variants) variants.colorMaps.prepare(map, source, white.view, scope);
+          else waitingMaps.set(map, { source, scope });
+        },
+        // A waiting map writes its words as it is bound.
+        writeColorMap(map) { variants?.colorMaps.write(map); },
+        releaseColorMap(scope, map) {
+          if (variants) variants.colorMaps.release(map, scope);
+          else waitingMaps.delete(map);
+        },
       },
-      // A changed range or parameter goes into the uniform buffer the record is already bound with, in queue order; a
-      // waiting map writes its words as it is bound.
-      writeColorMap(map) { variants?.colorMaps.write(map); },
-      releaseColorMap(scope, map) {
-        if (variants) variants.colorMaps.release(map, scope);
-        else waitingMaps.delete(map);
-      },
-      // A hook is declared at engine creation, which loaded the variants.
-      hookBackend: variants,
       prepareStyles(styles) {
         if (variants) return variants.prepareStyles(styles);
         // The first scene that declares a variant loads them, and is ready once they are loaded and compiled.

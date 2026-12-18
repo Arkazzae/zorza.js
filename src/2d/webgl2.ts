@@ -312,11 +312,6 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
         gl.bindBuffer(ARRAY_BUFFER, null);
         return buffer;
       },
-      // Maps and hooks bind at draw time; their programs compiled with the engine and the scene (prepareStyles). Each
-      // batch uploads its record's words as uniforms, so words changed in place reach the next draw without a write.
-      prepareColorMap() {},
-      writeColorMap() {},
-      releaseColorMap() {},
       prepareStyles(styles, prepareGl) { return prepareGl!(base, styles); },
       draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld) {
         const { variants } = base;

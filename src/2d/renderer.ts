@@ -5,8 +5,8 @@
 import type { BloomConfig2D, BloomMode2D } from './bloom-options.ts';
 import type { Backend } from '../gpu/backend.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
-import type { SpriteHookBackend, SpriteHookDef2D } from './sprite-hook-record.ts';
-import type { ColorMapBackend } from './color-map.ts';
+import type { SpriteHookDef2D } from './sprite-hook-record.ts';
+import type { EffectBackend2D } from './scene-effects.ts';
 import type { TextureFormat2D } from './texture-formats.ts';
 import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
 
@@ -52,10 +52,11 @@ export interface Outputs2D<R extends TextureRecord> {
   readTexture(target: R, out: Uint8Array): Promise<Uint8Array>;
 }
 
-export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R> {
+export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> {
   /** Shared by optional render paths that prepare their own vertex stream. */
   readonly base: import('./webgl2.ts').GlBase2D | import('./webgpu.ts').GpuBase2D;
-  readonly hookBackend?: SpriteHookBackend<R>;
+  /** WebGPU prepares bind groups for effects. WebGL binds textures and uniforms directly at draw time. */
+  readonly effects?: EffectBackend2D<R>;
   readonly backend: Backend;
   readonly outputs?: Outputs2D<R>;
   readonly passCount: number;

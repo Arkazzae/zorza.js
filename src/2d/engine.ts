@@ -180,7 +180,7 @@ export const engineViews = new WeakMap<object, EngineView2D>();
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  { targets, bloom, hooks, textModule, prepareScene, transparent }: Partial<Optional2D> = {},
+  { targets, bloom, hooks, textModule, prepareScene, checkAlpha }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -317,7 +317,7 @@ function engineOn<R extends TextureRecord, B>(
       return new Camera2D(cameraOptions);
     },
     createScene({
-      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0, transparent ? 0 : 1], blendModes, emission = false, shapes, colorMaps,
+      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0, checkAlpha ? 0 : 1], blendModes, emission = false, shapes, colorMaps,
       batchTextures = false, picking = false, textCapacity = textSystem ? 32 : undefined, glyphCapacity,
     }: TextSceneOptions2D = {}) {
       checkOpen();
@@ -333,10 +333,10 @@ function engineOn<R extends TextureRecord, B>(
         fail('2D scene: invalid sprite or line capacity');
       }
       const [r, g, b, a = 1] = clearColor;
-      if (!validColor(r, g, b, a) || (a !== 1 && !transparent)) fail('2D clear color: expected components in [0, 1] and transparent enabled for alpha');
+      if (!validColor(r, g, b, a) || (a !== 1 && !checkAlpha)) fail('2D clear color: expected components in [0, 1] and transparent enabled for alpha');
       let blendMask = 1;
       if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
-      if (transparent && (blendMask !== 1 || emission || shapes?.length)) fail('Transparent targets require stock alpha blending');
+      checkAlpha?.(blendMask, emission, shapes);
       const sceneMem = createMemory(mem);
       try {
         const first = shapes?.[0] as ShapeBatch | undefined;
@@ -347,7 +347,7 @@ function engineOn<R extends TextureRecord, B>(
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new (glyphs ? textSystem!.Scene : DrawScene)(sceneMem, buffer, [r * a, g * a, b * a, a], spriteCapacity + glyphs, lineCapacity,
-          textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer, hooks,
+          textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer.effects, hooks,
           maps ? Object.freeze(colorMaps!.slice()) : undefined);
         if (shapeStream) for (const batch of shapeStream.batches) batch.adopt(emission);
         if (glyphs) textSystem!.attach(scene, spriteCapacity, textCapacity!, glyphs);

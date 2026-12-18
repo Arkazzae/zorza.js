@@ -3,6 +3,10 @@ import { fail } from '../core/assert.ts';
 import type { EngineOptions2D } from './engine.ts';
 import type { RendererOptions2D } from './renderer.ts';
 
+function checkTransparentScene(blendMask: number, emission: boolean, shapes?: readonly unknown[]): void {
+  if (blendMask !== 1 || emission || shapes?.length) fail('Transparent targets require stock alpha blending');
+}
+
 /** Validate and start just the modules selected by this engine. Surface and shader features belong to scene.ready. */
 export async function loadOptions({
   text = false, transparent = false, spriteHooks, renderTargets = false, bloom: glow, timestamps,
@@ -35,7 +39,7 @@ void main(){
 `;
 
   const alphaMode: GPUCanvasAlphaMode = transparent ? 'premultiplied' : 'opaque';
-  return { transparent, alphaMode, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
+  return { checkAlpha: transparent ? checkTransparentScene : undefined, alphaMode, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;
