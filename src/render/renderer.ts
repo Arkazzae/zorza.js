@@ -1323,8 +1323,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     // Straight into the canvas: the clear colour as the output pass would show it (exposed, tone-mapped, sRGB).
     const c = r.direct.color.clearValue as GPUColorDict;
     c.r = targetClear[0]; c.g = targetClear[1]; c.b = targetClear[2];
-  } else if (r.transparent) setClearColor(r.fpass, 0, 0, 0); // a transparent canvas clears to premultiplied nothing (alpha 0 is set once, initForwardPass)
-  else setClearColor(r.fpass, targetClear[0], targetClear[1], targetClear[2]);
+  } else setClearColor(r.fpass, r.transparent ? null : targetClear);
   const shadowPasses = encodeShadows(scene.shadows, encoder);
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);

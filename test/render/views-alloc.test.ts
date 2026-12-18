@@ -42,9 +42,9 @@ test('forward and split views keep one clear record and update only changed chan
     pass.color.clearValue = pass.colorA.clearValue = new Proxy(clear, {
       set(target, key, value) { writes.push(String(key)); return Reflect.set(target, key, value); },
     });
-    setClearColor(pass, 0.1, 0.2, 0.3);
-    setClearColor(pass, 0.1, 0.2, 0.3);
-    setClearColor(pass, 0.1, 0.9, 0.3);
+    setClearColor(pass, [0.1, 0.2, 0.3]);
+    setClearColor(pass, [0.1, 0.2, 0.3]);
+    setClearColor(pass, [0.1, 0.9, 0.3]);
     assert.deepEqual(writes, ['r', 'g', 'b', 'g']);
     assert.equal(pass.color.clearValue, pass.colorA.clearValue);
     assert.deepEqual(pass.colorA.clearValue, { r: 0.1, g: 0.9, b: 0.3, a });

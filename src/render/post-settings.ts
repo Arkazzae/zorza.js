@@ -249,9 +249,9 @@ export function settingsFlags(s: PostSettings, upscaling: boolean): number {
  * Circle of confusion at infinity in half-resolution pixels (thin lens, focus distance much larger
  * than the focal length): aperture / focus × focal length in pixels, halved.
  */
-export function cocAtInfinity(fovY: number, aperture: number, focusDistance: number, canvasHeight: number): number {
-  const focalPx = canvasHeight / (2 * Math.tan(fovY * 0.5));
-  return (Math.max(0, aperture) / Math.max(focusDistance, 1e-3)) * focalPx * 0.5;
+export function writeCocAtInfinity(out: Float32Array | Float64Array, s: PostSettings, p: PostFrame): void {
+  const focalPx = p.canvasHeight / (2 * Math.tan(p.fovY * 0.5));
+  out[P_DOF] = (Math.max(0, s.aperture) / Math.max(s.focusDistance, 1e-3)) * focalPx * 0.5;
 }
 
 /** Writes the post uniform block. Allocation-free. */
@@ -293,7 +293,7 @@ export function writePostUniforms(f32: Float32Array, u32: Uint32Array, s: PostSe
   f32[P_ADAPT + 2] = p.dt;
   f32[P_ADAPT + 3] = 0;
   const maxRadius = Math.min(DOF_MAX_RADIUS, Math.max(1, s.maxBlur * p.canvasHeight * 0.5));
-  f32[P_DOF] = cocAtInfinity(p.fovY, s.aperture, s.focusDistance, p.canvasHeight);
+  writeCocAtInfinity(f32, s, p);
   f32[P_DOF + 1] = Math.max(s.focusDistance, 1e-3) / p.near;
   f32[P_DOF + 2] = maxRadius;
   f32[P_DOF + 3] = 0;

@@ -279,7 +279,8 @@ export interface ChunkVisibility {
 }
 
 /** Sets the colour the scene target is cleared to (allocation-free: the descriptor's own record is written). */
-export function setClearColor(pass: ForwardPass, r: number, g: number, b: number): void {
+export function setClearColor(pass: ForwardPass, rgb: ArrayLike<number> | null): void {
+  const r = rgb ? rgb[0] : 0, g = rgb ? rgb[1] : 0, b = rgb ? rgb[2] : 0;
   const c = pass.color.clearValue as GPUColorDict;
   // Rewriting an unchanged fractional channel in this WebGPU record can box a number per view on V8,
   // even when the caller has inlined this setter.
