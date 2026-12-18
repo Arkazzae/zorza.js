@@ -5,16 +5,30 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pixiQuery, pageDigest, checkResume, backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
 
-function report(zorza: number, pixi: number, extra: Record<string, unknown> = {}) {
-  const row = { changed: 900, timing: { paintsPerSample: 8, median: { zorza, pixi }, samples: [] }, picking: { medianMicroseconds: { zorza: 3, pixi: 9 } },
-    api: { zorza: { update: { draws: 1 } }, pixi: { update: { draws: 2 } } } };
+function report(zorza: number, pixi: number, backend = 'webgpu', first = 'zorza') {
+  const checks: { name: string; pass: boolean; measured: Record<string, unknown> }[] = [];
+  function check(name: string, measured: Record<string, unknown>) { checks.push({ name, pass: true, measured }); }
+  const cases = Object.fromEntries(CASES.map(name => {
+    for (const phase of [0, 1]) check(`${name} matches every pixel in phase ${phase}`,
+      { pixels: 0, maxDiff: 0, opaque: true, left: 512, right: 512 });
+    const changed = name === 'labels' ? 19 : 9936;
+    check(`${name} phase change produces new pixels`, { changed });
+    if (name !== 'labels') check(`${name === 'sprites16' ? 16 : 17} textures match topmost pointer hits`, { wrong: 0, hits: 651, samples: 1024 });
+    const draws = backend === 'webgl2' ? { zorza: 2, pixi: 1 } : { zorza: 1, pixi: 1 };
+    check(`${name} observed both renderers' draws`, draws);
+    const counters = (draws: number) => ({ idle: { draws }, update: { draws } });
+    return [name, { changed, timing: { paintsPerSample: 8, median: { zorza, pixi }, samples: Array.from({ length: 24 }, () => ({ zorza, pixi })) },
+      picking: name === 'labels' ? null : { medianMicroseconds: { zorza: 3, pixi: 9 } },
+      api: { zorza: counters(draws.zorza), pixi: counters(draws.pixi) } }] as const;
+  }));
+  check('renderers report no validation errors', { errors: '' });
   return { ok: true, error: null, gpuErrors: { count: 0 }, exceptions: [], chrome: { version: 'Chrome/158' },
-    stats: { passed: 10, failed: 0, cases: Object.fromEntries(CASES.map(c => [c, row])) }, ...extra };
+    stats: { backend, first, checksDone: true, passed: checks.length, failed: 0, checks, cases } };
 }
 
 const loads = { before: [1, 1, 1], after: [1, 1, 1] };
 const launches = (n: number, ratio: (i: number) => number): LaunchResult[] =>
-  Array.from({ length: n }, (_, i) => summarizeShot(report(1, ratio(i)), i + 1, 'webgpu', loads));
+  Array.from({ length: n }, (_, i) => summarizeShot(report(1, ratio(i), 'webgpu', i % 2 ? 'pixi' : 'zorza'), i + 1, 'webgpu', loads));
 
 test('the page hash covers split modules and ignores the staging path', () => {
   const dirs = [mkdtempSync(join(tmpdir(), 'pixi-a-')), mkdtempSync(join(tmpdir(), 'pixi-b-'))];
@@ -36,21 +50,79 @@ test('launches alternate which backend runs first', () => {
   assert.deepEqual(backendOrder(2, ['webgpu', 'webgl2']), ['webgl2', 'webgpu']);
 });
 
-test('a launch keeps medians and counters, and fails without timings or with errors', () => {
-  const kept = summarizeShot(report(0.2, 0.5), 1, 'webgl2', loads);
-  assert.equal(kept.ok, true);
-  assert.deepEqual(kept.cases.labels, { zorza: 0.2, pixi: 0.5, api: { zorza: { update: { draws: 1 } }, pixi: { update: { draws: 2 } } },
-    changed: 900, picking: { zorza: 3, pixi: 9 } });
-  const untimed = report(0.2, 0.5);
-  (untimed.stats.cases as Record<string, any>).labels = { changed: 0, timing: null };
-  assert.equal(summarizeShot(untimed, 1, 'webgl2', loads).ok, false);
-  assert.equal(summarizeShot(report(0.2, 0.5, { gpuErrors: { count: 1 } }), 1, 'webgl2', loads).ok, false);
-  assert.equal(summarizeShot(report(0.2, 0.5, { ok: false, error: 'check failed: sprites16 matches every pixel' }), 1, 'webgl2', loads).ok, false);
+test('both backends keep the measured pairs in order and average the two central times independently', () => {
+  for (const backend of ['webgl2', 'webgpu']) {
+    const shot = report(11.5, 23, backend, 'pixi');
+    const samples = Array.from({ length: 24 }, (_, i) => ({ zorza: 23 - i, pixi: i * 2 }));
+    shot.stats.cases.labels.timing.samples.splice(0, 24, ...samples);
+    const kept = summarizeShot(shot, 2, backend, loads);
+    assert.equal(kept.ok, true, kept.error ?? '');
+    assert.deepEqual(kept.cases.labels?.samples, samples);
+    assert.deepEqual(kept.cases.labels?.api, shot.stats.cases.labels.api);
+    assert.equal(kept.cases.labels?.changed, 19);
+    assert.deepEqual(kept.cases.sprites16?.picking, { zorza: 3, pixi: 9 });
+    assert.deepEqual(kept.checks?.results, shot.stats.checks);
+    assert.equal(summarizeShot(shot, 1, backend, loads).ok, false);
+  }
+});
+
+test('missing, negative or nonfinite samples and inconsistent or unmeasurable medians fail the launch', () => {
+  const rejected = (shot: ReturnType<typeof report>) => assert.equal(summarizeShot(shot, 1, 'webgpu', loads).ok, false);
+  for (const bad of [0, -1, NaN, Infinity]) {
+    rejected(report(bad, 1));
+    rejected(report(1, bad));
+  }
+  for (const bad of [-1, NaN, Infinity, null]) {
+    const shot = report(1, 2);
+    Object.assign(shot.stats.cases.labels.timing.samples[23], { pixi: bad });
+    rejected(shot);
+  }
+  for (const n of [0, 23, 25]) {
+    const shot = report(1, 2);
+    shot.stats.cases.sprites16.timing.samples.length = n;
+    rejected(shot);
+  }
+  const wrong = report(1, 2);
+  Object.assign(wrong.stats.cases.sprites17.timing.median, { zorza: 1.01 });
+  rejected(wrong);
+  const absent = report(1, 2);
+  Object.assign(absent.stats.cases.labels, { timing: null });
+  rejected(absent);
+});
+
+test('a successful shot flag and a passing count alone cannot certify pixel, pointer, draw or validation checks', () => {
+  const reject = (change: (shot: ReturnType<typeof report>) => void) => {
+    const shot = report(1, 2);
+    change(shot);
+    assert.equal(summarizeShot(shot, 1, 'webgpu', loads).ok, false);
+  };
+  reject(s => { s.stats.backend = 'webgl2'; });
+  reject(s => { s.gpuErrors.count = 1; });
+  reject(s => { Object.assign(s, { exceptions: [{}] }); });
+  reject(s => { s.ok = false; });
+  reject(s => { s.stats.checksDone = false; });
+  reject(s => { s.stats.failed = 1; });
+  reject(s => { s.stats.checks.pop(); });
+  reject(s => { s.stats.checks[1] = s.stats.checks[0]; });
+  for (let i = 0; i < 15; i++) {
+    reject(s => { s.stats.checks[i].pass = false; });
+    reject(s => { s.stats.checks[i].name = 'unexpected'; });
+  }
+  reject(s => { s.stats.checks[0].measured.opaque = false; });
+  reject(s => { s.stats.checks[1].measured.pixels = 1; });
+  reject(s => { s.stats.checks[2].measured.changed = 1; });
+  reject(s => { s.stats.checks[3].measured.wrong = 1; });
+  reject(s => { s.stats.checks[4].measured.pixi = 2; });
+  reject(s => { s.stats.checks[14].measured.errors = 'device lost'; });
+  reject(s => { Object.assign(s.stats.cases.labels, { changed: 0 }); });
+  for (const engine of ['zorza', 'pixi'] as const) for (const phase of ['idle', 'update'] as const) {
+    reject(s => { s.stats.cases.sprites17.api[engine][phase].draws = 0; });
+  }
 });
 
 test('a longer sample requires the requested number of paints in every case', () => {
   const shot = report(0.2, 0.5);
-  for (const name of CASES) shot.stats.cases[name].timing.paintsPerSample = 32;
+  for (const name of CASES) Object.assign(shot.stats.cases[name].timing, { paintsPerSample: 32 });
   assert.equal(summarizeShot(shot, 1, 'webgpu', loads, 32).ok, true);
   shot.stats.cases.labels = { ...shot.stats.cases.labels, timing: { ...shot.stats.cases.labels.timing, paintsPerSample: 8 } };
   const mixed = summarizeShot(shot, 1, 'webgpu', loads, 32);
@@ -60,6 +132,7 @@ test('a longer sample requires the requested number of paints in every case', ()
 
 test('nine launches decide by the sign count beyond the spread between launches, fewer stay undecided', () => {
   const ahead = judge(launches(9, i => 2 + (i % 3) * 0.02)).find(v => v.case === 'sprites16')!;
+  assert.equal(ahead.diagnosticOnly, false);
   assert.equal(ahead.verdict, 'ahead');
   assert.equal(ahead.favourZorza, 9);
   const behind = judge(launches(9, i => 0.5 + (i % 3) * 0.01))[0];
@@ -68,6 +141,26 @@ test('nine launches decide by the sign count beyond the spread between launches,
   const noisy = judge(launches(9, i => [1.1, 0.8, 1.6, 1.2, 1.05, 1.3, 0.9, 1.15, 1.4][i]))[0];
   assert.equal(noisy.verdict, 'tie within the spread');
   assert.equal(judge(launches(8, () => 2))[0].verdict, 'undecided');
+});
+
+test('legacy summaries are diagnostic only and resume rechecks the original samples', () => {
+  const out = mkdtempSync(join(tmpdir(), 'pixi-evidence-'));
+  try {
+    const machine = { revision: 'A', paints: 8 };
+    const file = join(out, 'launch-1-webgpu.json');
+    writeFileSync(join(out, 'machine.json'), JSON.stringify(machine));
+    const [row] = launches(1, () => 2);
+    const legacy = { ...row, format: undefined, first: undefined };
+    writeFileSync(file, JSON.stringify(legacy));
+    assert.throws(() => checkResume(out, machine), /old launch/);
+    assert.equal(judge([legacy])[0].diagnosticOnly, true);
+    assert.deepEqual(judge([legacy])[0].ratios, [2]);
+    row.cases.labels!.samples.pop();
+    writeFileSync(file, JSON.stringify(row));
+    assert.throws(() => checkResume(out, machine), /24 pairs/);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test('only an explicit alternate version can change the PixiJS page identity', () => {

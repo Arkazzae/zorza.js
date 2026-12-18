@@ -5,7 +5,7 @@
 //
 //   node tools/bench/pixi-pairs.ts run --root <checkout> --pixi <dir holding node_modules/pixi.js> --out <dir>
 //        [--production] [--pixi-version 8.23.0] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
-//   node tools/bench/pixi-pairs.ts judge --out <dir>
+//   node tools/bench/pixi-pairs.ts judge --out <dir>   (legacy summaries are diagnostic only)
 //
 // The page, the engine and the build tool come from --root; this checkout supplies the driver and tools/shot.ts. A
 // launch whose JSON is on disk is not run again, so a part stopped by --deadline resumes with the same command.
@@ -27,11 +27,21 @@ import { judgePairedRatios, noiseMargin, pairedRatio } from './gate.ts';
 export const CASES = ['sprites16', 'sprites17', 'labels'] as const;
 const SHOT = fileURLToPath(new URL('../shot.ts', import.meta.url));
 const PAGE = 'bench/render2d/pixi-compare/index.html';
+const FORMAT = 2;
+const engines = ['zorza', 'pixi'] as const;
+type Pair = Record<typeof engines[number], number>;
+type Case = Pair & {
+  samples: Pair[]; paintsPerSample: number; changed: number; picking: Pair | null;
+  api: Record<typeof engines[number], Record<'idle' | 'update', { draws: number }>>;
+};
+interface Check { name: string; pass: boolean; measured: Record<string, unknown> }
 
 export interface LaunchResult {
+  format?: number; first?: string;
   launch: number; backend: string; ok: boolean; error: string | null; at: string; loadBefore: number[]; loadAfter: number[];
-  chrome: unknown; adapter: unknown; glRenderers: unknown; checks: { passed: number; failed: number } | null;
-  cases: Record<string, { zorza: number; pixi: number; api: unknown; changed: unknown; picking: unknown } | null>;
+  chrome: unknown; adapter: unknown; glRenderers: unknown;
+  checks: { passed: number; failed: number; done: boolean; results: Check[] } | null;
+  cases: Record<string, Case | null>;
 }
 
 /** Odd launches run WebGPU first, even launches WebGL 2 first. */
@@ -39,26 +49,87 @@ export function backendOrder(launch: number, backends: readonly string[]): strin
   return launch % 2 ? [...backends] : [...backends].reverse();
 }
 
-/** The fields one launch keeps from the shot report: medians, counters and identity, not the samples. */
+function positiveCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/** Recheck the saved evidence on resume as well as when the page first reports it. */
+function invalidEvidence(result: LaunchResult, paints: number): string | null {
+  const { checks, cases } = result;
+  if (result.first !== firstRenderer(result.launch)) return 'wrong renderer order';
+  if (paints !== 8 && paints !== 32) return 'unsupported number of paints';
+  if (!checks || checks.done !== true || checks.passed !== 15 || checks.failed !== 0 ||
+    !Array.isArray(checks.results) || checks.results.length !== checks.passed) return 'incomplete page checks';
+  const measured = new Map<string, Check['measured']>();
+  for (const check of checks.results) {
+    if (check?.pass !== true || measured.has(check.name)) return 'failed or duplicate page check';
+    measured.set(check.name, check.measured);
+  }
+  if (measured.get('renderers report no validation errors')?.errors !== '') return 'missing or failed validation check';
+  for (const name of CASES) {
+    const row = cases?.[name];
+    if (!row || row.paintsPerSample !== paints || !Array.isArray(row.samples) || row.samples.length !== 24) {
+      return `${name} needs 24 pairs of ${paints} paints`;
+    }
+    for (const phase of [0, 1]) {
+      const diff = measured.get(`${name} matches every pixel in phase ${phase}`);
+      if (diff?.pixels !== 0 || diff.maxDiff !== 0 || diff.opaque !== true || diff.left !== 512 || diff.right !== 512) {
+        return `${name} invalid pixel comparison in phase ${phase}`;
+      }
+    }
+    if (!positiveCount(row.changed) || row.changed > 512 * 288 ||
+      measured.get(`${name} phase change produces new pixels`)?.changed !== row.changed) return `${name} invalid changed pixels`;
+    if (name !== 'labels') {
+      const hits = measured.get(`${name === 'sprites16' ? 16 : 17} textures match topmost pointer hits`);
+      if (hits?.wrong !== 0 || hits.samples !== 1024 || !positiveCount(hits.hits) || hits.hits >= hits.samples) return `${name} invalid pointer hits`;
+    }
+    const draws = measured.get(`${name} observed both renderers' draws`);
+    for (const engine of engines) {
+      const api = row.api?.[engine];
+      if (!positiveCount(api?.idle?.draws) || !positiveCount(api?.update?.draws) || api.update.draws !== draws?.[engine]) {
+        return `${name} invalid ${engine} draw counts`;
+      }
+      const values: number[] = [];
+      for (const pair of row.samples) {
+        const time = pair?.[engine];
+        // A short sample can fall within one clock tick. The median must be measurable.
+        if (!Number.isFinite(time) || time < 0) return `${name} invalid ${engine} sample`;
+        values.push(time);
+      }
+      values.sort((a, b) => a - b);
+      const median = (values[11] + values[12]) / 2;
+      if (!Number.isFinite(median) || median <= 0 || row[engine] !== median) return `${name} invalid ${engine} median`;
+    }
+  }
+  return null;
+}
+
+/** Keep the original pairs in measurement order alongside their independently checked medians. */
 export function summarizeShot(report: Record<string, any>, launch: number, backend: string, loads: { before: number[]; after: number[] }, paints = 8): LaunchResult {
   const stats = report.stats ?? {};
   const cases = Object.fromEntries(CASES.map(name => {
     const row = stats.cases?.[name];
     const t = row?.timing?.median;
-    return [name, t && row.timing.paintsPerSample === paints && Number.isFinite(t.zorza) && Number.isFinite(t.pixi)
-      ? { zorza: t.zorza, pixi: t.pixi, api: row.api ?? null, changed: row.changed ?? null, picking: row.picking?.medianMicroseconds ?? null } : null];
+    return [name, t ? { zorza: t.zorza, pixi: t.pixi, samples: row.timing.samples, paintsPerSample: row.timing.paintsPerSample,
+      api: row.api, changed: row.changed, picking: row.picking?.medianMicroseconds ?? null } : null];
   }));
-  const gpuErrors = report.gpuErrors?.count ?? 0, exceptions = report.exceptions?.length ?? 0;
-  return {
-    launch, backend, ok: report.ok === true && gpuErrors === 0 && exceptions === 0 && CASES.every(c => cases[c] !== null),
-    error: report.error ?? (gpuErrors ? `${gpuErrors} GPU errors` : exceptions ? `${exceptions} exceptions` :
-      CASES.some(c => !cases[c]) ? `missing timing for ${paints} paints per sample` : null),
+  const result: LaunchResult = {
+    format: FORMAT, launch, backend, first: stats.first, ok: false, error: null,
     at: new Date().toISOString(), loadBefore: loads.before, loadAfter: loads.after, chrome: report.chrome ?? null, adapter: report.adapter ?? null,
-    glRenderers: stats.glRenderers ?? null, checks: typeof stats.passed === 'number' ? { passed: stats.passed, failed: stats.failed } : null, cases,
+    glRenderers: stats.glRenderers ?? null, cases,
+    checks: { passed: stats.passed, failed: stats.failed, done: stats.checksDone, results: stats.checks },
   };
+  result.error = report.error ?? (report.ok !== true ? 'shot failed' : report.gpuErrors?.count !== 0 ? 'GPU errors or missing counter' :
+    !Array.isArray(report.exceptions) || report.exceptions.length ? 'exceptions or missing exception log' :
+    stats.backend !== backend || !['webgpu', 'webgl2'].includes(backend) ? 'wrong backend' : invalidEvidence(result, paints));
+  result.ok = result.error === null;
+  return result;
 }
 
+function firstRenderer(launch: number) { return launch % 2 ? 'zorza' : 'pixi'; }
+
 export function judge(results: readonly LaunchResult[], launches = 9) {
+  const diagnosticOnly = results.some(r => r.format !== FORMAT);
   const backends = [...new Set(results.map(r => r.backend))];
   return backends.flatMap(backend => CASES.map(name => {
     const kept = results.filter(r => r.backend === backend && r.ok && r.cases[name]).sort((a, b) => a.launch - b.launch);
@@ -68,7 +139,7 @@ export function judge(results: readonly LaunchResult[], launches = 9) {
     const margin = noiseMargin(between);
     const verdict = judgePairedRatios(ratios.slice(0, launches), margin, 9);
     const word = verdict.verdict === 'win' ? 'ahead' : verdict.verdict === 'loss' ? 'behind' : verdict.verdict === 'tie' ? 'tie within the spread' : 'undecided';
-    return { backend, case: name, launches: ratios.length, ratios, marginProxy: margin, medianRatio: verdict.medianRatio,
+    return { backend, case: name, diagnosticOnly, launches: ratios.length, ratios, marginProxy: margin, medianRatio: verdict.medianRatio,
       favourZorza: verdict.higher, favourPixi: verdict.lower, verdict: word,
       zorzaMs: kept.map(r => r.cases[name]!.zorza), pixiMs: kept.map(r => r.cases[name]!.pixi) };
   }));
@@ -82,12 +153,13 @@ export function pixiQuery(pin: string | undefined, manifest: { name: string; ver
   return requested === pin ? '' : '&pixi-version=8.23.0';
 }
 
-export function checkResume(out: string, machine: object): void {
+export function checkResume(out: string, machine: { paints?: number; [key: string]: unknown }): void {
   if (!readdirSync(out).some(f => /^launch-\d+-\w+\.json$/.test(f))) return;
   const path = join(out, 'machine.json');
   if (!existsSync(path) || JSON.stringify(JSON.parse(readFileSync(path, 'utf8'))) !== JSON.stringify(machine)) {
     throw new Error('Saved PixiJS launches have other inputs. Use a separate --out directory.');
   }
+  readResults(out, machine.paints ?? 8);
 }
 
 /** Hash each output by relative name and content. Temporary directory names change between launches. */
@@ -101,9 +173,19 @@ export function pageDigest(stage: string): string {
   return hash.digest('hex');
 }
 
-function readResults(out: string): LaunchResult[] {
+function readResults(out: string, requestedPaints?: number): LaunchResult[] {
   return existsSync(out) ? readdirSync(out).filter(f => /^launch-\d+-\w+\.json$/.test(f))
-    .map(f => JSON.parse(readFileSync(join(out, f), 'utf8')) as LaunchResult) : [];
+    .map(f => {
+      const row = JSON.parse(readFileSync(join(out, f), 'utf8')) as LaunchResult;
+      if (row.format === undefined && requestedPaints === undefined) return row; // Legacy judge only.
+      if (row.format !== FORMAT || f !== `launch-${row.launch}-${row.backend}.json` || !positiveCount(row.launch) ||
+        !['webgpu', 'webgl2'].includes(row.backend)) throw new Error(`Invalid or old launch in ${f}. Use a separate --out directory.`);
+      if (row.ok) {
+        const error = row.error ?? invalidEvidence(row, requestedPaints ?? row.cases?.labels?.paintsPerSample ?? 0);
+        if (error !== null) throw new Error(`${f}: ${error}`);
+      }
+      return row;
+    }) : [];
 }
 
 if (import.meta.main) {
@@ -147,7 +229,7 @@ if (import.meta.main) {
       const pixiFile = join(stage, 'bench/render2d/pixi-compare/pixi.min.mjs');
       copyFileSync(join(pixiDir, 'dist/pixi.min.mjs'), pixiFile);
       const pixiSha256 = createHash('sha256').update(readFileSync(pixiFile)).digest('hex');
-      const machine = { revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, pageSha256, pixiSha256,
+      const machine = { format: FORMAT, revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, pageSha256, pixiSha256,
         host: hostname(), os: release(), cpu: cpus()[0]?.model, node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' };
       checkResume(out, machine);
       writeFileSync(join(out, 'machine.json'), JSON.stringify(machine, null, 2));
@@ -158,7 +240,7 @@ if (import.meta.main) {
           if (deadline !== null && Date.now() + estimate > deadline) { console.log(`stopping before launch ${launch} ${backend}: deadline`); break outer; }
           const before = loadavg();
           const shot = spawnSync(process.execPath, [SHOT, '--root', stage, '--page', PAGE, '--mode', 'plain', '--frames', '2', '--timeout', '90',
-            '--size', '1024x864', '--url-params', `backend=${backend}&paints=${paints}${query}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
+            '--size', '1024x864', '--url-params', `backend=${backend}&paints=${paints}&first=${firstRenderer(launch)}${query}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
           let report: Record<string, any>;
           try { report = JSON.parse(shot.stdout); } catch { report = { ok: false, error: `no shot report (exit ${shot.status}): ${(shot.stderr ?? '').slice(-400)}` }; }
           const result = summarizeShot(report, launch, backend, { before, after: loadavg() }, paints);
@@ -172,7 +254,8 @@ if (import.meta.main) {
   } else if (command !== 'judge') {
     throw new Error('usage: node tools/bench/pixi-pairs.ts run|judge --out <dir> …');
   }
-  const verdicts = judge(readResults(out), Number(values.launches));
+  const verdicts = judge(readResults(out, command === 'run' ? Number(values.paints) : undefined), Number(values.launches));
+  if (verdicts.some(v => v.diagnosticOnly)) console.warn('Diagnostic only. Legacy launches lack the original pairs and page checks.');
   writeFileSync(join(out, 'verdicts.json'), JSON.stringify(verdicts, null, 2) + '\n');
   for (const v of verdicts) console.log(`${v.backend} ${v.case}: ${v.verdict}, ${v.launches} launches, median ratio ${v.medianRatio}, margin proxy ${v.marginProxy}`);
 }

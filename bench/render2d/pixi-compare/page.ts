@@ -5,6 +5,7 @@ import { expectedHit, height, opaquePixelsMatch, pointerSamples, sprites, width 
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const firstEngine = params.get('first') === 'pixi' ? 'pixi' : 'zorza';
 const sheet = document.querySelector('canvas')!;
 const cases = [['sprites16', 16], ['sprites17', 17], ['labels', 0]] as const;
 const nextFrame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
@@ -26,7 +27,7 @@ async function pairTimes(left: Adapter, right: Adapter) {
   const samples: { zorza: number; pixi: number }[] = [];
   for (let i = 0; i < 36; i++) {
     await nextFrame();
-    const first = i % 2 === 0;
+    const first = (i % 2 === 0) === (firstEngine === 'zorza');
     const a = paintTime(first ? left : right), b = paintTime(first ? right : left);
     if (i >= 12) samples.push({ zorza: first ? a : b, pixi: first ? b : a });
   }
@@ -61,6 +62,7 @@ async function main(): Promise<void> {
   const stages: { canvas: HTMLCanvasElement; adapter: Adapter }[][] = [];
   const rows: Record<string, unknown> = {};
   harness.stats.backend = backend;
+  harness.stats.first = firstEngine;
   harness.stats.checks = checks;
   harness.stats.cases = rows;
   try {
