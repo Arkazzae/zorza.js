@@ -175,6 +175,17 @@ At `514f296e`, two series of 90 fresh Chrome launches compared 10,000 rotating s
 
 The WebGPU block ratio fell below 1.05 in this repeat. Count it as a tie even though the earlier series passed. WebGPU measures time inside passes and WebGL 2 measures elapsed GPU time. Neither measures displayed frame rate. These trials preceded the [transparent canvas option](../reference/api/2d.md#render-targets-and-capture). The combined renderer needs its own qualification.
 
+### Scrolling an atlas region
+
+The [scrolling test](../../bench/render2d/tiling/README.md) at `2e6e51d8` compared one `addTiledSprite` with PixiJS 8.23.0's `TilingSprite`. A 32 × 32 region filled a 1920 × 1080 canvas. Each of 72 fresh browser launches checked six offsets against the expected pattern, `tile()` and PixiJS. All 1,512 checks passed.
+
+| CPU update and submission | Zorza | PixiJS | Paired ratio | Margin | Pairs favouring Zorza | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| WebGPU | 6.25 µs | 12.50 µs | 1.50 | 33.3% | 9/9 | Win |
+| WebGL 2 | 3.13 µs | 6.25 µs | 2.00 | 5.0% | 7/9 | Tie |
+
+Each sample covered 32 updates. The ratio is the median of nine paired ratios. The two equal times on WebGL 2 left the win count below eight. WebGPU wrote 48 bytes per update in Zorza and 352 in PixiJS. Both issued one draw. On WebGL 2 Zorza still had a presentation draw in this revision. These results are separate from the seven CPU workloads above. GPU timing and the direct sRGB path need separate checks.
+
 ## GPU coverage
 
 At `929a448c`, all 53 combinations in the 2D and related subset passed with two workers at 300 frames each. The reports recorded no GPU errors. The block image check passed all 17 assertions on each backend.
