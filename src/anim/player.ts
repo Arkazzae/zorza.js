@@ -227,6 +227,9 @@ export class AnimPlayer<T = unknown> {
   /** What listeners get as `event.object`. */
   object: T;
   /** @internal play()'s graph or setGraph's. */ _graph: CompiledGraph;
+  /** @internal Event ids queued before a listener first changed graphs during this dispatch. */
+  _sourceNames: readonly string[];
+  /** @internal */ _sourceFrame = -1;
   /** @internal True while setGraph's graph runs. */ _custom = false;
   /** @internal The clip play() started (−1: none or stopped), and the state it went to. */ _clip = -1;
   /** @internal The name play() went to under a graph, null when none or stopped. */ _stateName: string | null = null;
@@ -243,6 +246,7 @@ export class AnimPlayer<T = unknown> {
     this.instance = instance;
     this.object = object;
     this._graph = model._player;
+    this._sourceNames = model._player.graph.eventNames;
     this._params = Object.preventExtensions(Object.create(model._player.params) as object);
   }
 
@@ -364,6 +368,10 @@ export class AnimPlayer<T = unknown> {
   setGraph(desc: GraphDesc | null): void {
     this._gi('setGraph');
     const c = desc === null ? this.model._player : graphFor(this.model, desc);
+    if (this._sourceFrame !== this._set.frame) {
+      this._sourceFrame = this._set.frame;
+      this._sourceNames = this._graph.graph.eventNames;
+    }
     this._graph = c;
     this._custom = desc !== null;
     this._clip = -1;
@@ -548,10 +556,13 @@ function dispatch(set: PlayerSet): void {
     if (inst === null) continue;
     const p = set.bySlot[inst.id & SMALL_SLOT_MASK];
     if (p === undefined) continue;
-    const list = p._byId[q.id[i]];
+    // A listener can replace the graph while its other markers are still queued.
+    // Read their original names, but honour on/off changes made by earlier listeners.
+    const changed = p._sourceFrame === frame;
+    const name = (changed ? p._sourceNames : p._graph.graph.eventNames)[q.id[i]];
+    const list = changed ? p._listeners?.get(name) : p._byId[q.id[i]];
     if (list === undefined) continue;
-    const g = p._graph.graph;
-    ev.type = g.eventNames[q.id[i]];
+    ev.type = name;
     ev.object = p.object;
     ev.time = q.time[i];
     for (let k = 0; k < list.length; k++) {

@@ -82,6 +82,29 @@ test('scene players update before joint children and release their poses on remo
   } finally { engine.destroy(); fake.restore(); }
 });
 
+test('a graph change in a marker listener keeps the names of markers already queued', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'high' });
+  try {
+    const pack = await openPack(buildPack([{ file: 'strip.glb', bytes: strip() }], { codecs: nodeCodecs }).bytes);
+    const hero = { pack, name: 'strip', events: [{ clip: 'bend', time: 0.01, name: 'first' }], warnings: [] };
+    const scene = await engine.createScene({ models: { hero } });
+    const actor = scene.add('hero');
+    actor.setGraph({
+      layers: [{ states: { bend: 'bend' } }],
+      events: [{ clip: 'bend', time: 0.02, name: 'second' }],
+    });
+    const calls: string[] = [];
+    actor.on('first', () => { calls.push('first'); actor.setGraph(null); });
+    actor.on('second', e => calls.push(e.type));
+    actor.on('end', () => calls.push('end'));
+    const views = await engine.prepareViews(scene, [{ camera: engine.createCamera() }]);
+    engine.frameViews(scene, views, 0);
+    engine.frameViews(scene, views, 50);
+    assert.deepEqual(calls, ['first', 'second']);
+  } finally { engine.destroy(); fake.restore(); }
+});
+
 test('a view list advances clips and joint children once, even with two cameras', async () => {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'high' });
