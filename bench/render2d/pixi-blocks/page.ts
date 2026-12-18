@@ -1,9 +1,11 @@
-import { addMany2D, createEngine2D, type Backend } from '../../../src/2d/index.ts';
+import { addMany2D, createEngine2D, type Backend, type Stats2D } from '../../../src/2d/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { glCount, gpuCounters, type Counts } from '../pixi-compare/counters.ts';
 import { count, expected, half, height, motion, pixels, width } from './fixture.ts';
+import { startFrames } from './frames.ts';
 
 declare const PIXI_BLOCKS_GPU: boolean;
+declare const PIXI_BLOCKS_FRAMES: boolean;
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'] as const;
 type Name = typeof names[number];
 interface Row {
@@ -12,6 +14,7 @@ interface Row {
   frame(poses: Float64Array): void;
   verify(poses: Float64Array): void;
   close(): void;
+  stats?: Stats2D;
 }
 
 // The runner supplies the selected Pixi distribution beside the page. These are the public calls we use.
@@ -73,7 +76,7 @@ async function zorza(backend: Backend, many: boolean, errors: string[]): Promise
       }
     }
     const update = many ? bulk : objects;
-    return {
+    const row: Row = {
       name: many ? 'addMany2D' : 'addSprite', canvas,
       frame(p) { update(p); engine.render(scene, camera); },
       verify(p) {
@@ -87,6 +90,8 @@ async function zorza(backend: Backend, many: boolean, errors: string[]): Promise
       },
       close() { engine.destroy(); },
     };
+    if (typeof PIXI_BLOCKS_FRAMES !== 'undefined' && PIXI_BLOCKS_FRAMES) row.stats = engine.stats;
+    return row;
   } catch (error) {
     engine.destroy();
     throw error;
@@ -156,7 +161,7 @@ async function pixi(P: Pixi, backend: Backend, many: boolean): Promise<Row> {
 const software = /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|warp/i;
 
 // Identify the adapter of the actual device behind each row, before timing starts.
-async function openRows(P: Pixi, backend: Backend, order: number, rows: Row[], errors: string[], devices: GPUDevice[]): Promise<string[]> {
+async function openRows(P: Pixi, backend: Backend, order: number, rows: Row[], errors: string[], devices: GPUDevice[], poses: Float64Array[]): Promise<string[]> {
   const identities: string[] = [];
   const request = backend === 'webgpu' ? GPUAdapter.prototype.requestDevice : undefined;
   if (request) {
@@ -176,8 +181,10 @@ async function openRows(P: Pixi, backend: Backend, order: number, rows: Row[], e
   try {
     for (let i = 0; i < names.length; i++) {
       const variant = (i + order) % names.length;
+      const measureFrames = typeof PIXI_BLOCKS_FRAMES !== 'undefined' && PIXI_BLOCKS_FRAMES && !i ? startFrames(backend === 'webgpu') : null;
       const row = variant % 2 ? await pixi(P, backend, variant >= 2) : await zorza(backend, variant >= 2, errors);
       rows.push(row);
+      if (measureFrames) harness.stats.frames = await measureFrames(row, poses);
       if (backend === 'webgpu') {
         if (!row.canvas.getContext('webgpu') || devices.length !== rows.length) throw new Error('Expected one WebGPU device per row');
       } else {
@@ -285,14 +292,17 @@ async function main(): Promise<void> {
   Object.assign(stats, { backend, angles, order, pixi: P.VERSION, N: count, W: width, H: height,
     warmup, samples, paints, checks, errors });
   try {
-    stats.renderers = await openRows(P, backend, order, rows, errors, devices);
+    stats.renderers = await openRows(P, backend, order, rows, errors, devices, poses);
     // Keep the comparison image and proof reference independent of the launch order.
     rows.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
     const before = proof(30, poses[30], rows, sheet), after = proof(31, poses[31], rows, sheet);
     const changed = diffImages(before, after, width).pixels;
     check('motion', changed > 0, { changed });
     if (checks.some(c => !c.pass)) return;
-    if (gpu) {
+    if (typeof PIXI_BLOCKS_FRAMES !== 'undefined' && PIXI_BLOCKS_FRAMES) {
+      stats.paints = 1;
+      stats.samples = 120;
+    } else if (gpu) {
       const row = rows[order];
       await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
       stats.paints = 1;
