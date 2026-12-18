@@ -1,6 +1,6 @@
 # Camera views, portals, and temporal rendering
 
-`engine.frame(scene, camera)` renders one camera to the whole canvas. For split-screen, picture-in-picture, security monitors, portals, or temporal antialiasing (TAA) per view, prepare a view list with `engine.prepareViews` and draw it with `engine.frameViews`.
+`engine.frame(scene, camera, now)` renders one camera to the whole canvas. Pass the timestamp from `requestAnimationFrame` as `now`. For split-screen, picture-in-picture, security monitors, portals, or temporal antialiasing (TAA) per view, prepare a view list with `engine.prepareViews` and draw it with `engine.frameViews`.
 
 ```ts
 const width = canvas.width, height = canvas.height, halfW = Math.floor(width / 2);

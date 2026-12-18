@@ -202,9 +202,10 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 
 | glTF feature | Packer behavior |
 | --- | --- |
-| `pbrMetallicRoughness`, `normalTexture`, `occlusionTexture`, `emissiveTexture`, `alphaMode`, `alphaCutoff`, `doubleSided` | Kept |
+| `pbrMetallicRoughness`, `normalTexture`, `emissiveTexture`, `alphaMode`, `alphaCutoff`, `doubleSided` | Kept |
 | Packed ORM (occlusion + metallicRoughness in one image) | Bound as `ormTexture` |
-| Separate occlusion and metallicRoughness images | Binds metallicRoughness as ORM and drops occlusion with a warning (pack R=O, G=R, B=M first) |
+| Separate occlusion and metallicRoughness images | Uses only metallicRoughness and warns that it dropped occlusion |
+| Occlusion texture alone | Drops occlusion with a warning. Pack one ORM image with occlusion in red and 1 in green and blue to keep the material’s roughness and metallic factors |
 | `KHR_materials_emissive_strength`, `KHR_materials_unlit`, `KHR_materials_specular`, `KHR_materials_clearcoat` | Mapped directly to `MaterialDesc` |
 | `KHR_materials_ior`, `KHR_materials_transmission`, `KHR_materials_volume`, `KHR_materials_dispersion` | Mapped to `MaterialDesc.ior` and `MaterialDesc.glass` |
 | `KHR_texture_transform`, `EXT_texture_webp`, `KHR_texture_basisu` | Transforms, UV sets, WebP, and KTX2/Basis Universal decoded and preserved |

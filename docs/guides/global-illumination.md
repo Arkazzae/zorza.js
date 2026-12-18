@@ -53,7 +53,9 @@ The initial bake above is synchronous. Run it before interactive work, or use th
 
 ## Make the producer's input from the scene
 
-`diffuseGiMeshes` turns the scene's own content into the producer's meshes. It places every static, reads each triangle's colour from its textures and groups the triangles into entries.
+`diffuseGiMeshes` turns `SceneContent` into the producer's meshes. It places every static, reads each triangle's colour from its textures and groups the triangles into entries.
+
+To pass the same content to `diffuseGiMeshes` and `createScene`, store meshes and materials in arrays and refer to them by numeric index. You can still select a dynamic mesh by its `name`, as with the door below.
 
 ```ts
 import { createDiffuseGi, diffuseGiMeshes } from 'zorzajs/gi';

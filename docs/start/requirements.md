@@ -5,7 +5,7 @@ What the player's browser needs, what your dev machine needs, where Zorza has be
 ## Browser
 
 > [!IMPORTANT]
-> WebGPU requires a secure context (`https://` or `localhost`). Over plain HTTP, `navigator.gpu` is hidden and `checkSupport()` returns `insecure-context`.
+> WebGPU requires a secure context (`https://` or `localhost`). In an insecure context, the browser hides `navigator.gpu` and `(await checkSupport()).status` is `'insecure-context'`.
 
 Check support before you start the engine, and catch the error when no backend starts:
 
@@ -26,7 +26,7 @@ try {
 }
 ```
 
-`checkSupport()` never throws. It resolves to `supported`, `status` and `message`. `supported` is `true` for `ok` and `fallback-adapter`. `message` says what is missing and what to do, in words you can show the player, and is empty for `ok`. `isWebGPUAvailable()` resolves to `supported` alone.
+`checkSupport()` checks WebGPU only. It never throws and resolves to an object with `supported`, `status` and `message`. `supported` is `true` for `ok` and `fallback-adapter`. `message` says what is missing and what to do, in words you can show the player, and is empty for `ok`. `isWebGPUAvailable()` resolves to `supported` alone.
 
 With the default `backend: 'auto'`, a browser without WebGPU starts on WebGL 2. When `createEngine()` gets no context on any backend it may use, or on the one you forced, it throws an `EngineError` with the reason and the fix.
 
@@ -34,7 +34,7 @@ With the default `backend: 'auto'`, a browser without WebGPU starts on WebGL 2. 
 | --- | --- | --- |
 | `ok` | Nothing; hardware WebGPU adapter available. | Start the engine. |
 | `fallback-adapter` | Hardware adapter (`engine.caps.isFallbackAdapter === true`). The engine starts on software rendering, much slower. | Warn the player or suggest turning on hardware acceleration. |
-| `insecure-context` | Secure context (`navigator.gpu` is hidden over plain HTTP). | Serve over `https://`, or use `localhost` during development. |
+| `insecure-context` | Secure context. The browser hides `navigator.gpu`. | Serve over `https://`, or use `localhost` during development. |
 | `no-webgpu` | `navigator.gpu` (older browser, WebGPU disabled, or unsupported OS build). | Ask the player to update their browser or enable WebGPU. |
 | `no-adapter` | Usable GPU adapter (hardware acceleration off, blocklisted driver, or headless Linux without Vulkan display). | Turn on hardware acceleration and update GPU drivers. For Linux testing, see [GPU testing](../development/gpu-testing.md). |
 

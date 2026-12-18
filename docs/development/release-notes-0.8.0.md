@@ -91,7 +91,7 @@ In [nine cold pairs](plan-0.8.0.md#10-time-to-the-first-picture) on a Radeon AI 
 
 - **Clearcoat over glass.** WebGPU and WebGL 2 draw the coat over the glass. The packer keeps a glTF coat over transmission. If texture slots run out, the engine drops the coat's normal map first, then its roughness map, then the coat. [Glass limits and comparison](plan-0.8.0.md#5-clearcoat-over-glass)
 - **Blend order.** In 0.7.2, blended items beyond 4,096 m shared a sort key and drew in submission order. The [distance key](plan-0.8.0.md#7-blend-order-at-any-distance) has no such cutoff. Equal keys still keep submission order.
-- **Diffuse GI** (experimental). In `zorzajs/gi`, [`await diffuseGiMeshes(content)`](../reference/api/gi.md#from-scene-content) builds the probe solver's input from the content you pass to `createScene`. It places the statics and groups triangles by material and colour.
+- **Diffuse GI** (experimental). In `zorzajs/gi`, [`await diffuseGiMeshes(content)`](../reference/api/gi.md#from-scene-content) builds the probe solver's input from `SceneContent` with arrays and numeric indices. It places the statics and groups triangles by material and colour.
 
 ## Load a GLB in the browser
 

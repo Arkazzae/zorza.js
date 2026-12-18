@@ -17,7 +17,7 @@ Log only every 60th frame: the string itself allocates. [Stats to check first](#
 1. Don't allocate inside the frame loop. Create scratch vectors, quaternions, hit records, and pose arrays at load time or resize, never every tick.
 2. Pre-size scene capacities (`SceneOptions.dynamicCapacity`, `jointCapacity`, `maxLights`) near your peak counts so GPU buffers don't grow mid-game.
 3. Only touch what actually moved. Static chunks and unmoved dynamic instances upload zero bytes.
-4. Measure with hardware rendering: `engine.caps.isFallbackAdapter` must be `false`, or `checkSupport()` must not return `'fallback-adapter'`. Compare means and percentiles over many frames, not single frames.
+4. Measure with hardware rendering. Before starting WebGPU, check that `(await checkSupport()).status === 'ok'`. Once the engine starts on either backend, check that `engine.caps.isFallbackAdapter` is `false`. Compare means and percentiles over many frames.
 
 ## Allocation-free math pattern
 
