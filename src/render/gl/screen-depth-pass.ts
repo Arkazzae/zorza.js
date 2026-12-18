@@ -19,7 +19,7 @@ import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
-import { glslIdentifiers } from './hooks.ts';
+import { glslIdentifiers } from './identifiers.ts';
 import { glScreenDecls } from './screen-decls.ts';
 import type { GlViewDestination, Targets } from './views-gl.ts';
 

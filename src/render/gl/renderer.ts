@@ -70,7 +70,8 @@ import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
-import { glHookTools, loadGlHookTools } from './hook-tools-gl.ts';
+import { usesGeometryHooks, usesScreenHook } from '../hook-tools.ts';
+import { loadGlHookTools } from './hook-tools-gl.ts';
 import type { GlScreen } from './screen-hooks.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
@@ -1070,7 +1071,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const outputProgram = screen?.program ?? output!;
         gl.useProgram(outputProgram);
         if (view !== null) viewOutputOrigin(outputProgram, view, h);
-        if (screen !== null) uploadBytes += glHookTools().glScreen.bindGlScreen(gl, screen);
+        if (screen !== null) uploadBytes += screen.bind(gl, screen);
         gl.activeTexture(gl.TEXTURE0);
         // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
         gl.bindTexture(gl.TEXTURE_2D, (shown ?? targets.color!).handle);
@@ -1213,9 +1214,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
         // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
         // The hook modules load only for a scene with a screen hook or its parameters (hook-tools.ts).
-        const tools = options.screen !== undefined || options.screenParams !== undefined ? await loadGlHookTools() : null;
+        const [tools] = usesScreenHook(options) ? await Promise.all([
+          import('./screen-hooks.ts'), usesGeometryHooks(options, content.materials) ? loadGlHookTools() : null,
+        ]) : [null];
         checkOpen(mem, 'createScene');
-        const makeScreen = tools === null ? null : await tools.glScreen.prepareGlScreen(
+        const makeScreen = tools === null ? null : await tools.prepareGlScreen(
           options, screenHooks, screenPrograms, linkOutput, outputFragment, programs,
         );
         checkOpen(mem, 'createScene');

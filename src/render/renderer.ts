@@ -79,7 +79,7 @@ import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
-import { hookTools, loadHookTools, usesHooks } from './hook-tools.ts';
+import { hookTools, loadHookTools, usesGeometryHooks, usesScreenHook } from './hook-tools.ts';
 import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, loadCoatText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
@@ -694,7 +694,12 @@ async function buildRenderScene(
   const hookDescs = opts.hooks ?? [];
   if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
-  const tools = usesHooks(opts, content.materials) ? await loadHookTools() : null;
+  const geometryHooks = usesGeometryHooks(opts, content.materials);
+  const screenHook = usesScreenHook(opts);
+  const [tools, screenTools] = geometryHooks || screenHook ? await Promise.all([
+    geometryHooks ? loadHookTools() : null, screenHook ? import('./screen-hooks.ts') : null,
+  ]) : [null, null];
+  if (screenTools !== null) checkSceneOpen(mem, 'createScene');
   const sceneHooks: HookDef[] = [];
   let lineHooks: HookDef[] = [];
   if (tools !== null) {
@@ -718,10 +723,10 @@ async function buildRenderScene(
     : (await import('./instance-fields.ts')).packInstanceFields(opts.instanceFields);
   const usedHooks = sceneHooks.filter(h => hookOf.includes(h.id));
   // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.
-  if (tools !== null) tools.screen.checkScreenParamsHook(opts);
-  const screenDef = tools === null || opts.screen === undefined ? null
-    : await tools.screen.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => tools.screen.checkScreenHookCompiles(device, d));
-  const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, opts.screenParams);
+  screenTools?.checkScreenParamsHook(opts);
+  const screenDef = screenTools === null || opts.screen === undefined ? null
+    : await screenTools.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => screenTools.checkScreenHookCompiles(device, d));
+  const screenValues = screenDef === null ? null : screenTools!.screenParamValues(screenDef, opts.screenParams);
   tools?.streams.checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list, fieldLayout);
   // Baked impostors (MaterialDesc.impostor) draw on impostor quads only; the check loads only for a scene with one.
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {

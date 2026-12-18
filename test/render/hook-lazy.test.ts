@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { splitFetches, type SplitMeta } from '../../tools/bench/bundles.ts';
-import { usesHooks } from '../../src/render/hook-tools.ts';
+import { usesGeometryHooks, usesScreenHook } from '../../src/render/hook-tools.ts';
 
 /** The modules that load only for a scene that uses hooks (the words WGSL and GLSL reserve also for one with instance fields). */
 const LAZY = [
@@ -55,11 +55,17 @@ test('a page that starts either backend fetches none of the hook modules; they s
 });
 
 test('a scene loads the hook modules when its options or materials use hooks, and only then', () => {
-  assert.equal(usesHooks({}, [{ name: 'm' }]), false);
-  assert.equal(usesHooks({}, undefined), false);
-  for (const o of [{ hooks: [] }, { screen: {} }, { screenParams: {} }, { lineHooks: [] }, { shaders: [] }, { hooks: 'not an array' }]) {
-    assert.equal(usesHooks(o, []), true, JSON.stringify(o));
+  assert.equal(usesGeometryHooks({}, [{ name: 'm' }]), false);
+  assert.equal(usesGeometryHooks({}, undefined), false);
+  for (const o of [{ hooks: [] }, { lineHooks: [] }, { shaders: [] }, { hooks: 'not an array' }]) {
+    assert.equal(usesGeometryHooks(o, []), true, JSON.stringify(o));
+    assert.equal(usesScreenHook(o), false);
   }
-  assert.equal(usesHooks({}, [{ name: 'm', hook: 'sway' } as never]), true);
-  assert.equal(usesHooks({}, [null as never, { name: 'm', shader: 'toon' } as never]), true);
+  for (const o of [{ screen: {} }, { screenParams: {} }]) {
+    assert.equal(usesScreenHook(o), true);
+    assert.equal(usesGeometryHooks(o, []), false);
+    assert.equal(usesGeometryHooks(o, [{ name: 'm', hook: 'sway' } as never]), true);
+  }
+  assert.equal(usesGeometryHooks({}, [{ name: 'm', hook: 'sway' } as never]), true);
+  assert.equal(usesGeometryHooks({}, [null as never, { name: 'm', shader: 'toon' } as never]), true);
 });

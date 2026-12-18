@@ -59,7 +59,7 @@ import {
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
 import type { HookDef } from '../hook-core.ts';
-import { hookTools, usesHooks } from '../hook-tools.ts';
+import { hookTools, usesGeometryHooks } from '../hook-tools.ts';
 import { loadGlHookTools } from './hook-tools-gl.ts';
 import type { InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
@@ -354,7 +354,7 @@ export async function buildGlScene(
     checkSceneOpen(mem, 'createScene');
   }
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
-  const tools = usesHooks(opts, content.materials) ? await loadGlHookTools() : null;
+  const tools = usesGeometryHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
   if (tools !== null) {
     hookMap = tools.gl.registerGlHooks(host.programs.hooks, opts.hooks ?? []);

@@ -23,7 +23,7 @@ import {
 import { outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
-import { glslIdentifiers } from './hooks.ts';
+import { glslIdentifiers } from './identifiers.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 import { glScreenDecls } from './screen-decls.ts';
 import type { GlScreenDepthPass } from './screen-depth-pass.ts';
@@ -74,6 +74,7 @@ ScreenHookIn screenHookIn() {
  * that reads depth (else null).
  */
 export interface GlScreen {
+  readonly bind: typeof bindGlScreen;
   readonly program: WebGLProgram | null;
   readonly values: ScreenParamValues;
   readonly buffer: GlBuffer | null;
@@ -120,7 +121,7 @@ export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLPro
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
   }
   values.dirty = false;
-  return { program, values, buffer, pass: null };
+  return { program, values, buffer, pass: null, bind: bindGlScreen };
 }
 
 /**

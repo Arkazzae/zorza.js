@@ -1,10 +1,5 @@
-// The portable hooks' checking, composition and translation (RFC 20), loaded on demand: hooks.ts with the WGSL subset
-// checker, screen-hooks.ts, line-hooks.ts, material-shaders.ts and hook-streams.ts (the vertex streams of hooks that
-// read mesh attributes) for both backends, and, through gl/hook-tools-gl.ts, gl/hooks.ts with the GLSL translation for WebGL 2. A scene that registers or declares hooks (SceneOptions.hooks, screen, screenParams,
-// lineHooks, shaders, or a material naming a hook or a definition) awaits loadHookTools while it loads, before
-// anything is compiled; code that runs only for such content (custom variants, hooked line sets, a screen hook's
-// output pipeline, their per-frame setters) then reads hookTools() synchronously. A scene without hooks never
-// imports any of it.
+// Material, mesh and line hooks share a registry and load together. Screen hooks have a separate
+// registry and compilation path. Both renderers load them independently, including for validation.
 
 import { EngineError } from '../core/assert.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
@@ -12,7 +7,6 @@ import type { MaterialDesc } from '../scene-contract/content-types.ts';
 /** The modules hookTools() gives, once loaded. */
 export interface HookTools {
   readonly hooks: typeof import('./hooks.ts');
-  readonly screen: typeof import('./screen-hooks.ts');
   readonly lines: typeof import('./line-hooks.ts');
   readonly shaders: typeof import('./material-shaders.ts');
   readonly streams: typeof import('./hook-streams.ts');
@@ -23,10 +17,10 @@ let tools: HookTools | null = null;
 /** Loads the hook modules (once; later calls return the same). */
 export async function loadHookTools(): Promise<HookTools> {
   if (tools === null) {
-    const [hooks, screen, lines, shaders, streams] = await Promise.all([
-      import('./hooks.ts'), import('./screen-hooks.ts'), import('./line-hooks.ts'), import('./material-shaders.ts'), import('./hook-streams.ts'),
+    const [hooks, lines, shaders, streams] = await Promise.all([
+      import('./hooks.ts'), import('./line-hooks.ts'), import('./material-shaders.ts'), import('./hook-streams.ts'),
     ]);
-    tools ??= { hooks, screen, lines, shaders, streams };
+    tools ??= { hooks, lines, shaders, streams };
   }
   return tools;
 }
@@ -37,16 +31,25 @@ export function hookTools(): HookTools {
   return tools;
 }
 
-/**
- * Whether a scene's options or materials use hooks, so its load must await loadHookTools: anything of hooks, screen,
- * screenParams, lineHooks or shaders given (even malformed: the checks that refuse it are in the modules), or a
- * material naming a hook or a definition (whose refusal, without the registration, names the hook).
- */
-export function usesHooks(
-  options: { readonly hooks?: unknown; readonly screen?: unknown; readonly screenParams?: unknown; readonly lineHooks?: unknown; readonly shaders?: unknown },
+interface HookOptions {
+  readonly hooks?: unknown;
+  readonly screen?: unknown;
+  readonly screenParams?: unknown;
+  readonly lineHooks?: unknown;
+  readonly shaders?: unknown;
+}
+
+/** Parameters without a screen still need the screen module's diagnostic. */
+export function usesScreenHook(options: HookOptions): boolean {
+  return options.screen !== undefined || options.screenParams !== undefined;
+}
+
+/** Include malformed registrations and material references to undeclared hooks for validation. */
+export function usesGeometryHooks(
+  options: HookOptions,
   materials: readonly (MaterialDesc | null | undefined)[] | undefined,
 ): boolean {
-  if (options.hooks !== undefined || options.screen !== undefined || options.screenParams !== undefined || options.lineHooks !== undefined
+  if (options.hooks !== undefined || options.lineHooks !== undefined
     || options.shaders !== undefined) return true;
   if (materials === undefined) return false;
   for (const m of materials) {
