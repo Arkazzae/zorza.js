@@ -1,7 +1,7 @@
 // Shadow maps on the WebGL 2 renderer. shadow-views.ts decides everything that is not GPU work, as it does for the
 // WebGPU renderer (shadow-maps.ts): which lights cast into which tiles, their poses and cascade fits, each view's
 // casters and which views must be drawn again this frame. Here are the atlas, the casters' draw order table and
-// the per-page framebuffers; gl/renderer.ts draws the pass.
+// the per-page framebuffers; gl/shadow-pass.ts draws the pass.
 //
 // Atlas: DEPTH_COMPONENT32F (WebGPU's depth32float), a 2D array of pages of side knobs.shadowMapSize, one
 // framebuffer per page with its layer as the depth attachment. It has no static cache: a WebGL 2 scene has no static
@@ -14,20 +14,19 @@
 // The cascades fit against the box of the statics (static-plan.ts fitGlStaticBounds), which is StaticWorld.bounds for the
 // same content unless the WebGPU scene merged some statics (a merged mesh's box is that of its moved vertices).
 
-import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
-import { COUNT_NONE, record as own, type GlBuffer, type GlTexture, type GlTextureCounter, type GpuMemory } from '../../gpu/resources.ts';
+import type { GlBuffer, GlTexture, GlTextureCounter, GpuMemory } from '../../gpu/resources.ts';
 import { createGlTexture } from '../../gpu/resources-gl.ts';
-import type { Camera } from '../../scene-contract/camera.ts';
 import type { DynamicSet } from '../dynamic-draws.ts';
 import type { LightList } from '../lights.ts';
 import type { MeshArena } from '../meshes.ts';
 import type { QualityKnobs } from '../quality.ts';
-import { createShadowViews, fitCasterLists, type ShadowFrame, type ShadowViews } from '../shadow-views.ts';
+import { createShadowViews, type ShadowViews } from '../shadow-views.ts';
 import type { GlDynamicStores } from './dynamic-tables.ts';
-import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
+import type { GlTable } from './tables.ts';
 
 export interface GlShadows extends ShadowViews {
+  readonly frame: typeof import('./shadow-pass.ts') | null;
   readonly gl: WebGL2RenderingContext;
   /** The sampled atlas (null without views: the renderer's empty one is bound instead). */
   readonly atlas: GlTexture | null;
@@ -70,71 +69,14 @@ export function createDepthArray(record: Gl, mem: GpuMemory, label: string, size
  * Assigns the views of the lights that ask for shadows (shadow-views.ts createShadowViews) and creates the atlas and
  * its framebuffers. `knobs.shadowMapSize` 0 assigns none. Load time.
  */
-export function createGlShadows(record: Gl, mem: GpuMemory, knobs: QualityKnobs, lights: LightList, frame: ShadowFrame | null): GlShadows {
+export function createGlShadows(record: Gl, mem: GpuMemory, knobs: QualityKnobs, lights: LightList, frame: GlShadows['frame']): GlShadows {
   const gl = record.gl;
   const views = createShadowViews(knobs, lights, frame);
   const framebuffers: WebGLFramebuffer[] = [];
-  let atlas: GlTexture | null = null;
-  if (views.viewCount > 0) {
-    atlas = createDepthArray(record, mem, 'shadow atlas', views.pageSize, views.pages);
-    for (let p = 0; p < views.pages; p++) {
-      const fb = gl.createFramebuffer();
-      if (fb === null) break;
-      framebuffers.push(fb);
-      own(mem, { gl, label: 'shadow framebuffer', destroy: () => { if (!record.lost) gl.deleteFramebuffer(fb); } }, COUNT_NONE, 0);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, atlas.handle, 0, p);
-      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-      if (status !== gl.FRAMEBUFFER_COMPLETE && !record.lost) fail(`shadow atlas page ${p}: the framebuffer is incomplete (status 0x${status.toString(16)})`);
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-  }
+  const atlas = frame?.createAtlas(record, mem, views, framebuffers) ?? null;
   const sh: GlShadows = {
-    ...views, gl, atlas, framebuffers, orderTable: null, bytes: atlas !== null ? views.pageSize * views.pageSize * views.pages * 4 : 0,
+    ...views, frame, gl, atlas, framebuffers, orderTable: null, bytes: atlas !== null ? views.pageSize * views.pageSize * views.pages * 4 : 0,
     uploadBytes: 0, dyn: null, arena: null,
   };
   return sh;
-}
-
-/** Connects the caster buffers after the scene has fitted its static bounds. */
-export function bindGlShadows(record: Gl, mem: GpuMemory, sh: GlShadows, dyn: DynamicSet<GlDynamicStores>, arena: MeshArena<GlBuffer>, maxTableRows: number): void {
-  sh.dyn = dyn; sh.arena = arena;
-  if (sh.viewCount === 0) return;
-  // Movement tracking: which instances moved since a view was drawn (dynamic-draws.ts, trackMoves).
-  dyn.trackMoves = true;
-  const gl = record.gl;
-  sh.hooks = {
-    cullStatic: null,
-    uploadOrder: (v, n) => {
-      const base = v * sh.itemCapacity * 4;
-      writeGlTable(gl, sh.orderTable!, base, sh.order.buffer, base, n * 4);
-      sh.uploadBytes += n * 4;
-    },
-    // The pass sets each view's matrix as a uniform (shadowViewProj) from viewProjOf.
-    uploadViews: () => {},
-  };
-  fitOrder(record, mem, sh, maxTableRows);
-}
-
-/** Sizes the caster lists and the order table to the dynamic set (load, or the first frame after spawning grew it). */
-function fitOrder(record: Gl, mem: GpuMemory, sh: GlShadows, maxTableRows: number): void {
-  if (!fitCasterLists(sh)) return;
-  const texels = Math.max(1, sh.order.length);
-  if (sh.orderTable === null) sh.orderTable = createGlTable(record, mem, 'shadow caster order', 'word', texels, maxTableRows);
-  else growGlTable(record, mem, sh.orderTable, texels, maxTableRows);
-}
-
-/**
- * Per frame, after the dynamic set's prepare and before the frame uniform is uploaded: the views' fits and casters
- * (shadow-frame.ts prepareShadowViews), their order ranges uploaded, the shadow fields of `f` written.
- * `jointsDirty`: joints were written this frame. Allocation-free.
- */
-export function prepareGlShadows(
-  record: Gl, mem: GpuMemory, sh: GlShadows, lights: LightList, camera: Camera, layers: Float32Array, jointsDirty: boolean, f: Float32Array,
-  maxTableRows: number,
-): void {
-  sh.uploadBytes = 0;
-  if (sh.viewCount > 0) fitOrder(record, mem, sh, maxTableRows);
-  sh.frame?.prepareShadowViews(sh, lights, camera, layers, jointsDirty, f);
 }

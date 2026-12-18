@@ -63,7 +63,7 @@ import { hookTools, usesHooks } from '../hook-tools.ts';
 import { loadGlHookTools } from './hook-tools-gl.ts';
 import type { InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
-import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
+import { createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
 
@@ -443,7 +443,7 @@ async function fillGlScene(
   const texturesNeeded = content.textures.length || content.lightmaps;
   const [upload, shadowFrame] = texturesNeeded || casts ? await Promise.all([
     texturesNeeded ? import('./texture-upload.ts') : null,
-    casts ? import('../shadow-frame.ts') : null,
+    casts ? import('./shadow-pass.ts') : null,
     blocks,
   ]) : [null, null];
   checkSceneOpen(mem, 'createScene');
@@ -579,7 +579,7 @@ async function fillGlScene(
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
   const shadows = createGlShadows(host.record, mem, host.knobs, lights, shadowFrame);
   if (shadows.viewCount > 0) fitGlStaticBounds(shadows.bounds, dynamic, arena, materials);
-  bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
+  shadowFrame?.bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
   // Casters a vertex hook moves with time: every active view is drawn each frame (shadow-views.ts `animated`), and the
   // depth programs read the time and the material stride (gl/hooks.ts hookDepthGlsl).
   if (used.some(h => h.vertex && h.castShadows)) {

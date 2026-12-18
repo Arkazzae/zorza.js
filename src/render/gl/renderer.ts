@@ -72,7 +72,6 @@ import type { ScreenHookDef } from '../screen-hooks.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import { glHookTools, loadGlHookTools } from './hook-tools-gl.ts';
 import type { GlScreen } from './screen-hooks.ts';
-import { SHADOW_CONSTANT_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
 import { createGlEnvironmentStore, type GlEnvironmentStore } from './environments.ts';
@@ -81,11 +80,11 @@ import type { GlBloom } from './bloom.ts';
 import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, GL_VOLUME_FADE, GL_VOLUME_GLASS, GL_VOLUME_MASK, POST_BINDING } from './program-store.ts';
-import type { GlDepthProgram, GlForwardProgram, GlPrograms } from './programs.ts';
+import type { GlForwardProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene, GlSceneHost } from './scene.ts';
 import { bindVao, pointVao } from './vertex.ts';
 import type { GlPreparedEdit } from './edit-gl.ts';
-import { createDepthArray, createShadowSampler, prepareGlShadows } from './shadows.ts';
+import { createDepthArray, createShadowSampler } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
 
 export interface GlBackend extends RenderBackend<GlRenderScene> {
@@ -692,95 +691,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       return triangles;
     }
 
-    /**
-     * The shadow pass: each view prepareGlShadows chose (updateList), its tile cleared under the scissor and its
-     * casters drawn with the depth programs. Returns the triangle count. Allocation-free.
-     */
-    function drawShadows(scene: GlRenderScene): number {
-      const sh = scene.shadows;
-      sh.passes = 0;
-      if (sh.updateCount === 0) return 0;
-      const dyn = scene.dynamic, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
-      const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2, tables = dyn.stores.tables;
-      // The atlas is not left on the unit the forward programs sample it from while the pass draws into it.
-      gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, emptyAtlas.handle);
-      bindUnit(UNIT_INSTANCES, tables[STORE_RECORDS].texture.handle);
-      bindUnit(UNIT_TRANSFORMS, tables[STORE_TRANSFORMS].texture.handle);
-      bindUnit(UNIT_ORDER, sh.orderTable!.texture.handle);
-      bindUnit(UNIT_JOINTS, scene.jointTable.texture.handle);
-      bindUnit(UNIT_MATERIALS, scene.materials.params.texture.handle);
-      bindMorph(scene);
-      gl.disable(gl.BLEND);
-      gl.disable(gl.CULL_FACE);
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.GEQUAL);
-      gl.depthMask(true);
-      gl.enable(gl.SCISSOR_TEST);
-      // shadow-pipelines.ts DEPTH_STATE: no slope-scaled bias (GL's factor), as the receivers' offset towards the light
-      // scales with their slope (shadow-sample.glsl.ts offsetLookup), and the constant one (units, 0).
-      gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(0, SHADOW_CONSTANT_BIAS);
-      let page = -1, triangles = 0;
-      for (let i = 0; i < sh.updateCount; i++) {
-        const v = sh.updateList[i];
-        if (sh.page[v] !== page) { page = sh.page[v]; gl.bindFramebuffer(gl.FRAMEBUFFER, sh.framebuffers[page]); }
-        const x = sh.x[v], y = sh.y[v], size = sh.size[v];
-        gl.viewport(x, y, size, size);
-        gl.scissor(x, y, size, size);
-        gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
-        sh.passes++;
-        const list = sh.lists[v], d = list.data, viewProj = sh.viewProjOf[v];
-        // Uniforms belong to a program: each view sets its matrix again on the programs it uses.
-        let pipeline = -1, group = -1, vaoKey = -1, first = -1, programBase = -1, stream = 0;
-        let program: GlDepthProgram | null = null;
-        for (let k = 0; k < list.count; k++) {
-          const o = k * DRAW_FIELDS;
-          const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
-          if (p !== pipeline) {
-            pipeline = p;
-            const depth = variants[p].depth!, hook = variants[p].hook;
-            stream = hook !== null ? scene.hookSlot[hook.id] : 0;
-            if (depth !== program) {
-              program = depth;
-              gl.useProgram(depth.program);
-              gl.uniformMatrix4fv(depth.viewProj, false, viewProj);
-              if (depth.stretchBase !== null) gl.uniform1ui(depth.stretchBase, stretchBase);
-              // A casting vertex hook's time and material stride (gl/hooks.ts hookDepthGlsl; WebGPU's view uniform).
-              if (depth.hook !== null) gl.uniform4f(depth.hook, frame[F_TIME], scene.materials.count, scene.fieldLayout?.vec4s ?? 0, 0);
-              first = -1;
-              programBase = -1;
-            }
-          }
-          if (b !== group) {
-            group = b;
-            const mg = groups[b];
-            gl.activeTexture(gl.TEXTURE0 + UNIT_BASE);
-            gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
-            gl.bindSampler(UNIT_BASE, mg.sampler);
-            // A casting vertex hook samples its textures in the depth pass too (textureSampleLevel).
-            for (let t = 0; t < mg.hookTextures.length; t++) bindMaterialTexture(UNIT_HOOK_TEXTURES + t, (mg.hookTextures[t] ?? white).handle, mg.sampler);
-          }
-          const l = g.layout[geo], f = g.indexFormat[geo], key = (stream * 2 + l) * 2 + f;
-          if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f, stream); }
-          const base = g.baseVertex[geo];
-          if (scene.vaoBase[key] !== base) {
-            pointVao(scene, gl, layouts, l, base, stream);
-            scene.vaoBase[key] = base;
-          }
-          if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }
-          const fi = d[o + D_FIRST_INSTANCE];
-          if (fi !== first) { first = fi; gl.uniform1ui(program!.firstInstance, fi); }
-          const n = d[o + D_INSTANCE_COUNT], count = g.indexCount[geo];
-          gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, g.firstIndex[geo] * (f === 0 ? 2 : 4), n);
-          triangles += (count / 3) * n;
-        }
-        sh.draws += list.count;
-      }
-      gl.disable(gl.POLYGON_OFFSET_FILL);
-      gl.disable(gl.SCISSOR_TEST);
-      return triangles;
-    }
+    const shadowHost = { programs, frame, emptyAtlas, white, clearDepth, bindUnit, bindMaterialTexture, bindMorph };
 
     // Camera views (gl/views-gl.ts): the view a frame draws as, null for a single-camera frame. Each view draws with
     // targets, framebuffers and post state of its own (GlViewState), swapped in for its frame, and into its destination:
@@ -966,7 +877,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       }
       // After prepareDynamic (it records which instances moved): the shadow views, their caster order and frame fields.
       const sh = scene.shadows;
-      prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
+      sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
       uploadBytes += sh.uploadBytes;
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       if (scene.fog !== null) writeFogUniforms(f, scene.fog);
@@ -1001,7 +912,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.bindBufferBase(gl.UNIFORM_BUFFER, POST_BINDING, postBuffer.handle);
       const c1 = performance.now();
 
-      const shadowTriangles = drawShadows(scene);
+      const shadowTriangles = sh.frame?.drawShadows(scene, shadowHost) ?? 0;
 
       // Whether the main pass splits around an opaque colour capture (forward-pass.ts prepareSplit): on a frame with glass
       // in view that draws it, and on request. Never under knobs.opaqueColor 'previous'. A depth request splits too;
