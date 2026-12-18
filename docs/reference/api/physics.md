@@ -214,6 +214,8 @@ Each query has an object form, which builds its result unless you pass `out`, an
 
 Bodies, shape casts and characters meet a triangle from its front side only. Rays, overlaps and closest points see both sides. A mesh or heightfield is a surface, so `PointHit.inside` is always false for it.
 
+On a miss, a reused hit record has `hit: false`, `body: null` and `collider: 0`. Read the distance, point and normal only on a hit.
+
 | `RayHit` field | What it holds |
 | --- | --- |
 | `hit` | Whether the last query hit. |

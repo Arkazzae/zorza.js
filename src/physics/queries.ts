@@ -113,9 +113,9 @@ export interface ClosestPointOptions {
 
 export class RayHit {
   hit = false;
-  /** Collider id of the hit (0 before the first hit). */
+  /** Collider id of the hit (0 on a miss). */
   collider = 0;
-  /** The body hit (null before the first hit). */
+  /** The body hit (null on a miss). */
   body: Body | null = null;
   /** Distance along the (unit) ray direction. */
   distance = 0;
@@ -127,9 +127,9 @@ export class RayHit {
 
 export class ShapeHit {
   hit = false;
-  /** Collider id of the hit (0 before the first hit). */
+  /** Collider id of the hit (0 on a miss). */
   collider = 0;
-  /** The body hit (null before the first hit). */
+  /** The body hit (null on a miss). */
   body: Body | null = null;
   /** Distance travelled along the unit direction before contact. */
   distance = 0;
@@ -142,9 +142,9 @@ export class ShapeHit {
 
 export class PointHit {
   hit = false;
-  /** Collider id of the hit (0 before the first hit). */
+  /** Collider id of the hit (0 on a miss). */
   collider = 0;
-  /** The body hit (null before the first hit). */
+  /** The body hit (null on a miss). */
   body: Body | null = null;
   /** Distance from the query point to the surface (0 when inside). */
   distance = 0;
@@ -466,7 +466,7 @@ export function rayCast(w: World, ox: number, oy: number, oz: number, dx: number
 export function rayCastArgs(w: World, hit: RayHit, filter: QueryFilterOptions | null = null): boolean {
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
-  hit.hit = false;
+  hit.hit = false; hit.body = null; hit.collider = 0; hit.triangle = -1;
   const dx = rayArgs[3], dy = rayArgs[4], dz = rayArgs[5];
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(l > 0)) return false;
@@ -524,7 +524,7 @@ function rayTree(w: World, tree: AabbTree, hit: RayHit): void {
 /** Tests one collider (handle) against a ray without the broad phase; false for a dead handle. */
 export function rayCastCollider(w: World, collider: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit): boolean {
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  hit.hit = false;
+  hit.hit = false; hit.body = null; hit.collider = 0; hit.triangle = -1;
   const c = w.colliderSlotOf(collider);
   if (!(l > 0) || c < 0) return false;
   dirU[0] = dx / l; dirU[1] = dy / l; dirU[2] = dz / l;
@@ -642,7 +642,7 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
   if (!s.isConvex) fail('physics: shapeCast needs a convex shape');
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
-  hit.hit = false;
+  hit.hit = false; hit.body = null; hit.collider = 0; hit.startsOverlapping = false;
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(l > 0)) return false;
   maxDistance ??= l;
@@ -726,7 +726,7 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
 export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter: QueryFilterOptions | null = null): boolean {
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
-  hit.hit = false;
+  hit.hit = false; hit.body = null; hit.collider = 0; hit.inside = false;
   probe.type = SHAPE_SPHERE; probe.radius = 0; probe.hull = null;
   probe.m[0] = 1; probe.m[1] = 0; probe.m[2] = 0; probe.m[3] = 0; probe.m[4] = 1; probe.m[5] = 0; probe.m[6] = 0; probe.m[7] = 0; probe.m[8] = 1;
   queryBox[0] = x - maxDistance; queryBox[1] = y - maxDistance; queryBox[2] = z - maxDistance;

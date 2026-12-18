@@ -266,3 +266,31 @@ test('ray casts that hit boxes, rounded and round shapes, triangle meshes and he
 test('rays and box overlaps through bodies of every shape, after filters and hits of other shapes, allocate nothing a frame', async () => {
   await checkAllocationProbe(new URL('./queries-alloc-probe.ts', import.meta.url));
 });
+
+test('a miss releases the previous body and collider in a reused hit record', () => {
+  const w = new World({ maxBodies: 4 });
+  const body = w.createBody({ type: 'static', shape: S.sphereShape(1) });
+  const ray = new RayHit(), sweep = new ShapeHit(), point = new PointHit();
+  const from = [0, 0, 3], to = [0, 0, 0], away = [0, 0, 5];
+  function missed(hit: RayHit | ShapeHit | PointHit): void {
+    assert.equal(hit.hit, false);
+    assert.ok(hit.body === null);
+    assert.equal(hit.collider, 0);
+  }
+  assert.ok(w.rayCast({ from, to, out: ray })?.body === body);
+  const id = ray.collider;
+  assert.equal(w.rayCast({ from, to: away, out: ray }), null);
+  missed(ray);
+  assert.ok(rayCastCollider(w, id, 0, 0, 3, 0, 0, -1, 5, ray));
+  assert.equal(rayCastCollider(w, 0, 0, 0, 3, 0, 0, -1, 5, ray), false);
+  missed(ray);
+  const shape = S.sphereShape(0.5);
+  assert.ok(w.shapeCast({ shape, from: to, to: from, out: sweep })?.startsOverlapping);
+  assert.equal(w.shapeCast({ shape, from, to: from, out: sweep }), null);
+  missed(sweep);
+  assert.equal(sweep.startsOverlapping, false);
+  assert.ok(w.closestPoint({ point: to, maxDistance: 1, out: point })?.inside);
+  assert.equal(w.closestPoint({ point: away, maxDistance: 1, out: point }), null);
+  missed(point);
+  assert.equal(point.inside, false);
+});
