@@ -237,10 +237,10 @@ function anchorTranslate(ax: number, ay: number): string {
   return ax === 0 && ay === 0 ? '' : ` translate(${-ax * 100}%, ${-ay * 100}%)`;
 }
 
-function finite3(v: unknown, what: string): ArrayLike<number> {
+function finitePlace(v: unknown, what: string, n: number): ArrayLike<number> {
   const a = v as ArrayLike<number>;
-  if (a === null || typeof a !== 'object' || a.length !== 3 || !Number.isFinite(a[0]) || !Number.isFinite(a[1]) || !Number.isFinite(a[2])) {
-    fail(`labels.add: ${what} must be three finite numbers`);
+  if (a === null || typeof a !== 'object' || a.length !== n || !Number.isFinite(a[0]) || !Number.isFinite(a[1]) || (n === 3 && !Number.isFinite(a[2]))) {
+    fail(`labels.add: ${what} must be ${n === 3 ? 'three' : 'two'} finite numbers`);
   }
   return a;
 }
@@ -265,6 +265,7 @@ export interface AddLabelOptions<F> {
 
 /** How a kind of scene places its labels: the projection and the check of what a label follows. @internal */
 export interface LabelKind<C, F> {
+  readonly dimensions?: 2 | 3;
   /** Throws when `follow` is not something a label of this scene can follow. */
   checkFollow(source: unknown, follow: F): void;
   /** Fills x, y and visible of every label; drops the labels whose followed object is gone. */
@@ -348,7 +349,7 @@ export class Labels<F> {
       this._kind.checkFollow(this._source, follow);
     } else if (options?.offset !== undefined) fail('labels.add: offset is the place on a followed object; a label that follows nothing takes position');
     const p = follow !== null ? options!.offset : options?.position;
-    const place = p === undefined ? null : finite3(p, follow !== null ? 'offset' : 'position');
+    const place = p === undefined ? null : finitePlace(p, follow !== null ? 'offset' : 'position', this._kind.dimensions ?? 3);
     let ax = 0.5, ay = 0.5;
     if (options?.anchor !== undefined) {
       const a = options.anchor;

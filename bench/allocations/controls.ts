@@ -18,8 +18,10 @@ async function cameraUpdates() {
     for (let step = 0; step < cameraSweepSteps; step++) engineStep(step);
     counters.updates += cameraSweepSteps;
     counters.fits++;
-    counters.visible = anchors.visible;
-    counters.probeX = anchors.out[4];
+    let visible = 0;
+    for (let i = 0; i < anchors.count; i++) visible += anchors.visible[i];
+    counters.visible = visible;
+    counters.probeX = anchors.x[0];
   };
 }
 

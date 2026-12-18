@@ -403,6 +403,7 @@ function engineOn<R extends TextureRecord, B>(
         }
         if (waits.length) scene.compileWith(waits.length === 1 ? waits[0] : Promise.all(waits).then(() => undefined));
         scene.link = link;
+        scene.labelHost.canvas = canvas;
         scenes.add(scene);
         return scene;
       } catch (error) {
@@ -529,6 +530,7 @@ function engineOn<R extends TextureRecord, B>(
       const upload = changed ? drawScene.uploadCount * QUAD_BYTES : 0;
       const pixelWorld = drawScene.shapeStream ? width / (pixelsX * zoom) : undefined;
       last.instanceUploadBytes = upload + renderer.draw(drawScene, projection, upload, last.frame + 1, destination, pixelWorld);
+      if (!destination) drawScene.labelHost.labels?.frame(zoom, x, y, width, height);
       last.frame++;
       last.cpuMs = performance.now() - started;
       last.drawCalls = drawScene.quadBatches;

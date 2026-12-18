@@ -1,3 +1,4 @@
+import type { LabelHost } from '../ui/labels.ts';
 import { fail } from '../core/assert.ts';
 import { acquire, createIndexPool, release as freeSlot, type IndexPool } from '../core/pool.ts';
 import { releaseScope, type GpuMemory } from '../gpu/resources.ts';
@@ -177,6 +178,7 @@ export interface EngineLink2D {
  * (sprite-objects.ts): the slot methods below are theirs, and check every value a game hands them.
  */
 export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> implements Scene2D {
+  readonly labelHost: LabelHost<number> = { canvas: null, labels: null };
   readonly mem: GpuMemory;
   /** Internal: set by the engine that made the scene. */
   link: EngineLink2D | null = null;
@@ -731,6 +733,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.unlisten?.();
+    this.labelHost.labels?.release();
+    this.labelHost.canvas = null;
     this.pickIndex = this.styles = this.features = null;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i];

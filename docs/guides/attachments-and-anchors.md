@@ -101,22 +101,18 @@ For a 2D camera, import `fitCamera` from `zorzajs/2d`. Call `fitCamera(engine, c
 
 ## 2D world anchors
 
-Use `createAnchors` to keep 2D world points in a reusable table. Set their z coordinate to zero. Call `projectAnchors2D` after updating the camera, using the logical viewport in CSS pixels and the canvas's current backing dimensions. If you call `engine.resize`, use the CSS dimensions you passed to it. The optional last argument expands visibility by a margin in CSS pixels.
+Import `createLabels` from `zorzajs/2d`. A label can stand at a world point or follow a sprite through nested groups. The engine positions each HTML element after drawing the scene to the canvas.
 
 ```ts
-import {
-  addWorldAnchor, applyAnchorElements, bindAnchorElement, createAnchorElements,
-  createAnchors, projectAnchors2D,
-} from 'zorzajs';
+import { createLabels } from 'zorzajs/2d';
 
-const anchors = createAnchors(1);
-const cell = addWorldAnchor(anchors, 42.5, 68.5, 0);
-const labels = createAnchorElements(anchors, 1);
-bindAnchorElement(labels, cell, document.getElementById('inspector')!);
-
-// Each frame, after updating the 2D camera:
-projectAnchors2D(anchors, camera, cssWidth, cssHeight, canvas.width, canvas.height, 12);
-applyAnchorElements(labels);
+const labels = createLabels(scene);
+const cell = labels.add(document.getElementById('inspector')!, { position: [42.5, 68.5] });
+const name = labels.add(document.getElementById('name')!, {
+  follow: ship, offset: [0, -20], anchor: [0.5, 1],
+});
 ```
 
-`setAnchorPosition(anchors, cell, x, y, 0)` moves the point. `removeAnchor(anchors, cell)` releases its slot and hides its bound element on the next apply. The projection uses the same CSS coordinates as `engine.worldToScreen`. It fills the existing anchor fields with a depth of zero and hides instance anchors. It needs no per-frame allocation or DOM reads. The DOM helper writes a new transform string when a visible label moves beyond its threshold.
+Use `cell.position.set(x, y)` to move the world point. The name's offset starts at the sprite anchor and turns and scales with the sprite. Its HTML stays upright. Read `name.x` and `name.y` in CSS pixels after drawing. Call `name.remove()` to detach the element.
+
+For an offscreen canvas, supply an overlay with `createLabels(scene, { container })`. Position the container over the entire canvas. Destroying the scene removes its labels.

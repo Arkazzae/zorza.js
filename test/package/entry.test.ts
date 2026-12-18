@@ -78,7 +78,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './2d': {
-    values: ['createEngine2D', 'createMask', 'nineSlice', 'tile', 'addMany', 'fitCamera', 'createColorMap', 'createShapes', 'createChunkedSurface', 'Camera2D', 'checkBackendSupport'],
+    values: ['createEngine2D', 'createLabels', 'createMask', 'nineSlice', 'tile', 'addMany', 'fitCamera', 'createColorMap', 'createShapes', 'createChunkedSurface', 'Camera2D', 'checkBackendSupport'],
     types: [
       'Engine2D', 'EngineOptions2D', 'Stats2D', 'Scene2D', 'SpriteOptions2D', 'LineOptions2D', 'Texture2D', 'Point2D',
       'Backend', 'BackendPreference', 'BackendFailure', 'BackendSupport', 'WebGL2Support', 'WebGL2Status',

@@ -4,11 +4,7 @@
 // worldToScreen puts it and screenToWorld must give back its world point. Each probe is recorded in stats.probes, so
 // the two backends' runs can be compared value for value (they must agree within 1 step).
 
-import { createEngine2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
-import {
-  A_X, A_Y, addWorldAnchor, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements,
-  createAnchors, projectAnchors2D, setAnchorPosition,
-} from '../../src/ui/anchors.ts';
+import { createEngine2D, createLabels, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
 import { timeCameras } from './camera-timing.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
@@ -96,16 +92,12 @@ async function main(): Promise<void> {
   check('dpr 1.5: the blend holds when zoomed', near(stackA, one.stackA[1]), { got: stackA.join() });
   // The sandbox homes in landscape and fills the height in portrait; a marker is its cell inspector.
   const sandbox = { x: 0, y: 0, width: 448, height: 252 };
-  const labels = createAnchors(500);
-  const elements = createAnchorElements(labels, 1);
-  const inspector = document.createElement('span');
-  const selected = addWorldAnchor(labels, 128, 132, 0), selectedOffset = anchorOffset(labels, selected);
-  bindAnchorElement(elements, selected, inspector);
-  for (let i = 1; i < 500; i++) addWorldAnchor(labels, i * 19 % 448, i * 17 % 252, 0);
   const view = engine.createCamera({ pixelSnap: true });
   const point = { x: 0, y: 0 }, world = { x: 0, y: 0 };
   const board = engine.createScene({ spriteCapacity: 2 });
   const marker = board.addSprite({ texture: green, x: 0, y: 0, width: 4, height: 4 });
+  const inspector = document.createElement('span');
+  const selected = createLabels(board).add(inspector, { follow: marker, offset: [2, 2] });
   let maximumZoomError = 0, maximumAnchorError = 0, flags = true;
   for (const [width, height, dpr] of [[329, 221, 1.25], [187, 309, 1.35], [187, 309, 1.6]]) {
     canvas.style.width = `${width}px`;
@@ -121,19 +113,16 @@ async function main(): Promise<void> {
       view.pixelSnap = snap;
       const x = width * 0.63, y = height * 0.71;
       engine.screenToWorld(view, x, y, world);
-      setAnchorPosition(labels, selected, world.x, world.y, 0);
+      marker.x = world.x - 2; marker.y = world.y - 2;
       // The strategy map runs a 60-step pinch sweep about the cursor.
       for (let step = 0; step < 60; step++) {
         engine.zoomCameraAt(view, x, y, 0.8 + step * 0.075);
         engine.worldToScreen(view, world.x, world.y, point);
         maximumZoomError = Math.max(maximumZoomError, Math.abs(point.x - x), Math.abs(point.y - y));
-        projectAnchors2D(labels, view, width, height, canvas.width, canvas.height);
-        maximumAnchorError = Math.max(maximumAnchorError, Math.abs(point.x - labels.out[selectedOffset + A_X]), Math.abs(point.y - labels.out[selectedOffset + A_Y]));
+        engine.render(board, view);
+        maximumAnchorError = Math.max(maximumAnchorError, Math.abs(point.x - selected.x), Math.abs(point.y - selected.y));
       }
-      applyAnchorElements(elements);
       flags &&= inspector.style.visibility === 'visible';
-      marker.x = world.x - 2; marker.y = world.y - 2;
-      engine.render(board, view);
       const hitX = Math.floor(x * canvas.width / width), hitY = Math.floor(y * canvas.height / height);
       flags &&= near(at(readCanvas(canvas), hitX, hitY, canvas.width), [0, 255, 0]);
     }

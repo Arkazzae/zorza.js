@@ -1,12 +1,9 @@
 import {
-  createChunkedSurface, createColorMap, createEngine2D, createShapes, fitCamera, type BackendPreference, type ChunkedSurface2D, type Engine2D, type Scene2D,
+  createChunkedSurface, createColorMap, createEngine2D, createLabels, createShapes, fitCamera, type BackendPreference, type ChunkedSurface2D, type Engine2D, type Scene2D,
   type ShapeStyle2D,
 } from '../../src/2d/index.ts';
 import { Stepper } from '../../src/core/index.ts';
 import { circleShape2D, World2D } from '../../src/physics2d/index.ts';
-import {
-  addWorldAnchor, applyAnchorElements, bindAnchorElement, createAnchorElements, createAnchors, projectAnchors2D,
-} from '../../src/ui/anchors.ts';
 
 const canvas = document.querySelector('canvas')!;
 const params = new URLSearchParams(location.search);
@@ -194,13 +191,13 @@ async function main(): Promise<void> {
   const shot = new Float64Array(3);
   let liveShot = false, age = 0, currentTeam = 0, blastX = 0, blastY = 0, flashTime = 0, craters = 0;
 
-  const labels = createAnchors(3), elements = createAnchorElements(labels, 3);
+  const labels = createLabels(present, { container: canvas.parentElement! });
   const labelLava = document.getElementById('mark-lava')!;
   const labelEmber = document.getElementById('mark-ember')!;
   const labelSlate = document.getElementById('mark-slate')!;
-  bindAnchorElement(elements, addWorldAnchor(labels, 218, 112, 0), labelLava);
-  bindAnchorElement(elements, addWorldAnchor(labels, teamX[0], teamY[0], 0), labelEmber);
-  bindAnchorElement(elements, addWorldAnchor(labels, teamX[1], teamY[1], 0), labelSlate);
+  // The final scene draws a full-screen texture. Convert the source camera's world points to its CSS coordinates.
+  const lava = labels.add(labelLava), ember = labels.add(labelEmber), slate = labels.add(labelSlate);
+  const projected = { x: 0, y: 0 };
   const status = document.getElementById('status')!;
   const choiceSandbox = document.getElementById('sandbox')!;
   const choiceArtillery = document.getElementById('artillery')!;
@@ -510,9 +507,13 @@ async function main(): Promise<void> {
       drawFlow();
       engine.render(view === 'temperature' ? heatView : sandbox, mainView, mainTarget);
     }
+    engine.worldToScreen(camera, 218, 112, projected);
+    lava.position.set(projected.x, projected.y);
+    engine.worldToScreen(camera, teamX[0], teamY[0], projected);
+    ember.position.set(projected.x, projected.y);
+    engine.worldToScreen(camera, teamX[1], teamY[1], projected);
+    slate.position.set(projected.x, projected.y);
     engine.render(present, outputCamera);
-    projectAnchors2D(labels, camera, viewportWidth, viewportHeight, canvas.width, canvas.height);
-    applyAnchorElements(elements);
     harness.frame = engine.stats.frame;
     liveStats.world = artillery ? 'artillery' : 'sandbox';
     liveStats.view = view; liveStats.craters = craters; liveStats.gpuErrors = engine.stats.gpuErrors;

@@ -108,6 +108,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: '§12: the standalone XY solver uses only core' },
   ],
   'src/2d': [
+    { to: 'src/ui/labels.ts', from: ['src/2d/labels.ts', 'src/2d/scene.ts'], why: '2D and 3D share the HTML label host and table' },
     { to: 'src/core', why: '§3: 2D handles and math' },
     { to: 'src/gpu', why: '§3: the 2D renderer uses the shared GPU layer' },
     { to: 'shaders/edit-text.ts', from: ['src/2d/quad-webgpu-variants.ts', 'src/2d/quad-gl-variants.ts', 'src/2d/features-webgpu-shaders.ts', 'src/2d/features-gl-shaders.ts'], why: '§3: optional 2D quad variants use counted shader edits' },
