@@ -13,7 +13,6 @@ import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { World, boxShape } from '../../src/physics/index.ts';
-import { H } from '../physics/helpers.ts';
 
 function mesh(name: string, layout: 'static' | 'skinned', materials: number[]): MeshDesc {
   const stride = layout === 'skinned' ? 32 : 24;
@@ -122,41 +121,47 @@ test('spawn validates the initial pose before allocating and applies it to new o
   }, true);
 });
 
-test('named transforms and interpolated body poses preserve omitted fields and respect handle generations', async () => {
+test('follow interpolates the body origin, keeps the signed scale and stops when either object is removed', async () => {
   await withScene({}, (r, scene) => {
-    const crate = scene.spawn('crate');
-    const slot = scene.slotOf(crate), o = slot * 8;
+    const crate = scene.add('crate', { position: [1, 2, 3], rotation: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
+    const slot = crate.slot, o = slot * 8;
     const xf = scene.transforms.subarray(o, o + 8);
-    scene.setTransform(crate, { position: [1, 2, 3], euler: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
     const q = Math.fround(Math.SQRT1_2);
     assert.deepEqual([...xf], [1, 2, 3, 4, 0, q, 0, q]);
-    scene.setTransform(crate, { quaternion: [1, 0, 0, 0] });
+    crate.quaternion.set(1, 0, 0, 0);
     assert.deepEqual([...xf], [1, 2, 3, 4, 1, 0, 0, 0]);
-    assert.throws(() => scene.setTransform(crate, { position: [9, 8, 7], scale: [1, NaN, 1] }), /scale/);
+    assert.throws(() => { crate.scale = [1, NaN, 1]; }, /scale/);
     assert.deepEqual([...xf], [1, 2, 3, 4, 1, 0, 0, 0]);
 
     const world = new World({ gravity: [0, 0, 0] });
-    const body = world._createBody({ shape: boxShape(1, 1, 1), position: [7, 0, 0], centerOfMass: [1, 0, 0], velocity: [3, 0, 0] });
+    const body = world.createBody({ shape: boxShape(1, 1, 1), position: [7, 0, 0], centerOfMass: [1, 0, 0], velocity: [3, 0, 0] });
     world.step(1.5 * world.config.timestep);
+    crate.follow(body);
     frame(r, scene);
-    assert.equal(scene.syncBody(crate, world, body), true);
-    assert.equal(scene.internal.dynamic.dirty[slot], 1);
     const blendedX = xf[0];
-    scene.syncBody(crate, world, body, false);
+    crate.follow(body, { interpolate: false });
+    frame(r, scene);
     assert.ok(7 < blendedX && blendedX < xf[0]);
     assert.deepEqual([...xf.subarray(1)], [0, 0, 4, 0, 0, 0, 1]);
     assert.deepEqual([...scene.stretch.subarray(slot * 4, slot * 4 + 3)], [-0.5, 1, 0.25]);
-    H(world).destroyBody(body);
-    const replacement = world._createBody({ position: [99, 99, 99] });
+
     const before = xf.slice();
-    assert.equal(scene.syncBody(crate, world, body), false);
+    assert.ok(body.remove());
+    const replacement = world.createBody({ position: [99, 99, 99] });
+    frame(r, scene);
     assert.deepEqual(xf, before);
-    scene.despawn(crate);
-    assert.equal(scene.syncBody(crate, world, replacement), false);
+    assert.throws(() => crate.follow(body), /live body/);
+    crate.follow(replacement);
+    assert.ok(crate.remove());
+    assert.throws(() => crate.follow(replacement), /removed/);
+    frame(r, scene);
+    const next = scene.add('crate', { position: [1, 2, 3] });
+    assert.equal(next.slot, slot);
+    frame(r, scene);
+    assert.deepEqual([...xf.subarray(0, 3)], [1, 2, 3]);
   }, true);
 });
 
-/** What the test expects of one instance it spawned. */
 type Instance = ReturnType<Scene['add']>;
 interface Expected { handle: Instance; mesh: number; tint: number; xf: number[] }
 
