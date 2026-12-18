@@ -1,7 +1,7 @@
 # Packer API
 
 > [!WARNING]
-> `zorzajs/pack` is experimental in 0.7.2. Its names and options may change in a later minor release. The pack it writes is the stable `ZRZ1` format that `zorzajs/asset` reads.
+> `zorzajs/pack` is experimental in 0.8.0. Its names and options may change in a later minor release. The pack it writes is the stable `ZRZ1` format that `zorzajs/asset` reads.
 
 `buildPack` turns GLB files into one `.bin` pack. It runs in a browser, a worker or Node, with nothing to install or configure and no WebAssembly, and it is the packer that `npx zorzajs pack` runs.
 
@@ -85,7 +85,7 @@ By default `loadGlb` starts one module worker from the package's `zorzajs/pack/w
 
 The worker must answer a first message before the file is sent to it. When `new Worker` throws, the worker raises an `error` event first, or it does not answer within 30 s, `loadGlb` packs on the calling thread and writes one console warning. A strict CSP (`worker-src`), a sandboxed iframe, and a bundler that does not emit the worker's file cause this. Pass a pool of your own worker ([below](#start-the-pool)), or `worker: false`, to pack without the warning.
 
-Once the file is sent to a worker, nothing falls back. A `GlbError` or a worker that fails mid-build rejects the promise, and the file is not packed a second time.
+Once a worker receives the file, `loadGlb` never switches to the calling thread. A `GlbError` rejects the load. The built-in worker receives the input by transfer and cannot retry. A pool you supply can [retry once on another worker](#a-builder-that-answers-with-another-error) if the builder replies with an unexpected error.
 
 ### Errors and limits
 

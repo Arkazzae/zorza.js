@@ -4,38 +4,39 @@ Build a small playable scene: a floor, a controllable cube, and a stack of crate
 
 ## 1. Engine and materials
 
-Start with a full-viewport `<canvas id="view">`, create the engine, and define three simple materials. A material color can be an sRGB hex string, which the engine turns into linear numbers.
+Start with the [CSS-sized canvas](quick-start.md#1-render-a-spinning-crate), create the engine, and define three simple materials. A material color can be an sRGB hex string, which the engine turns into linear numbers.
 
 ```ts
-import { buildMesh, createEngine, geometry, type SceneContent } from 'zorzajs';
+import { createEngine, geometry } from 'zorzajs';
 import { createActionMap, createInput } from 'zorzajs/input';
-import { World, boxShape, EVENT_CONTACT_BEGIN } from 'zorzajs/physics';
+import { World, boxShape } from 'zorzajs/physics';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const engine = await createEngine(canvas, { tier: 'high' });
 
-const materials = [
-  { name: 'floor', color: '#5c6168', roughness: 0.9 },
-  { name: 'player', color: '#2d8cff', roughness: 0.35 },
-  { name: 'crate', color: '#d97336', roughness: 0.55 },
-];
+const materials = {
+  stone: { color: '#5c6168', roughness: 0.9 },
+  blue: { color: '#2d8cff', roughness: 0.35 },
+  wood: { color: '#d97336', roughness: 0.55 },
+};
 ```
 
 ## 2. Scene, camera, and sun
 
-Place the floor as a static (its top sits at `y = 0`) and leave the player and crate meshes ready to spawn:
+The floor stays still, so put it in `statics` with its top at `y = 0`. Give the player and crates the same shape with different materials. Add them to the scene when you create their physics bodies.
 
 ```ts
-const floorMesh = buildMesh({ name: 'floor', ...geometry.box(20, 1, 20), material: 0 });
-const playerMesh = buildMesh({ name: 'player', ...geometry.box(0.8, 0.8, 0.8), material: 1 });
-const crateMesh = buildMesh({ name: 'crate', ...geometry.box(0.8, 0.8, 0.8), material: 2 });
-
-const content: SceneContent = {
-  meshes: [floorMesh, playerMesh, crateMesh],
+const cube = geometry.box(0.8, 0.8, 0.8);
+const scene = await engine.createScene({
+  meshes: {
+    floor: { ...geometry.box(20, 1, 20), material: 'stone' },
+    player: { ...cube, material: 'blue' },
+    crate: { ...cube, material: 'wood' },
+  },
   materials,
-  statics: [{ mesh: 0, position: [0, -0.5, 0] }],
-  lights: [
-    {
+  statics: [{ mesh: 'floor', position: [0, -0.5, 0] }],
+  lights: {
+    sun: {
       kind: 'directional',
       direction: [-0.4, -1, -0.3],
       color: [1, 0.96, 0.9],
@@ -43,15 +44,9 @@ const content: SceneContent = {
       castShadows: true,
       shadow: { cascades: 2, distance: 30 },
     },
-  ],
-};
-
-const scene = await engine.createScene(content);
+  },
+});
 const camera = engine.createCamera({ position: [0, 6, 11], target: [0, 1, 0] });
-
-const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-resize();
-new ResizeObserver(resize).observe(canvas);
 ```
 
 ## 3. Physics bodies paired with scene instances
@@ -92,11 +87,17 @@ const jump = actions.action('jump', { bindings: ['Space', 'PadA'] });
 
 ## 5. The frame loop
 
-Snapshot input first, apply forces and jump impulses, step physics and inspect contact events. The scene copies the poses after the callback returns.
+Listen for hard landings on the player. Each frame, read input, apply forces and step the world. The listener runs when the player starts touching another body. The scene copies the poses after the frame callback returns.
 
 ```ts
 const MOVE_FORCE = 180;
 const JUMP_IMPULSE = 65;
+
+playerBody.on('contact', (hit) => {
+  if (hit.speed > 2.5) {
+    // Play a thud here with zorzajs/audio. Speed is in metres per second.
+  }
+});
 
 engine.start(scene, camera, (dt) => {
   input.beginFrame();
@@ -111,13 +112,6 @@ engine.start(scene, camera, (dt) => {
   }
 
   world.step(dt);
-
-  const ev = world.events;
-  for (let k = 0; k < ev.count; k++) {
-    if (ev.type[k] === EVENT_CONTACT_BEGIN && ev.speed[k] > 2.5) {
-      // Good place to trigger a thud via zorzajs/audio.
-    }
-  }
 });
 ```
 
@@ -132,7 +126,6 @@ import { cameraObstruction } from 'zorzajs/physics';
 engine.start(scene, camera, createSimulationUpdate({
   scene, world, input,
   update: () => { /* forces and the jump impulse, as above */ },
-  afterStep: () => { /* contact events, as above */ },
   follow: {
     rig: createFollowCamera({ offset: [0, 3, 7] }),
     camera,

@@ -179,7 +179,7 @@ After a quaternion write, physics update or external rotation change, set all an
 
 ## InstancePointerEvent
 
-The first listener loads pointer handling. The camera from the last canvas frame determines the nearest hit. A pickable static in front blocks the event. Events never bubble to a parent. You may keep the event. A touch enters only while pressed.
+The first listener loads pointer handling. The last canvas frame determines the nearest hit. With `frameViews`, each hit uses the displayed rectangle, visibility mask and camera projection at that point. A texture-only pass leaves canvas picking unchanged. A pickable static in front blocks the event. Events never bubble to a parent. You may keep the event. A touch enters only while pressed.
 
 <!-- members: zorzajs InstancePointerEvent -->
 
@@ -373,7 +373,25 @@ For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads
 
 The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`.
 
-A non-looping clip holds its final pose and sends `end` once. Starting another clip inside a listener defers its first update until the next frame, including a zero-duration clip. Changing the graph preserves the names of markers already queued. With a graph, use `actor.setGraph(desc)`, `actor.params.speed` and `actor.trigger(name)`.
+With `actor.play('walk', { loop: false })`, the clip holds its final pose and sends `end` once. Starting another clip inside a listener defers its first update until the next frame, including a zero-duration clip. Changing the graph preserves the names of markers already queued. The player reuses the event object. Copy any values you need after the callback returns.
+
+To drive the same actor with a state machine, supply a graph. This example assumes the model also has an idle clip.
+
+```ts
+actor.setGraph({
+  params: { speed: 'float' },
+  layers: [{
+    states: { idle: 'idle', moving: { motion: 'walk', speed: 'speed' } },
+    transitions: [
+      { from: 'idle', to: 'moving', when: ['speed > 0'] },
+      { from: 'moving', to: 'idle', when: ['speed <= 0'] },
+    ],
+  }],
+});
+actor.params.speed = 1;
+```
+
+With a graph, `actor.play('moving')` selects a state in the first layer. Set `loop` on the state. Passing it to `play` throws. Graph states do not emit the clip player's automatic `end`. Use a clip marker or an exit-time transition. Call `actor.trigger(name)` for a declared trigger, or `actor.setGraph(null)` to return to direct clip playback at rest.
 
 Add clip markers to `hero.events` before creating the scene. The player rejects `end` as a marker name. On model instances, `on` and `off` always route `click`, `pointerdown`, `pointerup`, `pointermove`, `pointerover` and `pointerout` to pointer handling. Use a distinct marker name such as `button-click` for a click in a clip.
 

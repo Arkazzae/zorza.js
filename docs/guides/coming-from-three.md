@@ -4,21 +4,23 @@ If you already know three.js, this page maps your usual classes and patterns ont
 
 ## Five habits that change
 
-1. **Declare the initial scene.** Pass arrays of meshes, textures, materials, static placements, and lights to `engine.createScene(content)`. If you need to add assets later, pass `{ editable: true }` as the second argument. A [scene edit](../reference/api/scene.md#scene-edits) publishes its changes together between frames.
+1. **Declare the initial scene.** Pass named meshes, materials and lights together with any texture and static placement arrays to `engine.createScene(content)`. If you need to add assets later, pass `{ editable: true }` as the second argument. A [scene edit](../reference/api/scene.md#scene-edits) publishes its changes together between frames.
 2. **Pick static or dynamic when placing.** Fixed scenery goes in `content.statics` (merged into culled chunks). Moving or spawned things use `scene.add(mesh)` and the returned object’s `position` and `rotation`.
 3. **Bake static groups; attach moving parts.** A `THREE.Group` whose parts never move relative to each other bakes into one mesh via `createModel().build(name)` (1 draw per material). Parts that spin or open on their own become separate meshes joined with `child.parent = parent`.
-4. **Colors are linear numbers.** Material factors, lights, tints, and `scene.clearColor` take linear RGB(A). Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core` (`Model.add` converts hex automatically).
+4. **Use hex strings for paint.** Material `color` and instance `tint` accept sRGB hex strings like `'#c83c27'`. Arrays use linear values. For lights and `scene.clearColor`, use linear arrays or convert with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core`.
 5. **UVs start at the top-left.** Zorza follows glTF and never flips textures vertically. Built-in primitives (`geometry.box`, etc.) already flip V compared to three.js so images look identical; custom UVs ported from three.js need `v = 1 - v`.
 
 > [!TIP]
 > Both engines use right-handed coordinates with `+Y` up, meters, radians, counter-clockwise winding and quaternions in `[x, y, z, w]` order.
+
+Start with the [spinning crate](../start/quick-start.md#1-render-a-spinning-crate). Declare `crate: { ...geometry.box(), material: 'paint' }` under `meshes`, then call `const crate = scene.add('crate')`. Use `crate.position.x += 1` to move it. For another copy, call `scene.add('crate')` again.
 
 ## Renderer, loop, and camera
 
 | three.js | Zorza.js | Notes |
 | --- | --- | --- |
 | `new WebGPURenderer({ canvas })` | `await createEngine(canvas, { tier: 'high' })` | `tier` picks quality knobs (`low`, `medium`, `high`, `ultra`) |
-| `renderer.setSize(w, h)` + `setPixelRatio(dpr)` | `engine.resize(cssW, cssH, devicePixelRatio)` | Call at startup and on resize |
+| `renderer.setSize(w, h)` + `setPixelRatio(dpr)` | `engine.resize(cssW, cssH, devicePixelRatio)` | For manual sizing only. With CSS sizing and no canvas size attributes, the engine follows the canvas automatically. |
 | `renderer.setAnimationLoop(fn)` | `engine.start(scene, camera, (dt, time) => ...)` | Or drive your own loop with `engine.frame()` |
 | `new Clock()` | `dt` and `time` callback args; `engine.clock` | Seconds |
 | `new PerspectiveCamera(fovDeg, aspect, near, far)` | `engine.createCamera(fovRad, near)` | Radians; reverse-Z infinite far plane; aspect follows canvas |
@@ -44,11 +46,11 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `mesh.position.set(x, y, z)` | `h.position.set(x, y, z)` | |
 | `mesh.rotation.set(x, y, z)` | `h.rotation.set(x, y, z)` | Same Euler orders (`'XYZ'` default); `Model.add` takes `[x, y, z, order]` directly |
 | `mesh.scale.set(sx, sy, sz)` | `h.scale.set(sx, sy, sz)` (set `stretch: true` on the mesh) | Statics accept `scale: [sx, sy, sz]` without listing |
-| `mesh.material = otherMat` | `h.setMaterial(materialIndex, submesh)` | Dynamic instances; zero shader compile |
+| `mesh.material = otherMat` | `h.material = materialIndex` | On a mesh instance, use `h.setMaterial(materialIndex, submesh)` for just one part |
 | `mesh.visible = false` / `scene.remove(mesh)` | `h.visible = false` / `h.remove()` | |
 | `scene.add(mesh)` with new geometry | `const edit = scene.edit()`, then `edit.addMeshes(...)`, `edit.addStatics(...)` and `await edit.commit()` | Requires an editable scene. The commit resolves once the edit publishes, at the next frame or, when no frame comes, about 50 ms after the edit is prepared. Without a render loop, call `engine.frame()` after it to show the change. |
 | `parent.add(child)` (moving) | `child.parent = parent` | Also follows skeleton joints |
-| `InstancedMesh` + `setMatrixAt` / `setColorAt` | Multiple `scene.add(mesh)` + `scene.transforms` + `scene.markMoved()` / `object.tint` | Matching mesh + material state instances automatically |
+| `InstancedMesh` + `setMatrixAt` / `setColorAt` | `const h = scene.add(mesh)`, then `h.position.set(x, y, z)` and `h.tint = color` | For bulk writes to `scene.transforms`, call `scene.markMoved(firstSlot, count)` |
 
 ## Materials, textures, lights, and FX
 
@@ -61,7 +63,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `CanvasTexture(canvas)` | `TextureDesc` with `image: canvas` (`HTMLCanvasElement`, `OffscreenCanvas`, `ImageData`, or `TexturePixels`) | Read once during `createScene`. A [scene edit](../reference/api/scene.md#scene-edits) can change it afterwards: `writeTextureRegion` writes a rectangle of RGBA8 texels to a texture described with `editable: true`, and `replaceTexture` swaps in a new image (both need `SceneOptions.editable`) |
 | `bumpMap` + `bumpScale` | `normalMapFromHeight(height, { strength })` | Load-time Sobel pass; `strength ≈ bumpScale / width` |
 | `texture.repeat`, `texture.offset` | `MaterialDesc.uvScaleOffset: [rx, ry, ox, 1 - ry - oy]` | Per-instance animation: `object.uvScale` and `object.uvOffset` + `spriteCell`; per-material animation every frame (water): `animatedUv` + `scene.materials[material].setTextureTransform` ([animating a material](materials.md#animating-a-material)) |
-| `DirectionalLight`, `PointLight`, `SpotLight` | `LightDesc` in `content.lights`, then `scene.lights.sun` | `range` required on point/spot; `innerAngle`/`outerAngle` are half-angles in radians |
+| `DirectionalLight`, `PointLight`, `SpotLight` | `lights: { sun: daylight }`, then `scene.lights.sun` | `range` required on point/spot; `innerAngle`/`outerAngle` are half-angles in radians |
 | `AmbientLight(color, intensity)` | `scene.ambient` with `sky` = `ground` = the color | Colors converted from sRGB; it adds to the built-in environment's light (`scene.envIntensity`, `0` turns that off) |
 | `HemisphereLight(sky, ground, intensity)` | `scene.ambient` (first values in `SceneOptions.ambient`) | Same formula and numbers, colors converted from sRGB ([ambient light](lights-and-shadows.md#ambient-light-hemisphere)) |
 | `FogExp2(color, density)` | `SceneOptions.fog: { color, density }` + `scene.fog` | Use `sceneColorForDisplay` for `WebGLRenderer` colors |
@@ -85,9 +87,10 @@ const bytes = new Uint8Array(await file.arrayBuffer());
 const packed = buildPack([{ file: file.name, bytes }]);
 const pack = await openPack(packed.bytes);
 try {
-  const content = await pack.content();
-  const statics = placeModel(content, pack.toc.models[0].name, [0, 0, 0]);
-  const scene = await engine.createScene({ ...content, statics });
+  const content = await pack.content(undefined, { compression: engine.caps });
+  const { meshes, textures, materials } = content;
+  const statics = placeModel(content, pack.toc.models[0]!.name, [0, 0, 0]);
+  const scene = await engine.createScene({ meshes, textures, materials, statics });
   engine.start(scene, engine.createCamera({ position: [0, 1, 5] }));
 } finally {
   pack.release();

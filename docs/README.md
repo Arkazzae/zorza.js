@@ -10,7 +10,8 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 
 | Document | Covers |
 | --- | --- |
-| [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
+| [First 2D sprite](guides/2d.md) | Load an image, click it and move it. See [Coming from PixiJS](guides/2d.md#coming-from-pixijs). |
+| [3D quick start](start/quick-start.md) | Build a scene by name, turn a crate and load a level. See [Coming from three.js](guides/coming-from-three.md). |
 | [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
 | [Standalone JavaScript](start/standalone.md) | Download a release ZIP, serve it locally and edit `main.js` |

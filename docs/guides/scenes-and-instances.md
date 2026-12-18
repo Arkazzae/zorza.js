@@ -18,14 +18,18 @@ Put level geometry in `statics` and anything that moves, spawns, hides, or chang
 
 ## Spawning and moving things
 
-Mark the mesh before creating the scene. You can also pass `pick: true` to `buildMesh`.
+Declare `pick: true` on meshes that need pointer events. Give each mesh a name in the scene description. The [quick start](../start/quick-start.md) shows the whole program.
 
 ```ts
-import { addMany } from 'zorzajs';
+import { addMany, geometry } from 'zorzajs';
 
-const crateMesh = content.meshes.find(m => m.name === 'crate')!;
-crateMesh.pick = true;
-const scene = await engine.createScene(content);
+const scene = await engine.createScene({
+  meshes: {
+    crate: { ...geometry.box(), pick: true },
+    lid: geometry.box(1, 0.05, 1),
+    grass: geometry.box(0.1, 0.3, 0.1),
+  },
+});
 const crate = scene.add('crate', { position: [2, 0.5, -1] });
 const lid = scene.add('lid', { parent: crate, position: [0, 0.5, 0] });
 crate.on('click', () => { lid.rotation.x = -Math.PI / 2; });
@@ -41,7 +45,7 @@ for (let i = 0; i < grass.count; i++) {
 grass.changed();
 ```
 
-The example needs meshes named `crate`, `lid` and `grass`. Draw the scene to give the pointer a camera. The first call to `on` loads the event handlers. A pickable static between the camera and the crate blocks the click.
+Draw the scene to give the pointer a camera. The first call to `on` loads the event handlers. A pickable static between the camera and the crate blocks the click.
 
 The grass shares one array. Each slot contains eight floats in order `px, py, pz, scale, qx, qy, qz, qw`. Read `grass.transforms` again after adding instances because growth can replace the array. To edit a single object's slot directly use `crate.slot * 8` in `scene.transforms`, then call `scene.markMoved(crate.slot, 1)`.
 

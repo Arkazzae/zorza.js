@@ -203,7 +203,7 @@ Keep the object returned by each add call. Change its properties before renderin
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
-| `Engine2D.resize` | The engine follows the canvas size until you call `resize`. |
+| `Engine2D.resize` | Set both canvas dimensions in CSS. The engine follows the canvas size until you call `resize`. |
 | `Engine2D.fitCamera`, `TextEngine2D.fitCamera` | Import `fitCamera(engine, camera, bounds, options)`. |
 | `Engine2D.createChunkedSurface`, `TextEngine2D.createChunkedSurface` | Import `createChunkedSurface(scene, options)`. |
 | `Scene2D.addSprite`, `TextScene2D.addSprite` | Returns a `Sprite2D`. |
@@ -665,6 +665,8 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | `buildMesh` | A numeric material index still returns `MeshDesc`. A material name now returns `NamedMesh`. |
 
 ## `zorzajs/asset`
+
+When passing `pack.content()` to `createScene`, select `meshes`, `textures` and `materials` as in the [pack reader example](../reference/api/pack-reader.md). Keep `content.models` for looking up indices. The scene’s `models` field takes [loaded models](../reference/api/scene.md#packed-models).
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |

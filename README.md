@@ -65,55 +65,84 @@ Prefer no build step? Grab `zorza-standalone.zip` from [GitHub Releases](https:/
 
 ## Spin a cube in JavaScript
 
-In a Vite project (`npm init -y && npm install zorzajs && npm install -D vite`), add `<canvas id="view"></canvas><script type="module" src="./main.js"></script>` to `index.html` and save the code below as `main.js`. For TypeScript, use `main.ts` in both places.
+In a Vite project (`npm init -y && npm install zorzajs && npm install -D vite`), add `<canvas id="view" style="width: 480px; height: 320px"></canvas><script type="module" src="./main.js"></script>` to `index.html` and save the code below as `main.js`. For TypeScript, use `main.ts` in both places.
 
 <!-- first-mesh -->
 
 ```js
-import { buildMesh, createEngine, geometry } from 'zorzajs';
+import { createEngine, geometry } from 'zorzajs';
 
 async function main() {
-  const canvas = document.querySelector('#view');
-  if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing canvas#view');
+  const canvas = document.querySelector('canvas');
+  if (!canvas) throw new Error('Missing canvas');
   const engine = await createEngine(canvas);
   const scene = await engine.createScene({
-    meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-    materials: [{ color: [0.6, 0.12, 0.08], roughness: 0.4 }],
-    lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
+    meshes: { cube: { ...geometry.box(), material: 'paint' } },
+    materials: { paint: { color: '#cb613f', roughness: 0.4 } },
+    lights: { sun: { kind: 'directional', direction: [-1, -2, -1], intensity: 3 } },
   });
   const cube = scene.add('cube');
   const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
-  const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  new ResizeObserver(resize).observe(canvas);
-  engine.start(scene, camera, (_dt, time) => cube.rotation.set(0, time, 0));
+  engine.start(scene, camera, dt => { cube.rotation.y += dt; });
 }
 main();
 ```
 
-Run `npx vite`, or open the **[live Playground](https://zorzajs.vercel.app/playground/)** to experiment right in your browser.
+Run `npx vite`. Size the canvas with CSS. The engine tracks its size and pixel ratio. To add a floor and make the cube clickable, follow the [quick start](docs/start/quick-start.md).
+
+## Spin a sprite in 2D
+
+Use the same page, put `ship.png` beside `main.js` and replace the script with this example. Click the ship to flip it.
+
+<!-- first-sprite -->
+
+```js
+import { createEngine2D } from 'zorzajs/2d';
+
+async function main() {
+  const canvas = document.querySelector('canvas');
+  if (!canvas) throw new Error('Missing canvas');
+  const engine = await createEngine2D(canvas);
+  const scene = engine.createScene();
+  const texture = await engine.loadTexture('./ship.png');
+  const ship = scene.addSprite({ texture, anchor: 0.5, width: 64, height: 64 });
+  ship.on('click', () => { ship.flipX = !ship.flipX; });
+  await scene.ready;
+  engine.start(scene, engine.createCamera(), dt => { ship.rotation += dt; });
+}
+main();
+```
+
+Both loops receive seconds. Move a sprite with `ship.x += 60 * dt` and a 3D object with `cube.position.x += 2 * dt`. See the [2D guide](docs/guides/2d.md) for groups, labels and physics.
 
 ## Load a GLB model
 
-Pack assets ahead of time with `npx zorzajs pack`, or pack a `.glb` in the browser with `zorzajs/pack` (experimental). The packer is pure TypeScript: it decodes Draco, Meshopt, KTX2 ETC1S/UASTC, Zstd, PNG and HDR, and encodes BC7/BC5, ASTC and ETC2, with no `.wasm` files and no `wasm-unsafe-eval` CSP exception:
+Put a character about two metres tall in `public/hero.glb`. Use the same canvas and replace `main.js` with this script. It plays the first animation if the file has one.
+
+<!-- first-model -->
 
 ```js
-import { placeModel } from 'zorzajs';
-import { openPack } from 'zorzajs/asset';
-import { buildPack } from 'zorzajs/pack';
+import { createEngine } from 'zorzajs';
+import { loadGlb } from 'zorzajs/pack';
 
-const bytes = new Uint8Array(await (await fetch('/model.glb')).arrayBuffer());
-const packed = buildPack([{ file: 'model.glb', bytes }]);
-const pack = await openPack(packed.bytes);
-try {
-  const content = await pack.content();
-  const statics = placeModel(content, pack.toc.models[0].name, [0, 0, 0]);
-  const scene = await engine.createScene({ ...content, statics });
-  engine.start(scene, engine.createCamera({ position: [0, 1, 5] }));
-} finally {
-  pack.release();
+async function main() {
+  const canvas = document.querySelector('canvas');
+  if (!canvas) throw new Error('Missing canvas');
+  const engine = await createEngine(canvas);
+  const hero = await loadGlb('hero.glb');
+  const scene = await engine.createScene({
+    models: { hero },
+    lights: { sun: { kind: 'directional', direction: [-1, -2, -1], intensity: 3 } },
+  });
+  const actor = scene.add('hero');
+  const clip = actor.clips[0];
+  if (clip) actor.play(clip);
+  engine.start(scene, engine.createCamera({ position: [0, 1, 5], target: [0, 1, 0] }));
 }
+main();
 ```
+
+`loadGlb` uses the [experimental browser packer](docs/guides/packing-in-the-browser.md). For a game you ship, [pack once](docs/start/quick-start.md#3-load-a-gltf-model-from-a-pack) and use `loadModel` from `zorzajs`. The scene and animation code stays the same.
 
 ## Explore
 

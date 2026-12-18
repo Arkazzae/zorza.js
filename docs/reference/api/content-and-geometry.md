@@ -17,6 +17,23 @@ interface SceneContent {
 
 The array form above is one way to pass content to `engine.createScene`. Its argument, `SceneInput`, also accepts records keyed by name for `meshes`, `materials` and `lights`. Use the keys in `scene.add('crate')`, `scene.materials.paint` and `scene.lights.sun`. You can omit `meshes`, supply [packed models](scene.md#packed-models) in `models` and place a fixed model in `statics` with `{ model: 'room' }`.
 
+In a record, a mesh key supplies its name. Give it a geometry, a geometry with options, or a mesh from `buildMesh`. The engine builds each geometry once when it creates the scene. The array form takes built meshes.
+
+```ts
+import { geometry } from 'zorzajs';
+
+const scene = await engine.createScene({
+  materials: { brass: { color: '#b88a35', metallic: 0.8 } },
+  meshes: {
+    tile: geometry.plane(),
+    bell: { ...geometry.sphere(), material: 'brass', pick: true },
+  },
+});
+scene.add('bell');
+```
+
+For custom geometry, supply `positions` and `indices`. Optional `normals` and `uvs` follow the [custom mesh format](../../guides/custom-meshes.md). The `material` key or index covers the whole geometry. Use `buildMesh` for submeshes or extra vertex attributes. Set `pick` or `stretch` when the object needs triangle picking or nonuniform scale.
+
 Omit `materials` to use one default material at index 0. Omit `textures`, `statics` or `lights` to use an empty list. Omitting `lightmaps` gives the scene no baked lightmaps.
 
 | Descriptor | Required | Defaults |

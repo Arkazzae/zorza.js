@@ -13,8 +13,13 @@
 import { loadGlb } from 'zorzajs/pack';
 
 const hero = await loadGlb('models/hero.glb');
-const content = await hero.pack.content();
+const scene = await engine.createScene({ models: { hero } });
+const actor = scene.add('hero');
+const first = actor.clips[0];
+if (first) actor.play(first);
 ```
+
+With an existing engine, this loads textures for the current device. To inspect the model without a scene, use `await hero.pack.content([hero.name])` if the pack includes image fallbacks.
 
 `loadGlb` starts its own module worker and terminates it before it returns. If the page cannot start it, the file packs on the page's thread and the console gets one warning. A strict CSP, a sandboxed iframe or a build by esbuild causes that: pass a pool of your own worker as `{ worker: pool }` ([below](#packing-on-workers)). The [Packer API](../reference/api/packer.md#loadglb) lists its options and errors.
 

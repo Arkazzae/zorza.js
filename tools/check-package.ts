@@ -706,7 +706,42 @@ function checkContents(info: PackInfo, packageDir: string): Outcome {
   };
 }
 
-function checkTypes(consumer: string, temp: string, versions: readonly string[]): Outcome[] {
+// Compile the examples readers copy against the installed declarations. Published versions have their own guides.
+function guideExamples(consumer: string, readme: string): string[] {
+  const files: string[] = [];
+  function add(name: string, code: string): void {
+    const file = name + '.ts';
+    writeFileSync(join(consumer, file), code);
+    files.push(file);
+  }
+  for (const id of ['first-sprite', 'first-model']) {
+    const section = readme.split('<!-- ' + id + ' -->')[1] ?? '';
+    const code = /^\s*```js\r?\n([\s\S]*?)\r?\n```/.exec(section)?.[1];
+    if (!code) throw new Error('Missing README example ' + id);
+    writeFileSync(join(consumer, id + '.mjs'), code);
+    const syntax = run(process.execPath, ['--check', id + '.mjs'], consumer);
+    if (syntax.status !== 0) throw new Error(id + ' must run as JavaScript\n' + syntax.stderr);
+    add(id, code);
+  }
+  const blocks = (page: string): string[] => Array.from(
+    readFileSync(join(ENGINE_ROOT, 'docs', page + '.md'), 'utf8').matchAll(/^```ts\r?\n([\s\S]*?)\r?\n```/gm),
+    block => block[1]!,
+  );
+  const engine = "declare const engine: import('zorzajs').Engine;\n";
+  const quick = blocks('start/quick-start'), game = blocks('start/first-game');
+  if (quick.length !== 2 || game.length !== 6) throw new Error('Review the quick start and first game examples');
+  add('quick-start', quick[0]!);
+  add('packed-level', engine + "import { loadModel } from 'zorzajs';\n" + quick[1]);
+  add('first-game', game.slice(0, 5).join('\n'));
+  add('sprite', blocks('reference/api/2d')[0]!);
+  add('from-three', engine + 'declare const file: File;\n' + blocks('guides/coming-from-three')[0]);
+  add('pack-reader', engine + blocks('reference/api/pack-reader')[0] + '\nvoid scene;');
+  add('load-glb', engine + blocks('guides/packing-in-the-browser')[0]);
+  add('instances', engine + blocks('guides/scenes-and-instances')[0]);
+  return files;
+}
+
+function checkTypes(consumer: string, temp: string, versions: readonly string[], local: boolean): Outcome[] {
   const installedPackage = join(consumer, 'node_modules', 'zorzajs');
   const readme = readFileSync(join(installedPackage, 'README.md'), 'utf8');
   // Older releases checked with --from-npm used a TypeScript-only example.
@@ -723,6 +758,7 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
   const manifest: { name: string; exports: Record<string, unknown> } = JSON.parse(readFileSync(join(installedPackage, 'package.json'), 'utf8'));
   const exports = Object.keys(manifest.exports).filter(path => path !== './package.json')
     .map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`).join('\n');
+  const guides = local ? guideExamples(consumer, readme) : [];
   writeFileSync(join(consumer, 'readme.ts'), example);
   writeFileSync(join(consumer, 'all-exports.ts'), exports);
   writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
@@ -751,7 +787,7 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
       const withWebGpuTypes = browser && needsWebGpuTypes;
       const webGpuTypes = withWebGpuTypes ? { types: [WEBGPU_TYPES], typeRoots: [nodeModules] } : {};
       const config = join(consumer, `tsconfig.${name.toLowerCase().replace(/[^a-z]+/g, '-')}.json`);
-      const files = browser ? [file, 'readme.ts', 'all-exports.ts'] : [file];
+      const files = browser ? [file, 'readme.ts', 'all-exports.ts', ...guides] : [file];
       writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options, ...webGpuTypes }, files }, null, 2));
       const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
       const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
@@ -2083,7 +2119,7 @@ function main(): number {
     report(checkNode(consumer));
     report(checkConditions(consumer));
     for (const o of checkCli(consumer, registryVersion === undefined, values['cli-node'])) report(o);
-    for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
+    for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean), registryVersion === undefined && values.package === undefined)) report(o);
     for (const o of checkVite(tarball, temp, values.vite, ratchet, registryVersion === undefined)) report(o);
     const firstFrame: StartRatchet = !compared ? 'report' : values['write-first-frame-ceiling'] ? 'write' : 'compare';
     for (const o of registryVersion === undefined ? checkFirstFrame(temp, values.vite, firstFrame) : [FIRST_FRAME_FROM_NPM]) report(o);

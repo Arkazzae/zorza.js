@@ -7,7 +7,10 @@ import { fetchPackStream, placeModel } from 'zorzajs';
 
 const pack = await fetchPackStream('level.bin');
 const content = await pack.content(undefined, { compression: engine.caps });
-const scene = await engine.createScene({ ...content, statics: placeModel(content, 'crate', [0, 2, 0]) });
+const { meshes, textures, materials } = content;
+const statics = placeModel(content, 'crate', [0, 2, 0]);
+const scene = await engine.createScene({ meshes, textures, materials, statics });
+pack.release();
 ```
 
 Import it from `zorzajs` or from `zorzajs/asset`, which holds the reader alone. `chooseTextureVariant` and `reducedToSampled` come from `zorzajs/asset` only.
