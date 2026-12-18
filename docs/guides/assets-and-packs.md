@@ -158,14 +158,14 @@ function appendPack(into: Combined, from: PackContent) {
   for (const m of from.materials) {
     into.materials.push({
       ...m,
-      ...(m.baseColorTexture !== undefined ? { baseColorTexture: m.baseColorTexture + base.texture } : {}),
+      ...(m.colorTexture !== undefined ? { colorTexture: m.colorTexture + base.texture } : {}),
       ...(m.normalTexture !== undefined ? { normalTexture: m.normalTexture + base.texture } : {}),
       ...(m.ormTexture !== undefined ? { ormTexture: m.ormTexture + base.texture } : {}),
       ...(m.emissiveTexture !== undefined ? { emissiveTexture: m.emissiveTexture + base.texture } : {}),
       ...(m.specular !== undefined ? {
         specular: {
           ...m.specular,
-          ...(m.specular.texture !== undefined ? { texture: m.specular.texture + base.texture } : {}),
+          ...(m.specular.strengthTexture !== undefined ? { strengthTexture: m.specular.strengthTexture + base.texture } : {}),
           ...(m.specular.colorTexture !== undefined ? { colorTexture: m.specular.colorTexture + base.texture } : {}),
         },
       } : {}),

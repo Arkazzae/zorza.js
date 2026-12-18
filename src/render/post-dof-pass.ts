@@ -5,7 +5,7 @@
 // time a game switches it on. Reads the shared single-sample scene depth.
 
 import dofWgsl from '../../shaders/post-dof.wgsl.ts';
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { bindGroupLayout, issueNow, pipelineLayout, renderPipeline, shaderModule, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createTexture } from '../gpu/resources-webgpu.ts';
 import { dofSizes } from './post-settings.ts';
@@ -39,9 +39,8 @@ export interface DofPass {
   depthView: GPUTextureView | null;
 }
 
-export async function initDofPass(cache: PipelineCache, postBuffer: GPUBuffer): Promise<DofPass> {
+export async function initDofPass(cache: PipelineCache, postBuffer: GPUBuffer, issue: Issue = issueNow): Promise<DofPass> {
   const device = cache.device;
-  const module = shaderModule(cache, 'post.dof', dofWgsl);
   const uniform: GPUBindGroupLayoutEntry = { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } };
   const float = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } });
   const unfilterable = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } });
@@ -52,18 +51,23 @@ export async function initDofPass(cache: PipelineCache, postBuffer: GPUBuffer): 
   ]);
   const tilesLayout = bindGroupLayout(cache, 'post.dof.tiles', [uniform, unfilterable(4)]);
   const gatherLayout = bindGroupLayout(cache, 'post.dof.gather', [uniform, unfilterable(4), unfilterable(5)]);
-  const make = (entry: string, layout: GPUBindGroupLayout, format: GPUTextureFormat): Promise<GPURenderPipeline> => renderPipeline(cache, `post.dof.${entry}`, {
-    layout: pipelineLayout(cache, `post.dof.${entry}`, [layout]),
-    vertex: { module, entryPoint: 'vs_fullscreen' },
-    fragment: { module, entryPoint: `fs_dof_${entry}`, targets: [{ format }] },
-    primitive: { topology: 'triangle-list' },
+  const make = (entry: string, layout: GPUBindGroupLayout, format: GPUTextureFormat): Promise<GPURenderPipeline> => issue(() => {
+    // The module with its first pipeline: an issue spread over frames spreads its text and module too.
+    const module = shaderModule(cache, 'post.dof', dofWgsl);
+    return renderPipeline(cache, `post.dof.${entry}`, {
+      layout: pipelineLayout(cache, `post.dof.${entry}`, [layout]),
+      vertex: { module, entryPoint: 'vs_fullscreen' },
+      fragment: { module, entryPoint: `fs_dof_${entry}`, targets: [{ format }] },
+      primitive: { topology: 'triangle-list' },
+    });
   });
+  // Made with the pipelines' issue, not after they compile: an engine destroyed meanwhile has created nothing more.
+  const sampler = device.createSampler({ label: 'dof', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   const [prefilter, tiles, gather] = await Promise.all([
     make('prefilter', prefilterLayout, COC_FORMAT), make('tiles', tilesLayout, TILE_FORMAT), make('gather', gatherLayout, COC_FORMAT),
   ]);
   return {
-    prefilter, tiles, gather, pipelines: [prefilter, tiles, gather], prefilterLayout, tilesLayout, gatherLayout, postBuffer,
-    sampler: device.createSampler({ label: 'dof', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }),
+    prefilter, tiles, gather, pipelines: [prefilter, tiles, gather], prefilterLayout, tilesLayout, gatherLayout, postBuffer, sampler,
     canvasWidth: 0, canvasHeight: 0, textures: [null, null, null], descs: [null, null, null], resultView: null,
     passes: [], groups: [], sceneView: null, depthView: null,
   };

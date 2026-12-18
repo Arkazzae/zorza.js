@@ -21,6 +21,7 @@ import {
 } from '../../shaders/shadow.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
+import type { Instance } from '../../src/scene/instance.ts';
 import type { LightDesc, MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { fogFactor } from '../../src/render/fog.ts';
@@ -42,6 +43,7 @@ import { undoShadowKernel } from './shadow-kernel-lines.ts';
 import { undoLocalLightWalk } from './light-walk-lines.ts';
 import { undoOrthographic } from './view-lines.ts';
 import { undoJitterSlot } from './jitter-slot-lines.ts';
+import { undoHalfVector } from './half-vector-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 
 
@@ -68,7 +70,7 @@ test('the bit: 27, in the material\'s half of an additive material only, beside 
   assert.equal(materialFeatures(ADDITIVE), FEATURE_ADDITIVE);
   assert.equal(materialFeatures(ADDITIVE, 'hdr'), FEATURE_ADDITIVE | FEATURE_FOG);
   assert.equal(materialFeatures({ ...ADDITIVE, fog: false }, 'hdr'), FEATURE_ADDITIVE);
-  assert.equal(materialFeatures({ ...ADDITIVE, unlit: true, baseColorTexture: 0 }), TEX_BASE | UNLIT | FEATURE_ADDITIVE);
+  assert.equal(materialFeatures({ ...ADDITIVE, unlit: true, colorTexture: 0 }), TEX_BASE | UNLIT | FEATURE_ADDITIVE);
   for (const mode of ['opaque', 'mask', 'blend'] as const) assert.equal(materialFeatures({ ...MATERIAL, alphaMode: mode }) & FEATURE_ADDITIVE, 0, mode);
   assert.equal(alphaClass(ADDITIVE), ALPHA_BLEND);
   assert.equal(alphaClass({ ...MATERIAL, alphaMode: 'blend' }), ALPHA_BLEND);
@@ -174,7 +176,7 @@ test('module texts: each additive text is its text with fs_additive appended, th
   assert.equal(forwardModuleWgsl(0), forwardWgsl);
   assert.deepEqual([...texts.keys()].sort(), Object.keys(ADDITIVE_FIXTURE).sort());
   for (const [name, text] of texts) {
-    const before = undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(text, name), name), name), name), name);
+    const before = undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(text, name), name), name), name), name), name);
     assert.equal(sha(before), ADDITIVE_FIXTURE[name][0], name);
     assert.equal(sha(undoAmbient(before, name)), ADDITIVE_FIXTURE[name][1], name);
   }
@@ -215,11 +217,11 @@ function quadMesh(name: string, material: number, layout: 'static' | 'skinned' =
 const MATERIALS: MaterialDesc[] = [
   MATERIAL,
   { ...MATERIAL, name: 'blend', alphaMode: 'blend' },
-  { ...ADDITIVE, name: 'lit additive', roughnessFactor: 0.3 },
-  { ...ADDITIVE, name: 'unlit additive', unlit: true, baseColorTexture: 0, doubleSided: true },
+  { ...ADDITIVE, name: 'lit additive', roughness: 0.3 },
+  { ...ADDITIVE, name: 'unlit additive', unlit: true, colorTexture: 0, doubleSided: true },
   { ...ADDITIVE, name: 'additive without fog', fog: false, doubleSided: true },
 ];
-const TEXTURES = [{ name: 't', usage: 'baseColor', colorSpace: 'srgb' }] as unknown as SceneContent['textures'];
+const TEXTURES = [{ name: 't', usage: 'color', colorSpace: 'srgb' }] as unknown as SceneContent['textures'];
 
 /** The pipeline descriptor a variant was compiled with. */
 function descriptorOf(pipelines: Map<string, GPURenderPipelineDescriptor>, pipeline: unknown): GPURenderPipelineDescriptor {
@@ -228,8 +230,7 @@ function descriptorOf(pipelines: Map<string, GPURenderPipelineDescriptor>, pipel
 
 test('variants: an additive material draws with fs_additive under the blend state, depth-tested, no depth write; others are untouched', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const meshes = [quadMesh('q', 0), quadMesh('s', 0, 'skinned')];
   // Without additive materials: the numbers the content always had, and no additive module.
@@ -477,15 +478,15 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
     for (const l of world.casterLists) assert.equal(l.count, 0, 'an additive static in a caster list');
     assert.ok(world.blendBundles.some((b) => b !== null));
     // Far to near: blend at 15 m, additive at 10 m, blend at 5 m, additive at 3 m; and an opaque one.
-    const far = scene.spawn('q', { materials: [1] }), mid = scene.spawn('p'), near = scene.spawn('q', { materials: [1] }), nearest = scene.spawn('p');
-    scene.setPosition(far, 0, 0, -10); scene.setPosition(mid, 0, 0, -5); scene.setPosition(near, 0, 0, 0); scene.setPosition(nearest, 0, 0, 2);
-    const solid = scene.spawn('q');
-    scene.setPosition(solid, -1, 0, 0);
+    const far = scene.add('q', { materials: [1] }), mid = scene.add('p'), near = scene.add('q', { materials: [1] }), nearest = scene.add('p');
+    far.position.set(0, 0, -10); mid.position.set(0, 0, -5); near.position.set(0, 0, 0); nearest.position.set(0, 0, 2);
+    const solid = scene.add('q');
+    solid.position.set(-1, 0, 0);
     engine.frame(scene, camera, 16);
     const dyn = scene.internal.dynamic;
     assert.equal(dyn.blendCount, 4);
     assert.equal(dyn.solidCount, 1);
-    const variantOfHandle = (h: number): number => dyn.itemVariant[dyn.firstItem[scene.slotOf(h)]];
+    const variantOfHandle = (h: Instance): number => dyn.itemVariant[dyn.firstItem[h.slot]];
     const blendV = variantOfHandle(far), addV = variantOfHandle(mid);
     assert.equal(blendV, variantOf(0, LAYOUT_STATIC, ALPHA_BLEND, 0));
     assert.equal(dyn.features!.words[(addV / BASE_VARIANTS) | 0], FEATURE_ADDITIVE);
@@ -499,9 +500,9 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     // A slot reused by an additive instance where a blended one was: re-keyed like any material change.
-    scene.despawn(near);
-    const again = scene.spawn('q', { materials: [2] });
-    scene.setPosition(again, 0, 0, 0);
+    near.remove();
+    const again = scene.add('q', { materials: [2] });
+    again.position.set(0, 0, 0);
     engine.frame(scene, camera, 32);
     assert.deepEqual(drawn().slice(-4), [blendV, addV, addV, addV]);
     assert.equal(engine.stats.lateCompiles, 0);
@@ -514,7 +515,7 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
 });
 
 test('skinned and stretched additive content is numbered at build like any word above bit 11', () => {
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const meshes = [quadMesh('q', 0), quadMesh('s', 0, 'skinned')];
   const variants = forwardVariantsFor({ meshes, textures: [], materials: [ADDITIVE], statics: [], lights: [] }, forward, null, [1, 1]);
   const words = new Set([...variants].map((v) => variantWord(forward.features, v)));

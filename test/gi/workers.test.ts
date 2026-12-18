@@ -61,6 +61,39 @@ for (const [producer, create] of [
     return { gi, port: port1 };
   }
 
+  test(`${producer} switches between directional and constant skies while work is in flight`, workerTest, async t => {
+    const { gi } = producerOnChannel(t);
+    const sky = Float64Array.from({ length: 18 }, (_, i) => (i + 1) / 9);
+    gi.update(3);
+    gi.setSky(sky);
+    equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky }).bake());
+    gi.setSky([0, 0, 0]);
+    equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky: [0, 0, 0] }).bake());
+  });
+
+  test(`${producer} sends exactly the sky components that the local solver validated`, workerTest, async t => {
+    const { port1, port2 } = new MessageChannel();
+    serveDiffuseGi(port2);
+    const once = (values: number[]) => {
+      const obj = { length: values.length, *[Symbol.iterator]() { yield -1; } };
+      values.forEach((v, i) => {
+        let read = false;
+        Object.defineProperty(obj, i, { get() { assert.equal(read, false); read = true; return v; } });
+      });
+      return obj as ArrayLike<number>;
+    };
+    const initial = Array.from({ length: 18 }, (_, i) => i / 3);
+    const faults: Error[] = [];
+    const gi = create({ ...channelOptions, sky: once(initial) }, [port1], { onWorkerError: (_, e) => faults.push(e) });
+    t.after(() => { gi.dispose(); port1.close(); port2.close(); });
+    equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky: initial }).bake());
+    for (const sky of [[0, 1, 2], initial]) {
+      gi.setSky(once(sky));
+      equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky }).bake());
+    }
+    assert.deepEqual(faults, []);
+  });
+
   test(`${producer} settles a sky change queued just after an idle settle`, workerTest, async t => {
     const { gi } = producerOnChannel(t);
     const initial = await gi.settle();
@@ -396,4 +429,29 @@ test('the worker rejects malformed requests before solving or gathering', worker
       assert.match(String(reply.zorzaGiError), /invalid|request|field/);
     });
   }
+});
+
+test('a shadowed spot bounces off the floor only inside the cone, and rotates identically on workers', workerTest, async t => {
+  const spot = { kind: 'spot', position: [0, 2, 0], direction: [0, -2, 0], innerAngle: 0.3, outerAngle: 0.55,
+    range: 6, intensity: 30 } as const;
+  const options = {
+    bounds: { min: [-0.5, 0.5, -0.5], max: [0.5, 1, 0.5] }, size: [3, 3, 3],
+    maxRayDistance: 8, raysPerProbe: 128, lights: [spot],
+    meshes: [{ ...box(9, 0.1, 9), position: [0, -0.05, 0], albedo: [0.9, 0.4, 0.1] }],
+  } as const;
+  const errors: Error[] = [];
+  const gi = createWorkerDynamicDiffuseGi(options, workers(t, 2), { onWorkerError: (_, e) => errors.push(e) });
+  const sync = createDynamicDiffuseGi(options);
+  equalGrid(await gi.bake(), sync.bake());
+  assert.ok(sync.grid.irradiance.some(v => v > 0));
+  const away = { ...spot, direction: [0, 1, 0] };
+  let reads = 0;
+  gi.setLight(0, { ...away, get direction() { assert.equal(++reads, 1); return away.direction; } });
+  sync.setLight(0, away);
+  equalGrid(await gi.settle(), sync.bake());
+  assert.ok(sync.grid.irradiance.every(v => v === 0));
+  assert.throws(() => gi.setLight(0, { ...spot, innerAngle: 1 }), /spot/);
+  assert.throws(() => gi.setLight(0, { ...spot, direction: [0,0,0] }), /spot/);
+  assert.equal(gi.pendingProbes, 0);
+  assert.deepEqual(errors, []);
 });

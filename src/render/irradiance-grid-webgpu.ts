@@ -1,7 +1,8 @@
 import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
 import { FRAME_IRRADIANCE_GRID, FRAME_IRRADIANCE_SET } from './forward-frame.ts';
 import type { ForwardPipelines } from './forward-pipelines.ts';
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { gridCaps, packIrradianceField, unsupportedIrradianceGrid, type IrradianceGridSource, type IrradianceGridResource } from './irradiance-grid.ts';
 
 export interface GpuIrradianceGrid extends IrradianceGridResource {

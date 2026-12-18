@@ -27,7 +27,7 @@ async function shadowFixture(engine: Engine, size: VolumeDesc['size']): Promise<
   for (const receiveShadows of [false, true]) {
     const scene = await engine.createScene({
       meshes: [mesh],
-      materials: [{ name: 'tower', unlit: true, baseColorFactor: [0.2, 0.2, 0.2, 1] }],
+      materials: [{ name: 'tower', unlit: true, color: [0.2, 0.2, 0.2] }],
       statics: [{ mesh: 0, position: [-2, 0, 0] }],
       lights: [{ kind: 'directional', direction: [1, 0, 0], color: [1, 1, 1], intensity: 30, castShadows: true }],
     }, { volumes: [{ size, position: [0, 0, 0], halfSize: [1, 1, 1], medium: { scattering: [1, 1, 1], extinction: 0.5 },
@@ -133,7 +133,7 @@ async function referenceFixture(engine: Engine): Promise<void> {
   const plane = buildMesh({ name: 'clipping plane', positions: [0, -2, 0, 2, -2, 0, 2, 2, 0, 0, 2, 0], indices: [0, 1, 2, 0, 2, 3] });
   const scene = await engine.createScene({
     meshes: [plane],
-    materials: [{ name: 'background', unlit: true, baseColorFactor: [...background, 1] }],
+    materials: [{ name: 'background', unlit: true, color: background }],
     statics: [{ mesh: 0, position: [0, 0, 0] }],
   }, {
     ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
@@ -168,7 +168,7 @@ async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Pro
       buildMesh({ name: 'pole', positions: inner.positions, indices: inner.indices, normals: inner.normals }),
       buildMesh({ name: 'front pole', positions: outer.positions, indices: outer.indices, normals: outer.normals }),
     ],
-    materials: [{ name: 'blue', unlit: true, baseColorFactor: [0, 0, 1, 1] }],
+    materials: [{ name: 'blue', unlit: true, color: [0, 0, 1] }],
   };
   const ambient = { sky: [0, 0, 0], ground: [0, 0, 0] };
   const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], near: 0.1, far: 20 });
@@ -177,8 +177,8 @@ async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Pro
   // inner set stands in the smoke's upper half (6 m away), the front set 0.5 m before it, below (4.5 m away).
   const place = (scene: Scene): void => {
     for (let i = 0; i < 16; i++) {
-      scene.spawn(0, { position: [(i - 7.5) * 0.12023, 0.5, 0] });
-      scene.spawn(1, { position: [(i - 7.5) * 0.09018, -0.45, 1.5] });
+      scene.add(0, { position: [(i - 7.5) * 0.12023, 0.5, 0] });
+      scene.add(1, { position: [(i - 7.5) * 0.09018, -0.45, 1.5] });
     }
   };
   // The poles alone: which pixels they cover, and which wholly. WebGL 2 reads one sample's depth of an antialiased
@@ -234,12 +234,12 @@ async function fadeOutOfViewFixture(engine: Engine, size: VolumeDesc['size']): P
   const shape = box(0.65, 0.65, 0.02);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'sprite', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
-    materials: [{ name: 'blue blend', unlit: true, baseColorFactor: [0, 0, 0.8, 0.65], alphaMode: 'blend', volumeFade: true }],
+    materials: [{ name: 'blue blend', unlit: true, color: [0, 0, 0.8], alpha: 0.65, alphaMode: 'blend', volumeFade: true }],
   }, {
     volumes: [{ size, position: [0, 0, 40], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(210),
       medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
   });
-  scene.spawn(0, { position: [0, 0, 0] });
+  scene.add(0, { position: [0, 0, 0] });
   const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20 });
   for (let frame = 0; frame < 2; frame++) engine.frame(scene, camera, frame * 16);
   scene.destroy();
@@ -248,8 +248,8 @@ async function fadeOutOfViewFixture(engine: Engine, size: VolumeDesc['size']): P
 async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<void> {
   const shape = box(1, 1, 0.02);
   const paneMaterial = (roughnessFactor: number) => ({
-    name: roughnessFactor < 0.1 ? 'clear pane' : 'rough pane', roughnessFactor, ior: 1.01, glass: {
-      transmissionFactor: 1, thicknessFactor: 0.2, attenuationColor: [0.2, 0.2, 0.2], attenuationDistance: 0.2,
+    name: roughnessFactor < 0.1 ? 'clear pane' : 'rough pane', roughness: roughnessFactor, ior: 1.01, glass: {
+      transmission: 1, thickness: 0.2, attenuationColor: [0.2, 0.2, 0.2], attenuationDistance: 0.2,
     },
   });
   const scene = await engine.createScene({
@@ -267,16 +267,16 @@ async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<v
   check('volume reports glass support', scene.volumeCaps?.glass === true, { glass: scene.volumeCaps?.glass ?? false });
   let frame = 0;
   for (const [material, label] of ['clear', 'rough'].entries()) {
-    const pane = scene.spawn(0, { materials: [material] });
+    const pane = scene.add(0, { materials: [material] });
     const samples = [];
     for (const z of [1.3, 0, -1.3]) {
-      scene.setPosition(pane, 0, 0, z);
+      pane.position.set(0, 0, z);
       engine.frame(scene, camera, frame++ * 16);
       samples.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[0]);
     }
     check(`volume transport through ${label} glass follows front, middle and back of the ray`,
       samples[0] > 45 && samples[1] > samples[0] + 25 && samples[2] > samples[1] + 10, { samples: JSON.stringify(samples) });
-    scene.despawn(pane);
+    pane.remove();
   }
   scene.destroy();
 }
@@ -288,8 +288,8 @@ async function fadeFixture(engine: Engine): Promise<void> {
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'sprite', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
     materials: [
-      { name: 'blue blend', unlit: true, baseColorFactor: [0, 0, 0.8, 0.65], alphaMode: 'blend', volumeFade: true },
-      { name: 'blue additive', unlit: true, baseColorFactor: [0, 0, 0.8, 0.65], alphaMode: 'additive', volumeFade: true },
+      { name: 'blue blend', unlit: true, color: [0, 0, 0.8], alpha: 0.65, alphaMode: 'blend', volumeFade: true },
+      { name: 'blue additive', unlit: true, color: [0, 0, 0.8], alpha: 0.65, alphaMode: 'additive', volumeFade: true },
     ],
   }, {
     ambient: { sky: [0, 0, 0], ground: [0, 0, 0] },
@@ -302,13 +302,13 @@ async function fadeFixture(engine: Engine): Promise<void> {
   check('volume reports blended coverage support', scene.volumeCaps?.fade === true, { fade: scene.volumeCaps?.fade ?? false });
   let frame = 0;
   for (const [material, label] of ['alpha', 'additive'].entries()) {
-    const sprite = scene.spawn(0, { materials: [material] });
+    const sprite = scene.add(0, { materials: [material] });
     const samples = [];
     for (const z of [1.3, 0, -1.3]) {
       density[frame] += 1;
-      scene.setPosition(sprite, 0, 0, z);
+      sprite.position.set(0, 0, z);
       engine.frame(scene, camera, frame++ * 16);
-      scene.writeVolume(0, density);
+      scene.volumes[0].write(density);
       engine.frame(scene, camera, frame++ * 16);
       if (frame === 4) {
         const uploaded = engine.stats.uploadBytes;
@@ -320,7 +320,7 @@ async function fadeFixture(engine: Engine): Promise<void> {
     }
     check(`volume attenuates ${label} sprites behind its entry`,
       samples[0] > 170 && samples[0] > samples[1] + 20 && samples[1] > samples[2] + 15, { samples: JSON.stringify(samples) });
-    scene.despawn(sprite);
+    sprite.remove();
   }
   scene.destroy();
 }
@@ -347,11 +347,11 @@ async function particleFadeFixture(engine: Engine, size: VolumeDesc['size']): Pr
   for (const kind of ['mist sprite', 'flare sprite']) {
     const samples = [];
     for (const z of [1.3, 0, -1.3]) {
-      const emitter = particles.addEmitter(kind, { position: [0, 0, z] });
-      particles.burst(emitter, 1);
+      const emitter = scene.addEmitter(kind, { position: [0, 0, z] });
+      emitter.burst(1);
       engine.frame(scene, camera, frame++ * 16);
       samples.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[2]);
-      particles.removeEmitter(emitter, true);
+      emitter.remove({ now: true });
     }
     check(`volume attenuates ${kind} particles behind its entry`,
       samples[0] > 170 && samples[0] > samples[1] + 20 && samples[1] > samples[2] + 15, { samples: JSON.stringify(samples) });
@@ -364,7 +364,7 @@ async function churnFixture(engine: Engine, size: VolumeDesc['size']): Promise<v
   const content = {
     meshes: [buildMesh({ name: 'panes', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
     materials: [
-      { name: 'glass', glass: { transmissionFactor: 0.9 } },
+      { name: 'glass', glass: { transmission: 0.9 } },
       { name: 'fade', unlit: true, alphaMode: 'blend' as const, volumeFade: true },
     ],
   };
@@ -379,8 +379,8 @@ async function churnFixture(engine: Engine, size: VolumeDesc['size']): Promise<v
   let baseline = '';
   for (let i = 0; i < 4; i++) {
     const scene = await engine.createScene(content, { volumes });
-    scene.spawn(0, { position: [-0.5, 0, 0] });
-    scene.spawn(0, { position: [0.5, 0, 0], materials: [1] });
+    scene.add(0, { position: [-0.5, 0, 0] });
+    scene.add(0, { position: [0.5, 0, 0], materials: [1] });
     const caps = scene.volumeCaps;
     check('volume tier reports composite, shadows, glass and blend capabilities',
       caps?.hdr === !sdr && caps.receiveShadows === (tier !== 'low') && caps.beforeBlended && caps.glass === !sdr && caps.fade === !sdr,
@@ -415,14 +415,14 @@ async function main(): Promise<void> {
   const shape = box(0.35, 1.5, 0.25);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'pillar', positions: shape.positions, indices: shape.indices, normals: shape.normals })],
-    materials: [{ name: 'green', unlit: true, baseColorFactor: [0, 0.5, 0, 1] }],
+    materials: [{ name: 'green', unlit: true, color: [0, 0.5, 0] }],
     statics: [{ mesh: 0, position: [0.55, 0, 1.5] }],
   }, { volumes: [fog], ambient: { sky: [0, 0, 0], ground: [0, 0, 0] } });
   scene.clearColor.fill(0);
   scene.envIntensity = 0;
   const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], height: 5, near: 0.1, far: 20 });
   const bytes = new Uint8Array(105).fill(255);
-  scene.writeVolume(0, bytes);
+  scene.volumes[0].write(bytes);
   let frame = 0;
   const bounds = [145, 147, 151];
   for (const projection of ['perspective', 'orthographic'] as const) {
@@ -437,7 +437,7 @@ async function main(): Promise<void> {
       { occluded: JSON.stringify(occluded) });
   }
   const baselineUpload = engine.stats.uploadBytes;
-  scene.writeVolumeRegion(0, new Uint8Array(44), { x: 4, y: 3, z: 1, width: 3, height: 2, depth: 2, byteOffset: 4, bytesPerRow: 8, bytesPerSlice: 29 });
+  scene.volumes[0].write(new Uint8Array(44), { x: 4, y: 3, z: 1, width: 3, height: 2, depth: 2, byteOffset: 4, bytesPerRow: 8, bytesPerSlice: 29 });
   engine.frame(scene, camera, frame++ * 16);
   check('strided region counts only its R8 texels', engine.stats.uploadBytes - baselineUpload === 12,
     { upload: engine.stats.uploadBytes - baselineUpload });
@@ -482,7 +482,7 @@ async function main(): Promise<void> {
   const allocationWorkload = params.has('allocations');
   if (allocationWorkload) camera.safeArea = { x: 8, y: 8, width: canvas.width - 44, height: canvas.height - 16 };
   const tick = (): void => {
-    if (allocationWorkload) scene.writeVolume(0, bytes);
+    if (allocationWorkload) scene.volumes[0].write(bytes);
     engine.frame(scene, camera, frame++ * 16);
     harness.frame++;
     requestAnimationFrame(tick);

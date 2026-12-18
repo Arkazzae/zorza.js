@@ -17,7 +17,7 @@ import { CLIP_GLSL, GLSL_HEADER, VECTOR_GLSL } from './common.glsl.ts';
 import { FETCH_DECLARATIONS_GLSL, FETCH_GLSL } from './forward.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';
 import { TAA_INVALID_VELOCITY, TAA_MOVERS_VIEW } from '../../src/render/taa-math.ts';
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 
 const float = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 

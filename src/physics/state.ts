@@ -10,16 +10,24 @@ export type StateArray = Float64Array | Int32Array | Uint32Array | Uint8Array;
 
 export class StateRegistry {
   readonly arrays: StateArray[] = [];
+  /** The value each array was filled with when it was made, for reset(). */
+  private readonly fills: number[] = [];
   private bytes = 0;
 
-  f64(n: number): Float64Array { const a = new Float64Array(n); this.add(a); return a; }
-  i32(n: number, fill = 0): Int32Array { const a = new Int32Array(n); if (fill !== 0) a.fill(fill); this.add(a); return a; }
-  u32(n: number): Uint32Array { const a = new Uint32Array(n); this.add(a); return a; }
-  u8(n: number): Uint8Array { const a = new Uint8Array(n); this.add(a); return a; }
+  f64(n: number): Float64Array { const a = new Float64Array(n); this.add(a, 0); return a; }
+  i32(n: number, fill = 0): Int32Array { const a = new Int32Array(n); if (fill !== 0) a.fill(fill); this.add(a, fill); return a; }
+  u32(n: number): Uint32Array { const a = new Uint32Array(n); this.add(a, 0); return a; }
+  u8(n: number): Uint8Array { const a = new Uint8Array(n); this.add(a, 0); return a; }
 
-  private add(a: StateArray): void {
+  private add(a: StateArray, fill: number): void {
     this.arrays.push(a);
+    this.fills.push(fill);
     this.bytes += (a.byteLength + 7) & ~7;
+  }
+
+  /** Fills every array with the value it was made with. */
+  reset(): void {
+    for (let i = 0; i < this.arrays.length; i++) this.arrays[i].fill(this.fills[i]);
   }
 
   /**
@@ -41,11 +49,10 @@ export class StateRegistry {
 
   get byteLength(): number { return this.bytes; }
 
-  /** Copies all registered state into `out` (allocated when omitted). */
-  snapshot(out?: Uint8Array): Uint8Array {
+  /** Copies all registered state into `out` from byte `o` on (allocated when omitted). */
+  snapshot(out?: Uint8Array, o = 0): Uint8Array {
     const buf = out ?? new Uint8Array(this.bytes);
-    if (buf.byteLength < this.bytes) fail(`physics snapshot: buffer of ${buf.byteLength} bytes, need ${this.bytes}`);
-    let o = 0;
+    if (buf.byteLength < o + this.bytes) fail(`physics snapshot: buffer of ${buf.byteLength} bytes, need ${o + this.bytes}`);
     for (let i = 0; i < this.arrays.length; i++) {
       const a = this.arrays[i];
       buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), o);
@@ -54,9 +61,8 @@ export class StateRegistry {
     return buf;
   }
 
-  restore(buf: Uint8Array): void {
-    if (buf.byteLength < this.bytes) fail('physics restore: snapshot does not match this world');
-    let o = 0;
+  /** Copies the state back from byte `o` of `buf`; the caller has checked the layout and the length. */
+  restore(buf: Uint8Array, o = 0): void {
     for (let i = 0; i < this.arrays.length; i++) {
       const a = this.arrays[i];
       new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(buf.subarray(o, o + a.byteLength));

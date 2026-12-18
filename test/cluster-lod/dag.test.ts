@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { elevation, ridge } from '../../examples/terrain-check/ridge.ts';
-import { buildClusterLodDag, MAX_GROUP_CLUSTERS, MIN_GROUP_CLUSTERS } from '../../bench/cluster-lod/dag/build.ts';
-import { clusterScratch, splitClusters } from '../../bench/cluster-lod/dag/clusters.ts';
-import { groupClusters } from '../../bench/cluster-lod/dag/groups.ts';
+import { buildClusterLodDag, MAX_GROUP_CLUSTERS, MIN_GROUP_CLUSTERS } from '../../src/cluster-lod/dag/build.ts';
+import { clusterScratch, splitClusters } from '../../src/cluster-lod/dag/clusters.ts';
+import { groupClusters } from '../../src/cluster-lod/dag/groups.ts';
 import { createClusterLodDagSelector } from '../../bench/cluster-lod/dag/select.ts';
-import { sourceProblem, triangleAdjacency, weldPositions } from '../../bench/cluster-lod/dag/mesh.ts';
-import type { ClusterLodDag, ClusterLodDagTiming } from '../../bench/cluster-lod/dag/types.ts';
+import { sourceProblem, triangleAdjacency, weldPositions } from '../../src/cluster-lod/dag/mesh.ts';
+import type { ClusterLodDag, ClusterLodDagTiming } from '../../src/cluster-lod/dag/types.ts';
 import type { ClusterLodInstance, ClusterLodView } from '../../bench/cluster-lod/selector.ts';
 import type { ClusterLodMesh } from '../../bench/cluster-lod/types.ts';
 import { surfaceGap } from './surface.ts';

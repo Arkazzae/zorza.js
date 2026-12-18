@@ -53,11 +53,23 @@ export interface SpriteHookRecord<R extends TextureRecord> {
 
 /** What a scene draws hooks with: an engine that declared hooks loads this module and hands its definitions over. */
 export interface SceneHooks2D {
-  readonly attachFeatures: typeof import('./scene-features.ts')['attachFeatures'];
+  readonly sceneEffects: typeof import('./scene-effects.ts')['createSceneEffects'];
   readonly definitions: ReadonlyMap<string, SpriteHookDef2D>;
   readonly retain: typeof retainHook;
   readonly release: typeof releaseHook;
-  readonly setParam: typeof setSpriteHookParam;
+  readonly write: typeof writeHookField;
+  readonly read: typeof readHookField;
+  /** The params object of a sprite drawn through `definition`: one accessor per declared parameter. */
+  readonly params: (definition: SpriteHookDef2D, owner: HookParamOwner2D) => HookParams2D;
+}
+
+/** A hook's parameters by name: a number for 'f32', an array of 2 to 4 numbers for a vector. */
+export type HookParams2D = Record<string, number | readonly number[]>;
+
+/** What a params object writes and reads through: the sprite, which checks that it is live and drawn by the hook. */
+export interface HookParamOwner2D {
+  writeParam(field: HookParam2D, value: unknown): void;
+  readParam(field: HookParam2D): number | number[];
 }
 
 export interface SpriteHookBackend<R extends TextureRecord> {
@@ -116,15 +128,17 @@ export function createSpriteHookRecord<R extends TextureRecord>(
   return { kind: 'hook', definition, textures: sources, words };
 }
 
-/**
- * Rewrites one declared parameter in a hook's existing words, validating before it writes and allocating nothing. The
- * defined components, from `x` on, must match the parameter's width.
- */
-export function setSpriteHookParam(
-  hook: SpriteHookRecord<TextureRecord>, name: string, x: number, y?: number, z?: number, w?: number,
-): void {
-  const count = w !== undefined ? 4 : z !== undefined ? 3 : y !== undefined ? 2 : 1;
-  writeParam(hook.words, hookParam(hook.definition, name), count, x, y, z, w);
+/** Writes `value` (a number, or an array of the parameter's width) into a hook's words, validating first. */
+export function writeHookField(hook: SpriteHookRecord<TextureRecord>, field: HookParam2D, value: unknown): void {
+  if (typeof value === 'number') writeParam(hook.words, field, 1, value);
+  else if (Array.isArray(value)) writeParam(hook.words, field, value.length, value[0], value[1], value[2], value[3]);
+  else writeParam(hook.words, field, 0);
+}
+
+/** A parameter's current value: a number, or a new array for a vector. */
+export function readHookField(hook: SpriteHookRecord<TextureRecord>, field: HookParam2D): number | number[] {
+  const o = field.offset, words = hook.words;
+  return field.width === 1 ? words[o] : Array.from(words.subarray(o, o + field.width));
 }
 
 function hookParam(definition: SpriteHookDef2D, name: string): HookParam2D {

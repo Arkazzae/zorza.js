@@ -22,20 +22,21 @@
 // check fails without them.
 // The screenshot shows the scene at the end of 2: X gone, Y and Z standing.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera, type Engine, type Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb } from '../shared/content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent } from '../shared/content.ts';
 import { check, diffImages, finishChecks, frames, harness, meanLuma, readCanvas } from './harness.ts';
 
 const SETTLE = 12;
 
 export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement): Promise<void> {
   const c = contentBuilder();
-  const tFloor = addTexture(c, await bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [200, 196, 188], [170, 166, 158])));
-  const floor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.85 });
-  const block = addMaterial(c, { name: 'block', baseColorFactor: srgb(150, 140, 128), roughnessFactor: 0.8 });
-  const red = addMaterial(c, { name: 'red', baseColorFactor: srgb(190, 60, 45), roughnessFactor: 0.5 });
+  const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 256, checker(8, 256, [200, 196, 188], [170, 166, 158])));
+  const floor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.85 });
+  const block = addMaterial(c, { name: 'block', color: '#968c80', roughness: 0.8 });
+  const red = addMaterial(c, { name: 'red', color: '#be3c2d', roughness: 0.5 });
   let b = builder(); plane(b, 16, 16, 4, 4, 8);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: floor })) });
   b = builder(); box(b, 1, 1, 1, 1);
@@ -54,7 +55,7 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
   lookAt(camera, 0, 6, 9, 0, 0.5, 0);
   // `away` is behind the camera and 56 m from the light (range 20).
   const P = { X: [-1.2, 1.2, 0.6], Y: [1.6, 1.2, -0.4], Z: [0.2, 1.2, -2.6], away: [0, 1.2, 60] };
-  const place = (scene: Scene, h: number, p: number[]): void => scene.setTransform(h, p[0], p[1], p[2], 0, 0, 0, 1, 1);
+  const place = (h: Instance, p: number[]): void => { h.position.set(p[0], p[1], p[2]); };
 
   const run = async (scene: Scene, n: number, step?: (k: number) => void): Promise<Uint8ClampedArray> => {
     let k = 0, px: Uint8ClampedArray | null = null;
@@ -69,35 +70,35 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
 
   const scene = await engine.createScene(content, { dynamicCapacity: 8 });
   scene.envIntensity = 0.15;
-  const y = scene.spawn(post);
-  place(scene, y, P.Y);
-  let x = scene.spawn(post);
-  place(scene, x, P.X);
+  const y = scene.add(post);
+  place(y, P.Y);
+  let x = scene.add(post);
+  place(x, P.X);
   const withX = await run(scene, SETTLE);
   // 1. Remove X.
-  const removed = await run(scene, SETTLE, (k) => { if (k === 0) scene.despawn(x); });
+  const removed = await run(scene, SETTLE, (k) => { if (k === 0) x.remove(); });
   const shadowStats = { hits: engine.stats.shadowCacheHits, misses: engine.stats.shadowCacheMisses, views: engine.stats.shadowViews };
   // 2. X again, then X out and Z in during one frame.
-  x = scene.spawn(post);
-  place(scene, x, P.X);
+  x = scene.add(post);
+  place(x, P.X);
   await run(scene, SETTLE);
-  let z = 0;
+  let z: Instance;
   const swapped = await run(scene, SETTLE, (k) => {
     if (k !== 0) return;
-    scene.despawn(x);
-    z = scene.spawn(post);
-    place(scene, z, P.Z);
+    x.remove();
+    z = scene.add(post);
+    place(z, P.Z);
   });
 
   // References: scenes where X never existed.
   const onlyY = await engine.createScene(content, { dynamicCapacity: 8 });
   onlyY.envIntensity = scene.envIntensity;
-  place(onlyY, onlyY.spawn(post), P.Y);
+  place(onlyY.add(post), P.Y);
   const refY = await run(onlyY, SETTLE);
   const yAndZ = await engine.createScene(content, { dynamicCapacity: 8 });
   yAndZ.envIntensity = scene.envIntensity;
-  place(yAndZ, yAndZ.spawn(post), P.Y);
-  place(yAndZ, yAndZ.spawn(post), P.Z);
+  place(yAndZ.add(post), P.Y);
+  place(yAndZ.add(post), P.Z);
   const refYZ = await run(yAndZ, SETTLE);
 
   // 3 to 5: a caster goes (despawned, hidden, or moved away) while W, hidden so far, is shown, in one frame.
@@ -106,16 +107,16 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
     sc.envIntensity = scene.envIntensity;
     sc.internal.shadows.trackRemovals = removals;
     sc.internal.dynamic.markChanges = marks;
-    place(sc, sc.spawn(post), P.Y);
-    const gone = sc.spawn(post);
-    place(sc, gone, P.X);
-    const w = sc.spawn(post, { visible: false });
-    place(sc, w, P.Z);
+    place(sc.add(post), P.Y);
+    const gone = sc.add(post);
+    place(gone, P.X);
+    const w = sc.add(post, { visible: false });
+    place(w, P.Z);
     await run(sc, SETTLE);
     return run(sc, SETTLE, (k) => {
       if (k !== 0) return;
-      if (how === 'despawn') sc.despawn(gone); else if (how === 'hide') sc.setVisible(gone, false); else place(sc, gone, P.away);
-      sc.setVisible(w, true);
+      if (how === 'despawn') gone.remove(); else if (how === 'hide') gone.visible = false; else place(gone, P.away);
+      w.visible = true;
     });
   };
   const diff = async (how: 'despawn' | 'hide' | 'move', removals: boolean, marks: boolean): Promise<number> => diffImages(await swap(how, removals, marks), refYZ, canvas.width, 0).pixels;

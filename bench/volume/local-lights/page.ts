@@ -28,16 +28,16 @@ async function main(): Promise<void> {
       scene.clearColor.fill(0);
       scene.envIntensity = 0;
       const shot = (phase: number) => {
-        scene.writeVolume(0, field.fields[phase]);
+        scene.volumes[0].write(field.fields[phase]);
         engine.frame(scene, camera, phase * 1000 / 60);
         const { lights, clustered, clusterEntries, clusterOverflow, uploadBytes, gpuErrors, lateCompiles } = engine.stats;
         return { lights, clustered, clusterEntries, clusterOverflow, uploadBytes, gpuErrors, lateCompiles, pixels: readCanvas(canvas) };
       };
       const frames = field.fields.map((_, phase) => shot(phase));
       const contributions = lane === 'flat' ? lights.map((light, index) => {
-        scene.setLight(index, { ...light, intensity: 0 });
+        scene.lights[index].visible = false;
         const muted = shot(0);
-        scene.setLight(index, light);
+        scene.lights[index].visible = true;
         const delta = diffImages(frames[0].pixels, muted.pixels, canvas.width, 1);
         return { index, kind: light.kind, lights: muted.lights, clustered: muted.clustered,
           gpuErrors: muted.gpuErrors, lateCompiles: muted.lateCompiles, pixelsAboveOne: delta.pixels, maxDelta: delta.maxDiff };

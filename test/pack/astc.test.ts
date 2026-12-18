@@ -12,7 +12,7 @@ import {
   ASTC_FOOTPRINTS, astcBlockMode, astcEndpoints, astcFloat16, astcInfill, astcPartition, colourUnquant, decodeAstc, decodeAstcBlock, inspectAstcBlock,
   iseDecode, QUINT_TABLE, TRIT_TABLE, weightUnquant,
 } from '../../src/pack/astc-decode.ts';
-import { encodeAstc } from '../../src/pack/astc.ts';
+import { astcTableProbes, encodeAstc, setAstcTableSlots } from '../../src/pack/astc.ts';
 import { mipChain } from '../../src/pack/mips.ts';
 import { normalMapFromHeight } from '../../src/render/normal-map.ts';
 import { ASTC_HAND_BLOCKS, ASTC_VECTORS, astcHexBytes, composeAstcBlock, iseEncodeBits } from './astc-vectors.ts';
@@ -581,6 +581,106 @@ test('ASTC repeats a level\'s own texels into the blocks it does not fill, and d
 test('ASTC gives the same bytes for the same pixels', () => {
   const img = leafSheet(32);
   assert.deepEqual(encodeAstc(img, 32, 32, { srgb: true }), encodeAstc(img, 32, 32, { srgb: true }));
+});
+
+/** The image with its whole blocks (bw × bh) moved: block k of the copy is block order[k] of the source. */
+function shuffleBlocks(src: Uint8Array, width: number, height: number, bw: number, bh: number, order: readonly number[]): Uint8Array {
+  const nx = width / bw, out = new Uint8Array(src.length);
+  for (let k = 0; k < order.length; k++) {
+    const sx = (order[k] % nx) * bw, sy = Math.floor(order[k] / nx) * bh, dx = (k % nx) * bw, dy = Math.floor(k / nx) * bh;
+    for (let y = 0; y < bh; y++) out.set(src.subarray(((sy + y) * width + sx) * 4, ((sy + y) * width + sx + bw) * 4), ((dy + y) * width + dx) * 4);
+  }
+  return out;
+}
+
+test('ASTC encodes a block from its texels alone: a copy with the blocks shuffled has the same blocks, moved', () => {
+  // Noise, a cut-out and a normal map, with repeated blocks in each (tiles of the top-left corner), every block moved.
+  const S = 48, rnd = random(11), noise = Uint8Array.from({ length: S * S * 4 }, () => Math.floor(rnd() * 256));
+  const tiled = (img: Uint8Array, bw: number, bh: number): Uint8Array => {
+    const out = img.slice();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if ((Math.floor(x / bw) + Math.floor(y / bh)) % 3 === 0) out.set(img.subarray(((y % bh) * S + (x % bw)) * 4, ((y % bh) * S + (x % bw)) * 4 + 4), (y * S + x) * 4);
+    return out;
+  };
+  for (const [bw, bh] of [[4, 4], [6, 6], [8, 8], [12, 12], [8, 6]] as const) {
+    const nx = S / bw, ny = S / bh, rndOrder = random(bw * 31 + bh), order = Array.from({ length: nx * ny }, (_, k) => k);
+    for (let k = order.length - 1; k > 0; k--) { const j = Math.floor(rndOrder() * (k + 1)); [order[k], order[j]] = [order[j], order[k]]; }
+    for (const [name, img, options] of [
+      ['noise', tiled(noise, bw, bh), { srgb: true }], ['leaf', tiled(leafSheet(S), bw, bh), { srgb: false }],
+      ['normal', tiled(leafSheet(S), bw, bh), { channels: 'rg' as const }],
+    ] as const) {
+      const a = encodeAstc(img, S, S, { block: [bw, bh], ...options });
+      const b = encodeAstc(shuffleBlocks(img, S, S, bw, bh, order), S, S, { block: [bw, bh], ...options });
+      for (let k = 0; k < order.length; k++) {
+        assert.deepEqual(b.subarray(k * 16, k * 16 + 16), a.subarray(order[k] * 16, order[k] * 16 + 16), `${bw}x${bh} ${name} block ${k}`);
+      }
+    }
+  }
+});
+
+test('ASTC gives a repeated block the bytes of its first encoding, the edge blocks keyed by the texels they repeat', () => {
+  // 10 × 6 at 4 × 4: the right column of blocks holds two texel columns repeated, the bottom row two texel rows.
+  const w = 10, h = 6, img = new Uint8Array(w * h * 4), rnd = random(3);
+  const tile = Array.from({ length: 2 * 2 * 4 }, () => Math.floor(rnd() * 256));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 4; c++) img[(y * w + x) * 4 + c] = tile[((y & 1) * 2 + (x & 1)) * 4 + c];
+  const blocks = encodeAstc(img, w, h, { srgb: true });
+  // Every block gathers the same 2 × 2 pattern tiled, edge blocks included.
+  for (let k = 1; k < blocks.length / 16; k++) assert.deepEqual(blocks.subarray(k * 16, k * 16 + 16), blocks.subarray(0, 16), `block ${k}`);
+  const alone = encodeAstc(img.subarray(0, 4 * w * 4).slice(), w, 4, { srgb: true });
+  assert.deepEqual(alone.subarray(0, 16), blocks.subarray(0, 16));
+});
+
+test('ASTC bounds its table walk on distinct blocks built so their texel hashes collide', () => {
+  // The table's hash, step by step: h = mix(h ^ texel) over the 16 texels (r | g << 8 | b << 16 | a << 24).
+  const K = 0x9e3779b1, mix = (x: number) => { const y = Math.imul(x, K); return (y ^ (y >>> 15)) >>> 0; };
+  let invK = K;
+  for (let i = 0; i < 5; i++) invK = Math.imul(invK, 2 - Math.imul(K, invK));
+  const unmix = (y: number) => Math.imul((y ^ (y >>> 15) ^ (y >>> 30)) >>> 0, invK) >>> 0;
+  assert.equal(unmix(mix(0xdeadbeef)), 0xdeadbeef);
+  // 64 × 64 at 4 × 4: 256 different blocks, each with its last texel chosen to make the same hash.
+  const w = 64, h = 64, img = new Uint8Array(w * h * 4), rnd = random(11), target = 0x2468ace1;
+  for (let by = 0; by < 16; by++) for (let bx = 0; bx < 16; bx++) {
+    const words: number[] = [];
+    let hash = 0x811c9dc5;
+    for (let t = 0; t < 15; t++) { words.push(((by * 16 + bx) | (Math.floor(rnd() * 0x10000) << 16)) >>> 0); hash = mix(hash ^ words[t]); }
+    words.push((unmix(target) ^ hash) >>> 0);
+    assert.equal(mix(hash ^ words[15]), target);
+    for (let t = 0; t < 16; t++) {
+      const at = ((by * 4 + (t >> 2)) * w + bx * 4 + (t & 3)) * 4;
+      for (let c = 0; c < 4; c++) img[at + c] = (words[t] >>> (8 * c)) & 255;
+    }
+  }
+  const blocks = encodeAstc(img, w, h, { srgb: true }), probes = astcTableProbes();
+  // Unbounded, block k would compare against all k earlier ones: 256 · 255 / 2 = 32640 slots.
+  assert.ok(probes.longest <= 32, `longest walk ${probes.longest}`);
+  assert.ok(probes.visited <= 32 * 256, `slots visited ${probes.visited}`);
+  // Every block still has the bytes it gets alone.
+  for (let k = 0; k < 256; k += 15) {
+    const bx = k % 16, by = Math.floor(k / 16), one = new Uint8Array(64);
+    for (let y = 0; y < 4; y++) one.set(img.subarray(((by * 4 + y) * w + bx * 4) * 4, ((by * 4 + y) * w + bx * 4 + 4) * 4), y * 16);
+    assert.deepEqual(blocks.subarray(k * 16, k * 16 + 16), encodeAstc(one, 4, 4, { srgb: true }), `block ${k}`);
+  }
+});
+
+test('ASTC fills a table capped below the block count and keeps the bytes, the walk still bounded', () => {
+  // 64 × 64 at 4 × 4: 256 blocks drawn from 48 different ones, so lookups find repeats and miss.
+  const w = 64, h = 64, img = new Uint8Array(w * h * 4), rnd = random(17);
+  const tiles = Array.from({ length: 48 }, () => Array.from({ length: 64 }, () => Math.floor(rnd() * 256)));
+  for (let k = 0; k < 256; k++) {
+    const tile = tiles[Math.floor(rnd() * 48)], bx = k % 16, by = Math.floor(k / 16);
+    for (let y = 0; y < 4; y++) img.set(tile.slice(y * 16, y * 16 + 16), ((by * 4 + y) * w + bx * 4) * 4);
+  }
+  const wide = encodeAstc(img, w, h, { srgb: true });
+  // 16 slots for 256 blocks: the table fills, and later blocks find no free slot.
+  const previous = setAstcTableSlots(16);
+  try {
+    const full = encodeAstc(img, w, h, { srgb: true }), probes = astcTableProbes();
+    assert.deepEqual(full, wide);
+    // A full ring of 16: a miss walks it twice, to the bound and no further.
+    assert.equal(probes.longest, 32, 'longest walk');
+    assert.ok(probes.visited <= 32 * 256, `slots visited ${probes.visited}`);
+  } finally {
+    setAstcTableSlots(previous);
+  }
 });
 
 test('ASTC keeps the reference blocks when cached footprints and colour layouts are interleaved', () => {

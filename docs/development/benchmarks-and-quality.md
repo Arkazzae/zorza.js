@@ -8,7 +8,7 @@ Quick map for deciding which suite to run after a change. Full commands, flags, 
 - Visual quality suite (51 cases, including ambient and HDR lighting): [bench/quality/README.md](../../bench/quality/README.md)
 - 2D suites and options: [renderer](../../bench/render2d/README.md) and [physics](../../bench/physics2d/README.md)
 - Published reports by workload: [results index](../../bench/results/README.md)
-- [Current release gates](plan-0.7.0.md#rules-as-amended-on-12-december-2026) and [Linux qualification commands](../../bench/qualification-070.md)
+- 0.8.0 release checks: [plan, section 11](plan-0.8.0.md#11-checks-carried-from-072); [0.7.0 qualification commands](../../bench/qualification-070.md)
 
 CI doesn't run any of these suites because the GPU runs need real hardware and take minutes to hours. On Linux, configure the gamescope wrapper in [GPU testing](gpu-testing.md) first.
 
@@ -27,3 +27,7 @@ CI doesn't run any of these suites because the GPU runs need real hardware and t
 
 > [!IMPORTANT]
 > Per [ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules), a rendering or material feature is ready when every quality-suite model for it hits `agrees` against both three.js and Babylon.js, zero previously agreeing models regress, any `*` or `†` marks are reviewed, and `tools/shot.ts` reports zero errors, zero `lateCompiles`, and flat heap growth over 300 frames.
+
+## Relative base in an opaque sandbox
+
+Measured with the installed package and Vite 8.4.0 in `tools/serve.ts --mode opaque`: a build with Vite's default `base: '/'` is blocked before any script runs. The `base: './'` build starts on WebGPU, and on WebGL 2 when WebGPU is unavailable. [Running in restrictive embeds](../guides/restrictive-embeds.md) gives the setting to game authors.

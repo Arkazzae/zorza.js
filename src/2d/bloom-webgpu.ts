@@ -1,7 +1,7 @@
 import { bloomMipSizes } from '../gpu/bloom-size.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
-import { createTexture } from '../gpu/resources-webgpu.ts';
+import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { BloomConfig2D } from './bloom-options.ts';
 import { BLOOM_FILTERS_2D_WGSL, BLOOM_PRESENT_2D_WGSL } from './bloom-webgpu-shaders.ts';
 

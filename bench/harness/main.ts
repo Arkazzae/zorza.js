@@ -50,6 +50,11 @@ const census = params.get('census') === '1' && typeof GPUDevice !== 'undefined' 
 const resources = census?.trackGpuResources();
 const gpuWork = census?.trackGpuWork();
 
+// The interface between this harness and an engine's adapter is the module's `createAdapter(): Adapter` (./adapter.ts)
+// with the Scene and FrameArrays it hands over (../shared/types.ts), and nothing else. A --zorza-tree row loads its own
+// checkout's Zorza adapter (tools/bench/trees.ts), so the short qualification draws v0.7.2 through v0.7.2's adapter
+// inside this harness: keep the export, the Adapter interface and those types as v0.7.2 has them, or extend them only
+// with optional members.
 const MODULES: Record<string, string> = {
   null: '../adapters/null.js',
   zorza: '../adapters/zorza.js',

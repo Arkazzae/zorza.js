@@ -8,6 +8,7 @@
 // the fog, and the fully fogged far ground meets it at the horizon in the same colour. The clear colour is the fog
 // colour too. URL: fogdensity=, fogcolor=r,g,b (linear); fog=0 builds it without fog.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
@@ -25,16 +26,16 @@ export const FOG_DENSITY = 0.0125;
 export async function buildFogScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tGround, tGrille] = await Promise.all([
-    bitmapTexture('ground', 'baseColor', 512, checker(16, 512, [120, 132, 104], [98, 110, 86])),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 3)),
+    bitmapTexture('ground', 'color', 512, checker(16, 512, [120, 132, 104], [98, 110, 86])),
+    bitmapTexture('grille', 'color', 256, grille(256, 3)),
   ].map(p => p.then(t => addTexture(c, t))));
-  const mGround = addMaterial(c, { name: 'ground', baseColorTexture: tGround, roughnessFactor: 0.95 });
-  const mSphere = addMaterial(c, { name: 'lit sphere', baseColorFactor: srgb(200, 70, 50), roughnessFactor: 0.4 });
-  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughnessFactor: 0.6 });
-  const mGlass = addMaterial(c, { name: 'glass', baseColorFactor: [0.05, 0.25, 0.9, 0.5], alphaMode: 'blend', doubleSided: true, roughnessFactor: 0.15 });
-  const mWhite = addMaterial(c, { name: 'white', baseColorFactor: srgb(235, 235, 230), roughnessFactor: 0.7 });
-  const mUnlit = addMaterial(c, { name: 'unlit', unlit: true, baseColorFactor: [0.9, 0.55, 0.05, 1] });
-  const mSpin = addMaterial(c, { name: 'spinner', baseColorFactor: srgb(60, 170, 90), metallicFactor: 0.3, roughnessFactor: 0.35 });
+  const mGround = addMaterial(c, { name: 'ground', colorTexture: tGround, roughness: 0.95 });
+  const mSphere = addMaterial(c, { name: 'lit sphere', color: '#c84632', roughness: 0.4 });
+  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughness: 0.6 });
+  const mGlass = addMaterial(c, { name: 'glass', color: [0.05, 0.25, 0.9], alpha: 0.5, alphaMode: 'blend', doubleSided: true, roughness: 0.15 });
+  const mWhite = addMaterial(c, { name: 'white', color: '#ebebe6', roughness: 0.7 });
+  const mUnlit = addMaterial(c, { name: 'unlit', unlit: true, color: [0.9, 0.55, 0.05] });
+  const mSpin = addMaterial(c, { name: 'spinner', color: '#3caa5a', metallic: 0.3, roughness: 0.35 });
   const mSky = addMaterial(c, { name: 'sky', unlit: true, doubleSided: true, fog: false });
 
   let b = builder(); plane(b, 900, 900, 8, 8, 900 / 4);
@@ -66,7 +67,7 @@ export async function buildFogScene(): Promise<DemoScene> {
     kind: 'directional', direction: [-0.4, -0.75, -0.53], color: [1, 0.95, 0.86], intensity: 3, layer: 0,
     castShadows: true, shadow: { cascades: 4, distance: 180, split: 0.8, blend: 0.15 },
   });
-  const spinners = new Int32Array(ROWS.length);
+  const spinners = new Array<Instance>(ROWS.length);
   return {
     content: finishContent(c),
     options: { dynamicCapacity: 16, chunkSize: 32, fog: { color: FOG_COLOR, density: FOG_DENSITY } },
@@ -74,14 +75,16 @@ export async function buildFogScene(): Promise<DemoScene> {
     exposure: 1,
     orbit: { yaw: 0, pitch: 0.12, distance: 10, target: [0, 2, -6] },
     setup(scene: Scene) {
-      for (let i = 0; i < ROWS.length; i++) spinners[i] = scene.spawn(cube, { materials: [mSpin] });
+      for (let i = 0; i < ROWS.length; i++) spinners[i] = scene.add(cube, { materials: [mSpin] });
       scene.clearColor.set(FOG_COLOR);
       scene.envIntensity = 0.4;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       for (let i = 0; i < ROWS.length; i++) {
         const s = ROWS[i] / 10, a = t * 0.8 + i;
-        scene.setTransform(spinners[i], 3.6 * s, 0.9 * s, -ROWS[i], 0, Math.sin(a / 2), 0, Math.cos(a / 2), 0.6 * s);
+        spinners[i].position.set(3.6 * s, 0.9 * s, -ROWS[i]);
+        spinners[i].quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2));
+        spinners[i].scale = 0.6 * s;
       }
     },
     shotCamera(camera: Camera) {

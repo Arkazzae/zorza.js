@@ -1,3 +1,4 @@
+import type { Instance } from '../../src/scene/instance.ts';
 import { createEngine, type LightDesc, type SceneContent } from '../../src/index.ts';
 import { box, buildMesh } from '../../src/asset/geometry.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
@@ -84,13 +85,13 @@ async function main() {
   engine.post.taa = false;
   const camera = engine.createCamera({ position: [0, cameraY, 8], target: [0, cameraY, 0], projection: 'orthographic',
     height: cameraHeight, near: 0.05, far: 40 });
-  const controlMaterial = { roughnessFactor: 0.88, baseColorFactor: [0.68, 0.68, 0.68, 1] } as const;
+  const controlMaterial = { roughness: 0.88, color: [0.68, 0.68, 0.68] } as const;
   const materials: SceneContent['materials'] = [
-    ...room.map(item => ({ name: item.name, roughnessFactor: 0.88, metallicFactor: 0, baseColorFactor: [...item.albedo, 1] })),
-    { name: 'baked', ...controlMaterial, metallicFactor: 0 },
+    ...room.map(item => ({ name: item.name, roughness: 0.88, metallic: 0, color: item.albedo })),
+    { name: 'baked', ...controlMaterial, metallic: 0 },
     { name: 'unlit', ...controlMaterial, unlit: true },
-    { name: 'metallic', ...controlMaterial, metallicFactor: 1 },
-    { name: 'outside', ...controlMaterial, metallicFactor: 0 },
+    { name: 'metallic', ...controlMaterial, metallic: 1 },
+    { name: 'outside', ...controlMaterial, metallic: 0 },
   ];
   const content: SceneContent = {
     meshes: [...contentMeshes, controlMesh],
@@ -108,16 +109,16 @@ async function main() {
   direct.exposure = 1;
   direct.envIntensity = 0;
   direct.clearColor.fill(0);
-  const directPartition = direct.spawn(5, { position: states[0].partitionPosition, materials: [5] });
-  const directShutter = direct.spawn(6, { position: states[0].shutterPosition, materials: [6] });
+  const directPartition = direct.add(5, { position: states[0].partitionPosition, materials: [5] });
+  const directShutter = direct.add(6, { position: states[0].shutterPosition, materials: [6] });
   const draw = (scene: typeof direct, now: number) => {
     engine.frame(scene, camera, now);
     return readCanvas(canvas);
   };
-  function transform(scene: typeof direct, partition: number, shutter: number, state: RoomState) {
-    scene.setLight(0, lamp(state));
-    scene.setPosition(partition, ...state.partitionPosition);
-    scene.setPosition(shutter, ...state.shutterPosition);
+  function transform(scene: typeof direct, partition: Instance, shutter: Instance, state: RoomState) {
+    scene.lights[0].set(lamp(state));
+    partition.position.set(...state.partitionPosition);
+    shutter.position.set(...state.shutterPosition);
   }
   const memory = () => ({ targets: engine.stats.targetBytes, textures: engine.stats.textureBytes, buffers: engine.stats.bufferBytes });
   const references = states.map(state => reference(state));
@@ -187,8 +188,8 @@ async function main() {
     scene.exposure = 1;
     scene.envIntensity = 0;
     scene.clearColor.fill(0);
-    const partition = scene.spawn(5, { position: states[0].partitionPosition, materials: [5] });
-    const shutter = scene.spawn(6, { position: states[0].shutterPosition, materials: [6] });
+    const partition = scene.add(5, { position: states[0].partitionPosition, materials: [5] });
+    const shutter = scene.add(6, { position: states[0].shutterPosition, materials: [6] });
     const caps = scene.irradianceGridCaps;
     const outcomes = [];
     let firstPicture: Uint8ClampedArray | undefined;

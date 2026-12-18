@@ -14,7 +14,7 @@ const volume: VolumeDesc = {
 };
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
-  test(`${backend}: volume descriptions require a medium and destroyed scenes ignore volume writes`, async t => {
+  test(`${backend}: volume descriptions require a medium and retained volumes reject writes after teardown`, async t => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const gl = gpu === null ? createFakeGl({ extensions: ['EXT_color_buffer_float'] }) : null;
     const fake = gpu ?? gl!;
@@ -32,13 +32,25 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     }
     await assert.rejects(engine.createScene(content, { volumes: [{ ...volume, localLightSteps: 16 }] }), /requires localLights/);
     assert.equal(fake.live.size, before);
-    const scene = await engine.createScene(content, { volumes: [volume] });
-    assert.throws(() => scene.writeVolume(1, new Uint8Array(8)), EngineError);
+    const scene = await engine.createScene(content, { volumes: { smoke: volume } });
+    const retained = scene.volumes;
+    const smoke = retained.smoke;
+    assert.ok(smoke === scene.volumes[0]);
+    assert.throws(() => scene.volumes[1].write(new Uint8Array(8)), EngineError);
+    smoke.write(new Uint8Array(8));
+    smoke.write(new Uint8Array(1), { x: 0, y: 0, z: 0, width: 1, height: 1, depth: 1 });
+    smoke.set({ position: [1, 0, 0], halfSize: [1, 1, 1] });
+    smoke.position.y = 2;
+    smoke.rotation = [0, 2, 0, 0];
+    assert.throws(() => smoke.set({ position: [2, 3, 4], rotation: [0, 0, 0, 0] }), EngineError);
+    assert.deepEqual(Array.from(smoke.position), [1, 2, 0]);
+    assert.deepEqual(smoke.rotation, [0, 1, 0, 0]);
+    smoke.medium = volume.medium;
     scene.destroy();
-    scene.writeVolume(0, new Uint8Array(8));
-    scene.writeVolumeRegion(0, new Uint8Array(1), { x: 0, y: 0, z: 0, width: 1, height: 1, depth: 1 });
-    scene.setVolumePose(0, { position: [1, 0, 0], halfSize: [1, 1, 1] });
-    scene.setVolumeMedium(0, volume.medium);
+    assert.throws(() => smoke.write(new Uint8Array(8)), EngineError);
+    assert.throws(() => { smoke.position.x = 4; }, EngineError);
+    assert.equal(smoke.position.x, 1);
+    assert.throws(() => retained.smoke.rotation, EngineError);
     assert.deepEqual(fake.misuse, []);
     engine.destroy();
     assert.equal(fake.live.size, 0);

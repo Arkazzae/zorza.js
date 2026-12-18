@@ -14,7 +14,8 @@
 // temporal resolve (gl/screen-depth-pass.ts, loaded only for such a hook), and the output pass draws with the engine's.
 
 import { editText } from '../../../shaders/edit-text.ts';
-import { createGlBuffer, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import type { GlBuffer, GlOwner, GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import {
   GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DISPLAY_ANCHOR, GL_OUTPUT_DOF_TAP, GL_OUTPUT_ENTRY_ANCHOR, GL_OUTPUT_FETCH_ANCHOR, GL_OUTPUT_GRADE_ANCHOR,
   GL_OUTPUT_MAIN_ANCHOR, GL_OUTPUT_SCENE_TAP,
@@ -22,7 +23,7 @@ import {
 import { outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { checkScreenParamsHook, sceneScreenHook, screenParamValues, SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from '../screen-hooks.ts';
-import { glslIdentifiers } from './hooks.ts';
+import { glslIdentifiers } from './identifiers.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 import { glScreenDecls } from './screen-decls.ts';
 import type { GlScreenDepthPass } from './screen-depth-pass.ts';
@@ -73,6 +74,7 @@ ScreenHookIn screenHookIn() {
  * that reads depth (else null).
  */
 export interface GlScreen {
+  readonly bind: typeof bindGlScreen;
   readonly program: WebGLProgram | null;
   readonly values: ScreenParamValues;
   readonly buffer: GlBuffer | null;
@@ -119,12 +121,12 @@ export function createGlScreen(owner: GlOwner, mem: GpuMemory, program: WebGLPro
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
   }
   values.dirty = false;
-  return { program, values, buffer, pass: null };
+  return { program, values, buffer, pass: null, bind: bindGlScreen };
 }
 
 /**
  * Before the output pass (or a depth hook's pass) draws with the scene's hook: its block bound, and written when
- * Scene.setScreenParam changed it.
+ * scene.screen.params changed it.
  */
 export function bindGlScreen(gl: WebGL2RenderingContext, screen: GlScreen): number {
   if (screen.buffer === null) return 0;

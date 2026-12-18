@@ -15,11 +15,12 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type MeshDesc, type SceneContent } from '../../src/engine.ts';
 import { DRAW_GROUP, MORPH_DRAW_GROUP } from '../../src/render/bindings.ts';
 import {
-  createDynamicSet, despawnDynamic, enableDynamicMorph, prepareDynamic, releaseDynamic, setDynamicMorphWeights, spawnDynamic,
+  despawnDynamic, prepareDynamic, releaseDynamic, setDynamicMorphWeights, spawnDynamic,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph } from '../../src/render/dynamic-draws-webgpu.ts';
 import {
   BASE_VARIANTS, baseVariant, createForwardPipelines, CUSTOM_VARIANT_FIRST, ensureForwardVariants, FEATURE_INDEX_FIRST, featureIndex, featureIndexOf,
-  pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, VARIANT_SLOTS, variantWord, type ForwardPipelines,
+  pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, variantWord, type ForwardPipelines,
 } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
@@ -196,14 +197,13 @@ function recordingCache() {
 
 test('pipelines: the morph module, group 2 layout and depth pipelines are made only when a morph variant is asked for', async () => {
   const { cache, modules, layouts, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   await ensureForwardVariants(forward, [pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_ALL, 1)]);
   assert.deepEqual(modules, [START, 'shadow.depth', 'shadow.tile', 'forward.extended']);
   assert.ok(!layouts.some((l) => /morph/.test(l)));
   assert.equal(forward.morphDrawLayout, null);
-  assert.equal(pipelines.size, 12 + 5 + 1);
+  assert.equal(pipelines.size, 5 + 1); // the shadow set and the variant asked for: the engine compiles no base variant
   // Depth pipelines for exactly the variants that existed before; both arrays hold every 16-bit number from the start.
   assert.equal(tablePipelines(shadows.depth).length, PIPELINE_VARIANTS);
   assert.ok(tablePages(shadows.depth) < 64 && tablePages(forward.pipelines) < 32, 'paged tables, not 65 536-slot arrays');
@@ -246,7 +246,7 @@ test('variants of a scene: content without morph targets asks for what it did be
   const material = { name: 'm' };
   const plain: SceneContent = { meshes: [quadMesh('q')], textures: [], materials: [material], statics: [], lights: [] };
   const { cache } = recordingCache();
-  const { forward } = createForwardPipelines(cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   assert.deepEqual([...forwardVariantsFor(plain, forward)], [pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0)]);
   assert.equal(forward.features.next, FEATURE_INDEX_FIRST);
   assert.throws(() => forwardVariantsFor({ ...plain, meshes: [mesh] }), /needs the forward pipelines/);
@@ -332,7 +332,7 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   const arena = createMeshArena(device, mem, meshes, 5);
   const mm = createMorphMeshes(device, mem, meshes, arena)!;
   const layout = {} as GPUBindGroupLayout;
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const set = createDynamicSet(device, mem, layout, device.createBuffer({ label: 'joints', size: 64, usage: 0 }), 4, 4, undefined, forward.features);
   assert.equal(set.morph, null);
   // What the scene build does: the word of every material on every kind of geometry its content has is numbered.
@@ -432,11 +432,11 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   const lo = Math.min(...Array.from({ length: scene.internal.world.chunkCount }, (_, k) => box[k * 6 + 1]));
   assert.ok(mesh.boundsMax![1] > mesh.aabbMax[1] || mesh.boundsMin![1] < mesh.aabbMin[1], 'the targets take the patch out of its rest box');
   assert.ok(hi >= mesh.boundsMax![1] - 1e-6 && lo <= mesh.boundsMin![1] + 1e-6);
-  const h = scene.spawn(1, { morphWeights: [0.2, 0.4] });
-  scene.setPosition(h, -3, 0, 0);
+  const h = scene.add(1, { morphWeights: [0.2, 0.4] });
+  h.position.set(-3, 0, 0);
   engine.frame(scene, camera, 32);
   for (let f = 0; f < 3; f++) {
-    scene.setMorphWeights(h, [0.5 * f, 0.1]);
+    h.setMorphWeights([0.5 * f, 0.1]);
     engine.frame(scene, camera, 48 + f * 16);
   }
   // More morphed instances than the first blocks hold, spawned between frames under the shadowed light: the
@@ -444,14 +444,14 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   const morph = scene.internal.dynamic.morph!;
   const store = scene.internal.dynamic.stores.morph!.store;
   const first = store.buffer;
-  const many: number[] = [];
+  const many: (typeof h)[] = [];
   for (let i = 0; i < 24; i++) {
-    many.push(scene.spawn(1, { morphWeights: [i / 24, 1 - i / 24] }));
-    scene.setPosition(many[i], (i % 6) - 3, 0, -1 - Math.floor(i / 6));
+    many.push(scene.add(1, { morphWeights: [i / 24, 1 - i / 24] }));
+    many[i].position.set((i % 6) - 3, 0, -1 - Math.floor(i / 6));
   }
   assert.ok(morph.capacity > 16 && store.buffer !== first);
   for (let f = 0; f < 3; f++) {
-    for (const m of many) scene.setMorphWeights(m, [0.1 * f, 0.5]);
+    for (const m of many) m.setMorphWeights([0.1 * f, 0.5]);
     engine.frame(scene, camera, 100 + f * 16);
   }
   assert.ok(scene.internal.shadows.draws > 0);
@@ -465,7 +465,7 @@ test('a scene with morph targets: statics drawn as instances with their weights,
 });
 
 test('morph variant numbers: the morph bit of the feature word, numbered by the engine-wide table; no other variant number changes and none passes 16 bits', () => {
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   // Every variant of today's fields, the five specular states included (5 × 6 144), is its own index's.
   assert.equal(PIPELINE_VARIANTS, 30720);
   assert.equal(FEATURE_INDEX_FIRST, SPECULAR_STATES * 2 * TEXTURE_SETS);

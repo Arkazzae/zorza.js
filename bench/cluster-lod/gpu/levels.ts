@@ -10,7 +10,7 @@
 // | then      | the header's sections, each at its byte offset (a multiple of 8) from the header's end    |
 //
 // Cluster records are four words: indexOffset, indexCount, producedBy and belongsTo (as int32, −1 for none).
-import type { ClusterLodDag } from '../dag/types.ts';
+import type { ClusterLodDag } from '../../../src/cluster-lod/dag/types.ts';
 import type { ClusterLodMesh } from '../types.ts';
 
 export const LEVELS_MAGIC = 0x4c4c435a; // 'ZCLL'

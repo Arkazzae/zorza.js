@@ -2,7 +2,7 @@
 // declares one: pipelines of quads that read one of up to 16 textures by their slot, the upload of the slot words, and
 // the bind group of each batch's textures, kept per scene and reused while a batch binds the same views.
 
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule } from '../gpu/pipeline-cache.ts';
+import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { quadDescriptor } from './quad.ts';
 import { batchShader } from './features-webgpu-shaders.ts';
 import { BATCH_TEXTURES } from './scene-features.ts';
@@ -14,6 +14,7 @@ export interface PipelinePair2D { canvas: GPURenderPipeline; target: GPURenderPi
 /** What variants-webgpu.ts lends: its device objects, and its compile of one pipeline for every declared output. */
 export interface GpuFeatureContext2D {
   readonly base: GpuBase2D;
+  readonly cache: PipelineCache;
   compile(key: string, make: (output: GPUTextureFormat) => Promise<GPURenderPipeline>, store: (pair: PipelinePair2D) => void,
     waits: Promise<void>[]): void;
   blend(mode: number): GPUBlendState;
@@ -28,8 +29,8 @@ const itemBuffer: GPUVertexBufferLayout = {
 interface BoundViews { readonly views: GPUTextureView[]; group: GPUBindGroup }
 export type GpuFeatures2D = ReturnType<typeof createGpuFeatures2D>;
 
-export function createGpuFeatures2D({ base, compile, blend, emissionBuffer }: GpuFeatureContext2D) {
-  const cache = base.cache, device = base.gpu.device, queue = device.queue;
+export function createGpuFeatures2D({ base, cache, compile, blend, emissionBuffer }: GpuFeatureContext2D) {
+  const device = base.gpu.device, queue = device.queue;
   const layoutEntries: GPUBindGroupLayoutEntry[] = [], entries: GPUBindGroupEntry[] = [];
   for (let binding = 0; binding < BATCH_TEXTURES; binding++) {
     layoutEntries.push({ binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } });
@@ -61,6 +62,7 @@ export function createGpuFeatures2D({ base, compile, blend, emissionBuffer }: Gp
     /** Uploads the slot words of the quads the scene just gathered; returns the bytes. */
     upload(scene: DrawScene<GpuTextureRecord, GPUBuffer>): number {
       const features = scene.features!, bytes = scene.uploadCount * 4, start = scene.firstUpload * 4;
+      if (features.reuseSlots) return 0;
       if (bytes) queue.writeBuffer(features.itemBuffer, start, features.items.buffer, start, bytes);
       return bytes;
     },

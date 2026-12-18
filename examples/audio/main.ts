@@ -12,7 +12,7 @@
 // Results go to globalThis.__zorza.stats (ARCHITECTURE §7). URL parameters:
 //   stream=<url>   also stream this file in the live part (cross-origin in opaque mode)
 
-import { createAudio, generateImpulse, scanLibrary, type ZorzaAudio, type SubtitleEvent } from '../../src/audio/index.ts';
+import { createAudio, createDialogue, createMusic, generateImpulse, scanLibrary, type AudioEngine, type SubtitleEvent, type Sound } from '../../src/audio/index.ts';
 import { SR, correlate, db, firstAbove, maxStep, peak, schroederRt60, toneAmp, toneDb, wav16, wavFloat } from './measure.ts';
 
 interface CheckResult { name: string; pass: boolean | null; measured: Record<string, number | string | boolean>; error?: string }
@@ -31,7 +31,7 @@ function offline(seconds: number, channels = 2): OfflineAudioContext {
   return new OfflineAudioContext(channels, Math.ceil(seconds * SR), SR);
 }
 
-function engineFor(ctx: BaseAudioContext, extra: Record<string, unknown> = {}): ZorzaAudio {
+function engineFor(ctx: BaseAudioContext, extra: Record<string, unknown> = {}): AudioEngine {
   return createAudio({ context: ctx, limiter: false, reverb: null, document: null, seed: 7, idleSuspend: 0, ...extra });
 }
 
@@ -48,7 +48,7 @@ const sine = (f: number, a: number) => (i: number): number => a * Math.sin((2 * 
  * Renders with update() every `step` frames and actions at given times
  * (rounded to render quanta). Actions at 0 run before rendering starts.
  */
-async function run(ctx: OfflineAudioContext, audio: ZorzaAudio, actions: [number, () => void][] = [], step = 512): Promise<AudioBuffer> {
+async function run(ctx: OfflineAudioContext, audio: AudioEngine, actions: [number, () => void][] = [], step = 512): Promise<AudioBuffer> {
   const dt = step / SR;
   const acts = actions.map(([t, fn]) => [Math.round((t * SR) / 128) * 128, fn] as const);
   const frames = new Set<number>();
@@ -143,10 +143,10 @@ async function allOffline(): Promise<void> {
       const ctx = offline(1.2);
       const a = engineFor(ctx);
       a.registerBuffer('dc', makeBuffer(ctx, 2, 1.2, () => 1));
-      let h = 0;
+      let h!: Sound;
       const t0 = 12288 / SR; // render-quantum aligned
       const from = 0.8, to = curve === 'exponential' ? 0.05 : 0.2, dur = 0.5;
-      const out = await run(ctx, a, [[0, () => { h = a.play('dc', { volume: from }); }], [t0, () => { a.fade(h, to, dur, curve); }]]);
+      const out = await run(ctx, a, [[0, () => { h = a.play('dc', { volume: from }); }], [t0, () => { h.fade(to, dur, curve); }]]);
       const d = out.getChannelData(0);
       const end = 12288 + F(dur), mid = 12288 + F(dur / 2);
       const expectMid = curve === 'linear' ? (from + to) / 2 : curve === 'exponential' ? Math.sqrt(from * to) : to + (from - to) * Math.cos(Math.PI / 4);
@@ -169,13 +169,14 @@ async function allOffline(): Promise<void> {
 
   await check('dialogue ducks music by the configured −12 dB while a line plays; subtitles start/end', async () => {
     const ctx = offline(3.6);
-    const a = createAudio({ context: ctx, limiter: false, reverb: null, document: null, seed: 3, idleSuspend: 0, dialogue: { duckMusicDb: -12, duckAmbienceDb: 0, duckAttack: 0.05, duckRelease: 0.2, gap: 0.1 } });
+    const a = createAudio({ context: ctx, limiter: false, reverb: null, document: null, seed: 3, idleSuspend: 0 });
+    const dialogue = createDialogue(a, { duckMusicDb: -12, duckAmbienceDb: 0, duckAttack: 0.05, duckRelease: 0.2, gap: 0.1 });
     a.registerBuffer('music', makeBuffer(ctx, 2, 1, sine(1000, 0.5)), { bus: 'music', loop: true });
     a.registerBuffer('line', makeBuffer(ctx, 2, 1, sine(3000, 0.25)), { bus: 'voice', envelope: true });
-    a.dialogue.define('hello', { speaker: 'guide', sound: 'line', text: { en: 'Welcome.', pl: 'Witajcie.' } });
+    dialogue.define('hello', { speaker: 'guide', sound: 'line', text: { en: 'Welcome.', pl: 'Witajcie.' } });
     const subs: string[] = [];
-    a.dialogue.onSubtitle = (e: SubtitleEvent) => subs.push(`${e.phase}:${e.line}:${e.reason}@${e.time.toFixed(3)}:${e.text}`);
-    const out = await run(ctx, a, [[0, () => { a.play('music'); }], [1.0, () => { a.dialogue.say('hello'); }]], 256);
+    dialogue.onSubtitle = (e: SubtitleEvent) => subs.push(`${e.phase}:${e.line}:${e.reason}@${e.time.toFixed(3)}:${e.text}`);
+    const out = await run(ctx, a, [[0, () => { a.play('music'); }], [1.0, () => { dialogue.say('hello'); }]], 256);
     const L = out.getChannelData(0);
     const before = db(toneAmp(L, F(0.5), F(0.9), 1000)), during = db(toneAmp(L, F(1.3), F(1.9), 1000)), after = db(toneAmp(L, F(2.8), F(3.4), 1000));
     const duck = during - before;
@@ -187,16 +188,17 @@ async function allOffline(): Promise<void> {
 
   await check('mouth envelope follows the line loudness', async () => {
     const ctx = offline(2.2);
-    const a = createAudio({ context: ctx, limiter: false, reverb: null, document: null, seed: 3, idleSuspend: 0, dialogue: { duckMusicDb: 0, duckAmbienceDb: 0 } });
+    const a = createAudio({ context: ctx, limiter: false, reverb: null, document: null, seed: 3, idleSuspend: 0 });
+    const dialogue = createDialogue(a, { duckMusicDb: 0, duckAmbienceDb: 0 });
     // 2 Hz amplitude modulation of a 3 kHz carrier, from 0.1 to 1.
     const m = (t: number): number => 0.55 + 0.45 * Math.sin(2 * Math.PI * 2 * t);
     a.registerBuffer('line', makeBuffer(ctx, 1, 1, i => m(i / SR) * Math.sin((2 * Math.PI * 3000 * i) / SR)), { bus: 'voice', envelope: true });
-    a.dialogue.define('mod', { speaker: 'mira', sound: 'line' });
+    dialogue.define('mod', { speaker: 'mira', sound: 'line' });
     const got: number[] = [], want: number[] = [];
-    const actions: [number, () => void][] = [[0.5, () => { a.dialogue.say('mod'); }]];
+    const actions: [number, () => void][] = [[0.5, () => { dialogue.say('mod'); }]];
     for (let t = 0.6; t < 1.45; t += 0.02) actions.push([t, () => {
       const at = ctx.currentTime - 0.5 - 256 / SR; // the line starts at the first update after say()
-      got.push(a.dialogue.mouth('mira')); want.push(m(at) / 1.0);
+      got.push(dialogue.mouth('mira')); want.push(m(at) / 1.0);
     }]);
     await run(ctx, a, actions, 256);
     let xy = 0, xx = 0, yy = 0, mx = 0, my = 0;
@@ -341,12 +343,12 @@ async function allOffline(): Promise<void> {
     const f = 997; // not an integer number of periods per second: a wrong position shows as a phase error
     const buf = makeBuffer(ctx, 1, 1, sine(f, 0.5));
     a.registerBuffer('hum', buf, { bus: 'ambience', loop: true });
-    let h = 0;
+    let h!: Sound;
     let stateMid = '';
     const out = await run(ctx, a, [
       [0, () => { h = a.play('hum'); }],
       [0.5, () => a.setBusVolume('ambience', 0, 0.02)],
-      [0.8, () => { stateMid = a.state(h); }],
+      [0.8, () => { stateMid = h.state; }],
       [1.0107, () => a.setBusVolume('ambience', 1, 0.02)],
     ], 256);
     const d = out.getChannelData(0);
@@ -359,11 +361,12 @@ async function allOffline(): Promise<void> {
   await check('music stems are sample-aligned (a stem and its inverse cancel)', async () => {
     const ctx = offline(1.2);
     const a = engineFor(ctx);
+    const music = createMusic(a);
     a.registerBuffer('s1', makeBuffer(ctx, 2, 1, sine(1000, 0.5)), { bus: 'music' });
     a.registerBuffer('s2', makeBuffer(ctx, 2, 1, sine(1000, -0.5)), { bus: 'music' });
     a.registerBuffer('s3', makeBuffer(ctx, 2, 1, sine(500, 0.25)), { bus: 'music' });
-    a.music.define('layers', { stems: ['s1', 's2', 's3'] });
-    const out = await run(ctx, a, [[0, () => { a.music.play('layers', { fadeIn: 0 }); }]]);
+    music.define('layers', { stems: ['s1', 's2', 's3'] });
+    const out = await run(ctx, a, [[0, () => { music.play('layers', { fadeIn: 0 }); }]]);
     const L = out.getChannelData(0);
     const cancel = db(toneAmp(L, F(0.2), F(1.0), 1000)), third = db(toneAmp(L, F(0.2), F(1.0), 500));
     return { pass: cancel < -100 && near(third, -12.0412, 0.05), measured: { residual1kDb: round(cancel, 1), thirdStemDb: round(third) } };
@@ -372,10 +375,11 @@ async function allOffline(): Promise<void> {
   await check('intro then loop: the loop starts on the intro\'s last sample (no gap, no click)', async () => {
     const ctx = offline(1.2);
     const a = engineFor(ctx);
+    const music = createMusic(a);
     a.registerBuffer('intro', makeBuffer(ctx, 2, 0.3, sine(1000, 0.5)), { bus: 'music' });
     a.registerBuffer('loop', makeBuffer(ctx, 2, 0.2, sine(1000, 0.5)), { bus: 'music' });
-    a.music.define('song', { intro: 'intro', loop: 'loop' });
-    const out = await run(ctx, a, [[0, () => { a.music.play('song', { fadeIn: 0 }); }]]);
+    music.define('song', { intro: 'intro', loop: 'loop' });
+    const out = await run(ctx, a, [[0, () => { music.play('song', { fadeIn: 0 }); }]]);
     const L = out.getChannelData(0);
     const lead = 0.05;
     const start = firstAbove(L);
@@ -389,11 +393,12 @@ async function allOffline(): Promise<void> {
   await check('music crossfade keeps power constant (equal-power)', async () => {
     const ctx = offline(2.6);
     const a = engineFor(ctx);
+    const music = createMusic(a);
     a.registerBuffer('A', makeBuffer(ctx, 2, 1, sine(1000, 0.5)), { bus: 'music' });
     a.registerBuffer('B', makeBuffer(ctx, 2, 1, sine(1500, 0.5)), { bus: 'music' });
-    a.music.define('a', { sound: 'A' });
-    a.music.define('b', { sound: 'B' });
-    const out = await run(ctx, a, [[0, () => a.music.play('a', { fadeIn: 0 })], [0.5, () => a.music.play('b', { crossfade: 1 })]], 256);
+    music.define('a', { sound: 'A' });
+    music.define('b', { sound: 'B' });
+    const out = await run(ctx, a, [[0, () => music.play('a', { fadeIn: 0 })], [0.5, () => music.play('b', { crossfade: 1 })]], 256);
     const L = out.getChannelData(0);
     // Around the middle of the crossfade (0.5 + lead + 0.5 = 1.05 s): short window.
     const ga = toneAmp(L, F(1.04), F(1.06), 1000) / 0.5, gb = toneAmp(L, F(1.04), F(1.06), 1500) / 0.5;
@@ -406,12 +411,12 @@ async function allOffline(): Promise<void> {
     const a = engineFor(ctx, { maxVoices: 1 });
     a.registerBuffer('bed', makeBuffer(ctx, 2, 1, sine(500, 0.25)), { loop: true, priority: 10, bus: 'ambience' });
     a.registerBuffer('hit', makeBuffer(ctx, 2, 0.3, sine(2000, 0.25)), { priority: 200 });
-    let bed = 0;
+    let bed!: Sound;
     const states: string[] = [];
     const out = await run(ctx, a, [
       [0, () => { bed = a.play('bed'); }],
-      [0.5, () => { a.play('hit'); states.push(a.state(bed)); }],
-      [1.1, () => { states.push(a.state(bed)); }],
+      [0.5, () => { a.play('hit'); states.push(bed.state); }],
+      [1.1, () => { states.push(bed.state); }],
     ], 256);
     const L = out.getChannelData(0);
     const bedDuring = db(toneAmp(L, F(0.6), F(0.75), 500)), hitDuring = db(toneAmp(L, F(0.6), F(0.75), 2000)), bedAfter = db(toneAmp(L, F(1.15), F(1.45), 500));
@@ -423,12 +428,12 @@ async function allOffline(): Promise<void> {
       const ctx = offline(1.4);
       const a = engineFor(ctx);
       a.registerBuffer('dc', makeBuffer(ctx, 2, 1.4, () => 1));
-      let h = 0;
+      let h!: Sound;
       const t0 = 6144 / SR, t1 = 18432 / SR; // quantum-aligned: 0.128 s, 0.384 s
       const out = await run(ctx, a, [
         [0, () => { h = a.play('dc', { volume: 0.9 }); }],
-        [t0, () => { a.fade(h, 0.1, 0.6, curve); }],
-        [t1, () => { a.fade(h, 0.7, 0.4, 'linear'); }],
+        [t0, () => { h.fade(0.1, 0.6, curve); }],
+        [t1, () => { h.fade(0.7, 0.4, 'linear'); }],
       ]);
       const d = out.getChannelData(0);
       const i1 = 18432;
@@ -502,7 +507,7 @@ async function allOffline(): Promise<void> {
 // ------------------------------------------------------------------ live checks
 
 const live = createAudio({ seed: 11, idleSuspend: 0, reverb: 'medium-room' });
-let liveLoop = 0;
+let liveLoop: Sound | null = null;
 
 /**
  * Loads real files by URL on the live engine while it is still locked, as a
@@ -612,7 +617,7 @@ async function liveChecks(): Promise<void> {
   const meter = new Float32Array(2);
   const t0 = performance.now();
   while (!live.unlocked && performance.now() - t0 < 3000) await wait(20);
-  out.push({ name: 'live: gesture unlocks the context; the queued loop starts', pass: live.unlocked && live.context.state === 'running' && live.state(liveLoop) === 'playing', measured: { unlocked: live.unlocked, state: live.context.state, queuedLoop: live.state(liveLoop), unlockMs: Math.round(performance.now() - t0) } });
+  out.push({ name: 'live: gesture unlocks the context; the queued loop starts', pass: live.unlocked && live.context.state === 'running' && liveLoop!.state === 'playing', measured: { unlocked: live.unlocked, state: live.context.state, queuedLoop: liveLoop!.state, unlockMs: Math.round(performance.now() - t0) } });
 
   // Stream a generated WAV through a media element (blob URL).
   const tone = new Float32Array(SR * 2);
@@ -622,8 +627,8 @@ async function liveChecks(): Promise<void> {
   const hs = live.play('stream-blob');
   await wait(700);
   live.readMeter('music', meter);
-  out.push({ name: 'live: streamed media element (blob URL) reaches the music bus', pass: meter[1] > 0.05, measured: { handleState: live.state(hs), musicRms: round(meter[1], 4), musicPeak: round(meter[0], 4), position: round(live.position(hs)) } });
-  live.stop(hs, 0.05);
+  out.push({ name: 'live: streamed media element (blob URL) reaches the music bus', pass: meter[1] > 0.05, measured: { handleState: hs.state, musicRms: round(meter[1], 4), musicPeak: round(meter[0], 4), position: round(hs.time) } });
+  hs.stop({ fade: 0.05 });
 
   // The file's URL comes from the page's own URL, so only http(s) is taken: nothing a crafted
   // link names (javascript:, data:, blob:) reaches a media element.
@@ -639,9 +644,9 @@ async function liveChecks(): Promise<void> {
     // tainted (non-CORS) element would output silence.
     const expectRms = Number(params.get('streamRms') ?? 0);
     const okLevel = expectRms > 0 ? Math.abs(db(meter[1] / expectRms)) < 1 : meter[1] > 0.01;
-    out.push({ name: 'live: streamed file (cross-origin in the opaque frame, crossOrigin=anonymous)', pass: okLevel, measured: { url: fileUrl, handleState: live.state(hf), musicRms: round(meter[1], 4), expectedRms: expectRms || 'any', underruns: live.stats.underruns, position: round(live.position(hf)) } });
+    out.push({ name: 'live: streamed file (cross-origin in the opaque frame, crossOrigin=anonymous)', pass: okLevel, measured: { url: fileUrl, handleState: hf.state, musicRms: round(meter[1], 4), expectedRms: expectRms || 'any', underruns: live.stats.underruns, position: round(hf.time) } });
     // Does suspending the context pause the element? (Informational.)
-    const v = live.voice(hf);
+    const v = hf.voice;
     const el = v?.media?.el;
     if (el) {
       const before = el.currentTime;
@@ -651,7 +656,7 @@ async function liveChecks(): Promise<void> {
       await (live.context as AudioContext).resume();
       out.push({ name: 'live: info: media element clock while the context is suspended', pass: null, measured: { advancedSeconds: round(during - before), note: 'engine pauses elements itself on hide/suspend' } });
     }
-    live.stop(hf, 0.05);
+    hf.stop({ fade: 0.05 });
 
     // Control for the design: the same file through an element without CORS
     // mode is tainted in the opaque frame and a MediaElementAudioSourceNode
@@ -702,7 +707,7 @@ async function liveChecks(): Promise<void> {
 
 const busyCtx = new OfflineAudioContext(2, SR * 10, SR);
 const busy = createAudio({ context: busyCtx, document: null, seed: 9, idleSuspend: 0, reverb: 'medium-room', limiter: true, maxVoices: 8 });
-let busyMover = 0, busyHrtf = 0, busyFrame = 0;
+let busyMover: Sound | null = null, busyHrtf: Sound | null = null, busyFrame = 0;
 function setupBusy(): void {
   busy.registerBuffer('bed', makeBuffer(busyCtx, 2, 1, sine(220, 0.1)), { bus: 'ambience', loop: true });
   busy.registerBuffer('music', makeBuffer(busyCtx, 2, 1, sine(330, 0.1)), { bus: 'music', loop: true });
@@ -720,8 +725,8 @@ function setupBusy(): void {
 function tickBusy(dt: number): void {
   const t = busyFrame++ / 60;
   busy.setListener(0, 1.2, 0, Math.sin(t * 0.7), 0, -Math.cos(t * 0.7), 0, 1, 0);
-  busy.setPosition(busyMover, 2 * Math.cos(t), 0, 2 * Math.sin(t));
-  busy.setPosition(busyHrtf, -2 * Math.cos(t * 1.3), 0.5, 2 * Math.sin(t * 1.3));
+  busyMover!.position.set(2 * Math.cos(t), 0, 2 * Math.sin(t));
+  busyHrtf!.position.set(-2 * Math.cos(t * 1.3), 0.5, 2 * Math.sin(t * 1.3));
   if (busyFrame % 90 === 0) busy.setBusVolume('ambience', busyFrame % 180 === 0 ? 1 : 0.4, 0.5);
   busy.update(dt);
 }
@@ -791,7 +796,7 @@ async function main(): Promise<void> {
   // figure of a tools/shot.ts run measures steady state, not JIT compilation.
   const warm = Number(params.get('warmup') ?? 6000);
   for (let i = 0; i < warm; i++) { if (runLive) live.update(1 / 60); if (runBusy) tickBusy(1 / 60); }
-  if (!live.unlocked) results.push({ name: 'live checks (unlock, streaming, auto-suspend)', pass: null, measured: { skipped: 'no user gesture in this run (tools/shot.ts sends none)', contextState: live.context.state, queuedLoop: live.state(liveLoop) } });
+  if (!live.unlocked) results.push({ name: 'live checks (unlock, streaming, auto-suspend)', pass: null, measured: { skipped: 'no user gesture in this run (tools/shot.ts sends none)', contextState: live.context.state, queuedLoop: liveLoop?.state ?? 'none' } });
   summarise();
   harness.ready = true;
 }

@@ -1,37 +1,31 @@
-// Orbit controller for viewers, editors and tools: yaw, pitch and distance around a target point,
-// driven by mouse, touch, wheel and (optionally) keys. Handlers run only on input; updateOrbit(o, dt)
-// eases what the input asked for, once per frame. Nothing allocates per frame.
+// Orbit controller for viewers, editors and tools: yaw, pitch and distance around a target point, driven by mouse,
+// touch, wheel and (optionally) keys. Handlers run only on input; orbit.update(dt) eases what the input asked for and
+// writes the camera, once per frame. Nothing allocates per frame.
 //
-// The pose (yaw, pitch, distance, target) is what applyOrbit shows, and writing it moves the camera at
-// once. Input adds to `motion`, which updateOrbit applies over time (damping, inertia, focus moves); with
-// damping 0 (the default) the input handler applies the change immediately. Each motion channel decays exponentially,
-// applying the amount removed by decay keeps the pose independent of how the elapsed time is divided into steps.
+// The pose (yaw, pitch, distance, target) is what update writes into the camera. Input adds to `motion`, which update
+// applies over time (damping, inertia, focus moves); with damping 0 (the default) the input handler applies the change
+// to the pose immediately. Each motion channel decays exponentially, applying the amount removed by decay keeps the
+// pose independent of how the elapsed time is divided into steps.
 //
-// An orthographic camera shows what a perspective one at `distance` shows at the target's depth: applyOrbit
-// sets its height to 2·distance·tan(fovY / 2), so zoom, pan and zoom to the cursor move the view the same way
-// under both projections, and places it halfway through its depth range, where zoom moves no geometry
-// across the near or far plane.
+// An orthographic camera shows what a perspective one at `distance` shows at the target's depth: the orbit sets its
+// height to 2·distance·tan(fovY / 2), so zoom, pan and zoom to the cursor move the view the same way under both
+// projections, and places it halfway through its depth range, where zoom moves no geometry across the near or far plane.
 
-import { lookAt, type Camera } from '../scene-contract/camera.ts';
+import type { Camera } from '../scene-contract/camera.ts';
 import { clamp } from '../core/math/scalar.ts';
+import { fail } from '../core/assert.ts';
 
-// Layout of Orbit.motion: three blocks of six channels (yaw, pitch, log distance, target x, y, z).
+// Layout of OrbitControl.motion: three blocks of six channels (yaw, pitch, log distance, target x, y, z).
 const INPUT = 0;   // what input asked for and has not reached the pose yet; eased at `damping`
 const GLIDE = 6;   // the glide after a drag is released; eased at `inertia`
-const FOCUS = 12;  // a focusOrbit move; eased at its own time
+const FOCUS = 12;  // a focus move; eased at its own time
 const FOCUS_TIME = 18, CURSOR_X = 19, CURSOR_Y = 20, ASPECT = 21;
 // step's move and zoomShift's distance change go through these slots, not arguments: a double passed to a function
 // V8 does not inline is boxed, one heap number a call, and whether step is inlined depends on what else the caller
 // inlined (with the default budget an orbit loop inlined it alone, and under load not).
 const STEP = 22, SHIFT = 23, MOTION = 24;
-
-/**
- * The projection matrix of the camera each orbit was last applied to (applyOrbit), which updateCamera rewrites in
- * place: the cursor is read against it when input arrives, so it holds the projection of the frame on screen. A safe
- * area moves the target's image off the view's centre there, and zoomShift moves the target by the cursor's offset
- * from that image. Kept beside the Orbit, whose fields are public, its options derived from them.
- */
-const lensOf = new WeakMap<Orbit, Float32Array>();
+/** update's factors for the three blocks, written at the top of each call. */
+const KEEP = new Float64Array(3);
 
 /** Pitch stays this far from straight up or down, where the view direction would be parallel to +Y. */
 const PITCH_CAP = Math.PI / 2 - 1e-3;
@@ -42,170 +36,378 @@ const KEY_PIXELS = 16, KEY_WHEEL = 100;
 /** A drag released this many milliseconds after its last movement does not glide. */
 const STILL_MS = 100;
 
+/**
+ * A camera that turns around a target point, made by {@link createOrbit}. Its fields are plain numbers that your code
+ * may read and write at any time (`orbit.yaw += 0.1`); the next {@link Orbit.update} writes them into the camera.
+ */
 export interface Orbit {
-  /** Pose: azimuth about +Y in radians; 0 puts the camera on the +Z side of the target. */
+  /** The camera the orbit writes into. */
+  readonly camera: Camera;
+  /**
+   * Azimuth about +Y, in radians. 0 puts the camera on the +Z side of the target.
+   * @default 0.6
+   */
   yaw: number;
-  /** Pose: elevation in radians, positive above the target. */
+  /**
+   * Elevation in radians, positive above the target. Input keeps it within `minPitch` and `maxPitch`.
+   * @default 0.35
+   */
   pitch: number;
   /**
-   * Pose: distance from the camera to the target. For an orthographic camera it is the zoom: the view
-   * height is 2·distance·tan(fovY / 2) and the camera sits (near + far) / 2 from the target.
+   * Distance from the camera to the target, in world units. On an orthographic camera it is the zoom: the view height
+   * is 2·distance·tan(fovY / 2), and the camera sits (near + far) / 2 from the target.
+   * @default 6
    */
   distance: number;
-  /** Pose: the point the camera looks at and orbits. */
+  /**
+   * The point the camera looks at and turns around, in world units. Change it in place: `orbit.target.set([0, 1, 0])`.
+   * @default [0, 0, 0]
+   */
   readonly target: Float32Array;
-  /** Distance limits (default 0.5 and 100). */
+  /**
+   * Nearest distance that input, `update` and `focus` allow, in world units.
+   * @default 0.5
+   */
   minDistance: number;
+  /**
+   * Farthest distance that input, `update` and `focus` allow, in world units.
+   * @default 100
+   */
   maxDistance: number;
-  /** Pitch limits in radians (default ±1.45); never beyond ±(π/2 − 0.001). */
+  /**
+   * Lowest pitch in radians. Never below −(π/2 − 0.001).
+   * @default -1.45
+   */
   minPitch: number;
+  /**
+   * Highest pitch in radians. Never above π/2 − 0.001.
+   * @default 1.45
+   */
   maxPitch: number;
-  /** Yaw limits in radians (default unbounded). */
+  /**
+   * Lowest yaw in radians.
+   * @default -Infinity
+   */
   minYaw: number;
+  /**
+   * Highest yaw in radians.
+   * @default Infinity
+   */
   maxYaw: number;
-  /** The box the target stays in (default unbounded). */
+  /**
+   * Lower corner of the box the target stays in, in world units.
+   * @default [-Infinity, -Infinity, -Infinity]
+   */
   readonly minTarget: Float32Array;
+  /**
+   * Upper corner of the box the target stays in, in world units.
+   * @default [Infinity, Infinity, Infinity]
+   */
   readonly maxTarget: Float32Array;
   /**
-   * Seconds: input reaches the pose with this time constant (63 % after one, 95 % after three), and the
-   * pose glides on by what is left when a drag ends. 0 (default): input moves the pose at once.
+   * Seconds. Input reaches the pose with this time constant: 63 % after one, 95 % after three. When a drag ends, the
+   * pose glides on by what is left. 0 moves the pose at once.
+   * @default 0
    */
   damping: number;
   /**
-   * Seconds: when longer than `damping`, a released drag keeps its speed and slows with this time
-   * constant, so a flick glides on. 0 (default): no glide beyond the damping.
+   * Seconds. When longer than `damping`, a released drag keeps its speed and slows down with this time constant, so a
+   * flick glides on. 0 adds no glide beyond the damping.
+   * @default 0
    */
   inertia: number;
+  /**
+   * Whether a left drag or one finger turns the camera.
+   * @default true
+   */
   enableRotate: boolean;
-  /** Right-drag, Shift-drag and two-finger drag pan. */
+  /**
+   * Whether a right drag, a Shift drag or two fingers move the target.
+   * @default true
+   */
   enablePan: boolean;
-  /** Wheel, middle-drag and pinch zoom. */
+  /**
+   * Whether the wheel, a middle drag or a pinch zooms.
+   * @default true
+   */
   enableZoom: boolean;
-  /** Arrow keys rotate, Shift and an arrow pans, + and - zoom (default off). */
+  /**
+   * Whether keys move the camera: arrows turn it, Shift and an arrow pans, + and − zoom.
+   * @default false
+   */
   enableKeys: boolean;
-  /** Radians per CSS pixel of drag (default 0.005). */
+  /**
+   * Radians of turn per CSS pixel of drag.
+   * @default 0.005
+   */
   rotateSpeed: number;
-  /** 1 (default): the point under the cursor, at the target's depth, follows the cursor. */
+  /**
+   * Factor on panning. At 1 the point under the cursor, at the target's depth, follows the cursor.
+   * @default 1
+   */
   panSpeed: number;
-  /** Distance factor exp(deltaY · zoomSpeed) per wheel event (default 0.001). */
+  /**
+   * Zoom per wheel event: the distance is multiplied by exp(deltaY · zoomSpeed), deltaY in CSS pixels.
+   * @default 0.001
+   */
   zoomSpeed: number;
-  /** Wheel and pinch zoom towards the point under the cursor rather than the middle of the view. */
+  /**
+   * Whether the wheel and a pinch zoom towards the point under the cursor instead of the middle of the view. The
+   * cursor is measured from where the camera's last `updateCamera` showed the target, so a safe area is respected.
+   * @default false
+   */
   zoomToCursor: boolean;
-  /** Vertical field of view in radians that pan and zoom-to-cursor scale with; applyOrbit copies the camera's. */
-  fovY: number;
-  /** Motion still to apply (internal layout). updateOrbit applies it, stopOrbit clears it. */
-  readonly motion: Float64Array;
+  /**
+   * Moves the pose by the motion due over `dt` seconds (eased input, the glide after a release, a focus move) and writes
+   * the pose into the camera. Call it once per frame before the camera is drawn; with `dt` 0 it only writes the camera.
+   * Allocates nothing.
+   * @param dt Seconds since the last call. 0, a negative number or NaN moves nothing.
+   * @returns Whether motion remains. A page that draws on demand keeps drawing until it returns false.
+   */
+  update(dt: number): boolean;
+  /**
+   * Moves the target to `point` and, with `distance`, the distance. Pan and zoom still in motion stop; yaw and pitch
+   * stay. To frame a sphere of radius r, pass `distance: r / Math.sin(camera.fovY / 2)`.
+   * @param point The new target, in world units.
+   * @param options `distance` in world units, kept within the limits (default: the current distance). `time` in
+   * seconds is the time constant of the move (default `damping`); 0 jumps at once.
+   */
+  focus(point: ArrayLike<number>, options?: { distance?: number; time?: number }): void;
+  /** Drops all motion still due: input not yet eased in, a glide, a focus move. The pose stays where it is. */
+  stop(): void;
+  /**
+   * Takes the orbit's listeners off the canvas and the key target, releases pointer capture and restores the canvas's
+   * `touch-action`. `update` keeps working, for a camera that code moves. A second call does nothing.
+   */
+  remove(): void;
 }
 
-/** Settings for createOrbit: any field of Orbit except the pose and `motion`. */
-export type OrbitOptions = Partial<Omit<Orbit, 'yaw' | 'pitch' | 'distance' | 'target' | 'minTarget' | 'maxTarget' | 'motion'>> & {
+/** Settings for {@link createOrbit}: the starting pose, the limits and the input options of {@link Orbit}. */
+export interface OrbitOptions {
+  /** @default 0.6 */
+  yaw?: number;
+  /** @default 0.35 */
+  pitch?: number;
+  /** @default 6 */
+  distance?: number;
+  /** Three numbers, world units. @default [0, 0, 0] */
   target?: ArrayLike<number>;
+  /** @default 0.5 */
+  minDistance?: number;
+  /** @default 100 */
+  maxDistance?: number;
+  /** @default -1.45 */
+  minPitch?: number;
+  /** @default 1.45 */
+  maxPitch?: number;
+  /** @default -Infinity */
+  minYaw?: number;
+  /** @default Infinity */
+  maxYaw?: number;
+  /** Three numbers, world units. @default [-Infinity, -Infinity, -Infinity] */
   minTarget?: ArrayLike<number>;
+  /** Three numbers, world units. @default [Infinity, Infinity, Infinity] */
   maxTarget?: ArrayLike<number>;
-};
-
-export function createOrbit(yaw = 0.6, pitch = 0.35, distance = 6, options: OrbitOptions = {}): Orbit {
-  const o: Orbit = {
-    yaw, pitch, distance, target: new Float32Array(3),
-    minDistance: options.minDistance ?? 0.5, maxDistance: options.maxDistance ?? 100,
-    minPitch: options.minPitch ?? -1.45, maxPitch: options.maxPitch ?? 1.45,
-    minYaw: options.minYaw ?? -Infinity, maxYaw: options.maxYaw ?? Infinity,
-    minTarget: new Float32Array(3).fill(-Infinity), maxTarget: new Float32Array(3).fill(Infinity),
-    damping: options.damping ?? 0, inertia: options.inertia ?? 0,
-    enableRotate: options.enableRotate ?? true, enablePan: options.enablePan ?? true,
-    enableZoom: options.enableZoom ?? true, enableKeys: options.enableKeys ?? false,
-    rotateSpeed: options.rotateSpeed ?? 0.005, panSpeed: options.panSpeed ?? 1, zoomSpeed: options.zoomSpeed ?? 0.001,
-    zoomToCursor: options.zoomToCursor ?? false, fovY: options.fovY ?? (50 * Math.PI) / 180,
-    motion: new Float64Array(MOTION),
-  };
-  if (options.target) o.target.set(options.target);
-  if (options.minTarget) o.minTarget.set(options.minTarget);
-  if (options.maxTarget) o.maxTarget.set(options.maxTarget);
-  o.motion[ASPECT] = 1;
-  return o;
+  /** @default 0 */
+  damping?: number;
+  /** @default 0 */
+  inertia?: number;
+  /** @default true */
+  enableRotate?: boolean;
+  /** @default true */
+  enablePan?: boolean;
+  /** @default true */
+  enableZoom?: boolean;
+  /** @default false */
+  enableKeys?: boolean;
+  /** @default 0.005 */
+  rotateSpeed?: number;
+  /** @default 1 */
+  panSpeed?: number;
+  /** @default 0.001 */
+  zoomSpeed?: number;
+  /** @default false */
+  zoomToCursor?: boolean;
+  /**
+   * Where the orbit listens for keys when `enableKeys` is on. The canvas then needs a `tabindex`; pass `window` to take
+   * keys page-wide. Without a canvas no key is read.
+   * @default the canvas
+   */
+  keyTarget?: EventTarget;
 }
 
 /**
- * Writes the orbit pose into the camera (allocation-free). An orthographic camera also receives its
- * height, 2·distance·tan(fovY / 2), and sits halfway between its near and far planes.
+ * Makes an orbit camera: yaw, pitch and distance around a target point. It writes the pose into `camera` at once, so
+ * the first frame is right, and again on every {@link Orbit.update}.
+ *
+ * On `canvas` a left drag or one finger turns the camera, a right drag, a Shift drag or two fingers pan, and the wheel,
+ * a middle drag or a pinch zoom. The orbit sets the canvas's `touch-action` to `none` until {@link Orbit.remove}.
+ *
+ * @param camera The camera to move.
+ * @param canvas The element that takes the input, usually the engine's canvas. `null` for a camera that only your
+ * code moves: no listener is added.
+ * @param options Starting pose, limits and input settings; every field has the default of the {@link Orbit} field.
+ * @example
+ * const camera = engine.createCamera();
+ * const orbit = createOrbit(camera, canvas, { target: [0, 0.5, 0], distance: 6, damping: 0.08 });
+ * engine.start(scene, camera, dt => { orbit.update(dt); });
  */
-export function applyOrbit(o: Orbit, cam: Camera): void {
+export function createOrbit(camera: Camera, canvas: HTMLElement | null, options: OrbitOptions = {}): Orbit {
+  // development only {
+  if (typeof camera !== 'object' || camera === null || !(camera.position instanceof Float32Array)) {
+    fail('createOrbit(camera, canvas, options) takes the camera first; createOrbit(yaw, pitch, distance), attachOrbit, updateOrbit and applyOrbit are gone');
+  }
+  if (canvas !== null && typeof (canvas as { addEventListener?: unknown }).addEventListener !== 'function') {
+    fail('createOrbit(camera, canvas, options): canvas must be an element or null; pass the options third');
+  }
+  // } development only
+  return new OrbitControl(camera, canvas, options);
+}
+
+class OrbitControl implements Orbit {
+  readonly camera: Camera;
+  // −0 and Infinity are heap numbers, so V8 gives these fields a double representation from the start and stores later
+  // values in place. A field declared without a value starts as undefined, and every fraction written to it is boxed.
+  yaw = -0;
+  pitch = -0;
+  distance = -0;
+  readonly target = new Float32Array(3);
+  minDistance = -0;
+  maxDistance = -0;
+  minPitch = -0;
+  maxPitch = -0;
+  minYaw = -Infinity;
+  maxYaw = Infinity;
+  readonly minTarget = new Float32Array(3).fill(-Infinity);
+  readonly maxTarget = new Float32Array(3).fill(Infinity);
+  damping = -0;
+  inertia = -0;
+  enableRotate = true;
+  enablePan = true;
+  enableZoom = true;
+  enableKeys = false;
+  rotateSpeed = -0;
+  panSpeed = -0;
+  zoomSpeed = -0;
+  zoomToCursor = false;
+  /** Motion still to apply (layout at the top of the file). update applies it, stop clears it. */
+  readonly motion = new Float64Array(MOTION);
+  /** Takes the listeners off; null without a canvas or after remove. */
+  #detach: (() => void) | null = null;
+
+  constructor(camera: Camera, canvas: HTMLElement | null, options: OrbitOptions) {
+    this.camera = camera;
+    this.yaw = options.yaw ?? 0.6;
+    this.pitch = options.pitch ?? 0.35;
+    this.distance = options.distance ?? 6;
+    this.minDistance = options.minDistance ?? 0.5;
+    this.maxDistance = options.maxDistance ?? 100;
+    this.minPitch = options.minPitch ?? -1.45;
+    this.maxPitch = options.maxPitch ?? 1.45;
+    this.minYaw = options.minYaw ?? -Infinity;
+    this.maxYaw = options.maxYaw ?? Infinity;
+    this.damping = options.damping ?? 0;
+    this.inertia = options.inertia ?? 0;
+    this.enableRotate = options.enableRotate ?? true;
+    this.enablePan = options.enablePan ?? true;
+    this.enableZoom = options.enableZoom ?? true;
+    this.enableKeys = options.enableKeys ?? false;
+    this.rotateSpeed = options.rotateSpeed ?? 0.005;
+    this.panSpeed = options.panSpeed ?? 1;
+    this.zoomSpeed = options.zoomSpeed ?? 0.001;
+    this.zoomToCursor = options.zoomToCursor ?? false;
+    if (options.target) this.target.set(options.target);
+    if (options.minTarget) this.minTarget.set(options.minTarget);
+    if (options.maxTarget) this.maxTarget.set(options.maxTarget);
+    this.motion[ASPECT] = 1;
+    if (canvas !== null) this.#detach = listen(this, canvas, options.keyTarget ?? canvas);
+    writeCamera(this);
+  }
+
+  update(dt: number): boolean {
+    const m = this.motion;
+    let moving = false;
+    if (!(dt > 0)) {
+      for (let i = 0; i < FOCUS_TIME; i++) if (m[i] !== 0) moving = true;
+      writeCamera(this);
+      return moving;
+    }
+    // What each block keeps over dt, read back from an array. Chosen per block from two fields and a slot, the time was
+    // a value V8 kept boxed once a damping other than a number had gone through here: one to three heap numbers a call.
+    const d = this.damping, g = this.inertia, f = m[FOCUS_TIME];
+    KEEP[0] = d > 0 ? Math.exp(-dt / d) : 0;
+    KEEP[1] = g > 0 ? Math.exp(-dt / g) : 0;
+    KEEP[2] = f > 0 ? Math.exp(-dt / f) : 0;
+    for (let b = INPUT; b <= FOCUS; b += 6) {
+      const keep = KEEP[b / 6];
+      for (let c = 0; c < 6; c++) {
+        const v = m[b + c];
+        if (v === 0) continue;
+        let rest = v * keep;
+        if (Math.abs(rest) < SETTLED) rest = 0;
+        m[b + c] = rest;
+        if (rest !== v) { m[STEP] = v - rest; step(this, c, b === INPUT); }
+        if (m[b + c] !== 0) moving = true;
+      }
+    }
+    writeCamera(this);
+    return moving;
+  }
+
+  focus(point: ArrayLike<number>, options?: { distance?: number; time?: number }): void {
+    const m = this.motion;
+    for (let c = 2; c < 6; c++) { m[INPUT + c] = 0; m[GLIDE + c] = 0; m[FOCUS + c] = 0; }
+    const d = clamp(options?.distance ?? this.distance, this.minDistance, this.maxDistance);
+    const time = options?.time ?? this.damping;
+    const x = point[0], y = point[1], z = point[2];
+    if (!(time > 0)) {
+      this.distance = d;
+      this.target[0] = clamp(x, this.minTarget[0], this.maxTarget[0]);
+      this.target[1] = clamp(y, this.minTarget[1], this.maxTarget[1]);
+      this.target[2] = clamp(z, this.minTarget[2], this.maxTarget[2]);
+      return;
+    }
+    m[FOCUS + 2] = d > 0 && this.distance > 0 ? Math.log(d / this.distance) : 0;
+    m[FOCUS + 3] = x - this.target[0];
+    m[FOCUS + 4] = y - this.target[1];
+    m[FOCUS + 5] = z - this.target[2];
+    m[FOCUS_TIME] = time;
+  }
+
+  stop(): void {
+    this.motion.fill(0, 0, FOCUS_TIME);
+  }
+
+  remove(): void {
+    const detach = this.#detach;
+    this.#detach = null;
+    detach?.();
+  }
+}
+
+/**
+ * Writes the pose into the camera (allocation-free). An orthographic camera also receives its height,
+ * 2·distance·tan(fovY / 2), and sits halfway between its near and far planes.
+ */
+function writeCamera(o: OrbitControl): void {
+  const cam = o.camera;
   const ortho = cam.projection === 'orthographic';
   const r = ortho ? (cam.near + cam.far) * 0.5 : o.distance;
   const cp = Math.cos(o.pitch);
   const x = o.target[0] + Math.sin(o.yaw) * cp * r;
   const y = o.target[1] + Math.sin(o.pitch) * r;
   const z = o.target[2] + Math.cos(o.yaw) * cp * r;
-  lookAt(cam, x, y, z, o.target[0], o.target[1], o.target[2]);
+  // Written here, not through lookAt: six doubles passed to a call V8 does not inline are boxed, 80 B a frame.
+  cam.position[0] = x; cam.position[1] = y; cam.position[2] = z;
+  cam.target[0] = o.target[0]; cam.target[1] = o.target[1]; cam.target[2] = o.target[2];
   if (ortho) cam.height = 2 * o.distance * Math.tan(cam.fovY / 2);
-  o.fovY = cam.fovY;
-  if (lensOf.get(o) !== cam.proj) lensOf.set(o, cam.proj);
 }
 
 /**
- * Moves the pose by the motion due over `dt` seconds: eased input, the glide after a release and a
- * focus move. Call it once per frame before applyOrbit when damping, inertia or an animated focusOrbit
- * is used. Returns true while motion remains (a page that draws on demand keeps drawing until false).
- */
-export function updateOrbit(o: Orbit, dt: number): boolean {
-  const m = o.motion;
-  let moving = false;
-  if (!(dt > 0)) {
-    for (let i = 0; i < FOCUS_TIME; i++) if (m[i] !== 0) moving = true;
-    return moving;
-  }
-  for (let b = INPUT; b <= FOCUS; b += 6) {
-    const time = b === INPUT ? o.damping : b === GLIDE ? o.inertia : m[FOCUS_TIME];
-    const keep = time > 0 ? Math.exp(-dt / time) : 0;
-    for (let c = 0; c < 6; c++) {
-      const v = m[b + c];
-      if (v === 0) continue;
-      let rest = v * keep;
-      if (Math.abs(rest) < SETTLED) rest = 0;
-      m[b + c] = rest;
-      if (rest !== v) { m[STEP] = v - rest; step(o, c, b === INPUT); }
-      if (m[b + c] !== 0) moving = true;
-    }
-  }
-  return moving;
-}
-
-/**
- * Moves the target to (x, y, z) and the distance to `distance`, eased with the time constant `time`
- * (seconds, default `damping`; 0 jumps). Cancels pan and zoom still in motion; yaw and pitch are kept.
- * To frame a sphere of radius r: distance = r / Math.sin(fovY / 2).
- */
-export function focusOrbit(o: Orbit, x: number, y: number, z: number, distance = o.distance, time = o.damping): void {
-  const m = o.motion;
-  for (let c = 2; c < 6; c++) { m[INPUT + c] = 0; m[GLIDE + c] = 0; m[FOCUS + c] = 0; }
-  const d = clamp(distance, o.minDistance, o.maxDistance);
-  if (!(time > 0)) {
-    o.distance = d;
-    o.target[0] = clamp(x, o.minTarget[0], o.maxTarget[0]);
-    o.target[1] = clamp(y, o.minTarget[1], o.maxTarget[1]);
-    o.target[2] = clamp(z, o.minTarget[2], o.maxTarget[2]);
-    return;
-  }
-  m[FOCUS + 2] = d > 0 && o.distance > 0 ? Math.log(d / o.distance) : 0;
-  m[FOCUS + 3] = x - o.target[0];
-  m[FOCUS + 4] = y - o.target[1];
-  m[FOCUS + 5] = z - o.target[2];
-  m[FOCUS_TIME] = time;
-}
-
-/** Drops all motion still due (input not yet eased in, a glide, a focus move); the pose stays where it is. */
-export function stopOrbit(o: Orbit): void {
-  o.motion.fill(0, 0, FOCUS_TIME);
-}
-
-/**
- * Listens on `element` (usually the canvas): left-drag or one finger rotates; right-drag, Shift-drag or
- * two fingers pan; wheel, middle-drag or pinch zoom; keys on `keyTarget` (default the element, which then
- * needs a tabindex; pass window to take keys page-wide) when `enableKeys` is set. Sets the element's
- * touch-action to none while attached. Returns a detach function that removes every listener, releases
+ * Listens on `element`; see createOrbit for the gestures. Returns a function that removes every listener, releases
  * pointer capture and restores touch-action.
  */
-export function attachOrbit(o: Orbit, element: HTMLElement, keyTarget: EventTarget = element): () => void {
+function listen(o: OrbitControl, element: HTMLElement, keyTarget: EventTarget): () => void {
   const NONE = 0, ROTATE = 1, PAN = 2, DOLLY = 3, PINCH = 4;
   const m = o.motion;
   const ids = [-1, -1], xs = [0, 0], ys = [0, 0];
@@ -217,11 +419,12 @@ export function attachOrbit(o: Orbit, element: HTMLElement, keyTarget: EventTarg
   const height = (): number => Math.max(1, element.clientHeight);
   const cursorAt = (x: number, y: number): void => {
     const w = Math.max(1, element.clientWidth), h = height();
-    // In NDC from the target's image: a perspective projection (w = -z) moves it by -proj[8], -proj[9], an
-    // orthographic one (w = 1) by proj[12], proj[13]; a camera never applied or updated has neither.
-    const p = lensOf.get(o), ortho = p === undefined || p[15] !== 0;
-    m[CURSOR_X] = (2 * x) / w - 1 - (p === undefined ? 0 : ortho ? p[12] : -p[8]);
-    m[CURSOR_Y] = 1 - (2 * y) / h - (p === undefined ? 0 : ortho ? p[13] : -p[9]);
+    // In NDC from the target's image, read against the projection updateCamera last wrote, the frame on screen: a
+    // safe area moves the target's image off the view's centre. A perspective projection (w = -z) moves it by
+    // -proj[8], -proj[9], an orthographic one (w = 1) by proj[12], proj[13]; a camera never updated has neither.
+    const p = o.camera.proj, ortho = p[15] !== 0;
+    m[CURSOR_X] = (2 * x) / w - 1 - (ortho ? p[12] : -p[8]);
+    m[CURSOR_Y] = 1 - (2 * y) / h - (ortho ? p[13] : -p[9]);
     m[ASPECT] = w / h;
   };
   const done = (): void => { if (!(o.damping > 0)) settle(o); };
@@ -365,14 +568,14 @@ export function attachOrbit(o: Orbit, element: HTMLElement, keyTarget: EventTarg
 }
 
 /** Rotation input for a drag of (dx, dy) CSS pixels: dragging right turns the scene right. */
-function rotateBy(o: Orbit, dx: number, dy: number): void {
+function rotateBy(o: OrbitControl, dx: number, dy: number): void {
   o.motion[INPUT] -= dx * o.rotateSpeed;
   o.motion[INPUT + 1] += dy * o.rotateSpeed;
 }
 
 /** Pan input for a drag of (dx, dy) CSS pixels on an element `height` pixels tall: the scene follows the cursor. */
-function panBy(o: Orbit, dx: number, dy: number, height: number): void {
-  const k = ((2 * o.distance * Math.tan(o.fovY / 2)) / height) * o.panSpeed;
+function panBy(o: OrbitControl, dx: number, dy: number, height: number): void {
+  const k = ((2 * o.distance * Math.tan(o.camera.fovY / 2)) / height) * o.panSpeed;
   const sy = Math.sin(o.yaw), cy = Math.cos(o.yaw), sp = Math.sin(o.pitch), cp = Math.cos(o.pitch);
   // Camera right is (cy, 0, -sy) and camera up (-sy·sp, cp, -cy·sp); the target moves against the drag.
   const m = o.motion;
@@ -382,7 +585,7 @@ function panBy(o: Orbit, dx: number, dy: number, height: number): void {
 }
 
 /** Applies all the input in motion at once (damping 0). */
-function settle(o: Orbit): void {
+function settle(o: OrbitControl): void {
   const m = o.motion;
   for (let c = 0; c < 6; c++) {
     const v = m[INPUT + c];
@@ -399,7 +602,7 @@ function stopChannel(m: Float64Array, c: number): void {
 }
 
 /** Moves channel c of the pose by motion[STEP] within its limits; `input` zoom may move the target towards the cursor. */
-function step(o: Orbit, c: number, input: boolean): void {
+function step(o: OrbitControl, c: number, input: boolean): void {
   const s = o.motion[STEP];
   if (c === 0) {
     const v = o.yaw + s, y = clamp(v, o.minYaw, o.maxYaw);
@@ -424,12 +627,12 @@ function step(o: Orbit, c: number, input: boolean): void {
 /**
  * Zoom to the cursor: the point under the cursor at the target's depth, target + d·K, stays put while
  * the distance changes by motion[SHIFT] (K is the cursor's offset in the view plane per unit of distance). The cursor
- * is in NDC from the target's image (lensOf), so a cursor on the target, or a key zoom (0, 0), leaves it in place.
+ * is in NDC from the target's image (see cursorAt), so a cursor on the target, or a key zoom (0, 0), leaves it in place.
  */
-function zoomShift(o: Orbit): void {
+function zoomShift(o: OrbitControl): void {
   const m = o.motion, nx = m[CURSOR_X], ny = m[CURSOR_Y], dd = m[SHIFT];
   if (nx === 0 && ny === 0) return;
-  const h = Math.tan(o.fovY / 2) * dd, w = h * m[ASPECT] * nx, u = h * ny;
+  const h = Math.tan(o.camera.fovY / 2) * dd, w = h * m[ASPECT] * nx, u = h * ny;
   const sy = Math.sin(o.yaw), cy = Math.cos(o.yaw), sp = Math.sin(o.pitch), cp = Math.cos(o.pitch);
   const t = o.target;
   t[0] = clamp(t[0] + cy * w - sy * sp * u, o.minTarget[0], o.maxTarget[0]);

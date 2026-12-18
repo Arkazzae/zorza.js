@@ -21,7 +21,7 @@ import {
   buildMesh, createBodyBindings, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, updateFollowCamera, type HookDesc,
 } from 'zorzajs';
 import { boxShape, cameraObstruction, CharacterController, World } from 'zorzajs/physics';
-import { createInput, Key } from 'zorzajs/input';
+import { createInput } from 'zorzajs/input';
 import { box, createModel, extrude, plane } from 'zorzajs/geometry';
 import { openPack } from 'zorzajs/asset';
 import { createAnimWorld, loadModelAnimations, nodeJoint } from 'zorzajs/anim';

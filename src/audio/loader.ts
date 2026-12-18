@@ -9,7 +9,7 @@
 
 import { EngineError } from '../core/assert.ts';
 import { decodeBytes, rankSources, type FormatSupport, type ResolvedSource } from './formats.ts';
-import { envelopeFromBuffer, type Envelope } from './envelope.ts';
+import type { Envelope } from './envelope.ts';
 import type { ResponseLike } from './types.ts';
 
 export const ENTRY_IDLE = 0;
@@ -46,6 +46,8 @@ export interface LoaderHooks {
   concurrency: number;
   onDecodeError(): void;
   onLoadError(): void;
+  /** The loudness envelope of a decoded buffer, or null while the engine has no envelope code (no createDialogue yet). */
+  envelope(buffer: AudioBuffer): Envelope | null;
 }
 
 export class BufferCache {
@@ -80,7 +82,7 @@ export class BufferCache {
     e.refs++;
     if (wantEnvelope && !e.wantEnvelope) {
       e.wantEnvelope = true;
-      if (e.buffer && !e.envelope) e.envelope = envelopeFromBuffer(e.buffer);
+      if (e.buffer && !e.envelope) e.envelope = this.hooks.envelope(e.buffer);
     }
     if (e.state === ENTRY_IDLE) this.start(e);
     return e;
@@ -136,7 +138,7 @@ export class BufferCache {
         e.buffer = buffer;
         e.bytes = buffer.length * buffer.numberOfChannels * 4;
         e.chosen = src;
-        if (e.wantEnvelope) e.envelope = envelopeFromBuffer(buffer);
+        if (e.wantEnvelope) e.envelope = this.hooks.envelope(buffer);
         e.state = ENTRY_READY;
         e.error = null;
         if (e.refs === 0) { e.buffer = null; e.envelope = null; e.bytes = 0; e.state = ENTRY_IDLE; }

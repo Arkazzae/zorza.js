@@ -19,16 +19,18 @@
 import { editText } from '../../shaders/edit-text.ts';
 import { HookShadowViewStruct, ShadowViewStruct } from './lighting-layout.ts';
 import { fail } from '../core/assert.ts';
-import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
+import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
+import { packNamedFloats, PARAM_NAME, PARAM_WIDTH } from './named-floats.ts';
+export { packNamedFloats } from './named-floats.ts';
 import { REGION_HOOK } from './material-layout.ts';
 import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, checkVertexStage, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {
-  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS, packNamedFloats, PARAM_NAME, PARAM_WIDTH,
+  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS,
   type HookParamType, type HookParam, type HookAttribute, type HookDesc, type HookDef, type HookRegistry,
 } from './hook-core.ts';
 export {
-  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, HOOK_STREAM_SLOT, MAX_HOOKS, createHookRegistry, packNamedFloats, engineModuleNames, hookStreamLayout,
+  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, HOOK_STREAM_SLOT, MAX_HOOKS, createHookRegistry, engineModuleNames, hookStreamLayout,
 } from './hook-core.ts';
 export type { HookParamType, HookParam, HookAttribute, HookDesc, HookDef, HookRegistry } from './hook-core.ts';
 
@@ -110,7 +112,7 @@ const COMPOSED_NAMES = [
 export function packHookParams(hook: string, params: unknown): HookParam[] {
   if (params === undefined) return [];
   if (params === null || typeof params !== 'object' || Array.isArray(params)) fail(`hook ${hook}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
-  return packNamedFloats(`hook ${hook}`, 'parameter', params as Record<string, unknown>, HOOK_PARAM_FLOATS, glslReserves);
+  return packNamedFloats(`hook ${hook}`, 'parameter', params as Record<string, unknown>, HOOK_PARAM_FLOATS, RESERVED_WORDS);
 }
 
 
@@ -169,7 +171,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (d.instance !== undefined && (d.instance === null || typeof d.instance !== 'object' || Array.isArray(d.instance))) {
     fail(`hook ${d.name}: instance must be an object of field name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
-  const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS, glslReserves);
+  const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS, RESERVED_WORDS);
   if (d.receiveIrradianceGrid !== undefined && typeof d.receiveIrradianceGrid !== 'boolean') fail(`hook ${d.name}: receiveIrradianceGrid must be a boolean`);
   if (d.surfaceFrame !== undefined && typeof d.surfaceFrame !== 'boolean') fail(`hook ${d.name}: surfaceFrame must be a boolean`);
   const surfaceFrame = d.surfaceFrame === true;

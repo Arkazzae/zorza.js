@@ -10,10 +10,11 @@
 // The particle clock follows the simulation time: in shot mode it stops with it at `hold`, so the picture repeats.
 
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
-import type { Particles, ParticleKindDesc, Scene } from '../../src/engine.ts';
+import type { Instance } from '../../src/scene/instance.ts';
+import type { Emitter, Particles, ParticleKindDesc, Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane } from './mesh-gen.ts';
 import { bitmapTexture, checker, type Pixel } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type DemoScene } from './content.ts';
 
 /** A 2 × 2 sheet of soft smoke puffs, each from its own value noise; white, straight alpha. */
 function puffSheet(size: number): Pixel {
@@ -43,12 +44,12 @@ function puffSheet(size: number): Pixel {
 export async function buildParticlesScene(soft = true): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tPuff] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [120, 116, 108], [92, 88, 82])),
-    bitmapTexture('puffs', 'baseColor', 256, puffSheet(256)),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [120, 116, 108], [92, 88, 82])),
+    bitmapTexture('puffs', 'color', 256, puffSheet(256)),
   ])).map(t => addTexture(c, t));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9 });
-  const mStone = addMaterial(c, { name: 'stone', baseColorFactor: srgb(110, 104, 96), roughnessFactor: 0.8 });
-  const mCube = addMaterial(c, { name: 'cube', baseColorFactor: srgb(60, 120, 200), roughnessFactor: 0.4, metallicFactor: 0.2 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9 });
+  const mStone = addMaterial(c, { name: 'stone', color: '#6e6860', roughness: 0.8 });
+  const mCube = addMaterial(c, { name: 'cube', color: '#3c78c8', roughness: 0.4, metallic: 0.2 });
 
   let b = builder(); plane(b, 24, 24, 1, 1, 6);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });
@@ -111,7 +112,7 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
     },
   ];
 
-  let mover = 0, sparks = 0, burst = 0, lastBurst = -1, lastTime = -1;
+  let mover: Instance, sparks: Emitter, burst: Emitter, lastBurst = -1, lastTime = -1;
   let particles: Particles | null = null;
   return {
     content: finishContent(c),
@@ -123,29 +124,30 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
     setup(scene: Scene) {
       const p = scene.particles!;
       particles = p;
-      p.addEmitter('fire', { position: [-2.5, 0.62, 0] });
-      p.addEmitter('smoke', { position: [-2.5, 1.5, 0] });
-      sparks = p.addEmitter('sparks', { position: [2.2, 0.9, 0.6] });
-      p.addEmitter('mist', { position: [0, 0.15, 2.2] });
-      burst = p.addEmitter('burst', { position: [0, 1.6, -2.5] });
-      mover = scene.spawn(cube);
-      p.addEmitter('trail', { attach: mover, offset: [0, 0, 0] });
+      scene.addEmitter('fire', { position: [-2.5, 0.62, 0] });
+      scene.addEmitter('smoke', { position: [-2.5, 1.5, 0] });
+      sparks = scene.addEmitter('sparks', { position: [2.2, 0.9, 0.6] });
+      scene.addEmitter('mist', { position: [0, 0.15, 2.2] });
+      burst = scene.addEmitter('burst', { position: [0, 1.6, -2.5] });
+      mover = scene.add(cube);
+      scene.addEmitter('trail', { parent: mover });
       scene.envIntensity = 0.5;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       // The particle clock follows the simulation time (it stops with it in shot mode, at hold).
       const p = particles!;
       p.timeScale = t > lastTime ? 1 : 0;
       lastTime = t;
       const a = t * 0.9;
-      scene.setTransform(mover, Math.cos(a) * 3.2, 1.1 + 0.4 * Math.sin(2 * a), Math.sin(a) * 2.4, 0, Math.sin(a), 0, Math.cos(a), 1);
+      mover.position.set(Math.cos(a) * 3.2, 1.1 + 0.4 * Math.sin(2 * a), Math.sin(a) * 2.4);
+      mover.quaternion.set(0, Math.sin(a), 0, Math.cos(a));
       const n = Math.floor(t / 2);
       if (n !== lastBurst) {
         lastBurst = n;
-        p.setEmitterPosition(burst, -1 + (n % 3), 1.4 + 0.3 * (n % 2), -2.5);
-        p.burst(burst, 300);
+        burst.position.set(-1 + (n % 3), 1.4 + 0.3 * (n % 2), -2.5);
+        burst.burst(300);
       }
-      p.setEmitterTransform(sparks, 2.2, 0.9, 0.6, 0, Math.sin(0.2 * Math.sin(t)), 0, Math.cos(0.2 * Math.sin(t)));
+      sparks.quaternion.set(0, Math.sin(0.2 * Math.sin(t)), 0, Math.cos(0.2 * Math.sin(t)));
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0.6, 3.2, 8.2, 0, 1.0, 0);

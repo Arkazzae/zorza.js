@@ -4,6 +4,8 @@
 // Keys are identified by KeyboardEvent.code (the physical position, layout
 // independent). Text uses KeyboardEvent.key and lives in Keyboard.text.
 
+import { EngineError } from '../core/assert.ts';
+
 /** W3C UI Events `code` values. Index 0 is reserved for unknown codes. */
 export const KEY_CODES = [
   'Unidentified',
@@ -188,3 +190,66 @@ export const OWNER_GESTURES = 3;
 export const OWNER_DRAG = 4;
 /** First id free for game code. */
 export const OWNER_USER = 16;
+
+// ---------------------------------------------------------------- names (the game-facing form of the ids above)
+
+/** A KeyboardEvent.code, a key the queries take by name. */
+export type KeyName = KeyCodeName;
+export type MouseButtonName = 'left' | 'middle' | 'right' | 'back' | 'forward';
+export type PadButtonName = (typeof PAD_BUTTON_NAMES)[number];
+export type PadAxisName = (typeof PAD_AXIS_NAMES)[number];
+export type StickName = 'left' | 'right';
+export type DeviceName = 'keyboard' | 'pointer' | 'gamepad' | 'touch';
+export type PointerTypeName = 'mouse' | 'pen' | 'touch';
+
+const MOUSE_NAMES: readonly MouseButtonName[] = ['left', 'middle', 'right', 'back', 'forward'];
+const indexOfName = (list: readonly string[]): Map<string, number> => new Map(list.map((n, i) => [n, i]));
+const mouseIndices = indexOfName(MOUSE_NAMES), padButtonIndices = indexOfName(PAD_BUTTON_NAMES), padAxisIndices = indexOfName(PAD_AXIS_NAMES);
+const DEVICE_BITS: Record<DeviceName, number> = { keyboard: CLASS_KEYBOARD, pointer: CLASS_POINTER, gamepad: CLASS_GAMEPAD, touch: CLASS_TOUCH };
+const POINTER_BITS: Record<PointerTypeName, number> = { mouse: MASK_MOUSE, pen: MASK_PEN, touch: MASK_TOUCH };
+
+/** Key index of a name; throws for a name that is no KeyboardEvent.code the table knows or the browser reported. */
+export function keyOf(name: string): number {
+  const i = keyIndices.get(name);
+  if (i === undefined) throw new EngineError(`input: unknown key '${name}' (a KeyboardEvent.code such as 'KeyW' or 'Space')`);
+  return i;
+}
+export function mouseButtonOf(name: string): number {
+  const i = mouseIndices.get(name);
+  if (i === undefined) throw new EngineError(`input: unknown mouse button '${name}' (left, middle, right, back or forward)`);
+  return i;
+}
+export function padButtonOf(name: string): number {
+  const i = padButtonIndices.get(name);
+  if (i === undefined) throw new EngineError(`input: unknown pad button '${name}' (${PAD_BUTTON_NAMES.join(', ')})`);
+  return i;
+}
+export function padAxisOf(name: string): number {
+  const i = padAxisIndices.get(name);
+  if (i === undefined) throw new EngineError(`input: unknown pad axis '${name}' (LX, LY, RX or RY)`);
+  return i;
+}
+export function stickOf(name: string): number {
+  if (name === 'left') return 0;
+  if (name === 'right') return 1;
+  throw new EngineError(`input: unknown stick '${name}' (left or right)`);
+}
+/** Bit b for mouse button b, for each name. */
+export function mouseMaskOf(names: readonly MouseButtonName[]): number {
+  let m = 0;
+  for (const n of names) m |= 1 << mouseButtonOf(n);
+  return m;
+}
+/** CLASS_* bits of device names. */
+export function deviceMaskOf(names: readonly DeviceName[]): number {
+  let m = 0;
+  for (const n of names) { const b = DEVICE_BITS[n]; if (b === undefined) throw new EngineError(`input: unknown device '${n}' (keyboard, pointer, gamepad or touch)`); m |= b; }
+  return m;
+}
+/** MASK_* bits of pointer type names. */
+export function pointerMaskOf(names: readonly PointerTypeName[]): number {
+  let m = 0;
+  for (const n of names) { const b = POINTER_BITS[n]; if (b === undefined) throw new EngineError(`input: unknown pointer type '${n}' (mouse, pen or touch)`); m |= b; }
+  return m;
+}
+export const POINTER_TYPE_NAMES: readonly PointerTypeName[] = ['mouse', 'pen', 'touch'];

@@ -17,9 +17,9 @@
 import { fail } from '../core/assert.ts';
 import { nextGeneration, type HandleSplit } from '../core/handle.ts';
 import { SINGULAR, atan2Into, quatMul, quatMulConjA, quatNormalize, quatRotate, quatRotateInv, solveSym, solveSymLocked } from './math.ts';
-import type { StateRegistry } from './state.ts';
+import { StateRegistry } from './state.ts';
 import { BF_AWAKE, BODY_DYNAMIC } from './store.ts';
-import type { World } from './world.ts';
+import type { Body, World } from './world.ts';
 import { EVENT_JOINT_BREAK } from './events.ts';
 import { makeSoft, type Softness } from './solver.ts';
 
@@ -37,39 +37,53 @@ const NPARAM = 14;
 const I_P = 0 /* 3 */, I_A = 3 /* 3 */, I_LO = 6, I_HI = 7, I_MOTOR = 8, I_AXIAL = 9, I_SWING = 10, I_TWLO = 11, I_TWHI = 12, I_PERP = 13 /* 2 */;
 const NIMP = 15;
 
+/** What `createJoint(world, def)` takes. Positions are world points in metres, angles radians, at the time of creation. */
 export interface JointDef {
+  /** 'fixed', 'ball', 'hinge', 'slider', 'distance', 'spring' or 'cone'. */
   type: JointType;
-  /** Body handles (two different live bodies). */
-  bodyA: number;
-  bodyB: number;
-  /** World anchor (default: bodyB's origin). */
+  /** The first body; `world.staticBody()` attaches the joint to the world. A number or a dead body throws. */
+  bodyA: Body;
+  /** The second body, another than bodyA. */
+  bodyB: Body;
+  /** World point where the joint holds both bodies, m. @default bodyB's origin */
   anchor?: ArrayLike<number>;
-  /** Separate world anchors for distance and spring joints. */
+  /** World point on bodyA, m, for a distance or spring joint whose ends differ. @default anchor */
   anchorA?: ArrayLike<number>;
+  /** World point on bodyB, m, for a distance or spring joint whose ends differ. @default anchor */
   anchorB?: ArrayLike<number>;
-  /** World axis: hinge axis, slider direction, cone-twist twist axis. Default +X. */
+  /** World axis of a hinge, a slider's direction or a cone's twist axis. @default [1, 0, 0] */
   axis?: ArrayLike<number>;
+  /** Whether the two bodies still collide with each other. @default false */
   collideConnected?: boolean;
-  /** Hinge angle (rad) or slider translation (m) limits; distance min/max for distance joints. */
+  /** Lower limit: a hinge's angle (rad), a slider's travel (m) or a distance joint's shortest length (m). @default -Infinity, or the length of a distance joint */
   lower?: number;
+  /** Upper limit, in the unit of `lower`. @default Infinity, or the length of a distance joint */
   upper?: number;
+  /** Whether the limits hold. @default true when lower or upper is given */
   enableLimit?: boolean;
-  /** Target speed (rad/s or m/s) and maximum torque (N·m) or force (N). */
+  /** Motor speed: rad/s for a hinge, m/s for a slider. @default 0 */
   motorSpeed?: number;
+  /** Most torque (N·m, hinge) or force (N, slider) the motor uses, 0 or more. @default 0 */
   maxMotorForce?: number;
+  /** Whether the motor runs. @default false */
   enableMotor?: boolean;
-  /** Distance and spring joints: rest length (default: current distance). */
+  /** Rest length of a distance or spring joint, m. @default the distance between the anchors */
   length?: number;
-  /** Spring stiffness (Hz) and damping ratio; for distance joints a soft length. */
+  /** Spring frequency, Hz; above 0 makes a distance joint soft. @default 4 for a spring joint, else 0 */
   hertz?: number;
+  /** Spring damping ratio, 0 or more; 1 stops without bouncing. @default 0.5 for a spring joint, else 0 */
   dampingRatio?: number;
-  /** Cone-twist: swing half-angle and twist limits (rad). */
+  /** A cone joint's largest swing from its axis, rad. @default π */
   coneAngle?: number;
+  /** A cone joint's lowest twist about its axis, rad. @default -π */
   twistLower?: number;
+  /** A cone joint's highest twist about its axis, rad. @default π */
   twistUpper?: number;
-  /** Break when the constraint force (N) or torque (N·m) exceeds these. */
+  /** The joint breaks when its force passes this, N; a broken joint holds nothing and raises EVENT_JOINT_BREAK. @default Infinity */
   breakForce?: number;
+  /** The joint breaks when its torque passes this, N·m. @default Infinity */
   breakTorque?: number;
+  /** A number of your own, kept on the joint. @default 0 */
   userData?: number;
 }
 
@@ -86,8 +100,9 @@ const soft: Softness = { biasRate: 0, massScale: 1, impulseScale: 0 };
 export class JointStore {
   /** Per-step scalars set by the world: [substep h, projection fraction]. */
   readonly stepParams = new Float64Array(2);
-  /** Bias rate and mass and impulse scales, derived once per step. */
-  private readonly softness: Float64Array;
+  /** Three scratch values per joint. Springs use bias rate and two scales for the step.
+   * Hinges and cones use the first two slots for limit angles until poses change. */
+  private readonly prepared: Float64Array;
   readonly capacity: number;
   readonly live: Uint8Array;
   readonly type: Uint8Array;
@@ -117,11 +132,20 @@ export class JointStore {
   readonly slotBits: number;
   readonly genLimit: number;
 
-  constructor(reg: StateRegistry, n: number, split: HandleSplit) {
+  /** The joint block of a snapshot: every array registered here, in this order. */
+  readonly registry = new StateRegistry();
+  /** @internal The object of each slot's joint, as createJoint gave it; restore puts back the one the game holds. */
+  readonly _objs: (Joint | null)[];
+  private readonly snapObjs = new WeakMap<Uint8Array, (Joint | null)[]>();
+
+  constructor(n: number, split: HandleSplit) {
     this.capacity = n;
-    this.softness = new Float64Array(3 * n);
+    this._objs = new Array<Joint | null>(n).fill(null);
+    this.prepared = new Float64Array(3 * n);
     this.slotBits = split.slotBits;
     this.genLimit = split.genLimit;
+    // Simulation state is registered here and nowhere else; scratch rebuilt every step is not registered.
+    const reg = this.registry;
     this.live = reg.u8(n);
     this.type = reg.u8(n);
     this.flags = reg.u8(n);
@@ -144,8 +168,33 @@ export class JointStore {
     this.gen = reg.i32(n, 1);
   }
 
+  /** Puts every array back to the state the store was made in (restore of a snapshot taken without joints). */
+  reset(): void {
+    this.registry.reset();
+    this.meta[1] = -1;
+  }
+
   get count(): number { return this.meta[2]; }
   get high(): number { return this.meta[0]; }
+
+  /** Keeps the joint objects with snapshot `buf`; the same buffer taken again reuses its array. */
+  keep(buf: Uint8Array): void {
+    const high = this.meta[0], kept = this.snapObjs.get(buf);
+    if (kept !== undefined && kept.length === high) for (let i = 0; i < high; i++) kept[i] = this._objs[i];
+    else this.snapObjs.set(buf, this._objs.slice(0, high));
+  }
+
+  /** After a restore: each live joint gets back the object that had its handle when `buf` was taken. */
+  revive(w: World, buf: Uint8Array): void {
+    const H = this.handle, objs = this._objs, held = this.snapObjs.get(buf);
+    for (let s = 0; s < this.meta[0]; s++) {
+      const h = H[s];
+      if (h === 0) continue;
+      // The snapshot's own object first: the object of now can carry the same handle number and be another.
+      const was = held?.[s] ?? null, o = objs[s];
+      objs[s] = was !== null && was.id === h ? was : o !== null && o.id === h ? o : new Joint(w, this, h, s);
+    }
+  }
 
   /**
    * Creates a joint between the bodies in slots a and b (World.createJoint
@@ -220,9 +269,8 @@ export class JointStore {
     return j;
   }
 
-  /** Destroys the joint in slot j (no-op when it is free) and bumps its generation. */
+  /** Destroys the live joint in slot j and bumps its generation: Joint.remove() and destroyBodyJoints only pass live ones. */
   destroy(w: World, j: number): void {
-    if (!this.live[j]) return;
     const B = w.bodies;
     w.wake(this.bodyA[j]); w.wake(this.bodyB[j]);
     for (let side = 0; side < 2; side++) {
@@ -291,9 +339,9 @@ export class JointStore {
       const po = NPARAM * j;
       if (!(this.flags[j] & JF_SPRING) || !(P[po + J_HERTZ] > 0)) continue;
       makeSoft(soft, P[po + J_HERTZ], P[po + J_DAMPING], this.stepParams[0]);
-      this.softness[3 * j] = soft.biasRate;
-      this.softness[3 * j + 1] = soft.massScale;
-      this.softness[3 * j + 2] = soft.impulseScale;
+      this.prepared[3 * j] = soft.biasRate;
+      this.prepared[3 * j + 1] = soft.massScale;
+      this.prepared[3 * j + 2] = soft.impulseScale;
     }
   }
 
@@ -367,8 +415,10 @@ export class JointStore {
     }
   }
 
-  /** One Gauss–Seidel pass over the joint rows. */
-  solve(w: World): void {
+  /** One velocity pass. Set first on the first pass of each loop so integration
+   * between loops cannot leave stale angles. Only velocities change within a loop. */
+  solve(w: World, first = true): void {
+    const angles = this.prepared;
     const high = this.meta[0];
     const I = this.impulse, P = this.param;
     bind(w);
@@ -447,8 +497,8 @@ export class JointStore {
           applyAngular(a, b);
         }
         if (f & JF_LIMIT) {
-          hingeAngle();
-          const angle = ANG[0];
+          if (first) { hingeAngle(); angles[3 * j] = ANG[0]; }
+          const angle = angles[3 * j];
           LIM[0] = angle - P[po + J_LOWER]; LIM[1] = m; LIM[2] = invH; LIM[3] = 1;
           this.angularLimit(j, a, b, I_LO);
           LIM[0] = P[po + J_UPPER] - angle; LIM[3] = -1;
@@ -504,7 +554,7 @@ export class JointStore {
         const springOn = (f & JF_SPRING) !== 0 && P[po + J_HERTZ] > 0;
         if (springOn) {
           // Soft row: implicit spring–damper towards the rest length.
-          const S = this.softness, oS = 3 * j;
+          const S = this.prepared, oS = 3 * j;
           anchorVel(a, b, raFar);
           const cdot = cv[0] * AX[0] + cv[1] * AX[1] + cv[2] * AX[2];
           const C = len - P[po + J_LENGTH];
@@ -531,8 +581,13 @@ export class JointStore {
         const c = ax[0] * bx[0] + ax[1] * bx[1] + ax[2] * bx[2];
         const sx = ax[1] * bx[2] - ax[2] * bx[1], sy = ax[2] * bx[0] - ax[0] * bx[2], sz = ax[0] * bx[1] - ax[1] * bx[0];
         const s = Math.sqrt(sx * sx + sy * sy + sz * sz);
-        ANG[0] = s; ANG[1] = c; atan2Into(ANG, 0);
-        const swing = ANG[0];
+        if (first) {
+          ANG[0] = s; ANG[1] = c; atan2Into(ANG, 0);
+          angles[3 * j] = ANG[0];
+          twistAngle();
+          angles[3 * j + 1] = ANG[0];
+        }
+        const swing = angles[3 * j];
         const cone = P[po + J_CONE];
         if (cone < 3.14159 && s > 1e-9) {
           swingAxis();
@@ -554,8 +609,7 @@ export class JointStore {
           applyAngular(a, b);
         } else I[o + I_SWING] = 0;
         // Twist about B's twist axis.
-        twistAngle();
-        const tw = ANG[0];
+        const tw = angles[3 * j + 1];
         angularMass(a, b);
         symQ(bx, 0, 0, 0);
         const k = Q[0];
@@ -1196,4 +1250,101 @@ function moveLinear(a: number, b: number, ra: Float64Array, impulse: Float64Arra
   o = 6 * b;
   ROT[0] = iw[o] * tx + iw[o + 3] * ty + iw[o + 4] * tz; ROT[1] = iw[o + 3] * tx + iw[o + 1] * ty + iw[o + 5] * tz; ROT[2] = iw[o + 4] * tx + iw[o + 5] * ty + iw[o + 2] * tz;
   rotateBody(b);
+}
+
+// ---- the public joint ----------------------------------------------------------
+
+/**
+ * Makes the world's joint store now, empty: for a world that will restore a snapshot with joints taken elsewhere, or a
+ * game that does not want the allocation in the middle of play. createJoint makes it when it is missing. Raises
+ * `world.snapshotSize` by the store's bytes.
+ */
+export function prepareJoints(world: World): void { store(world); }
+
+function store(w: World): JointStore {
+  return w.joints ?? w._setJoints(new JointStore(w.config.maxJoints, w._split));
+}
+
+/**
+ * Creates a joint between two different live bodies of `world` (see JointDef; throws otherwise). The first joint of a
+ * world makes its joint store, so `world.snapshotSize` grows by the store's bytes.
+ */
+export function createJoint(world: World, def: JointDef): Joint {
+  const a = slotOfBody(world, def.bodyA), b = slotOfBody(world, def.bodyB);
+  if (a < 0 || b < 0 || a === b) fail('physics: a joint needs two different live bodies');
+  const J = store(world), j = J.create(world, def, a, b);
+  const o = new Joint(world, J, J.handle[j], j);
+  J._objs[j] = o;
+  return o;
+}
+
+function slotOfBody(w: World, b: Body): number {
+  if (typeof b !== 'object' || b === null) fail(`physics: a joint's bodyA and bodyB take the Body from createBody (or world.staticBody()), not ${typeof b} ${String(b)}`);
+  return b.world === w && b.alive ? b.slot : -1;
+}
+
+/**
+ * A joint from createJoint. It lives until remove() or the removal of one of its bodies; a broken joint lives on. A
+ * removed joint reads zeros and ignores writes, and an object never reaches a joint made later in its slot.
+ */
+export class Joint {
+  /** @internal */
+  readonly world: World;
+  /** The joint's handle, as in joint-break events. */
+  readonly id: number;
+  /** @internal */
+  readonly slot: number;
+  /** @internal */
+  readonly _J: JointStore;
+
+  /** @internal */
+  constructor(world: World, J: JointStore, id: number, slot: number) {
+    this.world = world; this.id = id; this.slot = slot; this._J = J;
+  }
+
+  /** True while this object's joint lives. */
+  get alive(): boolean { const J = this._J; return J._objs[this.slot] === this && J.handle[this.slot] === this.id; }
+
+  /** The first body, or null once the joint is gone. */
+  get bodyA(): Body | null { return this.alive ? this.world._objs[this._J.bodyA[this.slot]] : null; }
+  /** The second body, or null once the joint is gone. */
+  get bodyB(): Body | null { return this.alive ? this.world._objs[this._J.bodyB[this.slot]] : null; }
+
+  /**
+   * Drives a hinge (rad/s) or a slider (m/s) towards `speed` with at most `maxForce`: torque in N·m for a hinge,
+   * force in N for a slider. `enable` false turns the motor off.
+   */
+  setMotor(speed: number, maxForce: number, enable = true): void {
+    if (this.alive) { this._J.setMotor(this.slot, speed, maxForce, enable); this.wake(); }
+  }
+  /** Hinge angle limits (rad), slider translation limits (m), or the distance range (m) of a distance joint. */
+  setLimits(lower: number, upper: number, enable = true): void {
+    if (this.alive) { this._J.setLimits(this.slot, lower, upper, enable); this.wake(); }
+  }
+  /** Spring stiffness (Hz) and damping ratio; `length` (m) sets the rest length of a distance or spring joint. */
+  setSpring(hertz: number, dampingRatio: number, length?: number): void {
+    if (this.alive) { this._J.setSpring(this.slot, hertz, dampingRatio, length); this.wake(); }
+  }
+  /** Hinge angle (rad), slider translation (m), cone-twist twist (rad), or anchor distance (m); 0 once gone. */
+  get value(): number { return this.alive ? this._J.value(this.world, this.slot) : 0; }
+  /** Peak constraint force of the last fixed step (N); 0 once gone. */
+  get force(): number { return this.alive ? this._J.force[2 * this.slot] : 0; }
+  /** Peak constraint torque of the last fixed step (N·m); 0 once gone. */
+  get torque(): number { return this.alive ? this._J.force[2 * this.slot + 1] : 0; }
+  /** True for a live joint that broke (breakForce or breakTorque exceeded); false for an intact or removed one. */
+  get broken(): boolean { return this.alive && this._J.isBroken(this.slot); }
+  /** Writes the world anchors, A's at out[0..3) and B's at out[3..6), and returns `out`; zeros once gone. */
+  anchors<T extends Float64Array | Float32Array | number[]>(out: T): T {
+    if (this.alive) this._J.anchors(this.world, this.slot, out);
+    else for (let i = 0; i < 6; i++) out[i] = 0;
+    return out;
+  }
+  /** Removes the joint, broken or not, and wakes its bodies. False when it was already gone. */
+  remove(): boolean {
+    if (!this.alive) return false;
+    this._J.destroy(this.world, this.slot);
+    return true;
+  }
+
+  private wake(): void { const J = this._J; this.world.wake(J.bodyA[this.slot]); this.world.wake(J.bodyB[this.slot]); }
 }

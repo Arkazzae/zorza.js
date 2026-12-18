@@ -31,7 +31,11 @@ export interface SubmeshInput {
  * accepted; floats are rounded to float32 first, as a glTF file stores them.
  */
 export interface MeshInput {
-  /** The mesh's name: error messages use it, and scene.spawn finds the mesh by it. */
+  /** Include the mesh in triangle picking. @default false */
+  readonly pick?: boolean;
+  /** Allow unequal or negative scale on instances. @default false */
+  readonly stretch?: boolean;
+  /** The mesh's name: error messages use it, and scene.add finds the mesh by it. */
   readonly name: string;
   /** x, y, z per vertex, in metres. */
   readonly positions: ArrayLike<number>;
@@ -124,6 +128,8 @@ interface Prepared {
   readonly split: number;
   /** The pinned ranges, given back as they were given (MeshInput.ranges); null for the input's own. */
   readonly pinned: { readonly aabbMin: number[]; readonly aabbMax: number[]; readonly uvMin: number[] | null; readonly uvMax: number[] | null } | null;
+  readonly pick: boolean;
+  readonly stretch: boolean;
   readonly mutable: boolean;
   /** MeshInput.attributes after the seam split, a value per output vertex. */
   readonly custom: readonly CustomStream[];
@@ -136,8 +142,15 @@ interface Prepared {
  * MeshInput.tangents). Fails, naming the mesh and the field, on invalid input, and on more than 65 535 vertices
  * unless `wideIndices` is set: `buildMeshes` splits such a mesh instead.
  */
-export function buildMesh(input: MeshInput): MeshDesc {
-  const p = prepare(input, 'buildMesh');
+export function buildMesh(input: Omit<MeshInput, 'material'> & { material: string }): import('../scene-contract/content-types.ts').NamedMesh;
+export function buildMesh(input: MeshInput): MeshDesc;
+export function buildMesh(input: Omit<MeshInput, 'material'> & { material?: number | string }): import('../scene-contract/content-types.ts').NamedMesh {
+  if (typeof input?.material === 'string') {
+    if (!input.material) fail('buildMesh: material must have a non-empty name');
+    const mesh = buildMesh({ ...input, material: 0 });
+    return { ...mesh, material: input.material };
+  }
+  const p = prepare(input as MeshInput, 'buildMesh');
   const submeshes = p.submeshes.map((s) => ({ ...s }));
   if (p.count <= UINT16_MAX_VERTICES) return meshOf(p, p.name, p.vertices, p.count, Uint16Array.from(p.indices), submeshes, null);
   if (input.wideIndices === true) return meshOf(p, p.name, p.vertices, p.count, p.indices, submeshes, null);
@@ -238,6 +251,8 @@ function meshOf(
     uvMin: pin?.uvMin ? [...pin.uvMin] : [r.uv0Offset[0], r.uv0Offset[1]],
     uvMax: pin?.uvMax ? [...pin.uvMax] : [r.uv0Offset[0] + r.uv0Scale[0], r.uv0Offset[1] + r.uv0Scale[1]],
     ...(p.colors ? { vertexColors: true } : {}),
+    ...(p.pick ? { pick: true } : {}),
+    ...(p.stretch ? { stretch: true } : {}),
     ...(p.mutable ? { mutable: true } : {}),
     ...(attributes.length > 0 ? { attributes } : {}),
     submeshes,
@@ -452,6 +467,7 @@ function prepare(input: MeshInput, fn: string): Prepared {
   const layout = joints ? 'skinned' : 'static';
   const vertices = quantizeStreams(s, layout, ranges, emptyErrors(), color !== null);
   return {
+    pick: input.pick === true, stretch: input.stretch === true,
     name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true,
     custom: s.custom ?? [],
   };

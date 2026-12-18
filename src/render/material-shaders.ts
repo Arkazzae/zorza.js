@@ -80,7 +80,7 @@ export interface ShaderDesc {
   readonly castShadows?: boolean;
   /** Default true: in a scene with fog, the fragment's colour is fogged as the engine's materials' is. */
   readonly fog?: boolean;
-  /** Parameters each material sets (MaterialDesc.hookParams, Scene.setHookParam): as HookDesc.params, 12 floats. */
+  /** Parameters each material sets (MaterialDesc.hookParams, Material.params): as HookDesc.params, 12 floats. */
   readonly params?: Readonly<Record<string, HookParamType>>;
   /** Textures it samples (MaterialDesc.hookTextures), with hookSampler: as HookDesc.textures, 8 at most. */
   readonly textures?: readonly string[];
@@ -409,7 +409,7 @@ export function compatContent(
         engine.reported.add(def.name);
         report(`shader '${def.name}': its compat is 'omit', so its materials draw nothing on WebGL 2`);
       }
-      return { ...rest, baseColorFactor: [0, 0, 0, 0], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided } as ResolvedMaterial;
+      return { ...rest, color: [0, 0, 0], alpha: 0, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided } as ResolvedMaterial;
     }
     const stand = reg.byName.get(def.shader.compat)!;
     const pick = <T>(given: Readonly<Record<string, T>> | undefined, keep: readonly string[]): Record<string, T> | undefined => {

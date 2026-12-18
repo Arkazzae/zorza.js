@@ -1,11 +1,13 @@
-// Run by text-scene.test.ts in a process of its own: once their glyphs are cached, changing 200 labels a frame (new
-// strings from a prebuilt set, formatted numbers, code arrays, poses and tints) and preparing the scene, which lays
-// them out and gathers their glyph quads, allocate nothing; nor does an unchanged frame. The renderer's own draw is
+// Run by text-scene.test.ts through checkAllocationProbe, under each inlining flag set: once their glyphs are cached,
+// changing 200 labels a frame (new strings from a prebuilt set, formatted numbers, code arrays, poses and tints; a
+// quarter of them wrapped at maxWidth) and preparing the scene, which lays them out and gathers their glyph quads,
+// allocate nothing; nor does an unchanged frame. Before measuring, labels of a bitmap font and of the dynamic font,
+// with and without maxWidth, go through the same layout code, so that it has seen every shape a game feeds it. The renderer's own draw is
 // covered by the browser pages; scene.prepare is the CPU work text adds to a frame.
 
 import { createEngine2D } from '../../src/2d/index.ts';
 import type { DrawScene } from '../../src/2d/scene.ts';
-import type { TextScene2D } from '../../src/2d/text-types.ts';
+import type { Text2D, TextScene2D } from '../../src/2d/text-types.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
 import { fakeRasterizer } from './text-fixtures.ts';
@@ -28,29 +30,53 @@ function numbers(value: (index: number) => number): number[] {
   return values as number[];
 }
 const scores = numbers(i => (i * 0.37) % 1000), colors = numbers(i => (i & 255) / 255);
+// Tints are prebuilt too: a tint array made inside a frame would be an allocation.
+const tints = colors.slice(0, 256).map(g => [1, g, 0.5] as const);
 const codes = new Uint16Array(12);
-const labels = new Uint32Array(200);
-for (let i = 0; i < labels.length; i++) {
-  labels[i] = scene.addText({ font, text: strings[i & 63], x: (i % 10) * 44, y: Math.floor(i / 10) * 12, size: 10, capacity: 13 });
+// A bitmap font of printable ASCII, 8 texels a glyph, on one page.
+const ascii = Array.from({ length: 95 }, (_, i) => ({ id: 32 + i, x: i * 8, y: 0, width: 8, height: 8, xadvance: 8, xoffset: 0, yoffset: 0 }));
+const bitmap = engine.createFont({
+  kind: 'bitmap', size: 8, lineHeight: 8, base: 7, pages: [engine.createTexture({ width: 760, height: 8 })], chars: ascii,
+});
+function labelsOf(target: TextScene2D, kind: typeof font): Text2D[] {
+  const made: Text2D[] = [];
+  for (let i = 0; i < 200; i++) {
+    made[i] = target.addText({
+      font: kind, text: strings[i & 63], x: (i % 10) * 44, y: Math.floor(i / 10) * 12, size: 10, capacity: 13,
+      ...(i % 4 === 3 && { maxWidth: 30 }),
+    });
+  }
+  return made;
 }
+const labels = labelsOf(scene, font);
 // The scene at zoom 1 and the engine's ratio: world bounds of a 448 × 252 view.
-const frame = (n: number): void => {
+const frameOf = (target: DrawScene, labels: Text2D[]) => (n: number): void => {
   for (let i = 0; i < labels.length; i++) {
     const k = (n + i) & 3;
-    if (k === 0) scene.setText(labels[i], strings[(n * 7 + i) & 63]);
-    else if (k === 1) scene.setTextNumber(labels[i], scores[(n + i * 7) & 2047], 2);
+    const label = labels[i];
+    if (k === 0) label.text = strings[(n * 7 + i) & 63];
+    else if (k === 1) label.setNumber(scores[(n + i * 7) & 2047], 2);
     else if (k === 2) {
       for (let j = 0; j < codes.length; j++) codes[j] = 0x30 + ((n + i + j) % 10);
-      scene.setTextCodes(labels[i], codes, 4 + (n & 7));
+      label.setCodes(codes, 4 + (n & 7));
     } else {
-      scene.setTextPose(labels[i], (i % 10) * 44 + (n & 3), Math.floor(i / 10) * 12);
-      scene.setTint(labels[i], 1, colors[n & 255], 0.5, 1);
+      label.x = (i % 10) * 44 + (n & 3);
+      label.y = Math.floor(i / 10) * 12;
+      label.tint = tints[n & 255];
+      label.alpha = 1;
     }
   }
-  prepared.prepare(0, 0, 448, 252, 1, 1.25);
+  target.prepare(0, 0, 448, 252, 1, 1.25);
 };
-// Warm every glyph and kerning pair the frames meet.
-for (let n = 0; n < 2000; n++) frame(n);
+const frame = frameOf(prepared, labels);
+// Other shapes first: a bitmap font's labels in a scene of their own.
+const other = engine.createScene({ spriteCapacity: 0, lineCapacity: 0, textCapacity: 200, glyphCapacity: 200 * 14 }) as TextScene2D;
+const otherFrame = frameOf(other as unknown as DrawScene, labelsOf(other, bitmap));
+// Warm every glyph and kerning pair the frames meet, alternating the two fonts.
+for (let n = 0; n < 2000; n++) {
+  otherFrame(n);
+  frame(n);
+}
 await checkExactHeap('200 changing labels laid out and gathered', frames => {
   for (let n = 0; n < frames; n++) frame(n);
 }, 2000, null);

@@ -1,4 +1,4 @@
-// Per-instance UV transforms (Scene.setUvTransform, ARCHITECTURE §5, §8, §15): uv0 = instance ∘ material ∘ mesh range,
+// Per-instance UV transforms (Instance.uvScale and Instance.uvOffset, ARCHITECTURE §5, §8, §15): uv0 = instance ∘ material ∘ mesh range,
 // composed on the CPU into the record's uv0 words, so no shader text changes. Checked here against every case of
 // KHR_texture_transform the pack reader places (folded, baked rotation and mirror, TEXCOORD_1, slots placed on their
 // own), the sprite-cell helper, what is marked for upload and for the shadow views, lifecycle (reuse, rewrite,
@@ -13,9 +13,10 @@ import type { TocMaterial, TocTextureRef, TocTextureTransform } from '../../src/
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import {
-  createDynamicSet, despawnDynamic, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicUvTransform, spawnDynamic,
+  despawnDynamic, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicUvTransform, spawnDynamic,
   UV_FLOATS, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { INSTANCE_BYTES, INSTANCE_FLOATS, I_UV0, spriteCell } from '../../src/render/instance-layout.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
@@ -52,16 +53,16 @@ function descOf(m: TocMaterial): MaterialDesc {
   const p = placeMaterialUv(m);
   assert.deepEqual(p.notes, [], 'a case the renderer shows as the file asks');
   return {
-    name: m.name, metallicFactor: 1,
-    ...(m.baseColorTexture ? { baseColorTexture: 0 } : {}), ...(m.normalTexture ? { normalTexture: 1 } : {}),
+    name: m.name, metallic: 1,
+    ...(m.baseColorTexture ? { colorTexture: 0 } : {}), ...(m.normalTexture ? { normalTexture: 1 } : {}),
     ...(m.roughness ? { ormTexture: 2 } : {}), ...(m.emissiveTexture ? { emissiveTexture: 3 } : {}),
     ...(p.fold ? { uvScaleOffset: p.fold } : {}),
     ...(p.residual.normal ? { normalUv: p.residual.normal } : {}), ...(p.residual.orm ? { ormUv: p.residual.orm } : {}),
     ...(p.residual.emissive ? { emissiveUv: p.residual.emissive } : {}),
     // KHR_materials_specular: one placement for its textures, the colour texture's when it has one (toMaterialSpecular).
     ...(m.specular ? { specular: {
-      factor: m.specular.factor, colorFactor: m.specular.colorFactor,
-      ...(m.specular.texture ? { texture: 4 } : {}), ...(m.specular.colorTexture ? { colorTexture: 4 } : {}),
+      strength: m.specular.factor, color: m.specular.colorFactor,
+      ...(m.specular.texture ? { strengthTexture: 4 } : {}), ...(m.specular.colorTexture ? { colorTexture: 4 } : {}),
       ...((m.specular.colorTexture ? p.residual.specularColor : p.residual.specular) ? { uv: (m.specular.colorTexture ? p.residual.specularColor : p.residual.specular)! } : {}),
     } } : {}),
     ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),

@@ -1,6 +1,6 @@
 {
   "name": "zorzajs",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "A WebGPU game engine for the web, written in TypeScript with no runtime dependencies.",
   "keywords": [
     "webgpu",
@@ -25,12 +25,15 @@
     "./2d": "./src/2d/index.ts",
     "./anim": "./src/anim/index.ts",
     "./audio": "./src/audio/index.ts",
+    "./audio/raw": "./src/audio/raw.ts",
     "./input": "./src/input/index.ts",
+    "./input/raw": "./src/input/raw.ts",
     "./physics": "./src/physics/index.ts",
     "./physics2d": "./src/physics2d/index.ts",
     "./asset": "./src/asset/pack-reader.ts",
     "./geometry": "./src/asset/geometry.ts",
     "./core": "./src/core/index.ts",
+    "./cluster-lod": "./src/cluster-lod/index.ts",
     "./gi": "./src/gi/index.ts",
     "./gi/worker": "./src/gi/worker.ts",
     "./pack": "./src/pack/index.ts",

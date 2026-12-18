@@ -13,8 +13,8 @@ Zorza.js ships zero runtime dependencies and uses no WebAssembly ([`ARCHITECTURE
 
 | Subsystem | Module | Specification / Reference |
 | --- | --- | --- |
-| `ZRZ1` binary pack & streaming reader | `src/asset/pack-format.ts`, `src/asset/pack-reader.ts` | [`docs/reference/pack-format.md`](../reference/pack-format.md) (§8) |
-| glTF 2.0 / GLB parser & validator | `src/pack/glb.ts`, `src/pack/build.ts` | Khronos glTF 2.0 Specification |
+| `ZRZ1` binary pack & streaming reader | `src/asset/pack-format.ts` (`pack-codec.ts`, `pack-toc.ts`, `pack-clip-codec.ts`, `pack-toc-check.ts`), `src/asset/pack-reader.ts` | [`docs/reference/pack-format.md`](../reference/pack-format.md) (§8) |
+| glTF 2.0 / GLB parser & validator | `src/pack/glb.ts`, `src/pack/build.ts`, `src/pack/build-model.ts` | Khronos glTF 2.0 Specification |
 | Draco mesh decoder | `src/pack/draco.ts`, `src/pack/draco-*.ts` | Khronos `KHR_draco_mesh_compression` (Edgebreaker, rANS, parallelogram prediction) |
 | Meshopt buffer decoder | `src/pack/meshopt.ts` | Khronos `EXT_meshopt_compression` & `KHR_meshopt_compression` |
 | Post-transform vertex cache optimizer | `src/pack/vcache.ts` | Forsyth 2006, *Linear-Speed Vertex Cache Optimisation* |
@@ -35,7 +35,7 @@ Zorza.js ships zero runtime dependencies and uses no WebAssembly ([`ARCHITECTURE
 
 | Subsystem | Module | Specification / Reference |
 | --- | --- | --- |
-| Portable WGSL subset & GLSL ES 3.00 translator | `src/gpu/hooks/wgsl-subset.ts`, `src/gpu/hooks/wgsl-glsl.ts` | W3C WGSL & Khronos OpenGL ES Shading Language 3.00 (§20) |
+| Portable WGSL subset & GLSL ES 3.00 translator | `src/gpu/hooks/wgsl-subset.ts`, `src/gpu/hooks/wgsl-types.ts`, `src/gpu/hooks/wgsl-lex.ts`, `src/gpu/hooks/wgsl-builtins.ts`, `src/gpu/hooks/wgsl-glsl.ts` | W3C WGSL & Khronos OpenGL ES Shading Language 3.00 (§20) |
 | Forward PBR, refraction & multi-scatter BRDF | `src/render/`, `shaders/pbr.wgsl.ts`, `tools/brdf-fit.ts` | glTF 2.0 PBR, Heitz 2018 (VNDF), Turquin 2019 (§7) |
 | Deterministic 3D rigid-body physics | `src/physics/` | GJK/EPA, Quickhull, dynamic AABB trees, soft-constraint block TGS, CCD, water buoyancy (§12) |
 | Deterministic 2D rigid-body physics | `src/physics2d/` | Convex XY rigid bodies, manifolds, sensors, queries, CCD |

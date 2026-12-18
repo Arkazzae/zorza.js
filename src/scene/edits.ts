@@ -24,14 +24,16 @@
 // fails its queued edits the same way.
 
 import { EngineError, fail } from '../core/assert.ts';
-import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
+import { indexByName } from './object-names.ts';
+import type { Instance } from './instance.ts';
+import type { MaterialDesc, MeshDesc, NamedMesh, NamedStatic, TextureDesc } from '../scene-contract/content-types.ts';
 import {
   addMaterials, addMeshes, addStatics, addTextures, captureTextureWrite, checkGroup, checkWriteTarget, claim, cloneLedger, release,
   releaseGroup, removeStatics, replaceMesh, replaceTexture, SCENE_OWNER, updateMesh,
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
 import { meshAttributes } from '../scene-contract/edit-plan.ts';
-import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
+import type { EditIndices, EditMeshDesc, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 
 /** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
 export interface EditApplier<P = unknown> {
@@ -86,22 +88,44 @@ export interface CommitOptions {
 }
 
 /** A staged edit of one scene. */
+type EditableMesh = NamedMesh & Pick<EditMeshDesc, 'mutable'>;
+type MeshRef = number | string | Instance;
+type StaticInput = Omit<EditStaticDesc, 'mesh' | 'materials'> & Omit<NamedStatic, 'mesh'> & { readonly mesh: MeshRef };
+
+function meshIndexOf(ed: EditorState, l: EditLedger, ref: MeshRef): number {
+  if (typeof ref === 'number') return ref;
+  if (typeof ref === 'string') return indexByName(l.meshes.map(m => m?.desc.name), ref, 'mesh');
+  if (ref?._root?.core !== ed.sceneCore || !ed.sceneCore) fail('edit: expected a live instance from this scene');
+  const slot = ref._slot(), arena = ref._root.dyn!.mesh[slot];
+  return ref._root.core.meshArena?.indexOf(arena) ?? arena;
+}
+
+function resolveMaterial(l: EditLedger, value: string | number): number {
+  return typeof value === 'string' ? indexByName(l.materials.map(m => m?.desc.name), value, 'material') : value;
+}
+
+function meshDesc(l: EditLedger, input: NamedMesh): MeshDesc {
+  if (input.material === undefined && !input.submeshes?.some(s => typeof s.material === 'string')) return input as MeshDesc;
+  const { material, ...mesh } = input;
+  return { ...mesh, submeshes: mesh.submeshes.map(s => ({ ...s, material: resolveMaterial(l, material ?? s.material) })) };
+}
+
 export interface SceneEdit {
   /** Numbers the scene's edits from 1, for messages. */
   readonly id: number;
   readonly state: EditState;
   /** Adds meshes; returns the index of the first. Their submeshes' materials must exist (add materials before meshes). */
-  addMeshes(descs: readonly MeshDesc[], options?: EditAddOptions): number;
+  addMeshes(descs: readonly EditableMesh[], options?: EditAddOptions): number;
   /** Replaces a mesh's geometry, keeping its name, layout, submesh count and materials and its geometry features. */
-  replaceMesh(index: number, desc: MeshDesc): void;
+  replaceMesh(index: MeshRef, desc: EditableMesh): void;
   /**
    * Updates a mutable mesh's vertices in place: `desc` is the mesh built again with its own ranges (buildMesh's
    * `ranges: mesh` and `mutable: true`), so that only the vertices whose bytes changed are uploaded.
    */
-  updateMesh(index: number, desc: MeshDesc): void;
-  addTextures(descs: readonly TextureDesc[], options?: EditAddOptions): number;
+  updateMesh(index: MeshRef, desc: EditableMesh): void;
+  addTextures(descs: readonly EditTextureDesc[], options?: EditAddOptions): number;
   /** Replaces a texture's image, keeping its usage. */
-  replaceTexture(index: number, desc: TextureDesc): void;
+  replaceTexture(index: number, desc: EditTextureDesc): void;
   /**
    * Writes a rectangle of RGBA8 texels to an editable texture's base level, as the 2D API's writeTextureRegion does:
    * rows tightly packed by default, or `layout.offset` and `layout.bytesPerRow` in bytes. The texels are copied now, so
@@ -110,7 +134,7 @@ export interface SceneEdit {
   writeTextureRegion(index: number, region: TextureRegion, data: Uint8Array | Uint8ClampedArray, layout?: TextureSourceLayout): void;
   addMaterials(descs: readonly MaterialDesc[], options?: EditAddOptions): number;
   /** Adds static placements, each in its desc's group (default 0); returns the index of the first. */
-  addStatics(descs: readonly EditStaticDesc[]): number;
+  addStatics(descs: readonly StaticInput[]): number;
   /** Removes a group's statics; its assets stay. */
   removeStatics(group: number): void;
   /** Makes a group an owner of existing assets too, so they outlive another owner's release. */
@@ -166,6 +190,7 @@ export function createEditQueue(): EditQueue {
 }
 
 export interface SceneEditorOptions {
+  readonly sceneCore?: object;
   readonly checks?: EditDescChecks;
   readonly countLive?: CountLiveReferences;
   /** The size of a published texture the renderer decoded from bytes (null: not known). */
@@ -179,7 +204,7 @@ export interface SceneEditorOptions {
 
 export function createSceneEditor(queue: EditQueue, initial: EditLedger, applier: EditApplier, options: SceneEditorOptions = {}): SceneEditor {
   const ed: EditorState = {
-    queue, applier, checks: options.checks, countLive: options.countLive ?? null, textureSize: null,
+    sceneCore: options.sceneCore, queue, applier, checks: options.checks, countLive: options.countLive ?? null, textureSize: null,
     onError: options.onError ?? ((error) => { console.error('[zorza]', error); }),
     published: initial, revision: 0,
     next: { mesh: initial.meshes.length, texture: initial.textures.length, material: initial.materials.length, static: initial.staticCount },
@@ -301,6 +326,7 @@ interface Reservation {
 }
 
 interface EditorState {
+  readonly sceneCore?: object;
   readonly queue: EditQueue;
   readonly applier: EditApplier;
   readonly checks: EditDescChecks | undefined;
@@ -374,20 +400,20 @@ function openEdit(ed: EditorState): SceneEdit {
     id: r.id,
     get state() { return r.state; },
     addMeshes(descs, options) {
-      const l = staging(r, 'addMeshes'), list = listOf(descs, 'addMeshes'), owners = ownersOf(options, 'addMeshes'), first = ed.next.mesh;
+      const l = staging(r, 'addMeshes'), list = listOf(descs, 'addMeshes').map(m => meshDesc(l, m)), owners = ownersOf(options, 'addMeshes'), first = ed.next.mesh;
       addMeshes(l, first, list, owners, ctx);
       r.ops.push({ op: 'addMeshes', first, descs: list, owners });
       grow(r, owners);
       ed.next.mesh += list.length;
       return first;
     },
-    replaceMesh(index, desc) {
-      const l = staging(r, 'replaceMesh');
+    replaceMesh(ref, input) {
+      const l = staging(r, 'replaceMesh'), index = meshIndexOf(ed, l, ref), desc = meshDesc(l, input);
       replaceMesh(l, index, desc, ctx);
       r.ops.push({ op: 'replaceMesh', index, desc });
     },
-    updateMesh(index, desc) {
-      const l = staging(r, 'updateMesh');
+    updateMesh(ref, input) {
+      const l = staging(r, 'updateMesh'), index = meshIndexOf(ed, l, ref), desc = meshDesc(l, input);
       updateMesh(l, index, desc, ctx);
       r.ops.push({ op: 'updateMesh', index, desc });
     },
@@ -417,7 +443,10 @@ function openEdit(ed: EditorState): SceneEdit {
       return first;
     },
     addStatics(descs) {
-      const l = staging(r, 'addStatics'), list = listOf(descs, 'addStatics'), first = ed.next.static;
+      const l = staging(r, 'addStatics'), list = listOf(descs, 'addStatics').map(({ mesh, materials, ...s }) => ({
+        ...s, mesh: meshIndexOf(ed, l, mesh),
+        ...(materials === undefined ? {} : { materials: materials.map(m => resolveMaterial(l, m)) }),
+      })), first = ed.next.static;
       addStatics(l, first, list, ctx);
       r.ops.push({ op: 'addStatics', first, descs: list });
       grow(r, list.map(d => d.group ?? 0));

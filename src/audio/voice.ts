@@ -230,7 +230,9 @@ export class Voice {
   model = 1; ref = 1; maxDistance = 10000; rolloff = 1;
   coneInner = 360; coneOuter = 360; coneOuterGain = 0;
 
-  onEnd: ((handle: number, reason: number) => void) | null = null;
+  /** The Sound object of the play that holds this voice (audio.ts), null when free. */
+  owner: object | null = null;
+  onEnd: ((sound: object, reason: string) => void) | null = null;
 
   constructor(slot: number) {
     this.slot = slot;

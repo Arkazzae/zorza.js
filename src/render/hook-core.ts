@@ -1,17 +1,29 @@
 // The light part of the portable hooks (RFC 20 rung 1): their types, constants and the few helpers that code drawing
-// no hook still reaches (the registry, named-float packing for instance fields, stream layouts, module names). The
+// no hook still reaches (the registry, stream layouts, module names). The
 // checking, composition and translation (hooks.ts, wgsl-subset.ts, screen-hooks.ts, line-hooks.ts,
 // material-shaders.ts, gl/hooks.ts) load on demand (hook-tools.ts), only for a scene that uses hooks: a scene without
 // them fetches none of that code.
 
-import { fail } from '../core/assert.ts';
 import type { ShaderDef } from './material-shaders.ts';
 import type { MaterialDesc } from '../scene-contract/content-types.ts';
-import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
 import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 
 /** A hook parameter's type: one to four floats. */
 export type HookParamType = 'f32' | 'vec2f' | 'vec3f' | 'vec4f';
+
+export interface ScreenHookDesc {
+  /** Unique in the engine among screen hooks: another scene may give it only with the same source and parameters. */
+  readonly name: string;
+  /** WGSL declaring any of `fn distort`, `fn grade` and `fn display`, and their helpers. */
+  readonly wgsl: string;
+  /** Expose sceneDepthAt, sceneWorldAt and sceneProject. May require a depth resolve under MSAA. */
+  readonly depth?: boolean;
+  /**
+   * Parameters the scene sets (SceneOptions.screenParams, scene.screen.params), by name and type, 16 floats at most:
+   * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
+   */
+  readonly params?: Readonly<Record<string, HookParamType>>;
+}
 
 /** A declared parameter and where it lies in the material's hook block (12 floats, material-layout.ts REGION_HOOK). */
 export interface HookParam {
@@ -61,10 +73,6 @@ export const HOOK_TEXTURE_BINDING = 10;
 export const HOOK_SAMPLER_BINDING = 18;
 /** The vertex buffer slot of a hook's stream (slot 1 is the secondary UV set's, which a hooked mesh cannot have). */
 export const HOOK_STREAM_SLOT = 1;
-/** Floats in each parameter type. */
-export const PARAM_WIDTH: Readonly<Record<HookParamType, number>> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 };
-/** A parameter's, field's or hook texture's name: a lower-case letter and up to 31 letters or digits. */
-export const PARAM_NAME = /^[a-z][A-Za-z0-9]{0,31}$/;
 
 export interface HookDesc {
   /** Unique in the engine: materials name it (MaterialDesc.hook). */
@@ -88,11 +96,10 @@ export interface HookDesc {
   /**
    * Add the scene's irradiance grid to diffuse lighting after this hook shades a lit opaque or masked surface.
    * Defaults to false so hooks that already supply indirect light keep their result. A baked lightmap takes precedence.
-   * @experimental
    */
   readonly receiveIrradianceGrid?: boolean;
   /**
-   * Parameters each material that names the hook sets (MaterialDesc.hookParams, Scene.setHookParam), by name and
+   * Parameters each material that names the hook sets (MaterialDesc.hookParams, Material.params), by name and
    * type, at most 12 floats in all: the hook reads them as `v.params.<name>` and `s.params.<name>`. Declaration order
    * packs them, each within one vec4f.
    */
@@ -167,35 +174,6 @@ export const MAX_HOOKS = 255;
 
 export function createHookRegistry(): HookRegistry {
   return { byName: new Map(), list: [null] };
-}
-
-const VEC4_WORDS = ['no', 'one', 'two', 'three', 'four'];
-
-/**
- * Named floats (hook parameters, instance fields) packed in declaration order: each at the next float that keeps it
- * within one vec4f, `max` floats at most. Names are a lower-case letter and up to 31 letters or digits, and neither
- * WGSL nor GLSL may reserve them, as the engine declares them as spelled. `glslReserves` is glsl-reserved.ts's, passed
- * in so that its list loads with the code that declares names (the hook modules, or a scene's instance fields) and not
- * with every start.
- */
-export function packNamedFloats(
-  where: string, noun: string, decl: Readonly<Record<string, unknown>>, max: number, glslReserves: (name: string) => boolean,
-): HookParam[] {
-  const out: HookParam[] = [];
-  let at = 0;
-  for (const [name, type] of Object.entries(decl)) {
-    if (!PARAM_NAME.test(name)) fail(`${where}: ${noun} name ${name} is not a lower-case letter followed by up to 31 letters or digits`);
-    // The engine declares the name in its WGSL and its GLSL glue as spelled: neither language may keep it.
-    if (WGSL_RESERVED.has(name)) fail(`${where}: ${noun} name ${name} is a word WGSL reserves`);
-    if (glslReserves(name)) fail(`${where}: ${noun} name ${name} is a word GLSL reserves, so the hook could not run on WebGL 2`);
-    if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`${where}: ${noun} ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
-    const width = PARAM_WIDTH[type as HookParamType];
-    if ((at & 3) + width > 4) at = (at + 3) & ~3;
-    if (at + width > max) fail(`${where}: ${noun}s take at most ${max} floats (${VEC4_WORDS[max / 4]} vec4f, each ${noun} within one); ${name} does not fit`);
-    out.push({ name, type: type as HookParamType, width, offset: at });
-    at += width;
-  }
-  return out;
 }
 
 /** The names an engine module declares at module scope (functions, structs, constants, overrides, variables). */

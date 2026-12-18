@@ -44,9 +44,6 @@ async function main(): Promise<void> {
   const shot = params.get('shot') === '1' || mode !== 'demo';
   const engine: Engine = await createEngine(canvas, { tier: (params.get('tier') ?? 'high') as Tier, fixedDt: shot ? 1 / 60 : 0, onError: fail });
   if (params.has('scale')) { engine.post.dynamicResolution = false; engine.post.renderScale = Number(params.get('scale')); }
-  const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  new ResizeObserver(resize).observe(canvas);
   harness.stats = { mode, checks, checksDone: false, engine: engine.stats };
   switch (mode) {
     case 'demo': await runDemo(engine, canvas, params); break;

@@ -2,11 +2,11 @@
 // hand-written scripts, loop and end of replay, live input ignored meanwhile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  InputScript, Key, PAD_A, createActionMap, createGestures, createLook, createRecorder, createTouchControls, recordingBytes,
-  type Input,
-} from '../../src/input/index.ts';
+import { InputScript, createActionMap, createGestures, createLook, createRecorder, createTouchControls, recordingBytes, type Action, type Input } from '../../src/input/index.ts';
+import { Key, PAD_A } from '../../src/input/raw.ts';
 import { FakeGamepad, headless, rig, type Rig } from './fake-dom.ts';
+
+const edges = (a: Action): number => (a.pressed ? 1 : 0) | (a.released ? 2 : 0) | (a.tapped ? 4 : 0) | (a.doubleTapped ? 8 : 0) | (a.longPressed ? 16 : 0);
 
 /** The same game setup on any input: actions, look, gestures, touch controls. */
 function game(input: Input) {
@@ -16,15 +16,15 @@ function game(input: Input) {
   const move = map.action('move', { kind: 'axis2' });
   const jump = map.action('jump');
   const dash = map.action('dash', { interaction: 'doubleTap' });
-  map.bind(move, '2d(KeyW,KeyS,KeyA,KeyD)'); map.bind(move, 'Touch:move'); map.bind(move, 'PadLStick');
-  map.bind(jump, 'Space'); map.bind(jump, 'PadA');
-  map.bind(dash, 'ShiftLeft');
+  move.bind('2d(KeyW,KeyS,KeyA,KeyD)'); move.bind('Touch:move'); move.bind('PadLStick');
+  jump.bind('Space'); jump.bind('PadA');
+  dash.bind('ShiftLeft');
   const look = createLook(input);
   const g = createGestures(input);
   /** Everything the game reads, per frame. */
   const sample = (): number[] => [
-    input.stateHash(), map.x(move), map.y(move), map.edges(jump), map.edges(dash), look.yaw, look.pitch,
-    g.tap ? 1 : 0, g.dragging ? 1 : 0, g.dragTotalX, input.keyboard.held(Key.KeyW) ? 1 : 0, input.time,
+    input.stateHash(), move.x, move.y, edges(jump), edges(dash), look.yaw, look.pitch,
+    g.tap ? 1 : 0, g.dragging ? 1 : 0, g.dragTotalX, input.keyboard.held('KeyW') ? 1 : 0, input.time,
   ];
   return { sample };
 }
@@ -98,7 +98,7 @@ test('recording started mid-run restores held keys, pointers, focus and pads thr
     if (f === 2) { r.key('keyup', 'KeyW'); gp.press(PAD_A, 0); }
     if (f === 3) r.ptr('pointermove', 1, 120, 100, { buttons: 1 });
     r.frame();
-    expected.push([r.input.stateHash(), r.input.keyboard.held(Key.KeyW) ? 1 : 0, r.input.pads.released(0, PAD_A) ? 1 : 0, r.input.mouse.x]);
+    expected.push([r.input.stateHash(), r.input.keyboard.held('KeyW') ? 1 : 0, r.input.pads.released('A', 0) ? 1 : 0, r.input.mouse.x]);
   }
   void live;
   const input = headless();
@@ -107,7 +107,7 @@ test('recording started mid-run restores held keys, pointers, focus and pads thr
   const got: number[][] = [];
   for (let f = 0; f < 6; f++) {
     input.beginFrame(0);
-    got.push([input.stateHash(), input.keyboard.held(Key.KeyW) ? 1 : 0, input.pads.released(0, PAD_A) ? 1 : 0, input.mouse.x]);
+    got.push([input.stateHash(), input.keyboard.held('KeyW') ? 1 : 0, input.pads.released('A', 0) ? 1 : 0, input.mouse.x]);
   }
   assert.equal(input.stats.replayMismatches, 0);
   assert.deepEqual(got, expected);
@@ -125,19 +125,19 @@ test('hand-written scripts replay; live events are ignored meanwhile; loop and e
   const input = r.input;
   const map = createActionMap(input);
   const jump = map.action('jump');
-  map.bind(jump, 'Space'); map.bind(jump, 'PadA');
+  jump.bind('Space'); jump.bind('PadA');
   let ended = 0;
   input.replay(bytes, { onEnd: () => ended++ });
   const log: string[] = [];
   for (let f = 0; f < 5; f++) {
     r.key('keydown', 'KeyZ'); // live input, ignored
     r.frame();
-    log.push(`${input.time} W${+input.keyboard.held(Key.KeyW)} J${+map.active(jump)} T${input.stats.touches}`);
+    log.push(`${input.time} W${+input.keyboard.held('KeyW')} J${+jump.held} T${input.stats.touches}`);
   }
   // Space tapped at 1033, pad A held at 1050: one continuous activation of jump.
   assert.deepEqual(log, ['1000 W1 J0 T0', '1016 W1 J0 T0', '1033 W1 J1 T1', '1050 W1 J1 T1', '1066 W0 J0 T0']);
   assert.ok(input.stats.ignored >= 5);
-  assert.equal(input.keyboard.rawHeld(Key.KeyZ), false);
+  assert.equal(input.keyboard.rawHeld('KeyZ'), false);
   r.frame();
   assert.equal(ended, 1);
   assert.equal(input.replaying, false);

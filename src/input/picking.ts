@@ -9,7 +9,10 @@
 import { EngineError } from '../core/assert.ts';
 import * as ray from '../core/math/ray.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { Key, MASK_ALL_POINTERS, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_DRAG, POINTER_MOUSE, POINTER_PEN } from './codes.ts';
+import {
+  CONTROL_PRESSED, MASK_ALL_POINTERS, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_DRAG, POINTER_MOUSE, POINTER_PEN, keyOf, mouseButtonOf, pointerMaskOf,
+  type KeyName, type MouseButtonName, type PointerTypeName,
+} from './codes.ts';
 import type { Input } from './input.ts';
 
 export const SHAPE_SPHERE = 1;
@@ -19,12 +22,16 @@ export const SHAPE_PLANE = 4;
 /** Floats per shape in a PickList: sphere cx cy cz r; box min xyz max xyz; obb centre xyz half xyz quat xyzw; plane nx ny nz d. */
 export const SHAPE_STRIDE = 10;
 
+/** The kind of shape a hit found ('' for none). */
+export type PickShapeName = '' | 'sphere' | 'box' | 'obb' | 'plane';
+const SHAPE_NAMES: readonly PickShapeName[] = ['', 'sphere', 'box', 'obb', 'plane'];
+
 export interface Hit {
   /** Index in the array or list, or −1. */
   index: number;
   /** Caller id of the shape (PickList), or the index. */
   id: number;
-  kind: number;
+  kind: PickShapeName;
   /** Distance along the ray (Infinity when nothing was hit). */
   t: number;
   readonly point: Float32Array;
@@ -32,11 +39,11 @@ export interface Hit {
 }
 
 export function createHit(): Hit {
-  return { index: -1, id: -1, kind: 0, t: Infinity, point: new Float32Array(3), normal: new Float32Array(3) };
+  return { index: -1, id: -1, kind: '', t: Infinity, point: new Float32Array(3), normal: new Float32Array(3) };
 }
 
 export function resetHit(h: Hit): Hit {
-  h.index = -1; h.id = -1; h.kind = 0; h.t = Infinity;
+  h.index = -1; h.id = -1; h.kind = ''; h.t = Infinity;
   return h;
 }
 
@@ -52,7 +59,7 @@ const downNdcX = new Float32Array(1), downNdcY = new Float32Array(1);
 
 function record(h: Hit, r: ArrayLike<number>, index: number, id: number, kind: number): void {
   const t = res[0];
-  h.t = t; h.index = index; h.id = id; h.kind = kind;
+  h.t = t; h.index = index; h.id = id; h.kind = SHAPE_NAMES[kind];
   h.point[0] = r[0] + r[3] * t; h.point[1] = r[1] + r[4] * t; h.point[2] = r[2] + r[5] * t;
   h.normal[0] = nrm[0]; h.normal[1] = nrm[1]; h.normal[2] = nrm[2];
 }
@@ -343,24 +350,22 @@ export function createHover(input: Input, list: PickList): Hover {
 
 // ---------------------------------------------------------------- drag
 
-export const DRAG_IDLE = 0;
-export const DRAG_PRESSED = 1;
-export const DRAG_DRAGGING = 2;
-
 export interface DragOptions {
   /** CSS px of movement before a press becomes a drag (default 4). */
   threshold?: number;
-  /** Mouse button that drags (default 0, left). Touch and pen use contact. */
-  button?: number;
-  pointerTypes?: number;
+  /** Mouse button that drags (default left). Touch and pen use contact. */
+  button?: MouseButtonName;
+  pointerTypes?: readonly PointerTypeName[];
   /** Plane the object moves on: horizontal through the grab point (default), facing the camera, or the hit surface's plane. */
   plane?: 'horizontal' | 'camera' | 'surface';
-  /** Key that cancels a drag (default Escape; −1 = none). */
-  cancelKey?: number;
+  /** Key that cancels a drag (default Escape; null = none). */
+  cancelKey?: KeyName | null;
 }
 
+export type DragState = 'idle' | 'pressed' | 'dragging';
+
 export interface Drag {
-  state: number;
+  state: DragState;
   // Edges, true for one frame.
   /** Pressed and released on a shape without dragging. */
   clicked: boolean;
@@ -391,9 +396,9 @@ export interface Drag {
 
 export function createDrag(input: Input, list: PickList, o: DragOptions = {}): Drag {
   const p = input.pointers;
-  const threshold = o.threshold ?? 4, button = o.button ?? 0, types = o.pointerTypes ?? MASK_ALL_POINTERS;
+  const threshold = o.threshold ?? 4, button = mouseButtonOf(o.button ?? 'left'), types = o.pointerTypes ? pointerMaskOf(o.pointerTypes) : MASK_ALL_POINTERS;
   const planeMode = o.plane ?? 'horizontal';
-  const cancelKey = o.cancelKey ?? Key.Escape;
+  const cancelKey = o.cancelKey === null ? -1 : keyOf(o.cancelKey ?? 'Escape');
   let pid = 0, cancelRequested = false;
   const fwd = ray.create();
   const typeBit = (t: number): number => t === POINTER_MOUSE ? MASK_MOUSE : t === POINTER_PEN ? MASK_PEN : MASK_TOUCH;
@@ -402,10 +407,10 @@ export function createDrag(input: Input, list: PickList, o: DragOptions = {}): D
 
   function end(): void {
     if (d.slot >= 0 && p.owner[d.slot] === OWNER_DRAG && p.id[d.slot] === pid) p.owner[d.slot] = 0;
-    d.state = DRAG_IDLE; d.slot = -1;
+    d.state = 'idle'; d.slot = -1;
   }
   function doCancel(): void {
-    if (d.state === DRAG_DRAGGING) {
+    if (d.state === 'dragging') {
       d.cancelled = true;
       d.delta[0] = d.grab[0] - d.position[0]; d.delta[1] = d.grab[1] - d.position[1]; d.delta[2] = d.grab[2] - d.position[2];
       d.position.set(d.grab);
@@ -415,7 +420,7 @@ export function createDrag(input: Input, list: PickList, o: DragOptions = {}): D
   }
 
   const d: Drag = {
-    state: DRAG_IDLE, clicked: false, started: false, moved: false, dropped: false, cancelled: false,
+    state: 'idle', clicked: false, started: false, moved: false, dropped: false, cancelled: false,
     id: -1, index: -1, slot: -1, hit: createHit(),
     grab: new Float32Array(3), position: new Float32Array(3), delta: new Float32Array(3), offset: new Float32Array(3),
     plane: new Float32Array(4), ray: ray.create(),
@@ -424,7 +429,7 @@ export function createDrag(input: Input, list: PickList, o: DragOptions = {}): D
     update(ivp, mask = 0xffffffff) {
       d.clicked = false; d.started = false; d.moved = false; d.dropped = false; d.cancelled = false;
       d.delta[0] = 0; d.delta[1] = 0; d.delta[2] = 0;
-      if (d.state === DRAG_IDLE) {
+      if (d.state === 'idle') {
         cancelRequested = false;
         if (input.pointerBlocked) return;
         for (let s = 0; s < p.capacity; s++) {
@@ -436,7 +441,7 @@ export function createDrag(input: Input, list: PickList, o: DragOptions = {}): D
             ndcRay(d.ray, ivp, downNdcX, downNdcY, 0);
           } else ndcRay(d.ray, ivp, p.ndcX, p.ndcY, s);
           if (pick(list, d.ray, d.hit, mask) < 0) continue;
-          d.state = DRAG_PRESSED; d.slot = s; pid = p.id[s];
+          d.state = 'pressed'; d.slot = s; pid = p.id[s];
           d.id = d.hit.id; d.index = d.hit.index;
           p.owner[s] = OWNER_DRAG;
           d.grab.set(d.hit.point); d.position.set(d.hit.point); d.offset.fill(0);
@@ -450,23 +455,23 @@ export function createDrag(input: Input, list: PickList, o: DragOptions = {}): D
           } else d.setPlane(0, 1, 0, -g[1]);
           break;
         }
-        if (d.state === DRAG_IDLE) return;
+        if (d.state === 'idle') return;
         // A press and release inside one frame is a click.
         if (liftedOn(d.slot)) { d.clicked = true; end(); }
         return;
       }
       const s = d.slot;
       const gone = !p.used[s] || p.id[s] !== pid || p.owner[s] !== OWNER_DRAG;
-      if (gone || cancelRequested || p.cancelled[s] || input.pointerBlocked || (cancelKey >= 0 && input.keyboard.pressed(cancelKey))) {
+      if (gone || cancelRequested || p.cancelled[s] || input.pointerBlocked || (cancelKey >= 0 && (input.controlEdges[cancelKey] & CONTROL_PRESSED) !== 0)) {
         cancelRequested = false;
         doCancel();
         return;
       }
-      if (d.state === DRAG_PRESSED) {
+      if (d.state === 'pressed') {
         const dx = p.x[s] - p.downX[s], dy = p.y[s] - p.downY[s];
-        if (dx * dx + dy * dy > threshold * threshold) { d.state = DRAG_DRAGGING; d.started = true; }
+        if (dx * dx + dy * dy > threshold * threshold) { d.state = 'dragging'; d.started = true; }
       }
-      if (d.state === DRAG_DRAGGING) {
+      if (d.state === 'dragging') {
         ndcRay(d.ray, ivp, p.ndcX, p.ndcY, s);
         if (planeAt(d.ray, d.plane, 0)) {
           const t = res[0];
@@ -478,7 +483,7 @@ export function createDrag(input: Input, list: PickList, o: DragOptions = {}): D
         }
       }
       if (liftedOn(s)) {
-        if (d.state === DRAG_PRESSED) d.clicked = true; else d.dropped = true;
+        if (d.state === 'pressed') d.clicked = true; else d.dropped = true;
         end();
       }
     },

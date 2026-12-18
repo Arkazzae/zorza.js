@@ -13,13 +13,13 @@ export const HOOK_ENGINE_NAMES: readonly string[] = [
   'customEnvironment', 'den', 'depthVertex', 'direct', 'drawOrder', 'emissiveTex', 'emissiveTexel',
   'energyCompensation', 'envBRDFApprox', 'envBrdf', 'envCube', 'envSampler', 'environmentScatter', 'eyeDepth', 'f',
   'fetchInstance', 'finishVertex', 'footprintKernel', 'footprintRoughness', 'frame', 'fs_blend', 'fs_depth_mask',
-  'fs_mask', 'fs_opaque', 'i', 'indirect', 'indirectDiffuse', 'instances', 'jointRow', 'joints', 'layerIntensity',
-  'lightIndex', 'lightRange', 'lightmaps', 'lights', 'lm', 'localShadow', 'materialSampler', 'materials', 'n',
-  'next', 'ng', 'normalTex', 'num', 'o', 'octDecode', 'offsetLookup', 'orm', 'ormTex', 'prefiltered', 'probes',
-  'quatRotate', 'radiance', 'result', 's', 'sampleSurface', 'schlickWeight', 'shadeSurface', 'shadowAtlas',
-  'shadowPair', 'shadowPcf', 'shadowSampler', 'shadowTap', 'shadowView', 'skinRows', 'specularAlbedo',
-  'specularFootprint', 'spot', 'start', 't', 'tn', 'transforms', 'view', 'viewDirection', 'vs_depth_skinned',
-  'vs_depth_static', 'vs_skinned', 'vs_static',
+  'fs_mask', 'fs_opaque', 'halfVector', 'i', 'indirect', 'indirectDiffuse', 'instances', 'jointRow', 'joints',
+  'layerIntensity', 'lightIndex', 'lightRange', 'lightmaps', 'lights', 'lm', 'localShadow', 'materialSampler',
+  'materials', 'n', 'next', 'ng', 'normalTex', 'num', 'o', 'octDecode', 'offsetLookup', 'orm', 'ormTex',
+  'prefiltered', 'probes', 'quatRotate', 'radiance', 'result', 's', 'sampleSurface', 'schlickWeight',
+  'shadeSurface', 'shadowAtlas', 'shadowPair', 'shadowPcf', 'shadowSampler', 'shadowTap', 'shadowView', 'skinRows',
+  'specularAlbedo', 'specularFootprint', 'spot', 'start', 't', 'tn', 'transforms', 'view', 'viewDirection',
+  'vs_depth_skinned', 'vs_depth_static', 'vs_skinned', 'vs_static',
 ];
 
 /**

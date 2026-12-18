@@ -4,12 +4,9 @@
 // worldToScreen puts it and screenToWorld must give back its world point. Each probe is recorded in stats.probes, so
 // the two backends' runs can be compared value for value (they must agree within 1 step).
 
-import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
-import {
-  A_X, A_Y, addWorldAnchor, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements,
-  createAnchors, projectAnchors2D, setAnchorPosition,
-} from '../../src/ui/anchors.ts';
+import { addMany2D, createEngine2D, createLabels2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
 import { timeCameras } from './camera-timing.ts';
+import { checkSrgb } from './srgb.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 200;
@@ -25,7 +22,124 @@ function blend(layers: [number, number, number, number][]): number[] {
   return out.map(toSrgb);
 }
 
+// Compare the packed stream with ordinary sprites at every pixel, including
+// different rotations, a flipped subregion, and two sources of alpha.
+async function checkBlocks(): Promise<void> {
+  const probe = document.createElement('canvas');
+  const engine = await createEngine2D(probe, { backend, onError: message => { throw new Error(message); } });
+  try {
+    engine.resize(192, 192);
+    const camera = engine.createCamera({ x: 96, y: 96 });
+    const packed = engine.createScene({ spriteCapacity: 512, clearColor: [0, 0, 0] });
+    const ordinary = engine.createScene({ spriteCapacity: 512, clearColor: [0, 0, 0] });
+    const red = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) });
+    const atlas = engine.createTexture({ width: 3, height: 1, data: new Uint8Array([
+      255, 255, 255, 255, 0, 255, 0, 128, 0, 0, 255, 255,
+    ]) });
+    const layers = [
+      { texture: red, anchor: 0.5, scale: 8, alpha: 0.5 },
+      { texture: atlas, region: { x: 1, y: 0, width: 2, height: 1 }, anchor: 0.5, scale: 4, flipX: true, alpha: 0.5 },
+    ];
+    const blocks = layers.map(layer => addMany2D(packed, layer.texture, 256, layer));
+    await packed.ready;
+    for (const [k, block] of blocks.entries()) {
+      for (let i = 0; i < 256; i++) {
+        const x = 6 + 12 * (i % 16), y = 6 + 12 * (i >> 4);
+        const rotation = (k ? 200 * Math.PI + 0.23 : 0.05) + i / 100000;
+        ordinary.addSprite({ ...layers[k], x, y, rotation });
+        block.poses.set([x, y, rotation], i * 3);
+      }
+      block.changed();
+    }
+    engine.render(packed, camera);
+    const actual = readCanvas(probe), bytes = engine.stats.instanceUploadBytes;
+    engine.render(ordinary, camera);
+    const reference = readCanvas(probe);
+    let different = 0;
+    for (let i = 0; i < actual.length; i++) if (actual[i] !== reference[i]) different++;
+    const expected = blend([[255, 0, 0, 0.5], [0, 255, 0, 64 / 255]]);
+    const at = (6 * 192 + 7) * 4;
+    const overlap = expected.every((value, i) => Math.abs(actual[at + i] - value) <= 1) && actual[at + 3] === 255;
+    check('rotated blocks match ordinary RGBA and linear blending', different === 0 && overlap &&
+      bytes === 512 * 12 + 2 * 128, { different, bytes, rgba: actual.slice(at, at + 4).join(',') });
+
+    // At this magnitude rounding the centre first would collapse both horizontal edges.
+    engine.resize(256, 256);
+    camera.setView(8388610, 0);
+    const distant = engine.createScene({ spriteCapacity: 256, clearColor: [0, 0, 0] });
+    const narrow = addMany2D(distant, red, 256, { x: 8388610.25, width: 1, height: 2, anchor: 0.5 });
+    await distant.ready;
+    narrow.changed();
+    engine.render(distant, camera);
+    const full = readCanvas(probe);
+    narrow.changed(0, 1);
+    engine.render(distant, camera);
+    const sparse = readCanvas(probe);
+    let redPixels = 0;
+    for (let i = 0; i < full.length; i += 4) if (full[i] === 255) redPixels++;
+    check('narrow sprites at large coordinates survive a path change', redPixels === 2 &&
+      full.every((value, i) => value === sparse[i]), { redPixels });
+
+    const zoomed = engine.createScene({ spriteCapacity: 256, clearColor: [0, 0, 0] });
+    const strip = addMany2D(zoomed, red, 256, { x: 32768.005, anchorX: 0.0025 });
+    await zoomed.ready;
+    camera.setView(32768, 0, 256);
+    strip.changed();
+    engine.render(zoomed, camera);
+    const edge = readCanvas(probe);
+    const x = (128 * 256 + 128) * 4;
+    check('zoom preserves the subpixel anchor', edge[x] === 0 && edge[x + 4] === 255,
+      { left: edge[x], right: edge[x + 4] });
+  } finally { engine.destroy(); }
+}
+
+async function checkCanvasSize(): Promise<void> {
+  const probe = document.createElement('canvas');
+  probe.style.cssText = 'width:auto;height:auto;max-width:640px;max-height:320px';
+  document.body.appendChild(probe);
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  };
+  const measure = () => ({ cssWidth: probe.clientWidth, cssHeight: probe.clientHeight, width: probe.width, height: probe.height });
+  try {
+    const auto = await createEngine2D(probe, { backend });
+    try {
+      await settle();
+      check('intrinsic size stays fixed at double resolution', probe.clientWidth === 300 && probe.clientHeight === 150 &&
+        probe.width === 600 && probe.height === 300, measure());
+    } finally { auto.destroy(); }
+    check('destroy restores intrinsic sizing', !probe.hasAttribute('width') && !probe.hasAttribute('height') &&
+      probe.style.width === 'auto' && probe.style.height === 'auto' && probe.width === 300 && probe.height === 150, measure());
+
+    probe.width = 120; probe.height = 60;
+    probe.style.width = '200px'; probe.style.height = '100px';
+    const responsive = await createEngine2D(probe, { backend });
+    try {
+      await settle();
+      probe.style.width = '260px';
+      await settle();
+      check('a CSS resize still reaches the backing store', probe.width === 520 && probe.height === 200, measure());
+    } finally { responsive.destroy(); }
+    check('destroy restores explicit attributes without undoing a CSS edit',
+      probe.width === 120 && probe.height === 60 && probe.style.width === '260px', measure());
+
+    probe.style.width = probe.style.height = 'auto';
+    const manual = await createEngine2D(probe, { backend });
+    try {
+      await settle();
+      manual.resize(75, 35, 2);
+      await settle();
+      check('manual resize releases the pinned CSS', probe.style.width === 'auto' && probe.style.height === 'auto' &&
+        probe.width === 150 && probe.height === 70, measure());
+    } finally { manual.destroy(); }
+    check('destroy keeps the manual size', probe.width === 150 && probe.height === 70, measure());
+  } finally { probe.remove(); }
+}
+
 async function main(): Promise<void> {
+  if (backend === 'webgl2' && !location.search.includes('timings')) await checkSrgb();
+  if (!location.search.includes('timings')) await checkBlocks();
+  if (devicePixelRatio === 2 && !location.search.includes('timings')) await checkCanvasSize();
   const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: (m) => { throw new Error(m); } });
   const timing = new URLSearchParams(location.search).get('timings');
   if (timing === 'engine' || timing === 'canvas2d') {
@@ -43,15 +157,15 @@ async function main(): Promise<void> {
   const red = tex(255, 0, 0), green = tex(0, 255, 0);
   // Stacks of alternating textures: green under red at half, and red, green at half, red at half.
   scene.addSprite({ texture: green, x: 20, y: 20, width: 40, height: 40, layer: 0 });
-  scene.addSprite({ texture: red, x: 20, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 1 });
+  scene.addSprite({ texture: red, x: 20, y: 20, width: 40, height: 40, alpha: 0.5, layer: 1 });
   scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, layer: 0 });
-  scene.addSprite({ texture: green, x: 80, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 1 });
-  scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, tint: [1, 1, 1, 0.5], layer: 2 });
+  scene.addSprite({ texture: green, x: 80, y: 20, width: 40, height: 40, alpha: 0.5, layer: 1 });
+  scene.addSprite({ texture: red, x: 80, y: 20, width: 40, height: 40, alpha: 0.5, layer: 2 });
   // A texture written every frame: the last write is what shows.
   const live = engine.createTexture({ width: 2, height: 2 });
   const pixels = new Uint8Array(16);
   scene.addSprite({ texture: live, x: 140, y: 20, width: 40, height: 40 });
-  scene.addLine({ x0: 200, y0: 40, x1: 260, y1: 40, width: 6, color: [0, 0, 1, 1], layer: 3 });
+  scene.addLine({ x0: 200, y0: 40, x1: 260, y1: 40, width: 6, tint: [0, 0, 1], layer: 3 });
   const color = (f: number): number[] => [(f * 37) % 256, (f * 91) % 256, 255 - ((f * 53) % 256)];
   let f = 0;
   for (; f < 6; f++) {
@@ -96,23 +210,19 @@ async function main(): Promise<void> {
   check('dpr 1.5: the blend holds when zoomed', near(stackA, one.stackA[1]), { got: stackA.join() });
   // The sandbox homes in landscape and fills the height in portrait; a marker is its cell inspector.
   const sandbox = { x: 0, y: 0, width: 448, height: 252 };
-  const labels = createAnchors(500);
-  const elements = createAnchorElements(labels, 1);
-  const inspector = document.createElement('span');
-  const selected = addWorldAnchor(labels, 128, 132, 0), selectedOffset = anchorOffset(labels, selected);
-  bindAnchorElement(elements, selected, inspector);
-  for (let i = 1; i < 500; i++) addWorldAnchor(labels, i * 19 % 448, i * 17 % 252, 0);
   const view = engine.createCamera({ pixelSnap: true });
   const point = { x: 0, y: 0 }, world = { x: 0, y: 0 };
   const board = engine.createScene({ spriteCapacity: 2 });
   const marker = board.addSprite({ texture: green, x: 0, y: 0, width: 4, height: 4 });
+  const inspector = document.createElement('span');
+  const selected = createLabels2D(board).add(inspector, { follow: marker, offset: [2, 2] });
   let maximumZoomError = 0, maximumAnchorError = 0, flags = true;
   for (const [width, height, dpr] of [[329, 221, 1.25], [187, 309, 1.35], [187, 309, 1.6]]) {
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     engine.resize(width, height, dpr);
     const portrait = height > width;
-    engine.fitCamera(view, sandbox, { mode: portrait ? 'cover' : 'contain', padding: portrait ? 0 : 12 });
+    fitCamera(engine, view, sandbox, { mode: portrait ? 'cover' : 'contain', padding: portrait ? 0 : 12 });
     view.setView(view.x + 14.37, view.y - 2.71);
     engine.clampCamera(view, sandbox);
     engine.screenToWorld(view, 0, 0, point);
@@ -121,19 +231,16 @@ async function main(): Promise<void> {
       view.pixelSnap = snap;
       const x = width * 0.63, y = height * 0.71;
       engine.screenToWorld(view, x, y, world);
-      setAnchorPosition(labels, selected, world.x, world.y, 0);
+      marker.x = world.x - 2; marker.y = world.y - 2;
       // The strategy map runs a 60-step pinch sweep about the cursor.
       for (let step = 0; step < 60; step++) {
         engine.zoomCameraAt(view, x, y, 0.8 + step * 0.075);
         engine.worldToScreen(view, world.x, world.y, point);
         maximumZoomError = Math.max(maximumZoomError, Math.abs(point.x - x), Math.abs(point.y - y));
-        projectAnchors2D(labels, view, width, height, canvas.width, canvas.height);
-        maximumAnchorError = Math.max(maximumAnchorError, Math.abs(point.x - labels.out[selectedOffset + A_X]), Math.abs(point.y - labels.out[selectedOffset + A_Y]));
+        engine.render(board, view);
+        maximumAnchorError = Math.max(maximumAnchorError, Math.abs(point.x - selected.x), Math.abs(point.y - selected.y));
       }
-      applyAnchorElements(elements);
       flags &&= inspector.style.visibility === 'visible';
-      board.setSpritePose(marker, world.x - 2, world.y - 2);
-      engine.render(board, view);
       const hitX = Math.floor(x * canvas.width / width), hitY = Math.floor(y * canvas.height / height);
       flags &&= near(at(readCanvas(canvas), hitX, hitY, canvas.width), [0, 255, 0]);
     }

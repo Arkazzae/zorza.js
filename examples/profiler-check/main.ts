@@ -18,7 +18,7 @@ async function run() {
   const shape = sphere(0.52, 32, 24);
   const scene = await engine.createScene({
     meshes: [buildMesh({ name: 'orb', positions: shape.positions, normals: shape.normals, indices: shape.indices })],
-    materials: [{ name: 'jade', metallicFactor: 0.35, roughnessFactor: 0.24, baseColorFactor: [0.09, 0.62, 0.44, 1] }],
+    materials: [{ name: 'jade', metallic: 0.35, roughness: 0.24, color: [0.09, 0.62, 0.44] }],
     statics: Array.from({ length: 15 }, (_, i) => ({ mesh: 0, position: [(i % 5 - 2) * 1.16, Math.floor(i / 5) * 1.16 - 1.16, 0] })),
     lights: [{ kind: 'point', position: [2, 2, 2], color: [1, 0.8, 0.5], intensity: 30, range: 8 }],
   });

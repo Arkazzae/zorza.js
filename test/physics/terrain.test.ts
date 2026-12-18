@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, run, pos, rng, axisAngle, slot } from './helpers.ts';
+import { World, H, S, run, pos, rng, axisAngle, slot } from './helpers.ts';
 import { meshQuery } from '../../src/physics/mesh.ts';
 import { triangleMesh } from '../../src/physics/mesh-builder.ts';
-import { heightfield, heightfieldTriangle } from '../../src/physics/heightfield.ts';
+import { heightfieldTriangle } from '../../src/physics/heightfield.ts';
+import { heightfield } from '../../src/physics/mesh-builder.ts';
 import { RayHit } from '../../src/physics/queries.ts';
 
 function grid(n: number, size: number, height: (x: number, z: number) => number = () => 0): { v: number[]; i: number[] } {
@@ -35,10 +36,10 @@ function rayTri(o: number[], d: number[], a: number[], b: number[], c: number[])
 test('a box rests and sleeps on a two-triangle mesh floor', () => {
   const w = new World();
   const g = grid(1, 4);
-  w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
-  const b = w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0.3, 0.5, 0.1], rotation: axisAngle(0, 1, 0, 0.4) });
+  w._createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
+  const b = w._createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0.3, 0.5, 0.1], quaternion: axisAngle(0, 1, 0, 0.4) });
   let slept = -1;
-  run(w, 240, i => { if (slept < 0 && !w.isAwake(b)) slept = i; });
+  run(w, 240, i => { if (slept < 0 && !H(w).isAwake(b)) slept = i; });
   assert.ok(slept > 0);
   assert.ok(Math.abs(pos(w, b)[1] - 0.2) < 1e-3, `rests at ${pos(w, b)[1]}`);
 });
@@ -49,12 +50,12 @@ for (const terrain of ['heightfield', 'mesh'] as const) {
     const cells = 96, cell = 0.25, size = cells * cell;
     if (terrain === 'heightfield') {
       const field = heightfield(cells + 1, cells + 1, new Float64Array((cells + 1) ** 2), cell, cell);
-      w.createBody({ type: 'static', shape: field, position: [-size / 2, 0, -size / 2] });
+      w._createBody({ type: 'static', shape: field, position: [-size / 2, 0, -size / 2] });
     } else {
       const g = grid(cells, size);
-      w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
+      w._createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
     }
-    const b = w.createBody({ shape: S.boxShape(3, 0.4, 3), position: [0.013, 0.2005, 0.017] });
+    const b = w._createBody({ shape: S.boxShape(3, 0.4, 3), position: [0.013, 0.2005, 0.017] });
     let maxError = 0;
     run(w, 600, () => { maxError = Math.max(maxError, Math.abs(pos(w, b)[1] - 0.2)); });
     assert.ok(maxError < 0.01, `vertical drift reached ${maxError} m`);
@@ -64,8 +65,8 @@ for (const terrain of ['heightfield', 'mesh'] as const) {
 test('a box slides across a finely tessellated mesh without catching on internal edges', () => {
   const w = new World({ enableSleep: false });
   const g = grid(40, 8);
-  w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i), friction: 0 });
-  const b = w.createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [-3, 0.1, 0.03], linearVelocity: [3, 0, 1], friction: 0 });
+  w._createBody({ type: 'static', shape: triangleMesh(g.v, g.i), friction: 0 });
+  const b = w._createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [-3, 0.1, 0.03], velocity: [3, 0, 1], friction: 0 });
   let maxDy = 0, minV = Infinity;
   run(w, 90, () => { maxDy = Math.max(maxDy, Math.abs(pos(w, b)[1] - 0.1)); minV = Math.min(minV, Math.hypot(w.bodies.vel[6 * slot(w, b)], w.bodies.vel[6 * slot(w, b) + 2])); });
   assert.ok(maxDy < 1e-3, `vertical jitter ${maxDy}`);
@@ -75,8 +76,8 @@ test('a box slides across a finely tessellated mesh without catching on internal
 test('a ball settles at the bottom of a mesh bowl', () => {
   const w = new World();
   const g = grid(24, 4, (x, z) => 0.25 * (x * x + z * z));
-  w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
-  const ball = w.createBody({ shape: S.sphereShape(0.1), position: [1.2, 0.6, 0.4], rollingResistance: 0.002, linearDamping: 0.2 });
+  w._createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
+  const ball = w._createBody({ shape: S.sphereShape(0.1), position: [1.2, 0.6, 0.4], rollingResistance: 0.002, linearDamping: 0.2 });
   run(w, 900);
   const p = pos(w, ball);
   assert.ok(Math.hypot(p[0], p[2]) < 0.05, `ball rests at ${p}`);
@@ -88,7 +89,7 @@ test('mesh ray casts and BVH queries match brute force', () => {
   const r = rng(5);
   const g = grid(16, 6, (x, z) => 0.4 * Math.sin(x * 1.3) * Math.cos(z * 0.9));
   const mesh = triangleMesh(g.v, g.i);
-  w.createBody({ type: 'static', shape: mesh, position: [0.3, -0.2, 0.1], rotation: axisAngle(0.6, 0, 0.8, 0.3) });
+  w._createBody({ type: 'static', shape: mesh, position: [0.3, -0.2, 0.1], quaternion: axisAngle(0.6, 0, 0.8, 0.3) });
   const hit = new RayHit();
   const B = w.bodies, C = w.colliders;
   const worldTri = (t: number): number[][] => [0, 1, 2].map(k => {
@@ -132,8 +133,8 @@ test('heightfield: bodies rest on the surface and rays match brute force', () =>
   const f = (i: number, k: number): number => 0.15 * Math.sin(i * 0.3) + 0.1 * Math.cos(k * 0.25);
   for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) H.push(f(i, k));
   const hf = heightfield(n, n, H, cell, cell);
-  w.createBody({ type: 'static', shape: hf, position: [-4, 0, -4] });
-  const box = w.createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [0.1, 1, 0.2] });
+  w._createBody({ type: 'static', shape: hf, position: [-4, 0, -4] });
+  const box = w._createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [0.1, 1, 0.2] });
   run(w, 300);
   const p = pos(w, box);
   // Surface height under the box (local coordinates).
@@ -153,7 +154,7 @@ test('heightfield: bodies rest on the surface and rays match brute force', () =>
     }
     // Ignore rays that also hit the box.
     w.rayCast(o[0], o[1], o[2], d[0], d[1], d[2], 10, hit);
-    if (hit.hit && hit.body === box) continue;
+    if (hit.hit && hit.body?.id === box) continue;
     assert.equal(hit.hit, best < Infinity, `ray ${k}`);
     if (hit.hit) assert.ok(Math.abs(hit.distance - best) < 1e-9, `ray ${k}: ${hit.distance} vs ${best}`);
   }
@@ -167,7 +168,7 @@ test('oblique rays through grid vertices hit the mesh and the heightfield from e
   const mesh = triangleMesh(g.v, g.i), field = heightfield(n + 1, n + 1, height, cell, cell);
   for (const shape of [mesh, field]) {
     const w = new World();
-    w.createBody({ type: 'static', shape });
+    w._createBody({ type: 'static', shape });
     for (let z = 1; z < n; z++) for (let x = 1; x < n; x++) {
       const o = 3 * (z * (n + 1) + x), y = height[o / 3];
       const px = shape === mesh ? g.v[o] : x * cell, pz = shape === mesh ? g.v[o + 2] : z * cell;
@@ -185,12 +186,29 @@ test('oblique rays through grid vertices hit the mesh and the heightfield from e
 test('continuous collision stops a fast spinning plank at a thin wall', () => {
   for (const ccd of [false, true]) {
     const w = new World({ gravity: [0, 0, 0] });
-    w.createBody({ type: 'static', shape: S.boxShape(0.01, 4, 4) });
-    const b = w.createBody({ shape: S.boxShape(0.6, 0.01, 0.1), position: [-2, 0.2, 0], linearVelocity: [100, 0, 0], angularVelocity: [0, 0, 120], ccd });
+    w._createBody({ type: 'static', shape: S.boxShape(0.01, 4, 4) });
+    const b = w._createBody({ shape: S.boxShape(0.6, 0.01, 0.1), position: [-2, 0.2, 0], velocity: [100, 0, 0], angularVelocity: [0, 0, 120], ccd });
     let maxX = -Infinity;
     run(w, 60, () => { maxX = Math.max(maxX, pos(w, b)[0]); });
     // Without ccd it tunnels (documents why the option exists); with ccd it never passes the wall.
     if (ccd) assert.ok(maxX < 0, `centre reached x = ${maxX}`);
     else assert.ok(maxX > 1, 'without ccd this case tunnels');
+  }
+});
+
+test('a tilted wide box touches either far edge of a dense floor beyond 4096 candidates', () => {
+  const g = grid(72, 4);
+  for (const shape of [triangleMesh(g.v, g.i), heightfield(73, 73, new Float64Array(73 * 73), 4 / 72, 4 / 72)]) {
+    for (const angle of [0.2, -0.2]) {
+      const w = new World({ maxBodies: 4, gravity: [0, 0, 0] });
+      w.createBody({ type: 'static', shape, position: shape.mesh ? [0, 0, 0] : [-2, 0, -2] });
+      // Only a strip along the low edge penetrates, but the box spans almost the entire grid.
+      const y = 1.9 * Math.sin(0.2) + 0.1 * Math.cos(0.2) - 0.002;
+      const probe = { shape: S.boxShape(3.8, 0.2, 3.8), position: [0, y, 0] as [number, number, number], quaternion: axisAngle(1, 0, 0, angle) };
+      assert.equal(w.overlapShape(probe).length, 1);
+      w.createBody(probe);
+      w.fixedStep();
+      assert.ok(w.stats.manifolds > 0);
+    }
   }
 });

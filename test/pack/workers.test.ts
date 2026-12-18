@@ -14,7 +14,8 @@ import { packCheckFiles } from '../../bench/gen/pack-in-browser-check.ts';
 import { PackError } from '../../src/asset/pack-format.ts';
 import { buildPack, preparePack, type PackInput, type PackResult } from '../../src/pack/build.ts';
 import { GlbError } from '../../src/pack/glb.ts';
-import { createPackWorkers, type PackWorkerPort, type PackWorkers, type PackWorkersBuildOptions, type PackWorkersOptions } from '../../src/pack/workers.ts';
+import { PACK_PROTOCOL, shapeWords } from '../../src/pack/protocol.ts';
+import { BUILD_BOUND_MS, createPackWorkers, type PackWorkerPort, type PackWorkers, type PackWorkersBuildOptions, type PackWorkersOptions } from '../../src/pack/workers.ts';
 import { runProbe } from '../support/probe-process.ts';
 import { fakePng, GltfBuilder, grid, simpleGlb } from './fixtures.ts';
 import { rgbaPng } from './png-encode.ts';
@@ -319,7 +320,7 @@ test('options the workers cannot take, and arguments that are not a build, are r
     ['codecs', ONE, { codecs: {} }],
     ['inputs that are no array', 'm.glb', {}],
     ['bytes that are no Uint8Array', [{ file: 'm.glb', bytes: [1, 2, 3] }], {}],
-    ['a function in the options', ONE, { compress: ['bc'], budget: { bytes: 1 << 30, extra: () => 0 } }],
+    ['a function in the options', ONE, { compress: ['bc'], order: () => 0 }],
   ] as const) {
     const e = await refusal(packer.build(inputs as never, options as never));
     assert.ok(e instanceof PackError && !(e instanceof GlbError), `${name}: ${e}`);
@@ -365,7 +366,8 @@ for (const [mode, what, reported] of [
   ['build-exit', 'exits', /^pack worker 0 closed its port$/],
 ] as const) {
   test(`a builder that ${what} ends the build with a PackError, and the next build runs on another port`, async (t) => {
-    const { packer, failed } = await pool(t, [mode, 'honest'], { timeoutMs: 2000 });
+    // Bands as large as an image, so that the oversized batch, a whole level, is one a builder may cut.
+    const { packer, failed } = await pool(t, [mode, 'honest'], { timeoutMs: 2000, ...(mode === 'build-oversize' ? { bandTexels: 1 << 26 } : {}) });
     const options: PackWorkersBuildOptions = { compress: ['bc'], budget: { bytes: 4 << 20 } };
     const e = await refusal(packer.build(ONE, options));
     assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
@@ -445,4 +447,179 @@ test('no timer of the pool keeps a Node program alive: it ends with a build done
     assert.match(r.stdout, new RegExp(`^${said}`));
     assert.ok(performance.now() - started < 30_000, `ended after ${Math.round(performance.now() - started)} ms`);
   }
+});
+
+test('a failed worker that keeps posting costs the calling thread at most 72 MiB of rss when onWorkerError closes its port', async (t) => {
+  // A fresh process: the worker fails at its first reply and then posts 24,708 batches messages of 32 KiB of texels,
+  // 772 MiB in all. The pool lets the port go; ending the worker is the application's (onWorkerError).
+  const r = await runProbe(['--expose-gc', fileURLToPath(new URL('./workers-drain-probe.ts', import.meta.url)), 'closed']);
+  assert.equal(r.status, 0, r.stderr);
+  const { messages, before, peak, end, refused } = JSON.parse(r.stdout.trim().split('\n').pop()!) as Record<string, number> & { refused: string };
+  const MiB = 2 ** 20;
+  t.diagnostic(`${messages} messages: rss ${(before / MiB).toFixed(0)} MiB before, peak +${((peak - before) / MiB).toFixed(0)}, end +${((end - before) / MiB).toFixed(0)} MiB`);
+  assert.match(refused, /^pack workers lost the worker that held the build: pack worker 0 sent a malformed reply$/);
+  assert.ok(end - before <= 72 * MiB, `rss grew ${((end - before) / MiB).toFixed(0)} MiB, past 72 MiB`);
+});
+
+test('a builder that drips the cheapest batches at the default options ends its build within the bound, on a real MessageChannel', async (t) => {
+  // Mocked clocks: performance.now gives the deadlines, setInterval runs the watchdog; the messages cross a real channel.
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const TIMEOUT = 120_000, BOUND = BUILD_BOUND_MS;
+  const { port1, port2 } = new MessageChannel();
+  t.after(() => { port1.close(); port2.close(); });
+  const failed: string[] = [];
+  const packer = createPackWorkers([port1 as unknown as PackWorkerPort], { onWorkerError: (_index, error) => failed.push(error.message) });
+  t.after(() => packer.dispose());
+  // The pool's listener runs first; this one says the reply has been taken.
+  let taken: (() => void) | null = null;
+  port1.addEventListener('message', () => taken?.());
+  const asked = new Promise<number>((resolve) => port2.once('message', (m: { id: number }) => resolve(m.id)));
+  const build = packer.build(ONE, { compress: ['bc'] });
+  build.catch(() => { /* Read below. */ });
+  const id = await asked;
+  // Two ASTC 12 × 12 bands of 12 × 336 and 8 × 8: the batch that counts least against the 256 MiB budget, 20,976 bytes.
+  const cheapest = (): void => {
+    const shapes = shapeWords([{ format: 'astc-12x12-unorm', width: 12, height: 336, channels: 'rgba' }, { format: 'astc-12x12-unorm', width: 8, height: 8, channels: 'rgba' }]);
+    const rgba = new Uint8Array((12 * 336 + 64) * 4);
+    port2.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'batches', id, batches: [{ shapes, rgba }] }, [shapes.buffer, rgba.buffer]);
+  };
+  // The clock moves a second at a time, as the watchdog checks: a drip every 119 s, just inside timeoutMs.
+  let lived = 0;
+  const second = async (): Promise<void> => {
+    now += 1000;
+    t.mock.timers.tick(1000);
+    lived += 1000;
+    // onWorkerError is called in a microtask.
+    await Promise.resolve();
+  };
+  while (failed.length === 0 && lived <= BOUND + TIMEOUT) {
+    for (let k = 0; k < (TIMEOUT - 1000) / 1000 && failed.length === 0; k++) await second();
+    if (failed.length > 0) break;
+    const took = new Promise<void>((resolve) => { taken = resolve; });
+    cheapest();
+    await took;
+  }
+  t.diagnostic(`the builder held the build ${(lived / 60_000).toFixed(1)} minutes`);
+  assert.equal(failed.length, 1, `the builder still held the build after ${(lived / 60_000).toFixed(1)} minutes`);
+  assert.ok(lived <= BOUND + 1000, `${lived} ms`);
+  assert.equal(failed[0], `pack worker 0 did not prepare its build within ${BOUND} ms`);
+  const e = await refusal(build);
+  assert.ok(e instanceof PackError, String(e));
+  assert.match(e.message, /^pack workers lost the worker that held the build: /);
+});
+
+test('a builder that sends a band taller than bandTexels cuts fails, and the honest worker that would encode it stays', async (t) => {
+  // One 1024 × 1024 ASTC 4 × 4 band, where bands of 4,096 texels are four block rows of 1,024: on one core it takes far
+  // longer than timeoutMs to encode, which would fail the honest worker that took it.
+  const { packer, failed } = await pool(t, ['build-tall-band', 'honest'], { bandTexels: 4096, timeoutMs: 3000 });
+  const options: PackWorkersBuildOptions = { compress: ['astc'], astcBlock: [4, 4] };
+  const e = await refusal(packer.build(ONE, options));
+  assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
+  assert.match(e.message, /^pack workers lost the worker that held the build: pack worker 0 sent a malformed reply$/);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed.map(([index, error]) => [index, error.message]), [[0, 'pack worker 0 sent a malformed reply']]);
+  same(await packer.build(ONE, options), buildPack(ONE, options), 'on the honest worker');
+  assert.equal(failed.length, 1);
+});
+
+test('a builder that answers every build with an error of no refusal fails once, and the build completes on another port', async (t) => {
+  const { packer, failed } = await pool(t, ['build-other', 'honest']);
+  same(await packer.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'moved to port 1');
+  await new Promise((resolve) => setImmediate(resolve));
+  // Port 1 prepared what port 0 could not: port 0 was at fault, and fails with its own message.
+  assert.deepEqual(failed.map(([index, error]) => [index, error.message]), [[0, 'pack worker 0 failed: the builder broke']]);
+  same(await packer.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'again');
+  assert.equal(failed.length, 1);
+  // With no other port nothing shows whose fault it is: the build is refused, and the port stays for the next.
+  const { packer: alone, failed: lost } = await pool(t, ['build-other']);
+  const e = await refusal(alone.build(ONE, { compress: ['bc'] }));
+  assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
+  assert.equal(e.message, 'pack worker 0 stopped this build with an error that is no refusal, and no other pack worker is left to try it: the builder broke');
+  assert.equal((await refusal(alone.build(ONE, { compress: ['bc'] }))).message, e.message);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(lost.length, 0);
+  // transferInputs moves the inputs however many ports there are: nothing shows either, and the port stays.
+  const { packer: moved, failed: movedFailed } = await pool(t, ['build-other', 'honest']);
+  const m = await refusal(moved.build([{ file: 'm.glb', bytes: GLB.slice() }], { compress: ['bc'], transferInputs: true }));
+  assert.equal(m.message, 'pack worker 0 stopped this build with an error that is no refusal, and its inputs were moved to that worker, so no other can try it: the builder broke');
+  same(await moved.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'the next build: port 0 is a suspect, port 1 prepares it');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(movedFailed.map(([index]) => index), [0]);
+});
+
+test('a build that makes two builders fail with no refusal is refused, and takes no port with it', async (t) => {
+  // Every port fails on poison.glb, as builders would on an input the packer cannot take; the build moves once, then
+  // is refused, and both ports stay.
+  const { packer, failed } = await pool(t, ['build-poison', 'build-poison', 'build-poison']);
+  const poison = packer.build([{ file: 'poison.glb', bytes: GLB }], { compress: ['bc'] });
+  const good = [packer.build(ONE, { compress: ['bc'] }), packer.build(ONE, { compress: ['bc'] })];
+  const e = await refusal(poison);
+  assert.ok(e instanceof PackError && !(e instanceof GlbError), String(e));
+  assert.equal(e.message, 'two pack workers failed on this build, the last with: out of memory');
+  for (const [k, p] of good.entries()) same(await p, REFERENCE[0], `good build ${k}`);
+  // As many poison builds as ports, and more: no port is lost.
+  for (let k = 0; k < 4; k++) assert.equal((await refusal(packer.build([{ file: 'poison.glb', bytes: GLB }]))).message, e.message);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(failed, []);
+  same(await packer.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'after');
+  // On one port, a poison build is refused and the port serves the next.
+  const { packer: alone, failed: lost } = await pool(t, ['build-poison']);
+  assert.match((await refusal(alone.build([{ file: 'poison.glb', bytes: GLB }]))).message, /^pack worker 0 stopped this build/);
+  same(await alone.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'one port, after');
+  assert.equal(lost.length, 0);
+});
+
+test('inputs whose fields are inherited or class getters give the pack buildPack gives, and a getter that throws refuses its build alone', async (t) => {
+  const { packer, failed } = await pool(t, honest(2));
+  const room = check['room.glb'], door = check['door.glb'], density = Uint8Array.from({ length: 4 * 4 * 2 }, (_, i) => (i * 37) & 255);
+  class Volume {
+    get name(): string { return 'fog'; }
+    get file(): string { return 'fog.raw'; }
+    get bytes(): Uint8Array { return density; }
+    get width(): number { return 4; }
+    get height(): number { return 4; }
+    get depth(): number { return 2; }
+  }
+  class Input {
+    get file(): string { return 'room.glb'; }
+    get bytes(): Uint8Array { return room; }
+    get impostor(): { grid: number; tile: number } { return Object.create({ grid: 4, tile: 32 }); }
+    get volumes(): Volume[] { return [new Volume()]; }
+  }
+  const inherited = Object.create({ file: 'door.glb', bytes: door, nodes: ['DoorHinge'] });
+  const inputs = [new Input(), inherited] as unknown as PackInput[];
+  const plain: PackInput[] = [
+    { file: 'room.glb', bytes: room, impostor: { grid: 4, tile: 32 }, volumes: [{ name: 'fog', file: 'fog.raw', bytes: density, width: 4, height: 4, depth: 2 }] },
+    { file: 'door.glb', bytes: door, nodes: ['DoorHinge'] },
+  ];
+  const reference = buildPack(plain, { compress: ['etc2'] });
+  same(buildPack(inputs, { compress: ['etc2'] }), reference, 'buildPack, the same inputs');
+  same(await packer.build(inputs, { compress: ['etc2'] }), reference, 'the pool');
+  // A getter that throws: its own error, at once, and the pool takes the next build.
+  const broke = new RangeError('the getter broke');
+  const throwing = Object.create(null, { file: { value: 'm.glb' }, bytes: { get: () => { throw broke; } } });
+  assert.equal(await refusal(packer.build([throwing])), broke);
+  same(await packer.build(ONE, { compress: ['bc'] }), REFERENCE[0], 'after the getter that threw');
+  assert.deepEqual(failed, []);
+});
+
+test('a pool made without onWorkerError warns once a program, in the development copy, that failed workers are the application\'s to end', (t) => {
+  const pool = fileURLToPath(new URL('../../src/pack/workers.ts', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'zorza-pack-warn-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'program.mjs');
+  const port = '{ postMessage() {}, addEventListener() {}, removeEventListener() {} }';
+  writeFileSync(file, `
+    import { createPackWorkers } from ${JSON.stringify(pool)};
+    createPackWorkers([${port}], { onWorkerError: () => {} });
+    createPackWorkers([${port}]);
+    createPackWorkers([${port}]);
+  `);
+  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const warnings = r.stderr.split('\n').filter((line) => line.startsWith('[zorza] createPackWorkers has no onWorkerError'));
+  assert.equal(warnings.length, 1, r.stderr);
+  assert.match(warnings[0], /stays queued outside the JS heap until its port is closed\. Terminate the worker, or close its port, in onWorkerError\.$/);
 });

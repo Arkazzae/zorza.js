@@ -4,11 +4,12 @@
 
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishPrograms, startProgram, type StartedProgram } from '../../gpu/gl.ts';
-import { createGlBuffer, release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import { release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import { linesGlsl, type GlLineShape } from '../../../shaders/gl/lines.glsl.ts';
 import { LineSetStruct } from '../bindings.ts';
 import { LINE_HOOK_FLOATS, type HookDef } from '../hook-core.ts';
-import { glHookTools } from '../hook-tools.ts';
+import { glHookTools } from './hook-tools-gl.ts';
 import type { LineSet, LineSetHook, LineSetOptions } from '../line-pass.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from '../lines.ts';
 import {
@@ -198,7 +199,8 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
       gl.bindBuffer(gl.UNIFORM_BUFFER, uniform.handle);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, block, 0, 16);
     },
-    destroy() {
+    get alive() { return alive; },
+    remove() {
       if (!alive) return;
       alive = false;
       release(lr.mem, points);
@@ -260,7 +262,7 @@ export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all'): n
 
 /** Frees every set and the programs (lost: the context is gone, nothing to delete). */
 export function destroyGlLineRenderer(lr: GlLineRenderer): void {
-  while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].destroy();
+  while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].remove();
   if (lr.owner.lost) return;
   for (const t of [lr, ...lr.hooked.values()]) {
     for (const shape of SHAPES) {

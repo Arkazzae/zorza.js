@@ -293,8 +293,11 @@ export class DynamicFont<R extends TextureRecord> {
   }
 
   /** The face rasterized at `px` device pixels, quantized to 1/16 pixel. */
-  face(px: number): DynamicFace<R> {
-    const key = Math.max(1, Math.round(px * 16));
+  /**
+   * The face of raster size key / 16 px, key being Math.max(1, Math.round(px * 16)): an integer rather than the size,
+   * so that a call V8 does not inline boxes no number.
+   */
+  face(key: number): DynamicFace<R> {
     let face = this.#faces.get(key);
     if (!face) this.#faces.set(key, face = new DynamicFace(this, key / 16));
     return face;

@@ -23,10 +23,10 @@ import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', baseColorFactor: [1, 0.5, 0.25, 1], emissiveFactor: [1, 1, 1], roughnessFactor: 0.5, metallicFactor: 0, normalScale: 1,
+  name: 'm', color: [1, 0.5, 0.25], emissive: [1, 1, 1], roughness: 0.5, metallic: 0, normalScale: 1,
   occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
 };
-const ALL = { baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3 };
+const ALL = { colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3 };
 
 function quadMesh(name: string, material: number, colors?: number[][], x = 0): MeshDesc {
   const vertices = new Uint8Array(4 * 24);
@@ -91,7 +91,7 @@ test('unlit materials: base colour texture only, the unlit bit, and variants of 
   const v = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_BASE | UNLIT);
   assert.equal(v, (TEX_BASE | UNLIT) * BASE_VARIANTS);
   // An untextured unlit material fits any geometry, like any untextured material.
-  const t = buildMaterialTables([{ ...MATERIAL, uvBaked: [0, 1, -1, 0, 0], baseColorTexture: 0 }, { ...MATERIAL, name: 'flat', unlit: true }], 1);
+  const t = buildMaterialTables([{ ...MATERIAL, uvBaked: [0, 1, -1, 0, 0], colorTexture: 0 }, { ...MATERIAL, name: 'flat', unlit: true }], 1);
   assert.doesNotThrow(() => checkMaterialOverride(t, 0, 1, 'x'));
   assert.equal(t.placed, false);
   assert.throws(() => buildMaterialTables([{ ...MATERIAL, unlit: 1 as unknown as boolean }], 0), /material 0 \(m\): unlit must be a boolean/);
@@ -112,9 +112,10 @@ function recordingCache() {
 
 test('the unlit and colour bits reach the pipeline: the extended module, UNLIT in the fragment stage, VERTEX_COLOR in the vertex stage', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
-  // Start-up compiles what it always did, from the default module, with no constants beyond MAP_*.
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
+  // The plain variants of the common texture set (the engine's start compiled them before 0.8.0) come from the
+  // default module, with no constants beyond MAP_*.
+  await ensureForwardVariants(forward, Array.from({ length: BASE_VARIANTS }, (_, b) => TEX_DEFAULT * BASE_VARIANTS + b), FRAME_TYPICAL);
   assert.deepEqual(modules, [START]);
   assert.equal(pipelines.size, 12);
   for (const d of pipelines.values()) {
@@ -214,10 +215,10 @@ test('a static that gives a lightmap to a mesh with vertex colours fails at crea
   const scene = await engine.createScene(content(false), { keepMergedSources: true });
   // A lit and an unlit material without textures: equal texture sets but for the unlit bit, which is part of the
   // bind group's key, so the two instances of one mesh are two segments and two draws with their own pipelines.
-  const a = scene.spawn('plain');
-  const b = scene.spawn('plain', { materials: [1] });
-  scene.setPosition(a, -1, 0, 0);
-  scene.setPosition(b, 1, 0, 0);
+  const a = scene.add('plain');
+  const b = scene.add('plain', { materials: [1] });
+  a.position.set(-1, 0, 0);
+  b.position.set(1, 0, 0);
   engine.frame(scene, camera, 32);
   assert.equal(engine.stats.dynamicDraws, 2);
   assert.ok(engine.stats.pipelines > pipelinesBefore);

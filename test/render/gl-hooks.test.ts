@@ -99,7 +99,7 @@ test('webgl2 surface hook: composed after sampleSurface, user values as a flat v
   assert.ok(vertex !== undefined, 'the vertex stage writes the user values');
   // The plain material keeps the engine's program: two forward programs, one of them hooked.
   assert.equal(sources.filter(t => t.includes('Surface s = sampleSurface(gl_FrontFacing);')).length, 1);
-  scene.setUser(scene.spawn(0, { materials: [1] }), 0.5, 0, 0);
+  scene.add(0, { materials: [1] }).user.set(0.5, 0, 0);
   fake.calls.length = 0;
   engine.frame(scene, camera, 16);
   assert.equal(engine.stats.drawCalls, 2, 'a draw a program');
@@ -114,7 +114,7 @@ test('webgl2 hooks: a hook may not declare the engine\'s names, as on WebGPU', a
   engine.destroy();
 });
 
-test('webgl2 hook parameters: a surface hook reads its material\'s block of region 8, which Scene.setHookParam writes', async () => {
+test('webgl2 hook parameters: a surface hook reads its material\'s block of region 8, which Material.params writes', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
   const camera = engine.createCamera();
@@ -130,7 +130,7 @@ test('webgl2 hook parameters: a surface hook reads its material\'s block of regi
   assert.ok(fragment.includes(', v_hookUser, hookParamsOf(v_ids.x, frame.counts.w)));'));
   engine.frame(scene, camera, 16);
   // A new value is written into the material table's dirty range on the next frame.
-  scene.setHookParam(1, 'k', 0.25);
+  scene.materials[1].params.k = 0.25;
   fake.calls.length = 0;
   engine.frame(scene, camera, 32);
   assert.ok(fake.named('texSubImage2D').length >= 1, 'the material table updated');
@@ -253,8 +253,8 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.i
   assert.ok(sources.some(t => t.includes('flat in vec4 v_hookInst1;') && t.includes(', hookInstanceOf(v_hookInst0, v_hookInst1)));')), 'the fragment stage');
   const depth = sources.find(t => t.includes('uniform vec4 shadowHook;'))!;
   assert.ok(depth.includes(', hookInstanceAt(f.inst.transform, uint(shadowHook.z)))).position;'), 'the depth stage, its stride in the uniform');
-  const h = scene.spawn(0, { materials: [1], fields: { wear: 0.25 } });
-  scene.setField(h, 'lift', 1);
+  const h = scene.add(0, { materials: [1], params: { wear: 0.25 } });
+  h.params.lift = 1;
   fake.calls.length = 0;
   engine.frame(scene, camera, 16);
   // The stride, two vec4s, in the frame's shadowAtlas.z and the hooked depth program's shadowHook.z.
@@ -280,7 +280,7 @@ test('webgl2 hook textures: the material\'s, at the hook units with its sampler;
   const grain = { name: 'grain', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(grain, hookSampler, s.uv).rgb; return o; }', textures: ['grain'] };
   const c = content('grain');
   const scene = await engine.createScene({
-    ...c, textures: [{ name: 'g', usage: 'baseColor', image: { width: 4, height: 4, data: pixels } }],
+    ...c, textures: [{ name: 'g', usage: 'color', image: { width: 4, height: 4, data: pixels } }],
     materials: [c.materials![0], { name: 'hooked', hook: 'grain', hookTextures: { grain: 0 } }],
   }, { hooks: [grain] });
   const fragment = fake.named('shaderSource').map(x => x[2] as string).find(t => t.includes('Surface hookSurfaceApply(Surface s0)'))!;
@@ -299,10 +299,10 @@ test('webgl2 hook textures: the material\'s, at the hook units with its sampler;
   scene.destroy();
   // A fully mapped lit material in a custom-environment-free scene declares 12 fragment samplers: 5 more do not fit 16.
   const many = { name: 'many', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }', textures: ['t0', 't1', 't2', 't3', 't4'] };
-  const full = { name: 'full', hook: 'many', baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 0, specular: { texture: 0, colorTexture: 3 } };
+  const full = { name: 'full', hook: 'many', colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 0, specular: { strengthTexture: 0, colorTexture: 3 } };
   const tex = (name: string, usage: string) => ({ name, usage, image: { width: 4, height: 4, data: pixels } });
   await assert.rejects(engine.createScene({
-    ...c, textures: [tex('b', 'baseColor'), tex('n', 'normal'), tex('o', 'orm'), tex('s', 'specular')] as SceneContent['textures'],
+    ...c, textures: [tex('b', 'color'), tex('n', 'normal'), tex('o', 'orm'), tex('s', 'specular')] as SceneContent['textures'],
     materials: [c.materials![0], full as never],
   }, { hooks: [many] }), /material 1 \(full\): hook 'many' samples 5 textures where the engine's shaders already sample 12 in the fragment stage, of the 16 this device allows/);
   engine.destroy();

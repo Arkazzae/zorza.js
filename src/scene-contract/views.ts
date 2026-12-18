@@ -59,6 +59,14 @@ export interface ViewDesc {
 }
 
 /** A texture target's size in output pixels. */
+// Small CPU snapshot retained for events, independent of the renderer's view targets.
+export interface PointerViews {
+  readonly views: readonly (ViewDesc & { readonly pointerMatrix: Float32Array | undefined })[];
+  plan: ViewPlan;
+  width: number;
+  height: number;
+}
+
 export interface ViewTargetSize {
   readonly width: number;
   readonly height: number;

@@ -16,8 +16,8 @@
 import taaWgsl from '../../shaders/taa.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { checkOpen, createBuffer, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
-import { createTexture } from '../gpu/resources-webgpu.ts';
+import { checkOpen, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import { TAA_ALPHA, TAA_PARAMS, TAA_RG11B10_CHROMA, TP_PREV, TP_RECT, TP_REPROJECT } from './taa-math.ts';
 
 export { taaJitter, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH } from './taa-math.ts';

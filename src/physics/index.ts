@@ -1,12 +1,12 @@
 // Public entry point of the physics module (ARCHITECTURE §12).
 
 export {
-  World, type BodyDef, type BodyType, type ColliderDef, type WorldStats,
+  World, Body, type BodyDef, type BodyEvent, type BodyType, type BodyVector, type BodyQuaternion, type BodyRotation, type ContactHit, type ContactVector, type ColliderDef, type WorldStats,
   PHASE_BROAD, PHASE_NARROW, PHASE_SOLVER, PHASE_POSITIONS, PHASE_EVENTS, PHASE_ISLANDS, PHASE_SLEEP, PHASE_COUNT, PHASE_NAMES,
 } from './world.ts';
 export { COUNT_NARROW, COUNT_CONSTRAINTS, COUNT_VISITS, COUNT_PASSES, COUNT_SIZE } from './solver.ts';
 export { type WorldOptions, type WorldConfig } from './config.ts';
-export { type BoxWaterDef, type HeightfieldWaterDef, type PlaneWaterDef, type WaterDef, type WaterProperties, type WavesWaterDef } from './water.ts';
+export { createWaterVolume, prepareWater, WaterVolume, type BoxWaterDef, type HeightfieldWaterDef, type PlaneWaterDef, type WaterDef, type WaterProperties, type WavesWaterDef } from './water.ts';
 export { type GerstnerWave } from './water-surface.ts';
 export {
   Shape, sphereShape, boxShape, capsuleShape, cylinderShape, convexHull, hullFromData, halfSpace, compound,
@@ -15,8 +15,8 @@ export {
 } from './shapes.ts';
 export { buildHull, type HullData } from './hull-builder.ts';
 export { type MeshData } from './mesh.ts';
-export { triangleMesh, type MeshOptions } from './mesh-builder.ts';
-export { heightfield, type HeightfieldData } from './heightfield.ts';
+export { heightfield, triangleMesh, type MeshOptions } from './mesh-builder.ts';
+export { type HeightfieldData } from './heightfield.ts';
 export {
   BODY_STATIC, BODY_KINEMATIC, BODY_DYNAMIC, LOCK_TX, LOCK_TY, LOCK_TZ, LOCK_RX, LOCK_RY, LOCK_RZ,
 } from './store.ts';
@@ -24,7 +24,7 @@ export {
   EventQueue, EVENT_CONTACT_BEGIN, EVENT_CONTACT_PERSIST, EVENT_CONTACT_END, EVENT_SENSOR_ENTER, EVENT_SENSOR_EXIT, EVENT_JOINT_BREAK,
   EVENT_WATER_ENTER, EVENT_WATER_EXIT,
 } from './events.ts';
-export { type JointDef, type JointType } from './joints.ts';
+export { createJoint, Joint, prepareJoints, type JointDef, type JointType } from './joints.ts';
 export {
   QueryFilter, RayHit, ShapeHit, PointHit, rayCastCollider,
   type QueryFilterOptions, type RayCastOptions, type ShapeCastOptions, type ClosestPointOptions, type OverlapShapeOptions, type OverlapAabbOptions,

@@ -11,7 +11,7 @@
       "guides": [
         {
           "label": "Getting started",
-          "pages": ["start/quick-start", "start/first-game", "start/installing", "start/standalone", "guides/init", "start/requirements", "start/conventions"]
+          "pages": ["start/quick-start", "start/first-game", "start/installing", "guides/migrating-to-0.8.0", "start/standalone", "guides/init", "start/requirements", "start/conventions"]
         },
         {
           "label": "Scene",
@@ -43,7 +43,7 @@
       ],
       "api": [
         { "label": "Overview", "pages": ["reference/api-digest", "reference/api-reference"] },
-        { "label": "Renderer", "pages": ["reference/api/engine-and-scene", "reference/api/shaders-and-hooks", "reference/api/volumes-and-atmosphere", "reference/api/particles", "reference/api/streaming"] },
+        { "label": "Renderer", "pages": ["reference/api/engine", "reference/api/scene-options", "reference/api/scene", "reference/api/camera-and-views", "reference/api/post-processing", "reference/api/shaders-and-hooks", "reference/api/volumes-and-atmosphere", "reference/api/particles", "reference/api/streaming"] },
         { "label": "Reference", "pages": ["reference/runtime-exports", "reference/stats", "reference/errors", "reference/tools"] }
       ]
     },
@@ -54,7 +54,7 @@
       "importLine": "import { createEngine2D } from 'zorzajs/2d';",
       "summary": "Sprites, lines, shape batches, palettes over data textures and bloom, drawn with WebGPU or WebGL 2. It shares no runtime code with the 3D renderer.",
       "source": "docs/guides/2d.md",
-      "guides": [{ "pages": ["guides/2d"] }],
+      "guides": [{ "pages": ["guides/2d", "guides/2d-advanced"] }],
       "api": [{ "pages": ["reference/api/2d"] }]
     },
     {
@@ -73,8 +73,8 @@
       "import": "zorzajs/physics2d",
       "importLine": "import { World2D } from 'zorzajs/physics2d';",
       "summary": "Circles and convex polygons with contacts, sensors, queries, CCD and snapshots, in Node or the browser.",
-      "source": "docs/reference/api/physics2d.md",
-      "guides": [{ "pages": [{ "doc": "guides/2d", "alias": true }] }],
+      "source": "docs/guides/physics2d.md",
+      "guides": [{ "pages": ["guides/physics2d", { "doc": "guides/2d", "alias": true }] }],
       "api": [{ "pages": ["reference/api/physics2d"] }]
     },
     {
@@ -111,7 +111,6 @@
       "id": "gi",
       "name": "Global illumination",
       "import": "zorzajs/gi",
-      "status": "experimental",
       "importLine": "import { createDiffuseGi } from 'zorzajs/gi';",
       "summary": "Diffuse light bounced off opaque surfaces, traced on the CPU into a world-space probe grid that the renderer samples on WebGPU or WebGL 2.",
       "source": "docs/guides/global-illumination.md",
@@ -124,7 +123,7 @@
       "import": "zorzajs/materials",
       "status": "experimental",
       "importLine": "import { matcap, toon, rim } from 'zorzajs/materials';",
-      "summary": "Ready-made looks as portable shader hooks: matcap, toon and rim. A scene registers the hook and a material names it.",
+      "summary": "Portable hooks for matcap, toon, rim, local and planar reflections, wet surfaces and contact shading.",
       "source": "docs/reference/api/materials.md",
       "guides": [{ "pages": [{ "doc": "guides/materials", "alias": true }] }],
       "api": [{ "pages": ["reference/api/materials"] }]
@@ -137,7 +136,7 @@
       "summary": "Bake glTF into .bin packs with npx zorzajs pack and stream them straight to the GPU. The renderer itself never parses glTF.",
       "source": "docs/guides/assets-and-packs.md",
       "guides": [{ "pages": ["guides/assets-and-packs"] }],
-      "api": [{ "pages": ["reference/api/packs", "reference/pack-format", "reference/gltf-support"] }]
+      "api": [{ "pages": ["reference/api/pack-reader", "reference/pack-format", "reference/gltf-support"] }]
     },
     {
       "id": "pack",
@@ -146,9 +145,9 @@
       "status": "experimental",
       "importLine": "import { buildPack } from 'zorzajs/pack';",
       "summary": "The asset packer as a library: buildPack turns GLB files into a .bin pack in a browser, a worker or Node, with no WebAssembly.",
-      "source": "docs/reference/api/pack.md",
+      "source": "docs/reference/api/packer.md",
       "guides": [{ "pages": ["guides/packing-in-the-browser"] }],
-      "api": [{ "pages": ["reference/api/pack"] }]
+      "api": [{ "pages": ["reference/api/packer"] }]
     },
     {
       "id": "geometry",
@@ -172,9 +171,11 @@
     {
       "id": "cluster-lod",
       "name": "Cluster LOD",
-      "status": "in-development",
-      "summary": "Splits a mesh into clusters of up to 128 triangles, simplifies them level by level into a hierarchy and draws the cut that projected error selects. A benchmark in 0.7.2: nothing in the package depends on it.",
-      "source": "docs/development/cluster-lod-0.7.2.md"
+      "import": "zorzajs/cluster-lod",
+      "importLine": "import { buildClusterMesh } from 'zorzajs/cluster-lod';",
+      "summary": "Build an indexed hierarchy, stream complete levels and select detail per view. Reuse the same mesh for diffuse GI.",
+      "source": "docs/reference/api/cluster-lod.md",
+      "api": [{ "pages": ["reference/api/cluster-lod"] }]
     }
   ],
   "splits": {

@@ -12,9 +12,10 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { errorCode, errorTable } from '../../tools/error-codes.ts';
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
+import { errorCode, errorsUrl, errorTable } from '../../tools/error-codes.ts';
 import {
-  bundleProblems, compareStart, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, hashlessChunks, KNOWN_ERROR,
+  brotliUnitProblem, bundleProblems, compareStart, errorsLinks, GATED_BROTLI_QUALITY, measuredBytes, MEASURED_ERRORS_REF, SERVED_BROTLI_QUALITY, versionlessErrorsLink, conditionProblems, copyImportProblems, ENTRY_CONDITIONS, externalizedModules, hashlessChunks, KNOWN_ERROR,
   knownProductionMessage, lowerCeiling, nodeSpecifiers, PACK_REFUSAL, ROLLDOWN_VERSION, START_BACKENDS, START_BACKENDS_2D, START_BROTLI, START_CEILING_FILE,
   START_PAGES, startFiles, startSize, VITE_VERSION, type ConditionRun, type StartCeiling, type ViteManifest,
 } from '../../tools/check-package.ts';
@@ -134,8 +135,17 @@ describe('the start measure', () => {
     const [a, b] = HASHES.map(h => measure(build(h)));
     assert.equal(a!.minified, b!.minified);
     assert.equal(a!.brotli, b!.brotli);
-    // The hashes are paid for as served, and not in the figure the ceiling holds.
-    assert.ok(a!.served > a!.brotli && b!.served > b!.brotli, `${a!.served} and ${b!.served} as served, ${a!.brotli} without hashes`);
+  });
+
+  test('the ceiling\'s figure is brotli at quality 9 of the normalized file, and the served one quality 11 of the file as it is', () => {
+    const b = build(HASHES[0]!);
+    const m = measure(b);
+    const code = Buffer.from(b.start);
+    const quality = (bytes: Buffer, q: number): number => brotliCompressSync(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: q } }).length;
+    assert.equal(GATED_BROTLI_QUALITY, 9);
+    assert.equal(SERVED_BROTLI_QUALITY, 11);
+    assert.equal(m.brotli, quality(hashlessChunks(b.manifest)(code), 9));
+    assert.equal(m.served, quality(code, 11));
   });
 
   test('a byte added to the start still shows, whatever the hashes', () => {
@@ -179,6 +189,80 @@ describe('the start measure', () => {
     assert.throws(() => hashlessChunks({ 'a.js': { file: 'assets/a-short.js' } }), /without a content hash/);
     const style = hashlessChunks({ 'a.css': { file: 'assets/a-DkP3x9aB.css' } });
     assert.equal(style(Buffer.from('url(a-DkP3x9aB.css)')).toString(), 'url(a-DkP3x9aB.css)');
+  });
+});
+
+describe('the version in the errors link', () => {
+  // A start file as the production build writes it: the coded-error class with the link of its version, a hashed chunk.
+  const coded = (version: string): string =>
+    `class E extends Error{constructor(e){super(/^ZE[0-9A-Z]{5}( |$)/.test(e)?\`\${e} ${errorsUrl(version)}#\${e.slice(0,7).toLowerCase()}\`:e)}}`
+    + `const t=()=>import("./taa-DkP3x9aB.js");export{E,t};`;
+  const MANIFEST: ViteManifest = { 'index.html': { file: 'assets/index-Aa0_Bb1-.js', isEntry: true }, '_taa.js': { file: 'assets/taa-DkP3x9aB.js' } };
+
+  test('the version in the link reads as one fixed text, so every version gives the same bytes', () => {
+    const zeroed = versionlessErrorsLink('0.7.2')(Buffer.from(coded('0.7.2'))).toString('latin1');
+    assert.equal(zeroed, coded('0.7.2').replace('/blob/v0.7.2/', `/blob/${MEASURED_ERRORS_REF}/`));
+    const at = (version: string): string => measuredBytes(MANIFEST, version)(Buffer.from(coded(version))).toString('latin1');
+    const versions = [...Array.from({ length: 10 }, (_, i) => `0.7.${i}`), ...Array.from({ length: 10 }, (_, i) => `0.8.${i}`), '0.10.0', '0.8.10', '1.0.0-rc.2', '0.8.0-dev'];
+    for (const version of versions) assert.equal(at(version), at('0.7.2'), version);
+    // A development version links to main, which reads as the same text.
+    assert.ok(coded('0.8.0-dev').includes('/blob/main/docs/reference/errors.md#'));
+  });
+
+  test('the measure takes both figures of the normalized file, so a longer version moves neither', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zorza-version-'));
+    try {
+      mkdirSync(join(dir, 'assets'));
+      const size = (version: string): { minified: number; brotli: number } => {
+        writeFileSync(join(dir, 'assets', 'index-Aa0_Bb1-.js'), coded(version));
+        const { minified, brotli } = startSize(dir, ['assets/index-Aa0_Bb1-.js'], measuredBytes(MANIFEST, version));
+        return { minified, brotli };
+      };
+      assert.deepEqual(size('0.10.0'), size('0.7.2'));
+      assert.deepEqual(size('0.8.0-dev'), size('0.7.2'));
+      assert.equal(size('0.7.2').minified, coded('0.7.2').length);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('every link in a file is zeroed and counted, and a file without one passes untouched', () => {
+    const two = Buffer.from(`${coded('0.7.2')}${coded('0.7.2')}`);
+    const zeroed = versionlessErrorsLink('0.7.2')(two).toString('latin1');
+    assert.equal(zeroed.split(`/blob/${MEASURED_ERRORS_REF}/`).length, 3);
+    assert.ok(!zeroed.includes('v0.7.2'));
+    assert.equal(errorsLinks(two), 2);
+    const plain = Buffer.from('export const x=1;');
+    assert.equal(versionlessErrorsLink('0.7.2')(plain), plain);
+    assert.equal(errorsLinks(plain), 0);
+  });
+
+  test('a link of another shape or another version is refused, so the version cannot stay in the measure unseen', () => {
+    const zero = versionlessErrorsLink('0.7.2');
+    for (const shape of [
+      coded('0.7.3'),
+      coded('0.7.2').replace('/blob/v0.7.2/', '/tree/v0.7.2/'),
+      coded('0.7.2').replace('https://github.com/', 'https://gitlab.com/'),
+      coded('0.7.2').replace('/blob/v0.7.2/', '/blob/0.7.2/'),
+      'docs/reference/errors.md',
+    ]) {
+      assert.throws(() => zero(Buffer.from(shape)), /names docs\/reference\/errors\.md as ".*", not in the link https:\/\/github\.com\/\S+\/blob\/v0\.7\.2\/docs\/reference\/errors\.md whose version the measure zeroes/, shape);
+    }
+  });
+
+  test('the measure counts the links each file of a start holds', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zorza-link-'));
+    try {
+      mkdirSync(join(dir, 'assets'));
+      writeFileSync(join(dir, 'assets', 'index-Aa0_Bb1-.js'), coded('0.7.2'));
+      writeFileSync(join(dir, 'assets', 'taa-DkP3x9aB.js'), 'export const a=1;');
+      const normalize = measuredBytes(MANIFEST, '0.7.2');
+      assert.equal(startSize(dir, ['assets/index-Aa0_Bb1-.js'], normalize).links, 1);
+      assert.equal(startSize(dir, ['assets/taa-DkP3x9aB.js'], normalize).links, 0);
+      assert.equal(startSize(dir, ['assets/index-Aa0_Bb1-.js', 'assets/taa-DkP3x9aB.js'], normalize).links, 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -256,26 +340,21 @@ describe('the ceiling', () => {
     assert.deepEqual(lowered.starts2d, { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } });
   });
 
-  test('--write-ceiling takes brotli as measured from a ceiling held in another unit, and still only lowers minified', () => {
-    // A ceiling written before the unit was recorded holds brotli as served, hashes included: larger than the measure
-    // for the same files, so a minimum would keep it as room the start does not have.
-    const served: StartCeiling = {
-      vite: '8.4.0', rolldown: '1.3.4',
-      starts: { webgpu: { minified: 100, brotli: 50 }, webgl2: { minified: 90, brotli: 40 } },
-      starts2d: { webgpu: { minified: 30, brotli: 12 }, webgl2: { minified: 25, brotli: 10 } },
-    };
+  test('--write-ceiling refuses a ceiling whose brotli figures are in another unit, and only lowers within the unit', () => {
+    const starts = { webgpu: { minified: 100, brotli: 50 }, webgl2: { minified: 90, brotli: 40 } };
+    const starts2d = { webgpu: { minified: 30, brotli: 12 }, webgl2: { minified: 25, brotli: 10 } };
     const measured: StartCeiling = {
       vite: '8.4.0', rolldown: '1.3.4', brotli: START_BROTLI,
       starts: { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 95, brotli: 41 } },
       starts2d: { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } },
     };
-    const converted = lowerCeiling(served, measured);
-    assert.equal(converted.brotli, START_BROTLI);
-    assert.deepEqual(converted.starts, { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 90, brotli: 41 } });
-    assert.deepEqual(converted.starts2d, { webgpu: { minified: 30, brotli: 11 }, webgl2: { minified: 24, brotli: 10 } });
-    // Once both are in the unit, brotli only moves down again.
-    const again = lowerCeiling(converted, { ...measured, starts: { webgpu: { minified: 99, brotli: 49 }, webgl2: { minified: 90, brotli: 39 } } });
-    assert.deepEqual(again.starts, { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 90, brotli: 39 } });
+    // The unit before quality 9, and a file older than any unit, which holds brotli as served.
+    assert.throws(() => lowerCeiling({ vite: '8.4.0', rolldown: '1.3.4', brotli: 'chunk hashes zeroed', starts, starts2d }, measured),
+      new RegExp(`^Error: ${START_CEILING_FILE} holds brotli in the unit "chunk hashes zeroed", and this check measures it in the unit "${START_BROTLI}": the figures cannot be compared\\. .*--write-ceiling only lowers figures of its own unit$`));
+    assert.throws(() => lowerCeiling({ vite: '8.4.0', rolldown: '1.3.4', starts, starts2d }, measured), /holds brotli as served, and this check measures it in the unit/);
+    assert.equal(brotliUnitProblem(START_CEILING_FILE, START_BROTLI, START_BROTLI), null);
+    const again = lowerCeiling({ vite: '8.4.0', rolldown: '1.3.4', brotli: START_BROTLI, starts, starts2d }, measured);
+    assert.deepEqual(again.starts, { webgpu: { minified: 99, brotli: 48 }, webgl2: { minified: 90, brotli: 40 } });
   });
 
   test('--write-ceiling takes the measurement whole when there is no ceiling or the toolchain changed', () => {
@@ -303,7 +382,7 @@ describe('the ceiling', () => {
     const committed = JSON.parse(await readFile(join(ROOT, START_CEILING_FILE), 'utf8')) as StartCeiling;
     assert.equal(committed.vite, VITE_VERSION);
     assert.equal(committed.rolldown, ROLLDOWN_VERSION);
-    assert.equal(committed.brotli, START_BROTLI, 'the brotli figures are held with chunk hashes zeroed');
+    assert.equal(committed.brotli, START_BROTLI, 'the brotli figures are held at quality 9 with chunk hashes and the version zeroed');
     assert.deepEqual(Object.keys(committed).sort(), ['brotli', 'rolldown', 'starts', 'starts2d', 'vite']);
     for (const { field, backends } of Object.values(START_PAGES)) {
       assert.deepEqual(Object.keys(committed[field]).sort(), Object.keys(backends).sort(), field);

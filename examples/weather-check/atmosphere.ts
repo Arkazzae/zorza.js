@@ -75,7 +75,7 @@ export async function atmosphere(engine: Engine, capture: Capture, show: Show): 
         // The middle and far layers in the independent control drift at 5 and 6 m/s with a
         // small difference in sun bearing. Keep the same density function and sample points.
         const offset = mode === 'independent' ? i : 0;
-        scene.setHookParam(i, 'weather', altitude(t), wind(t) + offset * (t - 39), sun(t) + offset * 0.03, start);
+        scene.materials[i].params.weather = [altitude(t), wind(t) + offset * (t - 39), sun(t) + offset * 0.03, start];
       }
       if (!j) capture('', scene, camera);
       const frame = capture(mode, scene, camera);

@@ -8,7 +8,7 @@ async function main() {
   const engine = await createEngine(document.querySelector('canvas')!, { backend, tier: 'medium' });
   const mesh = buildMesh(ridge(elevation()));
   const scene = await engine.createScene(terrainContent([mesh], albedo(), true, true));
-  scene.spawn(0);
+  scene.add(0);
   scene.clearColor.set([0.24, 0.36, 0.48]);
   const camera = engine.createCamera({ fovY: 0.71, near: 0.1 });
   function render(now: number) {

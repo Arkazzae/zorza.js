@@ -4,15 +4,16 @@ Zorza.js provides allocation-free CPU ray picking against 3D meshes, screen-spac
 
 ## Triangle picking on 3D meshes
 
-Opt meshes into triangle picking with `SceneOptions.pick`, then reuse a single ray buffer and `MeshHit` record (`createMeshHit`) on pointer events.
+Opt meshes into triangle picking with `pick: true` on each mesh, then reuse a single ray buffer and `MeshHit` record (`createMeshHit`) on pointer events.
 
 ```ts
 import { createMeshHit } from 'zorzajs';
 import { rayFromCss } from 'zorzajs/input';
 
-const scene = await engine.createScene(content, {
-  pick: { meshes: ['tile', 'piece'] },
-});
+for (const mesh of content.meshes) {
+  if (mesh.name === 'tile' || mesh.name === 'piece') mesh.pick = true;
+}
+const scene = await engine.createScene(content);
 
 const ray = new Float32Array(6);
 const hit = createMeshHit();
@@ -20,9 +21,9 @@ const hit = createMeshHit();
 canvas.addEventListener('pointerdown', (e) => {
   rayFromCss(ray, e.offsetX, e.offsetY, canvas.clientWidth, canvas.clientHeight, camera.invViewProj);
   if (scene.pick(ray, hit)) {
-    // Dynamic instance: hit.handle > 0; static placement: hit.staticIndex >= 0
+    // A static has a nonnegative staticIndex. Only scene.add gives an object.
     console.log({
-      handle: hit.handle,
+      object: hit.object,
       staticIndex: hit.staticIndex,
       distance: hit.t,
       point: hit.point,
@@ -36,7 +37,7 @@ canvas.addEventListener('pointerdown', (e) => {
 ### Practical notes
 
 - **Static-layout meshes only.** Listed meshes must use the static vertex layout with no morph targets. The scene builds a compact CPU BVH at load time (`scene.pickBytes` reports its size) and runs zero-allocation queries identically on WebGPU and WebGL 2.
-- **Live transforms.** `scene.pick` sees `setTransform`, `setVisible`, `despawn`, and per-axis/mirrored scales immediately. Both sides of every triangle are tested regardless of material culling; hidden instances are skipped.
+- **Live transforms.** `scene.pick` sees pose changes, visibility changes, removal, and per-axis/mirrored scales immediately. Both sides of every triangle are tested regardless of material culling; hidden instances are skipped.
 - **Resetting a hit.** A miss resets `hit` automatically (`t = Infinity`, `mesh = -1`). Call `resetMeshHit(hit)` if you need to clear a hit record manually.
 
 ## Picking across multiple views
@@ -107,4 +108,4 @@ canvas.addEventListener('pointerdown', (e) => {
 - **glTF lines.** If a packed `.glb` contains `POINTS`, `LINES`, `LINE_STRIP`, or `LINE_LOOP` primitives, read them with `await pack.lines(modelName)` and pass each description straight to `scene.createLines`.
 - **Resetting a hit.** Call `resetPrimitiveHit(lineHit)` to clear a `PrimitiveHit` manually.
 
-See [Mesh picking](../reference/api/engine-and-scene.md#mesh-picking) and [Points and lines](../reference/api/engine-and-scene.md#points-and-lines) for all options and limits.
+See [Mesh picking](../reference/api/scene.md#mesh-picking) and [Points and lines](../reference/api/scene.md#points-and-lines) for all options and limits.

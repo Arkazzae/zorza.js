@@ -26,7 +26,7 @@ async function main() {
   const receiver = box(1, 1, 0.25);
   const content: SceneContent = {
     meshes: [buildMesh({ name: 'receiver', positions: receiver.positions, normals: receiver.normals, indices: receiver.indices })],
-    materials: [{ name: 'white receiver', metallicFactor: 0, baseColorFactor: [1, 1, 1, 1] }],
+    materials: [{ name: 'white receiver', metallic: 0, color: [1, 1, 1] }],
     lights: [],
     statics: [{ mesh: 0, materials: [0], position: [0, 0, -0.125] }],
   };
@@ -113,23 +113,23 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
     wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.emissive = vec3f(0.25, 0.5, 0.125); return o; }',
   };
   const plain = content.materials![0], hooked = { ...plain, hook: identity.name };
-  const mask = { ...plain, alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0 } as const;
+  const mask = { ...plain, alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0 } as const;
   const sun = { kind: 'directional', direction: [0, 0, -1], intensity: 0 } as const;
   visibility.fill(1);
   const variants = await engine.createScene({
     meshes: [buildMesh({ name: 'slab', positions: receiver.positions, normals: receiver.normals, uvs: receiver.uvs, indices: receiver.indices })],
     materials: [plain, hooked, mask, { ...mask, hook: identity.name }, { ...plain, hook: sideways.name },
-      { ...plain, hook: custom.name }, { ...hooked, metallicFactor: 1 }, { ...hooked, alphaMode: 'blend' }],
-    textures: [{ name: 'cutout', usage: 'baseColor', mipmaps: false,
+      { ...plain, hook: custom.name }, { ...hooked, metallic: 1 }, { ...hooked, alphaMode: 'blend' }],
+    textures: [{ name: 'cutout', usage: 'color', mipmaps: false,
       image: { width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0]) } }],
     lights: [sun],
   }, { ambient, irradianceGrid: grid, hooks: [identity, sideways, custom] });
   variants.envIntensity = 0;
   // Exact black is invariant to rounding of the 8-bit clear colour on the limited WebGL 2 target.
   variants.clearColor.fill(0);
-  const slab = variants.spawn(0, { position: [0, 0, -0.125] });
+  const slab = variants.add(0, { position: [0, 0, -0.125] });
   const image = async (material: number) => {
-    variants.setMaterial(slab, material);
+    slab.material = material;
     return frame(variants);
   };
   const stock = await image(0), opaque = diffImages(stock, await image(1), canvas.width);
@@ -139,7 +139,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
   check('identity hook matches stock GI and cutout coverage', masked.pixels === 0 && holes > 100, { ...masked, holes });
 
   const compare = async (name: string, material: number, expected: number[]) => {
-    variants.setMaterial(slab, material);
+    slab.material = material;
     const rgb = await draw(variants);
     check(name, rgb.every((value, i) => value === expected[i]), { rgb: rgb.join(','), expected: expected.join(',') });
   };
@@ -155,12 +155,12 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
   await compare('hook normal chooses the lobe and geometric normal rejects rear probes', 4, clear);
   await compare('unmodified normal selects the dark lobe', 1, black);
   variants.updateIrradianceGrid({ irradiance, visibility });
-  variants.setPosition(slab, 0, 0, -2);
+  slab.position.set(0, 0, -2);
   await compare('hooked receiver outside the grid has no bounce', 1, black);
-  variants.setLight(0, { ...sun, intensity: 0.5 });
+  variants.lights[0].intensity = 0.5;
   const direct = await draw(variants);
   check('direct control lights the slab', direct.every((v, i) => v > black[i]), { rgb: direct.join(',') });
-  variants.setPosition(slab, 0, 0, -0.125);
+  slab.position.set(0, 0, -0.125);
   variants.updateIrradianceGrid({ irradiance: new Float32Array(8 * 18), visibility });
   await compare('zeroing the grid preserves direct light', 1, direct);
   variants.destroy();

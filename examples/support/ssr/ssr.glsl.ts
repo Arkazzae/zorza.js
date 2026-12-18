@@ -15,7 +15,7 @@
 // by coverage), envTex (target B: the environment's specular term in rgb) and traceTex (the trace, LINEAR
 // filtering). Every filtered input is clamped to the edge.
 
-import { glslBlock } from '../../../src/render/struct-layout.ts';
+import { glslBlock } from '../../../src/render/gl/struct-glsl.ts';
 import { SSR_EDGE_FADE, SSR_MAX_ROUGHNESS, SSR_PARAMS, SSR_REFINE } from './ssr-math.ts';
 import { GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 

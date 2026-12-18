@@ -379,12 +379,12 @@ test('nodeWorldPose reads an empty mount below a transformed parent, and follows
   const place = { t: [10, 0, 5], r: turn([0, 1, 0], Math.PI / 3), s: 2 };
   const transforms = new Float32Array(8 * 4);
   transforms.set([...place.t, place.s, ...place.r], 3 * 8);
-  const scene = { slotOf: (h: number) => (h === 7 ? 3 : -1), transforms };
+  const scene = { transforms }, object = { alive: true, slot: 3 };
   const placement: Trs = { t: place.t, r: place.r, s: [place.s, place.s, place.s] };
 
   const check = (post: Trs, label: string): void => {
     const out = new Float64Array(10).fill(-9);
-    assert.equal(nodeWorldPose(scene, 7, inst, mount, out, 1), true);
+    assert.equal(nodeWorldPose(scene, object, inst, mount, out, 1), true);
     assert.equal(out[0], -9);
     assert.equal(out[9], -9);
     const want = through([MOUNT, post, FRAME, placement], [0, 0, 0]);
@@ -405,11 +405,11 @@ test('nodeWorldPose reads an empty mount below a transformed parent, and follows
     check({ ...POST, r: SWING[key] }, `swing at ${t} s`);
   }
 
-  // A stale scene handle or a removed animated instance answers false and writes nothing.
+  // A removed scene object or a removed animated instance answers false and writes nothing.
   const out = new Float32Array(8).fill(5);
-  assert.equal(nodeWorldPose(scene, 8, inst, mount, out), false);
+  assert.equal(nodeWorldPose(scene, { alive: false, slot: 3 }, inst, mount, out), false);
   world.remove(inst);
-  assert.equal(nodeWorldPose(scene, 7, inst, mount, out), false);
+  assert.equal(nodeWorldPose(scene, object, inst, mount, out), false);
   assert.deepEqual([...out], new Array(8).fill(5));
-  assert.throws(() => nodeWorldPose(scene, 7, inst, skeleton.jointCount, out), /nodeWorldPose: joint 4 is outside the skeleton \(4 joints\)/);
+  assert.throws(() => nodeWorldPose(scene, object, inst, skeleton.jointCount, out), /nodeWorldPose: joint 4 is outside the skeleton \(4 joints\)/);
 });

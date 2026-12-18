@@ -140,6 +140,15 @@ test('the 32,768-triangle proxy builds a valid tree', () => {
   assert.ok(cost / area(0) < 40.3, `SAH cost ${cost / area(0)}`);
 });
 
+test('a proxy at the 262,144-triangle bound of the producer builds a valid tree', () => {
+  // The builder's work stack and depth bound do not depend on the count; this checks them at the largest input.
+  const { meshes } = torusProxy(256, 512);
+  const tree = buildBottomTree(meshes[0].positions, meshes[0].indices);
+  assert.equal(tree.triangleCount, 262_144);
+  const depth = checkTree(tree, 'torus 262,144');
+  assert.ok(depth <= MAX_DEPTH);
+});
+
 test('invalid meshes are refused before anything is built', () => {
   assert.throws(() => buildBottomTree([0, 0, 0, 1, 0], [0, 1, 2]), /xyz positions and whole triangles/);
   assert.throws(() => buildBottomTree([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1]), /xyz positions and whole triangles/);

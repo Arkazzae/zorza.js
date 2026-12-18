@@ -4,7 +4,7 @@ An experimental opt-in gives each prepared view its own TAA resolve on WebGPU an
 
 ## Using it
 
-Assume a [scene with one texture target](../reference/api/engine-and-scene.md#camera-views-and-portals). Mask 1 excludes the surface sampling that target. Mask 2 includes the surface and foreground. Check the target size against `engine.caps.viewTargetMaxSize` before creating the scene. WebGL 2 needs `EXT_color_buffer_float` for texture views and TAA.
+Assume a [scene with one texture target](../reference/api/camera-and-views.md#camera-views-and-portals). Mask 1 excludes the surface sampling that target. Mask 2 includes the surface and foreground. Check the target size against `engine.caps.viewTargetMaxSize` before creating the scene. WebGL 2 needs `EXT_color_buffer_float` for texture views and TAA.
 
 ```ts
 const list = await engine.prepareViews(scene, [
@@ -43,7 +43,7 @@ The live record from `list.temporal(i)` is null for an unjittered view. On the f
 - Two WebGPU temporal views allocate 50 B a frame, against 47 B for the same views without the resolve and 464 B before the change (`112ad34c`). On WebGL 2 the TAA programs are linked once per renderer and shared, so two views link four programs instead of eight (`3c95bbcf`).
 - `flight-temporal` passed 18 of 18 checks at `bb72e234`.
 
-At 1920 × 804, the clamped Catmull-Rom upsample, the rg11b10ufloat take-back and the [unjittered lookup](#the-portal-lookup-without-jitter) increased contrast and reduced variance at all three scales on both backends in the Apple Metal 3 runs below. The in-page rail checks use that host's figures at width 1920. On 15 December 2026 the release owner moved the comparison of both widths against the baseline on the same host to [0.7.4](plan-0.7.4.md#11-checks-carried-from-072). Single-sample temporal views are outside this release.
+At 1920 × 804, the clamped Catmull-Rom upsample, the rg11b10ufloat take-back and the [unjittered lookup](#the-portal-lookup-without-jitter) increased contrast and reduced variance at all three scales on both backends in the Apple Metal 3 runs below. The in-page rail checks use that host's figures at width 1920. On 15 December 2026 the release owner moved the comparison of both widths against the baseline on the same host to [0.8.0](plan-0.8.0.md#11-checks-carried-from-072). Single-sample temporal views are outside this release.
 
 ## Reproducing the comparison
 
@@ -67,11 +67,11 @@ From the candidate checkout, compare the two directories of four JSON reports ea
 node test/render/flight-rail-compare.ts --baseline "$baseline" --candidate "$candidate" > rail-comparison.json
 ```
 
-The [0.7.4 criteria](plan-0.7.4.md#11-checks-carried-from-072) require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
+The criteria set for the long form of the check, which 0.8.0 [does not run](plan-0.8.0.md#11-checks-carried-from-072), require higher contrast in all 12 combinations. Variance may rise by up to 2 at 50% and must hold or fall at 75% and 100%. The comparator reads the baseline measurements from the reports and writes the deltas and both results for each combination. Exit status 0 means every combination passes, 1 means a measured regression, and 2 means incomplete or incompatible evidence. The in-page check total covers the checks that ran in that shot. Keep the comparison JSON with the eight reports and the host and adapter details.
 
 ### Checking portal trails
 
-Run the [persistence probe](../../examples/flight-trail-check/main.ts) on each backend for both revisions when changing history acceptance or blending. It draws a moving occluder and switches a light off while the wall, cameras and histories stay in place. The portal source and the two-history output are measured separately against a neutral sequence from the same revision, at the same jitter phase.
+Run the [persistence probe](../../examples/flight-trail-check/main.ts) on each backend for both revisions when changing history acceptance or blending. It settles 64 frames, then draws a moving occluder or switches a light off while the wall, cameras and histories stay in place. The portal source and the two-history output are measured separately against a neutral sequence from the same revision, at the same jitter phase.
 
 Use the same probe and shot runner for both builds. Set `target` to the built site directory and `report` to the JSON output path for the revision and backend being captured. For a revision that predates the probe, copy the candidate build's `dist/examples/flight-trail-check/` directory into the baseline site after building it.
 
@@ -82,7 +82,9 @@ node "$harness" --root "$target" --page examples/flight-trail-check/index.html \
 node test/render/flight-trail-compare.ts --baseline "$before" --candidate "$after"
 ```
 
-The comparator verifies the captured jitter, raster sizes and neutral repeat. The delayed shutter must match the ordinary shutter in the captures through frame 15 and make a larger RGB difference at frame 16. Compare the total and last-frame absolute RGB error and the largest channel difference over the eight frames after the change. The tool returns 1 for an increase and 2 for incomplete or incompatible captures. Keep the accompanying rail comparison to check static detail as well.
+The comparator verifies the captured jitter, raster sizes and neutral repeat. The delayed shutter must match the ordinary shutter in the captures through frame 71 and make a larger RGB difference at frame 72. Compare the total and last-frame absolute RGB error and the largest channel difference over the eight frames after the change; each case is also reported over the pixels the stimulus reached, by band of the wall (fine stripes, wide stripes, flat). The tool returns 1 for an increase and 2 for incomplete or incompatible captures. Keep the accompanying rail comparison to check static detail as well.
+
+The [motion probe](../../examples/flight-check/motion.ts) only measures. It settles the portal probe's rails for 64 frames and then reveals them in one frame, crosses them with an occluder at 0.3, 1 and 3 pixels a frame, or pans the source camera at 0.1, 0.3 and 0.6, at each scale. Capture it with the portal probe's command and `--url-params "native=1&motion=1&backend=$backend&width=$width"` (or `motion=upscale50` for one scale) for both revisions, and compare the recorded rail rows with each other offline.
 
 The [perspective probe](../../examples/flight-check/isolation.ts) draws eight transparent frames into a 256 × 144 rectangle. It repeats after another camera has updated shared transforms, cutting that other camera during the sequence. Every RGBA byte matched, including partial alpha. History ages ended at 7 and 2. Releasing both lists left exactly the same tracked bytes as releasing the first.
 

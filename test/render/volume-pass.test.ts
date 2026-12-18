@@ -18,7 +18,7 @@ const sprite = buildMesh({ name: 'sprite', positions: [-1, -1, 0, 1, -1, 0, 1, 1
 function content(): SceneContent {
   return {
     meshes: [sprite],
-    materials: [{ name: 'mist', unlit: true, alphaMode: 'blend', baseColorFactor: [0, 0, 0.8, 0.6], volumeFade: true }],
+    materials: [{ name: 'mist', unlit: true, alphaMode: 'blend', color: [0, 0, 0.8], alpha: 0.6, volumeFade: true }],
   };
 }
 
@@ -104,7 +104,7 @@ for (const tier of ['low', 'medium'] as const) {
     try {
       const scene = await engine.createScene(content(), { volumes: [volume(40)] });
       assert.equal(scene.volumeCaps?.fade, true);
-      scene.spawn(0, { position: [0, 0, 0] });
+      scene.add(0, { position: [0, 0, 0] });
       const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
       for (let frame = 0; frame < 2; frame++) {
         log.length = 0;
@@ -142,11 +142,11 @@ test('volumes split the main pass only on frames with something to draw over the
     const scene = await engine.createScene({
       meshes: [sprite],
       materials: [
-        { name: 'wall', unlit: true, baseColorFactor: [0.2, 0.2, 0.2, 1] },
-        { name: 'pane', unlit: true, alphaMode: 'blend', baseColorFactor: [0, 0, 0.8, 0.6] },
+        { name: 'wall', unlit: true, color: [0.2, 0.2, 0.2] },
+        { name: 'pane', unlit: true, alphaMode: 'blend', color: [0, 0, 0.8], alpha: 0.6 },
       ],
     }, { volumes: [volume(0)] });
-    scene.spawn(0, { position: [0, 0, -3], materials: [0] });
+    scene.add(0, { position: [0, 0, -3], materials: [0] });
     const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
     const labels = (): string => log.map(p => p.label).join();
     const composites = (): string[] => passes(log, 'volume composite').flatMap(p => p.pipelines);
@@ -157,14 +157,14 @@ test('volumes split the main pass only on frames with something to draw over the
     assert.ok(composites().every(label => label.includes('.composite.1.')), composites().join());
     assert.equal(engine.stats.opaqueColor, 0);
     // A blended item in front of it: the volume composites into part A's samples, before part B draws the item.
-    const pane = scene.spawn(0, { position: [0, 0, 2], materials: [1] });
+    const pane = scene.add(0, { position: [0, 0, 2], materials: [1] });
     log.length = 0;
     engine.frame(scene, camera, 16);
     assert.deepEqual(log.map(p => p.label).filter(l => l.startsWith('forward') || l.startsWith('volume')),
       ['forward A', 'volume march', 'volume composite', 'forward B'], labels());
     assert.ok(composites().every(label => label.includes('.composite.4.')), composites().join());
     // Gone again: back to the one pass, with no pipeline made after the scene.
-    scene.despawn(pane);
+    pane.remove();
     log.length = 0;
     engine.frame(scene, camera, 32);
     assert.deepEqual(log.map(p => p.label).filter(l => l.startsWith('forward') || l.startsWith('volume')),
@@ -184,7 +184,7 @@ test('canvas frames and camera views of other sizes keep their volume targets an
   const { fake, engine, log, unreadable, made } = await rig('high', true);
   try {
     const scene = await engine.createScene(content(), { volumes: [volume(0)] });
-    scene.spawn(0, { position: [0, 0, -3] });
+    scene.add(0, { position: [0, 0, -3] });
     const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
     const views = await engine.prepareViews(scene, [
       { camera, rect: { x: 0, y: 0, width: 16, height: 48 } },
@@ -226,7 +226,7 @@ test('WebGL 2: canvas frames and camera views of other sizes keep their volume t
   const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
     const scene = await engine.createScene(content(), { volumes: [volume(0)] });
-    scene.spawn(0, { position: [0, 0, -3] });
+    scene.add(0, { position: [0, 0, -3] });
     const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 100 });
     const views = await engine.prepareViews(scene, [
       { camera, rect: { x: 0, y: 0, width: 16, height: 48 } },

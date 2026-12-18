@@ -101,10 +101,15 @@ fn brdfTerms(NoV: f32, NoL: f32, NoH: f32, VoH: f32, a: f32, k: f32, f0: vec3f, 
   return (diff + spec) * NoL;
 }
 
-fn brdf(N: vec3f, V: vec3f, L: vec3f, NoV: f32, NoL: f32, a: f32, k: f32, f0: vec3f, diffuseColor: vec3f, ms: vec3f) -> vec3f {
+// The unit half vector of L and V. Where L = −V, normalize would divide 0 by 0: the max keeps the
+// result finite (0 there), and below the threshold its length stays under 1.
+fn halfVector(L: vec3f, V: vec3f) -> vec3f {
   let hv = L + V;
-  let hl2 = dot(hv, hv);
-  let H = select(vec3f(0.0), hv * inverseSqrt(max(hl2, 1e-10)), hl2 > 1e-10);
+  return hv * inverseSqrt(max(dot(hv, hv), 1e-10));
+}
+
+fn brdf(N: vec3f, V: vec3f, L: vec3f, NoV: f32, NoL: f32, a: f32, k: f32, f0: vec3f, diffuseColor: vec3f, ms: vec3f) -> vec3f {
+  let H = halfVector(L, V);
   return brdfTerms(NoV, NoL, clamp(dot(N, H), 0.0, 1.0), clamp(dot(V, H), 0.0, 1.0), a, k, f0, diffuseColor, ms);
 }
 
@@ -159,9 +164,7 @@ fn brdfTermsSpecular(NoV: f32, NoL: f32, NoH: f32, VoH: f32, a: f32, k: f32, f0:
 }
 
 fn brdfSpecular(N: vec3f, V: vec3f, L: vec3f, NoV: f32, NoL: f32, a: f32, k: f32, f0: vec3f, f90: f32, d0Max: f32, s: f32, diffuseColor: vec3f, ms: vec3f) -> vec3f {
-  let hv = L + V;
-  let hl2 = dot(hv, hv);
-  let H = select(vec3f(0.0), hv * inverseSqrt(max(hl2, 1e-10)), hl2 > 1e-10);
+  let H = halfVector(L, V);
   return brdfTermsSpecular(NoV, NoL, clamp(dot(N, H), 0.0, 1.0), clamp(dot(V, H), 0.0, 1.0), a, k, f0, f90, d0Max, s, diffuseColor, ms);
 }
 

@@ -7,7 +7,7 @@
 import { PackError } from '../asset/pack-format.ts';
 import { BLOCK_FORMAT_INFO, TEXTURE_BLOCK_FORMATS } from '../asset/texture-variant-formats.ts';
 import type { BuildOptions } from './build.ts';
-import { GlbError, type PackBudget } from './glb.ts';
+import { GlbError, type PackBudget } from './limits.ts';
 
 /**
  * A family of block formats the packer can make: 'bc' is BC7 and BC5, which desktop GPUs sample; 'astc' ASTC and 'etc2'
@@ -77,29 +77,29 @@ export function checkInputs(inputs: unknown): void {
 export function checkBuildOptions(options: unknown): BuildOptions {
   if (!isObject(options)) throw new PackError('a build takes its options as an object');
   const { order, smallImageBytes, nodeAnimation, compress, astcBlock, encode, imageFallback, codecs, budget } = options as Record<keyof BuildOptions, unknown>;
-  if (order !== undefined && order !== 'priority' && order !== 'input') throw new PackError(`BuildOptions.order ${shown(order)} is neither "priority" nor "input"`);
+  if (order !== undefined && order !== 'priority' && order !== 'input') throw new PackError(`PackBuildOptions.order ${shown(order)} is neither "priority" nor "input"`);
   if (smallImageBytes !== undefined && !(typeof smallImageBytes === 'number' && smallImageBytes >= 0)) {
-    throw new PackError(`BuildOptions.smallImageBytes ${shown(smallImageBytes)} is not a number of bytes`);
+    throw new PackError(`PackBuildOptions.smallImageBytes ${shown(smallImageBytes)} is not a number of bytes`);
   }
-  if (nodeAnimation !== undefined && typeof nodeAnimation !== 'boolean') throw new PackError(`BuildOptions.nodeAnimation ${shown(nodeAnimation)} is not true or false`);
+  if (nodeAnimation !== undefined && typeof nodeAnimation !== 'boolean') throw new PackError(`PackBuildOptions.nodeAnimation ${shown(nodeAnimation)} is not true or false`);
   if (compress !== undefined) {
-    if (!Array.isArray(compress)) throw new PackError(`BuildOptions.compress ${shown(compress)} is not an array of families: bc, astc and etc2`);
+    if (!Array.isArray(compress)) throw new PackError(`PackBuildOptions.compress ${shown(compress)} is not an array of families: bc, astc and etc2`);
     for (let i = 0; i < compress.length; i++) {
       const family: unknown = compress[i];
-      if (!(TEXTURE_COMPRESSION_NAMES as readonly unknown[]).includes(family)) throw new GlbError(`BuildOptions.compress has ${shown(family)}; it takes bc, astc and etc2`);
+      if (!(TEXTURE_COMPRESSION_NAMES as readonly unknown[]).includes(family)) throw new GlbError(`PackBuildOptions.compress has ${shown(family)}; it takes bc, astc and etc2`);
     }
   }
   if (astcBlock !== undefined && !(Array.isArray(astcBlock) && astcBlock.length === 2 && typeof astcBlock[0] === 'number' &&
       typeof astcBlock[1] === 'number' && ASTC_BLOCKS.includes(`${astcBlock[0]}x${astcBlock[1]}`))) {
-    throw new GlbError(`BuildOptions.astcBlock ${shown(astcBlock)} is not an ASTC footprint: 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12`);
+    throw new GlbError(`PackBuildOptions.astcBlock ${shown(astcBlock)} is not an ASTC footprint: 4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12`);
   }
-  if (encode !== undefined && typeof encode !== 'function') throw new PackError('BuildOptions.encode is not a function');
-  if (imageFallback !== undefined && typeof imageFallback !== 'boolean') throw new PackError(`BuildOptions.imageFallback ${shown(imageFallback)} is not true or false`);
+  if (encode !== undefined && typeof encode !== 'function') throw new PackError('PackBuildOptions.encode is not a function');
+  if (imageFallback !== undefined && typeof imageFallback !== 'boolean') throw new PackError(`PackBuildOptions.imageFallback ${shown(imageFallback)} is not true or false`);
   if (codecs !== undefined) {
-    if (!isObject(codecs)) throw new PackError('BuildOptions.codecs is not an object');
+    if (!isObject(codecs)) throw new PackError('PackBuildOptions.codecs is not an object');
     for (const name of ['deflateRaw', 'inflate', 'zstdDecompress'] as const) {
       const codec: unknown = codecs[name];
-      if (codec !== undefined && typeof codec !== 'function') throw new PackError(`BuildOptions.codecs.${name} is not a function`);
+      if (codec !== undefined && typeof codec !== 'function') throw new PackError(`PackBuildOptions.codecs.${name} is not a function`);
     }
   }
   checkBudgetOption(budget);
@@ -111,11 +111,51 @@ export function checkBuildOptions(options: unknown): BuildOptions {
 /** Refuses, before any input is read, a budget option whose numbers are not non-negative integers. */
 export function checkBudgetOption(budget: unknown): asserts budget is PackBudget | undefined {
   if (budget === undefined) return;
-  if (!isObject(budget)) throw new PackError(`BuildOptions.budget ${text(budget)} is not an object`);
+  if (!isObject(budget)) throw new PackError(`PackBuildOptions.budget ${text(budget)} is not an object`);
   for (const key of ['bytes', 'steps'] as const) {
     const v = budget[key];
     if (v !== undefined && !(Number.isSafeInteger(v) && (v as number) >= 0)) {
-      throw new PackError(`BuildOptions.budget.${key} ${text(v)} is not a non-negative integer`);
+      throw new PackError(`PackBuildOptions.budget.${key} ${text(v)} is not a non-negative integer`);
     }
   }
+}
+
+/** The options of a build on pack workers, as buildPack reads its own, and transferInputs. */
+const OPTION_FIELDS = ['order', 'smallImageBytes', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback', 'codecs', 'budget', 'transferInputs'] as const;
+
+/**
+ * `options` as buildPack reads them, into an object of their own: each option read once by name, its own or inherited,
+ * a getter's included, and transferInputs; the entries of compress and astcBlock by index, and budget's bytes and steps
+ * by name. What is not an object stays as it is, for checkBuildOptions to refuse.
+ */
+export function namedOptions(options: unknown, forLoad = false): unknown {
+  if (!isObject(options)) return options;
+  const own: Record<string, unknown> = {};
+  for (const key of OPTION_FIELDS) {
+    if (forLoad && key === 'transferInputs') continue;
+    const v = options[key];
+    if (v !== undefined) own[key] = v;
+  }
+  for (const key of ['compress', 'astcBlock'] as const) {
+    const list = own[key];
+    if (Array.isArray(list)) own[key] = listed(list, (v) => v);
+  }
+  const budget = own.budget;
+  if (forLoad && Array.isArray(budget)) throw new PackError('PackBuildOptions.budget is not an object');
+  if (isObject(budget)) {
+    const kept: Record<string, unknown> = {};
+    for (const key of ['bytes', 'steps'] as const) {
+      const v = budget[key];
+      if (v !== undefined) kept[key] = v;
+    }
+    own.budget = kept;
+  }
+  return own;
+}
+
+/** The entries of `list` by index up to its length, read once each, as checkInputs reads them; a hole reads as undefined. */
+export function listed<T>(list: readonly unknown[], map: (v: unknown, i: number) => T): T[] {
+  const out: T[] = [];
+  for (let i = 0, n = list.length; i < n; i++) out.push(map(list[i], i));
+  return out;
 }

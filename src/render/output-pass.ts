@@ -40,6 +40,8 @@ export async function initOutputPass(
   // A transparent canvas's variant writes premultiplied colour and the scene's coverage (OUTPUT_TRANSPARENT_WGSL).
   const module = transparent ? shaderModule(cache, 'output.transparent', OUTPUT_TRANSPARENT_WGSL) : shaderModule(cache, 'output', outputWgsl);
   const layout = bindGroupLayout(cache, 'output.group0', layoutEntries(OUTPUT_GROUP));
+  // Made before the await: the engine may be destroyed while the pipeline compiles.
+  const sampler = device.createSampler({ label: 'output', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge' });
   const pipeline = await renderPipeline(cache, `output${transparent ? '.transparent' : ''}.${canvasFormat}`, {
     layout: pipelineLayout(cache, 'output', [layout]),
     vertex: { module, entryPoint: 'vs_fullscreen' },
@@ -53,7 +55,7 @@ export async function initOutputPass(
   if (timestampWrites) desc.timestampWrites = timestampWrites;
   return {
     pipeline, layout, canvasFormat, transparent, frameBuffer, bindGroup: null, color, desc,
-    sampler: device.createSampler({ label: 'output', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge' }),
+    sampler,
   };
 }
 

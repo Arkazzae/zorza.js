@@ -2,13 +2,14 @@
 // zorzajs/physics and replayed zorzajs/input: three platformer rooms (a doorway in a wall of boxes, the same wall as a
 // triangle mesh, a heightfield hillside) and a top-down puzzle on a heightfield floor under a roof, each replaying the
 // same keys at 30, 60 and 120 frames per second, once through the helper and once through a hand-written loop of
-// scene.syncBody calls. The game reacts to the step's events: a pressure plate spawns and binds a crate, and the
+// world.writePose calls. The game reacts to the step's events: a pressure plate spawns and binds a crate, and the
 // crate's body goes when it lands. Per frame both loops show the same simulation ticks, state hash, instance
 // transforms and camera. At every rate the camera keeps its line of sight, closes in at the wall and grows back; the
 // world never sees the camera; the outcome is the same. The per-frame path allocates nothing
 // (simulation-alloc-probe.ts).
 
 import { test } from 'node:test';
+import type { Instance } from '../../src/scene/instance.ts';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import type { Scene } from '../../src/engine.ts';
@@ -19,9 +20,10 @@ import {
   EVENT_CONTACT_BEGIN, EVENT_SENSOR_ENTER, LOCK_RX, LOCK_RY, LOCK_RZ, RayHit, QueryFilter, World,
   boxShape, cameraObstruction, heightfield, triangleMesh,
 } from '../../src/physics/index.ts';
-import { InputScript, Key, type Input } from '../../src/input/index.ts';
+import { InputScript, type Input } from '../../src/input/index.ts';
 import { headless } from '../input/fake-dom.ts';
 import { transformOf, withEngine } from './scene-rig.ts';
+import { H } from '../physics/helpers.ts';
 import { runProbe } from '../support/probe-process.ts';
 
 type Room = 'doorway of boxes' | 'doorway of triangles' | 'heightfield hillside' | 'top-down under a roof';
@@ -74,11 +76,11 @@ const ground = (height: (x: number, z: number) => number) => {
 
 interface Game {
   player: number;
-  playerInstance: number;
+  playerInstance: Instance;
   spawned: number;
   landed: number;
-  /** The crate spawned this frame and its body, or 0. */
-  freshInstance: number;
+  /** The crate added this frame, or null, and its body id (0 when absent). */
+  freshInstance: Instance | null;
   freshBody: number;
   update(): void;
   afterStep(): void;
@@ -88,8 +90,8 @@ interface Game {
  * The room's bodies and instances, and the game's logic: keys set the player's velocity; a pressure plate spawns
  * a crate 3 m up beside it and binds it; a spawned crate's body is destroyed and its instance despawned as it lands.
  */
-function makeGame(room: Room, world: World, scene: Scene, input: Input, bind: (instance: number, body: number) => void): Game {
-  const box = (size: [number, number, number], position: [number, number, number]) => world.createBody({ type: 'static', shape: boxShape(...size), position });
+function makeGame(room: Room, world: World, scene: Scene, input: Input, bind: (instance: Instance, body: number) => void): Game {
+  const box = (size: [number, number, number], position: [number, number, number]) => world._createBody({ type: 'static', shape: boxShape(...size), position });
   let floor: number, plateAt: [number, number, number], start: [number, number, number], propAt: [number, number, number];
   if (room === 'doorway of boxes' || room === 'doorway of triangles') {
     floor = box([40, 1, 40], [0, -0.5, 0]);
@@ -98,43 +100,43 @@ function makeGame(room: Room, world: World, scene: Scene, input: Input, bind: (i
     } else {
       const v: number[] = [], i: number[] = [];
       quad(v, i, -6, 0, -1, 4); quad(v, i, 1, 0, 6, 4); quad(v, i, -1, 2.4, 1, 4);
-      world.createBody({ type: 'static', shape: triangleMesh(v, i) });
+      world._createBody({ type: 'static', shape: triangleMesh(v, i) });
     }
     start = [0, 0.4, 4]; plateAt = [0, 0.1, -9]; propAt = [3, 4, 2];
   } else if (room === 'heightfield hillside') {
-    floor = world.createBody({ type: 'static', shape: ground((x, z) => (Math.abs(x) <= 4 && z >= 2 && z <= 8 ? 4 : 0)), position: [-20, 0, -20] });
+    floor = world._createBody({ type: 'static', shape: ground((x, z) => (Math.abs(x) <= 4 && z >= 2 && z <= 8 ? 4 : 0)), position: [-20, 0, -20] });
     start = [-10, 0.4, 0]; plateAt = [6, 0.1, 0]; propAt = [-6, 4, -2];
   } else {
-    floor = world.createBody({ type: 'static', shape: ground(() => 0), position: [-20, 0, -20] });
+    floor = world._createBody({ type: 'static', shape: ground(() => 0), position: [-20, 0, -20] });
     box([4, 0.2, 4], [0, 3, -6]);
     start = [0, 0.4, 0]; plateAt = [4, 0.1, -11]; propAt = [0, 0.3, -10];
   }
-  const plate = world.createBody({ type: 'static', shape: boxShape(2, 0.2, 2), position: plateAt, sensor: true });
+  const plate = world._createBody({ type: 'static', shape: boxShape(2, 0.2, 2), position: plateAt, sensor: true });
   // Frictionless, so the velocity the keys set holds between frames at every rate.
-  const player = world.createBody({ shape: boxShape(0.8, 0.8, 0.8), position: start, locks: LOCK_RX | LOCK_RY | LOCK_RZ, allowSleep: false, friction: 0 });
-  const playerInstance = scene.spawn('player', { position: start });
+  const player = world._createBody({ shape: boxShape(0.8, 0.8, 0.8), position: start, locks: LOCK_RX | LOCK_RY | LOCK_RZ, allowSleep: false, friction: 0 });
+  const playerInstance = scene.add('player', { position: start });
   bind(playerInstance, player);
-  const prop = world.createBody({ shape: boxShape(0.6, 0.6, 0.6), position: propAt });
-  bind(scene.spawn('crate', { position: propAt }), prop);
+  const prop = world._createBody({ shape: boxShape(0.6, 0.6, 0.6), position: propAt });
+  bind(scene.add('crate', { position: propAt }), prop);
 
-  const crates: { instance: number; body: number }[] = [];
+  const crates: { instance: Instance; body: number }[] = [];
   const velocity = new Float64Array(3);
   const game: Game = {
-    player, playerInstance, spawned: 0, landed: 0, freshInstance: 0, freshBody: 0,
+    player, playerInstance, spawned: 0, landed: 0, freshInstance: null, freshBody: 0,
     update() {
       const k = input.keyboard;
-      const x = (k.held(Key.KeyD) ? 1 : 0) - (k.held(Key.KeyA) ? 1 : 0), z = (k.held(Key.KeyS) ? 1 : 0) - (k.held(Key.KeyW) ? 1 : 0);
-      world.getLinearVelocity(player, velocity);
-      world.setLinearVelocity(player, 4 * x, velocity[1], 4 * z);
+      const x = (k.held('KeyD') ? 1 : 0) - (k.held('KeyA') ? 1 : 0), z = (k.held('KeyS') ? 1 : 0) - (k.held('KeyW') ? 1 : 0);
+      H(world).getLinearVelocity(player, velocity);
+      H(world).setLinearVelocity(player, 4 * x, velocity[1], 4 * z);
     },
     afterStep() {
-      game.freshInstance = 0; game.freshBody = 0;
+      game.freshInstance = null; game.freshBody = 0;
       const ev = world.events;
       for (let k = 0; k < ev.count; k++) {
         const a = ev.bodyA[k], b = ev.bodyB[k];
         if (ev.type[k] === EVENT_SENSOR_ENTER && (a === plate || b === plate) && game.spawned === 0) {
           const at: [number, number, number] = [plateAt[0] + 2, 3, plateAt[2]];
-          const crate = { body: world.createBody({ shape: boxShape(0.6, 0.6, 0.6), position: at }), instance: scene.spawn('crate', { position: at }) };
+          const crate = { body: world._createBody({ shape: boxShape(0.6, 0.6, 0.6), position: at }), instance: scene.add('crate', { position: at }) };
           bind(crate.instance, crate.body);
           crates.push(crate);
           game.freshInstance = crate.instance; game.freshBody = crate.body;
@@ -142,8 +144,8 @@ function makeGame(room: Room, world: World, scene: Scene, input: Input, bind: (i
         } else if (ev.type[k] === EVENT_CONTACT_BEGIN) {
           for (const crate of crates) {
             if (crate.body !== 0 && ((a === crate.body && b === floor) || (b === crate.body && a === floor))) {
-              world.destroyBody(crate.body);
-              scene.despawn(crate.instance);
+              H(world).destroyBody(crate.body);
+              crate.instance.remove();
               crate.body = 0;
               game.landed++;
             }
@@ -178,19 +180,23 @@ async function runRoom(room: Room, fps: number, mode: Mode): Promise<Run> {
     input.replay(script(plan, fps));
     const world = new World();
     const bindings = createBodyBindings();
-    const movers = new Map<number, number>();
-    const bind = mode === 'manual' ? (instance: number, body: number) => { movers.set(instance, body); } : (instance: number, body: number) => bindings.bind(instance, body);
+    const movers = new Map<Instance, number>();
+    const bind = mode === 'manual' ? (instance: Instance, body: number) => { movers.set(instance, body); } : (instance: Instance, body: number) => bindings.bind(instance, body);
     const game = makeGame(room, world, scene, input, bind);
     const rig: FollowCamera = createFollowCamera({ anchor: plan.anchor, offset: plan.offset });
-    const probe = cameraObstruction(world, { filter: { excludeBody: game.player } });
+    const probe = cameraObstruction(world, { filter: { excludeBody: world.body(game.player) } });
     const pose = new Float64Array(7);
     const update = mode === 'manual'
       ? (dt: number) => {
-        // What a game owning its loop writes, with scene.syncBody per body.
+        // What a game owning its loop writes, with a pose read per body.
         input.beginFrame();
         game.update();
         world.step(dt);
-        for (const [instance, body] of movers) if (!scene.syncBody(instance, world, body)) movers.delete(instance);
+        for (const [instance, body] of movers) {
+          if (!instance.alive || !world.writePose(body, pose, true)) { movers.delete(instance); continue; }
+          instance.position.set(pose[0], pose[1], pose[2]);
+          instance.quaternion.set(pose[3], pose[4], pose[5], pose[6]);
+        }
         game.afterStep();
         if (world.writePose(game.player, pose, true)) updateFollowCamera(rig, camera, pose, dt, probe);
       }
@@ -201,7 +207,7 @@ async function runRoom(room: Room, fps: number, mode: Mode): Promise<Run> {
     const frames = Math.round(plan.seconds * fps);
     const trace: number[][] = [], arm: number[] = [];
     const sight = new RayHit(), others = new QueryFilter();
-    others.excludeBody = game.player;
+    others.excludeBody = world.body(game.player);
     let elapsed = 0;
     for (let f = 0; f <= frames; f++) {
       engine.frame(scene, camera, (f * 1000) / fps, update);
@@ -214,7 +220,7 @@ async function runRoom(room: Room, fps: number, mode: Mode): Promise<Run> {
       const along = [p[0] - t[0], p[1] - t[1], p[2] - t[2]];
       assert.ok(!world.rayCast(t[0], t[1], t[2], along[0], along[1], along[2], Math.hypot(...along), sight, others), `${room} at ${fps} frames/s, frame ${f}: line of sight blocked ${sight.distance} m out`);
       // A crate spawned and bound after this frame's step is drawn where its body is.
-      if (game.freshInstance !== 0) {
+      if (game.freshInstance !== null) {
         world.writePose(game.freshBody, pose, true);
         assert.deepEqual(transformOf(scene, game.freshInstance).slice(0, 3), Array.from(pose.subarray(0, 3), Math.fround));
       }
@@ -269,9 +275,9 @@ for (const room of ROOMS) {
 test('the helper follows a pose function or a body, copies poses as of the last step on request, and checks its options', async () => {
   await withEngine((_engine, scene, camera) => {
     const world = new World({ gravity: [0, 0, 0] });
-    const body = world.createBody({ shape: boxShape(1, 1, 1), linearVelocity: [6, 0, 0] });
+    const body = world._createBody({ shape: boxShape(1, 1, 1), velocity: [6, 0, 0] });
     const bindings = createBodyBindings();
-    const crate = scene.spawn('crate');
+    const crate = scene.add('crate');
     bindings.bind(crate, body);
     const rig = createFollowCamera({ anchor: [0, 0, 0], offset: [0, 0, 5] });
     // A pose function: false leaves the camera where it is.
@@ -298,7 +304,7 @@ test('the helper follows a pose function or a body, copies poses as of the last 
 
     const fails = (f: () => unknown, re: RegExp): void => { assert.throws(f, (e: Error) => e.name === 'EngineError' && re.test(e.message), re.source); };
     fails(() => createSimulationUpdate({ scene, world: {} as World }), /^createSimulationUpdate: world has no step and writePose$/);
-    fails(() => createSimulationUpdate({ scene: {} as Scene, world }), /^createSimulationUpdate: scene has no syncBody$/);
+    fails(() => createSimulationUpdate({ scene: {} as Scene, world }), /^createSimulationUpdate: expected a scene$/);
     fails(() => createSimulationUpdate({ scene, world, follow: { rig, camera, target: 0 } }), /^createSimulationUpdate: follow.target is neither a body handle nor a function$/);
   });
 });

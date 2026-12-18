@@ -44,6 +44,7 @@ import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 
 /** One camera view: its camera, its destination (CANVAS or a view target's ordinal), rectangle and mask. */
 export interface RenderViewSpec extends ViewDesc {
+  readonly pointerMatrix?: Float32Array;
   readonly camera: Camera;
 }
 
@@ -144,7 +145,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
     Object.assign(settings, { renderScale: spec.temporalScale, dynamicResolution: false, bloom: 0, autoExposure: false, depthOfField: false });
   }
   const post: PostChain = { ...own, settings };
-  await initPostPipelines(r.cache, mem, post, scene.colorFormat, sampleCount, r.transparent);
+  await initPostPipelines(r.cache, post, scene.colorFormat, sampleCount, r.transparent);
   const color: GPURenderPassColorAttachment = { ...r.output.color };
   const output: OutputPass = { ...r.output, bindGroup: null, color, desc: { label: 'output view', colorAttachments: [color] } };
   const view = Object.create(r) as Renderer;
@@ -214,6 +215,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     scene.nearOrder = own.nearOrder; scene.nearCount = own.nearCount;
     try {
       renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
+      spec.pointerMatrix?.set(spec.camera.invViewProj);
     } finally {
       leaveView(stats, saved, slot.history);
       own.nearOrder = scene.nearOrder; own.nearCount = scene.nearCount;

@@ -1,6 +1,7 @@
 import { frames } from '../lifecycle/harness.ts';
-import type { CameraFitOptions2D, Engine2D } from '../../src/2d/index.ts';
-import { A_DEPTH, A_VISIBLE, A_X, A_Y, ANCHOR_FIELDS, addWorldAnchor, createAnchors, projectAnchors2D } from '../../src/ui/anchors.ts';
+import { createLabels2D, fitCamera, type CameraFitOptions2D, type Engine2D } from '../../src/2d/index.ts';
+import { projectLabels2D } from '../../src/2d/labels.ts';
+import { screenOffset } from '../../src/core/screen-offset.ts';
 
 const width = 391, height = 739, dpr = 1.35;
 const bounds = { x: 0, y: 0, width: 448, height: 252 };
@@ -11,24 +12,34 @@ const steps = cameraSweepSteps, laps = 120, samples = 15;
 /** Reuse the native timing workload when profiling the camera and projection. */
 export function createCameraSweep(engine: Engine2D, canvas: HTMLCanvasElement) {
   engine.resize(width, height, dpr);
-  const anchors = createAnchors(500), camera = engine.createCamera();
-  for (let i = 0; i < 500; i++) addWorldAnchor(anchors, i * 19 % bounds.width, i * 17 % bounds.height, 0);
+  const scene = engine.createScene({ spriteCapacity: 1 }), camera = engine.createCamera();
+  const labels = createLabels2D(scene, { container: document.createElement('div') });
+  for (let i = 0; i < 500; i++) labels.add(document.createElement('span'), { position: [i * 19 % bounds.width, i * 17 % bounds.height] });
+  const anchors = labels._table;
   const pointerX = width * 0.63, pointerY = height * 0.71;
   const zooms = Float64Array.from({ length: steps }, (_, i) => 2.95 + i * 0.075);
   function engineStep(step: number): void {
-    if (step === 0) engine.fitCamera(camera, bounds, fit);
+    if (step === 0) fitCamera(engine, camera, bounds, fit);
     engine.zoomCameraAt(camera, pointerX, pointerY, zooms[step]);
     engine.clampCamera(camera, bounds);
-    projectAnchors2D(anchors, camera, width, height, canvas.width, canvas.height);
+    // Isolate the same projection used after rendering, without GPU submission or DOM style writes.
+    const origin = screenOffset(camera, width, height, canvas.width, canvas.height);
+    projectLabels2D(anchors, camera.zoom, origin[0], origin[1], width, height);
   }
-  return { anchors, engineStep, pointerX, pointerY, zooms };
+  return { anchors, engineStep, pointerX, pointerY, zooms, scene };
 }
 
 /** Compare 500 equivalent projections over a portrait zoom sweep at fractional DPR. */
 export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, timed?: 'engine' | 'canvas2d'): Promise<object> {
-  const { anchors: a, engineStep, pointerX, pointerY, zooms } = createCameraSweep(engine, canvas);
-  const reference = createAnchors(500);
-  for (let i = 0; i < 500; i++) addWorldAnchor(reference, i * 19 % bounds.width, i * 17 % bounds.height, 0);
+  const { anchors: a, engineStep, pointerX, pointerY, zooms, scene } = createCameraSweep(engine, canvas);
+  const reference = { x: new Float64Array(500), y: new Float64Array(500), visible: new Uint8Array(500) };
+  function snapshot(table: Pick<typeof a, 'x' | 'y' | 'visible'>): Float64Array<ArrayBuffer> {
+    const data = new Float64Array(500 * 3);
+    for (let i = 0; i < 500; i++) {
+      data[3 * i] = table.x[i]; data[3 * i + 1] = table.y[i]; data[3 * i + 2] = table.visible[i];
+    }
+    return data;
+  }
   const viewport = document.createElement('div');
   viewport.style.cssText = 'position:absolute; transform-origin:0 0';
   document.body.append(viewport);
@@ -51,19 +62,12 @@ export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, t
     viewport.style.height = h + 'px';
     viewport.style.transform = `translate(${x}px, ${y}px)`;
     viewport.style.setProperty('--cell', scale + 'px');
-    const { position, out, count } = reference;
-    let visible = 0;
-    for (let s = 1; s < count; s++) {
-      const px = x + position[s * 3] * scale, py = y + position[s * 3 + 1] * scale;
-      const o = s * ANCHOR_FIELDS;
-      out[o + A_X] = px;
-      out[o + A_Y] = py;
-      out[o + A_DEPTH] = 0;
-      const inside = px >= 0 && py >= 0 && px <= width && py <= height ? 1 : 0;
-      out[o + A_VISIBLE] = inside;
-      visible += inside;
+    for (let i = 0; i < a.count; i++) {
+      const px = x + a.place[i * 3] * scale, py = y + a.place[i * 3 + 1] * scale;
+      reference.x[i] = px;
+      reference.y[i] = py;
+      reference.visible[i] = px >= 0 && py >= 0 && px <= width && py <= height ? 1 : 0;
     }
-    reference.visible = visible;
   }
 
   function sweep(action: (step: number) => void, sweeps: number): void {
@@ -87,8 +91,8 @@ export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, t
       previous = time;
       return ++tick < steps * 2;
     });
-    const data = table.out.slice();
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(data.buffer)));
+    const data = snapshot(table);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     const times: number[] = [];
     for (let i = 0; i < samples; i++) {
       const start = performance.now();
@@ -100,7 +104,7 @@ export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, t
       const info = gl?.getExtension('WEBGL_debug_renderer_info');
       return gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
     };
-    viewport.remove();
+    viewport.remove(); scene.destroy();
     intervals.sort((a, b) => a - b);
     times.sort((a, b) => a - b);
     return {
@@ -114,8 +118,9 @@ export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, t
   zorza(laps);
   css(laps);
   let maxError = 0;
-  for (let i = 0; i < a.out.length; i++) maxError = Math.max(maxError, Math.abs(a.out[i] - reference.out[i]));
-  if (a.visible !== reference.visible || maxError > 0.25) throw new Error(`CSS reference mismatch: ${maxError} CSS px`);
+  const actual = snapshot(a), expected = snapshot(reference);
+  for (let i = 0; i < actual.length; i++) maxError = Math.max(maxError, Math.abs(actual[i] - expected[i]));
+  if (maxError > 0.25) throw new Error(`CSS reference mismatch: ${maxError} CSS px`);
   type Variant = 'zorza' | 'repeat' | 'css';
   const actions = { zorza, repeat: zorza, css };
   const chain: Variant[] = ['zorza', 'repeat', 'css'];
@@ -128,6 +133,6 @@ export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, t
       times[key].push(1000 * (performance.now() - start) / (steps * laps));
     }
   }
-  viewport.remove();
+  viewport.remove(); scene.destroy();
   return { width, height, dpr, pixelWidth: canvas.width, pixelHeight: canvas.height, labels: 500, steps, laps, samples, maxError, timesUs: times };
 }

@@ -2,7 +2,7 @@
 // naming, envelopes, spatial maths, reverb generator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { advancePosition, clipFromRegion, endTimeFrom, groupVariants, parseSprite, startDuration, wholeClip, wrapLoop, type Clip } from '../../src/audio/sprite.ts';
+import { clipFromRegion, groupVariants, parseSprite, startDuration, wholeClip, type Clip } from '../../src/audio/sprite.ts';
 import { Rng, VariantPicker } from '../../src/audio/variants.ts';
 import { FormatSupport, formatFromUrl, normaliseFormat, rankSources, resolveSpec, sniffFormat, type ResolvedSource } from '../../src/audio/formats.ts';
 import { FORMAT_PROBES, base64ToBytes, wavProbe } from '../../src/audio/format-probes.ts';
@@ -45,17 +45,8 @@ test('sprite: region → clip is absolute buffer time; start duration only when 
   assert.equal(startDuration(0.3, false, w, 2), -1);
 });
 
-test('loop arithmetic: wrap, intro before the loop, advance and end times', () => {
-  near(wrapLoop(0.3, 1, 2), 0.3);          // intro part, untouched
-  near(wrapLoop(2.25, 1, 2), 1.25);
-  near(wrapLoop(5.5, 1, 2), 1.5);
-  const c = wholeClip(3, 1, 2, true, clip());
-  near(advancePosition(0.5, 1.0, 1, true, c), 1.5);
-  near(advancePosition(0.5, 2.0, 1, true, c), 1.5);   // 2.5 wraps to 1.5
-  near(advancePosition(0.5, 2.0, 2, true, c), 1.5);   // 4.5 → 1.5
-  const nl = wholeClip(3, undefined, undefined, false, clip());
-  assert.equal(advancePosition(2.5, 1, 1, false, nl), -1);
-  near(endTimeFrom(10, 1, 2, nl), 11);                 // 2 s left at rate 2
+// Wrap, advance and end times of a playing voice: engine.test.ts reads them through Sound.time and endTime.
+test('loop points', () => {
   // Inverted loop points fall back to looping the whole clip.
   const bad = wholeClip(3, 2.5, 1, true, clip());
   near(bad.loopStart, 0); near(bad.loopEnd, 3);

@@ -15,6 +15,7 @@
 // Every object is lit or shadowed differently from its neighbours, so the
 // picture shows at a glance which surfaces ignore the light.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
@@ -49,25 +50,25 @@ const rainbow = (x: number, y: number, z: number, top: number): number[] => {
 export async function buildUnlitScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tGrid, tGrille, tNormal, tFloor] = (await Promise.all([
-    bitmapTexture('uv grid', 'baseColor', 256, uvGrid(256)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 3)),
+    bitmapTexture('uv grid', 'color', 256, uvGrid(256)),
+    bitmapTexture('grille', 'color', 256, grille(256, 3)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 3, 2.5)),
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
   ])).map(t => addTexture(c, t));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [3, 3, 0, 0] });
-  const mUnlitTex = addMaterial(c, { name: 'unlit textured', unlit: true, baseColorTexture: tGrid, normalTexture: tNormal });
-  const mUnlitMask = addMaterial(c, { name: 'unlit grille', unlit: true, baseColorTexture: tGrille, baseColorFactor: [1, 0.55, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true });
-  const mUnlitBlend = addMaterial(c, { name: 'unlit glass', unlit: true, baseColorFactor: [0.2, 0.6, 1, 0.45], alphaMode: 'blend', doubleSided: true });
-  const mUnlitFlat = addMaterial(c, { name: 'unlit flat', unlit: true, baseColorFactor: [0.9, 0.12, 0.35, 1], emissiveFactor: [5, 5, 5] });
-  const mLit = addMaterial(c, { name: 'lit white', roughnessFactor: 0.45 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
+  const mUnlitTex = addMaterial(c, { name: 'unlit textured', unlit: true, colorTexture: tGrid, normalTexture: tNormal });
+  const mUnlitMask = addMaterial(c, { name: 'unlit grille', unlit: true, colorTexture: tGrille, color: [1, 0.55, 0.2], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true });
+  const mUnlitBlend = addMaterial(c, { name: 'unlit glass', unlit: true, color: [0.2, 0.6, 1], alpha: 0.45, alphaMode: 'blend', doubleSided: true });
+  const mUnlitFlat = addMaterial(c, { name: 'unlit flat', unlit: true, color: [0.9, 0.12, 0.35], emissive: [5, 5, 5] });
+  const mLit = addMaterial(c, { name: 'lit white', roughness: 0.45 });
   const mLitPlaced = addMaterial(c, {
-    name: 'lit, normal placed', baseColorTexture: tGrid, normalTexture: tNormal, roughnessFactor: 0.5,
+    name: 'lit, normal placed', colorTexture: tGrid, normalTexture: tNormal, roughness: 0.5,
     normalUv: affineOfTransform({ offset: [0, 0], rotation: Math.PI / 5, scale: [2, 2] }),
   });
   const mUnlitWhite = addMaterial(c, { name: 'unlit white', unlit: true });
   const mUnlitClear = addMaterial(c, { name: 'unlit white, blended', unlit: true, alphaMode: 'blend', doubleSided: true });
-  const mSkin = addMaterial(c, { name: 'skin', roughnessFactor: 0.6 });
+  const mSkin = addMaterial(c, { name: 'skin', roughness: 0.6 });
 
   let b = builder(); plane(b, 9, 6, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });
@@ -107,8 +108,8 @@ export async function buildUnlitScene(): Promise<DemoScene> {
     { kind: 'point', position: [-3.2, 2.2, 2.2], color: [0.6, 0.75, 1], intensity: 10, range: 9, layer: 0 },
   );
 
-  const balls: number[] = [];
-  let caps = [0, 0], jointBase = [0, 0];
+  const balls: Instance[] = [];
+  let caps: Instance[] = [], jointBase = [0, 0];
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -125,14 +126,14 @@ export async function buildUnlitScene(): Promise<DemoScene> {
     orbit: { yaw: 0, pitch: 0.25, distance: 7.5, target: [0, 0.9, -0.3] },
     setup(scene: Scene) {
       for (let i = 0; i < 4; i++) {
-        const h = scene.spawn(ball);
-        scene.setPosition(h, -1.5 + i * 0.6, 0.22, 1.5);
+        const h = scene.add(ball);
+        h.position.set(-1.5 + i * 0.6, 0.22, 1.5);
         balls.push(h);
       }
       jointBase = [scene.allocateJoints(3), scene.allocateJoints(3)];
-      caps = [scene.spawn(capsuleMesh, { jointOffset: jointBase[0] }), scene.spawn(capsuleMesh, { jointOffset: jointBase[1], materials: [mUnlitWhite] })];
-      scene.setPosition(caps[0], 1.4, 0, 1.6);
-      scene.setPosition(caps[1], 2.3, 0, 1.6);
+      caps = [scene.add(capsuleMesh, { jointOffset: jointBase[0] }), scene.add(capsuleMesh, { jointOffset: jointBase[1], materials: [mUnlitWhite] })];
+      caps[0].position.set(1.4, 0, 1.6);
+      caps[1].position.set(2.3, 0, 1.6);
       scene.envIntensity = 0.3;
     },
     update(scene: Scene, t: number) {

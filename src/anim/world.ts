@@ -15,7 +15,7 @@
 //
 //   const world = createAnimWorld()
 //   const actor = world.add(skeleton, { graph, sink: scene })      // allocates its joints
-//   scene.spawn(mesh, { jointOffset: actor.jointOffset })
+//   scene.add(mesh, { jointOffset: actor.jointOffset })
 //   engine.start(scene, camera, dt => { world.setParam(actor, speed, 1); world.update(dt) })
 //   world.remove(actor)                                             // gives its joints back
 //
@@ -47,11 +47,12 @@ export interface JointSink {
   allocateJoints?(count: number): number;
   /** Gives back joints from allocateJoints (called by remove for joints the world allocated). */
   freeJoints?(first: number, count: number): void;
-  /**
-   * Morph weights of a scene instance (the engine's Scene.setMorphWeights): weights[offset …], one per morph target
-   * of its mesh. Called by the output stage for the instances bound with AnimWorld.bindMorph.
-   */
-  setMorphWeights?(handle: number, weights: ArrayLike<number>, offset: number): void;
+}
+
+/** An object whose mesh takes a range of the skeleton's morph weights. */
+interface MorphTarget {
+  readonly alive: boolean;
+  setMorphWeights(weights: ArrayLike<number>, offset: number): void;
 }
 
 export interface AnimInstanceOptions {
@@ -108,10 +109,10 @@ export interface AnimInstance {
   readonly opKind: number[];
   readonly opIndex: number[];
   /**
-   * Scene instances whose morph weights this pose drives (bindMorph), as pairs: the instance's handle, then the
+   * Scene instances whose morph weights this pose drives (bindMorph), each with the
    * first of the skeleton's morph weights that are its mesh's (TocMorph.firstWeight).
    */
-  readonly morphTargets: number[];
+  readonly morphTargets: { target: MorphTarget; firstWeight: number }[];
   /** Joints written on the last update (0 when skipped). */
   written: number;
   /** Scratch flags for subtree refresh after procedural edits. */
@@ -162,6 +163,7 @@ export interface AnimWorldOptions {
 
 export interface AnimWorld {
   readonly instances: readonly AnimInstance[];
+  /** Replaced by setEventCapacity: read it after every update. */
   readonly events: AnimEventQueue;
   readonly stats: AnimStats;
   trackChanges: boolean;
@@ -189,11 +191,22 @@ export interface AnimWorld {
   /** Root motion of the last update rotated and scaled into world space (x, y, z) into out. */
   rootMotionWorld(inst: AnimInstance, out: Float32Array): void;
   /**
-   * Makes the instance's morph weights drive a scene instance (`handle`, spawned from a mesh whose morph targets
+   * Makes the instance's morph weights drive a scene instance (`target`, added from a mesh whose morph targets
    * are the skeleton's weights from `firstWeight` on: TocMorph.skeleton and firstWeight). From the next update
-   * on, each update that evaluates the pose calls sink.setMorphWeights(handle, pose.w, firstWeight). Load time.
+   * on, each update that evaluates the pose calls target.setMorphWeights(pose.w, firstWeight). Load time.
    */
-  bindMorph(inst: AnimInstance, handle: number, firstWeight: number): void;
+  bindMorph(inst: AnimInstance, target: MorphTarget, firstWeight: number): void;
+  /**
+   * Runs `graph` on the instance from the next update on, from its initial states, in place of the graph it had (or
+   * none): its id, joints, procedural layers and morph bindings stay. The graph must be compiled for the instance's
+   * skeleton. Load time: it allocates the graph's per-instance state. No-op on a removed instance.
+   */
+  setGraph(inst: AnimInstance, graph: AnimGraph): void;
+  /**
+   * Replaces the event queue with an empty one of `capacity` events (at least the current one). Events already in
+   * the queue are dropped, so call it between updates and their reading. Load time.
+   */
+  setEventCapacity(capacity: number): void;
 }
 
 /** Mutable view of the fields the world maintains. */
@@ -215,7 +228,7 @@ function timings(): AnimTimings {
 
 export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   const instances: AnimInstance[] = [];
-  const events = createEventQueue(options.eventCapacity ?? 256);
+  let events = createEventQueue(options.eventCapacity ?? 256);
   // Id slots: the instance per slot, its generation, and freed slots oldest first (a ring).
   const slots: (AnimInstance | null)[] = [null];
   const gens: number[] = [0];
@@ -409,25 +422,28 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     for (let i = 0; i < instances.length; i++) {
       const inst = instances[i];
       const sink = inst.sink;
-      if (!inst.evaluate || sink === null) continue;
-      const joints = sink.joints;
-      if (track) {
-        const range = writeSkinChanged(inst.skeleton, inst.model, joints, inst.jointOffset);
-        if (range > 0) {
-          const first = Math.floor(range / 65536), count = range - first * 65536;
-          sink.markJoints(inst.jointOffset + first, count);
-          inst.written = count;
+      if (!inst.evaluate) continue;
+      if (sink !== null) {
+        const joints = sink.joints;
+        if (track) {
+          const range = writeSkinChanged(inst.skeleton, inst.model, joints, inst.jointOffset);
+          if (range > 0) {
+            const first = Math.floor(range / 65536), count = range - first * 65536;
+            sink.markJoints(inst.jointOffset + first, count);
+            inst.written = count;
+          }
+        } else {
+          writeSkin(inst.skeleton, inst.model, joints, inst.jointOffset);
+          sink.markJoints(inst.jointOffset, inst.skeleton.jointCount);
+          inst.written = inst.skeleton.jointCount;
         }
-      } else {
-        writeSkin(inst.skeleton, inst.model, joints, inst.jointOffset);
-        sink.markJoints(inst.jointOffset, inst.skeleton.jointCount);
-        inst.written = inst.skeleton.jointCount;
+        written += inst.written;
       }
-      written += inst.written;
       // Morph weights of the bound scene instances; the scene uploads only those that changed.
       const mt = inst.morphTargets;
-      if (mt.length !== 0 && sink.setMorphWeights !== undefined) {
-        for (let k = 0; k < mt.length; k += 2) sink.setMorphWeights(mt[k], inst.pose.w, mt[k + 1]);
+      for (let k = 0; k < mt.length; k++) {
+        const binding = mt[k];
+        if (binding.target.alive) binding.target.setMorphWeights(inst.pose.w, binding.firstWeight);
       }
     }
     const t6 = now();
@@ -453,7 +469,8 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   };
 
   const world: AnimWorld = {
-    instances, events, stats, trackChanges: options.trackChanges === true,
+    instances, stats, trackChanges: options.trackChanges === true,
+    get events() { return events; },
     get version() { return clock.version; },
     add, update, remove, get,
     setParam(inst, param, value) {
@@ -497,13 +514,23 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       inst.opKind.push(OP_SPRING); inst.opIndex.push(inst.springs.length - 1);
       return sc;
     },
-    bindMorph(inst, handle, firstWeight) {
+    bindMorph(inst, target, firstWeight) {
       if (!inst.alive) return;
       if (!(Number.isInteger(firstWeight) && firstWeight >= 0 && firstWeight < inst.skeleton.weightCount)) {
         fail(`anim: skeleton '${inst.skeleton.name}' has no morph weight ${firstWeight} (it has ${inst.skeleton.weightCount})`);
       }
-      inst.morphTargets.push(handle, firstWeight);
+      inst.morphTargets.push({ target, firstWeight });
       inst.dirty = true;
+    },
+    setGraph(inst, graph) {
+      if (!inst.alive) return;
+      if (graph.skeleton !== inst.skeleton) fail('anim: graph was compiled for another skeleton');
+      (inst as { graph: GraphInstance | null }).graph = createGraphInstance(graph, inst.pose);
+      inst.dirty = true;
+    },
+    setEventCapacity(capacity) {
+      if (!(Number.isSafeInteger(capacity) && capacity >= events.capacity)) fail(`anim: event capacity ${capacity} is not a whole number of at least ${events.capacity}`);
+      events = createEventQueue(capacity);
     },
     rootMotionWorld(inst, out) {
       const w = inst.world;

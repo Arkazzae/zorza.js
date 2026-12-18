@@ -27,13 +27,14 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ASSETS_COMMIT, ASSETS_REPO, MODELS, UNSTEADY_LAUNCHES, fileOf, pictureExtensions, type ModelSpec } from './models.ts';
+import { ASSETS_COMMIT, ASSETS_REPO, FIXTURES, MODELS, UNSTEADY_LAUNCHES, fileOf, pictureExtensions, type ModelSpec } from './models.ts';
+import { buildCoatGlassGlb } from '../gen/coat-glass-glb.ts';
 import { makeEnvironmentSky } from '../gen/environment-sky.ts';
 import { SKY_FILE } from '../shared/lighting.ts';
 import { isolateLightingMaterials, withBenchmarkLighting } from './lighting.ts';
 import { DEFAULT_TIME, DEFAULT_VIEW, fitScene, readGlb, type SceneSpec } from './fit.ts';
 import { comparePictures, differenceImage, pictureStats, type Picture } from './metrics.ts';
-import { deriveTolerance, distanceOf, judge, judgeWhole, summarise, type Measured, type Tolerance } from './verdict.ts';
+import { deriveTolerance, distanceOf, judge, judgeWhole, summarise, type JudgeInput, type Measured, type Tolerance } from './verdict.ts';
 import {
   formatReport, pairKey, pictureIds, type Comparison, type EngineOutcome, type Licence, type ModelResult, type PreviousRun, type QualityResult,
 } from './report.ts';
@@ -194,6 +195,37 @@ export function parsePackOutput(status: number | null, stdout: string, stderr: s
   return { ok: false, error: error || `exit status ${status}`, warnings };
 }
 
+/** Use the first picture of each reference on each calibration model, across all chunks of one backend. */
+export function qualityTolerance(results: readonly ModelResult[], engines: readonly string[]): Tolerance | null {
+  const [, ...references] = engines;
+  const sample = results.filter((m) => m.calibration && m.comparisons[pairKey(references[0], references[1])])
+    .map((m) => ({ model: m.name, ...distanceOf(m.comparisons[pairKey(references[0], references[1])]) }));
+  return deriveTolerance(sample);
+}
+
+/** Give both the live suite and a replay the same picture pairs, warnings and loader capabilities. */
+export function qualityInput(m: ModelResult, engines: readonly string[]): JudgeInput {
+  const [zorza, ...references] = engines;
+  const leftOut = m.pack.warnings.length + (m.engines[zorza]?.warnings.length ?? 0);
+  const packed = m.pack.ok, zorzaOk = m.engines[zorza]?.ok === true;
+  const ids = (engine: string): string[] => pictureIds(engine, m.engines[engine]?.ok ? 1 + (m.engines[engine].more?.length ?? 0) : 0);
+  /** The comparisons of every picture pair, or null when one is missing. */
+  const every = (keys: string[]): Measured[] | null => {
+    const list = keys.map((k) => m.comparisons[k]);
+    return list.length > 0 && list.every((c): c is Comparison & Measured => c?.tiles !== undefined) ? list : null;
+  };
+  return {
+    packed, zorza: zorzaOk, leftOut,
+    against: Object.fromEntries(references.map((r) => [r, every(ids(r).map((b) => pairKey(zorza, b)))])),
+    references: every(ids(references[0]).flatMap((a) => ids(references[1]).map((b) => pairKey(a, b)))),
+    extensions: pictureExtensions(m.extensionsUsed),
+    handles: Object.fromEntries(references.map((r) => {
+      const list = m.engines[r]?.info?.extensions;
+      return [r, Array.isArray(list) ? list.map(String) : null];
+    })),
+  };
+}
+
 export async function runQualitySuite(o: QualityOptions): Promise<QualityResult> {
   const h = o.helpers;
   const { width, height } = o;
@@ -205,12 +237,14 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const rel = (p: string): string => relative(o.engineRoot, p).split('\\').join('/');
 
   const wanted = o.models ?? MODELS.map((m) => m.name);
-  const unknown = wanted.filter((n) => !MODELS.some((m) => m.name === n));
+  const known = [...MODELS, ...FIXTURES];
+  const unknown = wanted.filter((n) => !known.some((m) => m.name === n));
   if (unknown.length) throw new Error(`quality: no model ${unknown.join(', ')} in bench/quality/models.ts`);
-  const list = MODELS.filter((m) => wanted.includes(m.name));
+  const list = known.filter((m) => wanted.includes(m.name));
   const fetched = (await readFile(join(modelsDir, 'commit.txt'), 'utf8').catch(() => '')).trim();
   if (fetched !== ASSETS_COMMIT) throw new Error(`quality: bench/.models ${fetched ? `holds commit ${fetched}, not ${ASSETS_COMMIT}` : 'is missing'}: run sh bench/fetch-models.sh`);
   for (const m of list) {
+    if (m.generated) continue;
     const file = fileOf(m);
     if (!(await stat(join(modelsDir, file, `${file}.glb`)).catch(() => null))) throw new Error(`quality: bench/.models/${file}/${file}.glb is missing: run sh bench/fetch-models.sh`);
   }
@@ -306,7 +340,8 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   try {
     for (const [index, spec] of list.entries()) {
       const file = fileOf(spec), dir = join(modelsDir, file);
-      const source = join(dir, `${file}.glb`);
+      const source = spec.generated ? join(packDir, `${spec.name}.glb`) : join(dir, `${file}.glb`);
+      if (spec.generated === 'coat-glass') await writeFile(source, buildCoatGlassGlb());
       const glb = spec.lighting && spec.lighting !== 'mixed' ? join(packDir, `${spec.name}.glb`) : source;
       const metadata = JSON.parse(await readFile(join(dir, 'metadata.json'), 'utf8').catch(() => '{}'));
       const licences: Licence[] = (Array.isArray(metadata.legal) ? metadata.legal : []).map((l: any) => ({ spdx: String(l.spdx ?? l.license ?? '?'), artist: l.artist, owner: l.owner, what: l.what }));
@@ -348,7 +383,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
         if (!result.scene) outcome = { ok: false, failure: 'no-scene', error: result.sceneError ?? '', warnings: [], notes: [], attempts: 0 };
         else if (engine === zorza && !result.pack.ok) outcome = { ok: false, failure: 'no-pack', error: 'the packer rejected the file', warnings: [], notes: [], attempts: 0 };
         else {
-          const referenceUrl = glb === source ? `/models/${file}/${file}.glb` : `/data/quality/${spec.name}.glb`;
+          const referenceUrl = glb === source && !spec.generated ? `/models/${file}/${file}.glb` : `/data/quality/${spec.name}.glb`;
           const url = engine === zorza ? `/data/quality/${spec.name}.bin` : referenceUrl;
           const launches = unsteady.has(engine) ? UNSTEADY_LAUNCHES : 1;
           outcome = await cell(engine, url, result.scene, join(shotsDir, spec.name, shotName(engine, 0)));
@@ -398,29 +433,12 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
     if (earlier.meta.size.width !== width || earlier.meta.size.height !== height) throw new Error(`quality: run ${o.toleranceFrom} was ${earlier.meta.size.width}x${earlier.meta.size.height}; its tolerance does not apply at ${width}x${height}`);
     tolerance = { ...earlier.tolerance, source: o.toleranceFrom };
   } else {
-    const sample = results.filter((m) => m.calibration && m.comparisons[pairKey(references[0], references[1])])
-      .map((m) => ({ model: m.name, ...distanceOf(m.comparisons[pairKey(references[0], references[1])]) }));
-    tolerance = deriveTolerance(sample);
+    tolerance = qualityTolerance(results, engines);
   }
   for (const m of results) {
-    const leftOut = m.pack.warnings.length + (m.engines[zorza]?.warnings.length ?? 0);
-    const packed = m.pack.ok, zorzaOk = m.engines[zorza]?.ok === true;
-    const ids = (engine: string): string[] => pictureIds(engine, m.engines[engine]?.ok ? 1 + (m.engines[engine].more?.length ?? 0) : 0);
-    /** The comparisons of every picture pair, or null when one is missing. */
-    const every = (keys: string[]): Measured[] | null => {
-      const list = keys.map((k) => m.comparisons[k]);
-      return list.length > 0 && list.every((c): c is Comparison & Measured => c?.tiles !== undefined) ? list : null;
-    };
-    m.verdict = judge({
-      packed, zorza: zorzaOk, leftOut,
-      against: Object.fromEntries(references.map((r) => [r, every(ids(r).map((b) => pairKey(zorza, b)))])),
-      references: every(ids(references[0]).flatMap((a) => ids(references[1]).map((b) => pairKey(a, b)))),
-      extensions: pictureExtensions(m.extensionsUsed),
-      handles: Object.fromEntries(references.map((r) => {
-        const list = m.engines[r]?.info?.extensions;
-        return [r, Array.isArray(list) ? list.map(String) : null];
-      })),
-    }, tolerance);
+    const input = qualityInput(m, engines);
+    m.verdict = judge(input, tolerance);
+    const { packed, zorza: zorzaOk, leftOut } = input;
     // The rule before, on the first picture of each engine, for the report's "before → after".
     const first = (a: string, b: string): ReturnType<typeof distanceOf> | null => (m.comparisons[pairKey(a, b)] ? distanceOf(m.comparisons[pairKey(a, b)]) : null);
     m.before = judgeWhole({

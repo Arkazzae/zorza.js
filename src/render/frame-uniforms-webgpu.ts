@@ -2,7 +2,8 @@
 // it, so a WebGL 2 start, which shares frame-uniforms.ts's layout and writers, does not download it
 // (tools/check-architecture.ts).
 
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { FRAME_FLOATS, F_EXPOSURE, F_LAYERS, F_POST, FrameFogStruct, FrameStruct, LIGHT_LAYERS, type FrameUniforms } from './frame-uniforms.ts';
 
 export function createFrameUniforms(device: GPUDevice, mem: GpuMemory): FrameUniforms {

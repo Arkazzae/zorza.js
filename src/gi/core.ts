@@ -18,6 +18,10 @@ export interface DiffuseGiCore {
   gather(probe: number, generation: number): void;
   /** Changes to this producer that can invalidate a result. */
   version(): number;
+  /** Validated sky snapshot. Only the first skySize() components are in use. */
+  sky: Float64Array;
+  skySize(): number;
+  light(index: number): Float64Array;
   /** Ray queries traced since the last call. */
   takeRays(): number;
 }

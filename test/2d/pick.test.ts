@@ -3,12 +3,12 @@
 // reuse, lines mixed in), hit masks, validation, and nothing for a scene that does not declare it. The allocation
 // probe (pick-alloc-probe.ts) runs in processes of its own.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { createEngine2D, type Scene2D, type Texture2D } from '../../src/2d/index.ts';
 import type { DrawScene } from '../../src/2d/scene.ts';
+import type { Sprite2D } from '../../src/2d/sprite-objects.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 function random(seed: number): () => number {
   let state = seed >>> 0;
@@ -21,15 +21,15 @@ function random(seed: number): () => number {
   };
 }
 
-async function engine(picking = true) {
+async function engine() {
   const { gl } = createFakeGl();
   const { canvas } = new FakeCanvas(gl, 320, 200);
-  return createEngine2D(canvas, { backend: 'webgl2', picking });
+  return createEngine2D(canvas, { backend: 'webgl2' });
 }
 
 /** What the test knows of a sprite, to place its quad as the scene does: Float32 storage of writeSprite's values. */
 interface Model {
-  handle: number; x: number; y: number; width: number; height: number; angle: number; pivotX: number; pivotY: number;
+  sprite: Sprite2D | null; x: number; y: number; width: number; height: number; angle: number; pivotX: number; pivotY: number;
   layer: number; serial: number; visible: boolean; pickable: boolean; texture: Texture2D;
   region: [number, number, number, number];
 }
@@ -80,6 +80,12 @@ function overlapsRect(m: Model, x0: number, y0: number, x1: number, y1: number):
   return false;
 }
 
+/** Compares the first `count` objects of a pick output with the expected sprites by identity. */
+function sameSprites(out: readonly (Sprite2D | null)[], count: number, expected: readonly Sprite2D[], message: string): void {
+  assert.equal(count, expected.length, message);
+  for (let i = 0; i < count; i++) assert.ok(out[i] === expected[i], `${message}: hit ${i}`);
+}
+
 /** Painter order, topmost first: higher layer, then later creation. */
 function topmostFirst(models: Iterable<Model>): Model[] {
   return [...models].sort((a, b) => b.layer - a.layer || b.serial - a.serial);
@@ -92,7 +98,7 @@ test('pick, pickAll and pickRect agree with a brute-force scan as random scenes 
   const scene = e.createScene({ picking: true, spriteCapacity: capacity, lineCapacity: 40 });
   await scene.ready;
   const textures = [0, 1, 2].map(() => e.createTexture({ width: 8, height: 8 }));
-  const live = new Map<number, Model>();
+  const live = new Map<Sprite2D, Model>();
   let serial = 0;
   const masks: Masks = new Map();
   const place = (m: Model): void => {
@@ -101,16 +107,17 @@ test('pick, pickAll and pickRect agree with a brute-force scan as random scenes 
   };
   const add = (): void => {
     const m: Model = {
-      handle: 0, x: 0, y: 0, width: 1 + next() * 80, height: 1 + next() * 80, angle: 0,
+      sprite: null, x: 0, y: 0, width: 1 + next() * 80, height: 1 + next() * 80, angle: 0,
       pivotX: next() < 0.3 ? 0 : next(), pivotY: next() < 0.3 ? 1 : next(), layer: Math.floor(next() * 5) - 2, serial: ++serial,
       visible: true, pickable: true, texture: textures[Math.floor(next() * 3)], region: [0, 0, 1, 1],
     };
     place(m);
     const rx = Math.floor(next() * 4), ry = Math.floor(next() * 4);
     m.region = [rx / 8, ry / 8, 4 / 8, 4 / 8];
-    m.handle = scene.addSprite({ texture: m.texture, region: { x: rx, y: ry, width: 4, height: 4 }, x: m.x, y: m.y, width: m.width,
-      height: m.height, angle: m.angle, pivotX: m.pivotX, pivotY: m.pivotY, layer: m.layer });
-    live.set(m.handle, m);
+    const sprite = scene.addSprite({ texture: m.texture, region: { x: rx, y: ry, width: 4, height: 4 }, x: m.x, y: m.y, width: m.width,
+      height: m.height, rotation: m.angle, anchorX: m.pivotX, anchorY: m.pivotY, layer: m.layer });
+    m.sprite = sprite;
+    live.set(sprite, m);
   };
   for (let i = 0; i < 500; i++) add();
   for (let i = 0; i < 30; i++) {
@@ -120,7 +127,7 @@ test('pick, pickAll and pickRect agree with a brute-force scan as random scenes 
   for (let i = 0; i < 64; i++) alpha[i * 4 + 3] = ((i % 8) + Math.floor(i / 8)) % 3 === 0 ? 0 : 40 + i;
   const index = (scene as DrawScene).pickIndex!;
 
-  const all = new Uint32Array(capacity), expected: number[] = [];
+  const all = Array<Sprite2D | null>(capacity).fill(null), expected: Sprite2D[] = [];
   const check = (round: number): void => {
     assert.ok(index.check().valid, `round ${round}: tree links, boxes and heights`);
     const pickable = [...live.values()].filter(m => m.visible && m.pickable);
@@ -133,48 +140,48 @@ test('pick, pickAll and pickRect agree with a brute-force scan as random scenes 
         x = ox + (next() - 0.5) * 4; y = oy + (next() - 0.5) * 4;
       }
       expected.length = 0;
-      for (const m of ordered) if (contains(m, x, y, masks)) expected.push(m.handle);
-      assert.equal(scene.pick(x, y), expected[0] ?? 0, `round ${round}: pick at ${x}, ${y}`);
+      for (const m of ordered) if (contains(m, x, y, masks)) expected.push(m.sprite!);
+      assert.ok(scene.pick(x, y) === (expected[0] ?? null), `round ${round}: pick at ${x}, ${y}`);
       const count = scene.pickAll(x, y, all);
-      assert.deepEqual(Array.from(all.subarray(0, count)), expected, `round ${round}: pickAll at ${x}, ${y}`);
+      sameSprites(all, count, expected, `round ${round}: pickAll at ${x}, ${y}`);
     }
     for (let k = 0; k < 60; k++) {
       const x0 = (next() - 0.5) * 1000, y0 = (next() - 0.5) * 700;
       const x1 = x0 + next() * (k % 3 ? 60 : 400), y1 = y0 + next() * (k % 3 ? 60 : 300);
-      const want = ordered.filter(m => overlapsRect(m, x0, y0, x1, y1)).map(m => m.handle);
+      const want = ordered.filter(m => overlapsRect(m, x0, y0, x1, y1)).map(m => m.sprite!);
       const count = scene.pickRect(x0, y0, x1, y1, all);
-      assert.deepEqual(Array.from(all.subarray(0, count)), want, `round ${round}: pickRect ${x0}, ${y0}, ${x1}, ${y1}`);
+      sameSprites(all, count, want, `round ${round}: pickRect ${x0}, ${y0}, ${x1}, ${y1}`);
     }
   };
 
   check(0);
-  const poses = new Float64Array(3 * 64), handles = new Uint32Array(64);
+  const pose = (m: Model): void => { const s = m.sprite!; s.x = m.x; s.y = m.y; s.rotation = m.angle; };
   for (let round = 1; round <= 8; round++) {
     const models = [...live.values()];
     for (let i = 0; i < 120; i++) {
       const m = models[Math.floor(next() * models.length)];
-      if (!live.has(m.handle)) continue;
+      if (!live.has(m.sprite!)) continue;
+      const s = m.sprite!;
       const action = Math.floor(next() * 9);
-      if (action === 0) { place(m); scene.setSpritePose(m.handle, m.x, m.y, m.angle); }
+      if (action === 0) { place(m); pose(m); }
       else if (action === 1) {
         m.width = 1 + next() * 120; m.height = 1 + next() * 20; place(m);
-        scene.setSpriteTransform(m.handle, m.x, m.y, m.width, m.height, m.angle);
-      } else if (action === 2) { m.x += (next() - 0.5) * 3; m.y += (next() - 0.5) * 3; scene.setSpritePose(m.handle, m.x, m.y, m.angle); }
-      else if (action === 3) { m.layer = Math.floor(next() * 5) - 2; scene.setLayer(m.handle, m.layer); }
-      else if (action === 4) { m.visible = !m.visible; scene.setVisible(m.handle, m.visible); }
-      else if (action === 5) { m.pickable = !m.pickable; scene.setPickable(m.handle, m.pickable); }
-      else if (action === 6) { scene.remove(m.handle); live.delete(m.handle); add(); }
+        pose(m); s.width = m.width; s.height = m.height;
+      } else if (action === 2) { m.x += (next() - 0.5) * 3; m.y += (next() - 0.5) * 3; pose(m); }
+      else if (action === 3) { m.layer = Math.floor(next() * 5) - 2; s.layer = m.layer; }
+      else if (action === 4) { m.visible = !m.visible; s.visible = m.visible; }
+      else if (action === 5) { m.pickable = !m.pickable; s.pickable = m.pickable; }
+      else if (action === 6) { s.remove(); live.delete(s); add(); }
       else if (action === 7) { const t = m.texture; if (masks.has(t)) { masks.delete(t); scene.setHitMask(t, null); } else { masks.set(t, { width: 8, height: 8, alpha, threshold: 30 }); scene.setHitMask(t, alpha, 30); } }
-      else { place(m); scene.setSpritePose(m.handle, m.x, m.y, m.angle); }
+      else { place(m); pose(m); }
     }
-    // A bulk move through the y-up path, which writes quads without setSpritePose.
+    // A bulk y-up move of 64 sprites, written field by field (what setSpritePosesYUp did) and placed by the next pick.
     const batch = [...live.values()].slice(0, 64);
-    batch.forEach((m, i) => {
-      handles[i] = m.handle;
-      poses[i * 3] = (next() - 0.5) * 30; poses[i * 3 + 1] = (next() - 0.5) * 20; poses[i * 3 + 2] = (next() - 0.5) * 6;
-      m.x = poses[i * 3] * 30 + 5; m.y = -7 - poses[i * 3 + 1] * 30; m.angle = -poses[i * 3 + 2];
-    });
-    scene.setSpritePosesYUp(handles, poses, batch.length, 30, 5, -7);
+    for (const m of batch) {
+      const px = (next() - 0.5) * 30, py = (next() - 0.5) * 20, pa = (next() - 0.5) * 6;
+      const s = m.sprite!;
+      s.x = m.x = px * 30 + 5; s.y = m.y = -7 - py * 30; s.rotation = m.angle = -pa;
+    }
     check(round);
   }
   e.destroy();
@@ -183,6 +190,7 @@ test('pick, pickAll and pickRect agree with a brute-force scan as random scenes 
 test('a hit mask lets a point over a transparent texel through to the sprite below', async () => {
   const e = await engine();
   const scene = e.createScene({ picking: true });
+  await scene.ready;
   // 4 × 2 texels: the left column and the top-right texel are transparent.
   const pixels = new Uint8Array(4 * 2 * 4).fill(255);
   for (const texel of [0, 4, 3]) pixels[texel * 4 + 3] = 0;
@@ -191,27 +199,27 @@ test('a hit mask lets a point over a transparent texel through to the sprite bel
   const floor = e.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
   const below = scene.addSprite({ texture: floor, x: 0, y: 0, width: 400, height: 200 });
   const top = scene.addSprite({ texture: glyph, x: 0, y: 0, width: 400, height: 200 });
-  assert.equal(scene.pick(50, 50), top, 'no mask: the quad decides');
+  assert.ok(scene.pick(50, 50) === top, 'no mask: the quad decides');
   scene.setHitMask(glyph, pixels);
-  assert.equal(scene.pick(50, 50), below, 'texel (0, 0) is transparent');
-  assert.equal(scene.pick(150, 50), top, 'texel (1, 0) has alpha 100');
-  assert.equal(scene.pick(350, 50), below, 'texel (3, 0) is transparent');
-  assert.equal(scene.pick(350, 150), top);
+  assert.ok(scene.pick(50, 50) === below, 'texel (0, 0) is transparent');
+  assert.ok(scene.pick(150, 50) === top, 'texel (1, 0) has alpha 100');
+  assert.ok(scene.pick(350, 50) === below, 'texel (3, 0) is transparent');
+  assert.ok(scene.pick(350, 150) === top);
   scene.setHitMask(glyph, pixels, 100);
-  assert.equal(scene.pick(150, 50), below, 'alpha 100 is not above the threshold 100');
+  assert.ok(scene.pick(150, 50) === below, 'alpha 100 is not above the threshold 100');
   // A region of the right half, mirrored by a half turn about the sprite's centre.
-  scene.setSpriteRegion(top, 2, 0, 2, 2);
-  scene.setSpriteTransform(top, 0, 0, 200, 200, 0);
-  assert.equal(scene.pick(150, 50), below, 'texel (3, 0) through the region');
-  assert.equal(scene.pick(50, 50), top, 'texel (2, 0)');
-  scene.setSpritePose(top, 200, 200, Math.PI);
-  assert.equal(scene.pick(50, 150), below, 'texel (3, 0) after a half turn');
-  assert.equal(scene.pick(150, 150), top, 'texel (2, 0) after a half turn');
+  top.region = { x: 2, y: 0, width: 2, height: 2 };
+  top.x = 0; top.y = 0; top.width = 200; top.height = 200; top.rotation = 0;
+  assert.ok(scene.pick(150, 50) === below, 'texel (3, 0) through the region');
+  assert.ok(scene.pick(50, 50) === top, 'texel (2, 0)');
+  top.x = 200; top.y = 200; top.rotation = Math.PI;
+  assert.ok(scene.pick(50, 150) === below, 'texel (3, 0) after a half turn');
+  assert.ok(scene.pick(150, 150) === top, 'texel (2, 0) after a half turn');
   scene.setHitMask(glyph, null);
-  assert.equal(scene.pick(50, 150), top, 'mask cleared');
-  const all = new Uint32Array(1);
+  assert.ok(scene.pick(50, 150) === top, 'mask cleared');
+  const all = Array<Sprite2D | null>(1).fill(null);
   assert.equal(scene.pickAll(50, 150, all), 1, 'pickAll writes up to the length of its output');
-  assert.equal(all[0], top);
+  assert.ok(all[0] === top);
   assert.throws(() => scene.setHitMask(glyph, new Uint8Array(31)), /RGBA8 bytes covering the texture/);
   assert.throws(() => scene.setHitMask(glyph, pixels, 255), /alpha threshold/);
   assert.throws(() => scene.setHitMask(glyph, pixels, 0.5), /alpha threshold/);
@@ -224,44 +232,49 @@ test('picking validates its inputs and its declarations, and other scenes have n
   const plain = e.createScene();
   assert.equal((plain as DrawScene).pickIndex, null, 'a scene that does not declare picking builds no index');
   assert.throws(() => plain.pick(0, 0), /picking was not declared/);
-  assert.throws(() => plain.pickAll(0, 0, new Uint32Array(1)), /picking was not declared/);
-  assert.throws(() => plain.pickRect(0, 0, 1, 1, new Uint32Array(1)), /picking was not declared/);
+  assert.throws(() => plain.pickAll(0, 0, [null]), /picking was not declared/);
+  assert.throws(() => plain.pickRect(0, 0, 1, 1, [null]), /picking was not declared/);
   assert.throws(() => e.createScene({ picking: 1 as unknown as boolean }), /picking must be a boolean/);
   const scene: Scene2D = e.createScene({ picking: true });
+  await scene.ready;
   const texture = e.createTexture({ width: 1, height: 1 });
   const sprite = scene.addSprite({ texture, width: 10, height: 10 });
   const line = scene.addLine({ x0: 0, y0: 5, x1: 10, y1: 5, width: 10, layer: 2 });
-  assert.equal(scene.pick(5, 5), sprite, 'lines are not picked');
-  assert.throws(() => scene.setPickable(line, false), /expected a sprite handle/);
-  assert.throws(() => scene.setPickable(sprite, 0 as unknown as boolean), /expected a boolean/);
+  assert.ok(scene.pick(5, 5) === sprite, 'lines are not picked');
+  // A line has no pickable field: the type refuses it, and nothing at run time provides one.
+  // @ts-expect-error a line is never picked
+  void line.pickable;
+  assert.ok(!('pickable' in line));
+  assert.throws(() => { sprite.pickable = 0 as unknown as boolean; }, /expected a boolean/);
   for (const [x, y] of [[Number.NaN, 0], [0, Infinity]]) assert.throws(() => scene.pick(x, y), /finite point/);
-  assert.throws(() => scene.pickRect(1, 0, 0, 1, new Uint32Array(1)), /finite rectangle/);
-  assert.throws(() => scene.pickRect(0, 0, Number.NaN, 1, new Uint32Array(1)), /finite rectangle/);
-  assert.equal(scene.pick(10, 5), 0, 'the right edge is outside');
-  assert.equal(scene.pick(0, 0), sprite, 'the top-left corner is inside');
-  scene.setPickable(sprite, false);
-  assert.equal(scene.pick(5, 5), 0);
-  scene.setPickable(sprite, true);
-  assert.equal(scene.pick(5, 5), sprite);
-  scene.remove(sprite);
-  assert.equal(scene.pick(5, 5), 0);
-  assert.throws(() => scene.setPickable(sprite, true), /stale or invalid/);
+  assert.throws(() => scene.pickRect(1, 0, 0, 1, [null]), /finite rectangle/);
+  assert.throws(() => scene.pickRect(0, 0, Number.NaN, 1, [null]), /finite rectangle/);
+  assert.ok(scene.pick(10, 5) === null, 'the right edge is outside');
+  assert.ok(scene.pick(0, 0) === sprite, 'the top-left corner is inside');
+  sprite.pickable = false;
+  assert.ok(scene.pick(5, 5) === null);
+  sprite.pickable = true;
+  assert.ok(scene.pick(5, 5) === sprite);
+  sprite.remove();
+  assert.ok(scene.pick(5, 5) === null);
+  assert.throws(() => { sprite.pickable = true; }, /removed/);
   scene.destroy();
   assert.throws(() => scene.pick(5, 5), /destroyed/);
   e.destroy();
 
-  const without = await engine(false);
-  assert.throws(() => without.createScene({ picking: true }), /picking was not declared at engine creation/);
-  without.destroy();
-  const { gl } = createFakeGl();
-  await assert.rejects(createEngine2D(new FakeCanvas(gl, 4, 4).canvas, { backend: 'webgl2', picking: 'yes' as unknown as boolean }),
-    /picking must be a boolean/);
+  const late = await engine();
+  const indexed = late.createScene({ picking: true });
+  const early = indexed.addSprite({ texture: late.createTexture({ width: 1, height: 1 }) });
+  await indexed.ready;
+  assert.ok(indexed.pick(0, 0) === early);
+  late.destroy();
 });
 
 test('the pick index stays shallow over 20,000 sprites added in rows', async () => {
   const e = await engine();
   const count = 20_000;
   const scene = e.createScene({ picking: true, spriteCapacity: count, lineCapacity: 0 });
+  await scene.ready;
   const texture = e.createTexture({ width: 1, height: 1 });
   for (let i = 0; i < count; i++) scene.addSprite({ texture, x: (i % 200) * 5, y: Math.floor(i / 200) * 5, width: 4, height: 4 });
   const { height, leaves, valid } = (scene as DrawScene).pickIndex!.check();
@@ -271,12 +284,6 @@ test('the pick index stays shallow over 20,000 sprites added in rows', async () 
   e.destroy();
 });
 
-test('picking and keeping the index current have no sampled steady-state allocations', () => {
-  const script = fileURLToPath(new URL('./pick-alloc-probe.ts', import.meta.url));
-  const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
-  for (const extra of [[], ['--max-inlined-bytecode-size=100'], ['--max-inlined-bytecode-size-cumulative=0']]) {
-    const run = spawnSync(process.execPath, [...flags, ...extra, script], { encoding: 'utf8', timeout: 300_000 });
-    assert.ifError(run.error);
-    assert.equal(run.status, 0, `${extra.join(' ') || 'default flags'}: ${run.stderr || run.signal || 'pick allocation probe failed'}`);
-  }
+test('picking and keeping the index current have no sampled steady-state allocations', async () => {
+  await checkAllocationProbe(new URL('./pick-alloc-probe.ts', import.meta.url));
 });

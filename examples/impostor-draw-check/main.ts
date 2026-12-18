@@ -94,8 +94,8 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     const scene = await engine.createScene(s.content, { mergeStatics: s.merge === true });
     scene.clearColor.fill(0);
     for (const p of s.spawns ?? []) {
-      const h = scene.spawn(p.mesh, { position: p.position, ...(p.rotation ? { quaternion: p.rotation } : {}), ...(p.scale ? { scale: p.scale } : {}), ...(p.cast === false ? { castShadows: false } : {}) });
-      if (p.visible === false) scene.setVisible(h, false);
+      const h = scene.add(p.mesh, { position: p.position, ...(p.rotation ? { quaternion: p.rotation } : {}), ...(p.scale ? { scale: p.scale } : {}), ...(p.cast === false ? { castShadows: false } : {}) });
+      if (p.visible === false) h.visible = false;
     }
     const c = s.camera;
     const camera = engine.createCamera(c.ortho !== undefined ? { projection: 'orthographic', height: c.ortho, near: 0.1, far: 100 } : { fovY: c.fovY ?? (40 * Math.PI) / 180, near: 0.1 });
@@ -174,12 +174,12 @@ const markedAtlas = flatAtlasOf(true), uniformAtlas = flatAtlasOf(false);
 function flatContent(extra: SceneContent['meshes'] = [], extraMaterials: SceneContent['materials'] = [], atlas = markedAtlas): SceneContent {
   return {
     textures: [
-      { name: 'color', usage: 'baseColor', image: atlas.color, mipmaps: false },
+      { name: 'color', usage: 'color', image: atlas.color, mipmaps: false },
       { name: 'normal', usage: 'orm', image: atlas.normal, mipmaps: false },
     ],
     meshes: [impostorQuad('imp', [0, 0, 0], 1, 0), ...extra],
     materials: [
-      { name: 'imp', unlit: true, alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, ormTexture: 1, sampler: NEAREST, impostor: { grid: GRID } },
+      { name: 'imp', unlit: true, alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1, sampler: NEAREST, impostor: { grid: GRID } },
       ...extraMaterials,
     ],
     statics: [], lights: [],
@@ -208,7 +208,7 @@ async function tileView(tier: 'low' | 'medium'): Promise<void> {
   const lateImp = late;
   const plain = await shot({
     tier, camera,
-    content: flatContent([cellQuad(i, j, d, 1)], [{ name: 'cell', unlit: true, alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, sampler: NEAREST, doubleSided: true }]),
+    content: flatContent([cellQuad(i, j, d, 1)], [{ name: 'cell', unlit: true, alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, sampler: NEAREST, doubleSided: true }]),
     spawns: [{ mesh: 1, position: [0, 0, 0] }],
   });
   const dd = diff(hooked, plain);
@@ -229,7 +229,7 @@ async function between(): Promise<void> {
   const dv = Float64Array.from(d);
   const plain = await shot({
     camera,
-    content: { ...flatContent([cellQuad(0, 0, dv, 1)], [{ name: 'flat', unlit: true, baseColorFactor: [...blend, 1], doubleSided: true }]) } as SceneContent,
+    content: { ...flatContent([cellQuad(0, 0, dv, 1)], [{ name: 'flat', unlit: true, color: blend, doubleSided: true }]) } as SceneContent,
     spawns: [{ mesh: 1, position: [0, 0, 0] }],
   });
   let worst = 0;
@@ -263,13 +263,13 @@ const sphereMesh = buildMesh({
 function sphereContent(): SceneContent {
   return {
     textures: [
-      { name: 'color', usage: 'baseColor', image: sphereAtlas.color, mipmaps: false },
+      { name: 'color', usage: 'color', image: sphereAtlas.color, mipmaps: false },
       { name: 'normal', usage: 'orm', image: sphereAtlas.normal, mipmaps: false },
     ],
     meshes: [impostorQuad('imp', [0, 0, 0], 1, 0), sphereMesh],
     materials: [
-      { name: 'imp', alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, ormTexture: 1, sampler: LINEAR, roughnessFactor: 0.6, metallicFactor: 0, impostor: { grid: SG } },
-      { name: 'ball', roughnessFactor: 0.6, metallicFactor: 0 },
+      { name: 'imp', alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1, sampler: LINEAR, roughness: 0.6, metallic: 0, impostor: { grid: SG } },
+      { name: 'ball', roughness: 0.6, metallic: 0 },
     ],
     statics: [],
     lights: [{ kind: 'directional', direction: [-0.4, -0.8, -0.45], color: [1, 0.97, 0.92], intensity: 3, castShadows: false }],

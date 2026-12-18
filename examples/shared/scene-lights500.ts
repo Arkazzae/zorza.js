@@ -10,17 +10,17 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 export const LIGHT_COUNT = 500;
 const AREA = 64;
 
 export async function buildLights500Scene(): Promise<DemoScene> {
   const c = contentBuilder();
-  const tFloor = addTexture(c, await bitmapTexture('floor', 'baseColor', 512, checker(16, 512, [150, 148, 142], [95, 93, 90])));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.55 });
-  const mStone = addMaterial(c, { name: 'stone', baseColorFactor: srgb(185, 180, 170), roughnessFactor: 0.7 });
-  const mMetal = addMaterial(c, { name: 'metal', baseColorFactor: srgb(200, 200, 205), metallicFactor: 1, roughnessFactor: 0.3 });
+  const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 512, checker(16, 512, [150, 148, 142], [95, 93, 90])));
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.55 });
+  const mStone = addMaterial(c, { name: 'stone', color: '#b9b4aa', roughness: 0.7 });
+  const mMetal = addMaterial(c, { name: 'metal', color: '#c8c8cd', metallic: 1, roughness: 0.3 });
   let b = builder(); plane(b, AREA + 8, AREA + 8, 8, 8, (AREA + 8) / 2);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });
   b = builder(); cylinder(b, 0.4, 4, 24, 1);
@@ -58,7 +58,7 @@ export async function buildLights500Scene(): Promise<DemoScene> {
     update(scene: Scene, t: number) {
       for (let i = 0; i < LIGHT_COUNT; i++) {
         const a = phase[i] + t * speed[i];
-        scene.setLightPosition(i, cx[i] + Math.cos(a) * radius[i], height[i] + 0.3 * Math.sin(a * 2.3), cz[i] + Math.sin(a) * radius[i]);
+        scene.lights[i].position.set(cx[i] + Math.cos(a) * radius[i], height[i] + 0.3 * Math.sin(a * 2.3), cz[i] + Math.sin(a) * radius[i]);
       }
     },
     shotCamera(camera: Camera, frame: number) {

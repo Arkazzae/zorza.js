@@ -4,16 +4,17 @@
 // workers and hands over their ports. protocol.ts has the messages.
 //
 // The calling thread routes and never copies pixels: the builder's batches of bands arrive as transferred buffers, each
-// goes on to one port, and each port's blocks come back as their own buffer that goes on to the builder. Nothing is encoded on the
-// calling thread: a build whose builder fails, or that has no port left, is refused.
+// goes on to one port, and each port's blocks come back as their own buffer that goes on to the builder. Nothing is
+// encoded on the calling thread: a build whose builder fails, or that has no port left, is refused. A builder that
+// answers with an error of no refusal is a suspect, and the build starts again on another port, once: the suspect fails
+// only if that port prepares the build, and the build is refused if that port answers the same way.
 
 import { PackError } from '../asset/pack-format.ts';
-import { checkBuildOptions, checkInputs } from './build-arguments.ts';
+import { checkBuildOptions, checkInputs, listed, namedOptions } from './build-arguments.ts';
 import type { BuildOptions, PackInput, PackResult } from './build.ts';
-import { defaultBudget, GlbError } from './glb.ts';
+import { defaultBudget, GlbError } from './limits.ts';
 import {
-  BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isOwnBytes, isOwnWords, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS,
-  PACK_PROTOCOL,
+  BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS, PACK_PROTOCOL, viewOf, wholeView,
 } from './protocol.ts';
 
 type Message = (event: { readonly data: unknown }) => void;
@@ -46,9 +47,10 @@ export interface PackWorkersOptions {
    * Milliseconds a port that holds a request may stay silent before it counts as failed. A builder is silent while it
    * reads every input, while it decodes and cuts textures (it speaks once a texture fills a batch) and while it writes
    * and deflates the pack, a port while it encodes one batch. Only work re-arms a builder: each of its batch messages
-   * brings 4,096 texels or more and counts 20,960 bytes or more against the inputs' budgets, so until it has cut its
-   * textures it holds a build for at most 1 + (the budgets / 20,960) silences. A port still encoding a batch of an
-   * ended build takes nothing else until it answers, so it can hold up the next build by up to this. Default 120,000.
+   * brings 4,096 texels or more. Whatever it sends, a builder that has not prepared its build BUILD_BOUND_MS (60
+   * minutes) after its build request fails, or this long when this is longer, so a builder that drips batches holds a
+   * build at most that long, at any budget. A port still encoding a batch of an ended build takes nothing else until it
+   * answers, so it can hold up the next build by up to this. Default 120,000.
    */
   readonly timeoutMs?: number;
   /**
@@ -69,7 +71,11 @@ export interface PackWorkersBuildOptions extends Omit<BuildOptions, 'encode' | '
   /**
    * True moves the inputs' bytes to the builder instead of copying them: the whole ArrayBuffer under every input's
    * `bytes`, and those of its texture variants and volumes, is transferred, so the caller's buffers are detached (left
-   * with no bytes) once build() returns. Default false: the bytes are copied and the caller's stay as they are.
+   * with no bytes) once build() returns. Such a build cannot start again on another port: if its builder answers with an
+   * error that is no refusal, the build is refused and the port stays. Default false: the pool copies the bytes once
+   * and keeps its copy until the builder has prepared the build, sending the builder a copy of it, so that the build
+   * can start again on another port once; the caller's stay as they are. A pool with one usable port has nowhere else
+   * to start a build, and moves its copy to the builder.
    */
   readonly transferInputs?: boolean;
 }
@@ -99,28 +105,62 @@ export function createPackWorkers(ports: readonly PackWorkerPort[], options: Pac
   return { build: (inputs, buildOptions) => pool.build(inputs, buildOptions), dispose: () => pool.dispose() };
 }
 
+// development only {
+/** Whether a pool without onWorkerError has been warned about: once a program. */
+let warnedUnreported = false;
+// } development only
+
 const DEFAULT_TIMEOUT_MS = 120_000;
+/**
+ * The longest a builder may hold a build request before it has prepared the build, however much of their budgets the
+ * inputs allow (timeoutMs instead, when that is longer): the batches it sends re-arm its silence, but not this. Each
+ * start of a build on a builder has its own. An honest builder on one desktop core (h3, Node 26) prepared inputs at the
+ * 2 GiB budget cap in 4 to 20 s (2048² textures in one family or three, 9,000 of 64², a 12 × 12 impostor of 256-texel
+ * tiles); the slowest kind, 8 × 8 textures, grows faster than their count (65,536 in 38 s, 262,144 in 573 s, the
+ * collector's work with the build's heap), which puts the 449,000 the cap admits at about 27 minutes: this is 2.2 times that.
+ */
+export const BUILD_BOUND_MS = 60 * 60_000;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
-/** A batch of a build: the bytes its blocks take, and its shapes, texels and blocks while held here. */
+/**
+ * A batch of a build: the bytes its blocks take, and its shapes, texels and blocks while held here, each with the
+ * ArrayBuffer under it as the built-in accessors read it (protocol.ts viewOf): what a message moves.
+ */
 interface Batch {
   readonly bytes: number;
-  shapes: Uint32Array<ArrayBuffer> | null;
-  pixels: Uint8Array<ArrayBuffer> | null;
-  blocks: Uint8Array<ArrayBuffer> | null;
+  shapes: Uint32Array | null;
+  pixels: Uint8Array | null;
+  readonly buffers: readonly ArrayBuffer[];
+  blocks: Uint8Array | null;
+  blocksBuffer: ArrayBuffer | null;
 }
 
 interface Build {
+  /**
+   * What its build request carries. Without transferInputs the pool keeps it until a builder has prepared the build, so
+   * that the build can start again on another port; null once it has been moved to a builder.
+   */
   inputs: PackInput[] | null;
   readonly options: BuildOptions;
-  readonly transfer: ArrayBuffer[];
+  /** The ArrayBuffers under its inputs' bytes: what a build request moves. Emptied with `inputs`. */
+  transfer: ArrayBuffer[];
+  /** Whether transferInputs asked for the bytes to be moved to the builder. */
+  readonly transferInputs: boolean;
+  /** Whether a builder has already answered it with an error of no refusal: it starts again once, not twice. */
+  restarted: boolean;
+  /**
+   * The port that answered its first build request with an error of no refusal, while the build runs again elsewhere:
+   * it takes no part of the build, and fails, with `suspicion`, only once another builder has prepared it.
+   */
+  suspect: Channel | null;
+  suspicion: string;
   /** The bytes the inputs' budgets allow, which its batches (their texels, shapes and blocks) may not pass. */
   readonly limit: number;
   readonly resolve: (result: PackResult) => void;
   readonly reject: (error: Error) => void;
   settled: boolean;
   builder: Channel | null;
-  /** The id of its build request. */
+  /** The id of its build request, a new one each time it starts on a builder: replies to requests of an earlier one are stale. */
   id: number;
   prepared: boolean;
   finishing: boolean;
@@ -132,12 +172,16 @@ interface Build {
   redo: number[];
   done: number;
   declared: number;
+  /** When its builder must have prepared it (performance.now): BUILD_BOUND_MS, or timeoutMs if longer, from its build request. */
+  until: number;
 }
 
 interface Request {
   readonly kind: 'build' | 'encode' | 'redo' | 'finish';
   readonly id: number;
   readonly build: Build;
+  /** The build's id when this request was sent. */
+  readonly attempt: number;
   readonly batch: number;
 }
 
@@ -182,6 +226,12 @@ class PackWorkerPool {
     this.#timeoutMs = timeoutMs;
     this.#bandTexels = bandTexels;
     this.#report = options.onWorkerError;
+    // development only {
+    if (this.#report === undefined && !warnedUnreported) {
+      warnedUnreported = true;
+      console.warn('[zorza] createPackWorkers has no onWorkerError: the pool lets a failed pack worker go but does not end it, and what that worker keeps posting stays queued outside the JS heap until its port is closed. Terminate the worker, or close its port, in onWorkerError.');
+    }
+    // } development only
     this.#channels = ports.map((port, index): Channel => {
       const channel: Channel = {
         index, port, failed: false, request: null, deadline: 0,
@@ -237,17 +287,22 @@ class PackWorkerPool {
 
   /** A build of `inputs`: their bytes copied, or moved, into what the build request carries; its memory bound. */
   #prepare(inputs: readonly PackInput[], options: PackWorkersBuildOptions, resolve: Build['resolve'], reject: Build['reject']): Build {
-    // Each input, and each entry of its lists, read once: what is checked is what is sent.
-    const own = Array.isArray(inputs) ? Array.from(inputs, ownInput) : inputs;
+    // Each input, and each entry of its lists, read once, field by field, here: what is checked is what is sent. A
+    // getter that throws rejects build() with what it threw (buildPack would meet it later, as it builds that input).
+    const own = Array.isArray(inputs) ? listed(inputs, namedInput) : inputs;
     checkInputs(own);
     const list = own as PackInput[];
-    // buildPack's options, checked as it checks them: an option it refuses never reaches a worker.
-    const rest = checkBuildOptions(options), transferInputs = isRecord(options) ? options.transferInputs : undefined;
+    // buildPack's options, read once each the same way and checked as it checks them: an option it refuses never
+    // reaches a worker.
+    const read = namedOptions(options);
+    const rest = checkBuildOptions(read), transferInputs = isRecord(read) ? read.transferInputs : undefined;
     if (rest.encode !== undefined || rest.codecs !== undefined) {
       throw new PackError('PackBuildOptions.encode and PackBuildOptions.codecs stay with buildPack: pack workers encode with their own encoders and use the packer\'s codecs');
     }
     const move = transferInputs === true, buffers = new Set<ArrayBuffer>();
     const take = (bytes: Uint8Array, i: number): Uint8Array => {
+      // No bytes, as a detached buffer has: buildPack reads none, and none are sent.
+      if (bytes.byteLength === 0) return new Uint8Array(0);
       if (move) {
         if (!(bytes.buffer instanceof ArrayBuffer)) throw new PackError(`PackWorkers.build: input ${i} has bytes that cannot be moved`);
         buffers.add(bytes.buffer);
@@ -289,8 +344,28 @@ class PackWorkerPool {
       for (const v of input.volumes ?? []) transfer.add(v.bytes.buffer as ArrayBuffer);
     }
     return {
-      inputs: request.inputs, options: request.options, transfer: [...transfer], limit, resolve, reject, settled: false, builder: null,
-      id: 0, prepared: false, finishing: false, batches: [], ready: [], next: 0, redo: [], done: 0, declared: 0,
+      inputs: request.inputs,
+      options: request.options,
+      transfer: [...transfer],
+      transferInputs: move,
+      restarted: false,
+      suspect: null,
+      suspicion: '',
+      limit,
+      resolve,
+      reject,
+      settled: false,
+      builder: null,
+      id: 0,
+      prepared: false,
+      finishing: false,
+      batches: [],
+      ready: [],
+      next: 0,
+      redo: [],
+      done: 0,
+      declared: 0,
+      until: 0,
     };
   }
 
@@ -318,9 +393,15 @@ class PackWorkerPool {
     if (this.#disposed) return;
     let b = this.#active;
     while (b === null && this.#queue.length > 0) {
-      const builder = this.#channels.find((c) => !c.failed && c.request === null);
+      const first = this.#queue[0];
+      const builder = this.#channels.find((c) => !c.failed && c.request === null && c !== first.suspect);
       if (builder === undefined) {
         if (!this.#channels.some((c) => !c.failed)) this.#refuseAll(new PackError('no pack worker is left'));
+        // The ports left that could show whose fault it was have failed since: the build is refused, its suspect stays.
+        else if (!this.#channels.some((c) => !c.failed && c !== first.suspect)) {
+          this.#settle(first, unshown(first.suspect!.index, first.suspicion, false), null);
+          continue;
+        }
         return;
       }
       b = this.#queue.shift()!;
@@ -331,7 +412,7 @@ class PackWorkerPool {
     if (b === null) return;
     for (const channel of this.#channels) {
       if (this.#active !== b) return;
-      if (channel.failed || channel.request !== null) continue;
+      if (channel.failed || channel.request !== null || channel === b.suspect) continue;
       if (channel === b.builder && b.redo.length > 0) this.#send(channel, 'redo', b, b.redo.shift()!);
       else if (b.next < b.ready.length) this.#send(channel, 'encode', b, b.ready[b.next++]);
     }
@@ -346,12 +427,19 @@ class PackWorkerPool {
     const id = this.#nextId++;
     b.builder = builder;
     b.id = id;
-    builder.request = { kind: 'build', id, build: b, batch: -1 };
+    builder.request = { kind: 'build', id, build: b, attempt: id, batch: -1 };
+    b.until = performance.now() + Math.max(BUILD_BOUND_MS, this.#timeoutMs);
     this.#arm(builder);
-    const inputs = b.inputs;
-    b.inputs = null;
+    // Moved when the caller asked for it, on the build's second start, or when no other port could take the build:
+    // else copied, and kept, so that the build can start again on another port.
+    const move = b.transferInputs || b.restarted || !this.#channels.some((c) => c !== builder && !c.failed);
+    let inputs = b.inputs, transfer = b.transfer;
+    if (move) letGo(b);
+    // The copy sent is made here and moved: posted without a transfer list, the bytes would be copied twice (into the
+    // message, then out of it), and the process would hold three sets of them for a moment instead of two.
+    else ({ inputs, transfer } = copied(b.inputs!, b.transfer));
     try {
-      builder.port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'build', id, inputs, options: b.options, bandTexels: this.#bandTexels }, b.transfer);
+      builder.port.postMessage({ zorzaPack: PACK_PROTOCOL, type: 'build', id, inputs, options: b.options, bandTexels: this.#bandTexels }, transfer);
     } catch (e) {
       // The request was cloned once already (#prepare): a port that refuses it has failed.
       this.#fail(builder, new PackError(`pack worker ${builder.index} refused a message: ${said(e)}`));
@@ -366,17 +454,20 @@ class PackWorkerPool {
       x.shapes = null;
       x.pixels = null;
       message = { zorzaPack: PACK_PROTOCOL, type: 'encode', id, shapes, rgba };
-      transfer = [shapes.buffer, rgba.buffer];
+      transfer = [...x.buffers];
     } else if (kind === 'redo') {
       message = { zorzaPack: PACK_PROTOCOL, type: 'redo', id, build: b.id, batch };
       transfer = [];
     } else {
       const blocks = b.batches.map((x) => x.blocks!);
-      for (const x of b.batches) x.blocks = null;
+      transfer = b.batches.map((x) => x.blocksBuffer!);
+      for (const x of b.batches) {
+        x.blocks = null;
+        x.blocksBuffer = null;
+      }
       message = { zorzaPack: PACK_PROTOCOL, type: 'finish', id, build: b.id, blocks };
-      transfer = blocks.map((x) => x.buffer);
     }
-    channel.request = { kind, id, build: b, batch };
+    channel.request = { kind, id, build: b, attempt: b.id, batch };
     this.#arm(channel);
     try {
       channel.port.postMessage(message, transfer);
@@ -397,7 +488,7 @@ class PackWorkerPool {
 
   /** Takes a reply to `request`; false for one that does not answer it as the protocol says. */
   #take(channel: Channel, request: Request, data: Record<string, unknown>): boolean {
-    const b = request.build, live = this.#active === b && !b.settled;
+    const b = request.build, live = this.#active === b && !b.settled && request.attempt === b.id;
     switch (data.type) {
       case 'error': {
         const { kind, message } = data;
@@ -407,6 +498,30 @@ class PackWorkerPool {
         // the build alone: the port answered, and stays.
         if (request.kind === 'encode') {
           this.#fail(channel, new PackError(`pack worker ${channel.index} failed: ${message}`));
+          return true;
+        }
+        // A build's own refusals arrive as a GlbError or a PackError, the same on any port. Anything else a build
+        // request causes may be the port's (a worker out of order) or the build's (an input the packer cannot take, or
+        // memory): the port stays, a suspect, and the build starts again on another port, once. If that one prepares
+        // it, the suspect was at fault and fails; if it answers the same way, the build was, and is refused, and both
+        // ports stay. A build whose inputs were moved, or with no other port to start on, shows nothing: it is refused.
+        if (request.kind === 'build' && kind === 'other') {
+          this.#idle(channel);
+          if (!live) return true;
+          if (b.restarted) {
+            b.suspect = null;
+            this.#settle(b, new PackError(`two pack workers failed on this build, the last with: ${message}`), null);
+          } else if (b.transferInputs) {
+            this.#settle(b, unshown(channel.index, message, true), null);
+          } else if (b.inputs === null || !this.#channels.some((c) => c !== channel && !c.failed)) {
+            // Moved to its builder for want of another port when it started, or the others have failed since.
+            this.#settle(b, unshown(channel.index, message, false), null);
+          } else {
+            b.restarted = true;
+            b.suspect = channel;
+            b.suspicion = message;
+            this.#restart(b);
+          }
           return true;
         }
         this.#idle(channel);
@@ -422,26 +537,37 @@ class PackWorkerPool {
       case 'prepared':
         if (request.kind !== 'build') return false;
         this.#idle(channel);
-        if (live) b.prepared = true;
+        if (live) {
+          b.prepared = true;
+          // The builder holds the build from here: the inputs are let go.
+          letGo(b);
+          // Another port has prepared what the suspect could not: the fault was the suspect's.
+          const suspect = b.suspect;
+          b.suspect = null;
+          if (suspect !== null) this.#fail(suspect, new PackError(`pack worker ${suspect.index} failed: ${b.suspicion}`));
+        }
         return true;
       case 'blocks': {
         if (request.kind !== 'encode' && request.kind !== 'redo') return false;
-        const batch = live ? b.batches[request.batch] : undefined, blocks = data.blocks;
+        const batch = live ? b.batches[request.batch] : undefined, blocks: unknown = data.blocks;
         // Its length is the batch's, never the reply's.
-        if (batch === undefined ? !(blocks instanceof Uint8Array) : !isOwnBytes(blocks, batch.bytes)) return false;
+        const view = batch === undefined ? viewOf(blocks, 'Uint8Array') : wholeView(blocks, 'Uint8Array');
+        if (view === null || (batch !== undefined && view.bytes !== batch.bytes)) return false;
         this.#idle(channel);
         if (batch !== undefined && batch.blocks === null) {
-          batch.blocks = blocks as Uint8Array<ArrayBuffer>;
+          batch.blocks = blocks as Uint8Array;
+          batch.blocksBuffer = view.buffer;
           b.done++;
         }
         return true;
       }
       case 'result': {
-        const { bytes, toc, stats, warnings } = data;
-        if (request.kind !== 'finish' || !(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer) || !isRecord(toc) ||
+        const { bytes, toc, stats, warnings } = data, view = viewOf(bytes, 'Uint8Array');
+        if (request.kind !== 'finish' || view === null || !isRecord(toc) ||
             !isRecord(stats) || !Array.isArray(warnings) || !warnings.every((w) => typeof w === 'string')) return false;
         this.#idle(channel);
-        if (live) this.#settle(b, null, { bytes, toc, stats, warnings } as unknown as PackResult);
+        // The caller gets the pack's bytes as a Uint8Array of its own over them, whatever the reply's object says of itself.
+        if (live) this.#settle(b, null, { bytes: new Uint8Array(view.buffer, view.offset, view.length), toc, stats, warnings } as unknown as PackResult);
         return true;
       }
       default:
@@ -465,14 +591,18 @@ class PackWorkerPool {
       const item: unknown = list[i];
       if (!isRecord(item)) return false;
       const shapes: unknown = item.shapes, pixels: unknown = item.rgba;
-      if (!isOwnWords(shapes)) return false;
-      const size = batchSize(shapes);
-      if (size === null || size.texels < MIN_BATCH_TEXELS || !isOwnBytes(pixels, size.texels * 4)) return false;
-      if (seen.has(shapes.buffer) || seen.has(pixels.buffer) || shapes.buffer === (pixels.buffer as ArrayBuffer)) return false;
-      seen.add(shapes.buffer);
-      seen.add(pixels.buffer);
-      cost += pixels.byteLength + shapes.byteLength + size.bytes + BATCH_OVERHEAD_BYTES;
-      taken.push({ bytes: size.bytes, shapes, pixels, blocks: null });
+      const words = wholeView(shapes, 'Uint32Array');
+      if (words === null) return false;
+      // Only bands a builder cutting #bandTexels makes: a taller one would fail the port that encodes it, not this one.
+      const size = batchSize(shapes as Uint32Array, words.length, this.#bandTexels);
+      if (size === null || size.texels < MIN_BATCH_TEXELS) return false;
+      const texels = wholeView(pixels, 'Uint8Array');
+      if (texels === null || texels.bytes !== size.texels * 4) return false;
+      if (seen.has(words.buffer) || seen.has(texels.buffer) || words.buffer === texels.buffer) return false;
+      seen.add(words.buffer);
+      seen.add(texels.buffer);
+      cost += texels.bytes + words.bytes + size.bytes + BATCH_OVERHEAD_BYTES;
+      taken.push({ bytes: size.bytes, shapes: shapes as Uint32Array, pixels: pixels as Uint8Array, buffers: [words.buffer, texels.buffer], blocks: null, blocksBuffer: null });
     }
     if (b.declared + cost > b.limit) {
       this.#fail(channel, new PackError(`pack worker ${channel.index} sent batches of ${b.declared + cost} bytes, past the ${b.limit} the inputs' budgets allow`));
@@ -509,7 +639,7 @@ class PackWorkerPool {
     if (b !== null && !b.settled) {
       // The builder holds the build between its parts: without it the build cannot end.
       if (b.builder === channel) this.#settle(b, new PackError(`pack workers lost the worker that held the build: ${error.message}`), null);
-      else if (request !== null && request.build === b && request.kind === 'encode') b.redo.push(request.batch);
+      else if (request !== null && request.build === b && request.attempt === b.id && request.kind === 'encode') b.redo.push(request.batch);
     }
     if (!this.#channels.some((c) => !c.failed)) this.#refuseAll(new PackError('no pack worker is left'));
     this.#pump();
@@ -523,12 +653,33 @@ class PackWorkerPool {
       const at = this.#queue.indexOf(b);
       if (at >= 0) this.#queue.splice(at, 1);
     }
-    b.inputs = null;
+    letGo(b);
+    // A build that ends before another port has prepared it shows nothing of its suspect, which stays.
+    b.suspect = null;
     b.batches = [];
     b.ready = [];
     b.redo = [];
     if (error !== null) b.reject(error);
     else b.resolve(result!);
+  }
+
+  /**
+   * Puts the active build `b` first in the queue again, as it was before it started: its builder failed before it had
+   * prepared the build, and the pool still holds what its build request carries. Its batches are dropped, and replies
+   * to requests of the attempt that ends here are stale (Request.attempt).
+   */
+  #restart(b: Build): void {
+    this.#active = null;
+    b.builder = null;
+    b.prepared = false;
+    b.finishing = false;
+    b.batches = [];
+    b.ready = [];
+    b.next = 0;
+    b.redo = [];
+    b.done = 0;
+    b.declared = 0;
+    this.#queue.unshift(b);
   }
 
   #refuseAll(error: PackError): void {
@@ -541,8 +692,11 @@ class PackWorkerPool {
     channel.deadline = 0;
   }
 
+  /** Starts `channel`'s silence: timeoutMs from now, and for a build request no later than the build's bound. */
   #arm(channel: Channel): void {
+    const request = channel.request;
     channel.deadline = performance.now() + this.#timeoutMs;
+    if (request !== null && request.kind === 'build') channel.deadline = Math.min(channel.deadline, request.build.until);
     if (this.#watchdog !== null) return;
     this.#watchdog = setInterval(() => this.#check(), Math.min(1_000, this.#timeoutMs));
     // Housekeeping: it must not keep an otherwise finished Node program alive.
@@ -552,7 +706,11 @@ class PackWorkerPool {
   #check(): void {
     const now = performance.now();
     for (const channel of this.#channels) {
-      if (channel.deadline !== 0 && now >= channel.deadline) {
+      if (channel.deadline === 0 || now < channel.deadline) continue;
+      const request = channel.request;
+      if (request !== null && request.kind === 'build' && now >= request.build.until) {
+        this.#fail(channel, new PackError(`pack worker ${channel.index} did not prepare its build within ${Math.max(BUILD_BOUND_MS, this.#timeoutMs)} ms`));
+      } else {
         this.#fail(channel, new PackError(`pack worker ${channel.index} did not answer within ${this.#timeoutMs} ms`));
       }
     }
@@ -577,15 +735,79 @@ class PackWorkerPool {
   }
 }
 
-/** `input` with its own fields, and those of the entries of its lists, read once into objects of its own. */
-function ownInput(input: unknown): unknown {
+/** The fields of an entry of a PackInput's textureVariants and volumes, and of its impostor, as buildPack reads them. */
+const VARIANT_FIELDS = ['image', 'file', 'bytes'] as const;
+const VOLUME_FIELDS = ['name', 'file', 'bytes', 'width', 'height', 'depth', 'codec'] as const;
+const IMPOSTOR_FIELDS = ['grid', 'tile', 'kind'] as const;
+
+/**
+ * Lets go of the pool's copy of `b`'s inputs: what a request of the build still waiting on a port holds of `b` (a stale
+ * encoder's, after a refusal) then keeps none of their bytes.
+ */
+function letGo(b: Build): void {
+  b.inputs = null;
+  b.transfer = [];
+}
+
+/** A copy of the pool's own inputs, `buffers` being every buffer under them: each buffer copied once, the views kept. */
+function copied(inputs: readonly PackInput[], buffers: readonly ArrayBuffer[]): { inputs: PackInput[]; transfer: ArrayBuffer[] } {
+  const copies = new Map(buffers.map((buffer) => [buffer, buffer.slice(0)]));
+  const view = (bytes: Uint8Array): Uint8Array => new Uint8Array(copies.get(bytes.buffer as ArrayBuffer)!, bytes.byteOffset, bytes.byteLength);
+  const sent = inputs.map((input): PackInput => {
+    const copy: PackInput = { ...input, bytes: view(input.bytes) };
+    if (input.textureVariants !== undefined) copy.textureVariants = input.textureVariants.map((v) => ({ ...v, bytes: view(v.bytes) }));
+    if (input.volumes !== undefined) copy.volumes = input.volumes.map((v) => ({ ...v, bytes: view(v.bytes) }));
+    return copy;
+  });
+  return { inputs: sent, transfer: [...copies.values()] };
+}
+
+/**
+ * `input` as buildPack reads it, into an object of its own: each field it reads read once by name, its own or inherited,
+ * a getter's included, and the same for the entries of its lists and its impostor; the fields checkInputs reads first
+ * (bytes, the lists of texture variants and volumes, their entries and bytes), in its order. A getter that throws
+ * throws here. Fields it does not read are left out. What is not an object stays as it is, for checkInputs to refuse.
+ */
+function namedInput(input: unknown): unknown {
   if (!isRecord(input)) return input;
-  const own: Record<string, unknown> = { ...input };
-  for (const key of ['textureVariants', 'volumes']) {
+  const own: Record<string, unknown> = {};
+  const keep = (to: Record<string, unknown>, key: string, v: unknown): void => { if (v !== undefined) to[key] = v; };
+  keep(own, 'bytes', input.bytes);
+  for (const [key, fields] of [['textureVariants', VARIANT_FIELDS], ['volumes', VOLUME_FIELDS]] as const) {
+    const list: unknown = input[key];
+    if (!Array.isArray(list)) {
+      keep(own, key, list);
+      continue;
+    }
+    own[key] = listed(list, (v) => {
+      if (!isRecord(v)) return v;
+      const entry: Record<string, unknown> = {};
+      keep(entry, 'bytes', v.bytes);
+      for (const field of fields) if (field !== 'bytes') keep(entry, field, v[field]);
+      return entry;
+    });
+  }
+  for (const key of ['file', 'nodes', 'attributes', 'impostor'] as const) keep(own, key, input[key]);
+  for (const key of ['nodes', 'attributes'] as const) {
     const list = own[key];
-    if (Array.isArray(list)) own[key] = Array.from(list, (v: unknown) => (isRecord(v) ? { ...v } : v));
+    if (Array.isArray(list)) own[key] = listed(list, (v) => v);
+  }
+  if (isRecord(own.impostor)) {
+    const impostor = own.impostor, kept: Record<string, unknown> = {};
+    for (const field of IMPOSTOR_FIELDS) keep(kept, field, impostor[field]);
+    own.impostor = kept;
   }
   return own;
+}
+
+/**
+ * The refusal of a build whose builder answered with an error of no refusal when nothing can show whether the fault was
+ * the build's or the port's: the build's inputs were moved to that port (`moved`), or no other port is left to try it.
+ */
+function unshown(index: number, message: string, moved: boolean): PackError {
+  return moved
+    ? new PackError(`pack worker ${index} stopped this build with an error that is no refusal, and its inputs were moved to that worker, so no other can try it: ${message}`)
+    : new PackError(`pack worker ${index} stopped this build with an error that is no refusal, and no other pack worker is left to try it: ${message}`);
 }
 
 /** A refusal the worker sent, as the class it was there, with the worker's message as it wrote it. */

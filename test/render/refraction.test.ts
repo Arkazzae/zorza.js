@@ -9,14 +9,14 @@ import { MATERIAL_FLOATS, MG_ATTENUATION, REGION_GLASS } from '../../src/render/
 import { buildMaterialTables, FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK } from '../../src/render/materials.ts';
 import { preprocess } from './glsl-text.ts';
 
-const glass = { transmissionFactor: 0.9, thicknessFactor: 1.5, dispersion: 1, attenuationDistance: 3, attenuationColor: [0.2, 0.5, 1] };
+const glass = { transmission: 0.9, thickness: 1.5, dispersion: 1, attenuationDistance: 3, attenuationColor: [0.2, 0.5, 1] };
 const words = (refractionEdgeFade?: number) => buildMaterialTables([{ name: 'pool', glass: { ...glass, refractionEdgeFade } }], 0);
 
 test('refraction fade validates a finite fraction of the short side, including on an inactive glass material', () => {
   for (const bad of [-0.01, 0.5001, Infinity, NaN, '0.25' as unknown as number]) {
     assert.throws(() => words(bad), /material 0 \(pool\).*glass\.refractionEdgeFade.*\[0, 0\.5\]/);
   }
-  assert.throws(() => buildMaterialTables([{ glass: { transmissionFactor: 0, refractionEdgeFade: -1 } }], 0), /refractionEdgeFade/);
+  assert.throws(() => buildMaterialTables([{ glass: { transmission: 0, refractionEdgeFade: -1 } }], 0), /refractionEdgeFade/);
 });
 
 test('one existing glass word carries the width, with no change to physical parameters, pipeline or default', () => {

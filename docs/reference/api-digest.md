@@ -4,17 +4,18 @@ Frequently used calls and their defaults. For parameter tables and the full modu
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
-Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#working-with-072) · [Working with 0.7.1](#working-with-071)
+[Common signatures](#common-signatures) · [Working with 0.8.0](#working-with-080) · [Migrating from 0.7.2](../guides/migrating-to-0.8.0.md) · [Working with 0.7.1](#working-with-071)
 
-## Working with 0.7.2
+## Working with 0.8.0
 
 | Task | Entry point and contract |
 | --- | --- |
-| [Pack GLB files in the page](api/pack.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
-| [Draw water over a bed](api/shaders-and-hooks.md#water-over-an-opaque-bed) | **Experimental.** `await createWaterScreen({ bounds, ... })` returns `{ screen, screenParams }`. Spread both into `createScene`'s options and supply the bed and banks as opaque geometry. |
+| [Load a .glb from an address](api/packer.md#loadglb) | **Experimental.** `await loadGlb(url, { worker?, pack?, signal? })` from `zorzajs/pack` returns `{ name, pack, warnings, events }`. It packs on a worker it starts and terminates itself; a page that refuses the worker packs on its own thread with one warning. Read the meshes with `await model.pack.content()`. |
+| [Pack GLB files in the page](api/packer.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
+| [Draw water over a bed](api/shaders-and-hooks.md#water-over-an-opaque-bed) | **Experimental.** `createWater({ bounds, ... })` returns a `Water` at once. Give it to `createScene` beside `meshes` as `water`, supply the bed and banks as opaque geometry, and write its fields (`river.height = 0.5`) at any time. |
 | [Drive fog and clouds from time](api/volumes-and-atmosphere.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |
-| [Update GI as meshes move](api/gi.md#spatial-updates) | **Experimental.** `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
-| [Resolve a view on its own](api/engine-and-scene.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
+| [Update GI as meshes move](api/gi.md#spatial-updates) | `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
+| [Resolve a view on its own](api/camera-and-views.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
 | [Subdivide for the camera](api/content-and-geometry.md#camera-adaptive-subdivision) | Pass `projection` to `tessellate`, or create `createTessellationController(mesh, options)` once and call `await controller.update(projection)` outside rendering. `controller.current` is the last prepared resource. |
 | [Read depth in a screen hook](api/shaders-and-hooks.md#depth-in-a-screen-hook) | Set `depth: true` on the `ScreenHookDesc` for `sceneDepthAt`, `sceneWorldAt` and `sceneProject`. The hook then runs before the temporal resolve, depth of field and bloom, and cannot declare `fn display`. |
 | [See full error messages](../start/installing.md#error-messages) | The `development` export condition loads the development copy, whose errors carry their full text. The Vite dev server sets it; for Node use `node --conditions=development`. |
@@ -25,17 +26,17 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | --- | --- |
 | [Refine a static mesh](api/content-and-geometry.md#tessellation-and-height-displacement) | Call `tessellate(input, options)` from `zorzajs/geometry` before `buildMesh` or `buildMeshes`. Use `region` and `maxEdgeLength` to limit subdivision. The optional height map affects the entire mesh. |
 | [Adjust material UVs](api/shaders-and-hooks.md#portable-shader-hooks) | **Experimental.** Set `surfaceFrame: true` on a hook to get the active view and tangent frame. Define `adjustUv` to move shared PBR samples together. |
-| [Limit work in flight](api/engine-and-scene.md#gpu-completion-and-pacing) | **Experimental.** In your own loop, call `await engine.prepareFrameQueue?.()` once. When `queue.trySubmit` returns `null`, the draw did not run. |
-| [Pick a sprite](api/2d.md#picking-and-pointer-events) | Declare `picking: true` on the 2D engine and scene. Use `scene.pick(x, y)` in world space or attach `createPointerEvents2D` to a canvas. |
-| [Draw a label](api/2d.md#text) | Create an engine with `text: true`, a font with `createFont` and a scene with `textCapacity`. Update `addText` handles with `setText` or `setTextNumber`. Enable `batchTextures` to combine adjacent textures. |
+| [Limit work in flight](api/engine.md#gpu-completion-and-pacing) | **Experimental.** In your own loop, call `await engine.prepareFrameQueue?.()` once. When `queue.trySubmit` returns `null`, the draw did not run. |
+| [Pick a sprite](api/2d.md#picking-and-pointer-events) | Use `sprite.on('click', fn)`. For direct world queries, pass `picking: true` to `createScene` and call `scene.pick(x, y)` after `scene.ready`. |
+| [Draw a label](api/2d.md#text) | Use `text: true` on the engine, then `const font = engine.createFont({ family })` and `const label = scene.addText({ font })`. Write `label.text` or call `label.setNumber(score)`. |
 | [Draw a changing grid](api/2d.md#data-textures-and-colour-maps) | Use `createEngine2D` from `zorzajs/2d`. Declare `colorMaps` on the scene. For a single texture use `writeTextureRegion`. For a tiled world use `createChunkedSurface`, `markDirty` and `flush`. |
-| [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapeBatches` on each scene that uses them. Await `scene.ready` before drawing or capturing. |
+| [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapes` (from `createShapes`) on each scene that uses them. Await `scene.ready` before drawing or capturing. |
 | [Render offscreen](api/2d.md#render-targets-and-capture) | `createRenderTarget` returns a texture. Pass it to `render` as the destination and sample it in a later pass. Use `resizeRenderTarget` to replace its storage and `capture` to read pixels. |
-| [Frame the world](api/engine-and-scene.md#camera-and-orbit-camera) | `frameBounds` uses output pixels for the 3D view and padding. In 2D, `fitCamera` and `zoomCameraAt` take CSS pixels. `clampCamera` confines the 2D view to a world rectangle. |
-| [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createAnchors`, `addWorldAnchor`, `setAnchorPosition`, `projectAnchors2D` and `removeAnchor` from `zorzajs`. Use a zero z coordinate for 2D. |
+| [Frame the world](api/camera-and-views.md#camera) | `frameBounds` uses output pixels for the 3D view and padding. In 2D, `fitCamera` and `zoomCameraAt` take CSS pixels. `clampCamera` confines the 2D view to a world rectangle. |
+| [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createLabels2D` from `zorzajs/2d`. Call `createLabels2D(scene).add(element, { position: [x, y] })` or pass `{ follow: sprite }`. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
-| [Diffuse GI](api/gi.md#overlapping-regions) | **Experimental.** Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
-| [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `writeVolume` or `writeVolumeRegion`. |
+| [Diffuse GI](api/gi.md#overlapping-regions) | Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
+| [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `scene.volumes[i].write(bytes, region?)`. |
 
 ## Common signatures
 
@@ -47,7 +48,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 // Engine & loop
 checkSupport(opts?: { powerPreference? }): Promise<{ supported, status, message }>;  isWebGPUAvailable(): Promise<boolean>
 createEngine(canvas, { backend?: 'webgpu' | 'webgl2' | 'auto', tier?: 'low' | 'medium' | 'high' | 'ultra', fixedDt?, timestamps?, transparent?, onError?, gpu? }): Promise<Engine>
-Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>
+Engine.createScene(content: SceneInput, options?: SceneOptions): Promise<ModelScene<K>>  // K = keys of content.models
 Engine.createEnvironment(source: EnvironmentSource, options?: { size?, rotation?, maxRadiance? }): Promise<Environment>;  defaultEnvironment;  parseRgbe(buf)
 Engine.createCamera({ position?, target?, projection? = 'perspective' | 'orthographic', fovY?, height? = 10, near?, far? = 1000 });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
@@ -59,67 +60,75 @@ Engine.cut()  // restart single-camera TAA after a shot change
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
 Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
   dither, autoExposure, exposureCompensation, autoExposureMin, autoExposureMax, adaptBrighter, adaptDarker,
-  depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen, directOutput = false }
-createOrbit(yaw = 0.6, pitch = 0.35, dist = 6, opts?);  attachOrbit(o, el, keyTarget?);  updateOrbit(o, dt);  applyOrbit(o, cam)
-focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
+  depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen, taa = false, taaBlend = 0.1, directOutput = false }
+createOrbit(camera, canvas | null, { yaw? = 0.6, pitch? = 0.35, distance? = 6, target?, keyTarget? = canvas, ...Orbit fields }) -> Orbit
+Orbit: { yaw, pitch, distance, target, limits, damping, inertia, enable*, *Speed, zoomToCursor, update(dt) -> moving, focus([x, y, z], { distance?, time? }), stop(), remove() }
 createFollowCamera({ anchor? = [0, 1, 0], offset? = [0, 2, 6], turnWithTarget? = false, turnTime? = 0.25, recoverTime? = 0.35, margin? = 0.2 })
 updateFollowCamera(f, cam, pose /* x y z qx qy qz qw */, dt, obstruction? /* (arm: Float64Array) => void, lowers arm[6] */);  resetFollowCamera(f)
 createBodyBindings(capacity = 64): { bind(instance, body), unbind(instance), bodyOf(instance), sync(scene, world, interpolate = true), count, clear() }
 createSimulationUpdate({ scene, world, input?, bindings?, interpolate? = true, update?, afterStep?, follow?: { rig, camera, target, obstruction? } }): (dt, time) => void
   // input.beginFrame → update → world.step → bindings.sync → afterStep → updateFollowCamera
-nodeWorldPose(scene, handle, animInstance, joint, out, offset = 0) -> boolean   // selected model node: px py pz s qx qy qz qw; false for a stale handle
+nodeWorldPose(scene, object, animInstance, joint, out, offset = 0) -> boolean   // selected model node: px py pz s qx qy qz qw; false for a removed object
 
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
+SceneInput extends NamedContent with optional meshes, models?: Record<string, LoadedModel>, water?: Water and statics that can also take { model }
+  // meshes, materials and lights accept lists or records keyed by name
+loadModel(url, { name?, init? }?) -> Promise<LoadedModel>   // experimental
+ModelScene.add(model: K, options?) -> ModelInstance   // clips, playing, play(name, options?), stop(options?), joint(name), setGraph(desc), params, trigger(name)
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
-  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? }, ambient?: HemisphereLight,
-  environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] }, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
+  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: AmbientDesc,
+  environment?: Environment, stretch?: boolean | 'static', particles?: ParticleKinds, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
-MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]; roughnessFactor?; metallicFactor?;
+MaterialDesc { name?; color?: '#rrggbb' | [r, g, b]; alpha? = 1; emissive?: '#rrggbb' | [r, g, b]; roughness?; metallic?;
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
-  unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
-  wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv?; animatedUv?; baseColorUv? }
-TextureDesc { name?; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
+  unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; colorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
+  wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv?; animatedUv?; colorUv? }
+TextureDesc { name?; usage: 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
   & ({ image: TextureImage } | { bytes: Uint8Array; mime: string } | { compressed: CompressedLevels { format: 'bc7-rgba-unorm-srgb' | 'bc7-rgba-unorm' | 'bc5-rg-unorm' | `astc-${WxH}-unorm[-srgb]` | 'etc2-rgb8unorm[-srgb]' | 'etc2-rgba8unorm[-srgb]' | 'eac-rg11unorm'; width; height; levels: Uint8Array[] } })
 normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels
-LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
+LightDesc { name?; visible? = true; color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
   { kind: 'directional'; direction } | { kind: 'point'; position; range } |
   { kind: 'spot'; position; range; direction; innerAngle; outerAngle }
 )
 
-// Scene instances, lights, particles, attachments & anchors
-Scene.spawn(mesh: number | string, { materials?, tint?, user?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
-Scene.despawn(h);  isAlive(h);  handleEpoch(h);  isAliveSince(h, epoch);  slotOf(h);  meshIndex(name);  destroy()
-Scene.setTransform(h, { position?, euler? | quaternion?, scale? });  syncBody(h, world, body, interpolate = true)
-Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py, pz);  setVisible(h, v);  setTint(h, r, g, b, a);  setUser(h, a, b, c)   // user: what hooks read
-Scene.setField(h, name, x, y?, z?, w?);  fields, fieldStride, fieldOffset(name), markFields(first, count)   // SceneOptions.instanceFields; SpawnOptions.fields
-Scene.setRotation(h, axis: 'x' | 'y' | 'z', radians)
-Scene.setScale(h, sx, sy, sz);  setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz)  // mesh in SceneOptions.stretch
+// Scene instances, lights, particles, attachments & labels
+Scene.add(mesh: string | number, { position?, rotation?: [x, y, z, order?] | quaternion?, scale?: n | [x, y, z], parent?, onParentRemoved? = 'remove', tint?: '#rgb' | '#rrggbb' | [r, g, b, a?],
+  visible? = true, material?, materials?, castShadows? = true, visibility? = 1, lightMask?, user?, params?, morphWeights?, jointOffset? }?): Instance
+Instance: position, rotation (+ order, set(x, y, z, order?)), quaternion, scale (= n | [x, y, z]), worldPosition (read), parent (= other | joint | null), tint (= '#rrggbb' | [r, g, b, a?]), visible, material,
+  setMaterial(m, submesh), uvScale, uvOffset, user, params.name, setMorphWeights(w, off?), slot, alive, remove(), on(type, fn), off(type, fn)   // vectors: x, y, z, set(); events need MeshDesc.pick
+  // on: 'pointerdown' | 'pointerup' | 'pointermove' | 'pointerover' | 'pointerout' | 'click' -> { type, object, point, normal, distance, x, y, button }
+addMany(scene, mesh, count): Many { transforms (8 f32 each), changed(first? = 0, count?), count, capacity, alive, remove() }
+MeshDesc.pick? = false (Scene.pick and on());  MeshDesc.stretch? = false (scale per axis, mirrors)
+Instance.follow(body | null, { interpolate? = true, offset? = [0, 0, 0] }?)
+Scene.destroy(); fields, fieldStride, fieldOffset(name), markFields(first, count)
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
-Scene.setUvTransform(h, su, sv, ou, ov);  spriteCell(out, cols, rows, frame);  setMaterial(h, matIdx, submesh?);  setMorphWeights(h, w, off?)
-Scene.setTextureTransform(material, slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
-Scene.attach(child, parent, { offset?, keepWorld?, joint?, onParentRemoved? });  detach(child);  setAttachmentOffset(child, off);  parentOf(child)
+spriteCell(out, cols, rows, frame)
+scene.materials[material].setTextureTransform(slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
-Scene.setLight(i, desc);  setLightPosition(i, x, y, z);  setLightDirection(i, x, y, z);  setLayerIntensity(layer, v);  lightCulling
+Scene.addLight(desc) -> Light;  scene.lights.sun.direction.set(x, y, z);  scene.setLayerIntensity(layer, v);  scene.lightCulling
+Light: name, kind, color, intensity, visible, set(fields), alive, remove();  point/spot: position, range;  directional/spot: direction;  spot: innerAngle, outerAngle
 Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
-Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // HemisphereLight; first values: SceneOptions.ambient
-Scene.particles: addEmitter(kind, opts?), removeEmitter(e, immediate?), setEmitterTransform/Position/Rate, stopEmitter, burst, attach/detachEmitter, timeScale
-Scene.addAnchor(x, y, z);  addInstanceAnchor(h, x, y, z);  setAnchorPosition(a, x, y, z);  removeAnchor(a)
-Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // SceneOptions.pick: { meshes }; hit: handle | staticIndex, mesh, submesh, triangle, t, point, normal, uv
+Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // Ambient, initialized from SceneOptions.ambient
+Scene.addEmitter(name, { position?, rotation?, quaternion?, parent?, rate? }?) -> Emitter
+Emitter: position, rotation, quaternion, parent, rate, alive, burst(count), remove({ now? }?)
+Scene.particles: kinds, emitters, time, timeScale
+Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // MeshDesc.pick: true, hit: object | staticIndex, mesh, submesh, triangle, t, point, normal, uv
 Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; indices?; first?; count?; colors?; color? = [1, 1, 1, 1]; size? = 1 px; round? = true; joins? = true },
-  { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), destroy() }   // SceneOptions.lines
+  { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), alive, remove() }   // SceneOptions.lines
 Scene.pickLines(camera, viewport { x, y, width, height }, cx, cy, hit = createPrimitiveHit(), slop? = 0 px) -> boolean   // pickable sets; output px; hit: handle, kind 'point' | 'segment', ordinal, point, depth, distance
 HookDesc { name; wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut' and/or 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn'; maxDisplacement (vertex); castShadows? = false; params?: { [name]: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' } (≤ 12 floats); attributes?: { [mesh attribute]: 'f32' | … | 'vec4f' } (≤ 4); instance?: { [field]: … } (a prefix of SceneOptions.instanceFields); textures?: string[] (≤ 8; MaterialDesc.hookTextures) }   // MaterialDesc.hook, hookParams; both backends
 ShaderDesc { name; wgsl: 'fn vertex(v: MaterialVertexIn) -> MaterialVertexOut' and 'fn fragment(f: MaterialFragmentIn) -> vec4f' (and 'fn coverage(f: MaterialFragmentIn) -> f32' when masked); maxDisplacement; compat: 'omit' | hook name; blend? = 'opaque' | 'mask' | 'premultiplied'; cull? = 'back' | 'none'; castShadows? = false; fog? = true; varyings?: { [name]: 'f32' | … | 'vec4f' } (≤ 8); params?; textures? }   // MaterialDesc.shader, hookParams, hookTextures; WebGL 2 draws compat (a hook, or nothing for 'omit')
-Scene.setHookParam(material, name, x, y?, z?, w?)   // a hook parameter of everything drawn with the material
-ScreenHookDesc { name; wgsl: 'fn distort(c: ScreenHookIn) -> vec2f', 'fn grade(c, hdr) -> vec3f' and/or 'fn display(c, color) -> vec3f'; depth? = false; params? (≤ 16 floats) }   // SceneOptions.screen, screenParams; Scene.setScreenParam(name, x, y?, z?, w?)
+scene.materials[material].params[name] = value   // a hook parameter of everything drawn with the material
+ScreenHookDesc { name; wgsl: 'fn distort(c: ScreenHookIn) -> vec2f', 'fn grade(c, hdr) -> vec3f' and/or 'fn display(c, color) -> vec3f'; depth? = false; params? (≤ 16 floats) }   // SceneOptions.screen, screenParams; scene.screen!.params[name] = value
   // depth: true adds sceneDepthAt(uv), sceneWorldAt(uv, depth), sceneProject(world); runs before TAA, DoF and bloom; no display
-createWaterScreen({ bounds: [minX, minZ, maxX, maxZ], height? = 0, reach? = 24, absorption? = [0.58, 0.16, 0.09], sky? = [0.32, 0.51, 0.74], foam? = 0.12,
-  slope? = 0.035, refraction? = 0.65, reflectance? = 0.0204 }): Promise<{ screen, screenParams }>   // experimental; spread into SceneOptions
+createWater({ bounds: [minX, minZ, maxX, maxZ], height? = 0, waves? = 0.035, reach? = 24, foam? = 0.12, refraction? = 0.65, reflectance? = 0.0204,
+  absorption? = [0.58, 0.16, 0.09], sky? = [0.32, 0.51, 0.74] | '#rrggbb' }): Water   // experimental; createScene({ meshes, …, water }); every option is a live field
 createAtmosphere({ position, halfSize, size, medium, cloudBase, cloudTop, sun, fog? = 0, coverage? = 0, growth? = 0, wind? = [0, 0], acceleration? = [0, 0],
   fronts? (≤ 2), detailSize?, flash?, localLightSteps?, budget?: cells | true (12,288) }): Atmosphere   // experimental; SceneOptions.volumes: [volume]
 Atmosphere: volume, lights, update(seconds, scene?, volumeIndex = 0, flashIndex = 1) -> bytes, fieldTime, pendingCells, coverageAt(x, z), densityAt(x, y, z), transmittance(from, to, steps = 64)
-createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
+createLabels(scene, { container? }) -> Labels { add(element, { follow?: Instance, position? = [0, 0, 0] | offset? = [0, 0, 0], anchor? = [0.5, 0.5], enabled? = true }) -> Label, container, count, remove() }
+Label { element, position { x, y, z, set }, follow, visible, x, y (CSS px), enabled, removed, remove() }   // moved after each rendered frame; written past 0.1 px
 sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage
 
 // Geometry in code (zorzajs: geometry.* namespace; zorzajs/geometry: bare names; Three.js r187 params, v flipped)
@@ -144,7 +153,7 @@ packLevel(pack, [{ model, position, rotation?, scale? }], contentOptions?): Prom
 //   { order? = 'priority' | 'input', smallImageBytes? = 262144, nodeAnimation? = true, compress?: ['bc'], imageFallback? = true, codecs? }?) -> { bytes, toc, stats, warnings }
 //   PackCodecs { deflateRaw?, inflate?, zstdDecompress? };  GlbError extends PackError
 
-// Diffuse GI (zorzajs/gi, experimental)
+// Diffuse GI (zorzajs/gi)
 createDiffuseGi({ bounds: { min, max }, size, maxRayDistance, meshes, lights, raysPerProbe? = 64, sky? = [0, 0, 0], bounces? = 0 (≤ 8) }): DiffuseGi
 DiffuseGi: grid { irradiance, visibility, offsets, includesSky? }, bake(), update(maxProbes = 8, out?), setMeshTransform(i, position, rotation?), setLight(i, light), setSky(rgb), setMeshEmission(i, rgb), pendingProbes
 createDynamicDiffuseGi({ ...createDiffuseGi options, stale? = 'keep' | 'dark' }): update(maxProbes = 8) -> { count, rays, complete, changed, rangeCount, starts, counts };  isProbeValid(i)
@@ -152,17 +161,23 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 
 // 2D
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
-//                   engine.createScene(), createTexture(), createCamera(), render(scene, camera);
-//                   scene.addSprite({ texture, x?, y?, width?, height?, angle?, ... }), setSpritePose(h, x, y, angle = 0)
-//                   setSpritePosesYUp(handles, poses, count, scale?, originX?, originY?): y-up poses, flipped for you
-// zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out), writePoses(bodies, out, count?)
+//                   engine.createScene(), createTexture(options), await engine.loadTexture(url, options?), createCamera(), render(scene, camera)
+//                   await scene.ready; engine.start(scene, camera, (dt, time) => {}); engine.stop()
+//                   scene.addGroup(), scene.addLine(options), addMany2D(scene, texture, count, options?)
+//                   scene.addSprite({ texture, x?, y?, width?, height?, rotation?, anchor?, tint?, alpha?, ... }) -> Sprite2D
+//                   sprite.x, y, rotation, scale, flipX, flipY, tint, alpha, layer, visible (fields; placed at the next render); sprite.remove()
+//                   y-up poses: sprite.x = ox + x * k; sprite.y = oy - y * k; sprite.rotation = -angle
+// zorzajs/physics2d: new World2D(opts?); world.createBody({ x?, y?, shape?, ... }) -> Body2D (x, y, rotation, velocity, on(name, fn), remove()), step(dt), stepFixed(), writePose(id, out), writePoses(ids, out, count?), debugDraw2D(world, out)
 
 // Standalone modules
-// zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError
-// zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
+// zorzajs/core:    vec2, vec3, vec4, quat (fromEuler, toEuler(out, q, order)), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError
+// zorzajs/physics: new World(opts?), world.createBody(def) -> Body (position, velocity, quaternion, applyImpulse, on(name, fn), remove()), createJoint(world, def) -> Joint,
+//                  createWaterVolume(world, def) -> WaterVolume, step, fixedStep, writeTransforms, writeMatrices,
 //                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
 //                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore, cameraObstruction(world, { radius?, filter? })
 // zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips, nodes }; modelNodes(pack, model);  nodeJoint(nodes, name | id) -> joint;  createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
-// zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim, record, replay), createActionMap (action(name, { bindings?, kind?, context? })), createLook, createTouchControls, createGestures, createPickList, Key
-// zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb, music, dialogue)
+// zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim('keyboard'), record, replay, keyboard.held('KeyW')), createActionMap (action(name, { bindings?, kind?, context? }) -> Action: pressed, released, held, value, x, y), createLook, createTouchControls, createGestures, createPickList
+// zorzajs/input/raw: Key, EV_*, P_*, pushInputEvent, PICK_SHAPE_* (integer ids and the event queue)
+// zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play -> Sound { volume, pan, pitch, position, playing, time, stop({ fade }), fade }, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb),
+//                  createMusic(audio), createDialogue(audio);  zorzajs/audio/raw: AudioEvents, EV_*
 ```

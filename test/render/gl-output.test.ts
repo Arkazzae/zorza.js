@@ -452,12 +452,12 @@ test('webgl2 temporal antialiasing: moving instances draw their velocity, from t
   engine.post.taa = true;
   const scene = await engine.createScene({ ...content(), meshes: [panel, panel] });
   assert.ok(fake.named('shaderSource').some((c) => (c[2] as string).includes('uniform MoversView')), 'the movers\' programs linked as the scene loads');
-  const h = scene.spawn(1);
+  const h = scene.add(1);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
   const frame = (x: number, t: number): { draws: number; copiesBeforeUpload: boolean } => {
     fake.calls.length = 0;
-    scene.setPosition(h, x, 0, 0);
+    h.position.set(x, 0, 0);
     engine.frame(scene, camera, t);
     const names = fake.calls.map((c) => c[0] as string);
     const firstUpload = names.indexOf('texSubImage2D'), firstBlit = names.indexOf('blitFramebuffer');
@@ -487,18 +487,18 @@ test('webgl2 temporal antialiasing: a stretched instance draws its velocity with
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   engine.post.taa = true;
-  const scene = await engine.createScene({ ...content(), meshes: [panel, panel] }, { stretch: [1] });
+  const scene = await engine.createScene({ ...content(), meshes: [panel, { ...panel, stretch: true }] });
   const movers = fake.named('shaderSource').map((c) => c[2] as string).filter((t) => t.includes('uniform MoversView') && t.includes('gl_Position'));
   assert.ok(movers.some((t) => t.includes('#define STRETCH') && !t.includes('#define SKINNED')), 'the static stretch kind linked as the scene loads');
   assert.ok(movers.some((t) => t.includes('#define STRETCH') && t.includes('#define SKINNED')), 'the skinned stretch kind too');
   assert.ok(!movers.some((t) => t.includes('#define MORPH')), 'no morph kind for a scene without morph targets');
-  const h = scene.spawn(1);
-  scene.setScale(h, 2, 1, 0.5);
+  const h = scene.add(1);
+  h.scale.set(2, 1, 0.5);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
   const draws = (x: number, t: number): number => {
     fake.calls.length = 0;
-    scene.setPosition(h, x, 0, 0);
+    h.position.set(x, 0, 0);
     engine.frame(scene, camera, t);
     return fake.calls.filter((c) => c[0] === 'drawElementsInstanced').length;
   };
@@ -521,16 +521,16 @@ test('webgl2 temporal antialiasing turned on after the scene loaded: no program 
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   const errors: string[] = [];
   const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, onError: (m) => errors.push(m) });
-  const scene = await engine.createScene({ ...content(), meshes: [panel, panel] }, { stretch: [1] });
-  const h = scene.spawn(1);
-  scene.setScale(h, 2, 1, 0.5);
+  const scene = await engine.createScene({ ...content(), meshes: [panel, { ...panel, stretch: true }] });
+  const h = scene.add(1);
+  h.scale.set(2, 1, 0.5);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
   let now = 0;
   /** One frame: its draws and the programs it linked or handed to the driver. */
   const frame = (): { draws: number; links: number } => {
     fake.calls.length = 0;
-    scene.setPosition(h, now / 1000, 0, 0);
+    h.position.set(now / 1000, 0, 0);
     engine.frame(scene, camera, (now += 16));
     return { draws: fake.calls.filter((c) => c[0] === 'drawElementsInstanced').length, links: fake.calls.filter((c) => c[0] === 'linkProgram' || c[0] === 'compileShader').length };
   };
@@ -599,11 +599,11 @@ test('webgl2 temporal antialiasing: a run of statics only is not drawn again; on
     engine.post.taa = true;
     const scene = await engine.createScene(content(), { mergeStatics });
     // The game's instance of the static's mesh and material: the two share one instanced run.
-    const h = spawn ? scene.spawn(0) : 0;
+    const h = spawn ? scene.add(0) : null;
     const camera = engine.createCamera();
     const count = (x: number, t: number): number => {
       fake.calls.length = 0;
-      if (spawn) scene.setPosition(h, x, 0, 0);
+      if (h) h.position.set(x, 0, 0);
       lookAt(camera, x, 0, 5, 0, 0, 0);
       engine.frame(scene, camera, t);
       return fake.calls.filter((c) => c[0] === 'drawElementsInstanced').length;

@@ -2,7 +2,7 @@
 // The animated transmission and thickness slots share one image and move in different directions.
 import type { Scene } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type DemoScene } from './content.ts';
 import { builder, finish, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';
 
@@ -11,9 +11,9 @@ export async function buildGlassScene(still = false, dispersion = 0, smooth = fa
   const rough = (r: number): number => (smooth ? 0 : r);
   const c = contentBuilder();
   const backdrop = addTexture(c, await bitmapTexture(
-    'checkered backdrop', 'baseColor', 192, checker(12, 192, [230, 229, 200], [43, 62, 115]),
+    'checkered backdrop', 'color', 192, checker(12, 192, [230, 229, 200], [43, 62, 115]),
   ));
-  const mask = addTexture(c, await bitmapTexture('grille', 'baseColor', 128, grille(128, 1)));
+  const mask = addTexture(c, await bitmapTexture('grille', 'color', 128, grille(128, 1)));
   const size = 64, image = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -25,27 +25,27 @@ export async function buildGlassScene(still = false, dispersion = 0, smooth = fa
   }
   const moving = addTexture(c, { name: 'transmission R, thickness G', usage: 'transmission', colorSpace: 'linear', image: { width: size, height: size, data: image } });
 
-  const wall = addMaterial(c, { name: 'backdrop', baseColorTexture: backdrop, unlit: true });
-  const marker = addMaterial(c, { name: 'vertical markers', baseColorFactor: srgb(236, 132, 81), unlit: true });
+  const wall = addMaterial(c, { name: 'backdrop', colorTexture: backdrop, unlit: true });
+  const marker = addMaterial(c, { name: 'vertical markers', color: '#ec8451', unlit: true });
   const thin = addMaterial(c, {
-    name: 'frosted sheet', baseColorFactor: [0.76, 0.94, 1, 1], roughnessFactor: rough(0.58), doubleSided: true,
-    glass: { transmissionFactor: 0.96 },
+    name: 'frosted sheet', color: [0.76, 0.94, 1], roughness: rough(0.58), doubleSided: true,
+    glass: { transmission: 0.96 },
   });
   const volume = addMaterial(c, {
-    name: 'tinted volume', roughnessFactor: rough(0.08), ior: 1.65,
+    name: 'tinted volume', roughness: rough(0.08), ior: 1.65,
     glass: {
-      transmissionFactor: 1, thicknessFactor: 1.4, dispersion, attenuationColor: [0.42, 0.91, 0.72], attenuationDistance: 1.1,
+      transmission: 1, thickness: 1.4, dispersion, attenuationColor: [0.42, 0.91, 0.72], attenuationDistance: 1.1,
       transmissionTexture: moving, thicknessTexture: moving,
     },
     animatedUv: ['transmission', 'thickness'],
   });
   const cutout = addMaterial(c, {
-    name: 'masked pane', alphaMode: 'mask', baseColorTexture: mask, baseColorFactor: [0.89, 0.83, 1, 1],
-    roughnessFactor: rough(0.1), doubleSided: true, ior: 1.44, glass: { transmissionFactor: 1, thicknessFactor: 0.5 },
+    name: 'masked pane', alphaMode: 'mask', colorTexture: mask, color: [0.89, 0.83, 1],
+    roughness: rough(0.1), doubleSided: true, ior: 1.44, glass: { transmission: 1, thickness: 0.5 },
   });
   const blended = addMaterial(c, {
-    name: 'blended volume', alphaMode: 'blend', baseColorFactor: [1, 0.67, 0.47, 0.65],
-    roughnessFactor: rough(0.13), glass: { transmissionFactor: 0.84, thicknessFactor: 1 },
+    name: 'blended volume', alphaMode: 'blend', color: [1, 0.67, 0.47], alpha: 0.65,
+    roughness: rough(0.13), glass: { transmission: 0.84, thickness: 1 },
   });
 
   const panel = (name: string, w: number, h: number, material: number): number => {
@@ -75,12 +75,12 @@ export async function buildGlassScene(still = false, dispersion = 0, smooth = fa
     exposure: 1,
     orbit: { yaw: 0, pitch: 0, distance: 9.5, target: [0, 0, 0] },
     setup(scene: Scene) {
-      scene.setPosition(scene.spawn(ball, { materials: [blended] }), 1.4, 0, 0.35);
+      scene.add(ball, { materials: [blended] }).position.set(1.4, 0, 0.35);
     },
     update(scene: Scene, t: number) {
       if (still) return;
-      scene.setTextureTransform(volume, 'transmission', (t * 0.21) % 1, 0, 0, 1, 1);
-      scene.setTextureTransform(volume, 'thickness', 0, (t * 0.33) % 1, 0, 1, 1);
+      scene.materials[volume].setTextureTransform('transmission', (t * 0.21) % 1, 0, 0, 1, 1);
+      scene.materials[volume].setTextureTransform('thickness', 0, (t * 0.33) % 1, 0, 1, 1);
     },
     shotCamera(camera) { lookAt(camera, 0, 0.12, 9.5, 0, 0, 0); },
   };

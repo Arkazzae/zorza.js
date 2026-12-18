@@ -12,11 +12,11 @@ export const FAMILY_DATA = 2;
 
 /** The four slots every material's bind group samples, with the family each needs (materials-webgpu.ts createMaterialSet). */
 export const BASE_SLOTS = [
-  ['baseColorTexture', FAMILY_COLOR], ['normalTexture', FAMILY_NORMAL], ['ormTexture', FAMILY_DATA], ['emissiveTexture', FAMILY_COLOR],
+  ['colorTexture', FAMILY_COLOR], ['normalTexture', FAMILY_NORMAL], ['ormTexture', FAMILY_DATA], ['emissiveTexture', FAMILY_COLOR],
 ] as const;
 
 /** The texture slots of a material's nested records, as [record, field]: with BASE_SLOTS, every texture it names. */
-export const EXTRA_SLOTS = [['specular', 'texture'], ['specular', 'colorTexture'], ['glass', 'transmissionTexture'], ['glass', 'thicknessTexture']] as const;
+export const EXTRA_SLOTS = [['specular', 'strengthTexture'], ['specular', 'colorTexture'], ['glass', 'transmissionTexture'], ['glass', 'thicknessTexture']] as const;
 
 /**
  * The material with every texture index it names mapped through `f`, for content whose textures take other indices in

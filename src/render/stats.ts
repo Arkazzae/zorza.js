@@ -187,7 +187,7 @@ export interface Stats {
    * per-axis scale leave out (ARCHITECTURE §15, Attachments): never silent.
    */
   attachmentsSheared: number;
-  /** Anchors registered and visible after this frame's projection. */
+  /** HTML labels registered and shown after this frame's projection. */
   anchors: number;
   anchorsVisible: number;
   /** 1 on frames that split the main pass (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass; never under knobs.opaqueColor 'previous'). */

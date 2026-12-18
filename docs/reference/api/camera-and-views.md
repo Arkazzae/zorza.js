@@ -1,0 +1,181 @@
+# Camera, views and labels API
+
+Cameras and their projections, the orbit and follow cameras, camera views and portals, and HTML labels, exported from `zorzajs`.
+
+## `Camera`
+
+Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), and `planes` (`Float32Array(24)`). Writable fields: `projection` (`'perspective' | 'orthographic'`, type `CameraProjection`), `fovY` (rad), `height` (m), `near` (m), `far` (m), and `aspect`. Perspective reads `fovY` and `near`, and ignores `height` and `far`.
+
+Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `updateCamera(camera, aspect)` if you need recomputed matrices before the next render (for example, for picking).
+
+`up` defaults to `[0, 1, 0]`; change its contents with `camera.up.set(...)`. A camera that looks straight down works with the default `up`: +z points up the screen and −x points right.
+
+```ts
+import { lookAt } from 'zorzajs';
+
+lookAt(camera, 0, 25, 0, 0, 0, 0); // straight down: +z up the screen, -x to the right
+camera.up.set([0, 0, -1]); // now -z is up the screen and +x to the right
+```
+
+Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels measured from the top left of this camera's view. The camera target projects to the rectangle's center, keeping the view direction and scale. Update the rectangle with the layout when the view changes size. For picking before rendering, pass the output dimensions to `updateCamera(camera, width, height)`. Set `camera.safeArea = undefined` to restore the full view's center.
+
+`createCamera` and `frameBounds` reject a safe area whose `x`, `y`, `width` or `height` is negative or not finite. Neither the update nor `engine.frame` throws for it: each update clamps the rectangle into the view instead. A rectangle that ends a fraction past the view, as one computed from CSS pixels × `devicePixelRatio` can against a rounded canvas size, is cut at the view's edge. A rectangle left narrower or lower than one pixel, such as a zero width or one placed entirely outside the view, becomes one pixel at its near edge (its left or top edge, kept inside the view). The optical center so stays inside the view and moves continuously as a panel closes. `updateCamera(camera, aspect)` has no output size to place the rectangle in and keeps the view centered.
+
+`frameBounds(camera, bounds, { width, height, padding })` frames a box (`{ min, max }`) or a sphere (`{ center, radius }`) inside the padded safe area. Supply the view dimensions in output pixels. Padding defaults to zero. The function aims at the bounds center along the existing view direction, adjusts perspective distance or orthographic height, and updates the matrices. For an orbit, copy `camera.target` into `orbit.target` and assign the returned value to `orbit.distance`.
+
+## Orthographic projection
+
+`createCamera({ projection: 'orthographic', height: 20, near: 1, far: 200 })` shows a box `height` meters tall and `height × aspect` wide, from `near` to `far` along the view axis. The matrix is reverse-Z like the perspective one: `near` maps to depth 1 and `far` to 0, linearly. `projection` can change between frames. An orthographic camera needs `height > 0`, `near > 0` and a finite `far > near`. Other values throw `EngineError` from `createCamera` and from `updateCamera`.
+
+- Culling has a real far plane (`planes[20..23]`), which the perspective camera lacks.
+- Rays from `invViewProj` (`rayFromCss`, `rayFromPointer`, `ray.fromNdc`) start on the near plane under the pixel and all point along the view axis.
+- Labels beyond `far` hide (`visible` is false), as they do in front of `near`.
+- An orbit turns its `distance` into the zoom. It sets `height = 2 · distance · tan(fovY / 2)`, the height a perspective view shows at the target. It places the camera `(near + far) / 2` from the target, so zoom moves no geometry across a clipping plane. Pan and zoom to the cursor keep the grabbed point under the cursor.
+- Lighting reads the view direction as the reversed view axis, and transparent draws, static blend chunks and particles sort along that axis.
+- Fog depth is measured from the camera position. An orbit puts that position `(near + far) / 2` from the target, so lower the fog density or tighten `near` and `far` for a map view.
+- For a room, pass `shadow: { fixedSphere: [x, y, z, radius] }` on the shadow-casting directional light. One fixed map covers the world-space sphere. Keep receivers and moving casters inside it. Camera motion can reuse that map. Moving the light invalidates it. WebGPU can also reuse the static depth with moving casters. WebGL 2 redraws the affected view when a caster moves.
+- Directional shadow cascades cover the camera's `[near, far]`, narrowed to the depths where static geometry can be in view, and do not fade out inside that range. They also reach receivers up to `height / 2` nearer than that geometry, such as things above it. The light's `shadow.distance` applies only to perspective.
+- Depth of field is skipped, because it models a lens.
+
+## Orbit camera
+
+`createOrbit` makes a camera that turns around a target point under mouse, touch, wheel and keys.
+
+```ts
+import { createOrbit } from 'zorzajs';
+
+const camera = engine.createCamera();
+const orbit = createOrbit(camera, canvas, { target: [0, 0.5, 0], distance: 6, damping: 0.08 });
+engine.start(scene, camera, dt => {
+  orbit.update(dt);
+});
+```
+
+`createOrbit(camera, canvas, options?) => Orbit` writes the pose into `camera` at once, so the first frame is right. `canvas` takes the input; pass `null` for a camera that only your code moves. The options set the starting pose and any field below, and `keyTarget` (default: the canvas) is where keys are read when `enableKeys` is on.
+
+On the canvas a left drag or one finger turns the camera. A right drag, a Shift drag or two fingers pan, and the wheel, a middle drag or a pinch zoom. The orbit sets the canvas's `touch-action` to `none` until `remove()`.
+
+| Method | Meaning |
+| --- | --- |
+| `update(dt)` | Moves the pose by the motion due over `dt` seconds and writes it into the camera. Returns `true` while motion remains. Allocates nothing. |
+| `focus([x, y, z], { distance?, time? })` | Moves the target, and the distance when given. `time` is the time constant in seconds (default `damping`); 0 jumps. |
+| `stop()` | Drops input not yet eased in, a glide and a focus move. The pose stays. |
+| `remove()` | Takes the listeners off, releases pointer capture and restores `touch-action`. `update` keeps working. A second call does nothing. |
+
+The options set the initial orbit. Read `orbit.camera` for the camera it controls. Change the orbit fields and call `update` to apply them.
+
+<!-- members: zorzajs OrbitOptions -->
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `yaw` | `0.6` | Radians about +Y. 0 puts the camera on the +Z side of the target. |
+| `pitch` | `0.35` | Radians, positive above the target. |
+| `distance` | `6` | World units from the target. On an orthographic camera it sets the zoom. |
+| `target` | `[0, 0, 0]` | The point looked at, a `Float32Array`. Change it in place: `orbit.target.set([0, 1, 0])`. |
+| `minDistance` | `0.5` | World units. |
+| `maxDistance` | `100` | World units. |
+| `minPitch` | `-1.45` | Radians, never below −(π/2 − 0.001). |
+| `maxPitch` | `1.45` | Radians, never above π/2 − 0.001. |
+| `minYaw` | `-Infinity` | Radians. |
+| `maxYaw` | `Infinity` | Radians. |
+| `minTarget` | `[-Infinity, -Infinity, -Infinity]` | Lower corner of the box the target stays in. |
+| `maxTarget` | `[Infinity, Infinity, Infinity]` | Upper corner of that box. |
+| `damping` | `0` | Seconds. Time constant for easing input in; 0 applies input at once. |
+| `inertia` | `0` | Seconds. When longer than `damping`, a released drag glides on with this time constant. |
+| `enableRotate` | `true` | Whether a left drag or one finger turns the camera. |
+| `enablePan` | `true` | Whether a right drag, a Shift drag or two fingers pan. |
+| `enableZoom` | `true` | Whether the wheel, a middle drag or a pinch zooms. |
+| `enableKeys` | `false` | Whether arrows turn the camera, Shift and an arrow pans, and + and − zoom. |
+| `rotateSpeed` | `0.005` | Radians per CSS pixel of drag. |
+| `panSpeed` | `1` | At 1 the grabbed point stays under the cursor. |
+| `zoomSpeed` | `0.001` | The distance is multiplied by `exp(deltaY × zoomSpeed)` per wheel event. |
+| `zoomToCursor` | `false` | Whether the wheel and a pinch zoom towards the point under the cursor. With a safe area, the cursor is measured from where the target appears. |
+| `keyTarget` | the canvas | Where to listen for keyboard input when `enableKeys` is on. Set this at creation. |
+
+To frame a sphere of radius `r`, call `orbit.focus(center, { distance: r / Math.sin(camera.fovY / 2) })`.
+
+## Follow camera
+
+Exported from `zorzajs` (`src/scene/follow-camera.ts`). A camera on an arm behind a moving target, looking at an anchor point on it. It reads the target's pose and writes `camera.position` and `camera.target`, and never feeds back into the simulation. Allocation-free per frame.
+
+| Function | Signature / Role |
+| --- | --- |
+| `createFollowCamera` | `(options?: FollowCameraOptions) => FollowCamera`; a bad option throws `EngineError` |
+| `updateFollowCamera` | `(follow, camera, pose, dt, obstruction?) => void`; `pose` is `x, y, z, qx, qy, qz, qw`, as `world.writePose` writes it |
+| `resetFollowCamera` | `(follow) => void`; the next update places the camera without smoothing (after a cut or a teleport) |
+
+`FollowCameraOptions`:
+
+- `anchor` (`[0, 1, 0]`): the point looked at, relative to the target's origin.
+- `offset` (`[0, 2, 6]`): the camera relative to the anchor.
+- `turnWithTarget` (`false`): turn the anchor and offset with the target's heading about +y, so the camera stays behind a target that faces −z.
+- `turnTime` (`0.25` s) and `recoverTime` (`0.35` s): time constants for swinging round and for growing back.
+- `margin` (`0.2` m): the gap kept from an obstruction.
+
+`FollowCamera` exposes `options`, `distance` (the arm length used last) and `heading` (radians).
+
+Pass an `ObstructionQuery` and the arm shortens at once to the nearest obstruction, less the margin, so the target stays in sight. Once the way clears, the arm grows back with the time constant `recoverTime`, along the same curve at 30, 60 or 120 frames per second. The query has the type `(arm: Float64Array) => void`. `arm` holds the anchor x, y, z, the unit direction towards the camera and the distance to search. The query lowers `arm[6]` to the nearest obstruction's distance and leaves it alone when the way is clear. `zorzajs/physics` supplies one, [`cameraObstruction`](physics.md#camera-obstruction).
+
+## Camera views and portals
+
+Check the target size before creating the scene. WebGL 2 needs `EXT_color_buffer_float` for these textures. Canvas views still work when the limit is zero. Use a single-camera shot or a material without the target in that case.
+
+```ts
+const limit = engine.caps.viewTargetMaxSize ?? 0;
+const width = 1280, height = 536;
+const portal = width <= limit && height <= limit
+  ? { name: 'portal', usage: 'emissive' as const, target: { width, height } }
+  : null;
+```
+
+A target takes positive integer dimensions and either `baseColor` or `emissive` usage. Check other scene constraints too. For instance, both backends reject these targets in a scene with `'srgb'` fog: `prepareViews` throws. Allocate large targets with the rest of the scene so allocation failures surface before playback.
+
+Number targets from zero in their order among the scene's target textures. Give the first view `destination: 0` and a visibility mask that excludes the screen sampling it. Draw the consuming camera afterwards with the default canvas destination. A view's `rect` uses output pixels from the top left of its destination. Release the list with `list.release()` when finished.
+
+Prepared views have independent `list.framesSince(i)` counters. A resize of that view or `list.cut(i)` restarts its counter. Views draw without jitter by default and preserve single-camera history between calls to `frame`.
+
+`temporalScale` alone decides which views get TAA: `engine.post.taa` neither turns it on nor off for them, and a temporal view reads `engine.post.taaBlend`. Set `temporalScale: 1` on a view for its own TAA. On a texture view, values from 0.5 to 1 select a fixed raster scale and reconstruct the full destination rectangle before a later camera samples it. A canvas view keeps the engine's render scale. Check `engine.caps.taa` first.
+
+The live `list.temporal(i)` reports history age, jitter and raster dimensions, or returns `null` for an unjittered view. See [Per-view temporal antialiasing](../../guides/views-portals-and-temporal.md#per-view-temporal-antialiasing-and-upscaling).
+
+When a list has a temporal view, `prepareViews` makes every opaque material whose base color is a target sample it without that frame's jitter, so a portal stays as sharp as the view that drew it. Masked, blended, additive, glass and impostor materials, a target in the emissive slot, and meshes with morph targets or a secondary UV set still sample it jittered. `prepareViews` refuses such a material when it also names a `hook`, animates its base color placement (`animatedUv`) or reads a `secondaryUv` set.
+
+When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. In a view list, call `list.cut(i)` for the view whose shot changed. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).
+
+## Labels
+
+`createLabels(scene, options?)` moves HTML elements over the canvas with places and instances of a scene. After each rendered frame the engine moves every element to where its place is on the canvas, through the camera that drew the frame.
+
+```ts
+import { createLabels } from 'zorzajs';
+
+const labels = createLabels(scene);
+const name = labels.add(element, { follow: crate, offset: [0, 0.8, 0], anchor: [0.5, 1] });
+const flag = labels.add(other, { position: [4, 2, 0] });
+flag.position.y += 1;
+name.remove();
+```
+
+| Member | What it does |
+| --- | --- |
+| `createLabels(scene, { container? })` | Creates the labels of `scene`. Throws for a destroyed scene, or one that has labels already. |
+| `container` option | An element that covers the canvas and holds the labels. Default: a `<div>` after the canvas, with `pointer-events: none`. |
+| `labels.add(element, options?)` | Moves `element` into the container and returns its `Label`. Load time: it allocates. |
+| `follow` option | An instance of the scene. A removed instance removes its label. Default: `null`. |
+| `position` option | The place in world units, for a label that follows nothing. Default: `[0, 0, 0]`. |
+| `offset` option | The place in the followed instance's own space; it turns and scales with the instance. Default: `[0, 0, 0]`. |
+| `anchor` option | The point of the element on the place, 0 to 1 of its width and height. Default: `[0.5, 0.5]`. |
+| `enabled` option | Whether the label shows. Default: `true`. |
+| `labels.container` | The element that holds the labels. |
+| `labels.count` | The labels alive. |
+| `labels.remove()` | Removes every label and the `<div>` createLabels made. Destroying the scene does the same. |
+| `label.position` | The place: `x`, `y`, `z` and `set(x, y, z)`. The offset for a label that follows an instance. |
+| `label.follow` | The instance the label follows, or `null`. |
+| `label.element` | The element the label moves. |
+| `label.visible` | Whether the place was in the camera's view at the last frame. |
+| `label.x` | The place at the last frame, in CSS pixels from the canvas's left edge. |
+| `label.y` | The place at the last frame, in CSS pixels from the canvas's top edge. |
+| `label.enabled` | Whether the label shows. A disabled label is still placed. Default: `true`. |
+| `label.removed` | Whether the label was removed. Writing to a removed label throws. |
+| `label.remove()` | Takes the element out of the page. Safe to call twice. |
+
+An element is written only when its place moved by more than 0.1 CSS pixels. A still camera writes nothing and allocates nothing. Under `engine.frameViews`, the labels follow the last view that draws into the canvas, inside its rectangle.

@@ -1,15 +1,41 @@
 // What a scene declares beyond the stock items, loaded by engine.ts once a scene declares one: batches that bind up
-// to 16 textures (SceneOptions2D.batchTextures). The scene keeps its items and their painter order (scene.ts); for a
+// to 16 or 32 textures (SceneOptions2D.batchTextures). The scene keeps its items and their painter order (scene.ts); for a
 // scene with features, prepare() here replaces its gather. It writes the same batch tables, plus a word per drawn quad
 // (its texture's slot in the batch) and the textures each batch binds. A scene that declares nothing never loads this.
 
-import type { Renderer2D } from './renderer.ts';
+import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
+import type { Renderer2D, SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type TextureRecord } from './scene.ts';
 import type { ColorMapRecord } from './color-map.ts';
 import type { SpriteHookRecord } from './sprite-hook-record.ts';
+import type { GlBase2D } from './webgl2.ts';
+import type { GlVariants2D } from './variants-gl.ts';
+
+/** Targets, hooks and bloom request the same module at engine creation that a styled scene can request later.
+ * Share a pending load across concurrent scenes. A subsequent declaration can retry a failed load. */
+export function loadGlVariants(base: GlBase2D, startup: Promise<void>[] = []): Promise<GlVariants2D> {
+  if (!base.loading) {
+    base.loading = base.load().then(async module => {
+      base.checkActive();
+      return base.variants = await module.createGlVariants2D(base, startup);
+    });
+    base.loading.catch(() => { base.loading = undefined; });
+  }
+  return base.loading;
+}
+
+/** Blend modes alone need only GL state. Already loaded variants start compilation synchronously. */
+async function prepareGlStyles(base: GlBase2D, styles: SceneStyles2D): Promise<void> {
+  if (styles.emission || styles.shapeBlends || styles.maps || styles.features) {
+    await (base.variants ?? await loadGlVariants(base)).prepareStyles(styles);
+  }
+  base.checkActive();
+}
 
 /** Textures a batch binds at most: the sampled textures a fragment stage has on every WebGPU device and WebGL 2 context. */
 export const BATCH_TEXTURES = 16;
+/** WebGL 2 registers its engine scope when its optional 32-sampler variant loads, before scene.ready. */
+export const wideTextureBatches = new WeakSet<import('../gpu/resources.ts').GpuMemory>();
 
 /** Feature bits of a scene's declaration, which select its pipeline variants (SceneStyles2D.features). */
 export const FEATURE_TEXTURES = 1;
@@ -41,6 +67,8 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly textures: boolean;
   /** One word per drawn quad: the slot of its texture in its batch. */
   readonly items: Uint32Array<ArrayBuffer>;
+  /** A successful pose refresh leaves the existing GPU texture slots intact. */
+  reuseSlots = false;
   readonly itemBuffer!: B; // Only the texture-batching variant uses it.
   /** Per batch: how many textures it binds; a batch of one draws as a stock batch does. */
   readonly slotCounts: Uint8Array;
@@ -50,6 +78,12 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   gpu: unknown = null;
   readonly #tables: SceneTables2D<R>;
   readonly #sortedShapes: number[] | null;
+
+  /** Shared by the stock and styled GL draws. Alpha stays source-over in all three modes. */
+  blendGl(gl: WebGL2RenderingContext, blend: number): void {
+    gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : gl.ONE, blend === 1 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
+      gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
 
   constructor(scene: DrawScene<R, B>, renderer: Pick<Renderer2D<R, B>, 'createQuadBuffer'>, options: SceneFeatureOptions2D) {
     const capacity = scene.upload.length / QUAD, batches = scene.batchStart.length;
@@ -64,9 +98,28 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);
   }
 
+  /** If all quads stay visible, their batch boundaries and item words survive a pose-only change.
+   * Any quad leaving the view falls back to the full gather, which overwrites this prefix. */
+  refreshPoses(v: Float64Array): boolean {
+    const t = this.#tables, count = t.count;
+    if (this.scene.visible !== count) return false;
+    const q = t.quads, order = t.order, upload = this.scene.upload;
+    for (let i = 0; i < count; i++) {
+      const o = order[i] * QUAD, start = i * QUAD;
+      const x = q[o], y = q[o + 1];
+      // The origin belongs to the quad. If outside, the gather must test all four corners.
+      if (x < v[0] || x > v[2] || y < v[1] || y > v[3]) return false;
+      upload[start] = x; upload[start + 1] = y;
+      upload[start + 2] = q[o + 2]; upload[start + 3] = q[o + 3];
+      upload[start + 4] = q[o + 4]; upload[start + 5] = q[o + 5];
+    }
+    this.reuseSlots = true;
+    return true;
+  }
+
   countShapes(last: { drawCalls: number; visibleItems: number; droppedShapes: number }): void {
-    const shapes = this.scene.shapeBatches;
-    for (let i = 0; i < shapes.length; i++) {
+    const shapes = this.scene.shapeStream?.batches;
+    if (shapes) for (let i = 0; i < shapes.length; i++) {
       const batch = shapes[i];
       if (batch.count) last.drawCalls++;
       last.visibleItems += batch.count;
@@ -74,12 +127,16 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     }
   }
 
-  gather(x0: number, y0: number, x1: number, y1: number): void {
+  /** Gathers the quads inside the view v (x0, y0, x1, y1, as DrawScene.view). */
+  gather(v: Float64Array): void {
+    this.reuseSlots = false;
+    const x0 = v[0], y0 = v[1], x1 = v[2], y1 = v[3];
     const scene = this.scene, t = this.#tables, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
     const sortedShapes = this.#sortedShapes, shapeBatches = scene.shapeStream?.batches;
     const blends = t.blends, effects = t.effects, emissions = t.emissions, upload = scene.upload, uploadEmission = scene.uploadEmission;
     const batchStart = scene.batchStart, batchTexture = scene.batchTexture, batchEffects = scene.batchEffect;
     const batchBlend = scene.batchBlend, batchShape = scene.batchShape;
+    const limit = scene.mem.parent && wideTextureBatches.has(scene.mem.parent) ? 32 : BATCH_TEXTURES;
     const items = this.items, counts = this.slotCounts, slotTextures = this.slotTextures, mixing = this.textures;
     let visible = 0, batches = 0, quads = 0, shapes = 0, used = 0, previousBlend = 0, lastSlot = 0;
     // The texture that opened the batch, and the last quad's (whose slot repeats in runs of one texture).
@@ -106,8 +163,8 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
         y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1) continue;
       const texture = t.textures[slot]!, blend = blends ? blends[slot] : 0, effect = effects?.[slot]?.effect ?? null;
       let word = 0, joined = false;
-      if (open && effect === null && blend === previousBlend) {
-        // A plain quad joins the open batch on a texture it binds already, or on a free slot. Searching at most 16
+      if (open && !texture.linear && effect === null && blend === previousBlend) {
+        // A plain quad joins the open batch on a texture it binds already, or on a free slot. Searching at most 32
         // slots leaves the texture records, which scenes share, as they are.
         if (texture === last) {
           word = lastSlot;
@@ -116,7 +173,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
           const first = batchStart[batches - 1];
           let k = 0;
           while (k < used && slotTextures[first + k] !== texture) k++;
-          if (k < BATCH_TEXTURES) {
+          if (k < limit) {
             if (k === used) {
               slotTextures[first + k] = texture;
               counts[batches - 1] = ++used;
@@ -140,7 +197,8 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
         previous = texture;
         previousEffect = effect;
         previousBlend = blend;
-        open = mixing && effect === null;
+        // Only the single-texture shader clamps a linear sample to the sprite's atlas region.
+        open = mixing && !texture.linear && effect === null;
         used = 1;
       }
       last = texture;
@@ -149,6 +207,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
       if (uploadEmission) uploadEmission[visible] = emissions![slot];
       const start = visible++ * QUAD;
       for (let j = 0; j < QUAD; j++) upload[start + j] = q[o + j];
+      if (texture.linear && !effect) upload[start + 13] *= -1;
     }
     if (sortedShapes) {
       while (shapes < sortedShapes.length) {
@@ -173,4 +232,37 @@ export function attachFeatures<R extends TextureRecord, B>(
 ): void {
   scene.styles = new SceneFeatures2D(scene, renderer, options);
   if (options.textures) scene.features = scene.styles;
+}
+
+/**
+ * One bit per blend mode for plain quads, float maps, uint maps (with or without emission), and shapes.
+ * All registered hooks follow the plain quad declaration, so they share its bits.
+ */
+function variantKeys(blends: number, emission: boolean, shapeBlends: number, maps: number): number {
+  const quads = blends << (emission ? 3 : 0);
+  return quads | (maps & MAP_FLOAT ? quads << 6 : 0) | (maps & MAP_UINT ? quads << 12 : 0) | shapeBlends << 18;
+}
+
+// Only renderers with extra styles need a compilation ledger. A later scene can use settled keys synchronously.
+const ledgers = new WeakMap<object, { declared: number; pending: Map<Promise<void>, number> }>();
+
+export function prepareScene<R extends TextureRecord, B>(
+  scene: DrawScene<R, B>, renderer: Renderer2D<R, B>, styles: SceneStyles2D, checkOpen: () => void,
+): Promise<void> | null {
+  const { blends, emission, shapeBlends, maps, features } = styles;
+  const keys = variantKeys(blends, emission, shapeBlends, maps) | (features ? blends << (emission ? 24 : 21) : 0);
+  let ledger = ledgers.get(renderer);
+  if (!ledger) ledgers.set(renderer, ledger = { declared: 1, pending: new Map() });
+  const state = ledger, fresh = keys & ~state.declared, waits: Promise<void>[] = [];
+  state.pending.forEach((first, done) => { if (first & keys) waits.push(done); });
+  if (fresh) {
+    const pending = renderer.prepareStyles ? renderer.prepareStyles(styles) : prepareGlStyles(renderer.base as GlBase2D, styles);
+    const done = Promise.resolve(pending).then(checkOpen);
+    state.declared |= fresh;
+    state.pending.set(done, fresh);
+    done.then(() => state.pending.delete(done), () => { state.pending.delete(done); state.declared &= ~fresh; });
+    waits.push(done);
+  }
+  if (!scene.destroyed) attachFeatures(scene, renderer, { textures: !!features });
+  return waits.length > 1 ? Promise.all(waits).then(() => {}) : waits[0] ?? null;
 }

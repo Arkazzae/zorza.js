@@ -36,12 +36,14 @@
 // known exactly). A failed check sets __zorza.error, so tools/shot.ts exits non-zero.
 
 import { openPack, packLevel, type TextureCompression } from '../../src/asset/pack-reader.ts';
-import { acquireGl, createGl, type Gl } from '../../src/gpu/gl.ts';
+import { createGl, type Gl } from '../../src/gpu/gl.ts';
+import { acquireGl } from '../../src/gpu/gl-context.ts';
 import { createGpu } from '../../src/gpu/gpu.ts';
 import { createMipGenerator, type MipGenerator } from '../../src/gpu/mipmaps.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createGlCompressedTexture, glBlockKit } from '../../src/render/texture-blocks.ts';
-import { createGlTexture, createMemory, mipCount, releaseScope, type GpuMemory } from '../../src/gpu/resources.ts';
+import { createMemory, mipCount, releaseScope, type GpuMemory } from '../../src/gpu/resources.ts';
+import { createGlTexture } from '../../src/gpu/resources-gl.ts';
 import { resolveTexture, type ResolvedTexture } from '../../src/render/content-defaults.ts';
 import { decodeTextures } from '../../src/render/texture-decode.ts';
 import { isCompressed, isPixels, texelBytes } from '../../src/render/texture-sources.ts';

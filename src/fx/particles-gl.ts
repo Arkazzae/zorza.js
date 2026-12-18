@@ -13,7 +13,8 @@
 import { checkSceneOpen } from '../render/backend.ts';
 import { fail } from '../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
-import { createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
+import type { GlBuffer, GlTexture, GpuMemory } from '../gpu/resources.ts';
+import { createGlBuffer } from '../gpu/resources-gl.ts';
 import { FrameStruct } from '../render/frame-uniforms.ts';
 import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct, ParticleKindStruct } from '../render/particle-layout.ts';
 import type { GlParticleHost } from '../render/gl/renderer.ts';
@@ -25,8 +26,8 @@ import {
   UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
 } from '../../shaders/gl/particles.glsl.ts';
 import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_VOLUME_INTERVAL } from '../../shaders/gl/forward.glsl.ts';
-import type { Kind, ParticleKindDesc } from './particle-kinds.ts';
-import { compileKinds, createParticleSystem, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
+import type { Kind } from './particle-kinds.ts';
+import { compileKinds, createParticleSystem, type ParticleKinds, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
 
 /** A scene's particles on WebGL 2: the CPU side, and the draw gl/renderer.ts makes at the end of the main pass. */
 export interface GlParticleSystem extends ParticleSystemCore, GlSceneEffects {}
@@ -60,7 +61,7 @@ function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean): Par
  * a description it cannot draw.
  */
 export async function createGlParticles(
-  host: GlParticleHost, scene: GlRenderScene, descs: readonly ParticleKindDesc[],
+  host: GlParticleHost, scene: GlRenderScene, descs: ParticleKinds,
 ): Promise<GlParticleSystem> {
   const mem: GpuMemory = scene.mem;
   checkSceneOpen(mem, 'particles');

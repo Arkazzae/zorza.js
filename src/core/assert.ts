@@ -1,9 +1,12 @@
 // Load-time validation. Frame-loop code must not call these on hot paths:
 // data is validated once when it enters the engine.
 
+import { ERRORS_LINK } from './errors-link.ts';
+
 export class EngineError extends Error {
   constructor(message: string) {
-    super(message);
+    // ERRORS_LINK is empty here; the production build links a coded message to its row with it (errors-link.ts).
+    super(message + ERRORS_LINK);
     this.name = 'EngineError';
   }
 }

@@ -28,12 +28,15 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './2d': 'src/2d/index.ts',
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
+  './audio/raw': 'src/audio/raw.ts',
   './input': 'src/input/index.ts',
+  './input/raw': 'src/input/raw.ts',
   './physics': 'src/physics/index.ts',
   './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
+  './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
@@ -51,34 +54,34 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   '.': {
     values: [
       'createEngine', 'lookAt', 'updateCamera', 'createPostSettings', 'generateLut', 'lutFromStrip', 'lutFromImage', 'neutralLut',
-      'neutralStrip', 'sceneColorForDisplay', 'ANCHOR_FIELDS', 'A_X', 'A_Y', 'A_DEPTH', 'A_VISIBLE', 'anchorOffset', 'isAnchorAlive', 'createAnchorElements',
-      'bindAnchorElement', 'rebindAnchorElement', 'applyAnchorElements', 'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
-      'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
-      'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
+      'neutralStrip', 'sceneColorForDisplay', 'createLabels',
+      'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
+      'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError', 'createOrbit',
+      'checkSupport', 'isWebGPUAvailable',
       'createBodyBindings', 'createFollowCamera', 'updateFollowCamera', 'resetFollowCamera', 'createSimulationUpdate',
-      'createMeshHit', 'resetMeshHit', 'nodeWorldPose', 'createWorldStreamer', 'distancePolicy', 'heightPolicy', 'createSceneStreamTarget',
+      'addMany', 'createMeshHit', 'resetMeshHit', 'nodeWorldPose', 'createWorldStreamer', 'distancePolicy', 'heightPolicy', 'createSceneStreamTarget',
       'normalMapFromHeight',
       'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
     types: [
-      'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'SpawnOptions', 'AttachOptions', 'Attachments', 'JointSource',
+      'Engine', 'EngineOptions', 'ClipPlayOptions', 'Scene', 'SceneOptions', 'SceneContent', 'Instance', 'AddOptions', 'InstancePointerEvent', 'Many', 'Attachments', 'JointSource',
       'Camera', 'CameraProjection', 'Stats', 'CpuSplit', 'Tier', 'QualityKnobs', 'PostSettings', 'ToneMapper', 'ColorLut', 'LightDesc', 'LightKind',
       'ShadowDesc', 'LightCulling', 'Fog', 'FogDesc', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
-      'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'OpenPackOptions',
+      'MaterialSpecular', 'LightmapSetDesc', 'Label', 'Labels', 'LabelOptions', 'LabelsOptions', 'LabelPosition', 'PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'OpenPackOptions',
       'StreamPackOptions', 'TextureCompression', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',
       'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions', 'MeshInput', 'SubmeshInput',
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
       'BodyPoseSource', 'BodyPoseTarget', 'BodyBindings', 'FollowCamera', 'FollowCameraOptions', 'ObstructionQuery', 'SimulatedWorld',
-      'SimulationUpdateOptions', 'MeshHit', 'PickOptions',
+      'SimulationUpdateOptions', 'MeshHit',
       'SceneEdit', 'EditReport', 'EditState', 'EditAddOptions', 'CommitOptions', 'EditIndices', 'EditStaticDesc',
       'WorldStreamer', 'StreamOptions', 'StreamRegionDesc', 'StreamRegionView', 'StreamPolicy', 'StreamSource', 'StreamTarget', 'StreamStats',
       'HeightThresholds', 'EditStreamTarget', 'EditStreamTargetOptions', 'StreamLevelContent', 'StreamPlacement',
     ],
   },
   './2d': {
-    values: ['createEngine2D', 'createPointerEvents2D', 'loadSpriteTools2D', 'Camera2D', 'checkBackendSupport'],
+    values: ['createEngine2D', 'createLabels2D', 'createMask2D', 'nineSlice', 'tile', 'addTiledSprite', 'tiledSpriteHook', 'addMany2D', 'fitCamera', 'createColorMap', 'createShapes', 'createChunkedSurface', 'Camera2D', 'checkBackendSupport'],
     types: [
-      'Engine2D', 'EngineOptions2D', 'Stats2D', 'Scene2D', 'SpriteOptions2D', 'LineOptions2D', 'Texture2D', 'Point2D',
+      'Engine2D', 'EngineOptions2D', 'Stats2D', 'Scene2D', 'SpriteOptions2D', 'LineOptions2D', 'Texture2D', 'Point2D', 'TiledSprite2D', 'TiledSpriteOptions2D',
       'Backend', 'BackendPreference', 'BackendFailure', 'BackendSupport', 'WebGL2Support', 'WebGL2Status',
     ],
   },
@@ -90,13 +93,20 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['AnimWorld', 'AnimInstance', 'JointSink', 'Skeleton', 'Pose', 'ModelNodes'],
   },
   './audio': {
-    values: ['createAudio', 'ZorzaAudio', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'],
-    types: ['CreateAudioOptions', 'AutomationCurve', 'AudioDocumentLike'],
+    values: ['createAudio', 'createMusic', 'createDialogue', 'AudioEngine', 'Sound', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'],
+    types: ['AudioOptions', 'MusicOptions', 'AutomationCurve', 'AudioDocumentLike', 'SoundPosition', 'SoundState', 'SoundEndReason'],
+  },
+  './audio/raw': {
+    values: ['AudioEvents', 'EVENT_NAMES', 'EV_ENDED', 'EV_STOPPED', 'EV_STOLEN', 'EV_REFUSED'],
+    types: [],
   },
   './input': {
-    values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'Key',
-      'pushInputEvent', 'PICK_SHAPE_BOX', 'PICK_SHAPE_OBB', 'PICK_SHAPE_PLANE', 'PICK_SHAPE_SPHERE'],
-    types: ['Input', 'ActionMap', 'Look', 'InputEventQueue', 'InputDocumentLike'],
+    values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'KEY_CODES'],
+    types: ['Input', 'ActionMap', 'Action', 'ActionContext', 'Look', 'InputDocumentLike', 'KeyName'],
+  },
+  './input/raw': {
+    values: ['Key', 'pushInputEvent', 'PICK_SHAPE_BOX', 'PICK_SHAPE_OBB', 'PICK_SHAPE_PLANE', 'PICK_SHAPE_SPHERE', 'parseBinding'],
+    types: ['InputEventQueue'],
   },
   './physics': {
     values: [
@@ -122,21 +132,26 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc',
     ],
   },
+  './cluster-lod': {
+    values: ['buildClusterMesh', 'packClusterMesh', 'ClusterStream', 'ClusterVisibility'],
+    types: ['ClusterMeshInput', 'ClusterMeshOptions', 'ClusterMesh', 'ClusterManifest', 'ClusterPageReader', 'ClusterOccluder'],
+  },
   './gi': {
-    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi'],
+    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi', 'diffuseGiMeshes', 'bakeLightmaps'],
     types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3',
-      'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi'],
+      'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi', 'DiffuseGiContentMesh',
+      'DiffuseGiContentOptions', 'DiffuseGiContentSource', 'LightmapBake', 'LightmapBakeOptions'],
   },
   './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {
-    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob', 'createPackWorkers'],
+    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob', 'createPackWorkers', 'loadGlb'],
     types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings', 'EncodeJob', 'EncodeRunner',
-      'PackWorkerPort', 'PackWorkers', 'PackWorkersBuildOptions', 'PackWorkersOptions'],
+      'PackWorkerPort', 'PackWorkers', 'PackWorkersBuildOptions', 'PackWorkersOptions', 'LoadGlbOptions', 'LoadedModel', 'ModelEvent'],
   },
   './pack/worker': { values: ['servePack'], types: ['PackWorkerScope'] },
   './materials': {
-    values: ['matcap', 'toon', 'rim'],
-    types: ['MatcapOptions', 'ToonOptions', 'RimOptions'],
+    values: ['matcap', 'toon', 'rim', 'localReflection', 'planarReflection', 'reflectCamera', 'reflectionProjection'],
+    types: ['MatcapOptions', 'ToonOptions', 'RimOptions', 'ReflectionPose'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
@@ -157,14 +172,18 @@ function exportedBindings(file: string): Map<string, ts.Symbol | string> {
   return new Map(exports.map(symbol => [symbol.name, symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol]));
 }
 
-/** Every file a program that imports `entry` loads: relative imports of every form (type-only too) and `/// <reference path>`. */
-function reach(entry: string): Set<string> {
+/**
+ * Every file a program that imports `entry` loads: relative imports of every form (type-only too) and `/// <reference path>`.
+ * With `loaded`, only what importing it loads: a `new URL(…, import.meta.url)` names a file to start as a worker, which the
+ * importing thread does not load.
+ */
+function reach(entry: string, loaded = false): Set<string> {
   const seen = new Set<string>([entry]);
   const queue = [entry];
   while (queue.length > 0) {
     const file = queue.shift()!;
     const code = readFileSync(file, 'utf8');
-    const specs = findImports(parseSource(code)).map(r => r.specifier);
+    const specs = findImports(parseSource(code)).filter(r => !loaded || r.form !== 'url').map(r => r.specifier);
     for (const m of code.matchAll(/^\/\/\/\s*<reference\s+path="([^"]+)"\s*\/>/gm)) specs.push(m[1]);
     for (const s of specs) {
       if (!s.startsWith('./') && !s.startsWith('../')) continue;
@@ -305,7 +324,8 @@ test('the GI producers and worker are independent of both renderer entries', () 
 test('the packer entries reach neither renderer, and no other entry reaches the packer', () => {
   const packer = [...reach(join(ROOT, ENTRIES['./pack']))].map(rel);
   const worker = [...reach(join(ROOT, ENTRIES['./pack/worker']))].map(rel);
-  assert.ok(!packer.includes(ENTRIES['./pack/worker']), 'the importing thread leaves the worker entry unloaded');
+  // loadGlb names the worker entry by URL to start its worker; importing zorzajs/pack does not load it.
+  assert.ok(![...reach(join(ROOT, ENTRIES['./pack']), true)].map(rel).includes(ENTRIES['./pack/worker']), 'the importing thread leaves the worker entry unloaded');
   assert.ok(worker.every(file => packer.includes(file) || file === ENTRIES['./pack/worker']), 'the worker entry loads only what zorzajs/pack does');
   const deviceFree = ['src/gpu/texture-levels.ts', 'src/gpu/block-formats.ts'];
   assert.ok(packer.every(file => !file.startsWith('src/gpu/') || deviceFree.includes(file)), 'only the texture level arithmetic and the block-format table of src/gpu');
@@ -329,7 +349,7 @@ test('the materials entry loads only core at run time, and no other entry reache
       if (!r.typeOnly && (r.specifier.startsWith('./') || r.specifier.startsWith('../'))) queue.push(resolve(dirname(file), r.specifier));
     }
   }
-  assert.deepEqual([...runtime].map(rel).filter(f => !f.startsWith('src/materials/')), ['src/core/assert.ts']);
+  assert.deepEqual([...runtime].map(rel).filter(f => !f.startsWith('src/materials/')), ['src/core/assert.ts', 'src/core/errors-link.ts']);
   for (const [entry, file] of Object.entries(ENTRIES)) {
     if (entry === './materials') continue;
     assert.ok([...reach(join(ROOT, file))].map(rel).every(f => !f.startsWith('src/materials/')), `${entry} reaches the materials entry`);

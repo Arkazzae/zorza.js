@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createColorMapRecord } from '../../src/2d/color-map.ts';
+import { createColorMap } from '../../src/2d/color-map-object.ts';
+import type { ColorMapOptions2D, ColorMapRecord, ColorMapSource2D } from '../../src/2d/color-map.ts';
 import { checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D } from '../../src/2d/texture-formats.ts';
 
 test('2D textures check the format-specific source array, exact byte size and element alignment', () => {
@@ -30,14 +31,43 @@ test('colour-map validation covers normalized and integer lookups, typed palette
   const target = { width: 4, height: 2, renderTarget: true };
   type TestTexture = typeof palette | typeof emit | typeof target;
   const textures = new Map<TestTexture, TestTexture>([[palette, palette], [emit, emit], [target, target]]);
-  assert.deepEqual([...createColorMapRecord({ mode: 'index', palette }, 'r16uint', textures).words], [0, 0, 0, 0]);
-  assert.deepEqual([...createColorMapRecord({ mode: 'index', palette, emissionPalette: emit }, 'rg8', textures).words], [1, 0, 0, 0]);
-  const linear = createColorMapRecord({ mode: 'range', palette, emissionPalette: emit, min: 2, max: 6, row: 1, filter: 'linear' }, 'r32float', textures);
+  const record = (options: ColorMapOptions2D, format: 'r8' | 'rg8' | 'r16uint' | 'r32float') =>
+    (createColorMap(options) as ColorMapSource2D).record(format, textures);
+  assert.deepEqual([...record({ mode: 'index', palette }, 'r16uint').words], [0, 0, 0, 0]);
+  assert.deepEqual([...record({ mode: 'index', palette, emissionPalette: emit }, 'rg8').words], [1, 0, 0, 0]);
+  const linear = record({ mode: 'range', palette, emissionPalette: emit, min: 2, max: 6, row: 1, filter: 'linear' }, 'r32float');
   assert.deepEqual([...linear.words], [3, 1, 2, 0.25]);
-  assert.equal(linear.emission, emit);
-  assert.throws(() => createColorMapRecord({ mode: 'index', palette }, 'r32float', textures), /index mode/);
-  assert.throws(() => createColorMapRecord({ mode: 'index', palette, emissionPalette: palette }, 'r8', textures), /emission palette/);
-  assert.throws(() => createColorMapRecord({ mode: 'index', palette: target }, 'r8', textures), /RGBA8 palette/);
-  assert.throws(() => createColorMapRecord({ mode: 'range', palette, min: 0, max: 1, row: 2 }, 'r32float', textures), /invalid row or filter/);
-  assert.throws(() => createColorMapRecord({ mode: 'range', palette, min: 1, max: 1 + Number.EPSILON }, 'r32float', textures), /invalid range/);
+  assert.ok(linear.emission === emit);
+  assert.throws(() => record({ mode: 'index', palette }, 'r32float'), /index mode/);
+  assert.throws(() => record({ mode: 'index', palette, emissionPalette: palette }, 'r8'), /emission palette/);
+  assert.throws(() => record({ mode: 'index', palette: target }, 'r8'), /RGBA8 palette/);
+  // What the map knows alone fails at createColorMap, before any sprite takes it.
+  assert.throws(() => createColorMap({ mode: 'range', palette, min: 0, max: 1, row: 2 }), /invalid row or filter/);
+  assert.throws(() => createColorMap({ mode: 'range', palette, min: 0, max: 1, filter: 'cubic' as 'linear' }), /invalid row or filter/);
+  assert.throws(() => createColorMap({ mode: 'range', palette, min: 1, max: 1 + Number.EPSILON }), /invalid range/);
+  assert.throws(() => createColorMap({ mode: 'ramp', palette } as never), /unknown mode/);
+});
+
+test('setRange moves a map in every record it bound and in none it released', () => {
+  const palette = { width: 4, height: 1, format: 'rgba8' as const };
+  const textures = new Map([[palette, palette]]);
+  const map = createColorMap({ mode: 'range', palette, min: 0, max: 1 }) as ColorMapSource2D;
+  const written: ColorMapRecord<typeof palette>[] = [];
+  const backend = { prepareColorMap() {}, writeColorMap: (r: ColorMapRecord<typeof palette>) => { written.push(r); }, releaseColorMap() {} };
+  const a = map.record('r8', textures), b = map.record('r32float', textures);
+  map.retain(a, backend);
+  map.retain(b, undefined);
+  map.setRange(2, 6);
+  assert.deepEqual([...a.words], [2, 0, 2, 0.25]);
+  assert.deepEqual([...b.words], [2, 0, 2, 0.25]);
+  assert.ok(written.length === 1 && written[0] === a, 'each record is written through the backend that bound it');
+  assert.throws(() => map.setRange(3, 3), /invalid range/);
+  assert.deepEqual([...a.words], [2, 0, 2, 0.25], 'a failed call writes nothing');
+  map.release(a);
+  map.release(b);
+  map.setRange(0, 1);
+  assert.deepEqual([...a.words], [2, 0, 2, 0.25], 'a released record keeps its words');
+  assert.equal(written.length, 1);
+  const index = createColorMap({ mode: 'index', palette });
+  assert.throws(() => index.setRange(0, 1), /bounds apply to range mode only/);
 });

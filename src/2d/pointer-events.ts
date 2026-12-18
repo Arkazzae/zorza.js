@@ -1,14 +1,16 @@
 import type { Camera2D } from './camera.ts';
 import type { Engine2D } from './engine.ts';
-import type { DrawScene, Scene2D } from './scene.ts';
+import { attachPicking } from './pick-index.ts';
+import type { Scene2D, DrawScene } from './scene.ts';
+import type { Sprite2D } from './sprite-objects.ts';
 
 export interface SpritePointerEvent2D {
   readonly type: 'enter' | 'leave' | 'move' | 'down' | 'up' | 'cancel';
   readonly pointerId: number;
   /** Sprite receiving the event. During a drag this is the sprite pressed. */
-  readonly target: number;
-  /** Current topmost hit, or zero when outside the canvas or over empty space. */
-  readonly hit: number;
+  readonly target: Sprite2D;
+  /** Current topmost hit, or null when outside the canvas or over empty space. */
+  readonly hit: Sprite2D | null;
   /** World position through the current camera. */
   readonly x: number;
   readonly y: number;
@@ -27,20 +29,19 @@ export interface PointerOptions2D {
 const types = ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'] as const;
 
 export function listen(
-  canvas: HTMLCanvasElement, engine: Engine2D, scene: Scene2D, camera: Camera2D,
-  onEvent: (event: SpritePointerEvent2D) => void, options: PointerOptions2D = {},
-): PointerEvents2D {
+  canvas: HTMLCanvasElement, engine: Engine2D, scene: Scene2D, camera: Camera2D | (() => Camera2D | undefined),
+  onEvent: (event: SpritePointerEvent2D, held: Sprite2D | undefined) => void, options: PointerOptions2D = {},
+): PointerEvents2D & { receive(event: PointerEvent): void } {
   // Report a missing picking declaration during registration, before installing a listener.
   scene.pick(0, 0);
   // A listener can remove a sprite between any two callbacks, including callbacks for the same DOM event.
-  // Keep the slot alongside the generation-tagged handle so a replacement never inherits a drag.
-  type Sprite = { handle: number; slot: number };
-  const { handles, spriteSlot } = (scene as DrawScene).tables();
+  // A sprite object is never reused, so a replacement never inherits a drag.
+  type Sprite = Sprite2D;
   const hover = new Map<number, Sprite>(), captured = new Map<number, Sprite>();
   let closed = false;
 
-  function live(sprite?: Sprite): number {
-    return sprite && handles[sprite.slot] === sprite.handle ? sprite.handle : 0;
+  function live(sprite?: Sprite | null): Sprite | null {
+    return sprite && sprite.alive ? sprite : null;
   }
 
   function release(id: number): void {
@@ -77,15 +78,17 @@ export function listen(
     const box = canvas.getBoundingClientRect(), viewport = options.viewport ?? box;
     const u = box.width ? (clientX - box.left) / box.width : -1;
     const v = box.height ? (clientY - box.top) / box.height : -1;
-    const { x, y } = engine.screenToWorld(camera, u * viewport.width, v * viewport.height, { x: 0, y: 0 });
+    const view = typeof camera === 'function' ? camera() : camera;
+    if (!view) return;
+    const { x, y } = engine.screenToWorld(view, u * viewport.width, v * viewport.height, { x: 0, y: 0 });
     const cancel = type === 'pointercancel' || type === 'lostpointercapture';
-    const hit = !cancel && type !== 'pointerleave' && u >= 0 && u < 1 && v >= 0 && v < 1 ? scene.pick(x, y) : 0;
+    const hit = !cancel && type !== 'pointerleave' && u >= 0 && u < 1 && v >= 0 && v < 1 ? scene.pick(x, y) : null;
     const previous = hover.get(pointerId);
-    const current = !hit ? undefined : previous?.handle === hit ? previous : { handle: hit, slot: spriteSlot(hit) };
+    const current = hit ?? undefined;
     function emit(type: SpritePointerEvent2D['type'], sprite?: Sprite): void {
       const target = live(sprite);
       if (target && !closed && !scene.destroyed && !engine.lost) {
-        onEvent({ type, pointerId, target, hit: live(current), x, y, originalEvent });
+        onEvent({ type, pointerId, target, hit: live(current), x, y, originalEvent }, held);
       }
     }
 
@@ -113,5 +116,33 @@ export function listen(
   }
 
   for (const type of types) canvas.addEventListener(type, receive);
-  return { destroy };
+  return { destroy, receive };
+}
+
+/** One subscription per scene. A later canvas draw can switch cameras without reinstalling listeners. */
+export function connect(scene: DrawScene, canvas: HTMLCanvasElement, queue: PointerEvent[]): void {
+  attachPicking(scene);
+  if (!scene.camera) {
+    // Keep recording the first press until a canvas draw supplies the projection.
+    scene.replay = () => {
+      scene.replay = undefined;
+      connect(scene, canvas, queue);
+    };
+    return;
+  }
+  scene.unlisten?.();
+  const link = scene.link!;
+  // Capture already owns the press and releases it even when the sprite removes itself.
+  const route = listen(canvas, link.engine as Engine2D, scene, () => scene.camera, (event, held) => {
+    const { target, type, originalEvent, pointerId, x, y } = event;
+    if (type === 'cancel') return;
+    const click = type === 'up' && held === target && event.hit === target;
+    const value = { object: target, pointerId, x, y, button: originalEvent.button };
+    const kind = type === 'enter' ? 'pointerover' : type === 'leave' ? 'pointerout' : `pointer${type}` as const;
+    const notify = (fn: (e: typeof value) => void) => { if (target.alive) fn(value); };
+    target.listeners?.get(kind)?.forEach(notify);
+    if (click && target.alive) target.listeners?.get('click')?.forEach(notify);
+  }, { viewport: link.viewport });
+  scene.unlisten = route.destroy;
+  for (const event of queue) route.receive(event);
 }

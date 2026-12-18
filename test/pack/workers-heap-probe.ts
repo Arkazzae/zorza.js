@@ -14,12 +14,24 @@ if (!gc) throw new Error('run with --expose-gc');
 /** The bytes a build may hold: one input with this budget. */
 const LIMIT = 48 * 2 ** 20;
 
-/** What the heap holds after full collections: its objects and the bytes of its ArrayBuffers. */
+/**
+ * What the heap holds after full collections: its objects and the bytes of its ArrayBuffers. A collection can leave
+ * garbage that the next one frees (about 250 kB once, which made the base too high), so it collects until two
+ * readings agree, at most 20 times.
+ */
 function used(): number {
-  gc!();
-  gc!();
-  const m = process.memoryUsage();
-  return m.heapUsed + m.arrayBuffers;
+  const read = (): number => {
+    gc!();
+    const m = process.memoryUsage();
+    return m.heapUsed + m.arrayBuffers;
+  };
+  let last = read();
+  for (let i = 0; i < 20; i++) {
+    const now = read();
+    if (now === last) break;
+    last = now;
+  }
+  return last;
 }
 
 /** What the pool counts for a batch of `bands`. */

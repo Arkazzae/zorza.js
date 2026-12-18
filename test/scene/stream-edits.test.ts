@@ -17,7 +17,7 @@ function mesh(name: string, materials: readonly number[]): MeshDesc {
     aabbMin: [0, 0, 0], aabbMax: [1, 1, 1], uvMin: [0, 0], uvMax: [1, 1], submeshes: materials.map((material) => ({ firstIndex: 0, indexCount: 0, material })),
   };
 }
-const texture = (name: string): TextureDesc => ({ name, usage: 'baseColor', image: { width: 1, height: 1, data: new Uint8Array(4) } });
+const texture = (name: string): TextureDesc => ({ name, usage: 'color', image: { width: 1, height: 1, data: new Uint8Array(4) } });
 
 /**
  * Level `level` of region `r`: its own texture, and the shared texture of each boundary it touches (key 'edge:<a>-<b>'),
@@ -28,7 +28,7 @@ function levelContent(r: number, level: number, edges: readonly string[] = []): 
   return {
     textures,
     textureKeys: [null, ...edges],
-    materials: [{ name: `r${r}.l${level}`, baseColorTexture: 0, ...(edges.length > 0 ? { emissiveTexture: 1 } : {}) } as MaterialDesc],
+    materials: [{ name: `r${r}.l${level}`, colorTexture: 0, ...(edges.length > 0 ? { emissiveTexture: 1 } : {}) } as MaterialDesc],
     meshes: [mesh(`r${r}.l${level}`, [0])],
     statics: [{ mesh: 0, position: [r * 10, 0, 0] }, { mesh: 0, position: [r * 10 + 5, 0, 0] }],
   };
@@ -112,7 +112,7 @@ function check(editor: ReturnType<typeof scene>['editor'], streamer: WorldStream
     for (const s of statics) assert.equal(l.meshes[s.desc.mesh]!.desc.name, `r${r}.l${level}`, `region ${r}: the statics place level ${level}`);
     // Its mesh draws with its own material, which samples its own texture first.
     const m = l.meshes[p.meshes[0]]!.desc, material = l.materials[m.submeshes[0].material]!.desc;
-    assert.deepEqual([m.submeshes[0].material, material.name, material.baseColorTexture], [p.materials[0], `r${r}.l${level}`, p.textures[0]], `region ${r}: its records`);
+    assert.deepEqual([m.submeshes[0].material, material.name, material.colorTexture], [p.materials[0], `r${r}.l${level}`, p.textures[0]], `region ${r}: its records`);
   }
   const fresh = countReferences(l);
   assert.deepEqual([l.meshRefs, l.materialRefs, l.textureRefs], [fresh.meshRefs, fresh.materialRefs, fresh.textureRefs], 'reference counts');
@@ -508,10 +508,10 @@ test('uploadBytes: a level\'s meshes and textures, less the textures the scene a
   const rgba = (width: number, height: number) => ({ width, height, data: new Uint8Array(width * height * 4) });
   const content: StreamLevelContent = {
     textures: [
-      { name: 'chain', usage: 'baseColor', image: rgba(8, 4) },
+      { name: 'chain', usage: 'color', image: rgba(8, 4) },
       { name: 'base', usage: 'orm', mipmaps: false, image: rgba(8, 4) },
       { name: 'encoded', usage: 'emissive', bytes: new Uint8Array(50), mime: 'image/png' },
-      { name: 'edge:0-1', usage: 'baseColor', image: rgba(1, 1) },
+      { name: 'edge:0-1', usage: 'color', image: rgba(1, 1) },
       { name: 'normals', usage: 'normal', image: rgba(4, 4) },
     ],
     textureKeys: [null, null, null, 'edge:0-1', null],

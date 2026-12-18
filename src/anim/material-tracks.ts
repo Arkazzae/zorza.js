@@ -1,6 +1,6 @@
 // Material tracks (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23): the material channels of a sampled clip
 // (KHR_animation_pointer on the offset, rotation or scale of a texture slot's KHR_texture_transform; pack-format
-// CLIP_PATH_TEXTURE_*), bound to a scene's materials and written through Scene.setTextureTransform. The scene is
+// CLIP_PATH_TEXTURE_*), bound to a scene's materials and written through Material.setTextureTransform. The scene is
 // reached through a structural type (TextureTransformSink), as attachments reach joints (§3), so this module imports
 // nothing of the renderer. Nothing in AnimWorld calls it: a game samples the tracks at the time it plays the clip.
 //
@@ -24,9 +24,11 @@ export const PATH_TEXTURE_SCALE = 6;
 const INTERP_STEP = 0;
 const INTERP_CUBIC = 2;
 
-/** What sampleMaterialTracks writes to: Scene has it (Scene.setTextureTransform). */
+/** What sampleMaterialTracks writes to: Scene has it (Material.setTextureTransform). */
 export interface TextureTransformSink {
-  setTextureTransform(material: number, slot: TextureSlot, offsetU: number, offsetV: number, rotation: number, scaleU: number, scaleV: number): void;
+  readonly materials: { readonly [index: number]: {
+    setTextureTransform(slot: TextureSlot, offsetU: number, offsetV: number, rotation: number, scaleU: number, scaleV: number): void;
+  } };
 }
 
 /** A clip's material channels bound to a scene's materials (createMaterialTracks). Immutable but for `values`. */
@@ -53,7 +55,7 @@ export interface MaterialTracks {
   readonly data: Float32Array;
 }
 
-const SLOTS: readonly string[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'transmission', 'thickness'];
+const SLOTS: readonly string[] = ['color', 'normal', 'orm', 'emissive', 'specular', 'transmission', 'thickness'];
 
 /**
  * Binds the material channels of `clip` (a sampled clip, Pack.clip) to a scene's materials: target t moves scene
@@ -108,7 +110,7 @@ export function createMaterialTracks(clip: ClipData, materials: ArrayLike<number
 
 /**
  * Samples the tracks at `time` (seconds; loop with time % duration where the clip loops) and writes every bound
- * target's transform through `scene.setTextureTransform`. Allocation-free.
+ * target's transform through `material.setTextureTransform`. Allocation-free.
  */
 export function sampleMaterialTracks(tracks: MaterialTracks, time: number, scene: TextureTransformSink): void {
   const v = tracks.values, d = tracks.data, rest = tracks.rest;
@@ -144,6 +146,6 @@ export function sampleMaterialTracks(tracks: MaterialTracks, time: number, scene
   }
   for (let t = 0; t < tracks.targetMaterial.length; t++) {
     const o = t * 5;
-    scene.setTextureTransform(tracks.targetMaterial[t], tracks.targetSlot[t], v[o], v[o + 1], v[o + 2], v[o + 3], v[o + 4]);
+    scene.materials[tracks.targetMaterial[t]].setTextureTransform(tracks.targetSlot[t], v[o], v[o + 1], v[o + 2], v[o + 3], v[o + 4]);
   }
 }

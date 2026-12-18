@@ -189,16 +189,16 @@ test('static round trip: baked transforms, mirrored winding, tangents and UVs wi
 
   // Materials and textures in the renderer's terms.
   const mat = content.materials[m.submeshes[0].material];
-  assert.ok(mat.emissiveFactor);
-  assert.deepEqual(Array.from(mat.emissiveFactor), [4, 2, 0]); // emissive strength folded in
+  assert.ok(mat.emissive);
+  assert.deepEqual(mat.emissive, [4, 2, 0]); // emissive strength folded in
   assert.equal(mat.alphaMode, 'mask');
   assert.equal(mat.alphaCutoff, 0.3);
   assert.equal(mat.doubleSided, true);
   assert.equal(mat.occlusionStrength, 0.5);
   assert.equal(mat.normalScale, 0.8);
   const tex = (i: number | undefined) => content.textures[i as number];
-  assert.equal(tex(mat.baseColorTexture).usage, 'baseColor');
-  assert.equal(tex(mat.baseColorTexture).colorSpace, 'srgb');
+  assert.equal(tex(mat.colorTexture).usage, 'color');
+  assert.equal(tex(mat.colorTexture).colorSpace, 'srgb');
   assert.equal(tex(mat.normalTexture).colorSpace, 'linear');
   assert.equal(tex(mat.ormTexture).usage, 'orm');
   assert.equal(tex(mat.ormTexture).mipmaps, false);
@@ -387,7 +387,7 @@ test('identical images are stored once and tagged with every usage', async () =>
   assert.equal(content.textures.length, 2);
   assert.deepEqual(content.textures.map((t) => t.colorSpace).sort(), ['linear', 'srgb']);
   assert.equal(content.textures[0].bytes?.buffer, content.textures[1].bytes?.buffer);
-  assert.deepEqual(content.materials.map(m => m.metallicFactor), [1, 1], 'packed glTF keeps its metallic default');
+  assert.deepEqual(content.materials.map(m => m.metallic), [1, 1], 'packed glTF keeps its metallic default');
 });
 
 test('groups over 65 535 vertices split into uint16 meshes; a single huge part falls back to uint32', async () => {

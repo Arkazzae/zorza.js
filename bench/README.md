@@ -61,7 +61,7 @@ export CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle
 Before running any cells, `tools/bench.ts` probes the GPU adapter and records `machine.gpu`. The render suite aborts if it gets a software adapter; the quality suite warns and keeps going.
 
 > [!WARNING]
-> On Linux with `--use-angle=vulkan`, WebGL contexts fail to create (Chrome 148 and 158), so only WebGPU engines run under those flags. Switching to `--use-angle=gl` gets WebGL running, but it also shifts WebGPU timings, so the two flag sets stay apart: `tools/bench.ts` launches each WebGL row (`three-webgl`, `babylon-webgl`, `playcanvas-webgl`, `zorza-webgl2`) with `--use-angle=gl` in place of `--use-angle=vulkan`, and every other row with `CHROME_FLAGS` as given, each in a browser of its own.
+> A WebGL row (`three-webgl`, `babylon-webgl`, `playcanvas-webgl`, `zorza-webgl2`) launches with `CHROME_FLAGS` as given as long as they make a WebGL 2 context. Before its first WebGL launch, `tools/bench.ts` starts one browser with those flags and prints the renderer it gets; only when that browser makes no WebGL 2 context does it swap `--use-angle=vulkan` for `--use-angle=gl` for the WebGL rows (`tools/bench/webgl-angle.ts`, also used by `tools/size.ts`). Measured on h3 (Chrome 158.0.8127.107, Radeon AI PRO R9700, RADV, 2026-12-17): `--use-angle=vulkan` makes a WebGL 2 context on the Radeon both in a window under Xvfb and with `--headless=new`; `--use-angle=gl` gives Mesa's llvmpipe under Xvfb and no context at all headless. The older note that Vulkan ANGLE makes no WebGL context comes from an NVIDIA RTX 4070 SUPER under gamescope (Chrome 148 and 158); h3 has neither, so it could not be checked there, and the fallback covers that set-up. A timed row still refuses a software renderer (llvmpipe, softpipe, SwiftShader), whichever flags it took.
 
 ## Common 3D CLI flags
 
@@ -96,6 +96,59 @@ Before running any cells, `tools/bench.ts` probes the GPU adapter and records `m
 | `--zorza-tree NAME=PATH` | none | Add a named Zorza.js checkout to interleaved runs. Repeat for multiple trees. |
 
 Physics-specific and quality-specific flags live in [bench/physics/README.md](physics/README.md) and [bench/quality/README.md](quality/README.md).
+
+## Checks against an older revision
+
+These tools compare two revisions, such as a release tag and a candidate. The driver comes from this checkout and the page or engine from the checkout you name. Each one writes its raw results to `--out` and resumes a stopped run with the same command.
+
+`tools/bench/heap-windows.ts` measures retained memory over five windows of 900 frames, three fresh browsers per case, on five render scenes by default. A case passes when the smallest growth over windows 2 to 5 is not above zero and the median growth is no larger than the largest single step of windows 3 to 5. Any other case is marked "look": run it again with `--snapshots` to name what retains the memory.
+
+```sh
+node tools/bench/heap-windows.ts run --root ../v072 --out out/heap --engines zorza,zorza-webgl2
+node tools/bench/heap-windows.ts judge --out out/heap
+```
+
+0.8.0 runs `skinned200` with five windows of 300 frames:
+
+```sh
+node tools/bench/heap-windows.ts run --root ../v072 --out out/heap --scenes skinned200 --frames 300
+```
+
+`tools/bench/pixi-pairs.ts` runs the PixiJS comparison page of `--root` once per launch and backend. Nine launches give a speed verdict.
+
+```sh
+node tools/bench/pixi-pairs.ts run --root ../v072 --pixi ../pixi-8.22.0 --out out/pixi --launches 9
+```
+
+`tools/bench/confluence-record.ts` captures the combined scene of a built site and writes `record.json` beside the pictures: wall times, browser, adapter and the per-frame figures of the page.
+
+```sh
+node tools/bench/confluence-record.ts --tree ../v072 --root ../v072/dist/site --out out/confluence
+```
+
+`bench/gi/pre-tracer.ts` checks that the GI room under test bakes the same probes as the producer before the tracer (`7adbd62d`), then times the two in alternating blocks.
+
+```sh
+node bench/gi/pre-tracer.ts check --tree ../v072 --baseline ../gi-7adbd62d --out out/gi
+node bench/gi/pre-tracer.ts time --tree ../v072 --baseline ../gi-7adbd62d --out out/gi --blocks 27
+```
+
+`tools/bench/cross-engine.sh` takes these variables for comparisons between versions:
+
+| Variable | Meaning |
+| --- | --- |
+| `XC_STATE` | Run directories and the build marker, outside the measured clone |
+| `XC_RES` | The one launch resolution of the run, default `1920x1080` |
+| `XC_MODES` | `capped,uncapped` (default), `capped` or `uncapped` |
+| `XC_ROWS_FILE` | JSON rows in place of the standard controls and competitors |
+| `XC_TREES` | Space-separated `name=path` checkouts for `tools/bench.ts --zorza-tree` |
+| `XC_DEADLINE`, `XC_BATCH_ESTIMATE` | Start no batch that would end past this Unix time; the run stops and resumes later |
+| `XC_REPROBE=0` | Reuse the WebGL renderers of an earlier `probe` of the same run |
+
+```sh
+XC_TREES="v071=../v071" XC_ROWS_FILE=rows/versions-071.json XC_RES=2560x1664 XC_MODES=uncapped \
+  bash tools/bench/cross-engine.sh run --name v071-2560 --commit "$(git rev-parse HEAD)" --reps 9 --scenes static10k --backends webgpu
+```
 
 ## Directory layout
 

@@ -216,7 +216,7 @@ test('the fog bit: bit 26, in the material\'s half of a scene built with fog unl
   assert.equal(materialFeatures({ ...MATERIAL, fog: true }), 0);
   assert.equal(materialFeatures(MATERIAL, 'hdr'), FEATURE_FOG);
   assert.equal(materialFeatures({ ...MATERIAL, fog: false }, 'hdr'), 0);
-  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, baseColorTexture: 0 }, 'hdr'), TEX_BASE | UNLIT | FEATURE_FOG);
+  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, colorTexture: 0 }, 'hdr'), TEX_BASE | UNLIT | FEATURE_FOG);
   assert.equal(moduleFeatures(FEATURE_FOG), MODULE_FOG);
   assert.equal(moduleFeatures(UNLIT | FEATURE_FOG), MODULE_EXTENDED | MODULE_FOG);
   assert.equal(moduleFeatures(TEX_ALL | (1 << 9) | FEATURE_FOG | FEATURE_MORPH), MODULE_SPECULAR | MODULE_MORPH | MODULE_EXTENDED | MODULE_FOG);
@@ -268,8 +268,7 @@ const MATERIALS: MaterialDesc[] = [
 
 test('variants: a scene with fog compiles the fog variant of each material and the variant without fog of the one that opts out', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const content: SceneContent = { meshes: [quadMesh('q', 0), quadMesh('s', 0, 'skinned')], textures: [], materials: MATERIALS, statics: [], lights: [] };
   // Without fog: what the content always asked for, every word its own index, and no fog module.
@@ -318,8 +317,7 @@ test('variants: a scene with fog compiles the fog variant of each material and t
 
 test('display fog compiles colour conversion for every surface and mixes before premultiplying alpha', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rg11b10ufloat', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rg11b10ufloat', 4);
   const content: SceneContent = { meshes: [quadMesh('q', 0)], textures: [], materials: MATERIALS, statics: [], lights: [] };
   const variants = forwardVariantsFor(content, forward, 'srgb');
   await ensureForwardVariants(forward, variants);
@@ -404,7 +402,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
     const content: SceneContent = { meshes: [quadMesh('q', 0)], textures: [], materials: MATERIALS, statics: [], lights: [] };
     const plain = await engine.createScene(content);
     assert.equal(plain.fog, null);
-    for (let k = 0; k < 5; k++) plain.spawn('q', { materials: [k] });
+    for (let k = 0; k < 5; k++) plain.add('q', { materials: [k] });
     engine.frame(plain, camera, 16);
     assert.ok(modules.every((m) => !m.includes('fog')), modules.join());
     assert.ok(frameUploads.length > 0 && frameUploads.every((u) => u.byteLength === FrameStruct.size));
@@ -416,7 +414,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
     assert.ok(hasName(modules, 'forward.fog') && hasName(modules, 'forward.extended.fog'), modules.join());
     assert.deepEqual([...scene.fog!.color], [0.5, 0.6, 0.7]);
     assert.equal(scene.fog!.density, 0.02);
-    for (let k = 0; k < 5; k++) scene.spawn('q', { materials: [k] });
+    for (let k = 0; k < 5; k++) scene.add('q', { materials: [k] });
     engine.frame(scene, camera, 32);
     let last = frameUploads[frameUploads.length - 1];
     assert.ok(frameUploads.length > uploads);
@@ -438,7 +436,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
     const pair: SceneContent = { ...content, materials: [MATERIAL, { ...MATERIAL, name: 'opted out', fog: false }] };
     for (const fog of [false, true]) {
       const s = await engine.createScene(pair, fog ? { fog: { density: 0.01 } } : {});
-      s.spawn('q'); s.spawn('q', { materials: [1] });
+      s.add('q'); s.add('q', { materials: [1] });
       engine.frame(s, camera, 64);
       assert.equal(engine.stats.dynamicDraws, fog ? 2 : 1, `fog ${fog}`);
       assert.equal(s.internal.materials.bindGroups.length, fog ? 2 : 1);
@@ -454,7 +452,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
 test('static draw order: a scene with fog draws its statics in the order of the same scene without fog', async () => {
   // Fog words take variant numbers from the engine's table in the order scene builds meet them; inside a chunk the
   // statics sort where the word without fog would, so fog changes no overdraw (ARCHITECTURE §17, Cost).
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const words = [TEX_ALL, TEX_BASE, 0, TEX_BASE | UNLIT, TEX_ALL | (1 << 9)];
   // Met in an order unlike the words' own, as a scene's materials may be.
   for (const w of [...words].reverse()) featureIndex(forward.features, w | FEATURE_FOG, 'm');
@@ -472,13 +470,13 @@ test('static draw order: a scene with fog draws its statics in the order of the 
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
-    const materials = [MATERIAL, { ...MATERIAL, name: 'b', baseColorTexture: 0 }, { ...MATERIAL, name: 'c', unlit: true },
+    const materials = [MATERIAL, { ...MATERIAL, name: 'b', colorTexture: 0 }, { ...MATERIAL, name: 'c', unlit: true },
       { ...MATERIAL, name: 'd', normalTexture: 1 }, { ...MATERIAL, name: 'e', alphaMode: 'mask' as const }];
     const meshes = materials.map((_, k) => ({ ...quadMesh(`q${k}`, k), aabbMin: [k, 0, 0], aabbMax: [k + 1, 1, 0] }));
-    const pixel = (name: string, usage: 'baseColor' | 'normal') => ({ name, usage, colorSpace: usage === 'normal' ? 'linear' : 'srgb', image: { width: 1, height: 1, close() {} } });
+    const pixel = (name: string, usage: 'color' | 'normal') => ({ name, usage, colorSpace: usage === 'normal' ? 'linear' : 'srgb', image: { width: 1, height: 1, close() {} } });
     const content = {
       meshes, materials, lights: [],
-      textures: [pixel('t', 'baseColor'), pixel('n', 'normal')] as unknown as SceneContent['textures'],
+      textures: [pixel('t', 'color'), pixel('n', 'normal')] as unknown as SceneContent['textures'],
       statics: meshes.flatMap((_, k) => [0, 1].map((j) => ({ mesh: (k * 3 + j) % meshes.length, position: [k * 0.1, j, 0], rotation: [0, 0, 0, 1], scale: 1 }))),
     } as SceneContent;
     const lists = async (fog: boolean): Promise<number[][]> => {

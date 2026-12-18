@@ -2,6 +2,21 @@
 
 `zorzajs/anim` runs skeleton evaluation, layered state machines, morph weights, two-bone IK, look-at, and spring bones on the CPU, writing 3×4 skinning matrices into your scene's joint buffer. It has no renderer dependency, so you can also test or run it standalone.
 
+## Play a packed clip
+
+For a packed character with a walk cycle, load the model once and add it by key. Each actor has its own playback state.
+
+```ts
+import { loadModel } from 'zorzajs';
+
+const hero = await loadModel('hero.zpack');
+const scene = await engine.createScene({ models: { hero } });
+const actor = scene.add('hero');
+actor.play('walk', { fade: 0.3 });
+```
+
+The engine advances [packed models](../reference/api/scene.md#packed-models) each frame. Read `actor.clips` for the available names and call `actor.remove()` to release the character and its animation. The examples below use a separate `AnimWorld` for direct control over evaluation and joint buffers.
+
 ## Building blocks
 
 | Piece | Created with | Role |
@@ -46,7 +61,7 @@ const graph = compileGraph(
 
 const world = createAnimWorld();
 const hero = world.add(skeleton, { graph, sink: scene });
-const body = scene.spawn(model.meshes[0], { jointOffset: hero.jointOffset });
+const body = scene.add(model.meshes[0], { jointOffset: hero.jointOffset });
 const speedParam = graph.param('speed');
 const waveParam = graph.param('wave');
 ```
@@ -57,11 +72,12 @@ Each frame inside `update(dt)`, update parameters and transforms before calling 
 world.setParam(hero, speedParam, moving ? 1 : 0);
 if (greetPressed) world.trigger(hero, waveParam);
 world.setWorldTransform(hero, x, 0, z, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
-scene.setTransform(body, x, 0, z, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
+body.position.set(x, 0, z);
+body.rotation.set(0, yaw, 0);
 world.update(dt);
 ```
 
-`setWorldTransform` tells the animation world where the character stands so IK, look-at, and spring targets convert from world space correctly; `scene.setTransform` positions the rendered mesh. Calling `world.update(dt)` inside `update` ensures fresh joints upload before the renderer draws.
+`setWorldTransform` tells the animation world where the character stands so IK, look-at, and spring targets convert from world space correctly; `body.position` positions the rendered mesh. Calling `world.update(dt)` inside `update` ensures fresh joints upload before the renderer draws.
 
 ## Graphs, layers, and events
 
@@ -123,14 +139,14 @@ if (morph && morph.skeleton >= 0) {
   );
   const g = compileGraph({ layers: [{ states: { play: morphClips[0].name } }] }, skel, morphClips);
   const animInst = world.add(skel, { graph: g, sink: scene });
-  const handle = scene.spawn(content.models.get('face')!.meshes[0]); // add jointOffset if also skinned
-  world.bindMorph(animInst, handle, morph.firstWeight);
+  const face = scene.add(content.models.get('face')!.meshes[0]); // add jointOffset if also skinned
+  world.bindMorph(animInst, face, morph.firstWeight);
 }
 ```
 
 ## Material tracks
 
-Clips can also move a material's texture transform (glTF `KHR_animation_pointer` on a `KHR_texture_transform` offset, rotation or scale). The graph does not sample them: bind them once with `createMaterialTracks(await pack.clip(i), content.models.get(name)!.materials)` and call `sampleMaterialTracks(tracks, time, scene)` next to `world.update`; they write `scene.setTextureTransform`. See [animating a material](materials.md#animating-a-material).
+Clips can also move a material's texture transform (glTF `KHR_animation_pointer` on a `KHR_texture_transform` offset, rotation or scale). The graph does not sample them: bind them once with `createMaterialTracks(await pack.clip(i), content.models.get(name)!.materials)` and call `sampleMaterialTracks(tracks, time, scene)` next to `world.update`; they write `scene.materials[material].setTextureTransform`. See [animating a material](materials.md#animating-a-material).
 
 ## Procedural layers: IK, look-at, and spring bones
 
@@ -164,9 +180,9 @@ world.addSpringChain(hero, {
 ## Joint attachments, removal, and stats
 
 > [!IMPORTANT]
-> When removing an animated character, call both `scene.despawn(body)` and `world.remove(hero)` so its joint buffer slice returns to the pool.
+> When removing an animated character, call both `body.remove()` and `world.remove(hero)` so its joint buffer slice returns to the pool.
 
-To pin a weapon or prop to a joint (including node-animated wheels), pass `joint: { source: hero, index: handIndex }` to `scene.attach()` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
+To pin a weapon or prop to a joint (including node-animated wheels), assign `weapon.parent = { owner: body, source: hero, index: handIndex }` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
 
 Inspect `world.stats` for `instances`, `evaluated`, `invisible`, `unchanged`, `jointsWritten`, `events`, and per-stage timings. Pass `{ trackChanges: true }` to `createAnimWorld` to upload only changed joint ranges, and `{ timings: false }` under Node to avoid `performance.now()` allocations. For a `reduced-q16` clip, call `pack.reducedClip(index)` to keep the compressed representation or `pack.clip(index)` to read dequantized samples. Pass the resulting data to `createClip`.
 

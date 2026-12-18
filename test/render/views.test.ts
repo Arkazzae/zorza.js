@@ -25,12 +25,12 @@ function quad(name: string, material = 0): MeshDesc {
   } as unknown as MeshDesc;
 }
 
-const PLAIN: MaterialDesc = { name: 'plain', baseColorFactor: [1, 1, 1, 1] };
-const SCREEN: MaterialDesc = { name: 'screen', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 1, 1], emissiveTexture: 0 };
+const PLAIN: MaterialDesc = { name: 'plain', color: [1, 1, 1] };
+const SCREEN: MaterialDesc = { name: 'screen', color: [0, 0, 0], emissive: [1, 1, 1], emissiveTexture: 0 };
 
-function content(statics: SceneContent['statics'] = [], withTarget = false): SceneContent {
+function content(statics: SceneContent['statics'] = [], withTarget = false, pick = false): SceneContent {
   return {
-    meshes: [quad('q'), quad('screen', 1)],
+    meshes: [{ ...quad('q'), pick }, quad('screen', 1)],
     textures: withTarget ? [{ name: 'map', usage: 'emissive', target: { width: 64, height: 32 } }] : [],
     materials: withTarget ? [PLAIN, SCREEN] : [PLAIN, PLAIN],
     statics, lights: [],
@@ -49,8 +49,8 @@ test('a camera mask draws the statics and instances whose bits it admits; static
   try {
     const { engine, camera } = await engineOn(fake);
     const scene = await engine.createScene(content([{ mesh: 0, position: [0, 0, 0] }, { mesh: 0, position: [0.2, 0, 0], visibility: 2 }]), { mergeStatics: false });
-    scene.spawn('q', { position: [0, 0.1, 0] });
-    scene.spawn('q', { position: [0.1, 0.1, 0], visibility: 4 });
+    scene.add('q', { position: [0, 0.1, 0] });
+    scene.add('q', { position: [0.1, 0.1, 0], visibility: 4 });
     engine.frame(scene, camera, 0);
     const all = { statics: engine.stats.staticDraws, dynamic: engine.stats.dynamicDraws, chunks: engine.stats.chunks };
     assert.equal(all.chunks, 2, 'the static with bits 2 has a chunk of its own');
@@ -67,7 +67,7 @@ test('a camera mask draws the statics and instances whose bits it admits; static
     assert.deepEqual(await counts(2), [1, 0], 'the static with bits 2 alone');
     assert.deepEqual(await counts(4), [0, 1], 'the instance with bits 4 alone');
     assert.deepEqual(await counts(0), [0, 0], 'a zero mask draws nothing');
-    assert.throws(() => scene.spawn('q', { visibility: 0 }), /visibility 0 is not a non-zero 32-bit integer/);
+    assert.throws(() => scene.add('q', { visibility: 0 }), /visibility 0 is not a non-zero 32-bit integer/);
     await assert.rejects(engine.createScene(content([{ mesh: 0, visibility: 0 }])), /static 0: visibility 0/);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
@@ -115,7 +115,7 @@ test('an editable scene keeps its statics\' visibility bits through edits and it
       await rejected;
     };
     await refused((e) => e.addStatics([{ mesh: 1, position: [5, 0, 0] }]), /draws material 1, which samples a view target/);
-    await refused((e) => e.addMaterials([{ name: 'screen2', emissiveTexture: 0, emissiveFactor: [1, 1, 1] }]), /samples a view target/);
+    await refused((e) => e.addMaterials([{ name: 'screen2', emissiveTexture: 0, emissive: [1, 1, 1] }]), /samples a view target/);
     assert.throws(() => scene.edit().addStatics([{ mesh: 0, visibility: 0 }]), /visibility 0/);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
@@ -132,8 +132,9 @@ test('one view of the whole canvas draws what frame draws; a frame of views runs
   try {
     const { engine, camera } = await engineOn(fake);
     const scene = await engine.createScene(content([{ mesh: 0 }]), { mergeStatics: false });
-    for (let k = 0; k < 3; k++) scene.spawn('q', { position: [k * 0.2, 0, 0] });
-    engine.frame(scene, camera, 0);
+    for (let k = 0; k < 3; k++) scene.add('q', { position: [k * 0.2, 0, 0] });
+    // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    for (let f = 0; f < 8; f++) engine.frame(scene, camera, f);
     const pipelines = engine.stats.pipelines, draws = engine.stats.drawCalls;
     const views = await engine.prepareViews(scene, [{ camera }]);
     let updates = 0;
@@ -212,7 +213,7 @@ test('a list is checked against its targets, and its resources go back when it i
     const { engine, camera } = await engineOn(fake);
     const scene = await engine.createScene(content([], true));
     // The screen samples the map: a view drawing the map may not see it.
-    scene.spawn('screen', { visibility: 4 });
+    scene.add('screen', { visibility: 4 });
     engine.frame(scene, camera, 0);
     await assert.rejects(engine.prepareViews(scene, [{ camera, destination: 0 }]), /view 0 samples target 0, which it draws into/);
     await assert.rejects(engine.prepareViews(scene, [{ camera, mask: 4 }, { camera, destination: 0, mask: 1 }]), /view 0 samples target 0, which view 1 draws later/);
@@ -232,7 +233,7 @@ test('a list is checked against its targets, and its resources go back when it i
     const scene2 = await engine.createScene(content([], true));
     const ok = await engine.prepareViews(scene2, [{ camera, destination: 0, mask: 1 }, { camera, mask: 5 }]);
     engine.frameViews(scene2, ok, 48);
-    scene2.spawn('screen', { visibility: 1 });
+    scene2.add('screen', { visibility: 1 });
     assert.throws(() => engine.frameViews(scene2, ok, 64), /view 0 samples target 0, which it draws into/);
     assert.equal(engine.stats.gpuErrors, 0);
     scene2.destroy();
@@ -246,14 +247,14 @@ test('a pick through a mask skips the placements it does not admit', async () =>
   const fake = installFakeWebGpu();
   try {
     const { engine } = await engineOn(fake);
-    const scene = await engine.createScene(content([{ mesh: 0, position: [0, 0, 0], visibility: 2 }]), { pick: { meshes: ['q'] }, mergeStatics: false });
-    const near = scene.spawn('q', { position: [0, 0, 1], visibility: 4 });
+    const scene = await engine.createScene(content([{ mesh: 0, position: [0, 0, 0], visibility: 2 }], false, true), { mergeStatics: false });
+    const near = scene.add('q', { position: [0, 0, 1], visibility: 4 });
     const hit = createMeshHit();
     const ray = new Float32Array([0.5, 0.5, 5, 0, 0, -1]);
     assert.equal(scene.pick(ray, hit), true);
-    assert.equal(hit.handle, near, 'every bit: the nearer instance');
+    assert.ok(hit.object === near, 'every bit: the nearer instance');
     assert.equal(scene.pick(ray, hit, 2), true);
-    assert.equal(hit.handle, 0, 'bits 2: the static behind it');
+    assert.ok(hit.object === null, 'bits 2: the static behind it');
     assert.equal(scene.pick(ray, hit, 1), false, 'bit 1: neither');
     scene.destroy();
     engine.destroy();
@@ -270,14 +271,14 @@ test('view target limits reflect the active device and reject invalid sizes and 
     try {
       const limit = backend === 'webgpu' ? 16384 : 4096;
       assert.equal(engine.caps.viewTargetMaxSize, limit);
-      const target = (width: number, height: number, usage: 'baseColor' | 'normal' = 'baseColor') =>
+      const target = (width: number, height: number, usage: 'color' | 'normal' = 'color') =>
         engine.createScene({ ...content(), textures: [{ name: 'portal', usage, target: { width, height } }] });
       const scene = await target(limit, 1);
       scene.destroy();
       for (const [w, h] of [[limit + 1, 16], [1, 0], [1, 1.5]]) {
         await assert.rejects(target(w, h), new RegExp(`portal: view target .*1 to ${limit} whole pixels`));
       }
-      await assert.rejects(target(64, 64, 'normal'), /portal: a view target is sampled as baseColor or emissive/);
+      await assert.rejects(target(64, 64, 'normal'), /portal: a view target is sampled as color or emissive/);
     } finally {
       engine.destroy();
       fake?.restore();
@@ -295,7 +296,7 @@ test('WebGL 2 draws camera views and view targets with float colour targets, and
     // The screen sampling the map target has bits 2, which the map's own camera leaves out.
     // Unmerged, as on WebGPU above: the instance spawns the static's mesh.
     const scene = await glEngine.createScene(content([{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0.2, 0, 0], visibility: 2 }], true), { mergeStatics: false });
-    scene.spawn('q', { position: [0.1, 0.1, 0], visibility: 4 });
+    scene.add('q', { position: [0.1, 0.1, 0], visibility: 4 });
     glEngine.frame(scene, camera, 0);
     const before = glEngine.stats.targetBytes;
     const views = await glEngine.prepareViews(scene, [

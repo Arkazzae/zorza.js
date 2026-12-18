@@ -23,7 +23,8 @@
 // again (dynamic-draws.ts refreshMeshRecords).
 
 import { fail } from '../../core/assert.ts';
-import { adoptScope, createGlBuffer, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { adoptScope, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import type { EditPlan } from '../../scene-contract/edit-plan.ts';
 import type { ArenaFree } from '../arena-pages.ts';
 import { resolveMaterial, resolveTexture, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
@@ -502,7 +503,8 @@ async function prepareGlMeshes(
     const a = edits.meshArena[index] ?? -1, where = `scene edit: replaceMesh: mesh ${index} (${desc.name})`;
     if (a < 0) fail(`${where} is not in the scene`);
     const d = toSlots(desc, `mesh ${index}`);
-    check(d, where, arena.twinGeometry[a] >= 0 || edits.meshes[index]?.morph !== undefined);
+    const streamed = edits.meshes[index]?.clusterStream && d.clusterStream;
+    check(d, where, (arena.twinGeometry[a] >= 0 && !streamed) || edits.meshes[index]?.morph !== undefined);
     giveBack(index);
     return { index, arena: a, desc: d };
   });

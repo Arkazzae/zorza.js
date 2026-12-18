@@ -10,13 +10,13 @@ import { toon } from 'zorzajs/materials';
 
 const scene = await engine.createScene({
   ...content,
-  materials: [{ name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
+  materials: [{ name: 'hero', color: [0.9, 0.4, 0.2], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
 }, { hooks: [toon({ bands: 3 })] });
 ```
 
 The looks use only the surface and light functions of the hooks' portable subset. They draw the same on WebGPU and WebGL 2. Nothing of them is in the engine's own shaders: a scene that registers none pays nothing for them.
 
-What a function's options set is fixed in the hook's code. What a material varies is a hook parameter: `MaterialDesc.hookParams` gives it, and `scene.setHookParam(material, name, …)` changes it. An unset parameter is 0, and every parameter here adds nothing at 0. Materials that differ only in their parameters share pipelines and draws. The material's base color (factor, texture, vertex colour and instance tint) colors each look.
+What a function's options set is fixed in the hook's code. What a material varies is a hook parameter: `MaterialDesc.hookParams` gives it, and `scene.materials[material].params[name] = value` changes it. An unset parameter is 0, and every parameter here adds nothing at 0. Materials that differ only in their parameters share pipelines and draws. The material's base color (factor, texture, vertex colour and instance tint) colors each look.
 
 The `name` option renames the hook, so one scene can register two versions with different options: `toon({ name: 'toon2', bands: 2 })`. Hook names stay registered for the engine's life, and a later scene may register a name again only with the same options.
 
@@ -40,7 +40,7 @@ import { matcap } from 'zorzajs/materials';
 
 const content = {
   meshes,
-  textures: [{ usage: 'baseColor', image: clayBitmap }],
+  textures: [{ usage: 'color', image: clayBitmap }],
   materials: [{ name: 'clay', unlit: true, wrap: 'clamp', hook: 'matcap', hookTextures: { matcap: 0 } }],
 };
 const scene = await engine.createScene(content, { hooks: [matcap()] });
@@ -64,7 +64,7 @@ Each light reaching the surface lights it in `bands` flat tones instead of a smo
 import { toon } from 'zorzajs/materials';
 
 const look = toon({ bands: 4 });
-const material = { name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.08, 0.08, 0.12], rim: 0.4 } };
+const material = { name: 'hero', color: [0.9, 0.4, 0.2], hook: 'toon', hookParams: { fill: [0.08, 0.08, 0.12], rim: 0.4 } };
 ```
 
 | Option | Default | Meaning |
@@ -98,7 +98,7 @@ A glow at the silhouette, over the material's own lighting. It adds `color` × (
 import { rim } from 'zorzajs/materials';
 
 const look = rim({ power: 2 });
-const material = { name: 'ghost', baseColorFactor: [0.2, 0.3, 0.4, 1], hook: 'rim', hookParams: { color: [0.4, 0.8, 1.6] } };
+const material = { name: 'ghost', color: [0.2, 0.3, 0.4], hook: 'rim', hookParams: { color: [0.4, 0.8, 1.6] } };
 ```
 
 | Option | Default | Meaning |
@@ -119,3 +119,14 @@ const material = { name: 'ghost', baseColorFactor: [0.2, 0.3, 0.4, 1], hook: 'ri
 The looks are ordinary hooks, so the rules for [portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) apply: a hooked material draws with pipelines of its own, compiled while the scene loads, and `createScene` refuses a hook on an additive or glass material, or on a mesh with morph targets or a secondary UV set. A material names one hook, so two looks do not combine on one material.
 
 The check page `examples/material-presets-check` draws each look on both backends and compares every pixel with these definitions.
+
+## Interior lighting
+
+These helpers from `zorzajs/materials` run on both renderers. The [interior checks](../../../examples/cluster-gi-check/main.ts) show the complete setup.
+
+- `planarReflection()` projects a view texture onto a mirror. Call `reflectCamera(camera, mirror, [nx, ny, nz, d])` with a separate camera for the plane `n·x + d = 0`. Update that camera's matrices for the target size. Call `reflectionProjection(material.params, mirror.viewProj)`. Render the reflected view into the mirror's `colorTexture` before the main view. Use visibility masks to exclude the mirror and objects behind it.
+- `localReflection()` samples a linear equirectangular texture named `localRadiance`. Set `boxMin` to the lower XYZ corner and intensity, `boxMax` to the upper XYZ corner and maximum mip, and `capture` to the probe position and edge fade in world units. The hook corrects parallax inside the box. Roughness selects the mip.
+
+  The probe adds to environment specular light. Reduce `scene.envIntensity` or the probe gain if both contain the same reflection. Longitude is arbitrary at the poles. Use constant rows there and match the left and right edges of the panorama.
+- `wetSurface()` shapes the normal and roughness of tiled walls and floors. Set `tile` to repetitions in U and V, bevel width in cells and slope. Set `water` to the waterline, height of the damp band, wetness from zero to one and caustic gain. The animated caustics approximate two crossing wave families. Set gain to zero to disable them.
+- `contactLighting()` is a depth-reading `SceneOptions.screen` hook. Set `screenParams.contact` to pixel radius, world-space cutoff, obscurance and incoming colour gain. Start with `[8, 0.3, 0.8, 0.4]`. It takes eight taps from the current HDR view. Objects outside the view need a separate source of indirect light. Water already occupies this screen hook slot.

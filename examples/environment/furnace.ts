@@ -1,7 +1,8 @@
 // Read the forward pass in linear HDR, before the output pass or tone mapping.
 import { buildMesh, lookAt } from '../../src/index.ts';
 import { createGpu } from '../../src/gpu/gpu.ts';
-import { createBuffer, release } from '../../src/gpu/resources.ts';
+import { release } from '../../src/gpu/resources.ts';
+import { createBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { MIN_ROUGHNESS } from '../../src/render/brdf.ts';
 import { knobsFor } from '../../src/render/quality.ts';
 import { createRenderer, createRenderScene, renderFrame } from '../../src/render/renderer.ts';
@@ -32,7 +33,7 @@ export async function renderFurnace(canvas: HTMLCanvasElement, onError: (message
       const invTangent = Math.sqrt(1 - NoV * NoV) / Math.hypot(EYE, x);
       const normal = [-x * NoV * invLength + EYE * invTangent, -y * NoV * invLength, EYE * NoV * invLength + x * invTangent];
       const name = `r${roughness}-v${NoV}`;
-      const material = addMaterial(content, { name, baseColorFactor: [1, 1, 1, 1], roughnessFactor: roughness, metallicFactor: 1 });
+      const material = addMaterial(content, { name, color: [1, 1, 1], roughness: roughness, metallic: 1 });
       const mesh = addMesh(content, buildMesh({
         name, positions: [-0.32, -0.32, 0, 0.32, -0.32, 0, 0.32, 0.32, 0, -0.32, 0.32, 0],
         normals: [...normal, ...normal, ...normal, ...normal], indices: [0, 1, 2, 0, 2, 3],

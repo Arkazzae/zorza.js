@@ -23,8 +23,8 @@ function content(): SceneContent & { materials: MaterialDesc[] } {
     meshes: [mesh('floor', 0, 8), mesh('crate', 1), mesh('pane', 2), mesh('box', 1), mesh('sheet', 2)],
     textures: [],
     materials: [
-      { name: 'floor', roughnessFactor: 0.5 }, { name: 'crate', roughnessFactor: 0.3 },
-      { name: 'glass', roughnessFactor: 0.1, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] },
+      { name: 'floor', roughness: 0.5 }, { name: 'crate', roughness: 0.3 },
+      { name: 'glass', roughness: 0.1, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.4 },
     ],
     statics: [at(0, 0, 0), at(1, -2, 0), at(2, 0, 1)],
     lights: [
@@ -48,13 +48,15 @@ test('an orthographic camera draws statics, glass and instances with no misuse; 
       return enc as unknown as GPUCommandEncoder;
     };
     const scene = await engine.createScene(content());
-    for (let i = 0; i < 6; i++) scene.setPosition(scene.spawn(i % 2 ? 'sheet' : 'box'), i - 3, 0.5, 2);
+    for (let i = 0; i < 6; i++) scene.add(i % 2 ? 'sheet' : 'box').position.set(i - 3, 0.5, 2);
     const camera = engine.createCamera({ projection: 'orthographic', height: 12, near: 0.5, far: 80 });
     lookAt(camera, 20, 24, 20, 0, 0, 0);
     engine.post.depthOfField = true;
     let now = 0;
     const frame = (): string[] => { labels.length = 0; engine.frame(scene, camera, (now += 16.7)); return [...labels]; };
+    // Turned on after createScene, depth of field compiles from the first frame and draws once its pipelines exist.
     frame();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const ortho = frame();
     assert.ok(ortho.some((l) => l.startsWith('forward')), `no forward pass in ${ortho}`);
     assert.deepEqual(ortho.filter((l) => l.startsWith('dof') || l === 'depth resolve'), [], 'no depth of field under the orthographic projection');
@@ -95,7 +97,7 @@ test('blended static chunks draw far to near along the view axis under an orthog
     const at = (x: number, z: number) => ({ mesh: 0, position: [x, 0, z] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: 1 });
     const scene = await engine.createScene({
       meshes: [mesh('pane', 0)], textures: [],
-      materials: [{ name: 'glass', roughnessFactor: 0.1, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }],
+      materials: [{ name: 'glass', roughness: 0.1, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.4 }],
       statics: [at(0, -10), at(14, -8)],
     }, { chunkSize: 4 });
     const camera = engine.createCamera({ projection: 'orthographic', height: 160, near: 0.5, far: 80 });

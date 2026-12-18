@@ -212,7 +212,7 @@ test('the reader gives the coat its factors and textures, linear data and a norm
   assert.deepEqual(rest, without.materials[0]);
   const named = (name: string, usage: string): number => content.textures.findIndex((t) => t.name === name && t.usage === usage);
   assert.deepEqual(clearcoat, {
-    factor: 1, roughnessFactor: 0, texture: named('coat', 'orm'), roughnessTexture: named('coatRoughness', 'orm'),
+    strength: 1, roughness: 0, strengthTexture: named('coat', 'orm'), roughnessTexture: named('coatRoughness', 'orm'),
     normalTexture: named('coatNormal', 'normal'), normalScale: 1,
   });
   assert.ok([named('coat', 'orm'), named('coatRoughness', 'orm'), named('coatNormal', 'normal')].every((i) => i >= 0), content.textures.map((t) => `${t.name}:${t.usage}`).join());
@@ -229,7 +229,7 @@ test('a material textured only by its coat places uv0 by the coat, so the mesh a
   const content = await (await openPack(r.bytes)).content();
   assert.deepEqual(content.materials[0].uvScaleOffset, [3, 2, 0.5, 0], 'the coat is the first textured slot: its scale and offset are folded');
   // The coat samples the folded uv0 as it is: no placement of its own.
-  assert.deepEqual(content.materials[0].clearcoat, { factor: 1, roughnessFactor: 0, texture: 0 });
+  assert.deepEqual(content.materials[0].clearcoat, { strength: 1, roughness: 0, strengthTexture: 0 });
   assert.deepEqual(content.textures.map((t) => t.usage), ['orm']);
   // A rotation is baked into uv0, as for any first textured slot.
   const rotated = pack(glb(([, coat], g) => [

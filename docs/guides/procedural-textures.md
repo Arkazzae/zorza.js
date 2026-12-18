@@ -1,26 +1,46 @@
 # Procedural textures
 
-You don't need to encode PNGs to upload textures created in code. `TextureDesc.image` accepts canvases, `ImageData`, raw pixel arrays, or `ImageBitmap`s directly, and `normalMapFromHeight` converts height fields into tangent-space normal maps at load time.
-
-## Texture sources (`TextureDesc`)
-
-Every `TextureDesc` needs a `name`, `usage` (`'baseColor'`, `'emissive'`, `'normal'`, `'orm'`, or `'specular'`), `colorSpace` (`'srgb'` for color/emissive/specular; `'linear'` for normal/ORM), optional `mipmaps` (default `true`), and either encoded `bytes` + `mime` or an in-memory `image`:
-
-| `TextureDesc.image` type | How it uploads | Best for |
-| --- | --- | --- |
-| `HTMLCanvasElement` or `OffscreenCanvas` | Read through `createImageBitmap(canvas, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })` | 2D drawing, painted albedo, decals |
-| `ImageData` | Uploaded byte-for-byte (`colorSpace` must be `'srgb'`) | Exact 2D canvas readbacks |
-| `TexturePixels` (`{ width, height, data }`) | Uploaded byte-for-byte (`Uint8Array` or `Uint8ClampedArray`, `width × height × 4` RGBA, top-to-bottom, straight alpha) | Procedural ORM, noise, normal maps, exact low-alpha colors |
-| `ImageBitmap` | Copied directly (decode with `premultiplyAlpha: 'none'` and `colorSpaceConversion: 'none'`) | Pre-decoded images |
+`TextureDesc.image` takes a canvas, `ImageData`, raw RGBA bytes or an `ImageBitmap`, so you can upload a texture made in code. `normalMapFromHeight` turns a height field into a normal map.
 
 ```ts
+import type { MaterialDesc, TextureDesc } from 'zorzajs';
+
+const textures: TextureDesc[] = [];
+const materials: MaterialDesc[] = [];
+
 // Painted base color from an OffscreenCanvas (sRGB)
 const canvas = new OffscreenCanvas(512, 512);
 const ctx = canvas.getContext('2d')!;
 ctx.fillStyle = 'rgb(96, 140, 60)';
 ctx.fillRect(0, 0, 512, 512);
-textures.push({ name: 'grass', usage: 'baseColor', colorSpace: 'srgb', image: canvas });
+const grass = textures.push({ name: 'grass', usage: 'color', colorSpace: 'srgb', image: canvas }) - 1;
 
+materials.push({ name: 'grass', colorTexture: grass });
+```
+
+Pass `textures` and `materials` in the content you give `engine.createScene`. A mesh drawn with material `grass` shows the canvas's green.
+
+## Texture sources (`TextureDesc`)
+
+A `TextureDesc` takes these fields, and one source: an in-memory `image`, or encoded `bytes` with their `mime`.
+
+| Field | Default | Values |
+| --- | --- | --- |
+| `usage` | required | `'color'`, `'emissive'`, `'normal'`, `'orm'`, `'specular'`, `'transmission'` or `'thickness'` |
+| `colorSpace` | by `usage` | `'srgb'` for `baseColor`, `emissive` and `specular`; `'linear'` for the others. The other value throws. |
+| `name` | from the texture's index | A label for error messages |
+| `mipmaps` | `true` | Generate a full mip chain on the GPU |
+
+| `TextureDesc.image` type | How it uploads | Best for |
+| --- | --- | --- |
+| `HTMLCanvasElement` or `OffscreenCanvas` | Read through `createImageBitmap(canvas, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })` | 2D drawing, painted albedo, decals |
+| `ImageData` | Uploaded byte for byte; the `ImageData` must be in the `'srgb'` color space | Exact 2D canvas readbacks |
+| `TexturePixels` (`{ width, height, data }`) | Uploaded byte for byte (`Uint8Array` or `Uint8ClampedArray`, `width × height × 4` RGBA, top to bottom, straight alpha) | Procedural ORM, noise, normal maps, exact low-alpha colors |
+| `ImageBitmap` | Copied directly (decode with `premultiplyAlpha: 'none'` and `colorSpaceConversion: 'none'`) | Pre-decoded images |
+
+Raw bytes go in as `TexturePixels`:
+
+```ts
 // Exact linear ORM bytes (R = occlusion, G = roughness, B = metallic)
 const orm = new Uint8Array(256 * 256 * 4);
 for (let i = 0; i < 256 * 256; i++) {
@@ -38,13 +58,15 @@ textures.push({
 ```
 
 > [!WARNING]
-> Texture sources are read once during `createScene`, so painting onto a canvas later won't update the GPU texture. Because 2D canvases store premultiplied RGB internally, low-alpha pixels lose precision on readback; use `TexturePixels` when exact low-alpha colors matter. Under Linux gamescope/Vulkan, create 2D canvases with `getContext('2d', { willReadFrequently: true })` so readbacks don't return transparent black.
+> The engine reads each source once, in `createScene`. Drawing on the canvas later does not change the texture.
 
-Invalid descriptions (wrong `colorSpace` for `usage`, zero dimensions, missing or double sources, bad `data.length`) throw an `EngineError` during `createScene`. Anything larger than `engine.knobs.textureMaxSize` downscales automatically.
+A 2D canvas stores premultiplied color, so pixels with low alpha lose precision when the engine reads them. Use `TexturePixels` when exact low-alpha colors matter. To change a texture after load, mark it `editable` and write to it with a scene edit's `writeTextureRegion` ([Runtime scene edits](world-streaming-and-edits.md)).
+
+An invalid description throws an `EngineError` during `createScene`, for example `texture grass.orm: orm must be linear`. That covers a wrong `colorSpace` for the `usage`, zero dimensions, a missing or double source, and a wrong `data.length`. An image larger than `engine.knobs.textureMaxSize` is scaled down to fit.
 
 ## Normal maps from height fields
 
-Zorza doesn't have a runtime bump-map slot. Instead, run `normalMapFromHeight` once at load time to turn a height map into a normal map:
+Zorza has no bump-map slot. Run `normalMapFromHeight` once, while loading, to turn a height map into a normal map:
 
 ```ts
 import { normalMapFromHeight } from 'zorzajs';
@@ -65,6 +87,8 @@ textures.push({
 });
 ```
 
+Set the material's `normalTexture` to this texture's index.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `strength` | required | Relief depth (height `0` to `1`) as a fraction of texture width. Resolution-independent: a 2 m surface at `0.01` gives 2 cm bumps. Negative values sink the relief. |
@@ -72,8 +96,12 @@ textures.push({
 | `channel` | `'r'` | `'r'`, `'g'`, `'b'`, or `'a'` when reading an RGBA source. |
 | `invertY` | `false` | Keeps +Y (green up) for Zorza/glTF; set `true` only if exporting a DirectX normal map. |
 
-`normalMapFromHeight` accepts `{ width, height, data }` (`Float32Array` 1 float per texel, `Uint8Array` 1 byte per texel, or 4 bytes per texel RGBA), `ImageData`, `HTMLCanvasElement`, `OffscreenCanvas`, or `ImageBitmap`. Prefer `Float32Array` for gentle slopes so 8-bit quantization doesn't create faint steps. The 3×3 Sobel pass outputs 8-bit normal channels, so keep steepest slopes under ~60° and fine-tune depth afterwards with `MaterialDesc.normalScale`.
+The height source is `{ width, height, data }`, `ImageData`, an `HTMLCanvasElement`, an `OffscreenCanvas` or an `ImageBitmap`. `data` is a `Float32Array` with 1 float per texel, or a `Uint8Array` or `Uint8ClampedArray` with 1 byte or 4 RGBA bytes per texel.
 
-If you're porting `bumpScale` from three.js, start around `strength = bumpScale / (pixelsPerTexel * textureWidth)` (or `bumpScale / textureWidth` at 1:1) and tweak `normalScale` by eye.
+Use a `Float32Array` for gentle slopes, because 8-bit heights show faint steps. The normal map has 8 bits per channel, so keep the steepest slope under about 60°. Adjust the depth afterwards with `MaterialDesc.normalScale`.
 
-Open `examples/viewer/index.html?scene=procedural` to see canvas, `ImageData`, raw pixel, and height-to-normal textures side by side.
+To port `bumpScale` from three.js, start at `strength = bumpScale / (pixelsPerTexel * textureWidth)`, where `pixelsPerTexel` is the number of screen pixels one texel covers. Where one texel covers one pixel, that is `bumpScale / textureWidth`. Then adjust `normalScale` by eye.
+
+Open `examples/viewer/index.html?scene=procedural` to see canvas, `ImageData`, raw pixel and height-to-normal textures side by side.
+
+Reference: [Scene content](../reference/api/content-and-geometry.md#scene-content-scenecontent) and [Normal maps](../reference/api/content-and-geometry.md#normal-maps-normalmapfromheight).

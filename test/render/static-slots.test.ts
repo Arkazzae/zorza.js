@@ -15,7 +15,7 @@ const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 
 /** Three statics: on WebGPU the glass ones are spawned (when the renderer draws glass), on WebGL 2 all three. */
 const content = (glass: boolean): SceneContent => ({
   meshes: [panel],
-  materials: [{ name: 'grey' }, glass ? { name: 'pane', glass: { transmissionFactor: 1 } } : { name: 'white' }],
+  materials: [{ name: 'grey' }, glass ? { name: 'pane', glass: { transmission: 1 } } : { name: 'white' }],
   statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 0, position: [2, 0, 0], materials: [1] }, { mesh: 0, position: [4, 0, 0], materials: [1] }],
 });
 
@@ -28,9 +28,9 @@ async function check(engine: Engine, glass: boolean, reserved: number): Promise<
   const bare = await engine.createScene({ meshes: [panel] }, { maxInstances: 4 });
   assert.equal(scene.generationLimit, bare.generationLimit);
   bare.destroy();
-  for (let i = 0; i < 4; i++) scene.spawn('panel');
+  for (let i = 0; i < 4; i++) scene.add('panel');
   assert.equal(scene.instancesAlive, 4);
-  assert.throws(() => scene.spawn('panel'), (e: unknown) => e instanceof EngineError && /spawn: more than 4 dynamic instances/.test(e.message));
+  assert.throws(() => scene.add('panel'), (e: unknown) => e instanceof EngineError && /spawn: more than 4 dynamic instances/.test(e.message));
   scene.destroy();
 }
 

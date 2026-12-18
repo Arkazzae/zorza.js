@@ -23,15 +23,15 @@ import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishCont
 export async function buildPlacementScene(placed: boolean, layers = 0): Promise<DemoScene> {
   const c = contentBuilder();
   const [tBase, tNormal, tOrm, tEmissive, tGrille, tFloor] = (await Promise.all([
-    bitmapTexture('uv grid', 'baseColor', 512, uvGrid(512)),
+    bitmapTexture('uv grid', 'color', 512, uvGrid(512)),
     bitmapTexture('rivets.normal', 'normal', 512, rivetNormal(512, 3, 2.5)),
     bitmapTexture('orm ramp', 'orm', 256, ormRamp(256, 4)),
     bitmapTexture('runes', 'emissive', 256, runes(256)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 2)),
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [168, 164, 156], [128, 124, 118])),
+    bitmapTexture('grille', 'color', 256, grille(256, 2)),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [168, 164, 156], [128, 124, 118])),
   ])).map(t => addTexture(c, t));
 
-  const all = { baseColorTexture: tBase, normalTexture: tNormal, ormTexture: tOrm, emissiveTexture: tEmissive, emissiveFactor: [0.5, 0.35, 0.15], roughnessFactor: 0.8, metallicFactor: 1 };
+  const all = { colorTexture: tBase, normalTexture: tNormal, ormTexture: tOrm, emissiveTexture: tEmissive, emissive: [0.5, 0.35, 0.15], roughness: 0.8, metallic: 1 };
   // The per-texture placements, left out with placed=0.
   const own = <T>(fields: T): T | Record<string, never> => (placed ? fields : {});
   const normalUv = affineOfTransform({ offset: [0, 0], rotation: Math.PI / 6, scale: [2, 2] });
@@ -51,17 +51,17 @@ export async function buildPlacementScene(placed: boolean, layers = 0): Promise<
 
   if (layers > 0) {
     const veil = addMaterial(c, {
-      name: 'all placed, blended', ...all, baseColorFactor: [1, 1, 1, 0.08], alphaMode: 'blend', doubleSided: true,
+      name: 'all placed, blended', ...all, color: [1, 1, 1], alpha: 0.08, alphaMode: 'blend', doubleSided: true,
       uvScaleOffset: [2, 2, 0.25, 0], ...own({ normalUv, ormUv, emissiveUv }),
     });
     // From 1.4 to 4.2 m in front of the shot camera, each wide enough to cover the whole view.
     for (let k = 0; k < layers; k++) addStatic(c, { mesh: panel, position: [0, 2.4, 4.9 - 2.8 * k / Math.max(1, layers - 1)], materials: [veil], scale: 4 });
   }
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [4, 2, 0, 0] });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 2, 0, 0] });
   const f = builder(); plane(f, 6.4, 3.2, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(f, 'floor', { material: mFloor })), position: [0, 0, 1.6] });
-  const mGrille = addMaterial(c, { name: 'grille tiled', baseColorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.6, uvScaleOffset: [3, 3, 0, 0] });
+  const mGrille = addMaterial(c, { name: 'grille tiled', colorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughness: 0.5, metallic: 0.6, uvScaleOffset: [3, 3, 0, 0] });
   const g = builder(); quad(g, 1.6, 1.6);
   addStatic(c, { mesh: addMesh(c, finish(g, 'canopy', { material: mGrille })), position: [0, 0.75, 1.7], rotation: quatX(-Math.PI / 2) });
 

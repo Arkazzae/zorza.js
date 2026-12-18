@@ -19,7 +19,7 @@ export async function silhouettes(backend: 'webgpu' | 'webgl2'): Promise<void> {
       const wallEdge = Math.ceil(centre * renderHeight);
       const top = 1 - 2 * wallEdge / renderHeight;
       const scene = await engine.createScene({
-        materials: [{ unlit: true, baseColorFactor: [0, 0, 0, 1] }],
+        materials: [{ unlit: true, color: [0, 0, 0] }],
         meshes: [panel('wall', 4, (top + 2) / 2)],
         statics: [{ mesh: 0, position: [0, (top - 2) / 2, 1] }],
       }, { volumes: [{

@@ -1,16 +1,15 @@
 // 2D text items on both fake backends (src/2d/text-scene.ts, text-font.ts, text.ts): glyph placement against the
-// known metrics of the test rasterizer (text-fixtures.ts), painter order and batching with sprites, text handles,
+// known metrics of the test rasterizer (text-fixtures.ts), painter order and batching with sprites, text objects,
 // capacities, the device-pixel scale and its zoom buckets, the atlas and its uploads, and bitmap fonts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { createEngine2D } from '../../src/2d/engine.ts';
 import { DrawScene, QUAD_FLOATS } from '../../src/2d/scene.ts';
 import type { Scene2D } from '../../src/2d/scene.ts';
-import type { TextScene2D } from '../../src/2d/text-types.ts';
+import type { Text2D, TextScene2D } from '../../src/2d/text-types.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { fakeRasterizer, textEngine } from './text-fixtures.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 const backends = ['webgpu', 'webgl2'] as const;
 
@@ -65,7 +64,7 @@ for (const backend of backends) {
     assert.deepEqual(drawn.map(q => [q.w, q.h]), [[9, 16], [9, 16], [9, 16], [9, 16]]);
     assert.equal(engine.stats.drawCalls, 1, 'one atlas page draws in one call');
 
-    scene.setText(label, 'ab cd ef');
+    label.text = 'ab cd ef';
     engine.render(scene, camera);
     assert.deepEqual(quads(scene).map(q => q.x), [1, 9, 21, 29, 41, 49]);
     // Wrapped at 44 units: "ab cd " (36 wide) / "ef" (16), 16 units apart, right-aligned in a 44-unit block.
@@ -74,33 +73,33 @@ for (const backend of backends) {
     const lines = quads(scene).slice(6);
     assert.deepEqual(lines.map(q => q.x), [7, 15, 27, 35, 27, 35]);
     assert.deepEqual(lines.map(q => q.y), [0, 0, 0, 0, 16, 16]);
-    scene.remove(wrapped);
+    wrapped.remove();
     rig.destroy();
   });
 }
 
-test('2D text: letter spacing, line height, pivot and rotation place the block around its pivot', async () => {
+test('2D text: letter spacing, line height, anchor and rotation place the block around its anchor', async () => {
   const rig = await textEngine('webgl2');
   const { engine } = rig;
   const font = engine.createFont({ family: 'serif', rasterizer: fakeRasterizer() });
   const scene = engine.createScene({ textCapacity: 2 });
   const camera = engine.createCamera({ x: 32, y: 24, pixelSnap: true });
   // Two lines of "ab" (width 16 + 2 × 2 spacing = 20 with the trailing spacing), 20 units apart, centred on (40, 40).
-  const label = scene.addText({ font, text: 'ab\nab', x: 40, y: 40, letterSpacing: 2, lineHeight: 20, pivotX: 0.5, pivotY: 0.5 });
+  const label = scene.addText({ font, text: 'ab\nab', x: 40, y: 40, letterSpacing: 2, lineHeight: 20, anchorX: 0.5, anchorY: 0.5 });
   engine.render(scene, camera);
   let drawn = quads(scene);
   // Block 20 × 40: its top-left is (30, 20); the first baseline sits at (20 − 16) / 2 + 12.8 = 14.8 → 15.
   assert.deepEqual(drawn.map(q => q.x), [29, 39, 29, 39]);
   assert.deepEqual(drawn.map(q => q.y), [22, 22, 42, 42]);
-  scene.setTextPose(label, 40, 40, Math.PI / 2);
+  label.x = 40; label.y = 40; label.rotation = Math.PI / 2;
   engine.render(scene, camera);
   drawn = quads(scene);
-  // A quarter turn clockwise about the pivot: local (−11, −18) maps to (40 + 18, 40 − 11).
+  // A quarter turn clockwise about the anchor: local (−11, −18) maps to (40 + 18, 40 − 11).
   assert.ok(Math.abs(drawn[0].x - 58) < 1e-4 && Math.abs(drawn[0].y - 29) < 1e-4, `${drawn[0].x},${drawn[0].y}`);
   rig.destroy();
 });
 
-test('2D text: a label keeps its painter order among sprites when it grows, and handles stay apart', async () => {
+test('2D text: a label keeps its painter order among sprites when it grows, and objects stay apart', async () => {
   const rig = await textEngine('webgl2');
   const { engine } = rig;
   const font = engine.createFont({ family: 'serif', rasterizer: fakeRasterizer() });
@@ -109,34 +108,35 @@ test('2D text: a label keeps its painter order among sprites when it grows, and 
   const white = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 255, 255, 255) });
   const label = scene.addText({ font, text: 'a', x: 0, y: 0 });
   const sprite = scene.addSprite({ texture: white, x: 50, y: 0, width: 4, height: 4 });
-  scene.setText(label, 'abc');
+  label.text = 'abc';
   engine.render(scene, camera);
   assert.deepEqual(quads(scene).map(q => q.x), [-1, 7, 15, 50], 'the grown label still draws below the later sprite');
   assert.equal(engine.stats.drawCalls, 2);
 
-  assert.throws(() => scene.setSpritePose(label, 0, 0), /expected a sprite handle/);
-  assert.throws(() => scene.setSpriteRegion(label, 0, 0, 1, 1), /expected a sprite handle/);
-  assert.throws(() => scene.setLine(label, 0, 0, 1, 1), /expected a line handle/);
-  assert.throws(() => scene.setText(sprite, 'x'), /expected a text handle/);
+  // Each object carries only its own kind's members: a label has no sprite region or line ends, a sprite no text.
+  assert.equal('region' in label, false);
+  assert.equal('set' in label, false);
+  assert.equal('text' in sprite, false);
   scene.addSprite({ texture: white, x: 60 });
   assert.throws(() => scene.addSprite({ texture: white }), /sprite capacity exceeded/, 'glyph slots are not the caller\'s sprites');
   scene.addLine({ x0: 0, y0: 0, x1: 1, y1: 1 });
   assert.throws(() => scene.addLine({ x0: 0, y0: 0, x1: 1, y1: 1 }), /line capacity exceeded/, 'glyph slots are not lines');
-  assert.throws(() => scene.setText(label, 'abcdefghi'), /glyph capacity exceeded/);
+  assert.throws(() => { label.text = 'abcdefghi'; }, /glyph capacity exceeded/);
   assert.throws(() => scene.addText({ font, text: 'abcdef' }), /glyph capacity exceeded/);
   assert.throws(() => engine.destroyFont(font), /still used by a text item/);
 
-  scene.setTint(label, 1, 0, 0, 0.5);
-  scene.setLayer(label, -1);
+  label.tint = [1, 0, 0];
+  label.alpha = 0.5;
+  label.layer = -1;
   engine.render(scene, camera);
   const s = scene as unknown as DrawScene;
   assert.deepEqual(Array.from(s.upload.subarray(10, 14)), [1, 0, 0, 0.5]);
   assert.equal(s.upload[0], -1, 'a lower layer draws first');
-  scene.setVisible(label, false);
+  label.visible = false;
   engine.render(scene, camera);
   assert.equal(s.visible, 3, 'the sprites and the line');
-  scene.remove(label);
-  assert.throws(() => scene.setText(label, 'x'), /stale or invalid/);
+  label.remove();
+  assert.throws(() => { label.text = 'x'; }, /2D item was removed/);
   engine.destroyFont(font);
   rig.destroy();
 });
@@ -148,7 +148,7 @@ test('2D text: 1,000 labels on one atlas page draw in one call, and an unchanged
   const font = engine.createFont({ family: 'sans-serif', rasterizer });
   const scene = engine.createScene({ spriteCapacity: 0, lineCapacity: 0, textCapacity: 1000, glyphCapacity: 12_000 });
   const camera = engine.createCamera({ x: 32, y: 24 });
-  let last = 0;
+  let last: Text2D | null = null;
   for (let i = 0; i < 1000; i++) last = scene.addText({ font, text: `label ${String(i).padStart(4, '0')}`, x: (i % 4) * 16, y: Math.floor(i / 4) % 48, size: 4 });
   engine.render(scene, camera);
   assert.equal(engine.stats.drawCalls, 1);
@@ -158,13 +158,13 @@ test('2D text: 1,000 labels on one atlas page draw in one call, and an unchanged
   assert.equal(engine.stats.instanceUploadBytes, 0);
   assert.equal(engine.stats.textureUploadBytes, 0);
   assert.throws(() => scene.addText({ font }), /text capacity exceeded/);
-  scene.remove(last);
+  last!.remove();
   const label = scene.addText({ font, text: 'label 0001', size: 4 });
   engine.render(scene, camera);
   assert.equal(engine.stats.textureUploadBytes, 0, 'cached glyphs upload nothing');
   assert.equal(rasterizer.measured, measured, 'and measure nothing, kerning included');
   assert.equal(rasterizer.draws.length, draws);
-  scene.remove(label);
+  label.remove();
   rig.destroy();
 });
 
@@ -186,10 +186,10 @@ test('2D text: new glyphs rasterize in one draw and one upload per shelf run, an
   assert.equal(fake!.named('texSubImage2D').length, 5, 'one upload per shelf');
   assert.equal(engine.stats.textureUploadBytes, 5 * 64 * 12 * 4);
   // More glyphs than the page holds at once fail; fewer, after a reset, draw.
-  scene.setText(label, ascii.slice(1));
+  label.text = ascii.slice(1);
   assert.throws(() => engine.render(scene, camera), /do not fit its atlas/);
   assert.throws(() => engine.render(scene, camera), /do not fit its atlas/, 'unchanged invalid text remains an error');
-  scene.setText(label, ascii.slice(41, 61));
+  label.text = ascii.slice(41, 61);
   engine.render(scene, camera);
   assert.equal(quads(scene).length, 20);
   assert.ok(quads(scene).every(q => q.v * 64 < 30), 'the reset refilled the page from the top');
@@ -246,22 +246,20 @@ test('2D text: numbers and code arrays replace the text without strings', async 
   const scene = engine.createScene({ textCapacity: 1 });
   const camera = engine.createCamera({ x: 32, y: 24 });
   const label = scene.addText({ font, capacity: 8 });
-  scene.setTextNumber(label, -12.345, 2);
+  label.setNumber(-12.345, 2);
   engine.render(scene, camera);
   assert.equal(quads(scene).length, 6, '-12.35');
-  scene.setTextCodes(label, Uint16Array.of(0x41, 0x56, 0x42), 2);
+  label.setCodes(Uint16Array.of(0x41, 0x56, 0x42), 2);
   engine.render(scene, camera);
   assert.deepEqual(quads(scene).map(q => q.x), [-1, 5], 'AV kerned');
-  assert.throws(() => scene.setTextNumber(label, 1, 10), /0 to 9 fraction digits/);
-  assert.throws(() => scene.setTextCodes(label, [0x110000]), /code points/);
-  assert.throws(() => scene.setTextCodes(label, [1, 2], 3), /count exceeds/);
+  assert.throws(() => label.setNumber(1, 10), /0 to 9 fraction digits/);
+  assert.throws(() => label.setCodes([0x110000]), /code points/);
+  assert.throws(() => label.setCodes([1, 2], 3), /count exceeds/);
   rig.destroy();
 });
 
-test('2D text: steady label changes and frames allocate nothing (text-alloc-probe.ts)', () => {
-  const script = fileURLToPath(new URL('./text-alloc-probe.ts', import.meta.url));
-  const run = spawnSync(process.execPath, ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug', script], { encoding: 'utf8', timeout: 600_000 });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
+test('2D text: steady label changes and frames allocate nothing under every inlining set (text-alloc-probe.ts)', async () => {
+  await checkAllocationProbe(new URL('./text-alloc-probe.ts', import.meta.url));
 });
 
 for (const backend of backends) {
@@ -281,13 +279,13 @@ for (const backend of backends) {
     const font = engine.createFont({ ...desc, kernings: [{ first: 65, second: 65, amount: -1 }] });
     const scene = engine.createScene({ textCapacity: 1 });
     assert.throws(() => engine.createScene({ textCapacity: 0 }), /positive integer/);
-    for (let i = 0; i < 5; i++) scene.remove(scene.addText({ font, text: 'A' }));
+    for (let i = 0; i < 5; i++) scene.addText({ font, text: 'A' }).remove();
     const label = scene.addText({ font, text: 'AA' });
     engine.render(scene, engine.createCamera({ x: 32, y: 24 }));
     assert.deepEqual(quads(scene).map(q => q.x), [0, 7]);
     assert.throws(() => engine.destroyFont(font), /still used/);
     assert.throws(() => engine.destroyTexture(page), /still referenced/);
-    scene.remove(label);
+    label.remove();
     engine.destroyFont(font);
     engine.destroyTexture(page);
     rig.destroy();
@@ -329,7 +327,7 @@ for (const backend of backends) {
     assert.deepEqual(healthy.draws.flatMap(d => d.texts), ['B']);
     assert.throws(() => engine.render(a, camera), /fewer bytes/);
     a.destroy();
-    b.setText(label, 'C');
+    label.text = 'C';
     engine.render(b, camera);
     assert.equal(attempts, 2);
     assert.deepEqual(healthy.draws.flatMap(d => d.texts), ['B', 'C']);
@@ -351,11 +349,11 @@ for (const backend of backends) {
     assert.throws(() => engine.render(a, camera), /fewer bytes/);
     engine.render(b, camera);
     assert.equal(engine.stats.visibleItems, 1);
-    b.setText(label, 'C');
+    label.text = 'C';
     engine.render(b, camera);
     assert.deepEqual(rasterizer.draws.at(-1)?.texts, ['C']);
     a.destroy();
-    b.setText(label, 'X');
+    label.text = 'X';
     assert.throws(() => engine.render(b, camera), /fewer bytes/, 'a missing glyph cannot masquerade as uploaded');
     rasterizer.draw = draw;
     engine.render(b, camera);

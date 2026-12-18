@@ -4,7 +4,7 @@
 // stock batch does, and steady frames make nothing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createEngine2D, type Engine2D, type EngineOptions2D, type Texture2D } from '../../src/2d/index.ts';
+import { createColorMap, createEngine2D, createShapes, type Engine2D, type EngineOptions2D, type Sprite2D, type Texture2D } from '../../src/2d/index.ts';
 import { QUAD_BYTES, type DrawScene } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
@@ -67,6 +67,61 @@ test('2D batchTextures: sprites cycling 16 textures draw in one call, and a 17th
   }
 });
 
+test('2D batchTextures: pose updates reuse uploaded slots until culling changes the visible sequence', async () => {
+  for (const backend of backends) {
+    await onBackend(backend, async ({ engine, gpu, gl }) => {
+      engine.resize(64, 48);
+      const camera = engine.createCamera({ x: 32, y: 24 });
+      const [a, b] = textures(engine, 2);
+      const scene = engine.createScene({ spriteCapacity: 4, batchTextures: true });
+      const sprites = [a, b, a, b].map((texture, i) =>
+        scene.addSprite({ texture, x: 8 + i * 10, y: 8, width: 4, height: 4 }));
+      await scene.ready;
+      const features = (scene as unknown as DrawScene).features!;
+      // Reconstruct the slot words retained by the GPU independently of the scene's CPU table.
+      const resident = new Uint32Array(4);
+      let bytes = 0;
+      const queue = gpu?.device()!.queue;
+      if (queue) {
+        const write = queue.writeBuffer.bind(queue);
+        queue.writeBuffer = ((buffer: GPUBuffer, offset: number, data: ArrayBuffer, source = 0, size?: number) => {
+          if (buffer === features.itemBuffer) {
+            resident.set(new Uint32Array(data, source, size! / 4), offset / 4);
+            bytes += size!;
+          }
+          write(buffer, offset, data, source, size);
+        }) as GPUQueue['writeBuffer'];
+      }
+      function draw(expected: number[], gather: boolean): void {
+        bytes = 0;
+        if (gl) gl.calls.length = 0;
+        engine.render(scene, camera);
+        if (gl) for (const call of gl.named('bufferSubData')) {
+          if (call[3] !== features.items) continue;
+          const source = Number(call[4]), count = Number(call[5]);
+          resident.set(features.items.subarray(source, source + count), Number(call[2]) / 4);
+          bytes += count * 4;
+        }
+        assert.equal(engine.stats.drawCalls, 1, backend);
+        assert.equal(engine.stats.visibleItems, expected.length, backend);
+        assert.deepEqual(slots(scene), expected, backend);
+        assert.deepEqual(Array.from(resident.subarray(0, expected.length)), expected, backend);
+        assert.equal(bytes, gather ? expected.length * 4 : 0, backend);
+        assert.equal(engine.stats.instanceUploadBytes, expected.length * QUAD_BYTES + bytes, backend);
+      }
+      draw([0, 1, 0, 1], true);
+      for (const sprite of sprites) sprite.x++;
+      draw([0, 1, 0, 1], false);
+      sprites[1].x = 100; // A B A B becomes A A B. The old prefix would sample the wrong textures.
+      draw([0, 0, 1], true);
+      sprites[1].x = 18;
+      draw([0, 1, 0, 1], true);
+      sprites[2].y++;
+      draw([0, 1, 0, 1], false);
+    });
+  }
+});
+
 test('2D batchTextures: blend modes, colour maps and shape batches break batches, and a line joins its neighbours', async () => {
   for (const backend of backends) {
     await onBackend(backend, async ({ engine }) => {
@@ -74,19 +129,20 @@ test('2D batchTextures: blend modes, colour maps and shape batches break batches
       const [a, b, c] = textures(engine, 3);
       const map = engine.createTexture({ width: 1, height: 1, format: 'r8', data: new Uint8Array(1) });
       const palette = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) });
+      const circles = createShapes({ capacity: 1, layer: 2 });
       const scene = engine.createScene({
         spriteCapacity: 16, lineCapacity: 2, batchTextures: true, blendModes: ['alpha', 'add'], colorMaps: ['r8'],
-        shapeBatches: [{ capacity: 1, layer: 2 }],
+        shapes: [circles],
       });
-      const sprite = (texture: Texture2D, layer = 0, blend?: 'add'): number =>
-        scene.addSprite({ texture, x: 8, y: 8, width: 4, height: 4, layer, blend });
+      const sprite = (texture: Texture2D, layer = 0, blend?: 'add'): void =>
+        void scene.addSprite({ texture, x: 8, y: 8, width: 4, height: 4, layer, blend });
       sprite(a); sprite(b); scene.addLine({ x0: 0, y0: 0, x1: 4, y1: 0 }); sprite(c);
       sprite(a, 1, 'add'); sprite(b, 1, 'add');
       sprite(c, 1);
-      scene.addSprite({ texture: map, colorMap: { mode: 'index', palette }, x: 8, y: 8, width: 4, height: 4, layer: 1 });
+      scene.addSprite({ texture: map, colorMap: createColorMap({ mode: 'index', palette }), x: 8, y: 8, width: 4, height: 4, layer: 1 });
       sprite(a, 1);
       sprite(b, 3); sprite(c, 3);
-      scene.shapeBatches[0].pushCircle(8, 8, 2);
+      circles.circle(8, 8, 2);
       await scene.ready;
       engine.render(scene, camera);
       // [a b line c] [a b add] [c] [map] [a] [shapes] [b c]
@@ -156,13 +212,14 @@ test('2D batchTextures on WebGPU: batch bind groups are made once and reused whi
     const camera = engine.createCamera({ x: 32, y: 24 });
     const set = textures(engine, 8);
     const scene = engine.createScene({ spriteCapacity: 64, batchTextures: true });
-    const handles: number[] = [];
-    for (let i = 0; i < 64; i++) handles.push(scene.addSprite({ texture: set[i % 8], x: 8, y: 8, width: 4, height: 4 }));
+    const sprites: Sprite2D[] = [];
+    for (let i = 0; i < 64; i++) sprites.push(scene.addSprite({ texture: set[i % 8], x: 8, y: 8, width: 4, height: 4 }));
     await scene.ready;
     engine.render(scene, camera);
     const groups = gpu!.created.bindGroup ?? 0;
     for (let frame = 0; frame < 4; frame++) {
-      scene.setSpritePose(handles[frame], 8 + frame, 8);
+      const s = sprites[frame];
+      s.x = 8 + frame; s.y = 8; s.rotation = 0;
       engine.render(scene, camera);
       assert.equal(engine.stats.drawCalls, 1);
     }
@@ -218,4 +275,69 @@ test('2D batchTextures keeps every live WebGPU batch warm past 32 distinct bindi
     engine.render(scene, camera);
     assert.equal(gpu!.created.bindGroup, groups);
   });
+});
+
+test('WebGL 2 keeps the shared textures of consecutive full batches and restores texture zero', async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    fake.calls.length = 0;
+    const set = textures(engine, 17), handles = fake.named('createTexture').map(c => c[1]);
+    let offset = 0;
+    for (const n of [270, 34, 33, 16]) {
+      const scene = engine.createScene({ spriteCapacity: n, batchTextures: true });
+      for (let i = 0; i < n; i++) scene.addSprite({ texture: set[i % 17], x: 8, y: 8 });
+      await scene.ready;
+      for (let frame = 0; frame < 2; frame++) {
+        fake.calls.length = 0;
+        engine.render(scene, camera);
+        const bound: unknown[] = [];
+        let active = 0, first = 0, binds = 0, switches = 0, drawing = false;
+        // Match every sampled slot to its original texture, including a partial final batch and a stock tail.
+        for (const c of fake.calls) {
+          if (c[0] === 'drawArrays') break; // presentation
+          if (c[0] === 'vertexAttribIPointer') drawing = true;
+          if (c[0] === 'uniform1ui') offset = c[2] as number;
+          if (!drawing) continue;
+          if (c[0] === 'activeTexture') { active = (c[1] as number) - fake.gl.TEXTURE0; switches++; }
+          if (c[0] === 'bindTexture') { bound[active] = c[2]; binds++; }
+          if (c[0] !== 'drawArraysInstanced') continue;
+          const count = c[4] as number;
+          assert.equal(active, 0);
+          assert.equal(count, Math.min(16, n - first));
+          for (let k = 0; k < (count === 1 ? 1 : 16); k++) {
+            const unit = count === 1 ? 0 : (k + offset) & 15;
+            assert.ok(bound[unit] === handles[(first + (k < count ? k : 0)) % 17], 'slot ' + k + ' at ' + first);
+          }
+          first += count;
+          if (first === n) break; // The following bind presents the frame on the canvas.
+        }
+        assert.equal(first, n);
+        assert.equal(engine.stats.drawCalls, Math.ceil(n / 16));
+        if (n === 270) {
+          assert.equal(binds, 34, '16 initial, 15 replacements, 3 including spares in the last draw');
+          assert.ok(switches <= 49);
+        }
+        if (n === 16) assert.equal(binds, 16);
+      }
+      scene.destroy();
+    }
+  });
+});
+
+test('WebGL 2 selects the fragment sampler limit per engine and preserves slot order at both boundaries', async () => {
+  const narrow = createFakeGl({ maxTextureImageUnits: 24 }), wide = createFakeGl({ maxTextureImageUnits: 32 });
+  const a = await createEngine2D(new FakeCanvas(narrow.gl, 64, 48).canvas, { backend: 'webgl2' });
+  const b = await createEngine2D(new FakeCanvas(wide.gl, 64, 48).canvas, { backend: 'webgl2' });
+  try {
+    for (const [engine, limit] of [[a, 16], [b, 32], [a, 16], [b, 32]] as const) {
+      const scene = engine.createScene({ batchTextures: true, spriteCapacity: 66 });
+      const set = textures(engine, 33);
+      for (let i = 0; i < 66; i++) scene.addSprite({ texture: set[i % 33], x: 1, y: 1 });
+      await scene.ready;
+      engine.render(scene, engine.createCamera({ x: 32, y: 24 }));
+      assert.equal(engine.stats.drawCalls, Math.ceil(66 / limit));
+      assert.deepEqual(slots(scene), Array.from({ length: 66 }, (_, i) => i % limit));
+      scene.destroy();
+    }
+  } finally { a.destroy(); b.destroy(); }
 });

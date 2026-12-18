@@ -50,10 +50,10 @@ export class ManifoldBuilder {
     return k;
   }
 
-  minSeparation(): number {
-    let s = Infinity;
-    for (let i = 0; i < this.count; i++) if (this.sep[i] < s) s = this.sep[i];
-    return s;
+  /** Whether a point separates by `limit` or less (the least separation ≤ limit); a boolean, which V8 never boxes. */
+  within(limit: number): boolean {
+    for (let i = 0; i < this.count; i++) if (this.sep[i] <= limit) return true;
+    return false;
   }
 }
 

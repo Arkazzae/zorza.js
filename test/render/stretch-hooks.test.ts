@@ -43,7 +43,7 @@ test('fixed placements prune unreachable variants and retain submesh overrides a
   assert.equal(hooked.filter(v => (variantWord(fp.features, v) & FEATURE_MIRROR) !== 0).length, 1);
   assert.equal((await planStretch(content, {}, null)).stretchMaterials, undefined, 'legacy GL batching');
   assert.equal((await planStretch(content, { mergeStatics: false, editable: true }, gpu)).stretchMaterials, undefined);
-  assert.equal((await planStretch(content, { stretch: ['panel'] }, gpu)).stretchMaterials, undefined);
+  assert.equal((await planStretch({ ...content, meshes: [{ ...mesh, stretch: true }] }, {}, gpu)).stretchMaterials, undefined);
   assert.equal((await planStretch(content, { mergeStatics: false }, () => true)).stretchMaterials, undefined, 'spawned glass');
 });
 
@@ -68,18 +68,18 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         lights: [{ kind: 'directional' as const, direction: [0, -1, -1], intensity: 1, castShadows: true }],
       };
       const scene = await engine.createScene(content, { hooks: [lift], stretch: 'static', mergeStatics: false });
-      const h = scene.spawn(0, { materials: [1] });
+      const h = scene.add(0, { materials: [1] });
       const d = scene.internal.dynamic;
-      const item = d.firstItem[h & d.slotMask];
+      const item = d.firstItem[h.slot];
       assert.equal(variantWord(d.features!, d.itemVariant[item]) & FEATURE_STRETCH, 0);
       engine.frame(scene, camera, 0);
-      scene.setMaterial(h, 0);
+      h.material = 0;
       engine.frame(scene, camera, 16);
       assert.equal(engine.stats.lateCompiles, 0);
-      assert.throws(() => scene.setScale(h, 1, -2, 1), /SceneOptions.stretch/);
+      assert.throws(() => h.scale.set(1, -2, 1), /stretch: true/);
       // The next scene on the same engine can still request the previously omitted hook variants.
       const dynamic = await engine.createScene(content, { hooks: [lift], stretch: true, mergeStatics: false });
-      dynamic.spawn(0, { materials: [1], scale: [-1, 1, 2] });
+      dynamic.add(0, { materials: [1], scale: [-1, 1, 2] });
       engine.frame(dynamic, camera, 32);
       assert.equal(engine.stats.lateCompiles, 0);
       engine.frame(scene, camera, 48);
@@ -97,15 +97,15 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
       const scene = await engine.createScene({
-        meshes: [panel], materials,
+        meshes: [{ ...panel, stretch: true }], materials,
         statics: [{ mesh: 0, materials: [1], position: [-1, 0, 0], scale: [-1, 2, 0.5] }],
         lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1, castShadows: true }],
-      }, { hooks: [lift], stretch: [0], dynamicCapacity: 1 });
-      const h = scene.spawn(0, { materials: [1], scale: [-1, 2, 0.5] });
+      }, { hooks: [lift], dynamicCapacity: 1 });
+      const h = scene.add(0, { materials: [1], scale: [-1, 2, 0.5] });
       const { dynamic: dyn, arena, materials: set } = scene.internal;
       let time = 0;
       function check(material: number, mirror: boolean) {
-        const it = dyn.firstItem[h & dyn.slotMask], v = dyn.itemVariant[it];
+        const it = dyn.firstItem[h.slot], v = dyn.itemVariant[it];
         assert.equal(variantHook(dyn.features!, v), set.hookOf![material]);
         assert.equal(variantWord(dyn.features!, v) & (FEATURE_STRETCH | FEATURE_MIRROR), FEATURE_STRETCH | (mirror ? FEATURE_MIRROR : 0));
         assert.equal(dyn.itemGeometry[it], arena.twinGeometry[0] + Number(mirror));
@@ -113,13 +113,13 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         assert.equal(engine.stats.lateCompiles, 0);
       }
       check(1, true);
-      scene.setScale(h, -1, 2, -0.5);
+      h.scale.set(-1, 2, -0.5);
       check(1, false);
-      scene.setMaterial(h, 0);
+      h.material = 0;
       check(0, false);
-      scene.setScale(h, 1, 2, -0.5);
+      h.scale.set(1, 2, -0.5);
       check(0, true);
-      scene.setMaterial(h, 1);
+      h.material = 1;
       check(1, true);
     } finally { engine.destroy(); gpu?.restore(); }
   });
@@ -181,7 +181,7 @@ test('webgpu: a failed build cannot block later shadow variants or a retry', asy
     }, { ...opts, fog: { density: 0.1 } });
     engine.frame(fixed, camera, 0);
     const retry = await engine.createScene(content, { ...opts, stretch: true });
-    retry.spawn(0, { materials: [1], scale: [-1, 2, 1] });
+    retry.add(0, { materials: [1], scale: [-1, 2, 1] });
     engine.frame(retry, camera, 16);
     assert.equal(engine.stats.lateCompiles, 0);
   } finally { engine.destroy(); gpu.restore(); }

@@ -12,16 +12,18 @@ import { Convex } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { heightfieldQuery, heightfieldTriangle } from './heightfield.ts';
 import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
-import { meshQuery } from './mesh.ts';
+import { closestOnTriangles, sweepTriangles } from './mesh-sweep.ts';
+import { meshQuery, onActiveEdge } from './mesh.ts';
 import { collideConvexPair } from './narrowphase.ts';
-import { SHAPE_HEIGHTFIELD, SHAPE_MESH, type Shape } from './shapes.ts';
+import { SHAPE_MESH, type Shape, type TriangleCollision } from './shapes.ts';
 import type { World } from './world.ts';
 
-export interface MeshCollideContext {
+export interface TriangleBuffer { triangles: Int32Array }
+
+export interface MeshCollideContext extends TriangleBuffer {
   proxy: Convex;
   builders: ManifoldBuilder[];
   count: number;
-  triangles: Int32Array;
 }
 
 const MAX_GROUPS = 4;
@@ -61,11 +63,17 @@ function loadTriangle(w: World, c: number, s: Shape, t: number): void {
   }
 }
 
-function triangleCount(w: World, c: number, s: Shape, aabbOwner: number, out: Int32Array): number {
-  const C = w.colliders;
-  toLocalBox(C.aabb, 6 * aabbOwner, C.worldPos, 3 * c, C.worldMat, 9 * c, NP[0]);
-  if (s.type === SHAPE_MESH) return meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack);
-  return heightfieldQuery(s.heightfield!, box, out);
+// A full result may have more leaves or cells. Repeat with twice the space, keeping the
+// larger buffer for later steps. Even capacities keep both triangles of a cell together.
+function localCandidates(s: Shape, scratch: TriangleBuffer): number {
+  for (;;) {
+    const out = scratch.triangles;
+    const n = s.type === SHAPE_MESH
+      ? meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack)
+      : heightfieldQuery(s.heightfield!, box, out);
+    if (n < out.length) return n;
+    scratch.triangles = new Int32Array(2 * out.length);
+  }
 }
 
 /**
@@ -77,7 +85,9 @@ export function collideMeshPair(w: World, ctx: MeshCollideContext, ca: number, c
   ctx.count = 0;
   const A = w.proxyA, T = ctx.proxy;
   const spec = NP[0];
-  const n = triangleCount(w, cb, s, ca, ctx.triangles);
+  const C = w.colliders;
+  toLocalBox(C.aabb, 6 * ca, C.worldPos, 3 * cb, C.worldMat, 9 * cb, spec);
+  const n = localCandidates(s, ctx);
   const flagsOf = s.type === SHAPE_MESH ? s.mesh!.edgeFlags : null;
   for (let i = 0; i < n; i++) {
     const t = ctx.triangles[i];
@@ -119,21 +129,7 @@ function activeFeature(flags: Uint8Array | null, t: number, m: ManifoldBuilder, 
   if (f === 0) return false;
   let k = 0;
   for (let i = 1; i < m.count; i++) if (m.sep[i] < m.sep[k]) k = i;
-  // Barycentric coordinates of the point projected on the triangle plane.
-  const V = T.tri;
-  const px = m.pts[3 * k], py = m.pts[3 * k + 1], pz = m.pts[3 * k + 2];
-  const e0x = V[3] - V[0], e0y = V[4] - V[1], e0z = V[5] - V[2];
-  const e1x = V[6] - V[0], e1y = V[7] - V[1], e1z = V[8] - V[2];
-  const qx = px - V[0], qy = py - V[1], qz = pz - V[2];
-  const d00 = e0x * e0x + e0y * e0y + e0z * e0z, d01 = e0x * e1x + e0y * e1y + e0z * e1z, d11 = e1x * e1x + e1y * e1y + e1z * e1z;
-  const d20 = qx * e0x + qy * e0y + qz * e0z, d21 = qx * e1x + qy * e1y + qz * e1z;
-  const den = d00 * d11 - d01 * d01;
-  if (!(den > 0)) return false;
-  const v = (d11 * d20 - d01 * d21) / den, wv = (d00 * d21 - d01 * d20) / den, u = 1 - v - wv;
-  const eps = 0.02;
-  // Edge k runs from vertex k to k+1: edge 0 (u, v), edge 1 (v, w), edge 2 (w, u).
-  const onE0 = wv < eps, onE1 = u < eps, onE2 = v < eps;
-  return (onE0 && (f & 1) !== 0) || (onE1 && (f & 2) !== 0) || (onE2 && (f & 4) !== 0);
+  return onActiveEdge(f, T.tri, m.pts, 3 * k);
 }
 
 function addToGroups(ctx: MeshCollideContext, m: ManifoldBuilder): void {
@@ -284,14 +280,12 @@ export function rayHeightfield(s: Shape, T: Float64Array, out: Float64Array): bo
 const gr = new GjkResult();
 const seed = new Float64Array(3);
 const triProxy = new Convex();
-const tris = new Int32Array(4096);
+const overlapBuffer: TriangleBuffer = { triangles: new Int32Array(4096) };
 
 /** True when the convex probe (world space, box `aabb`) touches any triangle of collider c. */
 export function overlapTriangles(w: World, c: number, s: Shape, probe: Convex, aabb: Float64Array): boolean {
-  const C = w.colliders;
-  toLocalBox(aabb, 0, C.worldPos, 3 * c, C.worldMat, 9 * c, 0);
-  const n = s.type === SHAPE_MESH ? meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], tris, stack)
-    : s.type === SHAPE_HEIGHTFIELD ? heightfieldQuery(s.heightfield!, box, tris) : 0;
+  const n = collectTriangles(w, c, s, aabb, overlapBuffer);
+  const tris = overlapBuffer.triangles;
   for (let i = 0; i < n; i++) {
     loadTriangle(w, c, s, tris[i]);
     triProxy.setTriangle(triW, 0, 3, 6, 0);
@@ -303,11 +297,10 @@ export function overlapTriangles(w: World, c: number, s: Shape, probe: Convex, a
 }
 
 /** Triangles of a mesh or heightfield collider under a world box (used by debug drawing and CCD). */
-export function collectTriangles(w: World, c: number, s: Shape, worldBox: Float64Array, out: Int32Array): number {
+export function collectTriangles(w: World, c: number, s: Shape, worldBox: Float64Array, out: TriangleBuffer): number {
   const C = w.colliders;
   toLocalBox(worldBox, 0, C.worldPos, 3 * c, C.worldMat, 9 * c, 0);
-  if (s.type === SHAPE_MESH) return meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack);
-  return heightfieldQuery(s.heightfield!, box, out);
+  return localCandidates(s, out);
 }
 
 /** World vertices of triangle t of collider c into out[0..9). */
@@ -315,3 +308,14 @@ export function triangleWorld(w: World, c: number, s: Shape, t: number, out: Flo
   loadTriangle(w, c, s, t);
   for (let i = 0; i < 9; i++) out[i] = triW[i];
 }
+
+/** The collision of meshes and heightfields, put on their shapes by triangleMesh() and heightfield(). */
+export const TRIANGLE_COLLISION: TriangleCollision = {
+  collide: collideMeshPair,
+  ray: (s, T, out) => s.type === SHAPE_MESH ? rayMesh(s, T, out) : rayHeightfield(s, T, out),
+  sweep: sweepTriangles,
+  closest: closestOnTriangles,
+  overlap: overlapTriangles,
+  collect: collectTriangles,
+  triangle: triangleWorld,
+};

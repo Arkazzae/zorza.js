@@ -8,11 +8,12 @@
 //   - a pillar close to the camera and a far wall: depth-of-field near and far fields.
 // Bloom is on by default here (PostSettings.bloom 0.04); every effect has a viewer URL switch.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { srgbToLinear } from '../../src/core/math/color.ts';
 import { box, builder, cylinder, finish, plane, quad, sphere } from './mesh-gen.ts';
-import { addMaterial, addMesh, addStatic, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, contentBuilder, finishContent, type DemoScene } from './content.ts';
 
 // ColorChecker Classic, sRGB 8-bit (BabelColor averages), row by row.
 const CHART: readonly (readonly [number, number, number])[] = [
@@ -42,27 +43,27 @@ const EMITTERS: readonly (readonly number[])[] = [
 
 export async function buildPostScene(): Promise<DemoScene> {
   const c = contentBuilder();
-  const mFloor = addMaterial(c, { name: 'floor', baseColorFactor: srgb(38, 36, 34), roughnessFactor: 0.32 });
-  const mWall = addMaterial(c, { name: 'wall', baseColorFactor: srgb(92, 88, 84), roughnessFactor: 0.95 });
-  const mFrame = addMaterial(c, { name: 'chart frame', baseColorFactor: srgb(20, 20, 20), roughnessFactor: 0.8 });
-  const mPillar = addMaterial(c, { name: 'pillar', baseColorFactor: srgb(120, 84, 60), roughnessFactor: 0.6 });
+  const mFloor = addMaterial(c, { name: 'floor', color: '#262422', roughness: 0.32 });
+  const mWall = addMaterial(c, { name: 'wall', color: '#5c5854', roughness: 0.95 });
+  const mFrame = addMaterial(c, { name: 'chart frame', color: '#141414', roughness: 0.8 });
+  const mPillar = addMaterial(c, { name: 'pillar', color: '#78543c', roughness: 0.6 });
   const metals = [0.04, 0.1, 0.18, 0.3].map((r, i) => addMaterial(c, {
-    name: `metal ${i}`, baseColorFactor: i % 2 ? srgb(250, 210, 150) : srgb(235, 235, 240), metallicFactor: 1, roughnessFactor: r,
+    name: `metal ${i}`, color: i % 2 ? '#fad296' : '#ebebf0', metallic: 1, roughness: r,
   }));
   const chart = CHART.map((rgb, i) => addMaterial(c, {
-    name: `chart ${i}`, baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1,
-    emissiveFactor: [srgbToLinear(rgb[0] / 255), srgbToLinear(rgb[1] / 255), srgbToLinear(rgb[2] / 255)],
+    name: `chart ${i}`, color: [0, 0, 0], roughness: 1,
+    emissive: [srgbToLinear(rgb[0] / 255), srgbToLinear(rgb[1] / 255), srgbToLinear(rgb[2] / 255)],
   }));
   const ramps: number[] = [];
   for (let h = 0; h < RAMP_HUES.length; h++) for (let s = 0; s < RAMP_STEPS; s++) {
     const k = Math.pow(2, RAMP_EV0 + s);
     const hue = RAMP_HUES[h];
-    ramps.push(addMaterial(c, { name: `ramp ${h}.${s}`, baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1, emissiveFactor: [hue[0] * k, hue[1] * k, hue[2] * k] }));
+    ramps.push(addMaterial(c, { name: `ramp ${h}.${s}`, color: [0, 0, 0], roughness: 1, emissive: [hue[0] * k, hue[1] * k, hue[2] * k] }));
   }
   const emitters = EMITTERS.map((e, i) => addMaterial(c, {
-    name: `emitter ${i}`, baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1, emissiveFactor: [e[5] * e[4], e[6] * e[4], e[7] * e[4]],
+    name: `emitter ${i}`, color: [0, 0, 0], roughness: 1, emissive: [e[5] * e[4], e[6] * e[4], e[7] * e[4]],
   }));
-  const mDrifter = addMaterial(c, { name: 'drifter', baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1, emissiveFactor: [900, 620, 300] });
+  const mDrifter = addMaterial(c, { name: 'drifter', color: [0, 0, 0], roughness: 1, emissive: [900, 620, 300] });
 
   let b = builder(); plane(b, 16, 16, 4, 4, 4);
   const floor = addMesh(c, finish(b, 'floor', { material: mFloor }));
@@ -107,7 +108,7 @@ export async function buildPostScene(): Promise<DemoScene> {
   );
 
   const content = finishContent(c);
-  let drifter = 0;
+  let drifter: Instance;
   return {
     content,
     options: { dynamicCapacity: 8 },
@@ -116,14 +117,15 @@ export async function buildPostScene(): Promise<DemoScene> {
     post: { bloom: 0.04 },
     orbit: { yaw: 0, pitch: 0.12, distance: 7.2, target: [0, 1.4, -2.5] },
     setup(scene: Scene) {
-      drifter = scene.spawn(ball, { materials: [mDrifter] });
-      scene.setTransform(drifter, 0, 3.6, -4.6, 0, 0, 0, 1, 0.016);
+      drifter = scene.add(ball, { materials: [mDrifter] });
+      drifter.position.set(0, 3.6, -4.6);
+      drifter.scale = 0.016;
       scene.exposure = 1;
       scene.envIntensity = 0.12;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       // Sub-pixel drift: the bloom of a moving point source must not flicker.
-      scene.setPosition(drifter, 0.9 * Math.sin(t * 0.37), 3.6 + 0.1 * Math.sin(t * 0.9), -4.6);
+      drifter.position.set(0.9 * Math.sin(t * 0.37), 3.6 + 0.1 * Math.sin(t * 0.9), -4.6);
     },
     shotCamera(camera: Camera, frame: number) {
       const yaw = 0.12 * Math.sin((frame / 900) * Math.PI * 2);

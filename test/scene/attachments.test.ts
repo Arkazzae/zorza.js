@@ -8,8 +8,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, liveSlot, markDirty, markDirtyRange, spawnDynamic, type DynamicSet,
+  despawnDynamic, liveSlot, markDirty, markDirtyRange, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import {
   attach, createAttachments, detach, ensureSlots, MAX_ATTACH_DEPTH, parentOf, resolveAttachments, setOffset, type Attachments,
 } from '../../src/scene/attachments.ts';

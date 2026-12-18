@@ -64,15 +64,17 @@ for (const transparent of [false, true]) {
       assert.equal(engine.stats.colorFormat, transparent ? 'rgba16float' : 'rg11b10ufloat');
       assert.equal(modules.includes('output.transparent'), transparent);
       assert.equal(modules.includes('output'), !transparent);
-      assert.equal(modules.includes('post.exposure.transparent'), transparent);
-      assert.equal(modules.includes('post.exposure'), !transparent);
-      assert.equal(modules.includes('bloom.transparent'), transparent);
-      assert.equal(modules.includes('bloom'), !transparent);
       const scene = await engine.createScene(content());
       scene.clearColor.set([0.5, 0.25, 0.125]);
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
       engine.frame(scene, camera, 0);
+      // The effects no setting asked for are issued after the first frame, one pipeline a frame.
+      for (let f = 1; f <= 4; f++) engine.frame(scene, camera, f * 16);
+      assert.equal(modules.includes('post.exposure.transparent'), transparent);
+      assert.equal(modules.includes('post.exposure'), !transparent);
+      assert.equal(modules.includes('bloom.transparent'), transparent);
+      assert.equal(modules.includes('bloom'), !transparent);
       // An opaque canvas draws a plain scene straight into the canvas (direct-pass.ts), clearing to the clear colour as
       // the output pass would show it; the HDR way, which the transparent canvas always takes, clears the scene target.
       const direct = passes.find(p => p.label === 'forward direct');

@@ -11,11 +11,11 @@ const fake = installFakeWebGpu({ timestamps: false, width: 96, height: 64 });
 const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high', fixedDt: 1 / 60, onError: (m) => { throw new Error(m); } });
 const triangle = buildMesh({ name: 'triangle', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] });
 const scene = await engine.createScene({
-  textures: [{ usage: 'baseColor', target: { width: 64, height: 32 } }],
-  meshes: [triangle], materials: [{ unlit: true }, { unlit: true, baseColorTexture: 0 }],
+  textures: [{ usage: 'color', target: { width: 64, height: 32 } }],
+  meshes: [triangle], materials: [{ unlit: true }, { unlit: true, colorTexture: 0 }],
 });
-const mover = scene.spawn(0, { visibility: 1 });
-scene.spawn(0, { visibility: 2, materials: [1] });
+const mover = scene.add(0, { visibility: 1 });
+scene.add(0, { visibility: 2, materials: [1] });
 const portal = engine.createCamera(), camera = engine.createCamera();
 lookAt(portal, 0, 0, 4, 0, 0, 0); lookAt(camera, 0, 1, 5, 0, 0, 0);
 const views = await engine.prepareViews(scene, [
@@ -27,7 +27,7 @@ let now = 0;
 // Move every frame using integer arguments. Boxing a fractional argument before the caller inlines setPosition
 // can add 14 B/frame to the first measurement alone, enough to conceal a boxed scale in the temporal resolve.
 const draw = (list: typeof views) => (frames: number): void => {
-  for (let n = 0; n < frames; n++) { scene.setPosition(mover, n & 1, 0, 0); engine.frameViews(scene, list, now += 16); }
+  for (let n = 0; n < frames; n++) { mover.position.set(n & 1, 0, 0); engine.frameViews(scene, list, now += 16); }
 };
 draw(plain)(16);
 draw(views)(16);

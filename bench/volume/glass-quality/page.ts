@@ -114,9 +114,9 @@ async function main() {
     const content: SceneContent = {
       meshes: [pane, rear],
       materials: [
-        { name: 'uniform backdrop', unlit: true, baseColorFactor: [...background, 1] },
-        ...[0.01, 0.5].map(roughnessFactor => ({ name: 'transmitting pane', roughnessFactor, ior: 1.01, glass: {
-          transmissionFactor: 1, thicknessFactor: 0.2, attenuationColor: attenuation, attenuationDistance: 0.2,
+        { name: 'uniform backdrop', unlit: true, color: background },
+        ...[0.01, 0.5].map(roughnessFactor => ({ name: 'transmitting pane', roughness: roughnessFactor, ior: 1.01, glass: {
+          transmission: 1, thickness: 0.2, attenuationColor: attenuation, attenuationDistance: 0.2,
         } })),
       ],
       statics: [{ mesh: 1, position: [0, 0, -4], materials: [0] }],
@@ -146,7 +146,7 @@ async function main() {
     for (const [level, material] of ['clear', 'rough'].entries()) {
       const panes = await engine.createScene(content, smoke);
       const positions = [-1.5, 0, 1.5];
-      positions.forEach((x, i) => panes.spawn(0, { position: [x, 0, [1.3, 0, -1.3][i]], materials: [level + 1] }));
+      positions.forEach((x, i) => panes.add(0, { position: [x, 0, [1.3, 0, -1.3][i]], materials: [level + 1] }));
       const image = draw(panes);
       for (const [i, x] of positions.entries()) probes.push({
         name: `${material} ${['in front of', 'inside', 'behind'][i]} smoke`,
@@ -161,9 +161,9 @@ async function main() {
       meshes: [pane, rear, cube('house front and back', 3.2, 2.4, 0.02), cube('house side', 0.02, 2.4, 1.4),
         cube('house roof', 3.2, 0.02, 1.4)],
     }, smoke);
-    for (const z of [-0.7, 0.7]) house.spawn(2, { position: [0, 0, z], materials: [2] });
-    for (const x of [-1.6, 1.6]) house.spawn(3, { position: [x, 0, 0], materials: [2] });
-    house.spawn(4, { position: [0, 1.2, 0], materials: [2] });
+    for (const z of [-0.7, 0.7]) house.add(2, { position: [0, 0, z], materials: [2] });
+    for (const x of [-1.6, 1.6]) house.add(3, { position: [x, 0, 0], materials: [2] });
+    house.add(4, { position: [0, 1.2, 0], materials: [2] });
     const houseImage = draw(house);
     // Exact transmission samples the opaque scene. At this normal view the
     // foremost pane covers the rear pane, whose contribution is outside the reference.

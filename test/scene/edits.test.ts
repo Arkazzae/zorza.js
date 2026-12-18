@@ -28,7 +28,7 @@ function mesh(name: string, materials: readonly number[], extra: Partial<MeshDes
   };
 }
 
-function texture(name: string, usage: TextureDesc['usage'] = 'baseColor'): TextureDesc {
+function texture(name: string, usage: TextureDesc['usage'] = 'color'): TextureDesc {
   return { name, usage, image: { width: 1, height: 1, data: new Uint8Array(4) } };
 }
 
@@ -40,7 +40,7 @@ function material(name: string, slots: Partial<MaterialDesc> = {}): MaterialDesc
 function content(statics: readonly EditStaticDesc[] = []): SceneContent {
   return {
     textures: [texture('bricks'), texture('bricks-n', 'normal')],
-    materials: [material('brick', { baseColorTexture: 0, normalTexture: 1 }), material('plain')],
+    materials: [material('brick', { colorTexture: 0, normalTexture: 1 }), material('plain')],
     meshes: [mesh('floor', [0]), mesh('crate', [1])],
     statics,
   };
@@ -142,29 +142,29 @@ test('a replacement keeps what the draws and batches depend on', () => {
 
 test('mapMaterialTextures maps every texture slot the ledger checks, and nothing else', () => {
   const d: MaterialDesc = {
-    name: 'lamp', baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3, roughnessFactor: 0.5,
-    specular: { factor: 1, colorFactor: [1, 1, 1], texture: 4, colorTexture: 5 },
-    glass: { transmissionFactor: 1, thicknessFactor: 0, attenuationColor: [1, 1, 1], transmissionTexture: 6, thicknessTexture: 7 },
+    name: 'lamp', colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3, roughness: 0.5,
+    specular: { strength: 1, color: [1, 1, 1], strengthTexture: 4, colorTexture: 5 },
+    glass: { transmission: 1, thickness: 0, attenuationColor: [1, 1, 1], transmissionTexture: 6, thicknessTexture: 7 },
   };
   const mapped = mapMaterialTextures(d, (i) => i + 10);
   assert.deepEqual(
-    [mapped.baseColorTexture, mapped.normalTexture, mapped.ormTexture, mapped.emissiveTexture, mapped.specular?.texture, mapped.specular?.colorTexture,
+    [mapped.colorTexture, mapped.normalTexture, mapped.ormTexture, mapped.emissiveTexture, mapped.specular?.strengthTexture, mapped.specular?.colorTexture,
       mapped.glass?.transmissionTexture, mapped.glass?.thicknessTexture],
     [10, 11, 12, 13, 14, 15, 16, 17],
   );
-  assert.equal(mapped.roughnessFactor, 0.5);
+  assert.equal(mapped.roughness, 0.5);
   assert.deepEqual(mapped.glass?.attenuationColor, [1, 1, 1]);
-  assert.equal(d.baseColorTexture, 0, 'the given material is left as it was');
-  assert.equal(d.specular?.texture, 4);
+  assert.equal(d.colorTexture, 0, 'the given material is left as it was');
+  assert.equal(d.specular?.strengthTexture, 4);
   // A material without textures maps to an equal one; absent slots stay absent.
-  assert.deepEqual(mapMaterialTextures({ name: 'plain', specular: { factor: 0.5, colorFactor: [1, 1, 1] } }, (i) => i + 1), { name: 'plain', specular: { factor: 0.5, colorFactor: [1, 1, 1] } });
+  assert.deepEqual(mapMaterialTextures({ name: 'plain', specular: { strength: 0.5, color: [1, 1, 1] } }, (i) => i + 1), { name: 'plain', specular: { strength: 0.5, color: [1, 1, 1] } });
 });
 
 test('a material slot takes a texture of its format family only', () => {
   const r = rig();
   const e = r.editor.edit();
-  assert.throws(() => e.addMaterials([material('m', { normalTexture: 0 })]), /normalTexture is texture 0 \('bricks', usage baseColor\); the slot takes a normal texture/);
-  assert.throws(() => e.addMaterials([material('m', { specular: { texture: 5 } })]), /specular.texture: texture 5 does not exist/);
+  assert.throws(() => e.addMaterials([material('m', { normalTexture: 0 })]), /normalTexture is texture 0 \('bricks', usage color\); the slot takes a normal texture/);
+  assert.throws(() => e.addMaterials([material('m', { specular: { strengthTexture: 5 } })]), /specular.strengthTexture: texture 5 does not exist/);
   assert.equal(e.addMaterials([material('m', { emissiveTexture: 0, ormTexture: undefined })]), 2);
 });
 
@@ -205,7 +205,7 @@ test('a texture two groups claimed outlives the first group\'s release (a shared
   const r = rig();
   const a = r.editor.edit();
   const tex = a.addTextures([texture('boundary')], { group: 1 });
-  const matA = a.addMaterials([material('a', { baseColorTexture: tex })], { group: 1 });
+  const matA = a.addMaterials([material('a', { colorTexture: tex })], { group: 1 });
   const meshA = a.addMeshes([mesh('a', [matA])], { group: 1 });
   a.addStatics([{ mesh: meshA, group: 1 }]);
   const doneA = a.commit();
@@ -213,7 +213,7 @@ test('a texture two groups claimed outlives the first group\'s release (a shared
   await doneA;
   const b = r.editor.edit();
   b.claim(2, { textures: [tex] });
-  const matB = b.addMaterials([material('b', { baseColorTexture: tex })], { group: 2 });
+  const matB = b.addMaterials([material('b', { colorTexture: tex })], { group: 2 });
   b.addStatics([{ mesh: b.addMeshes([mesh('b', [matB])], { group: 2 }), group: 2 }]);
   const doneB = b.commit();
   await prepareAndPublish(r, 'b');
@@ -243,7 +243,7 @@ test('an edit publishes between frames: the plan, the revision, the ledger and l
   r.editor.onPublished(plan => heard.push(plan));
   const e = r.editor.edit();
   const t = e.addTextures([texture('moss')]);
-  const m = e.addMaterials([material('moss', { baseColorTexture: t })]);
+  const m = e.addMaterials([material('moss', { colorTexture: t })]);
   const first = e.addMeshes([mesh('rock', [m]), mesh('log', [m])]);
   const floor = mesh('floor', [0], { vertexCount: 9 });
   e.replaceMesh(0, floor);
@@ -636,7 +636,7 @@ test('incremental reference counts match a fresh count over a long run of edits'
     const alive = (list: readonly unknown[]): number[] => list.flatMap((x, i) => x !== null ? [i] : []);
     const meshes = alive(l.meshes), materials = alive(l.materials), textures = alive(l.textures);
     const t = e.addTextures([texture(`t${round}`)], { group });
-    const k = e.addMaterials([material(`m${round}`, { baseColorTexture: rand(2) ? t : undefined })], { group });
+    const k = e.addMaterials([material(`m${round}`, { colorTexture: rand(2) ? t : undefined })], { group });
     const mats = [k, materials[rand(materials.length)]];
     const m = e.addMeshes([mesh(`m${round}`, [mats[rand(2)]])], { group });
     e.addStatics([{ mesh: rand(3) === 0 ? meshes[rand(meshes.length)] : m, group, materials: rand(2) ? [mats[rand(2)]] : undefined }]);
@@ -907,7 +907,7 @@ test('a listener that throws does not stall the queue or keep the plan from the 
 // Rectangles written to editable textures
 
 function image(name: string, width: number, height: number, extra: Partial<EditTextureDesc> = {}): EditTextureDesc {
-  return { name, usage: 'baseColor', image: { width, height, data: new Uint8Array(width * height * 4) }, editable: true, ...extra } as EditTextureDesc;
+  return { name, usage: 'color', image: { width, height, data: new Uint8Array(width * height * 4) }, editable: true, ...extra } as EditTextureDesc;
 }
 
 /** A scene whose texture 0 is an editable 2048 × 2048 floor, 1 a fixed one, 2 an editable normal map, 3 editable bytes. */
@@ -915,9 +915,9 @@ function paintRig(textureSize?: (i: number) => { width: number; height: number }
   const queue = createEditQueue(), applier = fakeApplier();
   const textures = [
     image('floor', 2048, 2048), image('fixed', 64, 64, { editable: false }), image('normals', 64, 64, { usage: 'normal' }),
-    { name: 'png', usage: 'baseColor', bytes: new Uint8Array(8), mime: 'image/png', editable: true } as EditTextureDesc,
+    { name: 'png', usage: 'color', bytes: new Uint8Array(8), mime: 'image/png', editable: true } as EditTextureDesc,
   ];
-  const editor = createSceneEditor(queue, ledgerFromContent({ textures, materials: [material('floor', { baseColorTexture: 0 })], meshes: [mesh('floor', [0])] }), applier, { textureSize });
+  const editor = createSceneEditor(queue, ledgerFromContent({ textures, materials: [material('floor', { colorTexture: 0 })], meshes: [mesh('floor', [0])] }), applier, { textureSize });
   return { queue, editor, applier, live: { meshes: [], materials: [] } };
 }
 
@@ -976,7 +976,7 @@ test('only editable RGBA8 textures take writes, and one decoded from bytes once 
   sized.writeTextureRegion(3, { x: 15, y: 7, width: 1, height: 1 }, data);
   assert.throws(() => sized.writeTextureRegion(3, { x: 0, y: 8, width: 1, height: 1 }, data), /inside the 16 × 8 image/);
   // The decoded size is the published image's: another image from bytes has no size until its edit publishes.
-  sized.replaceTexture(3, { name: 'png', usage: 'baseColor', bytes: new Uint8Array(16), mime: 'image/png', editable: true } as EditTextureDesc);
+  sized.replaceTexture(3, { name: 'png', usage: 'color', bytes: new Uint8Array(16), mime: 'image/png', editable: true } as EditTextureDesc);
   assert.throws(() => sized.writeTextureRegion(3, { x: 0, y: 0, width: 1, height: 1 }, data), /texture 3 \('png'\) is decoded from bytes and its size is not known yet/);
 });
 

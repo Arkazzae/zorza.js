@@ -6,12 +6,13 @@
 // to the animation world during sync. The fk=1 control uses the previous
 // palette writer with the same input rotations.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
-import { createLabelWriter } from '../shared/anchor-labels.ts';
+import { createLabels } from '../../src/ui/labels-3d.ts';
 import { bindChurn, CHURN_COUNT, CHURN_PER_FRAME } from '../shared/churn.ts';
 import { bindNativeS5, nativeS5Kinds } from './zorza-s5.ts';
 import { bindSway, swayContent } from './zorza-sway.ts';
-import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/scene-contract/content-types.ts';
@@ -30,7 +31,7 @@ import type { LoadedScene } from '../shared/load-scene.ts';
 async function texture(t: TextureData): Promise<TextureDesc> {
   const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(t.pixels.buffer as ArrayBuffer, t.pixels.byteOffset, t.pixels.byteLength), t.width, t.height),
     { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  return { name: t.name, usage: 'baseColor', colorSpace: t.srgb ? 'srgb' : 'linear', image };
+  return { name: t.name, usage: 'color', colorSpace: t.srgb ? 'srgb' : 'linear', image };
 }
 
 function mesh(m: MeshData, material: number): MeshDesc {
@@ -52,10 +53,10 @@ function mesh(m: MeshData, material: number): MeshDesc {
 
 function material(m: MaterialData): MaterialDesc {
   return {
-    name: m.name, baseColorFactor: [...m.color, m.alpha?.mode === 'blend' ? m.alpha.opacity : 1],
-    roughnessFactor: m.roughness, metallicFactor: m.metallic, baseColorTexture: m.map,
+    name: m.name, color: m.color, alpha: m.alpha?.mode === 'blend' ? m.alpha.opacity : 1,
+    roughness: m.roughness, metallic: m.metallic, colorTexture: m.map,
     alphaMode: m.alpha?.mode, alphaCutoff: m.alpha?.mode === 'mask' ? m.alpha.cutoff : undefined,
-    emissiveFactor: m.emissive,
+    emissive: m.emissive,
   };
 }
 
@@ -111,7 +112,6 @@ export function createAdapter(): Adapter {
   let engine: Engine;
   let es: EngineScene;
   let camera: Camera;
-  let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindNativeS5> | undefined;
@@ -236,7 +236,7 @@ export function createAdapter(): Adapter {
         // its content, options, post settings and setup, its update and deterministic camera each frame.
         const { buildMaterialsScene } = await import('../../examples/shared/scene-materials.ts');
         const demo = await buildMaterialsScene();
-        swapMaterials = undefined; churn = undefined; closedParticles = undefined; swayFrame = undefined; hazeFrame = undefined; drawLabels = undefined;
+        swapMaterials = undefined; churn = undefined; closedParticles = undefined; swayFrame = undefined; hazeFrame = undefined;
         instanceCount = 0; chars = 0; skinWorld = null; lightCount = 0; lightsMove = false;
         const viewerScene = await engine.createScene(demo.content, { ...demo.options, mergeStatics });
         es = viewerScene;
@@ -310,16 +310,16 @@ export function createAdapter(): Adapter {
         } : {}),
       });
       if (ps) {
-        for (let i = 0; i < ps.count; i++) es.particles!.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
+        for (let i = 0; i < ps.count; i++) es.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
       }
       swayFrame = bindSway(es, s);
       hazeFrame = undefined;
       if (s.post?.distort) {
         // The distortion is a screen hook fused into the output pass; its phase is a parameter set each frame.
-        if (typeof es.setScreenParam !== 'function') throw new Error('post distort=1 needs a Zorza checkout with screen hooks');
-        hazeFrame = (frame) => es.setScreenParam('phase', hazePhase(frame));
-        notes.push('distort: a screen hook (SceneOptions.screen) in the output pass, its phase set each frame by Scene.setScreenParam');
+        if (!es.screen) throw new Error('post distort=1 needs a Zorza checkout with screen hooks');
+        hazeFrame = (frame) => { es.screen!.params.phase = hazePhase(frame); };
+        notes.push('distort: a screen hook (SceneOptions.screen) in the output pass, its phase set each frame by scene.screen.params');
       }
       if (s5) {
         closedParticles = bindNativeS5(es, s5);
@@ -336,24 +336,27 @@ export function createAdapter(): Adapter {
       }
       const churnSpec = s.churn;
       if (churnSpec) {
+        const cells = new Array<Instance>(CHURN_COUNT);
         churn = bindChurn(churnSpec, {
-          spawn(_id, pose) {
-            const handle = es.spawn(churnSpec.mesh);
-            es.setTransform(handle, pose[0], pose[1], pose[2], pose[4], pose[5], pose[6], pose[7], pose[3]);
-            return handle;
+          spawn(id, pose) {
+            const cell = id % CHURN_COUNT;
+            cells[cell] = es.add(churnSpec.mesh, {
+              position: [pose[0], pose[1], pose[2]], scale: pose[3], quaternion: [pose[4], pose[5], pose[6], pose[7]],
+            });
+            return cell;
           },
-          despawn: handle => es.despawn(handle),
-          isAlive: handle => es.isAlive(handle),
+          despawn: cell => cells[cell].remove(),
+          isAlive: cell => cells[cell].alive,
           liveCount: () => es.instancesAlive,
         });
-        notes.push('churn: Scene.spawn/despawn with native generation handles');
+        notes.push('churn: Scene.add with pose, Instance.remove and Instance.alive');
       }
       if (s.instances) {
         const inst = s.instances;
         for (let i = 0; i < inst.count; i++) {
-          const h = es.spawn(inst.mesh[i], { tint: inst.tint.subarray(i * 4, i * 4 + 4) });
-          if (i === 0) instanceSlot = es.slotOf(h);
-          else if (es.slotOf(h) !== instanceSlot + i) throw new Error('zorza adapter: instance slots must be consecutive');
+          const h = es.add(inst.mesh[i], { tint: inst.tint.subarray(i * 4, i * 4 + 4) });
+          if (i === 0) instanceSlot = h.slot;
+          else if (h.slot !== instanceSlot + i) throw new Error('zorza adapter: instance slots must be consecutive');
         }
         // The scene update writes the engine's own transform array: same layout, no copy.
         a.instanceTrs = es.transforms.subarray(instanceSlot * 8, (instanceSlot + inst.count) * 8);
@@ -387,19 +390,20 @@ export function createAdapter(): Adapter {
             if (c === 0) jointFirst = first;
             else if (first !== jointFirst + c * J) throw new Error('zorza adapter: joint ranges must be contiguous');
           }
-          const h = es.spawn(sk.mesh, { jointOffset: first });
+          const h = es.add(sk.mesh, { jointOffset: first });
           const p = sk.placement, yaw = p[c * 4 + 3];
-          es.setTransform(h, p[c * 4], p[c * 4 + 1], p[c * 4 + 2], 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
+          h.position.set(p[c * 4], p[c * 4 + 1], p[c * 4 + 2]);
+          h.quaternion.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
         }
       }
       camera = engine.createCamera(s.fovY, s.near);
       const swaps = s.materialSwaps;
       if (swaps) {
         swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
-          const handle = es.spawn(swaps.mesh, { materials: [i] });
-          es.setTransform(handle, x, y, z, 0, 0, 0, 1, 1);
+          const handle = es.add(swaps.mesh, { materials: [i] });
+          handle.position.set(x, y, z);
           return handle;
-        }, (handle, index) => es.setMaterial(handle, index));
+        }, (handle, index) => handle.material = index);
       }
       if (s.post && !s.post.shared) {
         if (s.post.dof && !TIERS[engine.stats.tier as Tier].depthOfField) throw new Error('Zorza post depth of field needs the high or ultra tier');
@@ -411,19 +415,16 @@ export function createAdapter(): Adapter {
       }
       if (s.anchors) {
         const points = s.anchors;
-        const offsets = new Int32Array(points.length / 3);
-        const write = createLabelWriter(offsets.length);
-        for (let i = 0; i < offsets.length; i++) {
-          const handle = es.addAnchor(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
-          offsets[i] = anchorOffset(es.anchors, handle);
+        const layer = document.createElement('div');
+        layer.className = 'anchor-labels';
+        layer.setAttribute('aria-hidden', 'true');
+        document.body.append(layer);
+        const labels = createLabels(es, { container: layer });
+        for (let i = 0; i < points.length; i += 3) {
+          const el = document.createElement('span');
+          el.textContent = String(i / 3 + 1);
+          labels.add(el, { position: [points[i], points[i + 1], points[i + 2]], anchor: [0, 0] });
         }
-        drawLabels = () => {
-          const out = es.anchors.out;
-          for (let i = 0; i < offsets.length; i++) {
-            const o = offsets[i];
-            write(i, out[o + A_X], out[o + A_Y], out[o + A_VISIBLE] !== 0);
-          }
-        };
       }
     },
     sync(frame: number, pose: CameraPose) {
@@ -437,7 +438,7 @@ export function createAdapter(): Adapter {
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {
         const p = arrays.lightPositions;
-        for (let i = 0; i < lightCount; i++) es.setLightPosition(i, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+        for (let i = 0; i < lightCount; i++) es.lights[i].position.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       }
       if (skinWorld) {
         const instances = skinWorld.instances;
@@ -454,7 +455,6 @@ export function createAdapter(): Adapter {
     render(_frame: number, now: number) {
       engine.frame(es, camera, now);
       if (presentOptics && !presentedOptics) throw new Error('Zorza engine build does not support S6 shared optics');
-      drawLabels?.();
     },
     destroy() {
       presentOptics?.destroy();
@@ -519,7 +519,7 @@ export function createAdapter(): Adapter {
         textures.push(...pc.textures);
         for (const m of pc.materials) {
           const shift = (t: number | undefined): number | undefined => (t === undefined ? undefined : t + texBase);
-          materials.push({ ...m, baseColorTexture: shift(m.baseColorTexture), normalTexture: shift(m.normalTexture), ormTexture: shift(m.ormTexture), emissiveTexture: shift(m.emissiveTexture),
+          materials.push({ ...m, colorTexture: shift(m.colorTexture), normalTexture: shift(m.normalTexture), ormTexture: shift(m.ormTexture), emissiveTexture: shift(m.emissiveTexture),
             glass: m.glass && { ...m.glass, transmissionTexture: shift(m.glass.transmissionTexture), thicknessTexture: shift(m.glass.thicknessTexture) } });
         }
         for (const m of pc.meshes) meshes.push({ ...m, submeshes: m.submeshes.map(sm => ({ ...sm, material: sm.material + matBase })) });

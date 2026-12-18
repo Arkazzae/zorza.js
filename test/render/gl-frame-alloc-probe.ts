@@ -2,13 +2,16 @@
 import assert from 'node:assert/strict';
 import { makeAllocationScene } from '../../examples/gl-frame-alloc/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
-import { measureFrameAllocations } from '../support/frame-allocations.ts';
+import { measureFrameAllocations, sampleAllocations } from '../support/frame-allocations.ts';
+import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
 
+const element = (tag: 'div' | 'span') => (tag === 'div' ? new FakeContainer() : new FakeElement()) as unknown as HTMLElement;
+const poses = process.argv.includes('--poses');
 const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
 // These programs have no custom vertex hooks. Real GL returns null for the absent uniform.
 const getUniformLocation = fake.gl.getUniformLocation;
 fake.gl.getUniformLocation = (program, name) => name === 'shadowHook' ? null : getUniformLocation(program, name);
-const recording = await makeAllocationScene(new FakeCanvas(fake.gl, 320, 200).canvas);
+const recording = await makeAllocationScene(new FakeCanvas(fake.gl, 320, 200).canvas, poses, element);
 fake.calls.length = 0;
 recording.frame(8);
 recording.frameViews(8);
@@ -17,7 +20,7 @@ recording.engine.destroy();
 
 // Copy the warmed context to eliminate the proxy and its recording arguments from the measured loop.
 const gl = Object.defineProperties({} as WebGL2RenderingContext, Object.getOwnPropertyDescriptors(fake.gl));
-const { engine, frame, frameViews } = await makeAllocationScene(new FakeCanvas(gl, 320, 200).canvas);
+const { engine, frame, frameViews } = await makeAllocationScene(new FakeCanvas(gl, 320, 200).canvas, poses, element);
 if (engine.stats.lateCompiles !== 0 || fake.misuse.length > 0) throw new Error(`late compiles ${engine.stats.lateCompiles}, misuse ${fake.misuse}`);
 const noop = () => {};
 for (const name of commands) {
@@ -30,11 +33,13 @@ performance.now = () => 0;
 
 const renders = [['one view', frame], ['two views', frameViews]] as const;
 for (const [label, render] of renders) {
-  const result = measureFrameAllocations(frames => {
+  if (poses && render === frameViews) continue;
+  const run = (frames: number): void => {
     for (let n = 0; n < frames; n++) render(n);
-  }, 8, { frames: 2_000, settleMs: 15_000 });
+  };
+  const result = measureFrameAllocations(run, 8, { frames: 2_000, settleMs: 15_000 });
   console.log(`${label}: ${result.perFrame.toFixed(2)} B/frame in window ${result.window} of ${result.windows}`);
-  assert.ok(result.settled, `${label}: frame loop did not settle below 8 B/frame`);
+  if (!result.settled) assert.fail(`${label}: frame loop did not settle below 8 B/frame${sampleAllocations(run, 2000)}`);
   assert.ok(engine.stats.drawCalls > 0 && engine.stats.shadowDraws > 0, `${label}: missing forward or shadow draws`);
 }
 assert.equal(fake.calls.length, 0, `unexpected GL recording: ${fake.calls[0]?.[0]}`);

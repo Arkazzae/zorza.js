@@ -9,12 +9,12 @@ const cube: Example = {
   imports: meshImport,
   body: `const scene = await engine.createScene({
   meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-  materials: [{ baseColorFactor: [0.85, 0.21, 0.06, 1], roughnessFactor: 0.4 }],
+  materials: [{ color: [0.85, 0.21, 0.06], roughness: 0.4 }],
   lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
 });
-const cube = scene.spawn('cube');
+const cube = scene.add('cube');
 const camera = engine.createCamera({ position: [2, 1.5, 2.5] });
-engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));`,
+engine.start(scene, camera, (_dt, time) => cube.rotation.set(0, time, 0));`,
 };
 
 const empty: Example = {
@@ -35,14 +35,16 @@ const pixel = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(25
 
 const trail = Array.from({ length: 16 }, (_, i) => scene.addSprite({
   texture: pixel, x: 0, y: 0, width: 8 + i * 2, height: 8 + i * 2,
-  pivotX: 0.5, pivotY: 0.5, tint: [0.05, 0.1 + i * 0.05, 1, 1],
+  anchor: 0.5, tint: [0.05, 0.1 + i * 0.05, 1],
 }));
 
 const draw = (ms = 0) => {
   const radius = Math.min(canvas.clientWidth, canvas.clientHeight) * 0.3;
   for (let i = 0; i < trail.length; i++) {
-    const angle = ms * 0.0015 + i * 0.14;
-    scene.setSpritePose(trail[i], Math.cos(angle) * radius, Math.sin(angle) * radius, angle);
+    const sprite = trail[i], angle = ms * 0.0015 + i * 0.14;
+    sprite.x = Math.cos(angle) * radius;
+    sprite.y = Math.sin(angle) * radius;
+    sprite.rotation = angle;
   }
   engine.render(scene, camera);
   requestAnimationFrame(draw);
@@ -61,29 +63,26 @@ import { World, boxShape, sphereShape } from 'zorzajs/physics';`,
     buildMesh({ name: 'ball', ...geometry.sphere(0.5), material: 1 }),
   ],
   materials: [
-    { baseColorFactor: [0.14, 0.27, 0.42, 1] },
-    { baseColorFactor: [1, 0.32, 0.03, 1] },
+    { color: [0.14, 0.27, 0.42] },
+    { color: [1, 0.32, 0.03] },
   ],
   statics: [{ mesh: 0, position: [0, -0.5, 0] }],
   lights: [{ kind: 'directional', direction: [-0.5, -1, -0.3], intensity: 3, castShadows: true }],
 });
-const ball = scene.spawn('ball');
 const camera = engine.createCamera({ position: [4, 4, 8], target: [0, 1.6, 0] });
 
 const world = new World();
 world.createBody({ type: 'static', shape: boxShape(8, 1, 8), position: [0, -0.5, 0], restitution: 0.7 });
 const body = world.createBody({ shape: sphereShape(0.5), position: [0, 3, 0], mass: 1, restitution: 0.7 });
+scene.add('ball').follow(body);
 const bounce = () => {
-  world.setTransform(body, [0, 0.5, 0]);
-  world.setLinearVelocity(body, 0, 7, 0);
+  body.position.set(0, 0.5, 0);
+  body.velocity.set(0, 7, 0);
 };
 canvas.addEventListener('pointerdown', bounce);
 detachControls = () => canvas.removeEventListener('pointerdown', bounce);
 
-engine.start(scene, camera, dt => {
-  world.step(dt);
-  scene.syncBody(ball, world, body);
-});`,
+engine.start(scene, camera, dt => { world.step(dt); });`,
 };
 
 function character(third: boolean): Example {
@@ -95,7 +94,7 @@ import { CharacterController, World, boxShape, cameraObstruction } from 'zorzajs
 import { createActionMap, createInput, createLook } from 'zorzajs/input';
 import { CharacterController, World, boxShape } from 'zorzajs/physics';`;
   const setup = third
-    ? `const avatar = scene.spawn('avatar');
+    ? `const avatar = scene.add('avatar');
 const rig = createFollowCamera({ anchor: [0, 0.4, 0], offset: [0, 2, 5] });
 const obstruction = cameraObstruction(world, { filter: { excludeBody: hero.body } });
 const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);`
@@ -105,10 +104,10 @@ const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);`
     : `const c = Math.cos(look.yaw), s = Math.sin(look.yaw);
   hero.move(c * right - s * forward, vy * dt, -s * right - c * forward, dt);`;
   const view = third
-    ? `pose.set(hero.position);
-  scene.setPosition(avatar, pose[0], pose[1], pose[2]);
+    ? `hero.position.toArray(pose);
+  avatar.position.set(pose[0], pose[1], pose[2]);
   updateFollowCamera(rig, camera, pose, dt, obstruction);`
-    : `camera.position.set(hero.position);
+    : `hero.position.toArray(camera.position);
   camera.position[1] += 0.65;
   look.forward(camera.target);
   for (let i = 0; i < 3; i++) camera.target[i] += camera.position[i];`;
@@ -122,9 +121,9 @@ const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);`
     buildMesh({ name: 'avatar', ...geometry.capsule(0.3, 1.2, 8, 24), material: 2 }),` : ''}
   ],
   materials: [
-    { baseColorFactor: [0.12, 0.24, 0.34, 1] },
-    { baseColorFactor: [0.95, 0.4, 0.08, 1] },${third ? `
-    { baseColorFactor: [0.06, 0.77, 0.62, 1] },` : ''}
+    { color: [0.12, 0.24, 0.34] },
+    { color: [0.95, 0.4, 0.08] },${third ? `
+    { color: [0.06, 0.77, 0.62] },` : ''}
   ],
   statics: [{ mesh: 0, position: [0, -0.5, 0] }],
   lights: [{ kind: 'directional', direction: [-0.5, -1, -0.35], intensity: 3, castShadows: true }],
@@ -134,7 +133,7 @@ const camera = engine.createCamera({ fovY: 1.1 });
 const world = new World();
 world.createBody({ type: 'static', shape: boxShape(18, 1, 18), position: [0, -0.5, 0] });
 for (const [x, z] of [[0, 0], [-2, -2], [2, -3], [2, 2], [-3, 3]]) {
-  scene.setPosition(scene.spawn('block'), x, 0.5, z);
+  scene.add('block', { position: [x, 0.5, z] });
   world.createBody({ type: 'static', shape: boxShape(1.5, 1, 1.5), position: [x, 0.5, z] });
 }
 const hero = new CharacterController(world, { radius: 0.3, halfHeight: 0.6, position: [0, 1, 4] });
@@ -149,12 +148,12 @@ ${setup}
 let vy = 0;
 engine.start(scene, camera, dt => {
   input.beginFrame();
-  const right = actions.x(move) * 4 * dt;
-  const forward = actions.y(move) * 4 * dt;
-  vy = hero.grounded ? (actions.pressed(jump) ? 5.5 : 0) : vy - 9.81 * dt;
+  const right = move.x * 4 * dt;
+  const forward = move.y * 4 * dt;
+  vy = hero.grounded ? (jump.pressed ? 5.5 : 0) : vy - 9.81 * dt;
   ${move}
-  if (hero.position[1] < -4) {
-    hero.setPosition(0, 1, 4);
+  if (hero.position.y < -4) {
+    hero.position.set(0, 1, 4);
     vy = 0;
   }
   world.step(dt);

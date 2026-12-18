@@ -1,12 +1,9 @@
 import {
-  createEngine2D, type BackendPreference, type ChunkedSurface2D, type Engine2D, type Scene2D,
+  createChunkedSurface, createColorMap, createEngine2D, createLabels2D, createShapes, fitCamera, type BackendPreference, type ChunkedSurface2D, type Engine2D, type Scene2D,
   type ShapeStyle2D,
 } from '../../src/2d/index.ts';
 import { Stepper } from '../../src/core/index.ts';
 import { circleShape2D, World2D } from '../../src/physics2d/index.ts';
-import {
-  addWorldAnchor, applyAnchorElements, bindAnchorElement, createAnchorElements, createAnchors, projectAnchors2D,
-} from '../../src/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const params = new URLSearchParams(location.search);
@@ -38,9 +35,9 @@ function sandboxSurface(engine: Engine2D, scene: Scene2D): ChunkedSurface2D {
       } else if (x > 20 && x < 128 && y > row - 9) data[i] = 2;
     }
   }
-  return engine.createChunkedSurface(scene, {
+  return createChunkedSurface(scene, {
     width: BOARD_WIDTH, height: BOARD_HEIGHT, tileSize: 16, format: 'rg8', data,
-    colorMap: { palette, emissionPalette, mode: 'index' },
+    colorMap: createColorMap({ palette, emissionPalette, mode: 'index' }),
   });
 }
 
@@ -51,9 +48,9 @@ function terrainSurface(engine: Engine2D, scene: Scene2D): ChunkedSurface2D {
     const top = 1080 + Math.floor(200 * Math.sin(x / 730) + 35 * Math.sin(x / 61));
     for (let y = top; y < TERRAIN_HEIGHT; y++) data[y * TERRAIN_WIDTH + x] = y - top < 12 ? 2 : 1;
   }
-  return engine.createChunkedSurface(scene, {
+  return createChunkedSurface(scene, {
     width: TERRAIN_WIDTH, height: TERRAIN_HEIGHT, tileSize: 32, pageLimit: 1024, format: 'r8', data,
-    colorMap: { palette, mode: 'index' },
+    colorMap: createColorMap({ palette, mode: 'index' }),
   });
 }
 
@@ -80,7 +77,7 @@ async function fixture(engine: Engine2D): Promise<void> {
     }
   }
   const tiled = engine.createScene({ spriteCapacity: 6, lineCapacity: 0 });
-  const surface = engine.createChunkedSurface(tiled, { width: 36, height: 16, tileSize: 4, pageLimit: 12, data });
+  const surface = createChunkedSurface(tiled, { width: 36, height: 16, tileSize: 4, pageLimit: 12, data });
   const whole = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
   const linear = engine.createTexture({ width: 36, height: 16, data });
   whole.addSprite({ texture: linear });
@@ -153,26 +150,25 @@ async function main(): Promise<void> {
     return;
   }
 
+  const flow = createShapes({ capacity: BOARD_WIDTH * BOARD_HEIGHT, layer: 1, crisp: true });
   const sandbox = engine.createScene({
-    spriteCapacity: 1, lineCapacity: 0, emission: true, colorMaps: ['rg8'],
-    shapeBatches: [{ capacity: BOARD_WIDTH * BOARD_HEIGHT, layer: 1, crisp: true }],
+    spriteCapacity: 1, lineCapacity: 0, emission: true, colorMaps: ['rg8'], shapes: [flow],
   });
   const board = sandboxSurface(engine, sandbox);
   const heatView = engine.createScene({ spriteCapacity: 1, lineCapacity: 0, colorMaps: ['r32float'] });
   const heatPalette = engine.createTexture({ width: 5, height: 1,
     data: Uint8Array.of(19, 26, 34, 255, 43, 82, 124, 255, 138, 69, 83, 255, 231, 122, 57, 255, 255, 239, 157, 255) });
-  const heat = engine.createChunkedSurface(heatView, {
+  const heat = createChunkedSurface(heatView, {
     width: BOARD_WIDTH, height: BOARD_HEIGHT, tileSize: 16, format: 'r32float',
-    colorMap: { palette: heatPalette, mode: 'range', min: 0, max: 1, filter: 'linear' },
+    colorMap: createColorMap({ palette: heatPalette, mode: 'range', min: 0, max: 1, filter: 'linear' }),
   });
+  const aim = createShapes({ capacity: 9, layer: 1 }), blasts = createShapes({ capacity: 2, layer: 2, blend: 'add' });
   const terrain = engine.createScene({
-    spriteCapacity: 16, lineCapacity: 0, emission: true, colorMaps: ['r8'],
-    shapeBatches: [{ capacity: 9, layer: 1 }, { capacity: 2, layer: 2, blend: 'add' }],
+    spriteCapacity: 16, lineCapacity: 0, emission: true, colorMaps: ['r8'], shapes: [aim, blasts],
   });
   const field = terrainSurface(engine, terrain);
   await Promise.all([sandbox.ready, heatView.ready, terrain.ready]);
-  const [aim, blasts] = terrain.shapeBatches;
-  const flow = sandbox.shapeBatches[0], flowCoordinates = new Float32Array(BOARD_WIDTH * BOARD_HEIGHT * 4);
+  const flowCoordinates = new Float32Array(BOARD_WIDTH * BOARD_HEIGHT * 4);
   const camera = engine.createCamera(), mainView = engine.createCamera(), outputCamera = engine.createCamera();
   const shareCamera = engine.createCamera({ x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2 });
   const minimapCamera = engine.createCamera({ x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2, zoom: 0.25 });
@@ -191,18 +187,17 @@ async function main(): Promise<void> {
   const teamX = [3930, 4250], teamY = [790, 790];
   const gravity = 480, step = 1 / 30, shotTime = 0.75;
   const world = new World2D({ gravity: [0, gravity], timestep: step, maxBodies: 1, maxColliders: 1, maxContacts: 1 });
-  const ball = world.createBody({ fixedRotation: true });
-  world.createCollider(ball, { shape: circleShape2D(3) });
+  const ball = world.createBody({ fixedRotation: true, shape: circleShape2D(3) });
   const shot = new Float64Array(3);
   let liveShot = false, age = 0, currentTeam = 0, blastX = 0, blastY = 0, flashTime = 0, craters = 0;
 
-  const labels = createAnchors(3), elements = createAnchorElements(labels, 3);
+  const labels = createLabels2D(present, { container: canvas.parentElement! });
   const labelLava = document.getElementById('mark-lava')!;
   const labelEmber = document.getElementById('mark-ember')!;
   const labelSlate = document.getElementById('mark-slate')!;
-  bindAnchorElement(elements, addWorldAnchor(labels, 218, 112, 0), labelLava);
-  bindAnchorElement(elements, addWorldAnchor(labels, teamX[0], teamY[0], 0), labelEmber);
-  bindAnchorElement(elements, addWorldAnchor(labels, teamX[1], teamY[1], 0), labelSlate);
+  // The final scene draws a full-screen texture. Convert the source camera's world points to its CSS coordinates.
+  const lava = labels.add(labelLava), ember = labels.add(labelEmber), slate = labels.add(labelSlate);
+  const projected = { x: 0, y: 0 };
   const status = document.getElementById('status')!;
   const choiceSandbox = document.getElementById('sandbox')!;
   const choiceArtillery = document.getElementById('artillery')!;
@@ -229,7 +224,7 @@ async function main(): Promise<void> {
     flashTime = Math.max(0, flashTime - dt);
     if (!liveShot) return;
     world.stepFixed();
-    world.writePose(ball, shot);
+    world.writePose(ball.id, shot);
     const x = Math.floor(shot[0]), y = Math.floor(shot[1]);
     age += dt;
     if (x >= 0 && x < field.width && y >= 0 && y < field.height && terrainPixels[y * field.width + x] !== 0) {
@@ -269,7 +264,7 @@ async function main(): Promise<void> {
 
   function fit(): void {
     if (artillery) camera.setView(4096, 950, 0.75);
-    else engine.fitCamera(camera, boardBounds, { padding: 12 });
+    else fitCamera(engine, camera, boardBounds, { padding: 12 });
   }
 
   function resize(): void {
@@ -279,8 +274,8 @@ async function main(): Promise<void> {
     const renderWidth = canvas.width, renderHeight = canvas.height;
     if (mainTarget.width !== renderWidth || mainTarget.height !== renderHeight) engine.resizeRenderTarget(mainTarget, renderWidth, renderHeight);
     outputCamera.setView(viewportWidth / 2, viewportHeight / 2, 1);
-    present.setSpriteTransform(full, 0, 0, viewportWidth, viewportHeight);
-    present.setSpritePose(map, Math.max(0, viewportWidth - minimap.width - 12), 12);
+    full.x = 0; full.y = 0; full.width = viewportWidth; full.height = viewportHeight;
+    map.x = Math.max(0, viewportWidth - minimap.width - 12); map.y = 12;
     fit();
   }
 
@@ -293,7 +288,7 @@ async function main(): Promise<void> {
     glowButton.hidden = viewControl.hidden = mode;
     labelLava.hidden = mode;
     labelEmber.hidden = labelSlate.hidden = !mode;
-    present.setVisible(map, !mode);
+    map.visible = !mode;
     setGlow();
     status.textContent = mode ? `${currentTeam ? 'Slate' : 'Ember'} to aim. Click to fire.` : 'Drag sand onto the bedrock. Scroll to zoom.';
     fit();
@@ -312,9 +307,9 @@ async function main(): Promise<void> {
     const px = teamX[currentTeam], py = teamY[currentTeam], dy = targetY() - py;
     const vx = (Math.max(0, Math.min(field.width - 1, pointer.x)) - px) / shotTime;
     const vy = (dy - 0.5 * gravity * shotTime * shotTime) / shotTime;
-    world.setPose(ball, px, py, 0);
-    world.setVelocity(ball, vx, vy);
-    world.writePose(ball, shot);
+    ball.setPose(px, py, 0);
+    ball.velocity.set(vx, vy);
+    world.writePose(ball.id, shot);
     age = 0;
     liveShot = true;
   }
@@ -335,7 +330,7 @@ async function main(): Promise<void> {
   function drawAim(): void {
     aim.clear();
     blasts.clear();
-    if (liveShot) blasts.pushCircle(shot[0], shot[1], 4, pellet);
+    if (liveShot) blasts.circle(shot[0], shot[1], 4, pellet);
     else {
       const x0 = teamX[currentTeam], y0 = teamY[currentTeam];
       const x1 = Math.max(0, Math.min(field.width - 1, pointer.x)), y1 = targetY();
@@ -344,14 +339,14 @@ async function main(): Promise<void> {
         const fraction = i / 8;
         const x = x0 + (x1 - x0) * fraction;
         const y = y0 + (y1 - y0) * fraction + 0.5 * gravity * shotTime ** 2 * fraction * (fraction - 1);
-        if (i === 8) aim.pushArrow(px, py, x, y, trail, 18);
-        else aim.pushSegment(px, py, x, y, trail);
+        if (i === 8) aim.arrow(px, py, x, y, trail, 18);
+        else aim.segment(px, py, x, y, trail);
         px = x; py = y;
       }
     }
     if (flashTime) {
       impact[3] = flashTime / 0.48;
-      blasts.pushCircle(blastX, blastY, 8 + 75 * (1 - impact[3]), flash);
+      blasts.circle(blastX, blastY, 8 + 75 * (1 - impact[3]), flash);
     }
   }
 
@@ -370,7 +365,7 @@ async function main(): Promise<void> {
         flowCoordinates[next++] = y + 0.1;
       }
     }
-    flow.pushArrows(flowCoordinates, next / 4, flowStyle, 0.4);
+    flow.arrows(flowCoordinates, next / 4, flowStyle, 0.4);
   }
 
   async function captureCard(round: boolean, impacts: number): Promise<Blob> {
@@ -512,9 +507,13 @@ async function main(): Promise<void> {
       drawFlow();
       engine.render(view === 'temperature' ? heatView : sandbox, mainView, mainTarget);
     }
+    engine.worldToScreen(camera, 218, 112, projected);
+    lava.position.set(projected.x, projected.y);
+    engine.worldToScreen(camera, teamX[0], teamY[0], projected);
+    ember.position.set(projected.x, projected.y);
+    engine.worldToScreen(camera, teamX[1], teamY[1], projected);
+    slate.position.set(projected.x, projected.y);
     engine.render(present, outputCamera);
-    projectAnchors2D(labels, camera, viewportWidth, viewportHeight, canvas.width, canvas.height);
-    applyAnchorElements(elements);
     harness.frame = engine.stats.frame;
     liveStats.world = artillery ? 'artillery' : 'sandbox';
     liveStats.view = view; liveStats.craters = craters; liveStats.gpuErrors = engine.stats.gpuErrors;

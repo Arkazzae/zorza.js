@@ -31,17 +31,17 @@ const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
 });
 
-const pixels = (name: string, size: number, usage: TextureDesc['usage'] = 'baseColor'): TextureDesc =>
+const pixels = (name: string, size: number, usage: TextureDesc['usage'] = 'color'): TextureDesc =>
   ({ name, usage, image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(90) } });
 
 function content(textures: TextureDesc[] = [pixels('base', 2)]): SceneContent {
-  return { meshes: [panel], textures, materials: [{ name: 'unlit', unlit: true, baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+  return { meshes: [panel], textures, materials: [{ name: 'unlit', unlit: true, colorTexture: 0 }], statics: [{ mesh: 0 }] };
 }
 
 /** A BC7 sRGB texture of 8 × 8 texels and its four levels (8, 4, 2, 1), of zeroed blocks. */
 function bc7(name: string): TextureDesc {
   const levels = [8, 4, 2, 1].map((s) => new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', s, s)));
-  return { name, usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } };
+  return { name, usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } };
 }
 
 /** Lets promises and the macrotasks a texture upload awaits run. */
@@ -164,7 +164,7 @@ test('webgpu: a replaced texture is a new one at its index: the groups that bind
       lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 2, castShadows: true }],
     }, { editable: true, keepMergedSources: true });
     const gpu = scene.internal;
-    scene.spawn(0);
+    scene.add(0);
     engine.frame(scene, camera, 16);
     const old = gpu.textures[0], params = gpu.materials.params, g = gpu.materials.bindGroupOf[0], group = gpu.materials.bindGroups[g];
     const bundles = [...gpu.world.opaqueBundles, ...gpu.world.shadowBundles].filter((b) => b !== null);

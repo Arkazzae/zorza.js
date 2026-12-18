@@ -3,7 +3,7 @@
 // motion, stick rates with curve and acceleration, touch look zone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOOK_DRAG, LOOK_MOUSE, LOOK_STICK, LOOK_TOUCH, createLook, type LookOptions } from '../../src/input/index.ts';
+import { createLook, type LookOptions } from '../../src/input/index.ts';
 import { FakeGamepad, rig, type LockBehaviour } from './fake-dom.ts';
 
 const near = (a: number, b: number, eps = 1e-6, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
@@ -34,7 +34,7 @@ test('lock granted on click: raw motion requested, movement turns the view, Esca
   r.frame();
   near(look.yawDelta, -40 * 0.0025, 1e-7, 'moving right turns right (yaw decreases)');
   near(look.pitchDelta, 20 * 0.0025, 1e-7, 'moving up looks up');
-  assert.equal(look.source, LOOK_MOUSE);
+  assert.equal(look.source, 'mouse');
   // A held button while locked is not a drag.
   r.ptr('pointerdown', 1, 100, 100);
   r.ptr('pointermove', 1, 140, 100, { buttons: 1, movementX: 10 });
@@ -70,7 +70,7 @@ test('lock refused (sandboxed frame without allow-pointer-lock): permanent for t
   r.frame();
   near(look.yawDelta, -30 * 0.0025, 1e-7);
   near(look.pitchDelta, 10 * 0.0025, 1e-7);
-  assert.equal(look.source, LOOK_DRAG);
+  assert.equal(look.source, 'drag');
   assert.equal(look.dragging, true);
   r.ptr('pointerup', 1, 130, 90);
   r.frame();
@@ -210,7 +210,7 @@ test('stick: rate × dt with response curve, turn acceleration at full deflectio
   gp.axes = [0, 0, 0.55, 0]; // right stick half right: (0.55 − 0.15) / 0.8 = 0.5 after the dead zone
   r.frame(20);
   near(look.yawDelta, -(0.5 * 0.5) * 2 * 0.02, 1e-6, 'curve: 0.5² × rate × dt');
-  assert.equal(look.source, LOOK_STICK);
+  assert.equal(look.source, 'stick');
   gp.axes = [0, 0, 1, 0];
   r.frame(20);                         // full deflection, 0.02 s
   near(look.yawDelta, -2 * 0.02, 1e-6, 'no acceleration before the delay');
@@ -238,7 +238,32 @@ test('touch look zone: a drag that starts in the zone turns the view; one outsid
   r.frame();
   near(look.yawDelta, -20 * 0.01, 1e-7);
   near(look.pitchDelta, 10 * 0.01, 1e-7);
-  assert.equal(look.source, LOOK_TOUCH);
+  assert.equal(look.source, 'touch');
+});
+
+test('source: the last source that moved the view in this frame, and empty in a frame nothing moved it', () => {
+  const r = rig();
+  const look = createLook(r.input, { touchSensitivity: 0.01 });
+  const gp = new FakeGamepad(0);
+  r.nav.pads[0] = gp;
+  r.win.dispatch('gamepadconnected', {});
+  r.frame();
+  assert.equal(look.source, '');
+  const touch = (type: string, x: number, y: number) =>
+    r.el.dispatch(type, { pointerId: 5, pointerType: 'touch', clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1, button: 0, timeStamp: r.t, target: r.el });
+  touch('pointerdown', 600, 300);
+  r.frame();
+  // Touch and stick both turn the view in one frame: the stick is read after the touch zone.
+  touch('pointermove', 620, 290);
+  gp.axes = [0, 0, 0.55, 0];
+  r.frame();
+  assert.equal(look.source, 'stick');
+  gp.axes = [0, 0, 0, 0];
+  touch('pointermove', 640, 290);
+  r.frame();
+  assert.equal(look.source, 'touch');
+  r.frame();
+  assert.equal(look.source, '', 'nothing moved the view');
 });
 
 test('drag look: motion in the press frame is kept and applied once the pointer is free', async () => {

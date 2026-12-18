@@ -6,13 +6,14 @@
 import { cos, sin } from './math.ts';
 import * as S from './shapes.ts';
 import type { Shape } from './shapes.ts';
-import type { BodyDef, World } from './world.ts';
+import { createJoint, type Joint } from './joints.ts';
+import type { Body, BodyDef, World } from './world.ts';
 
 type Vec = ArrayLike<number>;
 
 /** A vertical stack of `count` copies of a shape whose height is 2·halfHeight. */
-export function stack(w: World, shape: Shape, count: number, base: Vec, halfHeight: number, def: BodyDef = {}, gap = 0): number[] {
-  const out: number[] = [];
+export function stack(w: World, shape: Shape, count: number, base: Vec, halfHeight: number, def: BodyDef = {}, gap = 0): Body[] {
+  const out: Body[] = [];
   for (let i = 0; i < count; i++) {
     out.push(w.createBody({ ...def, shape, position: [base[0], base[1] + halfHeight + i * (2 * halfHeight + gap), base[2]] }));
   }
@@ -20,9 +21,9 @@ export function stack(w: World, shape: Shape, count: number, base: Vec, halfHeig
 }
 
 /** A 2D pyramid of cubes (half size h) in the XY plane, `rows` at the bottom: rows·(rows+1)/2 boxes. */
-export function pyramid(w: World, rows: number, h: number, base: Vec, def: BodyDef = {}, gap = 0): number[] {
+export function pyramid(w: World, rows: number, h: number, base: Vec, def: BodyDef = {}, gap = 0): Body[] {
   const box = S.boxFromHalfExtents(h, h, h);
-  const out: number[] = [];
+  const out: Body[] = [];
   const pitch = 2 * h + gap;
   for (let row = 0; row < rows; row++) {
     const n = rows - row;
@@ -41,13 +42,13 @@ export interface ChainOptions {
   linkRadius: number;
   /** Half length of each capsule's straight part. */
   linkHalfLength: number;
-  /** Body the first link hangs from (static anchor when omitted). */
-  anchor?: number;
+  /** Body the first link hangs from (the world's static body when omitted). */
+  anchor?: Body;
   def?: BodyDef;
 }
 
 /** A chain of capsules joined end to end by ball joints. */
-export function chain(w: World, o: ChainOptions): { bodies: number[]; joints: number[] } {
+export function chain(w: World, o: ChainOptions): { bodies: Body[]; joints: Joint[] } {
   const d = o.direction ?? [1, 0, 0];
   const l = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
   const dx = d[0] / l, dy = d[1] / l, dz = d[2] / l;
@@ -55,13 +56,13 @@ export function chain(w: World, o: ChainOptions): { bodies: number[]; joints: nu
   // Capsules run along local +Y: rotate +Y onto the chain direction.
   const rot = rotationFromTo(0, 1, 0, dx, dy, dz);
   const shape = S.capsuleFromHalfHeight(o.linkRadius, o.linkHalfLength);
-  const bodies: number[] = [], joints: number[] = [];
+  const bodies: Body[] = [], joints: Joint[] = [];
   let prev = o.anchor ?? w.staticBody();
   for (let i = 0; i < o.links; i++) {
     const c = (i + 0.5) * len;
-    const b = w.createBody({ ...o.def, shape, position: [o.start[0] + dx * c, o.start[1] + dy * c, o.start[2] + dz * c], rotation: rot });
+    const b = w.createBody({ ...o.def, shape, position: [o.start[0] + dx * c, o.start[1] + dy * c, o.start[2] + dz * c], rotation: undefined, quaternion: rot });
     const a = i * len;
-    joints.push(w.createJoint({ type: 'ball', bodyA: prev, bodyB: b, anchor: [o.start[0] + dx * a, o.start[1] + dy * a, o.start[2] + dz * a] }));
+    joints.push(createJoint(w, { type: 'ball', bodyA: prev, bodyB: b, anchor: [o.start[0] + dx * a, o.start[1] + dy * a, o.start[2] + dz * a] }));
     bodies.push(b);
     prev = b;
   }
@@ -69,8 +70,8 @@ export function chain(w: World, o: ChainOptions): { bodies: number[]; joints: nu
 }
 
 export interface Ragdoll {
-  bodies: { pelvis: number; torso: number; head: number; upperArmL: number; lowerArmL: number; upperArmR: number; lowerArmR: number; thighL: number; shinL: number; thighR: number; shinR: number };
-  joints: number[];
+  bodies: { pelvis: Body; torso: Body; head: Body; upperArmL: Body; lowerArmL: Body; upperArmR: Body; lowerArmR: Body; thighL: Body; shinL: Body; thighR: Body; shinR: Body };
+  joints: Joint[];
 }
 
 /**
@@ -84,8 +85,8 @@ export function ragdoll(w: World, position: Vec, scale = 1, def: BodyDef = {}, g
   const k = scale;
   const at = (x: number, y: number, z: number): number[] => [position[0] + x * k, position[1] + y * k, position[2] + z * k];
   // Limbs are soft and rough: some damping and rolling resistance let a fallen ragdoll come to rest.
-  const part = (shape: Shape, p: number[], rot?: number[]): number => w.createBody({
-    density: 1000, linearDamping: 0.1, angularDamping: 0.5, rollingResistance: 0.02 * k, ...def, group, shape, position: p, rotation: rot ?? [0, 0, 0, 1],
+  const part = (shape: Shape, p: number[], rot?: number[]): Body => w.createBody({
+    density: 1000, linearDamping: 0.1, angularDamping: 0.5, rollingResistance: 0.02 * k, ...def, group, shape, position: p, rotation: undefined, quaternion: rot ?? [0, 0, 0, 1],
   });
   const limb = (h: number, r: number): Shape => S.capsuleFromHalfHeight(r * k, h * k);
   const sideways = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
@@ -100,12 +101,12 @@ export function ragdoll(w: World, position: Vec, scale = 1, def: BodyDef = {}, g
   const shinL = part(limb(0.16, 0.055), at(-0.09, 0.27, 0));
   const thighR = part(limb(0.16, 0.07), at(0.09, 0.69, 0));
   const shinR = part(limb(0.16, 0.055), at(0.09, 0.27, 0));
-  const joints: number[] = [];
-  const cone = (a: number, b: number, p: number[], axis: number[], swing: number, twist: number): void => {
-    joints.push(w.createJoint({ type: 'cone', bodyA: a, bodyB: b, anchor: p, axis, coneAngle: swing, twistLower: -twist, twistUpper: twist }));
+  const joints: Joint[] = [];
+  const cone = (a: Body, b: Body, p: number[], axis: number[], swing: number, twist: number): void => {
+    joints.push(createJoint(w, { type: 'cone', bodyA: a, bodyB: b, anchor: p, axis, coneAngle: swing, twistLower: -twist, twistUpper: twist }));
   };
-  const hinge = (a: number, b: number, p: number[], axis: number[], lo: number, hi: number): void => {
-    joints.push(w.createJoint({ type: 'hinge', bodyA: a, bodyB: b, anchor: p, axis, lower: lo, upper: hi }));
+  const hinge = (a: Body, b: Body, p: number[], axis: number[], lo: number, hi: number): void => {
+    joints.push(createJoint(w, { type: 'hinge', bodyA: a, bodyB: b, anchor: p, axis, lower: lo, upper: hi }));
   };
   cone(pelvis, torso, at(0, 1.1, 0), [0, 1, 0], 0.5, 0.4);
   cone(torso, head, at(0, 1.56, 0), [0, 1, 0], 0.6, 0.8);

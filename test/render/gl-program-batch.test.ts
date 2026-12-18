@@ -9,6 +9,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { programsSettled, startProgram } from '../../src/gpu/gl.ts';
+import { createGlPrograms, deleteGlPrograms } from '../../src/render/gl/program-store.ts';
+import { GL_CASTERS, glVariantTable } from '../../src/render/gl/programs.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const COMPLETION_STATUS_KHR = 0x91b1;
@@ -17,10 +19,10 @@ const pixels = { width: 2, height: 2, data: new Uint8Array(16).fill(200) };
 /** Lit and unlit, opaque, masked and blended materials, one textured: several forward and depth programs. */
 const content = (): SceneContent => ({
   meshes: [panel],
-  textures: [{ name: 'paint', usage: 'baseColor', image: pixels }],
+  textures: [{ name: 'paint', usage: 'color', image: pixels }],
   materials: [
-    { name: 'lit', baseColorTexture: 0 }, { name: 'flat', unlit: true },
-    { name: 'cut', alphaMode: 'mask', baseColorTexture: 0 }, { name: 'veil', alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] },
+    { name: 'lit', colorTexture: 0 }, { name: 'flat', unlit: true },
+    { name: 'cut', alphaMode: 'mask', colorTexture: 0 }, { name: 'veil', alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 },
   ],
   statics: [0, 1, 2, 3].map(m => ({ mesh: 0, position: [m, 0, 0] as [number, number, number], materials: [m] })),
   lights: [{ kind: 'spot', position: [0, 3, 3], direction: [0, -1, -1], range: 20, innerAngle: 0.3, outerAngle: 0.5, castShadows: true }],
@@ -41,6 +43,18 @@ function watchQueries(fake: FakeGl, answer: { completion?: () => boolean; compil
   };
 }
 
+test('closing a GL program store empties the variant tables retained by scenes', () => {
+  for (const lost of [false, true]) {
+    const store = createGlPrograms(createFakeGl({ extensions: [] }).gl, false, true);
+    const tables = [0, GL_CASTERS].flatMap(mode => [false, true].map(custom => glVariantTable(store, custom, mode)));
+    assert.equal(new Set(tables).size, 4);
+    // Variant keys are sparse. Test the live arrays without having to link a shader.
+    for (const table of tables) table.length = 3;
+    deleteGlPrograms(store, lost);
+    for (const table of tables) assert.equal(table.length, 0);
+  }
+});
+
 async function start(extensions: string[]) {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', ...extensions] });
   const canvas = new FakeCanvas(fake.gl, 64, 48);
@@ -49,6 +63,24 @@ async function start(extensions: string[]) {
 }
 
 const liveOf = (fake: FakeGl, kind: string): number => [...fake.live].filter(o => o.kind === kind).length;
+
+test('webgl2 reuses forward programs and links depth when the same materials later cast shadows', async () => {
+  const { fake, engine } = await start([]);
+  const depth = () => fake.named('shaderSource').filter(c => String(c[2]).includes('uniform mat4 shadowViewProj;')).length;
+  const plain = await engine.createScene({ ...content(), lights: [] });
+  assert.equal(depth(), 0);
+  fake.calls.length = 0;
+  const casting = await engine.createScene(content());
+  assert.ok(depth() > 0);
+  assert.equal(fake.named('linkProgram').length, depth());
+  const first = depth();
+  const next = await engine.createScene(content());
+  assert.equal(depth(), first);
+  next.destroy();
+  casting.destroy();
+  plain.destroy();
+  engine.destroy();
+});
 
 for (const parallel of [true, false]) {
   test(`webgl2 scene load${parallel ? '' : ' without KHR_parallel_shader_compile'}: every program starts before any is asked about, and the textures upload meanwhile`, async () => {
@@ -86,7 +118,7 @@ test('webgl2 scene load: a texture that fails meanwhile leaves no program or sha
   const programs = liveOf(fake, 'Program');
   const bad = content();
   // BC7 levels on a context without EXT_texture_compression_bptc: refused while the programs compile.
-  (bad.textures as unknown[])[0] = { name: 'blocks', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16)] } };
+  (bad.textures as unknown[])[0] = { name: 'blocks', usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 4, height: 4, levels: [new Uint8Array(16)] } };
   await assert.rejects(engine.createScene(bad, { lines: true }), (e: unknown) => e instanceof EngineError && /texture blocks: bc7-rgba-unorm-srgb needs EXT_texture_compression_bptc/.test(e.message));
   assert.equal(liveOf(fake, 'Program'), programs);
   assert.equal(liveOf(fake, 'Shader'), 0);

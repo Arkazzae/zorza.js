@@ -40,12 +40,12 @@ const WAVE: HookDesc = {
 
 function content(shadows: boolean): SceneContent {
   return {
-    textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
+    textures: [{ name: 'stripes', usage: 'color', image: STRIPES, mipmaps: false }],
     meshes: [ground, grid(12, 1.8)],
     materials: [
-      { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
+      { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 },
       {
-        name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0,
+        name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2], alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0,
         sampler: { magFilter: 'nearest', minFilter: 'nearest' }, hook: 'wave', hookParams: { phase: 0 },
       },
     ],
@@ -65,7 +65,7 @@ async function main(): Promise<void> {
     const readFrame = createFrameReader(canvas.width, canvas.height);
     // The time from engine.frame's call to the image read back (which waits for the GPU), and its CPU part.
     const frameAt = (scene: Awaited<ReturnType<typeof engine.createScene>>, camera: ReturnType<typeof engine.createCamera>, phase: number, now: number): { pixels: Uint8ClampedArray; ms: number; cpuMs: number } => {
-      scene.setHookParam(1, 'phase', phase);
+      scene.materials[1].params.phase = phase;
       const t0 = performance.now();
       engine.frame(scene, camera, now);
       const t1 = performance.now();
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
     const scene = await engine.createScene(content(true), { hooks: [WAVE], mergeStatics: false } as SceneOptions);
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    scene.spawn(1, { position: [1.2, 0, 0] });
+    scene.add(1, { position: [1.2, 0, 0] });
     const POSE = 1.3;
     const first = frameAt(scene, camera, POSE, 0);
     const warm: number[] = [], warmCpu: number[] = [];
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     scene.destroy();
     // The same pose without the sun's shadows, for the shadow's presence.
     const unshadowed = await engine.createScene(content(false), { hooks: [WAVE], mergeStatics: false } as SceneOptions);
-    unshadowed.spawn(1, { position: [1.2, 0, 0] });
+    unshadowed.add(1, { position: [1.2, 0, 0] });
     const plain = frameAt(unshadowed, camera, POSE, 0);
     unshadowed.destroy();
 

@@ -414,7 +414,7 @@ test('one budget bounds what a file decodes, meshopt views and Draco primitives 
   const over = (bytes: Uint8Array, budget: Budget, unit: 'bytes' | 'steps', what: string, amount: number, total: number) =>
     assert.throws(() => decodeOnly(bytes, budget), (e: unknown) => e instanceof GlbError && e.message.startsWith('d.glb: ') &&
       e.message.includes(`${what} needs ${amount} ${unit}`) && e.message.includes(`total to ${total},`) &&
-      e.message.includes(`${budget[unit]} ${unit} (BuildOptions.budget.${unit})`));
+      e.message.includes(`${budget[unit]} ${unit} (PackBuildOptions.budget.${unit})`));
   const at = "meshes[0].primitives[0] ('drawn') (KHR_draco_mesh_compression)";
   // The decode's own charges, in order (draco.test.ts pins them), then the accessors' copies: here 4,416 bytes, as
   // much as the decoded output (120 triangles of uint32 indices, 93 points of 3 + 3 + 2 floats).
@@ -444,16 +444,16 @@ test('one budget bounds what a file decodes, meshopt views and Draco primitives 
   assert.equal(decodeOnly(both, { bytes: decode + 4416 + 492 }).bytes, decode + 4416 + 492);
   assert.throws(() => decodeOnly(both, { bytes: decode + 4416 + 491 }), (e: unknown) => e instanceof GlbError &&
     e.message.startsWith('d.glb: bufferViews[') && e.message.includes(`total to ${decode + 4416 + 492},`) &&
-    e.message.endsWith(` ${decode + 4416 + 491} bytes (BuildOptions.budget.bytes)`));
+    e.message.endsWith(` ${decode + 4416 + 491} bytes (PackBuildOptions.budget.bytes)`));
   // Packing also needs geometry and placement memory. A budget sufficient only to decode must refuse the file.
-  assert.throws(() => budgeted(both, { bytes: decode + 4416 + 492 }), /BuildOptions.budget.bytes/);
-  assert.throws(() => budgeted(draco, { steps: work + 1104 }), /BuildOptions.budget.steps/);
+  assert.throws(() => budgeted(both, { bytes: decode + 4416 + 492 }), /PackBuildOptions.budget.bytes/);
+  assert.throws(() => budgeted(draco, { steps: work + 1104 }), /PackBuildOptions.budget.steps/);
   assert.equal(budgeted(draco, {}).toc.meshes.length, 1);
   const meshoptOnly = meshoptGlb(withGrid(v, spec, false).glb, 'KHR_meshopt_compression', [{ view: withGrid(v, spec, false).views[0], mode: 'ATTRIBUTES', byteStride: 12 }]);
   assert.equal(decodeOnly(meshoptOnly, { bytes: 192 }).bytes, 192);
   assert.throws(() => decodeOnly(meshoptOnly, { bytes: 191 }), /needs 192 bytes, .*over its budget of 191 bytes/);
   const bad = (budget: unknown, message: string) => assert.throws(() => budgeted(draco, budget as Budget), (e: unknown) => e instanceof PackError && e.message === message);
-  bad({ bytes: -1 }, 'BuildOptions.budget.bytes -1 is not a non-negative integer');
-  bad({ steps: 1.5 }, 'BuildOptions.budget.steps 1.5 is not a non-negative integer');
-  bad(7, 'BuildOptions.budget 7 is not an object');
+  bad({ bytes: -1 }, 'PackBuildOptions.budget.bytes -1 is not a non-negative integer');
+  bad({ steps: 1.5 }, 'PackBuildOptions.budget.steps 1.5 is not a non-negative integer');
+  bad(7, 'PackBuildOptions.budget 7 is not an object');
 });

@@ -65,8 +65,8 @@ async function prepare(q: Quality, input: Blob | ImageBitmap, source?: HTMLCanva
     if (input instanceof Blob) decodes++;
     progress(q + ' · preparing scene');
     const scene = await engine.createScene({
-      textures: [{ usage: 'baseColor', image }, { usage: 'orm', image: { width: 4, height: 4, data: ridge } }],
-      meshes: [cliff], materials: [{ name: 'slate', baseColorTexture: 0, roughnessFactor: 0.8, hook: relief.name,
+      textures: [{ usage: 'color', image }, { usage: 'orm', image: { width: 4, height: 4, data: ridge } }],
+      meshes: [cliff], materials: [{ name: 'slate', colorTexture: 0, roughness: 0.8, hook: relief.name,
         hookParams: { relief: [player.parallax ? 0.025 : 0, 0, 0.5, 40], tile: [0, 0, 0, 0] }, hookTextures: { reliefHeight: 1 } }],
       statics: [{ mesh: 0 }], lights: [{ kind: 'directional', direction: [0, 0, -1], intensity: 1.6 }],
     }, { hooks: [relief], irradianceGrid: player.gi ? gi : undefined, screen: overlay })
@@ -79,7 +79,7 @@ async function prepare(q: Quality, input: Blob | ImageBitmap, source?: HTMLCanva
     const draw = (profileName: Quality) => {
       const { width, tier } = profiles[profileName];
       const [r, g, b, a] = hud();
-      scene.setScreenParam('status', r, g, b, a);
+      scene.screen!.params.status = [r, g, b, a];
       engine.frame(scene, camera, player.seconds * 1000);
       probe.drawImage(canvas, 0, 0, 8, 24);
       const data = probe.getImageData(4, 0, 1, 13).data;

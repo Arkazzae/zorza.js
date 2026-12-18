@@ -22,21 +22,20 @@ export function bindNativeS5(scene: Scene, spec: ClosedFormParticles): S5Binding
   if (!state) throw new Error('particles: Zorza native particle clock is unavailable');
   const api = fx.api;
   const counts: (() => number)[] = [];
-  function remember(handle: number): void {
-    const slot = handle & state!.slotMask;
+  function remember(slot: number): void {
     counts.push(() => state!.head[slot] - state!.tail[slot]);
   }
   api.timeScale = 0;
   for (let i = 0; i < PLUME_EMITTERS; i++) {
-    const handle = api.addEmitter('s5-plume', { position: spec.sources.subarray(i * 3, i * 3 + 3) });
-    if (!handle) throw new Error(`particles: could not add plume ${i}`);
-    remember(handle);
-    api.burst(handle, PARTICLES_PER_PLUME);
+    const plume = scene.addEmitter('s5-plume', { position: spec.sources.subarray(i * 3, i * 3 + 3) });
+    if (!plume.alive) throw new Error(`particles: could not add plume ${i}`);
+    remember(plume._slot);
+    plume.burst(PARTICLES_PER_PLUME);
   }
-  const control = api.addEmitter('s5-soft-control', { position: SOFT_SOURCE });
-  if (!control) throw new Error('particles: could not add the soft control');
-  remember(control);
-  api.burst(control, 1);
+  const control = scene.addEmitter('s5-soft-control', { position: SOFT_SOURCE });
+  if (!control.alive) throw new Error('particles: could not add the soft control');
+  remember(control._slot);
+  control.burst(1);
   // All particles are born in frame 0, before any can die. Set the same
   // absolute shader age as the reference adapters, including on rewind.
   return s5Binding(spec, time => { state.now = time; }, counts);

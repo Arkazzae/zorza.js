@@ -9,8 +9,9 @@ import type { DiffuseGiCore, DiffuseGiShare } from './core.ts';
 import type { DiffuseGi, DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions, DiffuseGiUpdate, DiffuseGiUpdateTarget, DiffuseGiVec3 } from './types.ts';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const MAX_TRIANGLES = 32_768, MAX_VERTICES = MAX_TRIANGLES * 3;
-const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
+// At most 2^18 = 262,144 triangles and three times as many vertices, counted as index and coordinate numbers.
+export const MAX_INDICES = 786_432, MAX_COORDINATES = MAX_INDICES * 3;
+export const MAX_MESHES = 64, MAX_LIGHTS = 32, MAX_RADIANCE = 3.402823466e38;
 const WHITE: DiffuseGiVec3 = [1, 1, 1], BLACK: DiffuseGiVec3 = [0, 0, 0];
 // Primary-hit cache codes: (triangle record << 8) | (mesh << 2) | rounded << 1 | front for a hit, or one of these.
 const MISS = -1, STALE = -2;
@@ -28,8 +29,13 @@ const POSE_HISTORY = 16;
 // packed record holds), and only by up to MOVE_LIMIT steps: 0.45 of a spacing. A probe it cannot move out stays inactive.
 const MARGIN = 0.1, MOVE_STEPS = 254, MOVE_LIMIT = 114;
 
-interface Light {
+export interface Light {
   point: boolean;
+  readonly axis: [number, number, number];
+  inner: number;
+  outer: number;
+  /** Raw validated numbers, replayed before direction normalisation by workers. */
+  readonly raw: Float64Array;
   readonly vector: [number, number, number];
   readonly color: [number, number, number];
   intensity: number;
@@ -42,7 +48,18 @@ interface Light {
 // inline comparisons against FLOAT32_LIMIT: see geometry.ts for what boxes doubles.
 const unit = new Float64Array(4);
 
-function writeLight(target: Light, input: DiffuseGiLight): void {
+export function newLight(): Light {
+  return { point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity, blocker: new Int32Array([-1, -1]),
+    axis: [0, 0, 0], inner: 1, outer: 1, raw: new Float64Array(14) };
+}
+
+export function cone(light: Light, lx: number, ly: number, lz: number): number {
+  const d = -lx * light.axis[0] - ly * light.axis[1] - lz * light.axis[2];
+  const t = Math.max(0, Math.min(1, (d - light.outer) / Math.max(1e-4, light.inner - light.outer)));
+  return t * t;
+}
+
+export function writeLight(target: Light, input: DiffuseGiLight): void {
   const intensity = input.intensity;
   if (!(intensity >= 0 && intensity < FLOAT32_LIMIT)) fail('GI light intensity must be finite and nonnegative');
   const color = input.color ?? WHITE;
@@ -52,18 +69,31 @@ function writeLight(target: Light, input: DiffuseGiLight): void {
     fail('GI light color contains an invalid component');
   }
 
-  const point = input.kind === 'point';
-  if (!point && input.kind !== 'directional') fail('GI light must be point or directional');
-  const range = input.kind === 'point' ? (input.range ?? Infinity) : Infinity;
-  if (input.kind === 'point' && input.range !== undefined && !(range > 0 && range < FLOAT32_LIMIT)) {
+  const kind = input.kind, point = kind === 'point' || kind === 'spot';
+  if (!point && kind !== 'directional') fail('GI light must be point, spot or directional');
+  const limit = point ? input.range : undefined, range = limit ?? Infinity;
+  if (limit !== undefined && !(range > 0 && range < FLOAT32_LIMIT)) {
     fail('GI point-light range must be finite and positive');
   }
-  const direction = input.kind === 'point' ? input.position : input.direction, label = point ? 'light position' : 'light direction';
+  let ax = 0, ay = 0, az = 0, inner = 0, outer = 0, norm = 1;
+  if (kind === 'spot') {
+    const axis = input.direction;
+    ax = axis[0]; ay = axis[1]; az = axis[2];
+    unit[0] = ax; unit[1] = ay; unit[2] = az;
+    hypotInto(unit, 3);
+    norm = unit[3];
+    inner = input.innerAngle; outer = input.outerAngle;
+    if (axis.length !== 3 || !(norm > 0 && norm < FLOAT32_LIMIT) || !(0 <= inner && inner < outer && outer <= Math.PI / 2 && Math.cos(inner) > Math.cos(outer))) {
+      fail('GI spot requires a nonzero direction and 0 <= innerAngle < outerAngle <= pi/2');
+    }
+  }
+  const direction = point ? input.position : input.direction, label = point ? 'light position' : 'light direction';
   if (direction.length !== 3) fail(`GI ${label} must have three components`);
   let x = direction[0], y = direction[1], z = direction[2];
   if (!(x > -FLOAT32_LIMIT && x < FLOAT32_LIMIT && y > -FLOAT32_LIMIT && y < FLOAT32_LIMIT && z > -FLOAT32_LIMIT && z < FLOAT32_LIMIT)) {
     fail(`GI ${label} contains an invalid component`);
   }
+  const rawX = x, rawY = y, rawZ = z;
   if (!point) {
     unit[0] = x; unit[1] = y; unit[2] = z;
     hypotInto(unit, 3);
@@ -74,6 +104,15 @@ function writeLight(target: Light, input: DiffuseGiLight): void {
 
   // Commit only after every input has been checked and copied to locals.
   target.point = point;
+  target.axis[0] = ax / norm; target.axis[1] = ay / norm; target.axis[2] = az / norm;
+  // The direct shaders square the saturated cosine ramp. Match writeSpotCone's minimum angular width.
+  target.inner = Math.cos(outer ? Math.min(inner, outer - 1e-3) : inner);
+  target.outer = Math.cos(outer);
+  const raw = target.raw;
+  raw[0] = kind === 'spot' ? 2 : point ? 0 : 1;
+  raw[1] = rawX; raw[2] = rawY; raw[3] = rawZ; raw[4] = intensity;
+  raw[5] = red; raw[6] = green; raw[7] = blue; raw[8] = limit ?? NaN;
+  raw[9] = ax; raw[10] = ay; raw[11] = az; raw[12] = inner; raw[13] = outer;
   target.intensity = intensity;
   target.range = range;
   target.vector[0] = x; target.vector[1] = y; target.vector[2] = z;
@@ -82,15 +121,27 @@ function writeLight(target: Light, input: DiffuseGiLight): void {
 
 function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
   if (inputs.length > MAX_MESHES) fail('GI supports up to 64 bounce meshes');
-  let triangles = 0, vertices = 0;
+  let indices = 0, coordinates = 0;
   for (const mesh of inputs) {
     const v = mesh.positions.length, i = mesh.indices.length;
     if (!Number.isSafeInteger(v) || !Number.isSafeInteger(i) || v < 9 || i < 3 || v % 3 || i % 3) {
       fail('GI mesh requires complete xyz vertices and indexed triangles');
     }
-    triangles += i / 3; vertices += v / 3;
-    if (triangles > MAX_TRIANGLES || vertices > MAX_VERTICES) fail('GI scene exceeds the bounded triangle or vertex count');
+    // Both are whole multiples of 3 here, so these bound whole triangles and vertices.
+    if ((indices += i) > MAX_INDICES || (coordinates += v) > MAX_COORDINATES) fail('GI scene exceeds the bounded triangle or vertex count');
   }
+}
+
+// Read setters into scratch first. A bad last component must leave both the old sky and the schedule intact.
+export function readSky(out: Float64Array, input: ArrayLike<number>): number {
+  const count = input.length;
+  if (count !== 3 && count !== 18) fail('GI sky radiance must have three components or six RGB triplets');
+  for (let i = 0; i < count; i++) {
+    const v = input[i];
+    if (typeof v !== 'number' || !(v >= 0 && v < FLOAT32_LIMIT)) fail('GI sky radiance contains an invalid component');
+    out[i] = v;
+  }
+  return count;
 }
 
 function directions(rays: number): Float64Array {
@@ -113,7 +164,6 @@ function probeCoordinates(min: number, max: number, count: number): Float64Array
 
 /**
  * One bounce of engine-free diffuse transport over a bounded rigid scene.
- * @experimental
  */
 export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
   return createProducer(options, false);
@@ -121,7 +171,6 @@ export function createDiffuseGi(options: DiffuseGiOptions): DiffuseGi {
 
 /**
  * Spatial updates for a rigid one-bounce scene. Each update returns all ranges to copy to the receiver.
- * @experimental
  */
 export function createDynamicDiffuseGi(options: DynamicDiffuseGiOptions): DynamicDiffuseGi {
   return createProducer(options, true);
@@ -159,13 +208,12 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
   const bounces = options.bounces ?? 0;
   if (!Number.isInteger(bounces) || bounces < 0 || bounces > 8) fail('GI bounces must be an integer from 0 to 8');
   // Radiance of a ray that leaves the scene. setSky writes it in place.
-  const sky = Float64Array.from(vector(options.sky ?? BLACK, 'sky radiance', 0));
+  const sky = new Float64Array(18), nextSky = new Float64Array(18);
+  const initialSky = options.sky;
+  let skySize = readSky(sky, initialSky ?? BLACK);
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
   // The meshes' bottom trees and instances on the tracing core, in mesh order.
   const tracing = new ProbeScene(meshes, options.meshes);
-  const newLight = (): Light => ({
-    point: false, vector: [0, 0, 0], color: [0, 0, 0], intensity: 0, range: Infinity, blocker: new Int32Array([-1, -1]),
-  });
   let replacement = dynamic ? newLight() : null;
   const lights = options.lights.map(input => {
     const light = newLight();
@@ -177,7 +225,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
     bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
     offsets,
     // Only a producer given a sky marks its grid, so a grid without one keeps the shape of a loaded bake.
-    ...(options.sky === undefined ? {} : { includesSky: true }),
+    ...(initialSky === undefined ? {} : { includesSky: true }),
   };
   // Rounding a probe before tracing can move it across an opaque face. Keep the CPU trace at its authored
   // position, while the published bounds describe the float32 grid used by the receiver.
@@ -317,7 +365,13 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
 
   function bounce(index: number, full: boolean, moved: number): void {
     if (primaryHit(index, full, moved) === MISS) {
-      sample[0] = sky[0]; sample[1] = sky[1]; sample[2] = sky[2];
+      if (skySize === 3) {
+        sample[0] = sky[0]; sample[1] = sky[1]; sample[2] = sky[2];
+      } else {
+        const x = ray[3], y = ray[4], z = ray[5];
+        const ix = x < 0 ? 3 : 0, iy = y < 0 ? 9 : 6, iz = z < 0 ? 15 : 12;
+        for (let c = 0; c < 3; c++) sample[c] = x * x * sky[ix + c] + y * y * sky[iy + c] + z * z * sky[iz + c];
+      }
       sample[3] = 1;
       if (schedule) schedule.miss();
       return;
@@ -365,7 +419,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
         if (d <= bias || d >= light.range) continue;
         lx /= d; ly /= d; lz /= d;
       }
-      const cosine = normalX * lx + normalY * ly + normalZ * lz;
+      let cosine = normalX * lx + normalY * ly + normalZ * lz;
+      if (light.outer < 1) cosine *= cone(light, lx, ly, lz);
       if (cosine <= 0) continue;
       if (offset === 0) {
         offset = Math.max(bias, 1e-12 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z)));
@@ -728,6 +783,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
         // Validate before invalidating anything. Reuse the old storage for the next setter.
         writeLight(replacement, light);
         if (old.point === replacement.point && old.range === replacement.range && old.intensity === replacement.intensity
+          && old.inner === replacement.inner && old.outer === replacement.outer
+          && old.axis[0] === replacement.axis[0] && old.axis[1] === replacement.axis[1] && old.axis[2] === replacement.axis[2]
           && old.vector[0] === replacement.vector[0] && old.vector[1] === replacement.vector[1] && old.vector[2] === replacement.vector[2]
           && old.color[0] === replacement.color[0] && old.color[1] === replacement.color[1] && old.color[2] === replacement.color[2]) return;
         version++;
@@ -743,21 +800,17 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
       restart();
     },
     setSky(radiance) {
-      // Runs per frame: check into locals with inline comparisons, then commit.
-      if (radiance.length !== 3) fail('GI sky radiance must have three components');
-      const red = radiance[0], green = radiance[1], blue = radiance[2];
-      if (!(red >= 0 && red < FLOAT32_LIMIT && green >= 0 && green < FLOAT32_LIMIT && blue >= 0 && blue < FLOAT32_LIMIT)) {
-        fail('GI sky radiance contains an invalid component');
-      }
+      const n = readSky(nextSky, radiance);
       if (schedule) {
-        if (red === sky[0] && green === sky[1] && blue === sky[2]) return;
+        let changed = skySize !== n;
+        for (let i = 0; !changed && i < n; i++) changed = sky[i] !== nextSky[i];
+        if (!changed) return;
         schedule.sky();
-      } else {
-        restart();
-      }
-      // Cached misses take the new sky when their probe is solved again, so a sky change needs no epoch.
+      } else restart();
+      // A cached miss reuses its direction, never its colour.
       version++;
-      sky[0] = red; sky[1] = green; sky[2] = blue;
+      skySize = n;
+      sky.set(nextSky);
     },
     setMeshEmission(index, emission) {
       if (!Number.isInteger(index) || index < 0 || index >= meshes.length) fail('GI mesh index is outside the scene');
@@ -793,6 +846,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
   if (core) {
     core.schedule = schedule; core.sources = sources; core.solve = solve; core.gather = gather;
     core.version = () => version;
+    core.light = index => lights[index].raw;
+    core.sky = sky; core.skySize = () => skySize;
     core.takeRays = () => { const traced = rayCount; rayCount = 0; return traced; };
   }
   if (!schedule) return producer;

@@ -14,7 +14,8 @@
 
 import { fail } from '../../core/assert.ts';
 import { finishPrograms, startProgram, type Gl } from '../../gpu/gl.ts';
-import { createGlTexture, mipCount, release, toHalf, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { mipCount, release, toHalf, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 import {
   ENV_GRID_SIZE, ENVIRONMENT_BRDF_GLSL, ENVIRONMENT_CUBE_GLSL, ENVIRONMENT_PANORAMA_GLSL, ENVIRONMENT_PREFILTER_GLSL,
   ENVIRONMENT_VERTEX_GLSL, FULLSCREEN_VERTEX_GLSL,

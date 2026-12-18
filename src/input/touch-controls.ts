@@ -10,6 +10,7 @@
 import { EngineError } from '../core/assert.ts';
 import {
   CONTROL_PRESSED, CONTROL_RELEASED, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_TOUCH_CONTROLS, POINTER_MOUSE, POINTER_PEN,
+  pointerMaskOf, type PointerTypeName,
 } from './codes.ts';
 import type { Input, InputProcessor } from './input.ts';
 
@@ -45,8 +46,8 @@ export interface TouchButtonOptions {
 export interface TouchControlsOptions {
   /** 'auto' (default): shown after a touch, hidden after mouse or keyboard input. */
   visibility?: 'auto' | 'always' | 'never';
-  /** Pointer types that use the controls (default MASK_TOUCH; add MASK_MOUSE to try them with a mouse). */
-  pointerTypes?: number;
+  /** Pointer types that use the controls (default ['touch']; add 'mouse' to try them with a mouse). */
+  pointerTypes?: readonly PointerTypeName[];
   /** Insets in CSS px: top, right, bottom, left. */
   safeArea?: [number, number, number, number];
   /** Controls answer only while visible (default false: hidden controls still work, as on a phone without the overlay). */
@@ -89,7 +90,7 @@ export interface TouchControls extends InputProcessor {
 const MAX_CONTROLS = 32;
 
 export function createTouchControls(input: Input, o: TouchControlsOptions = {}): TouchControls {
-  const types = o.pointerTypes ?? MASK_TOUCH;
+  const types = o.pointerTypes ? pointerMaskOf(o.pointerTypes) : MASK_TOUCH;
   const onlyVisible = o.onlyWhenVisible ?? false;
   const names: string[] = [], labels: string[] = [];
   const f = (): Float32Array => new Float32Array(MAX_CONTROLS);
@@ -121,26 +122,12 @@ export function createTouchControls(input: Input, o: TouchControlsOptions = {}):
     tc.version++;
   }
 
-  function contains(i: number, x: number, y: number): boolean {
-    const w = input.width, h = input.height;
-    if (hasZone[i]) {
-      const left = safe[3], top = safe[0];
-      const sw = Math.max(1, w - safe[1] - safe[3]), sh = Math.max(1, h - safe[0] - safe[2]);
-      const u = (x - left) / sw, v = (y - top) / sh, z = i * 4;
-      return u >= zone[z] && u <= zone[z + 2] && v >= zone[z + 1] && v <= zone[z + 3];
-    }
-    const dx = x - centerX[i], dy = y - centerY[i], r = rad[i] * hit[i];
-    return dx * dx + dy * dy <= r * r;
-  }
-
   function release(i: number): void {
     const p = input.pointers, s = slot[i];
     if (s >= 0 && p.owner[s] === OWNER_TOUCH_CONTROLS && p.id[s] === pid[i]) p.owner[s] = 0;
     slot[i] = -1;
     if (held[i]) { held[i] = 0; releasedNow[i] = 1; }
     valueX[i] = 0; valueY[i] = 0;
-    originX[i] = centerX[i]; originY[i] = centerY[i];
-    knobX[i] = originX[i]; knobY[i] = originY[i];
     tc.version++;
   }
 
@@ -224,18 +211,34 @@ export function createTouchControls(input: Input, o: TouchControlsOptions = {}):
       for (let i = 0; i < count; i++) {
         const s = slot[i];
         if (s < 0) continue;
-        if (!active || !p.used[s] || p.id[s] !== pid[i] || p.owner[s] !== OWNER_TOUCH_CONTROLS || !p.contact[s]) release(i);
-        else track(i);
+        if (!active || !p.used[s] || p.id[s] !== pid[i] || p.owner[s] !== OWNER_TOUCH_CONTROLS || !p.contact[s]) {
+          release(i);
+          // The knob goes back to the centre here, not in release(): a release is rare, so V8 may run that function
+          // unoptimised, where every fraction read from a typed array is a new heap number.
+          originX[i] = centerX[i]; originY[i] = centerY[i];
+          knobX[i] = originX[i]; knobY[i] = originY[i];
+        } else track(i);
       }
       if (active) {
         for (let s = 0; s < p.capacity; s++) {
           if (!p.used[s] || p.owner[s] !== 0 || !p.contact[s] || !(types & typeBit(p.type[s]))) continue;
-          // A touch that began this frame is judged where it went down (it may have moved since).
+          // A touch that began this frame is judged where it went down (it may have moved since). The test is written
+          // out here, not in a function: a fraction read in a function V8 has not optimised (one called rarely, or sent
+          // back after inputs of other shapes) is a new heap number.
           const x = p.began[s] ? p.downX[s] : p.x[s], y = p.began[s] ? p.downY[s] : p.y[s];
           for (let i = 0; i < count; i++) {
             if (slot[i] >= 0) continue;
             if (!p.began[s] && !(kind[i] === TOUCH_BUTTON && slide[i])) continue;
-            if (!contains(i, x, y)) continue;
+            let inside: boolean;
+            if (hasZone[i]) {
+              const sw = Math.max(1, input.width - safe[1] - safe[3]), sh = Math.max(1, input.height - safe[0] - safe[2]);
+              const u = (x - safe[3]) / sw, v = (y - safe[0]) / sh, z = i * 4;
+              inside = u >= zone[z] && u <= zone[z + 2] && v >= zone[z + 1] && v <= zone[z + 3];
+            } else {
+              const dx = x - centerX[i], dy = y - centerY[i], r = rad[i] * hit[i];
+              inside = dx * dx + dy * dy <= r * r;
+            }
+            if (!inside) continue;
             slot[i] = s; pid[i] = p.id[s];
             p.owner[s] = OWNER_TOUCH_CONTROLS;
             held[i] = 1; pressedNow[i] = 1;

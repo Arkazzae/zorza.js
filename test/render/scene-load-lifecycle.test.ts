@@ -9,8 +9,8 @@ import { installFakeWebGpu } from './fakes.ts';
 const triangle = buildMesh({ name: 'triangle', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
 const content = {
   meshes: [triangle],
-  textures: [{ usage: 'baseColor' as const, image: { width: 2, height: 2, data: new Uint8Array(16) } }],
-  materials: [{ name: 'textured', baseColorTexture: 0 }],
+  textures: [{ usage: 'color' as const, image: { width: 2, height: 2, data: new Uint8Array(16) } }],
+  materials: [{ name: 'textured', colorTexture: 0 }],
   statics: [{ mesh: 0 }],
   lights: [{ kind: 'point' as const, position: [0, 3, 0] as const, range: 10, castShadows: true }],
 };

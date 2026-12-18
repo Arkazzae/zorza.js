@@ -7,10 +7,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDynamicSet, prepareDynamic } from '../../src/render/dynamic-draws.ts';
+import { prepareDynamic } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { writeLight } from '../../src/render/lights.ts';
 import { createLightList } from '../../src/render/lights-webgpu.ts';
-import { bindShadowScene, createShadowSystem, prepareShadows } from '../../src/render/shadow-maps.ts';
+import * as shadowFrame from '../../src/render/shadow-pass.ts';
+import { bindShadowScene, prepareShadows } from '../../src/render/shadow-pass.ts';
+import { createShadowSystem } from '../../src/render/shadow-maps.ts';
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_MATRICES, F_SHADOW_RECTS, FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
@@ -30,7 +33,7 @@ function rig(shadow: { cascades: number; blend?: number } = { cascades: 3 }, bou
     kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { distance: 60, ...shadow },
   });
   const pipelines = { viewLayout: {}, depth: [], clear: {} } as unknown as ShadowPipelines;
-  const sys = createShadowSystem(device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined);
+  const sys = createShadowSystem(device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined, shadowFrame);
   const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array(bounds), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
   bindShadowScene(sys, world, set, arena, materials.bindGroups, {} as GPUBindGroupLayout);
   const layers = new Float32Array(8).fill(1), f = new Float32Array(FRAME_FLOATS);

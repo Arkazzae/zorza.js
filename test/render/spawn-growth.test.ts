@@ -1,8 +1,6 @@
-// Scene.spawn when the spawn grows instance storage, under the fake WebGPU of
-// fakes.ts: every handle it returns is a live handle of the instance that
-// spawn made (its mesh and its tint), distinct from every other live one, and
-// setTransform, despawn and attach through it act on that instance. Storage
-// starts as small as it can be (dynamicCapacity 1 or 2, jointCapacity 4), so
+// When scene.add grows storage, every object must retain its own mesh, tint,
+// pose and parent links. A removed object must stay dead after slot reuse.
+// Storage starts as small as it can be (dynamicCapacity 1 or 2, jointCapacity 4), so
 // spawns grow it again and again: with nothing removed, with removals still
 // pending at the spawn (their slots are not free before the flush), with
 // removals flushed by a frame (free slots reused first, then growth), for
@@ -29,16 +27,16 @@ function mesh(name: string, layout: 'static' | 'skinned', materials: number[]): 
 
 function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, roughnessFactor: 0.5, ...m,
+    name, roughness: 0.5, ...m,
   };
 }
 
 /** Opaque, blended, two-submesh (opaque + blended) and skinned (mask) meshes, a floor and a shadowed light. */
-function content(): SceneContent {
+function content(stretch = false): SceneContent {
   return {
-    meshes: [mesh('floor', 'static', [0]), mesh('crate', 'static', [0]), mesh('glass', 'static', [1]), mesh('pair', 'static', [0, 1]), mesh('figure', 'skinned', [2])],
+    meshes: [mesh('floor', 'static', [0]), { ...mesh('crate', 'static', [0]), stretch }, mesh('glass', 'static', [1]), mesh('pair', 'static', [0, 1]), mesh('figure', 'skinned', [2])],
     textures: [],
-    materials: [material('stone'), material('glass', { alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }), material('cloth', { alphaMode: 'mask', doubleSided: true })],
+    materials: [material('stone'), material('glass', { alphaMode: 'blend', color: [1, 1, 1], alpha: 0.4 }), material('cloth', { alphaMode: 'mask', doubleSided: true })],
     statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
     lights: [{ kind: 'spot', position: [0, 6, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 30, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
   };
@@ -54,10 +52,10 @@ async function rig(): Promise<Rig> {
   return { fake, engine, camera };
 }
 
-async function withScene(options: Parameters<Engine['createScene']>[1], body: (r: Rig, scene: Scene) => void): Promise<void> {
+async function withScene(options: Parameters<Engine['createScene']>[1], body: (r: Rig, scene: Scene) => void, stretch = false): Promise<void> {
   const r = await rig();
   try {
-    const scene = await r.engine.createScene(content(), options);
+    const scene = await r.engine.createScene(content(stretch), options);
     body(r, scene);
     assert.deepEqual(r.fake.misuse, []);
   } finally {
@@ -69,20 +67,21 @@ async function withScene(options: Parameters<Engine['createScene']>[1], body: (r
 let now = 0;
 const frame = (r: Rig, scene: Scene): void => r.engine.frame(scene, r.camera, (now += 16.7));
 
-test('setRotation replaces only the orientation, including after storage grows or a slot is reused', async () => {
-  await withScene({ dynamicCapacity: 1, stretch: ['crate'] }, (r, scene) => {
-    const crate = scene.spawn('crate');
-    scene.setPosition(crate, 2, 3, 4);
-    scene.setScale(crate, -1, 2, 4);
-    scene.spawn('glass');
-    const slot = scene.slotOf(crate);
+test('rotation.set replaces only the orientation, including after storage grows or a slot is reused', async () => {
+  await withScene({ dynamicCapacity: 1 }, (r, scene) => {
+    const crate = scene.add('crate');
+    crate.position.set(2, 3, 4);
+    crate.scale.set(-1, 2, 4);
+    scene.add('glass');
+    const slot = crate.slot;
     const transform = scene.transforms.subarray(slot * 8, (slot + 1) * 8);
     const ratios = scene.stretch.subarray(slot * 4, (slot + 1) * 4);
     const quarterTurnComponent = Math.fround(Math.SQRT1_2);
     for (const [component, axis] of (['x', 'y', 'z'] as const).entries()) {
       frame(r, scene);
       assert.equal(scene.internal.dynamic.dirty[slot], 0);
-      scene.setRotation(crate, axis, -Math.PI / 2);
+      const angle = -Math.PI / 2;
+      crate.rotation.set(axis === 'x' ? angle : 0, axis === 'y' ? angle : 0, axis === 'z' ? angle : 0);
       const expected = [2, 3, 4, 4, 0, 0, 0, quarterTurnComponent];
       expected[4 + component] = -quarterTurnComponent;
       assert.deepEqual([...transform], expected);
@@ -90,113 +89,121 @@ test('setRotation replaces only the orientation, including after storage grows o
       assert.equal(scene.internal.dynamic.dirty[slot], 1);
     }
 
-    scene.despawn(crate);
+    crate.remove();
     frame(r, scene);
-    const next = scene.spawn('crate');
-    assert.equal(scene.slotOf(next), slot);
-    scene.setRotation(crate, 'y', Math.PI);
+    const next = scene.add('crate');
+    assert.equal(next.slot, slot);
+    assert.throws(() => crate.rotation.set(0, Math.PI, 0), /removed/);
     assert.deepEqual([...transform], [0, 0, 0, 1, 0, 0, 0, 1]);
-  });
+  }, true);
 });
 
 const KINDS = ['crate', 'glass', 'pair', 'figure'] as const;
 
 test('spawn validates the initial pose before allocating and applies it to new or reused slots', async () => {
-  await withScene({ dynamicCapacity: 1, stretch: ['crate'] }, (r, scene) => {
-    const first = scene.spawn('crate', { position: [2, 3, 4], euler: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
+  await withScene({ dynamicCapacity: 1 }, (r, scene) => {
+    const first = scene.add('crate', { position: [2, 3, 4], rotation: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
     const q = Math.fround(Math.SQRT1_2);
-    const slot = scene.slotOf(first);
-    const pose = (h: number) => Array.from(scene.transforms.subarray(scene.slotOf(h) * 8, scene.slotOf(h) * 8 + 8));
+    const slot = first.slot;
+    const pose = (h: Instance) => Array.from(scene.transforms.subarray(h.slot * 8, h.slot * 8 + 8));
     assert.deepEqual(pose(first), [2, 3, 4, 4, 0, q, 0, q]);
     assert.deepEqual(Array.from(scene.stretch.subarray(slot * 4, slot * 4 + 3)), [-0.5, 1, 0.25]);
-    assert.throws(() => scene.spawn('glass', { scale: [1, 2, 1] }), /stretch/);
-    assert.throws(() => scene.spawn('crate', { position: [1, NaN, 0] }), /finite/);
+    assert.throws(() => scene.add('glass', { scale: [1, 2, 1] }), /stretch/);
+    assert.throws(() => scene.add('crate', { position: [1, NaN, 0] }), /finite/);
     assert.equal(scene.instancesAlive, 1);
-    const second = scene.spawn('glass', { quaternion: [0, 0, 1, 0], scale: 2 });
+    const second = scene.add('glass', { quaternion: [0, 0, 1, 0], scale: 2 });
     assert.deepEqual(pose(second), [0, 0, 0, 2, 0, 0, 1, 0]);
-    scene.despawn(first);
+    first.remove();
     frame(r, scene);
-    const reused = scene.spawn('crate', { position: [0, 5, 0] });
-    assert.equal(scene.slotOf(reused), slot);
+    const reused = scene.add('crate', { position: [0, 5, 0] });
+    assert.equal(reused.slot, slot);
     assert.deepEqual(pose(reused), [0, 5, 0, 1, 0, 0, 0, 1]);
-  });
+  }, true);
 });
 
-test('named transforms and interpolated body poses preserve omitted fields and respect handle generations', async () => {
-  await withScene({ stretch: ['crate'] }, (r, scene) => {
-    const crate = scene.spawn('crate');
-    const slot = scene.slotOf(crate), o = slot * 8;
+test('follow interpolates the body origin, keeps the signed scale and stops when either object is removed', async () => {
+  await withScene({}, (r, scene) => {
+    const crate = scene.add('crate', { position: [1, 2, 3], rotation: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
+    const slot = crate.slot, o = slot * 8;
     const xf = scene.transforms.subarray(o, o + 8);
-    scene.setTransform(crate, { position: [1, 2, 3], euler: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
     const q = Math.fround(Math.SQRT1_2);
     assert.deepEqual([...xf], [1, 2, 3, 4, 0, q, 0, q]);
-    scene.setTransform(crate, { quaternion: [1, 0, 0, 0] });
+    crate.quaternion.set(1, 0, 0, 0);
     assert.deepEqual([...xf], [1, 2, 3, 4, 1, 0, 0, 0]);
-    assert.throws(() => scene.setTransform(crate, { position: [9, 8, 7], scale: [1, NaN, 1] }), /scale/);
+    assert.throws(() => { crate.scale = [1, NaN, 1]; }, /scale/);
     assert.deepEqual([...xf], [1, 2, 3, 4, 1, 0, 0, 0]);
 
     const world = new World({ gravity: [0, 0, 0] });
-    const body = world.createBody({ shape: boxShape(1, 1, 1), position: [7, 0, 0], centerOfMass: [1, 0, 0], linearVelocity: [3, 0, 0] });
+    const body = world.createBody({ shape: boxShape(1, 1, 1), position: [7, 0, 0], centerOfMass: [1, 0, 0], velocity: [3, 0, 0] });
     world.step(1.5 * world.config.timestep);
+    crate.follow(body);
     frame(r, scene);
-    assert.equal(scene.syncBody(crate, world, body), true);
-    assert.equal(scene.internal.dynamic.dirty[slot], 1);
     const blendedX = xf[0];
-    scene.syncBody(crate, world, body, false);
+    crate.follow(body, { interpolate: false });
+    frame(r, scene);
     assert.ok(7 < blendedX && blendedX < xf[0]);
     assert.deepEqual([...xf.subarray(1)], [0, 0, 4, 0, 0, 0, 1]);
     assert.deepEqual([...scene.stretch.subarray(slot * 4, slot * 4 + 3)], [-0.5, 1, 0.25]);
-    world.destroyBody(body);
-    const replacement = world.createBody({ position: [99, 99, 99] });
+
     const before = xf.slice();
-    assert.equal(scene.syncBody(crate, world, body), false);
+    assert.ok(body.remove());
+    const replacement = world.createBody({ position: [99, 99, 99] });
+    frame(r, scene);
     assert.deepEqual(xf, before);
-    scene.despawn(crate);
-    assert.equal(scene.syncBody(crate, world, replacement), false);
-  });
+    assert.throws(() => crate.follow(body), /live body/);
+    crate.follow(replacement);
+    assert.ok(crate.remove());
+    assert.throws(() => crate.follow(replacement), /removed/);
+    frame(r, scene);
+    const next = scene.add('crate', { position: [1, 2, 3] });
+    assert.equal(next.slot, slot);
+    frame(r, scene);
+    assert.deepEqual([...xf.subarray(0, 3)], [1, 2, 3]);
+  }, true);
 });
 
-/** What the test expects of one instance it spawned. */
-interface Expected { handle: number; mesh: number; tint: number; xf: number[] }
+type Instance = ReturnType<Scene['add']>;
+interface Expected { handle: Instance; mesh: number; tint: number; xf: number[] }
 
 /**
  * The game's side: spawns (each with a tint of its own), moves, despawns, and checks every
  * instance it holds against what it did to it.
  */
 function model(scene: Scene) {
-  const live = new Map<number, Expected>();
-  const dead: number[] = [];
+  const live = new Map<Instance, Expected>();
+  const dead: Instance[] = [];
   let made = 0;
   const transformOf = (k: number): number[] => {
     const a = k * 0.37, qy = Math.sin(a / 2), qw = Math.cos(a / 2);
     // px py pz scale | qx qy qz qw (the transforms layout).
     return [k % 17 - 8, 0.5 + (k % 5) * 0.25, 0 - (k % 13), 0.5 + (k % 7) / 8, 0, qy, 0, qw];
   };
-  const spawn = (kind: (typeof KINDS)[number]): number => {
+  const spawn = (kind: (typeof KINDS)[number]): Instance => {
     const k = made++;
     // An exact float32 per spawn, so the slot's tint names the spawn that filled it.
     const tint = (k + 1) / 4096;
     const opts = kind === 'figure' ? { jointOffset: scene.allocateJoints(24), tint: [tint, 1, 1, 1] } : { tint: [tint, 1, 1, 1] };
-    const h = scene.spawn(kind, opts);
-    assert.ok(Number.isInteger(h) && h > 0, `spawn ${k} (${kind}) returned ${h}`);
-    assert.ok(scene.isAlive(h), `spawn ${k} (${kind}): handle ${h} is alive`);
+    const h = scene.add(kind, opts);
+    assert.ok(h.alive, `spawn ${k} (${kind}): handle ${h} is alive`);
     assert.ok(!live.has(h), `spawn ${k} (${kind}): handle ${h} is already held by a live instance`);
     const xf = transformOf(k);
-    scene.setTransform(h, xf[0], xf[1], xf[2], xf[4], xf[5], xf[6], xf[7], xf[3]);
-    live.set(h, { handle: h, mesh: scene.meshIndex(kind), tint, xf: xf.map(Math.fround) });
+    h.position.set(xf[0], xf[1], xf[2]);
+    h.quaternion.set(xf[4], xf[5], xf[6], xf[7]);
+    h.scale = xf[3];
+    live.set(h, { handle: h, mesh: scene.internal.arena.names.get(kind)!, tint, xf: xf.map(Math.fround) });
     return h;
   };
-  const despawn = (h: number): void => {
-    assert.ok(scene.despawn(h), `despawn ${h}`);
-    assert.ok(!scene.isAlive(h));
+  const despawn = (h: Instance): void => {
+    assert.ok(h.remove(), `despawn ${h}`);
+    assert.ok(!h.alive);
     live.delete(h);
     dead.push(h);
   };
-  /** Every held handle names its own instance: alive, its own slot, its mesh, its tint, its transform; every despawned one is dead. */
+  /** Each live object owns a distinct slot with its mesh, tint and transform. Removed objects stay dead. */
   const check = (where: string): void => {
     const dyn = scene.internal.dynamic, transforms = scene.transforms, slots = new Set<number>();
     for (const e of live.values()) {
-      const slot = scene.slotOf(e.handle);
+      const slot = e.handle.slot;
       assert.ok(slot > 0, `${where}: handle ${e.handle} has a slot`);
       assert.ok(!slots.has(slot), `${where}: slot ${slot} named by two live handles`);
       slots.add(slot);
@@ -204,13 +211,13 @@ function model(scene: Scene) {
       assert.equal(dyn.tint[slot * 4], e.tint, `${where}: handle ${e.handle} is the instance spawned with its tint`);
       assert.deepEqual([...transforms.subarray(slot * 8, slot * 8 + 8)], e.xf, `${where}: handle ${e.handle} holds the transform written through it`);
     }
-    for (const h of dead) assert.ok(!scene.isAlive(h), `${where}: despawned handle ${h} stays dead`);
+    for (const h of dead) assert.ok(!h.alive, `${where}: despawned handle ${h} stays dead`);
     assert.equal(scene.instancesAlive, live.size, `${where}: instances alive`);
   };
   return { live, spawn, despawn, check, get made() { return made; } };
 }
 
-test('every spawn that grows instance storage returns a live handle of its own instance (opaque, blended, two-submesh, skinned)', async () => {
+test('scene.add returns distinct live objects as storage grows (opaque, blended, two-submesh, skinned)', async () => {
   await withScene({ dynamicCapacity: 1, jointCapacity: 4 }, (r, scene) => {
     const m = model(scene), dyn = scene.internal.dynamic;
     const capacities = new Set<number>([dyn.capacity]);
@@ -260,46 +267,45 @@ test('spawns that grow storage while removals are pending, and after a flush reu
 
 test('attachment parents and children spawned while storage grows: attach, follow, parentOf and removal policies act on the right instances', async () => {
   await withScene({ dynamicCapacity: 2, jointCapacity: 4 }, (r, scene) => {
-    const pairs: { parent: number; child: number; x: number; z: number }[] = [];
+    const pairs: { parent: Instance; child: Instance; x: number; z: number }[] = [];
     // 150 pairs: past the attachment table's first 64 rows, and many spawns that grow instance storage.
     for (let i = 0; i < 150; i++) {
-      const parent = scene.spawn(i % 5 === 4 ? 'figure' : 'crate', i % 5 === 4 ? { jointOffset: scene.allocateJoints(24) } : undefined);
-      const child = scene.spawn(i % 2 ? 'glass' : 'pair');
-      assert.ok(parent > 0 && child > 0 && scene.isAlive(parent) && scene.isAlive(child), `pair ${i}: ${parent}, ${child}`);
+      const parent = scene.add(i % 5 === 4 ? 'figure' : 'crate', i % 5 === 4 ? { jointOffset: scene.allocateJoints(24) } : undefined);
+      const child = scene.add(i % 2 ? 'glass' : 'pair', { parent, position: [0, 1, 0], onParentRemoved: i % 2 ? 'remove' : 'detach' });
+      assert.ok(parent.alive && child.alive, `pair ${i}: ${parent}, ${child}`);
       const x = (i % 30) - 15, z = 0 - Math.floor(i / 30);
-      scene.setPosition(parent, x, 0, z);
-      assert.ok(scene.attach(child, parent, { offset: [0, 1, 0, 1, 0, 0, 0, 1], onParentRemoved: i % 2 ? 'remove' : 'detach' }), `pair ${i}: attach`);
+      parent.position.set(x, 0, z);
       pairs.push({ parent, child, x, z });
     }
-    assert.equal(new Set(pairs.flatMap((p) => [p.parent, p.child])).size, 300, 'every handle distinct');
+    assert.equal(new Set(pairs.flatMap((p) => [p.parent, p.child])).size, 300, 'every object distinct');
     assert.equal(scene.instancesAlive, 300);
     assert.ok(scene.attachments.count === 150 && scene.attachments.capacity >= 150);
     const followed = (where: string): void => {
       const t = scene.transforms;
       for (const [i, p] of pairs.entries()) {
-        if (!scene.isAlive(p.parent)) continue;
-        assert.equal(scene.parentOf(p.child), p.parent, `${where}: pair ${i} parentOf`);
-        const c = scene.slotOf(p.child) * 8;
+        if (!p.parent.alive) continue;
+        assert.ok(p.child.parent === p.parent, `${where}: pair ${i} parentOf`);
+        const c = p.child.slot * 8;
         assert.deepEqual([t[c], t[c + 1], t[c + 2], t[c + 3]], [p.x, 1, p.z, 1], `${where}: pair ${i} child sits on its parent`);
       }
     };
     frame(r, scene);
     followed('first frame');
-    for (const p of pairs) scene.setPosition(p.parent, p.x, 2, p.z);
+    for (const p of pairs) p.parent.position.set(p.x, 2, p.z);
     frame(r, scene);
     const t = scene.transforms;
-    for (const [i, p] of pairs.entries()) assert.equal(t[scene.slotOf(p.child) * 8 + 1], 3, `pair ${i}: the child followed its moved parent`);
+    for (const [i, p] of pairs.entries()) assert.equal(t[p.child.slot * 8 + 1], 3, `pair ${i}: the child followed its moved parent`);
     // Every other parent removed: its child goes too ('remove') or stays where it is ('detach').
-    for (let i = 0; i < pairs.length; i += 2) scene.despawn(pairs[i].parent);
-    for (let i = 1; i < pairs.length; i += 4) scene.despawn(pairs[i].parent);
+    for (let i = 0; i < pairs.length; i += 2) pairs[i].parent.remove();
+    for (let i = 1; i < pairs.length; i += 4) pairs[i].parent.remove();
     frame(r, scene);
     for (const [i, p] of pairs.entries()) {
       const removed = i % 2 === 0 || i % 4 === 1;
-      assert.equal(scene.isAlive(p.parent), !removed, `pair ${i}: parent`);
-      if (!removed) { assert.ok(scene.isAlive(p.child), `pair ${i}: child of a live parent`); continue; }
+      assert.equal(p.parent.alive, !removed, `pair ${i}: parent`);
+      if (!removed) { assert.ok(p.child.alive, `pair ${i}: child of a live parent`); continue; }
       const policyRemove = i % 2 === 1;
-      assert.equal(scene.isAlive(p.child), !policyRemove, `pair ${i}: child by its policy`);
-      if (!policyRemove) assert.equal(scene.parentOf(p.child), 0, `pair ${i}: detached`);
+      assert.equal(p.child.alive, !policyRemove, `pair ${i}: child by its policy`);
+      if (!policyRemove) assert.ok(p.child.parent === null, `pair ${i}: detached`);
     }
     assert.equal(scene.instancesAlive, 300 - 75 - 38 - 38);
   });

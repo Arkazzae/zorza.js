@@ -79,12 +79,12 @@ export function terrainContent(meshes: MeshDesc[], pixels: Uint8Array, pool: boo
   return {
     meshes: pool ? [...meshes, water] : meshes,
     statics: pool ? [{ mesh: meshes.length }] : [],
-    textures: [{ name: 'moss', usage: 'baseColor', image: { width: textureSize, height: textureSize, data: pixels } }],
+    textures: [{ name: 'moss', usage: 'color', image: { width: textureSize, height: textureSize, data: pixels } }],
     materials: [
-      { name: 'shale', baseColorTexture: 0, roughnessFactor: 0.75 },
-      { name: 'ochre', baseColorTexture: 0, baseColorFactor: [1, 0.73, 0.5, 1] },
-      { name: 'slate', baseColorTexture: 0, baseColorFactor: [0.61, 0.78, 0.91, 1] },
-      { name: 'pool', alphaMode: 'blend', baseColorFactor: [0.02, 0.27, 0.28, 0.42], roughnessFactor: 0.12 },
+      { name: 'shale', colorTexture: 0, roughness: 0.75 },
+      { name: 'ochre', colorTexture: 0, color: [1, 0.73, 0.5] },
+      { name: 'slate', colorTexture: 0, color: [0.61, 0.78, 0.91] },
+      { name: 'pool', alphaMode: 'blend', color: [0.02, 0.27, 0.28], alpha: 0.42, roughness: 0.12 },
     ],
     lights: [
       { kind: 'directional', direction: [0.75, -0.65, -0.4], intensity: 3.2, castShadows: shadows },

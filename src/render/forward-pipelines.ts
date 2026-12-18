@@ -23,11 +23,9 @@
 // module and layout serve every word without such features; the others are
 // created by the first scene that needs them, while it loads.
 //
-// The engine compiles the 12 base variants of the common glTF texture set
-// (base colour, normal, ORM) when it starts, overlapping device setup and
-// downloads; a scene compiles the variants its materials need when it is
-// created (ensureForwardVariants), before its first frame. All creation is
-// asynchronous.
+// The engine compiles no variant when it starts: a scene compiles the variants
+// its materials need when it is created (ensureForwardVariants), before its
+// first frame, and an edit those it adds. All creation is asynchronous.
 
 import { PipelineTable } from './pipeline-table.ts';
 import { FRAME_DIRECT, FRAME_IRRADIANCE_GRID, FRAME_IRRADIANCE_SET, FRAME_TYPICAL, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
@@ -45,7 +43,8 @@ import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_IMPOSTOR, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT,
   FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP,
-  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf,
+  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_ABSENT_SHIFT, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf,
+  coatGlassText,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
   UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, featureSpecular, groupFeatures,
 } from './materials.ts';
@@ -68,7 +67,7 @@ export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 // Compact HDR has only five mantissa bits in blue. Keep subpixel precision when blending sRGB before the canvas.
 export const DISPLAY_COLOR_FORMAT: GPUTextureFormat = 'rgba16float';
 
-/** Texture set compiled with the engine (the common glTF PBR set). */
+/** The common glTF PBR texture set: base colour, normal and ORM. */
 export const TEX_DEFAULT = TEX_BASE | TEX_NORMAL | TEX_ORM;
 /**
  * The module-level features of a word (shaders/forward.wgsl.ts MODULE_*): a texture placed on its own needs the
@@ -106,8 +105,10 @@ export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBi
   if (features === 0) return fp.materialLayout;
   return bindGroupLayout(fp.cache, `forward.material${groupSuffix(features)}`, layoutEntries([
     ...(features & GROUP_HOOK ? MATERIAL_GROUP_HOOK : MATERIAL_GROUP),
-    ...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []),
-    ...hookTextureBindings(features >>> GROUP_HOOK_TEXTURES_SHIFT), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : []),
+    // Less those a coat over glass leaves out (GROUP_ABSENT_SHIFT).
+    ...[...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : [])]
+      .filter((_, k) => !((features >>> (GROUP_ABSENT_SHIFT + k)) & 1)),
+    ...hookTextureBindings((features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15),
   ]));
 }
 
@@ -131,8 +132,8 @@ function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolea
 }
 
 function groupSuffix(features: number): string {
-  const textures = features >>> GROUP_HOOK_TEXTURES_SHIFT;
-  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_CLEARCOAT ? '.clearcoat' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}`;
+  const textures = (features >>> GROUP_HOOK_TEXTURES_SHIFT) & 15, absent = features >>> GROUP_ABSENT_SHIFT;
+  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_CLEARCOAT ? '.clearcoat' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}${absent ? `.a${absent}` : ''}`;
 }
 
 export interface ForwardPipelines {
@@ -207,6 +208,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
   const displayColor = (word & FEATURE_DISPLAY_COLOR) !== 0;
   const glass = (word & FEATURE_GLASS) !== 0, glassFallback = (word & FEATURE_GLASS_FALLBACK) !== 0;
+  // A coat over glass has a text per set of optional maps it samples (shaders/coat-glass.wgsl.ts).
+  const coatGlass = glass && (word & FEATURE_CLEARCOAT) !== 0 ? coatGlassText.wgsl! : null;
   // A frame set that draws straight into the canvas (forward-frame.ts FRAME_DIRECT) targets the canvas's format.
   const colorFormat = displayColor ? DISPLAY_COLOR_FORMAT : (frame & FRAME_DIRECT) !== 0 ? fp.canvasFormat : fp.colorFormat;
   // An additive material is blended (ALPHA_BLEND) and draws with fs_additive, under the same blend state (materials.ts FEATURE_ADDITIVE).
@@ -222,10 +225,10 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const alpha = ((base % 6) / 2) | 0;
   const irradiance = (frame & FRAME_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook) ? fp.irradianceText : undefined;
   const moduleFrame = irradiance === undefined ? frame & ~(FRAME_IRRADIANCE_GRID | FRAME_IRRADIANCE_SET) : frame;
-  const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}`;
+  const moduleName = `${forwardModuleName(features)}${coatGlass ? `.cg${coatGlass.maps(word)}` : ''}${hook !== null ? `.hook${hook.id}` : ''}${volumeFade ? '.volume-fade' : ''}${frameSetName(moduleFrame)}`;
   // The cache keeps modules, so build a module's text only on its first use.
   const forwardText = (): string => {
-    const moduleText = forwardModuleWgsl(features);
+    const moduleText = coatGlass !== null ? coatGlass.text(forwardModuleWgsl(features), word) : forwardModuleWgsl(features);
     const text = irradiance?.(moduleText, (frame & FRAME_IRRADIANCE_SET) !== 0) ?? moduleText;
     let composed = volumeGlass ? fp.volumeText!.volumeGlassWgsl(text, fog)
       : hook === null ? text : shader !== null
@@ -303,12 +306,12 @@ export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iter
 }
 
 /**
- * The forward pipeline set: module and layouts at once, and the base variants of the common
- * texture set (TEX_DEFAULT) in the typical frame set issued for compilation; `ready` settles when they exist.
+ * The forward pipeline set: the module of the typical frame set and the layouts, at once. No variant is compiled here:
+ * each scene compiles the ones it draws (ensureForwardVariants).
  */
 export function createForwardPipelines(
   cache: PipelineCache, colorFormat: GPUTextureFormat, sampleCount: number, canvasFormat: GPUTextureFormat = colorFormat,
-): { forward: ForwardPipelines; ready: Promise<void> } {
+): ForwardPipelines {
   const module = shaderModule(cache, `forward${frameSetName(FRAME_TYPICAL)}`, frameSpecializedWgsl(forwardWgsl, FRAME_TYPICAL, 'forward'));
   const frameLayout = bindGroupLayout(cache, 'forward.frame', layoutEntries(FRAME_GROUP));
   const materialLayout = bindGroupLayout(cache, 'forward.material', layoutEntries(MATERIAL_GROUP));
@@ -320,8 +323,5 @@ export function createForwardPipelines(
     colorFormat, canvasFormat, sampleCount, module, layout, cache,
   };
   forward.byFrame.set(0, forward.pipelines);
-  const initial: number[] = [];
-  for (let base = 0; base < BASE_VARIANTS; base++) initial.push(TEX_DEFAULT * BASE_VARIANTS + base);
-  // In the frame set most scenes take (forward-frame.ts FRAME_TYPICAL), so their builds find these compiled.
-  return { forward, ready: ensureForwardVariants(forward, initial, FRAME_TYPICAL) };
+  return forward;
 }

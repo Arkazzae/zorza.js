@@ -38,7 +38,7 @@ const ramp = (): SceneContent => {
     name: 'ramp', positions: [-6, -1.5, 0, 6, -1.5, 0, 6, 1.5, 0, -6, 1.5, 0], indices: [0, 1, 2, 0, 2, 3],
     colors: new Uint8Array([...c(LO), ...c(HI), ...c(HI), ...c(LO)]),
   });
-  return { meshes: [mesh], textures: [], materials: [{ name: 'ramp', unlit: true, baseColorFactor: [1, 1, 1, 1] }], statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [] } as unknown as SceneContent;
+  return { meshes: [mesh], textures: [], materials: [{ name: 'ramp', unlit: true, color: [1, 1, 1] }], statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [] } as unknown as SceneContent;
 };
 
 const geometryMesh = (name: string, g: ReturnType<typeof box>, material: number): ReturnType<typeof buildMesh> =>
@@ -50,10 +50,10 @@ const SCENE = {
     geometryMesh('box', box(1, 1, 1), 1), geometryMesh('ball', sphere(0.6, 24, 16), 2), geometryMesh('lamp', box(0.4, 0.4, 0.4), 3),
   ],
   materials: [
-    { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
-    { name: 'red', baseColorFactor: [0.8, 0.2, 0.15, 1], roughnessFactor: 0.5 },
-    { name: 'blue', baseColorFactor: [0.15, 0.3, 0.85, 1], roughnessFactor: 0.3, metallicFactor: 0.5 },
-    { name: 'lamp', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [1, 0.8, 0.4], emissiveStrength: 8 },
+    { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 },
+    { name: 'red', color: [0.8, 0.2, 0.15], roughness: 0.5 },
+    { name: 'blue', color: [0.15, 0.3, 0.85], roughness: 0.3, metallic: 0.5 },
+    { name: 'lamp', color: [1, 1, 1], emissive: [1, 0.8, 0.4] },
   ],
   statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1.2, 0.5, 0] }, { mesh: 2, position: [0.9, 0.6, -0.5] }, { mesh: 3, position: [0.2, 1.6, 0.6] }],
   lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],

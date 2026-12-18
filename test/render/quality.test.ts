@@ -45,8 +45,8 @@ test('pipeline variants are a dense closed list', () => {
 test('material texture sets: one bit per slot that holds a texture', () => {
   const m = { name: 'm' };
   assert.equal(materialTextures(m), 0);
-  assert.equal(materialTextures({ ...m, baseColorTexture: 0 }), TEX_BASE);
+  assert.equal(materialTextures({ ...m, colorTexture: 0 }), TEX_BASE);
   assert.equal(materialTextures({ ...m, normalTexture: 3, ormTexture: 0 }), TEX_NORMAL | TEX_ORM);
-  assert.equal(materialTextures({ ...m, baseColorTexture: 1, normalTexture: 2, ormTexture: 3, emissiveTexture: 4 }), TEX_ALL);
+  assert.equal(materialTextures({ ...m, colorTexture: 1, normalTexture: 2, ormTexture: 3, emissiveTexture: 4 }), TEX_ALL);
   assert.equal(TEX_ALL, TEX_BASE | TEX_NORMAL | TEX_ORM | TEX_EMISSIVE);
 });

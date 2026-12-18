@@ -39,7 +39,7 @@ import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
 const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', baseColorFactor: [0.8, 0.7, 0.6, 1], roughnessFactor: 0.4,
+  name: 'm', color: [0.8, 0.7, 0.6], roughness: 0.4,
 };
 
 test('shader texts: each specular module is its base text with the listed edits, and no other module knows them', () => {
@@ -78,30 +78,30 @@ test('shader texts: each specular module is its base text with the listed edits,
 test('specular states: none, factors alone, which textures; one texture for both is the state of both', () => {
   assert.equal(materialSpecular(MATERIAL), 0);
   assert.equal(materialSpecular({ ...MATERIAL, specular: {} }), SPECULAR_FACTORS);
-  assert.equal(materialSpecular({ ...MATERIAL, specular: { factor: 0.5, colorFactor: [2, 1, 1] } }), SPECULAR_FACTORS);
-  assert.equal(materialSpecular({ ...MATERIAL, specular: { texture: 1 } }), SPECULAR_WEIGHT_MAP);
+  assert.equal(materialSpecular({ ...MATERIAL, specular: { strength: 0.5, color: [2, 1, 1] } }), SPECULAR_FACTORS);
+  assert.equal(materialSpecular({ ...MATERIAL, specular: { strengthTexture: 1 } }), SPECULAR_WEIGHT_MAP);
   assert.equal(materialSpecular({ ...MATERIAL, specular: { colorTexture: 1 } }), SPECULAR_COLOR_MAP);
-  assert.equal(materialSpecular({ ...MATERIAL, specular: { texture: 1, colorTexture: 2 } }), SPECULAR_BOTH_MAPS);
-  assert.equal(materialSpecular({ ...MATERIAL, specular: { texture: 1, colorTexture: 1 } }), SPECULAR_BOTH_MAPS);
+  assert.equal(materialSpecular({ ...MATERIAL, specular: { strengthTexture: 1, colorTexture: 2 } }), SPECULAR_BOTH_MAPS);
+  assert.equal(materialSpecular({ ...MATERIAL, specular: { strengthTexture: 1, colorTexture: 1 } }), SPECULAR_BOTH_MAPS);
   assert.equal(SPECULAR_STATES, 5);
   // The extension excludes KHR_materials_unlit: an unlit material draws unlit.
-  assert.equal(materialSpecular({ ...MATERIAL, unlit: true, specular: { texture: 1 } }), 0);
+  assert.equal(materialSpecular({ ...MATERIAL, unlit: true, specular: { strengthTexture: 1 } }), 0);
   // The state is bits 9–11 of the feature word, the highest of today's fields; without it every number is what it was.
   const v = pipelineVariant(LAYOUT_STATIC, ALPHA_MASK, 1, TEX_ALL, 1, SPECULAR_BOTH_MAPS);
   assert.equal(variantSpecular(v), SPECULAR_BOTH_MAPS);
   assert.equal(v % (12 * 256 * 2), pipelineVariant(LAYOUT_STATIC, ALPHA_MASK, 1, TEX_ALL, 1));
   // Below the custom pipelines, so the dynamic set's variant stays 16 bits.
   assert.ok(PIPELINE_VARIANTS <= CUSTOM_VARIANT_FIRST);
-  assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { colorFactor: [1, 1] } }], 0), /specular\.colorFactor needs 3 numbers/);
-  assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { texture: 2 } }], 2), /specular\.texture 2 out of range/);
-  assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { factor: NaN } }], 0), /specular\.factor must be a finite number/);
+  assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { color: [1, 1] } }], 0), /specular\.color needs 3 numbers/);
+  assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { strengthTexture: 2 } }], 2), /specular\.strengthTexture 2 out of range/);
+  assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { strength: NaN } }], 0), /specular\.strength must be a finite number/);
 });
 
 test('material blocks: none without the extension; a specular block per material in region 3, where no other text looks', () => {
   const plain = buildMaterialTables([MATERIAL, { ...MATERIAL, name: 'n' }], 0);
   assert.equal(plain.specular, false);
   assert.equal(plain.data.length, 2 * MATERIAL_FLOATS);
-  const spec: MaterialDesc = { ...MATERIAL, name: 's', specular: { factor: 0.5, colorFactor: [10, 2, 0.5], colorTexture: 0, uv: [2, 0, 0, 3, 0.25, 0.5] } };
+  const spec: MaterialDesc = { ...MATERIAL, name: 's', specular: { strength: 0.5, color: [10, 2, 0.5], colorTexture: 0, uv: [2, 0, 0, 3, 0.25, 0.5] } };
   // Without placements: [N parameters][N zero][N zero][N specular]; the specular text reads block 3·N + i.
   let t = buildMaterialTables([MATERIAL, spec, { ...MATERIAL, name: 'f', specular: {} }], 1);
   assert.equal(t.specular, true);
@@ -140,7 +140,7 @@ test('material blocks: none without the extension; a specular block per material
   assert.equal(placedOnly.data.length, 3 * N * MATERIAL_FLOATS);
   assert.deepEqual(Array.from(t.data.subarray(0, 3 * N * MATERIAL_FLOATS)), Array.from(placedOnly.data));
   // A material textured only in its specular slots is textured: it cannot replace one packed with other UVs.
-  const o = buildMaterialTables([{ ...MATERIAL, uvBaked: [0, 1, -1, 0, 0], baseColorTexture: 0 }, { ...MATERIAL, specular: { texture: 0 } }, { ...MATERIAL, specular: {} }], 1);
+  const o = buildMaterialTables([{ ...MATERIAL, uvBaked: [0, 1, -1, 0, 0], colorTexture: 0 }, { ...MATERIAL, specular: { strengthTexture: 0 } }, { ...MATERIAL, specular: {} }], 1);
   assert.throws(() => checkMaterialOverride(o, 0, 1, 'x'), /cannot replace material 0/);
   assert.doesNotThrow(() => checkMaterialOverride(o, 0, 2, 'x'));
 });
@@ -173,10 +173,10 @@ test('bind groups: the specular layout for specular materials, the plain layout 
   const plainLayout = { label: 'forward.material' } as unknown as GPUBindGroupLayout;
   let asked = 0;
   const specLayout = (): GPUBindGroupLayout => { asked++; return { label: 'forward.material.specular' } as unknown as GPUBindGroupLayout; };
-  const descs: Pick<ResolvedTexture, 'name' | 'usage'>[] = [{ name: 'c', usage: 'baseColor' }, { name: 's', usage: 'specular' }];
+  const descs: Pick<ResolvedTexture, 'name' | 'usage'>[] = [{ name: 'c', usage: 'color' }, { name: 's', usage: 'specular' }];
   const textures = [texture('rgba8unorm-srgb'), texture('rgba8unorm-srgb')] as unknown as GPUTexture[];
   // Without the extension: the groups of before, and the shadow pass binds the very same array.
-  let set = createMaterialSet(device, createMemory(), plainLayout, defaults, [MATERIAL, { ...MATERIAL, name: 'b', baseColorTexture: 0 }].map(resolveMaterial), descs, textures, specLayout);
+  let set = createMaterialSet(device, createMemory(), plainLayout, defaults, [MATERIAL, { ...MATERIAL, name: 'b', colorTexture: 0 }].map(resolveMaterial), descs, textures, specLayout);
   assert.equal(asked, 0);
   assert.equal(set.shadowBindGroups, set.bindGroups);
   assert.deepEqual(groups.map((g) => [g.label, g.layout, g.entries.length]), [['material set 0', 'forward.material', 6], ['material set 1', 'forward.material', 6]]);
@@ -184,10 +184,10 @@ test('bind groups: the specular layout for specular materials, the plain layout 
   // With it: one group per state and texture pair; each specular group has a plain twin for the shadow pass, shared
   // with a plain material of the same textures.
   const materials: MaterialDesc[] = [
-    { ...MATERIAL, baseColorTexture: 0 },
-    { ...MATERIAL, name: 'shared', baseColorTexture: 0, specular: { texture: 1, colorTexture: 1 } },
-    { ...MATERIAL, name: 'factors', baseColorTexture: 0, specular: { factor: 0 } },
-    { ...MATERIAL, name: 'shared too', baseColorTexture: 0, specular: { texture: 1, colorTexture: 1, factor: 0.2 } },
+    { ...MATERIAL, colorTexture: 0 },
+    { ...MATERIAL, name: 'shared', colorTexture: 0, specular: { strengthTexture: 1, colorTexture: 1 } },
+    { ...MATERIAL, name: 'factors', colorTexture: 0, specular: { strength: 0 } },
+    { ...MATERIAL, name: 'shared too', colorTexture: 0, specular: { strengthTexture: 1, colorTexture: 1, strength: 0.2 } },
   ];
   set = createMaterialSet(device, createMemory(), plainLayout, defaults, materials.map(resolveMaterial), descs, textures, specLayout);
   assert.ok(asked > 0);
@@ -201,7 +201,7 @@ test('bind groups: the specular layout for specular materials, the plain layout 
   assert.deepEqual((set.bindGroups[1] as unknown as { entries: number[] }).entries, [0, 1, 2, 3, 4, 5, 6, 7]);
   // A specular texture must be an sRGB RGBA texture, as both of its slots are.
   assert.throws(
-    () => createMaterialSet(device, createMemory(), plainLayout, defaults, [{ ...MATERIAL, specular: { texture: 0 } }].map(resolveMaterial), [descs[0]], [texture('rgba8unorm')] as unknown as GPUTexture[], specLayout),
+    () => createMaterialSet(device, createMemory(), plainLayout, defaults, [{ ...MATERIAL, specular: { strengthTexture: 0 } }].map(resolveMaterial), [descs[0]], [texture('rgba8unorm')] as unknown as GPUTexture[], specLayout),
     /cannot be used as specular \(rgba8unorm-srgb\)/,
   );
 });
@@ -221,8 +221,7 @@ function recordingCache() {
 
 test('the specular state reaches the pipeline: its module, its layout and its constants, and nothing at start-up', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   assert.deepEqual(modules, [START]);
   assert.ok(!cache.bindGroupLayouts.has('forward.material.specular') && !cache.pipelineLayouts.has('forward.specular'));
   const factors = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_BASE, 0, SPECULAR_FACTORS);
@@ -257,8 +256,7 @@ test('the specular state reaches the pipeline: its module, its layout and its co
 
 test('a specular material on a mesh with morph targets: its word holds the state and the morph bit, with the morph specular module and layout', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const word = featureWord(TEX_ALL | UVX_NORMAL, 0, SPECULAR_BOTH_MAPS) | FEATURE_MORPH;
   const plainWord = featureWord(TEX_BASE, 0, SPECULAR_FACTORS) | FEATURE_MORPH;
   const twin = variantOf(featureIndex(forward.features, word, 'm'), LAYOUT_SKINNED, ALPHA_MASK, 0);
@@ -324,7 +322,7 @@ test('variants of a scene: content without the extension asks for what it did be
     materials: [MATERIAL, { ...MATERIAL, name: 'n', alphaMode: 'mask', doubleSided: true }],
   } satisfies SceneContent;
   assert.deepEqual([...forwardVariantsFor(plain)].sort((a, b) => a - b), [pipelineVariant(0, 0, 0, 0), pipelineVariant(0, 1, 1, 0)].sort((a, b) => a - b));
-  const withSpecular = forwardVariantsFor({ ...plain, materials: [...plain.materials, { ...MATERIAL, name: 's', specular: { factor: 0.5 } }] });
+  const withSpecular = forwardVariantsFor({ ...plain, materials: [...plain.materials, { ...MATERIAL, name: 's', specular: { strength: 0.5 } }] });
   assert.deepEqual([...withSpecular].map(variantSpecular).sort(), [0, 0, SPECULAR_FACTORS]);
 });
 
@@ -340,16 +338,16 @@ test('a scene with specular materials draws, morph targets and shadows included,
       { ...morphed, submeshes: morphed.submeshes.map((sub) => ({ ...sub, material: 1 })) },
     ],
     textures: [
-      { name: 'base', usage: 'baseColor', colorSpace: 'srgb', image },
+      { name: 'base', usage: 'color', colorSpace: 'srgb', image },
       { name: 'spec', usage: 'specular', colorSpace: 'srgb', image },
       { name: 'normal', usage: 'normal', colorSpace: 'linear', image },
     ],
     materials: [
       MATERIAL,
-      { ...MATERIAL, name: 'shared', baseColorTexture: 0, specular: { texture: 1, colorTexture: 1, colorFactor: [10, 10, 10] } },
-      { ...MATERIAL, name: 'grille', baseColorTexture: 0, alphaMode: 'mask', doubleSided: true, specular: { colorTexture: 1, uv: [2, 0, 0, 2, 0, 0] } },
-      { ...MATERIAL, name: 'placed', normalTexture: 2, normalUv: [2, 0, 0, 2, 0, 0], specular: { factor: 0 } },
-      { ...MATERIAL, name: 'plain twin', baseColorTexture: 0 },
+      { ...MATERIAL, name: 'shared', colorTexture: 0, specular: { strengthTexture: 1, colorTexture: 1, color: [10, 10, 10] } },
+      { ...MATERIAL, name: 'grille', colorTexture: 0, alphaMode: 'mask', doubleSided: true, specular: { colorTexture: 1, uv: [2, 0, 0, 2, 0, 0] } },
+      { ...MATERIAL, name: 'placed', normalTexture: 2, normalUv: [2, 0, 0, 2, 0, 0], specular: { strength: 0 } },
+      { ...MATERIAL, name: 'plain twin', colorTexture: 0 },
     ],
     statics: [
       ...[0, 1, 2, 3, 4].map((mesh) => ({ mesh, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 })),
@@ -360,10 +358,10 @@ test('a scene with specular materials draws, morph targets and shadows included,
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 6, 0, 0, 0);
   const scene = await engine.createScene(content, { keepMergedSources: true });
-  const a = scene.spawn('b');
-  scene.setPosition(a, 0, 3, 0);
-  const b = scene.spawn(5, { morphWeights: [1] });
-  scene.setPosition(b, 1, 2, 0);
+  const a = scene.add('b');
+  a.position.set(0, 3, 0);
+  const b = scene.add(5, { morphWeights: [1] });
+  b.position.set(1, 2, 0);
   // The first frame renders the shadow view: statics from their bundles, the spawned instances from the per-frame lists.
   engine.frame(scene, camera, 16);
   const shadowDraws = (scene.internal as unknown as { shadows: { draws: number } }).shadows.draws;

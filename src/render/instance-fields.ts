@@ -15,8 +15,10 @@
 // `instance` declaration is the first fields of every scene's layout that registers it (refused otherwise, naming
 // the hook), and both pack alike, so the offsets agree.
 
+import { packNamedFloats } from './named-floats.ts';
 import { fail } from '../core/assert.ts';
-import { INSTANCE_FIELD_FLOATS, packNamedFloats, type HookParam, type HookParamType } from './hook-core.ts';
+import { INSTANCE_FIELD_FLOATS, type HookParam, type HookParamType } from './hook-core.ts';
+import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 
 /** One field of SceneOptions.instanceFields: its type, and its value for an instance that is given none (default 0). */
 export interface InstanceFieldDesc {
@@ -36,13 +38,12 @@ export interface InstanceFieldLayout {
   readonly floats: number;
   /** A block holding every field's default. */
   readonly defaults: Float32Array;
+  /** Shared writer loaded with the layout. No fields means no writer in the download. */
+  write(out: Float32Array, block: number, given: unknown, where: string): void;
 }
 
-/**
- * The scene's field layout, or null for a scene without fields. `glslReserves` is glsl-reserved.ts's, which a scene
- * loads only when it declares fields (renderer.ts, gl/scene.ts), so a start without them fetches no word list.
- */
-export function packInstanceFields(desc: unknown, glslReserves: (name: string) => boolean): InstanceFieldLayout | null {
+/** Both backends load the packer and the reserved words together when a scene declares fields. */
+export function packInstanceFields(desc: unknown): InstanceFieldLayout | null {
   if (desc === undefined) return null;
   if (desc === null || typeof desc !== 'object' || Array.isArray(desc)) {
     fail("instanceFields: expected an object of field name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' or { type, default? }");
@@ -54,7 +55,7 @@ export function packInstanceFields(desc: unknown, glslReserves: (name: string) =
       if ((d as InstanceFieldDesc).default !== undefined) given.set(name, (d as InstanceFieldDesc).default);
     } else types[name] = d;
   }
-  const fields = packNamedFloats('instanceFields', 'field', types, INSTANCE_FIELD_FLOATS, glslReserves);
+  const fields = packNamedFloats('instanceFields', 'field', types, INSTANCE_FIELD_FLOATS, RESERVED_WORDS);
   if (fields.length === 0) return null;
   const last = fields[fields.length - 1], vec4s = (last.offset + last.width + 3) >> 2;
   const defaults = new Float32Array(vec4s * 4);
@@ -62,7 +63,7 @@ export function packInstanceFields(desc: unknown, glslReserves: (name: string) =
     const v = given.get(f.name);
     if (v !== undefined) writeFieldValue(defaults, 0, f, v, `instanceFields: ${f.name}'s default`);
   }
-  return { fields, vec4s, floats: vec4s * 4, defaults };
+  return { fields, vec4s, floats: vec4s * 4, defaults, write: writeGivenFields };
 }
 
 /**
@@ -89,10 +90,10 @@ export function writeFieldValue(out: Float32Array, block: number, f: HookParam, 
  * Writes an instance's given fields (SpawnOptions.fields, StaticInstanceDesc.fields) over its block; refuses an unknown
  * name. Allocation-free for valid fields: the names are walked in place, not copied into an array.
  */
-export function writeGivenFields(layout: InstanceFieldLayout, out: Float32Array, block: number, given: unknown, where: string): void {
+function writeGivenFields(this: InstanceFieldLayout, out: Float32Array, block: number, given: unknown, where: string): void {
   if (given === undefined) return;
   if (given === null || typeof given !== 'object' || Array.isArray(given)) fail(`${where}: fields must be an object of values by field name`);
-  const fields = layout.fields, values = given as Readonly<Record<string, unknown>>;
+  const fields = this.fields, values = given as Readonly<Record<string, unknown>>;
   for (const name in values) {
     if (!Object.hasOwn(values, name)) continue;
     let f: HookParam | undefined;

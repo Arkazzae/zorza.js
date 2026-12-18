@@ -13,12 +13,14 @@
 | [`gpu-pass.ts`](#gpu-passts) | Run the GPU page manifest locally or on a Chrome target |
 | [`qualify-072.ts`](#qualify-072ts) | Collect resumable release qualification evidence |
 | [`bench.ts`](#benchts) | Render, physics, and visual quality benchmark driver |
+| [`size.ts`](#sizets) | What a minimal app downloads through frame 30 under esbuild, Rollup and Vite, against three.js, Babylon.js and PlayCanvas |
 | [`bench-physics.ts`](#bench-physicsts) | Standalone Zorza physics phase micro-benchmark |
 | [`replay-browsers.ts`](#replay-browsersts) | Compare physics replays across Node and browsers |
 | [`check-architecture.ts`](#check-architecturets) | Enforce import map, erasable TS, zero runtime dependencies, and determinism |
 | [`npm run typecheck`](#type-checking) | Strict type-checking of browser and Node code |
 | [`build-package.ts`](#build-packagets) | Build the publishable npm package into `package/` |
 | [`check-package.ts`](#check-packagets) | Pack and verify the npm tarball across supported TypeScript versions, Node, and Vite |
+| [`start-live.ts`](#start-livets) | Write or check the list of modules live in each reference start, which the start barrels read |
 | [`chrome-gamescope.sh`](#chrome-gamescopesh) | Headless gamescope Chrome wrapper for Linux WebGPU |
 | [`audio/`](#audio-tools) | Audio sprites, library manifests, dialogue envelopes, loudness |
 | [`brdf-fit.ts`](#brdf-fitts) | Refit GGX multiple-scattering polynomial constants (`src/render/brdf.ts`) |
@@ -68,7 +70,7 @@ URLs: `http://localhost:4180/examples/viewer/index.html` (`plain`) or `http://lo
 
 ## `pack.ts`
 
-Both `node tools/pack.ts` and the installed `npx zorzajs pack` command print full messages. The installed command runs from `dist/dev/tools/cli.js`. For a script that imports [`zorzajs/pack`](api/pack.md#errors), use `node --conditions=development pack-level.mjs` to print the same text. With the default condition the script gets codes, values and links to the [error table](errors.md).
+Both `node tools/pack.ts` and the installed `npx zorzajs pack` command print full messages. The installed command runs from `dist/dev/tools/cli.js`. For a script that imports [`zorzajs/pack`](api/packer.md#errors), use `node --conditions=development pack-level.mjs` to print the same text. With the default condition the script gets codes, values and links to the [error table](errors.md).
 
 ```sh
 node tools/pack.ts <a.glb> [--node <name>|#<index> ...] [--attribute <name> ...] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> ...] [b.glb...] --out <file.bin>
@@ -94,14 +96,14 @@ node tools/pack.ts --inspect <file.bin>
   - **Multiple families:** Repeat the flag for more images or formats. `--stats` and `--inspect` warn when a pack mixes multiple families; prefer [one family per pack](pack-format.md#one-family-per-pack).
 - `--volume <name>:<width>x<height>x<depth>[:raw|deflate-raw]=<file>` attaches a named density grid to the preceding `.glb`. Density volumes are not qualified in 0.7.0 ([Volumetric media](api/volumes-and-atmosphere.md#volumetric-media)). Use raw R8 bytes or a `.png` of opaque grayscale tiles, ordered left to right and then down. Raw bytes use x-fastest order, then y, then z. The codec defaults to the packer's size-based choice.
 - `--no-image-fallback`: leave out the image of a texture that has a variant for every way its materials sample it, in every family the pack holds. The pack is smaller, but a device without those families cannot load it. Needs `--compress` or `--texture-variant`.
-- `--budget-bytes <n>`, `--budget-steps <n>`: what packing each input may cost, in bytes of arrays and steps of loops, in place of the defaults, which grow with the input's size (1,024 a byte, from 256 MiB to 2 GiB and from 2^23 to 2^30 steps). A file past either is refused and named, with what asked for how much ([budget](api/pack.md#budget)).
+- `--budget-bytes <n>`, `--budget-steps <n>`: what packing each input may cost, in bytes of arrays and steps of loops, in place of the defaults, which grow with the input's size (1,024 a byte, from 256 MiB to 2 GiB and from 2^23 to 2^30 steps). A file past either is refused and named, with what asked for how much ([budget](api/packer.md#budget)).
 - `--inspect <file.bin>`: print header, TOC, and models, verifying every section length and CRC-32.
 
 Textures stored as KTX2 files of Basis Universal data (`KHR_texture_basisu`: BasisLZ/ETC1S, or UASTC whole or supercompressed with Zstandard or zlib) are decoded by the packer's own decoders. Level 0 is stored as a PNG the packer writes, which then gets mip levels and `--compress` variants like any PNG texture. When the texture also names a PNG, JPEG, or WebP source, the packer stores that image as it is and does not read the KTX2 file: the fallback carries the pixels without a second lossy step. One-channel textures decode to red and two-channel textures to red and green, as a normal map's X and Y, which the engine's shaders read. A cube map, texture array, 3D texture, animation, or file larger than 8192 × 8192 texels (16384 on a side) is refused, naming the GLB and the image, and so is an image that would take one GLB's decoded KTX2 images past 1 GiB of RGBA8 pixels together.
 
 Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.
 
-`pack.ts` runs the packer of `src/pack/` with Node's zlib (`tools/pack/node-codecs.ts`): its sections are compressed at zlib level 9 and memory level 9, impostor atlases at 6 and 8, and the same inputs give the same bytes. The same packer is the experimental [`zorzajs/pack`](api/pack.md) entry, which runs in a browser, a worker or Node with its own inflate and deflate: a pack it makes has the same content as the CLI's, and other bytes where compression differs ([Packing in the browser](../guides/packing-in-the-browser.md)). Zstandard-supercompressed KTX2 levels are read with Node's Zstandard where the release has it, and with the packer's own decompressor otherwise.
+`pack.ts` runs the packer of `src/pack/` with Node's zlib (`tools/pack/node-codecs.ts`): its sections are compressed at zlib level 9 and memory level 9, impostor atlases at 6 and 8, and the same inputs give the same bytes. The same packer is the experimental [`zorzajs/pack`](api/packer.md) entry, which runs in a browser, a worker or Node with its own inflate and deflate: a pack it makes has the same content as the CLI's, and other bytes where compression differs ([Packing in the browser](../guides/packing-in-the-browser.md)). Zstandard-supercompressed KTX2 levels are read with Node's Zstandard where the release has it, and with the packer's own decompressor otherwise.
 
 ## `shot.ts`
 
@@ -158,6 +160,14 @@ node tools/bench.ts [--suite all|render|physics|quality] [--quick] [--scenes a,b
 
 Full flag tables and methodology: [bench/README.md](../../bench/README.md), [bench/render.md](../../bench/render.md), [bench/physics/README.md](../../bench/physics/README.md), [bench/quality/README.md](../../bench/quality/README.md), [bench/render2d/README.md](../../bench/render2d/README.md), and [bench/physics2d/README.md](../../bench/physics2d/README.md).
 
+## `size.ts`
+
+```sh
+node tools/size.ts [--frames 30] [--only zorza,zorza-2d,three-webgpu,...] [--bundler esbuild,rollup,vite] [--package <dir>] [--build-only]
+```
+
+Builds the minimal apps of `bench/size/apps/` (the 3D scene for every engine, and for Zorza.js a 2D app and the scene with volume fog and one material edit) with each bundler and counts the files and bytes Chrome fetches until frame 30. `--package <dir>` builds Zorza.js's apps against a package from `build-package.ts`, the files users install, in place of the sources. Needs `bench/.vendor` (`sh bench/fetch-vendors.sh`).
+
 ## `bench-physics.ts`
 
 ```sh
@@ -185,7 +195,7 @@ After an intentional change to solver results, use `node tools/replay-browsers.t
 node tools/check-architecture.ts [--root <dir>] [--exceptions]
 ```
 
-Checks 9 rules: `direction`, `type-only`, `cycle`, `node` (no `node:` in browser code), `package` (zero runtime dependencies in browser code, declared dev dependencies in tools and tests), `browser` (no browser globals reachable from `tools/`), `erasable`, `extension` (relative imports end in `.ts`), and `determinism` (strict arithmetic in `src/physics/` and `src/asset/pack-format.ts`). Exit codes: `0` pass, `1` violation, `2` bad `--root`.
+Checks 9 rules: `direction`, `type-only`, `cycle`, `node` (no `node:` in browser code), `package` (zero runtime dependencies in browser code, declared dev dependencies in tools and tests), `browser` (no browser globals reachable from `tools/`), `erasable`, `extension` (relative imports end in `.ts`), and `determinism` (strict arithmetic in `src/physics/`, `src/physics2d/` and the pack format modules in `src/asset/`). Exit codes: `0` pass, `1` violation, `2` bad `--root`.
 
 ## Type-checking
 
@@ -198,10 +208,12 @@ The pinned compiler checks `src/`, `shaders/` and `examples/` with the browser c
 ## `build-package.ts`
 
 ```sh
-node tools/build-package.ts [--out <dir>]
+node tools/build-package.ts [--out <dir>] [--no-barrels]
 ```
 
 Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js` in production form (error codes, shader text without comments), `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. A development copy of the library modules and the CLI goes to `dist/dev/` as `build.ts` writes them, with messages as written, and every entry names it under the `development` export condition, between `types` and `default`. Verifies every export target, fails if any declaration embeds a multiline WGSL string, and fails if an import crosses between the development copy and the other files. Requires TypeScript 6.0+.
+
+In the production files, a lazy module's imports of modules already loaded when it loads go through a generated barrel in `dist/barrels/`, so esbuild puts a start in fewer files. `tools/start-live.json` decides which modules a barrel may list. `--no-barrels` builds without them.
 
 ## `check-package.ts`
 
@@ -210,6 +222,16 @@ node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--o
 ```
 
 Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, packs a GLB with the installed `zorzajs/pack` and no codecs (its sections compressed by the packer's own deflate, read back by `zorzajs/asset`, and a refusal with its code and values by default and its full text in development), and runs the installed pack and audio commands. A Vite build of a page that imports only `zorzajs/pack` must import no Node module: Vite's warnings and the bundle are scanned, and the same scan must find `node:zlib` in a control page that imports it. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. For the development copy it checks that every entry has the `development` condition, that no import crosses between the two copies, and that one known error reports its code under plain Node and a default Vite build, and its full text under `node --conditions=development` and a Vite build with that condition. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
+
+It imports each public entry alone in a fresh Node process. It bundles the reference starts of `start-live.ts` with esbuild against the installed package, holds their file counts under `tools/esbuild-start-ceiling.json`, and runs each start's files in Node in the order the page loads them.
+
+## `start-live.ts`
+
+```sh
+node tools/start-live.ts [--check] [--esbuild <esbuild's lib/main.js>]
+```
+
+Builds the package without barrels, bundles the four reference starts with esbuild 0.28.2 and writes `tools/start-live.json`: the modules each start loads and those with code in it. `--check` writes nothing, names each module that differs from the committed list and exits 1. A stage need not commit a new list; whoever merges into `dev` writes it. Needs esbuild from `bench/.vendor` or `--esbuild`.
 
 ## `chrome-gamescope.sh`
 

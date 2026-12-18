@@ -1,4 +1,4 @@
-// `scene=uvanim`: per-instance UV transforms of dynamic instances (Scene.setUvTransform, ARCHITECTURE §5, §8), under a
+// `scene=uvanim`: per-instance UV transforms of dynamic instances (Instance.uvScale and Instance.uvOffset, ARCHITECTURE §5, §8), under a
 // shadowed spot light:
 //   back row    eight billboards of one unlit, blended material whose texture is a sprite sheet of 4 × 4 flame frames
 //               (generated here; each cell carries a white bar as long as its frame number, so a shot shows which
@@ -12,6 +12,7 @@
 //               per instance: base colour and normal map move together, as one material
 // Every transform is a function of the simulation time (no accumulated dt), so shots repeat.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import { spriteCell, type Scene } from '../../src/engine.ts';
@@ -63,23 +64,23 @@ const wrap = (x: number): number => x - Math.floor(x);
 export async function buildUvAnimScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFlames, tChevrons, tGrille, tGrid, tRivets, tFloor] = (await Promise.all([
-    bitmapTexture('flame sheet', 'baseColor', 512, flameSheet(512)),
-    bitmapTexture('chevrons', 'baseColor', 256, chevrons(256)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 2)),
-    bitmapTexture('uv grid', 'baseColor', 256, uvGrid(256)),
+    bitmapTexture('flame sheet', 'color', 512, flameSheet(512)),
+    bitmapTexture('chevrons', 'color', 256, chevrons(256)),
+    bitmapTexture('grille', 'color', 256, grille(256, 2)),
+    bitmapTexture('uv grid', 'color', 256, uvGrid(256)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 3, 2.5)),
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])),
   ])).map(t => addTexture(c, t));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [4, 3, 0, 0] });
-  const mFlame = addMaterial(c, { name: 'flame frames', unlit: true, baseColorTexture: tFlames, baseColorFactor: [2.5, 2.2, 2, 1], alphaMode: 'blend', doubleSided: true });
-  const mBelt = addMaterial(c, { name: 'belt', baseColorTexture: tChevrons, roughnessFactor: 0.55, uvScaleOffset: [6, 1, 0, 0] });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 3, 0, 0] });
+  const mFlame = addMaterial(c, { name: 'flame frames', unlit: true, colorTexture: tFlames, color: [2.5, 2.2, 2], alphaMode: 'blend', doubleSided: true });
+  const mBelt = addMaterial(c, { name: 'belt', colorTexture: tChevrons, roughness: 0.55, uvScaleOffset: [6, 1, 0, 0] });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
-    roughnessFactor: 0.5, metallicFactor: 0.6, uvScaleOffset: [3, 3, 0, 0],
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7], alphaMode: 'mask', doubleSided: true,
+    roughness: 0.5, metallic: 0.6, uvScaleOffset: [3, 3, 0, 0],
   });
   const mPanel = addMaterial(c, {
-    name: 'panel, normal placed', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.35, metallicFactor: 0.2,
+    name: 'panel, normal placed', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.35, metallic: 0.2,
     normalUv: affineOfTransform({ offset: [0, 0], rotation: 0, scale: [2, 2] }),
   });
 
@@ -99,8 +100,8 @@ export async function buildUvAnimScene(): Promise<DemoScene> {
     { kind: 'point', position: [3, 2.4, 2.6], color: [0.7, 0.8, 1], intensity: 12, range: 10, layer: 0 },
   );
 
-  const flames: number[] = [], belts: number[] = [];
-  let grilleMoving = 0, panelH = 0;
+  const flames: Instance[] = [], belts: Instance[] = [];
+  let grilleMoving: Instance, panelH: Instance;
   const cell = new Float64Array(4);
   // Per flame: first frame and frames per second.
   const FIRST = [0, 5, 10, 3, 14, 7, 1, 12], FPS = [6, 8, 10, 12, 14, 16, 9, 20];
@@ -115,32 +116,38 @@ export async function buildUvAnimScene(): Promise<DemoScene> {
     orbit: { yaw: 0, pitch: 0.38, distance: 7.2, target: [0, 0.8, 0] },
     setup(scene: Scene) {
       for (let i = 0; i < FIRST.length; i++) {
-        const h = scene.spawn(flame);
-        scene.setPosition(h, -2.8 + i * 0.8, 1.9, -1.6);
+        const h = scene.add(flame);
+        h.position.set(-2.8 + i * 0.8, 1.9, -1.6);
         flames.push(h);
       }
       for (let i = 0; i < SPEED.length; i++) {
-        const h = scene.spawn(belt);
-        scene.setPosition(h, -1.1, 0.01, 1.3 + i * 0.6);
+        const h = scene.add(belt);
+        h.position.set(-1.1, 0.01, 1.3 + i * 0.6);
         belts.push(h);
       }
-      grilleMoving = scene.spawn(canopy);
-      scene.setTransform(grilleMoving, -1.2, 1.35, -0.2, ...(quatX(-Math.PI / 2) as [number, number, number, number]), 1);
-      const still = scene.spawn(canopy);
-      scene.setTransform(still, 0.6, 1.35, -0.2, ...(quatX(-Math.PI / 2) as [number, number, number, number]), 1);
-      panelH = scene.spawn(panel);
-      scene.setTransform(panelH, 2.5, 0.75, 1.2, ...(quatY(-0.45) as [number, number, number, number]), 1);
+      grilleMoving = scene.add(canopy);
+      grilleMoving.position.set(-1.2, 1.35, -0.2);
+      grilleMoving.quaternion.set(...(quatX(-Math.PI / 2) as [number, number, number, number]));
+      const still = scene.add(canopy);
+      still.position.set(0.6, 1.35, -0.2);
+      still.quaternion.set(...(quatX(-Math.PI / 2) as [number, number, number, number]));
+      panelH = scene.add(panel);
+      panelH.position.set(2.5, 0.75, 1.2);
+      panelH.quaternion.set(...(quatY(-0.45) as [number, number, number, number]));
       scene.envIntensity = 0.3;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       for (let i = 0; i < flames.length; i++) {
         spriteCell(cell, COLUMNS, ROWS, FIRST[i] + Math.floor(t * FPS[i]));
-        scene.setUvTransform(flames[i], cell[0], cell[1], cell[2], cell[3]);
+        flames[i].uvScale.set(cell[0], cell[1]);
+        flames[i].uvOffset.set(cell[2], cell[3]);
       }
       // Arrows move along +X: the texture is sampled further back as time goes on.
-      for (let i = 0; i < belts.length; i++) scene.setUvTransform(belts[i], 1, 1, wrap(-SPEED[i] * t), 0);
-      scene.setUvTransform(grilleMoving, 1, 1, wrap(0.12 * t), wrap(0.07 * t));
-      scene.setUvTransform(panelH, 1, 1, wrap(0.1 * t), wrap(-0.05 * t));
+      for (let i = 0; i < belts.length; i++) { belts[i].uvScale.set(1, 1); belts[i].uvOffset.set(wrap(-SPEED[i] * t), 0); }
+      grilleMoving.uvScale.set(1, 1);
+      grilleMoving.uvOffset.set(wrap(0.12 * t), wrap(0.07 * t));
+      panelH.uvScale.set(1, 1);
+      panelH.uvOffset.set(wrap(0.1 * t), wrap(-0.05 * t));
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 3.4, 5.6, 0, 0.75, -0.1);

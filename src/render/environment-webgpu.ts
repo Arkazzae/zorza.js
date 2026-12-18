@@ -2,8 +2,8 @@
 // lightmaps. Only the WebGPU renderer imports it, so a WebGL 2 start, which shares environment.ts's studio data and
 // irradiance math, does not download it (tools/check-architecture.ts).
 
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
-import { createTexture } from '../gpu/resources-webgpu.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { LightmapSetDesc } from '../scene-contract/content-types.ts';
 import {
   ENV_MIPS, ENV_SIZE, IRRADIANCE_SIZE, buildEnvironmentData, checkLightmapSet, studioIrradianceTexels, type FrameResources,

@@ -20,7 +20,7 @@ import type { TextureImage, TextureUsage } from '../../src/scene-contract/conten
 import { normalMapFromHeight } from '../../src/render/normal-map.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, quatY, type DemoScene } from './content.ts';
 
 const DECODE: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 
@@ -180,31 +180,31 @@ export async function buildProceduralScene(asBitmaps = false): Promise<DemoScene
 
   const floor = tiles(1024);
   const domeHeight = domes(256, 4);
-  const tFloor = await add('tiles', 'baseColor', floor.color);
+  const tFloor = await add('tiles', 'color', floor.color);
   const tFloorNormal = await add('tiles.normal', 'normal', normalMapFromHeight(floor.height, { strength: 0.012 }));
-  const tBands = await add('fading bands', 'baseColor', fadingBands(256));
-  const tWheel = await add('wheel', 'baseColor', wheel(256));
+  const tBands = await add('fading bands', 'color', fadingBands(256));
+  const tWheel = await add('wheel', 'color', wheel(256));
   const tStripes = await add('stripes', 'emissive', stripes(2048, 512));
-  const tDomes = await add('domes', 'baseColor', domeHeight);
+  const tDomes = await add('domes', 'color', domeHeight);
   const tRaised = await add('domes.raised', 'normal', normalMapFromHeight(domeHeight, { strength: 0.06 }));
   const tSunk = await add('domes.sunk', 'normal', normalMapFromHeight(domeHeight, { strength: -0.06 }));
   const tRidges = await add('ridges.normal', 'normal', normalMapFromHeight(ridges(256), { strength: 0.03, wrap: 'clamp' }));
   const tOrm = await add('orm', 'orm', ormSteps(128));
   const tRings = await add('rings.normal', 'normal', normalMapFromHeight(ringsInAlpha(256), { strength: 0.02, channel: 'a' }));
-  const tChecker = addTexture(c, await bitmapTexture('checker', 'baseColor', 128, checker(8, 128, [235, 235, 235], [40, 40, 40])));
+  const tChecker = addTexture(c, await bitmapTexture('checker', 'color', 128, checker(8, 128, [235, 235, 235], [40, 40, 40])));
 
-  const mFloor = addMaterial(c, { name: 'tiles', baseColorTexture: tFloor, normalTexture: tFloorNormal, roughnessFactor: 0.75, uvScaleOffset: [4, 3, 0, 0] });
-  const mChecker = addMaterial(c, { name: 'checker', baseColorTexture: tChecker, unlit: true });
-  const mBlend = addMaterial(c, { name: 'bands, blended', baseColorTexture: tBands, alphaMode: 'blend', roughnessFactor: 0.6, doubleSided: true });
-  const mBandsUnlit = addMaterial(c, { name: 'bands, opaque unlit', baseColorTexture: tBands, unlit: true });
-  const mWheel = addMaterial(c, { name: 'wheel, opaque unlit', baseColorTexture: tWheel, unlit: true });
-  const mStripes = addMaterial(c, { name: 'stripes', baseColorFactor: [0.05, 0.05, 0.05, 1], emissiveFactor: [2, 2, 2], emissiveTexture: tStripes });
-  const mDomes = addMaterial(c, { name: 'domes as colour', baseColorTexture: tDomes, roughnessFactor: 0.8 });
-  const gold = { baseColorFactor: srgb(220, 180, 120), roughnessFactor: 0.35, metallicFactor: 1 };
+  const mFloor = addMaterial(c, { name: 'tiles', colorTexture: tFloor, normalTexture: tFloorNormal, roughness: 0.75, uvScaleOffset: [4, 3, 0, 0] });
+  const mChecker = addMaterial(c, { name: 'checker', colorTexture: tChecker, unlit: true });
+  const mBlend = addMaterial(c, { name: 'bands, blended', colorTexture: tBands, alphaMode: 'blend', roughness: 0.6, doubleSided: true });
+  const mBandsUnlit = addMaterial(c, { name: 'bands, opaque unlit', colorTexture: tBands, unlit: true });
+  const mWheel = addMaterial(c, { name: 'wheel, opaque unlit', colorTexture: tWheel, unlit: true });
+  const mStripes = addMaterial(c, { name: 'stripes', color: [0.05, 0.05, 0.05], emissive: [2, 2, 2], emissiveTexture: tStripes });
+  const mDomes = addMaterial(c, { name: 'domes as colour', colorTexture: tDomes, roughness: 0.8 });
+  const gold = { color: '#dcb478', roughness: 0.35, metallic: 1 };
   const mRaised = addMaterial(c, { name: 'domes raised', ...gold, normalTexture: tRaised });
   const mSunk = addMaterial(c, { name: 'domes sunk', ...gold, normalTexture: tSunk });
-  const mRidges = addMaterial(c, { name: 'ridges', baseColorFactor: srgb(120, 160, 200), normalTexture: tRidges, ormTexture: tOrm, roughnessFactor: 1, metallicFactor: 1 });
-  const mRings = addMaterial(c, { name: 'rings', baseColorFactor: srgb(200, 200, 205), normalTexture: tRings, roughnessFactor: 0.3 });
+  const mRidges = addMaterial(c, { name: 'ridges', color: '#78a0c8', normalTexture: tRidges, ormTexture: tOrm, roughness: 1, metallic: 1 });
+  const mRings = addMaterial(c, { name: 'rings', color: '#c8c8cd', normalTexture: tRings, roughness: 0.3 });
 
   let b = builder(); plane(b, 12, 9, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });
@@ -245,7 +245,7 @@ export async function buildProceduralScene(asBitmaps = false): Promise<DemoScene
     setup(scene: Scene) { scene.envIntensity = 0.35; },
     update(scene: Scene, t: number) {
       // The point light circles the front row, so the relief of the normal maps is seen from changing sides.
-      scene.setLightPosition(1, 2.2 * Math.cos(t * 0.8), 1.6, 0.2 + 1.4 * Math.sin(t * 0.8));
+      scene.lights[1].position.set(2.2 * Math.cos(t * 0.8), 1.6, 0.2 + 1.4 * Math.sin(t * 0.8));
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 3.0, 5.6, 0, 0.6, -0.8);

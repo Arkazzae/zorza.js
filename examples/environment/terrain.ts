@@ -1,6 +1,7 @@
 import { buildMesh, lookAt, sceneColorForDisplay } from '../../src/index.ts';
 import { createGpu } from '../../src/gpu/gpu.ts';
-import { createBuffer, release } from '../../src/gpu/resources.ts';
+import { release } from '../../src/gpu/resources.ts';
+import { createBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { knobsFor } from '../../src/render/quality.ts';
 import { createRenderer, createRenderScene, renderFrame } from '../../src/render/renderer.ts';
 import { createCamera } from '../../src/scene-contract/camera.ts';
@@ -25,10 +26,10 @@ export async function renderTerrain(canvas: HTMLCanvasElement, onError: (message
   const environment = await renderer.environments.create(source, { size: 256 });
   const content = contentBuilder();
   for (const mat of materials) {
-    const albedo = addTexture(content, { name: mat.name, usage: 'baseColor', colorSpace: 'srgb', image: mat.albedo });
+    const albedo = addTexture(content, { name: mat.name, usage: 'color', colorSpace: 'srgb', image: mat.albedo });
     const useRelief = stage !== 'hdr' && stage !== 'hemisphere';
     const normal = useRelief ? addTexture(content, { name: `${mat.name} normal`, usage: 'normal', colorSpace: 'linear', image: mat.normal }) : undefined;
-    addMaterial(content, { name: mat.name, baseColorTexture: albedo, normalTexture: normal, normalScale: mat.normalScale, roughnessFactor: 1 });
+    addMaterial(content, { name: mat.name, colorTexture: albedo, normalTexture: normal, normalScale: mat.normalScale, roughness: 1 });
   }
   for (const probe of TERRAIN_PROBES) {
     const mesh = addMesh(content, buildMesh({

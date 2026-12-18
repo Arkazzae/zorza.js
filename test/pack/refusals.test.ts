@@ -1,4 +1,4 @@
-// What buildPack throws for inputs it cannot pack: a GlbError that names the file (docs/reference/api/pack.md), also
+// What buildPack throws for inputs it cannot pack: a GlbError that names the file (docs/reference/api/packer.md), also
 // for what only the writer's TOC check or a property read used to catch. The hostile-input review's cases
 // (review-pack/errors.test.ts and container-headers.test.ts).
 import assert from 'node:assert/strict';

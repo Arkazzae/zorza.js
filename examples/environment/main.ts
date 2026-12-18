@@ -35,9 +35,6 @@ async function main(): Promise<void> {
     tier: (params.get('tier') ?? 'high') as Tier, fixedDt: 1 / 60, onError: showError,
     backend: backend === 'webgl2' || backend === 'auto' ? backend : 'webgpu',
   });
-  const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  window.addEventListener('resize', resize);
   const environment = source === 'studio' ? engine.defaultEnvironment : await engine.createEnvironment(source === 'cube' ? cubeFixture() : environmentFixture(source === 'constant'), {
     rotation: Number(params.get('rotation') ?? 0),
   });
@@ -45,8 +42,8 @@ async function main(): Promise<void> {
   const sphere = geometry.sphere(RADIUS, 64, 32);
   for (const probe of PROBES) {
     const material = addMaterial(content, {
-      name: probe.name, baseColorFactor: [probe.base, probe.base, probe.base, 1],
-      roughnessFactor: probe.roughness, metallicFactor: probe.metallic,
+      name: probe.name, color: [probe.base, probe.base, probe.base],
+      roughness: probe.roughness, metallic: probe.metallic,
     });
     const mesh = addMesh(content, buildMesh({
       name: probe.name, ...sphere,

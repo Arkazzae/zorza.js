@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { BROWSER_DID_NOT_START } from '../../tools/cdp.ts';
 import { chromeReadbackStatus, outcomeOf } from '../../tools/gpu-pass.ts';
 import { GPU_CASES, planGpuPass } from '../../tools/gpu-pass-cases.ts';
 
@@ -34,6 +35,8 @@ test('release coverage fixes backend choices and independently schedules exercis
   assert.deepEqual(actual('startup-probe-check'), [['webgpu', 'backend=webgpu']]);
   assert.deepEqual(actual('post-check'), [['auto', '']]);
   both('safe-area-check');
+  both('canvas-size-check');
+  both('labels-check');
   both('screen-stack-check');
   both('stretch-hook-check');
   both('parallax-check');
@@ -43,6 +46,7 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('weather-check');
   both('water-check');
   both('confluence-check');
+  both('cluster-gi-check');
   both('flight-temporal', 'native=1&width=1920');
   both('2d-target-loss', 'loss=1');
   both('2d-target-churn', 'churn=1');
@@ -89,10 +93,10 @@ test('only the worker examples use origin mode: GI on both release backends, pac
 test('portable browser smoke requires both backends across 2D and 3D feature checks', () => {
   const plan = planGpuPass(undefined, true);
   assert.deepEqual([...new Set(plan.map(run => run.id))], [
-    '2d-check', '2d-shape-check', '2d-data-check', '2d-hook-check', 'safe-area-check', 'volume-check', 'gi-receiver',
+    '2d-check', '2d-shape-check', '2d-data-check', '2d-hook-check', '2d-image-check', 'safe-area-check', 'volume-check', 'gi-receiver',
   ]);
-  assert.equal(plan.filter(run => run.backend === 'webgpu').length, 7);
-  assert.equal(plan.filter(run => run.backend === 'webgl2').length, 7);
+  assert.equal(plan.filter(run => run.backend === 'webgpu').length, 8);
+  assert.equal(plan.filter(run => run.backend === 'webgl2').length, 8);
 });
 
 test('a successful report still fails when the process failed or a different backend started', () => {
@@ -106,6 +110,24 @@ test('a successful report still fails when the process failed or a different bac
     assert.equal(outcomeOf(run, path, 1).ok, false);
     assert.equal(outcomeOf(run, path, 0).ok, true);
     assert.equal(outcomeOf(run, path + '.missing', 0).ok, false);
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});
+
+test('a Chrome that did not start is its own outcome, not a failed check, and its start time is kept', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'zorza-gpu-report-'));
+  try {
+    const path = join(temp, 'report.json'), [run] = planGpuPass(['2d-shape-check']);
+    writeFileSync(path, JSON.stringify({ ok: false, error: 'Chrome did not start: no DevToolsActivePort\nstderr', chromeStart: { ok: false } }));
+    const notStarted = outcomeOf(run, path, BROWSER_DID_NOT_START);
+    assert.equal(notStarted.ok, false);
+    assert.equal(notStarted.startFailed, true);
+    assert.equal(notStarted.error, 'Chrome did not start: no DevToolsActivePort');
+    // A shot killed before it wrote a report still says what its exit status means.
+    assert.equal(outcomeOf(run, path + '.missing', BROWSER_DID_NOT_START).startFailed, true);
+    assert.equal(outcomeOf(run, path + '.missing', 1).startFailed, false);
+    writeFileSync(path, JSON.stringify({ ok: true, backend: { selected: 'webgpu' }, chrome: { start: { ms: 1234, attempts: [{ ok: false }, { ok: true }] } } }));
+    assert.deepEqual(outcomeOf(run, path, 0).chromeStart, { ms: 1234, attempts: 2 });
+    assert.equal(outcomeOf(run, path, 0).startFailed, false);
   } finally { rmSync(temp, { recursive: true, force: true }); }
 });
 

@@ -13,7 +13,7 @@ import { installFakeWebGpu } from './fakes.ts';
 const quad = (name: string, w: number): MeshDesc =>
   buildMesh({ name, positions: [0, 0, 0, w, 0, 0, w, 0, w, 0, 0, w], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 0, 1, 0, 1, 1, 0, 1] });
 const MESHES = [quad('tile', 1), quad('slab', 2), quad('plate', 3)];
-const MATERIALS = [{ name: 'a' }, { name: 'b', baseColorFactor: [0.5, 0.6, 0.7, 1] }];
+const MATERIALS = [{ name: 'a' }, { name: 'b', color: [0.5, 0.6, 0.7] }];
 const SUN = { kind: 'directional' as const, direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, shadow: { cascades: 2, distance: 60 } };
 
 function rng(seed: number): () => number {
@@ -97,7 +97,7 @@ test('webgpu: a level of a new mesh, a new material and its statics goes in as o
     const bundles = fake.created.bundle ?? 0;
     await publish(engine, scene, (e) => {
       const [mesh] = [e.addMeshes([quad('level', 4)])];
-      const [material] = [e.addMaterials([{ name: 'level', baseColorFactor: [0.2, 0.8, 0.3, 1] }])];
+      const [material] = [e.addMaterials([{ name: 'level', color: [0.2, 0.8, 0.3] }])];
       e.addStatics([{ mesh, position: [100, 0, 100], materials: [material], group: 7 }, { mesh, position: [104, 0, 100], group: 7 }]);
     });
     const gpu = scene.internal, chunk = gpu.edits!.statics.chunks.chunkOfCell.get('6,0,6')!;

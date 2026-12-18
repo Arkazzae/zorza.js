@@ -22,8 +22,8 @@ const hook = (name: string): HookDesc => ({
 const hooks = ['sway', 'water', 'flag'].map(hook);
 const content = {
   meshes: [plain, coloured],
-  textures: [{ name: 'white', usage: 'baseColor', image: { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) } }],
-  materials: hooks.flatMap((h) => [{ name: `${h.name}-plain`, hook: h.name }, { name: `${h.name}-textured`, hook: h.name, baseColorTexture: 0 }]),
+  textures: [{ name: 'white', usage: 'color', image: { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) } }],
+  materials: hooks.flatMap((h) => [{ name: `${h.name}-plain`, hook: h.name }, { name: `${h.name}-textured`, hook: h.name, colorTexture: 0 }]),
   statics: [{ mesh: 0 }], lights: [],
 } as unknown as SceneContent;
 
@@ -40,8 +40,8 @@ test('a two-level game with three hooks on plain and textured materials, fog on 
       blocks = [];
       for (let mesh = 0; mesh < 2; mesh++) {
         for (let material = 0; material < 6; material++) {
-          const h = scene.spawn(mesh, { materials: [material] });
-          const variant = set.itemVariant[set.firstItem[h & 0xffff]];
+          const h = scene.add(mesh, { materials: [material] });
+          const variant = set.itemVariant[set.firstItem[h.slot]];
           assert.ok(variant >= CUSTOM_VARIANT_FIRST, `mesh ${mesh}, material ${material}: variant ${variant}`);
           blocks.push(((variant - CUSTOM_VARIANT_FIRST) / BASE_VARIANTS) | 0);
         }

@@ -21,7 +21,8 @@ function lines(text: string, maxWidth: number): { lines: string[]; widths: numbe
   }
   s.items = n;
   markBreaks(s.flags, n);
-  const count = breakLines(s, maxWidth);
+  s.measure[1] = maxWidth;
+  const count = breakLines(s);
   const out: string[] = Array(count).fill('');
   for (let i = 0; i < n; i++) if (codes[i] !== 0x0a) out[s.line[i]] += s.glyph[i];
   return { lines: out, widths: Array.from(s.width.subarray(0, count)), x: Array.from(s.x.subarray(0, n)) };

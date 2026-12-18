@@ -1,4 +1,4 @@
-import { createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
+import { createChunkedSurface, createColorMap, createEngine2D, type BackendPreference } from '../../src/2d/index.ts';
 import { check } from '../lifecycle/harness.ts';
 
 export async function checkResourceChurn(backend: BackendPreference): Promise<void> {
@@ -31,8 +31,8 @@ export async function checkResourceChurn(backend: BackendPreference): Promise<vo
       const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 3, colorMaps: ['r8'] });
       await scene.ready;
       const palette = engine.createTexture({ width: 2, height: 1, data: Uint8Array.of(0, 0, 0, 255, 0, 255, 0, 255) });
-      const surface = engine.createChunkedSurface(scene, {
-        width, height, tileSize: 4, pageLimit: 16, format: 'r8', colorMap: { palette, mode: 'index' },
+      const surface = createChunkedSurface(scene, {
+        width, height, tileSize: 4, pageLimit: 16, format: 'r8', colorMap: createColorMap({ palette, mode: 'index' }),
       });
       const data = surface.data as Uint8Array;
       data[25] = 1;
@@ -49,7 +49,7 @@ export async function checkResourceChurn(backend: BackendPreference): Promise<vo
       const pending = resources();
       const [a, b] = await Promise.all([first, second]);
       if (cycle % 2 === 0) {
-        scene.remove(hooked);
+        hooked.remove();
         surface.destroy();
       }
       scene.destroy();

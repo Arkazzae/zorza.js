@@ -67,7 +67,7 @@ test('tiles packed apart stream in through the editor, sharing their border imag
   await Promise.all(rest);
   const added = s.published.flatMap((p) => p.addTextures.descs.map((t) => `${t.name}:${t.usage}`)).sort();
   // The border once per use (colour, ORM) for all four tiles; each tile's own image once.
-  assert.deepEqual(added, ['border:baseColor', 'border:orm', 'own0:emissive', 'own1:emissive', 'own2:emissive', 'own3:emissive']);
+  assert.deepEqual(added, ['border:color', 'border:orm', 'own0:emissive', 'own1:emissive', 'own2:emissive', 'own3:emissive']);
   const l = s.editor.published;
   assert.equal(l.statics.size, 4);
   const fresh = countReferences(l);
@@ -94,7 +94,7 @@ test('the compressed-texture example pack streams in as a level: a masked leaf s
   await s.settle();
   await shown;
   const l = s.editor.published, p = target.placement(0)!;
-  assert.deepEqual(p.textures.map((t) => [l.textures[t]!.desc.name, l.textures[t]!.desc.usage]), [['leaf_sheet', 'baseColor'], ['bark_normal', 'normal']]);
+  assert.deepEqual(p.textures.map((t) => [l.textures[t]!.desc.name, l.textures[t]!.desc.usage]), [['leaf_sheet', 'color'], ['bark_normal', 'normal']]);
   // Their images on the GPU: the leaf sheet as RGBA8, the normal map as R and G, each with its mip chain to 1 × 1.
   let chain = 0;
   for (let side = 512; side >= 1; side >>= 1) chain += side * side;
@@ -109,8 +109,8 @@ test('levels loaded as block-compressed variants stream in as them, shared by ke
   // Tile 1 again, where the device samples no BC: its images.
   const plain = await packLevel(packs[1], [{ model: 'tile1', position: [0, 0, 10] }]);
   const named = (l: typeof a): string[] => l.textures.map((t) => `${t.name}:${t.usage}:${t.compressed?.format ?? t.mime}`);
-  assert.deepEqual(named(a).sort(), ['border:baseColor:bc7-rgba-unorm-srgb', 'border:orm:bc7-rgba-unorm', 'own0:emissive:bc7-rgba-unorm-srgb']);
-  assert.deepEqual(named(plain).sort(), ['border:baseColor:image/png', 'border:orm:image/png', 'own1:emissive:image/png']);
+  assert.deepEqual(named(a).sort(), ['border:color:bc7-rgba-unorm-srgb', 'border:orm:bc7-rgba-unorm', 'own0:emissive:bc7-rgba-unorm-srgb']);
+  assert.deepEqual(named(plain).sort(), ['border:color:image/png', 'border:orm:image/png', 'own1:emissive:image/png']);
   // A variant at its levels' bytes; an 8 × 8 image at its RGBA8 chain down to 1 × 1 (256 + 64 + 16 + 4).
   assert.deepEqual(a.textureBytes, a.textures.map((t) => t.compressed!.levels.reduce((n, l) => n + l.byteLength, 0)));
   assert.ok(a.textureBytes.every((n) => n > 0 && n < 340));

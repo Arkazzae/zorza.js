@@ -3,7 +3,7 @@
 // publication, README.md and LICENSE. The publish
 // workflow runs it, then tools/check-package.ts, then `npm publish ./package`.
 //
-//   node tools/build-package.ts [--out <dir>]
+//   node tools/build-package.ts [--out <dir>] [--no-barrels]
 //
 // The repository's own package.json keeps "exports" on the TypeScript sources,
 // so a git install and the repository's pages work without a build (ARCHITECTURE
@@ -24,6 +24,11 @@
 // condition that dev servers set. The production files and their declarations are the same with or without it; the
 // copy has no declarations of its own, and its modules import only one another, so one app never loads both.
 //
+// Start barrels (tools/start-barrels.ts): in the production files, a lazy module's imports of modules that are
+// already loaded when it loads go through a generated barrel of the stage that brought them, under dist/barrels/, so a
+// bundler that makes a chunk per set of entries (esbuild) puts a start in fewer files. Which modules a barrel may list
+// comes from tools/start-live.json; the development copy and the declarations keep the direct imports.
+//
 // The CLI (the bin, `npx zorzajs`) is a developer's tool and prints full messages: it lives in the development copy
 // alone, dist/dev/tools/ beside the library modules it loads, and the modules only it reaches (src/pack/report.ts) have
 // no production form.
@@ -37,6 +42,7 @@ import { parseArgs } from 'node:util';
 import { BuildError, BuildFailure, checkModuleSyntax, rewriteSpecifiers, stripFile } from './build.ts';
 import { commentIndex, productionModule } from './production.ts';
 import { findImports, parseSource } from './typescript-source.ts';
+import { barrelProblems, planBarrels, readLiveStarts, type BarrelPlan, START_LIVE_COMMAND, START_LIVE_FILE } from './start-barrels.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -48,6 +54,8 @@ export const DIST = 'dist';
 export const DEV_DIST = `${DIST}/dev`;
 /** The export condition that selects the development copy; it sits between "types" and "default". */
 export const DEVELOPMENT_CONDITION = 'development';
+/** The directory of the start barrels, which no entry exports. */
+export const BARRELS = `${DIST}/barrels`;
 const CLI_ENTRY = 'tools/cli.ts';
 /** Files written from the repository root into the package (README.md has its relative links rewritten for npm). */
 export const ROOT_FILES: readonly string[] = ['README.md', 'LICENSE'];
@@ -244,6 +252,8 @@ export interface PackageOptions {
   root: string;
   /** Output directory; it is emptied first. Defaults to <root>/package. */
   outDir?: string;
+  /** Route lazy modules' imports through start barrels (default); tools/start-live.ts builds without them. */
+  barrels?: boolean;
 }
 
 export interface PackageResult {
@@ -259,6 +269,8 @@ export interface PackageResult {
   /** The JavaScript of the development copy (dist/dev), the CLI's included. */
   developmentBytes: number;
   declarationBytes: number;
+  /** The start barrels the build wrote and the production files it rewrote for them, or null without barrels. */
+  barrels: BarrelPlan | null;
   ms: number;
 }
 
@@ -360,6 +372,23 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   errors.push(...checkModuleSyntax(modules));
   if (errors.length > 0) throw new BuildFailure(errors);
 
+  // Start barrels, over the production modules.
+  const barrelFiles: string[] = [];
+  let barrels: BarrelPlan | null = null;
+  if (options.barrels ?? true) {
+    const live = readLiveStarts(root) ?? readLiveStarts(ENGINE_ROOT);
+    if (live === null) throw new Error(`${START_LIVE_FILE} is missing: run ${START_LIVE_COMMAND}`);
+    const production = new Map(modules.filter(m => !m.file.startsWith(`${DEV_DIST}/`)).map(m => [jsPathOf(m.file), m.code]));
+    const entryFiles = Object.values(entries).map(jsPathOf);
+    const plan = planBarrels(production, entryFiles, BARRELS, live);
+    barrels = plan;
+    const problems = barrelProblems(production, entryFiles, plan);
+    if (problems.length > 0) throw new Error(`the start barrels break the package:\n  ${problems.join('\n  ')}`);
+    await mkdir(join(outDir, BARRELS), { recursive: true });
+    for (const b of plan.barrels) { await writeFile(join(outDir, b.path), b.code, { mode: 0o644 }); barrelFiles.push(b.path); }
+    for (const [path, code] of plan.rewritten) await writeFile(join(outDir, path), code, { mode: 0o644 });
+  }
+
   // Declarations.
   emitDeclarations(root, outDir, declarationSources);
   for (const source of declarationSources) {
@@ -395,6 +424,7 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   for (const s of productionSources) if (!s.endsWith('.d.ts')) expected.add(jsPathOf(s));
   for (const s of developmentSources) expected.add(devJsPathOf(s));
   for (const s of declarationSources) expected.add(declarationPathOf(s));
+  for (const b of barrelFiles) expected.add(b);
   const extra = files.filter(f => !expected.has(f));
   const missing = [...expected].filter(f => !files.includes(f));
   if (extra.length > 0 || missing.length > 0) {
@@ -432,13 +462,13 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   }
   if (problems.length > 0) throw new Error(`the package has broken files:\n  ${problems.join('\n  ')}`);
 
-  return { outDir, manifest, sources, files, jsBytes, developmentBytes, declarationBytes, ms: Math.round(performance.now() - started) };
+  return { outDir, manifest, sources, files, jsBytes, developmentBytes, declarationBytes, barrels, ms: Math.round(performance.now() - started) };
 }
 
 async function main(): Promise<number> {
-  const { values } = parseArgs({ options: { out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { out: { type: 'string' }, 'no-barrels': { type: 'boolean', default: false } } });
   try {
-    const r = await buildPackage({ root: ENGINE_ROOT, outDir: values.out });
+    const r = await buildPackage({ root: ENGINE_ROOT, outDir: values.out, barrels: !values['no-barrels'] });
     const kB = (n: number): string => `${(n / 1024).toFixed(0)} kB`;
     console.log(`build-package: ${r.manifest.name}@${r.manifest.version}: ${r.sources.length} sources -> ${r.files.length} files `
       + `(${kB(r.jsBytes)} JavaScript, ${kB(r.developmentBytes)} development copy, ${kB(r.declarationBytes)} declarations; TypeScript ${ts.version}) `

@@ -12,7 +12,7 @@ import { bloomMipSizes } from '../../src/render/bloom-pass.ts';
 import { dofSizes } from '../../src/render/post-dof-pass.ts';
 import { allocatedSize } from '../../src/render/targets.ts';
 import {
-  cocAtInfinity, createPostFrame, createPostSettings, settingsFlags, toneMapperId, writePostUniforms, PostStruct, POST_FLOATS,
+  writeCocAtInfinity, createPostFrame, createPostSettings, settingsFlags, toneMapperId, writePostUniforms, PostStruct, POST_FLOATS,
   FLAG_BLOOM, FLAG_DITHER, FLAG_DOF, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE,
 } from '../../src/render/post-settings.ts';
 import { TONEMAP_NONE, TONEMAP_PBR_NEUTRAL } from '../../src/render/frame-uniforms.ts';
@@ -168,6 +168,12 @@ test('post uniform: full-resolution frames do not clamp; scaled frames clamp to 
 });
 
 test('depth of field: circle of confusion follows the thin lens', () => {
+  const s = createPostSettings(), p = createPostFrame(), out = new Float64Array(POST_FLOATS);
+  function cocAtInfinity(fovY: number, aperture: number, focusDistance: number, canvasHeight: number): number {
+    p.fovY = fovY; p.canvasHeight = canvasHeight; s.aperture = aperture; s.focusDistance = focusDistance;
+    writeCocAtInfinity(out, s, p);
+    return out[PostStruct.offset.dof >> 2];
+  }
   const fov = (50 * Math.PI) / 180;
   const focalPx = 1080 / (2 * Math.tan(fov / 2));
   near(cocAtInfinity(fov, 0.05, 5, 1080), (0.05 / 5) * focalPx * 0.5, 1e-9);

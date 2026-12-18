@@ -2,7 +2,8 @@ import { forwardFragmentSamplers, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_L
 import { volumeCompositeGlsl, volumeMarchGlsl, VOLUME_VERTEX_GLSL, VOLUME_COVERAGE_GLSL } from '../../../shaders/gl/volume.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
-import { COUNT_NONE, createGlBuffer, createGlTexture, record, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { COUNT_NONE, record, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { F_CAMERA, F_TIME } from '../frame-uniforms.ts';
 import type { QualityKnobs } from '../quality.ts';

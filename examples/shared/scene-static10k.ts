@@ -8,7 +8,7 @@ import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, cylinder, finish, plane, sphere, torus } from './mesh-gen.ts';
 import { bitmapTexture, checker, planks, rivetNormal, uvGrid } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 export const STATIC_COUNT = 10000;
 const GRID = 100;
@@ -17,21 +17,21 @@ const SPACING = 4;
 export async function buildStatic10kScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tPlanks, tChecker, tUv, tNormal] = await Promise.all([
-    bitmapTexture('planks', 'baseColor', 256, planks(256, [170, 125, 85])),
-    bitmapTexture('checker', 'baseColor', 256, checker(8, 256, [200, 196, 186], [90, 86, 80])),
-    bitmapTexture('uvgrid', 'baseColor', 256, uvGrid(256)),
+    bitmapTexture('planks', 'color', 256, planks(256, [170, 125, 85])),
+    bitmapTexture('checker', 'color', 256, checker(8, 256, [200, 196, 186], [90, 86, 80])),
+    bitmapTexture('uvgrid', 'color', 256, uvGrid(256)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 4, 1.2)),
   ].map(p => p.then(t => addTexture(c, t))));
-  const ground = addMaterial(c, { name: 'ground', baseColorTexture: tChecker, roughnessFactor: 0.9 });
+  const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
   const mats = [
-    addMaterial(c, { name: 'wood', baseColorTexture: tPlanks, roughnessFactor: 0.6 }),
-    addMaterial(c, { name: 'tiles', baseColorTexture: tUv, normalTexture: tNormal, roughnessFactor: 0.35 }),
-    addMaterial(c, { name: 'steel', baseColorFactor: srgb(170, 172, 178), metallicFactor: 1, roughnessFactor: 0.35 }),
-    addMaterial(c, { name: 'brass', baseColorFactor: srgb(225, 182, 105), normalTexture: tNormal, metallicFactor: 1, roughnessFactor: 0.5 }),
-    addMaterial(c, { name: 'red', baseColorFactor: srgb(170, 40, 35), roughnessFactor: 0.7 }),
-    addMaterial(c, { name: 'teal', baseColorFactor: srgb(40, 130, 130), roughnessFactor: 0.5 }),
-    addMaterial(c, { name: 'stone', baseColorTexture: tChecker, normalTexture: tNormal, roughnessFactor: 0.85 }),
-    addMaterial(c, { name: 'ivory', baseColorFactor: srgb(225, 215, 190), roughnessFactor: 0.3 }),
+    addMaterial(c, { name: 'wood', colorTexture: tPlanks, roughness: 0.6 }),
+    addMaterial(c, { name: 'tiles', colorTexture: tUv, normalTexture: tNormal, roughness: 0.35 }),
+    addMaterial(c, { name: 'steel', color: '#aaacb2', metallic: 1, roughness: 0.35 }),
+    addMaterial(c, { name: 'brass', color: '#e1b669', normalTexture: tNormal, metallic: 1, roughness: 0.5 }),
+    addMaterial(c, { name: 'red', color: '#aa2823', roughness: 0.7 }),
+    addMaterial(c, { name: 'teal', color: '#288282', roughness: 0.5 }),
+    addMaterial(c, { name: 'stone', colorTexture: tChecker, normalTexture: tNormal, roughness: 0.85 }),
+    addMaterial(c, { name: 'ivory', color: '#e1d7be', roughness: 0.3 }),
   ];
   let b = builder(); plane(b, GRID * SPACING + 20, GRID * SPACING + 20, 8, 8, 60);
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })) });

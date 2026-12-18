@@ -62,6 +62,8 @@ test('a definition needs both programs with their signatures, maxDisplacement an
   bad({ blend: 'premultiplied' }, /a premultiplied definition casts no shadow/);
   bad({ attributes: { bend: 'f32' } }, /attributes: not in rung 2 yet/);
   bad({ varyings: Object.fromEntries(Array.from({ length: 9 }, (_, k) => [`v${k}`, 'f32'])) }, /9 varyings; a definition has 8 at most/);
+  bad({ varyings: { loop: 'f32' } }, /varying name loop is a word WGSL reserves/);
+  bad({ varyings: { input: 'f32' } }, /varying name input is a word GLSL reserves, so the definition could not run on WebGL 2/);
   bad({ wgsl: `fn shadeSurface() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shadeSurface' is a name of the engine's shaders/);
   bad({ wgsl: `fn shaderFetched() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shaderFetched' is a name of the engine's shaders/);
   bad({ wgsl: `${PLAIN.wgsl}\nfn helper() { discard; }` }, /discard/);
@@ -116,7 +118,7 @@ test('a material naming a definition becomes its hooked material, with its blend
   const bad = (m: Record<string, unknown>, re: RegExp, fog: 'hdr' | 'srgb' | null = null): void => { assert.throws(() => withShaderMaterials(content([m]), [opaque, clear], fog), re); };
   bad({ name: 'x', shader: 'none' }, /shader 'none' is not one of the scene's definitions/);
   bad({ name: 'x', shader: 'plain', hook: 'plain' }, /names both a hook and a shader definition/);
-  bad({ name: 'x', shader: 'plain', baseColorTexture: 0 }, /takes no engine textures/);
+  bad({ name: 'x', shader: 'plain', colorTexture: 0 }, /takes no engine textures/);
   bad({ name: 'x', shader: 'plain', alphaMode: 'mask' }, /alphaMode 'mask', but shader 'plain' blends 'opaque'/);
   bad({ name: 'x', shader: 'plain', doubleSided: true }, /culls back faces/);
   bad({ name: 'x', shader: 'plain' }, /display-space fog/, 'srgb');
@@ -145,7 +147,8 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
   try {
     const camera = engine.createCamera();
     const plain = await engine.createScene(sceneContent({}), { mergeStatics: false });
-    engine.frame(plain, camera, 0);
+    // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    for (let f = 0; f < 8; f++) engine.frame(plain, camera, f * 16);
     const before = engine.stats.pipelines, plainMade = made.length;
     plain.destroy();
     const again = await engine.createScene(sceneContent({}), { mergeStatics: false, shaders: [] });
@@ -160,11 +163,11 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
     // Two materials of one definition with other values share the definition's word: one block of the custom range.
     const blocks = new Set(forward.map((m) => m.label));
     assert.equal(blocks.size, 1, [...blocks].join());
-    const h = scene.spawn(1, { materials: [2] });
+    const h = scene.add(1, { materials: [2] });
     engine.frame(scene, camera, 32);
     const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
-    assert.ok(set.itemVariant[set.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST);
-    scene.setHookParam(2, 'pbr', 0.25, 0.5);
+    assert.ok(set.itemVariant[set.firstItem[h.slot]] >= CUSTOM_VARIANT_FIRST);
+    scene.materials[2].params.pbr = [0.25, 0.5];
     engine.frame(scene, camera, 48);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
@@ -205,7 +208,7 @@ test('WebGL 2 draws a material naming a definition with its compat stand-in: a h
   ]), { shaders }, reg, null, report);
   const [a, b, c] = out.materials;
   assert.deepEqual([a.hook, a.shader, a.hookParams, a.hookTextures, a.doubleSided, a.fog], ['stand', undefined, { base: VALUES.base }, { detail: 0 }, true, false]);
-  assert.deepEqual([b.hook, b.shader, b.hookParams, b.baseColorFactor, b.alphaMode, b.alphaCutoff], [undefined, undefined, undefined, [0, 0, 0, 0], 'mask', 0.5]);
+  assert.deepEqual([b.hook, b.shader, b.hookParams, b.color, b.alpha, b.alphaMode, b.alphaCutoff], [undefined, undefined, undefined, [0, 0, 0], 0, 'mask', 0.5]);
   assert.deepEqual([c.name, c.hook, c.shader], ['c', undefined, undefined]);
   assert.deepEqual(reports, ["shader 'gone': its compat is 'omit', so its materials draw nothing on WebGL 2"]);
   // Another scene of the same engine: the same definitions are taken, and 'omit' is not reported again.
@@ -220,7 +223,7 @@ test('WebGL 2 draws a material naming a definition with its compat stand-in: a h
   bad([{ ...PLAIN, name: 'lost', compat: 'nobody' }], [], /compat 'nobody' is neither 'omit' nor a material hook/);
   bad([{ ...PLAIN, name: 'clash', wgsl: `fn applyFog(c: vec4f) -> vec4f { return c; }\n${PLAIN.wgsl}` }], [], /'applyFog' is a name of the engine's shaders/);
   bad(undefined, [{ name: 'x', shader: 'plain' }], /shader 'plain' is not one of the scene's definitions/);
-  bad(shaders, [{ name: 'x', shader: 'plain', baseColorTexture: 0 }], /takes no engine textures/);
+  bad(shaders, [{ name: 'x', shader: 'plain', colorTexture: 0 }], /takes no engine textures/);
   bad(shaders, [{ name: 'x', shader: 'gone' }], /display-space fog/, 'srgb');
   const plainContent = content([{ name: 'c' }]);
   assert.equal(compatContent(plainContent, {}, reg, null, report), plainContent, 'content without definitions is returned as it is');
@@ -236,7 +239,7 @@ test('on WebGL 2 a scene with definitions loads: the stand-in hook\'s program dr
       { mergeStatics: false, hooks: [{ ...STAND, textures: undefined }], shaders: [{ ...PLAIN, compat: 'stand' }, { ...PLAIN, name: 'gone', compat: 'omit' }] });
     const sources = gl.named('shaderSource').map((c) => c[2] as string);
     assert.ok(sources.some((s) => s.includes('Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));')), 'the stand-in hook is composed');
-    scene.spawn(1, { materials: [2] });
+    scene.add(1, { materials: [2] });
     glEngine.frame(scene, camera, 16);
     assert.deepEqual(errors.filter((e) => e.includes("compat is 'omit'")), ["shader 'gone': its compat is 'omit', so its materials draw nothing on WebGL 2"]);
     assert.equal(glEngine.stats.gpuErrors, 0, 'the notice is not counted as a GPU error');
@@ -320,7 +323,7 @@ test('on the device: a masked definition\'s pipelines take its masked entry poin
     const f = dev[k]?.bind(dev);
     if (f !== undefined) dev[k] = (d) => { made.push({ label: String(d.label), vertex: d.vertex?.entryPoint, fragment: d.fragment?.entryPoint }); return f(d); };
   }
-  const withTexture = (c: SceneContent): SceneContent => ({ ...c, textures: [{ name: 'holes', usage: 'baseColor', image: { width: 2, height: 2, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 255]) } }] }) as SceneContent;
+  const withTexture = (c: SceneContent): SceneContent => ({ ...c, textures: [{ name: 'holes', usage: 'color', image: { width: 2, height: 2, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 255]) } }] }) as SceneContent;
   try {
     const camera = engine.createCamera();
     const base = await engine.createScene(sceneContent({}), { mergeStatics: false });
@@ -340,10 +343,10 @@ test('on the device: a masked definition\'s pipelines take its masked entry poin
     assert.ok(made.some((m) => m.label === 'shadow.depth.static.mask.shader-plain' && m.fragment === 'fs_depth_mask'), 'an opaque definition keeps the engine\'s mask fragment');
     assert.equal(engine.stats.pipelines - p1, p1 - p0, 'as many pipelines as the opaque definition made');
     assert.equal(engine.stats.direct, false, 'a masked definition draws the HDR way');
-    const h = scene.spawn(1, { materials: [1] });
+    const h = scene.add(1, { materials: [1] });
     engine.frame(scene, camera, 48);
     const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
-    assert.ok(set.itemVariant[set.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST);
+    assert.ok(set.itemVariant[set.firstItem[h.slot]] >= CUSTOM_VARIANT_FIRST);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     scene.destroy();

@@ -29,8 +29,8 @@ function content(): SceneContent {
     textures: [],
     meshes: [quads('ground', [[-60, 0, 60, -400]], 0, 0), quads('sleepers', sleepers, 0.004, 1),
       buildMesh({ name: 'post', positions: [-0.4, 0, 0, 0.4, 0, 0, 0.4, 2, 0, -0.4, 2, 0], indices: [0, 1, 2, 0, 2, 3], material: 2 })],
-    materials: [{ unlit: true, baseColorFactor: [0.02, 0.03, 0.05, 1] }, { unlit: true, baseColorFactor: [1, 1, 1, 1] },
-      { unlit: true, baseColorFactor: [1, 0, 0, 1] }],
+    materials: [{ unlit: true, color: [0.02, 0.03, 0.05] }, { unlit: true, color: [1, 1, 1] },
+      { unlit: true, color: [1, 0, 0] }],
     statics: [{ mesh: 0 }, { mesh: 1 }],
   } as SceneContent;
 }
@@ -45,7 +45,7 @@ export async function horizon(): Promise<void> {
     engine.post.dither = 0;
     engine.post.directOutput = false;
     const scene = await engine.createScene(content());
-    const post = scene.spawn(2, { position: [0, 0, -6] });
+    const post = scene.add(2, { position: [0, 0, -6] });
     const camera = engine.createCamera(Math.PI / 3, 0.1);
     lookAt(camera, 0, 1.6, 0, 0, 0.6, -20);
     const views = await engine.prepareViews(scene, [{ camera, temporalScale: 1 }]);
@@ -58,7 +58,7 @@ export async function horizon(): Promise<void> {
     for (let f = 0; f < frames; f++) {
       await new Promise(requestAnimationFrame);
       // The post leaves at frame 20: the ground it covered is new to the history and must take no trail of it.
-      if (f === 20) scene.setPosition(post, 40, 0, -6);
+      if (f === 20) post.position.set(40, 0, -6);
       engine.frameViews(scene, views, f * 1000 / 60);
       read.drawImage(canvas, 0, 0);
       const pixels = read.getImageData(0, 0, width, height).data;

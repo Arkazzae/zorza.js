@@ -8,11 +8,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemory } from '../../src/gpu/resources.ts';
+import { createMemory, F32 } from '../../src/gpu/resources.ts';
 import {
-  createDynamicSet, despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, spawnDynamic, spawnStatics,
+  despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, spawnDynamic, spawnStatics,
   type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { createFeatureTable, featureIndex, type FeatureTable } from '../../src/render/forward-pipelines.ts';
 import {
@@ -21,7 +22,7 @@ import {
 import { FEATURE_GLASS, FEATURE_MIRROR, FEATURE_STRETCH, type MaterialSet } from '../../src/render/materials.ts';
 import type { MeshArena } from '../../src/render/meshes.ts';
 import {
-  blendKey, CLASS_NO_CAST, CODE_GLASS, createKeySorter, GLASS_KEY, itemKey, keyClass, NO_CAST_KEY, sortKeys, stateKey,
+  BLEND_KEY, blendDepth, CLASS_NO_CAST, CODE_GLASS, createKeySorter, GLASS_KEY, itemKey, keyClass, NO_CAST_KEY, sortKeys, stateKey,
 } from '../../src/render/sort.ts';
 import { planStatics, staticReadsTargets } from '../../src/render/static-world.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
@@ -48,7 +49,8 @@ test('sort keys: the casters, then class 3, the glass last; a glass key holds it
   assert.equal(itemKey(0, 3, 7, 9, true), stateKey(CLASS_NO_CAST, CODE_GLASS, 7, 9));
   assert.equal(itemKey(2, 4, 7, 9, true), stateKey(2, 4, 7, 9), 'blended glass: class 2, drawn far to near with the blended items');
   for (const alpha of [0, 1, 2]) assert.equal(itemKey(alpha, 4, 7, 9, false), stateKey(alpha, 4, 7, 9), 'any other item: its state key');
-  assert.equal(keyClass(blendKey(1, 256)), 2);
+  F32[0] = 1;
+  assert.equal(keyClass((BLEND_KEY | blendDepth()) >>> 0), 2);
   // The radix sort keeps that order, the top bit included.
   const keys = [largest, glass, customLast, custom, mask, opaque, stateKey(0, 0, 0, 0)], s = createKeySorter(keys.length);
   keys.forEach((k, i) => { s.keys[i] = k; s.values[i] = i; });
@@ -314,5 +316,5 @@ test('spawnStatics: a glass static becomes a dynamic instance with its materials
   checkGlass(set, mats, 'spawned statics');
   // A per-axis scale on a mesh the dynamic set does not list fails, naming the mesh (the scene build lists it).
   assert.throws(() => spawnStatics(set, arena as MeshArena, mats, [at(0, 0, 0, { materials: [PANE], scale: [1, 2, 1] })], [0]),
-    (e: Error) => e instanceof EngineError && /setScale: \(1, 2, 1\) on an instance of mesh 0: unequal or negative components need the mesh listed in SceneOptions\.stretch/.test(e.message));
+    (e: Error) => e instanceof EngineError && /setScale: \(1, 2, 1\) on an instance of mesh 0: unequal or negative components need stretch: true on the mesh/.test(e.message));
 });

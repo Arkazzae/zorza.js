@@ -10,15 +10,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, setDynamicTint, setDynamicUvTransform,
+  despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, setDynamicTint, setDynamicUvTransform,
   setDynamicVisible, spawnDynamic,
   type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createFeatureTable, featureIndex, type FeatureTable } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_MATERIAL } from '../../src/render/instance-layout.ts';
 import { LIGHT_FLOATS, L_POS, writeLight, type LightList } from '../../src/render/lights.ts';
 import { createLightList } from '../../src/render/lights-webgpu.ts';
-import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } from '../../src/render/shadow-maps.ts';
+import * as shadowFrame from '../../src/render/shadow-pass.ts';
+import { bindShadowScene, prepareShadows } from '../../src/render/shadow-pass.ts';
+import { createShadowSystem, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } from '../../src/render/shadow-maps.ts';
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { DRAW_FIELDS, D_GEOMETRY, D_INSTANCE_COUNT } from '../../src/render/draw-list.ts';
@@ -80,7 +83,7 @@ function fixture(itemCapacity = 1024, features: FeatureTable | null = null): Fix
   writeLight(lights, 0, { kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { cascades: 2, distance: 60 } });
   writeLight(lights, 1, { kind: 'spot', position: [SPOT.x, SPOT.y, SPOT.z], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: SPOT.range, layer: 0, innerAngle: 0.6 * 0.8, outerAngle: 0.6, castShadows: true });
   const pipelines = { viewLayout: {}, depth: [], clear: {} } as unknown as ShadowPipelines;
-  const sys = createShadowSystem(device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined);
+  const sys = createShadowSystem(device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined, shadowFrame);
   const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array([-50, -12, -50, 50, 4, 50]), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
   bindShadowScene(sys, world, set, arena, materials.bindGroups, {} as GPUBindGroupLayout);
   const camera = createCamera();
@@ -275,6 +278,27 @@ test('shadow views: a view is refreshed exactly when a caster it kept moved, lie
   // A marked instance whose transform did not change is not a move.
   got = frame('a transform marked but unchanged', false, () => markDirty(set, inSpot));
   assert.deepEqual(got, []);
+});
+
+test('a single caster returning to its pre-bulk pose refreshes the cached spot shadow', () => {
+  const fx = fixture(), { set, sys } = fx;
+  const slot = fx.edge.inside, x = slot * 8;
+  set.transforms[x + 1] = 0; // At the centre of the spot, in view at both positions.
+  fx.render();
+  fx.render();
+  assert.equal(sys.updated, 0);
+
+  set.transforms[x] = 1;
+  markDirtyRange(set, slot, 1);
+  fx.render();
+  assert.ok(updatedViews(sys).includes(2));
+  set.transforms[x] = 0;
+  markDirty(set, slot);
+  fx.render();
+  assert.ok(updatedViews(sys).includes(2), 'the return trip must move the shadow back');
+  markDirty(set, slot);
+  fx.render();
+  assert.equal(sys.updated, 0, 'marking the same pose again leaves the cache intact');
 });
 
 test('shadow views: a caster rewritten in place with another material is drawn in that material\'s state, and in no view once it is blended', () => {

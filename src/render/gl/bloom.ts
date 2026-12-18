@@ -9,7 +9,8 @@
 
 import { EngineError } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
-import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 import { bloomFragmentGlsl, EXPOSURE_FRAGMENT_GLSL, EXPOSURE_TRANSPARENT_GLSL } from '../../../shaders/gl/bloom.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { bloomMipSizes, PostStruct } from '../post-settings.ts';

@@ -2,6 +2,10 @@
 // dist/, the published package.json, the specifier rewrite in JavaScript and in
 // declarations, a complete build of the real entries under Node, and the
 // development copy beside it (dist/dev, the "development" condition).
+//
+// This file takes longer than 15 s: it builds the real entries once (about 16 s alone on h3, 12 s of it TypeScript's
+// declaration emit), and a smaller tree could not show that this repository's package builds, strips and imports.
+// Every other build in it is of a one-module tree.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -11,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { build, rewriteSpecifiers, stripFile } from '../../tools/build.ts';
 import { CODE_PATTERN, errorTable } from '../../tools/error-codes.ts';
-import { commentIndex, productionModule } from '../../tools/production.ts';
+import { commentIndex, productionModule, stripDevelopmentOnly } from '../../tools/production.ts';
 import {
   buildPackage, copyCrossing, declarationPathOf, DEV_DIST, devJsPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
@@ -26,12 +30,15 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './2d': 'src/2d/index.ts',
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
+  './audio/raw': 'src/audio/raw.ts',
   './input': 'src/input/index.ts',
+  './input/raw': 'src/input/raw.ts',
   './physics': 'src/physics/index.ts',
   './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
+  './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
@@ -227,9 +234,14 @@ describe('the published build of the entries', () => {
   after(async () => { await rm(dir, { recursive: true, force: true }); });
 
   test('writes JavaScript, library declarations, the development copy of what the entries reach, and package metadata', () => {
+    // The start barrels are what the plan of this build lists (tools/start-barrels.ts), under dist/barrels/ and nowhere else.
+    const barrels = result.barrels!.barrels;
+    assert.ok(barrels.length > 0, 'the build writes start barrels');
+    for (const b of barrels) assert.match(b.path, /^dist\/barrels\/[\w-]+\.js$/);
     const library = reachedFiles(ROOT, Object.values(ENTRIES));
     const expected = ['LICENSE', 'README.md', 'package.json', ...library.filter(s => !s.endsWith('.d.ts')).map(jsPathOf),
-      ...library.map(declarationPathOf), ...result.sources.filter(s => !s.endsWith('.d.ts')).map(devJsPathOf)].sort();
+      ...library.map(declarationPathOf), ...result.sources.filter(s => !s.endsWith('.d.ts')).map(devJsPathOf),
+      ...barrels.map(b => b.path)].sort();
     assert.deepEqual(result.files, expected);
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
     const entries = result.manifest.exports as Record<string, Record<string, string> | string>;
@@ -245,8 +257,14 @@ describe('the published build of the entries', () => {
       const original = await readFile(join(ROOT, source), 'utf8');
       const ts = productionModule(original, source, index);
       const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
-      assert.equal(js.length, ts.length, source);
-      assert.deepEqual(js.split('\n').map(l => l.length), ts.split('\n').map(l => l.length), source);
+      // A start barrel rewrite (tools/start-barrels.ts) changes the columns of the import and re-export lines it routes
+      // through a barrel and of the root's line that takes the barrel's pull; the plan names those lines. Every other
+      // column stays, and no error position or stack frame points into an import statement.
+      const rewritten = result.barrels!.lines.get(jsPathOf(source)) ?? new Set<number>();
+      const columns = (code: string): (number | null)[] => code.split('\n').map((l, i) => (rewritten.has(i) ? null : l.length));
+      assert.equal(js.split('\n').length, ts.split('\n').length, source);
+      assert.deepEqual(columns(js), columns(ts), source);
+      if (rewritten.size === 0) assert.equal(js.length, ts.length, source);
       assert.equal(js.split('\n').length, original.split('\n').length, `${source}: the production form keeps the line count`);
       assert.deepEqual(leftoverTsSpecifiers(js), [], source);
     }
@@ -262,15 +280,14 @@ describe('the published build of the entries', () => {
     }
     const core = modules['./core'] as { vec3: { create(x?: number, y?: number, z?: number): Float32Array; cross(o: Float32Array, a: Float32Array, b: Float32Array): Float32Array } };
     assert.deepEqual([...core.vec3.cross(core.vec3.create(), core.vec3.create(1, 0, 0), core.vec3.create(0, 1, 0))], [0, 0, 1]);
-    type World = { createBody(def: object): number; step(dt: number): void; getPosition(b: number, out: Float64Array): boolean };
+    type World = { createBody(def: object): { position: { y: number } }; step(dt: number): void };
     const physics = modules['./physics'] as { World: new () => World; boxShape(x: number, y: number, z: number): unknown; sphereShape(r: number): unknown };
     const world = new physics.World();
     world.createBody({ type: 'static', shape: physics.boxShape(20, 1, 20), position: [0, -0.5, 0] });
     const ball = world.createBody({ shape: physics.sphereShape(0.5), mass: 1, position: [0, 2, 0] });
     for (let i = 0; i < 120; i++) world.step(1 / 60);
-    const p = new Float64Array(3);
-    world.getPosition(ball, p);
-    assert.ok(Math.abs(p[1] - 0.5) < 0.05, `the ball rests on the ground, at y = ${p[1]}`);
+    const y = ball.position.y;
+    assert.ok(Math.abs(y - 0.5) < 0.05, `the ball rests on the ground, at y = ${y}`);
     type Model = { add(g: unknown, o?: object): Model; build(name: string, o?: object): { vertexCount: number; submeshes: unknown[] } };
     const geometry = modules['./geometry'] as { createModel(): Model; box(...a: number[]): unknown; sphere(...a: number[]): unknown };
     const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
@@ -355,7 +372,7 @@ describe('the published build of the entries', () => {
     const e2 = caught(() => geometry.createModel().add(geometry.box(1, 1, 1)).build(''));
     assert.match(e2.message, /^ZE[0-9A-Z]{5} https:\/\/github\.com\/[^ ]+\/errors\.md#ze[0-9a-z]{5}$/);
     assert.equal(table.get(e2.message.slice(0, 7))![0].template, 'model.build: the mesh needs a name (a non-empty string)');
-    const input = await load('./input') as { parseBinding(text: string, resolve: null, dims: null): unknown };
+    const input = await load('./input/raw') as { parseBinding(text: string, resolve: null, dims: null): unknown };
     const binding = caught(() => input.parseBinding('not-a-control', null, null));
     assert.ok(binding instanceof main.EngineError);
     assert.equal(table.get(binding.message.slice(0, 7))![0].template, "binding '{0}': unknown control '{1}'");
@@ -424,6 +441,18 @@ describe('the published build of the entries', () => {
     assert.deepEqual(copyImportProblems(files), []);
   });
 
+  test('only the development copy warns about extreme principal moments', async t => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8'));
+    for (const key of ['default', 'development']) {
+      const file = manifest.exports['./physics'][key];
+      const { World, sphereShape } = await import(pathToFileURL(join(result.outDir, file)).href);
+      const w = new World();
+      w.createBody({ shape: sphereShape(1), centerOfMass: [1e6, 0, 0] });
+      assert.equal(warn.mock.callCount(), key === 'development' ? 1 : 0);
+    }
+  });
+
   test('the development entries throw EngineErrors with the text as written, of their own class', async () => {
     const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { exports: Record<string, Record<string, string> | string> };
     const load = async (subpath: string, condition: 'development' | 'default'): Promise<Record<string, unknown>> => {
@@ -456,11 +485,6 @@ describe('the published build of the entries', () => {
     });
   });
 
-  test('a second build replaces the first', async () => {
-    const again = await buildPackage({ root: ROOT, outDir: result.outDir });
-    assert.deepEqual(again.files, result.files);
-  });
-
   test('rewrites relative README images and links for npm without touching code fences', async () => {
     const sample = [
       '<source srcset="docs/assets/a.svg">',
@@ -485,6 +509,35 @@ describe('the published build of the entries', () => {
 });
 
 describe('safety', () => {
+  // A package of one module: the property is what happens to the output directory, which does not depend on what the
+  // entries hold (the build above checks that), and a build of the repository takes half a minute.
+  test('a second build replaces the first: the same files, and a file left in the package is gone', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'zorza-build-package-again-'));
+    try {
+      const files: Record<string, string> = {
+        'package.json': JSON.stringify({ name: repo.name, version: '0.0.0', exports: { '.': './src/index.ts', './package.json': './package.json' } }),
+        'src/index.ts': 'export const one: number = 1;\n',
+        'tools/cli.ts': 'export const cli: number = 1;\n',
+        'README.md': '# One\n',
+        'LICENSE': 'MIT\n',
+      };
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(dirname(join(root, path)), { recursive: true });
+        await writeFile(join(root, path), text);
+      }
+      const outDir = join(root, 'package');
+      const first = await buildPackage({ root, outDir, barrels: false });
+      assert.ok(first.files.includes(jsPathOf('src/index.ts')), first.files.join(' '));
+      const left = join(outDir, DIST, 'left.js');
+      await writeFile(left, 'export {};\n');
+      const again = await buildPackage({ root, outDir, barrels: false });
+      assert.deepEqual(again.files, first.files);
+      await assert.rejects(readFile(left), { code: 'ENOENT' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test('refuses to empty the repository, a part of it, or an unrelated directory', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'zorza-build-package-guard-'));
     try {
@@ -498,4 +551,38 @@ describe('safety', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+test('the production form blanks development-only statements, keeping every line, and refuses a marker that is not a line of its own', async () => {
+  const code = 'a();\n// development only {\nwarn(1);\n// } development only\nb();\n';
+  const out = stripDevelopmentOnly(code, 'x.ts');
+  assert.deepEqual(out.split('\n').map((l) => l.trim()), ['a();', '', '', '', 'b();', '']);
+  assert.deepEqual(out.split('\n').map((l) => l.length), code.split('\n').map((l) => l.length));
+  assert.throws(() => stripDevelopmentOnly('// development only {\nwarn();\n', 'x.ts'), /without its own/);
+  assert.throws(() => stripDevelopmentOnly('// development only {\n// development only {\n// } development only\n', 'x.ts'), /without its own/);
+  assert.throws(() => stripDevelopmentOnly('a();\n// } development only\n', 'x.ts'), /with no/);
+  // A marker is a line comment alone on its line, and a region whole statements: anything else is refused, never read
+  // one way in development and another in production.
+  const O = '// development only {', C = '// } development only';
+  for (const [name, odd, refusal] of [
+    ['both markers in one string', `const a = '${O} x ${C}';\nexport const b = a.length;\n`, /alone on its line/],
+    ['an open marker in a string, a region after it', `const s = '${O}';\nkeep();\n${O}\nwarn();\n${C}\n`, /alone on its line/],
+    ['markers alone on lines of a template literal', 'const t = `\n' + O + '\nkept text\n' + C + '\n`;\nexport const n = t.length;\n', /alone on its line/],
+    ['a close marker in a string inside a region', `${O}\nconst x = '${C}'; warn(x);\n${C}\n`, /alone on its line/],
+    ['markers beside code', `keep(); ${O}\nwarn();\n${C} keep2();\n`, /alone on its line/],
+    ['markers inside block comments', `/* ${O} */\nkeep();\n/* ${C} */\n`, /alone on its line/],
+    ['markers alone on lines of a block comment', `/*\n${O}\n*/\nkeep();\n/*\n${C}\n*/\n`, /alone on its line/],
+    ['a region that opens a block and closes outside it', `if (a) {\n${O}\n}\nwarn();\n${C}\n`, /not whole statements/],
+    ['a region that closes inside a block it did not open', `${O}\nwarn();\nif (a) {\n${C}\n}\n`, /not whole statements/],
+  ] as const) assert.throws(() => stripDevelopmentOnly(odd, 'x.ts'), refusal, name);
+  // Indented, inside a function's body, as whole statements: blanked.
+  const body = `function f() {\n  ${O}\n  if (a) warn();\n  ${C}\n  return 1;\n}\n`;
+  assert.equal(stripDevelopmentOnly(body, 'x.ts').replace(/ +\n/g, '\n'), 'function f() {\n\n\n\n  return 1;\n}\n');
+  assert.throws(() => productionModule("warn('x');\n// } development only\n", 'src/pack/p.ts', commentIndex(ROOT)), /with no/);
+  // The pack workers' warning about a pool without onWorkerError is the development copy's alone.
+  const source = await readFile(join(ROOT, 'src/pack/workers.ts'), 'utf8');
+  const production = productionModule(source, 'src/pack/workers.ts', commentIndex(ROOT));
+  assert.match(source, /console\.warn\('\[zorza\] createPackWorkers has no onWorkerError/);
+  assert.doesNotMatch(production, /console\.warn|warnedUnreported/);
+  assert.equal(production.split('\n').length, source.split('\n').length);
 });

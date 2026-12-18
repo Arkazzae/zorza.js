@@ -11,9 +11,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import {
-  BLEND_MOVES, createDynamicSet, despawnDynamic, handleEpoch, isAliveSince, itemOf, liveSlot, markDirty, MAX_GENERATION, NULL_SLOT, prepareDynamic,
+  BLEND_MOVES, despawnDynamic, handleEpoch, isAliveSince, itemOf, liveSlot, markDirty, MAX_GENERATION, NULL_SLOT, prepareDynamic,
   REMOVED_SPHERES, rewriteDynamic, S_GEN, S_STATE, setDynamicTint, setDynamicVisible, SLOT_INFO, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { createMemory } from '../../src/gpu/resources.ts';

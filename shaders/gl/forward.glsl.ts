@@ -21,10 +21,10 @@ import {
   MB_NORMAL_HANDED, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
   MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SECONDARY_UV,
   REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
-  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR,
+  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR, UV1_THICKNESS, UV1_TRANSMISSION,
 } from '../../src/render/material-layout.ts';
 import { MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
-import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
+import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';
@@ -350,6 +350,12 @@ void main() {
 const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgsl(v, at, count);
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
+// Each glass map selects its own stream before applying the two rows of its placement.
+function glassUv(secondary: boolean, bit: number): string {
+  const coord = secondary ? `(uvSlots & ${bit}u) != 0u ? v_secondaryUv : uv` : 'uv';
+  return `vec2(dot(l.xy, ${coord}), dot(l.zw, ${coord}))`;
+}
+
 /**
  * The fragment stage: forward.wgsl.ts sampleSurface (with the placed text's coordinates and normal frame) and
  * shadeSurface for the studio environment and the flat light walk, or the unlit shadeSurface, and fs_opaque, fs_mask
@@ -539,7 +545,6 @@ Surface sampleSurface(bool front) {
     b = v_tangent.w * ${m('p', MB_NORMAL_HANDED, 1)} * cross(ng, t);
   }
 #endif
-  if (!front) { ng = -ng; t = -t; b = -b; }
 #ifdef SECONDARY_UV
   {
     // The packed tangent frame belongs to the primary UVs: recover the secondary stream's frame from its own gradients.
@@ -561,6 +566,7 @@ Surface sampleSurface(bool front) {
     }
   }
 #endif
+  if (!front) { ng = -ng; t = -t; b = -b; }
   // Two-channel normal map (+Y green up, glTF); z reconstructed.
   vec2 tn = nTex * 2.0 - 1.0;
   float tz = sqrt(clamp(1.0 - dot(tn, tn), 0.0, 1.0));
@@ -667,13 +673,13 @@ Surface sampleSurface(bool front) {
 #ifdef MAP_TRANSMISSION
     {
       vec4 l = ${m('gp', MG_TRANSMISSION_LINEAR, 4)};
-      s.glass.x *= texture(transmissionTex, vec2(dot(l.xy, uv), dot(l.zw, uv)) + ${m('gp', MG_TRANSMISSION_OFFSET, 2)}).r;
+      s.glass.x *= texture(transmissionTex, ${glassUv(o.secondaryUv && o.mapTransmission, UV1_TRANSMISSION)} + ${m('gp', MG_TRANSMISSION_OFFSET, 2)}).r;
     }
 #endif
 #ifdef MAP_THICKNESS
     {
       vec4 l = ${m('gp', MG_THICKNESS_LINEAR, 4)};
-      s.glass.y *= texture(thicknessTex, vec2(dot(l.xy, uv), dot(l.zw, uv)) + ${m('gp', MG_THICKNESS_OFFSET, 2)}).g;
+      s.glass.y *= texture(thicknessTex, ${glassUv(o.secondaryUv && o.mapThickness, UV1_THICKNESS)} + ${m('gp', MG_THICKNESS_OFFSET, 2)}).g;
     }
 #endif
 #ifdef GLASS_FALLBACK
@@ -842,9 +848,7 @@ vec3 composeDisplayGlass(Surface s, vec3 surface) {
 float coatSpecular(vec3 N, vec3 V, vec3 L, float NoV, float a, float k) {
   float NoL = dot(N, L);
   if (NoL <= 0.0) { return 0.0; }
-  vec3 hv = L + V;
-  float hl2 = dot(hv, hv);
-  vec3 H = hl2 > 1e-10 ? hv * inversesqrt(max(hl2, 1e-10)) : vec3(0.0);
+  vec3 H = halfVector(L, V);
   float F = DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * schlickWeight(clamp(dot(V, H), 0.0, 1.0));
   return F * D_GGXFiltered(clamp(dot(N, H), 0.0, 1.0), a, k) * V_SmithGGXCorrelated(NoV, NoL, a) * NoL;
 }

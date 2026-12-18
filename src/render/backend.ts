@@ -64,7 +64,7 @@ export interface SceneCore extends JointState {
   readonly lines: { readonly sets: readonly LineSet[] } | null;
   /** What asks its frames to split the main pass around an opaque colour capture (split-request.ts; test switches for now). */
   readonly split: SplitRequest;
-  /** Its screen hook's parameter values (SceneOptions.screen; Scene.setScreenParam), or null; absent where screen hooks are refused. */
+  /** Its screen hook's parameter values (SceneOptions.screen; scene.screen.params), or null; absent where screen hooks are refused. */
   readonly screen?: { readonly values: ScreenParamValues } | null;
   /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
   readonly dynamicResources: { readonly pipelines: PipelineLookup };
@@ -128,6 +128,12 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   readonly defaultEnvironment: Environment;
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   setColorLut(lut: ColorLut | null): void;
+  /**
+   * Counts `environment` (default the studio) as used by a scene that is loading, at once, so that destroying it while
+   * createScene awaits anything throws as it does for a live scene. The returned call lets it go, once. Throws as
+   * createScene does for one that is not live in this engine.
+   */
+  holdEnvironment(environment?: Environment): () => void;
   createScene(content: SceneContent, options: SceneOptions | undefined, decoder: Promise<TextureDecoder>): Promise<S>;
   /** Scene.allocateJoints: hands out `count` joints, growing the scene's palette on the GPU when needed. */
   allocateJoints(scene: S, count: number): number;
@@ -163,6 +169,7 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
 
 /** One camera view a backend draws (src/scene/views.ts ViewDesc and its camera). */
 export interface ViewSpec extends ViewDesc {
+  readonly pointerMatrix?: Float32Array;
   readonly camera: Camera;
 }
 
@@ -194,6 +201,8 @@ export function lazyViews<S, M>(load: () => Promise<M>, make: (module: M) => Vie
 
 /** A prepared view list as the backend keeps it: its plan's rectangles and each view's history. */
 export interface ViewListCore {
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
   readonly plan: { readonly rects: readonly ViewRect[] };
   readonly released: boolean;
 }

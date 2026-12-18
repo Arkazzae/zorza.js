@@ -1,3 +1,4 @@
+import { replayLight } from './protocol.ts';
 import { fail } from '../core/assert.ts';
 import { IRRADIANCE_GRID_MAX_PROBES } from '../core/shading-constants.ts';
 import type { DiffuseGiCore } from './core.ts';
@@ -6,7 +7,6 @@ import {
   CHANGE_WORDS, FIELD_WORDS, GATHER_WORDS, MAX_FLOAT32, PROTOCOL, REPLY_HEADER, REQUEST_HEADER, SET_EMISSION, SET_LIGHT,
   SET_SKY, SET_TRANSFORM, slotWords, solveWords, type ChangeMessage, type CloseMessage, type InitMessage,
 } from './protocol.ts';
-import type { DiffuseGiLight } from './types.ts';
 
 /** The scope of a dedicated worker or the application-owned port inside it. */
 export interface DiffuseGiWorkerScope {
@@ -63,6 +63,7 @@ class Solver {
   readonly #probes: Int32Array;
   readonly #seen: Uint8Array;
   readonly #vector = new Float64Array(3);
+  readonly #sky = new Float64Array(18);
   readonly #rotation = new Float64Array(4);
   readonly #slotLimit: number;
   #hasField = 0;
@@ -162,17 +163,15 @@ class Solver {
         break;
       }
       case SET_LIGHT: {
-        const point = slot[2] === 0, position = [slot[3], slot[4], slot[5]];
-        const common = { intensity: slot[6], color: [slot[7], slot[8], slot[9]] };
-        const range = slot[10];
-        const light: DiffuseGiLight = point
-          ? { kind: 'point', position, ...common, ...(Number.isNaN(range) ? {} : { range }) }
-          : { kind: 'directional', direction: position, ...common };
-        producer.setLight(index, light);
+        producer.setLight(index, replayLight(slot, 2));
         break;
       }
       case SET_SKY:
-        producer.setSky(vector);
+        if (index === 3) producer.setSky(vector);
+        else if (index === 18) {
+          for (let i = 0; i < 18; i++) this.#sky[i] = slot[2 + i];
+          producer.setSky(this.#sky);
+        } else fail('GI worker received an invalid change');
         break;
       case SET_EMISSION:
         producer.setMeshEmission(index, vector);

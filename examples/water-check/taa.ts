@@ -2,7 +2,7 @@
 // reflects in it. The water's depth hook runs as its own pass before the temporal resolve, so the resolve blends
 // frames that already hold the water. Run after it, the hook would shade the resolved image with this frame's
 // jittered depth, and the water's edges would change from frame to frame.
-import { createEngine, createWaterScreen, lookAt } from '../../src/index.ts';
+import { createEngine, createWater, lookAt } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, readCanvas } from '../lifecycle/harness.ts';
 import { W, H, panel } from '../weather-check/shared.ts';
@@ -28,15 +28,17 @@ export async function waterTaa(backend: 'webgpu' | 'webgl2'): Promise<void> {
     engine.post.sharpen = 0;
     engine.post.taa = true; // its code loads while the scene is made
     // Flat, foamless water: nothing in the image moves with time.
+    const water = createWater({ bounds: [-4, -1, 4, 8], waves: 0, refraction: 0, foam: 0, reflectance: 0.5, reach: 10 });
     const scene = await engine.createScene({
       textures: [], materials: [
-        { unlit: true, baseColorFactor: [0.018, 0.202, 0.093, 1] }, { unlit: true, baseColorFactor: [0.45, 0.45, 0.45, 1] },
-        { unlit: true, baseColorFactor: [1, 0, 0, 1] }, { unlit: true, baseColorFactor: [0, 0, 1, 1] },
+        { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
+        { unlit: true, color: [1, 0, 0] }, { unlit: true, color: [0, 0, 1] },
       ],
       meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] },
         { mesh: 2, position: [1.5, 0.91, -0.99] }],
-    }, await createWaterScreen({ bounds: [-4, -1, 4, 8], slope: 0, refraction: 0, foam: 0, reflectance: 0.5, reach: 10 }));
+      water,
+    });
     const camera = engine.createCamera({ near: 0.05, fovY: Math.PI / 3 });
     lookAt(camera, 0, 2.5, 5, 0, 0, 0.5);
     let time = 0, errors = 0, late = 0;
@@ -53,12 +55,12 @@ export async function waterTaa(backend: 'webgpu' | 'webgl2'): Promise<void> {
       // References without the resolve: the water, and the same view with the water moved off screen.
       engine.post.taa = false;
       const still = await draw(3);
-      scene.setScreenParam('shore', 40, -1, 48, 8);
+      water.bounds = [40, -1, 48, 8];
       const dry = await draw(2);
-      scene.setScreenParam('shore', -4, -1, 4, 8);
+      water.bounds = [-4, -1, 4, 8];
       // The water's pixels: where it changes the image.
-      const water: number[] = [];
-      for (let i = 0; i < still.length; i += 4) if (step(still, dry, i) > 10) water.push(i);
+      const pixels: number[] = [];
+      for (let i = 0; i < still.length; i += 4) if (step(still, dry, i) > 10) pixels.push(i);
       engine.post.taa = true;
       engine.cut();
       let image = await draw(24);
@@ -69,15 +71,15 @@ export async function waterTaa(backend: 'webgpu' | 'webgl2'): Promise<void> {
       let change = 0;
       for (let f = 0; f < 8; f++) {
         const next = await draw(1);
-        for (const i of water) change += step(next, image, i);
+        for (const i of pixels) change += step(next, image, i);
         image = next;
       }
       // The converged water against the reference: equal but for antialiased edges, 1 / scale output pixels wide.
       let off = 0;
-      for (const i of water) off += step(image, still, i);
-      const measured = { pixels: water.length, history, change: change / (8 * water.length), off: off / water.length };
+      for (const i of pixels) off += step(image, still, i);
+      const measured = { pixels: pixels.length, history, change: change / (8 * pixels.length), off: off / pixels.length };
       check('water under temporal antialiasing at ' + scale,
-        water.length > 0.2 * W * H && history >= 20 && measured.change < 0.4 / scale ** 2 && measured.off < 3 / scale, measured);
+        pixels.length > 0.2 * W * H && history >= 20 && measured.change < 0.4 / scale ** 2 && measured.off < 3 / scale, measured);
     }
     // A validation error reaches the engine asynchronously, and the statistics take the count at the next frame: wait
     // for the device and draw again, twice, before reading it. The pixels are read above, while the canvas held them.

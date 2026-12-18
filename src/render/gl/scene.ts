@@ -20,8 +20,9 @@ import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { TextureSampledAs } from '../../gpu/texture-levels.ts';
 import {
-  createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory,
+  type GlBuffer, type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
+import { createGlBuffer } from '../../gpu/resources-gl.ts';
 import { createAmbient, type Ambient } from '../ambient.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
@@ -36,8 +37,8 @@ import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
-  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
-  FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
+  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, FEATURE_CLEARCOAT, FEATURE_GLASS,
+  FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
@@ -53,15 +54,16 @@ import { planStretch } from '../stretch.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
 import type { HookDef } from '../hook-core.ts';
-import { hookTools, loadGlHookTools, usesHooks } from '../hook-tools.ts';
-import { packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
+import { hookTools, usesGeometryHooks } from '../hook-tools.ts';
+import { loadGlHookTools } from './hook-tools-gl.ts';
+import type { InstanceFieldLayout } from '../instance-fields.ts';
 import type { GlLineRenderer } from './lines.ts';
-import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
+import { createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
 
@@ -79,12 +81,10 @@ export interface GlMaterialGroup {
   readonly transmission: GlTexture | null;
   readonly thickness: GlTexture | null;
   /**
-   * KHR_materials_clearcoat's strength (R) and roughness (G) maps, linear, and its normal map, or null (the coat's
-   * FEATURE_CLEARCOAT_* bits; materials-webgpu.ts makeMaterialGroup binds them at 19–21 on WebGPU).
+   * KHR_materials_clearcoat's strength (R) and roughness (G) maps, linear, and its normal map, each null where its word
+   * samples none (coat.ts glCoatMaps; WebGPU binds them at 19–21), or null for a material without a coat.
    */
-  readonly clearcoat: GlTexture | null;
-  readonly clearcoatRoughness: GlTexture | null;
-  readonly clearcoatNormal: GlTexture | null;
+  readonly coat: readonly (GlTexture | null)[] | null;
   /** Its hook's textures in binding order (MaterialDesc.hookTextures; materials.ts materialHookTextures), null for white. */
   readonly hookTextures: readonly (GlTexture | null)[];
   readonly sampler: WebGLSampler;
@@ -245,7 +245,7 @@ function checkContent(content: ResolvedContent, opts: SceneOptions, rangeCompres
  */
 function roughGlassOf(content: ResolvedContent): Uint8Array | null {
   const rough = Uint8Array.from(content.materials, m =>
-    (materialFeatures(m) & FEATURE_GLASS) !== 0 && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
+    (materialFeatures(m) & FEATURE_GLASS) !== 0 && m.roughness > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
   return rough.includes(1) ? rough : null;
 }
 
@@ -265,29 +265,28 @@ export function makeGlMaterialGroup(
     const texture = textures[index], format = formats[index];
     if (texture === undefined || format === undefined) fail(`material ${m.name}: texture ${index} is not in the scene`);
     // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
-    const target = descs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
+    const target = descs[index]?.target !== undefined && (usage === 'color' || usage === 'emissive');
     // A block-compressed texture fills the slot its upload recorded (TextureSampledAs), any other one of its own format.
     if (!target && ((texture as TextureSampledAs).sampledAs ?? format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
     return texture;
   };
-  return {
-    base: pick(m.baseColorTexture, 'baseColor', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
+  const group: GlMaterialGroup = {
+    base: pick(m.colorTexture, 'color', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
     orm: pick(m.ormTexture, 'orm', 'rgba8unorm'), emissive: pick(m.emissiveTexture, 'emissive', 'rgba8unorm-srgb'),
     // An unlit material samples no specular texture (its program declares none).
-    specular: m.unlit ? null : pick(m.specular?.texture, 'specular', 'rgba8unorm-srgb'),
+    specular: m.unlit ? null : pick(m.specular?.strengthTexture, 'specular', 'rgba8unorm-srgb'),
     specularColor: m.unlit ? null : pick(m.specular?.colorTexture, 'specular', 'rgba8unorm-srgb'),
     // Glass maps are linear, as on WebGPU (materials-webgpu.ts makeMaterialGroup: whiteLinear's format).
     transmission: word & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
     thickness: word & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
-    // A coat's maps, in the formats WebGPU's group takes them (materials-webgpu.ts makeMaterialGroup: whiteLinear, flatNormal).
-    clearcoat: word & FEATURE_CLEARCOAT_MAP ? pick(m.clearcoat?.texture, 'clearcoat', 'rgba8unorm') : null,
-    clearcoatRoughness: word & FEATURE_CLEARCOAT_ROUGHNESS_MAP ? pick(m.clearcoat?.roughnessTexture, 'clearcoat roughness', 'rgba8unorm') : null,
-    clearcoatNormal: word & FEATURE_CLEARCOAT_NORMAL_MAP ? pick(m.clearcoat?.normalTexture, 'clearcoat normal', 'rg8unorm') : null,
+    coat: word & FEATURE_CLEARCOAT ? coatCode.m!.glMaps(m.clearcoat!, word, pick) : null,
     // Its hook's textures (MaterialDesc.hookTextures): any texture of the scene, as on WebGPU (materials.ts
     // makeMaterialGroup), sampled with the material's sampler; null for white.
     hookTextures: materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),
     sampler: samplerFor(host, materialSamplerState(m)),
   };
+  // A coat over glass binds its maps elsewhere (gl/coat-glass.ts coatGlassGroup).
+  return (word & (FEATURE_GLASS | FEATURE_CLEARCOAT)) === (FEATURE_GLASS | FEATURE_CLEARCOAT) ? host.programs.coatGlass!.group(group) : group;
 }
 
 /**
@@ -346,8 +345,16 @@ export async function buildGlScene(
   // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
+  // A coat: its code loads now (coat.ts). Over glass its text loads too, and its material gets what fits the context's
+  // stage (coat.ts fitCoatGlass).
+  if (content.materials.some(declaresCoat)) {
+    coatCode.m = (await import('../coat.ts')).COAT;
+    content = await coatCode.m.gl(content, host.programs, host.record.gl, fog?.space ?? null, glassFallback, environment.ggx,
+      !glassFallback && fog?.space !== 'srgb' && opts.volumes?.some(v => v.glass) === true, () => import('./coat-glass.ts'));
+    checkSceneOpen(mem, 'createScene');
+  }
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
-  const tools = usesHooks(opts, content.materials) ? await loadGlHookTools() : null;
+  const tools = usesGeometryHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
   if (tools !== null) {
     hookMap = tools.gl.registerGlHooks(host.programs.hooks, opts.hooks ?? []);
@@ -367,9 +374,9 @@ export async function buildGlScene(
   const morphStorage = content.meshes.some(m => m.morph !== undefined)
     ? (await Promise.all([loadMorph(), import('./morph-tables.ts')]))[1] : null;
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
-  // as on WebGPU (renderer.ts), with the words GLSL reserves loaded only for a scene that declares fields.
+  // as on WebGPU (renderer.ts), with the words WGSL and GLSL reserve loaded only for a scene that declares fields.
   const fieldLayout = opts.instanceFields === undefined ? null
-    : packInstanceFields(opts.instanceFields, (await import('../../gpu/hooks/glsl-reserved.ts')).glslReserves);
+    : (await import('../instance-fields.ts')).packInstanceFields(opts.instanceFields);
   const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
   if (fieldLayout !== null && stretched) {
     const byStatic = content.statics.some(s => staticAxes(s.scale) !== null);
@@ -387,12 +394,25 @@ export async function buildGlScene(
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
     : (await import('./irradiance-grid.ts')).prepareGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
       host.programs, host.features, variants, environment.ggx, volumeMode);
+  // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
+  const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
+  const casts = host.programs.shadows && content.lights.some(l => l.castShadows);
+  const texturesNeeded = content.textures.length || content.lightmaps;
+  const needsMip = roughGlass !== null && host.programs.glassMipText === undefined;
+  const [upload, shadowFrame, mip] = texturesNeeded || casts || needsMip ? await Promise.all([
+    texturesNeeded ? import('./texture-upload.ts') : null,
+    casts ? import('./shadow-pass.ts') : null,
+    needsMip ? import('../../../shaders/gl/down13.glsl.ts') : null,
+    blocks,
+  ]) : [null, null, null];
   checkSceneOpen(mem, 'createScene');
-  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0);
+  if (shadowFrame) host.programs.shadowCode = shadowFrame;
+  if (mip) host.programs.glassMipText = mip.GLASS_MIP_FRAGMENT_GLSL;
+  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, decoder, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
+    return await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -402,6 +422,9 @@ export async function buildGlScene(
 /** What buildGlScene worked out before the scene's programs went to the driver. */
 interface GlScenePlan {
   readonly batch: GlProgramBatch;
+  readonly upload: typeof import('./texture-upload.ts') | null;
+  readonly blocks: Promise<typeof import('../texture-blocks.ts')> | null;
+  readonly shadowFrame: GlShadows['frame'];
   readonly variants: readonly number[];
   readonly listed: Uint8Array;
   readonly twins: Uint8Array;
@@ -428,11 +451,8 @@ interface GlScenePlan {
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
+  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
   const gl = host.record.gl;
-  // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
-  const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
-  const upload = content.textures.length || content.lightmaps ? await import('./texture-upload.ts') : null;
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -563,9 +583,9 @@ async function fillGlScene(
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
-  const shadows = createGlShadows(host.record, mem, host.knobs, lights);
+  const shadows = createGlShadows(host.record, mem, host.knobs, lights, shadowFrame);
   if (shadows.viewCount > 0) fitGlStaticBounds(shadows.bounds, dynamic, arena, materials);
-  bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
+  shadowFrame?.bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
   // Casters a vertex hook moves with time: every active view is drawn each frame (shadow-views.ts `animated`), and the
   // depth programs read the time and the material stride (gl/hooks.ts hookDepthGlsl).
   if (used.some(h => h.vertex && h.castShadows)) {

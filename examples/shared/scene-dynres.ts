@@ -9,10 +9,11 @@
 // pass a large `hold` (e.g. hold=100000) as well so simulated time keeps
 // running through the pulses.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, finish, plane, quad, sphere } from './mesh-gen.ts';
-import { addMaterial, addMesh, addStatic, contentBuilder, finishContent, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, contentBuilder, finishContent, type DemoScene } from './content.ts';
 
 export const PULSE_PERIOD = 10;
 export const PULSE_ON = 3;
@@ -20,10 +21,10 @@ export const PULSE_OFF = 7;
 
 export async function buildDynresScene(layers: number, pulse: boolean): Promise<DemoScene> {
   const c = contentBuilder();
-  const mFloor = addMaterial(c, { name: 'floor', baseColorFactor: srgb(120, 110, 96), roughnessFactor: 0.7 });
-  const mBall = addMaterial(c, { name: 'ball', baseColorFactor: srgb(200, 140, 90), roughnessFactor: 0.3, metallicFactor: 0.5 });
-  const mVeil = addMaterial(c, { name: 'veil', baseColorFactor: [1, 1, 1, 0.06], roughnessFactor: 0.4, alphaMode: 'blend', doubleSided: true });
-  const mPost = addMaterial(c, { name: 'post', baseColorFactor: srgb(60, 60, 70), roughnessFactor: 0.5 });
+  const mFloor = addMaterial(c, { name: 'floor', color: '#786e60', roughness: 0.7 });
+  const mBall = addMaterial(c, { name: 'ball', color: '#c88c5a', roughness: 0.3, metallic: 0.5 });
+  const mVeil = addMaterial(c, { name: 'veil', color: [1, 1, 1], alpha: 0.06, roughness: 0.4, alphaMode: 'blend', doubleSided: true });
+  const mPost = addMaterial(c, { name: 'post', color: '#3c3c46', roughness: 0.5 });
 
   let b = builder(); plane(b, 20, 20, 4, 4, 4);
   const floor = addMesh(c, finish(b, 'floor', { material: mFloor }));
@@ -42,7 +43,7 @@ export async function buildDynresScene(layers: number, pulse: boolean): Promise<
     { kind: 'point', position: [-2, 2, 0], color: [0.6, 0.7, 1], intensity: 3, range: 8, layer: 0 },
   );
 
-  const handles = new Int32Array(Math.max(0, layers | 0));
+  const handles = new Array<Instance>(Math.max(0, layers | 0));
   let shown = true;
   return {
     content: finishContent(c),
@@ -53,18 +54,18 @@ export async function buildDynresScene(layers: number, pulse: boolean): Promise<
     orbit: { yaw: 0, pitch: 0.15, distance: 6.5, target: [0, 1.0, -2.5] },
     setup(scene: Scene) {
       for (let i = 0; i < handles.length; i++) {
-        const h = scene.spawn(veil, { tint: [0.6 + 0.4 * ((i * 7) % 5) / 4, 0.7, 0.6 + 0.4 * ((i * 3) % 4) / 3, 1] });
+        const h = scene.add(veil, { tint: [0.6 + 0.4 * ((i * 7) % 5) / 4, 0.7, 0.6 + 0.4 * ((i * 3) % 4) / 3, 1] });
         // Stacked between the camera and the scene, each one covering the whole view.
-        scene.setTransform(h, 0.05 * Math.sin(i), 1.2, 1.5 - (i / Math.max(1, handles.length)) * 3, 0, 0, 0, 1, 1);
+        h.position.set(0.05 * Math.sin(i), 1.2, 1.5 - (i / Math.max(1, handles.length)) * 3);
         handles[i] = h;
       }
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       const phase = t % PULSE_PERIOD;
       const on = !pulse || (phase >= PULSE_ON && phase < PULSE_OFF);
       if (on === shown) return;
       shown = on;
-      for (let i = 0; i < handles.length; i++) scene.setVisible(handles[i], on);
+      for (let i = 0; i < handles.length; i++) handles[i].visible = on;
     },
     shotCamera(camera: Camera, frame: number) {
       const yaw = 0.2 * Math.sin((frame / 600) * Math.PI * 2);

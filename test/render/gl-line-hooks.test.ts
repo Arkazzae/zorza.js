@@ -17,7 +17,7 @@ import { createGlLineSet, destroyGlLineRenderer, encodeGlLines, GL_LINE_HOOK_BIN
 import { FRAME_BINDING, POST_BINDING } from '../../src/render/gl/programs.ts';
 import { SCREEN_PARAMS_BINDING } from '../../src/render/gl/screen-hooks.ts';
 import { checkHookDesc, engineModuleNames, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
-import { loadGlHookTools } from '../../src/render/hook-tools.ts';
+import { loadGlHookTools } from '../../src/render/gl/hook-tools-gl.ts';
 import { createFakeGl } from '../gpu/fake-gl.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
@@ -113,7 +113,10 @@ test('webgl2 line hooks: each hook\'s programs beside the line programs; a hooke
       encodeGlLines(lr, 'opaque');
       const programs = fake.named('useProgram').map((c) => texts.get(c[1])!);
       assert.ok(programs.at(-1)!.includes('lineHookMove') && !programs.at(-1)!.includes('FrameFog'), 'the unfogged hooked program');
-      clear.destroy();
+      assert.ok(clear.alive);
+      clear.remove();
+      assert.ok(!clear.alive);
+      clear.remove();
     }
 
     // setParam and setUser upload a change once, and nothing for an unchanged value.
@@ -131,7 +134,10 @@ test('webgl2 line hooks: each hook\'s programs beside the line programs; a hooke
     assert.throws(() => createGlLineSet(lr, { kind: 'points', positions: [0, 0, 0] }, { hook: 'nope' }), /hook 'nope' is not one of the scene's line hooks \(SceneOptions.lineHooks: wave, up\)/);
     assert.throws(() => createGlLineSet(lr, { kind: 'points', positions: [0, 0, 0] }, { user: [0, 0, 0] }), /hookParams and user need a hook/);
 
-    waved.destroy();
+    assert.ok(waved.alive);
+    waved.remove();
+    assert.ok(!waved.alive);
+    waved.remove();
     assert.throws(() => waved.hook!.setUser(0, 0, 0), /the set was destroyed/);
     destroyGlLineRenderer(lr);
     assert.equal(fake.named('deleteProgram').length, 3 * per, 'the hooks\' programs deleted with the others');

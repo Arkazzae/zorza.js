@@ -15,6 +15,25 @@ interface SceneContent {
 }
 ```
 
+The array form above is one way to pass content to `engine.createScene`. Its argument, `SceneInput`, also accepts records keyed by name for `meshes`, `materials` and `lights`. Use the keys in `scene.add('crate')`, `scene.materials.paint` and `scene.lights.sun`. You can omit `meshes`, supply [packed models](scene.md#packed-models) in `models` and place a fixed model in `statics` with `{ model: 'room' }`.
+
+In a record, a mesh key supplies its name. Give it a geometry, a geometry with options, or a mesh from `buildMesh`. The engine builds each geometry once when it creates the scene. The array form takes built meshes.
+
+```ts
+import { geometry } from 'zorzajs';
+
+const scene = await engine.createScene({
+  materials: { brass: { color: '#b88a35', metallic: 0.8 } },
+  meshes: {
+    tile: geometry.plane(),
+    bell: { ...geometry.sphere(), material: 'brass', pick: true },
+  },
+});
+scene.add('bell');
+```
+
+For custom geometry, supply `positions` and `indices`. Optional `normals` and `uvs` follow the [custom mesh format](../../guides/custom-meshes.md). The `material` key or index covers the whole geometry. Use `buildMesh` for submeshes or extra vertex attributes. Set `pick` or `stretch` when the object needs triangle picking or nonuniform scale.
+
 Omit `materials` to use one default material at index 0. Omit `textures`, `statics` or `lights` to use an empty list. Omitting `lightmaps` gives the scene no baked lightmaps.
 
 | Descriptor | Required | Defaults |
@@ -30,34 +49,36 @@ A static's scale can be a number or three axis scales. Each scale component must
 **Block-compressed textures (`CompressedLevels`).** Supply a WebGPU block format, first-level dimensions in whole blocks, and pre-encoded mip levels largest first (no mips are generated; `mipmaps: false` keeps only level 0):
 
 - **Formats ([variant formats](../pack-format.md#texture-variants)):** `'bc7-rgba-unorm-srgb'`, `'bc7-rgba-unorm'`, `'bc5-rg-unorm'`; `'astc-<W>x<H>-unorm-srgb'` / `'astc-<W>x<H>-unorm'` (all 14 footprints `4x4`–`12x12`); `'etc2-rgb8unorm-srgb'`, `'etc2-rgb8unorm'`, `'etc2-rgba8unorm-srgb'`, `'etc2-rgba8unorm'`, `'eac-rg11unorm'`.
-- **Usage & limits:** sRGB formats serve `baseColor`, `emissive`, and `specular`; linear formats serve `orm`, `transmission`, and `thickness`; BC5, linear ASTC (X in R, Y in G), or EAC RG11 serve normal maps. Levels exceeding the tier texture limit are dropped while remaining levels stay in whole blocks; `createScene` fails naming the texture if no valid level fits the device limit or the device lacks the format family (`engine.caps.bc`, `.astc`, `.etc2`).
+- **Usage & limits:** sRGB formats serve `color`, `emissive`, and `specular`; linear formats serve `orm`, `transmission`, and `thickness`; BC5, linear ASTC (X in R, Y in G), or EAC RG11 serve normal maps. Levels exceeding the tier texture limit are dropped while remaining levels stay in whole blocks; `createScene` fails naming the texture if no valid level fits the device limit or the device lacks the format family (`engine.caps.bc`, `.astc`, `.etc2`).
 
 ### Material defaults
 
 | Fields | Default |
 | --- | --- |
 | `name` | `material${index}` for diagnostics |
-| `baseColorFactor`, `emissiveFactor` | Linear RGBA `[1, 1, 1, 1]` and linear RGB `[0, 0, 0]` |
-| `roughnessFactor`, `metallicFactor` | `1` and `0`. Packed materials retain the glTF values, including glTF's metallic default. |
+| `color` | `[1, 1, 1]`. A hex string `'#rrggbb'` or `'#rgb'` (sRGB), or three linear numbers. |
+| `alpha` | `1`. A number from `0` to `1`, multiplied with the color texture's alpha. |
+| `emissive` | `[0, 0, 0]`. A hex string (sRGB) or three linear numbers, which may exceed `1`. |
+| `roughness`, `metallic` | `1` and `0`. Packed materials retain the glTF values, including glTF's metallic default. |
 | `normalScale`, `occlusionStrength` | `1` and `1` |
 | `alphaMode`, `alphaCutoff` | `'opaque'` and `0.5`. Other modes are `'mask'`, `'blend'` and `'additive'`. The cutoff applies to masks. |
 | `doubleSided`, `unlit`, `fog` | False, false and true |
-| `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
+| `colorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
 | `ior`, `glass` | Index of refraction `1.5` and zero transmission |
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
-| `animatedUv`, `baseColorUv` | No animated slots or starting base-color transform. List the slots that `Scene.setTextureTransform` can change at run time. |
+| `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Material.setTextureTransform` can change at run time. |
 | `hook` | None. The name of a portable shader hook the scene registers (`SceneOptions.hooks`); see [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `hookTextures` | None. The textures the hook samples (`HookDesc.textures`) by name, each an index into `SceneContent.textures` (any colour space); white where none is given. Materials with other textures draw with groups of their own |
-| `hookParams` | None. Values of the hook's parameters (`HookDesc.params`) by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `Scene.setHookParam` |
+| `hookParams` | None. Values of the hook's parameters (`HookDesc.params`) by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `Material.params` |
 | `shader` | None. The name of a custom material definition the scene registers (`SceneOptions.shaders`), which draws the material with its own vertex and fragment programs; `hookParams` and `hookTextures` give its values. The material takes the definition's blend and cull, and no `hook`, engine textures or extensions. On WebGL 2 its `compat` stand-in draws it; see [Custom material definitions](shaders-and-hooks.md#custom-material-definitions) |
 
-Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. Increase `roughnessFactor` to blur the transmitted image when `ior` is greater than 1. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
+Set `glass.transmission` from 0 to 1 to enable transmission on a lit material. Increase `roughness` to blur the transmitted image when `ior` is greater than 1. `glass.thickness` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
 
 For water seen at a grazing angle, try `glass.refractionEdgeFade: 0.06`. This fades the transmitted color to the background directly behind the surface over the outer 6% of the shorter viewport dimension, measured at the projected ray exit. An exit outside the view or behind the camera uses the unrefracted sample. The transition takes a second color sample at the same roughness. Thickness and absorption still follow the full ray. The allowed range is 0 to 0.5. Zero (the default) keeps the previous clamp to the last texel. The blended glass fallback ignores this setting.
 
-For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
+For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.materials[material].setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
 
 ### Light kinds
 
@@ -80,7 +101,9 @@ Set `castShadows: true` at scene build and optionally provide `shadow` settings 
 
 | Field | Type / Length | Default | Notes |
 | --- | --- | --- | --- |
-| `name` | `string` | required | Used in errors and `scene.spawn(name)` |
+| `name` | `string` | required | Used in errors and `scene.add(name)` |
+| `pick` | `boolean` | `false` | Include triangles in ray picks and pointer events. Requires static layout without morph targets. |
+| `stretch` | `boolean` | `false` | Allow unequal or negative axis scales on dynamic instances. |
 | `positions` | `ArrayLike<number>` (`3n`) | required | Meters |
 | `indices` | `ArrayLike<number>` (`3k`) | required | CCW triangles |
 | `normals` | `3n` | auto smooth | Normalized; zero normal throws |
@@ -222,5 +245,7 @@ For distant billboard LODs baked with `npx zorzajs pack --impostor`, `impostorQu
 ```ts
 normalMapFromHeight(height: HeightSource, options: NormalMapOptions): TexturePixels
 ```
+
+At load time the CPU estimates the height gradient with a 3×3 Sobel filter divided by eight. It converts the result to a tangent-space normal map.
 
 `HeightSource` accepts `{ width, height, data }` (`Float32Array` 1/texel, `Uint8Array` 1/texel or 4/texel RGBA), `ImageData`, `HTMLCanvasElement`, `OffscreenCanvas`, or `ImageBitmap`. `NormalMapOptions` takes `strength` (required relief depth as a fraction of texture width), `wrap` (`'repeat' | 'clamp'`, default `'repeat'`), `channel` (`'r' | 'g' | 'b' | 'a'`, default `'r'`), and `invertY` (`false`, keeping +Y green up).

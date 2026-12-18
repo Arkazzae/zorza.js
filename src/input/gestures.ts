@@ -6,7 +6,10 @@
 // recognised in the frame its press began, so helpers the game updates after
 // beginFrame() (picking drags) can take the pointer first.
 
-import { MASK_ALL_POINTERS, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_GESTURES, POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH } from './codes.ts';
+import {
+  MASK_ALL_POINTERS, MASK_MOUSE, MASK_PEN, MASK_TOUCH, OWNER_GESTURES, POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH, mouseMaskOf, pointerMaskOf,
+  POINTER_TYPE_NAMES, type MouseButtonName, type PointerTypeName,
+} from './codes.ts';
 import type { Input, InputProcessor } from './input.ts';
 
 export interface GestureOptions {
@@ -20,10 +23,10 @@ export interface GestureOptions {
   longPressTime?: number;
   /** Movement that starts a drag (10 px). */
   dragThreshold?: number;
-  /** Pointer types that make gestures (MASK_* bits, default all). */
-  pointerTypes?: number;
-  /** Mouse buttons that make gestures (bit b = button b, default left). */
-  mouseButtons?: number;
+  /** Pointer types that make gestures (default all). */
+  pointerTypes?: readonly PointerTypeName[];
+  /** Mouse buttons that make gestures (default left). */
+  mouseButtons?: readonly MouseButtonName[];
   /** Take the pointers of a recognised drag or pinch (default true). */
   claim?: boolean;
 }
@@ -44,7 +47,8 @@ export interface Gestures extends InputProcessor {
   /** Position of the last tap, double tap, long press or drag sample, CSS px. */
   x: number;
   y: number;
-  pointerType: number;
+  /** The kind of pointer that made the last gesture ('' before the first). */
+  pointerType: PointerTypeName | '';
   dragging: boolean;
   dragStartX: number;
   dragStartY: number;
@@ -76,8 +80,8 @@ export interface Gestures extends InputProcessor {
 }
 
 export function createGestures(input: Input, o: GestureOptions = {}): Gestures {
-  const types = o.pointerTypes ?? MASK_ALL_POINTERS;
-  const buttons = o.mouseButtons ?? 1;
+  const types = o.pointerTypes ? pointerMaskOf(o.pointerTypes) : MASK_ALL_POINTERS;
+  const buttons = o.mouseButtons ? mouseMaskOf(o.mouseButtons) : 1;
   const claim = o.claim ?? true;
   let state = IDLE, s0 = -1, id0 = 0, s1 = -1, id1 = 0, longFired = false;
   // Doubles live in a typed array: closure variables holding doubles are boxed on every write.
@@ -134,7 +138,7 @@ export function createGestures(input: Input, o: GestureOptions = {}): Gestures {
   const g: Gestures = {
     order: 300,
     tap: false, doubleTap: false, longPress: false, dragStart: false, dragEnd: false, dragCancelled: false,
-    pinchStart: false, pinchEnd: false, x: 0, y: 0, pointerType: 0,
+    pinchStart: false, pinchEnd: false, x: 0, y: 0, pointerType: '',
     dragging: false, dragStartX: 0, dragStartY: 0, dragDX: 0, dragDY: 0, dragTotalX: 0, dragTotalY: 0,
     pinching: false, scale: 1, scaleDelta: 1, rotation: 0, rotationDelta: 0, centerX: 0, centerY: 0, panX: 0, panY: 0, zoom: 1,
     tapSlop: o.tapSlop ?? 10, tapTime: o.tapTime ?? 0.25, doubleTapTime: o.doubleTapTime ?? 0.3, doubleTapSlop: o.doubleTapSlop ?? 30,
@@ -158,7 +162,7 @@ export function createGestures(input: Input, o: GestureOptions = {}): Gestures {
           if (second >= 0) { startPinch(s, second); break; }
           s0 = s; id0 = p.id[s]; s1 = -1;
           v[START_X] = p.downX[s]; v[START_Y] = p.downY[s]; v[START_T] = now; longFired = false;
-          g.pointerType = p.type[s];
+          g.pointerType = POINTER_TYPE_NAMES[p.type[s]];
           state = PENDING;
           // A press and release inside one frame still has to be judged below.
           break;

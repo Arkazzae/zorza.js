@@ -44,6 +44,7 @@ test('a hook names up to 8 textures, legal in WGSL and GLSL and none of the engi
   bad(['normalTex', 'grime'], /texture name normalTex is a name of the engine's shaders/);
   bad(['hookSampler', 'grime'], /texture name hookSampler is a name of the engine's shaders/);
   bad(['sample', 'grime'], /texture name sample is a word GLSL reserves/);
+  bad(['loop', 'grime'], /texture name loop is a word WGSL reserves/);
   assert.throws(() => checkHookDesc({ ...TINT, textures: ['colour'] }, NAMES), /grime/, 'an undeclared texture');
   // The engine's bindings are its names too (engineModuleNames reads past their attributes): a hook may not take one.
   assert.throws(() => checkHookDesc({ ...TINT, wgsl: `${TINT.wgsl}\nfn transforms() -> f32 { return 1.0; }` }, NAMES), /'transforms' is a name of the engine's shaders/);
@@ -90,7 +91,7 @@ test('each material gives its textures, white where it gives none; groups differ
   const textures = [0, 1].map((k) => device.createTexture({ label: `t${k}`, size: [4, 4], format: 'rgba8unorm', usage: 0 }));
   const descs: MaterialDesc[] = [
     { name: 'a', hook: 'tint', hookTextures: { colour: 0, grime: 1 } },
-    { name: 'b', hook: 'tint', hookTextures: { colour: 0, grime: 1 }, baseColorFactor: [0.5, 0.5, 0.5, 1] },
+    { name: 'b', hook: 'tint', hookTextures: { colour: 0, grime: 1 }, color: [0.5, 0.5, 0.5] },
     { name: 'c', hook: 'tint', hookTextures: { colour: 1 } },
   ];
   const resolved = descs.map(resolveMaterial);
@@ -127,7 +128,7 @@ test('a scene makes the hook\'s group 1 layout, forward and depth, for a vertex 
     const ground = buildMesh({ name: 'ground', positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });
     const image = { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) };
     const content = (hook: string, hookTextures: Record<string, number>): SceneContent => ({
-      textures: [{ name: 'a', usage: 'orm', image, mipmaps: false }, { name: 'b', usage: 'baseColor', image, mipmaps: false }],
+      textures: [{ name: 'a', usage: 'orm', image, mipmaps: false }, { name: 'b', usage: 'color', image, mipmaps: false }],
       meshes: [ground, flag], materials: [{ name: 'ground' }, { name: 'flag', hook, hookTextures }],
       statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 0, 0] }],
       lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
@@ -161,8 +162,8 @@ test('a hook\'s textures and the engine\'s stay within the fragment stage\'s 16:
       wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * (${names.slice(0, n).map((t) => `textureSample(${t}, hookSampler, s.uv).r`).join(' + ')}); return o; }`,
     });
     const scene = (n: number, specular: boolean) => engine.createScene({
-      textures: [{ name: 'w', usage: 'baseColor', image, mipmaps: false }],
-      meshes: [flag], materials: [{ name: 'ground' }, { name: 'flag', hook: `sampling${n}`, ...(specular ? { specular: { texture: 0 } } : {}) }],
+      textures: [{ name: 'w', usage: 'color', image, mipmaps: false }],
+      meshes: [flag], materials: [{ name: 'ground' }, { name: 'flag', hook: `sampling${n}`, ...(specular ? { specular: { strengthTexture: 0 } } : {}) }],
       statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
     } as unknown as SceneContent, { hooks: [sampling(n)] });
     (await scene(7, false)).destroy();

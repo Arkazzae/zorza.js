@@ -1,6 +1,6 @@
 # Shaders, hooks, and screen effects API
 
-Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks, and experimental screen-space water (`createWaterScreen`). For core engine, scene, camera, and post APIs, see [Engine, Scene, Camera, Post, and Anchors](engine-and-scene.md).
+Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks, and experimental screen-space water (`createWater`). For core engine, scene, camera, and post APIs, see [Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and labels](camera-and-views.md) and [Post-processing](post-processing.md).
 
 ## Portable shader hooks
 
@@ -22,7 +22,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | `HookDesc` field | Meaning |
 | --- | --- |
 | `name` | Unique in the engine for its life: a later scene may register it again only with the same description |
-| `receiveIrradianceGrid` | Experimental. Use the [stock diffuse receiver](gi.md#rendering-the-grid) on a lit opaque or masked hook. Defaults to false. |
+| `receiveIrradianceGrid` | Use the [stock diffuse receiver](gi.md#rendering-the-grid) on a lit opaque or masked hook. Defaults to false. |
 | `surfaceFrame` | Experimental. Set to `true` for the active view and the optional `fn adjustUv(u: UvHookIn) -> vec2f` stage described below. Defaults to false. |
 | `wgsl` | Any combination of `fn vertex(v: VertexHookIn) -> VertexHookOut`, `fn surface(s: SurfaceHookIn) -> SurfaceHookIn` and `fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f`, with helpers, structs and constants |
 | `maxDisplacement` | Required for a vertex hook. Give the maximum distance a vertex can move in mesh units at scale 1, across every input and time. A bound that is too small can hide visible geometry or its shadow. |
@@ -40,17 +40,17 @@ An optional `fn adjustUv(u: UvHookIn) -> vec2f` receives these fields together w
 
 A material can bend a mesh in `vertex` and use `dpdx`, `dpdy`, `fwidth` or gradient sampling to shade it in `surface`. WebGL 2 includes only the functions each shader stage calls. Common helpers must be legal in each stage that calls them. Derivatives and implicit-LOD sampling (`textureSample`, `textureSampleBias`) reached from `vertex` fail at scene creation with the hook name, line and column. Use `textureSampleLevel` when the vertex stage needs a texture. See the [animated mask and gradients test](../../../examples/hook-render-check/main.ts).
 
-Camera and shadow culling account for the materials actually assigned to the instance, including overrides and subsequent `setMaterial` calls. An instance with multiple submeshes uses the largest of their displacements for its shared culling sphere. Other instances of the same mesh keep their own bounds.
+Camera and shadow culling account for the materials actually assigned to the instance, including overrides and subsequent `object.setMaterial` calls. An instance with multiple submeshes uses the largest of their displacements for its shared culling sphere. Other instances of the same mesh keep their own bounds.
 
 - `VertexHookIn` holds `position`, `normal` and `tangent` in the mesh's own space after skinning, `uv`, the frame's `time` in seconds and the instance's `user` values. `VertexHookOut` returns the position, normal and tangent the mesh draws with, in the forward and shadow passes.
-- `user` is three numbers per instance: `scene.setUser(h, a, b, c)`, `SpawnOptions.user` and `StaticInstanceDesc.user` set them (default 0, 0, 0), so instances sharing a mesh, a material and a draw can sway in their own direction or show their own damage. A static with `user` values is drawn instanced, never merged.
+- `user` is three numbers per instance: `h.user.set(a, b, c)`, `AddOptions.user` and `StaticInstanceDesc.user` set them (default 0, 0, 0), so instances sharing a mesh, a material and a draw can sway in their own direction or show their own damage. A static with `user` values is drawn instanced, never merged.
 - `SurfaceHookIn` holds the surface before lighting: `base`, `alpha`, `normal`, `roughness`, `metallic`, `occlusion`, `emissive`, the world position `world`, `uv`, `time` and `user`. It runs before a mask's alpha test. It does not reach the shadow pass yet, so a masked caster's shadow uses the material's alpha.
-- `params` is per material: `MaterialDesc.hookParams` gives the values (`{ wind: [1, 0, 0], strength: 0.3 }`, 0 where unset) and `scene.setHookParam(material, name, x, y?, z?, w?)` changes them for every instance and static drawn with the material, its shadow included. Materials that differ only in their values share pipelines and draws. A hook that declares no parameters has no `params` field.
-- `attributes` come from the mesh: every mesh drawn with a material naming the hook must have them with the declared sizes, and `createScene`, `spawn` and `setMaterial` refuse one that does not, naming the attribute. A mesh may have attributes the hook does not read. The engine keeps each such hook's attributes in a vertex stream of their own, for every vertex of the scene's meshes of a layout that has a mesh with them (vertices × 4 bytes × the floats the hook reads), so a stream costs memory in proportion to all the scene's vertices of that layout.
-- `instance` fields come from the instance: `SpawnOptions.fields`, `StaticInstanceDesc.fields`, `scene.setField(h, name, …)` and the bulk `scene.fields` view set them, so instances sharing a mesh, a material and a draw can each sway in their own direction, at their own phase and with their own wear. A hook's fields must be the first fields of every scene that registers it, in the same order and types, as its pipelines live for the engine's life: `createScene` refuses a scene whose layout does not start with them, naming the hook. A surface hook's attributes and field `vec4f`s share 6 varyings. A static with `fields` is drawn instanced, never merged.
+- `params` is per material: `MaterialDesc.hookParams` gives the values (`{ wind: [1, 0, 0], strength: 0.3 }`, 0 where unset) and `scene.materials[material].params[name] = value` changes them for every instance and static drawn with the material, its shadow included. Materials that differ only in their values share pipelines and draws. A hook that declares no parameters has no `params` field.
+- `attributes` come from the mesh: every mesh drawn with a material naming the hook must have them with the declared sizes, and `createScene`, `scene.add` and `object.setMaterial` refuse one that does not, naming the attribute. A mesh may have attributes the hook does not read. The engine keeps each such hook's attributes in a vertex stream of their own, for every vertex of the scene's meshes of a layout that has a mesh with them (vertices × 4 bytes × the floats the hook reads), so a stream costs memory in proportion to all the scene's vertices of that layout.
+- `instance` fields come from the instance: `AddOptions.params`, `StaticInstanceDesc.fields`, `h.params[name] = value` and the bulk `scene.fields` view set them, so instances sharing a mesh, a material and a draw can each sway in their own direction, at their own phase and with their own wear. A hook's fields must be the first fields of every scene that registers it, in the same order and types, as its pipelines live for the engine's life: `createScene` refuses a scene whose layout does not start with them, naming the hook. A surface hook's attributes and field `vec4f`s share 6 varyings. A static with `fields` is drawn instanced, never merged.
 - The source keeps to a portable subset of WGSL, so the same hook can run on WebGL 2. The subset leaves out `f16`, pointers, atomics, runtime-sized arrays, recursion, `discard`, `textureGather`, comparison and storage textures, 4 × 8 pack functions, `arrayLength`, and workgroup and subgroup operations. `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column.
 - Hooked materials draw with pipelines of their own, compiled while the scene loads. An engine has 341 combinations of hook (or definition) and material features for its life. Statics drawn with a vertex hook are never merged, and a scene with casting vertex hooks redraws its shadow maps every frame.
-- On WebGL 2 a hook draws as on WebGPU: its vertex, surface and light functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Portable hooks support per-axis instance scale (`SceneOptions.stretch`) and mirrored winding. The vertex function runs in mesh space before the stretch. Normals use the inverse transpose and the tangent sign includes the mirror parity. Unsupported combinations include hooks on additive or glass materials and meshes with morph targets or a secondary UV set. `createScene` and `spawn` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`SceneOptions.stretch`) yet.
+- On WebGL 2 a hook draws as on WebGPU: its vertex, surface and light functions, parameters, vertex attributes, instance fields, textures, user values and shadows; `createScene` refuses what it does not draw there yet, naming the hook. Portable hooks support per-axis instance scale (`MeshDesc.stretch`) and mirrored winding. The vertex function runs in mesh space before the stretch. Normals use the inverse transpose and the tangent sign includes the mirror parity. Unsupported combinations include hooks on additive or glass materials and meshes with morph targets or a secondary UV set. `createScene` and `scene.add` refuse those, naming the material. A mesh's attribute values cannot be edited after the scene is built, and instance fields do not mix with per-axis instance scale (`MeshDesc.stretch`) yet.
 
 ## Custom material definitions
 
@@ -89,7 +89,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'pillar
 
 - `MaterialVertexIn` holds the vertex's `position`, `normal` and `tangent` in the mesh's space after skinning, its `uv` (with the instance's UV transform applied), the frame's `time`, the instance's `user` values and `params`. `MaterialVertexOut` returns `clip`, the `world` position and `normal` the fragment is lit at, and `varyings`.
 - `toWorld(local)`, `toWorldNormal(n)` and `toClip(world)` place a point the way the instance places the mesh. In the shadow pass, `toClip` is the light's.
-- `MaterialFragmentIn` holds `world`, `normal` (facing the viewer), `view`, `front`, `time`, `user`, `tint` (the instance's tint, `Scene.setTint`), `params` and `varyings`. `shade(f, s)` lights a `MaterialSurface` (`base`, `normal`, `roughness`, `metallic`, `occlusion`, `emissive`) with the engine's lights, shadows, environment and ambient.
+- `MaterialFragmentIn` holds `world`, `normal` (facing the viewer), `view`, `front`, `time`, `user`, `tint` (the instance's tint, `object.tint`), `params` and `varyings`. `shade(f, s)` lights a `MaterialSurface` (`base`, `normal`, `roughness`, `metallic`, `occlusion`, `emissive`) with the engine's lights, shadows, environment and ambient.
 - A masked definition's `coverage` runs before its fragment program, on the same `f`, and the fragment is discarded where the coverage is below the material's `alphaCutoff` (default 0.5). The instance's tint applies only where the definition reads it: to cut and color as the engine's mask materials do, multiply `f.tint.a` into the coverage and `f.tint.rgb` into the color. In the shadow pass the coverage sees the light's fragment: `view` is its normal and `shade` returns `s.base`, so coverage that should cut the same holes in the shadow must not depend on either.
 - A material that names a definition takes its blend and cull. It takes no engine textures or extensions. Materials of one definition share pipelines and draws. Values differ per material, and `user` values per instance. A masked definition's materials keep their own `alphaCutoff`.
 - On WebGL 2 a definition's program does not run: `createScene` checks the definition as WebGPU does, then draws each material naming it with its `compat` stand-in. A material hook draws it with the definition's blend, cull and fog, and with the material's `hookParams` and `hookTextures` that the hook declares. `'omit'` draws nothing there: its fragments are discarded, so it leaves no color, depth or shadow, though its draws are made, and the engine reports it once through `EngineOptions.onError`.
@@ -112,7 +112,7 @@ const dissolve = {
     return fract(sin(dot(floor(f.varyings.uv * 32.0), vec2f(12.9898, 78.233))) * 43758.5453) - f.params.cut + 0.5;
   }`,
 };
-// scene.setHookParam(material, 'cut', t) dissolves it over time.
+// scene.materials[material].params.cut = t dissolves it over time.
 ```
 
 ## Screen hooks
@@ -131,7 +131,7 @@ const haze: ScreenHookDesc = {
   }`,
 };
 const scene = await engine.createScene(content, { screen: haze, screenParams: { strength: 2 } });
-scene.setScreenParam('strength', 4);
+scene.screen!.params.strength = 4;
 ```
 
 | `ScreenHookDesc` field | Meaning |
@@ -179,26 +179,36 @@ Depth comes from the forward pass after depth-writing surfaces. Everything the f
 ### Water over an opaque bed
 
 > [!WARNING]
-> Screen-space water is experimental in 0.7.2. Its options, defaults and appearance may change in a minor release, and the limits below apply.
+> Screen-space water is experimental. Its options, defaults and picture may change in a minor release, and the limits below apply.
 
-`createWaterScreen` is experimental. Supply an open bed, banks and opaque obstacles. The helper loads its shader on demand and returns both scene options. It uses the one available screen hook and requires scene-linear color.
+`createWater(options): Water` makes water over an opaque bed and returns at once; its shader loads with the scene. Give it to `engine.createScene` beside `meshes` as `water`. Supply the bed, the banks and obstacles as opaque geometry, with the surface open.
 
 ```ts
-import { createWaterScreen } from 'zorzajs';
+import { createWater } from 'zorzajs';
 
-const river = await createWaterScreen({
-  bounds: [-3, -18, 3, 10],
-  height: 0.4,
-  reach: 18,
-  absorption: [0.58, 0.16, 0.09],
-  sky: [0.32, 0.51, 0.74],
-  foam: 0.12,
-  slope: 0.035,
-});
-const scene = await engine.createScene(content, { ...river });
-// Change height, ray length, refraction and normal-incidence reflectance together.
-scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
+const river = createWater({ bounds: [-3, -18, 3, 10], height: 0.4, reach: 18 });
+const scene = await engine.createScene({ meshes, materials, statics, water: river });
+river.height += 0.1 * dt;
 ```
+
+Every option is a field of the returned `Water` with the same name, range and default. A write reaches the next frame, compiles nothing and allocates nothing. A write that changes nothing uploads nothing. A value out of range throws an `EngineError` that names the field, and the field keeps its value.
+
+<!-- members: zorzajs WaterOptions -->
+| Field | Unit and range | Default | What it does |
+| --- | --- | --- | --- |
+| `bounds` | `[minX, minZ, maxX, maxZ]`, world units, each minimum below its maximum | required | The rectangle the surface covers |
+| `height` | world units, finite | `0` | Height of the surface |
+| `waves` | 0 or more | `0.035` | The shader uses scene time to animate the surface normal. `waves` sets the tilt. The surface height stays fixed. Set `0` for a flat mirror. |
+| `reach` | world units, above 0 | `24` | Farthest a reflected ray looks for a surface |
+| `foam` | world units, 0 or more | `0.12` | Depth of water over which foam at a bank or obstacle fades out; `0` turns foam off |
+| `refraction` | 0 to 1 | `0.65` | How far the bed seen through the surface shifts towards where the refracted ray meets it; `0` shows the bed straight behind |
+| `reflectance` | 0 to 1 | `0.0204` | Share of light reflected when seen straight down (Schlick's F0); it rises to 1 at grazing angles |
+| `absorption` | three numbers per world unit, each 0 or more | `[0.58, 0.16, 0.09]` | Absorption of red, green and blue along the path through the water |
+| `sky` | three linear numbers, each 0 or more, or `'#rrggbb'` or `'#rgb'` | `[0.32, 0.51, 0.74]` | Colour reflected where a reflected ray finds no surface, and the tint of light scattered in the water |
+
+Reading `bounds`, `absorption` or `sky` gives a frozen array of linear numbers; assign a whole array to change one.
+
+A `Water` belongs to one live scene. Giving it to a second scene throws; after the first scene's `destroy()` it may be given to another and keeps its numbers. The water takes the scene's one screen hook, so `SceneOptions.screen` and `screenParams` beside it throw. With water, `scene.screen` is null. It needs scene-linear colour: a scene with fog in `'srgb'` space refuses it.
 
 **Optical model & reflection march:**
 
@@ -207,9 +217,7 @@ scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
 - Reflected rays clip to `reach` and march across the screen in up to 24 growing steps (up to 1/12 of the viewport diagonal), bisecting crossings to a quarter pixel. Rays pass behind nearer foreground occluders (posts, overhanging trunks), though surfaces narrower on screen than the step size can be missed.
 - Where Fresnel reflection weight (outside foam) falls below `1/32` (steep downward angles), the march fades to the linear `sky` color (fading in up to `1/16`), which is also used for screen-edge fades and misses.
 
-The four `vec4f` parameters are `shore` (bounds), `waterPlane` (see above), `extinction` (absorption per unit and foam width) and `environment` (sky RGB and wave slope). Zero slope gives a flat mirror normal. Zero foam disables the contact band. The default refraction strength is 0.65 and reflectance is 0.0204.
-
-Use the [water control](../../../examples/water-check/main.ts) for the mirrored marker, perspective, bed slope, resolution and per-view tests, and [its temporal case](../../../examples/water-check/taa.ts) for water under temporal antialiasing at full and half render scale. It also draws one scene at the origin, at 1 km and at 10 km, and the three images agree to within 1% of their pixels. A mirror scene at `reach` 10 and 1000, and absorbing water at `reach` 0.05 and 1000, give identical images. A single depth layer cannot resolve an underwater camera, overlapping transparent surfaces, curved waterfall sheets or a hidden reflector. Output alpha is unchanged. For a reflection that must show objects outside the main view use a separate camera and a view texture.
+Use the [water control](../../../examples/water-check/main.ts) for the mirrored marker, perspective, bed slope, resolution and per-view tests, and [its temporal case](../../../examples/water-check/taa.ts) for water under temporal antialiasing at full and half render scale. It also draws one scene at the origin, at 1 km and at 10 km, and the three images agree to within 1% of their pixels. A mirror scene at `reach` 10 and 1000, and absorbing water at `reach` 0.05 and 1000, give identical images. When a near-plane sample starts underwater, absorption and in-scattering apply up to the nearest visible surface, side wall or waterline. The model omits internal reflection. A single depth layer cannot resolve overlapping transparent surfaces, curved waterfall sheets or a hidden reflector. Output alpha is unchanged. For a reflection that must show objects outside the main view use a separate camera and a view texture.
 
 The water is a [hook with depth](#depth-in-a-screen-hook), so it runs before the temporal resolve, depth of field and bloom, and those stages treat it as part of the scene. This has two limits:
 

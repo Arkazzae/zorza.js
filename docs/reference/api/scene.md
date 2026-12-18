@@ -1,0 +1,398 @@
+# Scene API
+
+The `Scene` that `engine.createScene` returns: its instances, mesh picking, scene edits, points and lines, and the helpers that move instances with physics bodies, exported from `zorzajs`.
+
+## Scene
+
+| Member | Signature / Type | Meaning |
+| --- | --- | --- |
+| `add(key, options?)` | `Instance` or `ModelInstance` | Use a mesh name or index, or the key of a loaded model. A model shares its pose, tint and visibility across meshes. |
+| `instancesAlive`, `maxInstances` | `number` | Live instances and the limit for this scene. |
+| `generationLimit` | `number` | Slot reuses before its internal handle repeats. Instances check the full generation. |
+| `transforms`, `markMoved` | `Float32Array`, `(first, count) => void` | Bulk 8-float slots (`px, py, pz, s, qx, qy, qz, qw`); re-read after spawns |
+| `stretch`, `markStretched` | `Float32Array`, `(first, count) => void` | Bulk 4-float ratio slots (`rx, ry, rz, 0`); pair with `writeScale()` |
+| `fields`, `fieldStride`, `fieldOffset(name)`, `markFields` | `Float32Array`, `number`, `(name) => number`, `(first, count) => void` | Bulk instance fields: `fieldStride` floats per slot, field `name` at `fields[slot * fieldStride + fieldOffset(name)]` (`-1` for an undeclared name). Write, then `markFields`; re-read `fields` after spawns. Empty in a scene without fields |
+| `materials` | `NamedObjects<Material>` | Read by name or index. `scene.materials.flag.params.wind = [1, 0, 0]` changes a [hook parameter](shaders-and-hooks.md#portable-shader-hooks) for every draw of the material. `scene.materials.water.setTextureTransform(slot, offsetU, offsetV, rotation, scaleU, scaleV)` moves a slot listed in [animatedUv](../../guides/materials.md#animating-a-material). |
+| `screen` | `{ params } ∣ null` | The custom [screen hook](shaders-and-hooks.md#screen-hooks). Null without a hook, with water or after destruction. Assign a number or an array of the declared width. Vector reads return copies. Only changed values upload on the next frame. |
+| `volumes` | `NamedObjects<Volume>` | Move a density box with `scene.volumes.smoke.position.set(x, y, z)` or upload density with `scene.volumes.smoke.write(bytes, region?)`. See [Volumetric media](volumes-and-atmosphere.md#volumetric-media). |
+| `lights`, `addLight(desc)`, `setLayerIntensity(layer, value)` | `scene.lights.sun.intensity = 2` | [Light updates](../../guides/lights-and-shadows.md) by name or list index. `addLight` returns a `Light`. Call `light.remove()` to free its slot. Layers range from 0 to 7. |
+| `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
+| `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh with `pick: true` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
+| `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
+| `pickLines` | `(camera, viewport, cx, cy, hit: PrimitiveHit, slop?) => boolean` | The point or segment of a pickable set under a cursor in output pixels. See [Points and lines](#points-and-lines) |
+| `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](engine.md#transparent-canvas) engine does not use `clearColor`) |
+| `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
+| `edit` | `() => SceneEdit` | Opens an edit of an editable scene (`SceneOptions.editable`): stage what to add, replace, write and release, then `commit()`. See [Scene edits](#scene-edits) |
+| `destroy()`, `destroyed` | utilities | Release scene scope. Related exports: `DEFAULT_MAX_INSTANCES` (`65535`), `parseRgbe(buf)` (decodes Radiance `.hdr` into an `RgbeImage` for `engine.createEnvironment`), and `nodeWorldPose(scene, object, animSource, joint, out, offset?)` (writes a skeleton joint's world pose `[px, py, pz, scale, qx, qy, qz, qw]` into `out`) |
+
+Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
+
+Instance setters reject components that cannot be stored as finite float32 values. Writes through the bulk arrays are unchecked.
+
+## Instance
+
+`const crate = scene.add('crate', { position: [0, 2, 0] })` puts a crate two metres above the origin. Its views read and write the scene directly. After removal, even a view you kept throws on access. Check `crate.alive` if another part of the game can remove it.
+
+<!-- members: zorzajs Instance -->
+
+| Member | Meaning |
+| --- | --- |
+| `position` | Local Position in metres. Defaults to the origin. |
+| `rotation` | Local Rotation in radians. Starts at zero in XYZ order unless supplied. |
+| `quaternion` | The same rotation as a unit Quaternion, initially [0, 0, 0, 1]. |
+| `scale` | Read a Scale or assign a number or three axis factors. Defaults to 1. |
+| `worldPosition` | Read the current world coordinates including parent transforms before the next frame. |
+| `parent` | Assign another Instance or model joint in the scene to use the current pose as a local offset. Assign null to detach in place. Reading `parent` returns the owning instance for a joint. Maximum depth 8. |
+| `follow` | Call `follow(body, { interpolate: true, offset: [0, 0, 0] })` to copy a physics pose before child transforms each frame. The offset is in body-local metres. Detach first. Call `follow(null)` before writing position or orientation. Removing the body leaves the last pose. |
+| `tint` | Multiplies the material’s base color. Read linear channels. Assign a hex sRGB color or linear RGB or RGBA. |
+| `visible` | Set false to hide the object and skip it in picks. |
+| `material` | Read the first submesh's material index. Assign to replace all submesh materials. |
+| `setMaterial` | Call `setMaterial(material, submesh)` for a single submesh, numbered from zero. |
+| `uvScale` | UvPair of texture scale factors, initially [1, 1]. |
+| `uvOffset` | UvPair of texture offsets, initially [0, 0]. |
+| `user` | UserValues for shader hooks. |
+| `params` | Read or write a declared instance field by name, e.g. `crate.params.glow = 1`. |
+| `setMorphWeights` | Call `setMorphWeights(weights, offset = 0)` with one number per morph target starting at offset. |
+| `on` | Call `on(type, listener)` on a pickable mesh. Returns the instance. |
+| `off` | Call `off(type, listener)` with the same function to unsubscribe. |
+| `slot` | Current slot in the scene's bulk arrays. Re-read the arrays after adding objects. |
+| `alive` | False after removal or scene destruction, even if another instance reuses this slot. |
+| `remove` | Call once to release the slot at the next flush. Returns false on subsequent calls. |
+
+## AddOptions
+
+Supply either rotation or quaternion. Set `pick` and `stretch` on the mesh before creating the scene.
+
+<!-- members: zorzajs AddOptions -->
+
+| Member | Meaning |
+| --- | --- |
+| `position` | [x, y, z] in metres, default [0, 0, 0]. |
+| `rotation` | [x, y, z, order?] in radians, default [0, 0, 0, 'XYZ']. |
+| `quaternion` | Unit [x, y, z, w], default [0, 0, 0, 1]. |
+| `scale` | One factor or three, default 1. Unequal or negative factors need `stretch: true`. |
+| `parent` | Instance or model joint in this scene, default null. |
+| `onParentRemoved` | Default 'remove' removes the child. 'detach' keeps it in place. |
+| `tint` | Hex sRGB or linear RGB or RGBA, default [1, 1, 1, 1]. |
+| `visible` | Draw the object, default true. |
+| `material` | Override all parts with one material, default the mesh's own. |
+| `materials` | Override each submesh in order, default the mesh's own. |
+| `castShadows` | Default true. Blended materials never cast shadows. |
+| `visibility` | Nonzero bits tested against the view mask, default 1. |
+| `lightMask` | Light channel bits, default all. |
+| `user` | Three numbers for hooks, default [0, 0, 0]. |
+| `params` | Named fields from SceneOptions.instanceFields, each with its declared default. |
+| `morphWeights` | One weight per target, default MorphDesc.weights. |
+| `jointOffset` | First joint in the scene buffer, default 0. |
+
+## Pose and shader views
+
+After a quaternion write, physics update or external rotation change, set all angles together before editing one angle. To recover a triple in a chosen order use `quat.toEuler(out, crate.quaternion, 'YXZ')` from `zorzajs/core`.
+
+### Position
+
+<!-- members: zorzajs Position -->
+
+| Member | Meaning |
+| --- | --- |
+| `x` | Writable metres x. |
+| `y` | Writable metres y. |
+| `z` | Writable metres z. |
+| `set` | `set(x, y, z)` writes all components and returns this view. |
+
+### WorldPosition
+
+<!-- members: zorzajs WorldPosition -->
+
+| Member | Meaning |
+| --- | --- |
+| `x` | World metres x. |
+| `y` | World metres y. |
+| `z` | World metres z. |
+
+### Rotation
+
+<!-- members: zorzajs Rotation -->
+
+| Member | Meaning |
+| --- | --- |
+| `x` | Writable radians x. |
+| `y` | Writable radians y. |
+| `z` | Writable radians z. |
+| `order` | Euler order retained by set when omitted. |
+| `set` | `set(x, y, z, order?)` writes all components and returns this view. |
+
+### Quaternion
+
+<!-- members: zorzajs Quaternion -->
+
+| Member | Meaning |
+| --- | --- |
+| `x` | Unit quaternion component x. |
+| `y` | Unit quaternion component y. |
+| `z` | Unit quaternion component z. |
+| `w` | Unit quaternion component w. |
+| `set` | `set(x, y, z, w)` writes all components and returns this view. |
+
+### Scale
+
+<!-- members: zorzajs Scale -->
+
+| Member | Meaning |
+| --- | --- |
+| `x` | Scale factor x. |
+| `y` | Scale factor y. |
+| `z` | Scale factor z. |
+| `set` | `set(x, y, z)` writes all components and returns this view. |
+
+### Tint
+
+<!-- members: zorzajs Tint -->
+
+| Member | Meaning |
+| --- | --- |
+| `r` | Linear channel r. |
+| `g` | Linear channel g. |
+| `b` | Linear channel b. |
+| `a` | Linear channel a. |
+
+### UserValues
+
+<!-- members: zorzajs UserValues -->
+
+| Member | Meaning |
+| --- | --- |
+| `x` | Shader value x. |
+| `y` | Shader value y. |
+| `z` | Shader value z. |
+| `set` | `set(x, y, z)` writes all components and returns this view. |
+
+### UvPair
+
+<!-- members: zorzajs UvPair -->
+
+| Member | Meaning |
+| --- | --- |
+| `x` | Writable texture coordinate component x. |
+| `y` | Writable texture coordinate component y. |
+| `set` | `set(u, v)` writes all components and returns this view. |
+
+## InstancePointerEvent
+
+The first listener loads pointer handling. The last canvas frame determines the nearest hit. With `frameViews`, each hit uses the displayed rectangle, visibility mask and camera projection at that point. A texture-only pass leaves canvas picking unchanged. A pickable static in front blocks the event. Events never bubble to a parent. You may keep the event. A touch enters only while pressed.
+
+<!-- members: zorzajs InstancePointerEvent -->
+
+| Member | Meaning |
+| --- | --- |
+| `type` | pointerdown, pointerup, pointermove, pointerover, pointerout or click. A click needs a press and release on the same object. |
+| `object` | The Instance receiving the event. |
+| `point` | World [x, y, z] in metres. For pointerout this describes the new hit, or NaN components on a miss. |
+| `normal` | Front-facing unit normal in world space, NaN components on a miss. |
+| `distance` | Metres along the ray from the near plane, Infinity on a miss. |
+| `x` | CSS pixels from the left of the canvas. |
+| `y` | CSS pixels from the top of the canvas. |
+| `button` | DOM button number, −1 for movement without a button change. |
+
+## Many
+
+Import `addMany` from `zorzajs`. `addMany(scene, mesh, count)` reserves a positive whole number of consecutive slots. Each starts at the origin with scale 1. Individual slots have no Instance, parent or listeners.
+
+<!-- members: zorzajs Many -->
+
+| Member | Meaning |
+| --- | --- |
+| `capacity` | Number of slots reserved. |
+| `count` | Number drawn from the start, initially capacity. Set from 0 to capacity. |
+| `transforms` | Read this Float32Array each frame. Each group of eight holds x, y, z in metres, uniform scale and quaternion x, y, z, w. |
+| `changed` | Call `changed(first = 0, count = this.count - first)` after writing poses. The range must fit the block. |
+| `alive` | False once removed or the scene is destroyed. |
+| `remove` | Remove the entire block. Returns false if already removed. |
+
+## Mesh picking
+
+`MeshDesc.pick: true` opts meshes into triangle picking. `scene.pick(ray, hit)` then finds the nearest triangle along a ray among the static placements and the live, visible dynamic instances of those meshes.
+
+```ts
+import { createMeshHit } from 'zorzajs';
+import { rayFromCss } from 'zorzajs/input';
+
+for (const mesh of content.meshes) {
+  if (mesh.name === 'tile' || mesh.name === 'piece') mesh.pick = true;
+}
+const scene = await engine.createScene(content);
+const ray = new Float32Array(6), hit = createMeshHit();
+
+canvas.addEventListener('pointerdown', (e) => {
+  rayFromCss(ray, e.offsetX, e.offsetY, canvas.clientWidth, canvas.clientHeight, camera.invViewProj);
+  if (scene.pick(ray, hit) && hit.object) select(hit.object, hit.uv[0], hit.uv[1]);
+});
+```
+
+- The scene copies only the pickable meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices), a bounding volume hierarchy over the triangles (about 12 B per triangle) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without pickable meshes holds nothing, and its `pick` throws `EngineError`.
+- A pickable mesh must use the static vertex layout and have no morph targets: the copy would hold only the bind pose of a skinned or morphed mesh. Others fail `createScene` with `EngineError`, as does an invalid index buffer.
+- `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) holds `object` (the Instance, or null for a static, bulk instance or miss), `staticIndex` (its index in `SceneContent.statics`, or `-1`), `mesh`, `submesh`, `triangle` (its indices start at `firstIndex + 3 × triangle` of the submesh), `t` (distance along the ray), `point`, `normal` (unit, the front side of the triangle in the world, mirrors included) and `uv` (uv0 at the hit, before the instance's UV transform). A miss resets it to `t = Infinity` and `mesh = -1`.
+- Instances are placed as they are drawn, with per-axis scale and mirrors (`MeshDesc.stretch`). A pick reads the transforms as they are now, so it sees pose changes, visibility changes and removal at once. Attached children are where the last frame put them.
+- Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
+- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the pickable meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
+
+## Scene edits
+
+A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the whole edit takes effect between two frames.
+
+At that point `commit()` resolves with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`, `slices`, `longestSliceMs`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
+
+A prepared edit publishes at the next frame's publish point, before the frame's removals and draws. Editors and configurators can draw on demand. If 50 ms pass after preparation without a frame, the edit publishes automatically. `await edit.commit()` then resolves, and the next `engine.frame` draws the change. A game that draws at least every 50 ms publishes each edit at a frame, one edit a frame.
+
+```ts
+const scene = await engine.createScene(content, { editable: true });
+const edit = scene.edit();
+const texture = edit.addTextures([crateTexture], { group: 1 });
+const material = edit.addMaterials([{ name: 'crate', colorTexture: texture }], { group: 1 });
+const mesh = edit.addMeshes([crateMesh(material)], { group: 1 });
+edit.addStatics([{ mesh, position: [4, 0, 2], group: 1 }]);
+const report = await edit.commit();
+// Later: the group's statics go, and what only it owned is freed.
+const out = scene.edit();
+out.releaseGroup(1);
+await out.commit();
+```
+
+| `SceneEdit` member | Meaning |
+| --- | --- |
+| `addTextures`, `addMaterials`, `addMeshes` | `(descs, { group? }) => number`: the index of the first. Descriptions get `createScene`'s checks when staged; a material names textures, a mesh names materials, by the indices these return. A material an edit adds cannot use a hook or glass yet, and a mesh it adds cannot have morph targets, a secondary UV set or vertex attributes of its own |
+| `addStatics(descs)` | Static placements (`EditStaticDesc`: `StaticInstanceDesc` with `group?` and `merge?`), each in its group (default 0). `merge: false` keeps a placement instanced, so its mesh's vertices can be updated |
+| `removeStatics(group)` | Removes a group's statics; its assets stay |
+| `replaceTexture(index, desc)`, `replaceMesh(index, desc)` | A new texture or mesh at the same index. A texture keeps its usage; a mesh keeps its name, layout, submesh count, materials and geometry features |
+| `updateMesh(index, desc)` | New vertices for a mesh built with `buildMesh`'s `mutable: true`, built again with the mesh as its `ranges`: only the vertices whose bytes changed go up. Refused while a merged static places the mesh |
+| `writeTextureRegion(index, region, data, layout?)` | Writes a rectangle of RGBA8 texels to an editable texture (`editable: true` on its description: RGBA8 at its image's size on every tier). The texels are copied when staged; writes apply in staging order |
+| `claim(group, refs)`, `release(refs)`, `releaseGroup(group)` | Ownership: `claim` makes a group one more owner of existing assets (a texture two levels share); `release` frees assets nothing refers to; `releaseGroup` removes the group's statics and frees what only it owned and nothing uses (the rest becomes the scene's: `EditReport.retained`) |
+| `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published. On WebGPU the prepare's CPU work (the static chunks it plans and records, and those it records again when the material set grows) runs in slices of `budgetMs` (default 4), the task yielding between them so frames go on; a chunk is never cut, so one longer than the budget makes a longer slice. The report gives `slices` and `longestSliceMs`, timed from the end of the prepare's loading: decoding and uploading textures, compiling pipelines and writing materials and added meshes await the GPU and are not counted. On WebGL 2 statics are instances spawned at the publish point, so the prepare runs as one slice |
+
+Indices are never reused: a released index stays dead, so a handle a game holds always names what it named. Assets a dynamic instance uses cannot be released until it is despawned. The release is refused, naming the instance count. The backend's limits are listed in [RFC 22](../../design/22-scene-editing.md#open-items), and every limit is refused by name when the edit is prepared.
+
+## Points and lines
+
+`SceneOptions.lines` lets a scene draw world-space points, independent segments and connected strips. `scene.createLines(desc, options)` adds a set and returns it live:
+
+```ts
+const scene = await engine.createScene(content, { lines: true });
+const route = scene.createLines({ kind: 'strip', positions: [0, 0, 0, 4, 0, 0, 4, 0, 3], color: [1, 0.8, 0.2, 1], size: 3 });
+const marks = scene.createLines({ kind: 'points', positions: waypoints, size: 8, round: false });
+route.update({ kind: 'strip', positions: next, size: 3 }); // a new path
+marks.visible = false;
+```
+
+| `LinesDesc` field | Default | Meaning |
+| --- | --- | --- |
+| `kind` | required | `'points'` (each vertex of the range), `'segments'` (pairs of them) or `'strip'` (each vertex joined to the next) |
+| `positions` | required | `x, y, z` per vertex, in the set's model space |
+| `indices` | none | Vertex indices of the draw; without them the vertices are taken in order |
+| `first`, `count` | `0`, the rest | The draw range: entries of `indices`, or vertices |
+| `colors` | none | Linear RGBA per vertex, multiplied by `color` |
+| `color` | `[1, 1, 1, 1]` | Linear RGBA of the whole set |
+| `size` | `1` | Point size or line width in output pixels, at any render scale |
+| `round` | `true` | Points: round dots, or squares when false |
+| `joins` | `true` | Strips: a round join at each inner vertex, so a wide strip has no notch where it turns |
+
+`LineSetOptions` takes `world` (a column-major 4 × 4 model-to-world matrix, default identity), `label`, `fog` (`false` keeps the set clear of the scene's fog) and `pickable` (default `false`). A `LineSet` has `update(desc)`, `setWorld(matrix)`, `visible`, `alive` and `remove()`, and reports `pointCount` and `segmentCount` (a strip's joins count as points), a `handle` unique in the scene, `desc`, `world` and a `version` that each update bumps. Destroying the scene frees its sets.
+
+- Sizes are in output pixels whatever the render scale, and an edge keeps the share of each pixel it covers, so a thin line keeps its weight.
+- Sets test depth against the scene's surfaces. A set whose `color` and `colors` alphas are all 1 is opaque: it draws after the opaque and alpha-tested surfaces and writes depth. Any lower alpha makes it translucent: it draws premultiplied after the opaque sets, without writing depth, and before the blended surfaces. Turn `joins` off on a translucent strip, whose joins would blend twice.
+- A segment that crosses the near plane draws only its part in front of the camera.
+- `stats.drawCalls` counts a draw per visible set and shape.
+- A pack's `lines(model)` gives each set of a glTF model's points and lines in the same description (see [Packs](pack-reader.md)).
+- Both backends draw the same marks, fog included. On WebGL 2's 8-bit profile the colors are written in the target's compressed range, as surfaces are.
+- A bad description throws an `EngineError` that names the set and what is wrong, and an update that throws leaves the set as it was. `createLines` throws in a scene created without `SceneOptions.lines`.
+
+A set created with `pickable: true` can be picked under a cursor:
+
+```ts
+const hit = createPrimitiveHit(); // clear manually with resetPrimitiveHit(hit)
+const view = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+const x = (event.offsetX * canvas.width) / canvas.clientWidth, y = (event.offsetY * canvas.height) / canvas.clientHeight;
+if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.object, hit.kind, hit.ordinal);
+```
+
+- The cursor and the viewport are in output pixels from the top left of what the camera draws into; convert pointer positions with the drawing buffer's size over the element's, so a DPR change keeps picks right. The camera must have been updated with the viewport's aspect.
+- A point is hit within half its `size` of its center (a square for `round: false`), a segment or strip within half its width of its center line, plus `slop` output pixels. The render scale changes nothing. Of several within reach, the nearest to the camera wins.
+- Only visible sets created pickable take part, as they are drawn now: an `update` or `setWorld` is picked at once, a destroyed set never. The hit gives the set's `handle`, `kind` (`'point'` or `'segment'`), the `ordinal` of the point or segment in the draw range, the world `point` and its `depth` and pixel `distance`. Picking allocates nothing while no set changes.
+- `pickLines` throws in a scene created without `SceneOptions.lines` and returns false once the scene is destroyed.
+
+## Simulation helpers
+
+Exported from `zorzajs` (`src/scene/body-bindings.ts`, `src/scene/simulation-update.ts`). Choose `Instance.follow` for automatic updates or use bindings to copy poses at a specific point in your loop. They run the frame of the [manual loop](../../start/first-game.md#5-the-frame-loop) in fewer lines. A game that owns its loop can call each piece itself instead.
+
+### Body bindings
+
+`createBodyBindings(capacity = 64) => BodyBindings` records which body moves which dynamic instance. The table grows past `capacity` when needed.
+
+| Member | Signature | Meaning |
+| --- | --- | --- |
+| `bind` | `(instance, body) => void` | Bind an Instance to a Body or body ID. Binding an instance again replaces its body. |
+| `unbind` | `(instance) => boolean` | Removes the instance's binding; false when it had none |
+| `bodyOf` | `(instance) => number` | The bound body ID, or 0 |
+| `sync` | `(scene, world, interpolate = true) => number` | Copies every bound body's pose to its Instance and returns the number copied. Drops each binding whose instance or body handle is dead, so a stale binding never moves a recycled slot. Allocation-free. |
+| `count`, `clear` | `number`, `() => void` | Bindings held; remove them all |
+
+### `createSimulationUpdate`
+
+`createSimulationUpdate(options) => (dt, time) => void` returns an update callback for `engine.start` or `engine.frame`. Each frame it calls, in order:
+
+1. `input.beginFrame()`
+2. `update(dt, time)`, the game's logic before the step
+3. `world.step(dt)`, which advances the fixed-step accumulator once
+4. `bindings.sync(scene, world, interpolate)`
+5. `afterStep(dt, time)`, where `world.events` holds this frame's events
+6. `updateFollowCamera` for `follow`
+
+The engine then draws. The callback allocates nothing per frame.
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `scene`, `world` | `Scene`, `World` from `zorzajs/physics` | Required |
+| `input` | `Input` from `zorzajs/input` | Snapshotted first |
+| `bindings` | `BodyBindings` | Bodies to copy after the step |
+| `interpolate` | `boolean` (`true`) | Copy poses interpolated between fixed steps, or as of the last step |
+| `update`, `afterStep` | `(dt, time) => void` | Game logic before and after the step. A body bound in `afterStep` is copied from the next frame on, so spawn its instance at the body's pose. |
+| `follow` | `{ rig, camera, target, obstruction? }` | A follow camera moved last; `camera` is the one passed to `engine.start`. `target` is a body handle, or a function `(out: Float64Array) => boolean` that writes the target's pose; returning false leaves the camera where it is this frame. |
+
+## Packed models
+
+```ts
+import { loadModel } from 'zorzajs';
+
+const hero = await loadModel('hero.zpack');
+hero.events.push({ clip: 'walk', time: 0.3, name: 'step' });
+const scene = await engine.createScene({ models: { hero } });
+const actor = scene.add('hero', { position: [0, 0, 2] });
+actor.play('walk', { fade: 0.3 });
+```
+
+For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Edit shared materials through `scene.materials['hero/skin']`. A model rejects the `material` and `materials` options, access to `actor.material` and calls to `actor.setMaterial`. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
+
+The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`.
+
+With `actor.play('walk', { loop: false })`, the clip holds its final pose and sends `end` once. Starting another clip inside a listener defers its first update until the next frame, including a zero-duration clip. Changing the graph preserves the names of markers already queued. The player reuses the event object. Copy any values you need after the callback returns.
+
+To drive the same actor with a state machine, supply a graph. This example assumes the model also has an idle clip.
+
+```ts
+actor.setGraph({
+  params: { speed: 'float' },
+  layers: [{
+    states: { idle: 'idle', moving: { motion: 'walk', speed: 'speed' } },
+    transitions: [
+      { from: 'idle', to: 'moving', when: ['speed > 0'] },
+      { from: 'moving', to: 'idle', when: ['speed <= 0'] },
+    ],
+  }],
+});
+actor.params.speed = 1;
+```
+
+With a graph, `actor.play('moving')` selects a state in the first layer. Set `loop` on the state. Passing it to `play` throws. Graph states do not emit the clip player's automatic `end`. Use a clip marker or an exit-time transition. Call `actor.trigger(name)` for a declared trigger, or `actor.setGraph(null)` to return to direct clip playback at rest.
+
+Add clip markers to `hero.events` before creating the scene. The player rejects `end` as a marker name. On model instances, `on` and `off` always route `click`, `pointerdown`, `pointerup`, `pointermove`, `pointerover` and `pointerout` to pointer handling. Use a distinct marker name such as `button-click` for a click in a clip.
+
+A joint such as `actor.joint('hand_R')` exposes `worldPosition` and `worldQuaternion`. Assign the joint to a prop's `parent` to follow the hand. Set `onParentRemoved: 'detach'` when adding the prop to keep it when the actor is removed.

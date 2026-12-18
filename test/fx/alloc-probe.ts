@@ -17,7 +17,7 @@ const mesh: MeshDesc = {
   indexFormat: 'uint16', aabbMin: [-1, 0, -1], aabbMax: [1, 1, 1], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
 };
 const material: MaterialDesc = {
-  name: 'm', roughnessFactor: 0.5,
+  name: 'm', roughness: 0.5,
 };
 const kinds: ParticleKindDesc[] = [
   { name: 'fire', capacity: 2000, rate: 900, life: [0.5, 1.5], shape: { kind: 'disc', radius: 0.3 }, speed: [1, 2], spread: 0.3, gravity: [0, 2, 0], drag: 1, size: 0.3 },
@@ -32,17 +32,19 @@ const only = (process.env.PROBE_KINDS ?? '').split(',').filter(Boolean);
 const scale = Number(process.env.PROBE_SCALE ?? 1);
 const use = (only.length > 0 ? kinds.filter(k => only.includes(k.name)) : kinds)
   .map(k => ({ ...k, capacity: k.capacity * scale, rate: (k.rate ?? 0) * scale }));
+const moving = process.env.PROBE_MOVING === '1';
+if (moving) use.push({ name: 'moving', capacity: 1, maxEmitters: 100, life: 1, size: 1, rate: 0 });
 const has = (name: string): boolean => use.some(k => k.name === name);
 const fake = installFakeWebGpu();
 const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60 });
 const scene = await engine.createScene({ meshes: [mesh], textures: [], materials: [material], statics: [], lights: [] }, { particles: use });
-const p = scene.particles!;
-if (has('fire')) p.addEmitter('fire', { position: [-2, 0.5, 0] });
-if (has('smoke')) p.addEmitter('smoke', { position: [-2, 1.5, 0] });
-const sparks = has('sparks') ? p.addEmitter('sparks', { position: [2, 1, 0] }) : 0;
-const burst = has('burst') ? p.addEmitter('burst', { position: [0, 2, -2] }) : 0;
-const cube = scene.spawn('cube');
-if (has('trail')) p.addEmitter('trail', { attach: cube });
+const movers = Array.from({ length: moving ? 100 : 0 }, () => scene.addEmitter('moving'));
+if (has('fire')) scene.addEmitter('fire', { position: [-2, 0.5, 0] });
+if (has('smoke')) scene.addEmitter('smoke', { position: [-2, 1.5, 0] });
+const sparks = has('sparks') ? scene.addEmitter('sparks', { position: [2, 1, 0] }) : null;
+const burst = has('burst') ? scene.addEmitter('burst', { position: [0, 2, -2] }) : null;
+const cube = scene.add('cube');
+if (has('trail')) scene.addEmitter('trail', { parent: cube });
 const camera = engine.createCamera();
 lookAt(camera, 0, 2, 8, 0, 1, 0);
 // One real frame for the targets, then the particle frame alone (the fake's command encoders record and allocate).
@@ -59,10 +61,11 @@ const sink = new Float64Array(1);
 const api = process.env.PROBE_API !== '0';
 const step = (f: number): void => {
   const a = f * 0.02;
+  for (let i = 0; i < movers.length; i++) movers[i].position.set(a + i, a, i - a);
   // The game's calls (doubles passed to the API are boxed at that boundary, as for every engine call): PROBE_API=0 leaves them out.
-  if (api) scene.setTransform(cube, Math.cos(a) * 3, 1, Math.sin(a) * 3, 0, 0, 0, 1, 1);
-  if (f % 30 === 0) p.burst(burst, 200 * scale);
-  if (api) p.setEmitterTransform(sparks, 2, 1, 0, 0, Math.sin(0.1 * Math.sin(a)), 0, Math.cos(0.1 * Math.sin(a)));
+  if (api) cube.position.set(Math.cos(a) * 3, 1, Math.sin(a) * 3);
+  if (f % 30 === 0) burst?.burst(200 * scale);
+  if (api) sparks?.quaternion.set(0, Math.sin(0.1 * Math.sin(a)), 0, Math.cos(0.1 * Math.sin(a)));
   time.frame = f; time.time = f / 60;
   fx.prepare(camera, time);
   fx.encode(nullPass, targets, false);

@@ -11,10 +11,10 @@
 //   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines;
 //   masked gradients  animated masked flags with explicit texture gradients in a surface helper, against implicit ones;
 //   user        a vertex hook moving vertices by user.y, the static's from StaticInstanceDesc.user and the dynamic's set
-//               each frame by Scene.setUser to time × 0.5, against placements (the shadow follows each setUser);
+//               each frame by Instance.user.set to time × 0.5, against placements (the shadow follows each setUser);
 //   user colour a surface hook scaling the base colour by user.x = 0.5, against the factor halved;
 //   params      a vertex hook moving vertices by params.lift × params.k, with two materials naming it: the static's
-//               k set each frame by Scene.setHookParam to time × 0.5, the dynamic's (material 2) 0.25, against
+//               k set each frame by Material.params to time × 0.5, the dynamic's (material 2) 0.25, against
 //               placements; the two materials differ only in their values, so the draw counts must agree too;
 //   params masked  the same on the alpha-masked flag: the hooked mask depth pipelines read the values too;
 //   params colour  a surface hook scaling the base colour by params.tint (0.5 on one material, (1, 0.5, 0.25) on
@@ -39,6 +39,7 @@
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-render-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import type { Instance } from '../../src/scene/instance.ts';
 import { createEngine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
@@ -122,15 +123,15 @@ function content(
   flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>, skinned = false, flagMesh = flag,
   lastSkinned?: ReturnType<typeof buildMesh>,
 ): SceneContent {
-  const flagBase = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
+  const flagBase = { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2] };
   return {
     textures: [
-      { name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false },
-      { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'baseColor', image: TINT, mipmaps: false },
+      { name: 'stripes', usage: 'color', image: STRIPES, mipmaps: false },
+      { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'color', image: TINT, mipmaps: false },
     ],
     meshes: skinned ? (lastSkinned ? [ground, flagMesh, skinnedFiller, lastSkinned] : [ground, flagMesh, skinnedFlag]) : [ground, flagMesh],
     materials: [
-      { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { ...flagBase, ...flagMaterial },
+      { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 }, { ...flagBase, ...flagMaterial },
       ...(secondMaterial ? [{ ...flagBase, name: 'flag2', ...secondMaterial }] : []),
     ],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, at.y, 0], ...(at.castShadows === false ? { castShadows: false } : {}), ...(at.user ? { user: at.user } : {}) }],
@@ -168,16 +169,16 @@ async function render(
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    const h = scene.spawn(extra.mesh ?? (extra.skinned ? 2 : 1), {
+    const h = scene.add(extra.mesh ?? (extra.skinned ? 2 : 1), {
       ...(at.castShadows === false ? { castShadows: false } : {}), ...(extra.material !== undefined ? { materials: [extra.material] } : {}),
       ...(extra.skinned ? { jointOffset: scene.allocateJoints(1) } : {}),
     });
-    if (extra.also !== undefined) scene.spawn(1, { position: [2, 0, 0], materials: [extra.also] });
+    if (extra.also !== undefined) scene.add(1, { position: [2, 0, 0], materials: [extra.also] });
     let pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
       // The time the frame draws with: the clock steps before drawing (src/core/clock.ts tick).
-      scene.setPosition(h, 1, dynamicY((f + 1) * FIXED_DT), 0);
-      if (dynamicUser !== undefined) { const u = dynamicUser((f + 1) * FIXED_DT); scene.setUser(h, u[0], u[1], u[2]); }
+      h.position.set(1, dynamicY((f + 1) * FIXED_DT), 0);
+      if (dynamicUser !== undefined) { const u = dynamicUser((f + 1) * FIXED_DT); h.user.set(u[0], u[1], u[2]); }
       extra.frame?.(scene, (f + 1) * FIXED_DT);
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
@@ -196,7 +197,7 @@ async function render(
 const vertex = (body: string): string => `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(${body}, v.normal, v.tangent); }`;
 
 /** An alpha-masked flag: the stripes' alpha, cut at 0.5, sampled nearest so both scenes cut the same texels. */
-const MASKED = { alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest' } };
+const MASKED = { alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, sampler: { magFilter: 'nearest', minFilter: 'nearest' } };
 
 interface Case {
   readonly name: string;
@@ -237,7 +238,7 @@ const LIFT_PARAMS = { lift: 'vec3f', k: 'f32' } as const;
 const lift = (name: string): HookDesc => ({
   name, wgsl: vertex('v.position + v.params.lift * v.params.k'), maxDisplacement: 1, castShadows: true, params: LIFT_PARAMS,
 });
-const animateK = (scene: Scene, t: number): void => scene.setHookParam(1, 'k', t * 0.5);
+const animateK = (scene: Scene, t: number): void => { scene.materials[1].params.k = t * 0.5; };
 
 const TINT_HOOK: HookDesc = {
   name: 'texTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(tint, hookSampler, s.uv).rgb; return o; }',
@@ -261,7 +262,7 @@ const CASES: Case[] = [
   { name: 'offset', plain: {}, y: () => 0.5, hook: { name: 'offset', wgsl: vertex('v.position + vec3f(0.0, 0.5, 0.0)'), maxDisplacement: 0.5, castShadows: true } },
   { name: 'animated', plain: {}, y: (t) => t * 0.5, hook: { name: 'animated', wgsl: vertex('v.position + vec3f(0.0, v.time * 0.5, 0.0)'), maxDisplacement: 1, castShadows: true } },
   {
-    name: 'surface', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    name: 'surface', plain: { color: [0.4, 0.15, 0.1] }, y: () => 0,
     hook: { name: 'surface', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }', castShadows: true },
   },
   { name: 'no shadow', plain: {}, y: () => 0, castShadows: false, hook: { name: 'quiet', wgsl: vertex('v.position'), maxDisplacement: 0 } },
@@ -270,7 +271,7 @@ const CASES: Case[] = [
     hook: { name: 'user', wgsl: vertex('v.position + vec3f(0.0, v.user.y, 0.0)'), maxDisplacement: 1, castShadows: true },
   },
   {
-    name: 'user colour', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0, user: [0.5, 0, 0], dynamicUser: () => [0.5, 0, 0],
+    name: 'user colour', plain: { color: [0.4, 0.15, 0.1] }, y: () => 0, user: [0.5, 0, 0], dynamicUser: () => [0.5, 0, 0],
     hook: { name: 'tinted', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.user.x; return o; }', castShadows: true },
   },
   {
@@ -293,10 +294,10 @@ const CASES: Case[] = [
     hooked: { hookParams: { lift: [0, 1, 0], k: 0 } }, second: { hooked: { hookParams: { lift: [0, 1, 0], k: 0.25 } }, plain: {} },
   },
   {
-    name: 'params colour', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    name: 'params colour', plain: { color: [0.4, 0.15, 0.1] }, y: () => 0,
     hook: { name: 'paramTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.params.tint; return o; }', castShadows: true, params: { tint: 'vec3f' } },
     hooked: { hookParams: { tint: [0.5, 0.5, 0.5] } },
-    second: { hooked: { hookParams: { tint: [1, 0.5, 0.25] } }, plain: { baseColorFactor: [0.8, 0.15, 0.05, 1] } },
+    second: { hooked: { hookParams: { tint: [1, 0.5, 0.25] } }, plain: { color: [0.8, 0.15, 0.05] } },
   },
   {
     // The dynamic flag skinned: vs_skinned and vs_depth_skinned with the hook, its parameters and the user values.
@@ -332,7 +333,7 @@ const CASES: Case[] = [
 fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.overlay * s.params.tint; return o; }`,
     },
     hooked: { hookParams: { k: 0.25, tint: [0.5, 0.5, 0.5] } },
-    plain: { ...MASKED, hook: 'allTwin', baseColorFactor: [0.4, 0.15, 0.1, 1] },
+    plain: { ...MASKED, hook: 'allTwin', color: [0.4, 0.15, 0.1] },
     plainHook: {
       name: 'allTwin', maxDisplacement: 1.5, castShadows: true,
       wgsl: vertex('v.position + vec3f(0.0, f32(u32(round(v.uv.x * 8.0)) & 1u) * 0.25 + v.user.y, 0.0)'),
@@ -366,19 +367,19 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
   {
     // A surface hook scaling the base colour by a texture it samples, against that texture as the base colour texture;
     // it casts, so its depth pipelines take its group 1 layout too.
-    name: 'texture colour', plain: { baseColorTexture: 2 }, y: () => 0,
+    name: 'texture colour', plain: { colorTexture: 2 }, y: () => 0,
     hook: TINT_HOOK,
     hooked: { hookTextures: { tint: 2 } },
   },
   {
     // A surface hook on an unlit material (KHR_materials_unlit): the colour it draws, against the factor halved.
-    name: 'unlit surface', flag: { unlit: true }, plain: { unlit: true, baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    name: 'unlit surface', flag: { unlit: true }, plain: { unlit: true, color: [0.4, 0.15, 0.1] }, y: () => 0,
     hook: { name: 'unlitHalf', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }', castShadows: true },
   },
   {
     // Five hook textures on a specular material: 11 of the engine's and 5 of the hook's, the 16 a fragment stage may
     // sample by default. The hook's result is its input (a factor of 1 for any finite sum).
-    name: 'texture cap', plain: { specular: { texture: 2 } }, y: () => 0,
+    name: 'texture cap', plain: { specular: { strengthTexture: 2 } }, y: () => 0,
     hook: {
       name: 'texCap', castShadows: true, textures: ['capA', 'capB', 'capC', 'capD', 'capE'],
       wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
@@ -389,7 +390,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
   return o;
 }`,
     },
-    hooked: { specular: { texture: 2 }, hookTextures: { capA: 0, capB: 1, capC: 2, capD: 0, capE: 1 } },
+    hooked: { specular: { strengthTexture: 2 }, hookTextures: { capA: 0, capB: 1, capC: 2, capD: 0, capE: 1 } },
   },
   {
     // A surface hook scaling the base colour by the overlay attribute, interpolated, against the overlay as vertex colours.
@@ -438,10 +439,10 @@ async function renderFields(
 ): Promise<{ pixels: Uint8ClampedArray; reused: boolean; grew: boolean; dynamicDraws: number; late: number }> {
   const { engine, canvas } = shared ?? await engineOn(tier);
   try {
-    const flagMaterial = hooked ? { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], hook: 'fields' } : { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
+    const flagMaterial = hooked ? { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2], hook: 'fields' } : { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2] };
     const content = {
       meshes: [ground, flag],
-      materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, flagMaterial],
+      materials: [{ name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 }, flagMaterial],
       statics: [
         { mesh: 0, position: [0, 0, 0] },
         hooked ? { mesh: 1, position: [-1, 0, 0], fields: { dir: UP, amount: 0.5, shade: [0.5, 0.5, 0.5, 1] } } : { mesh: 1, position: [-1, 0.5, 0], tint: [0.5, 0.5, 0.5, 1] },
@@ -452,28 +453,28 @@ async function renderFields(
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
     // B before A: the slots written later (A every frame, D) are uploaded in runs that must not cover B's.
-    const b = scene.spawn(1, hooked ? { position: [2.5, 0, 0], fields: { dir: UP } } : { position: [2.5, 0.25, 0], tint: [1, 0.5, 0.25, 1] });
-    const a = scene.spawn(1, hooked ? { position: [1, 0, 0], fields: { dir: UP } } : { position: [1, 0, 0] });
+    const b = scene.add(1, hooked ? { position: [2.5, 0, 0], params: { dir: UP } } : { position: [2.5, 0.25, 0], tint: [1, 0.5, 0.25, 1] });
+    const a = scene.add(1, hooked ? { position: [1, 0, 0], params: { dir: UP } } : { position: [1, 0, 0] });
     if (hooked) {
-      const o = scene.slotOf(b) * scene.fieldStride;
+      const o = b.slot * scene.fieldStride;
       scene.fields[o + scene.fieldOffset('amount')] = 0.25;
       scene.fields.set([1, 0.5, 0.25, 1], o + scene.fieldOffset('shade'));
-      scene.markFields(scene.slotOf(b), 1);
+      scene.markFields(b.slot, 1);
     }
     const before = scene.transforms;
-    const c = scene.spawn(1, hooked ? { position: [0, 0, 0], fields: { dir: UP, amount: 2 } } : { position: [0, 2, 0] });
+    const c = scene.add(1, hooked ? { position: [0, 0, 0], params: { dir: UP, amount: 2 } } : { position: [0, 2, 0] });
     const grew = scene.transforms !== before;
-    const cSlot = scene.slotOf(c);
-    let d = 0, pixels: Uint8ClampedArray | null = null;
+    const cSlot = c.slot;
+    let d: Instance | null = null, pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
       const t = (f + 1) * FIXED_DT;
-      if (hooked) scene.setField(a, 'amount', t * 0.5); else scene.setPosition(a, 1, t * 0.5, 0);
-      if (f === 1) scene.despawn(c);
-      if (f === 2) d = scene.spawn(1, hooked ? { position: [-2.5, 0, 0], fields: { dir: UP } } : { position: [-2.5, 0, 0] });
+      if (hooked) a.params.amount = t * 0.5; else a.position.set(1, t * 0.5, 0);
+      if (f === 1) c.remove();
+      if (f === 2) d = scene.add(1, hooked ? { position: [-2.5, 0, 0], params: { dir: UP } } : { position: [-2.5, 0, 0] });
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
     }
-    const out = { pixels: pixels!, reused: scene.slotOf(d) === cSlot, grew, dynamicDraws: engine.stats.dynamicDraws, late: engine.stats.lateCompiles };
+    const out = { pixels: pixels!, reused: d?.slot === cSlot, grew, dynamicDraws: engine.stats.dynamicDraws, late: engine.stats.lateCompiles };
     scene.destroy();
     return out;
   } finally {
@@ -499,17 +500,17 @@ const CAP_HOOK: HookDesc = {
 async function renderCap(tier: 'low' | 'medium', hooked: boolean): Promise<Uint8ClampedArray> {
   const { engine, canvas } = await engineOn(tier);
   try {
-    const flagMaterial = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], ...(hooked ? { hook: 'cap' } : {}) };
+    const flagMaterial = { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2], ...(hooked ? { hook: 'cap' } : {}) };
     const content = {
       meshes: [ground, attributed],
-      materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, flagMaterial],
+      materials: [{ name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 }, flagMaterial],
       statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, 0, 0], ...(hooked ? { fields: { spare: 3, amount: 0.5 } } : {}) }],
       lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
     } as unknown as SceneContent;
     const scene = await engine.createScene(content, { mergeStatics: false, ...(hooked ? { hooks: [CAP_HOOK], instanceFields: FIELDS } : {}) } as SceneOptions);
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    scene.spawn(1, hooked ? { position: [1, 0, 0], fields: { dir: UP, amount: 0.25 } } : { position: [1, 0, 0] });
+    scene.add(1, hooked ? { position: [1, 0, 0], params: { dir: UP, amount: 0.25 } } : { position: [1, 0, 0] });
     for (let f = 0; f < FRAMES; f++) engine.frame(scene, camera, f * 1000 * FIXED_DT);
     const pixels = readCanvas(canvas);
     late = engine.stats.lateCompiles;
@@ -540,13 +541,13 @@ async function renderEdited(tier: 'low' | 'medium', how: 'build' | 'edit' | 'non
     const flagStatic = { mesh: 1, position: [-1, 0, 0], fields: { amount: 0.5 } };
     const content = {
       textures: [
-        { name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false },
-        { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'baseColor', image: TINT, mipmaps: false },
+        { name: 'stripes', usage: 'color', image: STRIPES, mipmaps: false },
+        { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'color', image: TINT, mipmaps: false },
       ],
       meshes: [ground, attributed],
       materials: [
-        { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
-        { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], hook: 'edited', hookParams: { k: 0.25 }, hookTextures: { tint: 2 } },
+        { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 },
+        { name: 'flag', doubleSided: true, color: [0.8, 0.3, 0.2], hook: 'edited', hookParams: { k: 0.25 }, hookTextures: { tint: 2 } },
       ],
       statics: [{ mesh: 0, position: [0, 0, 0] }, ...(how === 'build' ? [flagStatic] : [])],
       lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
@@ -585,7 +586,7 @@ async function checkGradientMovers(): Promise<void> {
     const scene = await engine.createScene(content(material, { y: 0 }, undefined, true), { mergeStatics: false, hooks: [GRADIENT_HOOK] });
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    scene.spawn(2, { position: [1, 0, 0], jointOffset: scene.allocateJoints(1) });
+    scene.add(2, { position: [1, 0, 0], jointOffset: scene.allocateJoints(1) });
     for (let f = 0; f < FRAMES; f++) engine.frame(scene, camera, f * 1000 * FIXED_DT);
     const { taa, gpuErrors, lateCompiles } = engine.stats;
     check('masked gradients: TAA movers', taa.historyFrames > 0 && gpuErrors === 0 && lateCompiles === 0,

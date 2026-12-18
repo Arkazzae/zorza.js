@@ -10,9 +10,9 @@ import { installFakeWebGpu } from './fakes.ts';
 
 function content(): SceneContent {
   return {
-    textures: [{ usage: 'baseColor', target: { width: 65, height: 33 } }],
+    textures: [{ usage: 'color', target: { width: 65, height: 33 } }],
     meshes: [buildMesh({ name: 'triangle', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] })],
-    materials: [{ unlit: true }, { unlit: true, baseColorTexture: 0 }],
+    materials: [{ unlit: true }, { unlit: true, colorTexture: 0 }],
   };
 }
 
@@ -43,8 +43,8 @@ test('only a native WebGPU texture view uses the filtered copy, including at a t
       return encoder;
     };
     const scene = await engine.createScene(content());
-    scene.spawn(0, { visibility: 1 });
-    scene.spawn(0, { visibility: 2, materials: [1] });
+    scene.add(0, { visibility: 1 });
+    scene.add(0, { visibility: 2, materials: [1] });
     const camera = engine.createCamera(), portal = engine.createCamera();
     const views = await engine.prepareViews(scene, [
       { camera: portal, destination: 0, mask: 1, rect: { x: 7, y: 3, width: 25, height: 23 }, temporalScale: 1 },
@@ -82,8 +82,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     try {
       const scene = await engine.createScene(content());
       const camera = engine.createCamera(), portal = engine.createCamera();
-      const mover = scene.spawn(0, { visibility: 1 });
-      scene.spawn(0, { visibility: 2, materials: [1] });
+      const mover = scene.add(0, { visibility: 1 });
+      scene.add(0, { visibility: 2, materials: [1] });
       const parked = engine.stats.taa;
       const bytes = () => [engine.stats.bufferBytes, engine.stats.textureBytes, engine.stats.targetBytes];
       const ordinary = await engine.prepareViews(scene, [{ camera, mask: 1 }]);
@@ -109,7 +109,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       assert.deepEqual([front.renderWidth, front.renderHeight], [canvas.width, canvas.height]);
       assert.ok(source.jitterY && front.jitterY);
       const warm = bytes();
-      scene.setPosition(mover, 0.2, 0, 0);
+      mover.position.set(0.2, 0, 0);
       engine.frameViews(scene, views, 32);
       assert.deepEqual(age(), [1, 1]);
       views.cut(0);
@@ -158,9 +158,9 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
     const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60 });
     try {
-      const scene = await engine.createScene({ ...content(), textures: [{ usage: 'baseColor', target: { width: 64, height: 32 } }] });
-      scene.spawn(0, { visibility: 1 });
-      scene.spawn(0, { visibility: 2, materials: [1] });
+      const scene = await engine.createScene({ ...content(), textures: [{ usage: 'color', target: { width: 64, height: 32 } }] });
+      scene.add(0, { visibility: 1 });
+      scene.add(0, { visibility: 2, materials: [1] });
       const views = await engine.prepareViews(scene, [
         { camera: engine.createCamera(), destination: 0, mask: 1, temporalScale: 0.5 },
         { camera: engine.createCamera(), mask: 2, temporalScale: 1 },
@@ -214,7 +214,7 @@ for (const tier of ['low', 'medium', 'high'] as const) {
         return e;
       };
       const scene = await engine.createScene({ ...content(), textures: [], materials: [{ unlit: true }] }, { fog: { space: 'srgb', density: 0.05 } });
-      scene.spawn(0);
+      scene.add(0);
       const views = await engine.prepareViews(scene, [{ camera: engine.createCamera(), temporalScale: 1 }]);
       for (let i = 1; i <= 4; i++) engine.frameViews(scene, views, 16 * i);
       assert.ok(views.temporal(0)!.historyFrames > 0, 'the resolve ran');
@@ -243,8 +243,8 @@ test('WebGL 2 temporal views and the canvas resolve link one set of TAA programs
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
     const scene = await engine.createScene(content());
-    scene.spawn(0, { visibility: 1 });
-    scene.spawn(0, { visibility: 2, materials: [1] });
+    scene.add(0, { visibility: 1 });
+    scene.add(0, { visibility: 2, materials: [1] });
     const camera = engine.createCamera();
     const made = () => fake.created.Program ?? 0;
     const live = () => [...fake.live].filter((o) => o.kind === 'Program').length;

@@ -1,6 +1,6 @@
 /**
  * Record layouts of the ray-tracing core (decision G1). The same bytes are read by the TypeScript traversal here and
- * will be read by the WGSL traversal of 0.8.0, so every record is a whole number of `vec4` and every integer lives in
+ * will be read by the WGSL traversal of 0.9.0, so every record is a whole number of `vec4` and every integer lives in
  * a fourth component.
  *
  * Node, 32 B, two vec4. One layout serves bottom trees (leaves hold triangles) and the top tree (leaves hold one

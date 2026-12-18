@@ -1,4 +1,4 @@
-import { createEngine2D } from '../../../src/2d/index.ts';
+import { createChunkedSurface, createColorMap, createEngine2D } from '../../../src/2d/index.ts';
 import type { Fixture, Inputs } from './setup.ts';
 
 const CHANGED_ROWS = 252, TILE_SIZE = 16;
@@ -76,9 +76,9 @@ export async function plane({ canvas, backend, mode, width, height, scene: workl
   await scene.ready;
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
   const palette = engine.createTexture({ width: 4, height: 1, data: PALETTE });
-  const colorMap = { palette, mode: 'index' } as const;
+  const colorMap = createColorMap({ palette, mode: 'index' });
   const surface = mode === 'chunks'
-    ? engine.createChunkedSurface(scene, { width, height, tileSize: TILE_SIZE, format: 'rg8', data: values, colorMap }) : null;
+    ? createChunkedSurface(scene, { width, height, tileSize: TILE_SIZE, format: 'rg8', data: values, colorMap }) : null;
   const texture = surface ? null : engine.createTexture({ width, height, format: 'rg8', data: values });
   if (texture) scene.addSprite({ texture, colorMap });
   let uploadBytes = 0, maxUploadBytes = 0;

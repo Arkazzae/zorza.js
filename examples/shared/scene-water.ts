@@ -1,4 +1,4 @@
-// `scene=water`: material animation (Scene.setTextureTransform, MaterialDesc.animatedUv; ARCHITECTURE §8, Material
+// `scene=water`: material animation (Material.setTextureTransform, MaterialDesc.animatedUv; ARCHITECTURE §8, Material
 // animation), under a shadowed spot light:
 //   pools       two static pools (merged statics) and three spawned water tiles of one lit water material, its base
 //               colour tiled ×3 and scrolled one way, its normal map tiled ×4.5, turning slowly and scrolled another way:
@@ -16,13 +16,14 @@
 //   static=1      the same materials without animatedUv, placed statically at the transforms of time `at`
 //   tile=0        no tiling (uvScaleOffset absent): with track=still and static=1 at=0 every placement is the identity
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { MaterialDesc, Scene } from '../../src/engine.ts';
 import * as uvAffine from '../../src/core/math/uv-affine.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { builder, finish, plane, quad } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, type Pixel } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatX, type DemoScene } from './content.ts';
 
 /** x mod 1 in [0, 1): an offset kept small, where float32 still resolves a texel. */
 const wrap = (x: number): number => x - Math.floor(x);
@@ -93,12 +94,12 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
   const tr = tracks(tile);
   const c = contentBuilder();
   const [tFloor, tWater, tWaves, tGrille, tFall, tStone] = (await Promise.all([
-    bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [112, 108, 102])),
-    bitmapTexture('water', 'baseColor', 256, waterColor(256)),
+    bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [112, 108, 102])),
+    bitmapTexture('water', 'color', 256, waterColor(256)),
     bitmapTexture('waves.normal', 'normal', 256, waterNormal(256, 0.12)),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 2)),
-    bitmapTexture('streaks', 'baseColor', 256, streaks(256)),
-    bitmapTexture('stone', 'baseColor', 256, checker(4, 256, [120, 118, 112], [92, 90, 86])),
+    bitmapTexture('grille', 'color', 256, grille(256, 2)),
+    bitmapTexture('streaks', 'color', 256, streaks(256)),
+    bitmapTexture('stone', 'color', 256, checker(4, 256, [120, 118, 112], [92, 90, 86])),
   ])).map(t => addTexture(c, t));
 
   // Build-time placements are those of time 0 (track=still draws them), or of time `at` in static mode, where the
@@ -118,20 +119,20 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     return so === undefined ? {} : { uvScaleOffset: so };
   };
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [4, 3, 0, 0] });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [4, 3, 0, 0] });
   const mWater = addMaterial(c, {
-    name: 'water', baseColorTexture: tWater, normalTexture: tWaves, roughnessFactor: 0.18, metallicFactor: 0, normalScale: 1,
-    ...scaleOffset(base), normalUv: relative(normal, base), ...animated(['baseColor', 'normal']),
+    name: 'water', colorTexture: tWater, normalTexture: tWaves, roughness: 0.18, metallic: 0, normalScale: 1,
+    ...scaleOffset(base), normalUv: relative(normal, base), ...animated(['color', 'normal']),
   });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
-    roughnessFactor: 0.5, metallicFactor: 0.6, ...scaleOffset(grilleT), ...animated(['baseColor']),
+    name: 'grille', colorTexture: tGrille, color: [1, 0.85, 0.7], alphaMode: 'mask', doubleSided: true,
+    roughness: 0.5, metallic: 0.6, ...scaleOffset(grilleT), ...animated(['color']),
   });
   const mFall = addMaterial(c, {
-    name: 'waterfall', unlit: true, baseColorTexture: tFall, baseColorFactor: [1.4, 1.5, 1.6, 0.85], alphaMode: 'blend', doubleSided: true,
-    ...scaleOffset(fallT), ...animated(['baseColor']),
+    name: 'waterfall', unlit: true, colorTexture: tFall, color: [1.4, 1.5, 1.6], alpha: 0.85, alphaMode: 'blend', doubleSided: true,
+    ...scaleOffset(fallT), ...animated(['color']),
   });
-  const mStone = addMaterial(c, { name: 'stone', baseColorTexture: tStone, baseColorFactor: srgb(255, 250, 240), roughnessFactor: 0.8 });
+  const mStone = addMaterial(c, { name: 'stone', colorTexture: tStone, color: '#fffaf0', roughness: 0.8 });
 
   let b = builder(); plane(b, 12, 8, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });
@@ -151,11 +152,11 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     { kind: 'point', position: [3, 2.2, 2.8], color: [0.7, 0.8, 1], intensity: 10, range: 10, layer: 0 },
   );
 
-  const tiles: number[] = [];
+  const tiles: Instance[] = [];
   const v = slot();
-  const set = (scene: Scene, material: number, name: 'baseColor' | 'normal', track: Track, t: number): void => {
+  const set = (scene: Scene, material: number, name: 'color' | 'normal', track: Track, t: number): void => {
     track(v, t);
-    scene.setTextureTransform(material, name, v[0], v[1], v[2], v[3], v[4]);
+    scene.materials[material].setTextureTransform(name, v[0], v[1], v[2], v[3], v[4]);
   };
 
   return {
@@ -166,26 +167,26 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     orbit: { yaw: 0, pitch: 0.42, distance: 7.6, target: [0, 0.6, 0.4] },
     setup(scene: Scene) {
       for (let i = 0; i < 3; i++) {
-        const h = scene.spawn(tileMesh);
-        scene.setPosition(h, -2.4 + i * 2.4, 0.35 + 0.1 * i, -0.2);
+        const h = scene.add(tileMesh);
+        h.position.set(-2.4 + i * 2.4, 0.35 + 0.1 * i, -0.2);
         tiles.push(h);
       }
       // Tiled ×2 per instance. On the animated material it applies before the material's placement T (T ∘ P); in
       // static mode the material folds T and the instance's transform applies after it (P ∘ T), so that mode gives the
       // instance the P' with P' ∘ T = T ∘ P: the same scale, offset (1 − 2) × T's offset.
-      if (staticMode) scene.setUvTransform(tiles[0], 2, 2, -base[0], -base[1]);
-      else scene.setUvTransform(tiles[0], 2, 2, 0, 0);
+      if (staticMode) { tiles[0].uvScale.set(2, 2); tiles[0].uvOffset.set(-base[0], -base[1]); }
+      else { tiles[0].uvScale.set(2, 2); tiles[0].uvOffset.set(0, 0); }
       scene.envIntensity = 0.35;
     },
     update(scene: Scene, t: number) {
       // Into and out of the animated material: water for 1.5 s, stone for 1.5 s.
-      scene.setMaterial(tiles[2], Math.floor(t / 1.5) % 2 === 0 ? mWater : mStone);
+      tiles[2].material = Math.floor(t / 1.5) % 2 === 0 ? mWater : mStone;
       if (staticMode || track === 'still') return;
       const time = track === 'const' ? 0 : t;
-      set(scene, mWater, 'baseColor', tr.waterBase, time);
+      set(scene, mWater, 'color', tr.waterBase, time);
       set(scene, mWater, 'normal', tr.waterNormal, time);
-      set(scene, mGrille, 'baseColor', tr.grille, time);
-      set(scene, mFall, 'baseColor', tr.fall, time);
+      set(scene, mGrille, 'color', tr.grille, time);
+      set(scene, mFall, 'color', tr.fall, time);
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 4.2, 6.4, 0, 0.5, 0.2);

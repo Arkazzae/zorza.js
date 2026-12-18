@@ -4,7 +4,8 @@
 // behind its ready. Blend modes are GL state, which webgl2.ts sets on its own.
 
 import { EngineError, fail } from '../core/assert.ts';
-import { createGlBuffer, release, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
+import { release, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
+import { createGlBuffer } from '../gpu/resources-gl.ts';
 import { colorMapGlsl } from './color-map-gl-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import { quadFragment, quadVertex, type GlQuadRead2D } from './quad-gl-variants.ts';
@@ -51,12 +52,31 @@ export type GlVariants2D = Awaited<ReturnType<typeof createGlVariants2D>>;
  * creation; a scene's own programs start in prepareStyles. Nothing compiles while drawing.
  */
 export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[]) {
-  const { record, options, mem, sampler, white, arrays, quadArray, emptyArray, timer, compile } = base;
+  const { record, options, mem, sampler, white, arrays, quadArray, emptyArray, timer } = base;
   const gl = record.gl;
+  // Only variants can be requested twice or after startup. Concurrent scenes share each pending compilation.
+  const compiling = new Map<string, Promise<void>>();
+  let loading = 1, lateCompiles = 0;
+  function compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void {
+    let done = compiling.get(key);
+    if (!done) {
+      if (!loading) lateCompiles++;
+      done = base.compile(key, vertex, fragment, setup);
+      compiling.set(key, done);
+      const clear = () => compiling.delete(key);
+      done.then(clear, clear);
+    }
+    waits.push(done);
+  }
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
-  const clear = new Float32Array(4);
-  let passCount = 0;
+  if (options.transparent) {
+    const attrs = gl.getContextAttributes();
+    if (!attrs?.alpha || !attrs.premultipliedAlpha) fail('2D transparency requires a fresh canvas with premultiplied alpha');
+    options.resolveLayer = await (await import('./target-layer-gl.ts')).prepare(base);
+  }
+  // An ordinary canvas draw can precede this module's first draw.
+  let passCount = base.framebuffer ? 2 : 1;
   const bloom = options.bloom ? await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom) : undefined;
   if (bloom) base.owned.push(bloom);
   const sdr = bloom?.hdr === false;
@@ -167,9 +187,8 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   function loadFeatures(): Promise<GlFeatures2D> {
     if (!loadingFeatures) {
       loadingFeatures = import('./features-gl.ts').then(module => {
-        if (mem.released) throw base.destroyed();
-        if (record.lost || gl.isContextLost()) throw base.lost();
-        return features = module.createGlFeatures2D(base, sdr);
+        base.checkActive();
+        return features = module.createGlFeatures2D(base, sdr, compile);
       });
       loadingFeatures.catch(() => { loadingFeatures = undefined; });
     }
@@ -177,9 +196,15 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   }
 
   function prepareStyles(styles: SceneStyles2D): Promise<void> | null {
+    base.checkActive();
+    loading++;
+    try { return startStyles(styles); } finally { loading--; }
+  }
+
+  function startStyles(styles: SceneStyles2D): Promise<void> | null {
     const { emission, shapeBlends, maps } = styles;
     // The scene's programs start once its features have loaded, still counted as started with the scene.
-    if (styles.features && !features) return loadFeatures().then(() => base.inTime(() => prepareStyles(styles)) ?? undefined);
+    if (styles.features && !features) return loadFeatures().then(() => prepareStyles(styles) ?? undefined);
     const waits: Promise<void>[] = [];
     if (styles.features) features!.prepare(emission, waits);
     if (emission) compileEmissive(waits);
@@ -199,13 +224,18 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     captureFences.clear();
   } });
 
+  loading = 0;
   return {
+    get lateCompiles() { return lateCompiles; },
     /** Whether the canvas frame draws into bloom's scene target instead of the engine's own. */
     get bloomEnabled() { return bloom?.enabled ?? false; },
     bloomMode: bloom ? bloom.hdr ? 'hdr' as const : 'sdr' as const : 'off' as const,
     get bloomRadius() { return bloom?.radius ?? 0; },
     get passCount() { return passCount; },
-    configureBloom(strength: number, radius: number): void { bloom?.configure(strength, radius); },
+    configureBloom(strength: number, radius: number): void {
+      bloom?.configure(strength, radius);
+      if (strength > 0) base.releaseTarget();
+    },
     /** A render target's framebuffer over `texture`, which it releases if the framebuffer fails. */
     makeTarget(width: number, height: number, format: TextureFormat2D, formatInfo: TextureFormatInfo2D, texture: GlTexture): GlTextureRecord {
       const target = gl.createFramebuffer();
@@ -226,6 +256,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       }
     },
     releaseTexture(texture: GlTextureRecord): void {
+      texture.layer?.release();
       bloom?.remove(texture);
       if (texture.framebuffer && targetFrames.delete(texture.framebuffer) && !record.lost) gl.deleteFramebuffer(texture.framebuffer);
       if (texture.readback) release(mem, texture.readback);
@@ -234,18 +265,17 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection: Float32Array, upload: number, frame: number,
       destination?: GlTextureRecord, pixelWorld = 1): number {
       const { quad, camera, framebuffer } = base;
+      const layer = destination?.layer;
       // The drawing buffer can be smaller than the canvas attributes request.
       const width = destination?.width ?? gl.drawingBufferWidth;
       const height = destination?.height ?? gl.drawingBufferHeight;
-      const glowFrame = bloom?.enabled ? bloom.frame(width, height, destination) : null;
+      const glowFrame = !layer && bloom?.enabled ? bloom.frame(width, height, destination) : null;
       if (!destination && !glowFrame) base.fitTarget(width, height);
       if (!destination) timer?.begin(frame);
       passCount = 1;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? destination?.framebuffer ?? framebuffer);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? (layer?.scratch as GlTextureRecord | undefined)?.framebuffer ?? destination?.framebuffer ?? framebuffer);
       gl.viewport(0, 0, width, height);
-      const c = scene.clear;
-      clear[0] = c.r; clear[1] = c.g; clear[2] = c.b; clear[3] = c.a;
-      gl.clearBufferfv(gl.COLOR, 0, clear);
+      gl.clearBufferfv(gl.COLOR, 0, scene.clear);
       if (glowFrame) bloom!.clearEmission();
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
       const baseCamera = glowFrame?.emissive ? cameraSdr : camera;
@@ -289,8 +319,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
           if (batch && !batch.count) continue;
           const blend = batch?.code ?? scene.batchBlend?.[i] ?? 0;
           if (blend !== currentBlend) {
-            gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : gl.ONE, blend === 1 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-              gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            scene.styles!.blendGl(gl, blend);
             currentBlend = blend;
           }
           if (batch) {
@@ -335,7 +364,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
               gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
               gl.vertexAttribPointer(EMISSION, 1, gl.FLOAT, false, 4, start * 4);
             }
-            if (several) features!.bind(scene, i, start);
+            if (several) features!.bind(scene, i, start, several);
             // Hook-only quads still have the scene's buffer from the pass setup.
             if (shapes || emission || !hooked || batching) gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
             if (map) {
@@ -362,9 +391,9 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         gl.disable(gl.BLEND);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (glowFrame || destination) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       if (glowFrame) {
-        passCount += bloom!.encode(glowFrame, emptyArray, destination?.framebuffer ?? null);
+        passCount += bloom!.encode(glowFrame, emptyArray!, destination?.framebuffer ?? null);
         gl.bindSampler(0, sampler);
         gl.bindSampler(1, sampler);
         gl.bindVertexArray(null);
@@ -372,11 +401,15 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         return extraUpload;
       }
       if (destination) {
+        if (layer) {
+          layer.resolve(layer.scratch, destination);
+          passCount++;
+        }
         gl.bindVertexArray(null);
         return extraUpload;
       }
       base.present();
-      passCount++;
+      if (framebuffer) passCount++;
       timer?.end();
       return extraUpload;
     },
@@ -398,8 +431,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
           // Leave time for the copy before polling again. Repeated zero-delay
           // polls reach the browser's nested-timer minimum before a large copy completes.
           await new Promise<void>(resolve => setTimeout(resolve, 1));
-          if (mem.released) throw base.destroyed();
-          if (record.lost || gl.isContextLost()) throw base.lost();
+          base.checkActive();
           status = gl.clientWaitSync(fence, 0, 0);
         } while (status === gl.TIMEOUT_EXPIRED);
         if (status === gl.WAIT_FAILED) throw new EngineError('2D WebGL 2 capture fence failed');

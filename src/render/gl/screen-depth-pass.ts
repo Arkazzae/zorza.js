@@ -12,13 +12,14 @@
 // first such frame after they are remade at another size.
 
 import { linkProgram } from '../../gpu/gl.ts';
-import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 import { hookGlslNames } from '../../gpu/hooks/wgsl-glsl.ts';
 import { FRAME_GLSL, GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
 import type { ScreenHookDef } from '../screen-hooks.ts';
-import { glslIdentifiers } from './hooks.ts';
+import { glslIdentifiers } from './identifiers.ts';
 import { glScreenDecls } from './screen-decls.ts';
 import type { GlViewDestination, Targets } from './views-gl.ts';
 

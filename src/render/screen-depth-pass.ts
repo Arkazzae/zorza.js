@@ -14,7 +14,8 @@
 
 import fullscreen from '../../shaders/fullscreen.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { FRAME_WGSL } from './frame-uniforms.ts';
 import { SCREEN_DEPTH_FUNCTIONS, screenStructs, type ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';

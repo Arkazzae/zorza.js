@@ -4,9 +4,9 @@
 // on headless inputs to verify record → replay determinism.
 
 import {
-  MASK_ALL_POINTERS, addBox, addPlane, addSphere, createActionMap, createDrag, createGestures, createHover, createLook,
-  createPickList, createTouchControls, setBox, type ActionMap, type Drag, type Gestures, type Hover, type Input, type Look,
-  type PickList, type TouchControls,
+  addBox, addPlane, addSphere, createActionMap, createDrag, createGestures, createHover, createLook,
+  createPickList, createTouchControls, setBox, type Action, type ActionContext, type ActionMap, type Drag, type Gestures, type Hover,
+  type Input, type Look, type PickList, type TouchControls,
 } from '../../src/input/index.ts';
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 
@@ -22,11 +22,11 @@ export interface Demo {
   camera: Camera;
   /** Box centres on the ground (x, z) and their size, for drawing and dragging. */
   boxes: Float32Array;
-  play: number;
-  menu: number;
+  play: ActionContext;
+  menu: ActionContext;
   a: {
-    move: number; jump: number; fire: number; interact: number; reload: number; dash: number; zoom: number; save: number;
-    pause: number; confirm: number; back: number;
+    move: Action; jump: Action; fire: Action; interact: Action; reload: Action; dash: Action; zoom: Action; save: Action;
+    pause: Action; confirm: Action; back: Action;
   };
   /** Cumulative edge counters (polling from outside cannot see one-frame states). */
   counts: Record<string, number>;
@@ -37,6 +37,7 @@ export interface Demo {
 }
 
 export const BOX_HALF = 0.35, BOX_HEIGHT = 0.08;
+const DRAG_STATES: readonly Drag['state'][] = ['idle', 'pressed', 'dragging'];
 
 export function createDemo(input: Input, options: { lockOnClick?: boolean } = {}): Demo {
   const touch = createTouchControls(input);
@@ -59,24 +60,24 @@ export function createDemo(input: Input, options: { lockOnClick?: boolean } = {}
     confirm: map.action('confirm', { context: menu }),
     back: map.action('back', { context: menu }),
   };
-  map.bind(a.move, '2d(KeyW,KeyS,KeyA,KeyD)');
-  map.bind(a.move, '2d(ArrowUp,ArrowDown,ArrowLeft,ArrowRight)');
-  map.bind(a.move, 'PadLStick');
-  map.bind(a.move, 'Touch:move');
-  map.bind(a.jump, 'Space'); map.bind(a.jump, 'PadA'); map.bind(a.jump, 'Touch:jump');
-  map.bind(a.fire, 'KeyF'); map.bind(a.fire, 'PadRT');
-  map.bind(a.interact, 'KeyE'); map.bind(a.interact, 'PadX');
-  map.bind(a.reload, 'KeyR'); map.bind(a.reload, 'PadY');
-  map.bind(a.dash, 'ShiftLeft');
-  map.bind(a.zoom, 'WheelY'); map.bind(a.zoom, '1d(Minus,Equal)');
-  map.bind(a.save, 'Control+KeyS');
-  map.bind(a.pause, 'Escape'); map.bind(a.pause, 'PadStart');
-  map.bind(a.confirm, 'Enter'); map.bind(a.confirm, 'Space'); map.bind(a.confirm, 'PadA');
-  map.bind(a.back, 'Escape'); map.bind(a.back, 'PadB');
+  a.move.bind('2d(KeyW,KeyS,KeyA,KeyD)');
+  a.move.bind('2d(ArrowUp,ArrowDown,ArrowLeft,ArrowRight)');
+  a.move.bind('PadLStick');
+  a.move.bind('Touch:move');
+  a.jump.bind('Space'); a.jump.bind('PadA'); a.jump.bind('Touch:jump');
+  a.fire.bind('KeyF'); a.fire.bind('PadRT');
+  a.interact.bind('KeyE'); a.interact.bind('PadX');
+  a.reload.bind('KeyR'); a.reload.bind('PadY');
+  a.dash.bind('ShiftLeft');
+  a.zoom.bind('WheelY'); a.zoom.bind('1d(Minus,Equal)');
+  a.save.bind('Control+KeyS');
+  a.pause.bind('Escape'); a.pause.bind('PadStart');
+  a.confirm.bind('Enter'); a.confirm.bind('Space'); a.confirm.bind('PadA');
+  a.back.bind('Escape'); a.back.bind('PadB');
 
   // Right-button drag (or a lock) turns the view; the left button picks and drags.
-  const look = createLook(input, { lockOnClick: options.lockOnClick ?? false, dragButtons: 0b100, touchZone: [0.35, 0, 0.75, 0.7] });
-  const gestures = createGestures(input, { pointerTypes: MASK_ALL_POINTERS });
+  const look = createLook(input, { lockOnClick: options.lockOnClick ?? false, dragButtons: ['right'], touchZone: [0.35, 0, 0.75, 0.7] });
+  const gestures = createGestures(input, { pointerTypes: ['mouse', 'pen', 'touch'] });
 
   const list = createPickList(16);
   addPlane(list, 0, 0, 1, 0, 0, 2);                     // the ground, layer 2 (hover only)
@@ -97,7 +98,7 @@ export function createDemo(input: Input, options: { lockOnClick?: boolean } = {}
   for (const n of names) { counts[n + 'Pressed'] = 0; counts[n + 'Released'] = 0; }
   counts.tap = 0; counts.doubleTap = 0; counts.longPress = 0; counts.dragStart = 0; counts.pinchStart = 0;
   counts.dropped = 0; counts.clicked = 0; counts.cancelled = 0; counts.keyPresses = 0; counts.lockLost = 0;
-  let grabX = 0, grabZ = 0, prevState = 0;
+  let grabX = 0, grabZ = 0, prevState: Drag['state'] = 'idle';
 
   const demo: Demo = {
     input, map, look, touch, gestures, list, hover, drag, camera, boxes, play, menu, a, counts,
@@ -108,7 +109,7 @@ export function createDemo(input: Input, options: { lockOnClick?: boolean } = {}
       const b = drag.id - 10;
       if (b >= 0 && b < 3) {
         // Remember where the box was when it was grabbed; the drag reports offsets from there.
-        if (prevState === 0 && drag.state !== 0) { grabX = boxes[b * 2]; grabZ = boxes[b * 2 + 1]; }
+        if (prevState === 'idle' && drag.state !== 'idle') { grabX = boxes[b * 2]; grabZ = boxes[b * 2 + 1]; }
         if (drag.moved || drag.cancelled) {
           const x = grabX + drag.offset[0], z = grabZ + drag.offset[2];
           boxes[b * 2] = x; boxes[b * 2 + 1] = z;
@@ -116,12 +117,14 @@ export function createDemo(input: Input, options: { lockOnClick?: boolean } = {}
         }
       }
       prevState = drag.state;
+      // B rebinds jump's first binding to the next key, as the Rebind button does.
+      if (input.keyboard.pressed('KeyB')) a.jump.capture(0, { policy: 'swap' });
       // The game opens and closes its menu.
-      if (map.pressed(a.pause)) map.enable(menu, true);
-      else if (map.pressed(a.back) || map.pressed(a.confirm)) map.enable(menu, false);
+      if (a.pause.pressed) menu.enabled = true;
+      else if (a.back.pressed || a.confirm.pressed) menu.enabled = false;
       for (const n of names) {
-        if (map.pressed(a[n])) counts[n + 'Pressed']++;
-        if (map.released(a[n])) counts[n + 'Released']++;
+        if (a[n].pressed) counts[n + 'Pressed']++;
+        if (a[n].released) counts[n + 'Released']++;
       }
       if (gestures.tap) counts.tap++;
       if (gestures.doubleTap) counts.doubleTap++;
@@ -135,8 +138,8 @@ export function createDemo(input: Input, options: { lockOnClick?: boolean } = {}
       counts.keyPresses += input.keyboard.state.presses;
     },
     sample() {
-      const out = [input.stateHash(), look.yaw, look.pitch, gestures.scale, gestures.rotation, hover.id, drag.state, drag.position[0], drag.position[2]];
-      for (const n of names) out.push(map.x(a[n]), map.y(a[n]), map.edges(a[n]));
+      const out = [input.stateHash(), look.yaw, look.pitch, gestures.scale, gestures.rotation, hover.id, DRAG_STATES.indexOf(drag.state), drag.position[0], drag.position[2]];
+      for (const n of names) { const e = a[n]; out.push(e.x, e.y, (e.pressed ? 1 : 0) | (e.released ? 2 : 0) | (e.tapped ? 4 : 0) | (e.doubleTapped ? 8 : 0) | (e.longPressed ? 16 : 0)); }
       for (let i = 0; i < boxes.length; i++) out.push(boxes[i]);
       return out;
     },

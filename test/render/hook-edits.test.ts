@@ -52,17 +52,17 @@ test('webgpu: hooked materials in an editable scene: the room\'s stride, an edit
     // The parameter block of material 1 at the room's stride, which frame.counts.w carries.
     const block = (REGION_HOOK * n + 1) * MATERIAL_FLOATS;
     assert.equal(gpu.materials.data[block], 0.5);
-    scene.setHookParam(1, 'k', 0.75);
+    scene.materials[1].params.k = 0.75;
     assert.equal(gpu.materials.data[block], 0.75);
     engine.frame(scene, engine.createCamera(), 16);
     // An edit placing the hooked flag again: drawn, with the hook's pipelines.
     await publish(engine, scene, (e) => e.addStatics([{ mesh: 1, position: [3, 0, 0], group: 1 }]), 32);
     assert.equal(engine.stats.lateCompiles, 0);
     // A spawn with it takes the hook's variant.
-    const h = scene.spawn(1, { materials: [1] });
+    const h = scene.add(1, { materials: [1] });
     const items = (gpu as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
-    assert.ok(items.itemVariant[items.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST, 'the spawn draws with the hook');
-    scene.despawn(h);
+    assert.ok(items.itemVariant[items.firstItem[h.slot]] >= CUSTOM_VARIANT_FIRST, 'the spawn draws with the hook');
+    h.remove();
     engine.frame(scene, engine.createCamera(), 48);
     assert.deepEqual(fake.misuse, []);
     engine.destroy();
@@ -128,7 +128,7 @@ test('webgpu: once the scene\'s last hooked material goes, an added plain materi
     const n = gpu.materials.count;
     assert.equal(gpu.materialSlot![plain], 1);
     assert.equal(gpu.materials.data[(REGION_HOOK * n + 1) * MATERIAL_FLOATS], 0);
-    scene.spawn(2, { materials: [plain] });
+    scene.add(2, { materials: [plain] });
     engine.frame(scene, engine.createCamera(), 80);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.deepEqual(fake.misuse, []);

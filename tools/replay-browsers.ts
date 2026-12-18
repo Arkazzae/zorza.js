@@ -17,11 +17,12 @@
 //   firefox  through GeckoDriver (GECKODRIVER, the driver binary; FIREFOX, the browser binary), headless
 //   safari   through safaridriver; Safari's Develop menu needs "Allow Remote Automation", and
 //            `safaridriver --enable` must have run once
-// A browser named in --browsers that does not start fails the run. Each launch has a hard timeout
-// (--timeout seconds, default 110) and its browser and driver are stopped on every path.
+// A browser named in --browsers that does not start fails the run; when that is the only failure (Chrome's start is
+// tried twice, tools/cdp.ts), the exit status is 75 instead of 1. Each launch has a hard timeout (--timeout seconds,
+// default 110; for Chrome it starts once the browser has) and its browser and driver are stopped on every path.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from './build.ts';
-import { connectToChrome } from './cdp.ts';
+import { BROWSER_DID_NOT_START, BrowserStartError, startChrome as launchChrome, startFailureLine, stopChrome, removeProfile, type ChromeStart } from './cdp.ts';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { startServer, type ServeHandle } from './serve.ts';
 import { REPLAY_EVERY, REPLAY_SCENES, replayScene, replayState, replaySteps } from './replay/scenes.ts';
@@ -90,6 +91,8 @@ const names = new URLSearchParams(location.search).get('scenes')?.split(',') ?? 
 /** A started browser with the replay page open. */
 interface Session {
   readonly version: string;
+  /** Chrome only: milliseconds to a DevTools connection, and the attempts it took (tools/cdp.ts). */
+  readonly start?: { ms: number; attempts: number };
   /** Evaluates a script body (`return …`) in the page and returns its JSON value. */
   run<T>(body: string, args?: unknown[]): Promise<T>;
   close(): Promise<void>;
@@ -103,16 +106,26 @@ async function stopProcess(proc: ChildProcess | undefined): Promise<void> {
   if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
 }
 
-async function startChrome(url: string, dir: string, track: (p: ChildProcess) => void): Promise<Session> {
+/** Starts Chrome (bounded and retried once by tools/cdp.ts); every process it spawns goes to `track`. */
+async function startChrome(dir: string, track: (p: ChildProcess) => void): Promise<ChromeStart> {
   const profile = join(dir, 'chrome');
-  const proc = spawn(CHROME, [
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-gpu',
-    ...(CHROME_HEADLESS ? ['--headless=new'] : []), ...CHROME_FLAGS, 'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  track(proc);
-  proc.once('exit', () => proc.stderr?.destroy());
+  const chrome = await launchChrome(() => {
+    const p = spawn(CHROME, [
+      '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-background-networking', '--disable-gpu',
+      ...(CHROME_HEADLESS ? ['--headless=new'] : []), ...CHROME_FLAGS, 'about:blank',
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    track(p);
+    return p;
+  }, profile, { log: line => console.log(`chrome: ${line}`) });
+  // Chrome's crash handler can outlive the browser and hold stderr open: close our end once it exits.
+  chrome.proc.once('exit', () => chrome.proc.stderr?.destroy());
+  if (chrome.proc.exitCode !== null || chrome.proc.signalCode !== null) chrome.proc.stderr?.destroy();
+  return chrome;
+}
+
+/** Opens the replay page in a started Chrome. */
+async function openChrome({ proc, cdp, startMs, attempts, profile }: ChromeStart, url: string): Promise<Session> {
   try {
-    const { cdp } = await connectToChrome(proc, profile);
     const { product } = await cdp.send('Browser.getVersion');
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
@@ -126,6 +139,7 @@ async function startChrome(url: string, dir: string, track: (p: ChildProcess) =>
     await loaded;
     return {
       version: String(product).replace('HeadlessChrome', 'Chrome'),
+      start: { ms: startMs, attempts: attempts.length },
       async run<T>(body: string, args: unknown[] = []): Promise<T> {
         const result = await cdp.send('Runtime.evaluate', {
           expression: `(function () { ${body} }).apply(null, ${JSON.stringify(args)})`, returnByValue: true,
@@ -133,10 +147,10 @@ async function startChrome(url: string, dir: string, track: (p: ChildProcess) =>
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
         return result.result.value as T;
       },
-      close: () => stopProcess(proc),
+      close: () => stopChrome(proc, profile, cdp),
     };
   } catch (error) {
-    await stopProcess(proc);
+    await stopChrome(proc, profile, cdp);
     throw error;
   }
 }
@@ -224,6 +238,9 @@ interface BrowserResult {
   /** The first difference from Node, if any. */
   difference?: { scene: string; step: number; value?: string; node?: string; other?: string };
   error?: string;
+  /** The browser did not start: no scene ran, which is not a difference. */
+  startFailed?: boolean;
+  start?: { ms: number; attempts: number };
 }
 
 /** Rejects after `ms` and runs `onTimeout` first, so that a hung browser is stopped. */
@@ -238,16 +255,18 @@ function deadline<T>(work: Promise<T>, ms: number, what: string, onTimeout: () =
 async function runBrowser(name: BrowserName, url: string, dir: string, scenes: readonly string[],
   node: ReadonlyMap<string, string[]>, timeoutMs: number): Promise<BrowserResult> {
   let session: Session | undefined;
+  let chrome: ChromeStart | undefined;
   const started: ChildProcess[] = [];
   // Closes the session, then stops every process this launch started, also one still starting.
   const stop = async (): Promise<void> => {
     await session?.close().catch(() => {});
     session = undefined;
+    if (chrome) await stopChrome(chrome.proc, chrome.profile, chrome.cdp);
     for (const p of started) await stopProcess(p);
   };
+  const track = (p: ChildProcess): void => { started.push(p); };
   const work = async (): Promise<BrowserResult> => {
-    const track = (p: ChildProcess): void => { started.push(p); };
-    session = name === 'chrome' ? await startChrome(url, dir, track) : await startWebDriver(name, url, track);
+    session = chrome ? await openChrome(chrome, url) : await startWebDriver(name as 'firefox' | 'safari', url, track);
     const page = session;
     let state: { done: boolean; error: string | null; current: string } | null = null;
     while (!state?.done) {
@@ -256,7 +275,7 @@ async function runBrowser(name: BrowserName, url: string, dir: string, scenes: r
       if (!state?.done) await sleep(250);
     }
     const results = await page.run<{ [scene: string]: string[] }>('return globalThis.__replay.results;');
-    const result: BrowserResult = { browser: name, version: page.version, scenes: 0, samples: 0 };
+    const result: BrowserResult = { browser: name, version: page.version, scenes: 0, samples: 0, start: page.start };
     for (const scene of scenes) {
       const mine = node.get(scene)!, theirs = results[scene] ?? [];
       const at = firstDifference(mine, theirs);
@@ -276,6 +295,8 @@ async function runBrowser(name: BrowserName, url: string, dir: string, scenes: r
     return result;
   };
   try {
+    // Chrome's start has its own limit and retry (tools/cdp.ts), so --timeout covers the scenes only.
+    if (name === 'chrome') chrome = await startChrome(dir, track);
     return await deadline(work(), timeoutMs, name, stop);
   } finally {
     await stop();
@@ -331,7 +352,7 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  let failed = false;
+  let failed = false, notStarted = false;
   const record = await readRecord();
   if (record.every !== REPLAY_EVERY) throw new Error('the sample interval changed, record all scenes together');
   const stale = scenes.filter(s => record.scenes[s] !== node.get(s)!.join(' '));
@@ -355,21 +376,26 @@ async function main(): Promise<number> {
         try {
           r = await runBrowser(b, url, dir, scenes, node, timeoutMs);
         } catch (error) {
-          r = { browser: b, version: '', scenes: 0, samples: 0, error: (error as Error).message };
+          r = { browser: b, version: '', scenes: 0, samples: 0, error: (error as Error).message, startFailed: error instanceof BrowserStartError };
         }
         results.push(r);
         const total = scenes.reduce((n, s) => n + node.get(s)!.length, 0);
-        if (r.error) { failed = true; console.log(`${b}: FAILED to run: ${r.error}`); }
+        const started = r.start ? ` (Chrome started in ${(r.start.ms / 1000).toFixed(1)} s${r.start.attempts > 1 ? `, attempt ${r.start.attempts}` : ''})` : '';
+        if (r.startFailed) {
+          notStarted = true;
+          console.log(`${b}: ${r.error}`);
+          console.log(startFailureLine(`${b} for the physics replay`, r.error!));
+        } else if (r.error) { failed = true; console.log(`${b}: FAILED to run: ${r.error}`); }
         else if (r.difference) {
           failed = true;
           const d = r.difference;
           console.log(`${r.version}: DIFFERS from Node in ${d.scene} at step ${d.step}`
             + (d.value ? `; first value: ${d.value} = ${d.other} (Node ${d.node})` : ''));
-        } else console.log(`${r.version}: ${r.scenes} scenes, ${r.samples} of ${total} digests identical to Node`);
+        } else console.log(`${r.version}: ${r.scenes} scenes, ${r.samples} of ${total} digests identical to Node${started}`);
       }
     } finally {
       await server?.close();
-      await rm(dir, { recursive: true, force: true });
+      await removeProfile(dir);
     }
   }
   if (values.json) {
@@ -379,7 +405,8 @@ async function main(): Promise<number> {
       record: stale.length === 0 ? 'match' : stale, browsers: results,
     }, null, 2) + '\n');
   }
-  return failed ? 1 : 0;
+  // A difference or another failure outranks a browser that did not start.
+  return failed ? 1 : notStarted ? BROWSER_DID_NOT_START : 0;
 }
 
 if (import.meta.main) process.exitCode = await main();

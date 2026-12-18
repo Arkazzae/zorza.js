@@ -39,7 +39,7 @@ async function main() {
     positions: [-5, 0, -12, 5, 0, -12, 5, 0, 12, -5, 0, 12] });
   const scene = await engine.createScene({
     meshes: [water], statics: [{ mesh: 0 }],
-    materials: [{ name: 'pool', alphaMode: 'blend', baseColorFactor: [0.02, 0.27, 0.28, 0.42], roughnessFactor: 0.12 }],
+    materials: [{ name: 'pool', alphaMode: 'blend', color: [0.02, 0.27, 0.28], alpha: 0.42, roughness: 0.12 }],
     lights: [{ kind: 'directional', direction: [0.75, -0.65, -0.4], intensity: 3.2 }],
   }, { editable: true, irradianceGrid: grid, mergeStatics: false });
   scene.clearColor.set([0.24, 0.36, 0.48]);

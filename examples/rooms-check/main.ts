@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60, onError: (m) => { harness.error ??= m; } });
   const base = buildMesh({ name: 'base', positions: [-60, -0.05, -10, 120, -0.05, -10, 120, -0.05, 10, -60, -0.05, 10], indices: [0, 2, 1, 0, 3, 2] });
   const scene = await engine.createScene({
-    meshes: [base], materials: [{ name: 'base', baseColorFactor: [0.2, 0.2, 0.22, 1] }], statics: [{ mesh: 0 }],
+    meshes: [base], materials: [{ name: 'base', color: [0.2, 0.2, 0.22] }], statics: [{ mesh: 0 }],
     lights: [{ kind: 'directional', direction: [-0.3, -1, -0.4], color: [1, 1, 1], intensity: 3, castShadows: true, shadow: { cascades: 2, distance: 40 } }],
   }, { editable: true });
   const target = createSceneStreamTarget(scene);

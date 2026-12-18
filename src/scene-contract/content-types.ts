@@ -28,6 +28,10 @@ export interface VertexAttributeDesc {
 }
 
 export interface MeshDesc {
+  /** Indexed cuts supplied by buildClusterMesh from zorzajs/cluster-lod. */
+  readonly clusterLod?: import('../core/cluster-lod.ts').ClusterLodData;
+  /** A resident fixed cut awaiting a streamed hierarchy. Keep initial statics eligible for view-dependent draws. */
+  readonly clusterStream?: boolean;
   readonly name: string;
   readonly layout: VertexLayoutName;
   readonly vertexCount: number;
@@ -81,6 +85,21 @@ export interface MeshDesc {
   readonly morph?: MorphDesc;
   readonly submeshes: readonly SubmeshDesc[];
   /**
+   * Scene.pick and the pointer events of its instances (`on('pointerdown', …)`) can hit this mesh: its positions, uv0
+   * and indices, and the statics placed with it, are copied while the scene loads, with a tree of boxes over the
+   * triangles (Scene.pickBytes counts them). The mesh must use the static vertex layout and have no morph targets:
+   * createScene throws otherwise.
+   * @default false (nothing is copied, a pick passes through it, and `on()` on its instances throws)
+   */
+  pick?: boolean;
+  /**
+   * Its instances can take a scale per axis (`scale = [x, y, z]`) and a negative one (a mirror), and can be children of
+   * an instance that has one. Every instance of it draws through the mesh's stretch twins: 12 multiplies and one load
+   * more per vertex, and the twin pipelines are compiled while the scene loads.
+   * @default false (one uniform, positive scale; a scale per axis throws and names this field)
+   */
+  stretch?: boolean;
+  /**
    * Every index is already known to be below vertexCount (the pack reader sets it after its own
    * check in verify mode), so the renderer skips its per-index pass over this mesh at load.
    */
@@ -108,7 +127,7 @@ export interface MorphDesc {
  * What the texture is sampled as; decides the GPU format. 'specular' (KHR_materials_specular) is sRGB RGBA:
  * the specular colour in RGB, the specular weight in A, which an sRGB texture leaves linear.
  */
-export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm' | 'specular' | 'transmission' | 'thickness';
+export type TextureUsage = 'color' | 'emissive' | 'normal' | 'orm' | 'specular' | 'transmission' | 'thickness';
 export type ColorSpace = 'srgb' | 'linear';
 
 /**
@@ -134,7 +153,7 @@ export interface TextureOptions {
   /** Label for diagnostics (default a name based on the texture index). */
   readonly name?: string;
   readonly usage: TextureUsage;
-  /** Defaults to 'srgb' for baseColor, emissive and specular, or 'linear' for normal, orm, transmission and thickness. */
+  /** Defaults to 'srgb' for color, emissive and specular, or 'linear' for normal, orm, transmission and thickness. */
   readonly colorSpace?: ColorSpace;
   /** Generate a full mip chain on the GPU (default true). */
   readonly mipmaps?: boolean;
@@ -143,7 +162,7 @@ export interface TextureOptions {
 /**
  * A texture from a decoded image, from encoded bytes and their MIME type, or from block-compressed levels. Compressed
  * levels are uploaded as given, without decoding or generating mips (`mipmaps: false` keeps only the first level);
- * their format must serve the usage (an sRGB format of BC7, ASTC or ETC2 for baseColor, emissive and specular, a linear
+ * their format must serve the usage (an sRGB format of BC7, ASTC or ETC2 for color, emissive and specular, a linear
  * one for orm, transmission and thickness, BC5, linear ASTC or EAC RG11 for normal) and the device must offer its
  * family (engine.caps.bc, astc, etc2), else createScene fails naming the texture. Levels larger than the tier's
  * texture size are left out, as an image is downsized, while the next level is still whole blocks of the format; a
@@ -195,18 +214,18 @@ export interface MaterialSampler {
 
 /**
  * KHR_materials_specular: the strength and the f0 colour of the dielectric's specular reflection. The
- * dielectric's f0 becomes min(0.04 × colorFactor × colour texture RGB, 1) × weight and its f90 the weight,
- * weight = factor × weight texture A; its diffuse part is weighted by 1 − the largest channel of its Fresnel
+ * dielectric's f0 becomes min(((ior − 1) / (ior + 1))² × color × colour texture RGB, 1) × weight and its f90 the weight,
+ * weight = strength × weight texture A; its diffuse part is weighted by 1 − the largest channel of its Fresnel
  * term. The metal is not affected. Every field is optional; the defaults draw as a material without it.
  */
 export interface MaterialSpecular {
-  /** specularFactor (default 1). */
-  readonly factor?: number;
-  /** specularColorFactor, linear RGB, may exceed 1 (default [1, 1, 1]). */
-  readonly colorFactor?: ArrayLike<number>;
+  /** Strength of the reflection in [0, 1] (default 1). */
+  readonly strength?: number;
+  /** Reflection colour as '#rrggbb' (sRGB) or linear RGB, which may exceed 1 (default [1, 1, 1]). */
+  readonly color?: string | ArrayLike<number>;
   /** Index into SceneContent.textures (usage 'specular'): the weight, in its A channel. */
-  readonly texture?: number;
-  /** Index into SceneContent.textures (usage 'specular'): the colour, in RGB. May be `texture`: one GPU texture then. */
+  readonly strengthTexture?: number;
+  /** Index into SceneContent.textures (usage 'specular'): the colour, in RGB. May share `strengthTexture`: one GPU texture then. */
   readonly colorTexture?: number;
   /**
    * Placement of both specular textures relative to the others, applied to the placed uv0 in the fragment shader:
@@ -224,17 +243,17 @@ export interface MaterialSpecular {
  * normal map of its own the coat follows the geometry's normal, not the material's normal map.
  */
 export interface MaterialClearcoat {
-  /** clearcoatFactor, the coat's strength in [0, 1]; 0 (the default) draws the material as without the coat. */
-  readonly factor?: number;
-  /** clearcoatRoughnessFactor in [0, 1] (default 0). */
-  readonly roughnessFactor?: number;
+  /** The coat's strength in [0, 1]; 0 (the default) draws the material as without the coat. */
+  readonly strength?: number;
+  /** Coat roughness in [0, 1] (default 0). */
+  readonly roughness?: number;
   /** Index into SceneContent.textures (a linear usage, such as 'orm'): the strength, in R. */
-  readonly texture?: number;
-  /** Index into SceneContent.textures (a linear usage): the roughness, in G. May be `texture`. */
+  readonly strengthTexture?: number;
+  /** Index into SceneContent.textures (a linear usage): the roughness, in G. May share `strengthTexture`. */
   readonly roughnessTexture?: number;
   /** Index into SceneContent.textures (usage 'normal'): the coat's own normal map. */
   readonly normalTexture?: number;
-  /** clearcoatNormalTexture.scale (default 1). */
+  /** Scale of the coat normal map (default 1). */
   readonly normalScale?: number;
   /**
    * Placement of the three coat textures relative to the others, applied to the placed uv0 in the fragment shader:
@@ -245,20 +264,20 @@ export interface MaterialClearcoat {
 }
 
 /**
- * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Scene.setTextureTransform): base colour,
+ * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Material.setTextureTransform): base colour,
  * normal, ORM, emissive, or the specular textures (one placement serves both).
  */
-export type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
+export type TextureSlot = 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
 
 /** Texture slots that can sample the mesh's independent material UVs. Base colour always uses the primary set. */
-export type SecondaryUvSlot = Exclude<TextureSlot, 'baseColor'> | 'specularColor';
+export type SecondaryUvSlot = Exclude<TextureSlot, 'color'> | 'specularColor';
 
 /** Dielectric transmission and volume (KHR_materials_transmission and KHR_materials_volume). */
 export interface MaterialGlass {
   /** Fraction of light transmitted through the dielectric, from 0 to 1. */
-  readonly transmissionFactor: number;
+  readonly transmission: number;
   /** Approximate distance across the volume in mesh units. Default 0, a thin surface. */
-  readonly thicknessFactor?: number;
+  readonly thickness?: number;
   /**
    * Fade refraction to the unrefracted background near screen edges. Width as a fraction of the shorter
    * viewport side, 0 to 0.5. Default 0 keeps the clamped exit. Thickness and absorption are unchanged.
@@ -268,8 +287,8 @@ export interface MaterialGlass {
   readonly dispersion?: number;
   /** Distance in world units at which light takes on attenuationColor. Default Infinity. */
   readonly attenuationDistance?: number;
-  /** Linear RGB transmittance after travelling attenuationDistance. Default [1, 1, 1]. */
-  readonly attenuationColor?: ArrayLike<number>;
+  /** Transmittance after travelling attenuationDistance: '#rrggbb' (sRGB) or linear RGB in [0, 1]. Default [1, 1, 1]. */
+  readonly attenuationColor?: string | ArrayLike<number>;
   /** Linear texture indices. Transmission samples red and thickness samples green. */
   readonly transmissionTexture?: number;
   readonly thicknessTexture?: number;
@@ -291,14 +310,16 @@ export interface MaterialImpostor {
 export interface MaterialDesc {
   /** Label for diagnostics (default a name based on the material index). */
   readonly name?: string;
-  /** Linear RGBA; multiplies the base colour texture (default [1, 1, 1, 1]). */
-  readonly baseColorFactor?: ArrayLike<number>;
-  /** Linear RGB, may exceed 1 (HDR); multiplies the emissive texture (default [0, 0, 0]). */
-  readonly emissiveFactor?: ArrayLike<number>;
+  /** '#rrggbb' (sRGB) or linear RGB; multiplies the colour texture (default [1, 1, 1]). */
+  readonly color?: string | ArrayLike<number>;
+  /** Opacity from 0 to 1; multiplies the colour texture's alpha (default 1). */
+  readonly alpha?: number;
+  /** '#rrggbb' (sRGB) or linear RGB, which may exceed 1 (HDR); multiplies the emissive texture (default [0, 0, 0]). */
+  readonly emissive?: string | ArrayLike<number>;
   /** Default 1. */
-  readonly roughnessFactor?: number;
+  readonly roughness?: number;
   /** Default 0, a dielectric. */
-  readonly metallicFactor?: number;
+  readonly metallic?: number;
   /** Default 1. */
   readonly normalScale?: number;
   /** Default 1. */
@@ -325,7 +346,7 @@ export interface MaterialDesc {
   /**
    * Values of the parameters the hook declares (HookDesc.params), by name: a number for an `f32`, 2–4 numbers for a
    * vector. Unset parameters are 0. Materials that differ only in these share their pipelines and draws; change them
-   * with Scene.setHookParam.
+   * with Material.params.
    */
   readonly hookParams?: Readonly<Record<string, number | readonly number[]>>;
   /** The textures the hook samples (HookDesc.textures), by name: an index into SceneContent.textures; white where none. */
@@ -352,16 +373,16 @@ export interface MaterialDesc {
   /** Dielectric index of refraction. Defaults to 1.5. Zero selects glTF's perfectly reflective compatibility mode. */
   readonly ior?: number;
   /**
-   * KHR_materials_clearcoat. A material with a coat (factor above 0) is drawn with pipeline variants of its own and
+   * KHR_materials_clearcoat. A material with a coat (strength above 0) is drawn with pipeline variants of its own and
    * three more textures in its group (ARCHITECTURE §6); ignored on an unlit material, which the extension excludes.
-   * Supported on both backends. Cannot be combined with transmission (`glass`).
+   * Both backends support a coat over glass.
    */
   readonly clearcoat?: MaterialClearcoat;
   /**
    * A baked impostor (src/pack/impostor.ts): the material draws its mesh,
    * which must be an impostor quad (src/asset/impostor-mesh.ts impostorQuad: the bounding sphere's cube), as a quad
    * facing the camera that shows the model from the atlas tiles nearest the view, lit by the normal atlas. Its
-   * `baseColorTexture` is the colour atlas (sRGB, straight coverage in alpha) and its `ormTexture` the normal atlas (a
+   * `colorTexture` is the colour atlas (sRGB, straight coverage in alpha) and its `ormTexture` the normal atlas (a
    * linear RGBA texture, usage 'orm': the model-frame normal octahedral in rg, depth toward the viewer in b, coverage in
    * a); it takes no normal or emissive texture; the factors apply as usual. Mask mode only (the coverage meets
    * `alphaCutoff`); casts no shadow. Supported on both backends (on WebGL 2 by shaders/gl/impostor-draw.glsl.ts).
@@ -376,7 +397,7 @@ export interface MaterialDesc {
    */
   readonly fog?: boolean;
   /** Indices into SceneContent.textures; omitted means a neutral default. */
-  readonly baseColorTexture?: number;
+  readonly colorTexture?: number;
   readonly normalTexture?: number;
   /** R occlusion, G roughness, B metallic. */
   readonly ormTexture?: number;
@@ -413,7 +434,7 @@ export interface MaterialDesc {
   /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
   readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**
-   * Slots whose placement Scene.setTextureTransform may move while the scene runs (ARCHITECTURE §8, Material
+   * Slots whose placement Material.setTextureTransform may move while the scene runs (ARCHITECTURE §8, Material
    * animation); the pack reader sets it for the slots a clip's KHR_animation_pointer tracks move. Each must hold a
    * texture the material samples (an unlit material samples base colour only). Decided at scene build, where the
    * variants that place these slots in the fragment stage compile; a slot not listed cannot be moved. A material whose
@@ -425,11 +446,11 @@ export interface MaterialDesc {
   readonly animatedUv?: readonly TextureSlot[];
   /**
    * Starting placement of the base colour texture relative to the placed uv0, [a, b, c, d, tx, ty] as normalUv, on a
-   * material whose base colour is animated (animatedUv lists 'baseColor'; given otherwise, the scene build fails). The
+   * material whose base colour is animated (animatedUv lists 'color'; given otherwise, the scene build fails). The
    * pack reader sets it when the file's static transform rotates, which the packer does not write into the UVs of an
    * animated slot. Default: none.
    */
-  readonly baseColorUv?: ArrayLike<number>;
+  readonly colorUv?: ArrayLike<number>;
 }
 
 export interface LightmapPlacement {
@@ -503,6 +524,8 @@ export interface ShadowDesc {
    * (default 0: any move). Until then shadows keep the last pose, so small sways cost no static re-render.
    */
   readonly moveThreshold?: number;
+  /** Optional world-space [x, y, z, radius] for one fixed directional shadow map covering a room. */
+  readonly fixedSphere?: ArrayLike<number>;
   /** Directional lights: cascade count 1–4, capped by the tier (default 4). */
   readonly cascades?: number;
   /** Directional lights: shadowed distance from the camera in metres (default 60); shadows fade out at its end. */
@@ -514,6 +537,13 @@ export interface ShadowDesc {
 }
 
 export interface LightOptions {
+  /** Whether the light starts switched on. Hidden lights keep their intensity. @default true */
+  readonly visible?: boolean;
+  /**
+   * The light's name in `scene.lights`, for an entry of a list or `Scene.addLight`; in a record the key is the name.
+   * Not empty, not an index, not a member of every list (`length`, `map`).
+   */
+  readonly name?: string;
   /** Linear RGB, default [1, 1, 1]. */
   readonly color?: ArrayLike<number>;
   /** Luminous intensity in scene units, default 1. Local lights fall off as 1/d². */
@@ -529,8 +559,8 @@ export interface LightOptions {
   readonly castShadows?: boolean;
 }
 
-type LocalShadow = Omit<ShadowDesc, 'cascades' | 'distance' | 'split' | 'blend'> & {
-  readonly cascades?: never; readonly distance?: never; readonly split?: never; readonly blend?: never;
+type LocalShadow = Omit<ShadowDesc, 'fixedSphere' | 'cascades' | 'distance' | 'split' | 'blend'> & {
+  readonly fixedSphere?: never; readonly cascades?: never; readonly distance?: never; readonly split?: never; readonly blend?: never;
 };
 export type DirectionalShadow = Omit<ShadowDesc, 'near' | 'moveThreshold'> & {
   readonly near?: never; readonly moveThreshold?: never;
@@ -590,4 +620,37 @@ export interface SceneContent {
   /** Defaults to an empty list. */
   readonly lights?: readonly LightDesc[];
   readonly lightmaps?: LightmapSetDesc;
+}
+
+/** Entries by name (a record) or by index (a list). */
+export type Named<T> = readonly T[] | Readonly<Record<string, T>>;
+
+/** What createScene takes: SceneContent, with records by name where it takes lists. */
+export interface NamedContent extends Omit<SceneContent, 'lights' | 'materials' | 'meshes' | 'statics'> {
+  readonly meshes: readonly NamedMesh[] | Readonly<Record<string, (Omit<NamedMesh, 'name'> | NamedGeometry) & { name?: string }>>;
+  readonly materials?: Named<MaterialDesc>;
+  readonly statics?: readonly NamedStatic[];
+  /** A list, or a record by name: `{ sun: { kind: 'directional', … } }`. Defaults to none. */
+  readonly lights?: Named<LightDesc>;
+}
+
+/** Indexed geometry under a mesh key. One material covers all triangles, as in buildMesh. */
+export interface NamedGeometry {
+  readonly positions: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+  readonly normals?: ArrayLike<number>;
+  readonly uvs?: ArrayLike<number>;
+  readonly material?: number | string;
+  readonly pick?: boolean;
+  readonly stretch?: boolean;
+}
+
+export interface NamedMesh extends Omit<MeshDesc, 'submeshes'> {
+  readonly material?: number | string;
+  readonly submeshes: readonly (Omit<SubmeshDesc, 'material'> & { readonly material: number | string })[];
+}
+
+export interface NamedStatic extends Omit<StaticInstanceDesc, 'mesh' | 'materials'> {
+  readonly mesh: number | string;
+  readonly materials?: readonly (number | string)[];
 }

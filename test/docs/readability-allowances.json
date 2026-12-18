@@ -1,0 +1,19 @@
+{
+  "limits": { "paragraphWords": 80, "cellChars": 200, "sentenceWords": 40 },
+  "pages": {
+    "docs/guides/assets-and-packs.md": { "paragraphs": 3, "sentences": 2 },
+    "docs/guides/attachments-and-anchors.md": { "paragraphs": 1 },
+    "docs/guides/coming-from-three.md": { "cells": 5 },
+    "docs/guides/lights-and-shadows.md": { "paragraphs": 3, "cells": 2, "sentences": 3 },
+    "docs/guides/packing-in-the-browser.md": { "paragraphs": 7, "sentences": 3 },
+    "docs/guides/scenes-and-instances.md": { "sentences": 1 },
+    "docs/reference/api/camera-and-views.md": { "paragraphs": 3 },
+    "docs/reference/api/content-and-geometry.md": { "paragraphs": 5, "cells": 5 },
+    "docs/reference/api/engine.md": { "paragraphs": 2, "cells": 1, "sentences": 2 },
+    "docs/reference/api/materials.md": { "sentences": 1 },
+    "docs/reference/api/modules.md": { "cells": 3 },
+    "docs/reference/api/scene-options.md": { "cells": 4 },
+    "docs/reference/api/scene.md": { "cells": 12, "sentences": 2 },
+    "docs/reference/api/shaders-and-hooks.md": { "paragraphs": 8, "cells": 9, "sentences": 4 }
+  }
+}

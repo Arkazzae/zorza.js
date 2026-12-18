@@ -5,6 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import forwardWgsl, {
+  loadCoatText,
   forwardModuleWgsl, MODULE_ADDITIVE, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_IMPOSTOR,
   MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR, MODULE_STRETCH, loadImpostorText,
 } from '../../shaders/forward.wgsl.ts';
@@ -17,6 +18,8 @@ import {
 import { checkHookDesc, engineModuleNames, hookForwardWgsl, type HookDef } from '../../src/render/hooks.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await loadCoatText();
 
 const KINDS = [
   0, MODULE_PLACED, MODULE_EXTENDED, MODULE_MORPH, MODULE_SPECULAR, MODULE_FOG, MODULE_STRETCH, MODULE_ADDITIVE, MODULE_DISPLAY_COLOR | MODULE_FOG,
@@ -74,7 +77,7 @@ function quad(): MeshDesc {
     aabbMin: [0, 0, 0], aabbMax: [1, 1, 0], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
   };
 }
-const MATERIAL: MaterialDesc = { name: 'm', baseColorFactor: [1, 1, 1, 1] };
+const MATERIAL: MaterialDesc = { name: 'm', color: [1, 1, 1] };
 
 test('scenes draw with their frame set\'s pipelines: few lights and no casters leave clusters and shadows out; equal sets share', async () => {
   const fake = installFakeWebGpu();

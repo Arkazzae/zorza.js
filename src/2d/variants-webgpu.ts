@@ -4,8 +4,9 @@
 // declares one, before that scene is ready. A page that declares none of them never fetches it.
 
 import { withErrorScope } from '../gpu/gpu.ts';
-import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { createBuffer } from '../gpu/resources.ts';
+import { beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
+import { releaseTexture } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
@@ -62,7 +63,10 @@ export type GpuVariants2D = Awaited<ReturnType<typeof createGpuVariants2D>>;
  * variant; a scene's own variants compile in prepareStyles. Nothing compiles while drawing.
  */
 export async function createGpuVariants2D(base: GpuBase2D) {
-  const { gpu, options, cache, mem, format, uniform, frameGroup, frame, timers, timer } = base;
+  const { gpu, options, mem, format, uniform, frameGroup, frame, timers, timer } = base;
+  // The stock pipeline needs no lookup. Its shader can be shared by the blend and target variants.
+  const cache = createPipelineCache(gpu.device);
+  cache.shaderModules.set('2d plain quads', base.quads.module);
   const colorMaps = createGpuColorMaps<GpuTextureRecord>(cache);
   const { pipeline, layout: stockLayout, frameLayout } = base.quads;
   const layouts: Partial<Record<string, GPUPipelineLayout>> = { plain: stockLayout };
@@ -79,12 +83,13 @@ export async function createGpuVariants2D(base: GpuBase2D) {
   const bloom = bloomModule ? await withErrorScope(device, '2D bloom pipelines', () =>
     bloomModule.makeBloomGpu2D(cache, mem, format, options.bloom!)) : null;
   const bloomFormat = bloomModule?.BLOOM_FORMAT_2D;
-  let passCount = 0;
+  // An ordinary canvas draw can precede this module's first draw.
+  let passCount = 1;
   const timing = timer?.writes[0];
-  const beginBloomTiming = bloom && timing ? {
+  const beginBloomTiming = (bloom || options.transparent) && timing ? {
     querySet: timing.querySet, beginningOfPassWriteIndex: timing.beginningOfPassWriteIndex,
   } : undefined;
-  const endBloomTiming = bloom && timing ? {
+  const endBloomTiming = (bloom || options.transparent) && timing ? {
     querySet: timing.querySet, endOfPassWriteIndex: timing.endOfPassWriteIndex,
   } : undefined;
 
@@ -184,7 +189,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       loadingFeatures = import('./features-webgpu.ts').then(module => {
         if (mem.released) throw base.destroyed();
         if (gpu.lost) throw base.lost();
-        return features = module.createGpuFeatures2D({ base, compile, blend: blend2D, emissionBuffer });
+        return features = module.createGpuFeatures2D({ base, cache, compile, blend: blend2D, emissionBuffer });
       });
       loadingFeatures.catch(() => { loadingFeatures = undefined; });
     }
@@ -228,14 +233,25 @@ export async function createGpuVariants2D(base: GpuBase2D) {
     });
   }
 
+  freeze(cache);
+  let canvasScratch: GpuTextureRecord | undefined;
+  let present: Awaited<ReturnType<typeof import('./target-layer-webgpu.ts').prepare>> | undefined;
+  const makeTexture = base.makeTexture;
+  if (options.transparent) {
+    const { prepare } = await import('./target-layer-webgpu.ts');
+    const resolve = await prepare(base);
+    options.resolveLayer = (scratch, target, encoder) => resolve(scratch as GpuTextureRecord, (target as GpuTextureRecord).view, encoder!);
+    present = await prepare(base, true);
+  }
   return {
+    get lateCompiles() { return cache.lateCreations; },
     /** The colour maps' bind groups (color-map-webgpu.ts). */
     colorMaps,
     bloomMode: bloom ? 'hdr' as const : 'off' as const,
     get bloomRadius() { return bloom?.radius ?? 0; },
     get passCount() { return passCount; },
     configureBloom(strength: number, radius: number): void { bloom?.configure(strength, radius); },
-    releaseTexture(record: GpuTextureRecord): void { bloom?.remove(record); },
+    releaseTexture(record: GpuTextureRecord): void { record.layer?.release(); bloom?.remove(record); },
     prepareSpriteHook(scope: GpuBase2D['mem'], hook: SpriteHookRecord<GpuTextureRecord>): void { hooks!.prepare(scope, hook); },
     writeSpriteHook(hook: SpriteHookRecord<GpuTextureRecord>): void { hooks!.write(hook); },
     releaseSpriteHook(scope: GpuBase2D['mem'], hook: SpriteHookRecord<GpuTextureRecord>): void { hooks!.release(scope, hook); },
@@ -244,6 +260,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       scene: DrawScene<GpuTextureRecord, GPUBuffer>, projection: Float32Array, upload: number, frameNumber: number,
       target?: GpuTextureRecord, pixelWorld = 1,
     ): number {
+      const layer = target?.layer;
       queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
       if (upload > 0) {
         const start = scene.firstUpload * QUAD_BYTES;
@@ -271,14 +288,20 @@ export async function createGpuVariants2D(base: GpuBase2D) {
           }
         }
       }
-      const glowFrame = bloom?.enabled ? bloom.frame(target?.width ?? gpu.canvas.width, target?.height ?? gpu.canvas.height, target) : null;
-      const outputView = target?.view ?? context.getCurrentTexture().createView(viewDesc);
+      const glowFrame = !layer && bloom?.enabled ? bloom.frame(target?.width ?? gpu.canvas.width, target?.height ?? gpu.canvas.height, target) : null;
+      const screen = !target && present;
+      if (screen && (canvasScratch?.width !== gpu.canvas.width || canvasScratch.height !== gpu.canvas.height)) {
+        const next = makeTexture(gpu.canvas.width, gpu.canvas.height, true);
+        if (canvasScratch) releaseTexture(mem, canvasScratch.texture);
+        canvasScratch = next;
+      }
+      const outputView = target?.view ?? context.getCurrentTexture().createView(screen ? undefined : viewDesc);
       const encoder = device.createCommandEncoder();
-      attachment.view = glowFrame?.scene ?? outputView;
+      attachment.view = glowFrame?.scene ?? (layer?.scratch as GpuTextureRecord | undefined)?.view ?? (screen ? canvasScratch!.view : outputView);
       attachment.clearValue = scene.clear;
-      if (timing) passDesc.timestampWrites = target ? undefined : glowFrame ? beginBloomTiming : timing;
+      if (timing) passDesc.timestampWrites = target ? undefined : glowFrame || screen ? beginBloomTiming : timing;
       const pass = encoder.beginRenderPass(passDesc);
-      const base = glowFrame ? basePipelines.bloom! : target ? basePipelines.target! : basePipelines.canvas;
+      const base = glowFrame ? basePipelines.bloom! : target || screen ? basePipelines.target! : basePipelines.canvas;
       if (!shapes && !scene.batchBlend && !scene.emissionBuffer && !scene.batchEffect && !batching) {
         pass.setPipeline(base);
         pass.setBindGroup(0, frameGroup);
@@ -287,7 +310,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
           const start = scene.batchStart[i];
           const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
           pass.setBindGroup(1, scene.batchTexture[i]!.group!);
-          pass.draw(6, end - start, 0, start);
+          pass.draw(4, end - start, 0, start);
         }
       } else {
         const emissive = scene.emissionBuffer;
@@ -297,7 +320,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
           if (shapeIndex >= 0) {
             const batch = shapes!.batches[shapeIndex];
             if (!batch.count) continue;
-            const pair = shape!.pipelines[batch.code], chosen = glowFrame ? pair.bloom! : target ? pair.target! : pair.canvas;
+            const pair = shape!.pipelines[batch.code], chosen = glowFrame ? pair.bloom! : target || screen ? pair.target! : pair.canvas;
             if (current !== chosen) {
               pass.setPipeline(chosen);
               pass.setBindGroup(0, shape!.group);
@@ -313,7 +336,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
             const several = batching !== null && batching.slotCounts[i] > 1;
             const pair = several ? features!.batched[index] : effect?.kind === 'hook' ? hookStyles.get(effect.definition)![index]
               : effect?.kind === 'map' ? mapStyles[texture.format === 'r16uint' ? 'uint' : 'float'][index] : styles[index];
-            const chosen = pair ? (glowFrame ? pair.bloom! : target ? pair.target! : pair.canvas) : base;
+            const chosen = pair ? (glowFrame ? pair.bloom! : target || screen ? pair.target! : pair.canvas) : base;
             if (current !== chosen) {
               pass.setPipeline(chosen);
               pass.setBindGroup(0, frameGroup);
@@ -326,12 +349,20 @@ export async function createGpuVariants2D(base: GpuBase2D) {
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
             pass.setBindGroup(1, several ? features!.group(scene, i) : effect?.kind === 'hook' ? hooks!.group(effect)
               : effect?.kind === 'map' ? colorMaps.group(effect) : texture.group!);
-            pass.draw(6, end - start, 0, start);
+            pass.draw(4, end - start, 0, start);
           }
         }
       }
       pass.end();
       passCount = 1 + (glowFrame ? bloom!.encode(glowFrame, encoder, outputView, !!target, target ? undefined : endBloomTiming) : 0);
+      if (screen) {
+        screen(canvasScratch!, outputView, encoder, endBloomTiming);
+        passCount++;
+      }
+      if (layer && target) {
+        layer.resolve(layer.scratch, target, encoder);
+        passCount++;
+      }
       if (timer && !target) {
         timer.frameTag = frameNumber;
         timers!.resolveTimer(timer, encoder);

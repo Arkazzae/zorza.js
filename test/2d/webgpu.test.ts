@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEngine2D } from '../../src/2d/engine.ts';
+import { createColorMap } from '../../src/2d/color-map-object.ts';
 import { createWebGPURenderer2D } from '../../src/2d/webgpu.ts';
+import { createShapes } from '../../src/2d/shapes.ts';
 import type { RendererOptions2D } from '../../src/2d/renderer.ts';
 import type { Gpu } from '../../src/gpu/gpu.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
@@ -37,6 +39,45 @@ async function renderer(options: RendererOptions2D = {}) {
 }
 
 const styles = { blends: 3, emission: false, shapeBlends: 1, maps: 0 };
+
+test('WebGPU draws four vertices per sprite in stock and batched scenes and six per shape', async () => {
+  const fake = installFakeWebGpu({ timestamps: false });
+  try {
+    const engine = await createEngine2D(fake.canvas, { backend: 'webgpu' });
+    const device = fake.device()!, camera = engine.createCamera();
+    const vertices: number[] = [];
+    const encode = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = descriptor => {
+      const encoder = encode(descriptor);
+      const begin = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = descriptor => {
+        const pass = begin(descriptor);
+        pass.draw = count => { vertices.push(count); };
+        return pass;
+      };
+      return encoder;
+    };
+    const texture = engine.createTexture({ width: 1, height: 1 });
+    const plain = engine.createScene();
+    plain.addSprite({ texture });
+    engine.render(plain, camera);
+    assert.deepEqual(vertices.splice(0), [4]);
+    const shapes = createShapes({ capacity: 1 });
+    const mixed = engine.createScene({ shapes: [shapes], batchTextures: true });
+    mixed.addSprite({ texture });
+    mixed.addSprite({ texture: engine.createTexture({ width: 1, height: 1 }) });
+    shapes.circle(1, 1, 1);
+    await mixed.ready;
+    engine.render(mixed, camera);
+    assert.deepEqual(vertices.splice(0).sort(), [4, 6]);
+    engine.render(plain, camera);
+    assert.deepEqual(vertices, [4]);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
 
 test('WebGPU 2D keeps the stock canvas pipeline and compiles a scene\'s variants asynchronously as it is created', async () => {
   const { built, renderer: r } = await renderer();
@@ -78,12 +119,13 @@ test('WebGPU 2D binds colour maps added before the variants load once they load,
     const bytes = engine.stats.bufferBytes;
 
     const scene = engine.createScene({ colorMaps: ['r8'] });
-    const kept = scene.addSprite({ texture: data, colorMap: { mode: 'range', palette, min: 0, max: 1 } });
-    scene.setSpriteColorMapRange(kept, 0.25, 0.75);
-    const removed = scene.addSprite({ texture: data, colorMap: { mode: 'index', palette } });
-    scene.remove(removed);
+    const heat = createColorMap({ mode: 'range', palette, min: 0, max: 1 });
+    scene.addSprite({ texture: data, colorMap: heat });
+    heat.setRange(0.25, 0.75);
+    const removed = scene.addSprite({ texture: data, colorMap: createColorMap({ mode: 'index', palette }) });
+    removed.remove();
     const gone = engine.createScene({ colorMaps: ['r8'] });
-    gone.addSprite({ texture: data, colorMap: { mode: 'index', palette } });
+    gone.addSprite({ texture: data, colorMap: createColorMap({ mode: 'index', palette }) });
     gone.destroy();
     assert.equal(mapBuffers(), 0, 'no binding before the variants load');
     await scene.ready;
@@ -92,18 +134,29 @@ test('WebGPU 2D binds colour maps added before the variants load once they load,
     assert.deepEqual(writes[0].slice(2), [0.25, 2], 'the range set before the variants loaded: minimum and reciprocal span');
     assert.ok(engine.stats.bufferBytes > bytes);
     engine.render(scene, camera);
-    scene.setSpriteColorMapRange(kept, 0, 0.5);
+    heat.setRange(0, 0.5);
     assert.equal(writes.length, 2, 'once bound, a range change writes the buffer it is bound with');
     const after = engine.createScene({ colorMaps: ['r8'] });
-    after.addSprite({ texture: data, colorMap: { mode: 'index', palette } });
+    after.addSprite({ texture: data, colorMap: createColorMap({ mode: 'index', palette }) });
     assert.equal(mapBuffers(), 2, 'a sprite added after the variants loaded binds at once');
     scene.destroy();
     after.destroy();
     assert.equal(mapBuffers(), 0);
+    const written = writes.length;
+    heat.setRange(1, 2);
+    assert.equal(writes.length, written, 'a map whose scenes are destroyed writes nothing');
     assert.equal(engine.stats.bufferBytes, bytes);
     assert.equal(engine.stats.lateCompiles, 0);
-    assert.deepEqual(fake.misuse, []);
+    const last = engine.createScene({ colorMaps: ['r8'] });
+    last.addSprite({ texture: data, colorMap: heat });
+    await last.ready;
+    const bound = writes.length;
+    heat.setRange(0, 1);
+    assert.equal(writes.length, bound + 1, 'the map binds again in a new scene');
     engine.destroy();
+    heat.setRange(1, 2);
+    assert.equal(writes.length, bound + 1, 'nor after the engine is destroyed');
+    assert.deepEqual(fake.misuse, []);
   } finally {
     fake.restore();
   }
@@ -153,15 +206,15 @@ test('WebGPU 2D scenes draw once their pipelines compile, and colour maps, hooks
     const startup = fake.created.pipeline;
     const plain = engine.createScene();
     engine.render(plain, camera);
-    const scene = engine.createScene({ blendModes: ['add'], emission: true, shapeBatches: [{ capacity: 1 }], colorMaps: ['r32float'] });
+    const scene = engine.createScene({ blendModes: ['add'], emission: true, shapes: [createShapes({ capacity: 1 })], colorMaps: ['r32float'] });
     const compiled = fake.created.pipeline;
     assert.ok(compiled > startup);
     const data = engine.createTexture({ width: 2, height: 2, format: 'r32float' });
     const palette = engine.createTexture({ width: 4, height: 1 });
-    scene.addSprite({ texture: data, colorMap: { mode: 'range', palette, min: 0, max: 1 }, blend: 'add' });
+    scene.addSprite({ texture: data, colorMap: createColorMap({ mode: 'range', palette, min: 0, max: 1 }), blend: 'add' });
     scene.addSprite({ texture: palette, hook: { name: 'tinted' }, emission: 2 });
     assert.throws(() => scene.addSprite({ texture: engine.createTexture({ width: 1, height: 1, format: 'r16uint' }),
-      colorMap: { mode: 'index', palette } }), /colour maps over r16uint textures were not declared/);
+      colorMap: createColorMap({ mode: 'index', palette }) }), /colour maps over r16uint textures were not declared/);
     assert.throws(() => engine.render(scene, camera), /still compiling/);
     await assert.rejects(engine.capture(scene, camera, { width: 4, height: 4 }), /still compiling/);
     await scene.ready;

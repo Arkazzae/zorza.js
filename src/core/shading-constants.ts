@@ -3,8 +3,7 @@
 
 /**
  * Reflectance at normal incidence of the glTF dielectric (ior 1.5). KHR_materials_specular scales it by its
- * colour (materials.ts writes DIELECTRIC_F0 × specularColorFactor); KHR_materials_ior, not read yet, would
- * replace it there by ((ior − 1) / (ior + 1))².
+ * colour (materials.ts writes DIELECTRIC_F0 × specular.color). For a different IOR the renderer uses ((ior − 1) / (ior + 1))².
  */
 export const DIELECTRIC_F0 = 0.04;
 

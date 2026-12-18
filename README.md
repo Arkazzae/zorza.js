@@ -36,12 +36,12 @@
 > A fast, self-contained 3D & 2D game engine for WebGPU and WebGL 2. Zero runtime dependencies, zero WebAssembly.
 
 - **WebGPU first, WebGL 2 fallback.** One codebase and one asset pack format across both backends.
-- **Tiny startup.** Starts in **113 kB** (3D WebGPU), **76 kB** (3D WebGL 2), or **20 kB** (2D, Brotli) with zero dependencies.
+- **Tiny startup.** CI holds the first download to **121.9 kB** (3D WebGPU), **82.6 kB** (3D WebGL 2) or **21.3 kB** (2D), Brotli-compressed, with zero dependencies ([limits](tools/start-ceiling.json)).
 - **Modern 3D rendering.** PBR & refractive glass, clustered lighting, cascaded shadows, GPU particles, TAA, portals, and world streaming.
-- **Standalone 2D renderer.** Sprites, shape batches, data textures, palettes, text, and bloom (`zorzajs/2d`), sharing zero runtime code with 3D.
+- **Standalone 2D renderer.** Sprites, shape batches, data textures, palettes, text, and bloom (`zorzajs/2d`), without loading the 3D renderer.
 - **Deterministic physics.** Built-in 3D (`zorzajs/physics`) and 2D (`zorzajs/physics2d`) rigid bodies, joints, queries, CCD, and bit-identical replays.
 - **Complete game kit.** Skeletal animation & IK, spatial Web Audio, unified input & replay, procedural geometry, and adaptive tessellation.
-- **Zero-hitch runtime.** Shaders compile before frame one (`stats.lateCompiles === 0`) and frame loops stay allocation-free.
+- **Frame diagnostics.** Check `stats.lateCompiles` for shader compilation after startup. See [measured frame loops](docs/development/status-0.8.0.md) for GPU and allocation results.
 - **Portal & embed ready.** Runs inside opaque-origin sandboxed iframes under strict CSP, with streaming `.bin` packs.
 
 Everything is written in tree-shakeable TypeScript. Import only what your game uses and let your bundler drop the rest.
@@ -65,61 +65,90 @@ Prefer no build step? Grab `zorza-standalone.zip` from [GitHub Releases](https:/
 
 ## Spin a cube in JavaScript
 
-In a Vite project (`npm init -y && npm install zorzajs && npm install -D vite`), add a `<canvas id="view">` in `index.html` and save this as `main.js` (works identically in TypeScript):
+In a Vite project (`npm init -y && npm install zorzajs && npm install -D vite`), add `<canvas id="view" style="width: 480px; height: 320px"></canvas><script type="module" src="./main.js"></script>` to `index.html` and save the code below as `main.js`. For TypeScript, use `main.ts` in both places.
 
 <!-- first-mesh -->
 
 ```js
-import { buildMesh, createEngine, geometry } from 'zorzajs';
+import { createEngine, geometry } from 'zorzajs';
 
 async function main() {
-  const canvas = document.querySelector('#view');
-  if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Missing canvas#view');
+  const canvas = document.querySelector('canvas');
+  if (!canvas) throw new Error('Missing canvas');
   const engine = await createEngine(canvas);
   const scene = await engine.createScene({
-    meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
-    materials: [{ baseColorFactor: [0.6, 0.12, 0.08, 1], roughnessFactor: 0.4 }],
-    lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
+    meshes: { cube: { ...geometry.box(), material: 'paint' } },
+    materials: { paint: { color: '#cb613f', roughness: 0.4 } },
+    lights: { sun: { kind: 'directional', direction: [-1, -2, -1], intensity: 3 } },
   });
-  const cube = scene.spawn('cube');
+  const cube = scene.add('cube');
   const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
-  const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  new ResizeObserver(resize).observe(canvas);
-  engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
+  engine.start(scene, camera, dt => { cube.rotation.y += dt; });
 }
 main();
 ```
 
-Run `npx vite`, or open the **[live Playground](https://zorzajs.vercel.app/playground/)** to experiment right in your browser.
+Run `npx vite`. Size the canvas with CSS. The engine tracks its size and pixel ratio. To add a floor and make the cube clickable, follow the [quick start](docs/start/quick-start.md).
+
+## Spin a sprite in 2D
+
+Use the same page, put `ship.png` beside `main.js` and replace the script with this example. Click the ship to flip it.
+
+<!-- first-sprite -->
+
+```js
+import { createEngine2D } from 'zorzajs/2d';
+
+async function main() {
+  const canvas = document.querySelector('canvas');
+  if (!canvas) throw new Error('Missing canvas');
+  const engine = await createEngine2D(canvas);
+  const scene = engine.createScene();
+  const texture = await engine.loadTexture('./ship.png');
+  const ship = scene.addSprite({ texture, anchor: 0.5, width: 64, height: 64 });
+  ship.on('click', () => { ship.flipX = !ship.flipX; });
+  await scene.ready;
+  engine.start(scene, engine.createCamera(), dt => { ship.rotation += dt; });
+}
+main();
+```
+
+Both loops receive seconds. Move a sprite with `ship.x += 60 * dt` and a 3D object with `cube.position.x += 2 * dt`. See the [2D guide](docs/guides/2d.md) for groups, labels and physics.
 
 ## Load a GLB model
 
-Pack assets ahead of time with `npx zorzajs pack`, or pack a `.glb` directly in the browser using `zorzajs/pack` (experimental, zero WASM — decodes Draco, Meshopt, KTX2 ETC1S/UASTC, Zstd, PNG, and HDR, and encodes BC7/BC5, ASTC, and ETC2 in pure TypeScript with no external `.wasm` files or `wasm-unsafe-eval` CSP exceptions):
+Put a character about two metres tall in `public/hero.glb`. Use the same canvas and replace `main.js` with this script. It plays the first animation if the file has one.
+
+<!-- first-model -->
 
 ```js
-import { placeModel } from 'zorzajs';
-import { openPack } from 'zorzajs/asset';
-import { buildPack } from 'zorzajs/pack';
+import { createEngine } from 'zorzajs';
+import { loadGlb } from 'zorzajs/pack';
 
-const bytes = new Uint8Array(await (await fetch('/model.glb')).arrayBuffer());
-const packed = buildPack([{ file: 'model.glb', bytes }]);
-const pack = await openPack(packed.bytes);
-try {
-  const content = await pack.content();
-  const statics = placeModel(content, pack.toc.models[0].name, [0, 0, 0]);
-  const scene = await engine.createScene({ ...content, statics });
-  engine.start(scene, engine.createCamera({ position: [0, 1, 5] }));
-} finally {
-  pack.release();
+async function main() {
+  const canvas = document.querySelector('canvas');
+  if (!canvas) throw new Error('Missing canvas');
+  const engine = await createEngine(canvas);
+  const hero = await loadGlb('hero.glb');
+  const scene = await engine.createScene({
+    models: { hero },
+    lights: { sun: { kind: 'directional', direction: [-1, -2, -1], intensity: 3 } },
+  });
+  const actor = scene.add('hero');
+  const clip = actor.clips[0];
+  if (clip) actor.play(clip);
+  engine.start(scene, engine.createCamera({ position: [0, 1, 5], target: [0, 1, 0] }));
 }
+main();
 ```
+
+`loadGlb` uses the [experimental browser packer](docs/guides/packing-in-the-browser.md). For a game you ship, [pack once](docs/start/quick-start.md#3-load-a-gltf-model-from-a-pack) and use `loadModel` from `zorzajs`. The scene and animation code stays the same.
 
 ## Explore
 
 - **Learn:** [Quick start](https://zorzajs.vercel.app/docs/3d/guides/quick-start/) · [Your first game](https://zorzajs.vercel.app/docs/3d/guides/first-game/) · [Coming from three.js](https://zorzajs.vercel.app/docs/3d/guides/coming-from-three/) · [2D & Physics 2D](https://zorzajs.vercel.app/docs/2d/guides/2d/)
-- **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.7.2 Release Notes](docs/development/release-notes-0.7.2.md)
-- **Modules:** `zorzajs` · `zorzajs/2d` · `zorzajs/physics` · `zorzajs/physics2d` · `zorzajs/anim` · `zorzajs/audio` · `zorzajs/input` · `zorzajs/geometry` · `zorzajs/asset` · `zorzajs/core` · experimental `zorzajs/gi`, `zorzajs/materials`, `zorzajs/pack`
+- **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.8.0 Release Notes](docs/development/release-notes-0.8.0.md)
+- **Modules:** `zorzajs` · `zorzajs/2d` · `zorzajs/physics` · `zorzajs/physics2d` · `zorzajs/anim` · `zorzajs/audio` · `zorzajs/input` · `zorzajs/geometry` · `zorzajs/asset` · `zorzajs/core` · `zorzajs/cluster-lod` · `zorzajs/gi` · experimental `zorzajs/materials`, `zorzajs/pack`
 - **Benchmarks & Internals:** [Measurements](bench/results/README.md) · [Architecture](ARCHITECTURE.md) · [Clean-room internals](docs/architecture/clean-room.md) · [Markdown docs index](docs/README.md)
 
 ### Run the examples locally

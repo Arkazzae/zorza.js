@@ -1,4 +1,4 @@
-import { createEngine2D, type BackendPreference, type Stats2D } from '../../src/2d/index.ts';
+import { createEngine2D, type BackendPreference, type Sprite2D, type Stats2D } from '../../src/2d/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const harness = { frame: 0, ready: false, error: null as string | null, stats: {} };
@@ -143,13 +143,18 @@ async function main(): Promise<void> {
     if (observedBackend === 'webgl2') gl = canvas.getContext('webgl2');
     if (atlas) {
       const texture = engine.createTexture({ width: atlas.width, height: atlas.height, data: atlas.data });
-      const handles = new Uint32Array(sprites);
-      for (let i = 0; i < sprites; i++) handles[i] = scene.addSprite({ texture, width: side, height: side });
+      const items: Sprite2D[] = [];
+      for (let i = 0; i < sprites; i++) items.push(scene.addSprite({ texture, width: side, height: side }));
+      // One region object, rewritten per sprite: the scene reads it at the write, so the loop allocates nothing.
+      const cellRegion = { x: 0, y: 0, width: 4, height: 4 };
       paint = sample => {
         for (let i = 0; i < sprites; i++) {
-          scene.setSpriteRegion(handles[i], ((i + sample) & 1) * 4, 0, 4, 4);
-          scene.setSpriteTransform(handles[i], offsetX + (i % cols) * cell + (sample & 1),
-            offsetY + Math.floor(i / cols) * cell, side, side);
+          const sprite = items[i];
+          cellRegion.x = ((i + sample) & 1) * 4;
+          sprite.region = cellRegion;
+          sprite.x = offsetX + (i % cols) * cell + (sample & 1);
+          sprite.y = offsetY + Math.floor(i / cols) * cell;
+          sprite.width = side; sprite.height = side;
         }
         engine.render(scene, camera);
       };

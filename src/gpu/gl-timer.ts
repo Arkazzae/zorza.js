@@ -1,4 +1,4 @@
-import type { Gl } from './gl.ts';
+import type { GlBase } from './gl.ts';
 
 interface TimerExtension {
   readonly TIME_ELAPSED_EXT: GLenum;
@@ -12,7 +12,7 @@ interface Slot {
 }
 
 /** Queries are polled on later frames. Busy or disjoint slots never stall submission. */
-export function createGlTimer(owner: Gl) {
+export function createGlTimer(owner: GlBase) {
   const { gl } = owner;
   if (!owner.caps.timerQuery) return null;
   const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null;
@@ -26,8 +26,8 @@ export function createGlTimer(owner: Gl) {
   let active: Slot | null = null, samples = 0, frame = 0, ms = 0;
   return {
     get samples() { return samples; },
-    get frame() { return frame; },
-    get ms() { return ms; },
+    get sampleTag() { return frame; },
+    get spanMs() { return ms; },
     begin(tag: number): void {
       const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT) as boolean;
       let available: Slot | null = null;

@@ -4,7 +4,7 @@
 // double-sided), so the dynamic set's items, sort keys and draw lists are the same on both backends. What a
 // WebGPU pipeline holds splits in two here: the program (layout, per-axis scale, alpha mode, texture set, vertex
 // colours: forwardKey), shared by every variant with the same key, and the state the draw sets around it (cull
-// face, front face for the mirror rows, blending and depth writes). On a tier with shadow maps a variant that casts
+// face, front face for the mirror rows, blending and depth writes). In a scene with shadow maps a variant that casts
 // (opaque or masked) also takes a shadow depth program (depthKey: skinned, per-axis scale, mask), shared the same way.
 //
 // The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
@@ -19,10 +19,9 @@ import { dropProgram, finishProgram, programsSettled, startProgram, type Started
 import {
   FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
-import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/down13.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
-import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
+import type { ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
 import { FrameStruct } from '../frame-uniforms.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP,
@@ -33,7 +32,7 @@ import {
 } from '../materials.ts';
 import { BASE_VARIANTS, receivesIrradianceGrid, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
 import type { HookDef, HookRegistry } from '../hook-core.ts';
-import { glHookTools } from '../hook-tools.ts';
+import { glHookTools } from './hook-tools-gl.ts';
 import { MAX_HOOKS } from '../hook-core.ts';
 import type { GlVertexLayout } from './vertex.ts';
 import { FRAME_BINDING, POST_BINDING, GL_VOLUME_GLASS, GL_VOLUME_FADE, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET } from './program-store.ts';
@@ -96,7 +95,7 @@ export interface GlVariant {
   readonly blend: boolean;
   readonly volumeCoverage?: number;
   readonly exactGlass?: boolean;
-  /** Its casters' shadow depth program: null for blended variants (they cast none) and on a tier without shadow maps. */
+  /** Its casters' shadow depth program: null for blended variants (they cast none) and in a scene without shadow maps. */
   readonly depth: GlDepthProgram | null;
   /** The hook a custom variant names (its draws bind the hook's attribute stream, gl/vertex.ts bindVao), else null. */
   readonly hook: HookDef | null;
@@ -112,6 +111,7 @@ export interface GlPrograms {
   readonly layouts: readonly GlVertexLayout[];
   /** The tier has shadow maps: variants that can cast link their depth programs. */
   readonly shadows: boolean;
+  shadowCode?: typeof import('./shadow-pass.ts');
   /** Programs by forwardKey. */
   readonly forward: Map<number, GlForwardProgram>;
   /** Shadow depth programs by depthKey. */
@@ -125,6 +125,8 @@ export interface GlPrograms {
    * `glassMip`), its source at UNIT_OPAQUE_COLOR; null before.
    */
   glassMip: WebGLProgram | null;
+  /** Loaded alongside textures before the first rough glass variant starts. */
+  glassMipText?: string;
   /** The engine's portable hooks (hooks.ts), registered by the scenes that declare them (gl/scene.ts). */
   readonly hooks: HookRegistry;
   /** Particle programs by particleKey (src/fx/particles-gl.ts), made by the scenes whose kinds need them. */
@@ -141,8 +143,13 @@ export interface GlPrograms {
     bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;
   };
   volumeGlass?: typeof import('../../../shaders/gl/volume-glass.glsl.ts');
+  /** Clearcoat over glass (coat-glass.ts), set by the scene that first declares it, before its groups and programs. */
+  coatGlass?: typeof import('./coat-glass.ts').GL_COAT_GLASS;
   byMode?: GlVariant[][];
 }
+
+// Share forward programs across scenes, but keep variants with a depth program in a separate table.
+export const GL_CASTERS = 1 << 4;
 
 export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
   if (mode === 0) return custom ? p.customVariants : p.variants;
@@ -173,7 +180,7 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     glass, volumeGlass: glass && (forwardMode & GL_VOLUME_GLASS) !== 0 && (word & FEATURE_GLASS_FALLBACK) === 0,
     volumeFade: (forwardMode & GL_VOLUME_FADE) !== 0 && (word & FEATURE_VOLUME_FADE) !== 0, mapTransmission: glass && (word & FEATURE_TRANSMISSION_MAP) !== 0, mapThickness: glass && (word & FEATURE_THICKNESS_MAP) !== 0,
     dispersion: glass && (word & FEATURE_DISPERSION) !== 0, glassFallback: glass && (word & FEATURE_GLASS_FALLBACK) !== 0,
-    // KHR_materials_clearcoat (materials.ts clearcoatFeatures: lit materials only, never glass).
+    // KHR_materials_clearcoat (materials.ts clearcoatFeatures: lit materials only; over glass, shaders/gl/coat-glass.glsl.ts).
     clearcoat: lit && (word & FEATURE_CLEARCOAT) !== 0, mapClearcoat: lit && (word & FEATURE_CLEARCOAT_MAP) !== 0,
     mapClearcoatRoughness: lit && (word & FEATURE_CLEARCOAT_ROUGHNESS_MAP) !== 0, mapClearcoatNormal: lit && (word & FEATURE_CLEARCOAT_NORMAL_MAP) !== 0,
     impostor,
@@ -214,6 +221,7 @@ function depthProgramKey(o: ShadowDepthGlslOptions, hook: HookDef | null): numbe
 }
 
 function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions, hook: HookDef | null): StartedProgram {
+  const { shadowDepthVertexGlsl, shadowDepthFragmentGlsl } = p.shadowCode!;
   const vertex = shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = shadowDepthFragmentGlsl(o);
   const texts = hook !== null ? glHookTools().gl.hookDepthGlsl(vertex, fragment, hook) : { vertex, fragment };
   return startProgram(p.gl, `shadow depth ${depthKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
@@ -232,7 +240,7 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl);
-  const stock = forwardFragmentGlsl(o, p.rangeCompressed);
+  const stock = o.glass && o.clearcoat ? p.coatGlass!.glsl(forwardFragmentGlsl(o, p.rangeCompressed)) : forwardFragmentGlsl(o, p.rangeCompressed);
   const base = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hook?.textures.length ?? 0) : stock;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
@@ -277,6 +285,7 @@ function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = 
   bindSamplers(gl, program);
   p.irradianceText?.bind(gl, program);
   p.volumeGlass?.bindGlVolumeGlass(gl, program, p.volumeDivisor);
+  p.coatGlass?.bind(gl, program);
   bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };
@@ -313,7 +322,7 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   const layout = (base / 6) | 0, alpha = ((base % 6) / 2) | 0, doubleSided = base & 1;
   // Mirrored casters share the depth program: no depth program culls a face. Glass and impostors cast no shadow
   // (materials.ts: an impostor's noCastOf).
-  const depth = p.shadows && alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
+  const depth = (forwardMode & GL_CASTERS) !== 0 && alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
     ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
   // A custom variant's hook (forward-variants.ts customIndex), registered by the scene that named it (gl/scene.ts).
   const hookId = variantHook(features, variant);
@@ -402,7 +411,7 @@ export function startVariants(
         batch.depth.push({ key: dk, started: startDepth(p, plan.depth, plan.depthHook), hook: plan.depthHook });
       }
     }
-    if (glassMip && p.glassMip === null) batch.glassMip = startProgram(p.gl, 'glass mip', OUTPUT_VERTEX_GLSL, GLASS_MIP_FRAGMENT_GLSL);
+    if (glassMip && p.glassMip === null) batch.glassMip = startProgram(p.gl, 'glass mip', OUTPUT_VERTEX_GLSL, p.glassMipText!);
   } catch (error) {
     dropVariants(p, batch);
     throw error;

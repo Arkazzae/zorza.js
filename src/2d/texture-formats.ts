@@ -37,6 +37,13 @@ export function textureFormatInfo(format: TextureFormat2D): TextureFormatInfo2D 
   return formats[format];
 }
 
+export function linearFilter(filter = 'nearest', format: TextureFormat2D = 'rgba8'): boolean {
+  if (filter === 'nearest') return false;
+  if (filter !== 'linear') fail("2D texture: filter must be 'nearest' or 'linear'");
+  if (format !== 'rgba8') fail("2D texture: linear filtering requires 'rgba8'");
+  return true;
+}
+
 function matchingPixels(data: Pixels2D, format: TextureFormat2D): boolean {
   if (format === 'r16uint') return data instanceof Uint16Array;
   if (format === 'r32float') return data instanceof Float32Array;

@@ -23,7 +23,8 @@
 
 import { EngineError } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
-import { createGlBuffer, createGlTexture, release, type GlBuffer, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { release, type GlBuffer, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { TAA_FRAGMENT_GLSL, TAA_GL_SAMPLERS } from '../../../shaders/gl/taa.glsl.ts';
 import { TAA_VELOCITY_FRAGMENT_GLSL, TAA_VELOCITY_GL_SAMPLERS } from '../../../shaders/gl/taa-velocity.glsl.ts';
@@ -32,7 +33,7 @@ import {
   taaMoversVertexGlsl, UNIT_PREV_BLOCKS, UNIT_PREV_JOINTS, UNIT_PREV_TRANSFORMS,
 } from '../../../shaders/gl/taa-movers.glsl.ts';
 import { UNIT_MATERIALS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS } from '../../../shaders/gl/forward.glsl.ts';
-import { glHookTools } from '../hook-tools.ts';
+import { glHookTools } from './hook-tools-gl.ts';
 import type { HookDef } from '../hooks.ts';
 import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
@@ -542,7 +543,7 @@ function buildGlTaa(
       // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
       if (p!.baseVertex !== null && b !== base) { base = b; gl.uniform1i(p!.baseVertex, b); }
       if (fi !== first) { first = fi; gl.uniform1ui(p!.firstInstance, fi); }
-      gl.drawElementsInstanced(gl.TRIANGLES, g.indexCount[geo], f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, g.firstIndex[geo] * (f === 0 ? 2 : 4), n);
+      gl.drawElementsInstanced(gl.TRIANGLES, dyn.list.ranges?.[i * 2 + 1] ?? g.indexCount[geo], f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, (dyn.list.ranges?.[i * 2] ?? g.firstIndex[geo]) * (f === 0 ? 2 : 4), n);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.disable(gl.DEPTH_TEST);

@@ -7,11 +7,12 @@
 // loop runs instead (frame.clusterDims.w = 0): the choice is a uniform
 // branch in lightRange()/lightIndex(), so no extra pipelines exist.
 
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { buildClusters, changedRange, createClusterGrid, CLUSTER_CELLS, type ClusterGrid } from './cluster-grid.ts';
 import { F_CLUSTER_DEPTH, F_CLUSTER_DIMS } from './frame-uniforms.ts';
-import type { LightList } from './lights.ts';
+import { lightCount, type LightList } from './lights.ts';
 
 export type LightCulling = 'auto' | 'flat' | 'clustered';
 
@@ -77,7 +78,7 @@ export function createClusterLights(
  */
 export function updateClusters(device: GPUDevice, cl: ClusterLights, lights: LightList, camera: Camera, f: Float32Array, u: Uint32Array): void {
   const g = cl.grid;
-  const localLights = lights.count - lights.directionalCount;
+  const localLights = lightCount(lights) - lights.directionalCount;
   cl.used = g !== null && (cl.mode === 'clustered' || (cl.mode === 'auto' && localLights >= cl.threshold));
   cl.uploadBytes = 0;
   if (cl.used && cl.backoff > 0) { cl.backoff--; cl.used = false; }

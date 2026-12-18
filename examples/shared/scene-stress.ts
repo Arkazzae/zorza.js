@@ -3,6 +3,7 @@
 // whose transforms change every frame, blended glass orbs sorted back to
 // front, and 5 skinned figures bending through the skinned path.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
@@ -22,36 +23,36 @@ const DISC_TINTS = [srgb(200, 40, 40), srgb(40, 80, 200), srgb(30, 150, 70), srg
 export async function buildStressScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tPlanks, tChecker, tUv, tNormal, tOrm, tFace, tBack, tPlanksDark] = await Promise.all([
-    bitmapTexture('planks', 'baseColor', 512, planks(512, [180, 128, 84])),
-    bitmapTexture('checker', 'baseColor', 256, checker(8, 256, [190, 182, 168], [80, 72, 64])),
-    bitmapTexture('uvgrid', 'baseColor', 256, uvGrid(256)),
+    bitmapTexture('planks', 'color', 512, planks(512, [180, 128, 84])),
+    bitmapTexture('checker', 'color', 256, checker(8, 256, [190, 182, 168], [80, 72, 64])),
+    bitmapTexture('uvgrid', 'color', 256, uvGrid(256)),
     bitmapTexture('rivets.normal', 'normal', 256, rivetNormal(256, 4, 1.4)),
     bitmapTexture('rivets.orm', 'orm', 256, ormRamp(256, 4)),
-    bitmapTexture('panel.face', 'baseColor', 256, panelFace(256)),
-    bitmapTexture('panel.back', 'baseColor', 256, panelBack(256)),
-    bitmapTexture('planks.dark', 'baseColor', 512, planks(512, [110, 74, 48])),
+    bitmapTexture('panel.face', 'color', 256, panelFace(256)),
+    bitmapTexture('panel.back', 'color', 256, panelBack(256)),
+    bitmapTexture('planks.dark', 'color', 512, planks(512, [110, 74, 48])),
   ].map(p => p.then(t => addTexture(c, t))));
 
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tPlanksDark, normalTexture: tNormal, normalScale: 0.3, roughnessFactor: 0.75 });
-  const mWall = addMaterial(c, { name: 'wall', baseColorTexture: tChecker, roughnessFactor: 0.9 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tPlanksDark, normalTexture: tNormal, normalScale: 0.3, roughness: 0.75 });
+  const mWall = addMaterial(c, { name: 'wall', colorTexture: tChecker, roughness: 0.9 });
   const propMaterials = [
-    addMaterial(c, { name: 'wood', baseColorTexture: tPlanks, roughnessFactor: 0.65 }),
-    addMaterial(c, { name: 'stone', baseColorTexture: tChecker, normalTexture: tNormal, roughnessFactor: 0.85 }),
-    addMaterial(c, { name: 'brass', baseColorFactor: srgb(225, 180, 100), normalTexture: tNormal, ormTexture: tOrm, metallicFactor: 1, roughnessFactor: 0.6 }),
-    addMaterial(c, { name: 'iron', baseColorFactor: srgb(150, 150, 155), metallicFactor: 1, roughnessFactor: 0.45 }),
-    addMaterial(c, { name: 'ceramic', baseColorTexture: tUv, roughnessFactor: 0.25 }),
-    addMaterial(c, { name: 'cloth red', baseColorFactor: srgb(150, 30, 30), roughnessFactor: 0.95 }),
-    addMaterial(c, { name: 'cloth green', baseColorFactor: srgb(40, 100, 50), roughnessFactor: 0.95 }),
-    addMaterial(c, { name: 'pewter', baseColorFactor: srgb(170, 170, 160), metallicFactor: 1, roughnessFactor: 0.3 }),
+    addMaterial(c, { name: 'wood', colorTexture: tPlanks, roughness: 0.65 }),
+    addMaterial(c, { name: 'stone', colorTexture: tChecker, normalTexture: tNormal, roughness: 0.85 }),
+    addMaterial(c, { name: 'brass', color: '#e1b464', normalTexture: tNormal, ormTexture: tOrm, metallic: 1, roughness: 0.6 }),
+    addMaterial(c, { name: 'iron', color: '#96969b', metallic: 1, roughness: 0.45 }),
+    addMaterial(c, { name: 'ceramic', colorTexture: tUv, roughness: 0.25 }),
+    addMaterial(c, { name: 'cloth red', color: '#961e1e', roughness: 0.95 }),
+    addMaterial(c, { name: 'cloth green', color: '#286432', roughness: 0.95 }),
+    addMaterial(c, { name: 'pewter', color: '#aaaaa0', metallic: 1, roughness: 0.3 }),
   ];
-  const mGold = addMaterial(c, { name: 'gold', baseColorFactor: srgb(255, 200, 90), metallicFactor: 1, roughnessFactor: 0.28 });
-  const mTinted = addMaterial(c, { name: 'tinted', baseColorFactor: [1, 1, 1, 1], roughnessFactor: 0.4 });
-  const mFace = addMaterial(c, { name: 'panel face', baseColorTexture: tFace, roughnessFactor: 0.45 });
-  const mBack = addMaterial(c, { name: 'panel back', baseColorTexture: tBack, roughnessFactor: 0.45 });
-  const mGlass = addMaterial(c, { name: 'glass', baseColorFactor: [0.6, 0.8, 1, 0.35], roughnessFactor: 0.08, alphaMode: 'blend' });
-  const mSkin = addMaterial(c, { name: 'figure', baseColorFactor: srgb(160, 120, 96), roughnessFactor: 0.6 });
-  const mSlab = addMaterial(c, { name: 'slab', baseColorTexture: tPlanks, normalTexture: tNormal, normalScale: 0.2, roughnessFactor: 0.5 });
-  const mCloth = addMaterial(c, { name: 'cloth', baseColorFactor: srgb(30, 90, 50), roughnessFactor: 1 });
+  const mGold = addMaterial(c, { name: 'gold', color: '#ffc85a', metallic: 1, roughness: 0.28 });
+  const mTinted = addMaterial(c, { name: 'tinted', color: [1, 1, 1], roughness: 0.4 });
+  const mFace = addMaterial(c, { name: 'panel face', colorTexture: tFace, roughness: 0.45 });
+  const mBack = addMaterial(c, { name: 'panel back', colorTexture: tBack, roughness: 0.45 });
+  const mGlass = addMaterial(c, { name: 'glass', color: [0.6, 0.8, 1], alpha: 0.35, roughness: 0.08, alphaMode: 'blend' });
+  const mSkin = addMaterial(c, { name: 'figure', color: '#a07860', roughness: 0.6 });
+  const mSlab = addMaterial(c, { name: 'slab', colorTexture: tPlanks, normalTexture: tNormal, normalScale: 0.2, roughness: 0.5 });
+  const mCloth = addMaterial(c, { name: 'cloth', color: '#1e5a32', roughness: 1 });
 
   let b = builder(); plane(b, 24, 24, 4, 4, 12);
   const floor = addMesh(c, finish(b, 'floor', { material: mFloor }));
@@ -112,7 +113,7 @@ export async function buildStressScene(): Promise<DemoScene> {
   }
 
   const content = finishContent(c);
-  const discH = new Int32Array(DISCS), panelH = new Int32Array(PANELS), orbH = new Int32Array(ORBS), figureH = new Int32Array(FIGURES);
+  const discH = new Array<Instance>(DISCS), panelH = new Array<Instance>(PANELS), orbH = new Array<Instance>(ORBS), figureH = new Array<Instance>(FIGURES);
   const phase = new Float32Array(DISCS + PANELS + ORBS);
   for (let i = 0; i < phase.length; i++) phase[i] = rng() * Math.PI * 2;
   let jointBase = 0;
@@ -133,15 +134,15 @@ export async function buildStressScene(): Promise<DemoScene> {
     setup(scene: Scene) {
       for (let i = 0; i < DISCS; i++) {
         const tinted = i % 2 === 1;
-        discH[i] = scene.spawn(disc, tinted ? { materials: [mTinted], tint: DISC_TINTS[i % DISC_TINTS.length] } : undefined);
+        discH[i] = scene.add(disc, tinted ? { materials: [mTinted], tint: DISC_TINTS[i % DISC_TINTS.length] } : undefined);
       }
-      for (let i = 0; i < PANELS; i++) panelH[i] = scene.spawn(panelMesh);
-      for (let i = 0; i < ORBS; i++) orbH[i] = scene.spawn(orb);
+      for (let i = 0; i < PANELS; i++) panelH[i] = scene.add(panelMesh);
+      for (let i = 0; i < ORBS; i++) orbH[i] = scene.add(orb);
       jointBase = scene.allocateJoints(3 * FIGURES);
       for (let i = 0; i < FIGURES; i++) {
-        figureH[i] = scene.spawn(figure, { jointOffset: jointBase + i * 3 });
+        figureH[i] = scene.add(figure, { jointOffset: jointBase + i * 3 });
         const a = (i / FIGURES) * Math.PI * 2;
-        scene.setTransform(figureH[i], Math.cos(a) * 2.3, 0, Math.sin(a) * 2.3, 0, 0, 0, 1, 1);
+        figureH[i].position.set(Math.cos(a) * 2.3, 0, Math.sin(a) * 2.3);
       }
       scene.exposure = 1;
       scene.envIntensity = 0.5;
@@ -156,7 +157,8 @@ export async function buildStressScene(): Promise<DemoScene> {
         const h = 0.92 + ring * 0.035 + 0.02 * Math.sin(t * 2 + phase[i]);
         // Disc stands on its edge and rolls about its local Y (tilted 90° about X).
         const sx = Math.sin(spin * 0.5), cx = Math.cos(spin * 0.5);
-        scene.setTransform(discH[i], Math.cos(a) * r, h, Math.sin(a) * r, 0.7071 * cx, 0.7071 * sx, 0.7071 * sx, 0.7071 * cx, 1);
+        discH[i].position.set(Math.cos(a) * r, h, Math.sin(a) * r);
+        discH[i].quaternion.set(0.7071 * cx, 0.7071 * sx, 0.7071 * sx, 0.7071 * cx);
       }
       // Panels: a slow vortex, each tumbling.
       for (let i = 0; i < PANELS; i++) {
@@ -167,11 +169,12 @@ export async function buildStressScene(): Promise<DemoScene> {
         const ang = t * 1.3 + p;
         const ax = Math.sin(p), az = Math.cos(p);
         const s = Math.sin(ang / 2);
-        scene.setTransform(panelH[i], Math.cos(a) * r, h, Math.sin(a) * r, ax * s * 0.8, 0.6 * s, az * s * 0.8, Math.cos(ang / 2), 1);
+        panelH[i].position.set(Math.cos(a) * r, h, Math.sin(a) * r);
+        panelH[i].quaternion.set(ax * s * 0.8, 0.6 * s, az * s * 0.8, Math.cos(ang / 2));
       }
       for (let i = 0; i < ORBS; i++) {
         const a = (i / ORBS) * Math.PI * 2 - t * 0.2;
-        scene.setTransform(orbH[i], Math.cos(a) * 3.6, 1.2 + 0.3 * Math.sin(t + phase[DISCS + PANELS + i]), Math.sin(a) * 3.6, 0, 0, 0, 1, 1);
+        orbH[i].position.set(Math.cos(a) * 3.6, 1.2 + 0.3 * Math.sin(t + phase[DISCS + PANELS + i]), Math.sin(a) * 3.6);
       }
       for (let i = 0; i < FIGURES; i++) {
         rotZAbout(j1, 0.3 * Math.sin(t * 1.3 + i), 1.6 * 0.25);

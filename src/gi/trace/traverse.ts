@@ -223,15 +223,14 @@ export function trace(scene: TraceScene, ray: Float64Array, query: TraceQuery, f
       }
     }
     // Pop the next entry that can still hold a hit no farther than the best; leave a bottom tree when its entries
-    // are used up.
+    // are used up. Restore the world ray only when another node remains to use it.
     node = -1;
-    while (size > 0 || instance >= 0) {
+    while (size > 0) {
       if (instance >= 0 && size === base) {
         instance = -1;
         mirrored = false;
         ox = wox; oy = woy; oz = woz; dx = wdx; dy = wdy; dz = wdz; ix = wix; iy = wiy; iz = wiz;
         nx = wnx; ny = wny; nz = wnz; fx = wfx; fy = wfy; fz = wfz;
-        continue;
       }
       size = (size - 1) | 0;
       // Read at every pop, not only for an entry still worth visiting, which early rays rarely meet: V8 turns a load
@@ -366,18 +365,15 @@ export function traceAny(scene: TraceScene, ray: Float64Array, query: TraceQuery
       }
       if (found) break;
     }
-    node = -1;
-    while (size > 0 || instance >= 0) {
-      if (instance >= 0 && size === base) {
-        instance = -1;
-        ox = wox; oy = woy; oz = woz; dx = wdx; dy = wdy; dz = wdz; ix = wix; iy = wiy; iz = wiz;
-        nx = wnx; ny = wny; nz = wnz; fx = wfx; fy = wfy; fz = wfz;
-        continue;
-      }
-      size = (size - 1) | 0;
-      node = stack[size];
-      break;
+    // A shadow ray has no distance pruning on pop, so the next stack entry always wins.
+    if (size === 0) break;
+    if (instance >= 0 && size === base) {
+      instance = -1;
+      ox = wox; oy = woy; oz = woz; dx = wdx; dy = wdy; dz = wdz; ix = wix; iy = wiy; iz = wiz;
+      nx = wnx; ny = wny; nz = wnz; fx = wfx; fy = wfy; fz = wfz;
     }
+    size = (size - 1) | 0;
+    node = stack[size];
   }
   query.counters[0] += visits;
   query.counters[1] += tests;

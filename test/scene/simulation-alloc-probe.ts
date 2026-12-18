@@ -25,12 +25,12 @@ try {
   const player = world.createBody({ shape: boxShape(0.8, 0.8, 0.8), position: [0, 0.4, -4], allowSleep: false });
   const crate = world.createBody({ shape: boxShape(0.6, 0.6, 0.6), position: [2, 0.3, -4], allowSleep: false });
   const bindings = createBodyBindings();
-  bindings.bind(scene.spawn('player'), player);
-  bindings.bind(scene.spawn('crate'), crate);
+  bindings.bind(scene.add('player'), player);
+  bindings.bind(scene.add('crate'), crate);
   const rig = createFollowCamera();
   const update = createSimulationUpdate({
     scene, world, input: headless(), bindings,
-    follow: { rig, camera, target: player, obstruction: cameraObstruction(world, { filter: { excludeBody: player } }) },
+    follow: { rig, camera, target: player.id, obstruction: cameraObstruction(world, { filter: { excludeBody: player } }) },
   });
   update(1 / 60, 0);
   assert.ok(rig.distance < 0.9 * Math.hypot(0, 2, 6), `arm ${rig.distance}`);

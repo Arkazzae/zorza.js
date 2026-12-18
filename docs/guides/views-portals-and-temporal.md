@@ -1,13 +1,11 @@
 # Camera views, portals, and temporal rendering
 
-A single `engine.frame(scene, camera)` renders one camera to the whole canvas. When you need split-screen, picture-in-picture, security monitors, portals, or independent temporal antialiasing (TAA) per view, prepare a view list with `engine.prepareViews` and draw it with `engine.frameViews`.
-
-## Split-screen and canvas views
-
-Prepare a `ViewList` once with `await engine.prepareViews(...)` and reuse it every frame. Each `CameraView` specifies its camera, destination rectangle in output pixels (from the top left), and optional visibility `mask`.
+`engine.frame(scene, camera, now)` renders one camera to the whole canvas. Pass the timestamp from `requestAnimationFrame` as `now`. For split-screen, picture-in-picture, security monitors, portals, or temporal antialiasing (TAA) per view, prepare a view list with `engine.prepareViews` and draw it with `engine.frameViews`.
 
 ```ts
-const views = await engine.prepareViews(scene, [
+const width = canvas.width, height = canvas.height, halfW = Math.floor(width / 2);
+
+let views = await engine.prepareViews(scene, [
   { camera: leftCam, rect: { x: 0, y: 0, width: halfW, height } },
   { camera: rightCam, rect: { x: halfW, y: 0, width: width - halfW, height } },
 ]);
@@ -19,24 +17,79 @@ engine.frameViews(scene, views, performance.now());
 views.release();
 ```
 
+The left camera fills the left half of the canvas and the right camera the rest.
+
+## Draw the list every frame
+
+`engine.start` draws one camera, so draw a view list from your own `requestAnimationFrame` loop:
+
+```ts
+function loop(now: number): void {
+  requestAnimationFrame(loop);
+  engine.frameViews(scene, views, now, (dt, time) => {
+    // Your game update: move cameras and objects here.
+  });
+}
+requestAnimationFrame(loop);
+```
+
+`now` is in milliseconds: pass the `requestAnimationFrame` timestamp, as `engine.start` does. The `update` callback runs once per frame, before any view draws. It receives `dt`, the seconds since the last frame (0 on the first frame, at most 0.1), and `time`, the sum of every `dt` so far. With `createEngine(canvas, { fixedDt })`, `dt` is always `fixedDt`.
+
+## Split-screen and canvas views
+
+Prepare a `ViewList` once with `await engine.prepareViews(...)` and reuse it every frame. Each `CameraView` has its camera, an optional `rect` and an optional visibility `mask`.
+
+`rect` is in output pixels from the top left of the destination, in whole numbers. Without it, the view fills the whole destination. The engine sets each camera's aspect from its view's rectangle every frame, so you do not set it.
+
+Later views draw over earlier ones. For picture-in-picture, put a full-canvas view first and a view with a small `rect` after it.
+
+### Resizing
+
+A view without `rect` follows the canvas when it resizes. A view's `rect` stays as you gave it. A `rect` that no longer fits inside the canvas throws `EngineError` in `frameViews`.
+
+`engine.resize(cssW, cssH, dpr)` sets `canvas.width` and `canvas.height` before it returns. Each is the CSS size times `min(dpr, engine.knobs.maxDpr)`, rounded, and at least 1. Read them right after the call and prepare a new list with new rectangles:
+
+```ts
+import type { ViewList } from 'zorzajs';
+
+let resizes = 0;
+
+async function onResize(): Promise<void> {
+  engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+  const mine = ++resizes;
+  const w = canvas.width, h = canvas.height, half = Math.floor(w / 2);
+  const next = await engine.prepareViews(scene, [
+    { camera: leftCam, rect: { x: 0, y: 0, width: half, height: h } },
+    { camera: rightCam, rect: { x: half, y: 0, width: w - half, height: h } },
+  ]);
+  if (mine !== resizes) { next.release(); return; } // a later resize replaces it
+  views.release();
+  views = next;
+}
+addEventListener('resize', () => void onResize());
+
+// Skip the frame while a rectangle of the old list lies outside the canvas.
+const fits = (list: ViewList): boolean => list.views.every(({ rect }) =>
+  !rect || (rect.x + rect.width <= canvas.width && rect.y + rect.height <= canvas.height));
+
+function loop(now: number): void {
+  requestAnimationFrame(loop);
+  if (fits(views)) engine.frameViews(scene, views, now);
+}
+```
+
+The old list keeps drawing until the new one resolves, so the canvas does not go blank. Only when the canvas shrinks below a `rect` would `frameViews` throw, and `fits` skips those frames. The counter drops a list whose resize a later one has overtaken. Release the old list only when the new one replaces it: `frameViews` throws on a released list.
+
+A view whose rectangle changes size starts its TAA history again.
+
 ## Portals and view targets
 
-A view can render into an offscreen texture target that another material in the scene samples on the same frame.
+A view can render into a texture target that a material in the scene samples in the same frame.
 
-1. **Check the device limit first.** `engine.caps.viewTargetMaxSize` is `0` when the backend cannot render to view targets (for example, WebGL 2 without `EXT_color_buffer_float`).
-2. **Declare the target in `SceneContent.textures`.** Use `usage: 'baseColor'` or `'emissive'` and `target: { width, height }`.
-3. **Render the target view first.** Point the first view at `destination: 0` (targets are numbered from `0` in their declaration order) and exclude the portal mesh via `mask` so it does not draw itself.
-4. **Render the main camera second.** The consuming view draws to the default canvas destination and sees the freshly rendered target.
-
-```text
-  View 0: portalCam (mask: 1, excludes portal mesh)
-        │  [optional: temporalScale 0.5–1.0]
-        ▼
-  Texture Target 0 (usage: 'baseColor')
-        │  sampled unjittered by opaque portal material
-        ▼
-  View 1: mainCam (destination: CANVAS) ──► Canvas
-```
+1. Check the device limit first. `engine.caps.viewTargetMaxSize` is the largest target side in pixels. It is `0` on WebGL 2 when the device cannot render to float colour (`EXT_color_buffer_float`).
+2. Declare the target in `SceneContent.textures`, with `usage: 'color'` or `'emissive'` and `target: { width, height }`.
+3. Render the target view first. Point it at `destination: 0`; targets are numbered from `0` in their declaration order. Leave the portal mesh out of its `mask` so the view does not draw it.
+4. Render the main camera second. It draws to the canvas, the default destination, and sees the target rendered this frame.
 
 ```ts
 const limit = engine.caps.viewTargetMaxSize ?? 0;
@@ -44,17 +97,17 @@ const width = 1024;
 const height = 512;
 
 const portalTex = width <= limit && height <= limit
-  ? { name: 'portal', usage: 'baseColor' as const, target: { width, height } }
+  ? { name: 'portal', usage: 'color' as const, target: { width, height } }
   : null;
 
 const scene = await engine.createScene({
   meshes: [roomMesh, portalScreenMesh],
   textures: portalTex ? [portalTex] : [],
   materials: [
-    { name: 'room', baseColorFactor: [0.7, 0.7, 0.7, 1] },
+    { name: 'room', color: [0.7, 0.7, 0.7] },
     portalTex
-      ? { name: 'portal', unlit: true, baseColorTexture: 0 }
-      : { name: 'portal', unlit: true, baseColorFactor: [0.1, 0.15, 0.2, 1] },
+      ? { name: 'portal', unlit: true, colorTexture: 0 }
+      : { name: 'portal', unlit: true, color: [0.1, 0.15, 0.2] },
   ],
   statics: [
     { mesh: 0, position: [0, 0, 0] },
@@ -70,16 +123,33 @@ const views = portalTex
   : null;
 ```
 
+The portal screen has `visibility: 2`, and the portal camera's `mask: 1` leaves it out. View 0 draws the room into target 0. View 1 draws the room and the screen, whose material shows target 0.
+
+For a security monitor, declare the target with `usage: 'emissive'` and show it in the monitor material's `emissiveTexture`. Set `emissive`, which multiplies the texture and defaults to `[0, 0, 0]`:
+
+```ts
+import type { MaterialDesc } from 'zorzajs';
+
+const monitor: MaterialDesc = { name: 'monitor', emissiveTexture: 0, emissive: [1, 1, 1] };
+```
+
 > [!NOTE]
-> WebGPU rejects view targets when display-space fog (`fog.space: 'srgb'`) is enabled. Allocate large targets up front with the scene so memory failures surface at load time.
+> In a scene with display-space fog (`fog.space: 'srgb'`), `prepareViews` throws for a view that draws into a target, on both backends. Allocate large targets up front with the scene so memory failures surface at load time.
 
 ## Per-view temporal antialiasing and upscaling
 
-By default, prepared views draw without sub-pixel jitter so they do not disturb single-camera history. To enable independent TAA on a view, check `engine.caps.taa` and set `temporalScale` on that `CameraView`:
+A prepared view draws without sub-pixel jitter unless it sets `temporalScale`, so it does not disturb single-camera history. To give a view TAA with its own history, check `engine.caps.taa` and set `temporalScale` on that `CameraView`:
 
-- `temporalScale: 1` enables full-resolution TAA with its own history buffer.
-- On a texture target view, `temporalScale` in `[0.5, 1]` renders at a fixed reduced raster scale and temporally reconstructs the full destination rectangle before the consuming camera samples it.
-- On a canvas view, `temporalScale: 1` keeps the engine's active render scale.
+| Destination | `temporalScale` | Effect |
+| --- | --- | --- |
+| Canvas | `1` | TAA at the engine's render scale, with the view's own history |
+| Texture target | `1` | TAA at the target's full size |
+| Texture target | `0.5` to `1` | Renders at that fraction of the target size and reconstructs the full rectangle before the next view samples it |
+| Any | omitted | No jitter and no TAA |
+
+Any other value throws `EngineError` in `prepareViews`. On WebGL 2, `temporalScale` also needs float colour targets, as `engine.caps.taa` reports.
+
+In a view list, `temporalScale` alone decides which views get TAA. `engine.post.taa` neither turns it on nor off for them. A temporal view reads `engine.post.taaBlend`.
 
 ```ts
 const views = await engine.prepareViews(scene, [
@@ -98,8 +168,12 @@ const views = await engine.prepareViews(scene, [
 
 ### Handling camera cuts and sharp portals
 
-- **Camera cuts.** Call `views.cut(i)` whenever view `i` teleports or changes shots so TAA discards stale history (and call `engine.cut()` when resuming single-camera `engine.frame` after a cut).
-- **Inspecting history.** `views.framesSince(i)` counts frames since the last resize or cut; `views.temporal(i)` returns `{ historyFrames, jitterX, jitterY, renderWidth, renderHeight }` or `null` if the view is unjittered.
-- **Unjittered portal sampling.** When a view list contains a temporal view, `prepareViews` automatically samples opaque `baseColor` view-target materials without the consuming frame's jitter so portals stay crisp. Masked, blended, additive, glass, emissive-slot, morphed, and secondary-UV materials still sample jittered, and `prepareViews` rejects a `baseColor` target material that also uses a `hook`, `animatedUv`, or `secondaryUv`.
+When view `i` teleports or changes shots, call `views.cut(i)` so TAA drops its old history. Called inside the `update` callback of `frameViews`, the cut applies to the same frame, because `update` runs before the views draw. Call `engine.cut()` when you go back to single-camera `engine.frame` after a cut.
 
-See [Camera views and portals](../reference/api/engine-and-scene.md#camera-views-and-portals) for the full contract.
+`views.framesSince(i)` counts frames since the list was made, the last cut, or the last change of the view's rectangle size. `views.temporal(i)` returns `{ historyFrames, jitterX, jitterY, renderWidth, renderHeight }`, or `null` when the view has no TAA.
+
+With a temporal view in the list, an opaque material whose `baseColor` is a view target samples it without the frame's jitter, so the portal stays sharp. `prepareViews` throws if that material also uses a `hook`, `animatedUv` or `secondaryUv`.
+
+Other materials that sample a target still sample it with jitter: masked, blended, additive, glass and impostor materials, a target in the emissive slot only, and geometry with morph targets or a secondary UV set.
+
+See [Camera views and portals](../reference/api/camera-and-views.md#camera-views-and-portals) for the full contract.

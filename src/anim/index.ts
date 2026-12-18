@@ -8,7 +8,7 @@
 //   world      createAnimWorld(): instances, batched update, procedural layers, joint output
 //   nodes      modelNodes(pack, model), nodeJoint(nodes, name | id): a packed model's selected nodes as joints
 //   material   createMaterialTracks(pack.clip(i), materials), sampleMaterialTracks(tracks, time, scene): a clip's
-//              texture transform tracks (KHR_animation_pointer) written through Scene.setTextureTransform
+//              texture transform tracks (KHR_animation_pointer) written through Material.setTextureTransform
 
 export {
   createMask, createSkeleton, findJoint, invertRows, isAncestorOrSelf, jointIndex, mulRows, rowsToQuat, trsToRows,

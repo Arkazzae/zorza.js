@@ -1,5 +1,7 @@
 # Diffuse GI acceptance room
 
+See the [0.8.0 GI reference](../../docs/reference/api/gi.md) for the public producer and the [3D verification record](../../docs/development/cluster-gi-0.8.0.md#gi) for the directional sky, lightmaps, probe updates and cluster proxy checks.
+
 The neutral receiver sits in the direct shadows of two small baffles. Its red and blue diffuse relays are outside the fixed orthographic camera. With exposure held at 1, the fixture opens the room, closes an 8 cm partition and then a shutter, moves the source, reopens the room, and restores the original arrangement. A neutral relay checks colour attribution. Baked, unlit, metallic and outside-grid patches check where the receiver applies GI. The independent midpoint quadrature checks both legs of a one-bounce Lambert path, including the partition. It has no engine or Three.js dependency.
 
 ## Installed candidate
@@ -167,7 +169,7 @@ Each field ran separately. Bytes cover peak probe storage only. The live produce
 
 The [crossing](crossing/page.ts) joined two 4,032-probe fields with weights 0.5 and 1. Across 23 positions the identity hook and stock frames agreed pixel for pixel on each backend. The centre stayed within one sRGB code of the analytical blend. In the overlap, reconstructed red plus blue deviated from 0.25 by at most 0.00438 on WebGPU and 0.00259 on WebGL 2. Storage peaked at 1,032,352 and 1,036,288 bytes respectively. Replacing 2,016 probes and toggling both grids off and on added 258,112 bytes to the initial 1,032,352-byte upload. Both exteriors reached zero.
 
-Keep the producer experimental. These controls use opaque proxies. Thin leaves, alpha cutouts, wind deformation and missing surfaces can let light through or block too much. A static bake cannot respond to a moving sun or changing canopy. Scheduled solves respond to supplied rigid poses and lights, with intermediate frames mixing probe ages. Full-flight cost and fidelity still need matched measurements.
+The producer was experimental in the 0.7.1 trial. These controls use opaque proxies. Thin leaves, alpha cutouts, wind deformation and missing surfaces can let light through or block too much. A static bake cannot respond to a moving sun or changing canopy. Scheduled solves respond to supplied rigid poses and lights, with intermediate frames mixing probe ages. Full-flight cost and fidelity still need matched measurements.
 
 ## Spatial invalidation
 

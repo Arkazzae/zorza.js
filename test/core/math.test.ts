@@ -30,6 +30,27 @@ test('color conversion writes directly into engine-owned Float64 RGB records', (
   assert.equal(out[3], 0.75);
 });
 
+test('hexToLinear reads #rrggbb and #rgb in either case into linear numbers, exactly srgbToLinear(byte / 255), and refuses the rest', () => {
+  const out = [9, 9, 9];
+  for (let byte = 0; byte < 256; byte++) {
+    const h = byte.toString(16).padStart(2, '0');
+    for (const text of [`#${h}0000`, `#${h.toUpperCase()}0000`]) {
+      assert.ok(color.hexToLinear(out, text), text);
+      assert.ok(out[0] === color.srgbToLinear(byte / 255) && out[1] === 0 && out[2] === 0, text);
+    }
+    assert.ok(color.hexToLinear(out, `#00${h}${h}`) && out[1] === color.srgbToLinear(byte / 255) && out[2] === out[1], h);
+  }
+  assert.ok(color.hexToLinear(out, '#aBc'));
+  assert.deepEqual(out, [0xaa, 0xbb, 0xcc].map((b) => color.srgbToLinear(b / 255)));
+  const f = new Float32Array([5, 5, 5]);
+  assert.ok(color.hexToLinear(f, '#FFF') && f.every((c) => c === 1));
+  for (const text of ['#12345', '#ggg', 'red', '', '#12345678', '#', '123456', ' #123456', '#12g', '#1234567']) {
+    out.fill(7);
+    assert.equal(color.hexToLinear(out, text), false, text);
+    assert.deepEqual(out, [7, 7, 7], `${text} writes nothing`);
+  }
+});
+
 test('vec3: cross, normalize, zero vector', () => {
   const x = vec3.create(1, 0, 0), y = vec3.create(0, 1, 0);
   closeArr(vec3.cross(vec3.create(), x, y), [0, 0, 1]);
@@ -52,6 +73,63 @@ test('quat.fromEuler: three.js Euler orders (order ABC is qA · qB · qC), XYZ b
   // XYZ turns about z first: +x → +y (about z), then about x by 90°: +y → +z.
   closeArr(vec3.transformQuat(vec3.create(), [1, 0, 0], quat.fromEuler(quat.create(), Math.PI / 2, 0, Math.PI / 2)), [0, 0, 1]);
   assert.throws(() => quat.fromEuler(quat.create(), 0, 0, 0, 'XXY' as never), /order XXY is not one of/);
+});
+
+/** Angle in degrees between two rotations (either sign of a quaternion is the same rotation). */
+function poseDegrees(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const dot = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+  return 2 * Math.acos(Math.min(1, dot)) * 180 / Math.PI;
+}
+
+test('quat.toEuler: the pair of fromEuler in all six orders, at gimbal lock too, order required', () => {
+  const ORDERS = ['XYZ', 'YXZ', 'ZXY', 'ZYX', 'YZX', 'XZY'] as const;
+  const rng = createRng(7), q = new Float64Array(4), back = new Float64Array(4), e = [0, 0, 0];
+  let worst = 0;
+  for (const order of ORDERS) {
+    for (let i = 0; i < 200; i++) {
+      // The middle angle of the order inside (−π/2, π/2), the others over the whole turn: the angles come back as given.
+      const angles = [rng() * 2 * Math.PI - Math.PI, rng() * 2 * Math.PI - Math.PI, rng() * 2 * Math.PI - Math.PI];
+      const middle = order.charCodeAt(1) - 88;
+      angles[middle] = (rng() * 2 - 1) * (Math.PI / 2 - 1e-3);
+      quat.fromEuler(q, angles[0], angles[1], angles[2], order);
+      assert.ok(quat.toEuler(e, q, order) === e);
+      for (let k = 0; k < 3; k++) close(e[k], angles[k], 1e-6, `${order} angle ${k}`);
+    }
+    // Gimbal lock: the middle angle ±90°; the last of the order reads 0, and the rotation is the same.
+    for (const sign of [1, -1]) {
+      const angles = [0.4, -0.9, 1.3];
+      angles[order.charCodeAt(1) - 88] = sign * Math.PI / 2;
+      quat.fromEuler(q, angles[0], angles[1], angles[2], order);
+      quat.toEuler(e, q, order);
+      assert.equal(e[order.charCodeAt(2) - 88], 0, `${order} at ${sign * 90}°: the last angle is 0`);
+      quat.fromEuler(back, e[0], e[1], e[2], order);
+      worst = Math.max(worst, poseDegrees(q, back));
+    }
+  }
+  assert.ok(worst < 0.001, `pose at gimbal lock differs by ${worst}°`);
+  // Fields as an instance's quaternion has them, and a quaternion that is not of unit length.
+  quat.fromEuler(q, 0, 120 * Math.PI / 180, 0, 'YXZ');
+  const f = { x: 2 * q[0], y: 2 * q[1], z: 2 * q[2], w: 2 * q[3] };
+  quat.toEuler(e, f, 'YXZ');
+  closeArr(e, [0, 120 * Math.PI / 180, 0], 1e-6);
+  // The same heading read in another order is other numbers: why the order is required.
+  quat.toEuler(e, q, 'XYZ');
+  closeArr([Math.abs(e[0]), e[1], Math.abs(e[2])], [Math.PI, 60 * Math.PI / 180, Math.PI], 1e-6);
+  assert.throws(() => quat.toEuler(e, q, undefined as never), (err: unknown) => err instanceof Error && /order undefined is not one of .*required/.test(err.message));
+  assert.throws(() => quat.toEuler(e, q, 'xyz' as never), /order xyz is not one of/);
+});
+
+test('quat.toEuler: a heading from −180° to 180° and back in steps of 10° reads back, YXZ', () => {
+  const q = new Float64Array(4), e = [0, 0, 0];
+  const steps = [...Array.from({ length: 37 }, (_, i) => -180 + 10 * i), ...Array.from({ length: 37 }, (_, i) => 180 - 10 * i)];
+  for (const deg of steps) {
+    // With a pitch and a roll beside it, as a car on a slope.
+    quat.fromEuler(q, 0.2, deg * Math.PI / 180, -0.1, 'YXZ');
+    quat.toEuler(e, q, 'YXZ');
+    const want = deg === 180 ? -Math.PI : deg * Math.PI / 180;
+    close(Math.abs(e[1] - want) > Math.PI ? e[1] - Math.sign(e[1] - want) * 2 * Math.PI : e[1], want, 1e-6, `heading ${deg}°`);
+    close(e[0], 0.2, 1e-6); close(e[2], -0.1, 1e-6);
+  }
 });
 
 test('quat: axis-angle rotation, composition, conjugate', () => {

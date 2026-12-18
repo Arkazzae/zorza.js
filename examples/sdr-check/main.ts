@@ -33,9 +33,9 @@ const STEP = 0.55, X0 = -STEP * (RAMP.length - 1) / 2;
  * colour, so the scene holds the twin's values), the veil over their lower band and the additive layer over their upper band.
  */
 function content(): SceneContent {
-  const materials: Record<string, unknown>[] = RAMP.map((e, i) => ({ name: `ramp${i}`, unlit: true, baseColorFactor: [...TINT.map((t) => t * e), 1] }));
-  materials.push({ name: 'veil', unlit: true, alphaMode: 'blend', baseColorFactor: [...VEIL.rgb, VEIL.a] });
-  materials.push({ name: 'add', unlit: true, alphaMode: 'additive', baseColorFactor: [...ADD.rgb, ADD.a] });
+  const materials: Record<string, unknown>[] = RAMP.map((e, i) => ({ name: `ramp${i}`, unlit: true, color: TINT.map((t) => t * e) }));
+  materials.push({ name: 'veil', unlit: true, alphaMode: 'blend', color: VEIL.rgb, alpha: VEIL.a });
+  materials.push({ name: 'add', unlit: true, alphaMode: 'additive', color: ADD.rgb, alpha: ADD.a });
   const statics: Record<string, unknown>[] = RAMP.map((_, i) => ({ mesh: 0, position: [X0 + i * STEP, 0, 0], scale: [0.5, 1.2, 1], materials: [i] }));
   const band = (y: number, m: number) => ({ mesh: 0, position: [0, y, 0.05], scale: [STEP * RAMP.length, 0.3, 1], materials: [m] });
   statics.push(band(-0.4, RAMP.length), band(0.4, RAMP.length + 1));

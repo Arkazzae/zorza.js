@@ -14,6 +14,29 @@ import { fail } from '../core/assert.ts';
 import { buildHull, type HullData } from './hull-builder.ts';
 import type { MeshData } from './mesh.ts';
 import type { HeightfieldData } from './heightfield.ts';
+import type { Convex } from './convex.ts';
+import type { MeshCollideContext, TriangleBuffer } from './mesh-collide.ts';
+import type { World } from './world.ts';
+
+/**
+ * @internal The collision of the triangle shapes (meshes and heightfields): one constant object, put on the shape by
+ * triangleMesh() and heightfield(), so that the world, the queries and continuous collision reach it through the shape
+ * and a game without such shapes does not download it.
+ */
+export interface TriangleCollision {
+  sweep(w: World, c: number, s: Shape, probe: Convex, args: Float64Array, out: Float64Array): boolean;
+  closest(w: World, c: number, s: Shape, args: Float64Array, out: Float64Array): boolean;
+  /** Contact manifolds between collider ca and the triangle shape s of collider cb. */
+  collide(w: World, ctx: MeshCollideContext, ca: number, cb: number, s: Shape): void;
+  /** Ray in the shape frame (T: origin, direction, length): writes the hit to out, true on a hit. */
+  ray(s: Shape, T: Float64Array, out: Float64Array): boolean;
+  /** True when the convex probe overlaps a triangle of collider c inside the world box `aabb`. */
+  overlap(w: World, c: number, s: Shape, probe: Convex, aabb: Float64Array): boolean;
+  /** The triangles of collider c whose boxes meet the world box: their indices to out; returns the count. */
+  collect(w: World, c: number, s: Shape, worldBox: Float64Array, out: TriangleBuffer): number;
+  /** The world corners of triangle t of collider c, 9 numbers to out. */
+  triangle(w: World, c: number, s: Shape, t: number, out: Float64Array): void;
+}
 
 export const SHAPE_SPHERE = 0;
 export const SHAPE_CAPSULE = 1;
@@ -30,19 +53,31 @@ export const SHAPE_COMPOUND = 9;
 export type ShapeKind = 'sphere' | 'capsule' | 'box' | 'cylinder' | 'hull' | 'triangle' | 'plane' | 'mesh' | 'heightfield' | 'compound';
 const KIND_NAMES: readonly ShapeKind[] = ['sphere', 'capsule', 'box', 'cylinder', 'hull', 'triangle', 'plane', 'mesh', 'heightfield', 'compound'];
 
-/** Per-child material and filter overrides for compound shapes. */
+/** The material and filter of a collider. createBody() gives them to the body's first colliders. */
 export interface ColliderMaterial {
+  /** Mass per volume, kg/m³, 0 or more; a sensor adds no mass. @default 1000 */
   density?: number;
+  /** Friction coefficient, 0 or more; a pair combines the two by frictionCombine. @default 0.6 */
   friction?: number;
+  /** Bounciness, 0 (none) to 1; a pair combines the two by restitutionCombine. @default 0 */
   restitution?: number;
+  /** Rolling resistance as a length, m: the torque against rolling is at most this times the normal force. @default 0 */
   rollingResistance?: number;
+  /** Spinning resistance as a length, m: the torque against spinning about the normal is at most this times the normal force. @default 0 */
   spinningResistance?: number;
+  /** How a pair combines frictions; an explicit rule outranks the default of the other collider. @default 'geometric' */
   frictionCombine?: CombineRule;
+  /** How a pair combines restitutions; an explicit rule outranks the default of the other collider. @default 'max' */
   restitutionCombine?: CombineRule;
+  /** Detects (sensor enter and exit events) without pushing. @default false */
   sensor?: boolean;
+  /** Bits the collider is in, an unsigned 32-bit mask. @default 1 */
   category?: number;
+  /** Bits of the categories it collides with; two colliders collide when each one's category meets the other's mask. @default 0xffffffff */
   mask?: number;
+  /** A shared group above 0 always collides and below 0 never does, whatever the masks; 0 leaves it to the masks. @default 0 */
   group?: number;
+  /** A number of your own, kept on the collider. @default 0 */
   userData?: number;
 }
 
@@ -50,9 +85,12 @@ export interface ColliderMaterial {
 export type CombineRule = 'average' | 'min' | 'max' | 'multiply' | 'geometric';
 
 export interface CompoundChild extends ColliderMaterial {
+  /** The child's shape; a compound child is flattened into this one. */
   shape: Shape;
+  /** Place of the child in the compound's frame, m. @default [0, 0, 0] */
   position?: ArrayLike<number>;
-  rotation?: ArrayLike<number>;
+  /** Turn of the child in the compound's frame, a unit quaternion x, y, z, w. @default [0, 0, 0, 1] */
+  quaternion?: ArrayLike<number>;
 }
 
 export class Shape {
@@ -68,6 +106,8 @@ export class Shape {
   hull: HullData | null = null;
   mesh: MeshData | null = null;
   heightfield: HeightfieldData | null = null;
+  /** @internal The collision code of a mesh or heightfield; null for every other shape. */
+  triangles: TriangleCollision | null = null;
   children: CompoundChild[] | null = null;
   /** Volume (zero for static-only shapes). */
   volume = 0;
@@ -308,14 +348,17 @@ export function compound(children: CompoundChild[]): Shape {
   const s = new Shape(SHAPE_COMPOUND);
   const flat: CompoundChild[] = [];
   for (const c of children) {
+    // development only {
+    if ((c as { rotation?: unknown }).rotation !== undefined) fail('physics: a compound child takes quaternion: [x, y, z, w], not rotation');
+    // } development only
     if (c.shape.type === SHAPE_COMPOUND) {
       // Flatten nested compounds into this one's frame.
-      const p = c.position ?? [0, 0, 0], q = c.rotation ?? [0, 0, 0, 1];
+      const p = c.position ?? [0, 0, 0], q = c.quaternion ?? [0, 0, 0, 1];
       for (const g of c.shape.children!) {
-        const gp = g.position ?? [0, 0, 0], gq = g.rotation ?? [0, 0, 0, 1];
+        const gp = g.position ?? [0, 0, 0], gq = g.quaternion ?? [0, 0, 0, 1];
         const pos = rotate(q, gp);
         pos[0] += p[0]; pos[1] += p[1]; pos[2] += p[2];
-        flat.push({ ...c, ...g, shape: g.shape, position: pos, rotation: mulQuat(q, gq) });
+        flat.push({ ...c, ...g, shape: g.shape, position: pos, quaternion: mulQuat(q, gq) });
       }
     } else {
       if (c.shape.isStaticOnly && c.shape.type !== SHAPE_MESH) {
@@ -356,26 +399,36 @@ function mulQuat(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
   ];
 }
 
-/** Adds this shape's mass properties (density ρ, pose p/q in the body frame) to acc = [m, mx, my, mz, Ixx…Iyz about origin]. */
-export function accumulateMass(acc: Float64Array, s: Shape, density: number, p: ArrayLike<number>, q: ArrayLike<number>): void {
+const massR = new Float64Array(9), massRI = new Float64Array(9), massW = new Float64Array(9);
+
+/**
+ * Adds this shape's mass properties (density ρ, pose in the body frame: position P[po..po+3), quaternion Q[qo..qo+4))
+ * to acc = [m, mx, my, mz, Ixx…Iyz about origin]. Writes into module scratch, so it allocates nothing.
+ */
+export function accumulateMass(acc: Float64Array, s: Shape, density: number, P: ArrayLike<number>, po: number, Q: ArrayLike<number>, qo: number): void {
   if (s.volume === 0 || density === 0 || s.type > SHAPE_HULL) return;
   const m = s.volume * density;
   // Rotate inertia into the body frame: R · I · Rᵀ.
-  const x = q[0], y = q[1], z = q[2], w = q[3];
-  const R = [
-    1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-    2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-    2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
-  ];
+  const x = Q[qo], y = Q[qo + 1], z = Q[qo + 2], w = Q[qo + 3];
+  const R = massR;
+  R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - w * z); R[2] = 2 * (x * z + w * y);
+  R[3] = 2 * (x * y + w * z); R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - w * x);
+  R[6] = 2 * (x * z - w * y); R[7] = 2 * (y * z + w * x); R[8] = 1 - 2 * (x * x + y * y);
   const I = s.inertia;
-  const S = [[I[0], I[3], I[4]], [I[3], I[1], I[5]], [I[4], I[5], I[2]]];
-  const RI = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) RI[3 * r + c] = R[3 * r] * S[0][c] + R[3 * r + 1] * S[1][c] + R[3 * r + 2] * S[2][c];
-  const W = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  // The symmetric inertia S = [[I0, I3, I4], [I3, I1, I5], [I4, I5, I2]], read by column.
+  const RI = massRI;
+  for (let r = 0; r < 3; r++) {
+    const r0 = R[3 * r], r1 = R[3 * r + 1], r2 = R[3 * r + 2];
+    RI[3 * r] = r0 * I[0] + r1 * I[3] + r2 * I[4];
+    RI[3 * r + 1] = r0 * I[3] + r1 * I[1] + r2 * I[5];
+    RI[3 * r + 2] = r0 * I[4] + r1 * I[5] + r2 * I[2];
+  }
+  const W = massW;
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) W[3 * r + c] = (RI[3 * r] * R[3 * c] + RI[3 * r + 1] * R[3 * c + 1] + RI[3 * r + 2] * R[3 * c + 2]) * density;
-  // Centroid in the body frame.
-  const c = rotate(q, s.com);
-  const cx = c[0] + p[0], cy = c[1] + p[1], cz = c[2] + p[2];
+  // Centroid in the body frame: rotate(q, com), then the shape's position.
+  const v = s.com, vx = v[0], vy = v[1], vz = v[2];
+  const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+  const cx = (vx + w * tx + (y * tz - z * ty)) + P[po], cy = (vy + w * ty + (z * tx - x * tz)) + P[po + 1], cz = (vz + w * tz + (x * ty - y * tx)) + P[po + 2];
   acc[0] += m;
   acc[1] += m * cx; acc[2] += m * cy; acc[3] += m * cz;
   // Parallel axis to the body origin.

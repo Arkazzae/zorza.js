@@ -1,5 +1,6 @@
 // GPU mip generation for uploaded textures. Pipelines for every format the
-// material system uploads are created during engine init, so loading a scene
+// material system uploads are issued during engine init and not awaited there:
+// an upload or a bake waits for them (MipGenerator.ready), so loading a scene
 // never compiles anything.
 
 import { EngineError } from '../core/assert.ts';
@@ -14,9 +15,11 @@ export interface MipGenerator {
   readonly layout: GPUBindGroupLayout;
   readonly sampler: GPUSampler;
   readonly pipelines: Map<GPUTextureFormat, GPURenderPipeline>;
+  /** Settles when every format's pipeline is in `pipelines`; generateMips may run only after. Absent: already there. */
+  readonly ready?: Promise<void>;
 }
 
-export async function createMipGenerator(cache: PipelineCache): Promise<MipGenerator> {
+export function createMipGenerator(cache: PipelineCache): MipGenerator {
   const device = cache.device;
   const module = shaderModule(cache, 'mipmap', mipmapWgsl);
   const layout = bindGroupLayout(cache, 'mipmap.group0', [
@@ -25,16 +28,17 @@ export async function createMipGenerator(cache: PipelineCache): Promise<MipGener
   ]);
   const plLayout = pipelineLayout(cache, 'mipmap', [layout]);
   const pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
-  await Promise.all(MIP_FORMATS.map(async format => {
+  const ready = Promise.all(MIP_FORMATS.map(async format => {
     pipelines.set(format, await renderPipeline(cache, `mipmap.${format}`, {
       layout: plLayout,
       vertex: { module, entryPoint: 'vs_fullscreen' },
       fragment: { module, entryPoint: 'fs_downsample', targets: [{ format }] },
       primitive: { topology: 'triangle-list' },
     }));
-  }));
+  })).then(() => {});
+  ready.catch(() => {}); // awaited by each upload and bake, and by createScene (renderer.ts)
   const sampler = device.createSampler({ label: 'mipmap', minFilter: 'linear', magFilter: 'linear' });
-  return { device, layout, sampler, pipelines };
+  return { device, layout, sampler, pipelines, ready };
 }
 
 /** Fills levels 1..mipLevelCount−1 of every layer from level 0. Load time only. */

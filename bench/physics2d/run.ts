@@ -72,7 +72,15 @@ try {
   const moduleUrl = pathToFileURL(join(stage, 'bench/physics2d/compare.js')).href;
   const compare = await import(moduleUrl) as { comparePhysics2D: typeof comparePhysics2D };
   const node = await compare.comparePhysics2D(reps, rapier, zorza, { scene, pileGate });
-  let browser: BrowserReport | null = null;
+  const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
+  const dirty = Boolean(spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).stdout?.trim());
+  const host = { revision, dirty, platform: platform(), architecture: arch(), cpu: cpus()[0]?.model, nodeVersion: process.version };
+  // The Node half is written before Chrome starts, so a browser that fails to start loses none of it.
+  await writeComparisonJson(output, JSON.stringify({
+    ...host, node, chrome: values['no-browser'] ? undefined : 'pending',
+    gate: pileGate ? { node: judgePileGate(node.scenes[0]), chrome: 'pending' } : undefined,
+  }, null, 2) + '\n');
+  let browser: BrowserReport | null = null, browserError: string | null = null;
   if (!values['no-browser']) {
     const params = new URLSearchParams({ reps: String(reps) });
     if (scene !== undefined) params.set('scene', scene);
@@ -85,19 +93,22 @@ try {
     const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', stage,
       '--page', 'bench/physics2d/index.html', '--mode', 'plain', '--url-params', params.toString(),
       '--size', '480x240', '--frames', '2', '--out', join(stage, 'run.png')], { encoding: 'utf8', timeout: 120_000 });
-    if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed.');
-    browser = JSON.parse(result.stdout) as BrowserReport;
+    let shot: { error?: string | null } | null = null;
+    try { shot = JSON.parse(result.stdout) as { error?: string | null }; } catch { shot = null; }
+    if (result.status === 0 && shot) browser = shot as BrowserReport;
+    else browserError = shot?.error || result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed.';
   }
-  const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
-  const dirty = Boolean(spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).stdout?.trim());
-  const gate = pileGate ? { node: judgePileGate(node.scenes[0]), chrome: judgePileGate(browser!.stats.scenes[0]) } : undefined;
+  if (browserError) process.stderr.write(`physics2d: Chrome did not run, so the report holds Node alone: ${browserError}\n`);
+  const chromeGate = browser ? judgePileGate(browser.stats.scenes[0]) : { verdict: 'browser-failed' as const, error: browserError };
+  const gate = pileGate ? { node: judgePileGate(node.scenes[0]), chrome: chromeGate } : undefined;
   const report = {
-    revision, dirty, platform: platform(), architecture: arch(), cpu: cpus()[0]?.model,
-    nodeVersion: process.version, chromeVersion: browser?.chrome.version, node, chrome: browser?.stats, gate,
+    ...host, chromeVersion: browser?.chrome.version, node,
+    chrome: browser ? browser.stats : browserError ? { error: browserError } : undefined, gate,
   };
   const json = JSON.stringify(report, null, 2) + '\n';
   await writeComparisonJson(output, json);
   process.stdout.write(json);
+  if (browserError) process.exitCode = 1;
   if ([node, browser?.stats].some(result => result?.scenes.some(scene => scene.rows.some(row => !row.quality.ok || row.timedQuality?.ok === false)))) {
     process.exitCode = 1;
   }

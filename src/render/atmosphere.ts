@@ -56,8 +56,8 @@ const DEFAULT_BUDGET = 12288;
 interface WeatherTarget {
   /** A destroyed scene receives nothing. */
   readonly destroyed?: boolean;
-  writeVolume(index: number, density: Uint8Array): void;
-  setLight(index: number, light: LightDesc): void;
+  readonly volumes: { readonly [index: number]: { write(density: Uint8Array): void } };
+  readonly lights: Readonly<Record<number, { set(fields: { position: ArrayLike<number>; intensity: number }): void }>>;
 }
 
 /** @experimental One fixed world box containing ground fog and cloud. */
@@ -161,6 +161,7 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
     receiveShadows: true, localLights: !!flash || localLightSteps !== undefined, localLightSteps };
   const lights: LightDesc[] = [options.sun];
   const point = flash && { ...flash.light, position: [0, 0, 0], intensity: 0 };
+  const updateLight = point && { position: point.position, intensity: 0 };
   if (flash && point) {
     if (!finite(flash.start) || !finite(flash.duration) || Math.fround(flash.duration) <= 0
         || !finite(flash.light.intensity ?? 1) || (flash.light.intensity ?? 1) < 0) {
@@ -317,13 +318,14 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
       }
       let bytes = 0;
       if (state.revision !== revision || state.volume !== volumeIndex) {
-        scene.writeVolume(volumeIndex, density);
+        scene.volumes[volumeIndex].write(density);
         state.revision = revision;
         state.volume = volumeIndex;
         bytes = density.byteLength;
       }
       if (point && (state.time !== seconds || state.flash !== flashIndex)) {
-        scene.setLight(flashIndex, point);
+        updateLight!.intensity = point.intensity;
+        scene.lights[flashIndex].set(updateLight!);
         state.time = seconds;
         state.flash = flashIndex;
       }

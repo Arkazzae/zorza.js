@@ -55,8 +55,8 @@ export async function mist(engine: Engine, capture: Capture, show: Show): Promis
         buildMesh({ name: 'branch', positions: branch.positions, indices: branch.indices }),
         ...(cards ? [panel('spray', width, H / (2 * ppm), 2)] : [])],
       materials: [
-        { unlit: true, baseColorFactor: [0, 0, 0, 1] },
-        { roughnessFactor: 0, ior: 1.01, glass: { transmissionFactor: 1, thicknessFactor: 0.25,
+        { unlit: true, color: [0, 0, 0] },
+        { roughness: 0, ior: 1.01, glass: { transmission: 1, thickness: 0.25,
           attenuationColor: [0.1, 1, 1], attenuationDistance: 0.25 } },
         ...(cards ? centres.map(() => ({ unlit: true, hook: shaft.name, hookParams: { drift: 0 }, alphaMode: 'blend' as const })) : []),
       ],
@@ -74,8 +74,8 @@ export async function mist(engine: Engine, capture: Capture, show: Show): Promis
       const nearZ = 2.45 - f / 8;
       lookAt(camera, 0, 0, nearZ + camera.near, 0, 0, -6);
       for (const [i, z] of centres.entries()) {
-        if (cards) scene.setHookParam(2 + i, 'drift', sweep(i, f));
-        else scene.setVolumePose(i, { position: [sweep(i, f), 0, z], halfSize });
+        if (cards) scene.materials[2 + i].params.drift = sweep(i, f);
+        else scene.volumes[i].set({ position: [sweep(i, f), 0, z], halfSize });
         for (let j = 0; j < slices; j++) if (z - 2 + (j + 0.5) * 4 / slices < nearZ) live++;
       }
       if (!f) capture('', scene, camera);

@@ -88,7 +88,7 @@
 import type { PipelineLookup, PipelineTable } from './pipeline-table.ts';
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
-import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { F32, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantHook, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
@@ -102,20 +102,18 @@ import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshe
 // Scene lifecycle and attachment code access these parts of the dynamic-set layout through this module.
 export { INSTANCE_FLOATS, I_MATERIAL, STRETCH_FLOATS, TRANSFORM_FLOATS } from './instance-layout.ts';
 export type { MeshArena } from './meshes.ts';
-import { writeGivenFields, type InstanceFieldLayout } from './instance-fields.ts';
-import type { DynamicMorph, MorphBlockStore, MorphMeshes, MorphTables, WebGpuMorphStore } from './morph.ts';
+import type { InstanceFieldLayout } from './instance-fields.ts';
+import type { DynamicMorph, MorphBlockStore, MorphTables, WebGpuMorphStore } from './morph.ts';
 // morph.ts's functions: a set has blocks (set.morph) only in a scene that loaded it.
 import { morph } from './morph-load.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
 import {
-  blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, signedItemKey, signedStateKey, sortKeys,
+  BLEND_KEY, blendDepth, CLASS_NO_CAST, createKeySorter, GLASS_KEY, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, signedItemKey, signedStateKey, sortKeys,
   type KeySorter,
 } from './sort.ts';
 
-/** Blend sort keys quantise view distance over this range (metres). */
-const BLEND_RANGE = 4096;
 /** Up to this many dirty transforms (and no bulk range) are uploaded one by one, as they come. */
 const SPARSE_UPLOADS = 64;
 /**
@@ -199,6 +197,8 @@ export interface DynamicFields {
   /** layout.floats per slot: the slot's block. */
   values: Float32Array;
   readonly layout: InstanceFieldLayout;
+  /** Validate and pack supplied values before reserving a slot. */
+  readonly incoming: Float32Array;
   /** Slots whose block changed: flag per slot, and their list. */
   dirty: Uint8Array;
   dirtyList: Int32Array;
@@ -267,6 +267,12 @@ export interface WebGpuDynamicStores extends DynamicStores {
 }
 
 export interface DynamicSet<S extends DynamicStores = DynamicStores> {
+  /** Copy followed body poses before resolving child transforms. */
+  syncFollowers?: () => void;
+  /** Release animation players of models removed with their parent at the removal point. */
+  releasePlayer?: (slot: number) => void;
+  /** Drop a scene object after its animation player has been released. */
+  releaseObject?: (slot: number) => void;
   /** The GPU half: WebGpuDynamicStores on WebGPU. */
   readonly stores: S;
   capacity: number;
@@ -431,6 +437,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   /** Sorts dirty indices into upload runs (sized for slots and items). */
   uploadSorter: KeySorter;
   list: DrawList;
+  clusterDraws?: import('./cluster-draws.ts').ClusterDraws;
   /**
    * Draws [0, glassStart) are the solids of a split main pass's part A (opaque and mask, then class-3 solids that are not
    * glass), [glassStart, opaqueEnd) the glass, which part B draws first, and [opaqueEnd, list.count) the blended items.
@@ -467,7 +474,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   castShadow: Uint8Array;
   /** Movement tracking for shadow caching (only when trackMoves). */
   trackMoves: boolean;
-  /** Transform each instance had when last compared (8 floats per slot). */
+  /** Last prepared pose, including bulk writes (8 floats per slot). */
   shadowXf: Float32Array;
   /** Instances that moved this frame: flag per slot, and their list. */
   moved: Uint8Array;
@@ -509,48 +516,19 @@ function emptySlotInfo(n: number): Int32Array {
   return a;
 }
 
+/** Doubles the room for segments, keeping those there. */
+function growSegments(set: DynamicSet): void {
+  const k = new Uint32Array(set.segKey.length * 2), e = new Int32Array(set.segKey.length * 2);
+  k.set(set.segKey); e.set(set.segEnd); set.segKey = k; set.segEnd = e;
+}
+
+/** Stretch ratios of 1 on every axis for slots [from, to). */
+function unitRatios(r: Float32Array, from: number, to: number): void {
+  for (let h = from; h < to; h++) { r[h * 4] = 1; r[h * 4 + 1] = 1; r[h * 4 + 2] = 1; }
+}
+
 function identityTransforms(t: Float32Array, from: number, to: number): void {
   for (let h = from; h < to; h++) { t[h * TRANSFORM_FLOATS + 3] = 1; t[h * TRANSFORM_FLOATS + 7] = 1; }
-}
-
-function makeBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
-  if (set.morph !== null) set.morphBindGroup = makeMorphBindGroup(set);
-  return set.device.createBindGroup({
-    label: 'draw.dynamic', layout: set.layout,
-    entries: [
-      { binding: 0, resource: { buffer: set.recordBuffer } },
-      { binding: 1, resource: { buffer: set.transformBuffer } },
-      { binding: 2, resource: { buffer: set.jointBuffer } },
-      { binding: 3, resource: { buffer: set.orderBuffer } },
-    ],
-  });
-}
-
-function makeMorphBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
-  set.morph!.replaced = false;
-  return set.device.createBindGroup({
-    label: 'draw.dynamic.morph', layout: set.morphLayout!,
-    entries: [
-      { binding: 0, resource: { buffer: set.recordBuffer } },
-      { binding: 1, resource: { buffer: set.transformBuffer } },
-      { binding: 2, resource: { buffer: set.jointBuffer } },
-      { binding: 3, resource: { buffer: set.orderBuffer } },
-      { binding: 4, resource: { buffer: set.morphDeltas! } },
-      { binding: 5, resource: { buffer: set.morph!.store.buffer } },
-    ],
-  });
-}
-
-/**
- * Gives the set morph target blocks (a scene with morph targets, at build): `layout` is the morph variants'
- * group 2 (forward-pipelines.ts ensureMorphLayouts) and `mm` the scene's deltas. Load time.
- */
-export function enableDynamicMorph(set: DynamicSet<WebGpuDynamicStores>, mm: MorphMeshes, layout: GPUBindGroupLayout): void {
-  const g = set.stores;
-  set.morph = g.morph = morph!.createDynamicMorph(mm, set.capacity, 16, bytes => morph!.createWebGpuMorphStore(g.device, g.mem, bytes));
-  g.morphLayout = layout;
-  g.morphDeltas = mm.buffer;
-  g.morphBindGroup = makeMorphBindGroup(g);
 }
 
 /**
@@ -561,43 +539,10 @@ export function enableDynamicMorphOn<S extends DynamicStores>(set: DynamicSet<S>
   set.morph = morph!.createDynamicMorph(mm, set.capacity, 16, makeStore);
 }
 
-const STORE_LABELS: readonly string[] = ['dynamic records', 'dynamic transforms', 'dynamic draw order'];
-// GPUBufferUsage.STORAGE | COPY_DST | COPY_SRC (temporal antialiasing copies last frame's transforms, taa-frame.ts), as
-// numbers: no WebGPU global at module load.
-const STORE_USAGE = 0x80 | 0x8 | 0x4;
-
-/**
- * The WebGPU stores of a new set: storage buffers of the first sizes, made in store order, and the draw group
- * binding them with `jointBuffer`.
- */
-export function createWebGpuDynamicStores(
-  device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, recordBytes: number, transformBytes: number, orderBytes: number,
-): WebGpuDynamicStores {
-  const buffers = [recordBytes, transformBytes, orderBytes].map((bytes, k) => createBuffer(device, mem, STORE_LABELS[k], bytes, STORE_USAGE));
-  const g: WebGpuDynamicStores = {
-    device, mem, layout, jointBuffer, recordBuffer: buffers[0], transformBuffer: buffers[1], orderBuffer: buffers[2],
-    bindGroup: null as unknown as GPUBindGroup, morph: null, morphLayout: null, morphDeltas: null, morphBindGroup: null,
-    morphGrown() { if (g.morph !== null) g.morphBindGroup = makeMorphBindGroup(g); },
-    write(store, byteOffset, data, dataOffset, bytes) {
-      g.device.queue.writeBuffer(store === STORE_RECORDS ? g.recordBuffer : store === STORE_TRANSFORMS ? g.transformBuffer : g.orderBuffer, byteOffset, data, dataOffset, bytes);
-    },
-    resize(store, bytes) {
-      if (store === STORE_RECORDS) g.recordBuffer = replaceBuffer(g.device, g.mem, g.recordBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
-      else if (store === STORE_TRANSFORMS) g.transformBuffer = replaceBuffer(g.device, g.mem, g.transformBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
-      else g.orderBuffer = replaceBuffer(g.device, g.mem, g.orderBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
-    },
-    rebind() {
-      g.bindGroup = makeBindGroup(g);
-    },
-  };
-  g.bindGroup = makeBindGroup(g);
-  return g;
-}
-
 /** The stretch state of a set of `n` slots whose transforms are the first n × 32 B of `buffer` (n × 48 B). */
 function createDynamicStretch(buffer: ArrayBuffer, n: number, source: StretchSource): DynamicStretch {
   const ratios = new Float32Array(buffer, n * TRANSFORM_BYTES, n * STRETCH_FLOATS);
-  for (let h = 0; h < n; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
+  unitRatios(ratios, 0, n);
   return {
     ratios, capable: new Uint8Array(n), mirrored: new Uint8Array(n), reflected: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
@@ -607,26 +552,7 @@ function createDynamicStretch(buffer: ArrayBuffer, n: number, source: StretchSou
 }
 
 /**
- * `capacity` instances fit without growing (slot 0 is the null instance on top of them). At most
- * `maxInstances` can ever be alive (default: the larger of DEFAULT_MAX_INSTANCES and `capacity`);
- * it fixes the handle split, so a smaller maximum leaves more generation bits (see src/core/handle.ts).
- * `features` is the engine's feature word table (DynamicSet.features). `stretch` gives the set a stretch region
- * (a scene with stretch-capable meshes: their twin rows and the meshes SceneOptions.stretch lists). `reserved`: the
- * statics the renderer will spawn into the set (DynamicSet.reserved).
- */
-export function createDynamicSet(
-  device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, capacity: number, itemCapacity: number,
-  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null, reserved = 0,
-  fields: InstanceFieldLayout | null = null,
-): DynamicSet<WebGpuDynamicStores> {
-  return createDynamicSetOn(
-    (records, transforms, order) => createWebGpuDynamicStores(device, mem, layout, jointBuffer, records, transforms, order),
-    capacity, itemCapacity, maxInstances, features, stretch, reserved, fields,
-  );
-}
-
-/**
- * createDynamicSet on any backend: `makeStores` makes the set's stores with their first sizes in bytes (records,
+ * createDynamicSet (dynamic-draws-webgpu.ts) on any backend: `makeStores` makes the set's stores with their first sizes in bytes (records,
  * transforms with the stretch region, draw order).
  */
 export function createDynamicSetOn<S extends DynamicStores>(
@@ -697,7 +623,7 @@ function slotBytesOf(stretch: boolean, fields: InstanceFieldLayout | null): numb
 function createDynamicFields(buffer: ArrayBuffer, n: number, layout: InstanceFieldLayout): DynamicFields {
   const values = new Float32Array(buffer, n * TRANSFORM_BYTES, n * layout.floats);
   for (let h = 0; h < n; h++) values.set(layout.defaults, h * layout.floats);
-  return { values, layout, dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0 };
+  return { values, layout, incoming: new Float32Array(layout.floats), dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0 };
 }
 
 /** Reallocates the transforms and field blocks of a set with fields as one ArrayBuffer of the new capacity. */
@@ -724,6 +650,7 @@ function markFieldsDirty(fl: DynamicFields, h: number): void {
 
 /** setDynamicField's numbers (no boxed doubles across a call). */
 const fieldIn = new Float64Array(4);
+export { fieldIn as FIELD_IN };
 
 /**
  * Scene.setField: field `name` of slot h's block, `x` for an f32 up to `x, y, z, w` for a vec4f; uploaded with the next
@@ -736,7 +663,8 @@ export function setDynamicField(set: DynamicSet, h: number, name: string, x: num
   writeDynamicField(set, h, name);
 }
 
-function writeDynamicField(set: DynamicSet, h: number, name: string): void {
+/** setDynamicField with x, y, z, w in fieldIn (FIELD_IN): NaN for a number not given. */
+export function writeDynamicField(set: DynamicSet, h: number, name: string): void {
   const fl = set.fields, a = fieldIn;
   if (fl === null) fail(`setField: the scene declares no instance fields (SceneOptions.instanceFields)`);
   const fields = fl.layout.fields;
@@ -842,7 +770,7 @@ function growStretch(set: DynamicSet, st: DynamicStretch, old: number, capacity:
   set.transforms = transforms;
   const ratios = new Float32Array(buffer, capacity * TRANSFORM_BYTES, capacity * STRETCH_FLOATS);
   ratios.set(st.ratios);
-  for (let h = old; h < capacity; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
+  unitRatios(ratios, old, capacity);
   st.ratios = ratios;
   st.capable = grownU8(st.capable, capacity);
   st.mirrored = grownU8(st.mirrored, capacity);
@@ -890,12 +818,6 @@ function growItems(set: DynamicSet, capacity: number): void {
   set.stores.resize(STORE_RECORDS, capacity * INSTANCE_BYTES);
   set.stores.resize(STORE_ORDER, capacity * 4);
   set.stores.write(STORE_RECORDS, 0, set.records.buffer, 0, set.itemTotal * INSTANCE_BYTES);
-  set.stores.rebind();
-}
-
-/** Rebinds a reallocated joint buffer (the static world keeps its own identity joints). */
-export function setDynamicJointBuffer(set: DynamicSet<WebGpuDynamicStores>, buffer: GPUBuffer): void {
-  set.stores.jointBuffer = buffer;
   set.stores.rebind();
 }
 
@@ -1104,9 +1026,10 @@ function itemsMatch(set: DynamicSet, arena: MeshArena, slot: number, mesh: numbe
 }
 
 /** Per-instance state of a new instance on `slot` (a reused slot starts like a new one): visibility, shadows, tint, identity transform. */
-function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOptions): void {
+function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOptions, packed?: Float32Array): void {
   set.mesh[slot] = mesh;
-  set.visible[slot] = opts.visible === false ? 0 : 1;
+  // The truth value, absent meaning shown: `visible: 0` from plain JavaScript hides it as `false` does.
+  set.visible[slot] = opts.visible === undefined || opts.visible ? 1 : 0;
   const bits = opts.visibility === undefined ? DEFAULT_VISIBILITY : opts.visibility >>> 0;
   if (set.visibility !== null) set.visibility[slot] = bits;
   else if (bits !== DEFAULT_VISIBILITY) (set.visibility = new Uint32Array(set.capacity).fill(DEFAULT_VISIBILITY))[slot] = bits;
@@ -1120,12 +1043,12 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   const fl = set.fields;
   if (fl !== null) {
     const at = slot * fl.layout.floats;
-    fl.values.set(fl.layout.defaults, at);
-    writeGivenFields(fl.layout, fl.values, at, opts.fields, 'spawn');
+    fl.values.set(packed ?? fl.layout.defaults, at);
+    if (!packed) fl.layout.write(fl.values, at, opts.fields, 'spawn');
     markFieldsDirty(fl, slot);
   } else if (opts.fields !== undefined) fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
   const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
-  tr[to] = 0; tr[to + 1] = 0; tr[to + 2] = 0; tr[to + 3] = 1; tr[to + 4] = 0; tr[to + 5] = 0; tr[to + 6] = 0; tr[to + 7] = 1;
+  tr.fill(0, to, to + TRANSFORM_FLOATS); tr[to + 3] = 1; tr[to + 7] = 1;
   // Never equal to a transform, so shadow views see the new caster as moved.
   if (set.trackMoves) set.shadowXf[to] = NaN;
   // The slot's morph block (given the first time it holds a mesh with targets), from the weights given or the mesh's.
@@ -1365,10 +1288,7 @@ function listItem(set: DynamicSet, it: number): void {
     const key = set.itemKey[it];
     // A key not seen since the last rebuild: a new, empty segment at its sorted place.
     s = -s - 1;
-    if (set.segCount >= set.segKey.length) {
-      const k = new Uint32Array(set.segKey.length * 2), e = new Int32Array(set.segKey.length * 2);
-      k.set(set.segKey); e.set(set.segEnd); set.segKey = k; set.segEnd = e;
-    }
+    if (set.segCount >= set.segKey.length) growSegments(set);
     for (let e = set.segCount; e > s; e--) { set.segKey[e] = set.segKey[e - 1]; set.segEnd[e] = set.segEnd[e - 1]; }
     set.segKey[s] = key;
     set.segEnd[s] = s === 0 ? 0 : set.segEnd[s - 1];
@@ -1423,23 +1343,38 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
 /**
  * Adds an instance and its submesh items and returns its slot (the scene
  * wraps it into a handle). Reuses a free slot when there is one, so it
- * allocates nothing then; grows storage only when no slot is free.
+ * allocates nothing then; grows storage only when no slot is free. With
+ * `fresh` it always takes a new slot at the end (addMany's block, whose
+ * slots must follow each other: free slots are reused oldest first, per kind).
  */
-export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number, opts: SpawnOptions = NO_OPTIONS): number {
+export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number, opts: SpawnOptions = NO_OPTIONS, fresh = false): number {
   if (opts.visibility !== undefined) checkVisibilityBits(opts.visibility, 'spawn');
   const mats = opts.materials;
   // A mesh with its own materials is checked and bucketed once; overrides every time.
   let bucket = mats === undefined && mesh >= 0 && mesh < set.meshBucket.length ? set.meshBucket[mesh] : -1;
   if (bucket < 0) bucket = checkSpawn(set, arena, materials, mesh, mats);
+  // A refused field or weight must leave both the free queues and the next fresh slot untouched.
+  let packed: Float32Array | undefined;
+  if (opts.fields !== undefined) {
+    const fl = set.fields ?? fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
+    packed = fl.incoming;
+    packed.set(fl.layout.defaults);
+    fl.layout.write(packed, 0, opts.fields, 'spawn');
+  }
+  if (opts.morphWeights !== undefined) {
+    const mm = set.morph ?? fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
+    const n = opts.morphWeights.length;
+    if (n !== mm.meshes.targets[mesh]) fail(`spawn: ${n} morph weights for mesh ${mesh}, which has ${mm.meshes.targets[mesh]} targets`);
+  }
   const subs = arena.submeshCount[mesh];
   // Every instance of a mesh SceneOptions.stretch lists draws with its twin rows (the mesh is valid here).
   const stretch = set.st !== null && set.st.listed[mesh] === 1;
   // 1. A slot: the oldest free one of this kind, else a free one of another kind, else a new one.
   let slot: number, keep = false;
-  if (set.sigHead[bucket] >= 0) {
+  if (!fresh && set.sigHead[bucket] >= 0) {
     slot = popFree(set, bucket);
     keep = itemsMatch(set, arena, slot, mesh, mats, stretch);
-  } else if (set.freeCount > 0) {
+  } else if (!fresh && set.freeCount > 0) {
     slot = popFree(set, anyFreeBucket(set));
   } else {
     if (set.count >= set.capacity) growInstances(set, set.capacity * 2);
@@ -1462,7 +1397,7 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   // The slot's last instance had a UV transform, which kept items still hold in their records.
   const uvHeld = set.uvx !== null && set.uvx.on[slot] !== 0;
   // 3. Per-instance state: a reused slot starts like a new one.
-  initInstance(set, slot, mesh, opts);
+  initInstance(set, slot, mesh, opts, packed);
   const jointOffset = opts.jointOffset ?? 0, lightMask = (opts.lightMask ?? ALL_CHANNELS) >>> 0;
   // 4. Records: in full for new keys; for kept items only the words that can differ, and only if they do.
   const recs = set.records, u32 = set.recordsU32, tint = set.tint, ti = slot * 4;
@@ -1649,6 +1584,20 @@ function markChanged(set: DynamicSet, h: number): void {
 
 /** Updates the tint of every record of instance h (allocation-free). */
 export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number, b: number, a: number): void {
+  const n = DRAW_IN;
+  n[0] = r; n[1] = g; n[2] = b; n[3] = a;
+  writeDynamicTint(set, h);
+}
+
+/**
+ * The numbers of the write* calls below, which take none as arguments: a caller that V8 does not inline them into (an
+ * instance's setter, src/scene/instance.ts) would box each number it passed. Read at once by the call that follows.
+ */
+export const DRAW_IN = new Float64Array(4);
+
+/** setDynamicTint with r, g, b, a in DRAW_IN. */
+export function writeDynamicTint(set: DynamicSet, h: number): void {
+  const n = DRAW_IN, r = n[0], g = n[1], b = n[2], a = n[3];
   // Mask casters alpha-test with the tint's alpha: another alpha on a caster that is drawn is another shadow.
   let alpha = false;
   if (set.tint[h * 4 + 3] !== a) { set.epoch++; alpha = set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0; }
@@ -1668,6 +1617,14 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
  * holds user values: the first values other than 0, 0, 0 a set is given allocate them (SpawnOptions.user does too).
  */
 export function setDynamicUser(set: DynamicSet, h: number, a: number, b: number, c: number): void {
+  const n = DRAW_IN;
+  n[0] = a; n[1] = b; n[2] = c;
+  writeDynamicUser(set, h);
+}
+
+/** setDynamicUser with a, b, c in DRAW_IN. */
+export function writeDynamicUser(set: DynamicSet, h: number): void {
+  const n = DRAW_IN, a = n[0], b = n[1], c = n[2];
   if (set.user === null && a === 0 && b === 0 && c === 0) return;
   const u = set.user ??= new Float32Array(set.capacity * 3), o = h * 3;
   if (u[o] === a && u[o + 1] === b && u[o + 2] === c) return;
@@ -1709,6 +1666,14 @@ export function setDynamicLightmap(set: DynamicSet, h: number, atlas: number, sc
 export function setDynamicUvTransform(
   set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number, su: number, sv: number, ou: number, ov: number,
 ): void {
+  const n = DRAW_IN;
+  n[0] = su; n[1] = sv; n[2] = ou; n[3] = ov;
+  writeDynamicUvTransform(set, arena, materials, h);
+}
+
+/** setDynamicUvTransform with su, sv, ou, ov in DRAW_IN. */
+export function writeDynamicUvTransform(set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number): void {
+  const n = DRAW_IN, su = n[0], sv = n[1], ou = n[2], ov = n[3];
   if (!(Number.isFinite(su) && Number.isFinite(sv) && Number.isFinite(ou) && Number.isFinite(ov))) fail(`setUvTransform: (${su}, ${sv}, ${ou}, ${ov}) is not finite`);
   const uvx = set.uvx ?? (set.uvx = createDynamicUv(set.capacity));
   const v = uvx.values, o = h * UV_FLOATS;
@@ -1961,7 +1926,7 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
 export function checkUniformMeshScale(mesh: number, names: ReadonlyMap<string, number> | null, sx: number, sy: number, sz: number): void {
   if (sx === sy && sy === sz && sx >= 0) return;
   const name = names === null ? undefined : [...names].find(([, i]) => i === mesh)?.[0];
-  fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need the mesh listed in SceneOptions.stretch`);
+  fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need stretch: true on the mesh`);
 }
 
 /**
@@ -1973,6 +1938,14 @@ export function checkUniformMeshScale(mesh: number, names: ReadonlyMap<string, n
  * error. Fails on a non-finite component. Allocation-free.
  */
 export function setDynamicScale(set: DynamicSet, h: number, sx: number, sy: number, sz: number, names: ReadonlyMap<string, number> | null = null): void {
+  const n = DRAW_IN;
+  n[0] = sx; n[1] = sy; n[2] = sz;
+  writeDynamicScale(set, h, names);
+}
+
+/** setDynamicScale with sx, sy, sz in DRAW_IN. */
+export function writeDynamicScale(set: DynamicSet, h: number, names: ReadonlyMap<string, number> | null): void {
+  const n = DRAW_IN, sx = n[0], sy = n[1], sz = n[2];
   if (!(Number.isFinite(sx) && Number.isFinite(sy) && Number.isFinite(sz))) fail(`setScale: scale (${sx}, ${sy}, ${sz}) is not finite`);
   const st = set.st;
   if (st === null || st.capable[h] === 0) {
@@ -2017,9 +1990,10 @@ export function writeUniformScale(set: DynamicSet, h: number, s: number): void {
 /**
  * Ratios of stretch-capable slot h written by the attachment resolver (its world under a stretched parent): queued for
  * upload when they changed, a tracked caster marked changed, the items moved to the other rows when the mirror flips.
- * Allocation-free.
+ * Pass the source array and offset so a non-inlined call never boxes fractional ratios.
  */
-export function setSlotRatios(set: DynamicSet, h: number, rx: number, ry: number, rz: number): void {
+export function setSlotRatios(set: DynamicSet, h: number, source: Float64Array, offset: number): void {
+  const rx = source[offset], ry = source[offset + 1], rz = source[offset + 2];
   const st = set.st!, r = st.ratios, o = h * STRETCH_FLOATS;
   if (r[o] === Math.fround(rx) && r[o + 1] === Math.fround(ry) && r[o + 2] === Math.fround(rz)) return;
   r[o] = rx; r[o + 1] = ry; r[o + 2] = rz;
@@ -2143,10 +2117,7 @@ function rebuildOrder(set: DynamicSet): void {
     set.sortedSolid[k] = it;
     pos[it] = k;
     if (segs === 0 || set.segKey[segs - 1] !== keys[k]) {
-      if (segs >= set.segKey.length) {
-        const nk = new Uint32Array(set.segKey.length * 2), ne = new Int32Array(set.segKey.length * 2);
-        nk.set(set.segKey); ne.set(set.segEnd); set.segKey = nk; set.segEnd = ne;
-      }
+      if (segs >= set.segKey.length) growSegments(set);
       set.segKey[segs++] = keys[k];
     }
     set.segEnd[segs - 1] = k + 1;
@@ -2302,7 +2273,15 @@ export function prepareDynamicAt(
     set.changedCount = 0;
   }
   const rf = set.rangeFirst, re = set.rangeEnd, dl = set.dirtyList;
-  if (re > rf) moved += re - rf;
+  if (re > rf) {
+    moved += re - rf;
+    // The range counts as moved without a comparison. A later single-slot write
+    // must compare against this pose, even when it restores the pre-range pose.
+    if (track) {
+      const t = set.transforms, s = set.shadowXf;
+      for (let i = rf * TRANSFORM_FLOATS, end = re * TRANSFORM_FLOATS; i < end; i++) s[i] = t[i];
+    }
+  }
   if (re <= rf && set.dirtyCount <= SPARSE_UPLOADS) {
     // A few movers: one write each.
     for (let k = 0; k < set.dirtyCount; k++) {
@@ -2396,8 +2375,8 @@ export function prepareDynamicAt(
   if (glassSeg >= segCount) set.glassStart = list.count;
   const t2 = performance.now();
 
-  // 4. Blended: cull, key by distance (or depth along an orthographic view axis), sort far to near, append. Equal
-  // distances keep the blend list's order.
+  // 4. Blended: cull, key by squared distance (or depth along an orthographic view axis, clamped at 0 behind the eye),
+  // sort far to near, append. Equal keys keep the blend list's order.
   const eyeX = eyeAxis[0], eyeY = eyeAxis[1], eyeZ = eyeAxis[2], axisX = eyeAxis[3], axisY = eyeAxis[4], axisZ = eyeAxis[5];
   const ortho = axisX !== 0 || axisY !== 0 || axisZ !== 0;
   if (set.blendOrderDirty) { if (set.blendMoveCount > BLEND_MOVES) sortBlendItems(set); else mergeBlendItems(set); }
@@ -2412,7 +2391,8 @@ export function prepareDynamicAt(
     if (p0 * x + p1 * y + p2 * z + p3 < r || p4 * x + p5 * y + p6 * z + p7 < r || p8 * x + p9 * y + p10 * z + p11 < r
       || p12 * x + p13 * y + p14 * z + p15 < r || p16 * x + p17 * y + p18 * z + p19 < r) { culled++; continue; }
     const dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;
-    keys[m] = blendKey(ortho ? dx * axisX + dy * axisY + dz * axisZ : Math.sqrt(dx * dx + dy * dy + dz * dz), BLEND_RANGE);
+    F32[0] = ortho ? Math.max(0, dx * axisX + dy * axisY + dz * axisZ) : dx * dx + dy * dy + dz * dz;
+    keys[m] = BLEND_KEY | blendDepth();
     values[m] = it;
     m++;
   }

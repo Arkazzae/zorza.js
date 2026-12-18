@@ -20,8 +20,8 @@ const panel = buildMesh({
 function content(): SceneContent {
   return {
     meshes: [panel],
-    textures: [{ name: 'texels', usage: 'baseColor', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } }],
-    materials: [{ name: 'unlit', unlit: true, baseColorTexture: 0 }],
+    textures: [{ name: 'texels', usage: 'color', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } }],
+    materials: [{ name: 'unlit', unlit: true, colorTexture: 0 }],
     statics: [{ mesh: 0, position: [0, 0, 0] }],
   };
 }
@@ -82,13 +82,13 @@ test('the game\'s references leave out the statics WebGL 2 spawned into the dyna
     return [meshes[0], materials[0]];
   };
   assert.deepEqual(count(), [0, 0]);
-  const handle = scene.spawn(0);
+  const handle = scene.add(0);
   assert.deepEqual(count(), [1, 1]);
-  scene.despawn(handle);
+  handle.remove();
   engine.frame(scene, engine.createCamera(), 0);
   assert.deepEqual(count(), [0, 0]);
   // A game's instance in the slot a despawned instance left is the game's.
-  scene.spawn(0);
+  scene.add(0);
   assert.deepEqual(count(), [1, 1]);
   engine.destroy();
 });

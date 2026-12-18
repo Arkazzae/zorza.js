@@ -36,16 +36,16 @@ export function createAdapter(): PhysicsAdapter {
         case 'hull': sh = P.convexHull(s.points); break;
         case 'heightfield': sh = P.heightfield(s.cols, s.rows, s.heights, s.cell, s.cell); break;
         case 'mesh': sh = P.triangleMesh(s.vertices, s.indices); break;
-        case 'compound': sh = P.compound(s.children.map(c => ({ shape: shapeOf(c.shape), position: c.p, rotation: c.q }))); break;
+        case 'compound': sh = P.compound(s.children.map(c => ({ shape: shapeOf(c.shape), position: c.p, quaternion: c.q }))); break;
       }
       shapes.set(key, sh);
     }
     return sh;
   };
-  const make = (b: PBody): number => world!.createBody({
-    type: b.dynamic ? 'dynamic' : 'static', shape: shapeOf(b.shape), position: b.p, rotation: b.q,
+  const make = (b: PBody): number => world!._createBody({
+    type: b.dynamic ? 'dynamic' : 'static', shape: shapeOf(b.shape), position: b.p, quaternion: b.q,
     mass: b.dynamic ? b.mass : undefined, friction: current!.friction, restitution: current!.restitution,
-    linearVelocity: b.v, ccd: b.ccd,
+    velocity: b.v, ccd: b.ccd,
   });
   return {
     id: 'engine', version: 'working tree',
@@ -63,14 +63,14 @@ export function createAdapter(): PhysicsAdapter {
       shapes.clear();
       // Bodies with a spawn step join the world later (spawn()).
       ids = scene.bodies.map(b => (b.spawnStep ? 0 : make(b)));
-      for (const j of scene.joints) world.createJoint({
-        type: j.type ?? 'ball', bodyA: ids[j.a], bodyB: ids[j.b], anchor: j.anchor, axis: j.axis,
+      for (const j of scene.joints) P.createJoint(world, {
+        type: j.type ?? 'ball', bodyA: world.body(ids[j.a])!, bodyB: world.body(ids[j.b])!, anchor: j.anchor, axis: j.axis,
         lower: j.lower, upper: j.upper, coneAngle: j.cone, twistLower: j.twist === undefined ? undefined : -j.twist, twistUpper: j.twist,
       });
       character = scene.character && new P.CharacterController(world, scene.character);
     },
     moveCharacter(dx, dy, dz) { character!.move(dx, dy, dz, 1 / 60); },
-    characterState(out) { out.set(character!.position); out[3] = character!.grounded ? 1 : 0; },
+    characterState(out) { character!.position.toArray(out); out[3] = character!.grounded ? 1 : 0; },
     spawn(i) { ids[i] = make(current!.bodies[i]); },
     step() { world!.fixedStep(); },
     castRays(rays, count, maxDist, hits) {
@@ -81,10 +81,11 @@ export function createAdapter(): PhysicsAdapter {
       }
     },
     pose(i, out) {
-      world!.getPosition(ids[i], p); world!.getRotation(ids[i], q);
+      const b = world!.body(ids[i]);
+      if (b !== null) { b.position.toArray(p); b.quaternion.toArray(q); }
       out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = q[0]; out[4] = q[1]; out[5] = q[2]; out[6] = q[3];
     },
-    awake(i) { return world!.isAwake(ids[i]); },
+    awake(i) { return world!.body(ids[i])?.awake ?? false; },
     instrument(pairs) {
       const w = world!;
       w.setClock(() => performance.now());

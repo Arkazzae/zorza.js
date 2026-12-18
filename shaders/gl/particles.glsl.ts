@@ -14,7 +14,7 @@
 
 import { CURVE_SAMPLES, ParticleFrameStruct, ParticleKindStruct } from '../../src/render/particle-layout.ts';
 import { LightStruct } from '../../src/render/lights.ts';
-import { glslBlock, glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
+import { glslBlock, glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';
 import { UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE } from './particle-units.glsl.ts';

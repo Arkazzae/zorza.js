@@ -26,6 +26,7 @@ export interface VolumePose {
 
 /** @experimental Volumetric media are unqualified in 0.7.0. */
 export interface VolumeDesc extends VolumePose {
+  name?: string;
   size: VolumeGridSize;
   medium: VolumeMedium;
   density?: Uint8Array;
@@ -104,9 +105,12 @@ export class VolumeField<Texture extends DensityWriter> {
   readonly medium = new Float32Array(8);
   /** Grid texels per box unit on each axis over the texels along the grid's diagonal (writeVolumeParameters). */
   readonly chord = new Float32Array(3);
-  readonly #rotation = new Float64Array(4);
+  readonly name?: string;
+  readonly halfSize = new Float64Array(3);
+  readonly rotation = new Float64Array(4);
 
   constructor(desc: VolumeDesc, density: Texture, detail: Texture | null = null) {
+    this.name = desc.name;
     this.density = density;
     this.detail = detail;
     const { width, height, depth } = desc.size, diagonal = Math.hypot(width, height, depth);
@@ -134,8 +138,10 @@ export class VolumeField<Texture extends DensityWriter> {
     if (!check3(position, -Infinity, Infinity) || !check3(halfSize, 0, Infinity, true)) {
       fail('volume pose requires a finite position and positive finite half size');
     }
-    const q = this.#rotation;
-    if (rotation !== undefined) {
+    const q = trialRotation;
+    if (rotation === this.rotation) {
+      q.set(this.rotation);
+    } else if (rotation !== undefined) {
       const length = Math.hypot(rotation[0], rotation[1], rotation[2], rotation[3]);
       if (!(rotation.length === 4 && length > 0 && Number.isFinite(length))) fail('volume rotation must be a nonzero finite quaternion');
       for (let i = 0; i < 4; i++) q[i] = rotation[i] / length;
@@ -149,7 +155,11 @@ export class VolumeField<Texture extends DensityWriter> {
       const column = 4 * axis, scale = halfSize[axis];
       box[column] *= scale; box[column + 1] *= scale; box[column + 2] *= scale;
     }
-    if (!mat4.invert(inverse, box) || !inverse.every(Number.isFinite)) fail('volume pose cannot be represented by an invertible matrix');
+    let valid = mat4.invert(inverse, box);
+    for (let k = 0; k < 16; k++) if (!Number.isFinite(inverse[k])) valid = false;
+    if (!valid) fail('volume pose cannot be represented by an invertible matrix');
+    this.rotation.set(q);
+    this.halfSize.set(halfSize);
     this.box.set(box);
     this.worldToBox.set(inverse);
   }
@@ -166,6 +176,7 @@ export class VolumeField<Texture extends DensityWriter> {
     out[4] = emission[0]; out[5] = emission[1]; out[6] = emission[2]; out[7] = anisotropy;
   }
 }
+const trialRotation = new Float64Array(4);
 const trialBox = mat4.create(), trialInverse = mat4.create();
 
 export interface VolumeVisibility {

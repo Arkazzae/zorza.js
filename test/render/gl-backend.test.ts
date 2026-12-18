@@ -19,10 +19,10 @@ const panel = buildMesh({
   name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
 });
 
-function content(material: Record<string, unknown> = { name: 'unlit', unlit: true, baseColorTexture: 0 }): SceneContent {
+function content(material: Record<string, unknown> = { name: 'unlit', unlit: true, colorTexture: 0 }): SceneContent {
   return {
     meshes: [panel],
-    textures: [{ name: 'texels', usage: 'baseColor', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } }],
+    textures: [{ name: 'texels', usage: 'color', colorSpace: 'srgb', image: { width: 2, height: 2, data: new Uint8Array(16).fill(200) } }],
     materials: [material],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 0, position: [3, 0, 0], scale: [-1, 1, 1] }],
   };
@@ -47,7 +47,7 @@ test('webgl2: a frame draws the dynamic set instanced, mirrors clockwise, depth 
   assert.deepEqual(engine.skippedBackends, []);
   assert.equal(engine.stats.colorFormat, 'rgba16float');
   const scene = await engine.createScene(content(), { dynamicCapacity: 8 });
-  for (let i = 0; i < 3; i++) scene.setPosition(scene.spawn('panel'), -3 - i, 0, 0);
+  for (let i = 0; i < 3; i++) scene.add('panel').position.set(-3 - i, 0, 0);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 12, 0, 0, 0);
   fake.calls.length = 0;
@@ -85,12 +85,12 @@ test('webgl2: an instance of a mesh with a mirrored static, which SceneOptions.s
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { dynamicCapacity: 8 });
   const rs = scene.internal as unknown as SceneCore, dyn = rs.dynamic, st = dyn.st!;
-  const h = scene.spawn('panel', { position: [-3, 0, 0], scale: 2 }), slot = scene.slotOf(h), it = dyn.firstItem[slot];
+  const h = scene.add('panel', { position: [-3, 0, 0], scale: 2 }), slot = h.slot, it = dyn.firstItem[slot];
   assert.deepEqual([st.capable[slot], st.mirrored[slot]], [0, 0]);
   assert.deepEqual(Array.from(st.ratios.subarray(slot * 4, slot * 4 + 3)), [1, 1, 1]);
   assert.equal(dyn.itemGeometry[it], rs.arena.firstGeometry[0], 'the mesh\'s own rows');
   assert.equal(variantWord(dyn.features!, dyn.itemVariant[it]) & (FEATURE_STRETCH | FEATURE_MIRROR), 0, 'the plain variant');
-  assert.throws(() => scene.setScale(h, -2, 2, 2), /mesh 0 \(panel\): unequal or negative components need the mesh listed in SceneOptions\.stretch/);
+  assert.throws(() => h.scale.set(-2, 2, 2), /mesh 0 \(panel\): unequal or negative components need stretch: true on the mesh/);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 12, 0, 0, 0);
   engine.frame(scene, camera, 0);
@@ -155,19 +155,22 @@ test('webgl2: without EXT_color_buffer_float the scene colour is sRGB 8-bit and 
 
 test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: statics, a mirrored static, an instance', async () => {
   const { engine } = await start();
-  const scene = await engine.createScene(content(), { pick: { meshes: ['panel'] }, dynamicCapacity: 4 });
-  const spawned = scene.spawn('panel');
-  scene.setPosition(spawned, -6, 0, 0);
+  const scene = await engine.createScene({ ...content(), meshes: [{ ...panel, pick: true }] }, { dynamicCapacity: 4 });
+  const spawned = scene.add('panel');
+  spawned.position.set(-6, 0, 0);
   engine.frame(scene, engine.createCamera(), 0);
   const hit = createMeshHit();
   const down = (x: number, y: number): Float32Array => new Float32Array([x, y, 5, 0, 0, -1]);
   assert.ok(scene.pick(down(0.5, 0.5), hit));
-  assert.deepEqual([hit.handle, hit.staticIndex], [0, 0]);
+  assert.ok(hit.object === null);
+  assert.equal(hit.staticIndex, 0);
   assert.ok(scene.pick(down(3.5, -0.5), hit));
-  assert.deepEqual([hit.handle, hit.staticIndex], [0, 1], 'the mirrored static');
+  assert.ok(hit.object === null);
+  assert.equal(hit.staticIndex, 1, 'the mirrored static');
   assert.ok(scene.pick(down(-6.2, 0.3), hit));
-  assert.deepEqual([hit.handle, hit.staticIndex], [spawned, -1]);
-  scene.setVisible(spawned, false);
+  assert.ok(Object.is(hit.object, spawned));
+  assert.equal(hit.staticIndex, -1);
+  spawned.visible = false;
   assert.ok(!scene.pick(down(-6.2, 0.3), hit), 'hidden');
   assert.ok(scene.pickBytes > 0);
   engine.destroy();
@@ -175,7 +178,7 @@ test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: stati
 
 test('webgl2: block-compressed textures upload level by level with the BPTC and RGTC extensions, and fail at load without', async () => {
   const levels = Array.from({ length: mipCount(8, 8) }, (_, i) => new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', Math.max(1, 8 >> i), Math.max(1, 8 >> i))).fill(i + 1));
-  const texels = { name: 'texels', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } } as const;
+  const texels = { name: 'texels', usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } } as const;
   const withBlocks = (): SceneContent => ({ ...content(), textures: [texels] });
   {
     const { fake, engine } = await start([], ['EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc']);
@@ -203,7 +206,7 @@ test('webgl2: past MAX_TEXTURE_SIZE, block-compressed levels that cannot shrink 
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc'], maxTextureSize: 64 });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} });
   // One level, 128 × 4: half of it (64 × 2) is not whole blocks, so the chain cannot start within the context's 64.
-  const wide = { name: 'wide', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 128, height: 4, levels: [new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', 128, 4))] } } as const;
+  const wide = { name: 'wide', usage: 'color', compressed: { format: 'bc7-rgba-unorm-srgb', width: 128, height: 4, levels: [new Uint8Array(blockLevelBytes('bc7-rgba-unorm-srgb', 128, 4))] } } as const;
   await assert.rejects(engine.createScene({ ...content(), textures: [wide] }),
     (e: unknown) => e instanceof EngineError && /texture wide: .*cannot start below 128 × 4.*at most 64 texels a side/.test(e.message));
   // Joint rows of 1 024 texels, 3 a joint: 64 rows hold 21 845 joints.
@@ -226,7 +229,7 @@ test('webgl2: past MAX_TEXTURE_SIZE, block-compressed levels that cannot shrink 
 test('webgl2: spawning past the capacity grows the tables; every instance still draws', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { dynamicCapacity: 4 });
-  for (let i = 0; i < 40; i++) scene.setPosition(scene.spawn('panel'), (i % 8) - 4, ((i / 8) | 0) - 2, 0);
+  for (let i = 0; i < 40; i++) scene.add('panel').position.set((i % 8) - 4, ((i / 8) | 0) - 2, 0);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 30, 0, 0, 0);
   fake.calls.length = 0;

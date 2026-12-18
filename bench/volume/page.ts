@@ -164,7 +164,7 @@ async function main(): Promise<void> {
     volumes: descriptor ? [descriptor] : [], lightCulling: extra?.clustered ? 'clustered' : 'flat',
   })) : geometry ? initialize(await engine.createScene(geometry.content)) : baseline;
   const handles = geometry ? Array.from({ length: count }, (_, i) =>
-    scene.spawn(geometry.mesh, { position: geometry.position(i), materials: [geometry.originalCount + i] })) : [];
+    scene.add(geometry.mesh, { position: geometry.position(i), materials: [geometry.originalCount + i] })) : [];
   if (scene !== baseline) baseline.destroy();
 
   const densityUploads = scene.internal.volumes;
@@ -174,14 +174,14 @@ async function main(): Promise<void> {
     if (liveDensity) {
       // The frame counter also includes instance, material and other texture uploads.
       const before = densityUploads!.uploadBytes;
-      scene.writeVolume(0, field.fields[phase]);
+      scene.volumes[0].write(field.fields[phase]);
       const bytes = densityUploads!.uploadBytes - before;
       totalDensityBytes += bytes;
       if (bytes !== field.fields[phase].byteLength) framesWithWrongBytes++;
     }
     if (geometry && phase !== priorPhase) {
       const first = geometry.originalCount + phase * count;
-      for (let i = 0; i < handles.length; i++) scene.setMaterial(handles[i], first + i);
+      for (let i = 0; i < handles.length; i++) handles[i].material = first + i;
     }
     priorPhase = phase;
     engine.frame(scene, camera, frameNumber * (1000 / 60));

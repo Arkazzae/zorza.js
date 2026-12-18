@@ -27,6 +27,7 @@
 // ?backend=webgl2 runs every case on WebGL 2. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/identical-meshes-check/index.html --frames 3 [--url-params backend=webgl2]
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { box, sphere } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Camera, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
@@ -64,7 +65,7 @@ function content(): SceneContent {
       buildMesh({ name: 'a', positions, uvs, indices, material: 0 }),
       buildMesh({ name: 'b', positions, uvs, indices, material: 0 }),
     ],
-    materials: [{ name: 'clay', baseColorFactor: [0.72, 0.68, 0.6, 1], roughnessFactor: 0.55, metallicFactor: 0 }],
+    materials: [{ name: 'clay', color: [0.72, 0.68, 0.6], roughness: 0.55, metallic: 0 }],
     textures: [], statics: [],
     lights: [{ kind: 'directional', direction: [-0.45, -0.75, -0.5], color: [1, 0.97, 0.92], intensity: 2.5, castShadows: false }],
   } as unknown as SceneContent;
@@ -122,21 +123,21 @@ function meetingPlaces(): Place[] {
 const APART = apartPlaces(), MEETING = meetingPlaces();
 
 /** One set's spawn of a place: hidden until shown; `nudge` moves it a quarter of a pixel at its distance along x. */
-function spawnAt(scene: Scene, mesh: number, p: Place, nudge = false): number {
+function spawnAt(scene: Scene, mesh: number, p: Place, nudge = false): Instance {
   const pixel = 2 * Math.tan(FOV / 2) * Math.hypot(...p.position) / H;
   const position: Vec3 = nudge ? [p.position[0] + 0.25 * pixel, p.position[1], p.position[2]] : p.position;
-  return scene.spawn(mesh, { position, quaternion: p.quaternion, tint: p.tint, visible: false });
+  return scene.add(mesh, { position, quaternion: p.quaternion, tint: p.tint, visible: false });
 }
 
 /** A hidden instance of the filler, whose draw comes before a's and b's: its spawn reorders both. */
-const filler = (scene: Scene): number => scene.spawn(FILLER, { position: [0, 0, 5], visible: false });
+const filler = (scene: Scene): Instance => scene.add(FILLER, { position: [0, 0, 5], visible: false });
 
 /**
  * The two sets' spawns: first[i] then second[i] for two meshes (b's draw comes after a's, so a's spawns reorder it);
  * for one mesh every first with a filler after each, then every second.
  */
-function spawnSets(scene: Scene, meshes: readonly [number, number], places: readonly Place[], nudgeFar: boolean): { first: number[]; second: number[] } {
-  const first: number[] = [], second: number[] = [], half = places.length / 2;
+function spawnSets(scene: Scene, meshes: readonly [number, number], places: readonly Place[], nudgeFar: boolean): { first: Instance[]; second: Instance[] } {
+  const first: Instance[] = [], second: Instance[] = [], half = places.length / 2;
   if (meshes[0] !== meshes[1]) {
     places.forEach((p, i) => { first.push(spawnAt(scene, meshes[0], p)); second.push(spawnAt(scene, meshes[1], p, nudgeFar && i >= half)); });
   } else {
@@ -151,14 +152,14 @@ function spawnSets(scene: Scene, meshes: readonly [number, number], places: read
  * after the fifth group every filler so far removed and a frame drawn. `swap`: the first group's two spawned the other
  * way round.
  */
-function sameCalls(run: Run, scene: Scene, swap: boolean): number[] {
-  const shown: number[] = [], fillers: number[] = [], order = MEETING.map((_, i) => i);
+function sameCalls(run: Run, scene: Scene, swap: boolean): Instance[] {
+  const shown: Instance[] = [], fillers: Instance[] = [], order = MEETING.map((_, i) => i);
   if (swap) [order[0], order[1]] = [order[1], order[0]];
   order.forEach((place, i) => {
     shown.push(spawnAt(scene, A, MEETING[place]));
     fillers.push(filler(scene));
     if (i === 9) {
-      for (const h of fillers.splice(0)) scene.despawn(h);
+      for (const h of fillers.splice(0)) h.remove();
       draw(run, scene);
     }
   });
@@ -172,9 +173,9 @@ function draw(run: Run, scene: Scene): void {
 }
 
 /** Shows `on` alone and draws twice; the canvas straight after, and the frame's draw calls and triangles. */
-function image(run: Run, scene: Scene, on: readonly number[], off: readonly number[]) {
-  for (const h of off) scene.setVisible(h, false);
-  for (const h of on) scene.setVisible(h, true);
+function image(run: Run, scene: Scene, on: readonly Instance[], off: readonly Instance[]) {
+  for (const h of off) h.visible = false;
+  for (const h of on) h.visible = true;
   draw(run, scene);
   draw(run, scene);
   return { pixels: readCanvas(run.canvas), drawCalls: run.engine.stats.drawCalls, triangles: run.engine.stats.triangles };

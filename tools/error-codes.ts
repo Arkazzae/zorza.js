@@ -21,6 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripDevelopmentOnly } from './development-only.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -81,6 +82,7 @@ const isPacker = (file: string): boolean => PACKER.some((prefix) => file.startsW
  */
 export const PACKER_ARGUMENTS: Readonly<Record<string, Readonly<Record<number, SiteKind>>>> = {
   glbFail: { 1: 'error' },
+  workerRefusal: { 0: 'phrase' },
   requireCodec: { 2: 'phrase' },
   unknown: { 1: 'phrase' },
   decodeReducedClipSection: { 2: 'phrase' },
@@ -228,7 +230,9 @@ const scriptKind = (file: string): ts.ScriptKind => (file.endsWith('.js') ? ts.S
 function scan(code: string, file: string, asValue = false): Scan {
   const packer = isPacker(file);
   // A value is parsed in parentheses, so that `{…}` is an object (its positions are one more than in `code`).
-  const sf = ts.createSourceFile(file, asValue ? `(${code})` : code, ts.ScriptTarget.Latest, true, scriptKind(file));
+  // A development-only region holds no message: blanked in place, so every position stays that of `code`.
+  const text = asValue ? `(${code})` : stripDevelopmentOnly(code, file);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
   const sites: Scan['sites'] = [];
   const uncoded: Scan['uncoded'] = [];
   const lineOf = (x: ts.Node): number => sf.getLineAndCharacterOfPosition(x.getStart(sf)).line + 1;
@@ -363,7 +367,7 @@ export function uncodedSites(code: string, file: string): PackerFinding[] {
  * string or one piece of template text as the production form holds it.
  */
 export const TEXT_ALLOWED: readonly string[] = [
-  // The generator a pack records (src/pack/build.ts GENERATOR): data written into every pack.
+  // The generator a pack records (src/pack/build-write.ts GENERATOR, re-exported by build.ts): data written into every pack.
   'Zorza.js tools/pack.ts v1',
 ];
 
@@ -391,16 +395,25 @@ export function productionText(code: string, file: string): PackerFinding[] {
 }
 
 /** The errors page of a version, as the production build links to it. */
-function errorsUrl(version: string): string {
+export function errorsUrl(version: string): string {
   return `${REPO_URL}/blob/${version.includes('-dev') ? 'main' : `v${version}`}/${ERRORS_DOC}`;
 }
 
-/** In the production build a coded error links to its full text. */
-export function transformErrorClass(code: string, version = ERRORS_VERSION): string {
-  const url = errorsUrl(version);
-  const anchor = '    super(message);\n';
-  if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: coded error constructor no longer reads `super(message);`');
-  return code.replace(anchor, `    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? \`\${message} ${url}#\${message.slice(0, 7).toLowerCase()}\` : message);\n`);
+/**
+ * In the production build a coded error links to its full text. The link is ERRORS_LINK of src/core/errors-link.ts
+ * (transformErrorsLink), which both error classes import, so a chunk that holds both holds the link once.
+ */
+export function transformErrorClass(code: string): string {
+  const anchor = '    super(message + ERRORS_LINK);\n';
+  if (code.split(anchor).length !== 2) throw new Error('error-codes.ts: coded error constructor no longer reads `super(message + ERRORS_LINK);`');
+  return code.replace(anchor, '    super(/^ZE[0-9A-Z]{5}( |$)/.test(message) ? `${message} ${ERRORS_LINK}#${message.slice(0, 7).toLowerCase()}` : message);\n');
+}
+
+/** The production form of src/core/errors-link.ts: the errors page of the version. */
+export function transformErrorsLink(code: string, version = ERRORS_VERSION): string {
+  const anchor = "export const ERRORS_LINK = '';\n";
+  if (code.split(anchor).length !== 2) throw new Error("error-codes.ts: errors-link.ts no longer reads `export const ERRORS_LINK = '';`");
+  return code.replace(anchor, `export const ERRORS_LINK = '${errorsUrl(version)}';\n`);
 }
 
 // Add links to the final, deduplicated warnings, including a possible warning about the list being truncated.

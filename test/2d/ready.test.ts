@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEngine2D, type Engine2D, type EngineOptions2D } from '../../src/2d/engine.ts';
 import type { SceneOptions2D } from '../../src/2d/scene.ts';
+import { createShapes, type ShapeBatchOptions2D } from '../../src/2d/shapes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
@@ -20,11 +21,15 @@ async function onBackend<T>(backend: 'webgpu' | 'webgl2', options: EngineOptions
 }
 
 /** Creates each scene and records whether it can render at once, then whether it renders once its ready settled. */
-async function readiness(engine: Engine2D, declarations: readonly SceneOptions2D[]): Promise<string[]> {
+type Declared = Omit<SceneOptions2D, 'shapes'> & { shapes?: readonly ShapeBatchOptions2D[] };
+
+async function readiness(engine: Engine2D, declarations: readonly Declared[]): Promise<string[]> {
   const camera = engine.createCamera();
   const seen: string[] = [];
   for (const declared of declarations) {
-    const scene = engine.createScene(declared);
+    // A batch belongs to one scene: each engine gets batches of its own.
+    const { shapes, ...rest } = declared;
+    const scene = engine.createScene({ ...rest, shapes: shapes?.map(o => createShapes(o)) });
     let now = 'renders at once';
     try {
       engine.render(scene, camera);
@@ -40,7 +45,7 @@ async function readiness(engine: Engine2D, declarations: readonly SceneOptions2D
   return seen;
 }
 
-const sequence: readonly SceneOptions2D[] = [
+const sequence: readonly Declared[] = [
   {},
   { blendModes: ['add'] },
   { blendModes: ['add'] },
@@ -49,9 +54,9 @@ const sequence: readonly SceneOptions2D[] = [
   { emission: true },
   { emission: true, blendModes: ['add'] },
   { emission: true },
-  { shapeBatches: [{ capacity: 1 }] },
-  { shapeBatches: [{ capacity: 1, blend: 'add' }] },
-  { shapeBatches: [{ capacity: 2 }, { capacity: 1 }] },
+  { shapes: [{ capacity: 1 }] },
+  { shapes: [{ capacity: 1, blend: 'add' }] },
+  { shapes: [{ capacity: 2 }, { capacity: 1 }] },
   { colorMaps: ['r8'] },
   { colorMaps: ['r32float'] },
   { colorMaps: ['r16uint'], blendModes: ['add'] },

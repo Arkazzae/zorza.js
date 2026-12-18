@@ -103,32 +103,6 @@ function clamp(x: number, lo: number, hi: number): number {
 }
 
 /**
- * Wraps an absolute buffer position into a loop. Positions before loopEnd are
- * returned unchanged (an intro before loopStart plays once).
- */
-export function wrapLoop(pos: number, loopStart: number, loopEnd: number): number {
-  if (pos < loopEnd) return pos;
-  const len = loopEnd - loopStart;
-  if (!(len > 0)) return loopStart;
-  return loopStart + ((pos - loopStart) % len);
-}
-
-/**
- * Buffer position after `elapsed` seconds of context time from `anchorPos`,
- * playing at `rate`. Returns −1 when a non-looping clip has finished.
- */
-export function advancePosition(anchorPos: number, elapsed: number, rate: number, loop: boolean, clip: Clip): number {
-  const raw = anchorPos + (elapsed > 0 ? elapsed : 0) * rate;
-  if (loop) return wrapLoop(raw, clip.loopStart, clip.loopEnd);
-  return raw >= clip.end ? -1 : raw;
-}
-
-/** Context time at which a non-looping voice at `pos` reaches the clip end. */
-export function endTimeFrom(anchorTime: number, pos: number, rate: number, clip: Clip): number {
-  return rate > 0 ? anchorTime + (clip.end - pos) / rate : Infinity;
-}
-
-/**
  * Arguments for AudioBufferSourceNode.start(when, offset, duration?) for a
  * voice at buffer position `pos`. A looping voice gets no duration; a clip
  * that ends before the buffer does gets one (in buffer time, so it holds at

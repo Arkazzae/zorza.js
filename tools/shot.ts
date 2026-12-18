@@ -1,6 +1,7 @@
 // Runs a page in headless Chrome on the real GPU, inside the strict sandbox
 // of tools/serve.ts, and prints one JSON object with frame timings, the page's stats,
-// heap growth and every console error. Exits non-zero on any page error.
+// heap growth and every console error. Exits 1 on any page error, and 75 when the local Chrome did not start
+// (tools/cdp.ts: one retry of the start alone, then `chromeStart` in the report); `chrome.start` holds the start time.
 //
 //   node tools/shot.ts --page examples/viewer/index.html [--out .shots/viewer.png]
 //     [--frames 300] [--mode opaque|origin|plain] [--size 1920x1080] [--dpr 1]
@@ -30,14 +31,14 @@
 // and the Emulation metrics override (needed for an exact viewport); cross-origin
 // frames were only measured with both. No vsync or frame-rate flags: frame
 // intervals stay at the display's 60 Hz.
-import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { mkdtemp, mkdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { connectToChrome, type Cdp } from './cdp.ts';
+import { BROWSER_DID_NOT_START, BrowserStartError, removeProfile, startChrome, stopChrome, type Cdp, type ChromeStart } from './cdp.ts';
 import { trackMachine } from './bench/machine.ts';
 import { summarizeHeapSamples } from './bench/heap-sampling.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -48,7 +49,7 @@ import { browserFacts, connectEndpoint, deviceReport, openTarget, parseTarget, t
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-async function launchChrome(flags: string[], profile: string, headful: boolean): Promise<{ proc: ChildProcess; cdp: Cdp; stderr: () => string }> {
+async function launchChrome(flags: string[], profile: string, headful: boolean): Promise<ChromeStart> {
   const args = [
     ...(headful ? [] : ['--headless=new']),
     '--remote-debugging-port=0', `--user-data-dir=${profile}`,
@@ -56,14 +57,8 @@ async function launchChrome(flags: string[], profile: string, headful: boolean):
     '--disable-sync', '--disable-component-update', '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
     ...flags, 'about:blank',
   ];
-  const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-  try {
-    return { proc, ...await connectToChrome(proc, profile) };
-  } catch (error) {
-    proc.kill('SIGKILL');
-    proc.stderr?.destroy();
-    throw error;
-  }
+  // stdout carries the JSON report only, so the retry notice goes to stderr and into the report's chrome.start.
+  return startChrome(() => spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] }), profile, { log: line => process.stderr.write(`shot: ${line}\n`) });
 }
 
 // ---- measurement helpers ----
@@ -148,7 +143,7 @@ async function main(): Promise<number> {
       chrome = null;
       await browser.close();
     }
-    if (profile) { await rm(profile, { recursive: true, force: true }).catch(() => {}); profile = ''; }
+    if (profile) { await removeProfile(profile); profile = ''; }
     if (device) {
       const phone = device;
       device = null;
@@ -243,16 +238,13 @@ async function main(): Promise<number> {
       const local = await launchChrome(flags, profile, headful);
       chrome = {
         cdp: local.cdp, stderr: local.stderr,
-        async close() {
-          const proc = local.proc;
-          local.cdp.send('Browser.close').catch(() => {});
-          await Promise.race([new Promise(ok => proc.once('exit', ok)), sleep(3000)]);
-          if (proc.exitCode === null) proc.kill('SIGKILL');
-          // A Chrome helper can inherit stderr and outlive the browser on macOS.
-          proc.stderr?.destroy();
-        },
+        // The browser and every helper that names the profile, before the profile is removed.
+        close: () => stopChrome(local.proc, local.profile, local.cdp, 3000),
       };
-      result.chrome = { version: (await local.cdp.send('Browser.getVersion')).product, flags: [...(headful ? [] : ['--headless=new']), ...flags] };
+      result.chrome = {
+        version: (await local.cdp.send('Browser.getVersion')).product, flags: [...(headful ? [] : ['--headless=new']), ...flags],
+        start: { ms: local.startMs, attempts: local.attempts },
+      };
     }
     const cdp = chrome!.cdp;
 
@@ -373,7 +365,12 @@ async function main(): Promise<number> {
     let firstErrorAt = 0;
     for (;;) {
       last = await state();
-      if (last?.error) throw new Error(`page reported __zorza.error: ${last.error}`);
+      if (last?.error) {
+        // A page that failed a check still reports what it measured: keep its stats beside the error.
+        result.stats = await evaluate(`JSON.stringify(globalThis.__zorza.stats ?? null,
+          (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'bigint' ? Number(v) : v)`).then(s => JSON.parse(s)).catch(() => null);
+        throw new Error(`page reported __zorza.error: ${last.error}`);
+      }
       if (last?.ready) break;
       if (hasErrors() && !firstErrorAt) firstErrorAt = Date.now();
       // A load error usually means ready never comes; give the page 3 s to report it itself.
@@ -522,6 +519,10 @@ async function main(): Promise<number> {
     if (reported.error) throw new Error(`page reported __zorza.error during readback: ${reported.error}`);
   } catch (error) {
     result.error = (error as Error).message;
+    if (error instanceof BrowserStartError) {
+      result.chromeStart = { ok: false, failure: error.failure, attempts: error.attempts };
+      process.stderr.write(`shot: ${error.message}\n`);
+    }
   } finally {
     if (machine) {
       await machine.finish(profile);
@@ -544,7 +545,7 @@ async function main(): Promise<number> {
     await cleanup();
   }
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  return result.ok ? 0 : 1;
+  return result.ok ? 0 : result.chromeStart ? BROWSER_DID_NOT_START : 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main();

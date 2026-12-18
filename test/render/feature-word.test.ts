@@ -16,13 +16,13 @@ import {
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_COLORS, FEATURE_LOW, FEATURE_MORPH, FEATURE_SPECULAR, FEATURE_TEXTURES, GROUP_SPECULAR, SPECULAR_BOTH_MAPS,
   SPECULAR_FACTORS, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, TEX_BASE, UNLIT, UVX_NORMAL, featureSpecular, geometryFeatures, groupFeatures,
-  materialFeatures,
+  coatGlassText, materialFeatures,
 } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { tablePages } from '../../src/render/pipeline-table.ts';
 import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
-import { MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
+import { loadCoatText, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
 
 const MATERIAL: MaterialDesc = {
   name: 'm',
@@ -54,9 +54,9 @@ test('the word: the texture set in bits 0–7, vertex colours in bit 8, the spec
   assert.equal(TEXTURE_SETS, FEATURE_TEXTURES + 1);
   // The material's half: texture set and specular state; the geometry's: colours and morph targets.
   assert.equal(materialFeatures(MATERIAL), 0);
-  assert.equal(materialFeatures({ ...MATERIAL, baseColorTexture: 0, normalTexture: 1, normalUv: [2, 0, 0, 2, 0, 0], specular: { texture: 0, colorTexture: 0 } }),
+  assert.equal(materialFeatures({ ...MATERIAL, colorTexture: 0, normalTexture: 1, normalUv: [2, 0, 0, 2, 0, 0], specular: { strengthTexture: 0, colorTexture: 0 } }),
     TEX_BASE | 2 | UVX_NORMAL | (SPECULAR_BOTH_MAPS << 9));
-  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, baseColorTexture: 0, specular: {} }), TEX_BASE | UNLIT);
+  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, colorTexture: 0, specular: {} }), TEX_BASE | UNLIT);
   assert.equal(geometryFeatures(mesh('static', false, false)), 0);
   assert.equal(geometryFeatures(mesh('static', true, false)), FEATURE_COLORS);
   assert.equal(geometryFeatures(mesh('skinned', true, true)), FEATURE_COLORS | FEATURE_MORPH);
@@ -93,7 +93,7 @@ test('every variant number of the 12 × 256 × 2 × 5 that existed before the wo
 });
 
 test('the table: words above bit 11 numbered from 2 560 in the order scene builds meet them, kept for the engine\'s life', () => {
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const table = forward.features;
   assert.equal(FEATURE_INDEX_FIRST, 2560);
   const words = [FEATURE_MORPH, featureWord(TEX_ALL, 1, SPECULAR_FACTORS) | FEATURE_MORPH, 1 << 12, (1 << 30) | 5, (1 << 31) | 7];
@@ -108,9 +108,9 @@ test('the table: words above bit 11 numbered from 2 560 in the order scene build
   // A scene build numbers its content's words: materials on morphed meshes get indices, the rest keep their own.
   const content: SceneContent = {
     meshes: [mesh('static', false, false), mesh('skinned', true, true)], textures: [], statics: [], lights: [],
-    materials: [{ ...MATERIAL, name: 'a', specular: { factor: 0.5 } }, { ...MATERIAL, name: 'b', alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }],
+    materials: [{ ...MATERIAL, name: 'a', specular: { strength: 0.5 } }, { ...MATERIAL, name: 'b', alphaMode: 'mask', doubleSided: true, colorTexture: 0 }],
   };
-  const textured = [{ usage: 'baseColor', image: { width: 1, height: 1, data: new Uint8Array(4) } }] satisfies SceneContent['textures'];
+  const textured = [{ usage: 'color', image: { width: 1, height: 1, data: new Uint8Array(4) } }] satisfies SceneContent['textures'];
   const first = forwardVariantsFor({ ...content, textures: textured }, forward);
   const a = featureWord(0, 0, SPECULAR_FACTORS), b = featureWord(TEX_BASE);
   assert.deepEqual([...first].sort((x, y) => x - y), [
@@ -120,18 +120,20 @@ test('the table: words above bit 11 numbered from 2 560 in the order scene build
   assert.equal(variantWord(table, variantOf(FEATURE_INDEX_FIRST + words.length, 0, 0, 0)), a | FEATURE_COLORS | FEATURE_MORPH);
   // The same content again (another scene of the same engine) asks for the very same numbers; a fresh engine's table starts over.
   assert.deepEqual([...forwardVariantsFor({ ...content, textures: textured }, forward)], [...first]);
-  assert.equal(createForwardPipelines(recordingCache().cache, 'rgba16float', 4).forward.features.next, FEATURE_INDEX_FIRST);
+  assert.equal(createForwardPipelines(recordingCache().cache, 'rgba16float', 4).features.next, FEATURE_INDEX_FIRST);
 });
 
 test('past index 5 119 a scene build fails with an EngineError naming the material; the variants stay below the custom pipelines and in 16 bits', async () => {
   const { cache } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   assert.equal(FEATURE_INDICES, 5120);
   assert.equal(CUSTOM_VARIANT_FIRST, FEATURE_INDICES * BASE_VARIANTS);
   assert.equal(CUSTOM_VARIANT_FIRST + CUSTOM_VARIANTS, 65536);
   assert.equal(VARIANT_SLOTS, 65536);
+  // Some of these words draw a clear coat, over glass too, whose texts a scene that declares one loads first (renderer.ts).
+  coatGlassText.wgsl = (await import('../../src/render/coat-glass.ts')).COAT_GLASS;
+  await loadCoatText();
   // Fill one engine's life: 2 560 words with the morph bit, as many scenes with morphed meshes would.
   for (let k = 0; forward.features.next < FEATURE_INDICES; k++) featureIndex(forward.features, FEATURE_MORPH | (k << 12) | (k & 0xff), `material ${k}`);
   assert.equal(forward.features.next, FEATURE_INDICES);
@@ -161,8 +163,7 @@ test('past index 5 119 a scene build fails with an EngineError naming the materi
 
 test('morph and specular combinations: each word picks its module, layout and constants; the base variant is untouched', async () => {
   const { cache, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   for (let specular = 0; specular < SPECULAR_STATES; specular++) for (let colors = 0; colors < 2; colors++) for (const morph of [false, true]) {
     for (const tex of [0, TEX_ALL, TEX_ALL | UVX_NORMAL, TEX_BASE | UNLIT]) {
       const word = featureWord(tex, colors, tex & UNLIT ? 0 : specular) | (morph ? FEATURE_MORPH : 0);
@@ -186,8 +187,7 @@ test('morph and specular combinations: each word picks its module, layout and co
 
 test('a pending morph depth module leaves only its own slot open while other loads finish', async () => {
   const { cache } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const pending = featureIndex(forward.features, FEATURE_MORPH, 'pending');
   const later = featureIndex(forward.features, UVX_NORMAL, 'later');

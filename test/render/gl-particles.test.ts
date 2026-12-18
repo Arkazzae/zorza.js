@@ -46,7 +46,7 @@ test('webgl2 particle text: constants per program, the 8-bit rule, soft fading',
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content: SceneContent = {
   meshes: [panel],
-  materials: [{ name: 'wall' }, { name: 'veil', alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }],
+  materials: [{ name: 'wall' }, { name: 'veil', alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 }],
   statics: [{ mesh: 0, position: [0, 0, -2], materials: [0] }, { mesh: 0, position: [0, 0, 1], materials: [1] }],
   lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1 }],
 };
@@ -61,9 +61,8 @@ test('webgl2 particles: programs with the scene, records bit for bit, one strip 
   const scene = await engine.createScene(content, { particles: [fire, smoke] });
   const sources = fake.named('shaderSource').map(c => c[2] as string);
   assert.equal(sources.filter(t => t.includes('uint h0 = pcg(bBits.w);')).length, 2, 'a vertex stage a kind');
-  const particles = scene.particles!;
-  particles.addEmitter('fire', { position: [0, 0, 0] });
-  particles.addEmitter('smoke', { position: [0.5, 0, 0] });
+  scene.addEmitter('fire', { position: [0, 0, 0] });
+  scene.addEmitter('smoke', { position: [0.5, 0, 0] });
   fake.calls.length = 0;
   for (let f = 1; f <= 9; f++) engine.frame(scene, camera, f * 16);
   assert.ok(engine.stats.particles.live > 0, 'spawned');
@@ -112,7 +111,7 @@ test('webgl2 soft particles: a soft kind links its twin where the tier keeps sce
     const scene = await engine.createScene(content, { particles: [mist] });
     const fragments = fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('vec4 shadeParticle()'));
     assert.equal(fragments.filter(t => t.includes('#define SOFT')).length, tier === 'high' ? 1 : 0, `${tier}: the soft twin`);
-    scene.particles!.addEmitter('mist', { position: [0, 0, 0] });
+    scene.addEmitter('mist', { position: [0, 0, 0] });
     for (let f = 1; f <= 9; f++) engine.frame(scene, camera, f * 16);
     fake.calls.length = 0;
     engine.frame(scene, camera, 160);

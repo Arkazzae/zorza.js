@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAtmosphere, type AtmosphereOptions } from '../../src/render/atmosphere.ts';
-import type { LightDesc } from '../../src/scene-contract/content-types.ts';
 
 const options: AtmosphereOptions = {
   position: [0, 0, 0], halfSize: [6, 4, 6], size: { width: 18, height: 24, depth: 18 },
@@ -84,13 +83,11 @@ test('each scene receives its own current field once, flash motion and extinctio
   assert.equal(air.lights[0], options.sun);
   let intensity = -1, x = -1, writes = 0;
   const scene = {
-    writeVolume(i: number, data: Uint8Array) { assert.equal(i, 2); assert.equal(data, air.volume.density); writes++; },
-    setLight(i: number, light: LightDesc) {
-      assert.equal(i, 3);
-      assert.equal(light.kind, 'point');
-      intensity = light.intensity!;
-      x = light.position![0];
-    },
+    volumes: { 2: { write(data: Uint8Array) { assert.equal(data, air.volume.density); writes++; } } },
+    lights: { 3: { set(light: { position: ArrayLike<number>; intensity: number }) {
+      intensity = light.intensity;
+      x = light.position[0];
+    } } },
   };
   const n = air.volume.density.length;
   assert.equal(air.update(5, scene, 2, 3), n);
@@ -107,7 +104,7 @@ test('each scene receives its own current field once, flash motion and extinctio
     flash: { start: 5, duration: 2, light: { kind: 'point', position: [0, 0, 0], intensity: 4, range: 1 } } });
   let grown = 0;
   intensity = -1;
-  const target = { ...scene, writeVolume(_: number, data: Uint8Array) { assert.equal(data, growing.volume.density); grown++; } };
+  const target = { ...scene, volumes: { 2: { write(data: Uint8Array) { assert.equal(data, growing.volume.density); grown++; } } } };
   assert.equal(growing.update(1, target, 2, 3), n);
   assert.equal(growing.update(2, target, 2, 3), n);
   assert.equal(intensity, 0);
@@ -123,8 +120,8 @@ test('a destroyed scene receives nothing and reports no uploaded bytes', () => {
   let writes = 0, lights = 0, destroyed = false;
   const scene = {
     get destroyed() { return destroyed; },
-    writeVolume() { writes++; },
-    setLight() { lights++; },
+    volumes: { 0: { write() { writes++; } } },
+    lights: { 1: { set() { lights++; } } },
   };
   assert.equal(air.update(1, scene), air.volume.density.length);
   destroyed = true;

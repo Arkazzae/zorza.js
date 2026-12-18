@@ -17,15 +17,13 @@ export interface PhysicsSample2D {
 function build(scene: WorkScene2D): Fixture {
   const count = scene.bodies.length;
   const world = new World2D({ gravity: [0, scene.gravity], maxBodies: count, maxColliders: count, maxContacts: count * 8, sleepDelay: 0 });
-  const handles = scene.bodies.map(def => {
-    const body = world.createBody({ type: def.type, position: [def.x, def.y], angle: def.angle, ccd: def.ccd });
+  const bodies = scene.bodies.map(def => {
     const shape = def.shape.kind === 'box' ? boxShape2D(def.shape.width, def.shape.height) : circleShape2D(def.shape.radius);
-    world.createCollider(body, { shape, sensor: def.sensor });
-    return body;
+    return world.createBody({ type: def.type, x: def.x, y: def.y, rotation: def.angle, ccd: def.ccd, shape, sensor: def.sensor });
   });
   const input = {
-    move(index: number, x: number, y: number) { world.setPose(handles[index], x, y, 0); },
-    velocity(index: number, x: number, y: number) { world.setVelocity(handles[index], x, y); },
+    move(index: number, x: number, y: number) { bodies[index].setPose(x, y, 0); },
+    velocity(index: number, x: number, y: number) { bodies[index].velocity.set(x, y); },
   };
   return {
     world,

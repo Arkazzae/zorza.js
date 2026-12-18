@@ -87,3 +87,37 @@ Camera views (`Engine.prepareViews`, `Engine.frameViews`) draw one simulation sn
 | `7` | Ambient passes (first face begin → last face end; only on frames that remake the scene's ambient cube) |
 
 Unused slots must never set their bit in `timer.frameMask`. Because passes overlap on tile GPUs, compare builds using the frame span `stats.gpuMsMean`.
+
+## Output pass order
+
+An effect left off runs no pass, and the image stays bit-identical to the plain output pass. The diagram shows where the optional passes and the screen hooks sit around step 5 above.
+
+```text
+  Forward Pass (HDR)
+        │
+        ▼  [optional: depth screen hook / createWater]
+        ▼  [optional: TAA resolve]
+        ▼  [optional: Depth of Field & Bloom]
+        ▼  Output Pass:
+           CAS Upscale ─► Vignette ─► Exposure ─► Tone Map ─► sRGB ─► 3D LUT ─► Grain/Dither
+        │
+        ▼  [optional: display screen hook]
+     Canvas
+```
+
+## Temporal antialiasing
+
+With `engine.post.taa` on, the projection jitters by a sub-pixel offset each frame. A resolve pass blends the current frame with reprojected history before depth of field and bloom. Reprojection uses camera motion and each moving instance's previous transform, per-axis scale and skinning pose. Morph targets use the current frame's weights and take the current sample where the weights changed.
+
+- Turning TAA on after a scene loads compiles the moving-instance motion programs between frames.
+- Custom vertex hooks fall back to the current sample. On WebGPU, a moving static vertex hook can still trail.
+- Moving alpha-masked cut-outs reproject with camera motion only, so they can trail.
+- Uncovering thin high-contrast geometry can leave a trace for a few frames.
+
+## Drawing straight into the canvas
+
+With `engine.post.directOutput` on (WebGPU only), a frame that needs nothing from the HDR scene color draws its solids straight into the canvas. They apply exposure, the tone mapper, sRGB and the dither in their own fragments, multisampled and resolved into the swap-chain texture. The frame has no HDR target and no output pass.
+
+Away from edges the picture matches an HDR path with an `rgba16float` target to 1 step. Against the compact `rg11b10ufloat` target, used where the GPU can render to it, the two differ by up to 3 steps. That target rounds the radiance to 6- and 5-bit mantissas before tone mapping, so there the direct path is the more accurate one. Antialiased edges differ more: the direct path tone-maps each sample before the resolve averages them, as engines that tone-map in the material do. The check is `examples/direct-check` ([GPU testing](../development/gpu-testing.md)).
+
+The pipelines for both paths compile when the scene loads. Each path makes its color targets on its first frame (and on resize) and keeps them. The two share one depth target once the HDR path's exists at the canvas's size. With 4× MSAA at 1920×1080, color and depth take 4 bytes a sample each (the compact HDR target), 33 MB per target, and the resolved HDR target 8 MB. That adds up to 66 MB for a game that only draws straight in, 75 MB for one that only uses the HDR path, and 108 MB once it has used both.

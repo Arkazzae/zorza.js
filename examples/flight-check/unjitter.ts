@@ -23,7 +23,7 @@ function checker(rows = TH): TextureDesc {
   for (let y = 0; y < TH; y++) {
     for (let x = 0; x < TW; x++) data.set(y >= rows ? [180, 170, 160, 255] : (x + y) % 2 === 0 ? [230, 210, 40, 255] : [20, 40, 200, 255], (y * TW + x) * 4);
   }
-  return { name: 'checker', usage: 'baseColor', image: { width: TW, height: TH, data }, mipmaps: false };
+  return { name: 'checker', usage: 'color', image: { width: TW, height: TH, data }, mipmaps: false };
 }
 
 const camera = (engine: Engine, height: number, x = 0) =>
@@ -61,8 +61,8 @@ const inside = (x: number, y: number, w: number, h: number) =>
 
 const P = { w: 0.7, h: 0.39375 };
 
-const target = { usage: 'baseColor', target: { width: TW, height: TH } } as const;
-const back = { unlit: true, baseColorFactor: [0.1, 0.1, 0.1, 1] };
+const target = { usage: 'color', target: { width: TW, height: TH } } as const;
+const back = { unlit: true, color: [0.1, 0.1, 0.1] };
 
 /**
  * The source fills the first target 1:1 (an orthographic height of 0.9 at 16:9). With `nested`, the first portal
@@ -72,7 +72,7 @@ function stillContent(nested: boolean): SceneContent {
   return {
     textures: [checker(), target, ...(nested ? [target] : [])],
     meshes: [plane('source', 0.8, 0.45, 0), plane('p1', P.w, P.h, 1), plane('back', 2, 1.2, 2), ...(nested ? [plane('p2', P.w, P.h, 3)] : [])],
-    materials: [{ unlit: true, baseColorTexture: 0 }, { unlit: true, baseColorTexture: 1 }, back, ...(nested ? [{ unlit: true, baseColorTexture: 2 }] : [])],
+    materials: [{ unlit: true, colorTexture: 0 }, { unlit: true, colorTexture: 1 }, back, ...(nested ? [{ unlit: true, colorTexture: 2 }] : [])],
     statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, position: [-0.9, 0, 0], visibility: 4 }, { mesh: 2, position: [0, 0, -0.5], visibility: 4 },
       ...(nested ? [{ mesh: 1, visibility: 2 }] : [])],
   };
@@ -82,7 +82,7 @@ async function still(): Promise<void> {
   const { canvas, engine, read } = await engineOn(2 * W, H);
   try {
     const scene = await engine.createScene(stillContent(true), { mergeStatics: false });
-    const p2 = scene.spawn(3, { position: [0.9, 0, 0], visibility: 4 });
+    const p2 = scene.add(3, { position: [0.9, 0, 0], visibility: 4 });
     const source = camera(engine, 0.9), second = camera(engine, 0.7875 * 0.8), left = camera(engine, 2), right = camera(engine, 2);
     const targets = [{ camera: source, mask: 1, destination: 0 }, { camera: second, mask: 2, destination: 1 }];
     const at = (x: number) => ({ x, y: 0, width: W, height: H });
@@ -91,7 +91,7 @@ async function still(): Promise<void> {
       for (let k = 0; k < frames; k++, f++) {
         await new Promise(requestAnimationFrame);
         // Whole output pixels a frame, so the history the movers' velocity finds is last frame's texel for texel.
-        if (move) scene.setPosition(p2, 0.9, (k + 1) * 3 * PX, 0);
+        if (move) p2.position.set(0.9, (k + 1) * 3 * PX, 0);
         engine.frameViews(scene, views, f * 1000 / 60);
       }
       return read();
@@ -132,10 +132,10 @@ function parityContent(): SceneContent {
   return {
     // The target shows a band of the checker texel for texel, so a portal sampled a fraction of a texel off differs,
     // and a flat grey across the portal's middle, where the received shadow is read.
-    textures: [{ usage: 'baseColor', target: { width: TW, height: TH } }, checker(9)],
+    textures: [{ usage: 'color', target: { width: TW, height: TH } }, checker(9)],
     meshes: [plane('source', 0.8, 0.45, 0), plane('wall', 3, 1.5, 1), plane('portal', 0.5, 0.5, 2), plane('occluder', 0.25, 0.25, 1)],
-    materials: [{ unlit: true, baseColorTexture: 1 }, { baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 1, metallicFactor: 0 },
-      { baseColorTexture: 0, roughnessFactor: 1, metallicFactor: 0 }],
+    materials: [{ unlit: true, colorTexture: 1 }, { color: [0.6, 0.6, 0.6], roughness: 1, metallic: 0 },
+      { colorTexture: 0, roughness: 1, metallic: 0 }],
     lights: [{ kind: 'directional', direction: [-1, 0, -1], color: [1, 1, 1], intensity: 2, castShadows: true }],
     // The source hides behind the wall from the main camera.
     statics: [{ mesh: 0, position: [0, 0, -4], visibility: 1 }, { mesh: 1, visibility: 2 }, { mesh: 3, position: [0.75, 0, 1], visibility: 2 }],
@@ -148,7 +148,7 @@ async function parityFrame(temporal: boolean, direct: boolean): Promise<{ pixels
     engine.post.directOutput = direct;
     const scene = await engine.createScene(parityContent(), { mergeStatics: false });
     // The portal as an instance, so its shadow is drawn from the dynamic set's depth list.
-    scene.spawn(2, { position: [0, 0, 0.5], visibility: 2 });
+    scene.add(2, { position: [0, 0, 0.5], visibility: 2 });
     const source = engine.createCamera({ projection: 'orthographic', height: 0.9, position: [0, 0, -3], target: [0, 0, -4], near: 0.1, far: 20 });
     const main = camera(engine, 2);
     const views = await engine.prepareViews(scene, [{ camera: source, mask: 1, destination: 0 },
@@ -198,7 +198,7 @@ async function edit(): Promise<void> {
     let error = '', drawn = -1;
     try {
       const e = scene.edit();
-      e.addMaterials([{ unlit: true, baseColorFactor: [0, 1, 0, 1] }]);
+      e.addMaterials([{ unlit: true, color: [0, 1, 0] }]);
       const mesh = e.addMeshes([buildMesh({ name: 'tinted', material: 1, positions: [-P.w, -P.h, 0, P.w, -P.h, 0, P.w, P.h, 0, -P.w, P.h, 0],
         normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uvs: [0, 1, 1, 1, 1, 0, 0, 0], colors: new Array(16).fill(1), indices: [0, 1, 2, 0, 2, 3] })]);
       e.replaceMesh(1, plane('p1', P.w, P.h, 1));
@@ -207,7 +207,7 @@ async function edit(): Promise<void> {
       void done.then(() => { published = true; }, () => { published = true; });
       for (let k = 0; k < 240 && !published; k++) { frame(); await new Promise((r) => setTimeout(r, 0)); }
       await done;
-      scene.spawn(mesh, { position: [0.9, 0, 0], visibility: 4 });
+      scene.add(mesh, { position: [0.9, 0, 0], visibility: 4 });
       drawn = mesh;
     } catch (e) { error = String((e as Error)?.message ?? e); }
     for (let k = 0; k < 12; k++) { await new Promise(requestAnimationFrame); frame(); }

@@ -11,8 +11,9 @@
 import { GCProfiler } from 'node:v8';
 import { reportProbeProgress } from '../support/probe-process.ts';
 import {
-  createDynamicSet, despawnDynamic, liveSlot, markDirty, prepareDynamic, setDynamicTint, spawnDynamic, SLOT_INFO, S_GEN, type DynamicSet, type SpawnOptions,
+  despawnDynamic, liveSlot, markDirty, prepareDynamic, setDynamicTint, spawnDynamic, SLOT_INFO, S_GEN, type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { attach, createAttachments, detach, ensureSlots, resolveAttachments, type AttachOptions } from '../../src/scene/attachments.ts';
 import { addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors } from '../../src/ui/anchors.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';

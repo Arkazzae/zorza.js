@@ -17,6 +17,18 @@
 # batches; default the WebGPU flags), XC_GL_PROFILE (hardware, or h3 for Vulkan ANGLE on the R9700),
 # XC_QUIET_WAIT (seconds tools/bench.ts waits for quiet, 120), XC_BATCH_LIMIT
 # (hard limit of one batch inside the lock, 19m). Create $state/STOP to stop before the next batch.
+# For runs other than the standard comparison, and for hosts that clean the clone between parts:
+#   XC_STATE        where run directories and the build marker live (default $XC_CLONE/.xc); keep it outside a clone
+#                   that is cleaned, and outside a host lock the caller already holds (XC_LOCK must then be private)
+#   XC_RUNS         raw batches (default $XC_CLONE/bench/.runs)
+#   XC_RES          the one launch resolution of the run (default 1920x1080)
+#   XC_MODES        frame modes of the run: capped,uncapped (default) or one of them
+#   XC_ROWS_FILE    JSON rows in place of the standard ones: { webgpu: { controls: { a, b, c, d }, competitors, floor }, webgl2: ... }
+#   XC_TREES        space-separated name=path checkouts for tools/bench.ts --zorza-tree, built with the run
+#   XC_DEADLINE     unix seconds: start no batch that XC_BATCH_ESTIMATE seconds (default 600) would carry past it;
+#                   the run then ends as stopped and resumes with the same command
+#   XC_REPROBE=0    reuse the WebGL renderers of an earlier `probe` of this run; every launch still checks its own canvas
+# Load scenes (load, load:ktx2) take one cold launch per row and repetition and are judged on the first frame.
 set -u
 XC_HOME=${XC_HOME:-$HOME/zorza-bench}
 XC_CLONE=${XC_CLONE:-$XC_HOME/x072}
@@ -25,10 +37,19 @@ XC_LOCK=${XC_LOCK:-$XC_HOME/bench.lock}
 XC_QUIET_WAIT=${XC_QUIET_WAIT:-120}
 XC_BATCH_LIMIT=${XC_BATCH_LIMIT:-19m}
 XC_TMP=${XC_TMP:-/tmp/xc-$(id -u)}
+XC_STATE=${XC_STATE:-$XC_CLONE/.xc}
+XC_RES=${XC_RES:-1920x1080}
+XC_MODES=${XC_MODES:-capped,uncapped}
+XC_ROWS_FILE=${XC_ROWS_FILE:-}
+XC_TREES=${XC_TREES:-}
+XC_DEADLINE=${XC_DEADLINE:-}
+XC_BATCH_ESTIMATE=${XC_BATCH_ESTIMATE:-600}
+XC_REPROBE=${XC_REPROBE:-1}
+export XC_STATE XC_RES XC_ROWS_FILE XC_TREES
 TOOL_DIR=$(cd "$(dirname "$0")" && pwd -P)
 TOOL=$TOOL_DIR/cross-engine.ts
 SELF=$TOOL_DIR/$(basename "$0")
-RUNS=$XC_CLONE/bench/.runs
+RUNS=${XC_RUNS:-$XC_CLONE/bench/.runs}
 TIMING_LOCK=/tmp/zorzajs-bench-timing.lock
 
 # shellcheck disable=SC1090
@@ -62,7 +83,10 @@ if [ "${cmd#_}" = "$cmd" ]; then
     ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*--*|*-) echo "cross-engine.sh: invalid run name" >&2; exit 2 ;;
   esac
 fi
-state=$XC_CLONE/.xc/runs/$name
+state=$XC_STATE/runs/$name
+BUILT=$XC_STATE/built-commit; export BUILT
+tree_args=(); for t in $XC_TREES; do tree_args+=(--zorza-tree "$t"); done
+built_key() { echo "$1${XC_TREES:+ $XC_TREES}"; }
 log() { echo "$(date -Is) $*" | tee -a "$state/progress.log"; }
 load() { cut -d' ' -f1-3 /proc/loadavg; }
 
@@ -72,7 +96,7 @@ batch_in_lock() {
   [[ $bname =~ ^[A-Za-z0-9][A-Za-z0-9._-]*--r[0-9]+--(webgpu|webgl2)--[A-Za-z0-9_]+--p[0-9]+$ ]] || return 93
   [ "$(pwd -P)" = "$CLONE_REAL" ] || { echo "wrong tree $(pwd -P)"; return 90; }
   [ "$(git rev-parse HEAD)" = "$bcommit" ] || { echo "HEAD $(git rev-parse HEAD) is not $bcommit"; return 91; }
-  [ "$(cat .xc/built-commit 2>/dev/null)" = "$bcommit" ] || { echo "bench/.out was not built from $bcommit"; return 92; }
+  [ "$(cat "$BUILT" 2>/dev/null)" = "$(built_key "$bcommit")" ] || { echo "bench/.out was not built from $bcommit"; return 92; }
   mkdir -p "$RUNS" || return 93
   mkdir "$RUNS/$bname" || { echo "batch $bname already exists"; return 93; }
   printf '%s\n' "$bcommit" > "$RUNS/$bname/commit" || return 93
@@ -80,13 +104,14 @@ batch_in_lock() {
   pgrep -af 'tools/bench.ts' | grep -v ' _batch ' || true
   flags=$WEBGPU_FLAGS; [ "$bbackend" = webgl2 ] && flags=$XC_GL_FLAGS
   local modeflag=(); [ "$bmode" = capped ] && modeflag=(--capped-only); [ "$bmode" = uncapped ] && modeflag=(--uncapped-only)
+  [ "$bmode" = cold ] && modeflag=(--load-reps 1)
   [ "$bbackend" != webgl2 ] || modeflag+=(--webgl-profile "$XC_GL_PROFILE")
   mkdir -p "$XC_TMP"
   local started; started=$(date +%s)
   echo "CHROME_FLAGS=$flags"
   timeout -k 30 "$XC_BATCH_LIMIT" env TMPDIR="$XC_TMP" CHROME_FLAGS="$flags" node tools/bench.ts --suite render \
-    --scenes "$bscene" --engines "$bengines" --res 1920x1080 --reps 1 --strict --skip-build --no-heap \
-    --quiet-wait "$XC_QUIET_WAIT" --requeue 0 --out "$bname" "${modeflag[@]}"
+    --scenes "$bscene" --engines "$bengines" --res "$XC_RES" --reps 1 --strict --skip-build --no-heap \
+    --quiet-wait "$XC_QUIET_WAIT" --requeue 0 --out "$bname" "${tree_args[@]}" "${modeflag[@]}"
   local rc=$?
   pkill -KILL -f "$XC_TMP/zorza-bench-" 2>/dev/null && echo "killed processes left in $XC_TMP"
   if [ -f "$TIMING_LOCK" ] && [ "$(stat -c %Y "$TIMING_LOCK")" -ge "$started" ]; then
@@ -101,26 +126,39 @@ batch_in_lock() {
 # Inside the host lock: open a WebGL row with the same profile as the measured launches.
 probe_in_lock() {
   local pname=$1 pengine=$2 pscene=$3 pcommit=$4
-  [ "$(pwd -P)" = "$CLONE_REAL" ] && [ "$(git rev-parse HEAD)" = "$pcommit" ] && [ "$(cat .xc/built-commit 2>/dev/null)" = "$pcommit" ] || { echo "wrong tree"; return 90; }
+  [ "$(pwd -P)" = "$CLONE_REAL" ] && [ "$(git rev-parse HEAD)" = "$pcommit" ] && [ "$(cat "$BUILT" 2>/dev/null)" = "$(built_key "$pcommit")" ] || { echo "wrong tree"; return 90; }
   echo "lock taken $(date -Is), load $(load); CHROME_FLAGS=$XC_GL_FLAGS"
   mkdir -p "$XC_TMP"
   timeout -k 30 5m env TMPDIR="$XC_TMP" CHROME_FLAGS="$XC_GL_FLAGS" node tools/bench.ts --suite render --probe "$pengine,$pscene" \
-    --res 1920x1080 --skip-build --out "$pname" --webgl-profile "$XC_GL_PROFILE"
+    --res "$XC_RES" --skip-build --out "$pname" --webgl-profile "$XC_GL_PROFILE" "${tree_args[@]}"
   local rc=$?
   pkill -KILL -f "$XC_TMP/zorza-bench-" 2>/dev/null
   rm -rf "${XC_TMP:?}"/zorza-bench-* 2>/dev/null
   return $rc
 }
 
+# Inside the host lock: build the measured commit and the named checkouts, then mark the build.
+build_in_lock() {
+  local bcommit=$1
+  [ "$(git rev-parse HEAD)" = "$bcommit" ] || { echo "HEAD $(git rev-parse HEAD) is not $bcommit"; return 91; }
+  node tools/bench.ts --suite render --build-only "${tree_args[@]}" || return 1
+  mkdir -p "$XC_STATE" && built_key "$bcommit" > "$BUILT"
+}
+
 if [ "$cmd" = _batch ]; then batch_in_lock "$@"; exit $?; fi
+if [ "$cmd" = _build ]; then build_in_lock "$@"; exit $?; fi
 if [ "$cmd" = _probe ]; then probe_in_lock "$@"; exit $?; fi
 
 json_list() { node -e 'console.log(JSON.stringify(process.argv[1] ? process.argv[1].split(",") : []))' "$1"; }
+
+# True when a batch started now could run past XC_DEADLINE.
+past_deadline() { [ -n "$XC_DEADLINE" ] && [ $(( $(date +%s) + XC_BATCH_ESTIMATE )) -gt "$XC_DEADLINE" ]; }
 
 wait_outside_lock() {
   local since; since=$(( $(date +%s) - 540 ))
   while :; do
     [ -e "$state/STOP" ] && return 1
+    past_deadline && { log "deadline: no batch of up to ${XC_BATCH_ESTIMATE} s fits before $(date -d "@$XC_DEADLINE" -Is)"; return 1; }
     local foreign="" p cwd
     for p in $(pgrep -f 'tools/bench.ts'); do
       cwd=$(readlink "/proc/$p/cwd" 2>/dev/null) || continue
@@ -187,10 +225,10 @@ run_cell() {
     plan=$(node "$TOOL" missing --state "$state" --runs "$RUNS" --rep "$rep" --scene "$cscene" --backend "$cbackend") || { log "planner failed: $plan"; return 4; }
     parts=$(awk '$1 == "parts" { print $2 }' <<< "$plan"); next=$(awk '$1 == "parts" { print $3 }' <<< "$plan")
     grep '^given ' <<< "$plan" | while read -r line; do log "r$rep $cscene $cbackend: $line"; done
-    grep -qE '^(both|capped|uncapped) ' <<< "$plan" || return 0
+    grep -qE '^(both|capped|uncapped|cold) ' <<< "$plan" || return 0
     [ "$parts" -ge "$max_parts" ] && return 0
     while read -r kind engines; do
-      case "$kind" in both|capped|uncapped) ;; *) continue ;; esac
+      case "$kind" in both|capped|uncapped|cold) ;; *) continue ;; esac
       run_batch "$name--r$rep--$cbackend--$(sed 's/[^A-Za-z0-9]/_/g' <<< "$cscene")--p$next" "$cscene" "$engines" "$kind" "$cbackend" "$rep" "$next"
       rc=$?; [ $rc -ne 0 ] && return $rc
       next=$((next + 1))
@@ -201,7 +239,7 @@ run_cell() {
 # Probe all WebGL variants afresh on resume. Each timed launch also checks its own canvas.
 verify_gl() {
   local e out renderer rows rc
-  rows=$(node "$TOOL" webgl-rows "$extra") || return 1
+  rows=$(node "$TOOL" webgl-rows --state "$state") || return 1
   [ -n "$rows" ] || return 1
   echo '{}' > "$state/renderers.json" || return 1
   while IFS= read -r e; do
@@ -230,7 +268,7 @@ finish() {
 prepare_commit() {
   if [ "$(git rev-parse HEAD)" != "$commit" ]; then
     local other
-    for other in "$XC_CLONE"/.xc/runs/*/runner.pid; do
+    for other in "$XC_STATE"/runs/*/runner.pid; do
       [ -f "$other" ] && [ "$other" != "$state/runner.pid" ] && kill -0 "$(cat "$other")" 2>/dev/null &&
         { log "another run ($other) uses the clone at $(git rev-parse HEAD): not switching to $commit"; return 1; }
     done
@@ -243,22 +281,34 @@ prepare_commit() {
       const got = JSON.parse(fs.readFileSync(`bench/.vendor/node_modules/${n}/package.json`, "utf8")).version;
       if (got !== pins[n]) { console.error(`vendored ${n} ${got} is not the pinned ${pins[n]}`); process.exit(1); }
     }' || { log "vendored engines differ from bench/vendor-package.json"; return 1; }
-  if [ "$(cat .xc/built-commit 2>/dev/null)" != "$commit" ]; then
-    log "building $commit (waiting for the lock)"
-    flock "$XC_LOCK" bash -c '[ "$(git rev-parse HEAD)" = "$1" ] && node tools/bench.ts --suite render --build-only && echo "$1" > .xc/built-commit' _ "$commit" \
+  if [ "$(cat "$BUILT" 2>/dev/null)" != "$(built_key "$commit")" ]; then
+    log "building $commit${XC_TREES:+ with $XC_TREES} (waiting for the lock)"
+    flock "$XC_LOCK" bash "$SELF" _build "$commit" < /dev/null \
       >> "$state/logs/build.log" 2>&1 || { log "build failed, see $state/logs/build.log"; return 1; }
   fi
-  log "clone $CLONE_REAL at $(git rev-parse HEAD), built $(cat .xc/built-commit), Chrome $(google-chrome-stable --version 2>/dev/null)"
+  log "clone $CLONE_REAL at $(git rev-parse HEAD), built $(cat "$BUILT"), Chrome $(google-chrome-stable --version 2>/dev/null)"
 }
 
 write_params() {
   local params
   params=$(node -e '
-    const [run, commit, scenes, reps, backends, extra, gl, webgpu, webglProfile, driPrime] = process.argv.slice(1);
+    const [run, commit, scenes, reps, backends, extra, gl, webgpu, webglProfile, driPrime, res, rowsFile, trees, modes] = process.argv.slice(1);
+    if (!["capped,uncapped", "capped", "uncapped"].includes(modes)) { console.error(`XC_MODES expects capped,uncapped, capped or uncapped`); process.exit(1); }
     const list = s => (s ? s.split(",") : []);
+    const rows = rowsFile ? JSON.parse(require("fs").readFileSync(rowsFile, "utf8")) : null;
+    for (const b of rows ? list(backends) : []) {
+      const r = rows[b];
+      if (!r || !r.controls || !["a", "b", "c", "d"].every(k => typeof r.controls[k] === "string") || !Array.isArray(r.competitors) || !Array.isArray(r.floor)) {
+        console.error(`rows for ${b} need controls a, b, c, d, competitors and floor`); process.exit(1);
+      }
+    }
+    // Fields beyond the standard comparison appear only when set, so earlier runs keep resuming.
     console.log(JSON.stringify({ run, commit, scenes: list(scenes), reps: Number(reps), backends: list(backends), extra: list(extra),
-      chromeFlags: { webgpu, webgl2: gl }, ...(list(backends).includes("webgl2") ? { webglProfile, driPrime } : {}) }));' \
-      "$name" "$commit" "$scenes" "$reps" "$backends" "$extra" "$XC_GL_FLAGS" "$WEBGPU_FLAGS" "$XC_GL_PROFILE" "${DRI_PRIME:-}")
+      chromeFlags: { webgpu, webgl2: gl }, ...(list(backends).includes("webgl2") ? { webglProfile, driPrime } : {}),
+      ...(res !== "1920x1080" ? { res } : {}), ...(rows ? { rows } : {}), ...(trees ? { trees: trees.split(" ") } : {}),
+      ...(modes !== "capped,uncapped" ? { modes: list(modes) } : {}) }));' \
+      "$name" "$commit" "$scenes" "$reps" "$backends" "$extra" "$XC_GL_FLAGS" "$WEBGPU_FLAGS" "$XC_GL_PROFILE" "${DRI_PRIME:-}" \
+      "$XC_RES" "$XC_ROWS_FILE" "$XC_TREES" "$XC_MODES") || return 1
   if [ -f "$state/params.json" ]; then
     [ "$(cat "$state/params.json")" = "$params" ] || { echo "cross-engine.sh: $name was started with other parameters: $(cat "$state/params.json")" >&2; return 1; }
   else
@@ -267,7 +317,8 @@ write_params() {
 }
 
 case "$cmd" in
-  run|diag)
+  run|diag|probe)
+    [ "$cmd" = probe ] && XC_REPROBE=1
     [ "$cmd" = diag ] && { [ -n "$scene" ] && [ -n "$engine" ] || { echo "diag needs --scene and --engine" >&2; exit 2; }; }
     if [ "$cmd" = diag ]; then
       commit=$(git rev-parse HEAD); reps=1; scenes=$scene; backends=webgpu
@@ -309,8 +360,14 @@ case "$cmd" in
       rm -f "$state/runner.pid"; exit "$rc"
     fi
     IFS=, read -r -a scene_list <<< "$scenes"; IFS=, read -r -a backend_list <<< "$backends"
+    [ "$cmd" = probe ] && [[ ",$backends," != *,webgl2,* ]] && { log "probe: no WebGL 2 rows"; rm -f "$state/runner.pid"; exit 0; }
     if [[ ",$backends," == *,webgl2,* ]]; then
-      verify_gl; rc=$?
+      if [ "$XC_REPROBE" = 0 ] && [ -s "$state/renderers.json" ] && [ -f "$state/probed" ]; then
+        log "WebGL renderers from the probe of $(cat "$state/probed") (XC_REPROBE=0)"; rc=0
+      else
+        verify_gl; rc=$?
+      fi
+      [ "$cmd" = probe ] && { [ $rc = 0 ] && date -Is > "$state/probed"; rm -f "$state/runner.pid"; exit $rc; }
       [ $rc = 3 ] && { finish stopped; exit 0; }
       if [ $rc -ne 0 ]; then
         echo "WebGL 2 preflight failed for profile $XC_GL_PROFILE (logs/probe.log)" | tee "$state/notes"

@@ -1,205 +1,33 @@
+import type { Group2D } from './sprite-objects.ts';
 import { fail } from '../core/assert.ts';
 import type { Engine2D } from './engine.ts';
-import { DrawScene, QUAD_FLOATS, validRegion, type Region2D, type Scene2D, type SpriteOptions2D, type Texture2D } from './scene.ts';
+import { validRegion, type Scene2D, type SpriteOptions2D, type Texture2D } from './scene.ts';
 
 export interface GroupOptions2D {
+  /** Horizontal position in world units, positive to the right. @default 0 */
   x?: number;
+  /** Vertical position in world units, positive downward. @default 0 */
   y?: number;
-  /** Clockwise radians around the group's local origin. */
-  angle?: number;
-  /** Uniform positive scale, preserving the local angles. */
+  /** Clockwise radians around the group's local origin. @default 0 */
+  rotation?: number;
+  /** Uniform positive scale, preserving the local angles. @default 1 */
   scale?: number;
-}
-
-export interface SpriteGroup2D {
-  /** Live sprite handles in insertion order. The group owns their lifetime, poses, visibility and regions. */
-  readonly handles: readonly number[];
-  readonly destroyed: boolean;
-  addSprite(options: SpriteOptions2D): number;
-  setTransform(x: number, y: number, angle?: number, scale?: number): void;
-  /** Clip axis-aligned children in group coordinates. The whole group may rotate. */
-  setClip(bounds: Region2D | null): void;
-  setVisible(visible: boolean): void;
-  remove(handle: number): void;
-  destroy(): void;
-}
-
-interface Child {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly angle: number;
-  readonly pivotX: number;
-  readonly pivotY: number;
-  u: number;
-  v: number;
-  du: number;
-  dv: number;
-  clippedOut: boolean;
 }
 
 const LIMIT = 2 ** 128 - 2 ** 103;
 
-class Group implements SpriteGroup2D {
-  readonly handles: number[] = [];
-  readonly #children: Child[] = [];
-  readonly #scene: DrawScene;
-  #closed = false;
-  #visible = true;
-  #clip: Region2D | null = null;
-  #x = 0;
-  #y = 0;
-  #scale = 1;
-  #angle = 0;
-  #cos = 1;
-  #sin = 0;
-
-  constructor(scene: Scene2D, options: GroupOptions2D) {
-    if (!(scene instanceof DrawScene) || scene.destroyed) fail('2D group: expected a live scene');
-    this.#scene = scene;
-    this.setTransform(options.x ?? 0, options.y ?? 0, options.angle, options.scale);
-  }
-
-  get destroyed(): boolean { return this.#closed || this.#scene.destroyed; }
-
-  #checkOpen(): void {
-    if (this.destroyed) fail('2D group was destroyed');
-  }
-
-  addSprite(options: SpriteOptions2D): number {
-    this.#checkOpen();
-    const child: Child = {
-      x: options.x ?? 0, y: options.y ?? 0, angle: options.angle ?? 0,
-      width: options.width ?? options.region?.width ?? options.texture.width,
-      height: options.height ?? options.region?.height ?? options.texture.height,
-      pivotX: options.pivotX ?? 0, pivotY: options.pivotY ?? 0,
-      u: 0, v: 0, du: 0, dv: 0, clippedOut: false,
-    };
-    if (this.#clip && child.angle) fail('2D group: a clip requires axis-aligned children');
-    const handle = this.#scene.addSprite(options);
-    const q = this.#scene.records, offset = this.#scene.slotOf(handle) * QUAD_FLOATS + 6;
-    child.u = q[offset]; child.v = q[offset + 1]; child.du = q[offset + 2]; child.dv = q[offset + 3];
-    try {
-      this.#validate(child, this.#x, this.#y, this.#angle, this.#scale);
-      this.#place(child, handle);
-      if (!this.#visible) this.#scene.setVisible(handle, false);
-    } catch (error) {
-      this.#scene.remove(handle);
-      throw error;
-    }
-    this.handles.push(handle);
-    this.#children.push(child);
-    return handle;
-  }
-
-  #validate(child: Child, x: number, y: number, angle: number, scale: number): void {
-    // Conservatively bound all rotations before changing any child in a group.
-    const extent = (Math.abs(child.x) + Math.abs(child.y) + child.width + child.height) * scale;
-    if (!(Math.abs(x) + extent < LIMIT && Math.abs(y) + extent < LIMIT) ||
-      !Number.isFinite(angle + child.angle) || !Math.fround(scale * Math.min(child.width, child.height))) {
-      fail('2D group: transformed sprite is outside the drawable range');
-    }
-  }
-
-  #place(child: Child, handle: number): void {
-    const scene = this.#scene, slot = scene.slotOf(handle), at = slot * QUAD_FLOATS;
-    // Keep the entire composed pose in the typed-array writer. Passing computed
-    // doubles to separate setters would box each argument in a large group.
-    const q = scene.records, clip = this.#clip;
-    let left = 0, top = 0, right = 1, bottom = 1;
-    if (clip) {
-      // Clip in local space, before the group turns. Keep fractional UVs when
-      // the clip boundary falls inside a source texel.
-      const x = child.x - child.pivotX * child.width, y = child.y - child.pivotY * child.height;
-      left = Math.max(0, (clip.x - x) / child.width);
-      top = Math.max(0, (clip.y - y) / child.height);
-      right = Math.min(1, (clip.x + clip.width - x) / child.width);
-      bottom = Math.min(1, (clip.y + clip.height - y) / child.height);
-    }
-    const hidden = left >= right || top >= bottom;
-    if (hidden !== child.clippedOut) {
-      scene.setVisible(handle, !hidden && this.#visible);
-      child.clippedOut = hidden;
-    }
-    if (hidden) return;
-    const x = this.#x + child.x * this.#cos - child.y * this.#sin;
-    const y = this.#y + child.x * this.#sin + child.y * this.#cos;
-    const c = Math.cos(child.angle + this.#angle) * this.#scale, s = Math.sin(child.angle + this.#angle) * this.#scale;
-    const xx = c * child.width, xy = s * child.width, yx = -s * child.height, yy = c * child.height;
-    q[at] = x + (left - child.pivotX) * xx + (top - child.pivotY) * yx;
-    q[at + 1] = y + (left - child.pivotX) * xy + (top - child.pivotY) * yy;
-    q[at + 2] = xx * (right - left); q[at + 3] = xy * (right - left);
-    q[at + 4] = yx * (bottom - top); q[at + 5] = yy * (bottom - top);
-    q[at + 6] = child.u + left * child.du; q[at + 7] = child.v + top * child.dv;
-    q[at + 8] = (right - left) * child.du; q[at + 9] = (bottom - top) * child.dv;
-    scene.pickIndex?.moved(slot);
-    scene.touch();
-  }
-
-  setTransform(x: number, y: number, angle = 0, scale = 1): void {
-    this.#checkOpen();
-    if (!(Math.abs(x) < LIMIT && Math.abs(y) < LIMIT && scale > 0 && scale < LIMIT) || !Number.isFinite(angle)) {
-      fail('2D group: expected a finite position, angle and positive scale');
-    }
-    if (x === this.#x && y === this.#y && angle === this.#angle && scale === this.#scale) return;
-    for (let i = 0; i < this.handles.length; i++) this.#validate(this.#children[i], x, y, angle, scale);
-    this.#x = x; this.#y = y; this.#angle = angle; this.#scale = scale;
-    this.#cos = Math.cos(angle) * scale;
-    this.#sin = Math.sin(angle) * scale;
-    for (let i = 0; i < this.handles.length; i++) this.#place(this.#children[i], this.handles[i]);
-  }
-
-  setClip(bounds: Region2D | null): void {
-    this.#checkOpen();
-    if (bounds) {
-      const { x, y, width, height } = bounds;
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height) || width < 0 || height < 0) {
-        fail('2D group: expected a finite clip with non-negative dimensions');
-      }
-      for (let i = 0; i < this.handles.length; i++) {
-        if (this.#children[i].angle) fail('2D group: a clip requires axis-aligned children');
-      }
-      const clip = this.#clip ??= { x, y, width, height };
-      clip.x = x; clip.y = y; clip.width = width; clip.height = height;
-    } else {
-      this.#clip = null;
-    }
-    for (let i = 0; i < this.handles.length; i++) this.#place(this.#children[i], this.handles[i]);
-  }
-
-  setVisible(visible: boolean): void {
-    this.#checkOpen();
-    if (typeof visible !== 'boolean') fail('2D group visibility: expected a boolean');
-    this.#visible = visible;
-    for (let i = 0; i < this.handles.length; i++) this.#scene.setVisible(this.handles[i], visible && !this.#children[i].clippedOut);
-  }
-
-  remove(handle: number): void {
-    this.#checkOpen();
-    const index = this.handles.indexOf(handle);
-    if (index < 0) fail('2D group: expected a member sprite');
-    this.#scene.remove(handle);
-    this.handles.splice(index, 1);
-    this.#children.splice(index, 1);
-  }
-
-  destroy(): void {
-    if (this.#closed) return;
-    this.#closed = true;
-    if (!this.#scene.destroyed) for (let i = this.handles.length - 1; i >= 0; i--) this.#scene.remove(this.handles[i]);
-    this.handles.length = this.#children.length = 0;
-  }
-}
-
-/** Adds ordinary sprite handles to the scene and transforms them as a unit. */
-export function createGroup(scene: Scene2D, options: GroupOptions2D = {}): SpriteGroup2D {
-  return new Group(scene, options);
+function createGroup(scene: Scene2D, options: GroupOptions2D): Group2D {
+  const group = scene.addGroup();
+  group.x = options.x ?? 0;
+  group.y = options.y ?? 0;
+  group.scale = options.scale ?? 1;
+  group.rotation = options.rotation ?? 0;
+  return group;
 }
 
 /** One atlas region drawn across a local rectangle, starting at the group's origin. */
 export interface PanelOptions2D extends GroupOptions2D,
-  Pick<SpriteOptions2D, 'texture' | 'region' | 'layer' | 'tint' | 'blend' | 'emission' | 'hook' | 'colorMap'> {
+  Pick<SpriteOptions2D, 'texture' | 'region' | 'layer' | 'tint' | 'alpha' | 'blend' | 'emission' | 'hook' | 'colorMap'> {
   width: number;
   height: number;
 }
@@ -212,8 +40,9 @@ export interface NineSliceOptions2D extends PanelOptions2D {
 }
 
 export interface TileOptions2D extends PanelOptions2D {
-  /** Pixel within the source tile under the top-left corner. Signed offsets wrap. */
+  /** Pixel within the source tile under the top-left corner. Signed offsets wrap. @default 0 */
   offsetX?: number;
+  /** Signed vertical tile offset in texels. @default 0 */
   offsetY?: number;
 }
 
@@ -228,13 +57,13 @@ function sourceRect(options: PanelOptions2D) {
 }
 
 function part(
-  group: SpriteGroup2D, options: PanelOptions2D, x: number, y: number, width: number, height: number,
+  group: Group2D, options: PanelOptions2D, x: number, y: number, width: number, height: number,
   sx: number, sy: number, sw: number, sh: number,
 ): void {
   if (width <= 0 || height <= 0 || sw === 0 || sh === 0) return;
-  const { texture, layer, tint, blend, emission, hook, colorMap } = options;
+  const { texture, layer, tint, alpha, blend, emission, hook, colorMap } = options;
   group.addSprite({ texture, x, y, width, height, region: { x: sx, y: sy, width: sw, height: sh },
-    layer, tint, blend, emission, hook, colorMap });
+    layer, tint, alpha, blend, emission, hook, colorMap });
 }
 
 function borders(size: number, before: number, after: number): number[] {
@@ -246,7 +75,7 @@ function borders(size: number, before: number, after: number): number[] {
 }
 
 /** Up to nine ordinary quads. Corners keep their source size while the centre and edges stretch. */
-export function nineSlice(scene: Scene2D, options: NineSliceOptions2D): SpriteGroup2D {
+export function nineSlice(scene: Scene2D, options: NineSliceOptions2D): Group2D {
   const source = sourceRect(options);
   const { width, height, left, top, right, bottom } = options;
   if (![left, top, right, bottom].every(edge => Number.isInteger(edge) && edge >= 0) ||
@@ -263,13 +92,13 @@ export function nineSlice(scene: Scene2D, options: NineSliceOptions2D): SpriteGr
     }
     return group;
   } catch (error) {
-    group.destroy();
+    group.remove();
     throw error;
   }
 }
 
 /** Repeat a texture region at one world unit per texel and crop the partial tiles on all four sides. */
-export function tile(scene: Scene2D, options: TileOptions2D): SpriteGroup2D {
+export function tile(scene: Scene2D, options: TileOptions2D): Group2D {
   const source = sourceRect(options);
   const { width, height, offsetX = 0, offsetY = 0 } = options;
   if (![width, height, offsetX, offsetY].every(Number.isSafeInteger)) {
@@ -290,7 +119,7 @@ export function tile(scene: Scene2D, options: TileOptions2D): SpriteGroup2D {
     }
     return group;
   } catch (error) {
-    group.destroy();
+    group.remove();
     throw error;
   }
 }
@@ -304,9 +133,9 @@ export interface SpriteMaskOptions2D {
   data: Bytes;
   /** One linear coverage byte per texel, 0 transparent to 255 unchanged. */
   coverage: Bytes;
-  /** Optional scene whose point picks should see the combined alpha. */
+  /** Optional scene whose point picks should see the combined alpha. @default none */
   picking?: Scene2D;
-  /** Ignore texels at or below this alpha when picking. */
+  /** Ignore texels at or below this alpha when picking. @default 0 */
   threshold?: number;
 }
 
@@ -321,7 +150,7 @@ function bytes(value: Bytes, count: number): boolean {
 }
 
 /** Compose coverage into a dedicated straight-alpha texture, compatible with the stock and multi-texture pipelines. */
-export function createMask(engine: Engine2D, options: SpriteMaskOptions2D): SpriteMask2D {
+export function createMask2D(engine: Engine2D, options: SpriteMaskOptions2D): SpriteMask2D {
   const { width, height, data, picking, threshold = 0 } = options;
   const count = width * height;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || !bytes(data, 4 * count)) {

@@ -2,7 +2,7 @@
 
 Zorza.js uses glTF 2.0 metallic-roughness PBR with built-in analytic multiple-scattering compensation (so rough metals don't darken) and closed-form specular anti-aliasing (so fine normal maps don't shimmer). Both are always on across every tier with no extra texture bindings.
 
-This guide covers the material object, alpha modes, textures, UV animation, glTF packing, and the three ways to customize shading: hooks, ready-made looks (`zorzajs/materials`), and custom definitions. For creating textures in code, see [Procedural textures](procedural-textures.md). For every field and default, see the [content reference](../reference/api/content-and-geometry.md#material-defaults).
+For procedural images, see [Procedural textures](procedural-textures.md). The [content reference](../reference/api/content-and-geometry.md#material-defaults) lists material defaults.
 
 ## The material object
 
@@ -11,24 +11,25 @@ A material is a plain object in `SceneContent.materials`. Every field is optiona
 ```ts
 const scene = await engine.createScene({
   meshes: [crate],
-  materials: [{ name: 'painted', baseColorFactor: [0.8, 0.2, 0.1, 1], roughnessFactor: 0.6 }],
+  materials: [{ name: 'painted', color: [0.8, 0.2, 0.1], roughness: 0.6 }],
   statics: [{ mesh: 0, position: [0, 0, 0] }],
 });
 ```
 
-Shading runs in linear HDR. Texture usage sets the default color space: `baseColor`, `emissive`, and `specular` use sRGB; `normal`, `orm`, `transmission`, and `thickness` use linear data. Normal maps are `+Y` (green up), UVs start at the top-left, and roughness clamps at `0.045`.
+Shading runs in linear HDR. Texture usage sets the default color space: `color`, `emissive`, and `specular` use sRGB; `normal`, `orm`, `transmission`, and `thickness` use linear data. Normal maps are `+Y` (green up), UVs start at the top-left, and roughness clamps at `0.045`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `name` | `material0`, `material1`, ... | Shown in error messages |
-| `baseColorFactor` | `[1, 1, 1, 1]` | Linear RGBA multiplied with `baseColorTexture`, vertex color, and `scene.setTint` |
-| `roughnessFactor` | `1` | Multiplied by `ormTexture.g`, clamped to `>= 0.045` |
-| `metallicFactor` | `0` | Multiplied by `ormTexture.b` (`0` dielectric, `1` metal) |
-| `emissiveFactor` | `[0, 0, 0]` | Linear RGB multiplied by `emissiveTexture` (HDR values `> 1` allowed) |
+| `color` | `[1, 1, 1]` | A hex string `'#rrggbb'` or `'#rgb'` (sRGB), or three linear numbers; multiplied with `colorTexture`, the vertex color, and the tint (`object.tint`) |
+| `alpha` | `1` | Opacity from `0` to `1`, multiplied with `colorTexture`'s alpha; read by `'mask'`, `'blend'` and `'additive'` |
+| `roughness` | `1` | Multiplied by `ormTexture.g`, clamped to `>= 0.045` |
+| `metallic` | `0` | Multiplied by `ormTexture.b` (`0` dielectric, `1` metal) |
+| `emissive` | `[0, 0, 0]` | A hex string (sRGB) or three linear numbers, multiplied by `emissiveTexture` (linear values `> 1` allowed) |
 | `normalScale`, `occlusionStrength` | `1`, `1` | Normal map intensity and indirect-light occlusion (`1 + occlusionStrength × (ormTexture.r - 1)`) |
 | `alphaMode`, `alphaCutoff` | `'opaque'`, `0.5` | Transparency mode and `'mask'` discard threshold (see [Alpha modes](#alpha-modes)) |
 | `doubleSided` | `false` | Set `true` to disable back-face culling |
-| `unlit` | `false` | Draws `baseColor × baseColorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
+| `unlit` | `false` | Draws `color × colorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
 | `fog` | `true` | Set `false` to skip scene fog (for example, on a sky dome) |
 
 ## Alpha modes
@@ -40,7 +41,7 @@ Shading runs in linear HDR. Texture usage sets the default color space: `baseCol
 | `'blend'` | Mixes the surface with what sits behind it by alpha | No (sorted far-to-near) | No |
 | `'additive'` | Adds `color × alpha` without darkening anything | No (sorted with blend) | No |
 
-Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `baseColorFactor` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
+Use `'mask'` for leaves and fences, `'blend'` for translucent panels and fading objects, and `'additive'` with `unlit: true` and HDR `color` values (`> 1`) for fire, sparks, and bloom cores. Under fog, additive surfaces scale by `(1 - f)` so distant sparks fade out naturally.
 
 ## Textures, samplers, and placement
 
@@ -50,16 +51,16 @@ Textures go in `SceneContent.textures`, referenced by index from materials. Each
 const content = {
   meshes: [wall],
   textures: [
-    { usage: 'baseColor', image: bricksBitmap },
+    { usage: 'color', image: bricksBitmap },
     { usage: 'normal', image: bricksNormalBitmap },
   ],
-  materials: [{ name: 'bricks', baseColorTexture: 0, normalTexture: 1, uvScaleOffset: [4, 2, 0, 0] }],
+  materials: [{ name: 'bricks', colorTexture: 0, normalTexture: 1, uvScaleOffset: [4, 2, 0, 0] }],
 };
 ```
 
 | Slot | Usage | Format & channels |
 | --- | --- | --- |
-| `baseColorTexture` | `'baseColor'` | sRGB color, alpha coverage |
+| `colorTexture` | `'color'` | sRGB color, alpha coverage |
 | `normalTexture` | `'normal'` | Linear tangent-space XY (green up), Z reconstructed |
 | `ormTexture` | `'orm'` | Linear: **R** occlusion, **G** roughness, **B** metallic |
 | `emissiveTexture` | `'emissive'` | sRGB emission |
@@ -68,16 +69,18 @@ A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ 
 
 - **Samplers.** One sampler serves every texture on a material (`wrap: 'repeat' | 'clamp'`, or explicit `sampler` with `addressModeU`/`V`, `magFilter`, `minFilter`, `mipmapFilter`). Anisotropy uses the tier level (`1`, `4`, `8`, or `16`) when all filters are `'linear'`. Materials with matching textures and sampler state share a bind group.
 - **Static placement.** `uvScaleOffset: [scaleU, scaleV, offsetU, offsetV]` tiles and offsets all slots at zero per-frame cost. `normalUv`, `ormUv`, and `emissiveUv` place individual slots as a 2×3 affine transform `[a, b, c, d, tx, ty]`.
-- **Per-instance UVs.** `scene.setUvTransform` moves scale and offset for a single instance.
-- **Per-material animated UVs.** List slots in `animatedUv` to drive transforms with `scene.setTextureTransform` (see [Animating a material](#animating-a-material)).
+- **Per-instance UVs.** `object.uvScale` and `object.uvOffset` move scale and offset for a single instance.
+- **Per-material animated UVs.** List slots in `animatedUv` to drive transforms with `scene.materials[material].setTextureTransform` (see [Animating a material](#animating-a-material)).
 
 ## Glass, specular, clearcoat, and vertex colors
 
 These stock features draw on both WebGPU and WebGL 2:
 
-- **Glass (`glass`, `ior`).** `transmissionFactor` (`0–1`) enables real background refraction reading the opaque scene capture, with `ior` (default `1.5`), `thicknessFactor`, `attenuationColor`, `attenuationDistance`, `dispersion`, and roughness blur.
-- **Specular (`specular`).** Adjusts dielectric reflection strength (`factor`, default `1`) and tint (`colorFactor`, default `[1, 1, 1]`), with optional `texture` (alpha) and `colorTexture` (RGB), both `usage: 'specular'`. Metals are unaffected.
-- **Clearcoat (`clearcoat`).** Adds a clear coat layer with its own roughness and normal map. Cannot be combined with `glass`.
+- **Glass (`glass`, `ior`).** `transmission` (`0–1`) enables real background refraction reading the opaque scene capture, with `ior` (default `1.5`), `thickness`, `attenuationColor`, `attenuationDistance`, `dispersion`, and roughness blur.
+- **Specular (`specular`).** Adjusts dielectric reflection strength (`strength`, default `1`) and tint (`color`, default `[1, 1, 1]`), with optional `strengthTexture` (alpha) and `colorTexture` (RGB), both `usage: 'specular'`. Metals are unaffected.
+- **Clearcoat (`clearcoat`).** Adds a clear coat layer with its own roughness and normal map. Over `glass`, the coat dims everything beneath it by its Fresnel term: the refracted background, the volume's color and the glass's own reflection.
+- **Clearcoat over glass with many maps.** A shader stage samples a limited number of textures (16 on many devices). When a coat over glass needs more, it is drawn without its normal map, then also without its roughness map, then without the coat. The console shows one `[zorza]` warning for each such material.
+- **What a coat over glass keeps.** The strength map is never dropped alone, because the coat would then cover what the map leaves bare. Volumetric glass is never turned off to make room for a coat. On WebGL 2 the count includes the material's own textures and a custom environment.
 - **Vertex colors (`COLOR_0`).** Stored in `uv.zw` as linear `unorm8` RGBA and multiplied into base color and alpha. They share storage with lightmap UVs, so a mesh cannot use both.
 
 ## Animating a material
@@ -92,28 +95,28 @@ const scene = await engine.createScene({
   materials: [
     {
       name: 'water',
-      baseColorTexture: 0,
+      colorTexture: 0,
       normalTexture: 1,
       uvScaleOffset: [3, 3, 0, 0],
       normalUv: [1.5, 0, 0, 1.5, 0, 0],
-      animatedUv: ['baseColor', 'normal'],
+      animatedUv: ['color', 'normal'],
     },
   ],
   lights,
 });
 
 // Every frame: pass the full transform from mesh UVs (offsetU, offsetV, rotation, scaleU, scaleV).
-scene.setTextureTransform(WATER, 'baseColor', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
-scene.setTextureTransform(WATER, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
+scene.materials[WATER].setTextureTransform('color', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
+scene.materials[WATER].setTextureTransform('normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
 ```
 
-`setTextureTransform` applies `T(offset) · R(rotation) · S(scale)` from mesh UVs (rotation in radians about the UV origin; wrap offsets with `% 1`). Always pass the full transform rather than a delta. Unchanged slots write nothing, and the call allocates nothing.
+`setTextureTransform` applies `T(offset) · R(rotation) · S(scale)` from mesh UVs (rotation in radians about the UV origin; wrap offsets with `% 1`). Pass the full transform on every call. Unchanged slots write nothing, and the call allocates nothing.
 
 > [!IMPORTANT]
 > Only slots listed in `MaterialDesc.animatedUv` can be moved at runtime so pipelines compile during `createScene` (`lateCompiles === 0`). Passing an unlisted slot throws an `EngineError`.
 
-- **Composition with `setUvTransform`.** On animated materials, instance UVs apply before the material transform so every instance scrolls by the same amount regardless of its own tiling.
-- **Alpha-tested shadows.** An alpha-tested material with animated `baseColor` evaluates shadows at mesh UVs without the animated offset.
+- **Composition with instance UVs.** On animated materials, instance UVs apply before the material transform so every instance scrolls by the same amount regardless of its own tiling.
+- **Alpha-tested shadows.** An alpha-tested material with an animated `'color'` slot evaluates shadows at mesh UVs without the animated offset.
 - **glTF `KHR_animation_pointer`.** Packed texture-transform clips are sampled via `zorzajs/anim`:
 
 ```ts
@@ -145,6 +148,8 @@ const scene = await engine.createScene(
 );
 ```
 
+To receive [diffuse GI](../reference/api/gi.md#rendering-the-grid) on a lit opaque or masked material, set `receiveIrradianceGrid: true` on the hook. The default is `false`.
+
 Hooks cannot be placed on additive or glass materials, or on meshes with morph targets or a secondary UV set. See [portable shader hooks](../reference/api/shaders-and-hooks.md#portable-shader-hooks).
 
 ### Ready-made looks (`zorzajs/materials`)
@@ -157,7 +162,7 @@ import { toon } from 'zorzajs/materials';
 const scene = await engine.createScene(
   {
     ...content,
-    materials: [{ name: 'hero', baseColorFactor: [0.9, 0.4, 0.2, 1], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
+    materials: [{ name: 'hero', color: [0.9, 0.4, 0.2], hook: 'toon', hookParams: { fill: [0.1, 0.1, 0.15] } }],
   },
   { hooks: [toon({ bands: 3 })] },
 );
@@ -182,7 +187,7 @@ const flat = {
   fn fragment(f: MaterialFragmentIn) -> vec4f {
     return vec4f(shade(f, MaterialSurface(f.params.color, f.normal, 0.5, 0.0, 1.0, vec3f(0.0))), 1.0);
   }`,
-};
+} as const;
 const scene = await engine.createScene(
   { ...content, materials: [{ name: 'pillar', shader: 'flat', hookParams: { color: [1, 0.6, 0.2] } }] },
   { shaders: [flat] },
@@ -197,11 +202,27 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 
 | glTF feature | Packer behavior |
 | --- | --- |
-| `pbrMetallicRoughness`, `normalTexture`, `occlusionTexture`, `emissiveTexture`, `alphaMode`, `alphaCutoff`, `doubleSided` | Kept |
+| `pbrMetallicRoughness`, `normalTexture`, `emissiveTexture`, `alphaMode`, `alphaCutoff`, `doubleSided` | Kept |
 | Packed ORM (occlusion + metallicRoughness in one image) | Bound as `ormTexture` |
-| Separate occlusion and metallicRoughness images | Binds metallicRoughness as ORM and drops occlusion with a warning (pack R=O, G=R, B=M first) |
+| Separate occlusion and metallicRoughness images | Uses only metallicRoughness and warns that it dropped occlusion |
+| Occlusion texture alone | Drops occlusion with a warning. Pack one ORM image with occlusion in red and 1 in green and blue to keep the material’s roughness and metallic factors |
 | `KHR_materials_emissive_strength`, `KHR_materials_unlit`, `KHR_materials_specular`, `KHR_materials_clearcoat` | Mapped directly to `MaterialDesc` |
 | `KHR_materials_ior`, `KHR_materials_transmission`, `KHR_materials_volume`, `KHR_materials_dispersion` | Mapped to `MaterialDesc.ior` and `MaterialDesc.glass` |
 | `KHR_texture_transform`, `EXT_texture_webp`, `KHR_texture_basisu` | Transforms, UV sets, WebP, and KTX2/Basis Universal decoded and preserved |
 | `KHR_animation_pointer` | Texture-transform tracks packed into clips and listed in `animatedUv` |
 | Unrecognized `extensionsRequired` or external/data URIs | Fails packing, naming the file and feature |
+
+### Keep a separate occlusion map
+
+From a repository checkout with Node 26, run the [offline converter](../../tools/pack/prepare-orm.ts) before packing. Give it a new output path. It leaves the original GLB untouched.
+
+```sh
+node tools/pack/prepare-orm.ts source.glb prepared.glb
+node tools/pack.ts prepared.glb --out prepared.bin
+```
+
+The converter writes the occlusion map’s red channel and the roughness and metallic map’s green and blue channels into one linear PNG. With only occlusion, it sets green and blue to 255. The material keeps its strength and factors. Existing images remain available to other slots. The intermediate file can grow.
+
+Use a GLB with one embedded BIN chunk and embedded PNG sources of up to 8 bits per channel. The images must match in size, UV set and transform. Texture slots on the same material need compatible samplers. It cannot combine animated texture bindings, APNG, JPEG or compressed texture sources. An image already shared by both slots needs no decoding.
+
+The converter accepts up to 256 MiB per file, 16,777,216 pixels per image and 67,108,864 decoded pixels in total. Check the packer’s warnings after conversion.

@@ -45,7 +45,10 @@ test('a frame draws opaque sets, then translucent ones, a 4-vertex instanced str
   assert.deepEqual(fake.named('blendFunc').map((c) => [c[1], c[2]]), [[fake.gl.ONE, fake.gl.ONE_MINUS_SRC_ALPHA]]);
   assert.deepEqual(fake.named('disable').map((c) => c[1]), [fake.gl.BLEND]);
   // Hidden or destroyed: not drawn; the GL objects go with the set.
-  glass.destroy();
+  assert.ok(glass.alive);
+  glass.remove();
+  assert.ok(!glass.alive);
+  glass.remove();
   route.visible = false;
   fake.calls.length = 0;
   assert.equal(encodeGlLines(lr), 1);

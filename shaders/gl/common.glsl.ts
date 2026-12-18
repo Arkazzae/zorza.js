@@ -3,7 +3,7 @@
 // (struct-layout.ts glslBlock, glslTableReader).
 
 import { FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 
 /** The first lines of every program stage. */
 export const GLSL_HEADER: string = `#version 300 es

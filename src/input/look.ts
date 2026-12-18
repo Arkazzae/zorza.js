@@ -14,7 +14,7 @@
 // browsers also refuse (with a SecurityError) a re-request shortly after the
 // user exited with Escape, or a request the user escaped from. The helper
 // requests the lock inside a user gesture (a click on the element by default).
-// A refusal that names the block (LOCK_ERR_BLOCKED) is permanent for the session
+// A refusal that names the block (lockError 'blocked') is permanent for the session
 // (lockAvailable = false, drag takes over); other failures are transient, and
 // three in a row without any success also give up. It re-requests on the next
 // click after the user exits. A full screen request uses up a click's
@@ -23,12 +23,12 @@
 // Conventions: yaw turns about +Y (positive = turn left, counter-clockwise seen
 // from above), pitch positive looks up; yaw 0, pitch 0 looks down −Z.
 
-import { MASK_MOUSE, MASK_PEN, MAX_PADS, OWNER_LOOK, PAD_AXIS_SLOTS, POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH } from './codes.ts';
-import { GESTURE_POINTER_DOWN, type Input, type InputProcessor } from './input.ts';
-import { LOCK_ERR_BLOCKED, LOCK_ERR_UNAVAILABLE } from './queue.ts';
+import {
+  MASK_MOUSE, MASK_PEN, MAX_PADS, OWNER_LOOK, PAD_AXIS_SLOTS, POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH, mouseMaskOf, pointerMaskOf, stickOf,
+  type MouseButtonName, type PointerTypeName, type StickName,
+} from './codes.ts';
+import type { Input, InputProcessor } from './input.ts';
 import type { ElementLike } from './host.ts';
-
-export const LOOK_MOUSE = 1, LOOK_DRAG = 2, LOOK_STICK = 4, LOOK_TOUCH = 8;
 
 export type LockState = 'unsupported' | 'idle' | 'pending' | 'locked' | 'refused';
 
@@ -51,8 +51,8 @@ export interface LookOptions {
   stickAccelDelay?: number;
   stickAccelTime?: number;
   stickAccelMultiplier?: number;
-  /** 0 left stick, 1 right stick (default), −1 none. */
-  stick?: number;
+  /** The stick that turns the view (default 'right'); null for none. */
+  stick?: StickName | null;
   /** Pad index, −1 = whichever pad deflects most. */
   pad?: number;
   /** Use pointer lock when it can be had (default true). */
@@ -63,10 +63,10 @@ export interface LookOptions {
   unadjustedMovement?: boolean;
   /** Drag to look while not locked (default true). */
   drag?: boolean;
-  /** Buttons that drag (bit b = MouseEvent.button b); default left and right. */
-  dragButtons?: number;
-  /** MASK_MOUSE | MASK_PEN by default. */
-  dragPointerTypes?: number;
+  /** Mouse buttons that drag (default left and right). */
+  dragButtons?: readonly MouseButtonName[];
+  /** Pointer types that drag (default mouse and pen). */
+  dragPointerTypes?: readonly PointerTypeName[];
   /** Touch look zone in normalised element coordinates [x0, y0, x1, y1] (y down); null = none. Default: right half. */
   touchZone?: [number, number, number, number] | null;
   yaw?: number;
@@ -83,8 +83,8 @@ export interface Look extends InputProcessor {
   /** Change this frame, radians. */
   yawDelta: number;
   pitchDelta: number;
-  /** LOOK_* bits of the sources that moved this frame. */
-  source: number;
+  /** The source that moved the view last in this frame: mouse or drag, then touch, then stick ('' when none did). */
+  source: '' | 'mouse' | 'drag' | 'stick' | 'touch';
   enabled: boolean;
   mouseSensitivity: number;
   touchSensitivity: number;
@@ -123,9 +123,9 @@ export interface Look extends InputProcessor {
 
 export function createLook(input: Input, o: LookOptions = {}): Look {
   const zone = o.touchZone === undefined ? [0.5, 0, 1, 1] : o.touchZone;
-  const dragButtons = o.dragButtons ?? 0b101;
-  const dragTypes = o.dragPointerTypes ?? (MASK_MOUSE | MASK_PEN);
-  const stick = o.stick ?? 1, pad = o.pad ?? -1;
+  const dragButtons = o.dragButtons ? mouseMaskOf(o.dragButtons) : 0b101;
+  const dragTypes = o.dragPointerTypes ? pointerMaskOf(o.dragPointerTypes) : MASK_MOUSE | MASK_PEN;
+  const stick = o.stick === null ? -1 : stickOf(o.stick ?? 'right'), pad = o.pad ?? -1;
   const useLock = o.pointerLock ?? true;
   const unadjusted = o.unadjustedMovement ?? true;
   const dragOn = o.drag ?? true;
@@ -138,10 +138,11 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
   let lockNext = false, fullscreenNext = false;
   let fsTarget: ElementLike | undefined;
   // Scalars kept in a typed array: doubles in closure variables or passed as
-  // arguments are boxed on every write. [frame ms, full-deflection time, pending since, yaw acc, pitch acc]
-  const st = new Float64Array(5);
+  // arguments are boxed on every write. [frame ms, full-deflection time, pending since, yaw acc, pitch acc, and this
+  // frame's mouse sensitivity, acceleration and its maximum]
+  const st = new Float64Array(8);
   st[0] = 16.6667;
-  const FRAME_MS = 0, FULL = 1, PENDING = 2, YAW = 3, PITCH = 4;
+  const FRAME_MS = 0, FULL = 1, PENDING = 2, YAW = 3, PITCH = 4, SENS = 5, ACCEL = 6, ACCEL_MAX = 7;
 
   /** Motion to add, CSS px: [dx, dy]. */
   const mv = new Float64Array(2);
@@ -153,20 +154,22 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
   function addMotion(): void {
     const dx = mv[0], dy = mv[1];
     if (dx === 0 && dy === 0) return;
-    const k = look.mouseAcceleration;
+    // The settings come from st, copied by update(): read from the look here, they cost 16 B on a call once inputs of
+    // other shapes had been through this code (measured with the exact allocation sampler).
+    const k = st[ACCEL];
     let g = 1;
     if (k > 0) {
       g = 1 + k * Math.sqrt(dx * dx + dy * dy) / st[FRAME_MS];
-      if (g > look.mouseAccelerationMax) g = look.mouseAccelerationMax;
+      if (g > st[ACCEL_MAX]) g = st[ACCEL_MAX];
     }
-    const sens = look.mouseSensitivity * g;
+    const sens = st[SENS] * g;
     st[YAW] -= dx * sens;
     st[PITCH] -= dy * sens;
   }
 
   const look: Look = {
     order: 200,
-    yaw: o.yaw ?? 0, pitch: o.pitch ?? 0, yawDelta: 0, pitchDelta: 0, source: 0, enabled: true,
+    yaw: o.yaw ?? 0, pitch: o.pitch ?? 0, yawDelta: 0, pitchDelta: 0, source: '', enabled: true,
     mouseSensitivity: o.mouseSensitivity ?? 0.0025,
     touchSensitivity: o.touchSensitivity ?? 0.005,
     invertX: o.invertX ?? false, invertY: o.invertY ?? false,
@@ -215,8 +218,8 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
       if (input.stats.lockErrors !== seenErrors) {
         seenErrors = input.stats.lockErrors;
         const code = input.lockError;
-        if (code === LOCK_ERR_UNAVAILABLE) { look.lockState = 'unsupported'; look.lockAvailable = false; }
-        else if (code === LOCK_ERR_BLOCKED) { look.lockState = 'refused'; look.lockAvailable = false; }
+        if (code === 'unavailable') { look.lockState = 'unsupported'; look.lockAvailable = false; }
+        else if (code === 'blocked') { look.lockState = 'refused'; look.lockAvailable = false; }
         else if (look.lockState !== 'locked') {
           failures++;
           look.lockState = failures >= 3 && !input.lockEverSucceeded ? 'refused' : 'idle';
@@ -227,10 +230,11 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
       // A request the browser never answered (no promise, no event) stops blocking new ones.
       if (look.lockState === 'pending' && input.time - st[PENDING] > 2000) look.lockState = 'idle';
 
-      let src = 0;
+      let src: Look['source'] = '';
       st[YAW] = 0; st[PITCH] = 0;
       const p = input.pointers;
       st[FRAME_MS] = input.dt > 0 ? input.dt * 1000 : 16.6667;
+      st[SENS] = look.mouseSensitivity; st[ACCEL] = look.mouseAcceleration; st[ACCEL_MAX] = look.mouseAccelerationMax;
       look.dragging = false;
       if (look.enabled && !input.pointerBlocked) {
         const m = p.mouse;
@@ -240,7 +244,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
             if ((mx !== 0 || my !== 0) && !(spike > 0 && mx * mx + my * my > spike * spike)) {
               mv[0] = mx; mv[1] = my;
               addMotion();
-              src |= LOOK_MOUSE;
+              src = 'mouse';
             }
           }
           // A lock owns the mouse; release any drag it held.
@@ -266,7 +270,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
             mv[0] = p.dx[s]; mv[1] = p.dy[s];
             if (pend[s] && pendId[s] === p.id[s]) { mv[0] += pendX[s]; mv[1] += pendY[s]; }
             pend[s] = 0;
-            if (mv[0] !== 0 || mv[1] !== 0) { addMotion(); src |= LOOK_DRAG; }
+            if (mv[0] !== 0 || mv[1] !== 0) { addMotion(); src = 'drag'; }
           }
         }
         if (zone) {
@@ -280,7 +284,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
             if (p.owner[s] !== OWNER_LOOK) continue;
             look.dragging = true;
             const dx = p.dx[s], dy = p.dy[s];
-            if (dx !== 0 || dy !== 0) { st[YAW] -= dx * look.touchSensitivity; st[PITCH] -= dy * look.touchSensitivity; src |= LOOK_TOUCH; }
+            if (dx !== 0 || dy !== 0) { st[YAW] -= dx * look.touchSensitivity; st[PITCH] -= dy * look.touchSensitivity; src = 'touch'; }
           }
         }
       }
@@ -307,7 +311,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
           } else st[FULL] = 0;
           st[YAW] -= x * curved * look.stickYawRate * accel * input.dt;
           st[PITCH] += y * curved * look.stickPitchRate * accel * input.dt;
-          src |= LOOK_STICK;
+          src = 'stick';
         } else st[FULL] = 0;
       }
       let yd = st[YAW], pd = st[PITCH];
@@ -324,7 +328,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
     },
 
     reset() {
-      look.yawDelta = 0; look.pitchDelta = 0; look.source = 0;
+      look.yawDelta = 0; look.pitchDelta = 0; look.source = '';
       look.lockAcquired = false; look.lockLost = false; look.dragging = false; st[FULL] = 0;
       pend.fill(0);
       seenErrors = input.stats.lockErrors;
@@ -340,7 +344,7 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
     }
     // Full screen took this gesture's activation; the lock waits for the next one.
     if (input.activationUsed) { lockNext = true; return; }
-    const click = kind === GESTURE_POINTER_DOWN && (pointerType === POINTER_MOUSE || pointerType === POINTER_PEN);
+    const click = kind === 'pointerdown' && (pointerType === 'mouse' || pointerType === 'pen');
     if (!lockNext && !(look.lockOnClick && click)) return;
     if (look.requestLock()) lockNext = false;
   });

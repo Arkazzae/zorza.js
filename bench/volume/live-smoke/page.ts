@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     scene.envIntensity = 0;
   }
   const spawn = (scene: Scene) => Array.from({ length: count }, (_, i) =>
-    scene.spawn(geometry.mesh, { position: geometry.position(i), materials: [geometry.originalCount + i] }));
+    scene.add(geometry.mesh, { position: geometry.position(i), materials: [geometry.originalCount + i] }));
   const residentSlices = spawn(resident);
   spawn(live);
 
@@ -93,14 +93,14 @@ async function main(): Promise<void> {
   for (const phase of [0, 1, 2, 3, 0]) {
     densityCopies.length = 0;
     observeDensity = true;
-    native.writeVolume(0, field.fields[phase]);
+    native.volumes[0].write(field.fields[phase]);
     observeDensity = false;
     await draw(native, false);
     const volumeBytes = densityCopies.reduce((sum, copy) => sum + copy.bytes, 0);
     const volumeSourceSpanBytes = densityCopies.reduce((sum, copy) => sum + copy.sourceSpanBytes, 0);
     const volumeFrameUploadBytes = engine.stats.uploadBytes;
 
-    for (let i = 0; i < count; i++) resident.setMaterial(residentSlices[i], geometry.originalCount + phase * count + i);
+    for (let i = 0; i < count; i++) residentSlices[i].material = geometry.originalCount + phase * count + i;
     const reference = (await draw(resident, true))!;
 
     const edit = live.edit();

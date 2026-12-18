@@ -1,8 +1,8 @@
 // The WebGL 2 renderer of the 2D engine, drawing what webgpu.ts draws.
 //
-// Linear-light blending: a WebGL drawing buffer is never sRGB, so quads blend into an SRGB8_ALPHA8 target, which
-// stores sRGB bytes and blends in linear light as WebGPU's sRGB canvas view does. A present pass fetches each texel
-// (decoded to linear) and encodes it again in the shader, so the canvas receives the target's bytes unchanged.
+// Linear-light blending: use SRGB8_ALPHA8 on opaque output where supported. Transparency, bloom and older contexts blend
+// into a texture of the same format. A present pass fetches each texel (decoded to linear) and encodes it again
+// in the shader, so the canvas receives the target's bytes unchanged.
 // blitFramebuffer is not used: its sRGB conversion differs between implementations.
 //
 // WebGL 2 has no first-instance draw parameter, so each batch points the instanced attributes at its first quad.
@@ -15,11 +15,12 @@
 
 import { EngineError } from '../core/assert.ts';
 import {
-  checkGlError, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type Gl, type StartedProgram,
+  checkGlError, createGl2D, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type GlBase, type StartedProgram,
 } from '../gpu/gl.ts';
-import { createGlBuffer, createGlTexture, createMemory, release, releaseScope, type GpuMemory, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
+import { createMemory, release, releaseScope, type GpuMemory, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
+import { createGlBuffer, createGlImage } from '../gpu/resources-gl.ts';
 import { QUAD_FRAGMENT, QUAD_VERTEX } from './quad-gl-shaders.ts';
-import type { Renderer2D, RendererOptions2D, SceneStyles2D } from './renderer.ts';
+import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
 import type { GlVariants2D } from './variants-gl.ts';
@@ -34,40 +35,40 @@ export interface GlTextureRecord extends TextureRecord {
 
 /** What variants-gl.ts draws with: the engine's context, objects and stock programs. */
 export interface GlBase2D {
-  readonly record: Gl;
+  variants?: GlVariants2D;
+  loading?: Promise<GlVariants2D>;
+  load(): Promise<typeof import('./variants-gl.ts')>;
+  readonly record: GlBase;
   readonly options: RendererOptions2D;
   readonly mem: GpuMemory;
   readonly sampler: WebGLSampler;
   readonly white: GlTextureRecord;
   readonly quadArray: WebGLVertexArrayObject;
-  readonly emptyArray: WebGLVertexArrayObject;
+  readonly emptyArray: WebGLVertexArrayObject | null;
   readonly timer: ReturnType<typeof import('../gpu/gl-timer.ts')['createGlTimer']>;
   /** What the engine deletes as it is destroyed, beyond the stock program and framebuffer. */
-  readonly arrays: WebGLVertexArrayObject[];
+  readonly arrays: (WebGLVertexArrayObject | null)[];
   readonly owned: { destroy(): void }[];
   /** The stock quad program and its camera, and the canvas frame's framebuffer, once the engine has started. */
   readonly quad: WebGLProgram;
   readonly camera: WebGLUniformLocation | null;
-  readonly framebuffer: WebGLFramebuffer;
-  compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void;
-  /** Runs `start`, which starts a scene's programs, counting them as started in time. */
-  inTime<T>(start: () => T): T;
+  readonly framebuffer: WebGLFramebuffer | null;
+  compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void): Promise<void>;
+  checkActive(): void;
   fitTarget(width: number, height: number): void;
+  releaseTarget(): void;
   pointQuadAttributes(base: number): void;
   /** Copies the canvas frame's target to the canvas. */
   present(): void;
-  /** The errors of work that outlived the engine or its context (made here, so their codes stay this file's). */
-  destroyed(): EngineError;
-  lost(): EngineError;
 }
 
 const ORIGIN_AND_X = 0, Y_AND_UV = 1, UV_SIZE = 2, TINT = 3;
 
 // One triangle over the viewport: (-1, -1), (3, -1), (-1, 3).
 const PRESENT_VERTEX = /* glsl */ `#version 300 es
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+void main(){
+  vec2 p=vec2(gl_VertexID<<1&2,gl_VertexID&2);
+  gl_Position=vec4(p*2.-1.,0,1);
 }
 `;
 
@@ -75,34 +76,40 @@ const PRESENT_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 uniform highp sampler2D scene;
 out vec4 fragColor;
-
-void main() {
-  vec3 c = texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb;
-  vec3 encoded = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
-  fragColor = vec4(encoded, 1.0);
+void main(){
+  vec3 c=texelFetch(scene,ivec2(gl_FragCoord.xy),0).rgb;
+  fragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c)),1);
 }
 `;
 
-/** Context attributes the 2D engine asks for: no depth, stencil or MSAA; opaque presentation as on WebGPU. */
-export const GL_ATTRIBUTES_2D: WebGLContextAttributes = {
-  alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false,
+// Newer than some versions of lib.dom. A context without format reporting stays on the texture path.
+type Surface = WebGL2RenderingContext & {
+  readonly drawingBufferFormat?: GLenum;
+  drawingBufferStorage?(format: GLenum, width: number, height: number): void;
 };
 
+/**
+ * What engine.ts loads of this module: the context's record arrives with the renderer (gpu/backend.ts openBackend), so a
+ * WebGPU start downloads none of gl.ts. One object read off the import, so the bundle keeps no namespace of the module.
+ */
+export const glStart2D = { createGl: createGl2D, destroyGl, createWebGL2Renderer2D };
+
 /** Takes over `record`: a failed start releases what it made, and the caller lets go of the context. */
-export async function createWebGL2Renderer2D(record: Gl, options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
-  const gl = record.gl, mem = createMemory();
+export async function createWebGL2Renderer2D(record: GlBase, options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
+  const gl = record.gl as Surface, mem = createMemory();
+  const { TEXTURE_2D, FRAMEBUFFER, ARRAY_BUFFER, ONE_MINUS_SRC_ALPHA, FLOAT, ONE, UNPACK_ROW_LENGTH } = gl;
   const programs: WebGLProgram[] = [];
-  const arrays: WebGLVertexArrayObject[] = [];
+  const arrays: GlBase2D['arrays'] = [];
   const owned: { destroy(): void }[] = [];
   let framebuffer: WebGLFramebuffer | null = null, sampler: WebGLSampler | null = null, target: GlTexture | null = null;
-  const clear = new Float32Array(4);
   let timer: GlBase2D['timer'] = null;
-  let variants: GlVariants2D | undefined, loading: Promise<GlVariants2D> | undefined;
-  // Programs handed to the driver and not yet checked, which a destroy drops; and the late-compile ledger: every
-  // program starts at engine creation or in a scene's creation (starting), and one started otherwise counts as late.
+  // Programs the driver has not finished yet. A destroy drops them.
   const pending = new Set<StartedProgram>();
-  const compiling = new Map<string, Promise<void>>();
-  let starting = 1, lateCompiles = 0;
+  let direct = false;
+
+  function storage(format: GLenum): void {
+    gl.drawingBufferStorage!(format, gl.drawingBufferWidth, gl.drawingBufferHeight);
+  }
 
   function deleteObjects(): void {
     for (const object of owned) object.destroy();
@@ -115,86 +122,84 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       for (const array of arrays) gl.deleteVertexArray(array);
       gl.deleteFramebuffer(framebuffer);
       gl.deleteSampler(sampler);
+      if (direct && !gl.isContextLost()) storage(gl.RGBA8);
     }
     pending.clear(); programs.length = 0; arrays.length = 0;
     framebuffer = null; sampler = null; target = null;
   }
 
   const destroyed = (): EngineError => new EngineError('2D engine was destroyed');
-  const lost = (): EngineError => new EngineError('2D engine lost its WebGL 2 context');
 
   function checkActive(): void {
     if (mem.released) throw destroyed();
-    if (record.lost || gl.isContextLost()) throw lost();
+    if (record.lost || gl.isContextLost()) throw new EngineError('2D engine lost its WebGL 2 context');
   }
 
-  /**
-   * Hands a program to the driver now and checks it once the driver is done (with KHR_parallel_shader_compile without
-   * blocking), then `setup` reads its uniforms. Programs started together compile together. A key already compiling
-   * is not started twice: its waiters share one promise.
-   */
-  function compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void {
-    let done = compiling.get(key);
-    if (!done) {
-      if (starting === 0) lateCompiles++;
-      const started = startProgram(gl, key, vertex, fragment);
-      pending.add(started);
-      const stopped = (): boolean => !pending.has(started);
-      done = programsSettled(gl, record.caps.parallelCompile, [started], stopped).then(() => {
-        if (stopped()) throw destroyed();
-        checkActive();
-        pending.delete(started);
-        const program = finishProgram(gl, started);
-        programs.push(program);
-        setup(program);
-      }).finally(() => compiling.delete(key));
-      // Its waiters see a failure; this keeps one that a throwing scene start never awaited from going unhandled.
-      done.catch(() => {});
-      compiling.set(key, done);
-    }
-    waits.push(done);
+  /** Hand a program to the driver now. Once it settles, check it and let setup read its uniforms. */
+  function compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void): Promise<void> {
+    const started = startProgram(gl, key, vertex, fragment);
+    pending.add(started);
+    const stopped = (): boolean => !pending.has(started);
+    const done = programsSettled(gl, record.caps.parallelCompile, [started], stopped).then(() => {
+      if (stopped()) throw destroyed();
+      checkActive();
+      pending.delete(started);
+      const program = finishProgram(gl, started);
+      programs.push(program);
+      setup(program);
+    });
+    // The next program may throw before its caller awaits this one.
+    done.catch(() => {});
+    return done;
   }
 
   try {
+    // The format survives canvas resizes. The scene must stay single-sampled on a pre-opened context.
+    // Bloom encodes its own output. Transparent presentation premultiplies after encoding to sRGB.
+    if (gl.drawingBufferStorage && gl.drawingBufferFormat) {
+      const attributes = gl.getContextAttributes();
+      if (!options.bloom && !options.transparent && attributes?.alpha && !attributes.antialias) {
+        storage(gl.SRGB8_ALPHA8);
+        const error = gl.getError();
+        if (error !== gl.INVALID_ENUM && error !== gl.INVALID_OPERATION) checkGlError(gl, '2D WebGL 2 setup', error);
+        direct = gl.drawingBufferFormat === gl.SRGB8_ALPHA8;
+      } else if (gl.drawingBufferFormat === gl.SRGB8_ALPHA8) storage(gl.RGBA8);
+    }
     // Only an engine that samples GPU time loads the timer.
-    timer = options.timestamps ? (await import('../gpu/gl-timer.ts')).createGlTimer(record) : null;
-    const startup: Promise<void>[] = [];
+    if (options.timestamps) timer = await import('../gpu/gl-timer.ts').then(m => m.createGlTimer(record));
     let quad: WebGLProgram = null!, present: WebGLProgram = null!;
     let camera: WebGLUniformLocation | null = null;
-    compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
+    // Each stock program has one sampler on unit zero, the initial value of a linked sampler uniform.
+    const startup = [compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
       quad = program;
       camera = gl.getUniformLocation(program, 'camera');
-      gl.useProgram(program);
-      gl.uniform1i(gl.getUniformLocation(program, 'source'), 0);
-    }, startup);
-    compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => {
-      present = program;
-      gl.useProgram(program);
-      gl.uniform1i(gl.getUniformLocation(program, 'scene'), 0);
-    }, startup);
+    })];
+    let emptyArray: WebGLVertexArrayObject | null = null;
+    if (!direct) {
+      startup.push(compile('2D present', PRESENT_VERTEX, options.present ?? PRESENT_FRAGMENT, program => { present = program; }));
+      framebuffer = gl.createFramebuffer();
+      emptyArray = gl.createVertexArray();
+      arrays.push(emptyArray);
+    }
 
     // The quad attributes step per instance; each batch points them at its first quad (draw).
     const quadArray = gl.createVertexArray();
-    const emptyArray = gl.createVertexArray();
-    framebuffer = gl.createFramebuffer();
+    arrays.push(quadArray);
     sampler = gl.createSampler();
-    if (!quadArray || !emptyArray || !framebuffer || !sampler) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
-    arrays.push(quadArray, emptyArray);
+    if (!quadArray || !sampler || (!direct && (!emptyArray || !framebuffer))) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
     gl.bindVertexArray(quadArray);
-    for (const location of [ORIGIN_AND_X, Y_AND_UV, UV_SIZE, TINT]) {
+    for (let location = ORIGIN_AND_X; location <= TINT; location++) {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribDivisor(location, 1);
     }
     gl.bindVertexArray(null);
 
     // Nearest, clamped: WebGPU's default sampler.
-    gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.samplerParameteri(sampler, filter, gl.NEAREST);
+    for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.samplerParameteri(sampler, wrap, gl.CLAMP_TO_EDGE);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindSampler(0, sampler);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA);
     // Dithering is on by default and may perturb the last bit of a blended pixel on some GPUs; WebGPU never dithers.
     gl.disable(gl.DITHER);
     // Uploads read rows as the caller laid them out: no flip, no premultiplication, no colour conversion.
@@ -207,57 +212,58 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
 
     function makeTexture(width: number, height: number, renderTarget = false, format: TextureFormat2D = 'rgba8'): GlTextureRecord {
       const formatInfo = textureFormatInfo(format);
-      const texture = createGlTexture(record, mem, { label: '2d texture', width, height, internalFormat: gl[formatInfo.internal],
-        bytesPerTexel: formatInfo.bytesPerTexel }, renderTarget ? 'target' : 'texture');
+      const texture = createGlImage(record, mem, '2d texture', width, height, gl[formatInfo.internal], formatInfo.bytesPerTexel, renderTarget);
       // engine.ts makes targets only when the engine declared them, which loaded the variants at its creation.
-      return renderTarget ? variants!.makeTarget(width, height, format, formatInfo, texture)
+      return renderTarget ? base.variants!.makeTarget(width, height, format, formatInfo, texture)
         : { width, height, format, formatInfo, texture, framebuffer: null, users: 0 };
     }
 
     function writeTexture(
       texture: GlTextureRecord, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number,
     ): void {
-      gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
+      gl.bindTexture(TEXTURE_2D, texture.texture.handle);
       const info = texture.formatInfo, external = gl[info.external], element = gl[info.element];
-      if (stride % info.bytesPerTexel === 0) {
-        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, stride / info.bytesPerTexel);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, external, element, data, offset / info.bytesPerElement);
-        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      } else {
-        // UNPACK_ROW_LENGTH counts whole pixels: a stride that is not one takes a row at a time.
-        for (let row = 0; row < height; row++) {
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y + row, width, 1, external, element, data, (offset + row * stride) / info.bytesPerElement);
-        }
+      // UNPACK_ROW_LENGTH counts whole pixels. For a fractional stride, submit one row at a time.
+      const whole = stride % info.bytesPerTexel === 0, rows = whole ? height : 1;
+      if (whole) gl.pixelStorei(UNPACK_ROW_LENGTH, stride / info.bytesPerTexel);
+      for (let row = 0; row < height; row += rows) {
+        gl.texSubImage2D(TEXTURE_2D, 0, x, y + row, width, rows, external, element, data, (offset + row * stride) / info.bytesPerElement);
       }
+      if (whole) gl.pixelStorei(UNPACK_ROW_LENGTH, 0);
     }
 
     /** The offscreen target, sized to the canvas: on the first frame and after a resize, never in between. */
     function fitTarget(width: number, height: number): void {
-      if (target !== null && target.width === width && target.height === height) return;
-      release(mem, target);
-      target = null;
-      const next = createGlTexture(record, mem, { label: '2d target', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 }, 'target');
-      target = next;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, next.handle, 0);
-      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if (!framebuffer || (target?.width === width && target.height === height)) return;
+      base.releaseTarget();
+      target = createGlImage(record, mem, '2d target', width, height, gl.SRGB8_ALPHA8, 4, true);
+      gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(FRAMEBUFFER, gl.COLOR_ATTACHMENT0, TEXTURE_2D, target.handle, 0);
+      const status = gl.checkFramebufferStatus(FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
         record.report(`2D WebGL 2 target ${width}×${height} is incomplete (0x${status.toString(16)})`);
       }
     }
 
+    function pointAttribute(location: number, size: number, offset: number): void {
+      gl.vertexAttribPointer(location, size, FLOAT, false, QUAD_BYTES, offset);
+    }
+
     function pointQuadAttributes(base: number): void {
-      gl.vertexAttribPointer(ORIGIN_AND_X, 4, gl.FLOAT, false, QUAD_BYTES, base);
-      gl.vertexAttribPointer(Y_AND_UV, 4, gl.FLOAT, false, QUAD_BYTES, base + 16);
-      gl.vertexAttribPointer(UV_SIZE, 2, gl.FLOAT, false, QUAD_BYTES, base + 32);
-      gl.vertexAttribPointer(TINT, 4, gl.FLOAT, false, QUAD_BYTES, base + 40);
+      pointAttribute(ORIGIN_AND_X, 4, base);
+      pointAttribute(Y_AND_UV, 4, base + 16);
+      pointAttribute(UV_SIZE, 2, base + 32);
+      pointAttribute(TINT, 4, base + 40);
     }
 
     function presentTarget(): void {
-      gl.useProgram(present);
-      gl.bindVertexArray(emptyArray);
-      gl.bindTexture(gl.TEXTURE_2D, target!.handle);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (framebuffer) {
+        gl.bindFramebuffer(FRAMEBUFFER, null);
+        gl.useProgram(present);
+        gl.bindVertexArray(emptyArray);
+        gl.bindTexture(TEXTURE_2D, target!.handle);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
       gl.bindVertexArray(null);
     }
 
@@ -266,135 +272,88 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
 
     const base: GlBase2D = {
       record, options, mem, sampler, white, quadArray, emptyArray, timer, arrays, owned,
+      load: () => import('./variants-gl.ts'),
       get quad() { return quad; },
       get camera() { return camera; },
-      get framebuffer() { return framebuffer!; },
-      compile, fitTarget, pointQuadAttributes, present: presentTarget, destroyed, lost, inTime,
+      framebuffer,
+      releaseTarget() { release(mem, target); target = null; },
+      compile, fitTarget, pointQuadAttributes, present: presentTarget, checkActive,
     };
-    /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
-    function loadVariants(startup: Promise<void>[] = []): Promise<GlVariants2D> {
-      if (!loading) {
-        loading = import('./variants-gl.ts').then(async module => {
-          checkActive();
-          return variants = await module.createGlVariants2D(base, startup);
-        });
-        loading.catch(() => { loading = undefined; });
-      }
-      return loading;
-    }
-    /** Starts a scene's programs, counted as started in time. */
-    function inTime<T>(start: () => T): T {
-      checkActive();
-      starting++;
-      try {
-        return start();
-      } finally {
-        starting--;
-      }
-    }
-    function prepare(loaded: GlVariants2D, styles: SceneStyles2D): Promise<void> | null {
-      return inTime(() => loaded.prepareStyles(styles));
-    }
     // What an engine declares compiles with it: targets, bloom and hooks need the variants now.
-    if (options.renderTargets || options.bloom || options.spriteHookDefinitions?.size) await loadVariants(startup);
-    if (!variants?.bloomEnabled && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0) fitTarget(gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (options.loadGlVariants) await options.loadGlVariants(base, startup);
+    if (!base.variants?.bloomEnabled) {
+      const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+      if (width > 0 && height > 0) fitTarget(width, height);
+    }
+    gl.bindFramebuffer(FRAMEBUFFER, null);
     checkGlError(gl, '2D WebGL 2 setup');
 
     await Promise.all(startup);
     gl.useProgram(null);
-    starting = 0;
 
     return {
-      backend: 'webgl2', mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
+      backend: 'webgl2', base, mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
       lostWhat: 'WebGL 2 context',
-      bloomMode: variants?.bloomMode ?? 'off',
-      get bloomRadius() { return variants?.bloomRadius ?? 0; },
-      // Without variants the canvas frame is the quad pass and the present pass.
-      get passCount() { return variants?.passCount ?? 2; },
-      configureBloom(strength, radius) {
-        variants?.configureBloom(strength, radius);
-        if (strength > 0 && target) {
-          release(mem, target);
-          target = null;
-        }
-      },
+      outputs: base.variants, timer,
+      get passCount() { return base.variants?.passCount ?? (direct ? 1 : 2); },
       get lost() { return record.lost; },
       get gpuErrors() { return record.errorCount; },
-      get lateCompiles() { return lateCompiles; },
-      software: caps.isSoftware,
-      get gpuPassMs() { return timer?.samples ? timer.ms : null; },
-      get gpuSamples() { return timer?.samples ?? 0; },
-      get gpuSampleFrame() { return timer?.frame ?? 0; },
+      get lateCompiles() { return base.variants?.lateCompiles ?? 0; },
+      fallbackAdapter: caps.isSoftware,
       makeTexture,
+      copyImage(record, bitmap, copies) { copies.webgl2(gl, record.texture.handle, bitmap); },
       writeTexture,
       releaseTexture(texture) {
-        variants?.releaseTexture(texture);
+        base.variants?.releaseTexture(texture);
         release(mem, texture.texture);
       },
       createQuadBuffer(sceneMem, bytes) {
-        const buffer = createGlBuffer(record, sceneMem, '2d instances', bytes, gl.ARRAY_BUFFER);
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        const buffer = createGlBuffer(record, sceneMem, '2d instances', bytes, ARRAY_BUFFER);
+        gl.bindBuffer(ARRAY_BUFFER, null);
         return buffer;
       },
-      // Maps and hooks bind at draw time; their programs compiled with the engine and the scene (prepareStyles). Each
-      // batch uploads its record's words as uniforms, so words changed in place reach the next draw without a write.
-      prepareColorMap() {},
-      writeColorMap() {},
-      releaseColorMap() {},
-      prepareStyles(styles) {
-        // Blend modes are GL state. Only a scene that declares a program loads the variants and compiles one.
-        let pending: Promise<void | null> | null = null;
-        if (styles.emission || styles.shapeBlends || styles.maps || styles.features) {
-          pending = variants ? prepare(variants, styles) : loadVariants().then(loaded => prepare(loaded, styles));
-        }
-        return Promise.resolve(pending).then(checkActive);
-      },
       draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld) {
-        if (variants) return variants.draw(scene, projection, upload, frame, destination, pixelWorld);
+        const { variants } = base;
+        if (variants && !scene.packed) return variants.draw(scene, projection, upload, frame, destination, pixelWorld);
         // Without variants a scene draws quads on the canvas, in any blend mode: anything else was declared and loaded them.
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
         fitTarget(width, height);
         timer?.begin(frame);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
         gl.viewport(0, 0, width, height);
-        const c = scene.clear;
-        clear[0] = c.r; clear[1] = c.g; clear[2] = c.b; clear[3] = c.a;
-        gl.clearBufferfv(gl.COLOR, 0, clear);
-        gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
+        gl.clearBufferfv(gl.COLOR, 0, scene.clear);
+        gl.bindBuffer(ARRAY_BUFFER, scene.buffer.handle);
         if (upload > 0) {
           const start = scene.firstUpload * QUAD_BYTES;
-          gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
+          gl.bufferSubData(ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
         }
-        if (scene.batchCount > 0) {
+        if (scene.packed) scene.packed.draw(scene, projection);
+        else if (scene.batchCount > 0) {
           gl.useProgram(quad);
-          gl.uniform4f(camera, projection[0], projection[1], projection[2], projection[3]);
+          gl.uniform4fv(camera, projection);
           gl.bindVertexArray(quadArray);
           gl.enable(gl.BLEND);
           let currentBlend = 0;
           for (let i = 0; i < scene.batchCount; i++) {
             const blend = scene.batchBlend?.[i] ?? 0;
             if (blend !== currentBlend) {
-              gl.blendFuncSeparate(blend === 2 ? gl.DST_COLOR : gl.ONE, blend === 1 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA,
-                gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+              scene.styles!.blendGl(gl, blend);
               currentBlend = blend;
             }
             const start = scene.batchStart[i];
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-            gl.bindTexture(gl.TEXTURE_2D, scene.batchTexture[i]!.texture.handle);
+            gl.bindTexture(TEXTURE_2D, scene.batchTexture[i]!.texture.handle);
             pointQuadAttributes(start * QUAD_BYTES);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, end - start);
           }
-          if (currentBlend !== 0) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          if (currentBlend !== 0) gl.blendFunc(ONE, ONE_MINUS_SRC_ALPHA);
           gl.disable(gl.BLEND);
         }
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindBuffer(ARRAY_BUFFER, null);
         presentTarget();
         timer?.end();
         return 0;
       },
-      readTexture(target, out) { return variants!.readTexture(target, out); },
       destroy() {
         releaseScope(mem);
         deleteObjects();

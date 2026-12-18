@@ -97,7 +97,7 @@ vec4 gridDiffuse(vec3 p, vec3 n, vec3 ng) {
   vec4 sum = vec4(0);
   float total = 0.0;
   float coverage = 0.0;
-  int count = int(gridRecord(0).w);
+  int count = int(abs(gridRecord(0).w));
   for (int i = 0; i < count; i++) {
     vec4 entry = gridRecord(i);
     if (entry.y <= 0.0) continue;
@@ -123,8 +123,9 @@ export function irradianceGridGlsl(text: string, multiple = false): string {
   const shade = 'vec3 shadeSurface(';
   return editText(text, [
     [shade, (multiple ? gridSet() : GRID) + shade, 1],
-    [branch, `  vec4 gridLight = lightmapped ? vec4(0) : gridDiffuse(P, N, s.ng);
+    [branch, `  vec4 gridLight = lightmapped && gridRecord(0).w >= 0.0 ? vec4(0) : gridDiffuse(P, N, s.ng);
   if (!lightmapped && frame.time.w == 0.0 && all(equal(gridLight.rgb, vec3(0))))`, 1],
+    ['indirectDiffuse = lm;', 'indirectDiffuse = lm + gridLight.xyz;', 1],
     // Alpha is 0 unless the grid holds the sky, and x × (1 − 0) + y keeps the bits of x + y.
     [ambient, editText(ambient, [['.rgb;', '.rgb * (1.0 - gridLight.a) + gridLight.rgb;', 1]], 'irradiance ambient'), 1],
   ], 'irradiance grid');

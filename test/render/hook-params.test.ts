@@ -1,6 +1,6 @@
 // Hook parameters (RFC 20 rung 1; src/render/hooks.ts HookDesc.params, MaterialDesc.hookParams): how a hook's
 // declaration packs into a material's 12-float block of region 8, what a hook sees, the glue that reads the block in
-// the forward and depth stages, the material set's blocks at its stride (its capacity) and Scene.setHookParam's
+// the forward and depth stages, the material set's blocks at its stride (its capacity) and Material.params's
 // writes. examples/hook-render-check holds the GPU side to baked twins.
 
 import { strict as assert } from 'node:assert';
@@ -109,7 +109,7 @@ function recordingDevice(): { device: GPUDevice; groups: { label?: string; layou
   return { device: device as unknown as GPUDevice, groups };
 }
 
-const BASE: MaterialDesc = { name: 'm', baseColorFactor: [1, 1, 1, 1] };
+const BASE: MaterialDesc = { name: 'm', color: [1, 1, 1] };
 
 test('a material set holds each hooked material\'s values at its capacity\'s stride; setHookParam writes and marks them', () => {
   const { device, groups } = recordingDevice();

@@ -6,11 +6,13 @@
 //   const map  = createActionMap(input)
 //   const play = map.context('gameplay')
 //   const menu = map.context('menu', { priority: 10, exclusive: true, enabled: false })
-//   const move = map.action('move', { kind: 'axis2', context: play })
-//   map.bind(move, '2d(KeyW,KeyS,KeyA,KeyD)'); map.bind(move, 'PadLStick')
-//   const jump = map.action('jump', { context: play }); map.bind(jump, 'Space'); map.bind(jump, 'PadA')
+//   const move = map.action('move', { kind: 'axis2', context: play, bindings: ['2d(KeyW,KeyS,KeyA,KeyD)', 'PadLStick'] })
+//   const jump = map.action('jump', { context: play, bindings: ['Space', 'PadA'] })
 //   // per frame, after input.beginFrame(now):
-//   if (map.pressed(jump)) …; const mx = map.x(move), my = map.y(move)
+//   if (jump.pressed) …; const mx = move.x, my = move.y; menu.enabled = true
+//
+// Actions and contexts are objects of their map: their getters read the map's arrays by index on every call, so the
+// arrays can grow (a new action replaces them) without an object going stale. Actions are never removed.
 //
 // Evaluation happens inside input.beginFrame() (the map is an input processor),
 // over typed arrays compiled from the bindings whenever they change.
@@ -27,25 +29,26 @@
 import { EngineError } from '../core/assert.ts';
 import {
   CLASS_GAMEPAD, CLASS_KEYBOARD, CLASS_POINTER, CONTROL_COUNT, CONTROL_PRESSED, CONTROL_RELEASED, CTRL_MOUSE_BASE,
-  CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT, CTRL_WHEEL_UP, KEY_CAPACITY, Key, MAX_PADS, MOUSE_BUTTONS, PAD_AXIS_NAMES,
-  PAD_AXIS_SLOTS, PAD_BUTTON_NAMES, PAD_BUTTON_SLOTS, controlClass, isModifierKey, keyName, padAxisControl, padButtonControl,
-  virtualModifierOf,
+  CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT, CTRL_WHEEL_UP, KEY_CAPACITY, MAX_PADS, MOUSE_BUTTONS, PAD_AXIS_NAMES,
+  PAD_AXIS_SLOTS, PAD_BUTTON_NAMES, PAD_BUTTON_SLOTS, controlClass, deviceMaskOf, isModifierKey, keyName, keyOf, padAxisControl,
+  padButtonControl, virtualModifierOf, type DeviceName, type KeyName,
 } from './codes.ts';
 import { READ_HALF_NEG, READ_HALF_POS, READ_VECTOR, parseBinding, type ParsedBinding } from './binding-spec.ts';
 import type { Input, InputProcessor } from './input.ts';
 
-export const ACTION_BUTTON = 0;
-export const ACTION_AXIS = 1;
-export const ACTION_AXIS2 = 2;
+const ACTION_BUTTON = 0;
+const ACTION_AXIS = 1;
+const ACTION_AXIS2 = 2;
+const KIND_NAMES: readonly ActionKind[] = ['button', 'axis', 'axis2'];
 export type ActionKind = 'button' | 'axis' | 'axis2';
 export type Interaction = 'press' | 'tap' | 'doubleTap' | 'hold' | 'longPress';
 
 /** Action edge bits. */
-export const EDGE_PRESSED = 1;
-export const EDGE_RELEASED = 2;
-export const EDGE_TAP = 4;
-export const EDGE_DOUBLE_TAP = 8;
-export const EDGE_LONG_PRESS = 16;
+const EDGE_PRESSED = 1;
+const EDGE_RELEASED = 2;
+const EDGE_TAP = 4;
+const EDGE_DOUBLE_TAP = 8;
+const EDGE_LONG_PRESS = 16;
 
 const MODE_PRESS = 0, MODE_TAP = 1, MODE_DOUBLE = 2, MODE_HOLD = 3, MODE_LONG = 4;
 const MODES: Record<Interaction, number> = { press: MODE_PRESS, tap: MODE_TAP, doubleTap: MODE_DOUBLE, hold: MODE_HOLD, longPress: MODE_LONG };
@@ -55,8 +58,8 @@ export interface ContextOptions {
   priority?: number;
   /** Lower contexts receive nothing while this one is enabled (a modal menu). */
   exclusive?: boolean;
-  /** Device classes (CLASS_* from codes.ts) lower contexts stop receiving, e.g. a text-entry context blocks CLASS_KEYBOARD. */
-  block?: number;
+  /** Devices lower contexts stop receiving, e.g. a text-entry context blocks ['keyboard']. */
+  block?: readonly DeviceName[];
   /** Active bindings take their controls from lower contexts (default true). */
   consume?: boolean;
   /** Contexts that can be enabled together share a group; conflicts are reported within a group (default 0). */
@@ -66,16 +69,17 @@ export interface ContextOptions {
 
 export interface ActionOptions {
   kind?: ActionKind;
-  context?: number;
+  /** A context of the same map (default: the context called 'default', made with priority 0 when first needed). */
+  context?: ActionContext;
   /** Initial bindings, used as this action's defaults for saving and restoring user changes. */
   bindings?: readonly BindingItem[];
-  /** What `active` / `pressed` mean for this action (default 'press'). tapped(), doubleTapped() and longPressed() work for every action. */
+  /** What `held` and `pressed` mean for this action (default 'press'). `tapped`, `doubleTapped` and `longPressed` work for every action. */
   interaction?: Interaction;
   /** Seconds: longest press that counts as a tap (0.25), longest gap for a double tap (0.3), hold and long-press time (0.5). */
   tapTime?: number;
   doubleTapTime?: number;
   holdTime?: number;
-  /** Axis actions are `active` from this magnitude (0.5). */
+  /** Axis actions are `held` from this magnitude (0.5). */
   actuation?: number;
 }
 
@@ -97,8 +101,7 @@ export type BindingItem = string | ({ s: string } & BindingOptions);
 export interface SavedBindings { v: 1; actions: Record<string, BindingItem[]> }
 
 export interface Conflict {
-  action: number;
-  actionName: string;
+  action: Action;
   slot: number;
   spec: string;
   /** The control both bindings use. */
@@ -120,10 +123,10 @@ export interface RebindResult {
 export interface CaptureOptions {
   /** Replace one part of a composite: 0..3 for 2d (up, down, left, right), 0..1 for 1d. */
   part?: number;
-  /** CLASS_* mask of devices to listen to (default keyboard, pointer, gamepad). */
-  devices?: number;
-  /** Key that cancels (default Escape). */
-  cancelKey?: number;
+  /** Devices to listen to (default keyboard, pointer and gamepad). */
+  devices?: readonly DeviceName[];
+  /** Key that cancels (default Escape; null = none). */
+  cancelKey?: KeyName | null;
   policy?: ConflictPolicy;
   onDone?: (result: RebindResult | null) => void;
 }
@@ -138,49 +141,62 @@ interface ActionDef {
 }
 interface ContextDef { name: string; priority: number; exclusive: boolean; block: number; consume: boolean; group: number }
 
+/** A layer of actions: higher priority runs first and can consume or block lower ones. */
+export interface ActionContext {
+  readonly name: string;
+  /** Disabled contexts read nothing; their bindings wait for a fresh press after they are enabled again. */
+  enabled: boolean;
+  priority: number;
+}
+
+/**
+ * A named action. Every read is this frame's value (this tick's with fixedStep) and allocates nothing; the object
+ * stays valid for the life of its map.
+ */
+export interface Action {
+  readonly name: string;
+  readonly kind: ActionKind;
+  readonly context: ActionContext;
+  /** Started this frame (by the action's interaction: a press, or a tap, double tap or long press firing). */
+  readonly pressed: boolean;
+  readonly released: boolean;
+  /** Active by the action's interaction: for 'press' (the default) while a binding is down, for 'hold' after holdTime. */
+  readonly held: boolean;
+  /** Button: 0..1 (analogue triggers keep their value); axis: −1..1. */
+  readonly value: number;
+  readonly x: number;
+  readonly y: number;
+  readonly tapped: boolean;
+  readonly doubleTapped: boolean;
+  readonly longPressed: boolean;
+  /** Seconds the action's input has been held (0 when not). */
+  readonly heldTime: number;
+  /** Adds a binding; returns its slot. Throws on an invalid spec. */
+  bind(spec: string, options?: BindingOptions): number;
+  /** The current bindings, a new array on every read (for settings screens). */
+  readonly bindings: BindingItem[];
+  /** Replaces binding `slot` (or one composite part) and reports conflicts; `slot` = bindings.length adds one. */
+  setBinding(slot: number, spec: string, options?: { part?: number; policy?: ConflictPolicy; binding?: BindingOptions }): RebindResult;
+  removeBinding(slot: number): void;
+  resetBindings(): void;
+  /** Bindings that would fire together with this action's slot (all of its slots when slot is omitted). */
+  conflicts(slot?: number): Conflict[];
+  /** Listens for the next input and binds it to `slot` (see CaptureOptions). */
+  capture(slot: number, options?: CaptureOptions): void;
+}
+
 export interface ActionMap extends InputProcessor {
   readonly input: Input;
-  context(name: string, options?: ContextOptions): number;
-  action(name: string, options?: ActionOptions): number;
-  /** Adds a binding; returns its slot. Throws on an invalid spec. */
-  bind(action: number, spec: string, options?: BindingOptions): number;
-  enable(context: number, enabled?: boolean): void;
-  enabled(context: number): boolean;
-  setPriority(context: number, priority: number): void;
-  handle(name: string): number;
-  contextHandle(name: string): number;
-  actionName(action: number): string;
-  /** Read-only (a plain field: accessors would make the map a slow dictionary-mode object). */
-  actionCount: number;
-
-  /** Button: 0..1 (analogue triggers keep their value); axis: −1..1. */
-  value(action: number): number;
-  x(action: number): number;
-  y(action: number): number;
-  active(action: number): boolean;
-  pressed(action: number): boolean;
-  released(action: number): boolean;
-  tapped(action: number): boolean;
-  doubleTapped(action: number): boolean;
-  longPressed(action: number): boolean;
-  /** Seconds the action's input has been held (0 when not). */
-  heldTime(action: number): number;
-  /** Edge bits (EDGE_*) of this frame (this tick with fixedStep). */
-  edges(action: number): number;
-
-  bindingCount(action: number): number;
-  bindingSpec(action: number, slot: number): string;
-  bindingOptions(action: number, slot: number): BindingOptions;
-  /** Replaces binding `slot` (or one composite part) and reports conflicts; `slot` = bindingCount adds one. */
-  setBinding(action: number, slot: number, spec: string, options?: { part?: number; policy?: ConflictPolicy; binding?: BindingOptions }): RebindResult;
-  removeBinding(action: number, slot: number): void;
-  resetBindings(action?: number): void;
-  /** Bindings that would fire together with `action`'s slot (all of its slots when slot is omitted). */
-  conflicts(action: number, slot?: number): Conflict[];
+  context(name: string, options?: ContextOptions): ActionContext;
+  action(name: string, options?: ActionOptions): Action;
+  /** The action called `name`; throws when there is none. */
+  get(name: string): Action;
+  /** The context called `name`; throws when there is none. */
+  getContext(name: string): ActionContext;
+  /** Restores every action's declared bindings. */
+  resetBindings(): void;
   /** Every conflict in the map, once per pair. */
   allConflicts(): Conflict[][];
-  /** Listens for the next input and binds it (see CaptureOptions). */
-  capture(action: number, slot: number, options?: CaptureOptions): void;
   cancelCapture(): void;
   /** Read-only. */
   captureState: CaptureState;
@@ -213,6 +229,77 @@ const PART_NAMES2 = ['up', 'down', 'left', 'right'];
 const MOUSE_SPECS = ['MouseLeft', 'MouseMiddle', 'MouseRight', 'MouseBack', 'MouseForward'];
 const WHEEL_CTRLS = [CTRL_WHEEL_UP, CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT];
 const WHEEL_SPECS = ['WheelUp', 'WheelDown', 'WheelLeft', 'WheelRight'];
+
+/** Cold paths of one action map, for its objects. */
+interface MapOps {
+  context(a: number): ActionContext;
+  bindings(a: number): BindingItem[];
+  bind(a: number, spec: string, options?: BindingOptions): number;
+  setBinding(a: number, slot: number, spec: string, o?: { part?: number; policy?: ConflictPolicy; binding?: BindingOptions }): RebindResult;
+  removeBinding(a: number, slot: number): void;
+  resetBindings(a: number): void;
+  conflicts(a: number, slot?: number): Conflict[];
+  capture(a: number, slot: number, o: CaptureOptions): void;
+  setEnabled(c: number, on: boolean): void;
+  priority(c: number): number;
+  setPriority(c: number, p: number): void;
+}
+
+/**
+ * What the objects of one action map read. growActions() replaces the arrays, so the objects read them through this
+ * record on every call and never keep one. One class for every map, so the reads stay on one shape.
+ */
+class MapCore {
+  readonly input: Input;
+  readonly ops: MapOps;
+  aKind = new Uint8Array(0);
+  aEdges = new Uint8Array(0);
+  aActive = new Uint8Array(0);
+  aVal = new Float32Array(0);
+  aRaw = new Uint8Array(0);
+  aPressStart = new Float64Array(0);
+  ctxEnabled = new Uint8Array(0);
+  constructor(input: Input, ops: MapOps) { this.input = input; this.ops = ops; }
+}
+
+class ContextObject implements ActionContext {
+  readonly core: MapCore;
+  readonly i: number;
+  readonly name: string;
+  constructor(core: MapCore, i: number, name: string) { this.core = core; this.i = i; this.name = name; }
+  get enabled(): boolean { return this.core.ctxEnabled[this.i] === 1; }
+  set enabled(on: boolean) { this.core.ops.setEnabled(this.i, on); }
+  get priority(): number { return this.core.ops.priority(this.i); }
+  set priority(p: number) { this.core.ops.setPriority(this.i, p); }
+}
+
+class ActionObject implements Action {
+  readonly core: MapCore;
+  readonly i: number;
+  readonly name: string;
+  constructor(core: MapCore, i: number, name: string) { this.core = core; this.i = i; this.name = name; }
+  get kind(): ActionKind { return KIND_NAMES[this.core.aKind[this.i]]; }
+  get context(): ActionContext { return this.core.ops.context(this.i); }
+  get pressed(): boolean { return (this.core.aEdges[this.i] & EDGE_PRESSED) !== 0; }
+  get released(): boolean { return (this.core.aEdges[this.i] & EDGE_RELEASED) !== 0; }
+  get held(): boolean { return this.core.aActive[this.i] === 1; }
+  get value(): number { return this.core.aVal[this.i * 2]; }
+  get x(): number { return this.core.aVal[this.i * 2]; }
+  get y(): number { return this.core.aVal[this.i * 2 + 1]; }
+  get tapped(): boolean { return (this.core.aEdges[this.i] & EDGE_TAP) !== 0; }
+  get doubleTapped(): boolean { return (this.core.aEdges[this.i] & EDGE_DOUBLE_TAP) !== 0; }
+  get longPressed(): boolean { return (this.core.aEdges[this.i] & EDGE_LONG_PRESS) !== 0; }
+  get heldTime(): number { const c = this.core; return c.aRaw[this.i] ? (c.input.time - c.aPressStart[this.i]) * 0.001 : 0; }
+  get bindings(): BindingItem[] { return this.core.ops.bindings(this.i); }
+  bind(spec: string, options?: BindingOptions): number { return this.core.ops.bind(this.i, spec, options); }
+  setBinding(slot: number, spec: string, o?: { part?: number; policy?: ConflictPolicy; binding?: BindingOptions }): RebindResult {
+    return this.core.ops.setBinding(this.i, slot, spec, o);
+  }
+  removeBinding(slot: number): void { this.core.ops.removeBinding(this.i, slot); }
+  resetBindings(): void { this.core.ops.resetBindings(this.i); }
+  conflicts(slot?: number): Conflict[] { return this.core.ops.conflicts(this.i, slot); }
+  capture(slot: number, o: CaptureOptions = {}): void { this.core.ops.capture(this.i, slot, o); }
+}
 
 export function createActionMap(input: Input): ActionMap {
   const contexts: ContextDef[] = [];
@@ -256,7 +343,7 @@ export function createActionMap(input: Input): ActionMap {
   let compiledVersion = -1;
 
   // Capture.
-  let capAction = -1, capSlot = 0, capOpts: CaptureOptions = {};
+  let capAction = -1, capSlot = 0, capOpts: CaptureOptions = {}, capDevices = 0, capCancel = -1;
   let capMod = -1;
   /** Control taken by a finished capture for the rest of its frame. */
   let swallow = -1;
@@ -292,6 +379,7 @@ export function createActionMap(input: Input): ActionMap {
     aFrameEdges = g8(aFrameEdges);
     aPending = input.fixedStep ? g8(aPending) : aFrameEdges;
     aEdges = input.fixedStep ? g8(aEdges) : aFrameEdges;
+    core.aKind = aKind; core.aEdges = aEdges; core.aActive = aActive; core.aVal = aVal; core.aRaw = aRaw; core.aPressStart = aPressStart;
     for (let i = 0; i < n; i++) {
       const a = actions[i];
       aKind[i] = a.kind; aMode[i] = a.mode; aTap[i] = a.tapMs; aDouble[i] = a.doubleMs; aHold[i] = a.holdMs; aActuation[i] = a.actuation;
@@ -571,7 +659,7 @@ export function createActionMap(input: Input): ActionMap {
     const done = capOpts.onDone;
     if (spec === null) { map.captureState = 'cancelled'; map.captureResult = null; }
     else {
-      map.captureResult = map.setBinding(capAction, capSlot, spec, { part: capOpts.part, policy: capOpts.policy });
+      map.captureResult = setBinding(capAction, capSlot, spec, { part: capOpts.part, policy: capOpts.policy });
       map.captureState = 'done';
       if (dirty || compiledVersion !== input.controlsVersion) compile();
     }
@@ -583,8 +671,7 @@ export function createActionMap(input: Input): ActionMap {
 
   function pollCapture(): void {
     const e = input.frameEdges, c = input.controls;
-    const dev = capOpts.devices ?? (CLASS_KEYBOARD | CLASS_POINTER | CLASS_GAMEPAD);
-    const cancel = capOpts.cancelKey ?? Key.Escape;
+    const dev = capDevices, cancel = capCancel;
     const kind = actions[capAction].kind;
     const wantsPart = capOpts.part !== undefined;
     if (dev & CLASS_KEYBOARD) {
@@ -661,7 +748,7 @@ export function createActionMap(input: Input): ActionMap {
         const theirs = triggers(ob);
         for (const t of mine) {
           const hit = theirs.find(u => u.ctrl === t.ctrl && u.mods === t.mods);
-          if (hit) { out.push({ action: oa, actionName: other.name, slot, spec: ob.spec, control: hit.name }); return; }
+          if (hit) { out.push({ action: objs[oa], slot, spec: ob.spec, control: hit.name }); return; }
         }
       });
     });
@@ -674,36 +761,146 @@ export function createActionMap(input: Input): ActionMap {
     return `${spec.composite === 2 ? '2d' : '1d'}(${parts.join(',')})`;
   }
 
-  // ------------------------------------------------------------ the map
+  // ------------------------------------------------------------ objects
 
-  const checkAction = (a: number): ActionDef => {
-    const d = actions[a];
-    if (!d) throw new EngineError(`no action ${a}`);
-    return d;
+  const objs: ActionObject[] = [];
+  const ctxObjs: ContextObject[] = [];
+  /** The index of an action in a conflict, which this map made from its own objects. */
+  const indexOf = (a: Action): number => (a as ActionObject).i;
+
+  const ops: MapOps = {
+    context: a => ctxObjs[actions[a].context],
+    bindings: a => actions[a].bindings.map(b => Object.keys(b.options).length ? { s: b.spec, ...b.options } : b.spec),
+    bind(a, spec, options) { const slot = addDefaultBinding(actions[a], spec, options); dirty = true; return slot; },
+    setBinding: (a, slot, spec, o) => setBinding(a, slot, spec, o),
+    removeBinding(a, slot) { const d = actions[a]; if (slot >= 0 && slot < d.bindings.length) { d.bindings.splice(slot, 1); dirty = true; } },
+    resetBindings(a) { resetOne(actions[a]); dirty = true; },
+    conflicts(a, slot) {
+      const d = actions[a];
+      if (slot !== undefined) return d.bindings[slot] ? conflictsFor(a, d.bindings[slot], slot) : [];
+      return d.bindings.flatMap((b, k) => conflictsFor(a, b, k));
+    },
+    capture(a, slot, o) {
+      capDevices = o.devices ? deviceMaskOf(o.devices) : CLASS_KEYBOARD | CLASS_POINTER | CLASS_GAMEPAD;
+      capCancel = o.cancelKey === null ? -1 : keyOf(o.cancelKey ?? 'Escape');
+      capAction = a; capSlot = slot; capOpts = o; map.captureState = 'listening'; map.captureResult = null; capMod = -1;
+      capAxisPrev.fill(0);
+      for (let ax = 0; ax < PAD_AXIS_SLOTS; ax++) capAxisPrev[ax] = input.controls[padAxisControl(-1, ax)];
+    },
+    setEnabled(c, on) {
+      const v = on ? 1 : 0;
+      if (ctxEnabled[c] === v) return;
+      ctxEnabled[c] = v;
+      updatePrevent();
+    },
+    priority: c => contexts[c].priority,
+    setPriority(c, p) {
+      if (contexts[c].priority === p) return;
+      contexts[c].priority = p;
+      // Only evaluation order changes. Recompiling would lose held-key history.
+      if (dirty) return;
+      const from = ctxOrder.indexOf(c);
+      let to = 0;
+      for (let i = 0; i < ctxOrder.length; i++) {
+        const other = ctxOrder[i], priority = contexts[other].priority;
+        if (priority > p || (priority === p && other < c)) to++;
+      }
+      if (to < from) ctxOrder.copyWithin(to + 1, to, from);
+      if (to > from) ctxOrder.copyWithin(from, from + 1, to + 1);
+      ctxOrder[to] = c;
+    },
   };
+  const core = new MapCore(input, ops);
+  core.ctxEnabled = ctxEnabled;
+
+  const resetOne = (d: ActionDef): void => { d.bindings = d.defaults.map(b => ({ spec: b.spec, options: { ...b.options }, parsed: b.parsed })); };
+
+  function setBinding(a: number, slot: number, spec: string, o: { part?: number; policy?: ConflictPolicy; binding?: BindingOptions } = {}): RebindResult {
+    const d = actions[a];
+    const policy = o.policy ?? 'allow';
+    const old = d.bindings[slot];
+    let parsed: ParsedBinding;
+    let fullSpec = spec;
+    try {
+      if (o.part !== undefined) {
+        if (!old || !old.parsed.composite) throw new EngineError(`slot ${slot} of '${d.name}' is not a composite`);
+        if (o.part < 0 || o.part >= old.parsed.parts.length) throw new EngineError(`part ${o.part} out of range`);
+        const ref = parseBinding(spec, resolve, dimsOf);
+        if (ref.composite || ref.mods.length || ref.dims !== 1) throw new EngineError(`composite parts take one plain control, not '${spec}'`);
+        fullSpec = replacePart(old.parsed, o.part, ref.spec);
+      }
+      parsed = parse(fullSpec);
+      checkDims(d, parsed);
+    } catch (err) {
+      return { ok: false, spec: fullSpec, conflicts: [], removed: [], error: (err as Error).message };
+    }
+    const def: BindingDef = { spec: parsed.spec, options: o.binding ? cleanOptions(o.binding) : old ? { ...old.options } : {}, parsed };
+    // Only the changed part matters for conflicts when replacing a composite part.
+    const probe: BindingDef = o.part !== undefined
+      ? { ...def, parsed: { ...parsed, parts: [parsed.parts[o.part]] } }
+      : def;
+    const conflicts = conflictsFor(a, probe, slot);
+    const removed: Conflict[] = [];
+    if (conflicts.length && policy === 'reject') return { ok: false, spec: def.spec, conflicts, removed, error: 'conflict' };
+    if (conflicts.length && (policy === 'swap' || policy === 'replace')) {
+      // Edits remove bindings, which shifts the slots of later conflicts; find each one by identity at the time.
+      const targets = conflicts.map(cf => actions[indexOf(cf.action)].bindings[cf.slot]);
+      conflicts.forEach((cf, i) => {
+        const oi = indexOf(cf.action), od = actions[oi], ob = targets[i];
+        const at = ob ? od.bindings.indexOf(ob) : -1;
+        if (at < 0) return;
+        let replacement: string | null = null;
+        if (policy === 'swap' && old) {
+          if (o.part !== undefined && ob.parsed.composite) {
+            const pi = ob.parsed.parts.findIndex(p => p.name === cf.control);
+            if (pi >= 0) replacement = replacePart(ob.parsed, pi, old.parsed.parts[o.part].name);
+          } else if (o.part === undefined && ob.parsed.dims === old.parsed.dims) {
+            replacement = old.spec;
+          } else if (!ob.parsed.composite && o.part !== undefined) {
+            replacement = old.parsed.parts[o.part].name === 'None' ? null : old.parsed.parts[o.part].name;
+          }
+        } else if (ob.parsed.composite) {
+          const pi = ob.parsed.parts.findIndex(p => p.name === cf.control);
+          if (pi >= 0) replacement = replacePart(ob.parsed, pi, 'None');
+        }
+        if (replacement !== null) {
+          try { const rp = parse(replacement); checkDims(od, rp); od.bindings[at] = { spec: rp.spec, options: ob.options, parsed: rp }; return; }
+          catch { /* falls through to the removal */ }
+        }
+        od.bindings.splice(at, 1);
+        removed.push(cf);
+      });
+    }
+    const oldAt = old ? d.bindings.indexOf(old) : -1;
+    if (oldAt >= 0) d.bindings[oldAt] = def; else d.bindings.push(def);
+    dirty = true;
+    return { ok: true, spec: def.spec, conflicts, removed };
+  }
 
   const map: ActionMap = {
     input,
     order: 400,
-    actionCount: 0,
     captureState: 'idle',
     captureResult: null,
 
     context(name, o = {}) {
       if (ctxNames.has(name)) throw new EngineError(`context '${name}' already exists`);
       const id = contexts.length;
-      if (id >= ctxEnabled.length) { const g = new Uint8Array(ctxEnabled.length * 2); g.set(ctxEnabled); ctxEnabled = g; }
-      contexts.push({ name, priority: o.priority ?? 0, exclusive: o.exclusive ?? false, block: o.block ?? 0, consume: o.consume ?? true, group: o.group ?? 0 });
+      if (id >= ctxEnabled.length) { const g = new Uint8Array(ctxEnabled.length * 2); g.set(ctxEnabled); ctxEnabled = g; core.ctxEnabled = g; }
+      contexts.push({ name, priority: o.priority ?? 0, exclusive: o.exclusive ?? false, block: o.block ? deviceMaskOf(o.block) : 0, consume: o.consume ?? true, group: o.group ?? 0 });
       ctxEnabled[id] = o.enabled === false ? 0 : 1;
       ctxNames.set(name, id);
+      const c = new ContextObject(core, id, name);
+      ctxObjs.push(c);
       dirty = true;
-      return id;
+      return c;
     },
 
     action(name, o = {}) {
       if (names.has(name)) throw new EngineError(`action '${name}' already exists`);
-      const context = o.context ?? 0;
-      if (!contexts[context] && !(contexts.length === 0 && context === 0)) throw new EngineError(`action '${name}': no context ${context}`);
+      if (o.context !== undefined && !(o.context instanceof ContextObject && o.context.core === core)) throw new EngineError(`action '${name}': its context belongs to another action map`);
+      let context = o.context ? (o.context as ContextObject).i : ctxNames.get('default');
+      if (context === undefined) context = (map.context('default') as ContextObject).i;
       const kind = o.kind === 'axis' ? ACTION_AXIS : o.kind === 'axis2' ? ACTION_AXIS2 : ACTION_BUTTON;
       const mode = MODES[o.interaction ?? 'press'];
       if (mode === undefined) throw new EngineError(`action '${name}': unknown interaction '${o.interaction}'`);
@@ -717,149 +914,34 @@ export function createActionMap(input: Input): ActionMap {
         if (typeof binding === 'string') addDefaultBinding(action, binding);
         else addDefaultBinding(action, binding.s, binding);
       }
-      if (contexts.length === 0) map.context('default');
       actions.push(action);
       names.set(name, id);
       growActions();
-      map.actionCount = actions.length;
+      const obj = new ActionObject(core, id, name);
+      objs.push(obj);
       dirty = true;
-      return id;
+      return obj;
     },
 
-    bind(a, spec, options) {
-      const slot = addDefaultBinding(checkAction(a), spec, options);
-      dirty = true;
-      return slot;
-    },
+    get(name) { const h = names.get(name); if (h === undefined) throw new EngineError(`no action '${name}'`); return objs[h]; },
+    getContext(name) { const h = ctxNames.get(name); if (h === undefined) throw new EngineError(`no context '${name}'`); return ctxObjs[h]; },
 
-    enable(c, on = true) {
-      if (!contexts[c]) return;
-      const v = on ? 1 : 0;
-      if (ctxEnabled[c] === v) return;
-      ctxEnabled[c] = v;
-      updatePrevent();
-    },
-    enabled: c => ctxEnabled[c] === 1,
-    setPriority(c, p) { if (contexts[c]) { contexts[c].priority = p; dirty = true; } },
-    handle(name) { const h = names.get(name); if (h === undefined) throw new EngineError(`no action '${name}'`); return h; },
-    contextHandle(name) { const h = ctxNames.get(name); if (h === undefined) throw new EngineError(`no context '${name}'`); return h; },
-    actionName: a => actions[a]?.name ?? '',
-
-    value: a => aVal[a * 2],
-    x: a => aVal[a * 2],
-    y: a => aVal[a * 2 + 1],
-    active: a => aActive[a] === 1,
-    pressed: a => (aEdges[a] & EDGE_PRESSED) !== 0,
-    released: a => (aEdges[a] & EDGE_RELEASED) !== 0,
-    tapped: a => (aEdges[a] & EDGE_TAP) !== 0,
-    doubleTapped: a => (aEdges[a] & EDGE_DOUBLE_TAP) !== 0,
-    longPressed: a => (aEdges[a] & EDGE_LONG_PRESS) !== 0,
-    heldTime: a => aRaw[a] ? (input.time - aPressStart[a]) * 0.001 : 0,
-    edges: a => aEdges[a],
-
-    bindingCount: a => checkAction(a).bindings.length,
-    bindingSpec: (a, s) => checkAction(a).bindings[s]?.spec ?? '',
-    bindingOptions: (a, s) => ({ ...(checkAction(a).bindings[s]?.options ?? {}) }),
-
-    setBinding(a, slot, spec, o = {}) {
-      const d = checkAction(a);
-      const policy = o.policy ?? 'allow';
-      const old = d.bindings[slot];
-      let parsed: ParsedBinding;
-      let fullSpec = spec;
-      try {
-        if (o.part !== undefined) {
-          if (!old || !old.parsed.composite) throw new EngineError(`slot ${slot} of '${d.name}' is not a composite`);
-          if (o.part < 0 || o.part >= old.parsed.parts.length) throw new EngineError(`part ${o.part} out of range`);
-          const ref = parseBinding(spec, resolve, dimsOf);
-          if (ref.composite || ref.mods.length || ref.dims !== 1) throw new EngineError(`composite parts take one plain control, not '${spec}'`);
-          fullSpec = replacePart(old.parsed, o.part, ref.spec);
-        }
-        parsed = parse(fullSpec);
-        checkDims(d, parsed);
-      } catch (err) {
-        return { ok: false, spec: fullSpec, conflicts: [], removed: [], error: (err as Error).message };
-      }
-      const def: BindingDef = { spec: parsed.spec, options: o.binding ? cleanOptions(o.binding) : old ? { ...old.options } : {}, parsed };
-      // Only the changed part matters for conflicts when replacing a composite part.
-      const probe: BindingDef = o.part !== undefined
-        ? { ...def, parsed: { ...parsed, parts: [parsed.parts[o.part]] } }
-        : def;
-      const conflicts = conflictsFor(a, probe, slot);
-      const removed: Conflict[] = [];
-      if (conflicts.length && policy === 'reject') return { ok: false, spec: def.spec, conflicts, removed, error: 'conflict' };
-      if (conflicts.length && (policy === 'swap' || policy === 'replace')) {
-        // Edits remove bindings, which shifts the slots of later conflicts; find each one by identity at the time.
-        const targets = conflicts.map(cf => actions[cf.action].bindings[cf.slot]);
-        conflicts.forEach((cf, i) => {
-          const od = actions[cf.action], ob = targets[i];
-          const at = ob ? od.bindings.indexOf(ob) : -1;
-          if (at < 0) return;
-          let replacement: string | null = null;
-          if (policy === 'swap' && old) {
-            if (o.part !== undefined && ob.parsed.composite) {
-              const pi = ob.parsed.parts.findIndex(p => p.name === cf.control);
-              if (pi >= 0) replacement = replacePart(ob.parsed, pi, old.parsed.parts[o.part].name);
-            } else if (o.part === undefined && ob.parsed.dims === old.parsed.dims) {
-              replacement = old.spec;
-            } else if (!ob.parsed.composite && o.part !== undefined) {
-              replacement = old.parsed.parts[o.part].name === 'None' ? null : old.parsed.parts[o.part].name;
-            }
-          } else if (ob.parsed.composite) {
-            const pi = ob.parsed.parts.findIndex(p => p.name === cf.control);
-            if (pi >= 0) replacement = replacePart(ob.parsed, pi, 'None');
-          }
-          if (replacement !== null) {
-            try { const rp = parse(replacement); checkDims(od, rp); od.bindings[at] = { spec: rp.spec, options: ob.options, parsed: rp }; return; }
-            catch { /* falls through to the removal */ }
-          }
-          od.bindings.splice(at, 1);
-          removed.push(cf);
-        });
-      }
-      const oldAt = old ? d.bindings.indexOf(old) : -1;
-      if (oldAt >= 0) d.bindings[oldAt] = def; else d.bindings.push(def);
-      dirty = true;
-      return { ok: true, spec: def.spec, conflicts, removed };
-    },
-
-    removeBinding(a, slot) {
-      const d = checkAction(a);
-      if (slot >= 0 && slot < d.bindings.length) { d.bindings.splice(slot, 1); dirty = true; }
-    },
-
-    resetBindings(a) {
-      const reset = (d: ActionDef): void => { d.bindings = d.defaults.map(b => ({ spec: b.spec, options: { ...b.options }, parsed: b.parsed })); };
-      if (a === undefined) actions.forEach(reset); else reset(checkAction(a));
-      dirty = true;
-    },
-
-    conflicts(a, slot) {
-      const d = checkAction(a);
-      if (slot !== undefined) return d.bindings[slot] ? conflictsFor(a, d.bindings[slot], slot) : [];
-      return d.bindings.flatMap((b, s) => conflictsFor(a, b, s));
-    },
+    resetBindings() { actions.forEach(resetOne); dirty = true; },
 
     allConflicts() {
       const seen = new Set<string>();
       const out: Conflict[][] = [];
       actions.forEach((d, a) => d.bindings.forEach((b, s) => {
         for (const c of conflictsFor(a, b, s)) {
-          const key = [`${a}:${s}`, `${c.action}:${c.slot}`].sort().join('|');
+          const key = [`${a}:${s}`, `${indexOf(c.action)}:${c.slot}`].sort().join('|');
           if (seen.has(key)) continue;
           seen.add(key);
-          out.push([{ action: a, actionName: d.name, slot: s, spec: b.spec, control: c.control }, c]);
+          out.push([{ action: objs[a], slot: s, spec: b.spec, control: c.control }, c]);
         }
       }));
       return out;
     },
 
-    capture(a, slot, o = {}) {
-      checkAction(a);
-      capAction = a; capSlot = slot; capOpts = o; map.captureState = 'listening'; map.captureResult = null; capMod = -1;
-      capAxisPrev.fill(0);
-      for (let ax = 0; ax < PAD_AXIS_SLOTS; ax++) capAxisPrev[ax] = input.controls[padAxisControl(-1, ax)];
-    },
     cancelCapture() { if (map.captureState === 'listening') map.captureState = 'cancelled'; },
 
     save() {

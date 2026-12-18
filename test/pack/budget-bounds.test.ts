@@ -1,35 +1,38 @@
 // Work and memory a small file can ask of buildPack, the hostile-input review's acceptance cases with their bounds.
-// Each case runs in a worker that the test stops at its time bound, so before the budget a case failed by timing out
-// (its memory went with the worker). A fix may refuse the file (GlbError) or pack it within the bound; either passes.
-// Each file is also built at a small size as a control, which packs well within the same bound: the failures come from
-// the size, not from a malformed file.
+// Each case runs in a worker. Its bound is CPU time of the worker's thread in buildPack, so a busy host does not fail
+// it: before the budget a case ran far past its bound. A case still running at ten times its bound of wall time is
+// stopped and fails (its memory goes with the worker). A fix may refuse the file (GlbError) or pack it within the bound;
+// either passes. Each file is also built at a small size as a control, which packs well within the same bound: the
+// failures come from the size, not from a malformed file.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { meshoptFile } from './budget-probe.ts';
 import { GltfBuilder } from './fixtures.ts';
 
-type Outcome = { result: string; message?: string; ms: number };
+type Outcome = { result: string; message?: string; ms: number; cpuMs: number };
 function bounded(bytes: Uint8Array, ms: number): Promise<Outcome> {
   return new Promise((resolve, reject) => {
     const w = new Worker(new URL('./budget-worker.ts', import.meta.url), { workerData: { inputs: [{ file: 'f.glb', bytes }], options: {} } });
     let t0 = 0, timer: ReturnType<typeof setTimeout> | undefined;
-    // The bound starts when the worker has loaded the packer and calls buildPack.
+    // The wall clock starts when the worker has loaded the packer and calls buildPack.
     w.on('message', (m) => {
-      if (m.ready) { t0 = performance.now(); timer = setTimeout(() => { void w.terminate(); resolve({ result: 'timeout', ms }); }, ms); return; }
+      if (m.ready) { t0 = performance.now(); timer = setTimeout(() => { void w.terminate(); resolve({ result: 'timeout', ms: 10 * ms, cpuMs: NaN }); }, 10 * ms); return; }
       clearTimeout(timer); void w.terminate(); resolve({ ...m, ms: performance.now() - t0 });
     });
     w.once('error', (e) => { clearTimeout(timer); reject(e); });
   });
 }
-const say = (r: Outcome, bytes: Uint8Array): string => `${r.result} after ${Math.round(r.ms)} ms from a ${bytes.length}-byte file ${r.message ?? ''}`;
+const say = (r: Outcome, bytes: Uint8Array, bound: number): string =>
+  `${r.result} after ${Math.round(r.cpuMs)} ms of CPU (bound ${bound} ms), ${Math.round(r.ms)} ms of wall time, from a ${bytes.length}-byte file ${r.message ?? ''}`;
 const withinBound = async (bytes: Uint8Array, ms: number): Promise<void> => {
   const r = await bounded(bytes, ms);
-  assert.ok(r.result === 'GlbError' || r.result === 'packed', say(r, bytes));
+  assert.ok((r.result === 'GlbError' || r.result === 'packed') && r.cpuMs <= ms, say(r, bytes, ms));
 };
 const packsWithin = async (bytes: Uint8Array, ms: number): Promise<void> => {
   const r = await bounded(bytes, ms);
-  assert.equal(r.result, 'packed', say(r, bytes));
+  assert.equal(r.result, 'packed', say(r, bytes, ms));
+  assert.ok(r.cpuMs <= ms, say(r, bytes, ms));
 };
 
 const triangleMesh = (g: GltfBuilder, verts = 3): number => {
@@ -144,7 +147,8 @@ test('EXT_mesh_gpu_instancing cannot ask for a million instances with a custom a
 test('plain nodes sharing one mesh cannot bake 67 million vertices from a small file', async () => {
   const bytes = fanoutFile(67200);
   const r = await bounded(bytes, 3000);
-  assert.equal(r.result, 'GlbError', say(r, bytes));
+  assert.equal(r.result, 'GlbError', say(r, bytes, 3000));
+  assert.ok(r.cpuMs <= 3000, say(r, bytes, 3000));
 });
 
 test('empty morph targets cannot multiply a mesh: 16,384 targets of {} on 999 vertices', async () => {

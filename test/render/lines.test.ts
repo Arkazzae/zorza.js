@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EngineError } from '../../src/core/assert.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
-import { createMemory, createBuffer } from '../../src/gpu/resources.ts';
+import { createMemory } from '../../src/gpu/resources.ts';
+import { createBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { createLineRenderer, createLineSet, destroyLineRenderer, encodeLines, type LineTarget } from '../../src/render/line-pass.ts';
 import { packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc } from '../../src/render/lines.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -120,7 +121,10 @@ test('a frame draws the opaque sets, then the translucent ones, each a 4-vertex 
     // Hidden, or destroyed: not drawn. Destroying frees its buffers.
     waypoints.visible = false;
     const live = t.fake.live.size;
-    glass.destroy();
+    assert.ok(glass.alive);
+    glass.remove();
+    assert.ok(!glass.alive);
+    glass.remove();
     assert.equal(t.fake.live.size, live - 2, 'the segment and block buffers');
     const again = recorder();
     assert.equal(encodeLines(lr, again.pass), 2);

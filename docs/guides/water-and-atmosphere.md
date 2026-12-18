@@ -1,44 +1,53 @@
 # Water, atmosphere, and volumetric media
 
 > [!WARNING]
-> `createWaterScreen`, `createAtmosphere`, and `SceneOptions.volumes` are experimental in 0.7.2. Their options, defaults, and visuals may change in a minor release.
+> `createWater`, `createAtmosphere`, and `SceneOptions.volumes` are experimental. Their options, defaults, and visuals may change in a minor release.
 
 Zorza.js provides three opt-in ways to draw environmental effects that interact with scene depth: screen-space water over an opaque bed, a shared weather/cloud atmosphere, and custom 3D volumetric density boxes. Scenes that don't enable them allocate no extra targets and run no extra passes.
 
 ## Water over an opaque bed
 
-`createWaterScreen` loads its shader on demand and returns `{ screen, screenParams }` ready to spread into `engine.createScene`. Supply the riverbed, banks, and underwater obstacles as ordinary opaque geometry.
+`createWater` makes water over an opaque bed and returns at once; its shader loads with the scene. Give it to `engine.createScene` beside `meshes`. Supply the riverbed, banks and underwater obstacles as ordinary opaque geometry.
 
 ```ts
-import { createWaterScreen } from 'zorzajs';
+import { createWater } from 'zorzajs';
 
-const river = await createWaterScreen({
+const river = createWater({
   bounds: [-3, -18, 3, 10], // [minX, minZ, maxX, maxZ] in world units
   height: 0.4,
   reach: 18,
-  absorption: [0.58, 0.16, 0.09], // RGB Beer-Lambert extinction per metre
-  sky: [0.32, 0.51, 0.74],        // linear sky fallback for misses and grazing edges
-  foam: 0.12,                     // shore contact band width (0 disables foam)
-  slope: 0.035,                   // wave slope (0 gives a flat mirror)
+  absorption: [0.58, 0.16, 0.09], // absorption of red, green and blue per metre
+  sky: '#9ab8db',                 // colour reflected where a ray finds no surface
+  foam: 0.12,                     // depth over which shore foam fades (0 turns it off)
+  waves: 0.035,                   // tilt of the waves (0 gives a flat mirror)
 });
 
-const scene = await engine.createScene(content, { ...river });
-
-// Update height, reach, refraction strength (0.65), and F0 reflectance (0.0204) together:
-scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
+const scene = await engine.createScene({ meshes, materials, statics, water: river });
 ```
+
+### Change the water while the game runs
+
+Write any field of the `Water`; the next frame draws it.
+
+```ts
+river.height = 0.4 + 0.05 * Math.sin(time); // the tide
+river.refraction = 0.3;                     // bend the bed less
+river.reflectance = 0.1;                    // mirror more of the sky and the banks
+```
+
+The fields, their ranges and defaults are in the [water reference](../reference/api/shaders-and-hooks.md#water-over-an-opaque-bed). `refraction` (default 0.65) moves the bed seen through the surface towards where the bent ray meets it, and `reflectance` (default 0.0204, air to water) is the share of light reflected when you look straight down.
 
 ### How it behaves and its limits
 
-- **Single screen hook.** `createWaterScreen` occupies the scene's single screen hook slot and runs in scene-linear color before temporal resolve, depth of field, and bloom.
-- **Screen-space reflections.** Reflected rays march against resolved opaque depth up to `reach` meters and fade to `sky` at screen edges or misses. For reflections of objects outside the main camera view, render a separate [view target](views-portals-and-temporal.md#portals-and-view-targets).
+- **Single screen hook.** The water takes the scene's one screen hook (so `SceneOptions.screen` beside it throws) and runs in scene-linear color before temporal resolve, depth of field, and bloom.
+- **Screen-space reflections.** Reflected rays march against resolved opaque depth up to `reach` metres and fade to `sky` at screen edges or misses. For reflections of objects outside the main camera view, render a separate [view target](views-portals-and-temporal.md#portals-and-view-targets).
 - **Ordering with transparency.** Blended surfaces, particles, and volumes draw before the water hook, so the water refracts and tints them as if they lay at the bed depth behind them.
 - **No water depth write.** Depth of field blurs the water surface using the depth of the bed underneath.
 - **Single horizontal plane.** The shader assumes a camera looking down onto a horizontal water surface; it does not handle underwater cameras or curved waterfall sheets.
 
 ## Depth in custom screen hooks
 
-`createWaterScreen` is built on depth-reading screen hooks. You can write your own by setting `depth: true` on `ScreenHookDesc`.
+`createWater` is built on depth-reading screen hooks. You can write your own by setting `depth: true` on `ScreenHookDesc`.
 
 When `depth: true` is set, the hook runs at render size right after the forward pass and before TAA, depth of field, bloom, and tone mapping:
 
@@ -120,10 +129,10 @@ const scene = await engine.createScene(content, {
 });
 
 // Replace the whole grid or a sub-box:
-scene.writeVolume(0, fullDensityUint8Array);
-scene.writeVolumeRegion(0, patchBytes, { x: 0, y: 0, z: 0, width: 8, height: 8, depth: 8 });
-scene.setVolumePose(0, { position: [2, 3, 0] });
-scene.setVolumeMedium(0, { scattering: [0.9, 0.92, 0.95], extinction: 0.08 });
+scene.volumes[0].write(fullDensityUint8Array);
+scene.volumes[0].write(patchBytes, { x: 0, y: 0, z: 0, width: 8, height: 8, depth: 8 });
+scene.volumes[0].set({ position: [2, 3, 0] });
+scene.volumes[0].medium = { scattering: [0.9, 0.92, 0.95], extinction: 0.08 };
 ```
 
 Check `scene.volumeCaps` after `createScene` to see whether the active backend and tier support HDR volume compositing, directional shadow maps, glass transport (`glass: true`), and transparent-surface fading (`volumeFade: true` on materials or particles).

@@ -2,10 +2,13 @@ import { screenOffset } from '../core/screen-offset.ts';
 import { fail } from '../core/assert.ts';
 
 export interface CameraOptions2D {
+  /** Horizontal position in world units, positive to the right. @default 0 */
   x?: number;
+  /** Vertical position in world units, positive downward. @default 0 */
   y?: number;
+  /** Positive number of CSS pixels per world unit. @default 1 */
   zoom?: number;
-  /** Snap the world origin to the physical pixel grid. Useful for pixel art. */
+  /** Snap the world origin to the physical pixel grid. Useful for pixel art. @default false */
   pixelSnap?: boolean;
 }
 
@@ -14,10 +17,11 @@ export interface Point2D { x: number; y: number }
 export interface CameraBounds2D extends Point2D { width: number; height: number }
 
 export interface CameraFitOptions2D {
+  /** Fit the entire rectangle or fill the view. @default 'contain' */
   mode?: 'contain' | 'cover';
-  /** Inset from each edge of the viewport, in CSS pixels. */
+  /** Inset from each edge of the viewport, in CSS pixels. @default 0 */
   padding?: number;
-  /** Round down to a whole physical-pixel scale when at least one pixel per world unit fits. */
+  /** Round down to a whole physical-pixel scale when at least one pixel per world unit fits. @default false */
   integerZoom?: boolean;
 }
 
@@ -96,16 +100,19 @@ const stockSetOrigin = Camera2D.prototype.setScreenOrigin;
 type SetPackedScreenOrigin = (this: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number) => void;
 
 export function placeCameraOrigin(camera: Camera2D, origin: Float64Array, width: number, height: number, pixelsX: number, pixelsY: number): void {
-  const x = origin[0], y = origin[1], zoom = origin[2], setOrigin = camera.setScreenOrigin;
+  const setOrigin = camera.setScreenOrigin;
   if (setOrigin === stockSetOrigin) {
-    origin[0] = x; origin[1] = y; origin[2] = zoom;
     (setOrigin as unknown as SetPackedScreenOrigin)
       .call(camera, origin, width, height, pixelsX, pixelsY);
-  } else setOrigin.call(camera, x, y, zoom, width, height, pixelsX, pixelsY);
+  } else setOrigin.call(camera, origin[0], origin[1], origin[2], width, height, pixelsX, pixelsY);
 }
 
+/** A number this large or larger in magnitude rounds to an infinite float32. Comparing against it allocates nothing,
+ * where code V8 has not optimized yet boxes what Math.fround returns, and much of this runs once a frame. */
+export const F32_LIMIT = 2 ** 128 - 2 ** 103;
+
 export function finite32(n: number): boolean {
-  return Number.isFinite(Math.fround(n));
+  return n < F32_LIMIT && -n < F32_LIMIT;
 }
 
 export function checkBounds(bounds: CameraBounds2D): void {

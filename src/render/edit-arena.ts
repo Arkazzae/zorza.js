@@ -1,12 +1,12 @@
 // The arena state a WebGPU scene edit prepares (edit-webgpu.ts, edit-statics.ts): its pools of pages, page arrays and
-// arena as the edit leaves them, and how a mesh's bytes are written into the pools and its rows moved there.
+// arena as the edit leaves them, and how a mesh's rows are moved to where its bytes were written (edit-statics.ts
+// placeMeshBytes). WebGL 2's edits (gl/edit-gl.ts) share the arena moves.
 
-import { EngineError, fail } from '../core/assert.ts';
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
-import { allocateRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { EngineError } from '../core/assert.ts';
+import type { ArenaFree, ArenaPool, ArenaRange } from './arena-pages.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import { INDEX_U32, type GeometryTable, type MeshArena } from './meshes.ts';
-import type { Renderer, RenderScene } from './renderer.ts';
+import { FEATURE_MIRROR, FEATURE_STRETCH } from './materials.ts';
 import { strideOf } from './vertex-layout.ts';
 
 export interface PreparedMeshes {
@@ -41,34 +41,6 @@ export interface PreparedMeshes {
   readonly replaced: readonly { readonly index: number; readonly arena: number; readonly desc: MeshDesc; readonly ranges: { readonly vertex: ArenaRange; readonly index: ArenaRange } }[];
   /** The arena entries free for the rest of the prepare to take (placeInArena), the scene's until the edit publishes. */
   readonly free: ArenaFree;
-}
-
-/**
- * Writes a mesh's vertices and indices into a vertex range and an index range of `state`'s pools, opening a page in
- * `mem` when none fits (listed in `state.opened`). The ranges are ones no frame draws from: the pools free a range a
- * frame may still draw only at the publish point (PreparedMeshes.held). Returns them.
- */
-export function placeMeshBytes(
-  r: Renderer, scene: RenderScene, state: Pick<PreparedMeshes, 'vertexPools' | 'indexPools' | 'opened' | 'vertexPages' | 'indexPages'>,
-  mem: GpuMemory, m: MeshDesc, layout: number, format: number,
-): { vertex: ArenaRange; index: ArenaRange } {
-  const open = (vertex: boolean, layoutOrFormat: number) => (page: number, size: number): void => {
-    const buffer = createBuffer(r.device, mem, `${vertex ? 'vertices' : 'indices'}.page${page}.${layoutOrFormat}`, size,
-      (vertex ? GPUBufferUsage.VERTEX : GPUBufferUsage.INDEX) | GPUBufferUsage.COPY_DST);
-    state.opened.push({ vertex, slot: page * 2 + layoutOrFormat, buffer });
-    (vertex ? state.vertexPages : state.indexPages)[page * 2 + layoutOrFormat] = buffer;
-  };
-  const vertex = allocateRange(state.vertexPools[layout], m.vertices.byteLength, open(true, layout));
-  const index = allocateRange(state.indexPools[format], m.indices.byteLength, open(false, format));
-  const pageBuffer = (isVertex: boolean, slot: number): GPUBuffer => {
-    const page0 = isVertex ? scene.arena.vertexBuffers[slot] : scene.arena.indexBuffers[slot];
-    return (slot < 2 ? page0 : (isVertex ? state.vertexPages : state.indexPages)[slot]) ?? fail(`scene edit: page slot ${slot} has no buffer`);
-  };
-  r.device.queue.writeBuffer(pageBuffer(true, vertex.page * 2 + layout), vertex.offset, m.vertices as Uint8Array<ArrayBuffer>);
-  // Index writes are whole words: a uint16 mesh with an odd count is padded.
-  const indices = m.indices.byteLength % 4 === 0 ? m.indices : Uint8Array.from({ length: index.size }, (_, i) => m.indices[i] ?? 0);
-  r.device.queue.writeBuffer(pageBuffer(false, index.page * 2 + format), index.offset, indices as Uint8Array<ArrayBuffer>);
-  return { vertex, index };
 }
 
 /** Moves the rows of mesh `k` of `tables` (an arena of its own) to `at`, where placeMeshBytes put its bytes. */
@@ -190,13 +162,22 @@ export function placeInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, free: 
  * words those of the new mesh.
  */
 export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: number): MeshArena<B> {
-  const first = arena.firstGeometry[a], subs = arena.submeshCount[a];
+  const first = arena.firstGeometry[a], twin = arena.twinGeometry[a], subs = arena.submeshCount[a];
   if (t.submeshCount[0] !== subs) throw new EngineError(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
   const tg = t.geometry, geometry: Mutable<GeometryTable> = { ...arena.geometry };
   const out: Mutable<MeshArena<B>> = { ...arena, geometry };
   const replaceRow = <K extends RowTable>(key: K): void => {
     const copy = geometry[key].slice() as GeometryTable[K];
-    for (let s = 0; s < subs; s++) copy[first + s] = tg[key][t.firstGeometry[0] + s];
+    for (let s = 0; s < subs; s++) {
+      const value = tg[key][t.firstGeometry[0] + s];
+      copy[first + s] = value;
+      // The stretch and mirror entries have their own pipeline flags but use the same relocated bytes.
+      // Keep every existing row ID so that live instances and their previous transforms remain valid.
+      if (twin >= 0) {
+        copy[twin + s] = key === 'features' ? value | FEATURE_STRETCH : value;
+        copy[twin + subs + s] = key === 'features' ? value | FEATURE_STRETCH | FEATURE_MIRROR : value;
+      }
+    }
     geometry[key] = copy;
   };
   const replaceMesh = <K extends MeshTable>(key: K): void => {

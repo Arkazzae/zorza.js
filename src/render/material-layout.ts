@@ -111,7 +111,7 @@ export const MG_THICKNESS_OFFSET = M_PBR + 2;
 // Specular block (3·N + i), in scenes with a KHR_materials_specular material.
 /**
  * baseColor: rgb the dielectric's f0 before its specular textures, f0 from the ior (DIELECTRIC_F0, ior 1.5)
- * × specularColorFactor, which may exceed 1 (the shader clamps the product with the texture); w specularFactor.
+ * × specular.color, which may exceed 1 (the shader clamps the product with the texture); w specular.strength.
  */
 export const MS_FACTOR = M_BASE_COLOR;
 /** emissive: linear part of the specular textures' placement on uv0 (identity without one). */
@@ -120,7 +120,7 @@ export const MS_UV_LINEAR = M_EMISSIVE;
 export const MS_UV_OFFSET = M_PBR;
 
 // Coat block (9·N + i), in scenes with a KHR_materials_clearcoat material (materials.ts FEATURE_CLEARCOAT).
-/** baseColor: x clearcoatFactor, y clearcoatRoughnessFactor, z the coat normal map's scale. */
+/** baseColor: x clearcoat.strength, y clearcoat.roughness, z the coat normal map's scale. */
 export const MC_FACTORS = M_BASE_COLOR;
 /** emissive: linear part of the coat textures' placement on uv0 (one serves the three; identity without one). */
 export const MC_UV_LINEAR = M_EMISSIVE;
@@ -128,7 +128,7 @@ export const MC_UV_LINEAR = M_EMISSIVE;
 export const MC_UV_OFFSET = M_PBR;
 
 // Base placement block (6·N + i), in scenes with a material whose base colour is animated (FEATURE_BASE_UV).
-/** baseColor: linear part of the base colour texture's placement on uv0 (Scene.setTextureTransform writes it). */
+/** baseColor: linear part of the base colour texture's placement on uv0 (Material.setTextureTransform writes it). */
 export const MP_BASE_LINEAR = M_BASE_COLOR;
 /** emissive.xy: offset of the base colour texture's placement. */
 export const MP_BASE_OFFSET = M_EMISSIVE;

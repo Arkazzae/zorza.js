@@ -13,6 +13,8 @@ export function flushRemovals(dyn: DynamicSet, arena: MeshArena, att: Attachment
   while (k < dyn.pendingCount) {
     const slot = dyn.pending[k++];
     onInstanceRemoved(att, dyn, slot);
+    dyn.releasePlayer?.(slot);
+    dyn.releaseObject?.(slot);
     releaseDynamic(dyn, arena, slot);
   }
   dyn.pendingCount = 0;

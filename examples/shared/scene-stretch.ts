@@ -16,6 +16,7 @@
 // A plain box and ball of meshes the scene does not list stand at the ends of the middle row, drawn by the pipelines
 // they always had.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -26,23 +27,23 @@ import { squash, withTargets } from './scene-morph.ts';
 
 export async function buildStretchScene(): Promise<DemoScene> {
   const c = contentBuilder();
-  const tFloor = addTexture(c, await bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])));
-  const tGrid = addTexture(c, await bitmapTexture('uv grid', 'baseColor', 256, uvGrid(256)));
+  const tFloor = addTexture(c, await bitmapTexture('floor', 'color', 256, checker(8, 256, [150, 146, 140], [110, 106, 100])));
+  const tGrid = addTexture(c, await bitmapTexture('uv grid', 'color', 256, uvGrid(256)));
   const tRivets = addTexture(c, await bitmapTexture('rivets', 'normal', 256, rivetNormal(256, 4, 2)));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [3, 3, 0, 0] });
-  const mGrid = addMaterial(c, { name: 'grid', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.45 });
-  const mClay = addMaterial(c, { name: 'clay', baseColorFactor: [0.75, 0.42, 0.3, 1], roughnessFactor: 0.55 });
-  const mSkin = addMaterial(c, { name: 'skin', baseColorTexture: tGrid, normalTexture: tRivets, roughnessFactor: 0.6 });
-  const mPanel = addMaterial(c, { name: 'panel', baseColorTexture: tGrid, normalTexture: tRivets, doubleSided: true, alphaMode: 'mask', alphaCutoff: 0.3, roughnessFactor: 0.5 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tFloor, roughness: 0.9, uvScaleOffset: [3, 3, 0, 0] });
+  const mGrid = addMaterial(c, { name: 'grid', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.45 });
+  const mClay = addMaterial(c, { name: 'clay', color: [0.75, 0.42, 0.3], roughness: 0.55 });
+  const mSkin = addMaterial(c, { name: 'skin', colorTexture: tGrid, normalTexture: tRivets, roughness: 0.6 });
+  const mPanel = addMaterial(c, { name: 'panel', colorTexture: tGrid, normalTexture: tRivets, doubleSided: true, alphaMode: 'mask', alphaCutoff: 0.3, roughness: 0.5 });
 
   let b = builder(); plane(b, 12, 9, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })), position: [0, 0, 0] });
   // Statics placed once: merged, the per-axis scale and the mirror baked into their vertices.
   b = builder(); sphere(b, 0.5, 40, 28);
-  const ball = addMesh(c, finish(b, 'ball', { material: mGrid }));
+  const ball = addMesh(c, { ...finish(b, 'ball', { material: mGrid }), stretch: true });
   addStatic(c, { mesh: addMesh(c, finish(b, 'flat ball', { material: mGrid })), position: [-3.6, 0.25, -2.4], rotation: quatY(0.5), scale: [2, 0.5, 1] });
   b = builder(); box(b, 0.8, 0.8, 0.8);
-  const crate = addMesh(c, finish(b, 'crate', { material: mGrid }));
+  const crate = addMesh(c, { ...finish(b, 'crate', { material: mGrid }), stretch: true });
   addStatic(c, { mesh: addMesh(c, finish(b, 'mirrored crate', { material: mGrid })), position: [-1.8, 0.6, -2.6], rotation: quatY(-0.4), scale: [-1, 1.5, 1] });
   // A column placed twice: instanced, drawn with the stretch twins of its mesh, one mirrored.
   b = builder(); cylinder(b, 0.3, 1, 28, 1, 2);
@@ -51,23 +52,23 @@ export async function buildStretchScene(): Promise<DemoScene> {
   addStatic(c, { mesh: column, position: [1.5, 0, -2.6], rotation: quatY(0.9), scale: [0.8, 1.2, -1.8] });
 
   b = builder(); quad(b, 1.2, 0.9, 1);
-  const panel = addMesh(c, finish(b, 'panel', { material: mPanel }));
+  const panel = addMesh(c, { ...finish(b, 'panel', { material: mPanel }), stretch: true });
   addStatic(c, { mesh: addMesh(c, finish(b, 'static panel', { material: mPanel })), position: [3.2, 0.6, -2.6], rotation: quatY(2.6), scale: [-1.2, 1, 1] });
   b = builder(); box(b, 0.8, 0.8, 0.8);
   const plainCrate = addMesh(c, finish(b, 'plain crate', { material: mGrid }));
   b = builder(); sphere(b, 0.5, 40, 28);
   const plainBall = addMesh(c, finish(b, 'plain ball', { material: mGrid }));
   b = builder(); capsule(b, 0.18, 1.3, 24, 28, true);
-  const bendy = addMesh(c, finish(b, 'capsule', { layout: 'skinned', material: mSkin }));
+  const bendy = addMesh(c, { ...finish(b, 'capsule', { layout: 'skinned', material: mSkin }), stretch: true });
   b = builder(); sphere(b, 0.5, 48, 32);
-  const blob = addMesh(c, withTargets(b, finish(b, 'morph ball', { material: mClay }), [squash(0.45)], [0]));
+  const blob = addMesh(c, { ...withTargets(b, finish(b, 'morph ball', { material: mClay }), [squash(0.45)], [0]), stretch: true });
 
   c.lights.push(
     { kind: 'spot', position: [0.8, 5.2, 3.2], direction: [-0.15, -1, -0.55], color: [1, 0.93, 0.82], intensity: 95, range: 14, innerAngle: 0.55, outerAngle: 0.9, layer: 0, castShadows: true },
     { kind: 'point', position: [-3.5, 2.6, 2.8], color: [0.6, 0.75, 1], intensity: 9, range: 10, layer: 0 },
   );
 
-  let swing = 0, capsuleHandle = 0, jointBase = 0, morphed = 0, turning = 0;
+  let swing: Instance, capsuleHandle: Instance, jointBase = 0, morphed: Instance, turning: Instance;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const weights = new Float32Array(1);
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
@@ -80,17 +81,13 @@ export async function buildStretchScene(): Promise<DemoScene> {
 
   return {
     content: finishContent(c),
-    options: { dynamicCapacity: 64, stretch: [crate, ball, panel, bendy, blob] },
+    options: { dynamicCapacity: 64 },
     envIntensity: 0.3,
     exposure: 1,
     orbit: { yaw: 0, pitch: 0.3, distance: 9, target: [0, 0.7, -0.6] },
     setup(scene: Scene) {
-      const place = (mesh: number, x: number, z: number, rot: number, s: number[] | null, height = 0.4): number => {
-        const h = scene.spawn(mesh);
-        const q = y(rot);
-        if (s === null) scene.setTransform(h, x, height, z, q[0], q[1], q[2], q[3], 1);
-        else scene.setTransformAxes(h, x, height, z, q[0], q[1], q[2], q[3], s[0], s[1], s[2]);
-        return h;
+      const place = (mesh: number, x: number, z: number, rot: number, s: number[] | null, height = 0.4): Instance => {
+        return scene.add(mesh, { position: [x, height, z], quaternion: y(rot), scale: s ?? 1 });
       };
       // Middle row: unlisted, uniform, stretched, mirrored on one axis, mirrored on three (a point reflection), swinging.
       place(plainCrate, -5.2, 0, 0.3, null);
@@ -106,27 +103,26 @@ export async function buildStretchScene(): Promise<DemoScene> {
       place(panel, 4.6, -0.2, 0.6, [-1.2, 1, 1], 0.6);
       // Front row: a skinned capsule stretched and mirrored; a morphed ball stretched.
       jointBase = scene.allocateJoints(3);
-      capsuleHandle = scene.spawn(bendy, { jointOffset: jointBase });
-      scene.setTransformAxes(capsuleHandle, -3.4, 0, 1.8, 0, 0, 0, 1, -1.3, 1, 1.6);
-      morphed = scene.spawn(blob);
-      scene.setTransformAxes(morphed, -1.8, 0.5, 1.8, 0, 0, 0, 1, 1.5, 1, 0.8);
+      capsuleHandle = scene.add(bendy, { jointOffset: jointBase });
+      capsuleHandle.position.set(-3.4, 0, 1.8);
+      capsuleHandle.scale.set(-1.3, 1, 1.6);
+      morphed = scene.add(blob);
+      morphed.position.set(-1.8, 0.5, 1.8);
+      morphed.scale.set(1.5, 1, 0.8);
       // Attachments: under a stretched parent turned by 90° (exact), under a mirror of equal axes at any angle (exact),
       // under a stretched parent at 30° (the shear dropped and counted).
       const parentA = place(crate, 0, 1.8, 0, [2, 0.5, 1]);
-      const childA = scene.spawn(crate);
-      scene.attach(childA, parentA, { offset: [0.25, 1.2, 0, 0.5, 0, 0, Math.SQRT1_2, Math.SQRT1_2] });
+      scene.add(crate, { parent: parentA, position: [0.25, 1.2, 0], scale: 0.5, quaternion: [0, 0, Math.SQRT1_2, Math.SQRT1_2] });
       const parentB = place(crate, 1.6, 1.8, 0.7, [-1, 1, 1]);
-      const childB = scene.spawn(ball);
       const qb = [Math.sin(0.4) * 0.6, Math.sin(0.4) * 0.8, 0, Math.cos(0.4)];
-      scene.attach(childB, parentB, { offset: [0.3, 0.9, 0, 0.6, qb[0], qb[1], qb[2], qb[3], 1, 0.6, 1] });
+      scene.add(ball, { parent: parentB, position: [0.3, 0.9, 0], scale: [0.6, 0.36, 0.6], quaternion: qb });
       const parentC = place(crate, 3.2, 1.8, 0, [2.2, 0.5, 0.5]);
       turning = parentC;
-      const childC = scene.spawn(crate);
-      scene.attach(childC, parentC, { offset: [0, 1.1, 0, 0.5, 0, 0, Math.sin(Math.PI / 12), Math.cos(Math.PI / 12)] });
+      scene.add(crate, { parent: parentC, position: [0, 1.1, 0], scale: 0.5, quaternion: [0, 0, Math.sin(Math.PI / 12), Math.cos(Math.PI / 12)] });
     },
     update(scene: Scene, t: number) {
       // The swinging box: x scale through 0 to negative and back (its mirror state changes as it passes 0).
-      scene.setScale(swing, Math.cos(t * 0.9), 1, 1);
+      swing.scale.set(Math.cos(t * 0.9), 1, 1);
       rotZAbout(j1, 0.35 * Math.sin(t * 1.2), 1.3 * 0.25);
       rotZAbout(k, 0.55 * Math.sin(t * 1.2 + 0.8), 1.3 * 0.6);
       mat34.mul(j2, j1, k);
@@ -134,10 +130,12 @@ export async function buildStretchScene(): Promise<DemoScene> {
       mat34.write(scene.joints, (jointBase + 2) * 12, j2);
       scene.markJoints(jointBase, 3);
       weights[0] = 0.5 + 0.5 * Math.sin(t * 1.7);
-      scene.setMorphWeights(morphed, weights);
+      morphed.setMorphWeights(weights);
       // The parent of the sheared child turns, so its row is resolved (and counted in stats.attachmentsSheared) every frame.
       const q = y(0.3 * Math.sin(t * 0.7));
-      scene.setTransformAxes(turning, 3.2, 0.4, 1.8, q[0], q[1], q[2], q[3], 2.2, 0.5, 0.5);
+      turning.position.set(3.2, 0.4, 1.8);
+      turning.quaternion.set(q[0], q[1], q[2], q[3]);
+      turning.scale.set(2.2, 0.5, 0.5);
       void capsuleHandle;
     },
     shotCamera(camera: Camera) {

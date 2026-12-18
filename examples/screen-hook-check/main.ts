@@ -5,7 +5,7 @@
 //               field on tier high and the upscaled tap with sharpening on tier low, on an opaque and a transparent
 //               canvas, against no hook;
 //   grade       grade scaling the radiance by a parameter and by the frame's time (0.5 at the last frame, 2 s), against
-//               Scene.exposure 0.5; and with the parameter changed by Scene.setScreenParam before the last frame;
+//               Scene.exposure 0.5; and with the parameter changed by scene.screen.params before the last frame;
 //   display     display inverting the colour (1 − c), against 255 minus the plain frame's bytes (±1 for rounding);
 //   distort     distort reading the scene 8 pixels to the right, with bloom and depth of field, against the plain
 //               frame shifted (±1 for the uv's rounding);
@@ -40,10 +40,10 @@ const CONTENT = {
     geometryMesh('box', box(1, 1, 1), 1), geometryMesh('ball', sphere(0.6, 24, 16), 2), geometryMesh('lamp', box(0.4, 0.4, 0.4), 3),
   ],
   materials: [
-    { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
-    { name: 'red', baseColorFactor: [0.8, 0.2, 0.15, 1], roughnessFactor: 0.5 },
-    { name: 'blue', baseColorFactor: [0.15, 0.3, 0.85, 1], roughnessFactor: 0.3, metallicFactor: 0.5 },
-    { name: 'lamp', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [1, 0.8, 0.4], emissiveStrength: 8 },
+    { name: 'ground', color: [0.6, 0.6, 0.6], roughness: 0.8 },
+    { name: 'red', color: [0.8, 0.2, 0.15], roughness: 0.5 },
+    { name: 'blue', color: [0.15, 0.3, 0.85], roughness: 0.3, metallic: 0.5 },
+    { name: 'lamp', color: [1, 1, 1], emissive: [1, 0.8, 0.4] },
   ],
   statics: [
     { mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1.2, 0.5, 0] }, { mesh: 2, position: [0.9, 0.6, -0.5] },
@@ -204,10 +204,10 @@ async function main(): Promise<void> {
     const dg = diffImages(graded, halved, W);
     check(`grade ${tier}`, dg.pixels === 0 && late === 0, { ...dg, late });
     if (tier === 'medium') {
-      // The gain starts at 2 and Scene.setScreenParam sets it to 1 before the last frame.
+      // The gain starts at 2 and scene.screen.params sets it to 1 before the last frame.
       const set = await shot({
         tier, post, options: { screen: GRADE, screenParams: { gain: [2, 2, 2] } },
-        frame: (scene, f) => { if (f === FRAMES - 1) scene.setScreenParam('gain', 1, 1, 1); },
+        frame: (scene, f) => { if (f === FRAMES - 1) scene.screen!.params.gain = [1, 1, 1]; },
       });
       const dset = diffImages(set, halved, W);
       check('grade set', dset.pixels === 0 && late === 0, { ...dset, late });

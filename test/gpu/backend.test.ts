@@ -3,13 +3,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBackendPreference, checkBackendSupport, checkWebGL2On, openBackend } from '../../src/gpu/backend.ts';
-import { destroyGl, NO_WEBGL2 } from '../../src/gpu/gl.ts';
+import { destroyGl } from '../../src/gpu/gl.ts';
+import { NO_WEBGL2 } from '../../src/gpu/gl-context.ts';
 import { destroyGpu, PROBE_RGBA8, probeDevice } from '../../src/gpu/gpu.ts';
 import { REQUIREMENTS_URL } from '../../src/gpu/support.ts';
 import { createFakeGl, FakeCanvas } from './fake-gl.ts';
+import { createEngine } from '../../src/engine.ts';
+import { createEngine2D } from '../../src/2d/engine.ts';
 import '../render/fakes.ts'; // the WebGPU usage constants
 
 const nav = navigator as unknown as Record<string, unknown>;
+/** The WebGL 2 renderer's module as openBackend loads it: gl.ts hands over createGl and destroyGl itself. */
+const loadGl = () => import('../../src/gpu/gl.ts');
+/** loadGl, counting its calls. */
+function countingLoad() {
+  const load = Object.assign(() => { load.calls++; return loadGl(); }, { calls: 0 });
+  return load;
+}
 
 interface ProbeFake {
   /** What the probe's readback holds (default: the right pixel). */
@@ -84,7 +94,7 @@ test('backend: forced webgl2 never asks navigator.gpu and leaves the canvas to W
   try {
     const fake = createFakeGl();
     const canvas = new FakeCanvas(fake.gl);
-    const opened = await openBackend(canvas.canvas, 'f', { backend: 'webgl2' });
+    const opened = await openBackend(canvas.canvas, 'f', loadGl, { backend: 'webgl2' });
     assert.equal(opened.backend, 'webgl2');
     assert.deepEqual(opened.skipped, []);
     assert.equal(asked, false);
@@ -99,7 +109,7 @@ test('backend: forced webgl2 never asks navigator.gpu and leaves the canvas to W
 test('backend: auto without navigator.gpu starts WebGL 2 and records the adapter stage', async () => {
   const fake = createFakeGl();
   const canvas = new FakeCanvas(fake.gl);
-  const opened = await openBackend(canvas.canvas, 'createEngine2D', {});
+  const opened = await openBackend(canvas.canvas, 'createEngine2D', loadGl, {});
   assert.equal(opened.backend, 'webgl2');
   assert.equal(opened.skipped.length, 1);
   const [skipped] = opened.skipped;
@@ -114,7 +124,7 @@ test('backend: auto falls through on a failed device and on a canvas that gives 
   const failing = installGpu({ deviceError: new Error('device refused') });
   try {
     const canvas = new FakeCanvas(createFakeGl().gl);
-    const opened = await openBackend(canvas.canvas, 'f', {});
+    const opened = await openBackend(canvas.canvas, 'f', loadGl, {});
     assert.equal(opened.backend, 'webgl2');
     assert.deepEqual(opened.skipped.map(s => [s.stage, s.message]), [['device', 'device refused']]);
     assert.deepEqual(canvas.asked, ['webgl2'], 'no WebGPU context was asked for before the device existed');
@@ -125,7 +135,7 @@ test('backend: auto falls through on a failed device and on a canvas that gives 
   const working = installGpu();
   try {
     const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, null);
-    const opened = await openBackend(canvas.canvas, 'f', {});
+    const opened = await openBackend(canvas.canvas, 'f', loadGl, {});
     assert.equal(opened.backend, 'webgl2');
     assert.equal(opened.skipped[0].stage, 'context');
     assert.equal(working.device.destroyed, true, 'the unused device is destroyed');
@@ -142,15 +152,17 @@ test('backend: auto starts WebGPU when it can; a failure after the canvas is bou
     let configured = 0;
     const context = { configure() { configured++; }, unconfigure() {} };
     const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, context);
-    const opened = await openBackend(canvas.canvas, 'f', {});
+    const load = countingLoad();
+    const opened = await openBackend(canvas.canvas, 'f', load, {});
     assert.equal(opened.backend, 'webgpu');
+    assert.equal(load.calls, 0, 'a WebGPU start loads no WebGL 2 renderer');
     assert.equal(configured, 1);
     assert.deepEqual(canvas.asked, ['webgpu']);
     destroyGpu(opened.gpu!);
 
     const refusing = { configure() { throw new Error('format refused'); }, unconfigure() {} };
     const bound = new FakeCanvas(createFakeGl().gl, 64, 48, refusing);
-    await assert.rejects(openBackend(bound.canvas, 'createEngine2D', {}),
+    await assert.rejects(openBackend(bound.canvas, 'createEngine2D', loadGl, {}),
       /createEngine2D: WebGPU failed after the canvas was bound to it \(configure\): format refused .*fresh canvas/);
     assert.deepEqual(bound.asked, ['webgpu'], 'no WebGL 2 context is asked of a bound canvas');
   } finally {
@@ -163,7 +175,7 @@ test('backend: the start-up probe draws and reads back before the canvas is touc
   try {
     const context = { configure() {}, unconfigure() {} };
     const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, context);
-    const opened = await openBackend(canvas.canvas, 'f', {});
+    const opened = await openBackend(canvas.canvas, 'f', loadGl, {});
     assert.equal(opened.backend, 'webgpu');
     assert.deepEqual(opened.skipped, []);
     assert.deepEqual([gpu.made.textures, gpu.made.buffers, gpu.made.released, gpu.made.submits], [1, 1, 2, 1]);
@@ -185,7 +197,7 @@ test('backend: a probe that fails falls through in auto, with its stage, and is 
     const auto = installGpu({ probe });
     try {
       const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, { configure() {}, unconfigure() {} });
-      const opened = await openBackend(canvas.canvas, 'createEngine', {});
+      const opened = await openBackend(canvas.canvas, 'createEngine', loadGl, {});
       assert.equal(opened.backend, 'webgl2', stage);
       assert.equal(opened.skipped.length, 1);
       assert.equal(opened.skipped[0].stage, stage);
@@ -202,7 +214,7 @@ test('backend: a probe that fails falls through in auto, with its stage, and is 
     const forced = installGpu({ probe });
     try {
       const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, { configure() {}, unconfigure() {} });
-      await assert.rejects(openBackend(canvas.canvas, 'createEngine', { backend: 'webgpu' }), (e: Error) => {
+      await assert.rejects(openBackend(canvas.canvas, 'createEngine', loadGl, { backend: 'webgpu' }), (e: Error) => {
         assert.equal(e.name, 'EngineError');
         assert.match(e.message, /^createEngine: WebGPU started, but the device /);
         assert.match(e.message, message);
@@ -230,7 +242,7 @@ test('backend: a failure after the canvas was bound is a WebGPU error, forced or
     try {
       const refusing = { configure() { throw new Error('format refused'); }, unconfigure() {} };
       const bound = new FakeCanvas(createFakeGl().gl, 64, 48, refusing);
-      await assert.rejects(openBackend(bound.canvas, 'createEngine', { backend }),
+      await assert.rejects(openBackend(bound.canvas, 'createEngine', loadGl, { backend }),
         /^EngineError: createEngine: WebGPU failed after the canvas was bound to it \(configure\): format refused .*fresh canvas/);
       assert.deepEqual(bound.asked, ['webgpu'], backend);
       assert.equal(gpu.device.destroyed, true, 'the started device is destroyed');
@@ -241,21 +253,92 @@ test('backend: a failure after the canvas was bound is a WebGPU error, forced or
 });
 
 test('backend: forced webgpu throws what createGpu throws; nothing at all names both reasons and one link', async () => {
-  await assert.rejects(openBackend(new FakeCanvas(createFakeGl().gl).canvas, 'f', { backend: 'webgpu' }),
+  // Without a WebGL 2 context no renderer is loaded: the error comes without a download.
+  const load = countingLoad();
+  await assert.rejects(openBackend(new FakeCanvas(createFakeGl().gl).canvas, 'f', load, { backend: 'webgpu' }),
     (e: Error) => e.name === 'EngineError' && e.message.startsWith('createEngine: This browser does not offer WebGPU'));
-  await assert.rejects(openBackend(new FakeCanvas(null).canvas, 'createEngine2D', { backend: 'webgl2' }),
+  await assert.rejects(openBackend(new FakeCanvas(null).canvas, 'createEngine2D', load, { backend: 'webgl2' }),
     (e: Error) => e.message === `createEngine2D: ${NO_WEBGL2} See ${REQUIREMENTS_URL}`);
-  await assert.rejects(openBackend(new FakeCanvas(null).canvas, 'createEngine2D', {}), (e: Error) => {
+  await assert.rejects(openBackend(new FakeCanvas(null).canvas, 'createEngine2D', load, {}), (e: Error) => {
     assert.match(e.message, /^createEngine2D: neither backend could start\. WebGPU \(adapter\): This browser does not offer WebGPU.* WebGL 2: The browser gave no WebGL 2 context/);
     assert.equal(e.message.split(REQUIREMENTS_URL).length, 2, 'one link');
     return true;
   });
+  assert.equal(load.calls, 0);
 });
 
 test('backend: a lost WebGL 2 context is an error, not a start', async () => {
   const fake = createFakeGl();
   fake.lost = true;
-  await assert.rejects(openBackend(new FakeCanvas(fake.gl).canvas, 'f', { backend: 'webgl2' }), /context is lost/);
+  const canvas = new FakeCanvas(fake.gl);
+  await assert.rejects(openBackend(canvas.canvas, 'f', loadGl, { backend: 'webgl2' }), /context is lost/);
+  assert.equal(canvas.listeners, 0);
+});
+
+test('backend: a context lost while the renderer loads is held for the browser to give back, and the record starts lost', async () => {
+  // Lost and given back during the download: the record is lost, as it would be had its listener been there.
+  const fake = createFakeGl();
+  const canvas = new FakeCanvas(fake.gl);
+  const errors: string[] = [];
+  // Whether the loss was prevented when it came, before the module arrived.
+  const prevented: boolean[] = [];
+  const opened = await openBackend(canvas.canvas, 'f', async () => {
+    const e = new Event('webglcontextlost', { cancelable: true });
+    canvas.dispatchEvent(e);
+    prevented.push(e.defaultPrevented);
+    return loadGl();
+  }, { backend: 'webgl2', onError: m => errors.push(m) });
+  assert.deepEqual(prevented, [true], 'without preventDefault the browser never gives the context back');
+  assert.equal(opened.gl!.lost, true);
+  assert.deepEqual(errors, ['WebGL 2 context lost']);
+  assert.equal(canvas.listeners, 1, "only the record's listener is left");
+  destroyGl(opened.gl!);
+  assert.equal(canvas.listeners, 0);
+  // Still lost when the module arrives: the same, and letting go of the record touches nothing of the lost context.
+  const still = createFakeGl();
+  const lostCanvas = new FakeCanvas(still.gl);
+  const stillErrors: string[] = [];
+  const lostOpened = await openBackend(lostCanvas.canvas, 'f', async () => {
+    const e = new Event('webglcontextlost', { cancelable: true });
+    still.lost = true;
+    lostCanvas.dispatchEvent(e);
+    prevented.push(e.defaultPrevented);
+    return loadGl();
+  }, { backend: 'webgl2', onError: m => stillErrors.push(m) });
+  assert.deepEqual(prevented, [true, true]);
+  assert.equal(lostOpened.gl!.lost, true);
+  assert.deepEqual(stillErrors, ['WebGL 2 context lost']);
+  still.calls.length = 0;
+  destroyGl(lostOpened.gl!);
+  assert.equal(lostCanvas.listeners, 0);
+  assert.deepEqual(still.calls.filter(c => c[0].startsWith('bind') || c[0] === 'useProgram'), []);
+});
+
+test('backend: a renderer module that fails to load leaves the context with nothing attached', async () => {
+  const fake = createFakeGl();
+  const canvas = new FakeCanvas(fake.gl);
+  const failed = new Error('the renderer did not download');
+  await assert.rejects(openBackend(canvas.canvas, 'f', () => Promise.reject(failed), { backend: 'webgl2' }), (e) => e === failed);
+  assert.equal(canvas.listeners, 0);
+  assert.deepEqual(fake.calls.filter(c => c[0].startsWith('bind') || c[0] === 'useProgram'), [], 'nothing was bound');
+  // The canvas starts a new engine once the module loads.
+  const opened = await openBackend(canvas.canvas, 'f', loadGl, { backend: 'webgl2' });
+  assert.equal(opened.backend, 'webgl2');
+  destroyGl(opened.gl!);
+  assert.equal(canvas.listeners, 0);
+});
+
+test('backend: a renderer whose creation throws lets go of the context as destroyGl does, in 2D and 3D', async () => {
+  for (const start of [
+    (c: HTMLCanvasElement) => createEngine2D(c, { backend: 'webgl2' }),
+    (c: HTMLCanvasElement) => createEngine(c, { backend: 'webgl2' }),
+  ]) {
+    const fake = createFakeGl({ compileError: 'refused', extensions: ['EXT_color_buffer_float'] });
+    const canvas = new FakeCanvas(fake.gl);
+    await assert.rejects(start(canvas.canvas), /refused/);
+    assert.equal(canvas.listeners, 0, 'the context lost listener is removed');
+    assert.deepEqual(fake.named('useProgram').at(-1), ['useProgram', null], 'what the engine left bound is unbound');
+  }
 });
 
 test('backend: the WebGL 2 support check classifies the renderer and gives the context back', async () => {

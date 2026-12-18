@@ -56,7 +56,10 @@ async function check(engine: Engine): Promise<void> {
   assert.ok(scene.pickLines(camera, VIEW, mx, my, hit) && hit.handle === route.handle, 'the moved point');
   assert.ok(!scene.pickLines(camera, VIEW, px, py, hit), 'nothing where it was');
 
-  route.destroy();
+  assert.ok(route.alive);
+  route.remove();
+  assert.ok(!route.alive);
+  route.remove();
   assert.ok(!scene.pickLines(camera, VIEW, mx, my, hit), 'a destroyed set is not picked');
   scene.destroy();
   assert.equal(scene.pickLines(camera, VIEW, mx, my, hit), false, 'a destroyed scene picks nothing');

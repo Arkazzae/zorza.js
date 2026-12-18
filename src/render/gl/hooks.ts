@@ -20,7 +20,7 @@ import { MIN_ROUGHNESS } from '../brdf.ts';
 import { checkHookDesc, registerCheckedHooks, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';
-import { glslStruct, glslTableReader } from '../struct-layout.ts';
+import { glslStruct, glslTableReader } from './struct-glsl.ts';
 import {
   GL_IDS_ANCHOR, GL_LIGHT_TERM, GL_LIGHTS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_HOOK_ANCHOR, GL_VERTEX_MAIN_ANCHOR,
 } from '../../../shaders/gl/forward.glsl.ts';
@@ -29,6 +29,7 @@ import {
   GL_LINE_ENTRY_ANCHOR, GL_LINE_POINT_ANCHOR, GL_LINE_SEGMENT_A_ANCHOR, GL_LINE_SEGMENT_B_ANCHOR, type GlLineShape,
 } from '../../../shaders/gl/lines.glsl.ts';
 import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
+import { glslIdentifiers } from './identifiers.ts';
 import { hookGlslNames, stripGlslLineComments } from '../../gpu/hooks/wgsl-glsl.ts';
 
 // Only scenes with hook textures need to count the stock samplers for each material.
@@ -53,16 +54,6 @@ export function registerGlHooks(reg: HookRegistry, descs: readonly HookDesc[]): 
  */
 export function glHookProblem(_def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance' | 'light'>): string | null {
   return null;
-}
-
-/**
- * The identifiers a GLSL text uses, comments and member names (after a '.') left out: what a hook joining it may not
- * declare as its own. More than its global names, which only renames a hook's local that needed no renaming.
- */
-export function glslIdentifiers(text: string): Set<string> {
-  const out = new Set<string>();
-  for (const m of stripGlslLineComments(text).matchAll(/(?<![.\w])[A-Za-z_]\w*/g)) out.add(m[0]);
-  return out;
 }
 
 /**

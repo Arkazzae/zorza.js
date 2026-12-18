@@ -1,6 +1,8 @@
 # Terrain and cluster LOD comparison
 
-This benchmark uses the fixed-border builder, selector, full-cut proof, audit and diagnostic archive from Zorza.js `d1476870` (MIT). Its generated [terrain and material](../../examples/terrain-check/ridge.ts) are original MIT fixtures. No production pack section or renderer option depends on cluster LOD.
+For 0.8.0 use the [public API](../../docs/reference/api/cluster-lod.md) and [renderer measurements](../../docs/development/cluster-gi-0.8.0.md#dense-geometry). The [streaming check](../../examples/cluster-gi-check/README.md#measure-a-streaming-retry) covers a failed read and retry during rendering.
+
+The earlier terrain benchmark uses the fixed-border builder, selector, full-cut proof, audit and diagnostic archive from Zorza.js `d1476870` (MIT). Its generated [terrain and material](../../examples/terrain-check/ridge.ts) are original MIT fixtures. The fixed-border diagnostic archive belongs to this benchmark alone.
 
 ## Reproduce
 
@@ -60,17 +62,17 @@ Terrain counters precede renderer culling and batching. CPU times include select
 
 Locally, the 18,818-byte elevation input took 10.7–11.6 ms to fetch, validate and convert. The 211,423-byte pack took 3.6–4.1 ms to fetch and decode. The same pack streamed in 3.8–4.0 ms in the original runs. All used a separate 1,048,576-byte RGBA image. The full audit archive added 1,756,076 bytes and roughly 17–20 ms of loading and validation on the single ridge. The three delivery paths and the damaged-archive fallback produced the same held original image on each backend.
 
-Keep cluster LOD experimental. Sharing reduced geometry bytes and draw ranges versus copying nodes. The small timing differences give no paired, matched-error win against object LOD. A representative scene profile, multiple distinct mesh assets and the [M5 promotion gate](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-0.7.0-cluster-lod.md#proposed-experiment-after-070) remain open.
+The fixed-border prototype stayed experimental. Sharing reduced geometry bytes and draw ranges compared with copying nodes. These timings did not establish a paired win against object LOD at matched error. The [original M5 gate](https://github.com/Arkazzae/zorza.js/blob/v0.7.0/docs/development/plan-0.7.0-cluster-lod.md#proposed-experiment-after-070) called for a representative scene and multiple mesh assets.
 
 ## Cluster DAG
 
-`dag/build.ts` turns a welded indexed mesh into a DAG of clusters of up to 128 triangles. Each level groups 8 to 32 adjacent clusters, locks each group's outer border, halves the group with the simplifier in `dag/simplify.ts` and splits the result into new clusters. A group that keeps more than 85% of its triangles stops, and its clusters stay drawable at any distance. The resident terrain diagnostic uses the fixed-border builder in `builder.ts`.
+`src/cluster-lod/dag/build.ts` turns a welded indexed mesh into a DAG of clusters of up to 128 triangles. Each level groups 8 to 32 adjacent clusters, locks each group's outer border, halves the group with the simplifier in `src/cluster-lod/dag/simplify.ts` and splits the result into new clusters. A group that keeps more than 85% of its triangles stops, and its clusters stay drawable at any distance. The resident terrain diagnostic uses the fixed-border builder in `builder.ts`.
 
 The simplifier collapses edges in order of their quadric error (Garland and Heckbert 1997), with a normal and UV term for each wedge (Hoppe 1999). A lazy binary heap holds the candidates. Each new vertex goes to the minimum of the merged quadric, or to the best point of the edge when that minimum is ill-determined or far away, or onto the better end. New vertices take the attributes the quadric prefers there, with normals renormalised, and are appended after the source vertices, which stay bit for bit. Locked vertices never move, and a collapse with one locked end lands on it. Open borders and UV seams are not locked: constraint planes hold them, they move only along themselves, and both sides of a seam move together. A collapse is refused when it would change the topology, join two locked vertices without an existing edge, turn a triangle against its previous or its input normal, fold a UV triangle or leave a triangle without area.
 
 Errors are object-space distances:
 
-- `simplifyError` is at least the two-sided distance between a group's input and output triangles: every point of either lies within it of the other. `dag/distance.ts` proves it by cutting each triangle of one side into parts that each have one nearest triangle of the other side. The distance to one triangle is convex, so its maximum over a part is at the part's corners. Parts are split until the bound is within 1.1 times a distance found at an actual point, `simplifyLowerError`.
+- `simplifyError` is at least the two-sided distance between a group's input and output triangles: every point of either lies within it of the other. `src/cluster-lod/dag/distance.ts` proves it by cutting each triangle of one side into parts that each have one nearest triangle of the other side. The distance to one triangle is convex, so its maximum over a part is at the part's corners. Parts are split until the bound is within 1.1 times a distance found at an actual point, `simplifyLowerError`.
 - `error` adds the largest error of the groups below. Every point of an output cluster lies within it of the source, and every source point that the cluster replaces lies within it of the cluster, so a cut is within the largest error of the groups that produced its clusters. The largest term alone is not a bound: the ridge's 144-triangle root is 1.00 from the source, against 0.83 for that term.
 
 `test/cluster-lod/surface.ts` measures distances densely without this code. On the ridge, sphere and torus, `simplifyError` is 1.00 to 1.29 times the measured distance of each group, and `error` is 1.51 to 1.76 times the measured distance of a cut of about 7,500 triangles and 2.15 to 2.99 times at the root.
@@ -104,7 +106,7 @@ The baseline is meshoptimizer 1.3.0 `simplifyWithAttributes` with normals and UV
 - Mean UV deviation at most 1.15 times the baseline's, or within 1e-5 of it. The sphere and the torus have no UVs.
 - Maximum two-sided distance at most 1.5 times the baseline's. It is looser because the baseline's own maximum moves by a factor of 0.75 to 1.04 when its input is merely rescaled, while its RMS moves by 0.95 to 1.01 (below).
 
-The script prints each clause per cell and exits with 1 when a cell of the entry marked `tested` in the registry fails. That entry is the quadric simplifier, `dag/simplify.ts`. The other rows gate nothing: `old`, the earlier simplifier `simplify.ts`, stays while its code is in the tree, and `meshopt-pos`, the same meshoptimizer call on positions only, is the baseline's own best geometric result; the "vs" columns divide by it.
+The script prints each clause per cell and exits with 1 when a cell of the entry marked `tested` in the registry fails. That entry is the quadric simplifier, `src/cluster-lod/dag/simplify.ts`. The other rows gate nothing: `old`, the earlier simplifier `simplify.ts`, stays while its code is in the tree, and `meshopt-pos`, the same meshoptimizer call on positions only, is the baseline's own best geometric result; the "vs" columns divide by it.
 
 Run on `44e0bfee`, 2026-12-14: `node bench/cluster-lod/quality/compare.ts --check-spacing --json out.json`, Node 26.13.0, Apple M5 with 10 cores, macOS (Darwin 27.0.0). The machine was shared: the 1-minute load average was 113 at the start and 65 at the end. Each cell gives the simplifier's figures divided by meshoptimizer's at the same count: RMS distance / maximum distance / mean normal deviation / mean UV deviation.
 

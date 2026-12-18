@@ -5,8 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, liveSlot, markDirty, markDirtyRange, prepareDynamic, rewriteDynamic, setDynamicTint, spawnDynamic,
+  despawnDynamic, liveSlot, markDirty, markDirtyRange, prepareDynamic, rewriteDynamic, setDynamicTint, spawnDynamic,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { INSTANCE_BYTES, INSTANCE_FLOATS, I_TINT, I_TRANSFORM, TRANSFORM_BYTES } from '../../src/render/instance-layout.ts';

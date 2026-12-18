@@ -67,7 +67,7 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await cp(new URL('../../tools', import.meta.url), join(cwd, 'tools'), { recursive: true });
   // The PNG encoder shares the pack's portable CRC-32. Keep its source imports at their usual paths.
-  for (const file of ['src/asset/pack-format.ts', 'src/core/math/round-step.ts']) {
+  for (const file of ['src/asset/pack-format.ts', 'src/asset/pack-codec.ts', 'src/asset/pack-toc.ts', 'src/asset/pack-clip-codec.ts', 'src/asset/pack-toc-check.ts', 'src/core/errors-link.ts', 'src/core/math/round-step.ts', 'src/core/math/octahedral.ts']) {
     await cp(new URL(`../../${file}`, import.meta.url), join(cwd, file));
   }
   for (const name of ['three', '@babylonjs/core', '@babylonjs/loaders', 'playcanvas', 'esbuild']) {

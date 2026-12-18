@@ -32,15 +32,18 @@ import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import type { MeshDesc, SceneContent } from '../../src/scene-contract/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet, type WebGpuDynamicStores,
+  despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet, type WebGpuDynamicStores,
 } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { STRETCH_SLOT_BYTES, TRANSFORM_BYTES, writeScale } from '../../src/render/instance-layout.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
 import { decodeVertices, encodeVertices } from '../../src/render/vertex-layout.ts';
 import { writeLight } from '../../src/render/lights.ts';
 import { createLightList } from '../../src/render/lights-webgpu.ts';
-import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE } from '../../src/render/shadow-maps.ts';
+import * as shadowFrame from '../../src/render/shadow-pass.ts';
+import { bindShadowScene, prepareShadows } from '../../src/render/shadow-pass.ts';
+import { createShadowSystem, SHADOW_CASCADE } from '../../src/render/shadow-maps.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
 import { TIERS } from '../../src/render/quality.ts';
@@ -105,8 +108,7 @@ function recordingCache() {
 
 test('pipelines: stretch twins use the stretch entry points; mirror twins the same with clockwise front faces; both cast with the stretch depth pipelines', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const before = pipelines.size;
   const word = TEX_DEFAULT;
@@ -156,7 +158,7 @@ function boxMesh(name: string, lo: V3, hi: V3, layout: 'static' | 'skinned' = 's
 }
 
 test('variants of a scene: twins add the stretch and mirror word of every material on each layout of the twin meshes, and nothing else', () => {
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const content: SceneContent = {
     meshes: [boxMesh('a', [-1, 0, -1], [1, 1, 1]), boxMesh('b', [-1, 0, -1], [1, 1, 1], 'skinned')], textures: [], statics: [], lights: [],
     materials: [{ ...MATERIAL, name: 'm' }, { ...MATERIAL, name: 'n', alphaMode: 'mask' }],
@@ -174,8 +176,7 @@ test('variants of a scene: twins add the stretch and mirror word of every materi
 
 test('fog and stretch: a fogged material on a twin row draws from the fog stretch module with the stretch entry points; one that opts out from the stretch module; depth ignores fog', async () => {
   const { cache, modules, pipelines } = recordingCache();
-  const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
-  await ready;
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   const shadows = await createShadowPipelines(cache, forward);
   const content: SceneContent = {
     meshes: [boxMesh('a', [-1, 0, -1], [1, 1, 1])], textures: [], statics: [], lights: [],
@@ -388,7 +389,7 @@ interface Stretchy { device: GPUDevice; writes: { count: number; bytes: number }
 function stretchy(meshes: MeshDesc[], capacity = 64, listed: number[] = meshes.map(() => 1)): Stretchy {
   const { device, writes } = imageDevice();
   const arena = createMeshArena(device, createMemory(), meshes, 1, undefined, listed);
-  const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const table = forward.features;
   for (const w of [FEATURE_STRETCH, FEATURE_STRETCH | FEATURE_MIRROR]) featureIndex(table, w, 'm');
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, capacity, capacity, undefined, table,
@@ -465,7 +466,7 @@ test('culling: no stretched or mirrored instance with a corner in view is culled
   writeLight(lights, 0, { kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { cascades: 2, distance: 60 } });
   writeLight(lights, 1, { kind: 'spot', position: [0, 20, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: 30, layer: 0, innerAngle: 0.6 * 0.8, outerAngle: 0.6, castShadows: true });
   const pipelines = { viewLayout: {}, depth: [], clear: {} } as unknown as Parameters<typeof createShadowSystem>[2];
-  const sys = createShadowSystem(fx.device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined);
+  const sys = createShadowSystem(fx.device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined, shadowFrame);
   const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array([-50, -12, -50, 50, 12, 50]), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
   bindShadowScene(sys, world, set, arena, materials.bindGroups, {} as GPUBindGroupLayout);
   const camera = createCamera();
@@ -572,8 +573,8 @@ test('mirrors: a sign change moves the items to the mirror rows and their clockw
   assert.equal(set.st!.capable[plain], 0);
   setDynamicScale(set, plain, 2, 2, 2);
   assert.equal(set.transforms[plain * 8 + 3], 2);
-  assert.throws(() => setDynamicScale(set, plain, 1, 2, 3, arena.names), /mesh 1 \(plain\): unequal or negative components need the mesh listed in SceneOptions.stretch/);
-  assert.throws(() => setDynamicScale(set, plain, -1, -1, -1), /SceneOptions.stretch/);
+  assert.throws(() => setDynamicScale(set, plain, 1, 2, 3, arena.names), /mesh 1 \(plain\): unequal or negative components need stretch: true on the mesh/);
+  assert.throws(() => setDynamicScale(set, plain, -1, -1, -1), /stretch: true/);
   assert.throws(() => setDynamicScale(set, h, NaN, 1, 1), /not finite/);
   // The draw list draws the mirrored item with its mirror variant and row.
   setDynamicScale(set, h, 1, 1, -1);
@@ -615,7 +616,7 @@ test('a set without a stretch region allocates, uploads and draws exactly what i
   assert.equal(writes.count, 0);
   const h = spawnDynamic(set, arena, plainMaterials(1), 0);
   assert.equal(set.itemGeometry[set.firstItem[h]], arena.firstGeometry[0]);
-  assert.throws(() => setDynamicScale(set, h, 1, 2, 3, arena.names), /mesh 0 \(a\): unequal or negative components need the mesh listed in SceneOptions.stretch/);
+  assert.throws(() => setDynamicScale(set, h, 1, 2, 3, arena.names), /mesh 0 \(a\): unequal or negative components need stretch: true on the mesh/);
 });
 
 // ---- statics ----
@@ -710,7 +711,7 @@ test('a scene with stretch: instanced statics on the twin rows with exact chunk 
       statics: [{ mesh: 2, position: [5, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 0.5] }, { mesh: 2, position: [-5, 0, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2], scale: [-1, 1, 3] }],
       lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
     };
-    const scene = await engine.createScene(content, { stretch: ['a', 'b'], dynamicCapacity: 2 });
+    const scene = await engine.createScene({ ...content, meshes: content.meshes.map((m, i) => ({ ...m, stretch: i < 2 })) }, { dynamicCapacity: 2 });
     const rs = scene.internal, arena = rs.arena, world = rs.world;
     // Twin rows for the listed meshes and the instanced statics' mesh; the statics' items on the stretch and mirror rows.
     assert.deepEqual(Array.from(arena.twinGeometry), [3, 5, 7]);
@@ -724,21 +725,20 @@ test('a scene with stretch: instanced statics on the twin rows with exact chunk 
     assert.ok(boxes.some((b) => b.join() === [-7, -1, 0, -5, 0, 9].join()), JSON.stringify(boxes));
     // Spawns past capacity, mirrors, an attachment, frames.
     // An attachment first (two spawns within the initial capacity), then spawns past it.
-    const parent = scene.spawn('a'), child = scene.spawn('b');
-    scene.setScale(parent, 2, -1, 1);
-    assert.ok(scene.attach(child, parent, { offset: [0, 1, 0, 1, 0, 0, 0, 1, 1, 2, 1] }));
-    const hs: number[] = [];
+    const parent = scene.add('a'), child = scene.add('b');
+    parent.scale.set(2, -1, 1);
+    child.position.y = 1;
+    child.scale = [1, 2, 1];
+    child.parent = parent;
+    const hs: (typeof child)[] = [];
     for (let i = 0; i < 30; i++) {
-      // Scene.spawn returns undefined for a spawn that grows instance storage (it indexes the handle array it read
-      // before the spawn replaced it): a fault of the method that predates the per-axis scale. Those are skipped here.
-      const h = scene.spawn(i % 3 === 0 ? 'c' : i % 2 ? 'a' : 'b');
-      if (h === undefined) continue;
-      if (i % 3 !== 0) scene.setTransformAxes(h, i, 0, 0, 0, 0, 0, 1, 1, i % 4 === 0 ? -2 : 2, 1);
-      else assert.throws(() => scene.setScale(h, 1, 2, 1), /mesh 2 \(c\): unequal or negative components need the mesh listed in SceneOptions.stretch/);
+      const h = scene.add(i % 3 === 0 ? 'c' : i % 2 ? 'a' : 'b');
+      if (i % 3 !== 0) { h.position.x = i; h.scale.set(1, i % 4 === 0 ? -2 : 2, 1); }
+      else assert.throws(() => h.scale.set(1, 2, 1), /mesh 2 \(c\): unequal or negative components need stretch: true on the mesh/);
       hs.push(h);
     }
     for (let k = 0; k < 4; k++) {
-      engine.frame(scene, camera, (now += 16), () => { if (k === 2) for (let i = 0; i < 30; i += 4) scene.despawn(hs[i]); });
+      engine.frame(scene, camera, (now += 16), () => { if (k === 2) for (let i = 0; i < 30; i += 4) hs[i].remove(); });
     }
     assert.equal(engine.stats.gpuErrors, 0);
     assert.deepEqual(fake.misuse, []);
@@ -757,6 +757,8 @@ async function engineOn(backend: 'webgpu' | 'webgl2') {
   if (backend === 'webgpu') {
     const fake = installFakeWebGpu();
     const engine = await createEngine(fake.canvas, { tier: 'high' });
+    // Room for a volume's 3D textures.
+    (fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
     return { engine, misuse: fake.misuse, done: () => { engine.destroy(); fake.restore(); } };
   }
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
@@ -765,51 +767,49 @@ async function engineOn(backend: 'webgpu' | 'webgl2') {
 }
 
 const negativeMeshes = [boxMesh('a', [-1, 0, -1], [1, 1, 1]), boxMesh('c', [0, 0, 0], [1, 2, 3])];
-const negativeContent = (): SceneContent => ({ meshes: negativeMeshes, textures: [], materials: [{ ...MATERIAL, name: 'm' }], statics: [], lights: [] });
+const negativeContent = (stretch = false): SceneContent => ({ meshes: [{ ...negativeMeshes[0], stretch }, negativeMeshes[1]], textures: [], materials: [{ ...MATERIAL, name: 'm' }], statics: [], lights: [] });
 // A scene without a stretch region (DynamicSet.st null), and one whose region leaves mesh 1 (c) out.
-const UNLISTED = [[{}, 0, 'a'], [{ stretch: ['a'] }, 1, 'c']] as const;
+const UNLISTED = [[false, 0, 'a'], [true, 1, 'c']] as const;
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
   test(`${backend}: a negative uniform scale on an instance of a mesh SceneOptions.stretch does not list is refused by every checked entry before it writes; a listed mesh still mirrors`, async () => {
     const { engine, misuse, done } = await engineOn(backend);
     try {
       const content = negativeContent;
-      for (const [options, mesh, name] of UNLISTED) {
-        const scene = await engine.createScene(content(), options);
-        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need the mesh listed in SceneOptions\\.stretch`);
-        const h = scene.spawn(mesh, { position: [1, 2, 3], scale: 2 });
-        const slot = scene.slotOf(h), alive = scene.instancesAlive;
+      for (const [stretch, mesh, name] of UNLISTED) {
+        const scene = await engine.createScene(content(stretch));
+        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need stretch: true on the mesh`);
+        const h = scene.add(mesh, { position: [1, 2, 3], scale: 2 });
+        const slot = h.slot, alive = scene.instancesAlive;
         const words = () => Array.from(scene.transforms.subarray(slot * 8, slot * 8 + 8));
         assert.deepEqual(words(), [1, 2, 3, 2, 0, 0, 0, 1]);
         // The uniform entries.
-        assert.throws(() => scene.setTransform(h, 4, 5, 6, 0, 0, 0, 1, -1), message, 'setTransform, eight numbers and a scale');
-        assert.throws(() => scene.setTransform(h, { position: [4, 5, 6], scale: -1 }), message, 'setTransform, named');
-        assert.throws(() => scene.spawn(mesh, { position: [4, 5, 6], scale: -1 }), message, 'spawn');
+        assert.throws(() => h.scale = -1, message, 'uniform scale');
+        assert.throws(() => scene.add(mesh, { position: [4, 5, 6], scale: -1 }), message, 'spawn');
         // The per-axis entries with three equal negatives.
-        assert.throws(() => scene.setScale(h, -1, -1, -1), message, 'setScale');
-        assert.throws(() => scene.setTransformAxes(h, 4, 5, 6, 0, 0, 0, 1, -1, -1, -1), message, 'setTransformAxes');
-        assert.throws(() => scene.setTransform(h, { position: [4, 5, 6], scale: [-1, -1, -1] }), message, 'setTransform, named per-axis');
-        assert.throws(() => scene.spawn(mesh, { scale: [-1, -1, -1] }), message, 'spawn, per-axis');
+        assert.throws(() => h.scale.set(-1, -1, -1), message, 'setScale');
+        assert.throws(() => h.scale = [-1, -1, -1], message, 'per-axis scale');
+        assert.throws(() => scene.add(mesh, { scale: [-1, -1, -1] }), message, 'spawn, per-axis');
         // Each refused before it wrote or spawned anything.
         assert.deepEqual(words(), [1, 2, 3, 2, 0, 0, 0, 1]);
         assert.equal(scene.instancesAlive, alive);
         // Non-negative scales still write word 3.
-        scene.setTransform(h, 4, 5, 6, 0, 0, 0, 1, 3);
+        h.position.set(4, 5, 6); h.scale = 3;
         assert.deepEqual(words(), [4, 5, 6, 3, 0, 0, 0, 1]);
-        scene.setTransform(h, { scale: 0.5 });
+        h.scale = 0.5;
         assert.equal(scene.transforms[slot * 8 + 3], 0.5);
         scene.destroy();
       }
       // A listed mesh mirrors as before: |s| in word 3, the ratios negated, the items on the mirror rows, and back.
-      const scene = await engine.createScene(content(), { stretch: ['a'] });
+      const scene = await engine.createScene(content(true));
       const st = (scene.internal as unknown as SceneCore).dynamic.st!;
-      const h = scene.spawn('a', { scale: -2 }), slot = scene.slotOf(h);
+      const h = scene.add('a', { scale: -2 }), slot = h.slot;
       assert.equal(scene.transforms[slot * 8 + 3], 2);
       assert.deepEqual(Array.from(scene.stretch.subarray(slot * 4, slot * 4 + 3)), [-1, -1, -1]);
       assert.equal(st.mirrored[slot], 1);
-      scene.setTransform(h, 0, 0, 0, 0, 0, 0, 1, 3);
+      h.scale = 3;
       assert.deepEqual([scene.transforms[slot * 8 + 3], st.mirrored[slot]], [3, 0]);
-      scene.setTransform(h, { scale: -1 });
+      h.scale = -1;
       assert.deepEqual([scene.transforms[slot * 8 + 3], st.mirrored[slot]], [1, 1]);
       engine.frame(scene, engine.createCamera(), 16);
       assert.equal(engine.stats.gpuErrors, 0);
@@ -826,34 +826,30 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     try {
       const camera = engine.createCamera();
       let now = 0;
-      for (const [options, mesh, name] of UNLISTED) {
-        const scene = await engine.createScene(negativeContent(), options);
-        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need the mesh listed in SceneOptions\\.stretch`);
-        const parent = scene.spawn(mesh, { position: [1, 2, 3] }), child = scene.spawn(mesh);
-        assert.throws(() => scene.attach(child, parent, { offset: { position: [0, 1, 0], scale: -1 } }), message, 'attach, named offset');
-        assert.throws(() => scene.attach(child, parent, { offset: [0, 1, 0, -2, 0, 0, 0, 1] }), message, 'attach, eight numbers');
-        // Three components are factors per axis, negative ones included: attach's own refusal, not setScale's.
-        assert.throws(() => scene.attach(child, parent, { offset: { scale: [-2, -2, -2] } }),
-          new RegExp(`attach: offset factors per axis \\(-1, -1, -1\\) need the child's mesh ${mesh} listed`), 'attach, three components');
-        assert.equal(scene.parentOf(child), 0);
-        assert.ok(scene.attach(child, parent, { offset: { position: [0, 1, 0], scale: 2 } }));
-        assert.throws(() => scene.setAttachmentOffset(child, { scale: -1 }), message, 'setAttachmentOffset, named');
-        assert.throws(() => scene.setAttachmentOffset(child, [0, 1, 0, -1, 0, 0, 0, 1]), message, 'setAttachmentOffset, eight numbers');
-        assert.throws(() => scene.setAttachmentOffset(child, { scale: [-2, -2, -2] }),
-          new RegExp(`setAttachmentOffset: offset factors per axis \\(-1, -1, -1\\) need the child's mesh ${mesh} listed`), 'setAttachmentOffset, three components');
+      for (const [stretch, mesh, name] of UNLISTED) {
+        const scene = await engine.createScene(negativeContent(stretch));
+        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need stretch: true on the mesh`);
+        const parent = scene.add(mesh, { position: [1, 2, 3] }), child = scene.add(mesh);
+        assert.ok(child.parent === null);
+        child.parent = parent;
+        child.position.set(0, 1, 0);
+        child.scale = 2;
+        assert.throws(() => child.scale = -1, message);
+        assert.throws(() => child.scale = [-2, -2, -2], message);
         // The offset attach set is the one the resolver applies.
         engine.frame(scene, camera, (now += 16));
-        const o = scene.slotOf(child) * 8;
+        const o = child.slot * 8;
         assert.deepEqual(Array.from(scene.transforms.subarray(o, o + 4)), [1, 3, 3, 2]);
         scene.destroy();
       }
       // A listed child under a plain parent: a negative offset scale mirrors it (its ratios negated, word 3 positive).
-      const scene = await engine.createScene(negativeContent(), { stretch: ['a'] });
+      const scene = await engine.createScene(negativeContent(true));
       const st = (scene.internal as unknown as SceneCore).dynamic.st!;
-      const parent = scene.spawn('c'), child = scene.spawn('a');
-      assert.ok(scene.attach(child, parent, { offset: { scale: -2 } }));
+      const parent = scene.add('c'), child = scene.add('a');
+      child.parent = parent;
+      child.scale = -2;
       engine.frame(scene, camera, (now += 16));
-      const slot = scene.slotOf(child);
+      const slot = child.slot;
       assert.deepEqual([scene.transforms[slot * 8 + 3], st.mirrored[slot]], [2, 1]);
       assert.deepEqual(Array.from(scene.stretch.subarray(slot * 4, slot * 4 + 3)), [-1, -1, -1]);
       assert.equal(engine.stats.gpuErrors, 0);
@@ -871,13 +867,13 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const camera = engine.createCamera();
       let now = 0;
       const frame = (): void => engine.frame(scene, camera, (now += 16));
-      const scene = await engine.createScene(negativeContent(), { stretch: ['a'] });
+      const scene = await engine.createScene(negativeContent(true));
       const rs = scene.internal as unknown as SceneCore, dyn = rs.dynamic, st = dyn.st!, twin = rs.arena.twinGeometry[0];
       const subs = rs.arena.submeshCount[0];
       // What an instance draws with: word 3, its ratios, its mirror flag, its first item's row past the twin rows, and
       // whether that item's variant is a mirror's.
-      const drawn = (h: number) => {
-        const s = scene.slotOf(h), it = dyn.firstItem[s];
+      const drawn = (h: ReturnType<typeof scene.add>) => {
+        const s = h.slot, it = dyn.firstItem[s];
         return {
           word3: scene.transforms[s * 8 + 3], ratios: Array.from(st.ratios.subarray(s * 4, s * 4 + 3)), mirrored: st.mirrored[s],
           row: dyn.itemGeometry[it] - twin, mirror: (variantWord(dyn.features!, dyn.itemVariant[it]) & FEATURE_MIRROR) !== 0,
@@ -885,65 +881,37 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       };
       const mirrored = (word3: number, ratios: number[]) => ({ word3, ratios, mirrored: 1, row: subs, mirror: true });
       // Under a plain parent of scale 3: |−2| × 3 in word 3, as on an instance setTransform gave −6.
-      const plain = scene.spawn('c', { scale: 3 }), child = scene.spawn('a'), set = scene.spawn('a', { scale: -6 });
-      assert.ok(scene.attach(child, plain, { offset: { scale: -2 } }));
+      const plain = scene.add('c', { scale: 3 }), child = scene.add('a'), set = scene.add('a', { scale: -6 });
+      child.parent = plain;
+      child.scale = -2;
       frame();
       assert.deepEqual(drawn(child), mirrored(6, [-1, -1, -1]));
       assert.deepEqual(drawn(child), drawn(set));
       // Under a stretch-capable parent scaled (2, 1, 1): the axis lengths it gives, all three negated, as setScale's.
-      const stretched = scene.spawn('a'), child2 = scene.spawn('a'), set2 = scene.spawn('a');
-      scene.setScale(stretched, 2, 1, 1);
-      scene.setScale(set2, -4, -2, -2);
-      assert.ok(scene.attach(child2, stretched, { offset: { scale: -2 } }));
+      const stretched = scene.add('a'), child2 = scene.add('a'), set2 = scene.add('a');
+      stretched.scale.set(2, 1, 1);
+      set2.scale.set(-4, -2, -2);
+      child2.parent = stretched;
+      child2.scale = -2;
       frame();
       assert.deepEqual(drawn(child2), mirrored(4, [-1, -0.5, -0.5]));
       assert.deepEqual(drawn(child2), drawn(set2));
       // Under a parent setTransform mirrored (−2), a negative offset mirrors back: no mirror, the stretch rows, the offset
       // point through the parent's reflection.
-      const reflected = scene.spawn('a', { scale: -2 }), child3 = scene.spawn('a');
-      assert.ok(scene.attach(child3, reflected, { offset: { position: [0, 1, 0], scale: -1 } }));
+      const reflected = scene.add('a', { scale: -2 }), child3 = scene.add('a');
+      child3.position.y = 1;
+      child3.parent = reflected;
+      child3.scale = -1;
       frame();
       assert.deepEqual(drawn(child3), { word3: 2, ratios: [1, 1, 1], mirrored: 0, row: 0, mirror: false });
-      const o3 = scene.slotOf(child3) * 8;
+      const o3 = child3.slot * 8;
       assert.deepEqual(Array.from(scene.transforms.subarray(o3, o3 + 3)), [0, -2, 0]);
       // A positive offset again: the mirror goes.
-      assert.ok(scene.setAttachmentOffset(child, { scale: 2 }));
+      child.scale = 2;
       frame();
       assert.deepEqual(drawn(child), { word3: 6, ratios: [1, 1, 1], mirrored: 0, row: 0, mirror: false });
       assert.equal(engine.stats.gpuErrors, 0);
       assert.deepEqual(misuse, []);
-    } finally {
-      done();
-    }
-  });
-}
-
-for (const backend of ['webgpu', 'webgl2'] as const) {
-  test(`${backend}: attach and setAttachmentOffset with a negative offset scale still return false for a dead or unattached child, throwing nothing`, async () => {
-    const { engine, done } = await engineOn(backend);
-    try {
-      for (const [options, mesh] of UNLISTED) {
-        const scene = await engine.createScene(negativeContent(), options);
-        const parent = scene.spawn(mesh), child = scene.spawn(mesh), dead = scene.spawn(mesh);
-        assert.ok(scene.despawn(dead));
-        const negative = { offset: { scale: -1 } }, packed = [0, 0, 0, -1, 0, 0, 0, 1];
-        // A dead child or parent: attach does nothing and returns false, whatever the offset.
-        assert.equal(scene.attach(dead, parent, negative), false);
-        assert.equal(scene.attach(dead, parent, { offset: packed }), false);
-        assert.equal(scene.attach(child, dead, negative), false);
-        // An unattached child, live or dead: setAttachmentOffset is a no-op that returns false.
-        assert.equal(scene.setAttachmentOffset(child, { scale: -1 }), false);
-        assert.equal(scene.setAttachmentOffset(child, packed), false);
-        assert.equal(scene.setAttachmentOffset(dead, { scale: -1 }), false);
-        assert.equal(scene.parentOf(child), 0);
-        // keepWorld reads no offset, so a negative one beside it is not looked at.
-        assert.ok(scene.attach(child, parent, { keepWorld: true, offset: { scale: -1 } }));
-        assert.equal(scene.parentOf(child), parent);
-        // A child attached once, then despawned: setAttachmentOffset returns false again.
-        assert.ok(scene.despawn(child));
-        assert.equal(scene.setAttachmentOffset(child, { scale: -1 }), false);
-        scene.destroy();
-      }
     } finally {
       done();
     }
@@ -968,33 +936,27 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
           const placed = [...dyn.staticSlot.keys()].filter((s) => dyn.staticSlot[s] === 1 && dyn.mesh[s] === 0);
           assert.deepEqual(placed.map((s) => [st!.capable[s], st!.mirrored[s]]), [[1, 1], [1, 1]], `editable ${editable}`);
         }
-        const message = /mesh 0 \(a\): unequal or negative components need the mesh listed in SceneOptions\.stretch/;
-        const h = scene.spawn(0, { position: [1, 2, 3], scale: 2 });
-        const slot = scene.slotOf(h), alive = scene.instancesAlive;
+        const message = /mesh 0 \(a\): unequal or negative components need stretch: true on the mesh/;
+        const h = scene.add(0, { position: [1, 2, 3], scale: 2 });
+        const slot = h.slot, alive = scene.instancesAlive;
         const words = () => Array.from(scene.transforms.subarray(slot * 8, slot * 8 + 8));
         assert.deepEqual(words(), [1, 2, 3, 2, 0, 0, 0, 1]);
         // The uniform entries.
-        assert.throws(() => scene.setTransform(h, 4, 5, 6, 0, 0, 0, 1, -1), message, 'setTransform, eight numbers and a scale');
-        assert.throws(() => scene.setTransform(h, { position: [4, 5, 6], scale: -1 }), message, 'setTransform, named');
-        assert.throws(() => scene.spawn(0, { position: [4, 5, 6], scale: -1 }), message, 'spawn');
+        assert.throws(() => h.scale = -1, message, 'uniform scale');
+        assert.throws(() => scene.add(0, { position: [4, 5, 6], scale: -1 }), message, 'spawn');
         // The per-axis entries: three equal negatives, and unequal positives.
-        assert.throws(() => scene.setScale(h, -1, -1, -1), message, 'setScale');
-        assert.throws(() => scene.setScale(h, 1, 2, 3), message, 'setScale, unequal');
-        assert.throws(() => scene.setTransformAxes(h, 4, 5, 6, 0, 0, 0, 1, -1, -1, -1), message, 'setTransformAxes');
-        assert.throws(() => scene.setTransform(h, { position: [4, 5, 6], scale: [-1, -1, -1] }), message, 'setTransform, named per-axis');
-        assert.throws(() => scene.spawn(0, { scale: [-1, -1, -1] }), message, 'spawn, per-axis');
+        assert.throws(() => h.scale.set(-1, -1, -1), message, 'setScale');
+        assert.throws(() => h.scale.set(1, 2, 3), message, 'setScale, unequal');
+        assert.throws(() => h.scale = [-1, -1, -1], message, 'per-axis scale');
+        assert.throws(() => scene.add(0, { scale: [-1, -1, -1] }), message, 'spawn, per-axis');
         // The attachment offsets, under a plain parent.
-        const parent = scene.spawn(1, { position: [0, 1, 0] });
-        assert.throws(() => scene.attach(h, parent, { offset: { position: [0, 1, 0], scale: -1 } }), message, 'attach, named offset');
-        assert.throws(() => scene.attach(h, parent, { offset: [0, 1, 0, -2, 0, 0, 0, 1] }), message, 'attach, eight numbers');
-        assert.throws(() => scene.attach(h, parent, { offset: { scale: [-2, -2, -2] } }),
-          /attach: offset factors per axis \(-1, -1, -1\) need the child's mesh 0 listed/, 'attach, three components');
-        assert.equal(scene.parentOf(h), 0);
-        assert.ok(scene.attach(h, parent, { offset: { position: [0, 1, 0], scale: 2 } }));
-        assert.throws(() => scene.setAttachmentOffset(h, { scale: -1 }), message, 'setAttachmentOffset, named');
-        assert.throws(() => scene.setAttachmentOffset(h, [0, 1, 0, -1, 0, 0, 0, 1]), message, 'setAttachmentOffset, eight numbers');
-        assert.throws(() => scene.setAttachmentOffset(h, { scale: [-2, -2, -2] }),
-          /setAttachmentOffset: offset factors per axis \(-1, -1, -1\) need the child's mesh 0 listed/, 'setAttachmentOffset, three components');
+        const parent = scene.add(1, { position: [0, 1, 0] });
+        assert.ok(h.parent === null);
+        h.parent = parent;
+        h.position.set(0, 1, 0);
+        h.scale = 2;
+        assert.throws(() => h.scale = -1, message);
+        assert.throws(() => h.scale = [-2, -2, -2], message);
         // Each refused before it wrote or spawned anything; the offset attach set is the one the resolver applies.
         assert.deepEqual(words(), [1, 2, 3, 2, 0, 0, 0, 1]);
         assert.equal(scene.instancesAlive, alive + 1, 'the parent only');
@@ -1045,8 +1007,8 @@ test('webgl2: a mirrored static an edit removes leaves no mirror-row items to a 
       }
       await committed;
       // The oldest free slot of mesh 0's kind is the static's: a plain spawn of mesh 0 takes it.
-      const h = scene.spawn(0);
-      assert.equal(scene.slotOf(h), slot, `stretch ${stretch}`);
+      const h = scene.add(0);
+      assert.equal(h.slot, slot, `stretch ${stretch}`);
       const it = dyn.firstItem[slot], subs = rs.arena.submeshCount[0];
       assert.ok(dyn.itemGeometry[it] !== rs.arena.twinGeometry[0] + subs, `stretch ${stretch}: not on the mirror rows`);
       assert.equal(variantWord(dyn.features!, dyn.itemVariant[it]) & FEATURE_MIRROR, 0, `stretch ${stretch}: no mirror variant`);
@@ -1065,24 +1027,58 @@ test('webgl2: a mirrored static an edit removes leaves no mirror-row items to a 
   }
 });
 
+// A volume whose scene reads the depth for volume-faded materials (volume-pass.ts gpuVolumeMode on WebGPU).
+const FADE_VOLUME = {
+  size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0] as V3, halfSize: [1, 1, 1] as V3,
+  medium: { scattering: [0, 0, 0] as V3, extinction: 0.5 }, density: new Uint8Array(8).fill(200),
+};
+const READERS = [
+  ['glass', { name: 'pane', glass: { transmission: 1 } }, {}],
+  ['volume-faded', { name: 'mist', alphaMode: 'blend' as const, volumeFade: true }, { volumes: [FADE_VOLUME] }],
+] as const;
+
 for (const backend of ['webgpu', 'webgl2'] as const) {
-  test(`${backend}: a glass static with a per-axis or negative scale: WebGL 2 leaves its mesh unlisted; WebGPU lists it, a divergence from SceneOptions.stretch's contract kept until its start changes`, async () => {
+  test(`${backend}: next to a glass or volume-faded static with a mirrored or per-axis scale, the game's instances of its mesh take such a scale only once SceneOptions.stretch lists it`, async () => {
     const { engine, misuse, done } = await engineOn(backend);
     try {
-      for (const scale of [-1, [1, 2, 1] as V3]) {
-        const content = { ...negativeContent(), materials: [{ ...MATERIAL, name: 'm' }, { name: 'pane', glass: { transmissionFactor: 1 } }] };
-        content.meshes = [{ ...negativeMeshes[0], submeshes: negativeMeshes[0].submeshes.map((s) => ({ ...s, material: 1 })) }, negativeMeshes[1]];
-        const scene = await engine.createScene({ ...content, statics: [{ mesh: 0, position: [2, 0, 0], scale }, { mesh: 1 }] }, { keepMergedSources: true });
-        const dyn = (scene.internal as unknown as SceneCore).dynamic, st = dyn.st!;
-        // Both spawn the static as a stretch-capable instance (WebGPU: glass reads the scene's colour; WebGL 2: every static).
-        const placed = dyn.staticSlot.findIndex((s, i) => s === 1 && dyn.mesh[i] === 0);
-        assert.equal(st.capable[placed], 1);
-        // WebGPU's buildStretchPlan lists the mesh for it, and the list stays after the static spawns (renderer.ts).
-        if (backend === 'webgpu') assert.equal(st.capable[scene.slotOf(scene.spawn(0, { scale: -1 }))], 1);
-        else assert.throws(() => scene.spawn(0, { scale: -1 }), /mesh 0 \(a\): unequal or negative components need the mesh listed/);
-        engine.frame(scene, engine.createCamera(), 16);
-        assert.equal(engine.stats.gpuErrors, 0);
-        scene.destroy();
+      const message = /^setScale: .* on an instance of mesh 0 \(a\): unequal or negative components need stretch: true on the mesh$/;
+      for (const [reader, material, options] of READERS) {
+        for (const scale of [-1, [1, 2, 1] as V3]) {
+          const what = `${reader} static at scale ${JSON.stringify(scale)}`;
+          const content = { ...negativeContent(), materials: [{ ...MATERIAL, name: 'm' }, material] };
+          content.meshes = [{ ...negativeMeshes[0], submeshes: negativeMeshes[0].submeshes.map((s) => ({ ...s, material: 1 })) }, negativeMeshes[1]];
+          const statics = [{ mesh: 0, position: [2, 0, 0] as V3, scale }, { mesh: 1 }];
+          for (const listed of [false, true]) {
+            const meshes = [{ ...content.meshes[0], stretch: listed }, content.meshes[1]];
+            const scene = await engine.createScene({ ...content, meshes, statics }, { keepMergedSources: true, ...options });
+            const dyn = (scene.internal as unknown as SceneCore).dynamic, st = dyn.st!;
+            // The static itself is a stretch-capable instance on both (WebGPU: it reads the frame's targets; WebGL 2:
+            // every static), with its mirror or axes.
+            const placed = dyn.staticSlot.findIndex((s, i) => s === 1 && dyn.mesh[i] === 0);
+            assert.equal(st.capable[placed], 1, what);
+            const plain = scene.add(0);
+            if (!listed) {
+              // The same refusals, from the same call, on both backends; nothing spawned or written.
+              const alive = scene.instancesAlive, word = scene.transforms[plain.slot * 8 + 3];
+              assert.throws(() => scene.add(0, { scale: -1 }), { name: 'EngineError', message }, `${what}: spawn mirrored`);
+              assert.throws(() => scene.add(0, { scale: [1, 2, 1] }), { name: 'EngineError', message }, `${what}: spawn per-axis`);
+              assert.throws(() => plain.scale.set(1, 2, 1), { name: 'EngineError', message }, `${what}: setScale`);
+              assert.throws(() => plain.scale = -1, { name: 'EngineError', message }, `${what}: scale`);
+              assert.equal(st.capable[plain.slot], 0, what);
+              assert.equal(scene.instancesAlive, alive, what);
+              assert.equal(scene.transforms[plain.slot * 8 + 3], word, what);
+            } else {
+              // Listed: accepted, and the instances can mirror.
+              const mirrored = scene.add(0, { scale: -1 }), stretched = scene.add(0, { scale: [1, 2, 1] });
+              plain.scale.set(1, 2, 1);
+              for (const h of [mirrored, stretched, plain]) assert.equal(st.capable[h.slot], 1, `${what}, listed`);
+              assert.equal(st.mirrored[mirrored.slot], 1, `${what}, listed`);
+            }
+            engine.frame(scene, engine.createCamera(), 16);
+            assert.equal(engine.stats.gpuErrors, 0, what);
+            scene.destroy();
+          }
+        }
       }
       assert.deepEqual(misuse, []);
     } finally {

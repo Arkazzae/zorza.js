@@ -779,11 +779,19 @@ export function advanceGraphStep(gi: GraphInstance, queue: AnimEventQueue | null
     }
     layerAlpha(L);
     // Clip events of the current state.
+    // In the order they were reached: forward from the first event past p0, backward from the last one before it,
+    // so a frame that wraps sends the events before the wrap first.
     if (queue && p1c !== p0) {
+      const forward = p1c > p0, f0 = p0 - Math.floor(p0);
       for (let i = 0; i < state.leaves.length; i++) {
         if (!(state.leafW[i] > 0)) continue;
         const leafId = state.leaves[i], leaf = graph.leaves[leafId];
-        for (let e = 0; e < leaf.eventPhase.length; e++) {
+        const ne = leaf.eventPhase.length;
+        let first = 0;
+        if (forward) { while (first < ne && leaf.eventPhase[first] <= f0) first++; }
+        else { first = ne - 1; while (first >= 0 && leaf.eventPhase[first] >= f0) first--; first += ne; }
+        for (let k = 0; k < ne; k++) {
+          const e = forward ? (first + k) % ne : (first - k) % ne;
           const x = leaf.eventPhase[e];
           const crossings = p1c > p0
             ? (state.loop ? Math.floor(p1c - x) - Math.floor(p0 - x) : (p0 < x && x <= p1c ? 1 : 0))

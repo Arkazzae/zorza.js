@@ -1,10 +1,17 @@
-import { createEngine2D, type Color2D } from '../../../src/2d/index.ts';
+import { createEngine2D, type Color2D, type Sprite2D } from '../../../src/2d/index.ts';
 import type { Fixture, Inputs } from './setup.ts';
 
 const tints: readonly Color2D[] = [[0.8, 0.2, 0.1, 0.6], [0.2, 0.7, 0.1, 0.4], [0.5, 0.4, 0.8, 0.5]];
 const modes = ['alpha', 'add', 'multiply'] as const;
 const TILE = 4;
 const ATLAS_COLORS = [[255, 255, 255], [205, 235, 186], [176, 204, 245], [245, 188, 166]] as const;
+
+// The 0.6.0 engine keeps its handle API: a sprite is a number, moved through its scene.
+interface SpriteScene060 {
+  addSprite(options: { texture: unknown; width: number; height: number; layer: number; tint: Color2D; blend?: string }): number;
+  setSpriteRegion(handle: number, x: number, y: number, width: number, height: number): void;
+  setSpritePose(handle: number, x: number, y: number): void;
+}
 
 function atlasColor(cell: number, frame: number): number {
   return cell === 0 ? 0 : (cell + frame) % ATLAS_COLORS.length;
@@ -48,11 +55,15 @@ export async function blend({ canvas, backend, mode, width, height, scene: id }:
     data[i * 4 + 3] = 255;
   }
   const texture = engine.createTexture({ width: atlasWidth, height: TILE, data });
-  const handles = new Uint32Array(count);
+  const legacy060 = mode === 'alpha060' ? scene as unknown as SpriteScene060 : null;
+  const handles = new Uint32Array(legacy060 ? count : 0), sprites: Sprite2D[] = [];
   for (let i = 0; i < count; i++) {
-    const layer = layered ? i % 3 : 0;
-    handles[i] = scene.addSprite({ texture, width: side, height: side, layer, tint: tints[layer], blend: mixed ? modes[layer] : undefined });
+    const layer = layered ? i % 3 : 0, [r, g, b, alpha] = tints[layer], blend = mixed ? modes[layer] : undefined;
+    if (legacy060) handles[i] = legacy060.addSprite({ texture, width: side, height: side, layer, tint: tints[layer], blend });
+    else sprites.push(scene.addSprite({ texture, width: side, height: side, layer, tint: [r, g, b], alpha, blend }));
   }
+  // One region object, rewritten per sprite: the scene reads it at the write, so the draw loop allocates nothing.
+  const region = { x: 0, y: 0, width: TILE, height: TILE };
   return { backend: engine.backend, metrics() {
     return { items: count, drawCalls: engine.stats.drawCalls, lateCompiles: engine.stats.lateCompiles, gpuErrors: engine.stats.gpuErrors };
   }, verify(pixels, frame) {
@@ -66,10 +77,20 @@ export async function blend({ canvas, backend, mode, width, height, scene: id }:
     }
   }, draw(frame) {
     const move = frame & 1;
-    for (let i = 0; i < handles.length; i++) {
-      const cell = layered ? Math.floor(i / 3) : i;
-      scene.setSpriteRegion(handles[i], atlasColor(cell, frame) * TILE, 0, TILE, TILE);
-      scene.setSpritePose(handles[i], 8 + (cell % columns) * size + move, 8 + Math.floor(cell / columns) * size);
+    if (legacy060) {
+      for (let i = 0; i < handles.length; i++) {
+        const cell = layered ? Math.floor(i / 3) : i;
+        legacy060.setSpriteRegion(handles[i], atlasColor(cell, frame) * TILE, 0, TILE, TILE);
+        legacy060.setSpritePose(handles[i], 8 + (cell % columns) * size + move, 8 + Math.floor(cell / columns) * size);
+      }
+    } else {
+      for (let i = 0; i < sprites.length; i++) {
+        const cell = layered ? Math.floor(i / 3) : i, sprite = sprites[i];
+        region.x = atlasColor(cell, frame) * TILE;
+        sprite.region = region;
+        sprite.x = 8 + (cell % columns) * size + move;
+        sprite.y = 8 + Math.floor(cell / columns) * size;
+      }
     }
     engine.render(scene, camera);
   } };

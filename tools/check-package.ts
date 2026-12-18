@@ -50,10 +50,12 @@
 //              createEngine2D build: the page's entry and the backend's dynamic
 //              entry with every chunk they import statically, minified and with
 //              brotli per file, held under the ceiling in tools/start-ceiling.json.
-//              The brotli figure it holds is taken with the content hash in
-//              every chunk name zeroed, so it moves with the start's own bytes
-//              and not with the hash of a chunk loaded later; the figure for
-//              the files as a server sends them is printed beside it.
+//              Both figures it holds are taken with the content hash in every
+//              chunk name and the version in the errors link zeroed, brotli at
+//              quality 9, so they move with the start's own bytes and not with
+//              the hash of a chunk loaded later or the package version; brotli
+//              at quality 11 of the files as a server sends them is printed
+//              beside it and not compared.
 //              This measures the stock path of the selected backend. Auto
 //              fallback can also fetch WebGPU probe code before WebGL 2 starts.
 //              Vite merges chunks that esbuild keeps apart, so these figures run
@@ -67,12 +69,20 @@
 //              tools/first-frame-build.ts), its entry and every chunk of the
 //              dynamic imports its kind lists (the backend, the scene, the
 //              texture upload, ...), each with its static imports, as minified
-//              bytes, brotli bytes with the chunk hashes zeroed and sequential
+//              bytes, brotli bytes in the unit of the start and sequential
 //              loading rounds, held under tools/first-frame-ceiling.json; and
 //              no chunk a kind fetches may hold a name of a feature in
 //              FIRST_FRAME_FEATURES that its content does not use. Code that
 //              leaves the start for a later chunk is counted here.
 //              test/tools/first-frame-loading.test.ts proves each list.
+//   entries alone
+//              each public entry imported alone in a fresh Node process;
+//   esbuild files
+//              the reference starts of tools/start-live.ts bundled by its
+//              pinned esbuild against the installed package: the files of each
+//              held under tools/esbuild-start-ceiling.json (--write-ceiling
+//              lowers it too), and each start's files evaluated in Node in the
+//              order the page loads them.
 //
 //   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep] [--write-ceiling] [--write-first-frame-ceiling]
 //
@@ -98,8 +108,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
-import { CODE_PATTERN, errorCode } from './error-codes.ts';
+import { BARRELS, copyCrossing, DEV_DIST, DEVELOPMENT_CONDITION, DIST, PACKAGE_DIR, reachedFiles, ROOT_FILES } from './build-package.ts';
+import { START_LIVE_ESBUILD } from './start-barrels.ts';
+import { CODE_PATTERN, errorCode, ERRORS_DOC, errorsUrl } from './error-codes.ts';
 import { findImports, parseSource } from './typescript-source.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -153,7 +164,8 @@ export function allowedInTarball(path: string): boolean {
 /**
  * What is wrong with a tarball's file list (paths as `npm pack --json` gives them) for its manifest's "exports":
  * a disallowed or missing path, an entry without the conditions of ENTRY_CONDITIONS or whose development target is not
- * the development copy of its default one, an export target missing, a library .js without its .d.ts, or a module of
+ * the development copy of its default one, an export target missing, a library .js without its .d.ts (the start
+ * barrels under BARRELS have none: no entry exports them), or a module of
  * the development copy without its production module. The CLI's modules have none: those under dist/dev/tools/, and
  * `command`, the library modules of the copy that the CLI alone loads (commandOnly).
  */
@@ -178,7 +190,7 @@ export function tarballProblems(
     }
   }
   for (const p of paths) {
-    if (!p.endsWith('.js') || p.startsWith(`${DEV_DIST}/tools/`) || command.includes(p)) continue;
+    if (!p.endsWith('.js') || p.startsWith(`${DEV_DIST}/tools/`) || p.startsWith(`${BARRELS}/`) || command.includes(p)) continue;
     if (inDevelopmentCopy(p)) {
       if (!paths.includes(productionTwin(p))) problems.push(`${p} copies no production module (${productionTwin(p)})`);
     } else if (!paths.includes(`${p.slice(0, -3)}.d.ts`)) {
@@ -323,14 +335,16 @@ export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string,
 // A game's code: each entry imported by name, values and types used, so the
 // declarations are read the way a game reads them.
 const CONSUMER_TS = `import {
-  applyOrbit, checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
-  type AlphaMode, type Backend, type BackendSupport, type Camera, type Caps, type Engine, type LightDesc, type MeshDesc,
+  addMany, checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, loadModel, placeModel,
+  type AlphaMode, type Backend, type BackendSupport, type Camera, type Caps, type ClipPlayOptions, type Engine, type LightDesc, type MeshDesc,
   type PackContent, type Scene, type SceneContent, type TextureRegion, type ViewDesc,
 } from 'zorzajs';
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
-import { checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
-import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
-import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
+import { addMany2D, checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
+import { createAudio, createMusic, dbToGain, type AudioOptions, type Sound } from 'zorzajs/audio';
+import { EV_ENDED } from 'zorzajs/audio/raw';
+import { createActionMap, createInput, type Input } from 'zorzajs/input';
+import { Key } from 'zorzajs/input/raw';
 import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
 import { openPack, type PackContent as AssetContent, type PackToc } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
@@ -355,6 +369,9 @@ export async function start2D(canvas: HTMLCanvasElement): Promise<Engine2D> {
   const scene = engine.createScene();
   const texture = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
   scene.addSprite({ texture });
+  const row = addMany2D(scene, texture, 8, { anchor: 0.5 });
+  row.poses[3] = 24;
+  row.changed(1, 1);
   engine.render(scene, engine.createCamera({ x: 0.5, y: 0.5 }));
   return engine;
 }
@@ -369,10 +386,10 @@ export async function start(canvas: HTMLCanvasElement, url: string): Promise<Gam
   };
   const scene: Scene = await engine.createScene(sceneContent);
   const camera = engine.createCamera();
-  const orbit = createOrbit();
-  applyOrbit(orbit, camera);
+  const orbit = createOrbit(camera, canvas, { distance: 8, damping: 0.08 });
+  orbit.update(1 / 60);
   const light: LightDesc | undefined = undefined;
-  if (light) scene.setLight(0, light);
+  if (light) scene.addLight(light);
   const input = createInput();
   createActionMap(input);
   const anim = createAnimWorld();
@@ -383,9 +400,10 @@ export async function start(canvas: HTMLCanvasElement, url: string): Promise<Gam
   return { engine, scene, camera, input, anim, world };
 }
 
-export function audio(options: CreateAudioOptions): number {
-  createAudio(options);
-  return dbToGain(-6);
+export function audio(options: AudioOptions, door: Sound): number {
+  const music = createMusic(createAudio(options));
+  door.volume = 0.5;
+  return dbToGain(-6) + music.playing.length + (door.playing ? EV_ENDED : 0);
 }
 
 export function math(clock: Clock | null): number {
@@ -402,13 +420,26 @@ export function fail(message: string): never {
 
 export const reader: typeof openPack = openPack;
 
+export async function animatedModel(engine: Engine, url: string): Promise<void> {
+  const hero = await loadModel(url);
+  hero.events.push({ clip: 'walk', time: 0.3, name: 'step' });
+  const scene = await engine.createScene({ models: { hero } });
+  const actor = scene.add('hero');
+  const options: ClipPlayOptions = { fade: 0.3 };
+  actor.play('walk', options);
+  actor.on('step', event => event.object.stop({ fade: 0.2 }));
+}
+
 export function contentContract(scene: Scene): void {
-  scene.setLight(0, { kind: 'point', position: [1, 2, 3], range: 5 });
+  const grass = addMany(scene, 'grass', 8);
+  grass.transforms[8] = 2;
+  grass.changed(1, 1);
+  scene.addLight({ kind: 'point', position: [1, 2, 3], range: 5 });
   const misplaced = { kind: 'directional' as const, direction: [0, -1, 0], position: [0, 1, 0] };
   // @ts-expect-error Directional lights reject position even through a variable.
-  scene.setLight(0, misplaced);
+  scene.addLight(misplaced);
   // @ts-expect-error Spot lights need both cone half-angles.
-  scene.setLight(0, { kind: 'spot', position: [0, 1, 0], range: 5, direction: [0, -1, 0], outerAngle: 0.7 });
+  scene.addLight({ kind: 'spot', position: [0, 1, 0], range: 5, direction: [0, -1, 0], outerAngle: 0.7 });
 }
 
 export function packInPage(file: string, bytes: Uint8Array, codecs?: PackCodecs): PackResult | string {
@@ -440,17 +471,16 @@ export function run(): number {
   world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
   const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
   for (let i = 0; i < 60; i++) world.step(1 / 60);
-  const p = new Float64Array(3);
-  world.getPosition(ball, p);
+  const p = ball.position;
   const hit = new RayHit();
   world.rayCast(0, 10, 0, 0, -1, 0, 20, hit);
   const q = quat.create();
   const xy = new World2D();
-  xy.createCollider(xy.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(8, 1) });
-  const body: BodyDef2D = { position: [0, 2] };
-  xy.createCollider(xy.createBody(body), { shape: circleShape2D(0.5) });
+  xy.createBody({ type: 'static', y: -0.5, shape: boxShape2D(8, 1) });
+  const body: BodyDef2D = { y: 2, shape: circleShape2D(0.5) };
+  const disc = xy.createBody(body);
   xy.stepFixed();
-  return vec3.length(vec3.create(p[0], p[1], p[2])) + q[3]! + hit.distance + xy.stepCount;
+  return vec3.length(vec3.create(p.x, p.y, p.z)) + q[3]! + hit.distance + xy.stepCount + disc.y;
 }
 `;
 
@@ -486,17 +516,15 @@ const world = new World();
 world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
 const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
 for (let i = 0; i < 120; i++) world.step(1 / 60);
-const p = new Float64Array(3);
-world.getPosition(ball, p);
+const p = ball.position.toArray([0, 0, 0]);
 const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
 const xy = new World2D();
-xy.createCollider(xy.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(8, 1) });
-const circle = xy.createBody({ position: [0, 2] });
-xy.createCollider(circle, { shape: circleShape2D(0.5) });
+xy.createBody({ type: 'static', y: -0.5, shape: boxShape2D(8, 1) });
+const circle = xy.createBody({ y: 2, shape: circleShape2D(0.5) });
 for (let i = 0; i < 120; i++) xy.stepFixed();
-const y2d = xy.writePose(circle, new Float64Array(3))[1];
-// Body bindings and the follow camera, through the update sequence and through a loop of the consumer's own: a
-// scene is anything with syncBody, a camera anything with position and target. A wall stands behind the player.
+const y2d = circle.y;
+// The installed package runs headlessly. Check rejection of old instance handles, then compare the
+// post-step poses and follow camera through the helper and a consumer's loop. A wall stands behind the player.
 const simulate = useHelper => {
   const sim = new World();
   sim.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
@@ -504,18 +532,21 @@ const simulate = useHelper => {
   const player = sim.createBody({ shape: boxShape(1, 1, 1), position: [0, 0.5, 0] });
   const copy = new Float64Array(7);
   let synced = 0;
-  const scene = { syncBody: (instance, w, body, interpolate) => w.writePose(body, copy, interpolate) && ++synced > 0 };
+  const scene = { transforms: new Float32Array(0) };
   const bindings = root.createBodyBindings();
-  bindings.bind(1, player);
+  let refused = false;
+  try { bindings.bind(1, player); } catch (e) { if (!(e instanceof root.EngineError)) throw e; refused = true; }
+  if (!refused || bindings.count !== 0) throw new Error('bind accepted an old instance handle');
+  const afterStep = () => { if (sim.writePose(player.id, copy, true)) synced++; };
   const camera = { position: new Float32Array(3), target: new Float32Array(3) };
   const rig = root.createFollowCamera();
   const obstruction = cameraObstruction(sim, { filter: { excludeBody: player } });
   const pose = new Float64Array(7);
   const frame = useHelper
-    ? root.createSimulationUpdate({ scene, world: sim, bindings, follow: { rig, camera, target: player, obstruction } })
-    : dt => { sim.step(dt); bindings.sync(scene, sim); if (sim.writePose(player, pose, true)) root.updateFollowCamera(rig, camera, pose, dt, obstruction); };
+    ? root.createSimulationUpdate({ scene, world: sim, bindings, afterStep, follow: { rig, camera, target: player.id, obstruction } })
+    : dt => { sim.step(dt); bindings.sync(scene, sim); afterStep(); if (sim.writePose(player.id, pose, true)) root.updateFollowCamera(rig, camera, pose, dt, obstruction); };
   for (let i = 0; i < 60; i++) frame(1 / 60, i / 60);
-  return { hash: sim.hash(), synced, arm: rig.distance, camera: Array.from(camera.position) };
+  return { hash: sim.hash(), synced, copy: Array.from(copy), arm: rig.distance, camera: Array.from(camera.position) };
 };
 const helper = simulate(true), own = simulate(false);
 // The packer with no codecs: its own deflate compresses the quad's vertices, and zorzajs/asset reads them back.
@@ -544,7 +575,9 @@ const VITE_PAGES: Readonly<Record<string, { what: string; main: string; noNode?:
   },
   small: {
     what: 'createOrbit, EngineError and vec3',
-    main: `import { createOrbit, EngineError } from 'zorzajs';\nimport { vec3 } from 'zorzajs/core';\nconsole.log(createOrbit(), new EngineError('x'), vec3.create(1, 2, 3));\n`,
+    main: `import { createOrbit, EngineError } from 'zorzajs';\nimport { vec3 } from 'zorzajs/core';\n`
+      + `const camera = { position: new Float32Array(3), target: new Float32Array(3), projection: 'perspective', fovY: 1, near: 0.1, far: 100, proj: new Float32Array(16) };\n`
+      + `console.log(createOrbit(camera, document.querySelector('canvas')), new EngineError('x'), vec3.create(1, 2, 3));\n`,
   },
   pack: {
     what: 'zorzajs/pack only',
@@ -586,6 +619,55 @@ function npm(args: readonly string[], cwd: string): string {
 }
 
 const kB = (n: number): string => `${(n / 1000).toFixed(1)} kB`;
+
+/** A check with the seconds it took after its detail. */
+function timed(check: () => Outcome): Outcome {
+  const start = performance.now();
+  const o = check();
+  return { ...o, detail: `${o.detail} (${((performance.now() - start) / 1000).toFixed(1)} s)` };
+}
+
+/** Installs the esbuild that tools/start-live.ts pins into a project of its own and returns its lib/main.js. */
+function installStartLiveEsbuild(temp: string): string {
+  const project = join(temp, 'start-live');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'zorza-start-live', version: '0.0.0', private: true }));
+  try {
+    npm(['install', `esbuild@${START_LIVE_ESBUILD}`], project);
+  } catch (error) {
+    const said = (error as Error).message.split('\n').find(l => /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|network/i.test(l));
+    throw new Error(`could not install esbuild ${START_LIVE_ESBUILD} from npm${said === undefined ? '' : ` (no network? npm said: ${said.trim()})`}, so the esbuild files of the reference starts were not measured`);
+  }
+  return join(project, 'node_modules', 'esbuild', 'lib', 'main.js');
+}
+
+/** What tools/start-live.ts said, without Node's notices. */
+const startLiveSaid = (r: SpawnSyncReturns<string>): string =>
+  `${r.stdout ?? ''}${r.stderr ?? ''}`.split('\n').filter(l => l && !l.includes('ExperimentalWarning') && !l.includes('--trace-warnings')).join('\n');
+
+/**
+ * The installed package's reference starts bundled by the pinned esbuild: the files of each under the ceiling in
+ * tools/esbuild-start-ceiling.json (only moves down), and each start's files evaluated in Node in the order the page loads them.
+ */
+function checkStartFiles(esbuild: string, installed: string, write: boolean): Outcome {
+  const name = `esbuild ${START_LIVE_ESBUILD}, files of each reference start`;
+  const r = run(process.execPath, [join(ENGINE_ROOT, 'tools', 'start-live.ts'), '--files', installed, '--esbuild', esbuild, ...(write ? ['--write-ceiling'] : [])], ENGINE_ROOT);
+  return { name, ok: r.status === 0, detail: startLiveSaid(r).replace(/^start-live: /, '') };
+}
+
+/** Each public entry of the installed package imported alone, in a fresh Node process: no entry depends on another having loaded first. */
+function checkEntriesAlone(consumer: string): Outcome {
+  const exports = (JSON.parse(readFileSync(join(consumer, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports;
+  const entries = Object.keys(exports).filter(k => k !== './package.json').map(k => `zorzajs${k.slice(1)}`);
+  const failed: string[] = [];
+  for (const entry of entries) {
+    const r = run(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(entry)});`], consumer);
+    if (r.status !== 0) failed.push(`${entry}: ${(r.stderr || r.stdout).trim().split('\n').slice(0, 4).join('\n    ')}`);
+  }
+  return failed.length === 0
+    ? { name: 'entries alone', ok: true, detail: `each of the ${entries.length} public entries imported alone in a fresh Node process` }
+    : { name: 'entries alone', ok: false, detail: failed.join('\n  ') };
+}
 const errorCount = (output: string): number => (output.match(/error TS\d+/g) ?? []).length;
 
 function listFiles(dir: string, out: string[] = []): string[] {
@@ -624,7 +706,62 @@ function checkContents(info: PackInfo, packageDir: string): Outcome {
   };
 }
 
-function checkTypes(consumer: string, temp: string, versions: readonly string[]): Outcome[] {
+// Compile the examples readers copy against the installed declarations. Published versions have their own guides.
+function guideExamples(consumer: string, readme: string): string[] {
+  const files: string[] = [];
+  function add(name: string, code: string): void {
+    const file = name + '.ts';
+    writeFileSync(join(consumer, file), code);
+    files.push(file);
+  }
+  for (const id of ['first-sprite', 'first-model']) {
+    const section = readme.split('<!-- ' + id + ' -->')[1] ?? '';
+    const code = /^\s*```js\r?\n([\s\S]*?)\r?\n```/.exec(section)?.[1];
+    if (!code) throw new Error('Missing README example ' + id);
+    writeFileSync(join(consumer, id + '.mjs'), code);
+    const syntax = run(process.execPath, ['--check', id + '.mjs'], consumer);
+    if (syntax.status !== 0) throw new Error(id + ' must run as JavaScript\n' + syntax.stderr);
+    add(id, code);
+  }
+  const blocks = (page: string, language = 'ts'): string[] => Array.from(
+    readFileSync(join(ENGINE_ROOT, 'docs', page + '.md'), 'utf8').matchAll(/^```(ts|js)\r?\n([\s\S]*?)\r?\n```/gm),
+  ).filter(block => block[1] === language).map(block => block[2]!);
+  const engine = "declare const engine: import('zorzajs').Engine;\n";
+  const quick = blocks('start/quick-start'), game = blocks('start/first-game');
+  if (quick.length !== 2 || game.length !== 6) throw new Error('Review the quick start and first game examples');
+  add('quick-start', quick[0]!);
+  add('packed-level', engine + "import { loadModel } from 'zorzajs';\n" + quick[1]);
+  add('first-game', game.slice(0, 5).join('\n'));
+  add('sprite', blocks('reference/api/2d')[0]!);
+  // Qualify the exact guide snippets, including the public entry points used outside the main bundle.
+  function example(page: string, marker: string, language = 'ts'): string {
+    const matches = blocks(page, language).filter(code => code.includes(marker));
+    if (matches.length !== 1) throw new Error('Review the ' + marker + ' example in ' + page);
+    return matches[0]!;
+  }
+  const canvas = 'declare const canvas: HTMLCanvasElement;\n';
+  add('transparent-target', canvas + "import { createEngine2D } from 'zorzajs/2d';\n"
+    + example('reference/api/2d', 'const engine = await createEngine2D(canvas, { transparent: true'));
+  add('scrolling-atlas', canvas + example('guides/2d', 'const sky = addTiledSprite(', 'js'));
+  const materials = "declare const materials: NonNullable<import('zorzajs').SceneContent['materials']>;\n";
+  add('cluster-mesh', engine + materials
+    + 'declare const positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array;\n'
+    + example('reference/api/cluster-lod', 'const relief = buildClusterMesh('));
+  add('cluster-pages', engine + materials
+    + "declare const manifest: import('zorzajs/cluster-lod').ClusterManifest;\n"
+    + example('reference/api/cluster-lod', 'await ClusterStream.open('));
+  add('baked-lighting', engine
+    + "declare const content: { meshes: import('zorzajs').MeshDesc[]; statics: { mesh: number }[] };\n"
+    + "declare const lights: import('zorzajs/gi').DiffuseGiLight[], bounds: import('zorzajs/gi').DiffuseGiGrid['bounds'];\n"
+    + example('reference/api/gi', 'const result = await bakeLightmaps(') + '\nvoid scene;');
+  add('from-three', engine + 'declare const file: File;\n' + blocks('guides/coming-from-three')[0]);
+  add('pack-reader', engine + blocks('reference/api/pack-reader')[0] + '\nvoid scene;');
+  add('load-glb', engine + blocks('guides/packing-in-the-browser')[0]);
+  add('instances', engine + blocks('guides/scenes-and-instances')[0]);
+  return files;
+}
+
+function checkTypes(consumer: string, temp: string, versions: readonly string[], local: boolean): Outcome[] {
   const installedPackage = join(consumer, 'node_modules', 'zorzajs');
   const readme = readFileSync(join(installedPackage, 'README.md'), 'utf8');
   // Older releases checked with --from-npm used a TypeScript-only example.
@@ -641,6 +778,7 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
   const manifest: { name: string; exports: Record<string, unknown> } = JSON.parse(readFileSync(join(installedPackage, 'package.json'), 'utf8'));
   const exports = Object.keys(manifest.exports).filter(path => path !== './package.json')
     .map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`).join('\n');
+  const guides = local ? guideExamples(consumer, readme) : [];
   writeFileSync(join(consumer, 'readme.ts'), example);
   writeFileSync(join(consumer, 'all-exports.ts'), exports);
   writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
@@ -669,7 +807,7 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
       const withWebGpuTypes = browser && needsWebGpuTypes;
       const webGpuTypes = withWebGpuTypes ? { types: [WEBGPU_TYPES], typeRoots: [nodeModules] } : {};
       const config = join(consumer, `tsconfig.${name.toLowerCase().replace(/[^a-z]+/g, '-')}.json`);
-      const files = browser ? [file, 'readme.ts', 'all-exports.ts'] : [file];
+      const files = browser ? [file, 'readme.ts', 'all-exports.ts', ...guides] : [file];
       writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options, ...webGpuTypes }, files }, null, 2));
       const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
       const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
@@ -876,19 +1014,20 @@ const world = createAnimWorld({ timings: false });
 const inst = world.add(skeleton);
 world.update(0);
 // The placement: scene slot 0, 2 m along x.
-const scene = { slotOf: (h) => (h === 7 ? 0 : -1), transforms: new Float32Array([2, 0, 0, 1, 0, 0, 0, 1]) };
+const object = { alive: true, slot: 0 };
+const scene = { transforms: new Float32Array([2, 0, 0, 1, 0, 0, 0, 1]) };
 const out = new Float32Array(8);
-assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), true);
+assert.equal(nodeWorldPose(scene, object, inst, hinge, out), true);
 assert.ok(Math.abs(out[0] - 2) < 1e-5 && Math.abs(out[1] - 1) < 1e-5 && Math.abs(out[2]) < 1e-5, 'the hinge at rest: ' + out);
 const clip = createClip(skeleton, await pack.clip(pack.toc.models[0].clips[0]));
 sampleClip(clip, createCursors(clip), 1, inst.input, null);
 inst.dirty = true;
 world.update(1 / 60);
-assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), true);
+assert.equal(nodeWorldPose(scene, object, inst, hinge, out), true);
 assert.ok(Math.abs(Math.abs(out[6]) - Math.SQRT1_2) < 1e-4 && Math.abs(Math.abs(out[7]) - Math.SQRT1_2) < 1e-4, 'turned by the clip: ' + out);
-assert.equal(nodeWorldPose(scene, 8, inst, hinge, out), false, 'a stale scene handle');
+assert.equal(nodeWorldPose(scene, { alive: false, slot: 0 }, inst, hinge, out), false, 'a removed object');
 world.remove(inst);
-assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), false, 'a removed animated instance');
+assert.equal(nodeWorldPose(scene, object, inst, hinge, out), false, 'a removed animated instance');
 console.log(JSON.stringify({ joint: hinge, joints: skeleton.jointCount }));
 `;
 
@@ -1003,15 +1142,29 @@ function checkAudioCli(consumer: string, cli: InstalledCli, name: string): Outco
 
 export interface ViteChunk { file: string; isEntry?: boolean; isDynamicEntry?: boolean; imports?: readonly string[] }
 export type ViteManifest = Readonly<Record<string, ViteChunk>>;
-/** A start's bytes: minified, and brotli with the content hash of every chunk name zeroed (hashlessChunks). */
+/** A start's bytes: minified and brotli, both of the files with the chunk hashes and the version zeroed (START_BROTLI). */
 export interface StartSize { minified: number; brotli: number }
-/** A measured start: the two figures the ceiling holds, and brotli of the files as a server sends them. */
-export interface MeasuredStart extends StartSize { served: number }
-/** What a ceiling's brotli figures measure: the start files with the content hash of every chunk name zeroed (hashlessChunks). */
-export const START_BROTLI = 'chunk hashes zeroed';
 /**
- * The ceiling file: the toolchain it was measured with, what its brotli figures measure (START_BROTLI; a file without
- * it holds them as served, hashes included), and each page's starts by backend (START_PAGES).
+ * A measured start: the two figures the ceiling holds, brotli at quality 11 of the files as a server sends them, and
+ * how many errors links (versionlessErrorsLink) its files hold.
+ */
+export interface MeasuredStart extends StartSize { served: number; links: number }
+/**
+ * The quality of the brotli figure a ceiling holds. At quality 11 one changed byte moves a file's compressed size by
+ * tens of bytes either way, so an exact ceiling would pass or fail an edit by chance; at quality 9 a changed digit
+ * moves it by a byte or so.
+ */
+export const GATED_BROTLI_QUALITY = 9;
+/** The quality a server compresses the files with, which the check reports beside the gated figure. */
+export const SERVED_BROTLI_QUALITY = 11;
+/**
+ * What a ceiling's brotli figures measure: each file at GATED_BROTLI_QUALITY with the content hash of every chunk name
+ * zeroed (hashlessChunks) and the digits of the version in the errors link zeroed (versionlessErrorsLink).
+ */
+export const START_BROTLI = 'quality 9, chunk hashes and the version in the errors link zeroed';
+/**
+ * The ceiling file: the toolchain it was measured with, what its brotli figures measure (START_BROTLI; an older file
+ * holds them in another unit, or without the field as served), and each page's starts by backend (START_PAGES).
  */
 export interface StartCeiling { vite: string; rolldown: string; brotli?: string; starts: Record<string, StartSize>; starts2d: Record<string, StartSize> }
 
@@ -1069,20 +1222,69 @@ export function hashlessChunks(manifest: ViteManifest): (code: Buffer) => Buffer
   return code => Buffer.from(code.toString('latin1').replace(any, name => plain.get(name)!), 'latin1');
 }
 
+/** What the version in the errors link reads as in a measured file (versionlessErrorsLink). */
+export const MEASURED_ERRORS_REF = 'v0.0.0';
+
 /**
- * Minified bytes and brotli bytes at quality 11, each file compressed on its own: with the chunk hashes zeroed
- * (`brotli`, what the ceiling holds) and as a server sends the file (`served`).
+ * Rewrites a measured file so that the version in the errors link reads as MEASURED_ERRORS_REF. The production build
+ * writes the link to the errors page of its version (errorsUrl: `v` and the version, or `main` for a development
+ * version) into the coded-error class, so a release that changes nothing but the version would otherwise move the
+ * size of every file that holds one, and a longer version its length too. Only the version in that exact link
+ * changes. A file that names the errors page in any other shape is refused, so a change to the link cannot leave
+ * the version in the measured bytes unseen.
  */
-export function startSize(dir: string, files: readonly string[], hashless: (code: Buffer) => Buffer): MeasuredStart {
-  const compressed = (code: Buffer): number => brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 } }).length;
-  let minified = 0, brotli = 0, served = 0;
+export function versionlessErrorsLink(version: string): (code: Buffer) => Buffer {
+  const link = errorsUrl(version), ref = `/blob/${version.includes('-dev') ? 'main' : `v${version}`}/`;
+  if (link.split(ref).length !== 2) throw new Error(`the errors link ${link} does not name the version ${version} as ${ref}`);
+  const zeroed = link.replace(ref, `/blob/${MEASURED_ERRORS_REF}/`);
+  return code => {
+    // latin1 keeps every byte as one character, and the link is ASCII.
+    const text = code.toString('latin1');
+    let out = '', from = 0;
+    for (let at = text.indexOf(ERRORS_DOC); at !== -1; at = text.indexOf(ERRORS_DOC, at + ERRORS_DOC.length)) {
+      const end = at + ERRORS_DOC.length, start = end - link.length;
+      if (start < 0 || text.slice(start, end) !== link) {
+        throw new Error(`a measured file names ${ERRORS_DOC} as "${text.slice(Math.max(0, end - link.length - 20), end)}", not in the link ${link} whose version the measure zeroes`);
+      }
+      out += text.slice(from, start) + zeroed;
+      from = end;
+    }
+    return from === 0 ? code : Buffer.from(out + text.slice(from), 'latin1');
+  };
+}
+
+/**
+ * How many times a file names the errors page; versionlessErrorsLink holds each to the one shape. Both error classes
+ * read the link from src/core/errors-link.ts, so a chunk holds it at most once.
+ */
+export function errorsLinks(code: Buffer): number {
+  let n = 0;
+  for (let at = code.indexOf(ERRORS_DOC); at !== -1; at = code.indexOf(ERRORS_DOC, at + ERRORS_DOC.length)) n++;
+  return n;
+}
+
+/** What a ceiling's figures are taken of: a file of the build with its chunk hashes and its version zeroed. */
+export function measuredBytes(manifest: ViteManifest, version: string): (code: Buffer) => Buffer {
+  const hashless = hashlessChunks(manifest), versionless = versionlessErrorsLink(version);
+  return code => versionless(hashless(code));
+}
+
+/**
+ * The bytes of the files as `normalize` gives them (measuredBytes): minified, and brotli at GATED_BROTLI_QUALITY with
+ * each file compressed on its own, the two figures a ceiling holds; brotli at SERVED_BROTLI_QUALITY of the files as a
+ * server sends them (`served`); and the errors links the files hold.
+ */
+export function startSize(dir: string, files: readonly string[], normalize: (code: Buffer) => Buffer): MeasuredStart {
+  const compressed = (code: Buffer, quality: number): number => brotliCompressSync(code, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality } }).length;
+  let minified = 0, brotli = 0, served = 0, links = 0;
   for (const file of files) {
-    const code = readFileSync(join(dir, file));
-    minified += code.length;
-    served += compressed(code);
-    brotli += compressed(hashless(code));
+    const code = readFileSync(join(dir, file)), measured = normalize(code);
+    minified += measured.length;
+    served += compressed(code, SERVED_BROTLI_QUALITY);
+    brotli += compressed(measured, GATED_BROTLI_QUALITY);
+    links += errorsLinks(code);
   }
-  return { minified, brotli, served };
+  return { minified, brotli, served, links };
 }
 
 /** Whether one backend's start fits its ceiling, and what to do when it does not or when the ceiling could come down. */
@@ -1103,20 +1305,32 @@ export function compareStart(backend: string, measured: StartSize & { served?: n
 }
 
 /**
+ * Why a ceiling file's brotli figures cannot be compared with the measured ones, or null when they are in its unit.
+ * Figures in another unit are neither a ceiling nor a figure to lower: a new unit is measured once at a release
+ * revision and written in full, with the minified figures and rounds as they were.
+ */
+export function brotliUnitProblem(file: string, held: string | undefined, measured: string | undefined): string | null {
+  if (held === measured) return null;
+  const unit = (u: string | undefined): string => u === undefined ? 'as served' : `in the unit "${u}"`;
+  return `${file} holds brotli ${unit(held)}, and this check measures it ${unit(measured)}: `
+    + 'the figures cannot be compared. A ceiling in a new unit is measured once at a release revision and its brotli figures written by hand; '
+    + '--write-ceiling only lowers figures of its own unit';
+}
+
+/**
  * The ceiling --write-ceiling writes: each figure lowered to what was measured, never raised unless the toolchain
  * changed. A page or backend the previous ceiling lacks (a ceiling older than the 2D page) takes the measurement.
- * Brotli figures held in another unit (a ceiling written as served, before START_BROTLI) cannot be compared with the
- * measured ones, so each takes the measurement, while its minified figure is still only lowered.
+ * Throws when the previous ceiling holds brotli in another unit (brotliUnitProblem).
  */
 export function lowerCeiling(previous: StartCeiling | null, measured: StartCeiling): StartCeiling {
   if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown) return measured;
-  const sameUnit = previous.brotli === measured.brotli;
+  const unit = brotliUnitProblem(START_CEILING_FILE, previous.brotli, measured.brotli);
+  if (unit !== null) throw new Error(unit);
   const lower = (field: StartField): Record<string, StartSize> => {
     const starts: Record<string, StartSize> = {};
     for (const [backend, size] of Object.entries(measured[field])) {
       const old = previous[field]?.[backend];
-      starts[backend] = old === undefined ? size
-        : { minified: Math.min(old.minified, size.minified), brotli: sameUnit ? Math.min(old.brotli, size.brotli) : size.brotli };
+      starts[backend] = old === undefined ? size : { minified: Math.min(old.minified, size.minified), brotli: Math.min(old.brotli, size.brotli) };
     }
     return starts;
   };
@@ -1131,11 +1345,22 @@ function readCeiling(): StartCeiling | null {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as StartCeiling : null;
 }
 
-/** Each backend's start in a page's Vite build, from its manifest. */
-function measureStarts(outDir: string, backends: Readonly<Record<string, string>>): Record<string, MeasuredStart> {
+/**
+ * Each backend's start in a page's Vite build of the package at `version`, from its manifest. Throws when a start holds
+ * no errors link: every start holds the coded-error class, so the version would be measured without being zeroed.
+ */
+function measureStarts(outDir: string, backends: Readonly<Record<string, string>>, version: string): Record<string, MeasuredStart> {
   const manifest = JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')) as ViteManifest;
-  const files = startFiles(manifest, backends), hashless = hashlessChunks(manifest);
-  return Object.fromEntries(Object.entries(files).map(([b, f]) => [b, startSize(outDir, f, hashless)]));
+  const files = startFiles(manifest, backends), normalize = measuredBytes(manifest, version);
+  return Object.fromEntries(Object.entries(files).map(([b, f]) => {
+    const size = startSize(outDir, f, normalize);
+    if (size.links === 0) throw new Error(`the start of ${b} holds no link to ${ERRORS_DOC}, so the version in it is not zeroed`);
+    for (const file of f) {
+      const links = errorsLinks(readFileSync(join(outDir, file)));
+      if (links > 1) throw new Error(`${file} of the start of ${b} holds the link to ${ERRORS_DOC} ${links} times: a chunk holds it once`);
+    }
+    return [b, size];
+  }));
 }
 
 /** Holds the measured starts of every page in START_PAGES under the ceiling, after writing it when asked. */
@@ -1159,7 +1384,12 @@ function checkStarts(project: string, version: string, starts: Partial<Record<St
     // The ceiling holds the two figures that are compared, not the as-served one.
     const held = (page: Record<string, MeasuredStart>): Record<string, StartSize> =>
       Object.fromEntries(Object.entries(page).map(([backend, { minified, brotli }]) => [backend, { minified, brotli }]));
-    const next = lowerCeiling(previous, { vite: version, rolldown, brotli: START_BROTLI, starts: held(starts.starts), starts2d: held(starts.starts2d) });
+    let next: StartCeiling;
+    try {
+      next = lowerCeiling(previous, { vite: version, rolldown, brotli: START_BROTLI, starts: held(starts.starts), starts2d: held(starts.starts2d) });
+    } catch (error) {
+      return [{ name, ok: false, detail: `${(error as Error).message}; ${START_CEILING_FILE} is unchanged` }];
+    }
     writeFileSync(join(ENGINE_ROOT, START_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
     console.log(`check-package: wrote ${START_CEILING_FILE}`);
   }
@@ -1172,10 +1402,8 @@ function checkStarts(project: string, version: string, starts: Partial<Record<St
       const why = ceiling === null ? 'is missing' : `was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}`;
       return { name: what, ok: false, detail: `${START_CEILING_FILE} ${why}: measure it with --write-ceiling` };
     }
-    if (ceiling.brotli !== START_BROTLI) {
-      // Comparing would give the start the hashes' bytes as room it does not have.
-      return { name: what, ok: false, detail: `${START_CEILING_FILE} holds brotli ${ceiling.brotli === undefined ? 'as served' : `as "${ceiling.brotli}"`}, not with ${START_BROTLI}: measure it with --write-ceiling` };
-    }
+    const unit = brotliUnitProblem(START_CEILING_FILE, ceiling.brotli, START_BROTLI);
+    if (unit !== null) return { name: what, ok: false, detail: `${size.minified} B minified, ${size.brotli} B brotli, ${size.served} B brotli as served; ${unit}` };
     const where = field === 'starts' ? backend : `${field}.${backend}`;
     return { name: what, ...compareStart(where, size, ceiling[field]?.[backend]) };
   }));
@@ -1225,6 +1453,9 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
     return [{ name: `Vite ${version}`, ok: false, detail: (error as Error).message }];
   }
   const vite = join(project, 'node_modules', 'vite', 'bin', 'vite.js');
+  const installed = JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as {
+    version: string; exports: Record<string, unknown>;
+  };
   const outcomes: Outcome[] = [];
   const starts: Partial<Record<StartField, Record<string, MeasuredStart>>> = {};
   for (const [name, { what, main, noNode }] of Object.entries(VITE_PAGES)) {
@@ -1252,15 +1483,12 @@ function checkVite(tarball: string, temp: string, version: string, ratchet: Star
     const startPage = START_PAGES[name];
     if (startPage === undefined) continue;
     try {
-      starts[startPage.field] = measureStarts(outDir, startPage.backends);
+      starts[startPage.field] = measureStarts(outDir, startPage.backends, installed.version);
     } catch (error) {
       outcomes.push({ name: `Vite ${version}, ${startPage.label}`, ok: false, detail: (error as Error).message });
     }
   }
   outcomes.push(checkNodeControl(project, vite, version));
-  const installed = JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as {
-    exports: Record<string, unknown>;
-  };
   for (const [label, stem, subpath] of WORKER_ENTRIES) {
     if (requireWorkers || installed.exports[subpath] !== undefined) outcomes.push(checkWorkerEntry(project, vite, version, label, stem, subpath));
   }
@@ -1323,7 +1551,7 @@ function checkNodeControl(project: string, vite: string, version: string): Outco
 
 /** The committed ceiling on each kind's first frame (FIRST_FRAME_KINDS); it only moves down (--write-first-frame-ceiling). */
 export const FIRST_FRAME_CEILING_FILE = 'tools/first-frame-ceiling.json';
-/** What the first-frame ceiling's brotli figures measure: the files with the content hash of every chunk name zeroed. */
+/** What the first-frame ceiling's brotli figures measure: those of the start (START_BROTLI). */
 export const FIRST_FRAME_BROTLI = START_BROTLI;
 
 /**
@@ -1391,14 +1619,13 @@ pack.release();
 engine.frame(scene, engine.createCamera(), performance.now());`);
 const GPU_START = ['src/gpu/gpu.ts', 'src/render/webgpu-backend.ts'], GL_START = ['src/render/gl/renderer.ts'];
 const GPU_SCENE = ['src/engine-scene.ts', 'src/render/forward-direct-text.ts'], GL_SCENE = ['src/engine-scene.ts', 'src/render/gl/scene.ts'];
-const HOOKS = ['src/render/hook-streams.ts', 'src/render/hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts', 'src/render/screen-hooks.ts'];
 
 /** The kinds of content whose first frame the check measures, and the ceiling file names. */
 export const FIRST_FRAME_KINDS: Readonly<Record<string, FirstFrameKind>> = {
   scene: {
     user: 'a scene whose materials are colours alone: a prototype, a product or CAD viewer, flat-shaded art',
     backends: START_BACKENDS, uses: [],
-    main: scenePage(`const content = { meshes: [quad], textures: [], materials: [{ name: 'paint', baseColorFactor: [0.8, 0.5, 0.2, 1] }], statics: [{ mesh: 0 }] };
+    main: scenePage(`const content = { meshes: [quad], textures: [], materials: [{ name: 'paint', color: [0.8, 0.5, 0.2] }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: { webgpu: [GPU_START, GPU_SCENE], webgl2: [GL_START, GL_SCENE] },
   },
@@ -1406,7 +1633,7 @@ const options = {};`),
     user: 'a scene with image textures, given as PNG or JPEG bytes: most web 3D that loads its own images',
     backends: START_BACKENDS, uses: [],
     main: scenePage(`const bytes = new Uint8Array(await (await fetch(new URL('albedo.png', document.baseURI))).arrayBuffer());
-const content = { meshes: [quad], textures: [{ name: 'albedo', usage: 'baseColor', bytes, mime: 'image/png' }], materials: [{ name: 'painted', baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+const content = { meshes: [quad], textures: [{ name: 'albedo', usage: 'color', bytes, mime: 'image/png' }], materials: [{ name: 'painted', colorTexture: 0 }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: { webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-upload.ts']], webgl2: [GL_START, GL_SCENE, ['src/render/gl/texture-upload.ts']] },
   },
@@ -1416,7 +1643,7 @@ const options = {};`),
     main: scenePage(`const family = engine.caps.bc ? 'bc' : engine.caps.astc ? 'astc' : 'etc2';
 const format = { bc: 'bc7-rgba-unorm-srgb', astc: 'astc-4x4-unorm-srgb', etc2: 'etc2-rgba8unorm-srgb' }[family];
 const level = new Uint8Array(await (await fetch(new URL(\`bark-\${family}.bin\`, document.baseURI))).arrayBuffer());
-const content = { meshes: [quad], textures: [{ name: 'bark', usage: 'baseColor', compressed: { format, width: 4, height: 4, levels: [level] } }], materials: [{ name: 'bark', baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+const content = { meshes: [quad], textures: [{ name: 'bark', usage: 'color', compressed: { format, width: 4, height: 4, levels: [level] } }], materials: [{ name: 'bark', colorTexture: 0 }], statics: [{ mesh: 0 }] };
 const options = {};`),
     imports: {
       webgpu: [GPU_START, GPU_SCENE, ['src/render/texture-blocks.ts', 'src/render/texture-upload.ts']],
@@ -1454,8 +1681,8 @@ const options = {};`),
 const content = { meshes: [quad], textures: [], materials: [{ name: 'paint' }], statics: [{ mesh: 0 }] };
 const options = { screen: fog };`),
     imports: {
-      webgpu: [GPU_START, ['src/engine-scene.ts', ...HOOKS], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
-      webgl2: [GL_START, GL_SCENE, ['src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', ...HOOKS], ['src/render/gl/screen-depth-pass.ts']],
+      webgpu: [GPU_START, ['src/engine-scene.ts', 'src/render/screen-hooks.ts'], ['src/render/forward-direct-text.ts'], ['src/render/screen-output.ts'], ['src/render/screen-depth-pass.ts']],
+      webgl2: [GL_START, GL_SCENE, ['src/render/gl/screen-hooks.ts'], ['src/render/gl/screen-depth-pass.ts']],
     },
   },
   gi: {
@@ -1501,7 +1728,7 @@ engine.render(scene, engine.createCamera());`),
   },
 };
 
-/** A kind's figures: minified bytes, brotli bytes with chunk hashes zeroed, and loading rounds, the entry's the first. */
+/** A kind's figures: minified bytes, brotli bytes in the unit FIRST_FRAME_BROTLI, and loading rounds, the entry's the first. */
 export interface FirstFrameSize { minified: number; brotli: number; rounds: number }
 /** A measured kind: the figures the ceiling holds, brotli as served, and the files. */
 export interface MeasuredFirstFrame extends FirstFrameSize { served: number; files: string[] }
@@ -1666,11 +1893,13 @@ export function compareFirstFrame(where: string, measured: FirstFrameSize & { se
 
 /**
  * The ceiling --write-first-frame-ceiling writes: each figure lowered to what was measured, never raised unless the
- * toolchain or the brotli unit changed; a kind or backend the previous ceiling lacks takes the measurement, and one no
- * longer measured leaves the file.
+ * toolchain changed; a kind or backend the previous ceiling lacks takes the measurement, and one no longer measured
+ * leaves the file. Throws when the previous ceiling holds brotli in another unit (brotliUnitProblem).
  */
 export function lowerFirstFrameCeiling(previous: FirstFrameCeiling | null, measured: FirstFrameCeiling): FirstFrameCeiling {
-  if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown || previous.brotli !== measured.brotli) return measured;
+  if (previous === null || previous.vite !== measured.vite || previous.rolldown !== measured.rolldown) return measured;
+  const unit = brotliUnitProblem(FIRST_FRAME_CEILING_FILE, previous.brotli, measured.brotli);
+  if (unit !== null) throw new Error(unit);
   const kinds: Record<string, Record<string, FirstFrameSize>> = {};
   for (const [kind, backends] of Object.entries(measured.kinds)) {
     kinds[kind] = {};
@@ -1729,6 +1958,12 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
   if (ratchet !== 'report' && rolldown !== ROLLDOWN_VERSION) {
     return [{ name, ok: false, detail: `Vite ${version} built with rolldown ${rolldown}, not the pinned ${ROLLDOWN_VERSION}` }];
   }
+  let packageVersion: string;
+  try {
+    packageVersion = (JSON.parse(readFileSync(join(project, 'node_modules', 'zorzajs', 'package.json'), 'utf8')) as { version: string }).version;
+  } catch (error) {
+    return [{ name, ok: false, detail: (error as Error).message }];
+  }
   const started = performance.now();
   const outcomes: Outcome[] = [];
   const measured: Record<string, Record<string, MeasuredFirstFrame>> = {};
@@ -1767,10 +2002,10 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
       continue;
     }
     // The kinds of a build fetch mostly the same chunks: each file is measured once (startSize) and its figures summed.
-    let sizeOf: (file: string) => { minified: number; brotli: number; served: number };
+    let sizeOf: (file: string) => MeasuredStart;
     try {
-      const hashless = hashlessChunks(manifest), sizes = new Map<string, { minified: number; brotli: number; served: number }>();
-      sizeOf = (file) => sizes.get(file) ?? sizes.set(file, startSize(outDir, [file], hashless)).get(file)!;
+      const normalize = measuredBytes(manifest, packageVersion), sizes = new Map<string, MeasuredStart>();
+      sizeOf = (file) => sizes.get(file) ?? sizes.set(file, startSize(outDir, [file], normalize)).get(file)!;
     } catch (error) {
       outcomes.push({ name: `${name} of ${kinds.join(', ')}`, ok: false, detail: (error as Error).message });
       continue;
@@ -1785,12 +2020,15 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
           // The start is part of the first frame: its backend's module is one of the imports.
           if (!listed.flat().map(packageModule).includes(start)) throw new Error(`the imports of ${backend} do not list ${start}, where its start begins`);
           const { files, rounds } = firstFrameFiles(manifest, modules, `${kind}.html`, listed);
-          const size = { minified: 0, brotli: 0, served: 0 };
+          const size = { minified: 0, brotli: 0, served: 0, links: 0 };
           for (const file of files) {
             const one = sizeOf(file);
-            size.minified += one.minified; size.brotli += one.brotli; size.served += one.served;
+            if (one.links > 1) throw new Error(`${file} holds the link to ${ERRORS_DOC} ${one.links} times: a chunk holds it once`);
+            size.minified += one.minified; size.brotli += one.brotli; size.served += one.served; size.links += one.links;
           }
-          measured[kind][backend] = { ...size, rounds, files };
+          // Every first frame holds the coded-error class: without its link the version would be measured unzeroed.
+          if (size.links === 0) throw new Error(`the first frame of ${backend} holds no link to ${ERRORS_DOC}, so the version in it is not zeroed`);
+          measured[kind][backend] = { minified: size.minified, brotli: size.brotli, served: size.served, rounds, files };
           const found = featureNames(outDir, files);
           scans[kind][backend] = [...featureProblems(kind, found, uses), ...blockModuleProblems(kind, files, modules, uses)];
           scanned.push({ kind, backend, uses, found });
@@ -1809,7 +2047,12 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
     }
     const held = Object.fromEntries(Object.entries(measured).map(([kind, backends]) => [kind,
       Object.fromEntries(Object.entries(backends).map(([backend, { minified, brotli, rounds }]) => [backend, { minified, brotli, rounds }]))]));
-    const next = lowerFirstFrameCeiling(previous, { vite: version, rolldown, brotli: FIRST_FRAME_BROTLI, kinds: held });
+    let next: FirstFrameCeiling;
+    try {
+      next = lowerFirstFrameCeiling(previous, { vite: version, rolldown, brotli: FIRST_FRAME_BROTLI, kinds: held });
+    } catch (error) {
+      return [...outcomes, { name, ok: false, detail: `${(error as Error).message}; ${FIRST_FRAME_CEILING_FILE} is unchanged` }];
+    }
     writeFileSync(join(ENGINE_ROOT, FIRST_FRAME_CEILING_FILE), `${JSON.stringify(next, null, 2)}\n`);
     console.log(`check-package: wrote ${FIRST_FRAME_CEILING_FILE}`);
   }
@@ -1823,8 +2066,8 @@ function checkFirstFrame(temp: string, version: string, ratchet: StartRatchet): 
       else if (ceiling === null) held = { ok: true, detail: `${figures} (no ceiling yet)` };
       else if (ceiling.vite !== version || ceiling.rolldown !== rolldown) {
         held = { ok: false, detail: `${figures}; ${FIRST_FRAME_CEILING_FILE} was measured with Vite ${ceiling.vite} and rolldown ${ceiling.rolldown}: measure it with --write-first-frame-ceiling` };
-      } else if (ceiling.brotli !== FIRST_FRAME_BROTLI) {
-        held = { ok: false, detail: `${figures}; ${FIRST_FRAME_CEILING_FILE} holds brotli as "${ceiling.brotli}", not with ${FIRST_FRAME_BROTLI}: measure it with --write-first-frame-ceiling` };
+      } else if (brotliUnitProblem(FIRST_FRAME_CEILING_FILE, ceiling.brotli, FIRST_FRAME_BROTLI) !== null) {
+        held = { ok: false, detail: `${figures}; ${brotliUnitProblem(FIRST_FRAME_CEILING_FILE, ceiling.brotli, FIRST_FRAME_BROTLI)}` };
       } else held = compareFirstFrame(`${kind}.${backend}`, size, ceiling.kinds?.[kind]?.[backend]);
       outcomes.push({ name: what, ok: held.ok && problems.length === 0, detail: [held.detail, ...problems].join('; ') });
     }
@@ -1896,10 +2139,19 @@ function main(): number {
     report(checkNode(consumer));
     report(checkConditions(consumer));
     for (const o of checkCli(consumer, registryVersion === undefined, values['cli-node'])) report(o);
-    for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
+    for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean), registryVersion === undefined && values.package === undefined)) report(o);
     for (const o of checkVite(tarball, temp, values.vite, ratchet, registryVersion === undefined)) report(o);
     const firstFrame: StartRatchet = !compared ? 'report' : values['write-first-frame-ceiling'] ? 'write' : 'compare';
     for (const o of registryVersion === undefined ? checkFirstFrame(temp, values.vite, firstFrame) : [FIRST_FRAME_FROM_NPM]) report(o);
+    report(timed(() => checkEntriesAlone(consumer)));
+    if (registryVersion === undefined) {
+      let esbuild: string | null = null;
+      const installing = performance.now();
+      try { esbuild = installStartLiveEsbuild(temp); console.log(`check-package: installed esbuild ${START_LIVE_ESBUILD} in ${((performance.now() - installing) / 1000).toFixed(1)} s`); } catch (error) { report({ name: `esbuild ${START_LIVE_ESBUILD}, files of each reference start`, ok: false, detail: (error as Error).message }); }
+      if (esbuild !== null) {
+        report(timed(() => checkStartFiles(esbuild, join(consumer, 'node_modules', 'zorzajs'), ratchet === 'write')));
+      }
+    }
   } catch (error) {
     report({ name: 'run', ok: false, detail: (error as Error).message });
   } finally {

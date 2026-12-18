@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCamera, updateCamera, type CameraProjection } from '../../src/scene-contract/camera.ts';
 import { frameBounds } from '../../src/scene/camera-framing.ts';
-import { createOrbit, applyOrbit } from '../../src/scene/orbit.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { A_X, A_Y, addWorldAnchor, anchorOffset, createAnchors, projectAnchors } from '../../src/ui/anchors.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import * as ray from '../../src/core/math/ray.ts';
@@ -25,20 +25,21 @@ function pixel(m: Float32Array, p: ArrayLike<number>, w: number, h: number): num
 }
 
 test('the safe area moves an orbit centre and its CSS anchor through resize and fractional DPR', () => {
-  const orbit = createOrbit(0.7, 0.35, 18);
+  let yaw = 0.7;
   const a = createAnchors(1);
   const offset = anchorOffset(a, addWorldAnchor(a, 0, 0, 0));
   const instances = { transforms: new Float32Array(0), handles: new Int32Array(0), slotMask: 0 };
   for (const projection of projections) {
     const safeArea = { x: 0, y: 0, width: 0, height: 0 };
     const camera = createCamera({ projection, near: 0.1, far: 100, safeArea });
+    const orbit = createOrbit(camera, null, { yaw, pitch: 0.35, distance: 18 });
     for (let frame = 0; frame < 60; frame++) {
       const dpr = frame < 30 ? 1.25 : 1.5;
       const cssWidth = frame < 30 ? 960 : 680, cssHeight = frame < 30 ? 512 : 800;
       const width = cssWidth * dpr, height = cssHeight * dpr;
       safeArea.y = frame * 2; safeArea.width = width - frame * 5; safeArea.height = height - safeArea.y;
       orbit.yaw += 0.03;
-      applyOrbit(orbit, camera);
+      orbit.update(0);
       updateCamera(camera, width, height);
       projectAnchors(a, camera, instances, cssWidth, cssHeight);
       const targetX = (safeArea.x + safeArea.width / 2) / dpr, targetY = (safeArea.y + safeArea.height / 2) / dpr;

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
-import type { ClusterLodDag } from '../../bench/cluster-lod/dag/types.ts';
+import { buildClusterLodDag } from '../../src/cluster-lod/dag/build.ts';
+import type { ClusterLodDag } from '../../src/cluster-lod/dag/types.ts';
 import { cutAt } from '../../bench/cluster-lod/gpu/cuts.ts';
 import { fixtures, torusMesh } from '../../bench/cluster-lod/gpu/fixtures.ts';
 import { distances, watertightProblems } from '../../bench/cluster-lod/proxy/checks.ts';
 import { GI_MAX_TRIANGLES, proxyCut, type ProxyMesh } from '../../bench/cluster-lod/proxy/proxy.ts';
 import type { ClusterLodMesh } from '../../bench/cluster-lod/types.ts';
-import { createDiffuseGi } from '../../src/gi/index.ts';
 
 // Closed (sphere, torus) and open (tube with a seam, ridge with two charts) meshes of about 20,000 triangles, and
 // fractions from a cut near the source to one near the root.
@@ -156,18 +155,15 @@ test('Cluster LOD proxy: a cut above the limit gives the finest that fits, and w
     new RangeError(`Cluster LOD proxy: the coarsest cut has ${roots.triangles} triangles, above the limit of ${below}`));
   assert.ok(!respects(() => FAULTS.nolimit(dag, 1 / 1024), below), 'the nolimit fault passes');
 
-  // A mesh the DAG cannot take falls back to its source; above the solver's own limit it refuses, and the fault's
-  // mesh is the one the solver itself rejects.
+  // A mesh the DAG cannot take falls back to its source; above the budget it refuses, and the fault's mesh is over the
+  // budget. The solver's own bound is tested in test/gi/producer.test.ts.
   const big = withDuplicate(torusMesh(200, 100, 0x7041));
   const fallback = buildClusterLodDag(big);
   assert.equal(fallback.fallbackReason, 'duplicate source triangle');
   assert.throws(() => proxyCut(fallback, { fraction: 1 / 256 }),
     new RangeError(`Cluster LOD proxy: the mesh has no cluster DAG (duplicate source triangle) and its ${big.indices.length / 3} triangles are above the limit of ${GI_MAX_TRIANGLES}`));
   const unlimited = FAULTS.nolimit(fallback, 1 / 256);
-  assert.throws(() => createDiffuseGi({
-    bounds: { min: [-2, -2, -2], max: [2, 2, 2] }, size: [2, 2, 2], maxRayDistance: 8, lights: [],
-    meshes: [{ positions: unlimited.positions, indices: unlimited.indices, albedo: [0.5, 0.5, 0.5] }],
-  }), /GI scene exceeds the bounded triangle or vertex count/);
+  assert.ok(unlimited.indices.length / 3 > GI_MAX_TRIANGLES);
   // Under the limit a fallback DAG gives the source as it is.
   const small = buildClusterLodDag(withDuplicate(fixtures.sphere()));
   const plain = proxyCut(small, { fraction: 1 / 256 });

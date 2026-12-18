@@ -27,7 +27,10 @@ function circles(c: Float64Array, a: number, b: number, out: Manifold2D): void {
   const nx = distance > 0 ? dx / distance : 1, ny = distance > 0 ? dy / distance : 0;
   const depth = radii - distance, arm = ra - depth / 2;
   out.nx = nx; out.ny = ny;
-  out.add(ax + nx * arm, ay + ny * arm, depth, 0);
+  // out.add() written out: its fractional arguments are boxed when V8 does not inline it.
+  const i = out.count++, P = out.point;
+  P[i * 3] = ax + nx * arm; P[i * 3 + 1] = ay + ny * arm; P[i * 3 + 2] = depth;
+  out.feature[i] = 0;
 }
 
 function circlePolygon(store: Store2D, circle: number, polygon: number, flip: boolean, out: Manifold2D): void {

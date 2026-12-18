@@ -6,7 +6,7 @@
 
 import { fail } from '../core/assert.ts';
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
-import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSampler, MaterialSpecular, TextureSlot } from '../scene-contract/content-types.ts';
 import { FEATURE_SECONDARY_UV } from '../scene-contract/geometry-features.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial } from './content-defaults.ts';
@@ -18,7 +18,6 @@ import {
   MG_ATTENUATION, MG_DISPERSION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
   MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_HOOK, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
-  MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT,
 } from './material-layout.ts';
 
 export { FEATURE_COLORS, FEATURE_MORPH, FEATURE_SECONDARY_UV, geometryFeatures } from '../scene-contract/geometry-features.ts';
@@ -71,7 +70,7 @@ export function materialSpecular(m: MaterialDesc): number {
   const s = m.specular;
   if (m.unlit === true) return 0;
   if (!s && !hasGlass(m) && (m.ior === undefined || m.ior === 1.5)) return 0;
-  const weight = has(s?.texture), color = has(s?.colorTexture);
+  const weight = has(s?.strengthTexture), color = has(s?.colorTexture);
   return weight ? (color ? SPECULAR_BOTH_MAPS : SPECULAR_WEIGHT_MAP) : color ? SPECULAR_COLOR_MAP : SPECULAR_FACTORS;
 }
 
@@ -118,8 +117,10 @@ export const FEATURE_GLASS_FALLBACK = 1 << 15;
 export const FEATURE_DISPERSION = 1 << 16;
 /**
  * KHR_materials_clearcoat (MaterialDesc.clearcoat): the coat, and which of its textures the pipeline samples. Its
- * variants draw with the coat text of their module (shaders/forward.wgsl.ts MODULE_CLEARCOAT) and the coat group-1
- * layout (GROUP_CLEARCOAT); a material without a coat keeps its word and its pipeline.
+ * variants draw with the coat text of their module (MODULE_CLEARCOAT, shaders/coat.wgsl.ts) and the coat group-1
+ * layout (GROUP_CLEARCOAT). Over glass, the WebGPU layout keeps the coat's maps at 19–21 and leaves out the optional maps
+ * the word does not sample (groupFeatures, GROUP_ABSENT_SHIFT); WebGL 2 binds them at the hook textures' units
+ * (gl/coat-glass.ts). A material without a coat keeps its word and its pipeline.
  */
 export const FEATURE_CLEARCOAT = 1 << 17;
 export const FEATURE_CLEARCOAT_MAP = 1 << 18;
@@ -145,24 +146,24 @@ export function impostorFeatures(m: MaterialDesc): number {
 /** The coat of a material that has one drawn: lit, with a factor above 0. Null otherwise. */
 export function materialCoat(m: MaterialDesc): MaterialClearcoat | null {
   const c = m.clearcoat;
-  return m.unlit !== true && c !== undefined && c !== null && (c.factor ?? 0) > 0 ? c : null;
+  return m.unlit !== true && c !== undefined && c !== null && (c.strength ?? 0) > 0 ? c : null;
 }
 
 /** The coat bits (FEATURE_CLEARCOAT*) of a material's word. */
 export function clearcoatFeatures(m: MaterialDesc): number {
   const c = materialCoat(m);
   if (c === null) return 0;
-  return FEATURE_CLEARCOAT | (has(c.texture) ? FEATURE_CLEARCOAT_MAP : 0) | (has(c.roughnessTexture) ? FEATURE_CLEARCOAT_ROUGHNESS_MAP : 0)
+  return FEATURE_CLEARCOAT | (has(c.strengthTexture) ? FEATURE_CLEARCOAT_MAP : 0) | (has(c.roughnessTexture) ? FEATURE_CLEARCOAT_ROUGHNESS_MAP : 0)
     | (has(c.normalTexture) ? FEATURE_CLEARCOAT_NORMAL_MAP : 0);
 }
 
 function hasGlass(m: MaterialDesc): m is MaterialDesc & { glass: NonNullable<MaterialDesc['glass']> } {
-  return m.unlit !== true && m.glass != null && m.glass.transmissionFactor > 0;
+  return m.unlit !== true && m.glass != null && m.glass.transmission > 0;
 }
 
 function glassFeatures(m: MaterialDesc, fallback: boolean): number {
   if (!hasGlass(m)) return 0;
-  const g = m.glass, hasVolume = (g.thicknessFactor ?? 0) > 0;
+  const g = m.glass, hasVolume = (g.thickness ?? 0) > 0;
   const disperses = !fallback && hasVolume && Math.fround(g.dispersion ?? 0) > 0 && Math.fround(m.ior ?? 1.5) > 1;
   return FEATURE_GLASS | (has(g.transmissionTexture) ? FEATURE_TRANSMISSION_MAP : 0)
     | (hasVolume && has(g.thicknessTexture) ? FEATURE_THICKNESS_MAP : 0)
@@ -171,9 +172,9 @@ function glassFeatures(m: MaterialDesc, fallback: boolean): number {
 }
 
 /**
- * An animated base-colour placement (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): MaterialDesc.animatedUv lists 'baseColor',
+ * An animated base-colour placement (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): MaterialDesc.animatedUv lists 'color',
  * so the base colour texture is sampled at the placement in the material's block of region 6 (material-layout.ts
- * REGION_BASE_PLACEMENT), which Scene.setTextureTransform writes. Its variants draw with the base placement text of
+ * REGION_BASE_PLACEMENT), which Material.setTextureTransform writes. Its variants draw with the base placement text of
  * their module (shaders/forward.wgsl.ts MODULE_BASE_UV); a material without it keeps its word and its pipeline.
  */
 export const FEATURE_BASE_UV = 1 << 24;
@@ -240,6 +241,25 @@ export const GROUP_HOOK = 4;
 export const GROUP_CLEARCOAT = 8;
 /** A hook's texture count (0–8) in a group features word, from this bit: group 1 binds them at 10… (hookTextureBindings). */
 export const GROUP_HOOK_TEXTURES_SHIFT = 4;
+/**
+ * From this bit, one bit for each of the specular, glass and coat textures the layout would declare, in that order,
+ * that it leaves out: a coat over glass declares only the maps it samples (coat-glass.ts coatGlassGroup).
+ */
+export const GROUP_ABSENT_SHIFT = 8;
+
+/**
+ * The coat code (coat.ts COAT): a scene build or an edit that declares a `clearcoat` loads it and sets it here before
+ * its content is checked (renderer.ts, gl/scene.ts, edit-checks.ts). A coat that reaches this file without it throws.
+ */
+export const coatCode: { m?: typeof import('./coat.ts').COAT } = {};
+
+/** Whether a material declares a coat, drawn or not: its checks need the coat code. */
+export function declaresCoat(m: MaterialDesc): boolean {
+  return m?.clearcoat != null;
+}
+
+/** The coat-over-glass text of WebGPU, set by the scene build that first declares such a material. */
+export const coatGlassText: { wgsl?: typeof import('./coat-glass.ts').COAT_GLASS } = {};
 
 /**
  * The group features a hook's materials and pipelines take: GROUP_HOOK when its vertex hook reads parameters or it
@@ -250,10 +270,14 @@ export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'texture
   return (textures > 0 || (h.vertex && h.params.length > 0) ? GROUP_HOOK : 0) | (textures << GROUP_HOOK_TEXTURES_SHIFT);
 }
 
-/** The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has. */
+/**
+ * The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has; a coat over
+ * glass's are its text's (coat-glass.ts coatGlassGroup).
+ */
 export function groupFeatures(word: number): number {
-  return ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
-    | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0);
+  return (word & (FEATURE_CLEARCOAT | FEATURE_GLASS)) === (FEATURE_CLEARCOAT | FEATURE_GLASS) ? coatGlassText.wgsl!.group(word)
+    : ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
+      | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0);
 }
 
 /**
@@ -269,8 +293,8 @@ export function materialTextures(m: MaterialDesc): number {
 function texturesOfPlacement(m: MaterialDesc, p: MaterialPlacement): number {
   // An impostor reads both atlases, lit or not: the normal atlas (in the ORM slot) holds the depth its parallax needs.
   if (m.impostor !== undefined && m.impostor !== null) return TEX_BASE | TEX_ORM | (m.unlit === true ? UNLIT : 0);
-  if (m.unlit === true) return (has(m.baseColorTexture) ? TEX_BASE : 0) | UNLIT;
-  return (has(m.baseColorTexture) ? TEX_BASE : 0) | (has(m.normalTexture) ? TEX_NORMAL : 0)
+  if (m.unlit === true) return (has(m.colorTexture) ? TEX_BASE : 0) | UNLIT;
+  return (has(m.colorTexture) ? TEX_BASE : 0) | (has(m.normalTexture) ? TEX_NORMAL : 0)
     | (has(m.ormTexture) ? TEX_ORM : 0) | (has(m.emissiveTexture) ? TEX_EMISSIVE : 0)
     | (p.normal !== null ? UVX_NORMAL : 0) | (p.orm !== null ? UVX_ORM : 0) | (p.emissive !== null ? UVX_EMISSIVE : 0);
 }
@@ -279,7 +303,7 @@ const has = (t: number | undefined | null): boolean => t !== undefined && t !== 
 
 /*
  * Material animation (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23). MaterialDesc.animatedUv lists the slots
- * whose placement Scene.setTextureTransform may move; it is known at scene build, where their variants compile. An
+ * whose placement Material.setTextureTransform may move; it is known at scene build, where their variants compile. An
  * animated slot is always placed in the fragment stage, from its block of the parameter array (the base colour from
  * region 6, FEATURE_BASE_UV; normal, ORM and emissive from the placement regions, UVX_*; the specular textures from
  * their block, which always places them), so moving it is a write to that block and one upload, for every instance
@@ -300,7 +324,7 @@ export const ANIM_THICKNESS = 64;
 /** The animated slot bit of a texture slot name (ANIM_*), 0 for anything else. Allocation-free. */
 export function textureSlotBit(slot: TextureSlot | string): number {
   switch (slot) {
-    case 'baseColor': return ANIM_BASE;
+    case 'color': return ANIM_BASE;
     case 'normal': return ANIM_NORMAL;
     case 'orm': return ANIM_ORM;
     case 'emissive': return ANIM_EMISSIVE;
@@ -313,11 +337,11 @@ export function textureSlotBit(slot: TextureSlot | string): number {
 
 /** The ANIM_* bits of the slots that hold a texture the material samples (an unlit material samples base colour only). */
 export function sampledSlots(m: MaterialDesc): number {
-  if (m.unlit === true) return has(m.baseColorTexture) ? ANIM_BASE : 0;
+  if (m.unlit === true) return has(m.colorTexture) ? ANIM_BASE : 0;
   const s = m.specular, glass = glassFeatures(m, false);
-  return (has(m.baseColorTexture) ? ANIM_BASE : 0) | (has(m.normalTexture) ? ANIM_NORMAL : 0) | (has(m.ormTexture) ? ANIM_ORM : 0)
+  return (has(m.colorTexture) ? ANIM_BASE : 0) | (has(m.normalTexture) ? ANIM_NORMAL : 0) | (has(m.ormTexture) ? ANIM_ORM : 0)
     | (has(m.emissiveTexture) ? ANIM_EMISSIVE : 0)
-    | (s != null && (has(s.texture) || has(s.colorTexture)) ? ANIM_SPECULAR : 0)
+    | (s != null && (has(s.strengthTexture) || has(s.colorTexture)) ? ANIM_SPECULAR : 0)
     | (glass & FEATURE_TRANSMISSION_MAP ? ANIM_TRANSMISSION : 0) | (glass & FEATURE_THICKNESS_MAP ? ANIM_THICKNESS : 0);
 }
 
@@ -367,7 +391,7 @@ const IDENTITY_UV: readonly number[] = [1, 0, 0, 1, 0, 0];
  * was: uvScaleOffset folded into the records (an identity one is no placement), normalUv, ormUv and emissiveUv in the
  * fragment stage where they are not the identity. An animated slot is placed in the fragment stage even at the
  * identity. When the first textured slot is animated (`unfolded`), uvScaleOffset is not folded: the base colour is
- * placed at baseColorUv ∘ uvScaleOffset and every other slot at its own placement ∘ uvScaleOffset, each in the
+ * placed at colorUv ∘ uvScaleOffset and every other slot at its own placement ∘ uvScaleOffset, each in the
  * fragment stage unless that is the identity and the slot is not animated.
  */
 export function materialPlacement(m: MaterialDesc): MaterialPlacement {
@@ -392,7 +416,7 @@ export function materialPlacement(m: MaterialDesc): MaterialPlacement {
   return {
     fold: unfolded ? null : fold,
     // An animated base colour is the first textured slot, so its material is unfolded.
-    base: animated & ANIM_BASE ? onRaw(m.baseColorUv) ?? IDENTITY_UV : null,
+    base: animated & ANIM_BASE ? onRaw(m.colorUv) ?? IDENTITY_UV : null,
     normal: lit ? slot(ANIM_NORMAL, m.normalUv) : null,
     orm: lit ? slot(ANIM_ORM, m.ormUv) : null,
     emissive: lit ? slot(ANIM_EMISSIVE, m.emissiveUv) : null,
@@ -496,7 +520,7 @@ export interface MaterialSet<P = unknown, G = unknown> {
   /** Per material: its name, for messages. */
   readonly names: readonly string[];
   /**
-   * The scene's copy of `params` (MaterialTables.data). Scene.setTextureTransform writes the blocks of animated slots
+   * The scene's copy of `params` (MaterialTables.data). Material.setTextureTransform writes the blocks of animated slots
    * here and widens the dirty range; the frame's upload point (uploadMaterialParams) writes that range as one.
    */
   readonly data: Float32Array;
@@ -555,26 +579,6 @@ export interface MaterialTables {
   readonly unseenIdentity: Uint8Array;
 }
 
-/** KHR_materials_clearcoat's numbers and textures (MaterialDesc.clearcoat); refuses a coat on transmission. */
-function checkClearcoat(m: MaterialDesc, where: string, textureCount: number): void {
-  const c = m.clearcoat!;
-  if (typeof c !== 'object') fail(`${where}: clearcoat must be an object`);
-  for (const key of ['factor', 'roughnessFactor'] as const) {
-    const v = c[key];
-    if (v !== undefined && !(typeof v === 'number' && v >= 0 && v <= 1)) fail(`${where}: clearcoat.${key} must be a number in [0, 1], not ${String(v)}`);
-  }
-  if (c.normalScale !== undefined && !(typeof c.normalScale === 'number' && Number.isFinite(c.normalScale))) fail(`${where}: clearcoat.normalScale must be a finite number`);
-  for (const key of ['texture', 'roughnessTexture', 'normalTexture'] as const) {
-    const t = c[key];
-    if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: clearcoat.${key} ${t} out of range`);
-  }
-  if (c.uv !== undefined) {
-    if (c.uv.length < 6) fail(`${where}: clearcoat.uv needs 6 numbers`);
-    for (let k = 0; k < 6; k++) if (!Number.isFinite(c.uv[k])) fail(`${where}: clearcoat.uv has a non-finite number`);
-  }
-  if (materialCoat(m) !== null && hasGlass(m)) fail(`${where}: clearcoat with transmission (glass) is not drawn yet; give the material one or the other`);
-}
-
 /**
  * An impostor material (MaterialDesc.impostor): a grid of 1 to 64, both atlases, mask mode, and none of what its text
  * does not draw (a hook, a coat, glass, specular, texture placements, a second UV set, animated UVs).
@@ -584,21 +588,88 @@ function validateImpostor(m: MaterialDesc, where: string): void {
   if (im === null || typeof im !== 'object') fail(`${where}: impostor must be { grid, kind? }`);
   if (!(Number.isInteger(im.grid) && im.grid >= 1 && im.grid <= 64)) fail(`${where}: impostor.grid ${String(im.grid)} is not a whole number from 1 to 64`);
   if (im.kind !== undefined && im.kind !== 'sphere' && im.kind !== 'hemisphere') fail(`${where}: impostor.kind ${String(im.kind)} is not 'sphere' or 'hemisphere'`);
-  if (!has(m.baseColorTexture) || !has(m.ormTexture)) fail(`${where}: an impostor needs its colour atlas as baseColorTexture and its normal atlas (a linear RGBA texture, usage 'orm') as ormTexture`);
+  if (!has(m.colorTexture) || !has(m.ormTexture)) fail(`${where}: an impostor needs its colour atlas as colorTexture and its normal atlas (a linear RGBA texture, usage 'orm') as ormTexture`);
   if (m.alphaMode !== 'mask') fail(`${where}: an impostor draws in mask mode (its coverage against alphaCutoff), not ${String(m.alphaMode)}`);
   const not: [boolean, string][] = [
     [m.hook !== undefined, 'a hook'], [m.clearcoat !== undefined && m.clearcoat !== null, 'clearcoat'], [m.glass !== undefined && m.glass !== null, 'glass'],
     [m.specular !== undefined && m.specular !== null, 'specular'], [has(m.normalTexture) || has(m.emissiveTexture), 'normal or emissive texture'],
-    [m.normalUv !== undefined || m.ormUv !== undefined || m.emissiveUv !== undefined || m.baseColorUv !== undefined || m.uvScaleOffset !== undefined || m.uvBaked !== undefined, 'texture placements'],
+    [m.normalUv !== undefined || m.ormUv !== undefined || m.emissiveUv !== undefined || m.colorUv !== undefined || m.uvScaleOffset !== undefined || m.uvBaked !== undefined, 'texture placements'],
     [(m.secondaryUv?.length ?? 0) > 0, 'a second UV set'], [(m.animatedUv?.length ?? 0) > 0, 'animated UVs'],
   ];
   for (const [bad, what] of not) if (bad) fail(`${where}: an impostor takes no ${what}`);
 }
 
-export function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
+// development only {
+/**
+ * The fields of a material and of its specular, clearcoat and glass objects: a name outside these is refused in the
+ * development build, since JavaScript points at no misspelt or old field and the material would draw as if it were
+ * absent. `satisfies` keeps each list equal to its type's keys. The production build has neither the lists nor the check.
+ */
+const MATERIAL_FIELDS = {
+  name: 1, color: 1, alpha: 1, emissive: 1, roughness: 1, metallic: 1, normalScale: 1, occlusionStrength: 1, alphaMode: 1, volumeFade: 1,
+  alphaCutoff: 1, doubleSided: 1, hook: 1, hookParams: 1, hookTextures: 1, shader: 1, unlit: 1, specular: 1, ior: 1, clearcoat: 1,
+  impostor: 1, glass: 1, fog: 1, colorTexture: 1, normalTexture: 1, ormTexture: 1, emissiveTexture: 1, wrap: 1, sampler: 1,
+  uvScaleOffset: 1, normalUv: 1, ormUv: 1, emissiveUv: 1, uvBaked: 1, secondaryUv: 1, animatedUv: 1, colorUv: 1,
+} satisfies Record<keyof MaterialDesc, 1>;
+const SPECULAR_FIELDS = { strength: 1, color: 1, strengthTexture: 1, colorTexture: 1, uv: 1, colorUv: 1 } satisfies Record<keyof MaterialSpecular, 1>;
+const CLEARCOAT_FIELDS = {
+  strength: 1, roughness: 1, strengthTexture: 1, roughnessTexture: 1, normalTexture: 1, normalScale: 1, uv: 1,
+} satisfies Record<keyof MaterialClearcoat, 1>;
+const GLASS_FIELDS = {
+  transmission: 1, thickness: 1, refractionEdgeFade: 1, dispersion: 1, attenuationDistance: 1, attenuationColor: 1, transmissionTexture: 1,
+  thicknessTexture: 1, transmissionUv: 1, thicknessUv: 1, thicknessScale: 1,
+} satisfies Record<keyof MaterialGlass, 1>;
+/** The names of 0.7, by what they are now. */
+const RENAMED: Readonly<Record<string, string>> = {
+  baseColorFactor: 'color (and alpha for its fourth number)', emissiveFactor: 'emissive', roughnessFactor: 'roughness', metallicFactor: 'metallic',
+  baseColorTexture: 'colorTexture', baseColorUv: 'colorUv', factor: 'strength', colorFactor: 'color', texture: 'strengthTexture',
+  transmissionFactor: 'transmission', thicknessFactor: 'thickness',
+};
+
+/** Edit distance of two names, letters compared without case. */
+function distance(a: string, b: string): number {
+  a = a.toLowerCase(); b = b.toLowerCase();
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** Refuses a field `object` does not have, naming the material, the field and the closest name it has. */
+function checkFields(object: object, known: Readonly<Record<string, 1>>, where: string, prefix: string): void {
+  for (const key of Object.keys(object)) {
+    if (Object.hasOwn(known, key)) continue;
+    const renamed = RENAMED[key];
+    let closest = '', best = Infinity;
+    for (const name of Object.keys(known)) { const d = distance(key, name); if (d < best) { best = d; closest = name; } }
+    const hint = renamed !== undefined && Object.hasOwn(known, renamed.split(' ')[0]) ? `${prefix}${renamed}` : `${prefix}${closest}`;
+    fail(`${where}: unknown field ${prefix}${key}; did you mean ${hint}?`);
+  }
+}
+
+/** Every field of the material and of its specular, clearcoat and glass objects is one their types have. */
+function checkMaterialFields(m: MaterialDesc, where: string): void {
+  checkFields(m, MATERIAL_FIELDS, where, '');
+  if (m.specular != null && typeof m.specular === 'object') checkFields(m.specular, SPECULAR_FIELDS, where, 'specular.');
+  if (m.clearcoat != null && typeof m.clearcoat === 'object') checkFields(m.clearcoat, CLEARCOAT_FIELDS, where, 'clearcoat.');
+  if (m.glass != null && typeof m.glass === 'object') checkFields(m.glass, GLASS_FIELDS, where, 'glass.');
+}
+// } development only
+
+export function validateMaterial(m: ResolvedMaterial, i: number, textureCount: number): void {
   const where = `material ${i} (${m.name})`;
-  if (!m.baseColorFactor || m.baseColorFactor.length < 4) fail(`${where}: baseColorFactor needs 4 numbers`);
-  if (!m.emissiveFactor || m.emissiveFactor.length < 3) fail(`${where}: emissiveFactor needs 3 numbers`);
+  // development only {
+  checkMaterialFields(m, where);
+  // } development only
+  // resolveMaterial has turned every colour string into numbers.
+  const colour = (a: ArrayLike<number> | undefined, key: string): void => {
+    if (key === 'color' && a !== undefined && a.length === 4) fail(`${where}: color has four numbers; alpha is a field of its own (color: [r, g, b], alpha: a)`);
+    numbers(a, 3, key);
+  };
+  if (typeof m.alpha !== 'number' || !(m.alpha >= 0 && m.alpha <= 1)) fail(`${where}: alpha must be a number from 0 to 1, not ${String(m.alpha)}`);
   if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend' && m.alphaMode !== 'additive') {
     fail(`${where}: bad alphaMode ${String(m.alphaMode)} (opaque, mask, blend or additive)`);
   }
@@ -607,7 +678,7 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
   if (m.hookParams !== undefined && m.hook === undefined) fail(`${where}: hookParams needs a hook (MaterialDesc.hook) whose parameters they set`);
   if (m.impostor !== undefined) validateImpostor(m, where);
   if (m.hookTextures !== undefined && m.hook === undefined) fail(`${where}: hookTextures needs a hook (MaterialDesc.hook) whose textures they give`);
-  for (const key of ['baseColorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
+  for (const key of ['colorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
     const t = m[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${key} ${t} out of range`);
   }
@@ -616,41 +687,43 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
     if (a.length < n) fail(`${where}: ${key} needs ${n} numbers`);
     for (let k = 0; k < n; k++) if (!Number.isFinite(a[k])) fail(`${where}: ${key} has a non-finite number`);
   };
-  for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5], ['baseColorUv', 6]] as const) {
+  for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5], ['colorUv', 6]] as const) {
     numbers(m[key], n, key);
   }
+  colour(m.color, 'color');
+  colour(m.emissive, 'emissive');
   if (m.secondaryUv !== undefined) {
     if (!Array.isArray(m.secondaryUv)) fail(`${where}: secondaryUv must be an array of texture slots`);
     for (const slot of m.secondaryUv) {
       const bound = slot === 'specularColor' ? m.unlit !== true && has(m.specular?.colorTexture)
-        : slot === 'specular' ? m.unlit !== true && has(m.specular?.texture)
+        : slot === 'specular' ? m.unlit !== true && has(m.specular?.strengthTexture)
         : (sampledSlots(m) & textureSlotBit(slot)) !== 0;
-      if (!bound || String(slot) === 'baseColor') fail(`${where}: secondaryUv names unavailable slot ${String(slot)}`);
+      if (!bound || String(slot) === 'color') fail(`${where}: secondaryUv names unavailable slot ${String(slot)}`);
     }
   }
-  if (m.clearcoat !== undefined && m.clearcoat !== null) checkClearcoat(m, where, textureCount);
+  if (m.clearcoat !== undefined && m.clearcoat !== null) coatCode.m!.check(m, where, textureCount);
   if (m.animatedUv !== undefined) {
     if (!Array.isArray(m.animatedUv)) fail(`${where}: animatedUv must be an array of texture slots`);
     const sampled = sampledSlots(m);
     for (const slot of m.animatedUv as readonly string[]) {
       const bit = textureSlotBit(slot);
-      if (bit === 0) fail(`${where}: animatedUv: unknown slot ${String(slot)} (baseColor, normal, orm, emissive, specular, transmission or thickness)`);
+      if (bit === 0) fail(`${where}: animatedUv: unknown slot ${String(slot)} (color, normal, orm, emissive, specular, transmission or thickness)`);
       if ((sampled & bit) === 0) {
         fail(`${where}: animatedUv lists ${slot}, which has no texture the material samples${m.unlit === true ? ' (an unlit material samples base colour only)' : ''}`);
       }
     }
   }
-  if (m.baseColorUv !== undefined && (animatedSlots(m) & ANIM_BASE) === 0) {
-    fail(`${where}: baseColorUv is read only on a material whose base colour is animated (animatedUv lists 'baseColor')`);
+  if (m.colorUv !== undefined && (animatedSlots(m) & ANIM_BASE) === 0) {
+    fail(`${where}: colorUv is read only on a material whose base colour is animated (animatedUv lists 'color')`);
   }
   const s = m.specular;
   if (s !== undefined) {
     if (typeof s !== 'object' || s === null) fail(`${where}: specular must be an object`);
-    if (s.factor !== undefined && !Number.isFinite(s.factor)) fail(`${where}: specular.factor must be a finite number`);
-    numbers(s.colorFactor, 3, 'specular.colorFactor');
+    if (s.strength !== undefined && !Number.isFinite(s.strength)) fail(`${where}: specular.strength must be a finite number`);
+    colour(s.color, 'specular.color');
     numbers(s.uv, 6, 'specular.uv');
     numbers(s.colorUv, 6, 'specular.colorUv');
-    for (const key of ['texture', 'colorTexture'] as const) {
+    for (const key of ['strengthTexture', 'colorTexture'] as const) {
       const t = s[key];
       if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: specular.${key} ${t} out of range`);
     }
@@ -661,9 +734,9 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
   const g = m.glass;
   if (g !== undefined) {
     if (typeof g !== 'object' || g === null) fail(`${where}: glass must be an object`);
-    if (!(g.transmissionFactor >= 0 && g.transmissionFactor <= 1)) fail(`${where}: glass.transmissionFactor must be in [0, 1]`);
-    if (g.thicknessFactor !== undefined && (!Number.isFinite(g.thicknessFactor) || g.thicknessFactor < 0)) {
-      fail(`${where}: glass.thicknessFactor must be finite and non-negative`);
+    if (!(g.transmission >= 0 && g.transmission <= 1)) fail(`${where}: glass.transmission must be in [0, 1]`);
+    if (g.thickness !== undefined && (!Number.isFinite(g.thickness) || g.thickness < 0)) {
+      fail(`${where}: glass.thickness must be finite and non-negative`);
     }
     if (g.refractionEdgeFade !== undefined && (!Number.isFinite(g.refractionEdgeFade) || g.refractionEdgeFade < 0 || g.refractionEdgeFade > 0.5)) {
       fail(`${where}: glass.refractionEdgeFade must be in [0, 0.5]`);
@@ -672,9 +745,10 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
       fail(`${where}: glass.dispersion must be finite and non-negative`);
     }
     if (g.attenuationDistance !== undefined && !(g.attenuationDistance > 0)) fail(`${where}: glass.attenuationDistance must be positive`);
-    numbers(g.attenuationColor, 3, 'glass.attenuationColor');
-    if (g.attenuationColor !== undefined) {
-      for (let k = 0; k < 3; k++) if (g.attenuationColor[k] < 0 || g.attenuationColor[k] > 1) fail(`${where}: glass.attenuationColor must be in [0, 1]`);
+    colour(g.attenuationColor, 'glass.attenuationColor');
+    const attenuation = g.attenuationColor;
+    if (attenuation !== undefined) {
+      for (let k = 0; k < 3; k++) if (attenuation[k] < 0 || attenuation[k] > 1) fail(`${where}: glass.attenuationColor must be in [0, 1]`);
     }
     numbers(g.transmissionUv, 6, 'glass.transmissionUv');
     numbers(g.thicknessUv, 6, 'glass.thicknessUv');
@@ -763,11 +837,12 @@ export function buildResolvedMaterialTables(
   for (let i = 0; i < n; i++) {
     const m = descs[i], p = placements[i];
     const o = i * MATERIAL_FLOATS;
-    for (let k = 0; k < 4; k++) data[o + M_BASE_COLOR + k] = m.baseColorFactor[k];
-    for (let k = 0; k < 3; k++) data[o + M_EMISSIVE + k] = m.emissiveFactor[k];
+    for (let k = 0; k < 3; k++) data[o + M_BASE_COLOR + k] = m.color[k];
+    data[o + M_BASE_COLOR + 3] = m.alpha;
+    for (let k = 0; k < 3; k++) data[o + M_EMISSIVE + k] = m.emissive[k];
     data[o + M_EMISSIVE + 3] = m.alphaMode === 'mask' ? m.alphaCutoff : 0;
-    data[o + M_PBR] = m.roughnessFactor;
-    data[o + M_PBR + 1] = m.metallicFactor;
+    data[o + M_PBR] = m.roughness;
+    data[o + M_PBR + 1] = m.metallic;
     // An impostor's grid and kind take the place of the normal scale and occlusion strength it has no use for.
     data[o + M_PBR + 2] = m.impostor ? m.impostor.grid : m.normalScale;
     data[o + M_PBR + 3] = m.impostor ? (m.impostor.kind === 'hemisphere' ? 1 : 0) : m.occlusionStrength;
@@ -802,17 +877,17 @@ export function buildResolvedMaterialTables(
     if (specular) {
       // Every material has the block, so a specular pipeline reads defined numbers whatever material it is given;
       // one without the extension holds the extension's defaults, which draw as the plain dielectric.
-      const sb = (REGION_SPECULAR * n + i) * MATERIAL_FLOATS, sp: MaterialSpecular = m.specular ?? {};
-      const color = sp.colorFactor ?? [1, 1, 1], ior = m.ior ?? 1.5;
+      const sb = (REGION_SPECULAR * n + i) * MATERIAL_FLOATS, sp: NonNullable<ResolvedMaterial['specular']> = m.specular ?? {};
+      const color = sp.color ?? [1, 1, 1], ior = m.ior ?? 1.5;
       const f0 = ior === 1.5 ? DIELECTRIC_F0 : ((ior - 1) / (ior + 1)) ** 2;
       for (let k = 0; k < 3; k++) data[sb + MS_FACTOR + k] = f0 * color[k];
-      data[sb + MS_FACTOR + 3] = sp.factor ?? 1;
+      data[sb + MS_FACTOR + 3] = sp.strength ?? 1;
       place(sb + MS_UV_LINEAR, sb + MS_UV_OFFSET, featuresOf[i] & FEATURE_SPECULAR ? p.specular ?? IDENTITY_UV : IDENTITY_UV);
     }
     if (featuresOf[i] & FEATURE_GLASS) {
       const g = m.glass!, block = (REGION_GLASS * n + i) * MATERIAL_FLOATS;
-      data[block + MG_FACTORS] = g.transmissionFactor;
-      data[block + MG_FACTORS + 1] = g.thicknessFactor ?? 0;
+      data[block + MG_FACTORS] = g.transmission;
+      data[block + MG_FACTORS + 1] = g.thickness ?? 0;
       data[block + MG_FACTORS + 2] = 1 / (g.attenuationDistance ?? Infinity);
       data[block + MG_FACTORS + 3] = m.ior ?? 1.5;
       // Exact glass uses emissive.w for the fade width. The blended fallback still needs its original alpha class.
@@ -845,12 +920,7 @@ export function buildResolvedMaterialTables(
       data[b + MB_NORMAL_HANDED] = frame[2];
     }
     if (featuresOf[i] & FEATURE_CLEARCOAT) {
-      // The coat block (material-layout.ts MC_*): read by the coat variants only, so only a coated material writes one.
-      const c = m.clearcoat!, cb = (REGION_CLEARCOAT * n + i) * MATERIAL_FLOATS;
-      data[cb + MC_FACTORS] = c.factor ?? 0;
-      data[cb + MC_FACTORS + 1] = c.roughnessFactor ?? 0;
-      data[cb + MC_FACTORS + 2] = c.normalScale ?? 1;
-      place(cb + MC_UV_LINEAR, cb + MC_UV_OFFSET, p.clearcoat ?? IDENTITY_UV);
+      coatCode.m!.pack(data, n, i, m.clearcoat!, p.clearcoat ?? IDENTITY_UV, place);
     }
     if (base) {
       // Every material has the block when one has it; only an animated base colour's is read (FEATURE_BASE_UV).
@@ -1004,7 +1074,7 @@ const animT = new Float64Array(6), animR = new Float64Array(6), animLinear = new
 const ANIM_IDENTITY_EPS = 1e-7;
 
 /**
- * Scene.setTextureTransform: the texture transform of `slot` of `material` becomes T(offset) · R(rotation) · S(scale)
+ * Material.setTextureTransform: the texture transform of `slot` of `material` becomes T(offset) · R(rotation) · S(scale)
  * (KHR_texture_transform's matrix, texture-transform.ts affineOfTransform) from the mesh's UVs as stored. Its placement
  * relative to what the records carry (the transform after the inverse of the fold and the bake, MaterialSet.unseen)
  * is written into the slot's block of `data`, for a normal map with its tangent frame, and the blocks that changed
@@ -1027,7 +1097,7 @@ function placeTextureTransform(set: MaterialSet, material: number, slot: Texture
   const n = set.count;
   if (!(Number.isInteger(material) && material >= 0 && material < n)) fail(`setTextureTransform: material ${material} out of range (the scene has ${n})`);
   const bit = textureSlotBit(slot);
-  if (bit === 0) fail(`setTextureTransform: unknown slot ${String(slot)} (baseColor, normal, orm, emissive, specular, transmission or thickness)`);
+  if (bit === 0) fail(`setTextureTransform: unknown slot ${String(slot)} (color, normal, orm, emissive, specular, transmission or thickness)`);
   if ((set.animatedOf[material] & bit) === 0) {
     fail(`setTextureTransform: material ${material} (${set.names[material]}) does not list ${slot} in animatedUv, so its variant does not place it`);
   }
@@ -1122,10 +1192,10 @@ function writePlacement(data: Float32Array, linear: number, offset: number, r: F
 }
 
 /** setHookParam's numbers (as animIn: no boxed doubles across a call). */
-const hookIn = new Float64Array(4);
+export const hookIn = new Float64Array(4);
 
 /**
- * Scene.setHookParam: writes parameter `name` of material `material`'s hook into its hook block (region 8) and widens
+ * Material.params: writes parameter `name` of material `material`'s hook into its hook block (region 8) and widens
  * the dirty range when a float changed; the frame's upload point writes it. Throws on a material out of range, a name
  * its hook does not declare or a non-finite value among the parameter's floats. Allocation-free.
  */
@@ -1136,7 +1206,7 @@ export function setHookParam(set: MaterialSet, material: number, name: string, x
 }
 
 /** setHookParam's work, on the numbers in hookIn. */
-function writeHookParam(set: MaterialSet, material: number, name: string): void {
+export function writeHookParam(set: MaterialSet, material: number, name: string): void {
   const n = set.count, a = hookIn;
   if (!(Number.isInteger(material) && material >= 0 && material < n)) fail(`setHookParam: material ${material} out of range (the scene has ${n})`);
   const params = set.hookParamsOf?.[material];
@@ -1208,7 +1278,7 @@ export function materialGroupKeys(
   // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
   // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
   // And GROUP_HOOK (materialHookGroup), which gives the group, the shadow pass's included, a layout of its own.
-  const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}${hookGroup !== 0 ? `|hook${hookGroup}` : ''}${hookTextures.length > 0 ? `|ht${hookTextures.join(':')}` : ''}`;
+  const key = `${m.colorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}${hookGroup !== 0 ? `|hook${hookGroup}` : ''}${hookTextures.length > 0 ? `|ht${hookTextures.join(':')}` : ''}`;
   // So is the specular state, which also decides the pipeline, and with it the specular textures: the key holds
   // the material's half of the feature word, the texture bits through the textures themselves.
   const word = featuresOf[i], spec = featureSpecular(word), sp = m.specular ?? {};
@@ -1227,14 +1297,13 @@ export function materialGroupKeys(
   // And the animated base placement bit (it picks the base placement text), likewise only when set.
   const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
   // And the coat: its bits (which textures its variant samples) and the textures, only on a coated material's word.
-  const cc = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
-  const coatKey = cc === null ? '' : `|c${(word & FEATURE_CLEARCOAT_ALL) >> 17}|${cc.texture ?? -1}|${cc.roughnessTexture ?? -1}|${cc.normalTexture ?? -1}`;
+  const coatKey = word & FEATURE_CLEARCOAT ? coatCode.m!.key(word, m.clearcoat!) : '';
   // And the impostor bit (it picks the impostor text): a plain material on an impostor's textures draws with its own group.
   const impostorKey = word & FEATURE_IMPOSTOR ? '|imp' : '';
   // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a
   // hook without textures or vertex parameters) needs a group of its own, or both draw in one run with one pipeline.
   const hookKey = m.hook !== undefined ? `|h:${m.hook}` : '';
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '');
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.strengthTexture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey + (word & FEATURE_VOLUME_FADE ? '|vf' : '');
   return [key, fullKey];
 }
 

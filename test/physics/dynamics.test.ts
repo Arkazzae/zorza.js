@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, ground, run, pos, axisAngle, slot } from './helpers.ts';
+import { World, H, S, ground, run, pos, axisAngle, slot } from './helpers.ts';
 
 test('free fall: distance matches ½gt² up to the integrator offset', () => {
   const w = new World();
-  const b = w.createBody({ shape: S.sphereShape(0.05), position: [0, 10, 0] });
+  const b = w._createBody({ shape: S.sphereShape(0.05), position: [0, 10, 0] });
   run(w, 60);
   const t = 1, g = 9.81, h = w.config.timestep / w.config.substeps;
   const fallen = 10 - pos(w, b)[1];
@@ -16,9 +16,9 @@ test('free fall: distance matches ½gt² up to the integrator offset', () => {
 test('bounce: rebound height follows e²·h', () => {
   for (const e of [0.5, 0.8]) {
     const w = new World({ enableSleep: false });
-    w.createBody({ type: 'static', shape: S.boxShape(10, 1, 10), position: [0, -0.5, 0], restitution: e });
+    w._createBody({ type: 'static', shape: S.boxShape(10, 1, 10), position: [0, -0.5, 0], restitution: e });
     const r = 0.05, h0 = 1;
-    const b = w.createBody({ shape: S.sphereShape(r), position: [0, r + h0, 0], restitution: e });
+    const b = w._createBody({ shape: S.sphereShape(r), position: [0, r + h0, 0], restitution: e });
     let bounced = false, apex = 0;
     run(w, 240, () => {
       const y = pos(w, b)[1] - r, vy = w.bodies.vel[6 * slot(w, b) + 1];
@@ -36,10 +36,10 @@ test('incline: a box slides only above atan(μ)', () => {
     const theta = crit + delta;
     const w = new World({ enableSleep: false });
     const q = axisAngle(0, 0, 1, theta);
-    w.createBody({ type: 'static', shape: S.boxShape(20, 1, 4), rotation: q, friction: mu });
+    w._createBody({ type: 'static', shape: S.boxShape(20, 1, 4), quaternion: q, friction: mu });
     // Box resting on the slope surface: offset along the slope normal.
     const nx = -Math.sin(theta), ny = Math.cos(theta);
-    const b = w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [nx * 0.7, ny * 0.7, 0], rotation: q, friction: mu });
+    const b = w._createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [nx * 0.7, ny * 0.7, 0], quaternion: q, friction: mu });
     run(w, 30);
     const p0 = pos(w, b);
     const T = 1;
@@ -60,9 +60,9 @@ test('an explicit friction rule takes precedence over an implicit default', () =
   for (const [boxRule, slides] of [[undefined, true], ['geometric', false]] as const) {
     const w = new World();
     const angle = 5 * Math.PI / 180, q = axisAngle(0, 0, 1, angle);
-    w.createBody({ type: 'static', shape: S.boxShape(20, 1, 4), rotation: q, friction: 0.02, frictionCombine: 'min' });
+    w._createBody({ type: 'static', shape: S.boxShape(20, 1, 4), quaternion: q, friction: 0.02, frictionCombine: 'min' });
     const x = -0.75 * Math.sin(angle), y = 0.75 * Math.cos(angle) + 0.001;
-    const b = w.createBody({ shape: S.boxShape(0.5, 0.5, 0.5), position: [x, y, 0], rotation: q, frictionCombine: boxRule });
+    const b = w._createBody({ shape: S.boxShape(0.5, 0.5, 0.5), position: [x, y, 0], quaternion: q, frictionCombine: boxRule });
     run(w, 120);
     const travel = x - pos(w, b)[0];
     assert.equal(travel > 0.3, slides, `travelled ${travel} m with box rule ${boxRule}`);
@@ -72,8 +72,8 @@ test('an explicit friction rule takes precedence over an implicit default', () =
 test('an explicit restitution rule takes precedence over an implicit default', () => {
   for (const [ballRule, bounces] of [[undefined, false], ['max', true]] as const) {
     const w = new World();
-    w.createBody({ type: 'static', shape: S.boxShape(20, 1, 20), position: [0, -0.5, 0], restitutionCombine: 'min' });
-    const b = w.createBody({ shape: S.sphereShape(0.1), position: [0, 1, 0], restitution: 0.9, restitutionCombine: ballRule });
+    w._createBody({ type: 'static', shape: S.boxShape(20, 1, 20), position: [0, -0.5, 0], restitutionCombine: 'min' });
+    const b = w._createBody({ shape: S.sphereShape(0.1), position: [0, 1, 0], restitution: 0.9, restitutionCombine: ballRule });
     let rise = 0;
     run(w, 120, () => { rise = Math.max(rise, w.bodies.vel[6 * slot(w, b) + 1]); });
     assert.equal(rise > 0.5, bounces, `upward speed ${rise} m/s with ball rule ${ballRule}`);
@@ -82,8 +82,8 @@ test('an explicit restitution rule takes precedence over an implicit default', (
 
 test('collision conserves linear and angular momentum', () => {
   const w = new World({ gravity: [0, 0, 0], enableSleep: false });
-  const a = w.createBody({ shape: S.sphereShape(0.1), position: [-1, 0, 0], linearVelocity: [3, 0, 0], density: 1000, friction: 0.4 });
-  const b = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.24), position: [1, 0.04, 0.02], linearVelocity: [-1, 0, 0.05], angularVelocity: [0.3, 0.5, 0], density: 700, friction: 0.4 });
+  const a = w._createBody({ shape: S.sphereShape(0.1), position: [-1, 0, 0], velocity: [3, 0, 0], density: 1000, friction: 0.4 });
+  const b = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.24), position: [1, 0.04, 0.02], velocity: [-1, 0, 0.05], angularVelocity: [0.3, 0.5, 0], density: 700, friction: 0.4 });
   const momentum = (): number[] => {
     const B = w.bodies;
     const out = [0, 0, 0, 0, 0, 0];
@@ -137,7 +137,7 @@ function worldL(w: World, body: number): number[] {
 
 test('free spinning asymmetric body keeps its angular momentum', () => {
   const w = new World({ gravity: [0, 0, 0], enableSleep: false });
-  const b = w.createBody({ shape: S.boxShape(0.6, 0.2, 0.1), angularVelocity: [0.5, 4, 0.3], rotation: axisAngle(0.6, 0, 0.8, 0.4) });
+  const b = w._createBody({ shape: S.boxShape(0.6, 0.2, 0.1), angularVelocity: [0.5, 4, 0.3], quaternion: axisAngle(0.6, 0, 0.8, 0.4) });
   const L0 = worldL(w, b);
   const n0 = Math.hypot(...L0);
   const energy = (): number => { const L = worldL(w, b); const v = w.bodies.vel, o = 6 * slot(w, b); return 0.5 * (L[0] * v[o + 3] + L[1] * v[o + 4] + L[2] * v[o + 5]); };
@@ -153,10 +153,10 @@ test('free spinning asymmetric body keeps its angular momentum', () => {
 test('kinematic body follows its velocity and pushes dynamic bodies', () => {
   const w = new World();
   ground(w);
-  const k = w.createBody({ type: 'kinematic', shape: S.boxShape(1, 0.4, 1), position: [-2, 0.2, 0] });
-  const d = w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0, 0.2, 0] });
+  const k = w._createBody({ type: 'kinematic', shape: S.boxShape(1, 0.4, 1), position: [-2, 0.2, 0] });
+  const d = w._createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0, 0.2, 0] });
   run(w, 30);
-  w.setLinearVelocity(k, 1, 0, 0);
+  H(w).setLinearVelocity(k, 1, 0, 0);
   run(w, 120);
   assert.ok(Math.abs(pos(w, k)[0] - 0) < 1e-9);
   assert.ok(pos(w, d)[0] > 0.5, `dynamic box pushed to ${pos(w, d)[0]}`);
@@ -166,7 +166,7 @@ test('planar mode keeps bodies in their plane', () => {
   const w = new World();
   ground(w);
   const bodies: number[] = [];
-  for (let i = 0; i < 6; i++) bodies.push(w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [i * 0.3 - 0.8, 0.3 + i * 0.5, 0], rotation: axisAngle(0, 0, 1, i * 0.3), planar: 'xy', angularVelocity: [1, 1, 1] }));
+  for (let i = 0; i < 6; i++) bodies.push(w._createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [i * 0.3 - 0.8, 0.3 + i * 0.5, 0], quaternion: axisAngle(0, 0, 1, i * 0.3), planar: 'xy', angularVelocity: [1, 1, 1] }));
   run(w, 240);
   for (const b of bodies) {
     assert.ok(Math.abs(pos(w, b)[2]) < 1e-12);
@@ -177,21 +177,21 @@ test('planar mode keeps bodies in their plane', () => {
 
 test('damping, gravity scale, forces and impulses', () => {
   const w = new World({ gravity: [0, 0, 0] });
-  const a = w.createBody({ shape: S.sphereShape(0.1), linearDamping: 1 });
-  w.setLinearVelocity(a, 1, 0, 0);
+  const a = w._createBody({ shape: S.sphereShape(0.1), linearDamping: 1 });
+  H(w).setLinearVelocity(a, 1, 0, 0);
   run(w, 60);
   // v(t) = v0 / (1 + h c)^(n) ≈ e^{-ct}
   const v = w.bodies.vel[6 * slot(w, a)];
   assert.ok(Math.abs(v - Math.exp(-1)) < 0.01, `damped speed ${v}`);
-  const b = w.createBody({ shape: S.sphereShape(0.1), density: 1000 });
-  const m = w.getMass(b);
-  w.applyImpulse(b, 2 * m, 0, 0);
+  const b = w._createBody({ shape: S.sphereShape(0.1), density: 1000 });
+  const m = H(w).getMass(b);
+  H(w).applyImpulse(b, 2 * m, 0, 0);
   assert.ok(Math.abs(w.bodies.vel[6 * slot(w, b)] - 2) < 1e-12);
-  w.applyForce(b, m, 0, 0);
+  H(w).applyForce(b, m, 0, 0);
   w.step(1 / 60);
   assert.ok(Math.abs(w.bodies.vel[6 * slot(w, b)] - (2 + 1 / 60)) < 1e-9);
   const g = new World();
-  const c = g.createBody({ shape: S.sphereShape(0.1), gravityScale: 0, position: [0, 1, 0] });
+  const c = g._createBody({ shape: S.sphereShape(0.1), gravityScale: 0, position: [0, 1, 0] });
   run(g, 60);
   assert.equal(pos(g, c)[1], 1);
 });

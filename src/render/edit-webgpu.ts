@@ -33,8 +33,8 @@ import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
-import { prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
-import { freeArenaMesh, MESH_TABLES, moveMeshRows, placeInArena, placeMeshBytes, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
+import { placeMeshBytes, prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
+import { freeArenaMesh, MESH_TABLES, moveMeshRows, placeInArena, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
 import { forgetMesh, refreshMeshRecords } from './dynamic-draws.ts';
 import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
 import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
@@ -125,7 +125,7 @@ async function prepareMeshes(
     if (a < 0) fail(`${where} is not in the scene`);
     const why = desc.morph !== undefined || edits.meshes[index]?.morph !== undefined ? 'has morph targets'
       : desc.secondaryUv !== undefined ? 'has a secondary UV set' : (desc.attributes?.length ?? 0) > 0 ? 'has vertex attributes'
-        : base.twinGeometry[a] >= 0 ? 'has stretch twins (SceneOptions.stretch)' : null;
+        : base.twinGeometry[a] >= 0 && !(edits.meshes[index]?.clusterStream && desc.clusterStream) ? 'has stretch twins (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where} ${why}, which an edit does not replace yet; give the scene the mesh at createScene`);
     for (const sm of desc.submeshes) {
       const tables = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;

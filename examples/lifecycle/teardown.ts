@@ -24,7 +24,7 @@ import { lookAt, createEngine, type Camera, type Engine, type Scene, type SceneC
 import { toHalf } from '../../src/gpu/resources.ts';
 import { box, builder, capsule, finish, plane, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker, pngTexture, rivetNormal, ormRamp } from '../shared/texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb } from '../shared/content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent } from '../shared/content.ts';
 import { check, diffImages, fail, finishChecks, frames, harness, readCanvas } from './harness.ts';
 
 const WARM = 6;
@@ -33,13 +33,13 @@ const SPAWN = 300;
 
 async function buildContent(): Promise<SceneContent> {
   const c = contentBuilder();
-  const tFloor = addTexture(c, await pngTexture('floor', 'baseColor', 256, checker(8, 256, [196, 190, 180], [150, 144, 136])));
+  const tFloor = addTexture(c, await pngTexture('floor', 'color', 256, checker(8, 256, [196, 190, 180], [150, 144, 136])));
   const tNormal = addTexture(c, await bitmapTexture('rivets', 'normal', 128, rivetNormal(128, 4, 0.6)));
   const tOrm = addTexture(c, await bitmapTexture('orm', 'orm', 128, ormRamp(128, 4)));
-  const floor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, normalTexture: tNormal, ormTexture: tOrm, roughnessFactor: 0.8 });
-  const stone = addMaterial(c, { name: 'stone', baseColorFactor: srgb(150, 140, 128), roughnessFactor: 0.7 });
-  const glass = addMaterial(c, { name: 'glass', baseColorFactor: [0.6, 0.8, 1, 0.35], alphaMode: 'blend', roughnessFactor: 0.1 });
-  const cloth = addMaterial(c, { name: 'cloth', baseColorTexture: tFloor, alphaMode: 'mask', doubleSided: true, baseColorFactor: srgb(190, 70, 50) });
+  const floor = addMaterial(c, { name: 'floor', colorTexture: tFloor, normalTexture: tNormal, ormTexture: tOrm, roughness: 0.8 });
+  const stone = addMaterial(c, { name: 'stone', color: '#968c80', roughness: 0.7 });
+  const glass = addMaterial(c, { name: 'glass', color: [0.6, 0.8, 1], alpha: 0.35, alphaMode: 'blend', roughness: 0.1 });
+  const cloth = addMaterial(c, { name: 'cloth', colorTexture: tFloor, alphaMode: 'mask', doubleSided: true, color: '#be4632' });
   let b = builder(); plane(b, 24, 24, 4, 4, 6, true);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: floor })), lightmap: { atlas: 0, scale: [1, 1], offset: [0, 0] } });
   b = builder(); box(b, 1, 1, 1, 1);
@@ -71,14 +71,16 @@ async function buildContent(): Promise<SceneContent> {
 /** Spawns past every initial capacity (dynamicCapacity 4, jointCapacity 8): instances, items and joints grow. */
 function populate(scene: Scene): void {
   for (let i = 0; i < SPAWN; i++) {
-    const h = scene.spawn(i % 5 === 0 ? 'pane' : 'crate');
+    const h = scene.add(i % 5 === 0 ? 'pane' : 'crate');
     const x = (i % 20) - 9.5, z = Math.floor(i / 20) * 0.9 - 2;
-    scene.setTransform(h, x * 0.9, 0.25, z, 0, Math.sin(i * 0.3), 0, Math.cos(i * 0.3), 0.4);
+    h.position.set(x * 0.9, 0.25, z);
+    h.quaternion.set(0, Math.sin(i * 0.3), 0, Math.cos(i * 0.3));
+    h.scale = 0.4;
   }
   for (let i = 0; i < 3; i++) {
     const joints = scene.allocateJoints(120);
-    const fig = scene.spawn('figure', { jointOffset: joints });
-    scene.setPosition(fig, -2 + i * 2, 0, 3);
+    const fig = scene.add('figure', { jointOffset: joints });
+    fig.position.set(-2 + i * 2, 0, 3);
   }
 }
 

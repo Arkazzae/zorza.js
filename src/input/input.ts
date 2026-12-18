@@ -25,7 +25,8 @@ import {
   CONTROL_COUNT, CONTROL_PRESSED, CONTROL_RELEASED, CTRL_MOUSE_BASE, CTRL_MOUSE_X, CTRL_MOUSE_Y, CTRL_POINTER, CTRL_TOUCH_BASE,
   CTRL_WHEEL_DOWN, CTRL_WHEEL_LEFT, CTRL_WHEEL_RIGHT, CTRL_WHEEL_UP, CTRL_WHEEL_X, CTRL_WHEEL_Y, KEY_CAPACITY, MAX_PADS,
   MOUSE_BUTTONS, PAD_AXIS_SLOTS, PAD_BUTTON_SLOTS, PAD_LT, PAD_RT, POINTER_MOUSE, TOUCH_CONTROL_SLOTS, buttonsToMask,
-  keyIndexOrRegister, padAxisControl, padButtonControl,
+  keyIndexOrRegister, keyName, keyOf, mouseButtonOf, padAxisControl, padAxisOf, padButtonControl, padButtonOf, stickOf,
+  POINTER_TYPE_NAMES, type KeyName, type MouseButtonName, type PadAxisName, type PadButtonName, type PointerTypeName, type StickName,
 } from './codes.ts';
 import {
   DEFAULT_UI_SELECTOR, isUiTarget, type InputDocumentLike, type ElementLike, type KeyEventLike, type Listener, type NavigatorLike,
@@ -55,17 +56,26 @@ import {
 } from './recorder.ts';
 import { createInputStats, type InputStats } from './stats.ts';
 
-export const CLAIM_KEYBOARD = 1;
-export const CLAIM_POINTER = 2;
-export const CLAIM_GAMEPAD = 4;
-export const CLAIM_ALL = 7;
+/** What the page's UI can take from the game: one device or all of them. */
+export type ClaimName = 'keyboard' | 'pointer' | 'gamepad' | 'all';
+const claimBits = (what: ClaimName): number => {
+  const b = what === 'keyboard' ? 1 : what === 'pointer' ? 2 : what === 'gamepad' ? 4 : what === 'all' ? 7 : 0;
+  if (b === 0) throw new EngineError(`input: unknown claim '${String(what)}' (keyboard, pointer, gamepad or all)`);
+  return b;
+};
+const CLAIM_KEYBOARD = 1, CLAIM_POINTER = 2, CLAIM_GAMEPAD = 4;
 
-/** Gesture hook kinds: the DOM events that carry user activation. */
-export const GESTURE_POINTER_DOWN = 1;
-export const GESTURE_POINTER_UP = 2;
-export const GESTURE_KEY_DOWN = 3;
-/** Called synchronously inside a DOM event handler, where user activation is available. */
-export type GestureHook = (kind: number, pointerType: number, key: number) => void;
+/** The DOM events that carry user activation. */
+export type GestureKind = 'pointerdown' | 'pointerup' | 'keydown';
+/** Why the last pointer lock request failed ('' after a success). */
+export type LockErrorName = '' | 'blocked' | 'security' | 'not-supported' | 'unavailable' | 'other';
+/** By LOCK_ERR_* code (queue.ts). */
+const LOCK_NAMES: readonly LockErrorName[] = ['', 'security', 'not-supported', 'other', 'unavailable', 'blocked'];
+/**
+ * Called synchronously inside a DOM event handler, where user activation is available. `pointerType` is '' for a key,
+ * `key` is '' for a pointer.
+ */
+export type GestureHook = (kind: GestureKind, pointerType: PointerTypeName | '', key: string) => void;
 
 /** One wheel notch in CSS px (Chrome on Windows and Linux reports 100 per notch). */
 export const WHEEL_NOTCH_PX = 100;
@@ -117,18 +127,18 @@ export interface InputOptions {
 export interface KeyboardView {
   readonly state: KeyboardState;
   /** Held for gameplay: false while a DOM control has focus, the keyboard is claimed, or the press belonged to the UI. */
-  held(key: number): boolean;
+  held(key: KeyName): boolean;
   /** Pressed / released this frame (this tick with fixedStep). */
-  pressed(key: number): boolean;
-  released(key: number): boolean;
+  pressed(key: KeyName): boolean;
+  released(key: KeyName): boolean;
   /** An OS auto-repeat arrived this frame. */
-  repeated(key: number): boolean;
+  repeated(key: KeyName): boolean;
   /** Physical state, ignoring focus and claims. */
-  rawHeld(key: number): boolean;
+  rawHeld(key: KeyName): boolean;
   /** Seconds since the press (event time to frame time), 0 when not held. */
-  heldFor(key: number): number;
+  heldFor(key: KeyName): number;
   /** Event timestamp of the last press, ms. */
-  pressTime(key: number): number;
+  pressTime(key: KeyName): number;
 }
 
 export interface MouseView {
@@ -152,9 +162,9 @@ export interface MouseView {
   stepsY: number;
   /** Ctrl + wheel / trackpad pinch this frame: natural-log zoom, + = in. */
   zoom: number;
-  held(button: number): boolean;
-  pressed(button: number): boolean;
-  released(button: number): boolean;
+  held(button: MouseButtonName): boolean;
+  pressed(button: MouseButtonName): boolean;
+  released(button: MouseButtonName): boolean;
 }
 
 export interface PadView {
@@ -162,21 +172,26 @@ export interface PadView {
   readonly settings: PadSettings;
   /** Connected pads. */
   count: number;
+  /** Gamepad `pad` (0 for the first) is connected. */
   connected(pad: number): boolean;
+  // Without `pad`, the reads below answer for every gamepad together: a button is held when it is held on any of them,
+  // an axis or a button value is the one furthest from rest, a stick is the one pushed furthest. A pad number that is
+  // not connected gives false or 0.
   /** Processed axis, Gamepad API sign (+1 down / right). */
-  axis(pad: number, axis: number): number;
-  /** Stick 0 (left) or 1 (right) after the radial dead zone; y is +1 up. pad −1 = the pad with the larger deflection. */
-  stickX(pad: number, stick: number): number;
-  stickY(pad: number, stick: number): number;
+  axis(axis: PadAxisName, pad?: number): number;
+  /** A stick after the radial dead zone; y is +1 up. */
+  stickX(stick: StickName, pad?: number): number;
+  stickY(stick: StickName, pad?: number): number;
   /** Button value 0..1 (triggers analogue). */
-  button(pad: number, button: number): number;
-  held(pad: number, button: number): boolean;
-  pressed(pad: number, button: number): boolean;
-  released(pad: number, button: number): boolean;
+  button(button: PadButtonName, pad?: number): number;
+  held(button: PadButtonName, pad?: number): boolean;
+  pressed(button: PadButtonName, pad?: number): boolean;
+  released(button: PadButtonName, pad?: number): boolean;
   connectedNow(pad: number): boolean;
   disconnectedNow(pad: number): boolean;
   id(pad: number): string;
-  rumble(pad: number, strong: number, weak: number, ms: number): boolean;
+  /** Rumbles gamepad `pad`, or every connected one without it; true when at least one gamepad took the effect. */
+  rumble(strong: number, weak: number, ms: number, pad?: number): boolean;
 }
 
 export interface InputProcessor {
@@ -220,8 +235,8 @@ export interface Input {
   dpr: number;
   /** Pointer lock is active on the element. */
   locked: boolean;
-  /** LOCK_ERR_* of the last failed lock request (0 after a success). */
-  lockError: number;
+  /** Why the last lock request failed ('' after a success). */
+  lockError: LockErrorName;
   /** Name and message of the last lock failure, as the browser reported it. */
   lockErrorName: string;
   lockErrorMessage: string;
@@ -239,10 +254,10 @@ export interface Input {
   replayFrame: number;
   beginFrame(now?: number): void;
   beginTick(): void;
-  /** Reference-counted: the page's UI takes keyboard, pointer or gamepad input (CLAIM_* mask). */
-  claim(mask: number): void;
-  release(mask: number): void;
-  claimed(mask: number): boolean;
+  /** Reference-counted: the page's UI takes keyboard, pointer or gamepad input, or all three. */
+  claim(what: ClaimName): void;
+  release(what: ClaimName): void;
+  claimed(what: ClaimName): boolean;
   onGesture(hook: GestureHook): void;
   /** Call inside a gesture. Returns false when the browser has no pointer lock. Results arrive as events. */
   requestPointerLock(unadjustedMovement?: boolean): boolean;
@@ -337,20 +352,20 @@ export function createInput(options: InputOptions = {}): Input {
   const mouse: MouseView = {
     present: false, x: 0, y: 0, ndcX: 0, ndcY: 0, dx: 0, dy: 0, moveX: 0, moveY: 0, inside: false,
     scrollX: 0, scrollY: 0, stepsX: 0, stepsY: 0, zoom: 0,
-    held: b => b >= 0 && b < MOUSE_BUTTONS && ptr.mouse >= 0 && !input.pointerBlocked && ((ptr.buttons[ptr.mouse] >> b) & 1) === 1,
-    pressed: b => b >= 0 && b < MOUSE_BUTTONS && (controlEdges[CTRL_MOUSE_BASE + b] & CONTROL_PRESSED) !== 0,
-    released: b => b >= 0 && b < MOUSE_BUTTONS && (controlEdges[CTRL_MOUSE_BASE + b] & CONTROL_RELEASED) !== 0,
+    held: n => { const b = mouseButtonOf(n); return ptr.mouse >= 0 && !input.pointerBlocked && ((ptr.buttons[ptr.mouse] >> b) & 1) === 1; },
+    pressed: n => (controlEdges[CTRL_MOUSE_BASE + mouseButtonOf(n)] & CONTROL_PRESSED) !== 0,
+    released: n => (controlEdges[CTRL_MOUSE_BASE + mouseButtonOf(n)] & CONTROL_RELEASED) !== 0,
   };
 
   const keyboard: KeyboardView = {
     state: kb,
-    held: k => k >= 0 && k < KEY_CAPACITY && kb.down[k] === 1 && kb.owner[k] === 0 && !input.keyboardBlocked,
-    pressed: k => k >= 0 && k < KEY_CAPACITY && (controlEdges[k] & CONTROL_PRESSED) !== 0,
-    released: k => k >= 0 && k < KEY_CAPACITY && (controlEdges[k] & CONTROL_RELEASED) !== 0,
-    repeated: k => k >= 0 && k < KEY_CAPACITY && kb.repeatCount[k] > 0 && kb.owner[k] === 0 && !input.keyboardBlocked,
-    rawHeld: k => k >= 0 && k < KEY_CAPACITY && kb.down[k] === 1,
-    heldFor: k => k >= 0 && k < KEY_CAPACITY && kb.down[k] === 1 ? Math.max(0, (input.time - kb.pressTime[k]) * 0.001) : 0,
-    pressTime: k => k >= 0 && k < KEY_CAPACITY ? kb.pressTime[k] : 0,
+    held: n => { const k = keyOf(n); return kb.down[k] === 1 && kb.owner[k] === 0 && !input.keyboardBlocked; },
+    pressed: n => (controlEdges[keyOf(n)] & CONTROL_PRESSED) !== 0,
+    released: n => (controlEdges[keyOf(n)] & CONTROL_RELEASED) !== 0,
+    repeated: n => { const k = keyOf(n); return kb.repeatCount[k] > 0 && kb.owner[k] === 0 && !input.keyboardBlocked; },
+    rawHeld: n => kb.down[keyOf(n)] === 1,
+    heldFor: n => { const k = keyOf(n); return kb.down[k] === 1 ? Math.max(0, (input.time - kb.pressTime[k]) * 0.001) : 0; },
+    pressTime: n => kb.pressTime[keyOf(n)],
   };
 
   const anyStick = (stick: number): number => {
@@ -368,22 +383,56 @@ export function createInput(options: InputOptions = {}): Input {
   // inside the pad blocks or `padButtonControl` lands in the "any pad" block or the touch controls.
   const padEdgeOk = (i: number): boolean => i < 0 || (i < MAX_PADS && (i | 0) === i);
   // A stick is an axis pair inside the pad's own block; beyond it the offset lands in the next pad's axes.
-  const stickOk = (s: number): boolean => s >= 0 && s < PAD_AXIS_SLOTS / 2 && (s | 0) === s;
+  const padOut = new Float64Array(1);
+  const PV_AXIS = 0, PV_STICK_X = 1, PV_STICK_Y = 2, PV_BUTTON = 3;
   const padView: PadView = {
     state: pads, settings: pads.settings, count: 0,
     connected: i => padOk(i),
-    axis: (i, a) => padOk(i) && a >= 0 && a < PAD_AXIS_SLOTS ? pads.axes[i * PAD_AXIS_SLOTS + a] : 0,
-    stickX: (i, s) => { if (!stickOk(s)) return 0; const p = i < 0 ? anyStick(s) : i; return padOk(p) ? pads.axes[p * PAD_AXIS_SLOTS + s * 2] : 0; },
-    stickY: (i, s) => { if (!stickOk(s)) return 0; const p = i < 0 ? anyStick(s) : i; return padOk(p) ? -pads.axes[p * PAD_AXIS_SLOTS + s * 2 + 1] : 0; },
-    button: (i, b) => padOk(i) && b >= 0 && b < PAD_BUTTON_SLOTS ? pads.buttons[i * PAD_BUTTON_SLOTS + b] : 0,
-    held: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && !input.padBlocked && (i < 0 ? anyHeld(b) : padOk(i) && ((pads.held[i] >>> b) & 1) === 1),
-    pressed: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && padEdgeOk(i) && (controlEdges[padButtonControl(i, b)] & CONTROL_PRESSED) !== 0,
-    released: (i, b) => b >= 0 && b < PAD_BUTTON_SLOTS && padEdgeOk(i) && (controlEdges[padButtonControl(i, b)] & CONTROL_RELEASED) !== 0,
+    // The readers that return a fraction are a call and a typed-array read: the work is in padValue, which writes the
+    // value into padOut. V8 inlines the small reader where a game calls it, and a fraction that leaves a call it does
+    // not inline is a new heap number (measured: three of eight reads in one function boxed with the work inline).
+    axis: (n, i = -1) => { padValue(PV_AXIS, padAxisOf(n), i); return padOut[0]; },
+    stickX: (n, i = -1) => { padValue(PV_STICK_X, stickOf(n), i); return padOut[0]; },
+    stickY: (n, i = -1) => { padValue(PV_STICK_Y, stickOf(n), i); return padOut[0]; },
+    button: (n, i = -1) => { padValue(PV_BUTTON, padButtonOf(n), i); return padOut[0]; },
+    held: (n, i = -1) => { const b = padButtonOf(n); return !input.padBlocked && (i < 0 ? anyHeld(b) : padOk(i) && ((pads.held[i] >>> b) & 1) === 1); },
+    pressed: (n, i = -1) => { const b = padButtonOf(n); return padEdgeOk(i) && (controlEdges[padButtonControl(i, b)] & CONTROL_PRESSED) !== 0; },
+    released: (n, i = -1) => { const b = padButtonOf(n); return padEdgeOk(i) && (controlEdges[padButtonControl(i, b)] & CONTROL_RELEASED) !== 0; },
     connectedNow: i => i >= 0 && i < MAX_PADS && pads.connectedEdge[i] === 1,
     disconnectedNow: i => i >= 0 && i < MAX_PADS && pads.connectedEdge[i] === 2,
     id: i => i >= 0 && i < MAX_PADS ? pads.ids[i] : '',
-    rumble: (i, strong, weak, ms) => !input.replaying && rumble(pads, i, strong, weak, ms),
+    rumble: (strong, weak, ms, i = -1) => {
+      if (input.replaying) return false;
+      if (i >= 0) return rumble(pads, i, strong, weak, ms);
+      let any = false;
+      for (let p = 0; p < MAX_PADS; p++) if (pads.connected[p] && rumble(pads, p, strong, weak, ms)) any = true;
+      return any;
+    },
   };
+  /** Writes into padOut[0] axis `k`, stick `k`'s x or y (y up), or button `k`'s value, of pad `i` (−1: any pad). */
+  function padValue(what: number, k: number, i: number): void {
+    if (input.padBlocked) { padOut[0] = 0; return; }
+    let v = 0;
+    if (what === PV_AXIS) { if (i < 0) { anyValue(pads.axes, PAD_AXIS_SLOTS, k); return; } if (padOk(i)) v = pads.axes[i * PAD_AXIS_SLOTS + k]; }
+    else if (what === PV_BUTTON) { if (i < 0) { anyValue(pads.buttons, PAD_BUTTON_SLOTS, k); return; } if (padOk(i)) v = pads.buttons[i * PAD_BUTTON_SLOTS + k]; }
+    else {
+      const p = i < 0 ? anyStick(k) : i;
+      if (padOk(p)) v = what === PV_STICK_X ? pads.axes[p * PAD_AXIS_SLOTS + k * 2] : -pads.axes[p * PAD_AXIS_SLOTS + k * 2 + 1];
+    }
+    padOut[0] = v;
+  }
+  /** Writes into padOut[0] the value of slot `k` furthest from rest over the connected pads (0 while the gamepads are claimed). */
+  function anyValue(values: Float32Array, stride: number, k: number): void {
+    let best = 0;
+    if (!input.padBlocked) {
+      for (let i = 0; i < MAX_PADS; i++) {
+        if (!pads.connected[i]) continue;
+        const v = values[i * stride + k];
+        if ((v < 0 ? -v : v) > (best < 0 ? -best : best)) best = v;
+      }
+    }
+    padOut[0] = best;
+  }
   function anyHeld(b: number): boolean {
     for (let i = 0; i < MAX_PADS; i++) if (pads.connected[i] && (pads.held[i] >>> b) & 1) return true;
     return false;
@@ -414,7 +463,7 @@ export function createInput(options: InputOptions = {}): Input {
     return s;
   }
 
-  const runHooks = (kind: number, pointerType: number, key: number): void => {
+  const runHooks = (kind: GestureKind, pointerType: PointerTypeName | '', key: string): void => {
     input.activationUsed = false;
     for (let i = 0; i < hooks.length; i++) hooks[i](kind, pointerType, key);
   };
@@ -428,7 +477,7 @@ export function createInput(options: InputOptions = {}): Input {
     if (focusOnDown && element?.focus && doc && doc.activeElement !== element) { try { element.focus(focusOptions); } catch { /* not focusable */ } }
     fillPointer(e);
     push(q, EV_PTR_DOWN, e.pointerId, e.timeStamp, POINTER_FIELDS);
-    runHooks(GESTURE_POINTER_DOWN, pointerTypeCode(e.pointerType), -1);
+    runHooks('pointerdown', POINTER_TYPE_NAMES[pointerTypeCode(e.pointerType)], '');
   };
 
   const onPointerMove: Listener = (e: PointerEventLike) => {
@@ -450,7 +499,7 @@ export function createInput(options: InputOptions = {}): Input {
   const onPointerUp: Listener = (e: PointerEventLike) => {
     fillPointer(e);
     push(q, EV_PTR_UP, e.pointerId, e.timeStamp, POINTER_FIELDS);
-    runHooks(GESTURE_POINTER_UP, pointerTypeCode(e.pointerType), -1);
+    runHooks('pointerup', POINTER_TYPE_NAMES[pointerTypeCode(e.pointerType)], '');
   };
 
   const onPointerCancel: Listener = (e: PointerEventLike) => {
@@ -501,7 +550,7 @@ export function createInput(options: InputOptions = {}): Input {
     s[0] = e.repeat ? 1 : 0; s[1] = keyChar(e); s[2] = mods(e); s[3] = ui;
     push(q, EV_KEY_DOWN, k, e.timeStamp, 4);
     if (shouldPrevent(k, e, ui) && e.preventDefault) e.preventDefault();
-    if (!e.repeat && e.code !== 'Escape') runHooks(GESTURE_KEY_DOWN, -1, k);
+    if (!e.repeat && e.code !== 'Escape') runHooks('keydown', '', keyName(k));
   };
 
   const onKeyUp: Listener = (e: KeyEventLike) => {
@@ -666,9 +715,9 @@ export function createInput(options: InputOptions = {}): Input {
           break;
         case EV_LOCK_CHANGE:
           input.locked = d[o] === 1;
-          if (input.locked) { input.lockError = 0; input.lockEverSucceeded = true; }
+          if (input.locked) { input.lockError = ''; input.lockEverSucceeded = true; }
           break;
-        case EV_LOCK_ERROR: input.lockError = d[o]; stats.lockErrors++; break;
+        case EV_LOCK_ERROR: input.lockError = LOCK_NAMES[d[o]] ?? 'other'; stats.lockErrors++; break;
         case EV_RESIZE:
           input.width = d[o]; input.height = d[o + 1]; input.dpr = d[o + 2] || 1;
           setPointerArea(ptr, input.width, input.height, input.dpr);
@@ -815,7 +864,7 @@ export function createInput(options: InputOptions = {}): Input {
     resetKeyboard(kb);
     resetPointers(ptr);
     if (withPads) resetPads(pads);
-    input.focused = false; input.visible = true; input.textFocused = false; input.locked = false; input.lockError = 0;
+    input.focused = false; input.visible = true; input.textFocused = false; input.locked = false; input.lockError = '';
     setPointerArea(ptr, input.width, input.height, input.dpr);
   }
 
@@ -830,7 +879,7 @@ export function createInput(options: InputOptions = {}): Input {
   function stateHash(): number {
     const f = flagBytes;
     f[0] = input.focused ? 1 : 0; f[1] = input.visible ? 1 : 0; f[2] = input.textFocused ? 1 : 0; f[3] = input.locked ? 1 : 0;
-    f[4] = input.width; f[5] = input.height; f[6] = input.lockError; f[7] = kb.held;
+    f[4] = input.width; f[5] = input.height; f[6] = LOCK_NAMES.indexOf(input.lockError); f[7] = kb.held;
     let h = FNV_OFFSET | 0;
     for (let v = 0; v < hashViews.length; v++) {
       const b = hashViews[v];
@@ -957,21 +1006,24 @@ export function createInput(options: InputOptions = {}): Input {
     keyboard, mouse, pointers: ptr, pads: padView, controls, controlEdges, frameEdges, stats, keyPrevent, queue: q, fixedStep, element,
     time: 0, dt: 0, frame: 0, focused: false, visible: true, textFocused: false,
     width: rectW, height: rectH, dpr: 1,
-    locked: false, lockError: 0, lockErrorName: '', lockErrorMessage: '', lockEverSucceeded: false,
+    locked: false, lockError: '', lockErrorName: '', lockErrorMessage: '', lockEverSucceeded: false,
     keyboardBlocked: false, pointerBlocked: false, padBlocked: false, activationUsed: false,
     replaying: false, recording: false, replayFrame: 0,
     beginFrame, beginTick,
-    claim(mask) {
+    claim(what) {
+      const mask = claimBits(what);
       if (mask & CLAIM_KEYBOARD) claims[0]++;
       if (mask & CLAIM_POINTER) claims[1]++;
       if (mask & CLAIM_GAMEPAD) claims[2]++;
     },
-    release(mask) {
+    release(what) {
+      const mask = claimBits(what);
       if (mask & CLAIM_KEYBOARD && claims[0] > 0) claims[0]--;
       if (mask & CLAIM_POINTER && claims[1] > 0) claims[1]--;
       if (mask & CLAIM_GAMEPAD && claims[2] > 0) claims[2]--;
     },
-    claimed(mask) {
+    claimed(what) {
+      const mask = claimBits(what);
       return (mask & CLAIM_KEYBOARD && claims[0] > 0) || (mask & CLAIM_POINTER && claims[1] > 0) || (mask & CLAIM_GAMEPAD && claims[2] > 0) ? true : false;
     },
     onGesture(hook) { hooks.push(hook); },

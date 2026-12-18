@@ -22,15 +22,15 @@ export {
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
   type SkeletonData, type StreamPackOptions, type TextureCompression,
 } from './asset/pack-reader.ts';
-export {
-  applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit, type OrbitOptions,
-} from './scene/orbit.ts';
+export { loadModel, type LoadModelOptions, type ModelSceneContent, type ModelStaticDesc } from './asset/load-model.ts';
+export type { LoadedModel, ModelEvent } from './asset/loaded-model.ts';
+export { createOrbit, type Orbit, type OrbitOptions } from './scene/orbit.ts';
 export { createBodyBindings, type BodyBindings, type BodyPoseTarget } from './scene/body-bindings.ts';
 export {
   createFollowCamera, resetFollowCamera, updateFollowCamera, type FollowCamera, type FollowCameraOptions, type ObstructionQuery,
 } from './scene/follow-camera.ts';
 export { createSimulationUpdate, type SimulatedWorld, type SimulationUpdateOptions } from './scene/simulation-update.ts';
-export type { MeshHit, PickOptions } from './scene/mesh-picking.ts';
+export type { MeshHit } from './scene/mesh-picking.ts';
 export { createMeshHit, resetMeshHit, createPrimitiveHit, resetPrimitiveHit } from './scene/pick-hits.ts';
 export type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 export type { HookDesc, HookParamType } from './render/hooks.ts';
@@ -38,17 +38,21 @@ export type { ShaderDesc } from './render/material-shaders.ts';
 export type { ScreenHookDesc } from './render/screen-hooks.ts';
 export type { InstanceFieldDesc, InstanceFieldsDesc } from './render/instance-fields.ts';
 export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';
+export type {
+  AddOptions, Instance, InstanceEventType, InstancePointerEvent, InstancePointerListener, Params, Position, Quaternion, Rotation, Scale, Tint, UserValues,
+  UvPair, WorldPosition,
+} from './scene/instance.ts';
+export { addMany, type Many } from './scene/many.ts';
 export type { CommitOptions, EditAddOptions, EditReport, EditState, SceneEdit } from './scene/edits.ts';
-export type { EditIndices, EditStaticDesc } from './scene-contract/edit-plan.ts';
+export type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc } from './scene-contract/edit-plan.ts';
 export {
   createWorldStreamer, distancePolicy, heightPolicy, type HeightThresholds, type StreamOptions, type StreamPolicy, type StreamRegionDesc,
   type StreamRegionView, type StreamSource, type StreamStats, type StreamTarget, type WorldStreamer,
 } from './scene/streaming.ts';
 export { createSceneStreamTarget } from './scene/stream-scene.ts';
 export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, StreamPlacement } from './scene/stream-edits.ts';
-export {
-  addWorldAnchor, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition, type AnchorCamera2D,
-} from './ui/anchors.ts';
+export { createLabels, type Label3D as Label, type Labels3D as Labels, type LabelOptions, type LabelTarget } from './ui/labels-3d.ts';
+export type { LabelPosition, LabelsOptions } from './ui/labels.ts';
 export {
   checkBackendSupport, type Backend, type BackendFailure, type BackendPreference, type BackendSupport,
   type WebGL2Status, type WebGL2Support,
@@ -64,5 +68,5 @@ export type { TextureRegion, TextureSourceLayout } from './scene/edit-ledger.ts'
 export type { MeshRanges } from './asset/mesh-builder.ts';
 export type { VertexAttributeInput } from './asset/vertex-attributes.ts';
 export type { ParticleStats } from './render/stats.ts';
-export { createWaterScreen, type WaterScreenOptions } from './render/water.ts';
+export { createWater, type Water, type WaterOptions } from './render/water.ts';
 export { createAtmosphere, type Atmosphere, type AtmosphereFront, type AtmosphereOptions } from './render/atmosphere.ts';

@@ -1,13 +1,23 @@
 # Performance rules for game code
 
-Zorza is built so frame cost tracks what's visible and what moved, with zero allocations per frame. Game code can easily undo both if it allocates scratch objects or rewrites untouched transforms every tick.
+Zorza is built so frame cost tracks what's visible and what moved, with zero allocations per frame. Game code undoes both when it allocates scratch objects or rewrites untouched transforms every tick.
+
+Read the frame time over many frames from `engine.stats`, in the callback `engine.start` runs after each frame:
+
+```ts
+engine.start(scene, camera, update, () => {
+  if (engine.stats.frame % 60 === 0) console.log(engine.stats.frameMsP95.toFixed(1), engine.stats.gpuMsMean.toFixed(1));
+});
+```
+
+Log only every 60th frame: the string itself allocates. [Stats to check first](#stats-to-check-first) says which field answers which question.
 
 ## Four habits that keep frames flat
 
 1. Don't allocate inside the frame loop. Create scratch vectors, quaternions, hit records, and pose arrays at load time or resize, never every tick.
 2. Pre-size scene capacities (`SceneOptions.dynamicCapacity`, `jointCapacity`, `maxLights`) near your peak counts so GPU buffers don't grow mid-game.
 3. Only touch what actually moved. Static chunks and unmoved dynamic instances upload zero bytes.
-4. Measure on real hardware. Make sure `adapter.fallback` is `false` and compare multi-frame means rather than noisy single frames.
+4. Measure with hardware rendering. Before starting WebGPU, check that `(await checkSupport()).status === 'ok'`. Once the engine starts on either backend, check that `engine.caps.isFallbackAdapter` is `false`. Compare means and percentiles over many frames.
 
 ## Allocation-free math pattern
 
@@ -28,7 +38,8 @@ function update(dt: number, time: number): void {
   vec3.scale(step, vel, dt);
   vec3.add(pos, pos, step);
   quat.fromAxisAngle(spin, up, time);
-  scene.setTransform(crate, pos[0], pos[1], pos[2], spin[0], spin[1], spin[2], spin[3], 1);
+  crate.position.set(pos[0], pos[1], pos[2]);
+  crate.quaternion.set(spin[0], spin[1], spin[2], spin[3]);
 }
 ```
 
@@ -39,25 +50,32 @@ function update(dt: number, time: number): void {
 | `` `${fps} fps` ``, `.toFixed()`, `JSON.stringify()` | Update HUD strings only when the displayed value changes |
 
 > [!TIP]
-> Verify zero steady-state allocations automatically with `tools/shot.ts`: check that `heap.growthBytes` stays near `0` over a 300-frame run.
+> To check for allocations, record a few seconds of play in the Performance panel of Chrome DevTools with Memory checked. The JS heap line stays flat when the frame loop allocates nothing.
 
 ## What costs what
 
-| Area | What drives frame cost |
+| Area | What drives frame cost, and what to do |
 | --- | --- |
-| Statics | Visible chunks and material draws, not total object count. Meshes over 16,384 vertices stay instanced so load stays fast. |
-| Dynamic instances | Fewer distinct `(mesh, materials, pipeline)` pairs mean fewer instanced draws. Only moved slots upload (`stats.dynamicMoved`). |
-| Materials | Materials sharing textures and sampler share one bind group. Per-slot UV overrides (`normalUv`/`ormUv`/`emissiveUv`), `unlit`, vertex colors, and `stretch` use distinct pipeline variants. |
-| Blended and additive | Overdraw plus far-to-near radix sorting. Prefer `alphaMode: 'mask'` for sharp cutouts. |
-| Lights | Flat loop below 12 local lights; clustered grid at 12+ (`~0.02–0.25 ms` CPU). `setLayerIntensity` costs one float. |
-| Shadows | `2 × pageSize² × 4 B` per atlas page; zero GPU work when casters are still. Set `moveThreshold` on gently swaying shadowed lights. |
-| Particles | Zero CPU per living particle unless `sort: true`. GPU cost is billboard overdraw. |
-| Post-processing | Disabled effects run zero passes. DoF runs only on `high` and `ultra`. Turn on `post.dynamicResolution` to hold a GPU target. |
-| Animation and physics | Pass `createAnimWorld({ timings: false })` under Node; read `world.stats` in physics only for diagnostics, not every frame. |
+| Statics | Visible chunks and material draws, not the object count. A static mesh over 16,384 vertices is drawn instanced, not merged ([Rendering pipeline](../architecture/rendering-pipeline.md)). |
+| Dynamic instances | Each distinct `(mesh, materials, pipeline)` set is one instanced draw: share materials to draw fewer. Only moved slots upload (`stats.dynamicMoved`). |
+| Materials | Materials that share textures and sampler share one bind group. Per-slot UV overrides (`normalUv`, `ormUv`, `emissiveUv`), `unlit`, vertex colors and `stretch` each use their own pipeline variant. |
+| Blended and additive | Overdraw, plus a far-to-near radix sort. Use `alphaMode: 'mask'` for sharp cutouts. |
+| Lights | With `lightCulling: 'auto'`, under 12 local lights are looped per pixel; 12 or more use a clustered grid (`stats.clustered` is `1`). `setLayerIntensity` writes one float. |
+| Shadows | Still casters cost no GPU time. Set `moveThreshold` on gently swaying shadowed lights. Memory per atlas page is in [Lights and shadows](lights-and-shadows.md) and `stats.shadowBytes`. |
+| Particles | No CPU work per living particle unless the kind has `sort: true`. GPU cost is billboard overdraw. |
+| Post-processing | A disabled effect runs no pass. Depth of field runs only on the `high` and `ultra` tiers. |
+| Animation and physics | Under Node, pass `createAnimWorld({ timings: false })`. Read physics `world.stats` for diagnostics only, not every frame. |
+
+To hold a GPU frame time, turn on dynamic resolution. The engine scales the internal resolution between the tier's bounds:
+
+```ts
+engine.post.dynamicResolution = true; // default false
+engine.post.targetGpuMs = 12;         // ms of GPU time to stay under; default 14
+```
 
 ## Stats to check first
 
-Full list in [Stats reference](../reference/stats.md). Start here when chasing a slowdown:
+Start here when chasing a slowdown. The [Stats reference](../reference/stats.md) lists every field.
 
 | Symptom | Fields to inspect |
 | --- | --- |

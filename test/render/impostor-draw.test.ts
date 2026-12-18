@@ -21,16 +21,16 @@ import { M_PBR, MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
-const IMP: MaterialDesc = { name: 'imp', alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, ormTexture: 1, impostor: { grid: 8, kind: 'hemisphere' } } as MaterialDesc;
-const PLAIN: MaterialDesc = { name: 'plain', alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, ormTexture: 1 } as MaterialDesc;
+const IMP: MaterialDesc = { name: 'imp', alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1, impostor: { grid: 8, kind: 'hemisphere' } } as MaterialDesc;
+const PLAIN: MaterialDesc = { name: 'plain', alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1 } as MaterialDesc;
 
 test('an impostor material: both atlases, mask mode, a grid of 1 to 64, and nothing its text does not draw', () => {
   const ok = (m: Partial<MaterialDesc>): void => { buildMaterialTables([{ ...IMP, ...m } as MaterialDesc], 2); };
   ok({});
   ok({ unlit: true });
   const refused: [Partial<MaterialDesc>, RegExp][] = [
-    [{ ormTexture: undefined }, /needs its colour atlas as baseColorTexture and its normal atlas/],
-    [{ baseColorTexture: undefined }, /needs its colour atlas/],
+    [{ ormTexture: undefined }, /needs its colour atlas as colorTexture and its normal atlas/],
+    [{ colorTexture: undefined }, /needs its colour atlas/],
     [{ alphaMode: 'blend' }, /draws in mask mode/],
     [{ alphaMode: 'opaque' }, /draws in mask mode/],
     [{ impostor: { grid: 0 } }, /impostor\.grid 0/],
@@ -38,10 +38,10 @@ test('an impostor material: both atlases, mask mode, a grid of 1 to 64, and noth
     [{ impostor: { grid: 4, kind: 'cube' as 'sphere' } }, /impostor\.kind cube/],
     [{ normalTexture: 1 }, /takes no normal or emissive texture/],
     [{ hook: 'h' }, /takes no a hook|takes no hook|a hook/],
-    [{ clearcoat: { factor: 1 } }, /takes no clearcoat/],
-    [{ glass: { transmissionFactor: 1 } }, /takes no glass/],
+    [{ clearcoat: { strength: 1 } }, /takes no clearcoat/],
+    [{ glass: { transmission: 1 } }, /takes no glass/],
     [{ uvScaleOffset: [1, 1, 0, 0] }, /takes no texture placements/],
-    [{ animatedUv: ['baseColor'] }, /takes no animated UVs/],
+    [{ animatedUv: ['color'] }, /takes no animated UVs/],
   ];
   for (const [m, why] of refused) assert.throws(() => ok(m), why, JSON.stringify(m));
 });
@@ -114,7 +114,7 @@ test('an impostor draws only on an impostor quad, at createScene and in what an 
 const ATLAS = { width: 4, height: 4, data: new Uint8Array(64).fill(255) };
 function content(statics: SceneContent['statics'] = []): SceneContent {
   return {
-    textures: [{ name: 'c', usage: 'baseColor', image: ATLAS, mipmaps: false }, { name: 'n', usage: 'orm', image: ATLAS, mipmaps: false }],
+    textures: [{ name: 'c', usage: 'color', image: ATLAS, mipmaps: false }, { name: 'n', usage: 'orm', image: ATLAS, mipmaps: false }],
     meshes: [impostorQuad('imp', [0, 0, 0], 1, 0)], materials: [IMP], statics, lights: [],
   } as unknown as SceneContent;
 }

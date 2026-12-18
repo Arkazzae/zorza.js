@@ -11,10 +11,13 @@ import { impostorForwardGlsl } from '../../shaders/gl/impostor-draw.glsl.ts';
 import { linesGlsl } from '../../shaders/gl/lines.glsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { undoJitterSlot } from './jitter-slot-lines.ts';
+import { undoHalfVector } from './half-vector-lines.ts';
 import {
   FEATURE_CLEARCOAT, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
   FEATURE_IMPOSTOR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_STRETCH, TEX_ALL, TEX_ORM,
 } from '../../src/render/materials.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await forward.loadCoatText();
 
 test('shader edits check literal and regex counts before replacing, including captures', () => {
   assert.equal(editText('a1 a2 a3', [[/(a)(\d)/, '$2$1', 3]], 'probe'), '1a 2a 3a');
@@ -57,7 +60,7 @@ test('forward shader composition preserves every stock module family and its com
           for (const uv of [0, MODULE_SECONDARY_UV]) {
             const features = geometry | fog | material | placement | uv;
             const name = forward.forwardModuleName(features);
-            digest.update(name).update('\0').update(undoJitterSlot(forward.forwardModuleWgsl(features), name)).update('\0');
+            digest.update(name).update('\0').update(undoJitterSlot(undoHalfVector(forward.forwardModuleWgsl(features), name), name)).update('\0');
             variants++;
           }
         }
@@ -65,17 +68,17 @@ test('forward shader composition preserves every stock module family and its com
     }
   }
   for (const fog of [0, MODULE_FOG, MODULE_DISPLAY_COLOR, MODULE_FOG | MODULE_DISPLAY_COLOR]) {
-    digest.update(undoJitterSlot(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog), 'impostor')).update('\0');
+    digest.update(undoJitterSlot(undoHalfVector(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog), 'impostor'), 'impostor')).update('\0');
     variants++;
   }
   assert.equal(variants, 1284);
-  // Exact glass uses capture size for LOD and a distinct coordinate for level zero.
-  assert.equal(digest.digest('hex'), '66adf37ba89c3a647630de5e26cea60371b593bcd55dd2e26d07b7da9df19167');
+  // The secondary tangent frame now turns after reconstruction in all 640 affected variants.
+  assert.equal(digest.digest('hex'), 'c71cb1ca0dc3c390b350f48c483695402057ef5af9f559f509b3eca73e9e8b0a');
 });
 
 test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
   const digest = createHash('sha256');
-  const hash = (text: string): void => { digest.update(undoJitterSlot(text, 'glsl')).update('\0'); };
+  const hash = (text: string): void => { digest.update(undoJitterSlot(undoHalfVector(text, 'glsl'), 'glsl')).update('\0'); };
   for (const range of [false, true]) {
     for (const [fog, display] of [[false, false], [true, false], [false, true], [true, true]]) {
       for (const shape of ['square', 'round', 'segment'] as const) {
@@ -99,6 +102,14 @@ test('GLSL line, irradiance and impostor variants match the reviewed composition
       }
     }
   }
-  // The exact-glass sampling block remains guarded in fragments that carry its inactive source.
-  assert.equal(digest.digest('hex'), 'de5f2f04dce58d527fda71a9c03876c4dd3ad18a5e302b7707b13238aad680d5');
+  // A negative grid count opts lightmapped fragments into additional diffuse light.
+  // Line and impostor programs are unchanged. The digest includes the 960 single-grid variants.
+  assert.equal(digest.digest('hex'), '78187e7905c789a0c85a4b5eb22fee0b631b2d15aa9ab3ae4505be31b6cccbad');
+});
+
+test('multiple irradiance grids keep the count when adding indirect light to lightmaps', () => {
+  const shader = irradianceGridGlsl(forwardFragmentGlsl(optionsOf(FEATURE_SECONDARY_UV, 0, 0, true), false), true);
+  assert.ok(shader.includes('int count = int(abs(gridRecord(0).w));'));
+  assert.ok(shader.includes('lightmapped && gridRecord(0).w >= 0.0'));
+  assert.ok(shader.includes('indirectDiffuse = lm + gridLight.xyz;'));
 });

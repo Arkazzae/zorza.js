@@ -16,7 +16,8 @@ import { checkSceneOpen } from './backend.ts';
 import linesWgsl, { POINT_ATTRIBUTES, SEGMENT_ATTRIBUTES } from '../../shaders/lines.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createBuffer, release, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { release, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, replaceBuffer } from '../gpu/resources-webgpu.ts';
 import { layoutEntries, LINE_SET_GROUP, LineSetStruct, type BindingDef } from './bindings.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { HookDef } from './hooks.ts';
@@ -114,7 +115,9 @@ export interface LineSet {
   /** Model-to-world, a column-major 4 × 4 matrix (16 numbers). Allocation-free. */
   setWorld(m: ArrayLike<number>): void;
   /** Frees the set's buffers; it is drawn no more. */
-  destroy(): void;
+  remove(): void;
+  /** False after remove() or scene destruction. */
+  readonly alive: boolean;
 }
 
 /** A hooked set's hook values (line-hooks.ts): written into its hook block, uploaded at once. */
@@ -301,7 +304,8 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
       setMatrix(block, m, label);
       device.queue.writeBuffer(uniform, 0, block, 0, 16);
     },
-    destroy() {
+    get alive() { return alive; },
+    remove() {
       if (!alive) return;
       alive = false;
       release(t.mem, points);
@@ -354,7 +358,7 @@ export function encodeLines(lr: LineRenderer, pass: GPURenderPassEncoder, phase:
 
 /** Frees every set (the scene's scope frees the rest). */
 export function destroyLineRenderer(lr: LineRenderer): void {
-  while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].destroy();
+  while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].remove();
 }
 
 const OPS: LinePassOps = { createLineSet, encodeLines, destroyLineRenderer };

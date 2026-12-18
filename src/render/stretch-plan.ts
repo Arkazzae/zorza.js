@@ -12,19 +12,21 @@ import type { StretchOptions, StretchPlan } from './stretch.ts';
 /**
  * GL spawns every static: it spawns those of a mesh with twins on the twin rows itself, with `twins` as the list for
  * the time (gl/scene.ts), and `listed` stays SceneOptions.stretch's. WebGPU only spawns statics that read render
- * targets, such as glass: the meshes of those with a per-axis scale are listed too.
+ * targets, such as glass: the meshes of those with a per-axis scale are listed while they spawn, and `listed` is
+ * `own`, SceneOptions.stretch's list, again after (renderer.ts), so the game's spawns of them are refused as on GL.
  */
 export function buildStretchPlan(content: ResolvedContent, opts: StretchOptions, readsTargets: ((m: number) => boolean) | null): StretchPlan {
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
   const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false);
+  const own = readsTargets === null ? undefined : listed.slice();
   if (readsTargets !== null) for (const s of content.statics) {
-    if (staticAxes(s.scale) && staticReadsTargets(content.meshes, s, readsTargets)) listed[s.mesh] = twins[s.mesh] = 1;
+    if (staticAxes(s.scale) && (content.meshes[s.mesh].clusterLod || content.meshes[s.mesh].clusterStream || staticReadsTargets(content.meshes, s, readsTargets))) listed[s.mesh] = twins[s.mesh] = 1;
   }
   // GL keeps every twin variant unless the caller chose static-only stretch.
   const fixed = readsTargets === null ? opts.stretch === 'static' : !listed.includes(1);
   const stretchMaterials = fixed && !opts.editable && twins.includes(1)
     ? staticStretchMaterials(content, twins, readsTargets === null) : undefined;
-  return { listed, twins, stretchMaterials };
+  return { listed, twins, stretchMaterials, own };
 }
 
 /** A static's scale: a number, or three numbers (a per-axis scale, negative for a mirrored axis); none 0. */
@@ -40,23 +42,16 @@ export function checkStaticScale(scale: number | ArrayLike<number>, i: number): 
 }
 
 /**
- * The meshes `stretch` (SceneOptions.stretch) lists, every instance of which is stretch-capable, and those that get
+ * Meshes enabled globally or with `stretch: true` (MeshDesc.stretch), every instance of which is stretch-capable, and those that get
  * stretch and mirror twin rows and pipelines: the listed ones and those of statics placed with a per-axis or negative
- * scale that stay instanced (merged ones bake theirs; `merge` is SceneOptions.mergeStatics). Fails, naming it, on a
- * listed mesh that does not exist.
+ * scale that stay instanced (merged ones bake theirs; `merge` is SceneOptions.mergeStatics).
  */
 function stretchMeshes(
   content: ResolvedContent, stretch: StretchOptions['stretch'], merge: boolean,
 ): { listed: Uint8Array; twins: Uint8Array } {
   const n = content.meshes.length, listed = new Uint8Array(n), twins = new Uint8Array(n);
   if (stretch === true) listed.fill(1);
-  else if (Array.isArray(stretch)) {
-    for (const entry of stretch as readonly (number | string)[]) {
-      const i = typeof entry === 'number' ? entry : content.meshes.findIndex(m => m.name === entry);
-      if (!(Number.isInteger(i) && i >= 0 && i < n)) fail(`SceneOptions.stretch: no mesh ${typeof entry === 'string' ? `named ${entry}` : entry}`);
-      listed[i] = 1;
-    }
-  }
+  for (let i = 0; i < n; i++) if (content.meshes[i].stretch === true) listed[i] = 1;
   twins.set(listed);
   const statics = content.statics;
   if (statics.some(s => staticAxes(s.scale) !== null)) {

@@ -10,8 +10,8 @@
 import ssrWgsl from './ssr.wgsl.ts';
 import { fail } from '../../../src/core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../../../src/gpu/pipeline-cache.ts';
-import { createBuffer, releaseTexture, type GpuMemory } from '../../../src/gpu/resources.ts';
-import { createTexture } from '../../../src/gpu/resources-webgpu.ts';
+import { releaseTexture, type GpuMemory } from '../../../src/gpu/resources.ts';
+import { createBuffer, createTexture } from '../../../src/gpu/resources-webgpu.ts';
 import { SSR_PARAMS } from './ssr-math.ts';
 
 const FRAGMENT = 2;

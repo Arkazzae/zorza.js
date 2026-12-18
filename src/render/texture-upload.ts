@@ -1,7 +1,6 @@
 // Texture uploads on WebGPU: the decoded pixels (texture-decode.ts decodeTextures, shared with the WebGL 2 renderer) become
 // textures with every mip level, made by the mip generator (gpu/mipmaps.ts), whose shaders only this renderer loads.
 
-import type { TextureDecoder } from './texture-decode.ts';
 import { checkSceneOpen } from './backend.ts';
 import { fail } from '../core/assert.ts';
 import { mipCount, type GpuMemory } from '../gpu/resources.ts';
@@ -10,7 +9,7 @@ import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
 import type { Renderer } from './renderer.ts';
-import { hasBlocks, isCompressed, isPixels, texelBytes, texelSize } from './texture-sources.ts';
+import { type TextureDecoder, decodeTextures, hasBlocks, isCompressed, isPixels, texelBytes, texelSize } from './texture-decode.ts';
 
 /** The block-compressed texture code (texture-blocks.ts), which only content that has such a texture loads. */
 export type TextureBlocks = typeof import('./texture-blocks.ts');
@@ -40,13 +39,13 @@ export async function uploadTextures(
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
   // The block-format code, for block-compressed levels only: as the caller requested it beside this module, or now.
   const [decode, kit] = plain.length === 0 ? [null, null] : await Promise.all([
-    decoder ?? import('./texture-decode.ts'), blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('./texture-blocks.ts') : null,
+    decoder ?? { decodeTextures }, blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('./texture-blocks.ts') : null,
   ]);
   const { sources, formats, samples } = decode === null ? { sources: [], formats: [], samples: [] }
     : await decode.decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, kit === null ? null : kit.webGpuBlockKit(device));
   try {
     checkSceneOpen(mem, 'scene textures');
-    const encoder = device.createCommandEncoder({ label: 'texture mips' });
+    const mipped: GPUTexture[] = [];
     let next = 0;
     const textures = descs.map((t) => {
       if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
@@ -66,9 +65,16 @@ export async function uploadTextures(
       } else {
         device.queue.copyExternalImageToTexture({ source }, { texture, premultipliedAlpha: false }, [width, height]);
       }
-      if (levels > 1) generateMips(mips, texture, encoder);
+      if (levels > 1) mipped.push(texture);
       return texture;
     });
+    if (mipped.length > 0) {
+      // The mip pipelines were issued when the engine started; they compile while the pictures decode and upload.
+      await mips.ready;
+      checkSceneOpen(mem, 'scene textures');
+    }
+    const encoder = device.createCommandEncoder({ label: 'texture mips' });
+    for (const texture of mipped) generateMips(mips, texture, encoder);
     device.queue.submit([encoder.finish()]);
     return textures;
   } finally {
@@ -101,7 +107,7 @@ function createViewTarget(device: GPUDevice, mem: GpuMemory, t: ResolvedTexture,
   if (!(Number.isInteger(size.width) && size.width >= 1 && size.width <= limit && Number.isInteger(size.height) && size.height >= 1 && size.height <= limit)) {
     fail(`texture ${t.name}: view target ${String(size.width)} × ${String(size.height)} is not 1 to ${limit} whole pixels a side`);
   }
-  if (t.usage !== 'baseColor' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as baseColor or emissive colour, not ${t.usage}`);
+  if (t.usage !== 'color' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as color or emissive, not ${t.usage}`);
   return createTexture(device, mem, {
     label: t.name, size: [size.width, size.height], format, mipLevelCount: 1,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,

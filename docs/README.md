@@ -10,11 +10,13 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 
 | Document | Covers |
 | --- | --- |
-| [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
+| [First 2D sprite](guides/2d.md) | Load an image, click it and move it. See [Coming from PixiJS](guides/2d.md#coming-from-pixijs). |
+| [3D quick start](start/quick-start.md) | Build a scene by name, turn a crate and load a level. See [Coming from three.js](guides/coming-from-three.md). |
 | [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
 | [Standalone JavaScript](start/standalone.md) | Download a release ZIP, serve it locally and edit `main.js` |
 | [Project generator](guides/init.md) | Create a game from one of six templates |
+| [0.8.0 release notes](development/release-notes-0.8.0.md) | [Upgrade from 0.7.2](guides/migrating-to-0.8.0.md), control scene objects, load a GLB in the browser and prepare effects for the first frame |
 | [0.7.2 release notes](development/release-notes-0.7.2.md) | Upgrade from 0.7.1, pack GLB files in the page, read full error messages in development and opt in to water, weather, dynamic GI and per-view temporal rendering |
 | [0.7.1 release notes](development/release-notes-0.7.1.md) | Upgrade from 0.7.0, refine static meshes and opt in to material, lighting and camera features |
 | [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
@@ -34,9 +36,9 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Materials and textures](guides/materials.md) | PBR shading, `MaterialDesc`, alpha/additive modes, samplers, UV animation, glass, hooks, `zorzajs/materials`, custom definitions, glTF packing |
 | [Procedural textures](guides/procedural-textures.md) | Canvas, `ImageData`, raw pixel uploads, and `normalMapFromHeight` |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |
-| [Diffuse global illumination](guides/global-illumination.md) | Experimental indirect light with optional sky and further bounces, probe updates and scene integration |
+| [Diffuse global illumination](guides/global-illumination.md) | Bake lightmaps for walls and update indirect light as objects and lights move |
 | [Fog](guides/fog.md) | Exponential squared fog, density math, sky opt-out, tone mapping, porting from three.js or Babylon.js |
-| [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `createWaterScreen`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
+| [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `createWater`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
 | [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, tier knobs |
 
@@ -56,11 +58,14 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [Animation](guides/animation.md) | Skeletons, clips, layered state graphs, morph weights, IK, look-at, spring bones |
 | [Audio](guides/audio.md) | Buses, spatial sound, sprites, ducking, snapshots, reverb, music stems, dialogue |
-| [Input](guides/input.md) | Frame snapshots, action maps, contexts, look helper, orbit camera, touch, gestures, picking, replay |
+| [Input](guides/input.md) | Actions, keys by name, contexts, rebinding, fixed steps, look helper, orbit camera, touch, picking, replay |
 | [Physics](guides/physics.md) | Worlds, fixed stepping, bodies, handles, shapes, filtering, sensors, solver options |
 | [Physics: joints, queries, and replays](guides/physics-joints-and-queries.md) | Joints, ray and shape queries, events, CCD, character controller, builders, determinism |
-| [2D rendering and physics](guides/2d.md) | `zorzajs/2d` sprites/lines paired with `zorzajs/physics2d` bodies, coordinate mapping, events, snapshots |
+| [2D rendering and physics](guides/2d.md) | Draw sprites and lines, move a group, handle clicks and update a label |
+| [Advanced 2D rendering](guides/2d-advanced.md) | Move crowds, draw shapes, update tiled surfaces, write sprite hooks and render a minimap |
+| [2D physics](guides/physics2d.md) | Match sprites to bodies, detect sensor crossings, share fixed ticks and restore snapshots |
 | [Coming from three.js](guides/coming-from-three.md) | Class and workflow mapping from three.js |
+| [Migrating to 0.8.0](guides/migrating-to-0.8.0.md) | The calls of 0.7.2 that changed or moved, module by module, with the calls that replace them |
 | [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |
 | [Performance rules](guides/performance.md) | Allocation-free update code, per-feature cost model, key stats |
 | [Troubleshooting](guides/troubleshooting.md) | Common WebGPU, scene, handle, asset, physics, and sandbox errors |
@@ -71,19 +76,20 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [API digest](reference/api-digest.md) | Frequently used signatures and defaults |
 | [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
-| [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
+| [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine.md) |
 | [Runtime exports](reference/runtime-exports.md) | Every importable JavaScript value by package entry |
 | [2D renderer API](reference/api/2d.md) | Cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
 | [Particles API](reference/api/particles.md) | GPU billboard kinds, emitters, bursts, bounce, and sorting |
 | [Physics 3D API](reference/api/physics.md) | `zorzajs/physics` rigid bodies, shapes, joints, queries, CCD, and character controller |
 | [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [Animation, Audio, Input & Core API](reference/api/modules.md) | `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, and `zorzajs/core` (including `Stepper`) |
-| [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials`: `matcap`, `toon`, and `rim` portable shader hooks |
+| [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
-| [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids, and lit material hooks |
-| [Packer API](reference/api/pack.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
-| [Pack reader API](reference/api/packs.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
-| [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWaterScreen` |
+| [Cluster LOD API](reference/api/cluster-lod.md) | `zorzajs/cluster-lod` builds and streams meshes, selects detail per camera and culls hidden objects |
+| [Diffuse GI API](reference/api/gi.md) | `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids and HDR lightmap baking |
+| [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
+| [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
+| [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWater` |
 | [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
@@ -99,8 +105,10 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | What each 0.7.2 area offers, its evidence, limits, and release qualification |
-| [0.7.4 plan](development/plan-0.7.4.md) | Follow-ups and quality gates planned for 0.7.4 |
-| [0.8.0 plan](development/plan-0.8.0.md) | Delivery order for profiling, temporal upscaling, path tracing, lightmap baking, GPU probes, and cluster streaming |
+| [0.8.0 implementation and checks](development/status-0.8.0.md) | Source, installed package, GPU checks and visual comparisons with 0.7.2 |
+| [0.8.0 3D checks](development/cluster-gi-0.8.0.md) | Cluster LOD, streaming, diffuse GI, lighting and interior rendering measurements on both backends |
+| [0.8.0 plan](development/plan-0.8.0.md) | Follow-ups and quality gates planned for 0.8.0 |
+| [0.9.0 plan](development/plan-0.9.0.md) | Delivery order for profiling, temporal upscaling, path tracing, GPU lightmaps and probes, and visibility |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
 | [Clean-room implementations](architecture/clean-room.md) | Every first-party codec, solver, compiler, and tool with its specification or paper |
 | [Design RFCs](design/README.md) | Module designs (§§16–24) and decision ledger |

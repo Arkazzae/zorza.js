@@ -25,7 +25,7 @@ export interface InputStats {
   focused: boolean;
   visible: boolean;
   textFocused: boolean;
-  /** CLAIM_* bits currently held. */
+  /** Devices the page's UI holds now, as bits: 1 keyboard, 2 pointer, 4 gamepad. */
   claims: number;
   locked: boolean;
   lockRequests: number;

@@ -1,7 +1,8 @@
 import { EngineError } from '../core/assert.ts';
 import { bloomMipSizes } from '../gpu/bloom-size.ts';
-import { dropProgram, finishPrograms, programsSettled, startProgram, type Gl, type StartedProgram } from '../gpu/gl.ts';
-import { createGlTexture, createMemory, releaseScope, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
+import { dropProgram, finishPrograms, programsSettled, startProgram, type GlBase, type StartedProgram } from '../gpu/gl.ts';
+import { createMemory, releaseScope, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createGlImage } from '../gpu/resources-gl.ts';
 import type { BloomConfig2D } from './bloom-options.ts';
 import {
   BLOOM_DOWN_2D_GLSL, BLOOM_FIRST_2D_GLSL, BLOOM_FIRST_HDR_2D_GLSL, BLOOM_PRESENT_2D_GLSL, BLOOM_UP_2D_GLSL,
@@ -26,7 +27,7 @@ interface BloomFrame {
   readonly attachments: WebGLFramebuffer[];
 }
 
-export async function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) {
+export async function makeBloomGl2D(owner: GlBase, mem: GpuMemory, config: BloomConfig2D) {
   const { gl } = owner;
   // The advertised extension must be enabled before attaching half-float colour.
   const hdr = owner.caps.floatColor && !config.forceSdr && gl.getExtension('EXT_color_buffer_float') !== null;
@@ -57,7 +58,7 @@ export async function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConf
     const scope = createMemory(mem);
     const attachments: WebGLFramebuffer[] = [];
     function texture(label: string, w: number, h: number, format: GLenum, bpp: number): GlTexture {
-      return createGlTexture(owner, scope, { label, width: w, height: h, internalFormat: format, bytesPerTexel: bpp }, 'target');
+      return createGlImage(owner, scope, label, w, h, format, bpp, true);
     }
     function attach(color: GlTexture, emission?: GlTexture | null): WebGLFramebuffer {
       const framebuffer = gl.createFramebuffer();

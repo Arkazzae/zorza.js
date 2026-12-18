@@ -44,7 +44,7 @@ const monitorMesh = buildMesh({
 });
 
 /** The scene; `markers` false leaves the route markers out, `target` false the view target and the monitor's material. */
-function content(markers: boolean, target: boolean): SceneContent {
+function content(markers: boolean, target: boolean, pick = false): SceneContent {
   const statics: Record<string, unknown>[] = [
     { mesh: 0, position: [0, 0, 0] },
     { mesh: 1, position: [-1.2, 0.5, 0.3] }, { mesh: 1, position: [1.4, 0.5, -0.8] },
@@ -58,16 +58,16 @@ function content(markers: boolean, target: boolean): SceneContent {
   return {
     meshes: [
       buildMesh({ name: 'ground', positions: [-4, 0, -4, 4, 0, -4, 4, 0, 4, -4, 0, 4], indices: [0, 2, 1, 0, 3, 2] }),
-      geometryMesh('box', box(1, 1, 1), 1), geometryMesh('marker', box(1.2, 0.2, 1.2), 3), monitorMesh,
+      { ...geometryMesh('box', box(1, 1, 1), 1), pick }, geometryMesh('marker', box(1.2, 0.2, 1.2), 3), monitorMesh,
     ],
-    textures: target ? [{ name: 'map', usage: 'baseColor', target: { width: TARGET, height: TARGET } }] : [],
+    textures: target ? [{ name: 'map', usage: 'color', target: { width: TARGET, height: TARGET } }] : [],
     materials: [
-      { name: 'ground', baseColorFactor: [0.5, 0.5, 0.5, 1], roughnessFactor: 0.9 },
-      { name: 'box', baseColorFactor: [0.2, 0.45, 0.8, 1], roughnessFactor: 0.5 },
-      { name: 'blue', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [0, 0, 1], emissiveStrength: 6 },
-      { name: 'red', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 0, 0], emissiveStrength: 6 },
-      { name: 'green', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [0, 1, 0], emissiveStrength: 6 },
-      target ? { name: 'monitor', unlit: true, baseColorTexture: 0 } : { name: 'monitor', unlit: true, baseColorFactor: [0, 0, 0, 1] },
+      { name: 'ground', color: [0.5, 0.5, 0.5], roughness: 0.9 },
+      { name: 'box', color: [0.2, 0.45, 0.8], roughness: 0.5 },
+      { name: 'blue', color: [0, 0, 0], emissive: [0, 0, 1] },
+      { name: 'red', color: [0, 0, 0], emissive: [1, 0, 0] },
+      { name: 'green', color: [0, 0, 0], emissive: [0, 1, 0] },
+      target ? { name: 'monitor', unlit: true, colorTexture: 0 } : { name: 'monitor', unlit: true, color: [0, 0, 0] },
     ],
     statics,
     lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
@@ -151,7 +151,11 @@ async function main(): Promise<void> {
   {
     const { engine, canvas } = await engineAt(W, H);
     engine.post.dither = 1;
+    // prepareViews issues all post pipelines for this tier. Preload the same set (bloom and exposure
+    // on medium) with the reference scene, so its count includes them before the first frame.
+    if (engine.backend === 'webgpu') engine.post.bloom = 1;
     const scene = await engine.createScene(content(true, true), { mergeStatics: false });
+    if (engine.backend === 'webgpu') engine.post.bloom = 0;
     const { a } = cameras(engine);
     engine.frame(scene, a, 0);
     engine.frame(scene, a, 16);
@@ -272,8 +276,8 @@ async function main(): Promise<void> {
     const scene = await engine.createScene(content(true, true), { mergeStatics: false });
     const { a, map } = cameras(engine);
     const at = [0.6, 1.4, 3.2];
-    const monitor = scene.spawn('monitor', { position: at as [number, number, number], visibility: MONITOR });
-    const moving = scene.spawn('marker', { position: [-2, 0.1, 0], materials: [2], visibility: MARKERS, castShadows: false });
+    const monitor = scene.add('monitor', { position: at as [number, number, number], visibility: MONITOR });
+    const moving = scene.add('marker', { position: [-2, 0.1, 0], materials: [2], visibility: MARKERS, castShadows: false });
     const views = await engine.prepareViews(scene, [
       { camera: map, destination: 0, mask: WORLD | MARKERS },
       { camera: a, mask: WORLD | MONITOR },
@@ -283,7 +287,7 @@ async function main(): Promise<void> {
     for (let f = 0; f < 4; f++) {
       // The moving marker alternates sides: the monitor must show this frame's side, not the last frame's.
       const x = f % 2 === 0 ? -2.5 : 2.5;
-      scene.setPosition(moving, x, 0.1, 0);
+      moving.position.set(x, 0.1, 0);
       engine.frameViews(scene, views, f * 16);
       const p = readCanvas(canvas);
       const m = monitorBox(a, at, W, H);
@@ -310,11 +314,11 @@ async function main(): Promise<void> {
     const { engine, canvas } = await engineAt(W / 2, H / 2);
     engine.resize(W / 2, H / 2, 1);
     engine.resize(W / 2, H / 2, 2);
-    const scene = await engine.createScene(content(false, false), { mergeStatics: false, pick: { meshes: ['box'] } });
+    const scene = await engine.createScene(content(false, false, true), { mergeStatics: false });
     const { a, b } = cameras(engine);
     // A box at B's target, and one in front of it that B's mask leaves out.
-    const target = scene.spawn('box', { position: [0, 0.5, 0] });
-    scene.spawn('box', { position: [2, 1.25, 1.5], visibility: 8 });
+    const target = scene.add('box', { position: [0, 0.5, 0] });
+    scene.add('box', { position: [2, 1.25, 1.5], visibility: 8 });
     const views = await engine.prepareViews(scene, [
       { camera: a, rect: { x: 0, y: 0, width: canvas.width / 2, height: canvas.height }, mask: WORLD },
       { camera: b, rect: { x: canvas.width / 2, y: 0, width: canvas.width / 2, height: canvas.height }, mask: WORLD },
@@ -327,10 +331,10 @@ async function main(): Promise<void> {
     const v = viewAt(views.views.map((x) => ({ destination: -1, ...x })), plan, out[0], out[1]);
     const r = views.rects[v], ray = new Float32Array(6), hit = createMeshHit();
     rayFromCss(ray, out[0] - r.x, out[1] - r.y, r.width, r.height, b.invViewProj);
-    const hitMasked = scene.pick(ray, hit, WORLD) ? hit.handle : 0;
-    const hitAll = scene.pick(ray, hit) ? hit.handle : 0;
+    const hitMasked = scene.pick(ray, hit, WORLD) ? hit.object : null;
+    const hitAll = scene.pick(ray, hit) ? hit.object : null;
     // The tier caps the ratio (1.5 at medium): the drawing buffer grew past its CSS size.
-    check('pick', canvas.width > W / 2 && v === 1 && hitMasked === target && hitAll !== target, { width: canvas.width, view: v, hitMasked, target, hitAll });
+    check('pick', canvas.width > W / 2 && v === 1 && hitMasked === target && hitAll !== target, { width: canvas.width, view: v, hitMasked: hitMasked?.slot ?? -1, target: target.slot, hitAll: hitAll?.slot ?? -1 });
     views.release(); scene.destroy(); engine.destroy(); canvas.remove();
   }
   // resources: the views' targets follow a resize, and the list's release brings the bytes back.

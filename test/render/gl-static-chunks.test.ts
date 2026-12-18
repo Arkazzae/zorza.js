@@ -20,7 +20,7 @@ function content(): SceneContent {
     ...Array.from({ length: 40 }, (_, k) => ({ mesh: k, position: [(k % 20) * 0.5 + (k < 20 ? 0 : 20), 0, 2] as [number, number, number] })),
     { mesh: 40, position: [3, 0, 6] as [number, number, number] }, { mesh: 40, position: [5, 0, 6] as [number, number, number] },
   ];
-  return { meshes, materials: [{ name: 'a' }, { name: 'b', baseColorFactor: [0.2, 0.4, 0.8, 1] }], statics };
+  return { meshes, materials: [{ name: 'a' }, { name: 'b', color: [0.2, 0.4, 0.8] }], statics };
 }
 
 async function build(options: SceneOptions) {
@@ -38,8 +38,8 @@ test('webgl2: statics placed once are merged per chunk and material, one instanc
   assert.equal(gl.arena.submeshCount.length, 41 + 4, 'the merged meshes after the content\'s');
   // A mesh merged everywhere is not uploaded, so a spawn of it says so; the twice-placed one spawns.
   assert.equal(gl.arena.uploaded[0], 0);
-  assert.throws(() => scene.spawn(0), /merged into static geometry and not uploaded \(set SceneOptions\.keepMergedSources\)/);
-  scene.spawn(40);
+  assert.throws(() => scene.add(0), /merged into static geometry and not uploaded \(set SceneOptions\.keepMergedSources\)/);
+  scene.add(40);
   engine.frame(scene, engine.createCamera(), 0);
   assert.deepEqual(fake.misuse, []);
   engine.destroy();
@@ -104,14 +104,14 @@ test('webgl2: a glass static placed once stays an instance, its mesh uploaded fo
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   const scene = await engine.createScene({
     meshes: [box('plain', 0), box('pane', 1)],
-    materials: [{ name: 'a' }, { name: 'pane', roughnessFactor: 0, glass: { transmissionFactor: 1 } }],
+    materials: [{ name: 'a' }, { name: 'pane', roughness: 0, glass: { transmission: 1 } }],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [2, 0, 0] }],
   } as unknown as SceneContent, {});
   const gl = scene.internal as unknown as GlRenderScene;
   assert.equal(gl.arena.uploaded[0], 0, 'the plain static is merged');
   assert.equal(gl.arena.uploaded[1], 1, 'the glass static is not');
   assert.equal(instances(gl), 2);
-  scene.spawn('pane');
+  scene.add('pane');
   engine.frame(scene, engine.createCamera(), 0);
   assert.deepEqual(fake.misuse, []);
   engine.destroy();
@@ -120,7 +120,7 @@ test('webgl2: a glass static placed once stays an instance, its mesh uploaded fo
 test('webgl2: keepMergedSources uploads the merged meshes\' sources; merging off or an editable scene keeps a static an instance', async () => {
   let r = await build({ keepMergedSources: true });
   assert.equal(r.gl.arena.uploaded[0], 1);
-  r.scene.spawn(0);
+  r.scene.add(0);
   r.engine.destroy();
   r = await build({ mergeStatics: false });
   assert.equal(instances(r.gl), 42);

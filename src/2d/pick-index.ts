@@ -1,4 +1,4 @@
-// Hit testing for a 2D scene that declares picking (SceneOptions2D.picking, loaded by EngineOptions2D.picking): a
+// Hit testing for a 2D scene that declares picking (SceneOptions2D.picking): a
 // dynamic AABB tree over the scene's sprites, kept current as their quads change, so a point or rectangle query
 // visits the few sprites near it instead of all of them. Topmost means drawn last: the highest layer, then the latest
 // creation. Hidden sprites are skipped and lines are never indexed.
@@ -9,7 +9,9 @@
 // not inline is boxed.
 
 import { fail } from '../core/assert.ts';
-import { QUAD_FLOATS, type TextureRecord, type Texture2D, type DrawScene } from './scene.ts';
+import { QUAD_FLOATS } from './quad-layout.ts';
+import type { TextureRecord, Texture2D, DrawScene } from './scene.ts';
+import type { Sprite2D } from './sprite-objects.ts';
 
 /** What the index reads from its scene: the arrays the scene owns, shared, never copied. */
 export interface PickSource2D {
@@ -18,12 +20,12 @@ export interface PickSource2D {
   readonly layers: Int32Array;
   /** Creation serial per slot, negative while the item is hidden. */
   readonly creation: Float64Array;
-  readonly handles: Uint32Array;
+  /** The object on each slot; picking answers with these. */
+  readonly owners: readonly (object | null)[];
   readonly textures: readonly (TextureRecord | null)[];
   /** The texture record of lines, which are not picked. */
   readonly white: TextureRecord;
   readonly lookup: ReadonlyMap<Texture2D, TextureRecord>;
-  spriteSlot(handle: number): number;
   checkOpen(): void;
 }
 
@@ -40,7 +42,7 @@ export function spriteWorldQuad(source: PickSource2D, slot: number, out: Float64
   out[0] = q[o]; out[1] = q[o + 1]; out[2] = q[o + 2]; out[3] = q[o + 3]; out[4] = q[o + 4]; out[5] = q[o + 5];
 }
 
-type Writable = { [index: number]: number; readonly length: number };
+type Writable = (Sprite2D | null)[];
 
 export class PickIndex2D {
   readonly #source: PickSource2D;
@@ -123,9 +125,11 @@ export class PickIndex2D {
     for (let slot = 0; slot < leaf.length; slot++) if (leaf[slot] >= 0) this.moved(slot);
   }
 
+  isPickable(slot: number): boolean { return !this.#off[slot]; }
+
   setPickable(slot: number, pickable: boolean): void {
     const source = this.#source;
-    if (source.textures[slot] === source.white) fail('2D scene: expected a sprite handle');
+    if (source.textures[slot] === source.white) fail('2D scene: expected a sprite');
     if (typeof pickable !== 'boolean') fail('2D picking: expected a boolean');
     if (pickable === !this.#off[slot]) return;
     if (pickable) {
@@ -159,14 +163,14 @@ export class PickIndex2D {
     for (let i = 0; i < texels; i++) if (data[i * 4 + 3] > threshold) bits[i >>> 5] |= 1 << (i & 31);
   }
 
-  /** Handle of the topmost visible pickable sprite under the world point, or 0. */
-  pick(x: number, y: number): number {
+  /** The topmost visible pickable sprite under the world point, or null. */
+  pick(x: number, y: number): Sprite2D | null {
     this.#point(x, y);
     return this.pickPoint(this.#query);
   }
 
   /** pick, reading the point from p[0], p[1]: for callers whose coordinates are computed doubles. */
-  pickPoint(p: Float64Array): number {
+  pickPoint(p: Float64Array): Sprite2D | null {
     const q = this.#query;
     if (p !== q) { q[0] = p[0]; q[1] = p[1]; }
     if (!Number.isFinite(q[0]) || !Number.isFinite(q[1])) fail('2D picking: expected a finite point');
@@ -186,7 +190,7 @@ export class PickIndex2D {
         (layers[slot] === layers[best] && creation[slot] < creation[best])))) continue;
       if (this.#hasPoint(slot)) best = slot;
     }
-    return best < 0 ? 0 : source.handles[best];
+    return best < 0 ? null : source.owners[best] as Sprite2D | null;
   }
 
   /** Every visible pickable sprite under the world point, topmost first, up to out.length; returns the count written. */
@@ -268,8 +272,23 @@ export class PickIndex2D {
     if (mask === undefined) return true;
     // The texel the GPU samples there: the region's normalized corner plus the local coordinate across its size.
     const r = this.#source.quads, o = slot * QUAD_FLOATS + 6, w = mask.width, h = mask.height;
-    const tx = Math.min(w - 1, Math.max(0, Math.floor((r[o] + u * r[o + 2]) * w)));
-    const ty = Math.min(h - 1, Math.max(0, Math.floor((r[o + 1] + v * r[o + 3]) * h)));
+    const owner = this.#source.owners[slot] as Sprite2D;
+    if (owner.tiled) {
+      // The hook repeats inside an atlas region. Mirror the whole panel before wrapping the texel.
+      const { rect, panel } = owner.tiled;
+      const x = Math.floor(u * panel[0]), y = Math.floor(v * panel[1]);
+      const tx = rect[0] + ((r[o + 2] < 0 ? panel[0] - 1 - x : x) + panel[2]) % rect[2];
+      const ty = rect[1] + ((r[o + 3] < 0 ? panel[1] - 1 - y : y) + panel[3]) % rect[3];
+      const texel = ty * w + tx;
+      return (mask.bits[texel >>> 5] >>> (texel & 31) & 1) === 1;
+    }
+    // An atlas region starts and ends on integer texels. Undo float32 rounding
+    // before testing a texel boundary. Clips and resized targets can cut through a texel.
+    const fractional = owner.uv || this.#source.textures[slot]!.renderTarget;
+    const sampleX = fractional ? (r[o] + u * r[o + 2]) * w : Math.round(r[o] * w) + u * Math.round(r[o + 2] * w);
+    const sampleY = fractional ? (r[o + 1] + v * r[o + 3]) * h : Math.round(r[o + 1] * h) + v * Math.round(r[o + 3] * h);
+    const tx = Math.min(w - 1, Math.max(0, r[o + 2] < 0 ? Math.ceil(sampleX) - 1 : Math.floor(sampleX)));
+    const ty = Math.min(h - 1, Math.max(0, r[o + 3] < 0 ? Math.ceil(sampleY) - 1 : Math.floor(sampleY)));
     const texel = ty * w + tx;
     return (mask.bits[texel >>> 5] >>> (texel & 31) & 1) === 1;
   }
@@ -305,8 +324,8 @@ export class PickIndex2D {
       }
       hits[j + 1] = slot;
     }
-    const written = Math.min(count, out.length), handles = this.#source.handles;
-    for (let i = 0; i < written; i++) out[i] = handles[hits[i]];
+    const written = Math.min(count, out.length), owners = this.#source.owners;
+    for (let i = 0; i < written; i++) out[i] = owners[hits[i]] as Sprite2D | null;
     return written;
   }
 
@@ -318,9 +337,12 @@ export class PickIndex2D {
   // ---------------------------------------------------------------- the tree
 
   #tightBounds(slot: number): void {
-    const q = this.#quad, b = this.#bounds;
-    spriteWorldQuad(this.#source, slot, q);
-    const x = q[0], y = q[1], ax = q[2], ay = q[3], bx = q[4], by = q[5];
+    const q = this.#source.quads, o = slot * QUAD_FLOATS, b = this.#bounds;
+    const x = q[o], y = q[o + 1], ax = q[o + 2], ay = q[o + 3], bx = q[o + 4], by = q[o + 5];
+    if (ay === 0 && bx === 0 && ax >= 0 && by >= 0) {
+      b[0] = x; b[1] = y; b[2] = x + ax; b[3] = y + by;
+      return;
+    }
     b[0] = x + Math.min(0, ax) + Math.min(0, bx); b[1] = y + Math.min(0, ay) + Math.min(0, by);
     b[2] = x + Math.max(0, ax) + Math.max(0, bx); b[3] = y + Math.max(0, ay) + Math.max(0, by);
   }
@@ -471,12 +493,20 @@ export function createPickIndex2D(source: PickSource2D, capacity: number): PickI
 
 /** Only scenes with a spatial index need query and hit-mask dispatch. */
 export function attachPicking<R extends TextureRecord, B>(scene: DrawScene<R, B>): void {
+  if (scene.pickIndex) return;
   const tables = scene.tables();
   scene.pickIndex = new PickIndex2D(tables, tables.textures.length);
-  const index = (): PickIndex2D => { tables.checkOpen(); return scene.pickIndex!; };
+  for (let i = 0; i < tables.owners.length; i++) {
+    if (scene.objects.isSprite(i)) scene.pickIndex.moved(i);
+  }
+  const index = (): PickIndex2D => {
+    tables.checkOpen();
+    // Sprites that compute their quads late place them before any query.
+    scene.flushObjects();
+    return scene.pickIndex!;
+  };
   scene.pick = (x, y) => index().pick(x, y);
   scene.pickAll = (x, y, out) => index().pickAll(x, y, out);
   scene.pickRect = (x0, y0, x1, y1, out) => index().pickRect(x0, y0, x1, y1, out);
-  scene.setPickable = (handle, pickable) => index().setPickable(tables.spriteSlot(handle), pickable);
   scene.setHitMask = (texture, data, threshold) => index().setHitMask(texture, data, threshold);
 }

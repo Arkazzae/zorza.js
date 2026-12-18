@@ -47,7 +47,7 @@ async function effects(engine: Engine, canvas: HTMLCanvasElement, transparent: b
   } });
   let time = 0;
   for (const mode of ['bypass', 'flash', 'shift', 'band', 'exposure', 'mirror', 'all']) {
-    scene.setScreenParam('solo', mode === 'all' ? 0 : mode === 'bypass' ? -1 : stack.solo(mode));
+    scene.screen!.params.solo = mode === 'all' ? 0 : mode === 'bypass' ? -1 : stack.solo(mode);
     engine.frame(scene, camera, time += 16);
     const pixels = readCanvas(canvas), d = compare(plain, pixels, mode);
     const empty = !transparent || pixels.slice(0, width * 4).every(v => v === 0);
@@ -70,8 +70,8 @@ async function portal(engine: Engine, canvas: HTMLCanvasElement) {
   const panel = buildMesh({ name: 'portal', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices,
     uvs: [0, 1, 1, 1, 1, 0, 0, 0], material: 1 });
   const content: SceneContent = { meshes: [ramp, panel],
-    materials: [{ name: 'ramp', unlit: true }, { name: 'portal', unlit: true, baseColorTexture: 0, hook: portalHook.name }],
-    textures: [{ name: 'destination', target, usage: 'baseColor' }],
+    materials: [{ name: 'ramp', unlit: true }, { name: 'portal', unlit: true, colorTexture: 0, hook: portalHook.name }],
+    textures: [{ name: 'destination', target, usage: 'color' }],
     statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, visibility: 2 }],
   };
   const scene = await engine.createScene(content, { hooks: [portalHook], mergeStatics: false });
@@ -92,7 +92,7 @@ async function portal(engine: Engine, canvas: HTMLCanvasElement) {
     planeToTarget(cols, consumer, plane, target, rect);
     for (const [j, key] of ['corner', 'across', 'down'].entries()) {
       const k = j * 4;
-      scene.setHookParam(1, key, cols[k], cols[k + 1], cols[k + 2], cols[k + 3]);
+      scene.materials[1].params[key] = [cols[k], cols[k + 1], cols[k + 2], cols[k + 3]];
     }
     engine.frameViews(scene, views, 180 + i * 16);
     const pixels = readCanvas(canvas);

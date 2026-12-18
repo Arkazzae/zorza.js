@@ -173,12 +173,12 @@ test('KHR_materials_unlit reaches the MaterialDesc: base colour only, no warning
   assert.ok(!content.warnings.some((w) => /unlit|material 'flat'/.test(w)), content.warnings.join('\n'));
   const [flat, other] = content.materials;
   assert.equal(flat.unlit, true);
-  assert.equal(typeof flat.baseColorTexture, 'number');
+  assert.equal(typeof flat.colorTexture, 'number');
   assert.equal(flat.normalTexture, undefined);
   assert.equal(flat.ormTexture, undefined);
   assert.equal(flat.emissiveTexture, undefined);
-  assert.ok(flat.baseColorFactor);
-  assert.deepEqual(Array.from(flat.baseColorFactor), [1, 0.5, 0, 1]);
+  assert.ok(flat.color);
+  assert.deepEqual([flat.color, flat.alpha], [[1, 0.5, 0], 1]);
   // Its sampler is its base colour texture's.
   assert.equal(flat.sampler?.addressModeU, 'clamp-to-edge');
   assert.equal(flat.sampler?.minFilter, 'linear');

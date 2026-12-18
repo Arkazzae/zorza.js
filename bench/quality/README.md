@@ -102,12 +102,12 @@ Two adapter adjustments keep the two reference engines aligned: Babylon's glTF l
 
 Metrics (`bench/quality/metrics.ts`) compare 0–255 display RGB over **covered pixels** (luma > 12 in either image). **Mean** is the mean absolute channel difference over all covered pixels; **local** is the worst mean absolute difference of any full `32×32` tile.
 
-Twelve core glTF 2.0 **calibration models** (`calibration: true` in `models.ts`) set the tolerances directly as the largest difference between `three-webgpu` and `babylon-webgpu` with zero padding added: `6.17` mean (from `DamagedHelmet`) and `18.46` local (from `BoomBox`).
+Twelve core glTF 2.0 **calibration models** (`calibration: true` in `models.ts`) set the tolerances directly as the largest difference between `three-webgpu` and `babylon-webgpu` with zero padding. The historical `g6-khronos-full` run measured a mean limit of 6.194612 on `DamagedHelmet` and a local limit of 18.475260 on `BoomBox`. Calculations use the full recorded precision. [Replay both calibrations](recalibrate.md) to compare a complete run with that baseline.
 
 When the two references disagree on a feature, `bench/quality/verdict.ts` handles it tile by tile:
 
-1. If the references differ by more than `6.17` mean overall, the case is `reference disagreement`.
-2. Any `32×32` tile where the references differ by more than `18.46` is marked disputed and grouped by 8-connectivity. If every covered tile is disputed, the case is `reference disagreement`.
+1. If the references differ by more than the mean limit overall, the case is `reference disagreement`.
+2. Any `32×32` tile where the references differ by more than the local limit is marked disputed and grouped by 8-connectivity. If every covered tile is disputed, the case is `reference disagreement`.
 3. Outside disputed tiles, Zorza must agree with both references.
 4. Inside each disputed group, eligible references are those whose loader handles every non-neutral extension in the file (`KHR_xmp`, `KHR_xmp_json_ld`, `KHR_lights_punctual`, `KHR_materials_variants`). If none qualify, the case is `reference disagreement`. Otherwise the group is judged against whichever eligible reference Zorza is closer to (ties break against Zorza).
 
@@ -126,7 +126,7 @@ Every image's RGB SHA-256 hash is saved so `--previous <run>` spots any non-dete
 
 ## Known differences
 
-Each report lists what the suite cannot make the same in every engine (`NOT_EQUALISED` in `bench/quality/report.ts`). One of them decides a verdict.
+Each report lists what the suite cannot make the same in every engine (`NOT_EQUALISED` in `bench/quality/report.ts`). Two of them decide a verdict.
 
 ### Normal maps on files without tangents
 
@@ -145,3 +145,12 @@ Variants of the same file, each drawn by all three engines (Apple M5, Chrome 158
 | With unit tangents supplied | 1.52 / 12.70 / 13.92 | 0.61 / 2.31 / 2.26 | `agrees†` |
 
 With the tangents supplied, every engine uses the same unit frame. three.js then matches Zorza along the letter edges to the pixel, and Babylon.js comes within 2–3. Zorza's own picture does not change, because the supplied tangents are the ones its packer generates. What remains on the tile is the coat's highlight, where the references disagree by 10.6 of their 13.10 and Zorza lies between them. The case is evidence for the coat, not against it. `ClearCoatTest` and `CompareClearcoat` agree on both backends.
+
+### `EnvironmentAndLights` on WebGL 2
+
+On a Radeon under Linux this case scores a mean of 6.1660 against Babylon.js on WebGL 2, over the limit of 6.1644, and 5.9866 on WebGPU. Three.js and Babylon.js are 6.122 apart on it, so any engine sits close to the limit. Zorza's two backends differ for two reasons, neither of them in the shading:
+
+- **Scene colour.** WebGPU renders into `rg11b10ufloat`, whose stores appear to round toward zero. That darkens the picture by about 0.4 of 255, blue by 0.7. With `rgba16float` on WebGPU, the signed difference between the backends falls from −0.42 / −0.39 / −0.72 to under 0.04 in every channel.
+- **Multisampled edges.** Of what is left, 96% lies on the steepest tenth of the pixels and has no sign. Without multisampling the backends agree to a mean of 0.02. WebGL 2 resolves through `blitFramebuffer`. Whether the sample positions or the resolve differ has not been measured.
+
+The edges alone add about 0.3 to the mean and put WebGL 2 over the limit by 0.0016. The [0.7.0 preflight](../results/070-quality-preflight.md) had the same case at 6.17.

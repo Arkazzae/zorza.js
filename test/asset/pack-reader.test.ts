@@ -92,7 +92,7 @@ test('buffer mode returns the renderer descriptors with exact GPU bytes', async 
   assert.equal(content.materials[0].name, 'mug-mat');
   assert.equal(content.meshes[0].submeshes[0].material, 0);
   assert.equal(content.textures.length, 1);
-  assert.equal(content.textures[content.materials[0].baseColorTexture as number].name, 'mug-albedo');
+  assert.equal(content.textures[content.materials[0].colorTexture as number].name, 'mug-albedo');
   const placed = placeModel(content, 'mug', [1, 2, 3]);
   assert.deepEqual(placed.map((p) => p.mesh), [0]);
   await assert.rejects(pack.content(['nope']), /no model 'nope'/);

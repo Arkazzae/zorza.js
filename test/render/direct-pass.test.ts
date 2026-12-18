@@ -11,6 +11,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
+  loadCoatText,
   forwardModuleWgsl, loadImpostorText, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_IMPOSTOR, MODULE_MORPH, MODULE_PLACED,
   MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
@@ -28,6 +29,8 @@ import { createPostSettings, type PostSettings } from '../../src/render/post-set
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { installFakeWebGpu } from './fakes.ts';
+// The coat text loads as a scene with a coated material loads it (renderer.ts).
+await loadCoatText();
 
 const count = (t: string, s: string): number => t.split(s).length - 1;
 const ENTRY = (name: string): string => `@fragment\nfn ${name}(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {`;
@@ -140,7 +143,7 @@ function quad(): MeshDesc {
     aabbMin: [0, 0, 0], aabbMax: [1, 1, 0], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
   };
 }
-const content = (material: MaterialDesc = { name: 'm', baseColorFactor: [1, 1, 1, 1] }): SceneContent => ({
+const content = (material: MaterialDesc = { name: 'm', color: [1, 1, 1] }): SceneContent => ({
   meshes: [quad()], textures: [], materials: [material], statics: [{ mesh: 0, position: [0, 0, 0] }],
   lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 1, castShadows: true }],
 } as unknown as SceneContent);
@@ -171,6 +174,8 @@ test('a scene draws straight into the canvas when directOutput is on, goes the H
     assert.deepEqual([textures('canvas depth'), textures('depth')], [0, 1], 'the pass draws with the HDR way\'s depth and gave its own back');
     assert.equal(both - engine.stats.targetBytes, 64 * 48 * 4 * 4, 'a depth target less');
     // Both ways have run: switching every frame creates nothing more.
+    // The effects nobody asked for are issued after the first frame, one pipeline a frame: let them all go out first.
+    for (let i = 0; i < 8; i++) engine.frame(scene, camera, t += 16);
     const before = KINDS.map((k) => fake.created[k] ?? 0);
     for (let i = 0; i < 8; i++) {
       engine.post.bloom = i % 2 === 0 ? 0.04 : 0;
@@ -209,7 +214,7 @@ test('a frame goes the HDR way for what needs the scene colour: a screen hook, a
     };
     assert.equal(await way(undefined), true);
     assert.equal(await way({ screen: { name: 'invert', wgsl: 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f { return 1.0 - color; }' } }), false, 'a screen hook');
-    assert.equal(await way(undefined, { name: 'glass', baseColorFactor: [1, 1, 1, 0.5], alphaMode: 'blend' } as MaterialDesc), false, 'a blended material');
+    assert.equal(await way(undefined, { name: 'glass', color: [1, 1, 1], alpha: 0.5, alphaMode: 'blend' } as MaterialDesc), false, 'a blended material');
     assert.equal(await way({ editable: true }), false, 'an editable scene');
     assert.equal(await way({ lines: true }), false, 'lines');
     assert.equal(await way({ fog: { space: 'srgb', density: 0.05, color: [0.5, 0.5, 0.5] } } as SceneOptions), false, 'display fog');

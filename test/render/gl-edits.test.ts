@@ -10,7 +10,6 @@ import type { MeshDesc, TextureDesc } from '../../src/scene-contract/content-typ
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { GL_EDIT_FIELDS } from '../../src/render/gl/edit-gl.ts';
 import { WEBGPU_EDIT_FIELDS } from '../../src/render/edit-webgpu.ts';
-import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
@@ -20,9 +19,9 @@ const quad = (name: string, x: number, material = 0): MeshDesc => buildMesh({
   name, positions: [x - 1, -1, 0, x + 1, -1, 0, x + 1, 1, 0, x - 1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0], material,
 });
 const pixels = (name: string, size: number): TextureDesc =>
-  ({ name, usage: 'baseColor', colorSpace: 'srgb', image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(120) } });
+  ({ name, usage: 'color', colorSpace: 'srgb', image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(120) } });
 const content = (): SceneContent => ({
-  meshes: [quad('floor', 0)], textures: [pixels('base', 2)], materials: [{ name: 'base', unlit: true, baseColorTexture: 0 }],
+  meshes: [quad('floor', 0)], textures: [pixels('base', 2)], materials: [{ name: 'base', unlit: true, colorTexture: 0 }],
   statics: [{ mesh: 0 }],
 });
 
@@ -52,7 +51,7 @@ test('webgl2: a level goes in as one edit and out as a group; the next level tak
   engine.frame(scene, engine.createCamera(), 0);
   const level = (k: number) => (e: ReturnType<Scene['edit']>): { material: number; mesh: number } => {
     const texture = e.addTextures([pixels(`t${k}`, 4)], { group: 1 });
-    const material = e.addMaterials([{ name: `m${k}`, unlit: true, baseColorTexture: texture }], { group: 1 });
+    const material = e.addMaterials([{ name: `m${k}`, unlit: true, colorTexture: texture }], { group: 1 });
     const mesh = e.addMeshes([quad(`q${k}`, 3, material)], { group: 1 });
     e.addStatics([{ mesh, position: [0, 0, k], group: 1 }, { mesh, position: [4, 0, k], group: 1 }]);
     return { material, mesh };
@@ -64,7 +63,7 @@ test('webgl2: a level goes in as one edit and out as a group; the next level tak
   const slot = gl.materialSlot![first.material], at = gl.meshArena![first.mesh], group = gl.materials.bindGroupOf[slot];
   assert.equal(gl.materials.names[slot], 'm0');
   // A spawn of the level's mesh with the level's material draws.
-  scene.despawn(scene.spawn(first.mesh, { materials: [first.material] }));
+  scene.add(first.mesh, { materials: [first.material] }).remove();
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   const textures = fake.named('deleteTexture').length;
   await publish(engine, scene, (e) => e.releaseGroup(1), clock);
@@ -98,20 +97,32 @@ test('webgl2: an application that draws no frame: the commit of a mesh and its s
   engine.destroy();
 });
 
+test('webgl2: glass, with a coat or without, is refused by name, before any coat-over-glass code is needed', async () => {
+  const { engine } = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  for (const [name, desc] of [['pane', {}], ['coated pane', { clearcoat: { strength: 1 } }]] as const) {
+    const edit = scene.edit();
+    edit.addMaterials([{ name, glass: { transmission: 1 }, ...desc }]);
+    await assert.rejects(edit.commit(), new RegExp(`material \\d+ \\(${name}\\) is glass`));
+    edit.abort();
+  }
+  engine.destroy();
+});
+
 test('webgl2: past its count the material set grows, its parameter table with it', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { editable: true });
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 };
   assert.equal(gl.materials.count, 1);
   let first = -1;
-  await publish(engine, scene, (e) => { first = e.addMaterials(Array.from({ length: 70 }, (_, k) => ({ name: `m${k}`, unlit: true, baseColorFactor: [k / 70, 0.5, 0.5, 1] }))); }, clock);
+  await publish(engine, scene, (e) => { first = e.addMaterials(Array.from({ length: 70 }, (_, k) => ({ name: `m${k}`, unlit: true, color: [k / 70, 0.5, 0.5] }))); }, clock);
   assert.equal(gl.materials.count, 71, 'max(64, 2N, the slots needed): the build had no room');
   assert.equal(gl.materials.data.length % 71, 0);
   assert.ok(gl.materials.params.capacity * 4 >= gl.materials.data.length, 'the table holds the grown blocks');
   // Material 69's factor at its slot, at the grown stride.
   const s = gl.materialSlot![first + 69];
   assert.equal(gl.materials.names[s], 'm69');
-  scene.spawn(0, { materials: [first + 69] });
+  scene.add(0, { materials: [first + 69] });
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   assert.deepEqual(fake.misuse, []);
   engine.destroy();
@@ -131,7 +142,7 @@ test('webgl2: meshes past a full vertex buffer go into a larger one at the publi
   assert.ok(gl.arena.vertexBuffers[0]!.size >= old.size + meshes.reduce((n, m) => n + m.vertices.byteLength, 0));
   assert.ok(fake.named('copyBufferSubData').length > 0, 'the old bytes copied over');
   assert.ok(fake.named('deleteVertexArray').length > vaos, 'the vertex arrays made again on the new buffer');
-  for (let k = 0; k < meshes.length; k++) scene.spawn(first + k);
+  for (let k = 0; k < meshes.length; k++) scene.add(first + k);
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   assert.deepEqual(fake.misuse, []);
   engine.destroy();
@@ -144,7 +155,7 @@ test('webgl2: an edit discarded after its prepare leaves the bytes the draws rea
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 }, camera = engine.createCamera();
   let a = -1;
   await publish(engine, scene, (e) => { a = e.addMeshes([quad('a', 3)]); }, clock);
-  scene.spawn(a);
+  scene.add(a);
   engine.frame(scene, camera, clock.t += 16);
   // Where the live mesh's vertices are: its row's base vertex in its layout's buffer.
   const at = gl.meshArena![a], row = gl.arena.firstGeometry[at], mesh = quad('a', 3);
@@ -199,7 +210,7 @@ test('webgl2: a vertex update, a rectangle and the replacements go in at the pub
   const raised = buildMesh({ name: 'flat', positions: [0, 0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 1], indices: [0, 2, 1, 0, 3, 2], uvs: [0, 0, 1, 0, 1, 1, 0, 1], mutable: true, ranges: flat });
   const scene = await engine.createScene({ ...content(), meshes: [quad('floor', 0), flat], textures: [canvas('base')] }, { editable: true });
   const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 };
-  const h = scene.spawn(1);
+  const h = scene.add(1);
   engine.frame(scene, engine.createCamera(), 0);
   // A vertex update: one changed vertex's bytes, written into the arena's buffer at the publish point.
   let calls = fake.named('bufferSubData').length;
@@ -229,7 +240,7 @@ test('webgl2: a vertex update, a rectangle and the replacements go in at the pub
   const big = buildMesh({ name: 'flat', positions: [0, 0, 0, 30, 0, 0, 30, 0, 30, 0, 0, 30, 15, 5, 15], indices: [0, 2, 1, 0, 3, 2, 0, 4, 1], uvs: [0, 0, 1, 0, 1, 1, 0, 1, 0.5, 0.5] });
   await publish(engine, scene, (e) => e.replaceMesh(1, big), clock);
   assert.deepEqual([gl.meshArena![1], gl.arena.firstGeometry[at]], [at, first]);
-  const it = gl.dynamic.firstItem[liveSlot(gl.dynamic, h)];
+  const it = gl.dynamic.firstItem[h.slot];
   assert.equal(gl.dynamic.records[it * INSTANCE_FLOATS + I_POS_SCALE], gl.arena.meshInfo[at * MESH_FLOATS], 'the record\'s dequantisation is the new mesh\'s');
   engine.frame(scene, engine.createCamera(), clock.t += 16);
   assert.deepEqual(fake.misuse, []);
@@ -281,7 +292,7 @@ test('webgl2: an edit that adds a block-compressed texture counts the bytes of e
   // ETC2 RGBA8 at 16 × 8: levels of 128, 32, 16, 16 and 16 bytes; BC7 at 8 × 8: 64, 16, 16, 16.
   const etc = [128, 32, 16, 16, 16].map((n) => new Uint8Array(n)), bc = [64, 16, 16, 16].map((n) => new Uint8Array(n));
   const report = await publish(engine, scene, (e) => e.addTextures([
-    { name: 'etc', usage: 'baseColor', compressed: { format: 'etc2-rgba8unorm-srgb', width: 16, height: 8, levels: etc } },
+    { name: 'etc', usage: 'color', compressed: { format: 'etc2-rgba8unorm-srgb', width: 16, height: 8, levels: etc } },
     { name: 'bc', usage: 'orm', compressed: { format: 'bc7-rgba-unorm', width: 8, height: 8, levels: bc } },
     pixels('plain', 4),
   ]), { t: 0 });

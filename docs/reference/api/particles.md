@@ -1,23 +1,27 @@
 # Particles API
 
-Exposed on `scene.particles` when `SceneOptions.particles` is provided to `engine.createScene()`. All runtime methods are allocation-free; dead emitter handles are safe no-ops (`0` is never live).
+Declare `particles` in the scene options as a record keyed by kind name or a list of named descriptions. Without it, `scene.particles` is null.
 
 ## `Particles`
 
-| Member | Signature / Type | Meaning |
-| --- | --- | --- |
-| `kinds`, `kindIndex` | `readonly string[]`, `(name) => number` | Kind names in `SceneOptions.particles` order; throws `EngineError` if unknown |
-| `addEmitter` | `(kind: number \| string, options?: EmitterOptions) => number` | Returns emitter handle, or `0` if all `maxEmitters` slots are in use |
-| `removeEmitter` | `(emitter, immediate = false) => boolean` | Kills handle and stops spawning; `immediate: true` clears live particles and frees slot immediately |
-| `isEmitterAlive` | `(emitter) => boolean` | Liveness check |
-| `setEmitterTransform` | `(emitter, px, py, pz, qx, qy, qz, qw) => void` | Moves emitter (spawns interpolate along frame path and inherit velocity) |
-| `setEmitterPosition` | `(emitter, px, py, pz) => void` | Moves emitter keeping rotation |
-| `setEmitterRate`, `stopEmitter` | `(emitter, rate)`, `(emitter)` | Adjusts spawn rate (particles/s); `stopEmitter` sets `0` |
-| `burst` | `(emitter, count) => void` | Spawns `count` particles on the next frame (drops excess past ring capacity) |
-| `attachEmitter`, `detachEmitter` | `(emitter, instance, offset?)`, `(emitter)` | Follow scene instance (`offset`: `[px, py, pz]` or `[px, py, pz, qx, qy, qz, qw]`); drains when parent despawns |
-| `timeScale`, `time`, `emitters` | `number` (`1`), readonly `number`, readonly `number` | Clock multiplier (`0` pauses), elapsed particle time (s), active + draining emitter count |
+`scene.particles.kinds` lists the names in declaration order. `timeScale` multiplies the clock speed (default 1, set 0 to pause). Read `time` for elapsed particle seconds and `emitters` for the number of active and draining slots.
 
-**`EmitterOptions`:** `{ rate?, position?, rotation?, attach?, offset? }`.
+## `Emitter`
+
+`scene.addEmitter(kind, options?)` takes a kind name and returns an emitter. An unknown name throws. A full kind returns an emitter with `alive === false`. Development builds warn once per full kind. Inactive emitters ignore writes.
+
+| Member | Use |
+| --- | --- |
+| `position` | `set(x, y, z)`, `copy(v)` or write one component. The first move places the source. Later spawns follow its path. |
+| `rotation` | `set(x, y, z, order?)` in radians. The initial order is `XYZ`. |
+| `quaternion` | `set(x, y, z, w)` with a unit quaternion. Call `rotation.set` before using individual angles again. |
+| `parent` | A live instance of the same scene or `null`. Position and orientation are local when attached. Changing parent retains the local numbers. Removing the parent drains the emitter. |
+| `rate` | Particles per second. Zero stops the stream and still allows bursts. |
+| `burst(count)` | Queue a nonnegative integer count for the next frame. The ring drops excess particles. |
+| `alive` | True while the source can emit. |
+| `remove(options?)` | Returns true on first removal. Existing particles finish their lives and hold the slot. Pass `{ now: true }` to clear them and free it immediately. |
+
+`EmitterOptions` accepts `position`, `parent`, `rate` and either `rotation` (three angles with an optional order) or `quaternion` (four numbers). The defaults are the origin, no parent, the kind's rate and no rotation.
 
 ## `ParticleKindDesc`
 
@@ -25,7 +29,7 @@ Validated at `createScene` (invalid values throw `EngineError` naming kind and f
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `name` | required | Unique kind name |
+| `name` | required in lists | Unique kind name |
 | `capacity` | required | Ring buffer capacity per emitter |
 | `maxEmitters` | `4` | Max concurrent emitters (`maxEmitters × capacity ≤ 4,194,304`) |
 | `rate` | `0` | Default stream rate (particles/s) |

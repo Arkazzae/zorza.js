@@ -14,8 +14,8 @@ import { installFakeWebGpu } from './fakes.ts';
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0] });
 const content = (): SceneContent => ({
-  meshes: [panel], materials: [{ name: 'unlit', unlit: true, baseColorTexture: 0 }], statics: [{ mesh: 0 }],
-  textures: [{ name: 'base', usage: 'baseColor', image: { width: 2, height: 2, data: new Uint8Array(16).fill(90) } }],
+  meshes: [panel], materials: [{ name: 'unlit', unlit: true, colorTexture: 0 }], statics: [{ mesh: 0 }],
+  textures: [{ name: 'base', usage: 'color', image: { width: 2, height: 2, data: new Uint8Array(16).fill(90) } }],
 });
 
 const BLOCK: Record<string, [number, number, number]> = {
@@ -36,7 +36,7 @@ const tex = (name: string, usage: TextureDesc['usage'], format: string, w: numbe
 
 /** Non-square, non-power-of-two, levels whose sides stop being whole blocks after level 0. */
 const ADDED: TextureDesc[] = [
-  tex('a6', 'baseColor', 'astc-6x6-unorm-srgb', 30, 18),
+  tex('a6', 'color', 'astc-6x6-unorm-srgb', 30, 18),
   tex('a10', 'orm', 'astc-10x8-unorm', 20, 24),
   tex('e8', 'emissive', 'etc2-rgb8unorm-srgb', 12, 20),
   tex('eac', 'normal', 'eac-rg11unorm', 8, 4),
@@ -88,8 +88,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       assert.equal(mem.textureBytes, sceneBefore, 'scene ledger after release');
       assert.equal(liveObjects(), objectsBefore, 'objects after release');
       // A block format that does not serve its usage, and one whose level is short: the edit fails, nothing made or counted.
-      for (const bad of [tex('wrong', 'baseColor', 'astc-4x4-unorm', 8, 8), { ...tex('short', 'baseColor', 'astc-6x6-unorm-srgb', 12, 12), compressed: { ...tex('s', 'baseColor', 'astc-6x6-unorm-srgb', 12, 12).compressed!, levels: [new Uint8Array(64), new Uint8Array(8)] } } as TextureDesc]) {
-        const failed = await publish(engine, scene, (e) => { e.addTextures([tex('fine', 'baseColor', 'astc-6x6-unorm-srgb', 12, 12), bad]); }, t);
+      for (const bad of [tex('wrong', 'color', 'astc-4x4-unorm', 8, 8), { ...tex('short', 'color', 'astc-6x6-unorm-srgb', 12, 12), compressed: { ...tex('s', 'color', 'astc-6x6-unorm-srgb', 12, 12).compressed!, levels: [new Uint8Array(64), new Uint8Array(8)] } } as TextureDesc]) {
+        const failed = await publish(engine, scene, (e) => { e.addTextures([tex('fine', 'color', 'astc-6x6-unorm-srgb', 12, 12), bad]); }, t);
         await assert.rejects(failed.done, /texture (wrong|short)/);
         assert.equal(failed.edit.state, 'failed');
         assert.equal(mem.textureBytes, sceneBefore, `${bad.name}: scene ledger`);

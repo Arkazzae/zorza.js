@@ -19,15 +19,16 @@
 // Exposes globalThis.__zorza = { ready, error, frame, stats }; stats.anim holds the
 // animation world's CPU timings per stage and stats.animInfo what the page picked.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene } from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { fetchPackStream, type ClipData, type ReducedClipData, type SkeletonData } from '../../src/asset/pack-reader.ts';
-import { applyOrbit, attachOrbit, createOrbit } from '../../src/scene/orbit.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { hash01 } from '../../src/core/math/scalar.ts';
 import { builder, finish, plane, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type ContentBuilder } from '../shared/content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type ContentBuilder } from '../shared/content.ts';
 import { proceduralCharacter } from '../shared/procedural-character.ts';
 import {
   compileGraph, createAnimWorld, createClip, createSkeleton, ENCODING_REDUCED,
@@ -78,10 +79,10 @@ async function loadCharacter(c: ContentBuilder, engine: Engine): Promise<Charact
   if (!file) {
     const pc = proceduralCharacter();
     const mats = {
-      body: addMaterial(c, { name: 'mannequin skin', baseColorFactor: srgb(214, 160, 122), roughnessFactor: 0.6 }),
-      cloth: addMaterial(c, { name: 'mannequin cloth', baseColorFactor: srgb(60, 92, 140), roughnessFactor: 0.8 }),
-      accent: addMaterial(c, { name: 'mannequin accent', baseColorFactor: srgb(70, 40, 28), roughnessFactor: 0.5 }),
-      eye: addMaterial(c, { name: 'mannequin eye', baseColorFactor: srgb(235, 235, 228), roughnessFactor: 0.25 }),
+      body: addMaterial(c, { name: 'mannequin skin', color: '#d6a07a', roughness: 0.6 }),
+      cloth: addMaterial(c, { name: 'mannequin cloth', color: '#3c5c8c', roughness: 0.8 }),
+      accent: addMaterial(c, { name: 'mannequin accent', color: '#46281c', roughness: 0.5 }),
+      eye: addMaterial(c, { name: 'mannequin eye', color: '#ebebe4', roughness: 0.25 }),
     };
     const mesh: MeshDesc = pc.mesh(mats);
     return {
@@ -98,14 +99,14 @@ async function loadCharacter(c: ContentBuilder, engine: Engine): Promise<Charact
   c.textures.push(...content.textures);
   c.materials.push(...content.materials.map((m) => ({
     ...m,
-    ...(m.baseColorTexture !== undefined ? { baseColorTexture: m.baseColorTexture + tbase } : {}),
+    ...(m.colorTexture !== undefined ? { colorTexture: m.colorTexture + tbase } : {}),
     ...(m.normalTexture !== undefined ? { normalTexture: m.normalTexture + tbase } : {}),
     ...(m.ormTexture !== undefined ? { ormTexture: m.ormTexture + tbase } : {}),
     ...(m.emissiveTexture !== undefined ? { emissiveTexture: m.emissiveTexture + tbase } : {}),
     ...(m.specular !== undefined ? {
       specular: {
         ...m.specular,
-        ...(m.specular.texture !== undefined ? { texture: m.specular.texture + tbase } : {}),
+        ...(m.specular.strengthTexture !== undefined ? { strengthTexture: m.specular.strengthTexture + tbase } : {}),
         ...(m.specular.colorTexture !== undefined ? { colorTexture: m.specular.colorTexture + tbase } : {}),
       },
     } : {}),
@@ -182,9 +183,9 @@ async function main(): Promise<void> {
   const lift = -ch.min[1];
 
   // ---- scene ---------------------------------------------------------------
-  const tChecker = addTexture(c, await bitmapTexture('ground', 'baseColor', 256, checker(16, 256, [150, 146, 138], [110, 106, 100])));
-  const ground = addMaterial(c, { name: 'ground', baseColorTexture: tChecker, roughnessFactor: 0.9 });
-  const glow = addMaterial(c, { name: 'marker', baseColorFactor: srgb(40, 200, 255), emissiveFactor: [0.2, 1.2, 2.0], roughnessFactor: 0.4 });
+  const tChecker = addTexture(c, await bitmapTexture('ground', 'color', 256, checker(16, 256, [150, 146, 138], [110, 106, 100])));
+  const ground = addMaterial(c, { name: 'ground', colorTexture: tChecker, roughness: 0.9 });
+  const glow = addMaterial(c, { name: 'marker', color: '#28c8ff', emissive: [0.2, 1.2, 2.0], roughness: 0.4 });
   const groundSize = (demo === 'crowd' ? 26 : 8) * Math.max(1, footprint);
   let b = builder(); plane(b, groundSize, groundSize, 2, 2, groundSize / (2 * S));
   addStatic(c, { mesh: addMesh(c, finish(b, 'ground', { material: ground })), position: [0, 0, 0] });
@@ -210,13 +211,14 @@ async function main(): Promise<void> {
     return g;
   };
 
-  interface Placed { inst: AnimInstance; handles: number[]; x: number; z: number }
+  interface Placed { inst: AnimInstance; handles: Instance[]; x: number; z: number }
   const place = (x: number, z: number, yaw: number, graph: AnimGraph | null): Placed => {
     const inst = world.add(skel, { graph, sink: scene });
     const qy = Math.sin(yaw / 2), qw = Math.cos(yaw / 2);
     const handles = ch.meshes.map((m) => {
-      const h = scene.spawn(m, { jointOffset: inst.jointOffset });
-      scene.setTransform(h, x, lift, z, 0, qy, 0, qw, 1);
+      const h = scene.add(m, { jointOffset: inst.jointOffset });
+      h.position.set(x, lift, z);
+      h.quaternion.set(0, qy, 0, qw);
       return h;
     });
     world.setWorldTransform(inst, x, lift, z, 0, qy, 0, qw, 1);
@@ -224,10 +226,10 @@ async function main(): Promise<void> {
   };
   const move = (p: Placed, x: number, y: number, z: number, yaw: number): void => {
     const qy = Math.sin(yaw / 2), qw = Math.cos(yaw / 2);
-    for (let i = 0; i < p.handles.length; i++) scene.setTransform(p.handles[i], x, y + lift, z, 0, qy, 0, qw, 1);
+    for (let i = 0; i < p.handles.length; i++) { p.handles[i].position.set(x, y + lift, z); p.handles[i].quaternion.set(0, qy, 0, qw); }
     world.setWorldTransform(p.inst, x, y + lift, z, 0, qy, 0, qw, 1);
   };
-  const marker = (): number => scene.spawn(markerMesh);
+  const marker = (): Instance => scene.add(markerMesh);
   /** World position of a joint of an instance (after the last update). */
   const jointWorld = (p: Placed, j: number, out: number[]): void => {
     const m = p.inst.model, w = p.inst.world;
@@ -322,7 +324,7 @@ async function main(): Promise<void> {
               const tz = s[2] + forward[2] * (0.55 * L + 0.4 * L * Math.sin(ph * 0.7)) + forward[0] * 0.5 * L;
               iks[i].target[0] = tx; iks[i].target[1] = ty; iks[i].target[2] = tz;
               iks[i].pole[0] = s[0] + side * 0.6 * L; iks[i].pole[1] = s[1] - 0.6 * L; iks[i].pole[2] = s[2] - forward[2] * 0.8 * L;
-              scene.setPosition(markers[i], tx, ty, tz);
+              markers[i].position.set(tx, ty, tz);
             }
           },
           camera: (cam) => lookAt(cam, 1.3 * H, H * 0.95, 1.6 * H, 0, H * 0.6, 0.1 * H),
@@ -358,7 +360,7 @@ async function main(): Promise<void> {
             const x = head[0] + 1.2 * S * Math.sin(a), y = head[1] + 0.35 * S * Math.sin(t * 1.3);
             const z = head[2] + forward[2] * 1.2 * S * Math.cos(a);
             for (let i = 0; i < looks.length; i++) { looks[i].target[0] = x; looks[i].target[1] = y; looks[i].target[2] = z; }
-            scene.setPosition(mk, x, y, z);
+            mk.position.set(x, y, z);
           },
           camera: (cam) => lookAt(cam, 0.35 * H, H * 0.85, 1.45 * H, 0, H * 0.68, 0.1 * H),
           orbit: { yaw: 0.2, pitch: 0.15, distance: 1.5 * H, target: [0, H * 0.68, 0.1 * H] },
@@ -434,16 +436,10 @@ async function main(): Promise<void> {
     }
   };
 
-  const orbit = createOrbit(d.orbit.yaw, d.orbit.pitch, d.orbit.distance);
-  orbit.target.set(d.orbit.target);
-  if (fixedCam && fixedCam.length === 6) {
-    orbit.yaw = fixedCam[0]; orbit.pitch = fixedCam[1]; orbit.distance = fixedCam[2];
-    orbit.target[0] = fixedCam[3]; orbit.target[1] = fixedCam[4]; orbit.target[2] = fixedCam[5];
-  }
-  if (!shot) attachOrbit(orbit, canvas);
-  const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  new ResizeObserver(resize).observe(canvas);
+  const pose = fixedCam && fixedCam.length === 6
+    ? { yaw: fixedCam[0], pitch: fixedCam[1], distance: fixedCam[2], target: fixedCam.slice(3) }
+    : d.orbit;
+  const orbit = createOrbit(camera, shot ? null : canvas, pose);
 
   const eventCounts: Record<string, number> = {};
   const info = {
@@ -465,7 +461,7 @@ async function main(): Promise<void> {
       t = f / 60;
       step = frame > hold ? 0 : dt;
     }
-    if (fixedCam || (!shot && interacted)) applyOrbit(orbit, camera); else d.camera(camera, t);
+    if (fixedCam || (!shot && interacted)) orbit.update(0); else d.camera(camera, t);
     d.update(t, step);
     // Planes are from the previous frame's camera update: one frame of lag is fine for a hook.
     if (demo === 'crowd') visibilityCheck(camera);

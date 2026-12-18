@@ -1,3 +1,4 @@
+import { createLabels } from '../../src/ui/labels-3d.ts';
 // GPU check of temporal antialiasing (plan 0.6.0, "Temporal antialiasing and screen-space reflections"; 55's contract
 // v1.2: engine.post.taa and taaBlend, engine.caps.taa, engine.cut() and ViewList.cut(i), the automatic resets,
 // stats.taa { historyFrames, jitterX, jitterY }, targetBytes). Expectations come from the CPU twin of the resolve
@@ -123,7 +124,7 @@ const NEAREST = { magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'non
 
 /** A green checker the moving objects wear, so jitter changes their samples and a mask finds them (green over grey). */
 async function greenChecker(): Promise<TextureDesc> {
-  return bitmapTexture('green', 'baseColor', 64, checker(8, 64, [40, 210, 60], [10, 110, 25]));
+  return bitmapTexture('green', 'color', 64, checker(8, 64, [40, 210, 60], [10, 110, 25]));
 }
 
 /** Pixels where green dominates: the moving objects (the floor and walls are grey). */
@@ -173,9 +174,9 @@ async function moverContent(mode: Mover, bare = false): Promise<{ content: Scene
     textures: [await greenChecker()],
     meshes: [quadY('floor', 12, 1, 0), geometry('wall', boxGeometry(12, 4, 0.2), 1), mesh],
     materials: [
-      { name: 'floor', baseColorFactor: [0.4, 0.4, 0.4, 1], roughnessFactor: 0.9 },
-      { name: 'wall', baseColorFactor: [0.55, 0.55, 0.55, 1], roughnessFactor: 0.9 },
-      { name: 'green', baseColorTexture: 0, sampler: NEAREST, roughnessFactor: 0.7, ...(mode === 'hook' ? { hook: 'slide' } : {}) },
+      { name: 'floor', color: [0.4, 0.4, 0.4], roughness: 0.9 },
+      { name: 'wall', color: [0.55, 0.55, 0.55], roughness: 0.9 },
+      { name: 'green', colorTexture: 0, sampler: NEAREST, roughness: 0.7, ...(mode === 'hook' ? { hook: 'slide' } : {}) },
     ],
     // `bare` leaves the floor and wall out: only the mover draws (the transparent canvas case).
     statics: bare ? [] : [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 2, -2] }],
@@ -193,11 +194,11 @@ function moverCamera(engine: Engine): Camera {
 /** Spawns the mover; returns how to pose it at frame f. */
 function spawnMover(scene: Scene, mode: Mover): (f: number) => void {
   // The hook slides the box SLIDE either way of 0; the morph target moves it from −SLIDE by up to 2 SLIDE.
-  const h = scene.spawn(2, { position: [mode === 'hook' ? 0 : mode === 'morph' ? -SLIDE : moverX(0), 0.4, 0] });
+  const h = scene.add(2, { position: [mode === 'hook' ? 0 : mode === 'morph' ? -SLIDE : moverX(0), 0.4, 0] });
   const weights = new Float32Array(1);
   return (f) => {
-    if (mode === 'rigid' || mode === 'idle') scene.setPosition(h, moverX(f), 0.4, 0);
-    if (mode === 'morph') { weights[0] = morphWeight(f); scene.setMorphWeights(h, weights); }
+    if (mode === 'rigid' || mode === 'idle') h.position.set(moverX(f), 0.4, 0);
+    if (mode === 'morph') { weights[0] = morphWeight(f); h.setMorphWeights(weights); }
   };
 }
 
@@ -211,11 +212,17 @@ interface MoverRun { readonly o: Opened; readonly scene: Scene; readonly camera:
  */
 type TaaStart = 'off' | 'on' | 'preload';
 
-async function moverRun(mode: Mover, w = W, h = H, transparent = false, taa: TaaStart = 'off'): Promise<MoverRun> {
+async function moverRun(mode: Mover, w = W, h = H, transparent = false, taa: TaaStart = 'off', preloadEffects = false): Promise<MoverRun> {
   const o = await open(w, h, { transparent });
   const { content, options } = await moverContent(mode, transparent);
   if (taa !== 'off') postOf(o.engine).taa = true;
+  // stats.pipelines counts requests. WebGPU normally issues unused effects one per frame.
+  // For the count comparison only, issue them with both scenes and draw every frame without them.
+  const post = o.engine.post;
+  const preload = preloadEffects && o.engine.backend === 'webgpu';
+  if (preload) { post.bloom = 1; post.depthOfField = true; }
   const scene = await o.engine.createScene(content, options);
+  if (preload) { post.bloom = 0; post.depthOfField = false; }
   if (taa === 'preload') postOf(o.engine).taa = false;
   return { o, scene, camera: moverCamera(o.engine), pose: spawnMover(scene, mode) };
 }
@@ -250,32 +257,33 @@ async function railingScene(engine: Engine, withCharacter: boolean, hooked = fal
       geometry('flag', boxGeometry(0.5, 0.5, 0.05), 7),
     ],
     materials: [
-      { name: 'floor', baseColorFactor: [0.4, 0.4, 0.4, 1], roughnessFactor: 0.9 },
-      { name: 'wall', baseColorFactor: [0.55, 0.52, 0.5, 1], roughnessFactor: 0.9 },
-      { name: 'rail', baseColorFactor: [0.06, 0.06, 0.06, 1], roughnessFactor: 0.5 },
-      { name: 'skin', baseColorFactor: [0.85, 0.25, 0.6, 1], roughnessFactor: 0.6 },
-      { name: 'cloth', baseColorFactor: [0.15, 0.3, 0.95, 1], roughnessFactor: 0.8 },
-      { name: 'accent', baseColorFactor: [0.9, 0.6, 0.1, 1], roughnessFactor: 0.5 },
-      { name: 'eye', baseColorFactor: [0.95, 0.95, 0.9, 1], roughnessFactor: 0.3 },
-      { name: 'flag', baseColorTexture: 0, sampler: NEAREST, roughnessFactor: 0.7, ...(hooked ? { hook: 'slide' } : {}) },
+      { name: 'floor', color: [0.4, 0.4, 0.4], roughness: 0.9 },
+      { name: 'wall', color: [0.55, 0.52, 0.5], roughness: 0.9 },
+      { name: 'rail', color: [0.06, 0.06, 0.06], roughness: 0.5 },
+      { name: 'skin', color: [0.85, 0.25, 0.6], roughness: 0.6 },
+      { name: 'cloth', color: [0.15, 0.3, 0.95], roughness: 0.8 },
+      { name: 'accent', color: [0.9, 0.6, 0.1], roughness: 0.5 },
+      { name: 'eye', color: [0.95, 0.95, 0.9], roughness: 0.3 },
+      { name: 'flag', colorTexture: 0, sampler: NEAREST, roughness: 0.7, ...(hooked ? { hook: 'slide' } : {}) },
     ],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 2, -1.5] }, ...bars],
     lights: [{ kind: 'directional', direction: [-0.3, -1, -0.6], color: [1, 1, 1], intensity: 2.5, castShadows: false }],
   } as unknown as SceneContent;
   const scene = await engine.createScene(content, { mergeStatics: false, ...(hooked ? { hooks: [SLIDE_HOOK] } : {}) } as SceneOptions);
-  if (hooked) scene.spawn(5, { position: [0.6, 1.5, -0.5] });
+  if (hooked) scene.add(5, { position: [0.6, 1.5, -0.5] });
   if (!withCharacter) return { scene, step: () => {} };
   const skel = createSkeleton(pc.skeleton);
   const walk = compileGraph({ layers: [{ states: { walk: 'walk' } }] }, skel, pc.clips.map((d) => createClip(skel, d)));
   const world = createAnimWorld();
   const anim = world.add(skel, { graph: walk, sink: scene });
-  const handle = scene.spawn(4, { jointOffset: anim.jointOffset });
+  const handle = scene.add(4, { jointOffset: anim.jointOffset });
   const yaw = Math.PI / 2, qy = Math.sin(yaw / 2), qw = Math.cos(yaw / 2);
   return {
     scene,
     step(f) {
       const x = walkerX(f);
-      scene.setTransform(handle, x, 0, 0, 0, qy, 0, qw, 1);
+      handle.position.set(x, 0, 0);
+      handle.quaternion.set(0, qy, 0, qw);
       world.setWorldTransform(anim, x, 0, 0, 0, qy, 0, qw, 1);
       world.update(DT);
     },
@@ -379,10 +387,11 @@ async function offCostsNothing(): Promise<void> {
 async function historyAndCompiles(): Promise<void> {
   await runCase('history, jitter, compiles, memory', async () => {
     // The stock pipeline count: the same scene on an engine that never turns TAA on.
-    const stock = await moverRun('rigid');
+    const forCount = (taa: TaaStart) => moverRun('rigid', W, H, false, taa, true);
+    const stock = await forCount('off');
     let pipelinesStock = -1;
     try { frameAt(stock, 0); pipelinesStock = stock.o.engine.stats.pipelines; } finally { closeRun(stock); }
-    const r = await moverRun('rigid', W, H, false, 'preload');
+    const r = await forCount('preload');
     try {
       need(r.o.engine, 'taa');
       const e = r.o.engine, post = postOf(e);
@@ -651,9 +660,9 @@ async function trail(): Promise<void> {
 /** The strategy map's tiles: a nearest-filtered checker on an unlit plane, seen by an orthographic camera. */
 async function mapContent(): Promise<SceneContent> {
   return {
-    textures: [await bitmapTexture('tiles', 'baseColor', 64, checker(8, 64, [205, 190, 150], [70, 95, 60]))],
+    textures: [await bitmapTexture('tiles', 'color', 64, checker(8, 64, [205, 190, 150], [70, 95, 60]))],
     meshes: [quadY('map', 40, 10, 0)],
-    materials: [{ name: 'tiles', unlit: true, baseColorTexture: 0, sampler: NEAREST }],
+    materials: [{ name: 'tiles', unlit: true, colorTexture: 0, sampler: NEAREST }],
     statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
   } as unknown as SceneContent;
 }
@@ -724,22 +733,28 @@ async function stable(): Promise<void> {
       const scenes: Scene[] = [];
       for (const o of opened) {
         const { content } = await moverContent('rigid');
-        scenes.push(await o.engine.createScene(content, { mergeStatics: false, pick: { meshes: ['mover', 'wall'] } } as SceneOptions));
+        scenes.push(await o.engine.createScene({
+          ...content, meshes: content.meshes.map(mesh => ({ ...mesh, pick: mesh.name === 'mover' || mesh.name === 'wall' })),
+        }, { mergeStatics: false }));
       }
       const cams = opened.map((o) => moverCamera(o.engine));
-      const handles = scenes.map((s) => s.spawn(2, { position: [0, 0.4, 0] }));
-      scenes.forEach((s, i) => { s.addInstanceAnchor(handles[i], 0, 0.5, 0); s.addAnchor(-2, 1, -1); });
+      const handles = scenes.map((s) => s.add(2, { position: [0, 0.4, 0] }));
+      const points = scenes.map((s, i) => {
+        const labels = createLabels(s, { container: document.createElement('div') });
+        return [labels.add(document.createElement('span'), { follow: handles[i], offset: [0, 0.5, 0] }),
+          labels.add(document.createElement('span'), { position: [-2, 1, -1] })];
+      });
       const ray = new Float32Array(6), hit = [createMeshHit(), createMeshHit()];
       const diffs: string[] = [];
       for (let f = 0; f < TAA_JITTER_LENGTH; f++) {
         const seen = opened.map((o, i) => {
-          scenes[i].setPosition(handles[i], moverX(f) + 1, 0.4, 0);
+          handles[i].position.set(moverX(f) + 1, 0.4, 0);
           o.engine.frame(scenes[i], cams[i], ms(f));
           rayFromCss(ray, W * 0.55, H * 0.6, W, H, cams[i].invViewProj);
           const picked = scenes[i].pick(ray, hit[i]);
           return {
-            viewProj: Array.from(cams[i].viewProj).join(), anchors: Array.from(scenes[i].anchors.out.subarray(0, 8)).join(),
-            pick: picked ? `${hit[i].handle}@${hit[i].t}` : 'none', culled: o.engine.stats.culled, visible: o.engine.stats.dynamicVisible,
+            viewProj: Array.from(cams[i].viewProj).join(), anchors: points[i].map(p => [p.x, p.y, p.visible].join()).join(),
+            pick: picked ? `${hit[i].object === handles[i] ? 'mover' : hit[i].staticIndex}@${hit[i].t}` : 'none', culled: o.engine.stats.culled, visible: o.engine.stats.dynamicVisible,
           };
         });
         for (const k of Object.keys(seen[0]) as (keyof typeof seen[0])[]) {
@@ -906,8 +921,8 @@ async function views(): Promise<void> {
         uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material: 3,
       });
       return {
-        ...c, meshes: [...c.meshes, monitor], textures: [...(c.textures ?? []), { name: 'map', usage: 'baseColor', target: { width: TARGET, height: TARGET } }],
-        materials: [...(c.materials ?? []), { name: 'monitor', unlit: true, baseColorTexture: 1, sampler: NEAREST }],
+        ...c, meshes: [...c.meshes, monitor], textures: [...(c.textures ?? []), { name: 'map', usage: 'color', target: { width: TARGET, height: TARGET } }],
+        materials: [...(c.materials ?? []), { name: 'monitor', unlit: true, colorTexture: 1, sampler: NEAREST }],
       } as unknown as SceneContent;
     };
     const shots: Uint8ClampedArray[] = [], changed: number[] = [];
@@ -919,7 +934,7 @@ async function views(): Promise<void> {
         postOf(o.engine).taa = taaOn;
         const scene = await o.engine.createScene(await content(), { mergeStatics: false });
         const mover = spawnMover(scene, 'rigid');
-        scene.spawn(3, { position: [0, 1.2, 2.6], visibility: 2 });
+        scene.add(3, { position: [0, 1.2, 2.6], visibility: 2 });
         const main = moverCamera(o.engine), map = o.engine.createCamera({ projection: 'orthographic', height: 6, near: 0.1, far: 20 });
         map.up[0] = 0; map.up[1] = 0; map.up[2] = -1;
         lookAt(map, 0, 10, 0, 0, 0, 0);

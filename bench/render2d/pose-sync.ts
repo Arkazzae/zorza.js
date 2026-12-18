@@ -1,6 +1,7 @@
-// Syncing 5,000 physics bodies to sprites each frame: the per-sprite loop docs/guides/2d.md used to recommend
-// (world.writePose, then scene.setSpritePose with Y and the angle negated by hand) against the two bulk calls
-// (world.writePoses, then scene.setSpritePosesYUp). Pure JavaScript in Node: no GPU is involved in either path.
+// Syncing 5,000 physics bodies to sprites each frame: one world.writePose per body, each followed by its sprite's
+// field writes with Y and the angle negated by hand, against one bulk world.writePoses followed by one loop of field
+// writes over the pose array (the loop that replaced scene.setSpritePosesYUp). Both time scene.flushObjects(), which
+// computes the written quads, so each variant measures the whole sync. Pure JavaScript in Node: no GPU is involved.
 //
 //   node bench/render2d/pose-sync.ts [--bodies 5000] [--frames 300] [--reps 9] [--check]
 //
@@ -10,6 +11,7 @@
 import { arch, cpus, platform } from 'node:os';
 import { parseArgs } from 'node:util';
 import { DrawScene, QUAD_FLOATS, type TextureRecord } from '../../src/2d/scene.ts';
+import type { Sprite2D } from '../../src/2d/sprite-objects.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { World2D, boxShape2D, circleShape2D } from '../../src/physics2d/index.ts';
 
@@ -24,36 +26,44 @@ for (const [name, value] of [['bodies', count], ['frames', frames], ['reps', rep
 const PIXELS_PER_METER = 32;
 
 const world = new World2D({ maxBodies: count + 1, maxColliders: count + 1, maxContacts: count * 4, sleepDelay: 0 });
-world.createCollider(world.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(400, 1) });
+world.createBody({ type: 'static', y: -0.5, shape: boxShape2D(400, 1) });
 const bodies = new Uint32Array(count);
 const box = boxShape2D(0.5, 0.5), ball = circleShape2D(0.25);
 for (let i = 0; i < count; i++) {
-  bodies[i] = world.createBody({ position: [(i % 200) * 0.6 - 60, 0.3 + Math.floor(i / 200) * 0.6], angle: i * 0.1 });
-  world.createCollider(bodies[i], { shape: i % 2 ? box : ball });
+  bodies[i] = world.createBody({ x: (i % 200) * 0.6 - 60, y: 0.3 + Math.floor(i / 200) * 0.6, rotation: i * 0.1, shape: i % 2 ? box : ball }).id;
 }
 for (let i = 0; i < 60; i++) world.stepFixed();
 
-function scene(): { scene: DrawScene; sprites: Uint32Array } {
+function scene(): { scene: DrawScene; sprites: Sprite2D[] } {
   const record = (): TextureRecord => ({ width: 1, height: 1, users: 0 });
   const texture = { width: 1, height: 1 };
-  const drawn = new DrawScene<TextureRecord, unknown>(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, count, 0, new Map([[texture, record()]]), record(), () => {});
-  const sprites = new Uint32Array(count);
-  for (let i = 0; i < count; i++) sprites[i] = drawn.addSprite({ texture, width: 16, height: 16, pivotX: 0.5, pivotY: 0.5 });
+  const drawn = new DrawScene<TextureRecord, unknown>(createMemory(), null, [0, 0, 0, 1], count, 0, new Map([[texture, record()]]), record(), () => {});
+  const sprites: Sprite2D[] = [];
+  for (let i = 0; i < count; i++) sprites.push(drawn.addSprite({ texture, width: 16, height: 16, anchor: 0.5 }));
   return { scene: drawn, sprites };
 }
 const loop = scene(), bulk = scene();
 const pose = new Float64Array(3), poses = new Float64Array(count * 3);
 
 function syncLoop(): void {
+  const sprites = loop.sprites;
   for (let i = 0; i < count; i++) {
     world.writePose(bodies[i], pose);
-    loop.scene.setSpritePose(loop.sprites[i], pose[0] * PIXELS_PER_METER, -pose[1] * PIXELS_PER_METER, -pose[2]);
+    const sprite = sprites[i];
+    sprite.x = pose[0] * PIXELS_PER_METER; sprite.y = -pose[1] * PIXELS_PER_METER; sprite.rotation = -pose[2];
   }
+  loop.scene.flushObjects();
 }
 
+// The arithmetic of the removed setSpritePosesYUp with a zero origin: x * k, -(y * k) and -angle.
 function syncBulk(): void {
   world.writePoses(bodies, poses);
-  bulk.scene.setSpritePosesYUp(bulk.sprites, poses, count, PIXELS_PER_METER);
+  const sprites = bulk.sprites, k = PIXELS_PER_METER;
+  for (let i = 0; i < count; i++) {
+    const sprite = sprites[i];
+    sprite.x = poses[i * 3] * k; sprite.y = -(poses[i * 3 + 1] * k); sprite.rotation = -poses[i * 3 + 2];
+  }
+  bulk.scene.flushObjects();
 }
 
 function time(sync: () => void): number {

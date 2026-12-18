@@ -26,9 +26,10 @@
 // `display`, which runs on display colour after all of those.
 
 import { editText } from '../../shaders/edit-text.ts';
+import { packNamedFloats } from './named-floats.ts';
 import { fail } from '../core/assert.ts';
-import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
-import { packNamedFloats, SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
+import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
+import { SCREEN_PARAMS_GROUP, type HookParam, type ScreenHookDesc } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
@@ -37,18 +38,15 @@ export const SCREEN_PARAM_FLOATS = 16;
 /** Screen hooks an engine registers at most in its life: each keeps an output pipeline for that life. */
 export const MAX_SCREEN_HOOKS = 64;
 
-export interface ScreenHookDesc {
-  /** Unique in the engine among screen hooks: another scene may give it only with the same source and parameters. */
-  readonly name: string;
-  /** WGSL declaring any of `fn distort`, `fn grade` and `fn display`, and their helpers. */
-  readonly wgsl: string;
-  /** Expose sceneDepthAt, sceneWorldAt and sceneProject. May require a depth resolve under MSAA. */
-  readonly depth?: boolean;
-  /**
-   * Parameters the scene sets (SceneOptions.screenParams, Scene.setScreenParam), by name and type, 16 floats at most:
-   * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
-   */
-  readonly params?: Readonly<Record<string, HookParamType>>;
+export type { ScreenHookDesc } from './hook-core.ts';
+
+/**
+ * A screen hook whose WGSL is still loading (water.ts createWater): its name, depth and parameters stand, `wgsl` is a
+ * placeholder, and `loaded` gives the whole description. sceneScreenHook waits for it inside the backend's build, so the
+ * backend still begins in Engine.createScene's call.
+ */
+export interface PendingScreenHook extends ScreenHookDesc {
+  readonly loaded: Promise<ScreenHookDesc>;
 }
 
 export interface ScreenHookDef {
@@ -116,7 +114,7 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
   if (d.params !== undefined && (d.params === null || typeof d.params !== 'object' || Array.isArray(d.params))) {
     fail(`${where}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
-  const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS, glslReserves);
+  const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS, RESERVED_WORDS);
   const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params, d.depth) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
@@ -180,7 +178,7 @@ export async function sceneScreenHook(
   registry: Map<string, ScreenHookDef>, desc: ScreenHookDesc, fogSpace: string | null, engineNames: ReadonlySet<string>,
   compile: ((def: ScreenHookDef) => Promise<void>) | null,
 ): Promise<ScreenHookDef> {
-  const checked = checkScreenHookDesc(desc, engineNames);
+  const checked = checkScreenHookDesc(desc !== null && typeof desc === 'object' && 'loaded' in desc ? await (desc as PendingScreenHook).loaded : desc, engineNames);
   if (checked.grade && fogSpace === 'srgb') {
     fail(`screen hook ${checked.name}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
   }
@@ -283,6 +281,8 @@ ${def.wgsl}
 
 /** A scene's screen hook parameters: their values as uploaded, and whether they changed since. */
 export interface ScreenParamValues {
+  /** Set only on a block owned by a Water, regardless of the user-supplied hook name. */
+  water?: boolean;
   readonly def: ScreenHookDef;
   /** blocks × 4 floats. */
   readonly data: Float32Array;
@@ -301,25 +301,4 @@ export function screenParamValues(def: ScreenHookDef, given: unknown): ScreenPar
     }
   }
   return { def, data, dirty: true };
-}
-
-/**
- * Scene.setScreenParam: sets parameter `name` (x for an f32 up to x, y, z, w for a vec4f); the next frame uploads the
- * block, once. An unchanged value marks nothing.
- */
-export function setScreenParam(values: ScreenParamValues, name: string, x: number, y?: number, z?: number, w?: number): void {
-  const params = values.def.params;
-  let p: HookParam | undefined;
-  for (let k = 0; k < params.length; k++) if (params[k].name === name) { p = params[k]; break; }
-  if (p === undefined) fail(`setScreenParam: screen hook '${values.def.name}' has no parameter ${String(name)}`);
-  const d = values.data, o = p.offset;
-  if (!Number.isFinite(x) || (p.width > 1 && !Number.isFinite(y)) || (p.width > 2 && !Number.isFinite(z)) || (p.width > 3 && !Number.isFinite(w))) {
-    fail(`setScreenParam: ${name} is a ${p.type}: ${p.width} finite numbers`);
-  }
-  let changed = false;
-  for (let k = 0; k < p.width; k++) {
-    const v = Math.fround(k === 0 ? x : k === 1 ? y! : k === 2 ? z! : w!);
-    if (d[o + k] !== v) { d[o + k] = v; changed = true; }
-  }
-  if (changed) values.dirty = true;
 }

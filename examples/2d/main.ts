@@ -1,4 +1,4 @@
-import { checkBackendSupport, createEngine2D, type BackendFailure, type BackendPreference, type Engine2D, type Stats2D } from '../../src/2d/index.ts';
+import { checkBackendSupport, createEngine2D, type BackendFailure, type BackendPreference, type Engine2D, type Line2D, type Sprite2D, type Stats2D } from '../../src/2d/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const error = document.querySelector('#error')!;
@@ -65,12 +65,12 @@ async function main(): Promise<void> {
     scene.addSprite({ texture: atlas, x: 16, y: 16, width: 96, height: 64 });
     scene.addSprite({ texture: red, x: 144, y: 16, width: 48, height: 48, layer: 1 });
     scene.addSprite({ texture: green, x: 144, y: 16, width: 48, height: 48, layer: 1 });
-    scene.addSprite({ texture: red, x: 144, y: 16, width: 48, height: 48, tint: [1, 1, 1, 0.5], layer: 1 });
+    scene.addSprite({ texture: red, x: 144, y: 16, width: 48, height: 48, alpha: 0.5, layer: 1 });
     const cell = scene.addSprite({ texture: atlas, x: 224, y: 16, width: 32, height: 32 });
-    scene.setSpriteRegion(cell, 2, 1, 1, 1);
-    scene.addSprite({ texture: green, x: 288, y: 80, width: 32, height: 16, angle: Math.PI / 2, pivotX: 0.5, pivotY: 0.5 });
+    cell.region = { x: 2, y: 1, width: 1, height: 1 };
+    scene.addSprite({ texture: green, x: 288, y: 80, width: 32, height: 16, rotation: Math.PI / 2, anchor: 0.5 });
     scene.addSprite({ texture: red, x: -100, y: -100 });
-    scene.addLine({ x0: 140, y0: 60, x1: 196, y1: 60, width: 4, color: [0, 0, 1, 1], layer: 2 });
+    scene.addLine({ x0: 140, y0: 60, x1: 196, y1: 60, width: 4, tint: [0, 0, 1], layer: 2 });
     // Region writes from a byte offset with a row stride that is not whole pixels, then with padded rows.
     const strided = engine.createTexture({ width: 2, height: 2 });
     const rows = new Uint8Array(32);
@@ -88,16 +88,18 @@ async function main(): Promise<void> {
     const surface = surfaceOnly || interactive ? engine.createTexture({ width, height }) : null;
     const data = new Uint8Array(surface ? width * height * 4 : 0);
     if (surface) scene.addSprite({ texture: surface, layer: -1 });
-    const side = count > 1000 ? 2 : count === 1000 ? 6 : 16, sprites = new Uint32Array(surfaceOnly ? 0 : count);
+    const side = count > 1000 ? 2 : count === 1000 ? 6 : 16, sprites: Sprite2D[] = [];
     if (!surfaceOnly) {
       const atlas = engine.createTexture({ width: 32, height: 16, data: characterAtlas() });
-      for (let i = 0; i < count; i++) sprites[i] = scene.addSprite({ texture: atlas, width: side, height: side, region: { x: 0, y: 0, width: 16, height: 16 } });
+      for (let i = 0; i < count; i++) sprites.push(scene.addSprite({ texture: atlas, width: side, height: side, region: { x: 0, y: 0, width: 16, height: 16 } }));
     }
     const cursor = { x: width / 2, y: height / 2 };
-    const horizontal = interactive ? scene.addLine({ x0: 0, y0: 0, x1: 0, y1: 0, width: 0.75, layer: 1 }) : 0;
-    const vertical = interactive ? scene.addLine({ x0: 0, y0: 0, x1: 0, y1: 0, width: 0.75, layer: 1 }) : 0;
+    const horizontal: Line2D | null = interactive ? scene.addLine({ x0: 0, y0: 0, x1: 0, y1: 0, width: 0.75, layer: 1 }) : null;
+    const vertical: Line2D | null = interactive ? scene.addLine({ x0: 0, y0: 0, x1: 0, y1: 0, width: 0.75, layer: 1 }) : null;
     if (interactive) canvas.addEventListener('pointermove', event => engine.screenToWorld(camera, event.offsetX, event.offsetY, cursor));
     const columns = Math.ceil(Math.sqrt(count * width / height));
+    // One region object, rewritten per sprite: the scene reads it at the write, so the update allocates nothing.
+    const frameRegion = { x: 0, y: 0, width: 16, height: 16 };
     const rows = Math.ceil(count / columns);
     update = frame => {
       if (surface && frame % 3 !== 2) {
@@ -116,12 +118,16 @@ async function main(): Promise<void> {
       for (let i = 0; i < sprites.length; i++) {
         const x = ((i % columns + 0.5) * width / columns) + Math.sin(frame / 55 + i * 0.4) * 2 - side / 2;
         const y = ((Math.floor(i / columns) + 0.5) * height / rows) + Math.cos(frame / 45 + i * 0.7) * 2 - side / 2;
-        scene.setSpritePose(sprites[i], x, y);
-        if (frame % 12 === 0) scene.setSpriteRegion(sprites[i], ((frame / 12 + i) % 2) * 16, 0, 16, 16);
+        const sprite = sprites[i];
+        sprite.x = x; sprite.y = y;
+        if (frame % 12 === 0) {
+          frameRegion.x = ((frame / 12 + i) % 2) * 16;
+          sprite.region = frameRegion;
+        }
       }
-      if (interactive) {
-        scene.setLine(horizontal, cursor.x - 4, cursor.y, cursor.x + 4, cursor.y, 0.75);
-        scene.setLine(vertical, cursor.x, cursor.y - 4, cursor.x, cursor.y + 4, 0.75);
+      if (horizontal && vertical) {
+        horizontal.set(cursor.x - 4, cursor.y, cursor.x + 4, cursor.y);
+        vertical.set(cursor.x, cursor.y - 4, cursor.x, cursor.y + 4);
       }
     };
   }

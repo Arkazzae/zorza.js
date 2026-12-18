@@ -2,12 +2,18 @@
 // view and accessor ranges are bounds-checked before any byte is read, and
 // unsupported features fail with an error naming the file and the feature.
 
-import { PackError } from '../asset/pack-format.ts';
 import { mat4FromArray, mat4FromTRS, mat4Mul, quatNormalized } from './math.ts';
 import type { Mat4 } from './math.ts';
 import { MESHOPT_EXTENSIONS, decodeMeshopt } from './meshopt.ts';
 import { DT_INT16, DT_INT32, DT_INT8, DT_UINT16, DT_UINT32, DT_UINT8, decodeDraco } from './draco.ts';
 import type { DracoAttribute, DracoMesh } from './draco.ts';
+import { defaultBudget, GlbError } from './limits.ts';
+
+// The class and the budget defaults live in limits.ts, light, so the pack workers' client loads them without the reader.
+export {
+  BUDGET_BYTES_CAP, BUDGET_BYTES_FLOOR, BUDGET_BYTES_PER_BYTE, BUDGET_STEPS_CAP, BUDGET_STEPS_FLOOR, BUDGET_STEPS_PER_BYTE, defaultBudget, GlbError,
+} from './limits.ts';
+export type { PackBudget } from './limits.ts';
 
 const separator = ' or ';
 
@@ -26,17 +32,6 @@ export interface Glb {
   budget: GlbBudget;
 }
 
-/**
- * Limits on what packing one input file may cost beyond reading its own bytes (BuildOptions.budget): `bytes` of
- * arrays whose sizes come from counts the file declares, `steps` of loops whose lengths it sets. Absent fields take
- * the defaults for the file's size (defaultBudget).
- * @experimental
- */
-export interface PackBudget {
-  readonly bytes?: number;
-  readonly steps?: number;
-}
-
 /** One parsed file's limits and what it has been charged so far, cumulatively (the counters only grow). */
 export interface GlbBudget {
   readonly maxBytes: number;
@@ -50,7 +45,7 @@ export function chargeBytes(glb: Glb, bytes: number, what: string): void {
   const budget = glb.budget, total = budget.bytes + bytes;
   // A NaN or negative amount is a fault in the caller's arithmetic, never a free pass.
   if (!(bytes >= 0 && total <= budget.maxBytes)) {
-    throw new GlbError(`${glb.file}: ${what} needs ${bytes} bytes, bringing the file's total to ${total}, over its budget of ${budget.maxBytes} bytes (BuildOptions.budget.bytes)`);
+    throw new GlbError(`${glb.file}: ${what} needs ${bytes} bytes, bringing the file's total to ${total}, over its budget of ${budget.maxBytes} bytes (PackBuildOptions.budget.bytes)`);
   }
   budget.bytes = total;
 }
@@ -59,20 +54,9 @@ export function chargeBytes(glb: Glb, bytes: number, what: string): void {
 export function chargeSteps(glb: Glb, steps: number, what: string): void {
   const budget = glb.budget, total = budget.steps + steps;
   if (!(steps >= 0 && total <= budget.maxSteps)) {
-    throw new GlbError(`${glb.file}: ${what} needs ${steps} steps, bringing the file's total to ${total}, over its budget of ${budget.maxSteps} steps (BuildOptions.budget.steps)`);
+    throw new GlbError(`${glb.file}: ${what} needs ${steps} steps, bringing the file's total to ${total}, over its budget of ${budget.maxSteps} steps (PackBuildOptions.budget.steps)`);
   }
   budget.steps = total;
-}
-
-/**
- * What the packer refuses in its input: a PackError (ARCHITECTURE §1), whose message names the file and the problem.
- * @experimental
- */
-export class GlbError extends PackError {
-  constructor(message: string) {
-    super(message);
-    this.name = 'GlbError';
-  }
 }
 
 const GLB_MAGIC = 0x46546c67; // 'glTF'
@@ -105,26 +89,6 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
 
 export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
 };
-
-/**
- * The budget of a file of `inputBytes` (with its sidecars): clamp(floor, ratio × bytes, cap) for bytes and for steps.
- * The ratios stand above the most any legitimate model needed per byte of its file, the floors let a small file decode
- * one large image, and the caps keep a large file from asking for more than a page can give.
- */
-export function defaultBudget(inputBytes: number): { bytes: number; steps: number } {
-  const clamp = (floor: number, value: number, cap: number): number => Math.min(cap, Math.max(floor, Math.ceil(value)));
-  return {
-    bytes: clamp(BUDGET_BYTES_FLOOR, BUDGET_BYTES_PER_BYTE * inputBytes, BUDGET_BYTES_CAP),
-    steps: clamp(BUDGET_STEPS_FLOOR, BUDGET_STEPS_PER_BYTE * inputBytes, BUDGET_STEPS_CAP),
-  };
-}
-
-export const BUDGET_BYTES_PER_BYTE = 1024;
-export const BUDGET_BYTES_FLOOR = 256 * 2 ** 20;
-export const BUDGET_BYTES_CAP = 2 * 2 ** 30;
-export const BUDGET_STEPS_PER_BYTE = 1024;
-export const BUDGET_STEPS_FLOOR = 2 ** 23;
-export const BUDGET_STEPS_CAP = 2 ** 30;
 
 /** Parses a GLB; `budget` limits what packing it may cost (default: defaultBudget of its length). */
 export function parseGlb(bytes: Uint8Array, file: string, options: { budget?: { bytes: number; steps: number } } = {}): Glb {

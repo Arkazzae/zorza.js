@@ -1,6 +1,6 @@
 // S16 `sway` on Zorza: the foliage material names a portable vertex hook (RFC 20 rung 1) that deforms each card in its
 // own space and casts the deformed shadow. Each static's `user` values carry its phase and amplitude; the time is the
-// material's hook parameter, set from the frame index each frame (Scene.setHookParam), so a seek reproduces the pose.
+// material's hook parameter, set from the frame index each frame (Material.params), so a seek reproduces the pose.
 
 import type { Scene as EngineScene } from '../../src/engine.ts';
 import type { MaterialDesc, StaticInstanceDesc } from '../../src/scene-contract/content-types.ts';
@@ -48,5 +48,5 @@ export function bindSway(es: EngineScene, s: Scene): ((frame: number) => void) |
   const sway = s.sway;
   if (!sway || !sway.deform) return undefined;
   const material = sway.material;
-  return (frame) => es.setHookParam(material, 'time', swayTime(frame));
+  return (frame) => es.materials[material].params.time = swayTime(frame);
 }

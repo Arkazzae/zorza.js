@@ -36,6 +36,12 @@ async function checkDeviceLoss(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (params.get('atlas') === '1') {
+    await (await import('./atlas.ts')).checkAtlas(canvas, backend);
+    finishChecks();
+    requestAnimationFrame(tick);
+    return;
+  }
   const mode = params.get('timings');
   if (mode) {
     const scale = params.get('scale') === '1' ? 1 : 3;
@@ -44,15 +50,17 @@ async function main(): Promise<void> {
     requestAnimationFrame(tick);
     return;
   }
-  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: message => { throw new Error(message); } });
+  const transparent = params.get('layers') === '1';
+  const engine = await createEngine2D(canvas, { backend, ...(transparent ? { transparent } : { renderTargets: true }), onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   check('requested backend', engine.backend === backend, { backend: engine.backend });
+  if (transparent) await (await import('./layers.ts')).checkLayers(engine, canvas, width, height);
   const scene = engine.createScene({ clearColor: [0.1, 0.1, 0.1], spriteCapacity: 2, lineCapacity: 1 });
   const top = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) });
   const bottom = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([236, 20, 33, 180]) });
   scene.addSprite({ texture: top, x: 0, y: 0, width: 128, height: 20 });
   scene.addSprite({ texture: bottom, x: 0, y: 20, width: 128, height: 20 });
-  scene.addLine({ x0: 0, y0: 12, x1: 128, y1: 12, width: 2, color: [0, 0, 1, 1] });
+  scene.addLine({ x0: 0, y0: 12, x1: 128, y1: 12, width: 2, tint: [0, 0, 1] });
   const leftCamera = engine.createCamera({ x: width / 2, y: height / 2 });
   const rightCamera = engine.createCamera({ x: width / 2 + 11, y: height / 2 + 3 });
   engine.render(scene, leftCamera);
@@ -83,12 +91,12 @@ async function main(): Promise<void> {
   try { engine.destroyTexture(right); } catch { blocked++; }
   check('feedback and destruction of a sampled target are rejected', blocked === 2, { blocked });
 
-  composite.remove(item);
+  item.remove();
   engine.destroyTexture(right);
   const before = engine.stats.targetBytes;
   engine.resizeRenderTarget(left, width / 2, height / 2);
   check('resize preserves the handle and releases its former GPU allocation', left.width === width / 2 &&
-    engine.stats.targetBytes === before - width * height * 3 && before >= baseTargets, { width: left.width, bytes: engine.stats.targetBytes });
+    engine.stats.targetBytes === before - width * height * (transparent ? 6 : 3) && before >= baseTargets, { width: left.width, bytes: engine.stats.targetBytes });
   const overview = engine.createCamera({ x: width / 2, y: height / 2, zoom: 0.5 });
   engine.render(scene, overview, left);
   engine.resize(width, height);

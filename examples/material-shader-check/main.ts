@@ -152,17 +152,17 @@ function cellsMesh(name: string, keep: (i: number, j: number) => boolean): Retur
 
 interface Look { readonly color: readonly number[]; readonly roughness: number; readonly metallic: number; readonly emissive?: readonly number[] }
 const LOOKS: readonly Look[] = [
-  { color: [0.6, 0.6, 0.6, 1], roughness: 0.8, metallic: 0 },
-  { color: [0.8, 0.25, 0.15, 1], roughness: 0.45, metallic: 0 },
-  { color: [0.2, 0.35, 0.85, 1], roughness: 0.3, metallic: 0.6 },
-  { color: [0.9, 0.8, 0.2, 1], roughness: 0.6, metallic: 0, emissive: [0.2, 0.1, 0] },
+  { color: [0.6, 0.6, 0.6], roughness: 0.8, metallic: 0 },
+  { color: [0.8, 0.25, 0.15], roughness: 0.45, metallic: 0 },
+  { color: [0.2, 0.35, 0.85], roughness: 0.3, metallic: 0.6 },
+  { color: [0.9, 0.8, 0.2], roughness: 0.6, metallic: 0, emissive: [0.2, 0.1, 0] },
 ];
 
 /** A look as an engine material, or as a material naming definition `shader` with the look's values. */
 function material(name: string, look: Look, shader: string | null, alpha = 1): Record<string, unknown> {
   const base = [look.color[0], look.color[1], look.color[2], alpha];
   if (shader === null) {
-    return { name, baseColorFactor: base, roughnessFactor: look.roughness, metallicFactor: look.metallic, emissiveFactor: look.emissive ?? [0, 0, 0], ...(alpha < 1 ? { alphaMode: 'blend' } : {}) };
+    return { name, color: base.slice(0, 3), alpha, roughness: look.roughness, metallic: look.metallic, emissive: look.emissive ?? [0, 0, 0], ...(alpha < 1 ? { alphaMode: 'blend' } : {}) };
   }
   return { name, shader, hookParams: { base, pbr: [look.roughness, look.metallic], emissive: look.emissive ?? [0, 0, 0] } };
 }
@@ -216,7 +216,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     const y = displacementCase ? s.lift ?? 0 : 0.5, alpha = s.alpha ?? 1;
     const groundShader = s.groundShader === undefined ? s.shader : s.groundShader;
     const content = {
-      textures: s.panel === undefined ? [] : [{ name: 'holes', usage: 'baseColor', image: HOLES }],
+      textures: s.panel === undefined ? [] : [{ name: 'holes', usage: 'color', image: HOLES }],
       meshes: [
         buildMesh({ name: 'ground', positions: [-5, 0, -5, 5, 0, -5, 5, 0, 5, -5, 0, 5], normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], indices: [0, 2, 1, 0, 3, 2] }),
         geometryMesh('box', box(1, 1, 1)), geometryMesh('ball', sphere(0.55, 32, 16)),
@@ -247,8 +247,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     const shaders = [PLAIN, CLEAR, LIFT, SIDED, MASKED, TINTED, DISSOLVE].filter((d) => s.options?.shaders === undefined && JSON.stringify(content.materials).includes(`"shader":"${d.name}"`));
     const scene = await engine.createScene(content, { mergeStatics: false, ...(shaders.length > 0 ? { shaders } : {}), ...s.options });
     for (let k = 0; k < (s.spawns ?? 0); k++) {
-      const h = scene.spawn(1, { materials: [1 + (k % 2)], position: [-2 + k * 1.2, y, 1.8] } as never);
-      void h;
+      scene.add(1, { materials: [1 + (k % 2)], position: [-2 + k * 1.2, y, 1.8] });
     }
     const camera = engine.createCamera();
     lookAt(camera, 0, 3, 6.5, 0, 0.5, 0);
@@ -359,7 +358,7 @@ async function main(): Promise<void> {
 
     // Masked: the panel's material is the engine's mask material or the definition rebuilding it; the rest as plain.
     const factors = { base: [0.85, 0.8, 0.35, 1], pbr: [0.5, 0], emissive: [0, 0, 0] };
-    const engineMask = { name: 'panel', baseColorTexture: 0, baseColorFactor: factors.base, roughnessFactor: 0.5, metallicFactor: 0, alphaMode: 'mask', alphaCutoff: 0.5 };
+    const engineMask = { name: 'panel', colorTexture: 0, color: factors.base.slice(0, 3), roughness: 0.5, metallic: 0, alphaMode: 'mask', alphaCutoff: 0.5 };
     const maskedEngine = await shot({ tier, shader: null, panel: { mesh: panelMesh, material: engineMask } });
     const maskedDef = await shot({ tier, shader: null, panel: { mesh: panelMesh, material: { name: 'panel', shader: 'masked', hookParams: factors, hookTextures: { holes: 0 }, alphaCutoff: 0.5 } } });
     const maskedLate = late;
@@ -383,7 +382,7 @@ async function main(): Promise<void> {
     const kept = (i: number, j: number): boolean => cellValue(i, j) >= Math.fround(CUT);
     let margin = 1, keptCells = 0;
     for (let j = 0; j < CELLS_Y; j++) for (let i = 0; i < CELLS_X; i++) { margin = Math.min(margin, Math.abs(cellValue(i, j) - CUT)); keptCells += kept(i, j) ? 1 : 0; }
-    const flat = { name: 'panel', baseColorFactor: factors.base, roughnessFactor: 0.5, metallicFactor: 0 };
+    const flat = { name: 'panel', color: factors.base.slice(0, 3), roughness: 0.5, metallic: 0 };
     const cut = await shot({ tier, shader: null, panel: { mesh: cellsMesh('cut', kept), material: flat } });
     const dissolved = await shot({ tier, shader: null, panel: { mesh: cellsMesh('cells', () => true), material: { name: 'panel', shader: 'dissolve', hookParams: { ...factors, cut: CUT } } } });
     const dissolvedLate = late;

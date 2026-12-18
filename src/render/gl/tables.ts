@@ -14,7 +14,8 @@
 // shader reads floats back with uintBitsToFloat, so no bit pattern passes through a float conversion.
 
 import { fail } from '../../core/assert.ts';
-import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import { createGlTexture } from '../../gpu/resources-gl.ts';
 
 export const TABLE_SHIFT = 10;
 export const TABLE_WIDTH = 1 << TABLE_SHIFT;

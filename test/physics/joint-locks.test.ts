@@ -3,8 +3,9 @@
 // exactly zero row, a body that cannot translate held off its centre gives
 // rank 2 with no zero row); the rows the bodies can satisfy must still hold.
 import { test } from 'node:test';
+import { createJoint, type Joint } from '../../src/physics/joints.ts';
 import assert from 'node:assert/strict';
-import { World, S, run, pos, rot, slot } from './helpers.ts';
+import { World, H as handles, S, obj, run, pos, rot, slot } from './helpers.ts';
 import { LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ } from '../../src/physics/store.ts';
 
 type JointKind = 'fixed' | 'ball' | 'hinge' | 'slider' | 'distance' | 'spring' | 'cone';
@@ -43,9 +44,9 @@ function relRot(a: number[], b: number[]): number[] {
   return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
 }
 
-function anchorGap(w: World, j: number): number {
+function anchorGap(w: World, j: Joint): number {
   const a = [0, 0, 0, 0, 0, 0];
-  w.getJointAnchors(j, a);
+  j.anchors(a);
   return Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]);
 }
 
@@ -71,30 +72,30 @@ function lockedJoint(kind: JointKind, set: LockSet, steps = 240): Errors {
   // off every world axis through the centre, so its point block has no zero row.
   else if (set.locks === (LOCK_TX | LOCK_TY | LOCK_TZ)) pivot = [0.4, 2.5, 0.35];
   const w = new World({ enableSleep: false, gravity });
-  const a = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: pivot });
-  const b = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: at, planar: set.planar, locks: set.locks, angularVelocity: [0.7, -0.4, 0.9] });
-  let j: number;
+  const a = w._createBody({ type: 'static', shape: S.sphereShape(0.05), position: pivot });
+  const b = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: at, planar: set.planar, locks: set.locks, angularVelocity: [0.7, -0.4, 0.9] });
+  let j: Joint;
   // Distance and spring rows act at a point off B's centre, so that turning B moves it.
-  if (kind === 'distance' || kind === 'spring') j = w.createJoint({ type: kind, bodyA: a, bodyB: b, anchorA: pivot, anchorB: [at[0] + 0.1, at[1] + 0.05, at[2] + 0.08], hertz: kind === 'spring' ? 2 : undefined });
-  else if (kind === 'slider') j = w.createJoint({ type: kind, bodyA: a, bodyB: b, anchor: at, axis: slide });
-  else if (kind === 'hinge') j = w.createJoint({ type: kind, bodyA: a, bodyB: b, anchor: pivot, axis: normal });
-  else if (kind === 'cone') j = w.createJoint({ type: kind, bodyA: a, bodyB: b, anchor: pivot, axis: [at[0] - pivot[0], at[1] - pivot[1], at[2] - pivot[2]], coneAngle: 0.5 });
-  else j = w.createJoint({ type: kind, bodyA: a, bodyB: b, anchor: pivot });
+  if (kind === 'distance' || kind === 'spring') j = createJoint(w, { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchorA: pivot, anchorB: [at[0] + 0.1, at[1] + 0.05, at[2] + 0.08], hertz: kind === 'spring' ? 2 : undefined });
+  else if (kind === 'slider') j = createJoint(w, { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchor: at, axis: slide });
+  else if (kind === 'hinge') j = createJoint(w, { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchor: pivot, axis: normal });
+  else if (kind === 'cone') j = createJoint(w, { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchor: pivot, axis: [at[0] - pivot[0], at[1] - pivot[1], at[2] - pivot[2]], coneAngle: 0.5 });
+  else j = createJoint(w, { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchor: pivot });
   const q0 = rot(w, b), p0 = pos(w, b);
   const a0 = [0, 0, 0, 0, 0, 0];
-  w.getJointAnchors(j, a0);
-  const length0 = w.getJointValue(j);
+  j.anchors(a0);
+  const length0 = j.value;
   const coneAxis = [at[0] - pivot[0], at[1] - pivot[1], at[2] - pivot[2]];
   const cl = Math.hypot(coneAxis[0], coneAxis[1], coneAxis[2]);
   const e: Errors = { linear: 0, angular: 0, moved: 0, turned: 0 };
   const an = [0, 0, 0, 0, 0, 0];
   run(w, steps, () => {
     const q = rot(w, b), p = pos(w, b);
-    w.getJointAnchors(j, an);
+    j.anchors(an);
     for (const x of [...q, ...p, ...an]) assert.ok(Number.isFinite(x), `${kind} on ${set.name}: non-finite state`);
     e.moved = Math.max(e.moved, Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]));
     e.turned = Math.max(e.turned, angleBetween(q0, q));
-    if (kind === 'distance' || kind === 'spring') e.linear = Math.max(e.linear, Math.abs(w.getJointValue(j) - length0));
+    if (kind === 'distance' || kind === 'spring') e.linear = Math.max(e.linear, Math.abs(j.value - length0));
     else if (kind === 'slider') {
       const d = [an[3] - a0[0], an[4] - a0[1], an[5] - a0[2]];
       const t = d[0] * slide[0] + d[1] * slide[1] + d[2] * slide[2];
@@ -142,12 +143,12 @@ test('a body that cannot translate, held off its centre, keeps only the spin abo
   // Its point block is [r]× I⁻¹ [r]×ᵀ: rank 2, null along the arm r, no zero row.
   const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
   const arm = [-0.6, 0.5, 0.35];
-  const pivot = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [1 + arm[0], 2 + arm[1], arm[2]] });
+  const pivot = w._createBody({ type: 'static', shape: S.sphereShape(0.05), position: [1 + arm[0], 2 + arm[1], arm[2]] });
   // Without the gyroscopic term, which turns ω after the solve, the spin about the arm is exact.
-  const b = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [1, 2, 0], locks: LOCK_TX | LOCK_TY | LOCK_TZ, angularVelocity: [1, 2, 3], gyroscopic: false });
-  const j = w.createJoint({ type: 'ball', bodyA: pivot, bodyB: b, anchor: [1 + arm[0], 2 + arm[1], arm[2]] });
+  const b = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [1, 2, 0], locks: LOCK_TX | LOCK_TY | LOCK_TZ, angularVelocity: [1, 2, 3], gyroscopic: false });
+  const j = createJoint(w, { type: 'ball', bodyA: obj(w, pivot), bodyB: obj(w, b), anchor: [1 + arm[0], 2 + arm[1], arm[2]] });
   let gap = 0, force = 0;
-  run(w, 120, () => { gap = Math.max(gap, anchorGap(w, j)); force = Math.max(force, w.getJointForce(j)); });
+  run(w, 120, () => { gap = Math.max(gap, anchorGap(w, j)); force = Math.max(force, j.force); });
   assert.ok(gap < 1e-6, `anchor gap ${gap}`);
   const v = w.bodies.vel, o = 6 * slot(w, b);
   const l = Math.hypot(arm[0], arm[1], arm[2]);
@@ -173,23 +174,23 @@ test('two dynamic bodies with different lock sets stay joined', () => {
       // Static pivot, A hanging from it on a ball joint (a distance joint when
       // A cannot rotate), B joined to A by `kind` at A's far end.
       const w = new World({ enableSleep: false });
-      const pivot = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [0, 3, 0] });
-      const a = w.createBody({ shape: S.boxShape(1, 0.1, 0.1), position: [0.5, 3, 0], ...la, angularVelocity: [0.3, -0.2, 0.5] });
-      const b = w.createBody({ shape: S.boxShape(1, 0.1, 0.1), position: [1.5, 3, 0], ...lb, angularVelocity: [-0.4, 0.6, 0.2] });
+      const pivot = w._createBody({ type: 'static', shape: S.sphereShape(0.05), position: [0, 3, 0] });
+      const a = w._createBody({ shape: S.boxShape(1, 0.1, 0.1), position: [0.5, 3, 0], ...la, angularVelocity: [0.3, -0.2, 0.5] });
+      const b = w._createBody({ shape: S.boxShape(1, 0.1, 0.1), position: [1.5, 3, 0], ...lb, angularVelocity: [-0.4, 0.6, 0.2] });
       const aTurns = !((la.locks ?? 0) & LOCK_RZ);
-      w.createJoint(aTurns ? { type: 'ball', bodyA: pivot, bodyB: a, anchor: [0, 3, 0] } : { type: 'distance', bodyA: pivot, bodyB: a, anchorA: [0, 3, 0], anchorB: [0.5, 3, 0] });
+      createJoint(w, aTurns ? { type: 'ball', bodyA: obj(w, pivot), bodyB: obj(w, a), anchor: [0, 3, 0] } : { type: 'distance', bodyA: obj(w, pivot), bodyB: obj(w, a), anchorA: [0, 3, 0], anchorB: [0.5, 3, 0] });
       const point = kind !== 'slider' && kind !== 'distance' && kind !== 'spring';
-      const j = w.createJoint(point ? { type: kind, bodyA: a, bodyB: b, anchor: [1, 3, 0], axis: [0, 0, 1] }
-        : kind === 'slider' ? { type: kind, bodyA: a, bodyB: b, anchor: [1.5, 3, 0], axis: [1, 0, 0] }
-          : { type: kind, bodyA: a, bodyB: b, anchorA: [1, 3, 0], anchorB: [1.5, 3, 0], hertz: kind === 'spring' ? 3 : undefined });
+      const j = createJoint(w, point ? { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchor: [1, 3, 0], axis: [0, 0, 1] }
+        : kind === 'slider' ? { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchor: [1.5, 3, 0], axis: [1, 0, 0] }
+          : { type: kind, bodyA: obj(w, a), bodyB: obj(w, b), anchorA: [1, 3, 0], anchorB: [1.5, 3, 0], hertz: kind === 'spring' ? 3 : undefined });
       const rel0 = relRot(rot(w, a), rot(w, b));
-      const length0 = w.getJointValue(j);
+      const length0 = j.value;
       let lin = 0, ang = 0;
       run(w, 240, () => {
         const ra = rot(w, a), rb = rot(w, b);
         for (const x of [...ra, ...rb, ...pos(w, a), ...pos(w, b)]) assert.ok(Number.isFinite(x), `${kind}, ${name}: non-finite state`);
         if (point) lin = Math.max(lin, anchorGap(w, j));
-        else if (kind === 'distance') lin = Math.max(lin, Math.abs(w.getJointValue(j) - length0));
+        else if (kind === 'distance') lin = Math.max(lin, Math.abs(j.value - length0));
         if (kind === 'fixed' || kind === 'slider') ang = Math.max(ang, angleBetween(rel0, relRot(ra, rb)));
       });
       assert.ok(lin < (kind === 'fixed' ? 1e-2 : 2e-3), `${kind}, ${name}: linear error ${lin}`);
@@ -205,9 +206,9 @@ test('a hinge whose axis lies in the plane of a planar body holds the rotation t
   // but off its normal, both rows reach the normal: a rank-1 pair.
   for (const axis of [[1, 0, 0], [0, 1, 0], [H, H, 0], [0, H, H], [0.48, 0.6, 0.64]]) {
     const w = new World({ enableSleep: false });
-    const pivot = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [0, 2, 0] });
-    const b = w.createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [0.8, 2, 0], planar: 'xy', angularVelocity: [0, 0, 2] });
-    const j = w.createJoint({ type: 'hinge', bodyA: pivot, bodyB: b, anchor: [0, 2, 0], axis });
+    const pivot = w._createBody({ type: 'static', shape: S.sphereShape(0.05), position: [0, 2, 0] });
+    const b = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [0.8, 2, 0], planar: 'xy', angularVelocity: [0, 0, 2] });
+    const j = createJoint(w, { type: 'hinge', bodyA: obj(w, pivot), bodyB: obj(w, b), anchor: [0, 2, 0], axis });
     const q0 = rot(w, b);
     let gap = 0, turned = 0;
     run(w, 240, () => { gap = Math.max(gap, anchorGap(w, j)); turned = Math.max(turned, angleBetween(q0, rot(w, b))); });
@@ -230,9 +231,9 @@ test('a hinge keeps turning freely on a body whose other rotations are locked', 
   ];
   for (const [name, locks, planar, axis] of cases) {
     const w = new World({ enableSleep: false, gravity: [0, 0, 0] });
-    const post = w.createBody({ type: 'static', shape: S.sphereShape(0.05), position: [3, 0, 0] });
-    const b = w.createBody({ shape: S.boxShape(0.5, 0.4, 0.3), locks, planar, angularVelocity: [2 * axis[0], 2 * axis[1], 2 * axis[2]] });
-    const j = w.createJoint({ type: 'hinge', bodyA: post, bodyB: b, anchor: [0, 0, 0], axis });
+    const post = w._createBody({ type: 'static', shape: S.sphereShape(0.05), position: [3, 0, 0] });
+    const b = w._createBody({ shape: S.boxShape(0.5, 0.4, 0.3), locks, planar, angularVelocity: [2 * axis[0], 2 * axis[1], 2 * axis[2]] });
+    const j = createJoint(w, { type: 'hinge', bodyA: obj(w, post), bodyB: obj(w, b), anchor: [0, 0, 0], axis });
     run(w, 120);
     const v = w.bodies.vel, o = 6 * slot(w, b);
     const spin = v[o + 3] * axis[0] + v[o + 4] * axis[1] + v[o + 5] * axis[2];
@@ -247,13 +248,13 @@ test('rotation locks preserve the inertia about each free world axis', () => {
   // Y must give 1 rad/s. Clearing X after inversion gives 1.8 instead.
   const w = new World();
   for (const locks of [LOCK_RX, LOCK_RX | LOCK_RZ, LOCK_RX | LOCK_RY | LOCK_RZ]) {
-    const body = w.createBody({
+    const body = w._createBody({
       shape: S.boxShape(3, 1, 1), mass: 12, locks,
-      rotation: [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)],
+      quaternion: [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)],
     });
-    w.applyAngularImpulse(body, 8, 6, 10);
+    handles(w).applyAngularImpulse(body, 8, 6, 10);
     const v = new Float64Array(3);
-    w.getAngularVelocity(body, v);
+    handles(w).getAngularVelocity(body, v);
     assert.equal(v[0], 0);
     assert.ok(Math.abs(v[1] - (locks & LOCK_RY ? 0 : 1)) < 1e-12, `Y spin ${v[1]}`);
     assert.ok(Math.abs(v[2] - (locks & LOCK_RZ ? 0 : 1)) < 1e-12, `Z spin ${v[2]}`);

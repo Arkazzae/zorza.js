@@ -36,7 +36,7 @@ export interface ParticleKindDesc {
   readonly capacity: number;
   /** Emitters of this kind that can exist at once (default 4): the kind's buffers hold maxEmitters × capacity particles. */
   readonly maxEmitters?: number;
-  /** Particles per second a new emitter spawns (default 0: bursts only, or setEmitterRate). */
+  /** Particles per second a new emitter spawns (default 0: bursts only, or set emitter.rate). */
   readonly rate?: number;
   /** Seconds a particle lives (up to 256). */
   readonly life: ParticleRange;

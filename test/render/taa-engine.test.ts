@@ -200,7 +200,7 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
     engine.post.taa = true;
     const scene = await engine.createScene({ ...content(), meshes: [panel, panel] });
     for (const name of ['post.taa.movers.static', 'post.taa.movers.skinned']) assert.ok(labels.includes(name), `${name}: load work`);
-    const h = scene.spawn(1);
+    const h = scene.add(1);
     const camera = engine.createCamera();
     lookAt(camera, 0, 0, 5, 0, 0, 0);
     // What the queue is asked, in order: a submit that copies into last frame's copies is the snapshot.
@@ -230,7 +230,7 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
     for (let f = 0; f < 3; f++) {
       events.length = 0;
       moverDraws = 0;
-      scene.setPosition(h, 0.1 * f, 0, 0);
+      h.position.set(0.1 * f, 0, 0);
       engine.frame(scene, camera, f * 16);
       const snap = events.indexOf('snapshot'), upload = events.indexOf('write dynamic transforms');
       assert.ok(snap >= 0 && upload >= 0 && snap < upload, `frame ${f}: ${events.join()}`);
@@ -238,14 +238,14 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
       assert.equal(moverDraws, 1, `frame ${f}: the moving panel drawn into the velocity`);
     }
     // A scene with stretched instances makes their movers' pipelines as it loads: both panels draw from its first frame.
-    const stretched = await engine.createScene({ ...content(), meshes: [panel, panel, panel] }, { stretch: [2] });
+    const stretched = await engine.createScene({ ...content(), meshes: [panel, panel, { ...panel, stretch: true }] });
     for (const name of ['post.taa.movers.static.stretch', 'post.taa.movers.skinned.stretch']) assert.ok(labels.includes(name), name);
     assert.ok(!labels.some((l) => l.includes('movers') && l.includes('morph')), 'no morph targets: no morph movers');
-    const a = stretched.spawn(1), b = stretched.spawn(2);
+    const a = stretched.add(1), b = stretched.add(2);
     for (let f = 0; f < 2; f++) {
       moverDraws = 0;
-      stretched.setPosition(a, 0.1 * f, 0, 0);
-      stretched.setTransformAxes(b, -0.1 * f, 0, 0, 0, 0, 0, 1, 2, 1, 1);
+      a.position.set(0.1 * f, 0, 0);
+      b.position.x = -0.1 * f; b.scale.set(2, 1, 1);
       engine.frame(stretched, camera, 48 + f * 16);
       assert.equal(moverDraws, 2, `frame ${f}: both panels`);
     }
@@ -255,7 +255,7 @@ test('taa: moving instances draw their velocity, from last frame\'s transforms c
     engine.post.taa = false;
     events.length = 0;
     moverDraws = 0;
-    scene.setPosition(h, 1, 0, 0);
+    h.position.set(1, 0, 0);
     engine.frame(scene, camera, 64);
     assert.ok(!events.includes('snapshot') && moverDraws === 0, events.join());
     assert.equal(engine.stats.lateCompiles, 0);
@@ -284,7 +284,7 @@ test('taa: morph instances draw their velocity under the morph draw group, from 
   try {
     engine.post.taa = true;
     const scene = await engine.createScene({ ...content(), meshes: [panel, await morphedQuad()] });
-    const h = scene.spawn(1);
+    const h = scene.add(1);
     const camera = engine.createCamera();
     lookAt(camera, 0, 0, 5, 0, 0, 0);
     const dev = fake.device() as unknown as {
@@ -314,7 +314,7 @@ test('taa: morph instances draw their velocity under the morph draw group, from 
     };
     assert.ok(labels.includes('post.taa.movers.static.morph'), 'made as the scene loads');
     for (let f = 0; f < 4; f++) {
-      scene.setMorphWeights(h, [0.25 * f]);
+      h.setMorphWeights([0.25 * f]);
       engine.frame(scene, camera, f * 16);
     }
     assert.equal(draws, 4, 'from the first frame');
@@ -412,7 +412,7 @@ test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s 
     );
     const hooked = labels.filter((l) => l.startsWith('post.taa.movers.hook'));
     assert.ok(hooked.some((l) => l.endsWith('.static')) && hooked.some((l) => l.endsWith('.skinned')), `made as the scene loads: ${hooked.join()}`);
-    const h = scene.spawn(1, { materials: [1] });
+    const h = scene.add(1, { materials: [1] });
     const camera = engine.createCamera();
     lookAt(camera, 0, 0, 5, 0, 0, 0);
     const dev = fake.device() as unknown as {
@@ -460,7 +460,7 @@ test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s 
     }
     assert.equal(engine.stats.lateCompiles, 0);
     assert.deepEqual(fake.misuse, []);
-    scene.despawn(h);
+    h.remove();
     scene.destroy();
   } finally {
     restore();

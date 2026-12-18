@@ -250,7 +250,7 @@ export interface VectorTexture {
   readonly format: TextureBlockFormat;
   readonly unit: DecodedUnit;
   /** How the page gives it to the engine: sRGB colour, linear data, or a normal map (EAC RG11's only use). */
-  readonly usage: 'baseColor' | 'orm' | 'normal';
+  readonly usage: 'color' | 'orm' | 'normal';
   readonly width: number;
   readonly height: number;
   /** The level's blocks. */
@@ -328,16 +328,16 @@ export function vectorCheckFile(family: 'astc' | 'etc2'): { file: Uint8Array; in
   if (family === 'etc2') {
     const of = (f: Etc2VectorFormat) => ETC2_VECTORS.filter((v) => v.format === f).map((v) => ({ name: v.name, kind: 'ldr' as const, block: hexBytes(v.hex), texels: v.texels }));
     row('etc2-rgb8unorm', 'orm', 4, 4, of('etc2-rgb8unorm'));
-    row('etc2-rgb8unorm-srgb', 'baseColor', 4, 4, of('etc2-rgb8unorm'));
+    row('etc2-rgb8unorm-srgb', 'color', 4, 4, of('etc2-rgb8unorm'));
     row('etc2-rgba8unorm', 'orm', 4, 4, of('etc2-rgba8unorm'));
-    row('etc2-rgba8unorm-srgb', 'baseColor', 4, 4, of('etc2-rgba8unorm'));
+    row('etc2-rgba8unorm-srgb', 'color', 4, 4, of('etc2-rgba8unorm'));
     row('eac-rg11unorm', 'normal', 4, 4, of('eac-rg11unorm'));
   } else {
     const footprints = [...new Set(ASTC_VECTORS.map((v) => v.footprint.join('x')))]
       .map((f) => f.split('x').map(Number) as [number, number]).sort((a, b) => a[0] * a[1] - b[0] * b[1] || a[0] - b[0]);
     for (const [bw, bh] of footprints) {
       const here = ASTC_VECTORS.filter((v) => v.footprint[0] === bw && v.footprint[1] === bh);
-      row(`astc-${bw}x${bh}-unorm-srgb` as TextureBlockFormat, 'baseColor', bw, bh, here.map((v) => ({ name: v.name, kind: v.kind, block: v.block, texels: hexBytes(v.srgb) })));
+      row(`astc-${bw}x${bh}-unorm-srgb` as TextureBlockFormat, 'color', bw, bh, here.map((v) => ({ name: v.name, kind: v.kind, block: v.block, texels: hexBytes(v.srgb) })));
       row(`astc-${bw}x${bh}-unorm` as TextureBlockFormat, 'orm', bw, bh, here.map((v) => ({
         name: v.name, kind: v.kind, block: v.block, texels: Array.from({ length: v.linear.length / 4 }, (_, i) => parseInt(v.linear.slice(i * 4, i * 4 + 4), 16)),
       })));

@@ -3,7 +3,7 @@
 // descriptors freely.
 //
 // Every GPU object that holds memory and has a destroy() (buffers, textures,
-// query sets) is created here, in resources-webgpu.ts or in the block-compressed
+// query sets) is created here, in resources-webgpu.ts, resources-gl.ts or in the block-compressed
 // textures' block-textures-webgpu.ts and block-textures-gl.ts, and nowhere else
 // (a test scans the sources), each into a GpuMemory scope that records it with the bytes it added. The engine
 // has the root scope; each scene has a child scope, whose bytes also count in
@@ -14,7 +14,7 @@
 // their own (views, samplers, bind groups, bundles, pipelines) need no
 // destroy(): they are collected once nothing references them.
 //
-// WebGL 2 buffers, textures and renderbuffers go through the same scopes (createGlBuffer, createGlTexture,
+// WebGL 2 buffers, textures and renderbuffers go through the same scopes (resources-gl.ts createGlBuffer, createGlTexture,
 // createGlRenderbuffer): their record carries a destroy() that deletes the handle. Programs, vertex arrays,
 // framebuffers and samplers hold no counted memory and are deleted by the renderer that made them.
 
@@ -159,65 +159,15 @@ export function adoptScope(parent: GpuMemory, child: GpuMemory): void {
 
 export const align4 = (n: number): number => (n + 3) & ~3;
 
-export function createBuffer(device: GPUDevice, mem: GpuMemory, label: string, size: number, usage: GPUBufferUsageFlags): GPUBuffer {
-  checkOpen(mem, label);
-  const bytes = Math.max(16, align4(size));
-  return record(mem, device.createBuffer({ label, size: bytes, usage }), COUNT_BUFFER, bytes);
-}
-
-/** A new buffer in place of `old` (released): storage that grows. Load and spawn time, never per frame. */
-export function replaceBuffer(
-  device: GPUDevice, mem: GpuMemory, old: GPUBuffer | null, label: string, size: number, usage: GPUBufferUsageFlags,
-): GPUBuffer {
-  release(mem, old);
-  return createBuffer(device, mem, label, size, usage);
-}
-
-const BYTES_PER_TEXEL: Partial<Record<GPUTextureFormat, number>> = {
-  'r8unorm': 1, 'rg8unorm': 2, 'r16uint': 2, 'rgba8unorm': 4, 'rgba8unorm-srgb': 4, 'bgra8unorm': 4,
-  'rg11b10ufloat': 4, 'rgba16float': 8, 'depth32float': 4, 'r32float': 4, 'rgba32float': 16,
-};
-
-/** Bytes of a texture including its mip chain and samples. */
-export function textureBytes(desc: GPUTextureDescriptor): number {
-  const s = desc.size;
-  const dims = Array.isArray(s)
-    ? [s[0], s[1] ?? 1, s[2] ?? 1]
-    : [(s as GPUExtent3DDict).width, (s as GPUExtent3DDict).height ?? 1, (s as GPUExtent3DDict).depthOrArrayLayers ?? 1];
-  const bpp = BYTES_PER_TEXEL[desc.format] ?? 4;
-  const layers = dims[2];
-  let w = dims[0], h = dims[1], total = 0;
-  const levels = desc.mipLevelCount ?? 1;
-  for (let l = 0; l < levels; l++) {
-    total += w * h * bpp;
-    w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
-  }
-  return total * layers * (desc.sampleCount ?? 1);
-}
-
-/** Destroys a texture of the scope (resize, replacement) and takes its bytes out of the counters. */
-export function releaseTexture(mem: GpuMemory, texture: GPUTexture | null): void {
-  release(mem, texture);
-}
+/**
+ * Destroys a texture of the scope (resize, replacement) and takes its bytes out of the counters: release itself, typed
+ * for a WebGPU texture, so a bundle holds no function that only forwards to it.
+ */
+export const releaseTexture: (mem: GpuMemory, texture: GPUTexture | null) => void = release;
 
 // ---- WebGL 2 ----
-// The same ledger for the compatibility backend. Constants come from the context, never from the
-// WebGL2RenderingContext global, so the module still loads in Node.
-
-/**
- * A WebGL buffer of `size` bytes bound to `target` (ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, UNIFORM_BUFFER) and
- * left bound there. Its default usage is DYNAMIC_DRAW. Readback buffers can specify STREAM_READ.
- */
-export function createGlBuffer(owner: GlOwner, mem: GpuMemory, label: string, size: number, target: GLenum, usage: GLenum = owner.gl.DYNAMIC_DRAW): GlBuffer {
-  checkOpen(mem, label);
-  const gl = owner.gl, handle = gl.createBuffer();
-  if (handle === null) throw new EngineError(`${label}: WebGL could not create a buffer (context lost?)`);
-  const bytes = Math.max(16, align4(size));
-  gl.bindBuffer(target, handle);
-  gl.bufferData(target, bytes, usage);
-  const buffer: GlBuffer = { label, gl, handle, size: bytes, destroy: () => { if (!owner.lost) gl.deleteBuffer(handle); } };
-  return record(mem, buffer, COUNT_BUFFER, bytes);
-}
+// The same ledger for the compatibility backend: the descriptions of its objects. The functions that make them are
+// resources-gl.ts, which only WebGL 2 code imports.
 
 export interface GlTextureDesc {
   readonly label: string;
@@ -241,55 +191,10 @@ export interface GlTextureDesc {
  */
 export type GlTextureCounter = 'texture' | 'target' | 'buffer';
 
-/**
- * An immutable texture (texStorage2D, or texStorage3D for an array) left bound to its target on the active unit.
- * `counter` names the byte counter it adds to (GlTextureCounter); a cube map counts six faces.
- */
-export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureDesc, counter: GlTextureCounter = 'texture'): GlTexture {
-  checkOpen(mem, desc.label);
-  const gl = owner.gl, handle = gl.createTexture();
-  if (handle === null) throw new EngineError(`${desc.label}: WebGL could not create a texture (context lost?)`);
-  const levels = desc.levels ?? 1, layers = desc.layers ?? 1, target = desc.target ?? gl.TEXTURE_2D;
-  gl.bindTexture(target, handle);
-  const volume = target === gl.TEXTURE_3D;
-  if (target === gl.TEXTURE_2D_ARRAY || volume) gl.texStorage3D(target, levels, desc.internalFormat, desc.width, desc.height, layers);
-  else gl.texStorage2D(target, levels, desc.internalFormat, desc.width, desc.height);
-  // A 3D texture's depth halves with its levels, as its width and height do; array layers and cube faces do not.
-  let faces = target === gl.TEXTURE_CUBE_MAP ? 6 : layers;
-  let w = desc.width, h = desc.height, bytes = 0;
-  for (let l = 0; l < levels; l++) {
-    bytes += w * h * desc.bytesPerTexel * faces;
-    w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
-    if (volume) faces = Math.max(1, faces >> 1);
-  }
-  const texture: GlTexture = {
-    label: desc.label, gl, handle, width: desc.width, height: desc.height, layers,
-    destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
-  };
-  return record(mem, texture, counter === 'target' ? COUNT_TARGET : counter === 'buffer' ? COUNT_BUFFER : COUNT_TEXTURE, bytes);
-}
-
-/**
- * A renderbuffer (multisampled when `samples` > 1) left bound to RENDERBUFFER, counted as a render target:
- * `bytesPerSample` × samples × width × height.
- */
-export function createGlRenderbuffer(
-  owner: GlOwner, mem: GpuMemory, label: string, internalFormat: GLenum, width: number, height: number, samples: number, bytesPerSample: number,
-): GlRenderbuffer {
-  checkOpen(mem, label);
-  const gl = owner.gl, handle = gl.createRenderbuffer();
-  if (handle === null) throw new EngineError(`${label}: WebGL could not create a renderbuffer (context lost?)`);
-  gl.bindRenderbuffer(gl.RENDERBUFFER, handle);
-  if (samples > 1) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, internalFormat, width, height);
-  else gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, width, height);
-  const rb: GlRenderbuffer = { label, gl, handle, width, height, samples, destroy: () => { if (!owner.lost) gl.deleteRenderbuffer(handle); } };
-  return record(mem, rb, COUNT_TARGET, width * height * Math.max(1, samples) * bytesPerSample);
-}
-
 /** IEEE 754 binary16 from a float (round to nearest even), for rgba16float uploads. */
 export function toHalf(value: number): number {
-  f32[0] = value;
-  const x = u32[0];
+  F32[0] = value;
+  const x = F32_BITS[0];
   const sign = (x >>> 16) & 0x8000;
   const exp = (x >>> 23) & 0xff;
   let mant = x & 0x7fffff;
@@ -309,5 +214,9 @@ export function toHalf(value: number): number {
   return sign | (e << 10) | (mant >>> 13);
 }
 
-const f32 = new Float32Array(1);
-const u32 = new Uint32Array(f32.buffer);
+/**
+ * A float32 and its bits, for code that writes one and reads its bits back within a call: toHalf, and the blend keys
+ * of dynamic-draws.ts (sort.ts blendDepth). One pair in the start for both.
+ */
+export const F32 = new Float32Array(1);
+export const F32_BITS = new Uint32Array(F32.buffer);

@@ -6,20 +6,19 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs`
 
-- `ALL_VISIBILITY`, `ANCHOR_FIELDS`, `A_DEPTH`, `A_VISIBLE`, `A_X`, `A_Y`, `CANVAS`, `DEFAULT_MAX_INSTANCES`
-- `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`, `addWorldAnchor`, `anchorOffset`, `applyAnchorElements`
-- `applyOrbit`, `attachOrbit`, `bindAnchorElement`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAnchorElements`
-- `createAnchors`, `createAtmosphere`, `createBodyBindings`, `createEngine`, `createFollowCamera`, `createMeshHit`, `createModel`, `createOrbit`
-- `createPostSettings`, `createPrimitiveHit`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWaterScreen`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`
-- `focusOrbit`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isAnchorAlive`, `isWebGPUAvailable`
-- `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`
-- `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `projectAnchors2D`, `rebindAnchorElement`, `removeAnchor`, `resetFollowCamera`
-- `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `setAnchorPosition`, `spriteCell`, `stopOrbit`, `toOutputPixels`, `updateCamera`
-- `updateFollowCamera`, `updateOrbit`, `viewAt`, `writeScale`
+- `ALL_VISIBILITY`, `CANVAS`, `DEFAULT_MAX_INSTANCES`, `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`
+- `addMany`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAtmosphere`, `createBodyBindings`, `createEngine`
+- `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`, `createPrimitiveHit`, `createSceneStreamTarget`
+- `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`
+- `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`, `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`
+- `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`
+- `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`
+- `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 
-- `Camera2D`, `checkBackendSupport`, `createEngine2D`, `createPointerEvents2D`, `loadSpriteTools2D`
+- `Camera2D`, `addMany2D`, `addTiledSprite`, `checkBackendSupport`, `createChunkedSurface`, `createColorMap`, `createEngine2D`, `createLabels2D`
+- `createMask2D`, `createShapes`, `fitCamera`, `nineSlice`, `tile`, `tiledSpriteHook`
 
 ## `zorzajs/anim`
 
@@ -44,11 +43,18 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/audio`
 
-- `AudioEngine`, `AudioEvents`, `DialogueSystem`, `EVENT_NAMES`, `EV_ENDED`, `EV_ERROR`, `EV_EXPIRED`, `EV_REAL`
-- `EV_REFUSED`, `EV_STALLED`, `EV_STATE`, `EV_STOLEN`, `EV_STOPPED`, `EV_UNLOCKED`, `EV_VIRTUAL`, `FORMAT_MIME`
-- `MusicPlayer`, `REVERB_PRESETS`, `ZorzaAudio`, `computeRms`, `createAudio`, `dbToGain`, `entryToDef`, `envelopeFromData`
-- `formatFromUrl`, `gainToDb`, `generateImpulse`, `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`, `scanLibrary`
-- `sniffFormat`
+- `AudioEngine`, `DialogueSystem`, `FORMAT_MIME`, `MusicPlayer`, `REVERB_PRESETS`, `Sound`, `computeRms`, `createAudio`
+- `createDialogue`, `createMusic`, `dbToGain`, `entryToDef`, `envelopeFromData`, `formatFromUrl`, `gainToDb`, `generateImpulse`
+- `mouthOpen`, `parseClipName`, `parseSprite`, `sampleEnvelope`, `scanLibrary`, `sniffFormat`
+
+## `zorzajs/audio/raw`
+
+- `AudioEvents`, `EVENT_NAMES`, `EV_ENDED`, `EV_ERROR`, `EV_EXPIRED`, `EV_REAL`, `EV_REFUSED`, `EV_STALLED`
+- `EV_STATE`, `EV_STOLEN`, `EV_STOPPED`, `EV_UNLOCKED`, `EV_VIRTUAL`
+
+## `zorzajs/cluster-lod`
+
+- `ClusterStream`, `ClusterVisibility`, `buildClusterMesh`, `packClusterMesh`
 
 ## `zorzajs/core`
 
@@ -64,7 +70,7 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/gi`
 
-- `createDiffuseGi`, `createDynamicDiffuseGi`, `createWorkerDiffuseGi`, `createWorkerDynamicDiffuseGi`
+- `bakeLightmaps`, `createDiffuseGi`, `createDynamicDiffuseGi`, `createWorkerDiffuseGi`, `createWorkerDynamicDiffuseGi`, `diffuseGiMeshes`
 
 ## `zorzajs/gi/worker`
 
@@ -72,16 +78,21 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/input`
 
-- `ACTION_AXIS`, `ACTION_AXIS2`, `ACTION_BUTTON`, `CLAIM_ALL`, `CLAIM_GAMEPAD`, `CLAIM_KEYBOARD`, `CLAIM_POINTER`, `CLASS_GAMEPAD`
-- `CLASS_KEYBOARD`, `CLASS_POINTER`, `CLASS_TOUCH`, `CONTROL_COUNT`, `CONTROL_PRESSED`, `CONTROL_RELEASED`, `CTRL_KEY_BASE`, `CTRL_MOUSE_BASE`
-- `CTRL_MOUSE_X`, `CTRL_MOUSE_Y`, `CTRL_PAD_BASE`, `CTRL_POINTER`, `CTRL_TOUCH_BASE`, `CTRL_WHEEL_DOWN`, `CTRL_WHEEL_LEFT`, `CTRL_WHEEL_RIGHT`
-- `CTRL_WHEEL_UP`, `CTRL_WHEEL_X`, `CTRL_WHEEL_Y`, `DEFAULT_UI_SELECTOR`, `DRAG_DRAGGING`, `DRAG_IDLE`, `DRAG_PRESSED`, `EDGE_DOUBLE_TAP`
-- `EDGE_LONG_PRESS`, `EDGE_PRESSED`, `EDGE_RELEASED`, `EDGE_TAP`, `EV_BLUR`, `EV_CONTEXT_MENU`, `EV_FOCUS`, `EV_KEY_DOWN`
+- `DEFAULT_UI_SELECTOR`, `InputScript`, `KEY_CODES`, `addBox`, `addObb`, `addPlane`, `addSphere`, `axialDeadZone`
+- `clearRecorder`, `createActionMap`, `createDrag`, `createGestures`, `createHit`, `createHover`, `createInput`, `createLook`
+- `createPickList`, `createRecorder`, `createTouchControls`, `createTouchOverlay`, `defaultPadSettings`, `isUiTarget`, `partNames`, `pick`
+- `radialDeadZone`, `rayFromCamera`, `rayFromCss`, `rayFromNdc`, `rayFromPointer`, `raycastBoxes`, `raycastObbs`, `raycastPlanes`
+- `raycastSpheres`, `readSafeArea`, `recordingBytes`, `resetHit`, `setBox`, `setObb`, `setSphere`
+
+## `zorzajs/input/raw`
+
+- `CLASS_GAMEPAD`, `CLASS_KEYBOARD`, `CLASS_POINTER`, `CLASS_TOUCH`, `CONTROL_COUNT`, `CONTROL_PRESSED`, `CONTROL_RELEASED`, `CTRL_KEY_BASE`
+- `CTRL_MOUSE_BASE`, `CTRL_MOUSE_X`, `CTRL_MOUSE_Y`, `CTRL_PAD_BASE`, `CTRL_POINTER`, `CTRL_TOUCH_BASE`, `CTRL_WHEEL_DOWN`, `CTRL_WHEEL_LEFT`
+- `CTRL_WHEEL_RIGHT`, `CTRL_WHEEL_UP`, `CTRL_WHEEL_X`, `CTRL_WHEEL_Y`, `EV_BLUR`, `EV_CONTEXT_MENU`, `EV_FOCUS`, `EV_KEY_DOWN`
 - `EV_KEY_UP`, `EV_LOCK_CHANGE`, `EV_LOCK_ERROR`, `EV_PTR_CANCEL`, `EV_PTR_DOWN`, `EV_PTR_LEAVE`, `EV_PTR_MOVE`, `EV_PTR_SAMPLE`
-- `EV_PTR_UP`, `EV_RESIZE`, `EV_TEXT_FOCUS`, `EV_VISIBILITY`, `EV_WHEEL`, `GESTURE_KEY_DOWN`, `GESTURE_POINTER_DOWN`, `GESTURE_POINTER_UP`
-- `InputScript`, `KEY_ALT`, `KEY_CAPACITY`, `KEY_CODES`, `KEY_CONTROL`, `KEY_META`, `KEY_SHIFT`, `Key`
-- `LOCK_ERR_BLOCKED`, `LOCK_ERR_NONE`, `LOCK_ERR_NOT_SUPPORTED`, `LOCK_ERR_OTHER`, `LOCK_ERR_SECURITY`, `LOCK_ERR_UNAVAILABLE`, `LOOK_DRAG`, `LOOK_MOUSE`
-- `LOOK_STICK`, `LOOK_TOUCH`, `MASK_ALL_POINTERS`, `MASK_MOUSE`, `MASK_PEN`, `MASK_TOUCH`, `MAX_PADS`, `MOD_ALT`
+- `EV_PTR_UP`, `EV_RESIZE`, `EV_TEXT_FOCUS`, `EV_VISIBILITY`, `EV_WHEEL`, `KEY_ALT`, `KEY_CAPACITY`, `KEY_CODES`
+- `KEY_CONTROL`, `KEY_META`, `KEY_SHIFT`, `Key`, `LOCK_ERR_BLOCKED`, `LOCK_ERR_NONE`, `LOCK_ERR_NOT_SUPPORTED`, `LOCK_ERR_OTHER`
+- `LOCK_ERR_SECURITY`, `LOCK_ERR_UNAVAILABLE`, `MASK_ALL_POINTERS`, `MASK_MOUSE`, `MASK_PEN`, `MASK_TOUCH`, `MAX_PADS`, `MOD_ALT`
 - `MOD_CTRL`, `MOD_KNOWN`, `MOD_META`, `MOD_SHIFT`, `MOUSE_BACK`, `MOUSE_BUTTONS`, `MOUSE_FORWARD`, `MOUSE_LEFT`
 - `MOUSE_MIDDLE`, `MOUSE_RIGHT`, `OWNER_DRAG`, `OWNER_GESTURES`, `OWNER_LOOK`, `OWNER_NONE`, `OWNER_TOUCH_CONTROLS`, `OWNER_USER`
 - `PAD_A`, `PAD_AXIS_NAMES`, `PAD_AXIS_SLOTS`, `PAD_B`, `PAD_BUTTON_NAMES`, `PAD_BUTTON_SLOTS`, `PAD_CONTROL_STRIDE`, `PAD_DOWN`
@@ -91,21 +102,17 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 - `POINTER_FIELDS`, `POINTER_MOUSE`, `POINTER_PEN`, `POINTER_TOUCH`, `P_BUTTON`, `P_BUTTONS`, `P_HEIGHT`, `P_MODIFIERS`
 - `P_MOVE_X`, `P_MOVE_Y`, `P_PRESSURE`, `P_PRIMARY`, `P_TILT_X`, `P_TILT_Y`, `P_TWIST`, `P_TYPE`
 - `P_WIDTH`, `P_X`, `P_Y`, `SHAPE_STRIDE`, `TOUCH_BUTTON`, `TOUCH_CONTROL_SLOTS`, `TOUCH_STICK`, `WHEEL_LINE_PX`
-- `WHEEL_NOTCH_PX`, `addBox`, `addObb`, `addPlane`, `addSphere`, `axialDeadZone`, `buttonsToMask`, `clearRecorder`
-- `controlClass`, `createActionMap`, `createDrag`, `createGestures`, `createHit`, `createHover`, `createInput`, `createLook`
-- `createPickList`, `createRecorder`, `createTouchControls`, `createTouchOverlay`, `defaultPadSettings`, `isModifierKey`, `isUiTarget`, `keyIndex`
-- `keyIndexOrRegister`, `keyName`, `padAxisControl`, `padButtonControl`, `parseBinding`, `parseControl`, `partNames`, `pick`
-- `pushInputEvent`, `radialDeadZone`, `rayFromCamera`, `rayFromCss`, `rayFromNdc`, `rayFromPointer`, `raycastBoxes`, `raycastObbs`
-- `raycastPlanes`, `raycastSpheres`, `readSafeArea`, `recordingBytes`, `resetHit`, `setBox`, `setObb`, `setSphere`
-- `virtualModifierOf`
+- `WHEEL_NOTCH_PX`, `buttonsToMask`, `controlClass`, `isModifierKey`, `keyIndex`, `keyIndexOrRegister`, `keyName`, `padAxisControl`
+- `padButtonControl`, `parseBinding`, `parseControl`, `pushInputEvent`, `virtualModifierOf`
 
 ## `zorzajs/materials`
 
-- `matcap`, `rim`, `toon`
+- `contactLighting`, `localReflection`, `matcap`, `planarReflection`, `reflectCamera`, `reflectionProjection`, `rim`, `toon`
+- `wetSurface`
 
 ## `zorzajs/pack`
 
-- `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`
+- `GlbError`, `PackError`, `buildPack`, `createPackWorkers`, `encodeJob`, `loadGlb`
 
 ## `zorzajs/pack/worker`
 
@@ -117,18 +124,18 @@ The package manifest is available as the `default` export of a JSON import.
 
 ## `zorzajs/physics`
 
-- `BODY_DYNAMIC`, `BODY_KINEMATIC`, `BODY_STATIC`, `COUNT_CONSTRAINTS`, `COUNT_NARROW`, `COUNT_PASSES`, `COUNT_SIZE`, `COUNT_VISITS`
-- `CharacterController`, `DEBUG_AABBS`, `DEBUG_COLORS`, `DEBUG_CONTACTS`, `DEBUG_JOINTS`, `DEBUG_SHAPES`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_END`
-- `EVENT_CONTACT_PERSIST`, `EVENT_JOINT_BREAK`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT`, `EventQueue`, `LOCK_RX`
-- `LOCK_RY`, `LOCK_RZ`, `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `PHASE_BROAD`, `PHASE_COUNT`, `PHASE_EVENTS`
-- `PHASE_ISLANDS`, `PHASE_NAMES`, `PHASE_NARROW`, `PHASE_POSITIONS`, `PHASE_SLEEP`, `PHASE_SOLVER`, `PointHit`, `QueryFilter`
-- `RayHit`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_CYLINDER`, `SHAPE_HEIGHTFIELD`, `SHAPE_HULL`, `SHAPE_MESH`
-- `SHAPE_PLANE`, `SHAPE_SPHERE`, `Shape`, `ShapeHit`, `World`, `axisAngle`, `boxShape`, `buildHull`
-- `cameraObstruction`, `capsuleShape`, `chain`, `compound`, `convexHull`, `cylinderShape`, `debugDraw`, `halfSpace`
-- `heightfield`, `hullFromData`, `pyramid`, `ragdoll`, `rayCastCollider`, `rotationFromTo`, `sphereShape`, `stack`
-- `triangleMesh`
+- `BODY_DYNAMIC`, `BODY_KINEMATIC`, `BODY_STATIC`, `Body`, `COUNT_CONSTRAINTS`, `COUNT_NARROW`, `COUNT_PASSES`, `COUNT_SIZE`
+- `COUNT_VISITS`, `CharacterController`, `DEBUG_AABBS`, `DEBUG_COLORS`, `DEBUG_CONTACTS`, `DEBUG_JOINTS`, `DEBUG_SHAPES`, `EVENT_CONTACT_BEGIN`
+- `EVENT_CONTACT_END`, `EVENT_CONTACT_PERSIST`, `EVENT_JOINT_BREAK`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT`, `EventQueue`
+- `Joint`, `LOCK_RX`, `LOCK_RY`, `LOCK_RZ`, `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `PHASE_BROAD`
+- `PHASE_COUNT`, `PHASE_EVENTS`, `PHASE_ISLANDS`, `PHASE_NAMES`, `PHASE_NARROW`, `PHASE_POSITIONS`, `PHASE_SLEEP`, `PHASE_SOLVER`
+- `PointHit`, `QueryFilter`, `RayHit`, `SHAPE_BOX`, `SHAPE_CAPSULE`, `SHAPE_COMPOUND`, `SHAPE_CYLINDER`, `SHAPE_HEIGHTFIELD`
+- `SHAPE_HULL`, `SHAPE_MESH`, `SHAPE_PLANE`, `SHAPE_SPHERE`, `Shape`, `ShapeHit`, `WaterVolume`, `World`
+- `axisAngle`, `boxShape`, `buildHull`, `cameraObstruction`, `capsuleShape`, `chain`, `compound`, `convexHull`
+- `createJoint`, `createWaterVolume`, `cylinderShape`, `debugDraw`, `halfSpace`, `heightfield`, `hullFromData`, `prepareJoints`
+- `prepareWater`, `pyramid`, `ragdoll`, `rayCastCollider`, `rotationFromTo`, `sphereShape`, `stack`, `triangleMesh`
 
 ## `zorzajs/physics2d`
 
-- `CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `MAX_POLYGON_VERTICES_2D`, `RayHit2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`, `World2D`, `boxShape2D`
-- `circleShape2D`, `convexShape2D`
+- `Body2D`, `CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `MAX_POLYGON_VERTICES_2D`, `RayHit2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`, `World2D`
+- `boxShape2D`, `circleShape2D`, `convexShape2D`, `debugDraw2D`

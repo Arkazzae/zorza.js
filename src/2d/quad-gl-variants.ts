@@ -1,5 +1,5 @@
 import { editText } from '../../shaders/edit-text.ts';
-import { QUAD_FRAGMENT, QUAD_VERTEX } from './quad-gl-shaders.ts';
+import { GL_READ, QUAD_FRAGMENT, QUAD_VERTEX } from './quad-gl-shaders.ts';
 
 export interface GlQuadRead2D {
   readonly head: string;
@@ -20,14 +20,15 @@ export function quadFragment(emission: boolean, read?: GlQuadRead2D, sdrBloom = 
   if (sdrBloom) text = editText(text, [
     ['out vec4 fragColor;', 'layout(location = 0) out vec4 fragColor;\nlayout(location = 1) out vec4 bloomEmission;', 1],
   ], 'WebGL 2 SDR quad outputs');
-  if (emission || sdrBloom) {
-    const strength = emission ? `glow${read?.glow ?? ''}` : '0.0';
-    const color = `fragColor = vec4(c.rgb * c.a${emission ? ` * (1.0 + ${strength})` : ''}, c.a);`;
-    const output = sdrBloom ? `${color}\n  bloomEmission = vec4(c.rgb * c.a * ${strength}, c.a);` : color;
-    text = editText(text, [['fragColor = vec4(c.rgb * c.a, c.a);', output, 1]], 'WebGL 2 quad emission output');
-  }
-  return read ? editText(text, [
-    ['vec4 c = texture(source, uv) * color;', read.sample, 1],
-    ['uniform highp sampler2D source;', read.head, 1],
-  ], 'WebGL 2 quad colour read') : text;
+  if (read) text = editText(text, [
+    ['vec4 c=readQuad();', read.sample, 1],
+    [GL_READ, read.head, 1],
+  ], 'WebGL 2 quad colour read');
+  if (!read && !emission && !sdrBloom) return text;
+  const strength = emission ? `glow${read?.glow ?? ''}` : '0.0';
+  // A custom read supplies straight alpha. The stock sampler already multiplied by coverage.
+  const rgb = read ? 'c.rgb * c.a' : 'c.rgb';
+  const color = `fragColor = vec4(${rgb}${emission ? ` * (1.0 + ${strength})` : ''}, c.a);`;
+  const output = sdrBloom ? `${color}\n  bloomEmission = vec4(${rgb} * ${strength}, c.a);` : color;
+  return editText(text, [['fragColor=c;', output, 1]], 'WebGL 2 quad emission output');
 }

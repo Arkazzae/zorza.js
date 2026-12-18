@@ -11,21 +11,23 @@ import { cos } from './math.ts';
 import { QueryFilter, RayHit, ShapeHit, rayArgs, rayCastArgs } from './queries.ts';
 import * as S from './shapes.ts';
 import type { Shape } from './shapes.ts';
-import type { World } from './world.ts';
+import type { Body, BodyVector, ContactVector, World } from './world.ts';
 
+/** What `new CharacterController(world, options)` takes. Lengths in metres, angles in radians. */
 export interface CharacterOptions {
-  /** Capsule radius and half height of its straight part (along +Y). */
+  /** Capsule radius, m, above 0. */
   radius: number;
+  /** Half the height of the capsule's straight part along +Y, m, 0 or more; the capsule is 2 · (halfHeight + radius) tall. */
   halfHeight: number;
-  /** Position of the capsule centre. */
+  /** World position of the capsule centre, m. */
   position: ArrayLike<number>;
-  /** Steepest walkable slope (rad). Default 0.8 (≈ 46°). */
+  /** Steepest walkable slope, rad, 0 to π/2; a steeper surface is a wall. @default 0.8 (about 46°) */
   maxSlope?: number;
-  /** Highest ledge climbed without jumping (m). Default 0.3. */
+  /** Highest ledge climbed without a jump, m, 0 or more. @default 0.3 */
   stepHeight?: number;
-  /** Gap kept to surfaces (m). Default 0.01. */
+  /** Gap kept to surfaces, m, above 0. @default 0.01 */
   skin?: number;
-  /** Category mask of what the character collides with. */
+  /** Category bits of the colliders the character collides with. @default 0xffffffff (all) */
   mask?: number;
 }
 
@@ -33,14 +35,20 @@ const ROT = [0, 0, 0, 1];
 
 export class CharacterController {
   readonly world: World;
-  /** Handle of the kinematic body carrying the capsule (other bodies collide with it); once the game destroys it, moves only update `position`. */
-  readonly body: number;
+  /** The kinematic body carrying the capsule (other bodies collide with it); once the game removes it, moves only update `position`. */
+  readonly body: Body;
   readonly shape: Shape;
-  /** Capsule centre. */
-  readonly position = new Float64Array(3);
-  readonly velocity = new Float64Array(3);
+  /** Capsule centre; a write (`set` or one axis) teleports the controller. */
+  readonly position: BodyVector;
+  /** Velocity of the last move (m/s). */
+  readonly velocity: Readonly<ContactVector>;
   grounded = false;
-  readonly groundNormal = new Float64Array([0, 1, 0]);
+  /** Normal of the ground under the capsule, (0, 1, 0) until it first stands on something. */
+  readonly groundNormal: Readonly<ContactVector>;
+  // The three vectors' numbers: the collide-and-slide works on arrays.
+  readonly #position = new Float64Array(3);
+  readonly #velocity = new Float64Array(3);
+  readonly #ground = new Float64Array([0, 1, 0]);
   maxSlope: number;
   stepHeight: number;
   skin: number;
@@ -59,7 +67,16 @@ export class CharacterController {
     this.cosSlope = cos(this.maxSlope);
     this.stepHeight = o.stepHeight ?? 0.3;
     this.skin = o.skin ?? 0.01;
-    this.position[0] = o.position[0]; this.position[1] = o.position[1]; this.position[2] = o.position[2];
+    const at = this.#position, v = this.#velocity, n = this.#ground, self = this;
+    at[0] = o.position[0]; at[1] = o.position[1]; at[2] = o.position[2];
+    this.position = {
+      get x() { return at[0]; }, get y() { return at[1]; }, get z() { return at[2]; },
+      set x(x: number) { self.setPosition(x, at[1], at[2]); }, set y(y: number) { self.setPosition(at[0], y, at[2]); }, set z(z: number) { self.setPosition(at[0], at[1], z); },
+      set(x: number, y: number, z: number): void { self.setPosition(x, y, z); },
+      toArray<T extends { [i: number]: number }>(out: T, offset = 0): T { out[offset] = at[0]; out[offset + 1] = at[1]; out[offset + 2] = at[2]; return out; },
+    };
+    this.velocity = { get x() { return v[0]; }, get y() { return v[1]; }, get z() { return v[2]; } };
+    this.groundNormal = { get x() { return n[0]; }, get y() { return n[1]; }, get z() { return n[2]; } };
     this.body = world.createBody({ type: 'kinematic', shape: this.shape, position: o.position, allowSleep: false });
     this.filter.excludeBody = this.body;
     this.filter.excludeDynamic = true;
@@ -69,7 +86,7 @@ export class CharacterController {
   /** Slides the capsule by (dx, dy, dz); dt sets the kinematic body's velocity. Returns the moved distance. */
   move(dx: number, dy: number, dz: number, dt: number): number {
     const p = this.p, rem = this.rem;
-    p[0] = this.position[0]; p[1] = this.position[1]; p[2] = this.position[2];
+    p[0] = this.#position[0]; p[1] = this.#position[1]; p[2] = this.#position[2];
     const wasGrounded = this.grounded;
     this.grounded = false;
     // Horizontal part first (with a step-up attempt), then vertical.
@@ -92,29 +109,28 @@ export class CharacterController {
       }
     }
     if (!this.grounded) this.probeGround(p);
-    const mx = p[0] - this.position[0], my = p[1] - this.position[1], mz = p[2] - this.position[2];
+    const mx = p[0] - this.#position[0], my = p[1] - this.#position[1], mz = p[2] - this.#position[2];
     const moved = Math.sqrt(mx * mx + my * my + mz * mz);
     if (dt > 0) {
-      this.velocity[0] = (p[0] - this.position[0]) / dt; this.velocity[1] = (p[1] - this.position[1]) / dt; this.velocity[2] = (p[2] - this.position[2]) / dt;
+      this.#velocity[0] = (p[0] - this.#position[0]) / dt; this.#velocity[1] = (p[1] - this.#position[1]) / dt; this.#velocity[2] = (p[2] - this.#position[2]) / dt;
     }
-    this.position[0] = p[0]; this.position[1] = p[1]; this.position[2] = p[2];
+    this.#position[0] = p[0]; this.#position[1] = p[1]; this.#position[2] = p[2];
     this.target[0] = p[0]; this.target[1] = p[1]; this.target[2] = p[2];
-    if (dt > 0) this.world.moveKinematic(this.body, this.target, null, dt);
-    else this.world.setTransform(this.body, this.target);
+    if (dt > 0) this.body.moveKinematic(this.target, null, dt);
+    else this.body.position.set(p[0], p[1], p[2]);
     return moved;
   }
 
-  /** Teleports the controller. */
-  setPosition(x: number, y: number, z: number): void {
-    this.position[0] = x; this.position[1] = y; this.position[2] = z;
+  private setPosition(x: number, y: number, z: number): void {
+    this.#position[0] = x; this.#position[1] = y; this.#position[2] = z;
     this.target[0] = x; this.target[1] = y; this.target[2] = z;
-    this.world.setTransform(this.body, this.target);
-    this.world.setLinearVelocity(this.body, 0, 0, 0);
+    this.body.position.set(x, y, z);
+    this.body.velocity.set(0, 0, 0);
   }
 
   private setGround(n: Float64Array): void {
     this.grounded = true;
-    this.groundNormal[0] = n[0]; this.groundNormal[1] = n[1]; this.groundNormal[2] = n[2];
+    this.#ground[0] = n[0]; this.#ground[1] = n[1]; this.#ground[2] = n[2];
   }
 
   private probeGround(p: Float64Array): void {

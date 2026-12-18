@@ -44,11 +44,11 @@ async function main(): Promise<void> {
     async function draw(amount: number | null, missing = false): Promise<Uint8ClampedArray> {
       const content: SceneContent = {
         textures: [
-          { name: 'red ramp', usage: 'baseColor', image: ramp, mipmaps: false },
+          { name: 'red ramp', usage: 'color', image: ramp, mipmaps: false },
           { name: 'plateau', usage: 'orm', image: high, mipmaps: false },
         ],
         meshes: [panel],
-        materials: [{ name: 'slate', baseColorTexture: 0, unlit: true, ...(amount === null ? {} : {
+        materials: [{ name: 'slate', colorTexture: 0, unlit: true, ...(amount === null ? {} : {
           hook: hook.name, hookParams: { relief: [amount, amount, 0.5, 40], tile: [0.01, 0.01, 0.99, 0.99] },
           hookTextures: missing ? {} : { reliefHeight: 1 },
         }) }],

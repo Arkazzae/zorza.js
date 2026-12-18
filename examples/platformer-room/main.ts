@@ -58,15 +58,15 @@ async function main(): Promise<void> {
   // are equal with k 0, so the hook, and only the hook, moves it.
   const swaying: Uint8ClampedArray[] = [], still: Uint8ClampedArray[] = [];
   for (let f = 0; f < FRAMES; f++) {
-    if (f === 19) scene.setHookParam(MATERIAL_CLOTH, 'k', 0);
-    if (f === 29) scene.setHookParam(MATERIAL_CLOTH, 'k', 0.15);
+    if (f === 19) scene.materials[MATERIAL_CLOTH].params.k = 0;
+    if (f === 29) scene.materials[MATERIAL_CLOTH].params.k = 0.15;
     engine.frame(scene, camera, (clock++ * 1000) / FPS, room.update);
     if (f === 12 || f === 18) swaying.push(readCanvas(canvas));
     if (f === 22 || f === 28) still.push(readCanvas(canvas));
-    room.world.writePose(room.crateBody, crate);
-    hero.push([...room.hero.position]); crates.push([...crate]); eye.push([...camera.position]); arm.push(room.arm);
+    room.world.writePose(room.crateBody.id, crate);
+    hero.push(room.hero.position.toArray([0, 0, 0])); crates.push([...crate]); eye.push([...camera.position]); arm.push(room.arm);
     drawn.push([room.streamer.drawn(0), room.streamer.drawn(1)]);
-    door.push(room.world.getJointValue(room.door!.joint)); hinge.push([...hingePose(room, scene)!]);
+    door.push(room.door!.joint.value); hinge.push([...hingePose(room, scene)!]);
     harness.frame = f;
     await new Promise((r) => setTimeout(r, 0));
   }
@@ -125,15 +125,15 @@ async function main(): Promise<void> {
   const update = (dt: number): void => {
     room.update(dt);
     const p = room.hero.position;
-    lookAt(map, p[0], 12, p[2], p[0], 0, p[2]);
+    lookAt(map, p.x, 12, p.z, p.x, 0, p.z);
   };
   let differs = -1, heroInMap = 0, leafInMap = 0;
   for (let f = 0; f < FRAMES; f++) {
     engine.frameViews(scene, views, (clock++ * 1000) / FPS, update);
-    room.world.writePose(room.crateBody, crate);
+    room.world.writePose(room.crateBody.id, crate);
     const h = room.hero.position;
-    if (differs < 0 && (h[0] !== hero[f][0] || h[1] !== hero[f][1] || h[2] !== hero[f][2] || crate[1] !== crates[f][1] || camera.position[2] !== eye[f][2]
-      || room.world.getJointValue(room.door!.joint) !== door[f])) differs = f;
+    if (differs < 0 && (h.x !== hero[f][0] || h.y !== hero[f][1] || h.z !== hero[f][2] || crate[1] !== crates[f][1] || camera.position[2] !== eye[f][2]
+      || room.door!.joint.value !== door[f])) differs = f;
     if (f === reach) {
       // The open leaf from above: its top edge half way along, in the map's half, the door's brown.
       const a = door[f], img = readCanvas(canvas);
@@ -142,7 +142,7 @@ async function main(): Promise<void> {
     }
     if (f === aside) {
       // The hero, seen from straight above in the map's half: its blue top at the centre of that half.
-      const img = readCanvas(canvas), c = pixelAt(img, canvas.width, map, views.rects[1], h[0], h[1] + HERO_TOP, h[2]);
+      const img = readCanvas(canvas), c = pixelAt(img, canvas.width, map, views.rects[1], h.x, h.y + HERO_TOP, h.z);
       heroInMap = c[2] - Math.max(c[0], c[1]);
     }
     harness.frame = FRAMES + f;

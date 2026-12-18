@@ -9,7 +9,7 @@
 # Needs the xvfb and xauth packages. Xvfb has no DRI3, which Mesa's Vulkan drivers need to present, so
 # MESA_VK_WSI_DEBUG=sw makes them present by copying on the CPU: that copy is part of what a launch measures.
 #
-# Each launch gets its own display, started here and gone with Chrome (-terminate: the server exits when its last
+# Each launch gets its own display, chosen by the server, started here and gone with Chrome (-terminate: the server exits when its last
 # client disconnects). Its authority file lives in Chrome's profile (--user-data-dir), so the server's command line
 # names the profile: tools/bench.ts then counts its CPU as the launch's own, as it does Chrome's helpers, and
 # removes it with them. CHROME_BIN names the real browser (default google-chrome-stable); XVFB_SIZE=WxH (default
@@ -28,15 +28,26 @@ if [ -z "$profile" ]; then
   exit 2
 fi
 auth="$profile/Xauthority"
-n=100
-while [ -e "/tmp/.X11-unix/X$n" ] || [ -e "/tmp/.X$n-lock" ]; do n=$((n + 1)); done
-xauth -q -f "$auth" add ":$n" . "$(mcookie)"
-Xvfb ":$n" -screen 0 "${size}x24" -nolisten tcp -terminate -auth "$auth" >/dev/null 2>&1 &
+# The server picks a free display itself (-displayfd, under its own lock file), so launches started together cannot
+# take the same number. The cookie is a wildcard entry (family ffff, no display number), valid for whichever it picks.
+printf 'ffff 0000  0000  0012 4d49542d4d414749432d434f4f4b49452d31  0010 %s\n' "$(mcookie)" | xauth -q -f "$auth" nmerge -
+# Xvfb's own messages go to the profile, and to our stderr if it does not start (tools/cdp.ts shows that tail).
+xlog="$profile/Xvfb.log"
+xfd="$profile/Xvfb.display"
+: >"$xfd"
+Xvfb -displayfd 3 -screen 0 "${size}x24" -nolisten tcp -terminate -auth "$auth" 3>"$xfd" >"$xlog" 2>&1 &
+xvfb=$!
 tries=0
-while [ ! -e "/tmp/.X11-unix/X$n" ]; do
+n=""
+while [ -z "$n" ]; do
+  n=$(sed -n '1s/^\([0-9][0-9]*\)$/\1/p' "$xfd")
+  [ -n "$n" ] && break
   tries=$((tries + 1))
-  if [ "$tries" -gt 100 ]; then
-    echo "chrome-xvfb.sh: Xvfb :$n did not start" >&2
+  if ! kill -0 "$xvfb" 2>/dev/null || [ "$tries" -gt 200 ]; then
+    status=running
+    if kill -0 "$xvfb" 2>/dev/null; then kill "$xvfb" 2>/dev/null || true; else wait "$xvfb" && status=0 || status=$?; fi
+    echo "chrome-xvfb.sh: Xvfb did not start (exit status $status); its output:" >&2
+    tail -n 20 "$xlog" >&2 2>/dev/null || true
     exit 1
   fi
   sleep 0.05

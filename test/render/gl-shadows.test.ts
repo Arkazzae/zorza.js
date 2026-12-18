@@ -27,7 +27,7 @@ function content(): SceneContent {
   return {
     meshes: [box('floor', [-8, -0.1, -8], [8, 0, 8]), box('crate', [-0.5, 0, -0.5], [0.5, 1, 0.5])],
     textures: [],
-    materials: [{ name: 'grey', baseColorFactor: [0.6, 0.6, 0.6, 1] }],
+    materials: [{ name: 'grey', color: [0.6, 0.6, 0.6] }],
     // The crate placed twice and stretched once: instanced statics on WebGPU (no merge), a per-axis box.
     statics: [
       { mesh: 0, position: [0, 0, 0] },
@@ -138,20 +138,20 @@ test('webgl2 shadows: nothing moving draws nothing; a moved, spawned, hidden or 
   assert.equal(engine.stats.shadowDraws, 0);
   assert.deepEqual(fake.named('polygonOffset'), []);
   // A crate spawned near the point light: the point light's faces that see it, and the cascades.
-  const h = scene.spawn('crate');
-  scene.setPosition(h, 2, 0.5, 2.6);
+  const h = scene.add('crate');
+  h.position.set(2, 0.5, 2.6);
   const spawned = frame();
   assert.ok(spawned > 0 && spawned < sh.viewCount, `${spawned} views redrawn`);
   assert.equal(frame(), 0);
-  scene.setPosition(h, 2.2, 0.5, 2.6);
+  h.position.set(2.2, 0.5, 2.6);
   assert.ok(frame() > 0, 'moved');
   assert.equal(frame(), 0);
-  scene.setVisible(h, false);
+  h.visible = false;
   assert.ok(frame() > 0, 'hidden');
   assert.equal(frame(), 0);
-  scene.setVisible(h, true);
+  h.visible = true;
   assert.ok(frame() > 0, 'shown');
-  scene.despawn(h);
+  h.remove();
   assert.ok(frame() > 0, 'despawned');
   assert.equal(frame(), 0);
   engine.destroy();
@@ -175,6 +175,36 @@ test('webgl2 shadows: a view never fitted samples as lit (a light idle from the 
   assert.equal(sh.liveValid[0], 1);
   assert.notEqual(frameFloats(fake)[F_SHADOW_MATRICES + 14], 1, 'fitted once the light contributes');
   engine.destroy();
+});
+
+test('a shadowed light hidden at load keeps its view through activation and changes on both backends', async () => {
+  async function check(engine: Engine) {
+    try {
+      const c = content();
+      const scene = await engine.createScene({ ...c, lights: [{ ...c.lights![0], visible: false }] });
+      const camera = engine.createCamera(), spot = scene.lights[0];
+      lookAt(camera, 0, 6, 10, 0, 0, 0);
+      engine.frame(scene, camera, 0);
+      assert.equal(engine.stats.shadowViews, 1);
+      assert.equal(engine.stats.shadowPasses, 0);
+      spot.visible = true;
+      engine.frame(scene, camera, 16);
+      assert.ok(engine.stats.shadowPasses > 0);
+      spot.set({ castShadows: false });
+      engine.frame(scene, camera, 32);
+      assert.equal(engine.stats.shadowPasses, 0);
+      spot.set({ castShadows: true });
+      spot.position.x += 1;
+      engine.frame(scene, camera, 48);
+      assert.ok(engine.stats.shadowPasses > 0);
+    } finally {
+      engine.destroy();
+    }
+  }
+  await check((await start()).engine);
+  const gpu = installFakeWebGpu();
+  try { await check(await createEngine(gpu.canvas, { tier: 'high' })); }
+  finally { gpu.restore(); }
 });
 
 // Last: it installs WebGPU's globals, which the tests above run without.

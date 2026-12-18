@@ -29,7 +29,7 @@ function baked(): TextureDesc {
     const top = heights[Math.floor(x * heights.length / target.width)];
     data.set(h >= 0 && h < top ? [36, 124, 86, 255] : [84, 131, 175, 255], 4 * (y * target.width + x));
   }
-  return { usage: 'baseColor', image: { ...target, data }, mipmaps: false };
+  return { usage: 'color', image: { ...target, data }, mipmaps: false };
 }
 
 export async function reflections(engine: Engine, capture: Capture, show: Show): Promise<void> {
@@ -48,21 +48,21 @@ export async function reflections(engine: Engine, capture: Capture, show: Show):
       continue;
     }
     const scene = await engine.createScene({
-      textures: [planar ? { usage: 'baseColor', target } : baked()],
-      materials: [{ unlit: true, baseColorFactor: [0.018, 0.202, 0.093, 1] }, { unlit: true, baseColorTexture: 0 },
-        { unlit: true, baseColorFactor: [1, 0, 0, 1] }],
+      textures: [planar ? { usage: 'color', target } : baked()],
+      materials: [{ unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, colorTexture: 0 },
+        { unlit: true, color: [1, 0, 0] }],
       meshes: [panel('trees', 0.5, 0.5), river, panel('marker', 0.23, 0.23, 2)],
       statics: [{ mesh: 1, visibility: 2 }, ...heights.map((height, i) => ({ mesh: 0, position: [i - 3.5, height / 2, -1],
         scale: [1, height, 1], visibility: 1 }))],
     }, { mergeStatics: false, screen: mode === 'screen' ? screen : undefined });
     scene.clearColor.set([0.089, 0.227, 0.429]);
-    const marker = scene.spawn(2, { visibility: 1 });
+    const marker = scene.add(2, { visibility: 1 });
     const views = planar ? await engine.prepareViews(scene, [
       { camera: reflection, mask: 1, destination: 0 }, { camera: main, mask: 3 },
     ]) : undefined;
     capture('', scene, main, views);
     for (const [i, px] of x.entries()) {
-      scene.setPosition(marker, px, y[i], -0.99);
+      marker.position.set(px, y[i], -0.99);
       const frame = capture(mode, scene, main, views);
       if (i === 3) show(mode + ' · offscreen source', frame);
       if (mode === 'baked') baseline.push(frame);

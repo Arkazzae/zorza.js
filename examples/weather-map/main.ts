@@ -1,10 +1,11 @@
+import { createLabels } from '../../src/ui/labels-3d.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { fetchPackStream } from '../../src/asset/pack-reader.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { createMeshHit } from '../../src/index.ts';
-import { anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements, createEngine, frameBounds, type CameraProjection, type SceneContent, type StaticInstanceDesc, type VolumeDesc, type VolumeGridSize } from '../../src/engine.ts';
-import { applyOrbit, attachOrbit, createOrbit, updateOrbit } from '../../src/scene/orbit.ts';
+import { createEngine, frameBounds, type CameraProjection, type SceneContent, type StaticInstanceDesc, type VolumeDesc, type VolumeGridSize } from '../../src/engine.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { fail, harness } from '../lifecycle/harness.ts';
 
 const canvas = document.querySelector('canvas')!;
@@ -24,17 +25,17 @@ function terrainHeight(x: number, z: number): number {
 function mapContent(): SceneContent {
   const block = box(1, 1, 1);
   const materials: SceneContent['materials'] = [
-    { name: 'grass', baseColorFactor: [0.20, 0.31, 0.19, 1], roughnessFactor: 0.93 },
-    { name: 'heath', baseColorFactor: [0.32, 0.35, 0.22, 1], roughnessFactor: 0.95 },
-    { name: 'rock', baseColorFactor: [0.36, 0.40, 0.35, 1], roughnessFactor: 0.86 },
-    { name: 'water', baseColorFactor: [0.09, 0.24, 0.27, 1], roughnessFactor: 0.48 },
-    { name: 'road', baseColorFactor: [0.32, 0.30, 0.22, 1], roughnessFactor: 0.83 },
-    { name: 'buildings', baseColorFactor: [0.56, 0.34, 0.21, 1], roughnessFactor: 0.88 },
-    { name: 'glasshouse frame', baseColorFactor: [0.23, 0.34, 0.29, 1], roughnessFactor: 0.68 },
-    { name: 'glasshouse clear walls', baseColorFactor: [0.85, 0.95, 0.93, 1], roughnessFactor: 0.04, ior: 1.45,
-      glass: { transmissionFactor: 0.96, thicknessFactor: 0.06, attenuationColor: [0.47, 0.8, 0.72], attenuationDistance: 1.1 } },
-    { name: 'glasshouse roof', baseColorFactor: [0.81, 0.91, 0.86, 1], roughnessFactor: 0.45, ior: 1.45,
-      glass: { transmissionFactor: 0.94, thicknessFactor: 0.05 } },
+    { name: 'grass', color: [0.20, 0.31, 0.19], roughness: 0.93 },
+    { name: 'heath', color: [0.32, 0.35, 0.22], roughness: 0.95 },
+    { name: 'rock', color: [0.36, 0.40, 0.35], roughness: 0.86 },
+    { name: 'water', color: [0.09, 0.24, 0.27], roughness: 0.48 },
+    { name: 'road', color: [0.32, 0.30, 0.22], roughness: 0.83 },
+    { name: 'buildings', color: [0.56, 0.34, 0.21], roughness: 0.88 },
+    { name: 'glasshouse frame', color: [0.23, 0.34, 0.29], roughness: 0.68 },
+    { name: 'glasshouse clear walls', color: [0.85, 0.95, 0.93], roughness: 0.04, ior: 1.45,
+      glass: { transmission: 0.96, thickness: 0.06, attenuationColor: [0.47, 0.8, 0.72], attenuationDistance: 1.1 } },
+    { name: 'glasshouse roof', color: [0.81, 0.91, 0.86], roughness: 0.45, ior: 1.45,
+      glass: { transmission: 0.94, thickness: 0.05 } },
   ];
   const meshes = materials.map(({ name }, material) => buildMesh({
     name: name ?? `tile-${material}`, material, positions: block.positions, normals: block.normals, indices: block.indices,
@@ -68,7 +69,7 @@ function mapContent(): SceneContent {
   }
   statics.push({ mesh: 8, position: [x, h, z], scale: [2.2, 0.06, 1.6] });
   return {
-    meshes, materials, statics,
+    meshes: meshes.map((mesh, i) => ({ ...mesh, pick: i >= 6 && i <= 8 })), materials, statics,
     lights: [
       { kind: 'directional', direction: [0.75, -0.48, 0.33], color: [1, 0.88, 0.69], intensity: 3.8, castShadows: true },
       { kind: 'point', position: [x, waist + 0.36, z], color: [1, 0.62, 0.26], intensity: 3.5, range: 3 },
@@ -135,19 +136,18 @@ async function main(): Promise<void> {
     ...(params.has('allocations') ? { fixedDt: 1 / 60, timestamps: false } : {}) });
   engine.post.dither = 0;
   const scene = await engine.createScene(mapContent(), {
-    volumes, pick: { meshes: [6, 7, 8] }, fog: { color: [0.32, 0.41, 0.44], density: 0.009 },
+    volumes, fog: { color: [0.32, 0.41, 0.44], density: 0.009 },
     ambient: { sky: [0.56, 0.72, 0.81], ground: [0.44, 0.39, 0.27], intensity: 1.25 },
   });
   scene.clearColor.set([0.27, 0.35, 0.38]);
   scene.envIntensity = 0.4;
-  const labels = createAnchorElements(scene.anchors, 1);
-  bindAnchorElement(labels, scene.addAnchor(houseX, houseGround + 1.8, houseZ), tag);
-  const orbitAnchor = scene.addAnchor(0, 0, 0);
-  const targetOffset = anchorOffset(scene.anchors, orbitAnchor);
+  const labels = createLabels(scene);
+  labels.add(tag, { position: [houseX, houseGround + 1.8, houseZ], anchor: [0, 0] });
+  const orbitPoint = labels.add(document.createElement('span'), { enabled: false });
+  let lastWrites = 0;
   const safeArea = { x: 0, y: 0, width: canvas.width, height: canvas.height };
   const camera = engine.createCamera({ safeArea, projection: params.get('projection') === 'orthographic' ? 'orthographic' : 'perspective', near: 0.2, far: 130, fovY: Math.PI / 3.5 });
-  const orbit = createOrbit(0.52, 0.50, 37, { damping: 0.12, inertia: 0.25, minDistance: 4, maxDistance: 85 });
-  const detach = attachOrbit(orbit, canvas);
+  const orbit = createOrbit(camera, canvas, { yaw: 0.52, pitch: 0.50, distance: 37, damping: 0.12, inertia: 0.25, minDistance: 4, maxDistance: 85 });
   const projection = document.querySelector<HTMLSelectElement>('#projection')!;
   projection.value = camera.projection;
   const changeDensity = (id: string, fn: (amount: number) => void): void => {
@@ -163,11 +163,11 @@ async function main(): Promise<void> {
   changeDensity('cloud', (amount) => {
     cloudMedium.extinction = 0.84 * amount;
     cloudMedium.emission[0] = 0.018 * amount; cloudMedium.emission[1] = 0.02 * amount; cloudMedium.emission[2] = 0.021 * amount;
-    scene.setVolumeMedium(0, cloudMedium);
+    scene.volumes[0].medium = cloudMedium;
   });
   changeDensity('mist', (amount) => {
     mistMedium.extinction = 0.4 * amount;
-    scene.setVolumeMedium(1, mistMedium);
+    scene.volumes[1].medium = mistMedium;
   });
   const exercise = params.has('exercise');
   const profileMode = params.get('allocations');
@@ -188,14 +188,13 @@ async function main(): Promise<void> {
   let dockWidth = 0, dockHeight = 0, cssWidth = 0, cssHeight = 0;
   const layout = (): void => {
     cssWidth = canvas.clientWidth; cssHeight = canvas.clientHeight;
-    engine.resize(cssWidth, cssHeight, devicePixelRatio);
     dockWidth = narrow.matches ? 0 : panel.offsetWidth / Math.max(1, cssWidth);
     dockHeight = narrow.matches ? panel.offsetHeight / Math.max(1, cssHeight) : 0;
   };
   const observer = new ResizeObserver(layout);
   observer.observe(canvas);
   layout();
-  applyOrbit(orbit, camera);
+  orbit.update(0);
   safeArea.width = Math.max(1, canvas.width * (1 - dockWidth));
   safeArea.height = Math.max(1, canvas.height * (1 - dockHeight));
   const mapBounds = { min: [-16.5, -0.5, -13], max: [16.5, 6, 13] };
@@ -217,7 +216,7 @@ async function main(): Promise<void> {
   };
   focus.onclick = () => { bounds = bounds === mapBounds ? houseBounds : mapBounds; fit(); engine.cut(); };
   const ray = new Float32Array(6), hit = createMeshHit();
-  const pickOffset = exercise || profiling ? anchorOffset(scene.anchors, scene.addAnchor(houseX, houseGround + 0.9, houseZ)) : -1;
+  const pickPoint = labels.add(document.createElement('span'), { position: [houseX, houseGround + 0.9, houseZ], enabled: false });
   let startX = 0, startY = 0, maximumError = 0, pickedHouse = false;
   canvas.addEventListener('pointerdown', e => { startX = e.clientX; startY = e.clientY; });
   function selectAt(x: number, y: number): boolean {
@@ -255,10 +254,9 @@ async function main(): Promise<void> {
       togglePanel();
       workload.panelChanges++;
     }
-    updateOrbit(orbit, dt);
-    applyOrbit(orbit, camera);
-    scene.setAnchorPosition(orbitAnchor, orbit.target[0], orbit.target[1], orbit.target[2]);
-    scene.writeVolume(2, smoke[Math.floor(time * 16) % smoke.length]);
+    orbit.update(dt);
+    orbitPoint.position.set(orbit.target[0], orbit.target[1], orbit.target[2]);
+    scene.volumes[2].write(smoke[Math.floor(time * 16) % smoke.length]);
     if (workload) workload.smokeWrites++;
     scroll[0] = time * 0.027;
     scroll[2] = time * 0.009;
@@ -268,24 +266,24 @@ async function main(): Promise<void> {
     safeArea.height = Math.max(1, canvas.height * (1 - dockHeight * open));
     applyPanelTransform();
   }, function afterWeather() {
-    const labelWrites = applyAnchorElements(labels);
-    const out = scene.anchors.out;
+    const labelWrites = labels._table.writes - lastWrites;
+    lastWrites = labels._table.writes;
     if (workload) {
       workload.labelWrites += labelWrites;
       workload.frameUploadMin = Math.min(workload.frameUploadMin, engine.stats.uploadBytes);
       workload.frameUploadMax = Math.max(workload.frameUploadMax, engine.stats.uploadBytes);
       if (motion && engine.stats.frame % 60 === 12) {
-        if (!selectAt(out[pickOffset], out[pickOffset + 1])) fail('weather allocation profile missed the glasshouse');
+        if (!selectAt(pickPoint.x, pickPoint.y)) fail('weather allocation profile missed the glasshouse');
         else workload.selections++;
       }
     }
-    const projectedError = Math.hypot(out[targetOffset] - safeArea.width * 0.5 * cssWidth / canvas.width,
-      out[targetOffset + 1] - safeArea.height * 0.5 * cssHeight / canvas.height);
+    const projectedError = Math.hypot(orbitPoint.x - safeArea.width * 0.5 * cssWidth / canvas.width,
+      orbitPoint.y - safeArea.height * 0.5 * cssHeight / canvas.height);
     maximumError = Math.max(maximumError, projectedError);
     harness.stats.safeAreaErrorCss = maximumError;
     if (exercise && engine.stats.frame === 4) toggle.click();
     if (exercise && engine.stats.frame === 12) {
-      rayFromCss(ray, out[pickOffset], out[pickOffset + 1], cssWidth, cssHeight, camera.invViewProj);
+      rayFromCss(ray, pickPoint.x, pickPoint.y, cssWidth, cssHeight, camera.invViewProj);
       pickedHouse = scene.pick(ray, hit);
       harness.stats.pickedGlasshouse = pickedHouse;
     }
@@ -304,7 +302,7 @@ async function main(): Promise<void> {
       harness.ready = true;
     }
   });
-  window.addEventListener('pagehide', () => { observer.disconnect(); detach(); engine.destroy(); }, { once: true });
+  window.addEventListener('pagehide', () => { observer.disconnect(); orbit.remove(); engine.destroy(); }, { once: true });
 }
 
 void main().catch(error => fail(error instanceof Error ? error.message : String(error)));

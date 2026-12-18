@@ -1,9 +1,11 @@
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { pixi, zorza, type Adapter } from './adapters.ts';
 import { glCount, gpuCounters } from './counters.ts';
-import { expectedHit, height, pointerSamples, sprites, width } from './fixture.ts';
+import { expectedHit, height, opaquePixelsMatch, pointerSamples, sprites, width } from './fixture.ts';
 
-const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const params = new URLSearchParams(location.search);
+const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const firstEngine = params.get('first') === 'pixi' ? 'pixi' : 'zorza';
 const sheet = document.querySelector('canvas')!;
 const cases = [['sprites16', 16], ['sprites17', 17], ['labels', 0]] as const;
 const nextFrame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
@@ -12,7 +14,8 @@ const median = (data: number[]) => {
   return order.length % 2 === 0 ? (order[middle - 1] + order[middle]) / 2 : order[middle];
 };
 
-const paintsPerSample = 8;
+// Longer samples reduce the effect of browser clock precision on short submissions.
+const paintsPerSample = params.get('paints') === '32' ? 32 : 8;
 
 function paintTime(adapter: Adapter): number {
   const start = performance.now();
@@ -24,7 +27,7 @@ async function pairTimes(left: Adapter, right: Adapter) {
   const samples: { zorza: number; pixi: number }[] = [];
   for (let i = 0; i < 36; i++) {
     await nextFrame();
-    const first = i % 2 === 0;
+    const first = (i % 2 === 0) === (firstEngine === 'zorza');
     const a = paintTime(first ? left : right), b = paintTime(first ? right : left);
     if (i >= 12) samples.push({ zorza: first ? a : b, pixi: first ? b : a });
   }
@@ -59,6 +62,7 @@ async function main(): Promise<void> {
   const stages: { canvas: HTMLCanvasElement; adapter: Adapter }[][] = [];
   const rows: Record<string, unknown> = {};
   harness.stats.backend = backend;
+  harness.stats.first = firstEngine;
   harness.stats.checks = checks;
   harness.stats.cases = rows;
   try {
@@ -86,8 +90,10 @@ async function main(): Promise<void> {
         const r = readCanvas(right);
         frames.push(l);
         const diff = diffImages(l, r, width);
-        parity &&= diff.pixels === 0;
-        check(`${name} matches every pixel in phase ${phase}`, diff.pixels === 0, { ...diff });
+        const opaque = opaquePixelsMatch(l, r);
+        const match = opaque && diff.pixels === 0 && left.width === width && right.width === width;
+        parity &&= match;
+        check(`${name} matches every pixel in phase ${phase}`, match, { ...diff, opaque, left: left.width, right: right.width });
         if (phase === 1) {
           ctx.putImageData(new ImageData(new Uint8ClampedArray(l), width, height), 0, i * height);
           ctx.putImageData(new ImageData(new Uint8ClampedArray(r), width, height), width, i * height);

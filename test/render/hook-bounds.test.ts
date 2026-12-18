@@ -34,8 +34,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
       const scene = await engine.createScene(content, { hooks: [shift], dynamicCapacity: 1 });
-      const moving = scene.spawn(0, { materials: [1], position: [14, 0, 0] });
-      const plain = scene.spawn(0, { position: [14, 0, 0] }); // grow after the first slot
+      const moving = scene.add(0, { materials: [1], position: [14, 0, 0] });
+      const plain = scene.add(0, { position: [14, 0, 0] }); // grow after the first slot
       const { shadows } = scene.internal;
       let time = 0;
       function check(visible: number) {
@@ -48,22 +48,22 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         assert.equal(local, visible, 'local shadow caster count');
       }
       check(1);
-      scene.setMaterial(moving, 0);
+      moving.material = 0;
       check(0);
-      scene.setMaterial(plain, 1);
+      plain.material = 1;
       check(1);
-      scene.despawn(plain);
+      plain.remove();
       check(0);
-      scene.spawn(0, { position: [14, 0, 0] });
+      scene.add(0, { position: [14, 0, 0] });
       check(0);
-      const both = scene.spawn(1, { position: [14, 0, 0] });
+      const both = scene.add(1, { position: [14, 0, 0] });
       check(2);
-      scene.setMaterial(both, 1, 0);
-      scene.setMaterial(both, 0, 1);
+      both.setMaterial(1, 0);
+      both.setMaterial(0, 1);
       check(2); // the first submesh still needs the displacement
-      scene.setMaterial(both, 0, 0);
+      both.setMaterial(0, 0);
       check(0);
-      scene.setMaterial(both, 2, 1);
+      both.setMaterial(2, 1);
       engine.frame(scene, camera, time += 16);
       assert.equal(engine.stats.dynamicVisible, 2, 'the blended and opaque items share one conservative sphere');
       assert.ok(scene.internal.arena.cullRadius[0] < 1, 'source radius stays local to the rock');
@@ -87,7 +87,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       engine.frame(scene, camera, 16);
       assert.equal(engine.stats.staticTriangles + engine.stats.dynamicTriangles, 1, 'the shifted object reaches the main view');
       // Edits can interleave GL's static slots with game spawns. Only statics fit the cascades.
-      scene.spawn(0, { position: [999, 0, 0] });
+      scene.add(0, { position: [999, 0, 0] });
       let time = 16;
       async function publish(stage: (edit: ReturnType<typeof scene.edit>) => void) {
         const edit = scene.edit();
@@ -145,13 +145,13 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         [[-0.02, 0, 0], [0.02, 0, 0], [0, 0.15, 0]],
       ];
       const scene = await engine.createScene({
-        meshes: shapes.map((shape, i) => buildMesh({ name: names[i], positions: shape.flat(), indices: [0, 1, 2] })),
+        meshes: shapes.map((shape, i) => ({ ...buildMesh({ name: names[i], positions: shape.flat(), indices: [0, 1, 2] }), stretch: true })),
         materials: [{ name: 'rock' }, { name: 'bent', hook: 'wind', hookParams: { bend: 0 } }, { name: 'drop', hook: 'fall' }],
         lights: [
           { kind: 'point', position: [1, 1, 2], intensity: 1, range: 40, castShadows: true },
           { kind: 'directional', direction: [0.25, -1, -0.5], intensity: 1, castShadows: true },
         ],
-      }, { stretch: [0, 1, 2], dynamicCapacity: 2, hooks: [
+      }, { dynamicCapacity: 2, hooks: [
         { name: 'wind', params: { bend: 'f32' }, maxDisplacement: 4, castShadows: true,
           wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(v.position.y * v.params.bend, 0.0, 0.0), v.normal, v.tangent); }' },
         { name: 'fall', maxDisplacement: 37, castShadows: true,
@@ -164,7 +164,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const population = Array.from({ length: 90 }, (_, i) => {
         const kind = i % 3, angle = 2 * Math.PI * random();
         const sx = (i % 2 ? -1 : 1) * (0.5 + 1.5 * random()), sy = 0.5 + 1.5 * random();
-        const handle = scene.spawn(kind, { materials: [kind], scale: [sx, sy, 0.75], euler: [0, angle, 0] });
+        const handle = scene.add(kind, { materials: [kind], scale: [sx, sy, 0.75], rotation: [0, angle, 0] });
         return { kind, handle, angle, sx, sy, x: random() * 26 - 13, y: random() * 12 - 6, z: random() * 20 - 10 };
       });
       const passes = ['camera', 'point shadow', 'directional shadow'];
@@ -173,11 +173,11 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         const phase = frame * Math.PI / 8, bend = 4 * Math.cos(phase);
         camera.projection = frame % 2 ? 'perspective' : 'orthographic';
         lookAt(camera, 9 * Math.sin(phase), 2, 9 * Math.cos(phase), 0, 0, 0);
-        scene.setHookParam(1, 'bend', bend);
+        scene.materials[1].params.bend = bend;
         const triangles = population.map(({ kind, handle, angle, sx, sy, x, y, z }) => {
-          const slot = handle & dyn.slotMask;
+          const slot = handle.slot;
           const py = y + (kind === 2 ? 37 * sy + 2 * Math.sin(phase) : 0);
-          scene.setPosition(handle, x, py, z);
+          handle.position.set(x, py, z);
           const world = (moved: boolean) => shapes[kind].map(([u, v]) => {
             const dx = sx * (u + (moved && kind === 1 ? v * bend : 0));
             const dy = sy * (v - (moved && kind === 2 ? 37 : 0));
@@ -209,7 +209,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         assert.ok(rejectedRocks[i] > 0, pass + ' still culls distant rocks');
       });
       assert.ok(arena.cullRadius[0] < 0.5);
-      for (const p of population) if (!p.kind) assert.equal(dyn.cullRadius[p.handle & dyn.slotMask], arena.cullRadius[0]);
+      for (const p of population) if (!p.kind) assert.equal(dyn.cullRadius[p.handle.slot], arena.cullRadius[0]);
     } finally { engine.destroy(); gpu?.restore(); }
   });
 }

@@ -54,9 +54,13 @@ export class Slots2D {
     return generation <= this.#limit && (handle === 0 || (generation > 0 && handle === ((generation << this.#bits) | slot)));
   }
 
-  acquire(): number {
+  nextSlot(): number {
     const slot = this.handles.indexOf(0);
     if (slot === -1) fail('2D physics: fixed capacity exceeded');
+    return slot;
+  }
+
+  acquire(slot = this.nextSlot()): number {
     const generation = nextGeneration(this.generations[slot], this.#limit);
     this.generations[slot] = generation;
     this.handles[slot] = (generation << this.#bits) | slot;

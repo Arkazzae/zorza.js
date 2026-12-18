@@ -62,8 +62,8 @@ export function createAdapter(): QualityAdapter {
       // Skinned meshes are spawned, not placed; each names its skeleton in the pack's table of contents. So are
       // meshes whose morph weights a skeleton's clips animate (TocMorph.skeleton): their weights follow the pose.
       const skinned: { mesh: number; skeleton: number; morphSkeleton: number; firstWeight: number }[] = [];
-      // Copies scaled per axis (fit.ts CopiesSpec.scales) are spawned, not placed: their meshes are listed in
-      // SceneOptions.stretch and each copy's are placed with setTransformAxes, so they draw through the stretch and
+      // Copies scaled per axis (fit.ts CopiesSpec.scales) are spawned, not placed: their meshes are marked stretch: true
+      // and each copy is placed with scene.add, so they draw through the stretch and
       // mirror twin pipelines (ARCHITECTURE §5), where placed statics would be merged and their scale baked on the CPU.
       const scales = spec.copyScales ?? null;
       const stretched: number[] = [];
@@ -85,7 +85,7 @@ export function createAdapter(): QualityAdapter {
       if (spec.copies) {
         if (skinned.length) throw new Error('zorza: copies of a skinned or morph-animated model are not supported');
         notes.push(scales
-          ? `${spec.copies.length} copies scaled per axis: SceneOptions.stretch lists the model's ${stretched.length} static mesh(es), spawned once per copy and placed with Scene.setTransformAxes (offset, identity rotation, the copy's scale), so they draw through the stretch and mirror twin pipelines`
+          ? `${spec.copies.length} copies scaled per axis: stretch: true on the model's ${stretched.length} static mesh(es), spawned once per copy and placed with scene.add (offset, identity rotation, the copy's scale), so they draw through the stretch and mirror twin pipelines`
           : `${spec.copies.length} copies at depth (placeModel at each offset)`);
       }
       // Fog (ARCHITECTURE §17): the case's colour and density as given (both are the engine's convention: linear,
@@ -98,7 +98,7 @@ export function createAdapter(): QualityAdapter {
         notes.push(`${describeFog(spec.fog)}: SceneOptions.fog at the view depth${exempt.size ? '; MaterialDesc.fog false on the exempt' : ''}`);
       }
       const lights: LightDesc[] = spec.lights.map((l) => ({ kind: 'point', position: l.position, color: l.color, intensity: l.intensity, range: l.range }));
-      const content: SceneContent = { meshes: pc.meshes, textures: pc.textures, materials, statics, lights };
+      const content: SceneContent = { meshes: scales ? pc.meshes.map((mesh, i) => stretched.includes(i) ? { ...mesh, stretch: true } : mesh) : pc.meshes, textures: pc.textures, materials, statics, lights };
       const skeletonIds = [...new Set(skinned.flatMap((s) => [s.skeleton, s.morphSkeleton]).filter((s) => s >= 0))];
       const joints = skeletonIds.reduce((n, s) => n + pack.toc.skeletons[s].jointCount, 0);
       const spawned = scales ? scales.length * stretched.length : 0;
@@ -106,14 +106,13 @@ export function createAdapter(): QualityAdapter {
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, skinned.length + spawned), jointCapacity: Math.max(1, joints), maxLights: Math.max(1, lights.length),
         ...(spec.fog ? { fog: { color: spec.fog.color, density: spec.fog.density } } : {}),
-        ...(scales ? { stretch: stretched } : {}),
         ...(environment ? { environment } : {}),
         ...(spec.ambient ? { ambient: spec.ambient } : {}),
       });
       if (scales) {
         spec.copies!.forEach((t, k) => {
           const s = scales[k];
-          for (const mesh of stretched) es.setTransformAxes(es.spawn(mesh), t[0], t[1], t[2], 0, 0, 0, 1, s[0], s[1], s[2]);
+          for (const mesh of stretched) es.add(mesh, { position: t, scale: s });
         });
       }
       es.envIntensity = spec.ibl?.intensity ?? 0;
@@ -153,10 +152,10 @@ export function createAdapter(): QualityAdapter {
           if (s.skeleton !== id && s.morphSkeleton !== id) continue;
           // A skinned mesh follows its skeleton's joints; a morphed one takes its weights from the pose of the
           // skeleton whose clips animate them (the same one when the mesh has both).
-          const handle = es.spawn(s.mesh, s.skeleton === id ? { jointOffset: instance.jointOffset } : {});
-          if (s.morphSkeleton === id) world!.bindMorph(instance, handle, s.firstWeight);
+          const object = es.add(s.mesh, s.skeleton === id ? { jointOffset: instance.jointOffset } : {});
+          if (s.morphSkeleton === id) world!.bindMorph(instance, object, s.firstWeight);
         }
-        if (skeleton.weightCount > 0) notes.push(`skeleton '${skeleton.name}': ${skeleton.weightCount} morph weights, sampled with its clips and written with Scene.setMorphWeights (AnimWorld.bindMorph)`);
+        if (skeleton.weightCount > 0) notes.push(`skeleton '${skeleton.name}': ${skeleton.weightCount} morph weights, sampled with its clips and written with Instance.setMorphWeights (AnimWorld.bindMorph)`);
       }
       // The material channels of the wanted clips (with a skeleton or without, −1), bound to the content's materials.
       for (const [name, entry] of pc.models) {
@@ -167,7 +166,7 @@ export function createAdapter(): QualityAdapter {
           if (!played.includes(c.name)) played.push(c.name);
         }
       }
-      if (materialTracks.length > 0) notes.push(`${materialTracks.length} clips with texture transform tracks (KHR_animation_pointer): sampled at the photographed time and written with Scene.setTextureTransform`);
+      if (materialTracks.length > 0) notes.push(`${materialTracks.length} clips with texture transform tracks (KHR_animation_pointer): sampled at the photographed time and written with Material.setTextureTransform`);
       if (spec.animation) {
         extra.animation = { wanted: names, clips: played };
         if (played.length === 0) warnings.push(`no clip in the pack for animation ${names.map((n) => `'${n}'`).join(', ')}: drawn in the rest pose`);

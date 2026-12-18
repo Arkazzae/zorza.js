@@ -6,6 +6,35 @@ export function srgbToLinear(c: number): number {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
+/** The value of a hex digit's character code, or -1. */
+function hexDigit(c: number): number {
+  return c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1;
+}
+
+/**
+ * @internal Writes the linear RGB of an sRGB colour written '#rrggbb' or '#rgb' (either case) into out[0], out[1] and
+ * out[2] and returns true; returns false and writes nothing for any other text. Each channel is
+ * srgbToLinear(byte / 255) exactly, '#rgb' being '#rrggbb'. It allocates nothing, so a tint may be written every frame.
+ */
+export function hexToLinear(out: { [index: number]: number }, text: string): boolean {
+  if (typeof text !== 'string') return false;
+  const n = text.length;
+  if ((n !== 4 && n !== 7) || text.charCodeAt(0) !== 35) return false;
+  let rgb = 0;
+  for (let i = 1; i < n; i++) {
+    const d = hexDigit(text.charCodeAt(i));
+    if (d < 0) return false;
+    rgb = rgb * 16 + d;
+  }
+  if (n === 4) rgb = ((rgb >> 8) & 15) * 0x110000 + ((rgb >> 4) & 15) * 0x1100 + (rgb & 15) * 0x11;
+  // Keep the transfer here: a call to srgbToLinear boxes both input and output without inlining.
+  for (let k = 0; k < 3; k++) {
+    const c = ((rgb >> (16 - 8 * k)) & 255) / 255;
+    out[k] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+  return true;
+}
+
 /** sRGB transfer function (linear 0–1 → encoded). */
 export function linearToSrgb(c: number): number {
   return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;

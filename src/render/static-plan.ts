@@ -81,7 +81,7 @@ export function planStatics(
   const m34 = mat34.create(), box = aabb.create(), local = aabb.create();
   for (let i = 0; i < statics.length; i++) {
     const s = statics[i];
-    if (readsTargets !== null && staticReadsTargets(meshes, s, readsTargets)) { chunkOfStatic[i] = -1; spawned.push(i); continue; }
+    if (readsTargets !== null && (meshes[s.mesh].clusterLod || meshes[s.mesh].clusterStream || staticReadsTargets(meshes, s, readsTargets))) { chunkOfStatic[i] = -1; spawned.push(i); continue; }
     const key = staticCell(meshes, s, chunkSize, noCastMaterial, m34, box, local);
     const noCast = key.endsWith(',n');
     let c = cells.get(key);

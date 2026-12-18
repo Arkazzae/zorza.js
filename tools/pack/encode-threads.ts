@@ -76,16 +76,27 @@ export function encodeThreads(threads: number, options: EncodeThreadsOptions = {
   const start = (): NonNullable<typeof pool> => {
     if (pool !== null) return pool;
     const signal = new Int32Array(new SharedArrayBuffer(4 * (1 + threads)));
-    const workers = Array.from({ length: threads }, (_, index) => {
-      const { port1, port2 } = new MessageChannel();
-      const worker = new Worker(options.worker ?? new URL('./encode-worker.ts', import.meta.url), {
-        workerData: { port: port2, signal, index } satisfies WorkerStart, transferList: [port2],
-      });
-      // A worker that cannot start reports it as an event the calling thread hears only later; its state says it.
-      worker.on('error', () => {});
-      worker.unref();
-      return { worker, port: port1 };
-    });
+    const workers: { worker: Worker; port: MessagePort }[] = [];
+    let channel: MessageChannel | undefined;
+    try {
+      for (let index = 0; index < threads; index++) {
+        channel = new MessageChannel();
+        const worker = new Worker(options.worker ?? new URL('./encode-worker.ts', import.meta.url), {
+          workerData: { port: channel.port2, signal, index } satisfies WorkerStart, transferList: [channel.port2],
+        });
+        workers.push({ worker, port: channel.port1 });
+        channel = undefined;
+        // A worker that cannot start reports it as an event the calling thread hears only later; its state says it.
+        worker.on('error', () => {});
+        worker.unref();
+      }
+    } catch (error) {
+      // A synchronous startup failure can leave both an untransferred channel and earlier workers.
+      channel?.port1.close();
+      channel?.port2.close();
+      for (const w of workers) { w.port.close(); void w.worker.terminate(); }
+      throw error;
+    }
     return pool = { workers, signal, started: performance.now() };
   };
   const stop = (): void => {
@@ -127,10 +138,16 @@ export function encodeThreads(threads: number, options: EncodeThreadsOptions = {
       return `image '${job.name ?? '(unnamed)'}', level ${job.level ?? '?'} (${job.width} × ${job.height} in ${job.format}), block rows ${row} to ${last}`;
     };
     workers.forEach((_, k) => give(k));
+    let now = started, retired = false;
     while (pending > 0) {
       const seen = Atomics.load(signal, 0);
       let got = false;
       for (let k = 0; k < workers.length; k++) {
+        if (current[k] < 0) continue;
+        // A worker posts its final answer before marking itself gone. Read the state first so
+        // the normal drain below sees that answer before we diagnose a missing one.
+        const state = Atomics.load(signal, 1 + k);
+        if (state === WORKER_GONE) retired = true;
         for (let m = receiveMessageOnPort(workers[k].port); m !== undefined; m = receiveMessageOnPort(workers[k].port)) {
           const message = m.message as BlocksMessage | FailedMessage;
           pending--;
@@ -142,20 +159,12 @@ export function encodeThreads(threads: number, options: EncodeThreadsOptions = {
             next = bands.length;
           } else {
             blocks[message.band] = message.blocks;
-            give(k);
+            if (state !== WORKER_GONE) give(k);
           }
         }
-      }
-      if (got || pending === 0) continue;
-      Atomics.wait(signal, 0, seen, SLICE_MS);
-      // A worker that holds a band and has stopped, never started, or stays silent fails the call.
-      const now = performance.now();
-      for (let k = 0; k < workers.length; k++) {
         const band = current[k];
         if (band < 0) continue;
-        const state = Atomics.load(signal, 1 + k);
-        // Its answer may have come with the wake-up: read it first.
-        if (state === WORKER_GONE && receiveMessageOnPort(workers[k].port) === undefined) {
+        if (state === WORKER_GONE) {
           stop();
           throw new Error(`encodeThreads: the worker thread encoding ${describe(band)} stopped without an answer`);
         }
@@ -168,6 +177,13 @@ export function encodeThreads(threads: number, options: EncodeThreadsOptions = {
           throw new Error(`encodeThreads: the worker thread encoding ${describe(band)} gave no answer within ${bandMs / 1000} s`);
         }
       }
+      if (got || pending === 0) continue;
+      Atomics.wait(signal, 0, seen, SLICE_MS);
+      now = performance.now();
+    }
+    if (retired) {
+      stop();
+      if (next < bands.length) throw new Error(`encodeThreads: no worker left to encode ${describe(next)}`);
     }
     if (failed !== null) throw failed.kind === 'glb' ? new GlbError(failed.error) : failed.kind === 'engine' ? new EngineError(failed.error) : new Error(failed.error);
     // Each level's bands joined in order: blocks are stored row by row.

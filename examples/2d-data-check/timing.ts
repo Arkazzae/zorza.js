@@ -1,4 +1,4 @@
-import { createEngine2D, type BackendPreference, type Stats2D } from '../../src/2d/index.ts';
+import { createColorMap, createEngine2D, type BackendPreference, type Stats2D } from '../../src/2d/index.ts';
 import { frames, readCanvas } from '../lifecycle/harness.ts';
 
 export async function timeData(canvas: HTMLCanvasElement, backend: BackendPreference, mode: string, width: number, sampleGpu = false): Promise<object> {
@@ -61,7 +61,7 @@ export async function timeData(canvas: HTMLCanvasElement, backend: BackendPrefer
     if (mode === 'map') {
       const texture = engine.createTexture({ width, height, format: 'rg8' });
       const colors = engine.createTexture({ width: 256, height: 32, data: palette });
-      scene.addSprite({ texture, colorMap: { mode: 'index', palette: colors } });
+      scene.addSprite({ texture, colorMap: createColorMap({ mode: 'index', palette: colors }) });
       bytesPerUpload = input[0].byteLength;
       draw = frame => { engine.writeTexture(texture, input[frame]); engine.render(scene, camera); };
     } else {

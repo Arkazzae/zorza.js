@@ -39,49 +39,11 @@ export function gainToDb(gain: number): number {
   return gain <= 1e-10 ? -200 : 20 * Math.log10(gain);
 }
 
-export function curveShape(curve: Curve, from: number, to: number): number {
-  if (curve === 'linear') return SHAPE_LINEAR;
-  if (curve === 'exponential') return SHAPE_EXP;
-  return to >= from ? SHAPE_EQ_IN : SHAPE_EQ_OUT;
-}
-
 /** The unit equal-power shape at knot k of FADE_KNOTS (0..1 rising). */
 function eqUnit(shape: number, x: number): number {
   // Rising: sin(xπ/2) from 0 to 1. Falling: 1 − cos(xπ/2) so that
   // v = b + (a − b)·cos(xπ/2) = a + (b − a)·(1 − cos(xπ/2)).
   return shape === SHAPE_EQ_IN ? Math.sin(x * Math.PI * 0.5) : 1 - Math.cos(x * Math.PI * 0.5);
-}
-
-/** Value of the piecewise-linear equal-power approximation at x in [0, 1]. */
-function eqPiecewise(shape: number, x: number): number {
-  if (x <= 0) return 0;
-  if (x >= 1) return 1;
-  const f = x * FADE_KNOTS;
-  const k = Math.floor(f);
-  const a = eqUnit(shape, k / FADE_KNOTS);
-  const b = eqUnit(shape, (k + 1) / FADE_KNOTS);
-  return a + (b - a) * (f - k);
-}
-
-/**
- * Pure value of a ramp shape from (t0, v0) to (t1, v1) at time t, as the Web
- * Audio timeline evaluates the events this module issues. Used by tests and by
- * code that needs a curve without a track.
- */
-export function rampValue(shape: number, t0: number, v0: number, t1: number, v1: number, t: number, floor = EXP_FLOOR): number {
-  if (t <= t0) return shape === SHAPE_SET ? (t < t0 ? v0 : v1) : (shape === SHAPE_EXP ? Math.max(v0, floor) : v0);
-  if (t >= t1 || t1 <= t0) return v1;
-  const x = (t - t0) / (t1 - t0);
-  switch (shape) {
-    case SHAPE_LINEAR: return v0 + (v1 - v0) * x;
-    case SHAPE_EXP: {
-      const a = Math.max(v0, floor), b = Math.max(v1, floor);
-      return a * Math.pow(b / a, x);
-    }
-    case SHAPE_EQ_IN:
-    case SHAPE_EQ_OUT: return v0 + (v1 - v0) * eqPiecewise(shape, x);
-    default: return v1;
-  }
 }
 
 /**
@@ -90,8 +52,11 @@ export function rampValue(shape: number, t0: number, v0: number, t1: number, v1:
  */
 export class ParamTrack {
   param: AudioParam | null = null;
-  /** Value before the first segment. */
-  base: number;
+  /**
+   * Value before the first segment. A fraction from the start, as `current`: a field declared without a value is
+   * undefined first, and a number stored into it later is a new HeapNumber each time.
+   */
+  base = 0.5;
   readonly floor: number;
   n = 0;
   readonly t0 = new Float64Array(MAX_SEGMENTS);
@@ -105,19 +70,6 @@ export class ParamTrack {
   constructor(initial: number, floor = EXP_FLOOR) {
     this.base = initial;
     this.floor = floor;
-  }
-
-  private segEnd(i: number): number {
-    return Math.min(this.t1[i], this.cut[i]);
-  }
-
-  private segValue(i: number, t: number): number {
-    const s = this.shape[i];
-    if (s === SHAPE_SET) return this.v1[i];
-    const te = this.segEnd(i);
-    const tt = t > te ? te : t;
-    if (s === SHAPE_EXP && this.v1[i] === 0 && tt >= this.t1[i]) return 0;
-    return rampValue(s, this.t0[i], this.v0[i], this.t1[i], this.v1[i], tt, this.floor);
   }
 
   /** Result of the last sample(). */
@@ -135,13 +87,24 @@ export class ParamTrack {
    * HeapNumber, a double stored in a field is updated in place.
    */
   sample(t: number): void {
-    let i = this.n - 1;
-    while (i >= 0 && this.t0[i] > t) i--;
-    if (i < 0) this.current = this.base; else this.sampleSeg(i, t);
+    this.sampleTime = t;
+    this.sampleNow();
   }
 
-  /** Writes segment i's value at time t (clamped to its end or cut) into `current`. */
-  private sampleSeg(i: number, t: number): void {
+  /** sample() at `sampleTime`. */
+  private sampleNow(): void {
+    const t = this.sampleTime;
+    let i = this.n - 1;
+    while (i >= 0 && this.t0[i] > t) i--;
+    if (i < 0) this.current = this.base; else this.sampleSeg(i);
+  }
+
+  /** The time sampleSeg() reads, passed in a field for the same reason as `current` (a double from the start). */
+  private sampleTime = 0.5;
+
+  /** Writes segment i's value at time `sampleTime` (clamped to its end or cut) into `current`. */
+  private sampleSeg(i: number): void {
+    const t = this.sampleTime;
     const s = this.shape[i], v1 = this.v1[i];
     if (s === SHAPE_SET) { this.current = v1; return; }
     const t0 = this.t0[i], t1 = this.t1[i], c = this.cut[i];
@@ -165,25 +128,20 @@ export class ParamTrack {
     this.current = v0 + (v1 - v0) * (u0 + (u1 - u0) * (f - k));
   }
 
-  /** Value once everything scheduled has finished. */
-  finalValue(): number {
-    return this.n === 0 ? this.base : this.segValue(this.n - 1, Infinity);
-  }
-
-  /** Time at which the last scheduled change completes (−Infinity when idle). */
-  endTime(): number {
-    return this.n === 0 ? -Infinity : this.segEnd(this.n - 1);
-  }
-
-  /** Drops segments that are entirely before `now`. */
-  prune(now: number): void {
+  /** Drops segments that are entirely before `sampleTime`. */
+  private prune(): void {
+    const now = this.sampleTime;
     // Segments never overlap, so once segment 0 has ended its end value is
     // what holds until segment 1 (if any) begins.
-    while (this.n > 0 && (this.t1[0] < this.cut[0] ? this.t1[0] : this.cut[0]) <= now) {
-      this.sampleSeg(0, Infinity);
-      this.base = this.current;
-      this.shift();
-    }
+    while (this.n > 0 && (this.t1[0] < this.cut[0] ? this.t1[0] : this.cut[0]) <= now) this.collapse();
+  }
+
+  /** Folds segment 0 into the base value. */
+  private collapse(): void {
+    this.sampleTime = Infinity;
+    this.sampleSeg(0);
+    this.base = this.current;
+    this.shift();
   }
 
   private shift(): void {
@@ -201,9 +159,27 @@ export class ParamTrack {
    * pass it when `at` is in the future.
    */
   hold(at: number, now = at): void {
+    this.at = at; this.now = now;
+    this.holdNow();
+  }
+
+  /**
+   * The arguments of hold(), set() and ramp(), written by a caller that runs every frame before it calls holdNow(),
+   * setNow() or rampNow(): a fraction handed to a call V8 does not inline is boxed, one written into a field is not.
+   */
+  target = 0.5;
+  duration = 0.5;
+  at = 0.5;
+  now = 0.5;
+
+  /** hold() with its arguments in `at` and `now`. */
+  holdNow(): void {
+    const at = this.at, now = this.now;
     // Pruning with a future `at` would lose segments that are still running now.
-    this.prune(now < at ? now : at);
-    this.sample(at);
+    this.sampleTime = now < at ? now : at;
+    this.prune();
+    this.sampleTime = at;
+    this.sampleNow();
     const v = this.current;
     // Drop segments that start at or after `at`.
     while (this.n > 0 && this.t0[this.n - 1] >= at) this.n--;
@@ -230,8 +206,15 @@ export class ParamTrack {
 
   /** Sets the value at `at`, cancelling later automation. */
   set(value: number, at: number, now = at): void {
-    this.hold(at, now);
-    this.push(at, at, value, value, SHAPE_SET);
+    this.target = value; this.at = at; this.now = now;
+    this.setNow();
+  }
+
+  /** set() with its arguments in `target`, `at` and `now`. */
+  setNow(): void {
+    this.holdNow();
+    const i = this.slot(), at = this.at, value = this.target;
+    this.t0[i] = at; this.t1[i] = at; this.v0[i] = value; this.v1[i] = value; this.shape[i] = SHAPE_SET;
     if (this.param) this.param.setValueAtTime(value, at);
   }
 
@@ -240,38 +223,45 @@ export class ParamTrack {
    * seconds. Cancels later automation first.
    */
   ramp(target: number, duration: number, curve: Curve, at: number, now = at): void {
-    if (!(duration > 0)) { this.set(target, at, now); return; }
-    this.hold(at, now);
-    const from = this.current;
-    const shape = curveShape(curve, from, target);
-    this.push(at, at + duration, from, target, shape);
-    if (this.param) this.issue(this.n - 1, at);
+    this.target = target; this.duration = duration; this.at = at; this.now = now;
+    this.rampNow(curve);
   }
 
-  private push(t0: number, t1: number, v0: number, v1: number, shape: number): void {
-    if (this.n === MAX_SEGMENTS) {
-      // Collapse the oldest segment into the base value. Only reachable when
-      // a caller schedules more than MAX_SEGMENTS changes ahead of time.
-      this.base = this.segValue(0, Infinity);
-      this.shift();
-    }
-    const i = this.n++;
-    this.t0[i] = t0; this.t1[i] = t1; this.v0[i] = v0; this.v1[i] = v1;
-    this.cut[i] = Infinity; this.shape[i] = shape;
+  /** ramp() with its arguments in `target`, `duration`, `at` and `now`. */
+  rampNow(curve: Curve): void {
+    if (!(this.duration > 0)) { this.setNow(); return; }
+    this.holdNow();
+    const from = this.current, to = this.target, at = this.at;
+    const i = this.slot();
+    this.t0[i] = at; this.t1[i] = at + this.duration; this.v0[i] = from; this.v1[i] = to;
+    this.shape[i] = curve === 'linear' ? SHAPE_LINEAR : curve === 'exponential' ? SHAPE_EXP : to >= from ? SHAPE_EQ_IN : SHAPE_EQ_OUT;
+    if (this.param) this.issue(i);
   }
 
-  /** Issues segment i on the param from time `from` (inside or at its start). */
-  private issue(i: number, from: number): void {
+  /** Index of a new segment, whole (not cut). */
+  private slot(): number {
+    // Collapse the oldest segment into the base value. Only reachable when
+    // a caller schedules more than MAX_SEGMENTS changes ahead of time.
+    if (this.n === MAX_SEGMENTS) this.collapse();
+    this.cut[this.n] = Infinity;
+    return this.n++;
+  }
+
+  /** Issues segment i on the param from time `at` (inside or at its start). */
+  private issue(i: number): void {
+    const from = this.at;
     const p = this.param!;
     const s = this.shape[i];
     const t0 = this.t0[i], t1 = this.t1[i], c = this.cut[i];
     const end = t1 < c ? t1 : c;
     if (s === SHAPE_SET) { p.setValueAtTime(this.v1[i], from > t0 ? from : t0); return; }
     const start = from > t0 ? from : t0;
-    this.sampleSeg(i, end);
+    this.sampleTime = end;
+    this.sampleSeg(i);
     const vEnd = this.current;
     if (start >= end) { p.setValueAtTime(vEnd, start); return; }
-    this.sampleSeg(i, start);
+    this.sampleTime = start;
+    this.sampleSeg(i);
     const vStart = this.current;
     const fl = this.floor;
     if (s === SHAPE_LINEAR) {
@@ -303,12 +293,14 @@ export class ParamTrack {
     // Events before `at` stay: a channel taken over from a stolen voice keeps
     // that voice's declick ramp, which ends just before `at`.
     this.param = param;
+    this.at = at;
     param.cancelScheduledValues(at);
-    param.setValueAtTime(this.valueAt(at), at);
+    this.sample(at);
+    param.setValueAtTime(this.current, at);
     for (let i = 0; i < this.n; i++) {
-      if (this.segEnd(i) <= at && this.shape[i] !== SHAPE_SET) continue;
+      if ((this.t1[i] < this.cut[i] ? this.t1[i] : this.cut[i]) <= at && this.shape[i] !== SHAPE_SET) continue;
       if (this.shape[i] === SHAPE_SET && this.t0[i] <= at) continue;
-      this.issue(i, at);
+      this.issue(i);
     }
   }
 

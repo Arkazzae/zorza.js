@@ -54,8 +54,9 @@ export function encodeDraws(
     const is = g.indexSlot[geo];
     if (is !== indexSlot) { enc.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, INDEX_FORMATS[is & 1]); indexSlot = is; }
     const n = d[o + D_INSTANCE_COUNT];
-    enc.drawIndexed(g.indexCount[geo], n, g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
-    triangles += (g.indexCount[geo] / 3) * n;
+    const count = list.ranges?.[i * 2 + 1] ?? g.indexCount[geo], start = list.ranges?.[i * 2] ?? g.firstIndex[geo];
+    enc.drawIndexed(count, n, start, g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
+    triangles += (count / 3) * n;
   }
   return triangles;
 }

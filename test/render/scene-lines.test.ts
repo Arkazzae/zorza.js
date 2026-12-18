@@ -14,7 +14,7 @@ const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 
 /** An opaque panel and a veil in front of it: one opaque and one blended draw. */
 const content = (): SceneContent => ({
   meshes: [panel],
-  materials: [{ name: 'grey', unlit: true }, { name: 'veil', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }],
+  materials: [{ name: 'grey', unlit: true }, { name: 'veil', unlit: true, alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 }],
   statics: [{ mesh: 0, position: [0, 0, 0], materials: [0] }, { mesh: 0, position: [0, 0, 1], materials: [1] }],
 });
 const route = { kind: 'strip', positions: [-1, 0, 0.5, 0, 1, 0.5, 1, 0, 0.5], size: 3 } as const;
@@ -108,6 +108,7 @@ test('webgpu: line sets draw in the main pass after the opaque surfaces and befo
     // Destroying the scene frees the sets' buffers with it.
     const live = fake.live.size;
     scene.destroy();
+    assert.ok(!a.alive);
     assert.ok(fake.live.size < live);
     assert.throws(() => scene.createLines(route), /destroyed/);
     engine.destroy();
@@ -136,7 +137,7 @@ test('webgl2: a scene with lines links their programs at load; a frame draws the
   const programs = fake.named('linkProgram').length;
   const scene = await engine.createScene(content(), { lines: true });
   assert.equal(fake.named('linkProgram').length - programs >= 3, true, 'the three line programs');
-  scene.createLines(route);
+  const line = scene.createLines(route);
   scene.createLines(glassLine);
   engine.frame(scene, camera, 0);
   fake.calls.length = 0;
@@ -152,6 +153,7 @@ test('webgl2: a scene with lines links their programs at load; a frame draws the
 
   const deleted = fake.named('deleteProgram').length;
   scene.destroy();
+  assert.ok(!line.alive);
   assert.equal(fake.named('deleteProgram').length - deleted, 3, 'the line programs go with the scene');
   engine.destroy();
   assert.deepEqual(fake.misuse, []);

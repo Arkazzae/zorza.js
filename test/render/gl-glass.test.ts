@@ -11,7 +11,7 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import {
   FEATURE_DISPERSION, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, SPECULAR_BOTH_MAPS,
-  TEX_ALL, UVX_ALL,
+  TEX_ALL, UVX_ALL, textureSlotBit,
 } from '../../src/render/materials.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import {
@@ -44,6 +44,30 @@ test('webgl2 glass programs: keys, the specular text, and at most FRAGMENT_SAMPL
   assert.ok(fragment.some(l => l.includes('vec3 direct = refractedColor(s, V, NoV);')));
 });
 
+test('webgl2 glass selects each map’s UV stream before both rows of its placement', () => {
+  const slots = [
+    ['transmission', FEATURE_TRANSMISSION_MAP, 'x', 'r'],
+    ['thickness', FEATURE_THICKNESS_MAP, 'y', 'g'],
+  ] as const;
+  for (const geometry of [0, FEATURE_SECONDARY_UV]) {
+    for (const maps of [FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP]) {
+      const options = optionsOf(FEATURE_GLASS | geometry | maps, 0, 0);
+      const lines = preprocess(forwardFragmentGlsl(options));
+      for (const [slot, feature, component, channel] of slots) {
+        const sample = lines.find(line => line.includes(`texture(${slot}Tex,`));
+        if (!(maps & feature)) {
+          assert.equal(sample, undefined);
+          continue;
+        }
+        // The material table writes textureSlotBit(slot) for a map on the secondary stream.
+        const uv = geometry ? `(uvSlots & ${textureSlotBit(slot)}u) != 0u ? v_secondaryUv : uv` : 'uv';
+        assert.ok(sample?.includes(`s.glass.${component} *= texture(${slot}Tex, vec2(dot(l.xy, ${uv}), dot(l.zw, ${uv})) + `), sample);
+        assert.ok(sample?.endsWith(`).${channel};`), sample);
+      }
+    }
+  }
+});
+
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const pixels = new Uint8Array(4 * 4 * 4).fill(255);
 const content: SceneContent = {
@@ -51,8 +75,8 @@ const content: SceneContent = {
   textures: [{ name: 'transmission R, thickness G', usage: 'transmission', colorSpace: 'linear', image: { width: 4, height: 4, data: pixels } }],
   materials: [
     { name: 'wall' },
-    { name: 'pane', roughnessFactor: 0, glass: { transmissionFactor: 1, thicknessFactor: 0.5, transmissionTexture: 0, thicknessTexture: 0 } },
-    { name: 'veil', alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] },
+    { name: 'pane', roughness: 0, glass: { transmission: 1, thickness: 0.5, transmissionTexture: 0, thicknessTexture: 0 } },
+    { name: 'veil', alphaMode: 'blend', color: [1, 1, 1], alpha: 0.5 },
   ],
   statics: [
     { mesh: 0, position: [0, 0, -2], materials: [0] }, { mesh: 0, position: [0, 0, 0], materials: [1] }, { mesh: 0, position: [0, 0, 1], materials: [2] },
@@ -148,7 +172,7 @@ test('webgl2 rough glass: the scene links the mip program once; a frame with it 
   // Smooth glass reads level 0 alone: no mip program.
   const smooth = await engine.createScene(content);
   assert.equal(mipSources().length, 0);
-  const roughContent: SceneContent = { ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughnessFactor: 0.3 } : m)) };
+  const roughContent: SceneContent = { ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughness: 0.3 } : m)) };
   const scene = await engine.createScene(roughContent);
   assert.equal(mipSources().length, 1, 'linked with the scene');
   const again = await engine.createScene(roughContent);
@@ -216,7 +240,7 @@ for (const [label, extensions, previous] of [['the 8-bit profile', [], false], [
     try {
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
-      const scene = await engine.createScene({ ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughnessFactor: 0.3 } : m)) });
+      const scene = await engine.createScene({ ...content, materials: content.materials!.map((m, i) => (i === 1 ? { ...m, roughness: 0.3 } : m)) });
       const fragments = fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('#define GLASS'));
       assert.ok(fragments.length >= 1);
       for (const text of fragments) {

@@ -1,19 +1,19 @@
 // The hit records picks fill (MeshHit, PrimitiveHit), apart from the pickers: a game creates and resets them with the
 // package's other exports, and a scene that picks nothing loads no picker (mesh-picking.ts, line-picking.ts and
-// primitive-picking.ts arrive by dynamic import once SceneOptions.pick or SceneOptions.lines asks for them).
+// primitive-picking.ts arrive by dynamic import once MeshDesc.pick or SceneOptions.lines asks for them).
 
 import type { MeshHit } from './mesh-picking.ts';
 import type { PrimitiveHit } from './primitive-picking.ts';
 
 export function createMeshHit(): MeshHit {
   return {
-    handle: 0, staticIndex: -1, mesh: -1, submesh: -1, triangle: -1, t: Infinity,
+    object: null, staticIndex: -1, mesh: -1, submesh: -1, triangle: -1, t: Infinity,
     point: new Float32Array(3), normal: new Float32Array(3), uv: new Float32Array(2),
   };
 }
 
 export function resetMeshHit(h: MeshHit): MeshHit {
-  h.handle = 0; h.staticIndex = -1; h.mesh = -1; h.submesh = -1; h.triangle = -1; h.t = Infinity;
+  h.object = null; h.staticIndex = -1; h.mesh = -1; h.submesh = -1; h.triangle = -1; h.t = Infinity;
   return h;
 }
 

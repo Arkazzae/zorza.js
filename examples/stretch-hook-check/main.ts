@@ -54,29 +54,29 @@ async function render(deform: boolean, test: boolean, taa: boolean) {
     const hook = test ? (deform ? bend : finish) : taa && deform ? identity : null;
     const dy = deform && !test ? 0.25 : 0;
     const content: SceneContent = {
-      meshes: [ground, panel(false, dy), panel(true, dy)],
+      meshes: [ground, panel(false, dy), { ...panel(true, dy), stretch: true }],
       materials: [
-        { name: 'floor', roughnessFactor: 0.9 },
-        { name: 'flag', normalTexture: 0, baseColorFactor: test ? [1, 0.5, 0.5, 1] : [1, 0.25, 0.125, 1],
-          alphaMode: 'mask', baseColorTexture: 1, ...(hook ? { hook: hook.name } : {}) },
+        { name: 'floor', roughness: 0.9 },
+        { name: 'flag', normalTexture: 0, color: test ? [1, 0.5, 0.5] : [1, 0.25, 0.125],
+          alphaMode: 'mask', colorTexture: 1, ...(hook ? { hook: hook.name } : {}) },
       ],
       textures: [
         { name: 'slope', usage: 'normal', image: { width: 1, height: 1, data: Uint8Array.of(192, 184, 255, 255) } },
-        { name: 'cut', usage: 'baseColor', mipmaps: false,
+        { name: 'cut', usage: 'color', mipmaps: false,
           image: { width: 4, height: 1, data: Uint8Array.from({ length: 16 }, (_, i) => i === 7 ? 0 : 255) } },
       ],
       statics: [{ mesh: 0 }, { mesh: 1, position: [-1.6, 0.5, 0], scale: [-1.5, 1, 0.5] }],
       lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], intensity: 3, castShadows: true }],
     };
-    const scene = await engine.createScene(content, { hooks: hook ? [hook] : [], stretch: [2] });
+    const scene = await engine.createScene(content, { hooks: hook ? [hook] : [] });
     const cam = engine.createCamera();
     lookAt(cam, 0, 2.7, 6, 0, 0.85, 0);
-    const plain = scene.spawn(1, { position: [0, 0.2, 0] });
-    const moving = scene.spawn(2, { jointOffset: scene.allocateJoints(1), position: [1.6, 0.1, 0] });
+    const plain = scene.add(1, { position: [0, 0.2, 0] });
+    const moving = scene.add(2, { jointOffset: scene.allocateJoints(1), position: [1.6, 0.1, 0] });
     const frames: Uint8ClampedArray[] = [];
     for (let i = 0; i < 6; i++) {
-      scene.setScale(moving, (i & 1) ? -1 : 1, 1.5, 0.5);
-      if (i === 3) scene.setVisible(plain, false);
+      moving.scale.set((i & 1) ? -1 : 1, 1.5, 0.5);
+      if (i === 3) plain.visible = false;
       engine.frame(scene, cam, i * 1000 / 60);
       if (i >= 4) frames.push(readCanvas(canvas));
     }

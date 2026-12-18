@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  commits:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -43,14 +43,45 @@ jobs:
         with:
           node-version: 26
       - run: npm ci --ignore-scripts
-      - name: Test
-        run: npm test
       - name: Architecture check
         run: node tools/check-architecture.ts
       - name: Type check
         run: npm run typecheck
       - name: Build
         run: node tools/build.ts
+  # npm test, split by file over four runners; together the shards run every file of test/**/*.test.ts once.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - name: Test, shard ${{ matrix.shard }} of 4
+        run: node --test --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
+  # The check that branch protection requires: green only when `checks` and every test shard succeeded. A skipped
+  # required job counts as passed on GitHub, so cancelled and skipped results fail here.
+  commits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [checks, test]
+    if: always()
+    steps:
+      - name: Require checks and every test shard
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "checks: $CHECKS, test: $TEST"
+          test "$CHECKS" = success && test "$TEST" = success
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,6 +98,12 @@ jobs:
         run: node tools/build-package.ts
       - name: Check the npm package
         run: node tools/check-package.ts
+      # The modules live in each reference start, which the start barrels read (tools/start-live.ts), with the esbuild
+      # it pins (START_LIVE_ESBUILD); a stale list names the modules that differ.
+      - name: Check the start-live list
+        run: |
+          npm install --prefix "$RUNNER_TEMP/start-live" --no-save --ignore-scripts --no-audit --no-fund esbuild@0.28.2
+          node tools/start-live.ts --check --esbuild "$RUNNER_TEMP/start-live/node_modules/esbuild/lib/main.js"
   shaders:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -77,16 +114,29 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 26
+      # glslang-tools is Ubuntu's current build (the updates pocket keeps only the newest, so a pin would vanish with
+      # the next one); apt checks it against the archive's signed Release file and the step prints its version. naga
+      # is pinned, and cargo checks each crate against the registry index and naga-cli's Cargo.lock (--locked). Only
+      # downloads are retried: apt through tools/ci-apt-install.sh, cargo by CARGO_NET_RETRY. A validator that is
+      # still missing fails here, and test/tools/validate-shaders.ts fails on a missing one too.
       - name: Install CPU shader validators
+        env:
+          CARGO_NET_RETRY: '5'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends glslang-tools
+          tools/ci-apt-install.sh glslang-tools
+          dpkg-query -W glslang-tools
           cargo install naga-cli --locked --version 28.0.0
+          command -v glslangValidator naga
+          glslangValidator --version | head -n 1
       - name: Validate WGSL and link GLSL ES programs
         run: node test/tools/validate-shaders.ts
   browser-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # Each check runs when the setup it needs succeeded, also after another check failed, so one run reports all it
+    # can; a check whose setup failed or did not run is skipped, and the setup step's own failure turns the job red.
+    # tools/replay-browsers.ts and tools/gpu-pass.ts exit with 75 and print an error titled "Chrome did not start"
+    # when Chrome did not start (twice: one retry of the start alone), apart from a failed check (exit 1).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -96,20 +146,25 @@ jobs:
           node-version: 26
       - run: npm ci --ignore-scripts
       - name: Build browser fixtures
+        id: build
         run: node tools/build.ts
-      - name: Compare physics replays across V8 and SpiderMonkey
-        run: node tools/replay-browsers.ts --browsers chrome,firefox
+      # Before every check, so that no check's result decides whether it runs.
       - name: Set up Mesa Vulkan
+        id: mesa
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools xvfb xauth
+          tools/ci-apt-install.sh mesa-vulkan-drivers vulkan-tools xvfb xauth
           icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
           test -n "$icd"
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
           VK_DRIVER_FILES="$icd" vulkaninfo --summary
           df -h /dev/shm
           google-chrome --version
+      # Chrome with --disable-gpu and Firefox headless: needs the build only.
+      - name: Compare physics replays across V8 and SpiderMonkey
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node tools/replay-browsers.ts --browsers chrome,firefox
       - name: Chrome software WebGPU and WebGL 2
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.mesa.outcome == 'success' }}
         env:
           CHROME: tools/chrome-xvfb.sh
           CHROME_HEADLESS: '0'
@@ -117,12 +172,13 @@ jobs:
           GPU_PASS_CHROME_WEBGL_FLAGS: --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-dev-shm-usage --enable-logging=stderr
         run: node tools/gpu-pass.ts --smoke --mode plain --chrome-ci
       - name: Firefox WebGPU smoke
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.mesa.outcome == 'success' }}
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run -a -s '-screen 0 1280x1024x24' node tools/gpu-pass.ts --smoke --mode plain --browser firefox --backend webgpu --out .shots/gpu-pass-firefox
+      # xvfb-run comes from the Mesa step.
       - name: Firefox WebGL 2 fixture
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.mesa.outcome == 'success' }}
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run -a -s '-screen 0 1280x1024x24' node tools/gpu-pass.ts --smoke --mode plain --browser firefox --backend webgl2 --only 2d-check --out .shots/gpu-pass-firefox-gl

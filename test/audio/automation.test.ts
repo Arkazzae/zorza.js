@@ -1,7 +1,44 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ParamTrack, rampValue, dbToGain, gainToDb, SHAPE_EQ_IN, SHAPE_EQ_OUT, SHAPE_LINEAR, SHAPE_EXP, FADE_KNOTS } from '../../src/audio/automation.ts';
+import { ParamTrack, dbToGain, gainToDb, EXP_FLOOR, SHAPE_EQ_IN, SHAPE_EQ_OUT, SHAPE_LINEAR, SHAPE_EXP, SHAPE_SET, FADE_KNOTS } from '../../src/audio/automation.ts';
 import { MockParam } from './mock-context.ts';
+
+/** The unit equal-power shape at x (0..1 rising). */
+function eqUnit(shape: number, x: number): number {
+  return shape === SHAPE_EQ_IN ? Math.sin(x * Math.PI * 0.5) : 1 - Math.cos(x * Math.PI * 0.5);
+}
+
+/** Value of the piecewise-linear equal-power approximation at x in [0, 1]. */
+function eqPiecewise(shape: number, x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const f = x * FADE_KNOTS;
+  const k = Math.floor(f);
+  const a = eqUnit(shape, k / FADE_KNOTS);
+  const b = eqUnit(shape, (k + 1) / FADE_KNOTS);
+  return a + (b - a) * (f - k);
+}
+
+/**
+ * Pure value of a ramp shape from (t0, v0) to (t1, v1) at time t, as the Web
+ * Audio timeline evaluates the events ParamTrack issues: the oracle the track's
+ * own sampling is checked against.
+ */
+function rampValue(shape: number, t0: number, v0: number, t1: number, v1: number, t: number, floor = EXP_FLOOR): number {
+  if (t <= t0) return shape === SHAPE_SET ? (t < t0 ? v0 : v1) : (shape === SHAPE_EXP ? Math.max(v0, floor) : v0);
+  if (t >= t1 || t1 <= t0) return v1;
+  const x = (t - t0) / (t1 - t0);
+  switch (shape) {
+    case SHAPE_LINEAR: return v0 + (v1 - v0) * x;
+    case SHAPE_EXP: {
+      const a = Math.max(v0, floor), b = Math.max(v1, floor);
+      return a * Math.pow(b / a, x);
+    }
+    case SHAPE_EQ_IN:
+    case SHAPE_EQ_OUT: return v0 + (v1 - v0) * eqPiecewise(shape, x);
+    default: return v1;
+  }
+}
 
 const near = (a: number, b: number, eps = 1e-9, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
 

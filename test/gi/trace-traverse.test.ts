@@ -2,7 +2,7 @@
 // with distances kept in world units, the stack bound on trees that are as deep as the builder allows at both levels,
 // the nearer-child order, and no allocation while tracing or moving instances, there and in the probe solver's adapter.
 import assert from 'node:assert/strict';
-import { Session } from 'node:inspector/promises';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 import test from 'node:test';
 import { box } from '../../src/asset/primitives.ts';
 import { DiffuseMesh } from '../../src/gi/geometry.ts';
@@ -223,95 +223,10 @@ test('instance maps and setters are validated', () => {
   assert.equal(trace(empty, Float64Array.from([0, 0, 1, 0, 0, -1, 9, 0]), new TraceQuery(empty), 0), false);
 });
 
-function engineBytes(node: { callFrame: { url: string }; selfSize: number; children: unknown[] }, inEngine = false): number {
-  const here = inEngine || node.callFrame.url.includes('/src/');
-  let bytes = here ? node.selfSize : 0;
-  for (const child of node.children as (typeof node)[]) bytes += engineBytes(child, here);
-  return bytes;
-}
-
-/** Runs `run(frames)` until a window of `frames` frames samples no allocation from src/, up to 12; returns the last. */
-async function quietWindow(run: (frames: number) => void, frames: number): Promise<{ bytes: number; windows: number }> {
-  const session = new Session();
-  session.connect();
-  let bytes = -1, windows = 0;
-  try {
-    // Optimizing compiles land on a background thread: measure windows until one samples nothing from the engine.
-    while (bytes !== 0 && windows < 12) {
-      windows++;
-      await session.post('HeapProfiler.startSampling', {
-        samplingInterval: 64, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true,
-      });
-      run(frames);
-      const { profile } = await session.post('HeapProfiler.stopSampling');
-      bytes = engineBytes(profile.head);
-    }
-  } finally {
-    session.disconnect();
-  }
-  return { bytes, windows };
-}
-
 test('tracing, preparing origins and moving instances allocate nothing once warm', async () => {
-  const fixture = closedRoom(), scene = sceneOf(fixture), query = new TraceQuery(scene);
-  const ray = new Float64Array(8), next = random(3), position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1];
-  const rigid = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-  const run = (frames: number): void => {
-    for (let frame = 0; frame < frames; frame++) {
-      // A crate moves and turns every frame, which rebuilds the top tree on the next trace.
-      position[0] = -1.5 + 0.1 * (frame & 7); position[1] = 0.5; position[2] = 0.75;
-      rotation[1] = 0.05 * (frame & 3);
-      scene.setTransform(1, position, rotation, scale);
-      scene.setRigid(3, position, rigid, (frame & 1) === 1);
-      for (let n = 0; n < 32; n++) {
-        for (let k = 0; k < 3; k++) ray[k] = fixture.min[k] + next() * (fixture.max[k] - fixture.min[k]);
-        ray[3] = next() - 0.5; ray[4] = next() - 0.5; ray[5] = next() - 0.5; ray[6] = 3 + next(); ray[7] = 0;
-        if (n === 0) prepareOrigins(scene, ray, query);
-        trace(scene, ray, query, n === 0 ? ORIGIN_FRONT | PREPARED : n & 1 ? ANY_HIT : ORIGIN_FRONT);
-      }
-    }
-  };
-  run(20_000);
-  const { bytes, windows } = await quietWindow(run, 2000);
-  assert.equal(bytes, 0, `engine allocations in the last of ${windows} windows`);
+  await checkAllocationProbe(new URL('./trace-alloc-probe.ts', import.meta.url));
 });
 
 test('the probe solver\'s queries and mesh moves allocate nothing once warm', async () => {
-  // A float32 crate, a floor that f32 rounds and an exact wall; the probe lies on the floor, so preparing a probe
-  // takes the rounded-origin test on the first two.
-  const inputs: DiffuseGiMesh[] = [
-    {
-      positions: Float32Array.from([0, 0, 0, 0.3, 0, 0, 0, 0.3, 0, 0, 0, 0.3]),
-      indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3], albedo: [1, 1, 1], position: [0.5, 0.1, 0.5],
-    },
-    { positions: [-2, 0.1, -2, 2, 0.1, -2, 2, 0.1, 2, -2, 0.1, 2], indices: [0, 2, 1, 0, 3, 2], albedo: [1, 1, 1] },
-    { positions: [-2, 0, 2, 2, 0, 2, 2, 2, 2, -2, 2, 2], indices: [0, 2, 1, 0, 3, 2], albedo: [1, 1, 1] },
-  ];
-  const meshes = inputs.map(input => new DiffuseMesh(input)), [crate] = meshes, probe = new ProbeScene(meshes, inputs);
-  const primary = new ProbeRayQuery(probe, meshes.length), shadow = new ProbeRayQuery(probe);
-  const ray = new Float64Array([0.3, 0.1, -0.7, 0, 0, 0, 6, 0]), next = random(5), position = [0.5, 0.1, 0.5], turn = [0, 0, 0, 1];
-  let found = 0;
-  const run = (frames: number): void => {
-    for (let frame = 0; frame < frames; frame++) {
-      // The crate moves every frame; every fourth frame the scene catches up through sync instead of move.
-      position[0] = 0.5 + 0.05 * (frame & 7); turn[1] = 0.1 * (frame & 3); turn[3] = 1;
-      crate.setTransform(position, turn);
-      if ((frame & 3) === 0) probe.sync();
-      else probe.move(0);
-      primary.preparePrimary(meshes, ray);
-      for (let n = 0; n < 16; n++) {
-        ray[3] = next() - 0.5; ray[4] = next() - 0.5; ray[5] = next() - 0.5;
-        if (primary.trace(meshes, ray, false)) {
-          found++;
-          primary.replay(meshes, ray, primary.mesh, primary.record, primary.front, primary.rounded);
-        }
-        if (shadow.trace(meshes, ray, true)) found++;
-      }
-    }
-  };
-  run(20_000);
-  assert.ok(found > 0);
-  const { bytes, windows } = await quietWindow(run, 2000);
-  console.log(`ProbeRayQuery and ProbeScene: ${bytes} bytes sampled in window ${windows} of 2000 frames (32 traces, 1 prepare, 1 move each)`);
-  assert.equal(bytes, 0, `engine allocations in the last of ${windows} windows`);
+  await checkAllocationProbe(new URL('./query-alloc-probe.ts', import.meta.url));
 });

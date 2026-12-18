@@ -2,8 +2,12 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { createDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3 } from '../../src/gi/index.ts';
+import {
+  createDiffuseGi, createWorkerDiffuseGi, type DiffuseGiMesh, type DiffuseGiOptions, type DiffuseGiVec3, type DiffuseGiWorkerPort,
+} from '../../src/gi/index.ts';
 import { DiffuseMesh, FLOAT32_LIMIT, hypotInto } from '../../src/gi/geometry.ts';
+import { createDiffuseGiCore } from '../../src/gi/producer.ts';
+import { workerOptions } from '../../src/gi/protocol.ts';
 import { ProbeRayQuery, ProbeScene } from '../../src/gi/trace/probe.ts';
 import { DIELECTRIC_F0, IRRADIANCE_GRID_MAX_PROBES } from '../../src/core/shading-constants.ts';
 import { torusProxy } from '../../bench/gi/trace/fixtures.ts';
@@ -384,4 +388,59 @@ test('a producer keeps under 128 bytes per triangle of a 32,768-triangle mesh', 
   // The double tracer the core replaced kept 127.7: its double v0, e1 and e2, the normals and its tree.
   assert.ok(perTriangle < 128, `${perTriangle.toFixed(1)} bytes per triangle`);
   assert.equal(kept.length, 2);
+});
+
+test('the producer takes 262,144 triangles and refuses one more', t => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  // 256 × 512 quads: exactly the bound.
+  const torus = torusProxy(256, 512).meshes[0], triangles = torus.indices.length / 3;
+  assert.equal(triangles, 262_144);
+  const mesh: DiffuseGiMesh = { positions: torus.positions, indices: torus.indices, albedo: [0.5, 0.5, 0.5] };
+  const small = { ...options, size: [2, 2, 2] as const, raysPerProbe: 16 };
+  const kept: unknown[] = [];
+  const retained = (make: () => unknown): { bytes: number; ms: number } => {
+    gc(); gc();
+    const before = process.memoryUsage(), start = performance.now();
+    kept.push(make());
+    const ms = performance.now() - start;
+    gc(); gc();
+    const after = process.memoryUsage();
+    return { bytes: after.heapUsed + after.arrayBuffers - before.heapUsed - before.arrayBuffers, ms };
+  };
+  const base = retained(() => createDiffuseGi({ ...small, meshes: [floor] }));
+  const producer = retained(() => createDiffuseGi({ ...small, meshes: [mesh] }));
+  // What one worker of a pool builds (worker.ts).
+  const worker = retained(() => createDiffuseGiCore(workerOptions({ ...small, meshes: [mesh] }), false, { workers: 1 }));
+  const perTriangle = (r: { bytes: number }) => (r.bytes - base.bytes) / triangles;
+  t.diagnostic(`producer: ${perTriangle(producer).toFixed(1)} bytes per triangle, ${((producer.bytes - base.bytes) / 2 ** 20).toFixed(1)} MiB, created in ${producer.ms.toFixed(0)} ms`);
+  t.diagnostic(`worker: ${perTriangle(worker).toFixed(1)} bytes per triangle, ${((worker.bytes - base.bytes) / 2 ** 20).toFixed(1)} MiB, created in ${worker.ms.toFixed(0)} ms`);
+  assert.ok(perTriangle(producer) < 128, `${perTriangle(producer).toFixed(1)} bytes per triangle`);
+  assert.ok(perTriangle(worker) < 128, `${perTriangle(worker).toFixed(1)} bytes per triangle`);
+  assert.equal(kept.length, 3);
+
+  const extra: DiffuseGiMesh = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], albedo: [0.5, 0.5, 0.5] };
+  assert.throws(() => createDiffuseGi({ ...small, meshes: [mesh, extra] }), /GI scene exceeds the bounded triangle or vertex count/);
+});
+
+test('a scene over the triangle bound is refused before any vertex is read, on the worker path too', () => {
+  let reads = 0;
+  // Only the lengths may be read: any element read means a copy has started.
+  const untouched = (length: number): ArrayLike<number> => new Proxy({ length }, {
+    get: (target, key) => key === 'length' ? target.length : (reads++, 0),
+  }) as ArrayLike<number>;
+  const half = 131_073 * 3;
+  const meshes: DiffuseGiMesh[] = [0, 1].map(() => ({ positions: untouched(half * 3), indices: untouched(half), albedo: [0.5, 0.5, 0.5] }));
+  const small = { ...options, size: [2, 2, 2] as const, raysPerProbe: 16, meshes };
+  assert.throws(() => createDiffuseGi(small), /GI scene exceeds the bounded triangle or vertex count/);
+  let posted = 0, listened = 0;
+  const port: DiffuseGiWorkerPort = {
+    postMessage: () => { posted++; },
+    addEventListener: () => { listened++; },
+    removeEventListener: () => {},
+  };
+  assert.throws(() => createWorkerDiffuseGi(small, [port]), /GI scene exceeds the bounded triangle or vertex count/);
+  assert.equal(reads, 0);
+  assert.equal(posted, 0);
+  assert.equal(listened, 0);
 });

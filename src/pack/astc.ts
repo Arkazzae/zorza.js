@@ -268,7 +268,15 @@ interface Footprint {
   readonly modeWeightLevels: Uint8Array;
   /** Legal grids and modes in rank order by colourIndex and plane count, built on first use. */
   readonly rankPlans: (Uint16Array | undefined)[];
+  /** The most partitions searched (FEW_PARTITIONS). */
+  readonly maxPartitions: number;
 }
+
+/**
+ * Footprints that search at most three partitions: on the P45 images four were chosen in 0.28% of the non-void 4 × 4
+ * blocks and 0.07% at 6 × 6 and 8 × 8. Footprints without such a measurement search four.
+ */
+const FEW_PARTITIONS = new Set(['4x4', '6x6', '8x8']);
 
 const footprints = new Map<string, Footprint>();
 
@@ -345,7 +353,7 @@ function footprint(bw: number, bh: number): Footprint {
   for (const m of modes) for (let i = 0; i < maxColour.length; i++) maxColour[i] = Math.max(maxColour[i], m.colour[i]);
   f = {
     bw, bh, n: bw * bh, modes, partitionings: [null, null, null, null, null], byGrid, maxColour,
-    modeWeightLevels: Uint8Array.from(modes, (mode) => mode.levels), rankPlans: [],
+    modeWeightLevels: Uint8Array.from(modes, (mode) => mode.levels), rankPlans: [], maxPartitions: FEW_PARTITIONS.has(key) ? 3 : 4,
   };
   footprints.set(key, f);
   return f;
@@ -531,29 +539,100 @@ export function encodeAstc(rgba: Uint8Array, width: number, height: number, opti
   for (const f of FORMATS) {
     f.chW = f.kind === 'rg' ? cw[0] + cw[1] : f.kind === 'l' || f.kind === 'rgb' ? cw[0] + cw[1] + cw[2] : cw[0] + cw[1] + cw[2] + cw[3];
   }
-  const out = new Uint8Array(nx * ny * 16);
+  const blocks = nx * ny, out = new Uint8Array(blocks * 16);
+  // A block whose gathered texels repeat an earlier block's takes its 16 bytes: encodeBlock reads the texels alone.
+  // Open addressing on the texels' hash, at most a quarter full up to tableSlots (past it fuller, the walk still
+  // bounded); an entry is a block number + 1 (0: empty).
+  let size = 16;
+  while (size < 4 * blocks && size < tableSlots) size *= 2;
+  const slots = new Int32Array(size), hashes = new Int32Array(size), mask = size - 1;
+  tableVisited = 0; tableLongest = 0;
   for (let by = 0; by < ny; by++) {
     for (let bx = 0; bx < nx; bx++) {
-      gather(rgba, width, height, bx, by);
-      encodeBlock(out, (by * nx + bx) * 16);
+      const hash = gather(rgba, width, height, bx, by), at = (by * nx + bx) * 16;
+      // One colour: a void extent at once, cheaper than looking it up.
+      if (gatheredFlat) { writeVoidExtent(out, at); continue; }
+      let slot = hash & mask, earlier = -1, seen = 0;
+      for (; slots[slot] !== 0 && seen < TABLE_PROBES; slot = (slot + 1) & mask) {
+        const k = slots[slot] - 1;
+        seen++;
+        if (hashes[slot] === hash && sameTexels(rgba, width, height, k % nx, Math.floor(k / nx))) { earlier = k; break; }
+      }
+      tableVisited += seen;
+      if (seen > tableLongest) tableLongest = seen;
+      if (earlier >= 0) { out.copyWithin(at, earlier * 16, earlier * 16 + 16); continue; }
+      // A run of TABLE_PROBES occupied slots (texels built to collide): encode the block and leave it out.
+      if (slots[slot] === 0) { slots[slot] = by * nx + bx + 1; hashes[slot] = hash; }
+      encodeBlock(out, at);
     }
   }
   return out;
 }
 
-/** The texels of block (bx, by) into px, the block's own texels repeated past the image's edge; flatAlpha. */
-function gather(rgba: Uint8Array, width: number, height: number, bx: number, by: number): void {
+/**
+ * The occupied slots one lookup may visit before its block is encoded afresh, so texels whose hashes collide on
+ * purpose cost at most this many comparisons per block, not one per earlier block. A quarter-full table of honest
+ * hashes keeps runs far shorter: the longest on the P45, noise and held-out images is 12, as for random hashes in a
+ * quarter million blocks.
+ */
+const TABLE_PROBES = 32;
+let tableVisited = 0, tableLongest = 0;
+/**
+ * The most slots a table takes: 1 << 22 (32 MB in its two arrays) holds a 4096 × 4096 image at 4 × 4 a quarter full.
+ * A larger image fills it further; a block whose walk finds no free slot is encoded afresh, with the same bytes.
+ */
+let tableSlots = 1 << 22;
+
+/** Sets the most slots a table takes (a power of two, at least 16), for tests of a full table; returns the previous. */
+export function setAstcTableSlots(slots: number): number {
+  const previous = tableSlots;
+  tableSlots = slots;
+  return previous;
+}
+
+/** Occupied slots the last encodeAstc call visited in its table of repeats, in all and at most in one lookup. */
+export function astcTableProbes(): { visited: number; longest: number } {
+  return { visited: tableVisited, longest: tableLongest };
+}
+
+/**
+ * The texels of block (bx, by) into px, the block's own texels repeated past the image's edge; flatAlpha, and
+ * gatheredFlat when every texel is the first. Returns a hash of the texels.
+ */
+function gather(rgba: Uint8Array, width: number, height: number, bx: number, by: number): number {
+  const { bw, bh } = fp, w = Math.min(bw, width - bx * bw), h = Math.min(bh, height - by * bh);
+  let hash = 0x811c9dc5, first = -1, flat = true;
+  for (let y = 0; y < bh; y++) {
+    const sy = by * bh + (y % h);
+    for (let x = 0; x < bw; x++) {
+      const s = (sy * width + bx * bw + (x % w)) * 4, d = (y * bw + x) * 4;
+      const r = rgba[s], g = rgba[s + 1], b = rgMode ? 0 : rgba[s + 2], a = rgMode ? 255 : rgba[s + 3];
+      px[d] = r; px[d + 1] = g; px[d + 2] = b; px[d + 3] = a;
+      const word = r | (g << 8) | (b << 16) | (a << 24);
+      if (d === 0) first = word; else if (word !== first) flat = false;
+      hash = Math.imul(hash ^ word, 0x9e3779b1);
+      hash ^= hash >>> 15;
+    }
+  }
+  flatAlpha = px[3];
+  for (let i = 1; i < N; i++) if (px[i * 4 + 3] !== flatAlpha) { flatAlpha = -1; break; }
+  gatheredFlat = flat;
+  return hash;
+}
+let gatheredFlat = false;
+
+/** Whether block (bx, by) of the image gathers to the texels in px. */
+function sameTexels(rgba: Uint8Array, width: number, height: number, bx: number, by: number): boolean {
   const { bw, bh } = fp, w = Math.min(bw, width - bx * bw), h = Math.min(bh, height - by * bh);
   for (let y = 0; y < bh; y++) {
     const sy = by * bh + (y % h);
     for (let x = 0; x < bw; x++) {
       const s = (sy * width + bx * bw + (x % w)) * 4, d = (y * bw + x) * 4;
-      px[d] = rgba[s]; px[d + 1] = rgba[s + 1];
-      if (rgMode) { px[d + 2] = 0; px[d + 3] = 255; } else { px[d + 2] = rgba[s + 2]; px[d + 3] = rgba[s + 3]; }
+      if (px[d] !== rgba[s] || px[d + 1] !== rgba[s + 1]) return false;
+      if (!rgMode && (px[d + 2] !== rgba[s + 2] || px[d + 3] !== rgba[s + 3])) return false;
     }
   }
-  flatAlpha = px[3];
-  for (let i = 1; i < N; i++) if (px[i * 4 + 3] !== flatAlpha) { flatAlpha = -1; break; }
+  return true;
 }
 
 const best = new Uint8Array(16);
@@ -581,7 +660,7 @@ function encodeBlock(out: Uint8Array, o: number): void {
   if (firstGroup && firstMode) encodeCandidate(firstGroup, firstMode);
   if (bestErr > 0) {
     // More partitions while the model's best estimate is not yet small, and two or more while the last count lowered it.
-    for (let count = 2; count <= 4 && estimate > PARTITION_ENOUGH * N; count++) {
+    for (let count = 2; count <= fp.maxPartitions && estimate > PARTITION_ENOUGH * N; count++) {
       // No mode of `count` partitions can rank if even its colour rounding alone, at the finest colour range any such
       // mode has, is past the best estimate so far or the error of the first candidate.
       if (partitionFloor(formats, count) >= Math.min(estimate, bestErr)) break;

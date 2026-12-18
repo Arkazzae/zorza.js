@@ -23,8 +23,13 @@
 // Skinned vertices are stretched after the joint rows and morphed ones after their deltas (glTF: morph, skin, then
 // the node, here the instance).
 
-/** The ratio fetch. Needs Fetched and the transforms binding (VERTEX_FETCH_WGSL). */
+/**
+ * The ratio fetch, after the piece's header line. Needs Fetched and the transforms binding (VERTEX_FETCH_WGSL). The
+ * header shares its string with code: a string of comments alone keeps them in the production build
+ * (tools/shader-comments.ts), since an edit may anchor on one.
+ */
 const STRETCH_FETCH_WGSL = /* wgsl */ `
+// Per-axis instance scale (ARCHITECTURE §5, §6): only in the modules of scenes with stretched instances.
 // The per-axis ratios of the instance's slot: in the region behind the 2·N vec4 of the N slots (3·N in all).
 fn stretchRatios(f: Fetched) -> vec3f {
   return transforms[arrayLength(&transforms) / 3u * 2u + f.inst.transform].xyz;
@@ -130,15 +135,12 @@ fn vs_depth_skinned_morph_stretch(v: SkinnedIn, @builtin(instance_index) ii: u32
 }
 `;
 
-const HEADER = /* wgsl */ `
-// Per-axis instance scale (ARCHITECTURE §5, §6): only in the modules of scenes with stretched instances.`;
-
 /** The piece a forward module with stretched instances appends to its base text: with `morph`, also the morph entry points. */
 export function forwardStretchPiece(morph: boolean): string {
-  return HEADER + STRETCH_FETCH_WGSL + FORWARD_STRETCH_WGSL + (morph ? FORWARD_STRETCH_MORPH_WGSL : '');
+  return STRETCH_FETCH_WGSL + FORWARD_STRETCH_WGSL + (morph ? FORWARD_STRETCH_MORPH_WGSL : '');
 }
 
 /** The piece a shadow depth module with stretched casters appends to its base text: with `morph`, also the morph entry points. */
 export function depthStretchPiece(morph: boolean): string {
-  return HEADER + STRETCH_FETCH_WGSL + DEPTH_STRETCH_WGSL + (morph ? DEPTH_STRETCH_MORPH_WGSL : '');
+  return STRETCH_FETCH_WGSL + DEPTH_STRETCH_WGSL + (morph ? DEPTH_STRETCH_MORPH_WGSL : '');
 }

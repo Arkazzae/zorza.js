@@ -7,9 +7,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, liveSlot, markDirty, prepareDynamic, setDynamicScale, spawnDynamic, type DynamicSet,
+  liveSlot, markDirty, prepareDynamic, setDynamicScale, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
-import { attach, createAttachments, detach, resolveAttachments, setOffset, type Attachments, type JointSource } from '../../src/scene/attachments.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
+import { attach, createAttachments, detach, resolveAttachments, useStretchAttachments, setOffset, type Attachments, type JointSource } from '../../src/scene/attachments.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import type { MeshArena } from '../../src/render/meshes.ts';
 import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
@@ -18,9 +19,13 @@ import { FEATURE_MIRROR, FEATURE_STRETCH, type MaterialSet } from '../../src/ren
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { createAnchors, addInstanceAnchor, projectAnchors, ANCHOR_FIELDS } from '../../src/ui/anchors.ts';
+import { STRETCH_ATTACHMENTS } from '../../src/scene/attachments-stretch.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import { countingDevice } from '../render/fakes.ts';
+
+// The per-axis attachment module arrives with a scene that has a stretch store (engine.ts createScene); these tests make the set themselves.
+useStretchAttachments(STRETCH_ATTACHMENTS);
 
 type M4 = number[];
 type Q = [number, number, number, number];
@@ -100,7 +105,7 @@ function setup(capacity = 64) {
     createShaderModule: () => ({ getCompilationInfo: () => Promise.resolve({ messages: [] }) }), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}),
     createRenderPipelineAsync: () => Promise.resolve({}),
   } as unknown as GPUDevice);
-  const { forward } = createForwardPipelines(cache, 'rgba16float', 4);
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
   for (const w of [FEATURE_STRETCH, FEATURE_STRETCH | FEATURE_MIRROR]) featureIndex(forward.features, w, 'm');
   const dyn = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, capacity, capacity, undefined, forward.features,
     { arena, listed: Uint8Array.from([1, 0]) });
@@ -109,7 +114,7 @@ function setup(capacity = 64) {
     uvFold: new Uint8Array(1), uv: new Float32Array([1, 1, 0, 0]), uvBakeOf: new Uint16Array(1), names: ['m'],
   } as unknown as MaterialSet;
   const att = createAttachments();
-  // Mesh 0 is listed in SceneOptions.stretch, mesh 1 not. The slot first: a spawn that grows storage replaces dyn.handles.
+  // Mesh 0 is marked stretch: true, mesh 1 not. The slot first: a spawn that grows storage replaces dyn.handles.
   const spawn = (stretch = true): number => { const s = spawnDynamic(dyn, arena, materials, stretch ? 0 : 1); return dyn.handles[s]; };
   const slot = (h: number): number => liveSlot(dyn, h);
   /** Places an instance: position, rotation, per-axis scale. */
@@ -259,11 +264,11 @@ test('keepWorld and detach keep the child where it is; a child of a stretch-capa
   assert.ok(diff(slotMatrix(dyn, slot(child)), held) < 1e-6);
   assert.equal(dyn.st!.mirrored[slot(child)], mirrored);
   // A plain child under a stretch-capable parent, and per-axis factors on a plain child, fail naming the meshes.
-  assert.throws(() => attach(att, dyn, plain, parent, {}), /the parent's mesh 0 is listed in SceneOptions.stretch, so the child's mesh 1 must be too/);
+  assert.throws(() => attach(att, dyn, plain, parent, {}), /the parent's mesh 0 has stretch: true, so the child's mesh 1 needs it too/);
   const plainParent = spawn(false);
-  assert.throws(() => attach(att, dyn, plain, plainParent, { offset: [0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 1] }), /need the child's mesh 1 listed in SceneOptions.stretch/);
+  assert.throws(() => attach(att, dyn, plain, plainParent, { offset: [0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 1] }), /need the child's mesh 1 marked stretch: true/);
   attach(att, dyn, plain, plainParent, { offset: [0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1] });
-  assert.throws(() => setOffset(att, dyn, plain, [0, 0, 0, 1, 0, 0, 0, 1, 2, 1, 1]), /listed in SceneOptions.stretch/);
+  assert.throws(() => setOffset(att, dyn, plain, [0, 0, 0, 1, 0, 0, 0, 1, 2, 1, 1]), /marked stretch: true/);
   // A stretch child under a plain parent: the parent's ratios are 1.
   const sc = spawn();
   attach(att, dyn, sc, plainParent, { offset: [0, 1, 0, 2, 0, 0, 0, 1, 1, 0.5, -1] });

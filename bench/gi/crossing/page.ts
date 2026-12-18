@@ -19,7 +19,7 @@ const grids: IrradianceGridSetDesc['grids'] = [
 const identity = { name: 'identity', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }', receiveIrradianceGrid: true };
 const content: SceneContent = {
   meshes: [buildMesh({ name: 'white wall', positions: [-8, -2, 0, 8, -2, 0, 8, 2, 0, -8, 2, 0], indices: [0, 1, 2, 0, 2, 3] })],
-  materials: [{ name: 'stock', metallicFactor: 0 }, { name: 'hook', metallicFactor: 0, hook: identity.name }],
+  materials: [{ name: 'stock', metallic: 0 }, { name: 'hook', metallic: 0, hook: identity.name }],
 };
 
 function smooth(x: number) {
@@ -45,13 +45,13 @@ async function main() {
   const scene = await engine.createScene(content, { hooks: [identity], ambient: { intensity: 0 }, irradianceGrid: { grids } });
   scene.envIntensity = 0;
   scene.clearColor.fill(0);
-  const object = scene.spawn(0);
+  const object = scene.add(0);
   const caps = scene.irradianceGridCaps!;
   check('valley and islands share receiver storage', caps.supported && caps.probes === 8064 && caps.activeGrids === 2
     && caps.allocatedGrids === 2 && caps.supportedGrids === 2, { caps: JSON.stringify(caps) });
   const draw = async (x: number, material = 0) => {
     lookAt(camera, x, 0, 4, x, 0, 0);
-    scene.setMaterial(object, material);
+    object.material = material;
     await new Promise<void>(resolve => requestAnimationFrame(now => { engine.frame(scene, camera, now); resolve(); }));
     return readCanvas(canvas);
   };

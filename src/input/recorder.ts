@@ -20,10 +20,11 @@ import {
   MAX_PADS, PAD_AXIS_SLOTS, PAD_BUTTON_SLOTS, POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH, buttonsToMask, keyIndexOrRegister,
 } from './codes.ts';
 import type { PadState } from './gamepad.ts';
+import type { LockErrorName } from './input.ts';
 import {
   EV_BLUR, EV_CONTEXT_MENU, EV_FOCUS, EV_KEY_DOWN, EV_KEY_UP, EV_KIND_COUNT, EV_LOCK_CHANGE, EV_LOCK_ERROR, EV_PTR_CANCEL,
   EV_PTR_DOWN, EV_PTR_LEAVE, EV_PTR_MOVE, EV_PTR_SAMPLE, EV_PTR_UP, EV_RESIZE, EV_TEXT_FOCUS, EV_VISIBILITY, EV_WHEEL,
-  KIND_FIELDS, P_BUTTON, P_BUTTONS, P_MOVE_X, P_MOVE_Y, P_PRESSURE, P_PRIMARY, P_TYPE, P_X, P_Y, PAYLOAD, POINTER_FIELDS,
+  KIND_FIELDS, LOCK_ERR_BLOCKED, LOCK_ERR_NOT_SUPPORTED, LOCK_ERR_OTHER, LOCK_ERR_SECURITY, LOCK_ERR_UNAVAILABLE, P_BUTTON, P_BUTTONS, P_MOVE_X, P_MOVE_Y, P_PRESSURE, P_PRIMARY, P_TYPE, P_X, P_Y, PAYLOAD, POINTER_FIELDS,
   push, type EventQueue,
 } from './queue.ts';
 
@@ -310,7 +311,11 @@ export class InputScript {
   focus(): this { return this.event(EV_FOCUS, 0); }
   visibility(visible: boolean): this { return this.event(EV_VISIBILITY, 0, [visible ? 1 : 0]); }
   lockChange(locked: boolean): this { return this.event(EV_LOCK_CHANGE, 0, [locked ? 1 : 0]); }
-  lockError(code: number): this { return this.event(EV_LOCK_ERROR, 0, [code]); }
+  lockError(reason: Exclude<LockErrorName, ''>): this {
+    const code = reason === 'security' ? LOCK_ERR_SECURITY : reason === 'not-supported' ? LOCK_ERR_NOT_SUPPORTED : reason === 'unavailable'
+      ? LOCK_ERR_UNAVAILABLE : reason === 'blocked' ? LOCK_ERR_BLOCKED : LOCK_ERR_OTHER;
+    return this.event(EV_LOCK_ERROR, 0, [code]);
+  }
   resize(width: number, height: number, dpr = 1): this { return this.event(EV_RESIZE, 0, [width, height, dpr]); }
   contextMenu(prevented = true): this { return this.event(EV_CONTEXT_MENU, 0, [prevented ? 1 : 0]); }
   textFocus(focused: boolean): this { return this.event(EV_TEXT_FOCUS, 0, [focused ? 1 : 0]); }

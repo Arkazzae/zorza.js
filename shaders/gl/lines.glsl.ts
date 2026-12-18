@@ -6,7 +6,7 @@
 // with applyFog over its premultiplied colour.
 
 import { editText } from '../edit-text.ts';
-import { glslBlock } from '../../src/render/struct-layout.ts';
+import { glslBlock } from '../../src/render/gl/struct-glsl.ts';
 import { LineSetStruct } from '../../src/render/bindings.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, VIEW_GLSL } from './common.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';

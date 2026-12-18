@@ -6,12 +6,13 @@
 // 10 m, so the near cascade covers the street ahead and the far ones the
 // blocks beyond.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, planks } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 const BLOCKS = 12;
 const SPACING = 26;
@@ -22,21 +23,21 @@ export const SUN_DIRECTION = [-0.45, -0.72, -0.53];
 export async function buildSunScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tGround, tWood] = await Promise.all([
-    bitmapTexture('ground', 'baseColor', 512, checker(16, 512, [150, 146, 136], [128, 124, 116])),
-    bitmapTexture('wood', 'baseColor', 256, planks(256, [150, 110, 76])),
+    bitmapTexture('ground', 'color', 512, checker(16, 512, [150, 146, 136], [128, 124, 116])),
+    bitmapTexture('wood', 'color', 256, planks(256, [150, 110, 76])),
   ].map(p => p.then(t => addTexture(c, t))));
-  const mGround = addMaterial(c, { name: 'ground', baseColorTexture: tGround, roughnessFactor: 0.95 });
+  const mGround = addMaterial(c, { name: 'ground', colorTexture: tGround, roughness: 0.95 });
   const walls = [
-    addMaterial(c, { name: 'stucco', baseColorFactor: srgb(214, 200, 176), roughnessFactor: 0.85 }),
-    addMaterial(c, { name: 'brick', baseColorFactor: srgb(160, 82, 62), roughnessFactor: 0.8 }),
-    addMaterial(c, { name: 'concrete', baseColorFactor: srgb(170, 172, 170), roughnessFactor: 0.7 }),
-    addMaterial(c, { name: 'slate', baseColorFactor: srgb(95, 104, 118), roughnessFactor: 0.6 }),
+    addMaterial(c, { name: 'stucco', color: '#d6c8b0', roughness: 0.85 }),
+    addMaterial(c, { name: 'brick', color: '#a0523e', roughness: 0.8 }),
+    addMaterial(c, { name: 'concrete', color: '#aaacaa', roughness: 0.7 }),
+    addMaterial(c, { name: 'slate', color: '#5f6876', roughness: 0.6 }),
   ];
-  const mTrunk = addMaterial(c, { name: 'trunk', baseColorTexture: tWood, roughnessFactor: 0.8 });
-  const mLeaves = addMaterial(c, { name: 'leaves', baseColorFactor: srgb(70, 118, 52), roughnessFactor: 0.9 });
-  const mFence = addMaterial(c, { name: 'fence', baseColorTexture: tWood, roughnessFactor: 0.7 });
-  const mCar = addMaterial(c, { name: 'car', baseColorFactor: srgb(200, 60, 40), metallicFactor: 0.4, roughnessFactor: 0.35 });
-  const mRotor = addMaterial(c, { name: 'rotor', baseColorFactor: srgb(230, 230, 225), roughnessFactor: 0.5 });
+  const mTrunk = addMaterial(c, { name: 'trunk', colorTexture: tWood, roughness: 0.8 });
+  const mLeaves = addMaterial(c, { name: 'leaves', color: '#467634', roughness: 0.9 });
+  const mFence = addMaterial(c, { name: 'fence', colorTexture: tWood, roughness: 0.7 });
+  const mCar = addMaterial(c, { name: 'car', color: '#c83c28', metallic: 0.4, roughness: 0.35 });
+  const mRotor = addMaterial(c, { name: 'rotor', color: '#e6e6e1', roughness: 0.5 });
 
   const size = BLOCKS * SPACING + 60;
   let b = builder(); plane(b, size, size, 8, 8, size / 4);
@@ -92,7 +93,7 @@ export async function buildSunScene(): Promise<DemoScene> {
     castShadows: true, shadow: { cascades: 4, distance: 110, split: 0.8, blend: 0.15 },
   });
   const content = finishContent(c);
-  const cars = new Int32Array(CARS), rotors = new Int32Array(roofs.length / 3);
+  const cars = new Array<Instance>(CARS), rotors = new Array<Instance>(roofs.length / 3);
   const carStreet = new Int32Array(CARS), carPhase = new Float32Array(CARS), carSpeed = new Float32Array(CARS);
   for (let i = 0; i < CARS; i++) { carStreet[i] = i % (BLOCKS - 1); carPhase[i] = rng(); carSpeed[i] = (6 + rng() * 6) * (i % 2 === 0 ? 1 : -1); }
   const span = (BLOCKS - 1) * SPACING;
@@ -122,23 +123,24 @@ export async function buildSunScene(): Promise<DemoScene> {
     autoCamera: true,
     orbit: { yaw: 0.6, pitch: 0.5, distance: 120, target: [0, 0, 0] },
     setup(scene: Scene) {
-      for (let i = 0; i < CARS; i++) cars[i] = scene.spawn(car);
-      for (let i = 0; i < rotors.length; i++) rotors[i] = scene.spawn(rotor);
+      for (let i = 0; i < CARS; i++) cars[i] = scene.add(car);
+      for (let i = 0; i < rotors.length; i++) rotors[i] = scene.add(rotor);
       scene.envIntensity = 0.45;
       scene.exposure = 0.9;
     },
-    update(scene: Scene, t: number) {
+    update(_scene: Scene, t: number) {
       for (let i = 0; i < CARS; i++) {
         // Drive along street lines, x-aligned for even cars and z-aligned for odd ones, wrapping around.
         let u = (carPhase[i] * span + t * carSpeed[i]) % span;
         if (u < 0) u += span;
         const along = u - half, across = carStreet[i] * SPACING - half + SPACING / 2 + (carSpeed[i] > 0 ? 1.6 : -1.6);
-        if (i % 4 < 2) scene.setTransform(cars[i], along, 0.7, across, 0, Math.SQRT1_2, 0, Math.SQRT1_2, 1);
-        else scene.setTransform(cars[i], across, 0.7, along, 0, 0, 0, 1, 1);
+        if (i % 4 < 2) { cars[i].position.set(along, 0.7, across); cars[i].quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2); }
+        else cars[i].position.set(across, 0.7, along);
       }
       for (let i = 0; i < rotors.length; i++) {
         const a = t * 1.5 + i;
-        scene.setTransform(rotors[i], roofs[i * 3], roofs[i * 3 + 1] + 1.2, roofs[i * 3 + 2], 0, Math.sin(a / 2), 0, Math.cos(a / 2), 1);
+        rotors[i].position.set(roofs[i * 3], roofs[i * 3 + 1] + 1.2, roofs[i * 3 + 2]);
+        rotors[i].quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2));
       }
     },
     shotCamera(camera: Camera, frame: number) { path(camera, frame / 60); },

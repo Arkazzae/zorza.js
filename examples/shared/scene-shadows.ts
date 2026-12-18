@@ -14,12 +14,13 @@
 // point light (cube faces) low between the ramp, the red cube and the table,
 // plus one unshadowed fill.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, cylinder, finish, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille, planks } from './texture-gen.ts';
-import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
+import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, type DemoScene } from './content.ts';
 
 export const SPOT_KEY = 0;
 export const SPOT_GRAZE = 1;
@@ -29,19 +30,19 @@ export const POINT_LAMP = 3;
 export async function buildShadowsScene(): Promise<DemoScene> {
   const c = contentBuilder();
   const [tChecker, tPlanks, tGrille] = await Promise.all([
-    bitmapTexture('checker', 'baseColor', 512, checker(8, 512, [200, 194, 182], [120, 114, 104])),
-    bitmapTexture('planks', 'baseColor', 512, planks(512, [170, 124, 84])),
-    bitmapTexture('grille', 'baseColor', 256, grille(256, 6)),
+    bitmapTexture('checker', 'color', 512, checker(8, 512, [200, 194, 182], [120, 114, 104])),
+    bitmapTexture('planks', 'color', 512, planks(512, [170, 124, 84])),
+    bitmapTexture('grille', 'color', 256, grille(256, 6)),
   ].map(p => p.then(t => addTexture(c, t))));
-  const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tChecker, roughnessFactor: 0.85 });
-  const mWood = addMaterial(c, { name: 'wood', baseColorTexture: tPlanks, roughnessFactor: 0.6 });
-  const mPlaster = addMaterial(c, { name: 'plaster', baseColorFactor: srgb(205, 200, 190), roughnessFactor: 0.9 });
-  const mRed = addMaterial(c, { name: 'red', baseColorFactor: srgb(170, 50, 40), roughnessFactor: 0.5 });
-  const mBlue = addMaterial(c, { name: 'blue', baseColorFactor: srgb(50, 90, 170), roughnessFactor: 0.4 });
-  const mBrass = addMaterial(c, { name: 'brass', baseColorFactor: srgb(220, 180, 110), metallicFactor: 1, roughnessFactor: 0.35 });
-  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.6 });
-  const mSkin = addMaterial(c, { name: 'capsule', baseColorFactor: srgb(160, 120, 96), roughnessFactor: 0.55 });
-  const mLamp = addMaterial(c, { name: 'lamp', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [12, 9, 5], roughnessFactor: 1 });
+  const mFloor = addMaterial(c, { name: 'floor', colorTexture: tChecker, roughness: 0.85 });
+  const mWood = addMaterial(c, { name: 'wood', colorTexture: tPlanks, roughness: 0.6 });
+  const mPlaster = addMaterial(c, { name: 'plaster', color: '#cdc8be', roughness: 0.9 });
+  const mRed = addMaterial(c, { name: 'red', color: '#aa3228', roughness: 0.5 });
+  const mBlue = addMaterial(c, { name: 'blue', color: '#325aaa', roughness: 0.4 });
+  const mBrass = addMaterial(c, { name: 'brass', color: '#dcb46e', metallic: 1, roughness: 0.35 });
+  const mGrille = addMaterial(c, { name: 'grille', colorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughness: 0.5, metallic: 0.6 });
+  const mSkin = addMaterial(c, { name: 'capsule', color: '#a07860', roughness: 0.55 });
+  const mLamp = addMaterial(c, { name: 'lamp', color: [0, 0, 0], emissive: [12, 9, 5], roughness: 1 });
 
   let b = builder(); plane(b, 24, 24, 8, 8, 12);
   addStatic(c, { mesh: addMesh(c, finish(b, 'floor', { material: mFloor })) });
@@ -97,8 +98,8 @@ export async function buildShadowsScene(): Promise<DemoScene> {
     { kind: 'point', position: [4, 4, 6], color: [0.5, 0.55, 0.7], intensity: 1.5, range: 10, layer: 0 },
   );
   const content = finishContent(c);
-  const cubes = new Int32Array(4);
-  let bounceH = 0, panelH = 0, figureH = 0, jointBase = 0;
+  const cubes = new Array<Instance>(4);
+  let bounceH: Instance, panelH: Instance, figureH: Instance, jointBase = 0;
   const j1 = mat34.create(), j2 = mat34.create(), k = mat34.create();
   const rotZAbout = (out: Float32Array, angle: number, py: number): void => {
     const cs = Math.cos(angle), sn = Math.sin(angle);
@@ -113,24 +114,26 @@ export async function buildShadowsScene(): Promise<DemoScene> {
     exposure: 1,
     orbit: { yaw: 0.35, pitch: 0.45, distance: 13, target: [0, 0.8, 0] },
     setup(scene: Scene) {
-      for (let i = 0; i < cubes.length; i++) cubes[i] = scene.spawn(smallCube);
-      bounceH = scene.spawn(bouncer);
-      panelH = scene.spawn(panel);
+      for (let i = 0; i < cubes.length; i++) cubes[i] = scene.add(smallCube);
+      bounceH = scene.add(bouncer);
+      panelH = scene.add(panel);
       jointBase = scene.allocateJoints(3);
-      figureH = scene.spawn(figure, { jointOffset: jointBase });
-      scene.setTransform(figureH, 1.8, 0, -2.2, 0, 0, 0, 1, 1);
+      figureH = scene.add(figure, { jointOffset: jointBase });
+      figureH.position.set(1.8, 0, -2.2);
       scene.envIntensity = 0.12;
     },
     update(scene: Scene, t: number) {
       for (let i = 0; i < cubes.length; i++) {
         const a = t * 0.6 + (i / cubes.length) * Math.PI * 2;
         const s = Math.sin(t + i), cs = Math.cos(t + i);
-        scene.setTransform(cubes[i], Math.cos(a) * 1.8, 1.6 + 0.3 * Math.sin(t * 1.3 + i), Math.sin(a) * 1.8, s * 0.38, 0.6 * s, 0, cs, 1);
+        cubes[i].position.set(Math.cos(a) * 1.8, 1.6 + 0.3 * Math.sin(t * 1.3 + i), Math.sin(a) * 1.8);
+        cubes[i].quaternion.set(s * 0.38, 0.6 * s, 0, cs);
       }
       const phase = (t * 0.9) % 1;
-      scene.setPosition(bounceH, -0.8, 0.3 + 2.2 * 4 * phase * (1 - phase), 3.2);
+      bounceH.position.set(-0.8, 0.3 + 2.2 * 4 * phase * (1 - phase), 3.2);
       const pa = t * 0.7;
-      scene.setTransform(panelH, 4.6, 1.2, 0.4, Math.sin(pa / 2) * 0.6, Math.sin(pa / 2) * 0.8, 0, Math.cos(pa / 2), 1);
+      panelH.position.set(4.6, 1.2, 0.4);
+      panelH.quaternion.set(Math.sin(pa / 2) * 0.6, Math.sin(pa / 2) * 0.8, 0, Math.cos(pa / 2));
       rotZAbout(j1, 0.35 * Math.sin(t * 1.5), 1.5 * 0.25);
       rotZAbout(k, 0.55 * Math.sin(t * 1.5 + 0.8), 1.5 * 0.6);
       mat34.mul(j2, j1, k);
@@ -140,8 +143,8 @@ export async function buildShadowsScene(): Promise<DemoScene> {
       // The key light circles slowly over the table, always aimed at its centre.
       const la = 0.9 + t * 0.25;
       const lx = 1.5 + Math.cos(la) * 1.2, lz = 1 + Math.sin(la) * 1.2;
-      scene.setLightPosition(SPOT_KEY, lx, 5.5, lz);
-      scene.setLightDirection(SPOT_KEY, -lx * 0.9, -5.5, -lz * 0.9);
+      scene.lights[SPOT_KEY].position.set(lx, 5.5, lz);
+      scene.lights[SPOT_KEY].direction.set(-lx * 0.9, -5.5, -lz * 0.9);
     },
     shotCamera(camera: Camera, frame: number) {
       const yaw = 0.35 + 0.25 * Math.sin((frame / 600) * Math.PI * 2);

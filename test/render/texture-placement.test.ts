@@ -8,7 +8,8 @@ import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
-import { createDynamicSet, spawnDynamic } from '../../src/render/dynamic-draws.ts';
+import { spawnDynamic } from '../../src/render/dynamic-draws.ts';
+import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { BASE_VARIANTS, pipelineVariant, variantTextures } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_UV0, foldUv } from '../../src/render/instance-layout.ts';
 import {
@@ -25,16 +26,16 @@ import { builder, finish, quad } from '../../examples/shared/mesh-gen.ts';
 import { countingDevice, fakeContent } from './fakes.ts';
 
 const BASE: MaterialDesc = {
-  name: 'm', baseColorFactor: [0.5, 0.6, 0.7, 1], emissiveFactor: [1, 2, 3], roughnessFactor: 0.4, metallicFactor: 0.3, normalScale: 0.8,
+  name: 'm', color: [0.5, 0.6, 0.7], emissive: [1, 2, 3], roughness: 0.4, metallic: 0.3, normalScale: 0.8,
   occlusionStrength: 0.9, alphaMode: 'mask', alphaCutoff: 0.25, doubleSided: false,
 };
-const ALL = { baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3 };
+const ALL = { colorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3 };
 
 test('a material without a placement keeps its texture set, its variant number and its parameter block', () => {
   for (let set = 0; set <= TEX_ALL; set++) {
     const m: MaterialDesc = {
       ...BASE,
-      ...(set & TEX_BASE ? { baseColorTexture: 0 } : {}), ...(set & TEX_NORMAL ? { normalTexture: 1 } : {}),
+      ...(set & TEX_BASE ? { colorTexture: 0 } : {}), ...(set & TEX_NORMAL ? { normalTexture: 1 } : {}),
       ...(set & TEX_ORM ? { ormTexture: 2 } : {}), ...(set & TEX_EMISSIVE ? { emissiveTexture: 3 } : {}),
     };
     assert.equal(materialTextures(m), set);

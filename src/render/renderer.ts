@@ -11,11 +11,11 @@
 import type { initSceneEdits } from './edit-build.ts';
 import type { TextureDecoder } from './texture-decode.ts';
 import type { Gpu } from '../gpu/gpu.ts';
-import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createMemory, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
+import { beginLoad, createPipelineCache, endLoad, freeze, issueChecked, shaderChecks, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { createMemory, releaseScope, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
 import type { IrradianceGridSource } from './irradiance-grid.ts';
-import { createBufferWithData } from '../gpu/resources-webgpu.ts';
+import { createBufferWithData, replaceBuffer } from '../gpu/resources-webgpu.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
@@ -31,10 +31,10 @@ import {
   F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
 import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgpu.ts';
-import { writeLight, type LightList } from './lights.ts';
+import { lightCount, writeLight, type LightList } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
-  checkMaterialOverride, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
+  checkMaterialOverride, coatCode, declaresCoat, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
   FEATURE_SPECULAR, type MaterialSet, materialHookIds, type MaterialHook, EDITABLE_MATERIALS,
 } from './materials.ts';
 import { createMaterialDefaults, createMaterialSet, uploadMaterialParams, type MaterialDefaults } from './materials-webgpu.ts';
@@ -47,18 +47,20 @@ import { createEnvironmentStore, type Environment, type EnvironmentBinding, type
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld, type StaticWorldInput } from './static-world.ts';
 import type { StaticChunks } from './static-edits.ts';
 import { planStretch } from './stretch.ts';
-import { createDynamicSet, enableDynamicMorph, prepareDynamicAt, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
+import { prepareDynamicAt, roughGlassVisible, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph, setDynamicJointBuffer } from './dynamic-draws-webgpu.ts';
 import { loadMorph } from './morph-load.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
+import type { PipelineTable } from './pipeline-table.ts';
 import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
-import { packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
+import type { InstanceFieldLayout, InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
 import { checkViewContent, noteViewTargets } from './view-targets.ts';
 import {
-  createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
+  createPostChain, executePost, initBloomEffect, initDofEffect, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
   type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
@@ -68,6 +70,7 @@ import {
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
+import { initDepthResolve } from './post-depth-pass.ts';
 import type { SceneScreen } from './screen-output.ts';
 import type { ScreenHookDef, ScreenHookDesc } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
@@ -76,16 +79,16 @@ import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
-import { hookTools, loadHookTools, usesHooks } from './hook-tools.ts';
+import { hookTools, loadHookTools, usesGeometryHooks, usesScreenHook } from './hook-tools.ts';
 import type { ShaderDesc } from './material-shaders.ts';
-import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
+import { forwardModuleWgsl, loadCoatText, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
 import { checkSceneOpen, type FrameTime, type RenderOutputOverride } from './backend.ts';
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
 export { forwardVariantsFor } from './forward-variants.ts';
-import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
+import { createShadowSystem, type ShadowSystem } from './shadow-maps.ts';
 import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { FRAME_DIRECT, FRAME_NO_SHADOWS, FRAME_VOLUME_GLASS, FRAME_VOLUME_FADE, sceneFrameSet } from './forward-frame.ts';
 import {
@@ -129,15 +132,34 @@ export interface Renderer {
   /** The canvas is composited premultiplied: the scene clears to alpha 0 and keeps its coverage (RendererOptions). */
   readonly transparent: boolean;
   readonly forward: ForwardPipelines;
-  /** Depth-only shadow pipelines (null when the tier has no shadow maps). */
-  readonly shadowPipelines: ShadowPipelines | null;
-  readonly output: OutputPass;
+  /** Depth-only shadow pipelines: null until shadowsReady settles, and always without shadow maps. */
+  shadowPipelines: ShadowPipelines | null;
+  /** The shadow pipelines issued at the start (null when the tier has no shadow maps); a scene that casts awaits them. */
+  readonly shadowsReady: Promise<ShadowPipelines> | null;
+  /** Set when startup settles, before any scene exists. */
+  output: OutputPass;
   /** Screen hooks by name, for the engine's life (screen-hooks.ts; SceneOptions.screen). */
   readonly screenHooks: Map<string, ScreenHookDef>;
   /** Post chain: dynamic resolution, bloom, depth of field, auto exposure, the post settings and LUT. */
   readonly post: PostChain;
-  /** The pipeline that makes scenes' ambient cubes (ambient.ts). */
-  readonly ambient: AmbientPass;
+  /** The pipeline that makes scenes' ambient cubes (ambient.ts). Set when startup settles. */
+  ambient: AmbientPass;
+  /**
+   * The engine's pipelines every scene needs (output, ambient, mips, the depth resolve) and the compilation reports of their
+   * modules: issued by createRenderer, awaited by each createScene. A failure rejects every createScene with its text
+   * and is reported once (reportError).
+   */
+  readonly startup: Promise<void>;
+  /**
+   * The effects' pipelines once issued (ensureEffects): they settle, failed or not, and never reject. `queue` holds the
+   * pipelines of effects nobody asked for, issued one a frame (issueNext). `issueRest` and `issueNext`, called by the
+   * frames of the engine or of a view, act on the engine's own chain (a view's renderer shares this record and has a
+   * chain of its own).
+   */
+  readonly effects: {
+    bloom: Promise<void> | null; dof: Promise<void> | null; issuedAll: boolean;
+    readonly queue: EffectIssue[]; readonly issueRest: () => void; readonly issueNext: () => void;
+  };
   /** Reports a problem found during a frame without throwing: the engine's onError (Gpu.onError), else the console. */
   readonly reportError: (message: string) => void;
   readonly mips: MipGenerator;
@@ -175,21 +197,34 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   const frame = createFrameUniforms(device, mem);
   const res = createFrameResources(device, mem);
   const post = createPostChain(device, mem, knobs, res.black.createView(), timer);
-  // Every pipeline is issued before any await, so the driver compiles them all at once while this
-  // thread fills the environment cube; then their compilation reports and results are awaited.
-  const { forward, ready: forwardReady } = createForwardPipelines(cache, colorFormat, sampleCount, gpu.format);
-  const compiled = Promise.all([
-    forwardReady,
-    initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT], transparent),
-    createMipGenerator(cache),
-    initPostPipelines(cache, mem, post, colorFormat, sampleCount, transparent),
-    knobs.shadowMapSize > 0 ? createShadowPipelines(cache, forward) : Promise.resolve(null),
-    initAmbientPass(cache),
+  // The engine's pipelines, in three groups; the start awaits none of them, so createEngine resolves once the device is
+  // up and the scene's download and build overlap their compilation:
+  // - issued early, here: output, ambient, mips and the depth resolve, which every scene needs (startup), and the shadow
+  //   depth set, which a scene with a shadow-casting light needs (shadowsReady). createScene awaits them.
+  // - needed by a scene: its forward variants, which createScene compiles (ensureForwardVariants). None here.
+  // - needed by a setting: bloom with auto exposure, and depth of field (ensureEffects). createScene
+  //   awaits those whose setting is on then; the first frame's submit issues those turned on since, then the rest, to
+  //   compile in the background. The settings are plain fields: nothing watches a write.
+  const forward = createForwardPipelines(cache, colorFormat, sampleCount, gpu.format);
+  const mips = createMipGenerator(cache);
+  const shadowsReady = knobs.shadowMapSize > 0 ? issueChecked(cache, () => createShadowPipelines(cache, forward)) : null;
+  const passes = Promise.all([
+    initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT], transparent), initAmbientPass(cache),
+    // The scene depth resolve (MSAA): depth of field, temporal antialiasing, soft particles, the split pass and depth
+    // screen hooks read the resolved depth.
+    knobs.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
   ]);
-  compiled.catch(() => {}); // awaited below, after the compilation reports (clearer errors)
+  passes.catch(() => {}); // awaited by startup, after the compilation reports (clearer errors)
+  shadowsReady?.catch(() => {}); // awaited by the scenes that cast
+  const checks = shaderChecks(cache);
+  checks.catch(() => {});
   writeEnvironment(device, res);
-  await shaderChecks(cache);
-  const [, output, mips, , shadowPipelines, ambient] = await compiled;
+  const startup = (async () => {
+    await checks;
+    const [output, ambient, depth] = await passes;
+    await mips.ready;
+    return { output, ambient, depth };
+  })();
   // Scenes add the forward variants their materials need while they load; the cache is frozen at
   // the first frame (renderFrame), and anything compiled after it is a hitch and is counted.
   const stats = createStats();
@@ -197,8 +232,24 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   stats.colorFormat = colorFormat;
   stats.timestampQuery = timer.enabled;
   const targets = createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField);
-  return {
-    gpu, device, cache, mem, knobs, colorFormat, transparent, forward, shadowPipelines, output, screenHooks: new Map(), post, ambient, mips, frame, res,
+  const r: Renderer = {
+    gpu, device, cache, mem, knobs, colorFormat, transparent, forward, shadowPipelines: null, shadowsReady, screenHooks: new Map(), post, mips, frame, res,
+    output: null as unknown as OutputPass, ambient: null as unknown as AmbientPass,
+    startup: startup.then((made) => { r.output = made.output; r.ambient = made.ambient; post.depth = made.depth; }),
+    effects: {
+      bloom: null, dof: null, issuedAll: false, queue: [],
+      issueRest: () => {
+        // Those whose setting is on now (turned on after createScene) at once, the rest queued.
+        void ensureEffects(r, post.settings.bloom > 0 || post.settings.autoExposure, post.settings.depthOfField);
+        void ensureEffects(r, true, true, true);
+      },
+      issueNext: () => {
+        // An effect turned on takes all it still needs at once; otherwise one pipeline.
+        const queue = r.effects.queue, left = queue.length;
+        issueQueued(queue, post.settings.bloom > 0 || post.settings.autoExposure, post.settings.depthOfField);
+        if (queue.length === left) queue.shift()!.run();
+      },
+    },
     environments: createEnvironmentStore(device, mem, res, mips, knobs.environmentSize, () => { stats.textureBytes = mem.textureBytes; }),
     reportError: (message: string): void => {
       if (gpu.onError !== null) gpu.onError(message);
@@ -212,6 +263,53 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0, taaLoading: null,
     submitList: [null as unknown as GPUCommandBuffer],
   };
+  shadowsReady?.then((sp) => { r.shadowPipelines = sp; }, () => {});
+  // An engine that never makes a scene still hears of a failure, once; each createScene rejects with it too. A lost
+  // device has reported itself (gpu.ts).
+  Promise.all([r.startup, shadowsReady]).catch((error: unknown) => {
+    if (!mem.released && !gpu.lost) r.reportError(error instanceof Error ? error.message : String(error));
+  });
+  return r;
+}
+
+/** A pipeline of an effect nobody asked for yet, waiting for its frame (Renderer.effects.queue). */
+interface EffectIssue {
+  readonly effect: 'bloom' | 'dof';
+  readonly run: () => void;
+}
+
+/** Issues, in order, the queued pipelines of the effects wanted. */
+function issueQueued(queue: EffectIssue[], bloom: boolean, dof: boolean): void {
+  for (let i = 0; i < queue.length;) {
+    const q = queue[i];
+    if (q.effect === 'bloom' ? bloom : dof) { queue.splice(i, 1); q.run(); } else i++;
+  }
+}
+
+/**
+ * Issues the pipelines of the effects asked for that are not issued yet, as load work (never a late compile), and
+ * settles when they exist. Bloom brings auto exposure, as the knobs allow. A failure is reported once and leaves the
+ * effect off: preparePost draws without a member that is null. `paced`: each pipeline, with its shader module, waits
+ * in the queue for a frame of its own (issueNext); otherwise all are issued now, those already queued included.
+ */
+export function ensureEffects(r: Renderer, bloom: boolean, dof: boolean, paced = false): Promise<unknown> {
+  const e = r.effects, cache = r.cache;
+  if (r.mem.released) return Promise.resolve();
+  if (!paced) issueQueued(e.queue, bloom, dof);
+  const load = (effect: EffectIssue['effect'], init: (issue: Issue) => Promise<void>): Promise<void> => {
+    const now: Issue = (make) => issueChecked(cache, make);
+    const issue: Issue = paced
+      ? (make) => new Promise((resolve, reject) => { e.queue.push({ effect, run: () => { now(make).then(resolve, reject); } }); })
+      : now;
+    let made: Promise<void>;
+    try { made = init(issue); } catch (error) { made = Promise.reject(error); }
+    return made.catch((error: unknown) => {
+      if (!r.mem.released && !r.gpu.lost) r.reportError(error instanceof Error ? error.message : String(error));
+    });
+  };
+  if (bloom && e.bloom === null && r.knobs.bloomMips > 0) e.bloom = load('bloom', (issue) => initBloomEffect(cache, r.post, r.colorFormat, r.transparent, issue));
+  if (dof && e.dof === null && r.knobs.depthOfField) e.dof = load('dof', (issue) => initDofEffect(cache, r.post, issue));
+  return Promise.all([bloom ? e.bloom : null, dof ? e.dof : null]);
 }
 
 export interface SceneOptions {
@@ -224,7 +322,6 @@ export interface SceneOptions {
   volumes?: readonly VolumeDesc[];
   /**
    * One world-space grid or a weighted set. Lit opaque and masked materials with hooks opt in via HookDesc.receiveIrradianceGrid.
-   * @experimental
    */
   irradianceGrid?: IrradianceGridSource;
   /**
@@ -247,7 +344,7 @@ export interface SceneOptions {
    * grades. Not run under the benchmarks' internal output override. Both backends (WebGL 2: gl/screen-hooks.ts).
    */
   screen?: ScreenHookDesc;
-  /** Values of the screen hook's parameters, by name (Scene.setScreenParam changes them); the others are 0. */
+  /** Values of the screen hook's parameters, by name (scene.screen.params changes them); the others are 0. */
   screenParams?: Readonly<Record<string, number | readonly number[]>>;
   /**
    * Named floats every instance carries beyond `user`, in order (instance-fields.ts): each a type ('f32' up to
@@ -275,6 +372,8 @@ export interface SceneOptions {
   maxLights?: number;
   /** Merge singleton static meshes per chunk and material (default true). */
   mergeStatics?: boolean;
+  /** Optional per-view occlusion for cluster instances. Supply opaque quads using zorzajs/cluster-lod. */
+  clusterVisibility?: import('../core/cluster-lod.ts').ClusterVisibilitySource;
   /** Edge of the static chunk grid in metres (default 16). Chunks are culled and drawn as units. */
   chunkSize?: number;
   /**
@@ -301,15 +400,15 @@ export interface SceneOptions {
   /** Shared diffuse and specular environment from this engine. Defaults to its studio. */
   environment?: Environment;
   /**
-   * Meshes (indices or names; true: every mesh) whose dynamic instances may take a per-axis scale, mirrors included
-   * (Scene.setScale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
+   * Set true to enable unequal scales and mirrors on every mesh, or set stretch on individual meshes
+   * (Instance.scale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
    * and one load more per vertex than an instance of an unlisted mesh); the stretch and mirror twin pipelines (every
    * material on each layout of them) are compiled while the scene loads, and the dynamic set gets the stretch region
    * (16 B per slot). Instances of unlisted meshes use uniform scale. The default is no listed meshes. Statics placed
    * with three scales get their twins independently of this option. Use 'static' for fixed placements with
    * uniform-only spawns. Editable worlds keep all variants.
    */
-  stretch?: boolean | 'static' | readonly (number | string)[];
+  stretch?: boolean | 'static';
   /**
    * The scene draws points and lines (Scene.createLines): their pipelines (WebGPU) or programs (WebGL 2) are made while
    * it loads. Default false: a scene without it makes nothing for them, and Scene.createLines throws.
@@ -575,12 +674,20 @@ async function buildRenderScene(
   const volumeMode = !glassFallback && fogSpace !== 'srgb' && opts.volumes?.length
     ? (await import('./volume-pass.ts')).gpuVolumeMode(readers, content.materials, opts) : 0;
   const volumeFade = (volumeMode & FRAME_VOLUME_FADE) !== 0;
+  // A coat: its code and its forward text load now (coat.ts, shaders/coat.wgsl.ts). Over glass its glass text loads too,
+  // and its material gets what fits the device's stage (coat.ts fitCoatGlass).
+  if (content.materials.some(declaresCoat)) {
+    const [coat] = await Promise.all([import('./coat.ts'), loadCoatText()]);
+    coatCode.m = coat.COAT;
+    content = await coatCode.m.gpu(content, fogSpace, glassFallback, (volumeMode & FRAME_VOLUME_GLASS) !== 0, device);
+    checkSceneOpen(mem, 'createScene');
+  }
   const readsTargets = (m: number): boolean => readers[m] !== 0;
-  const { listed, twins, stretchMaterials } = await planStretch(content, opts, readsTargets);
+  const { listed, twins, stretchMaterials, own: optionsList } = await planStretch(content, opts, readsTargets);
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
-    readers[i] === 1 && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
+    readers[i] === 1 && m.roughness > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
   // Portable hooks (hooks.ts): registered for the engine's life, checked by the portable subset and by WebGPU, then
   // each material's hook id; a hooked material's words get custom variants.
   // A hook is checked by the subset and compiled on the device before it is registered: one either refuses keeps no
@@ -588,7 +695,12 @@ async function buildRenderScene(
   const hookDescs = opts.hooks ?? [];
   if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
   // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
-  const tools = usesHooks(opts, content.materials) ? await loadHookTools() : null;
+  const geometryHooks = usesGeometryHooks(opts, content.materials);
+  const screenHook = usesScreenHook(opts);
+  const [tools, screenTools] = geometryHooks || screenHook ? await Promise.all([
+    geometryHooks ? loadHookTools() : null, screenHook ? import('./screen-hooks.ts') : null,
+  ]) : [null, null];
+  if (screenTools !== null) checkSceneOpen(mem, 'createScene');
   const sceneHooks: HookDef[] = [];
   let lineHooks: HookDef[] = [];
   if (tools !== null) {
@@ -607,15 +719,15 @@ async function buildRenderScene(
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
-  // The words GLSL reserves, which a field may not be named, load only for a scene that declares fields.
+  // The words WGSL and GLSL reserve, which a field may not be named, load only for a scene that declares fields.
   const fieldLayout = opts.instanceFields === undefined ? null
-    : packInstanceFields(opts.instanceFields, (await import('../gpu/hooks/glsl-reserved.ts')).glslReserves);
+    : (await import('./instance-fields.ts')).packInstanceFields(opts.instanceFields);
   const usedHooks = sceneHooks.filter(h => hookOf.includes(h.id));
   // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.
-  if (tools !== null) tools.screen.checkScreenParamsHook(opts);
-  const screenDef = tools === null || opts.screen === undefined ? null
-    : await tools.screen.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => tools.screen.checkScreenHookCompiles(device, d));
-  const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, opts.screenParams);
+  screenTools?.checkScreenParamsHook(opts);
+  const screenDef = screenTools === null || opts.screen === undefined ? null
+    : await screenTools.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => screenTools.checkScreenHookCompiles(device, d));
+  const screenValues = screenDef === null ? null : screenTools!.screenParamValues(screenDef, opts.screenParams);
   tools?.streams.checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list, fieldLayout);
   // Baked impostors (MaterialDesc.impostor) draw on impostor quads only; the check loads only for a scene with one.
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
@@ -638,11 +750,13 @@ async function buildRenderScene(
   // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);
+  // A scene with a shadow-casting light awaits the shadow pipelines issued at the start; one without never uses them.
+  const casts = r.shadowsReady !== null && content.lights.some(l => l.castShadows === true);
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
     : (await import('./irradiance-grid-webgpu.ts')).createGpuIrradianceGrid(device, mem, opts.irradianceGrid, r.forward);
   const frameSet = sceneFrameSet({
     clusters: clustersPossible(opts.lightCulling ?? 'auto', Math.max(1, lightCapacity)),
-    shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
+    shadows: casts,
     lightmaps: content.lightmaps !== undefined,
     ggx: environment.ggx,
   }) | volumeMode | (irradianceGrid?.mode ?? 0);
@@ -665,21 +779,32 @@ async function buildRenderScene(
   if (directOk) jobs.push(ensureForwardVariants(r.forward, variants, directFrame));
   // morph.ts itself, for the scene's deltas and blocks below.
   const morphLoad = morphed ? loadMorph() : null;
-  if (morphed && r.shadowPipelines !== null) jobs.push(ensureShadowMorph(r.shadowPipelines));
-  // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
-  if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
-  if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
-  // Hooked casters: the depth pipelines with the vertex hook composed (once per hook), so shadows follow the deformation.
-  if (r.shadowPipelines !== null) for (const h of usedHooks) if (h.castShadows) {
-    const castsStretched = stretchMaterials ? stretchMaterials.some((bits, i) => bits !== 0 && hookOf[i] === h.id) : stretched;
-    jobs.push(ensureShadowHook(r.shadowPipelines, h, castsStretched));
+  // The depth pipelines of what it casts: morph targets, stretched casters (4, and 4 for morph targets), made once by the
+  // first such scene, and hooked casters, with the vertex hook composed (once per hook), so shadows follow the deformation.
+  if (casts) {
+    jobs.push(r.shadowsReady!.then((sp) => issueChecked(r.cache, () => {
+      r.shadowPipelines = sp;
+      const depth: Promise<unknown>[] = [];
+      if (morphed) depth.push(ensureShadowMorph(sp));
+      if (stretched) depth.push(ensureShadowStretch(sp, false));
+      if (stretchedMorph) depth.push(ensureShadowStretch(sp, true));
+      for (const h of usedHooks) if (h.castShadows) {
+        const castsStretched = stretchMaterials ? stretchMaterials.some((bits, i) => bits !== 0 && hookOf[i] === h.id) : stretched;
+        depth.push(ensureShadowHook(sp, h, castsStretched));
+      }
+      return Promise.all(depth).then(() => {});
+    })));
   }
+  // The effects whose setting is on draw in the first frame (ensureEffects).
+  const settings = r.post.settings;
+  const effectsReady = ensureEffects(r, settings.bloom > 0 || settings.autoExposure, settings.depthOfField);
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
   // A screen hook's output pipeline, made once per hook and shared (screen-output.ts).
-  const screenReady = screenValues === null ? null : import('./screen-output.ts').then(m =>
-    m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat));
-  const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
+  const screenReady = screenValues === null ? null : Promise.all([import('./screen-output.ts'), r.startup]).then(([m]) =>
+    issueChecked(r.cache, () => m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat)));
+  // The engine's own (startup: output, ambient, mips) are awaited with the scene's: a failure there rejects here.
+  const compiling = Promise.all([roughGlassReady, screenReady, casts ? import('./shadow-pass.ts') : null, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   // The block-compressed texture code only for content that has such a texture, requested before the texture upload
   // so that both arrive in one round.
@@ -714,7 +839,7 @@ async function buildRenderScene(
   }
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
-  const [roughGlass, screenPipeline] = await compiling;
+  const [roughGlass, screenPipeline, shadowFrame] = await compiling;
   checkSceneOpen(mem, 'createScene');
   // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
@@ -766,7 +891,7 @@ async function buildRenderScene(
   const lights = createLightList(device, mem, lightCapacity);
   content.lights.forEach((l, i) => writeLight(lights, i, l));
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
-  const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
+  const shadows = createShadowSystem(device, mem, casts ? r.shadowPipelines : null, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW], shadowFrame);
   if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
   if (usedHooks.some(h => h.vertex && h.castShadows)) {
@@ -845,9 +970,10 @@ async function buildRenderScene(
   const viewStaticBits = noteViewTargets(content, viewTargetIndices, dynamic);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
-  bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
+  shadowFrame?.bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
-  if (opts.stretch === 'static') listed.fill(0);
+  // The statics spawned stretch-capable; SceneOptions.stretch's list alone makes the game's spawns so, as on WebGL 2.
+  if (optionsList) listed.set(optionsList);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   const edits = initEdits === undefined ? null : initEdits({
     content, materials, arena, twins, fogSpace, glassFallback, hookMap, plan, chunkSize, noCast,
@@ -858,6 +984,13 @@ async function buildRenderScene(
     },
   });
   const screen = screenPipeline?.(mem) ?? null;
+  // The dynamic set's resources under the scene's pipelines and, when the direct path is on, under its own.
+  const dynamicResources = (pipelines: PipelineTable): DrawResources => ({
+    pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
+    drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
+    geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
+    ...(hookStreams !== undefined ? { hookStreams } : {}),
+  });
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter, frameSet,
@@ -867,21 +1000,8 @@ async function buildRenderScene(
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readers[i] === 1),
     roughGlass,
-    dynamicResources: {
-      pipelines: scenePipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
-      drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
-      geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
-      ...(hookStreams !== undefined ? { hookStreams } : {}),
-    },
-    direct: directPipelines === null ? null : {
-      frame: directFrame, bundles: directBundles!,
-      resources: {
-        pipelines: directPipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
-        drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
-        geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
-        ...(hookStreams !== undefined ? { hookStreams } : {}),
-      },
-    },
+    dynamicResources: dynamicResources(scenePipelines),
+    direct: directPipelines === null ? null : { frame: directFrame, bundles: directBundles!, resources: dynamicResources(directPipelines) },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
     layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, irradianceGrid, effects: null, lines, screen, viewTargets, viewStaticBits,
@@ -1149,6 +1269,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
   ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
   prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === undefined ? ALL_VISIBILITY : view.mask | 0);
+  dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === undefined ? ALL_VISIBILITY : view.mask);
   // Whether the main pass splits this frame (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass).
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
   const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;
@@ -1186,16 +1307,16 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     uploadBytes += bytes;
     scene.jointDirtyFirst = 0; scene.jointDirtyEnd = 0;
   }
-  // Material placements moved since the last frame (Scene.setTextureTransform): one range.
+  // Material placements moved since the last frame (Material.setTextureTransform): one range.
   uploadBytes += uploadMaterialParams(device, scene.materials);
-  // The screen hook's parameters, when Scene.setScreenParam changed them.
+  // The screen hook's parameters, when scene.screen.params changed them.
   const screen = scene.screen;
   if (screen !== null && screen.values.dirty) {
     if (screen.buffer !== null) { device.queue.writeBuffer(screen.buffer, 0, screen.values.data); uploadBytes += screen.values.data.byteLength; }
     screen.values.dirty = false;
   }
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
-  prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
+  scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
   if (scene.fog !== null) writeFogUniforms(f, scene.fog);
   uploadFrameUniforms(device, r.frame, scene.fog !== null);
@@ -1209,9 +1330,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     // Straight into the canvas: the clear colour as the output pass would show it (exposed, tone-mapped, sRGB).
     const c = r.direct.color.clearValue as GPUColorDict;
     c.r = targetClear[0]; c.g = targetClear[1]; c.b = targetClear[2];
-  } else if (r.transparent) setClearColor(r.fpass, 0, 0, 0); // a transparent canvas clears to premultiplied nothing (alpha 0 is set once, initForwardPass)
-  else setClearColor(r.fpass, targetClear[0], targetClear[1], targetClear[2]);
-  const shadowPasses = encodeShadows(scene.shadows, encoder);
+  } else setClearColor(r.fpass, r.transparent ? null : targetClear);
+  const shadowPasses = scene.shadows.frame?.encodeShadows(scene.shadows, encoder) ?? 0;
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
   const dynTriangles = direct ? executeDirectPass(r.direct, r.fpass, encoder, canvasView(r), sd!, scene.vis, dyn)
@@ -1238,6 +1358,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
   afterSubmitTimer(r.timer);
+  // The effects not issued yet compile from here, in the background: those turned on since createScene at once, which
+  // show a few frames later, then the rest, one pipeline a frame, so turning one on later costs no hitch and no frame
+  // pays for them all. One on at createScene compiled with its scene.
+  if (!r.effects.issuedAll) { r.effects.issuedAll = true; r.effects.issueRest(); } else if (r.effects.queue.length > 0) r.effects.issueNext();
   const c4 = performance.now();
 
   let staticDraws = 0, staticTriangles = 0;
@@ -1292,7 +1416,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.culled = dyn.culled;
   stats.instances = scene.world.records + dyn.visibleItems;
   stats.staticMeshesMerged = scene.world.mergedStatics;
-  stats.lights = scene.lights.count;
+  stats.lights = lightCount(scene.lights);
   stats.textureBytes = r.mem.textureBytes;
   stats.targetBytes = r.mem.targetBytes;
   stats.bufferBytes = r.mem.bufferBytes;
@@ -1378,6 +1502,7 @@ export function releaseRenderer(r: Renderer): void {
   r.canvasTextures.fill(null);
   r.canvasViews.fill(null);
   r.environments.close();
+  r.effects.queue.length = 0;
   releaseScope(r.mem);
 }
 

@@ -167,6 +167,7 @@ export const NOT_EQUALISED: readonly string[] = [
   'Culling: off in the references; Zorza\'s chunk and bounding-sphere culling cannot be switched off through its public API.',
   'Blend order: each engine sorts blended surfaces by its own rule.',
   'Animation: each engine samples key frames and skins with its own code, Zorza through src/anim.',
+  'Animation pointers (KHR_animation_pointer): three.js 0.187\'s GLTFLoader makes no track for them, so three.js draws their targets at the file\'s static values; Zorza and Babylon.js animate them. The three.js adapter names each channel it left out in its warnings. It acts on the animated material (the heat dome of PotOfCoalsAnimationPointer).',
   'Environment cases share the RGBE source, intensity and yaw. Each engine builds its own diffuse and specular maps and uses its own BRDF integration and roughness-to-mip mapping.',
   'Fog distance (fog cases): three.js takes the view depth, Babylon.js the distance from the camera, which is longer off the view axis (up to 9.5 % in the corners of the frame). The fog formula and colour are equalised (bench/README.md, Fog).',
 ];

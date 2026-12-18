@@ -18,10 +18,12 @@ import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.t
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
-import { createBuffer, createMemory, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
-import { createTexture } from '../../src/gpu/resources-webgpu.ts';
+import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
+import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
-import { isAnchorAlive } from '../../src/ui/anchors.ts';
+import { createLabels } from '../../src/ui/labels-3d.ts';
+import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -42,7 +44,7 @@ function mesh(name: string, layout: 'static' | 'skinned', material: number, size
 
 function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0,
+    name, color: [1, 1, 1], emissive: [0, 0, 0], roughness: 0.5, metallic: 0,
     normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, ...m,
   };
 }
@@ -64,15 +66,15 @@ function content(extra: MaterialDesc[] = []) {
   return {
     meshes: [mesh('floor', 'static', 0, 8), mesh('crate', 'static', 1), mesh('glass', 'static', 2), mesh('figure', 'skinned', 3), mesh('rock', 'static', 1, 2)],
     textures: [
-      { name: 'albedo', usage: 'baseColor', colorSpace: 'srgb', image: image() },
+      { name: 'albedo', usage: 'color', colorSpace: 'srgb', image: image() },
       { name: 'normal', usage: 'normal', colorSpace: 'linear', image: image() },
       { name: 'orm', usage: 'orm', colorSpace: 'linear', image: image() },
     ],
     materials: [
-      material('floor', { baseColorTexture: 0, normalTexture: 1, ormTexture: 2 }),
+      material('floor', { colorTexture: 0, normalTexture: 1, ormTexture: 2 }),
       material('crate'),
-      material('glass', { alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }),
-      material('cloth', { alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }),
+      material('glass', { alphaMode: 'blend', color: [1, 1, 1], alpha: 0.4 }),
+      material('cloth', { alphaMode: 'mask', doubleSided: true, colorTexture: 0 }),
       ...extra,
     ],
     statics: [
@@ -114,7 +116,7 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   const explicit = await engine.createScene({
     meshes: [geometry],
     textures: [],
-    materials: [material('material0', { roughnessFactor: 1 })],
+    materials: [material('material0', { roughness: 1 })],
     statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
     lights: [{ ...sun, color: [1, 1, 1], intensity: 1, layer: 0 }],
   }, { mergeStatics: false });
@@ -126,26 +128,27 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   assert.deepEqual(placement, { mesh: 0 });
 
   const empty = await engine.createScene({ meshes: [geometry] });
-  assert.ok(empty.spawn('box') > 0);
+  assert.ok(empty.add('box').alive);
   assert.equal(empty.internal.lights.count, 0);
   await assert.rejects(engine.createScene({ meshes: [geometry], materials: [] }), /scene has no materials/);
 
   const textured = await engine.createScene({
-    meshes: [geometry], textures: [{ usage: 'baseColor', image: image() }], materials: [{ baseColorTexture: 0 }],
+    meshes: [geometry], textures: [{ usage: 'color', image: image() }], materials: [{ colorTexture: 0 }],
   });
   assert.equal(textured.internal.materials.names[0], 'material0');
   assert.ok([...fake.live].some(r => r.label === 'texture0' && r.kind === 'texture'));
 
-  const rewrite = (): void => {
-    for (let frame = 0; frame < 20_000; frame++) short.setLight(0, sun);
-  };
-  rewrite();
-  gc(); gc();
-  const heap = process.memoryUsage().heapUsed;
-  rewrite();
-  const bytes = process.memoryUsage().heapUsed - heap;
-  assert.ok(bytes < 4 * 20_000, `setLight grew the heap by ${bytes} B over 20 000 calls`);
+  short.lights[0].set(sun);
   assert.deepEqual(short.internal.lights.f32, explicit.internal.lights.f32);
+});
+
+test('writeLight allocates nothing per call, for one light and after lights of every shape', async () => {
+  const outputs = await checkAllocationProbe(new URL('./set-light-alloc-probe.ts', import.meta.url));
+  for (const output of outputs) {
+    assert.match(output, /"name":"writeLight, directional","sampledBytes":0,/);
+    assert.match(output, /"name":"writeLight, directional after lights of every shape","sampledBytes":0,/);
+    assert.match(output, /"name":"light objects, moving point and spot","sampledBytes":0,/);
+  }
 });
 
 let now = 0;
@@ -153,30 +156,48 @@ function frames(r: Rig, scene: Scene, n: number, update?: (k: number) => void): 
   for (let k = 0; k < n; k++) r.engine.frame(scene, r.camera, (now += 16.7), update ? () => update(k) : undefined);
 }
 
-/** Spawns past every initial capacity (instances, items, joints, shadow caster lists), moves things, removes some. */
+/** Grow the instance, item, joint and shadow caster storage, then move and remove objects. */
 function exercise(r: Rig, scene: Scene): void {
-  const handles: number[] = [];
+  const handles: ReturnType<Scene['add']>[] = [];
   for (let i = 0; i < 40; i++) {
-    const h = scene.spawn(i % 3 === 0 ? 'glass' : 'crate');
-    scene.setPosition(h, (i % 8) - 4, 0.5, -Math.floor(i / 8));
-    if (i % 4 === 1) scene.setUvTransform(h, 0.5, 0.5, 0.25 * (i & 3), 0);
+    const h = scene.add(i % 3 === 0 ? 'glass' : 'crate');
+    h.position.set((i % 8) - 4, 0.5, -Math.floor(i / 8));
+    if (i % 4 === 1) {
+      h.uvScale.set(0.5, 0.5);
+      h.uvOffset.set(0.25 * (i & 3), 0);
+    }
     // Some crates become glass and some glass crate: their items move between the sorted list and the blend list.
-    if (i % 5 === 2) scene.setMaterial(h, i % 3 === 0 ? 1 : 2);
+    if (i % 5 === 2) h.material = i % 3 === 0 ? 1 : 2;
     handles.push(h);
   }
   const first = scene.allocateJoints(600);
-  const fig = scene.spawn('figure', { jointOffset: first });
-  scene.setPosition(fig, 0, 0, 1);
-  scene.attach(handles[1], fig, { offset: [0, 1, 0, 1, 0, 0, 0, 1] });
-  scene.addInstanceAnchor(fig, 0, 2, 0);
+  const fig = scene.add('figure', { jointOffset: first, position: [0, 0, 1] });
+  handles[1].position.set(0, 1, 0);
+  handles[1].parent = fig;
   frames(r, scene, 3);
-  for (let i = 0; i < 40; i += 3) scene.despawn(handles[i]);
-  frames(r, scene, 2, (k) => { if (k === 0) scene.setPosition(fig, 0.5, 0, 1); });
+  for (let i = 0; i < 40; i += 3) handles[i].remove();
+  frames(r, scene, 2, (k) => { if (k === 0) fig.position.x = 0.5; });
 }
 
 const memory = (e: Engine): number[] => [e.stats.bufferBytes, e.stats.textureBytes, e.stats.targetBytes];
 
 const hdr = { width: 2, height: 1, data: new Float32Array([3, 2, 1, 0.1, 0.2, 0.3]) };
+
+test('a scene whose colours are strings retains its shared environment within the call, as any other', async () => {
+  const { engine, fake } = await rig();
+  try {
+    const environment = await engine.createEnvironment(hdr, { size: 16 });
+    // A step before the backend begins (an import, an await) would let the caller destroy the environment here.
+    const pending = engine.createScene(content([{ name: 'paint', color: '#c8102e', emissive: '#000' }]), { environment });
+    assert.throws(() => environment.destroy(), /loading scene uses it/);
+    const scene = await pending;
+    scene.destroy();
+    environment.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
 
 test('a shared environment is retained during scene loading and released after its last scene', async () => {
   const { engine, fake } = await rig();
@@ -210,6 +231,58 @@ test('a shared environment is retained during scene loading and released after i
     assert.deepEqual(memory(engine), [before[0], before[1] + tableBytes, before[2]]);
     assert.deepEqual(sameMembers(fake.live, allocation), { missing: [], extra: ['texture environment BRDF'] });
     await assert.rejects(engine.createScene(content(), { environment }), /must be live and belong to this engine/);
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
+test('a scene holds its environment from the call on, also when it loads code first, and lets go on failure', async () => {
+  const { engine, fake } = await rig();
+  try {
+    const environment = await engine.createEnvironment(hdr, { size: 16 });
+    // Each of these awaits before the backend's build begins: picking's code, lines, the edits' code, TAA's passes.
+    const pick = (name: string) => {
+      const data = content();
+      return { ...data, meshes: data.meshes.map(m => m.name === name ? { ...m, pick: true } : m) };
+    };
+    const ways: [string, () => Promise<Scene>][] = [
+      ['pick', () => engine.createScene(pick('crate'), { environment })],
+      ['lines', () => engine.createScene(content(), { environment, lines: true })],
+      ['editable', () => engine.createScene(content(), { environment, editable: true })],
+      ['taa', () => { engine.post.taa = true; return engine.createScene(content(), { environment }); }],
+    ];
+    for (const [way, make] of ways) {
+      const pending = make();
+      assert.throws(() => environment.destroy(), /loading scene uses it/, way);
+      const scene = await pending;
+      assert.throws(() => environment.destroy(), /live or loading scene/, way);
+      scene.destroy();
+    }
+    engine.post.taa = false;
+    // A build that fails after the hold, early (picking a skinned mesh) and late (the content), gives it back.
+    await assert.rejects(engine.createScene(pick('figure'), { environment }), /static layout only/);
+    await assert.rejects(engine.createScene({ ...content(), meshes: [] }, { environment, lines: true }), /out of range/);
+    // A dead environment is refused at once.
+    environment.destroy();
+    assert.equal(environment.destroyed, true);
+    await assert.rejects(engine.createScene(pick('crate'), { environment }), /must be live and belong to this engine/);
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
+test('a scene whose content has a record of lights holds its environment while it loads the name resolver', async () => {
+  const { engine, fake } = await rig();
+  try {
+    const environment = await engine.createEnvironment(hdr, { size: 16 });
+    const pending = engine.createScene({ ...content(), lights: { sun: { kind: 'directional', direction: [0, -1, 0] } } }, { environment });
+    assert.throws(() => environment.destroy(), /loading scene uses it/);
+    const scene = await pending;
+    assert.equal(scene.lights.sun.kind, 'directional');
+    scene.destroy();
+    environment.destroy();
   } finally {
     engine.destroy();
     fake.restore();
@@ -305,11 +378,11 @@ function countingFree(): { device: GPUDevice } {
   return { device: { createBuffer: (d: { label: string }) => make(d.label), createTexture: (d: { label?: string }) => make(d.label ?? '') } as unknown as GPUDevice };
 }
 
-test('every buffer, texture and query set is created through the ledger (src/gpu/resources.ts, resources-webgpu.ts, block-textures-*.ts)', () => {
+test('every buffer, texture and query set is created through the ledger (src/gpu/resources.ts, resources-webgpu.ts, resources-gl.ts, block-textures-*.ts)', () => {
   // A direct device.createBuffer elsewhere would be an object no scope records, so no destroy() would free it.
   // src/audio is excluded: AudioContext.createBuffer is Web Audio, not WebGPU. The block-compressed textures' modules
   // record what they make in the same scopes; they are apart so that only the texture upload loads them.
-  const ledger = ['resources.ts', 'resources-webgpu.ts', 'block-textures-webgpu.ts', 'block-textures-gl.ts'].map((f) => join(ROOT, 'src', 'gpu', f));
+  const ledger = ['resources.ts', 'resources-webgpu.ts', 'resources-gl.ts', 'block-textures-webgpu.ts', 'block-textures-gl.ts'].map((f) => join(ROOT, 'src', 'gpu', f));
   const offenders: string[] = [];
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -361,55 +434,54 @@ test('scene.destroy releases what the scene owns, grown storage included, to the
   }
 });
 
-test('a destroyed scene: every handle dead, every call a no-op or an EngineError at the call, nothing reaches the GPU', async () => {
+test('a destroyed scene: every object dead, every call a no-op or an EngineError at the call, nothing reaches the GPU', async () => {
   const r = await rig();
   try {
     const scene = await r.engine.createScene(content());
-    const h = scene.spawn('crate'), anchor = scene.addAnchor(0, 1, 0);
+    const h = scene.add('crate');
+    const position = h.position;
+    const element = new FakeElement();
+    const labels = createLabels(scene, { container: new FakeContainer() as unknown as HTMLElement });
+    labels.add(element as unknown as HTMLElement, { follow: h, offset: [0, 2, 0] });
     frames(r, scene, 1);
+    assert.equal(element.removed, 0);
     scene.destroy();
     const submits = r.fake.submits;
     const dead = (e: unknown): boolean => e instanceof EngineError && /destroyed/.test(e.message);
+    assert.equal(element.removed, 1);
+    assert.equal(h.alive, false);
+    assert.equal(h.remove(), false);
+    assert.throws(() => h.slot, dead);
+    assert.throws(() => position.set(1, 2, 3), dead);
     // Every own property of a Scene is listed here: a new method must say what it does on a destroyed scene.
     type Expect = { returns: unknown } | { throws: true } | { check: (v: unknown) => boolean };
     const expect: Record<string, [unknown[], Expect]> = {
       destroyed: [[], { returns: true }], instancesAlive: [[], { returns: 0 }],
+      add: [['crate'], { throws: true }],
+      lights: [[], { throws: true }], addLight: [[content().lights[0]], { throws: true }],
+      addEmitter: [['smoke'], { throws: true }],
       joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
-      anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
+      labelHost: [[], { check: (v) => (v as Scene['labelHost']).labels === null }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
       clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], particles: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
-      writeVolume: [[0, new Uint8Array(1)], { returns: undefined }],
+      volumes: [[], { throws: true }],
       volumeCaps: [[], { returns: null }],
       irradianceGridCaps: [[], { returns: null }],
       updateIrradianceGrid: [[{ irradiance: new Float32Array(18) }], { throws: true }],
-      writeVolumeRegion: [[0, new Uint8Array(1), { x: 0, y: 0, z: 0, width: 1, height: 1, depth: 1 }], { returns: undefined }],
-      setVolumePose: [[0, { position: [1, 0, 0], halfSize: [1, 1, 1] }], { returns: undefined }],
-      setVolumeMedium: [[0, { scattering: [1, 1, 1], extinction: 1 }], { returns: undefined }],
       // The record stays readable and writable; nothing reads it any more.
       ambient: [[], { check: (v) => (v as Scene['ambient']).sky.length === 3 && (v as Scene['ambient']).intensity === 0 }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
       lightCulling: [[], { returns: 'auto' }],
-      spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }], addAnchor: [[0, 0, 0], { throws: true }],
-      addInstanceAnchor: [[h, 0, 0, 0], { throws: true }], meshIndex: [['crate'], { throws: true }],
-      despawn: [[h], { returns: false }], isAlive: [[h], { returns: false }], handleEpoch: [[h], { returns: -1 }],
-      isAliveSince: [[h, 0], { returns: false }], slotOf: [[h], { returns: -1 }], parentOf: [[h], { returns: 0 }],
-      attach: [[h, h], { returns: false }], detach: [[h], { returns: false }], setAttachmentOffset: [[h, [0, 0, 0, 1, 0, 0, 0, 1]], { returns: false }],
-      setTransform: [[h, 1, 2, 3, 0, 0, 0, 1, 1], { returns: undefined }], setPosition: [[h, 1, 2, 3], { returns: undefined }],
-      setRotation: [[h, 'y', Math.PI], { returns: undefined }],
-      syncBody: [[h, null, 0], { returns: false }],
-      markMoved: [[1, 1], { returns: undefined }], setTint: [[h, 1, 0, 0, 1], { returns: undefined }], setUser: [[h, 1, 2, 3], { returns: undefined }], setField: [[h, 'k', 1], { returns: undefined }],
+      allocateJoints: [[4], { throws: true }],
+      markMoved: [[1, 1], { returns: undefined }],
       fields: [[], { check: (v) => (v as Float32Array).length === 0 }], fieldStride: [[], { returns: 0 }], fieldOffset: [['k'], { returns: -1 }],
-      markFields: [[0, 1], { returns: undefined }], setVisible: [[h, false], { returns: undefined }],
-      stretch: [[], { check: (v) => (v as Float32Array).length === 0 }], setScale: [[h, 1, 2, 3], { returns: undefined }],
-      setTransformAxes: [[h, 1, 2, 3, 0, 0, 0, 1, 1, 2, 3], { returns: undefined }], markStretched: [[1, 1], { returns: undefined }],
-      setMorphWeights: [[h, [0.5]], { returns: undefined }], setUvTransform: [[h, 0.5, 0.5, 0.25, 0], { returns: undefined }],
-      setMaterial: [[h, 1], { returns: undefined }], setTextureTransform: [[0, 'baseColor', 0.5, 0, 0, 1, 1], { returns: undefined }],
-      setHookParam: [[0, 'k', 1], { returns: undefined }],
-      setScreenParam: [['k', 1], { returns: undefined }],
-      setLayerIntensity: [[0, 2], { returns: undefined }], setLight: [[0, content().lights[0]], { returns: undefined }],
-      setLightPosition: [[0, 1, 1, 1], { returns: undefined }], setLightDirection: [[0, 0, -1, 0], { returns: undefined }],
+      markFields: [[0, 1], { returns: undefined }],
+      stretch: [[], { check: (v) => (v as Float32Array).length === 0 }],
+      markStretched: [[1, 1], { returns: undefined }],
+      materials: [[], { throws: true }],
+      screen: [[], { returns: null }],
+      setLayerIntensity: [[0, 2], { returns: undefined }],
       freeJoints: [[256, 4], { returns: undefined }], markJoints: [[256, 4], { returns: undefined }],
-      setAnchorPosition: [[anchor, 1, 1, 1], { returns: undefined }], removeAnchor: [[anchor], { returns: undefined }],
       pick: [[new Float32Array(6), {}], { returns: false }], pickBytes: [[], { returns: 0 }],
       createLines: [[{ kind: 'points', positions: [0, 0, 0] }], { throws: true }], edit: [[], { throws: true }],
       pickLines: [[r.camera, { x: 0, y: 0, width: 4, height: 4 }, 1, 1, { point: new Float32Array(3) }], { returns: false }],
@@ -444,9 +516,9 @@ test('destroyed inside the update of its own frame: the frame ends after the upd
     exercise(r, scene);
     const submits = r.fake.submits;
     r.engine.frame(scene, r.camera, (now += 16), () => {
-      scene.spawn('crate');
+      const object = scene.add('crate');
       scene.destroy();
-      scene.setPosition(1, 0, 0, 0); // after destroy, in the same update: a no-op
+      assert.throws(() => object.position.set(0, 0, 0), /destroyed/);
     });
     assert.equal(r.fake.submits, submits);
     assert.deepEqual(memory(r.engine), bytes);
@@ -656,9 +728,12 @@ for (const lostDeviceNoOps of [false, true]) {
       try {
         // A material on a texture set the engine has not compiled: the build awaits new pipelines after its uploads.
         const loading = r.engine.createScene(content([material('glow', { emissiveTexture: 0 })]));
-        const textures = r.fake.created.texture;
+        const textures = r.fake.created.texture, submits = r.fake.submits;
         if (when !== 'at once') for (let k = 0; k < 100 && r.fake.created.texture === textures; k++) await Promise.resolve();
         assert.ok(when === 'at once' ? r.fake.created.texture === textures : r.fake.created.texture > textures, when);
+        // Its textures exist and their mips wait for the mip pipelines (uploadTextures): the scene's scope, released by
+        // createScene's catch, destroys them.
+        if (when !== 'at once') assert.equal(r.fake.submits, submits, 'the upload waits for the mip pipelines');
         r.engine.destroy();
         const created = { ...r.fake.created };
         await assert.rejects(loading, (e: unknown) => e instanceof EngineError && /destroyed while the scene was loading/.test(e.message));
