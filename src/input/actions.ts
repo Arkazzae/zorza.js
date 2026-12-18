@@ -794,7 +794,21 @@ export function createActionMap(input: Input): ActionMap {
       updatePrevent();
     },
     priority: c => contexts[c].priority,
-    setPriority(c, p) { contexts[c].priority = p; dirty = true; },
+    setPriority(c, p) {
+      if (contexts[c].priority === p) return;
+      contexts[c].priority = p;
+      // Only evaluation order changes. Recompiling would lose held-key history.
+      if (dirty) return;
+      const from = ctxOrder.indexOf(c);
+      let to = 0;
+      for (let i = 0; i < ctxOrder.length; i++) {
+        const other = ctxOrder[i], priority = contexts[other].priority;
+        if (priority > p || (priority === p && other < c)) to++;
+      }
+      if (to < from) ctxOrder.copyWithin(to + 1, to, from);
+      if (to > from) ctxOrder.copyWithin(from, from + 1, to + 1);
+      ctxOrder[to] = c;
+    },
   };
   const core = new MapCore(input, ops);
   core.ctxEnabled = ctxEnabled;

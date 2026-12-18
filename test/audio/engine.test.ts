@@ -211,10 +211,14 @@ test('loading: the first load waits for the decode probes (no canPlayType guess)
   const p = r.audio.load('m');                  // not pre-awaiting the probes
   const h = r.audio.play('m');                  // queued while the load is in flight
   assert.equal(h.state, 'pending');
+  h.time = 0.25;
+  near(h.time, 0.25);
   await p;
   assert.deepEqual(r.fetches, ['m.ogg'], 'Vorbis decodes here, so the first alternative is used');
   r.audio.update(0.016);
   assert.equal(h.state, 'playing');
+  near(lastSource(r).started!.offset, 0.25);
+  near(h.time, 0.25);
 });
 
 test('loading: defineLibrary takes the language of unsuffixed files explicitly', () => {

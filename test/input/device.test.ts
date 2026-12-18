@@ -382,6 +382,14 @@ test('gamepad: without a pad number, held, pressed, axis, stickX and rumble answ
   r.frame();
   assert.equal(pads.held('A'), false, 'claimed');
   assert.equal(pads.axis('LX'), 0, 'claimed');
+  assert.equal(pads.axis('LX', 1), 0);
+  assert.equal(pads.button('A', 1), 0);
+  assert.equal(pads.stickX('left'), 0);
+  assert.equal(pads.stickY('left', 1), 0);
+  r.input.release('gamepad');
+  r.frame();
+  assert.ok(pads.stickX('left', 1) > 0.8);
+  assert.ok(pads.button('A', 1) > 0);
 });
 
 test('UI coexistence: text fields own the keyboard; claims block devices; UI presses never reach gameplay', () => {

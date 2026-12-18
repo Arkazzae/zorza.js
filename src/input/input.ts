@@ -411,6 +411,7 @@ export function createInput(options: InputOptions = {}): Input {
   };
   /** Writes into padOut[0] axis `k`, stick `k`'s x or y (y up), or button `k`'s value, of pad `i` (−1: any pad). */
   function padValue(what: number, k: number, i: number): void {
+    if (input.padBlocked) { padOut[0] = 0; return; }
     let v = 0;
     if (what === PV_AXIS) { if (i < 0) { anyValue(pads.axes, PAD_AXIS_SLOTS, k); return; } if (padOk(i)) v = pads.axes[i * PAD_AXIS_SLOTS + k]; }
     else if (what === PV_BUTTON) { if (i < 0) { anyValue(pads.buttons, PAD_BUTTON_SLOTS, k); return; } if (padOk(i)) v = pads.buttons[i * PAD_BUTTON_SLOTS + k]; }

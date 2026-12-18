@@ -1421,6 +1421,8 @@ export class AudioEngine {
   _seek(v: Voice, seconds: number): boolean {
     const now = this.now;
     if (v.media) { try { v.media.el.currentTime = Math.max(0, seconds); } catch { /* */ } return true; }
+    // The final clip bounds are only known after decoding.
+    if (v.wait & WAIT_LOAD) { v.offsetRel = Math.max(0, seconds); return true; }
     this.pos = v.clip.start + Math.max(0, seconds);
     this.clampPos(v);
     const pos = this.pos;
@@ -1455,6 +1457,7 @@ export class AudioEngine {
   /** @internal Seconds into the clip (looping voices wrap). */
   _time(v: Voice): number {
     if (v.media) return v.state === V_PAUSED ? v.pausedPos : v.media.el.currentTime;
+    if (v.wait & WAIT_LOAD) return v.offsetRel;
     if (v.state === V_PENDING) return v.startOffset - v.clip.start;
     return this.positionAt(v, this.now) - v.clip.start;
   }

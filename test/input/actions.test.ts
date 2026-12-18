@@ -266,6 +266,24 @@ test('contexts: an action without a context goes to \'default\', even when a men
   menu.enabled = false;
 });
 
+test('contexts: raising a menu above gameplay keeps the opening key disarmed', () => {
+  const { r, map, down, up } = setup();
+  const pause = map.action('pause', { bindings: ['Escape'] });
+  const menu = map.context('menu', { enabled: false, exclusive: true });
+  const back = map.action('back', { context: menu, bindings: ['Escape'] });
+  down('Escape'); r.frame();
+  assert.equal(pause.pressed, true);
+  menu.priority = 10;
+  menu.enabled = true;
+  r.frame();
+  assert.equal(back.pressed, false);
+  assert.equal(pause.held, false);
+  up('Escape'); r.frame();
+  down('Escape'); r.frame();
+  assert.equal(back.pressed, true);
+  assert.equal(pause.pressed, false);
+});
+
 test('contexts: a binding-less context can block a device class (text entry)', () => {
   const { r, map, down } = setup();
   const play = map.context('gameplay');
