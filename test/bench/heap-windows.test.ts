@@ -77,3 +77,10 @@ test('a snapshot diff names the classes that grew and the edges that retain thei
   assert.equal(d.retainers.length, 1);
   assert.deepEqual(d.retainers[0], { name: 'object:Entry', newObjects: 2, newBytes: 200, by: [{ retainer: 'object:Cache', edge: '[element]', count: 2 }] });
 });
+
+test('a repeated launch or a different frame budget cannot complete the heap check', () => {
+  const runs = [1, 2, 3].map(n => launch([0, 0, 0, 0, 0], n));
+  assert.equal(judgeCase([runs[0], runs[0], runs[2]]).verdict, 'incomplete');
+  runs[2].windows[0].frames = 300;
+  assert.equal(judgeCase(runs).verdict, 'incomplete');
+});

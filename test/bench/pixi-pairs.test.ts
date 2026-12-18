@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkResume, backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
 
 function report(zorza: number, pixi: number, extra: Record<string, unknown> = {}) {
   const row = { changed: 900, timing: { median: { zorza, pixi }, samples: [] }, picking: { medianMicroseconds: { zorza: 3, pixi: 9 } },
@@ -40,4 +43,16 @@ test('nine launches decide by the sign count beyond the spread between launches,
   const noisy = judge(launches(9, i => [1.1, 0.8, 1.6, 1.2, 1.05, 1.3, 0.9, 1.15, 1.4][i]))[0];
   assert.equal(noisy.verdict, 'tie within the spread');
   assert.equal(judge(launches(8, () => 2))[0].verdict, 'undecided');
+});
+
+test('successful PixiJS launches cannot be relabelled with another revision', () => {
+  const out = mkdtempSync(join(tmpdir(), 'pixi-resume-'));
+  try {
+    writeFileSync(join(out, 'machine.json'), JSON.stringify({ revision: 'A' }));
+    writeFileSync(join(out, 'launch-1-webgpu.json'), JSON.stringify(launches(1, () => 1)[0]));
+    checkResume(out, { revision: 'A' });
+    assert.throws(() => checkResume(out, { revision: 'B' }), /other inputs/);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });

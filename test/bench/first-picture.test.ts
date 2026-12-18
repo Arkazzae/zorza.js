@@ -158,6 +158,7 @@ test('content: a canvas still showing the page background is blank, a cleared or
 test('the readiness check fails a blank or unfinished screenshot, another backend, a missing shot and an error', () => {
   const ok = { workload: 'scene', backend: 'webgpu', cache: 'cold' as const, engine: 'webgpu' as const, errors: [] as string[],
     shot: { rule: 'submit', requested: 400, taken: 450, shows: 'picture' as const } };
+  assert.equal(checkProblems([]).length, 1);
   assert.deepEqual(checkProblems([ok]), []);
   assert.deepEqual(checkProblems([
     { ...ok, shot: { ...ok.shot, rule: 'dcl', requested: 20, shows: 'blank' as const } },
@@ -195,9 +196,11 @@ test('a --base run pairs each load with the base\'s of the same sample: wins, me
     load('site', 1, 210, null), load('base', 1, 190, 300),
     load('base', 2, 520, 540), load('site', 2, 220, 240),
     load('base', 3, 999, 999),
+    load('base', 4, 500, 510), { ...load('site', 4, 10, 11), engine: 'webgl2' },
+    load('base', 5, 500, 510), { ...load('site', 5, 10, 11), errors: ['render failed'] },
   ]).split('\n');
   assert.equal(rows.length, 3);
-  // Three pairs (sample 3 has no site load); GPU done: the site won 2 of 3, medians 500 and 210, saving 300; presented:
+  // Three pairs (sample 3 is incomplete, 4 fell back and 5 failed); GPU done: the site won 2 of 3, medians 500 and 210, saving 300; presented:
   // two pairs with both times.
   assert.equal(rows[2], '| scene | webgpu | observe | cold | 3 | 2/3 | 500 | 210 | 300 | 2/2 | 530 | 235 | 295 |');
 });

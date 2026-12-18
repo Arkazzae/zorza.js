@@ -71,6 +71,14 @@ export function judge(results: readonly LaunchResult[], launches = 9) {
   }));
 }
 
+export function checkResume(out: string, machine: object): void {
+  if (!readdirSync(out).some(f => /^launch-\d+-\w+\.json$/.test(f))) return;
+  const path = join(out, 'machine.json');
+  if (!existsSync(path) || JSON.stringify(JSON.parse(readFileSync(path, 'utf8'))) !== JSON.stringify(machine)) {
+    throw new Error('Saved PixiJS launches have other inputs. Use a separate --out directory.');
+  }
+}
+
 function readResults(out: string): LaunchResult[] {
   return existsSync(out) ? readdirSync(out).filter(f => /^launch-\d+-\w+\.json$/.test(f))
     .map(f => JSON.parse(readFileSync(join(out, f), 'utf8')) as LaunchResult) : [];
@@ -94,8 +102,11 @@ if (import.meta.main) {
     const backends = values.backends!.split(','), launches = Number(values.launches), estimate = Number(values.estimate) * 1000;
     const deadline = values.deadline === undefined ? null : Number(values.deadline) * 1000;
     const revision = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-    writeFileSync(join(out, 'machine.json'), JSON.stringify({ revision, pixi: version, host: hostname(), os: release(), cpu: cpus()[0]?.model,
-      node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' }, null, 2));
+    if (!revision) throw new Error('Cannot identify the benchmark revision');
+    const machine = { revision, pixi: version, host: hostname(), os: release(), cpu: cpus()[0]?.model,
+      node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' };
+    checkResume(out, machine);
+    writeFileSync(join(out, 'machine.json'), JSON.stringify(machine, null, 2));
     const stage = mkdtempSync(join(tmpdir(), 'zorza-pixi-pairs-'));
     try {
       const { build } = await import(pathToFileURL(join(root, 'tools/build.ts')).href);

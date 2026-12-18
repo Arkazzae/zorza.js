@@ -65,7 +65,8 @@ export function judgeCase(launches: readonly Launch[], windows = 5, repeats = 3)
   const sorted = [...growth].sort((a, b) => a - b);
   const median = !sorted.length ? NaN : sorted.length % 2 ? sorted[sorted.length >> 1] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
   const largestLateStep = steps.length ? Math.max(...steps.map(s => Math.max(...s.slice(2).map(Math.abs)))) : NaN;
-  const complete = ok.length >= repeats;
+  const complete = ok.length >= repeats && new Set(ok.map(l => l.launch)).size === ok.length
+    && ok.every(l => l.windows.every(w => w.frames === ok[0].windows[0].frames));
   return {
     engine: launches[0]?.engine ?? '', scene: launches[0]?.scene ?? '', launches: ok.length, growth, smallest, median, largestLateStep, steps,
     verdict: !complete ? 'incomplete' : smallest <= 0 && median <= largestLateStep ? 'pass' : 'look',
@@ -312,6 +313,12 @@ if (import.meta.main) {
     await writeFile(join(out, `config-${Date.now()}.json`), JSON.stringify({ ...config, host: hostname(), os: release(), cpu: cpus()[0]?.model, node: process.version,
       chromeFlags: CHROME_FLAGS, webglFlags: webgl ?? null }, null, 2));
     const done = await readLaunches(out);
+    for (const l of done) {
+      if (!l.ok || !scenes.includes(l.scene) || !engines.includes(l.engine)) continue;
+      if (l.windows.length !== windows || l.windows.some(w => w.frames !== frames) || !!l.snapshots !== values.snapshots) {
+        throw new Error('Heap window settings differ from saved launches. Use a separate --out directory.');
+      }
+    }
     const server = await serveBench(root);
     const snapshots = values.snapshots ? join(out, 'snapshots') : null;
     if (snapshots) await mkdir(snapshots, { recursive: true });
@@ -329,7 +336,7 @@ if (import.meta.main) {
   } else if (command !== 'judge') {
     throw new Error('usage: node tools/bench/heap-windows.ts run|judge --out <dir> …');
   }
-  const verdicts = judgeAll((await readLaunches(out)).filter(l => l.ok), windows, repeats);
+  const verdicts = judgeAll(await readLaunches(out), windows, repeats);
   await writeFile(join(out, 'verdicts.json'), JSON.stringify(verdicts, null, 2) + '\n');
   await writeFile(join(out, 'verdicts.md'), markdown(verdicts));
   process.stdout.write(markdown(verdicts));

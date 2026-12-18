@@ -16,7 +16,7 @@ import type { SceneContent } from '../../src/scene-contract/content-types.ts';
 import { furnishedRoom, meanColor, ROOM, tenBoxes, type FurnishedRoom } from './furnished-room.ts';
 import { referenceField } from './furnished-reference.ts';
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+const { values, positionals } = parseArgs({ args: import.meta.main ? process.argv.slice(2) : [], allowPositionals: true, options: {
   rounds: { type: 'string', default: '9' },
   'reference-rays': { type: 'string', default: '4096' },
   rays: { type: 'string', default: '160' },
@@ -195,7 +195,16 @@ async function once(input: string): Promise<Times> {
   };
 }
 
+export function timingStats(v: number[]) {
+  v.sort((x, y) => x - y);
+  const mid = v.length >> 1;
+  const median = v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+  return { median, min: v[0], max: v[v.length - 1] };
+}
+
 async function times(): Promise<void> {
+  if (RAYS !== 160 || Number(values.bounces) !== BOUNCES) throw new Error('The timing gate requires 160 rays and 3 bounces');
+  if (!Number.isSafeInteger(Number(values.rounds)) || Number(values.rounds) < 1) throw new Error('--rounds must be a positive integer');
   const samples: Record<string, Times[]> = { content: [], boxes: [] };
   for (let round = 0; round < Number(values.rounds); round++) {
     // A fresh process for each round and input: every figure is the first of its kind in a page.
@@ -205,8 +214,7 @@ async function times(): Promise<void> {
     }
   }
   const stat = (list: Times[], key: keyof Times) => {
-    const v = list.map(s => s[key]).sort((x, y) => x - y);
-    return { median: +v[v.length >> 1].toFixed(1), min: +v[0].toFixed(1), max: +v[v.length - 1].toFixed(1) };
+    return timingStats(list.map(s => s[key]));
   };
   const report = (list: Times[]) => ({
     entries: list[0].entries, triangles: list[0].triangles,
@@ -250,8 +258,10 @@ async function diagnose(): Promise<void> {
   }));
 }
 
-if (positionals[0] === 'error') await errors();
-else if (positionals[0] === 'diagnose') await diagnose();
-else if (positionals[0] === 'times' && values.child) console.log(JSON.stringify(await once(values.input)));
-else if (positionals[0] === 'times') await times();
-else throw new Error('usage: node bench/gi/furnished.ts error|times');
+if (import.meta.main) {
+  if (positionals[0] === 'error') await errors();
+  else if (positionals[0] === 'diagnose') await diagnose();
+  else if (positionals[0] === 'times' && values.child) console.log(JSON.stringify(await once(values.input)));
+  else if (positionals[0] === 'times') await times();
+  else throw new Error('usage: node bench/gi/furnished.ts error|times');
+}

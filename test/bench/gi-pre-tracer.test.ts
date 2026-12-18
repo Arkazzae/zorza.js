@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { timingStats } from '../../bench/gi/furnished.ts';
 import { blockOrder, completePairs, judgePair, nextBlock, summarize, type Launch, type Pair } from '../../bench/gi/pre-tracer.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -26,6 +27,18 @@ function pair(block: number, kind: 'AB' | 'AA', b: Launch, foreignCores = 0.1): 
 function blocks(count: number, firstB: number, warmB: number): Pair[] {
   return Array.from({ length: count }, (_, i) => [pair(i + 1, 'AB', launch('B', firstB, warmB)), pair(i + 1, 'AA', launch('A', 30.3, 5.02))]).flat();
 }
+
+test('the furnished room compares raw medians to the timing limits', () => {
+  assert.equal(timingStats([248, 250.04, 260]).median, 250.04);
+  assert.equal(timingStats([2100, 1999.96, 1880]).median, 1999.96);
+  assert.equal(timingStats([260, 240]).median, 250);
+});
+
+test('the furnished room refuses to label the default workload as a custom one', () => {
+  const result = spawnSync(process.execPath, [join(root, 'bench/gi/furnished.ts'), 'times', '--rays', '320', '--rounds', '0'], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /requires 160 rays/);
+});
 
 test('blocks alternate AB, AA with AA, BA', () => {
   assert.deepEqual(blockOrder(1), [['AB', ['A', 'B']], ['AA', ['A', 'A']]]);

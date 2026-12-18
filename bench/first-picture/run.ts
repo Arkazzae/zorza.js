@@ -250,6 +250,8 @@ async function main(): Promise<number> {
   const modes = values.check && values.modes === 'observe' ? ['submit'] : values.modes!.split(',');
   if (values.check && (modes.length !== 1 || modes[0] === 'observe')) throw new Error('--check takes one capture rule in --modes: submit or dcl');
   const samples = Number(values.samples);
+  if (!Number.isSafeInteger(samples) || samples < 1) throw new Error('--samples must be a positive integer');
+  if (!chosen.length) throw new Error('No first-picture workload matched the selection');
   const latency = Number(values.latency);
   const [width, height] = values.size!.split('x').map(Number);
   const delayMatch = values.delay ? /^(.*)=(\d+)$/.exec(values.delay) : null;
@@ -313,7 +315,7 @@ async function main(): Promise<number> {
       : `first-picture check FAILED, ${problems.length} of ${all.length} loads:\n${problems.map(p => `  ${p}`).join('\n')}\n`);
     return problems.length === 0 ? 0 : 1;
   }
-  return all.some(s => s.errors.length > 0) ? 1 : 0;
+  return all.some(s => s.errors.length > 0 || s.engine !== s.backend) ? 1 : 0;
 }
 
 /**
@@ -321,6 +323,7 @@ async function main(): Promise<number> {
  * screenshot, or a screenshot that does not show the settled picture (blank, or a canvas not drawn yet).
  */
 export function checkProblems(samples: readonly Pick<Sample, 'workload' | 'backend' | 'cache' | 'engine' | 'shot' | 'errors'>[]): string[] {
+  if (!samples.length) return ['No first-picture loads were measured'];
   const out: string[] = [];
   for (const s of samples) {
     const where = `${s.workload} on ${s.backend} (${s.cache})`;
@@ -347,6 +350,7 @@ export function pairTable(samples: readonly Sample[]): string {
   const groups = new Map<string, { base: Map<number, Sample>; site: Map<number, Sample> }>();
   for (const s of samples) {
     const key = `${s.workload}|${s.backend}|${s.mode}|${s.cache}`;
+    if (s.errors.length || s.engine !== s.backend) continue;
     const g = groups.get(key) ?? { base: new Map(), site: new Map() };
     groups.set(key, g);
     (s.tree === 'base' ? g.base : g.site).set(s.sample ?? 0, s);
