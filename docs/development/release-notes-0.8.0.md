@@ -128,7 +128,7 @@ The package groups lazy imports at startup. In the [3D comparison at `94eafeb3`]
 
 ## Known limits
 
-- **Devices.** Phones and Safari remain untested. The Linux GPU used for this release lacks native ASTC and ETC2 support. BC and fallback textures passed on both backends.
+- **Devices.** Phones and Safari remain untested. The two Linux adapters lacked native ASTC and ETC2 support. Both formats [passed on an Apple M5](status-0.8.0.md#gpu-coverage) on WebGPU and WebGL 2. BC and fallback textures passed on both Linux adapters.
 - **Temporal trails.** A trail can persist after a light goes out or an occluder leaves a view seen through another view's portal. [Temporal cases](plan-0.8.0.md#3-residual-temporal-trails)
 - **ASTC encoding.** Only 14 of 30 profiles met the [encoding time target](plan-0.8.0.md#1-astc-encoding-time).
 - **Dense 2D pile.** The revised contact solver preserved the replay results in [five benchmark scenes](plan-0.8.0.md#9-the-dense-2d-pile). For about the first 200 ticks of the pile, the columns still creep and each tick uses all 32 sweeps.

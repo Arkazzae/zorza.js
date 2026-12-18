@@ -2,38 +2,55 @@
 
 [Release notes](release-notes-0.8.0.md) · [Migration from 0.7.2](../guides/migrating-to-0.8.0.md) · [Release plan](plan-0.8.0.md) · [Previous checks](status-0.7.2.md)
 
-**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison used `903dd494`, the same engine source as `710e84ff`. The version change affects the package metadata and the error links in production.
+**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes. The version change affects the package metadata and the error links in production.
 
-The Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen 9 9900X and a Radeon AI Pro R9700 with RADV. Chrome ran on Xvfb with Vulkan. WebGL 2 used ANGLE. Phone browsers and Safari remain untested.
+The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen 9 9900X and a Radeon AI Pro R9700 with RADV. Chrome ran on Xvfb with Vulkan. WebGL 2 used ANGLE. Phone browsers and Safari remain untested.
 
 ## Source and installation
 
 | Check | Revision | Result |
 | --- | --- | --- |
-| Full Node suite with the skinned Fox pack | `903dd494` | 550 files, 4,060 tests. 4,054 passed, 6 skipped, 0 failed. |
-| Scene lifetime with `--expose-gc` | `903dd494` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
-| TypeScript and architecture | `903dd494` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
-| Package | `903dd494` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
-| Installed `loadGlb` in Chrome | `903dd494` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
-| API migration | `903dd494` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
+| Full Node suite with the skinned Fox pack | `8ab960a3` | 550 files, 4,062 tests. 4,056 passed, 6 skipped, 0 failed. |
+| Scene lifetime with `--expose-gc` | `8ab960a3` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
+| TypeScript and architecture | `8ab960a3` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
+| Package | `8ab960a3` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
+| Standalone ZIP | `8ab960a3` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
+| Installed `loadGlb` in Chrome | `a48937e1` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
+| API migration | `8ab960a3` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
 | Offline shader validation | `80e1a526` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 28 GLSL ES programs. |
 | Physics replays | `80e1a526` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
 | First picture | `80e1a526` | All 46 cold loads of 23 pages across the two backends showed a picture after the first canvas submission. |
-| DOM labels | `c4f5c261` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
+| DOM labels | `d0ead077` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
 
-The GLB probe now terminates a worker that fails to answer even when the response body is still open. In 2D, tiled and nine-slice panels preserve opacity. Sprite blocks keep the requested position, rotation and scale when the game edits one member. The WebGL renderer also clears per-mode variant tables on shutdown.
+The encoder pool drains its last replies and cleans up workers if startup fails partway through. The GLB probe now terminates a worker that fails to answer even when the response body is still open. In 2D, tiled and nine-slice panels preserve opacity. Sprite blocks keep the requested position, rotation and scale when the game edits one member. The WebGL renderer also clears per-mode variant tables on shutdown.
 
 ## GPU coverage
 
-The [GPU manifest](../../tools/gpu-pass-cases.ts) at `903dd494` ran all 174 combinations of 98 cases at 300 frames. Of those, 166 passed. The AMD adapter lacks the native ASTC and ETC2 features on both backends. Those four runs failed. BC and the fallback cases passed on both.
+On the Radeon at `8ab960a3`, the [GPU manifest](../../tools/gpu-pass-cases.ts) ran all 176 combinations of 99 cases at 300 frames. Of those, 172 passed. The reports recorded no GPU errors or late pipeline compilations.
 
-The four remaining failures concerned the check pages. At `4f2b7d7a`, all six runs of `views-check`, `taa-check` and `canvas-size-check` passed on WebGPU and WebGL 2. The count comparisons preload the same background effects before counting pipelines. The resize check reads 20 centre pixels before presentation and watches for canvas size writes between draws. Both backends passed all 31 resize checks at pixel ratios 1 and 2.
+| Backend | Passed | Total | Failed |
+| --- | ---: | ---: | --- |
+| WebGPU | 82 | 84 | Native ASTC and ETC2 |
+| WebGL 2 | 80 | 82 | Native ASTC and ETC2 |
+| Automatic selection | 10 | 10 | None |
+
+The adapter lacks native ASTC and ETC2 support in both backends. BC and the fallback cases passed in both.
+
+A second Linux host ran a subset at `8ab960a3` on a GeForce RTX 3060 with driver 580.82.09 and Chromium 156.0.8078.149. WebGL 2 passed 11 of 13 runs and WebGPU passed 12 of 14. Only native ASTC and ETC2 failed. The subset covered 2D rendering and data, materials, clearcoat, views, resizing, labels, TAA, texture formats and GI workers. It also checked the WebGPU startup probe.
+
+In headless Chromium on the RTX, the [independent WebGPU check](../../examples/webgpu-readback-check/main.ts) copied the expected pixel from GPU memory but read a transparent pixel from the canvas. Running Chromium on Xvfb with the NVIDIA Vulkan driver restored the canvas readback. The WebGPU 2D page then passed all 14 checks, including the three that had failed in headless mode.
+
+An earlier run at `903dd494` found four more failures on the check pages. At `4f2b7d7a`, all six runs of `views-check`, `taa-check` and `canvas-size-check` passed on WebGPU and WebGL 2. The count comparisons preload the same background effects before counting pipelines. The resize check reads 20 centre pixels before presentation and watches for canvas size writes between draws. Both backends passed all 31 resize checks at pixel ratios 1 and 2.
+
+In a negative control the page wrote the same width back to the canvas after every draw. Both backends caught all 20 clears. At `d0ead077`, the manifest gained two runs for DOM label placement. Both passed.
+
+On an Apple M5, Chrome 159.0.8154.108 ran just the four missing cases using the same build and texture inputs from the Radeon run. At 300 frames per case, native ASTC and ETC2 passed on WebGPU and WebGL 2 with no fallback and zero GPU errors. Together these runs cover all 176 combinations across devices.
 
 The manifest also reports pending diagnostics. These include known TAA trails, probes still queued during GI updates and the old screen-space reflection checks for an API removed in 0.7.0. The automatic audio run skipped three checks.
 
 ## Download size
 
-Vite 8.4.0 with Rolldown 1.3.4 at `903dd494`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
+Vite 8.4.0 with Rolldown 1.3.4 at `8ab960a3`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
 
 | Workload | WebGPU minified | WebGPU Brotli | WebGL 2 minified | WebGL 2 Brotli |
 | --- | ---: | ---: | ---: | ---: |
@@ -41,7 +58,7 @@ Vite 8.4.0 with Rolldown 1.3.4 at `903dd494`. The table gives minified bytes and
 | 2D start | 52,745 | 20,759 | 51,237 | 19,772 |
 | First frame of `sprite-2d` | 53,192 | 20,918 | 51,680 | 19,928 |
 
-The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. They grew by 824 and 830 compressed bytes respectively. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
+The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. Each grew by 3,362 minified bytes. The compressed sizes grew by 824 and 830 bytes respectively. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
 
 esbuild 0.28.2 loaded 32 files for 3D on WebGPU and 34 on WebGL 2. In 2D it loaded 11 and 8. The 3D counts meet the package limits. Both exceed the ten-file goal.
 
@@ -62,13 +79,55 @@ On each backend, 47 models agreed with the two references. The references disagr
 
 The [short comparison](plan-0.8.0.md#11-checks-carried-from-072) uses each checkout’s own engine adapter. With the isolation removed in a test checkout, the 0.7.2 page failed to load a module available only in the candidate. With isolation, both pages drew the test scene.
 
+### Rendering and cold starts
+
+The table shows median ratios of paired times at 1920 × 1080. A ratio above 1 means the candidate took longer. For rendering, the CPU measurement covers synchronising the scene and drawing it. Cold starts measure the time to the first frame in a fresh launch. The spread is the largest absolute departure from 1 between the two 0.7.2 controls. A row warrants investigation when every pair is slower and its median exceeds 1 plus that spread.
+
+| Workload | Backend | Revision | Pairs | Time ratio | Control spread | Slower pairs |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| `static10k` | WebGPU | `903dd494` | 3 | 0.962 | 21.2% | 1 |
+| `static10k` | WebGL 2 | `903dd494` | 3 | 1.029 | 7.6% | 3 |
+| `skinned200` | WebGPU | `903dd494` | 3 | 0.982 | 9.5% | 1 |
+| `skinned200` | WebGL 2 | `903dd494` | 3 | 1.063 | 11.3% | 2 |
+| `lights500` | WebGL 2 | `903dd494` | 3 | 0.997 | 0.7% | 1 |
+| `lights500` | WebGPU | `903dd494` | 3 | 1.247 | 5.6% | 3 |
+| `lights500` | WebGPU | `903dd494` | 9 | 1.283 | 10.7% | 9 |
+| `lights500` | WebGPU | `8ab960a3` | 9 | 1.070 | 9.7% | 7 |
+| Cold start | WebGPU | `903dd494` | 3 | 0.852 | 3.0% | 0 |
+| Cold start | WebGL 2 | `903dd494` | 3 | 0.985 | 1.9% | 1 |
+
+The median cold starts were 441 ms against 518 ms on WebGPU and 430 ms against 434 ms on WebGL 2. These short runs support no speed claim.
+
+All nine WebGPU pairs confirmed the higher CPU cost of `lights500`. The [adapter](../../bench/adapters/zorza.ts) moves 500 point lights each frame. In the first pair, synchronisation took 51.0 µs against 4.1 µs. The development build checked light names on every array read. At `8ab960a3` the [name diagnostic](../../src/scene/light-object.ts) runs only when a list lookup misses. The scene, adapter and workload stayed the same. In the new run, seven of the nine pairs still took longer. The median difference of 7.0% fell inside the 9.7% control spread.
+
+### Texture encoding
+
+The [ETC2 and EAC comparison](../../bench/texture/astc-time.ts) used the same inputs and five alternating pairs per profile. All seven outputs matched byte for byte. Each figure is the median CPU time divided by the time for the listed BC encoder on the same input. All rows stayed below 3×.
+
+| Profile | Control format | 0.7.2 | `903dd494` |
+| --- | --- | ---: | ---: |
+| `leaf256` | BC7 | 2.25 | 2.25 |
+| `boombox512` | BC7 | 2.41 | 2.42 |
+| `fur512` | BC7 | 2.31 | 2.31 |
+| `bbnormal512` | BC5 | 1.67 | 1.66 |
+| `furnormal512` | BC5 | 2.86 | 2.84 |
+| `leaf128` | BC7 | 2.60 | 2.61 |
+| `bump64` | BC5 | 1.66 | 1.65 |
+
 ### Memory and lighting
 
 At `903dd494`, three fresh launches of `skinned200` on each backend ran five windows of 300 frames. After garbage collection the median growth from the end of window one to the end of window five was 198.9 kB on WebGPU and 131.5 kB on WebGL 2. Both exceeded the [inspection threshold](../../tools/bench/heap-windows.ts).
 
 Snapshots after frames 300 and 1,500 showed the largest increases in V8 instruction streams, byte arrays and deoptimization data retained by compiled code. Backing storage stayed at 5,312,285 bytes on WebGPU and 5,150,700 bytes on WebGL 2 throughout the diagnostic runs. These captures did not identify a growing engine collection.
 
-The 702-probe GI room at `903dd494` matched `7adbd62d` bit for bit through five changes. The [moving portal check](../../test/render/capture-confluence.ts) passed all 238 frames across seven controls and two backends. Visual inspection around the cut showed the portal and its reflection changing from orange to blue together at frame zero. Hiding the portal removed both images.
+The [702-probe GI room](../../bench/gi/pre-tracer.ts) matched `7adbd62d` bit for bit through five changes. At 192 rays per probe the first bake must take at most 1.05× the control time and the warm bake at most 1.00×. The first run exceeded the warm limit. The revised traversal restores the world ray only when it needs another node. The solver skips per-ray mesh lookups for rotations when no mesh is rotated.
+
+| Revision | Quiet pairs | First bake | Warm bake | 90th percentile control variation, first / warm |
+| --- | ---: | ---: | ---: | ---: |
+| `903dd494` | 26 | 1.0200 | 1.0047 | 8.50% / 5.14% |
+| `e653a55e` | 27 | 0.9899 | 0.9710 | 8.83% / 6.16% |
+
+At `e653a55e`, all 13 GPU runs for GI and the combined scene passed at 300 frames. The [moving portal check](../../test/render/capture-confluence.ts) at `903dd494` passed all 238 frames across seven controls and two backends. Visual inspection around the cut showed the portal and its reflection changing from orange to blue together at frame zero. Hiding the portal removed both images.
 
 ## Limits of this evidence
 
