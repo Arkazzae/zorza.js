@@ -15,14 +15,15 @@ import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBu
 import { closestOnTriangles, sweepTriangles } from './mesh-sweep.ts';
 import { meshQuery } from './mesh.ts';
 import { collideConvexPair } from './narrowphase.ts';
-import { SHAPE_HEIGHTFIELD, SHAPE_MESH, type Shape, type TriangleCollision } from './shapes.ts';
+import { SHAPE_MESH, type Shape, type TriangleCollision } from './shapes.ts';
 import type { World } from './world.ts';
 
-export interface MeshCollideContext {
+export interface TriangleBuffer { triangles: Int32Array }
+
+export interface MeshCollideContext extends TriangleBuffer {
   proxy: Convex;
   builders: ManifoldBuilder[];
   count: number;
-  triangles: Int32Array;
 }
 
 const MAX_GROUPS = 4;
@@ -62,11 +63,17 @@ function loadTriangle(w: World, c: number, s: Shape, t: number): void {
   }
 }
 
-function triangleCount(w: World, c: number, s: Shape, aabbOwner: number, out: Int32Array): number {
-  const C = w.colliders;
-  toLocalBox(C.aabb, 6 * aabbOwner, C.worldPos, 3 * c, C.worldMat, 9 * c, NP[0]);
-  if (s.type === SHAPE_MESH) return meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack);
-  return heightfieldQuery(s.heightfield!, box, out);
+// A full result may have more leaves or cells. Repeat with twice the space, keeping the
+// larger buffer for later steps. Even capacities keep both triangles of a cell together.
+function localCandidates(s: Shape, scratch: TriangleBuffer): number {
+  for (;;) {
+    const out = scratch.triangles;
+    const n = s.type === SHAPE_MESH
+      ? meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack)
+      : heightfieldQuery(s.heightfield!, box, out);
+    if (n < out.length) return n;
+    scratch.triangles = new Int32Array(2 * out.length);
+  }
 }
 
 /**
@@ -78,7 +85,9 @@ export function collideMeshPair(w: World, ctx: MeshCollideContext, ca: number, c
   ctx.count = 0;
   const A = w.proxyA, T = ctx.proxy;
   const spec = NP[0];
-  const n = triangleCount(w, cb, s, ca, ctx.triangles);
+  const C = w.colliders;
+  toLocalBox(C.aabb, 6 * ca, C.worldPos, 3 * cb, C.worldMat, 9 * cb, spec);
+  const n = localCandidates(s, ctx);
   const flagsOf = s.type === SHAPE_MESH ? s.mesh!.edgeFlags : null;
   for (let i = 0; i < n; i++) {
     const t = ctx.triangles[i];
@@ -285,14 +294,12 @@ export function rayHeightfield(s: Shape, T: Float64Array, out: Float64Array): bo
 const gr = new GjkResult();
 const seed = new Float64Array(3);
 const triProxy = new Convex();
-const tris = new Int32Array(4096);
+const overlapBuffer: TriangleBuffer = { triangles: new Int32Array(4096) };
 
 /** True when the convex probe (world space, box `aabb`) touches any triangle of collider c. */
 export function overlapTriangles(w: World, c: number, s: Shape, probe: Convex, aabb: Float64Array): boolean {
-  const C = w.colliders;
-  toLocalBox(aabb, 0, C.worldPos, 3 * c, C.worldMat, 9 * c, 0);
-  const n = s.type === SHAPE_MESH ? meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], tris, stack)
-    : s.type === SHAPE_HEIGHTFIELD ? heightfieldQuery(s.heightfield!, box, tris) : 0;
+  const n = collectTriangles(w, c, s, aabb, overlapBuffer);
+  const tris = overlapBuffer.triangles;
   for (let i = 0; i < n; i++) {
     loadTriangle(w, c, s, tris[i]);
     triProxy.setTriangle(triW, 0, 3, 6, 0);
@@ -304,11 +311,10 @@ export function overlapTriangles(w: World, c: number, s: Shape, probe: Convex, a
 }
 
 /** Triangles of a mesh or heightfield collider under a world box (used by debug drawing and CCD). */
-export function collectTriangles(w: World, c: number, s: Shape, worldBox: Float64Array, out: Int32Array): number {
+export function collectTriangles(w: World, c: number, s: Shape, worldBox: Float64Array, out: TriangleBuffer): number {
   const C = w.colliders;
   toLocalBox(worldBox, 0, C.worldPos, 3 * c, C.worldMat, 9 * c, 0);
-  if (s.type === SHAPE_MESH) return meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack);
-  return heightfieldQuery(s.heightfield!, box, out);
+  return localCandidates(s, out);
 }
 
 /** World vertices of triangle t of collider c into out[0..9). */

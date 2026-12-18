@@ -15,7 +15,7 @@ import { buildHull, type HullData } from './hull-builder.ts';
 import type { MeshData } from './mesh.ts';
 import type { HeightfieldData } from './heightfield.ts';
 import type { Convex } from './convex.ts';
-import type { MeshCollideContext } from './mesh-collide.ts';
+import type { MeshCollideContext, TriangleBuffer } from './mesh-collide.ts';
 import type { World } from './world.ts';
 
 /**
@@ -33,7 +33,7 @@ export interface TriangleCollision {
   /** True when the convex probe overlaps a triangle of collider c inside the world box `aabb`. */
   overlap(w: World, c: number, s: Shape, probe: Convex, aabb: Float64Array): boolean;
   /** The triangles of collider c whose boxes meet the world box: their indices to out; returns the count. */
-  collect(w: World, c: number, s: Shape, worldBox: Float64Array, out: Int32Array): number;
+  collect(w: World, c: number, s: Shape, worldBox: Float64Array, out: TriangleBuffer): number;
   /** The world corners of triangle t of collider c, 9 numbers to out. */
   triangle(w: World, c: number, s: Shape, t: number, out: Float64Array): void;
 }

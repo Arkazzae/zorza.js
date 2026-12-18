@@ -17,7 +17,7 @@ import { BF_AWAKE, BF_CCD, BODY_DYNAMIC, BODY_KINEMATIC, CF_SENSOR } from './sto
 import type { World } from './world.ts';
 
 const cand = new Int32Array(1024);
-const tris = new Int32Array(2048);
+const candidates = { triangles: new Int32Array(2048) };
 const triV = new Float64Array(9);
 const moving = new Convex();
 const other = new Convex();
@@ -197,9 +197,9 @@ export function continuousCollision(w: World): void {
           if (ti === 1 && B.type[db] !== BODY_KINEMATIC) continue;
           const ds = w.shapes[C.shape[d]];
           if (ds.type === SHAPE_MESH || ds.type === SHAPE_HEIGHTFIELD) {
-            const tc = ds.triangles!, nt = tc.collect(w, d, ds, sweptBox, tris);
+            const tc = ds.triangles!, nt = tc.collect(w, d, ds, sweptBox, candidates);
             for (let k = 0; k < nt; k++) {
-              tc.triangle(w, d, ds, tris[k], triV);
+              tc.triangle(w, d, ds, candidates.triangles[k], triV);
               other.setTriangle(triV, 0, 3, 6, 0);
               S[0] = advance(w, b, c, false);
             }
