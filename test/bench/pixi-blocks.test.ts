@@ -78,6 +78,18 @@ test('frame timings require complete intervals, a matching first image and known
   }
 });
 
+test('direct GL frames need native sRGB, no presentation targets, one pass and both block draws every frame', () => {
+  const data = { ...frames('addMany2D', 'webgl2'), drawingBufferFormat: 0x8c43, directPasses: 137,
+    attachments: 0, peakTargetBytes: 0, draws: Array(137).fill(2) };
+  const read = (input: object) => readFrameWindow(input, 'addMany2D', 'webgl2');
+  assert.equal(read(data).peakTargetBytes, 0);
+  for (const change of [{ drawingBufferFormat: 0x8058 }, { drawingBufferFormat: undefined }, { directPasses: 136 },
+    { attachments: 1 }, { peakTargetBytes: 4_000_000 }, { draws: data.draws.with(66, 3) }, { draws: data.draws.with(70, 1) }]) {
+    assert.throws(() => read({ ...data, ...change }));
+  }
+  assert.throws(() => readFrameWindow({ ...data, name: 'ParticleContainer' }, 'ParticleContainer', 'webgl2'));
+});
+
 test('blocks reject incomplete, mislabelled or inconsistent shots', () => {
   const changes: ((r: ReturnType<typeof report>) => void)[] = [
     r => r.stats.raw.pop(),

@@ -22,7 +22,7 @@ export function readFrameWindow(data: Record<string, any>, name: string, backend
 } {
   assert(names.includes(name));
   return validateFrameWindow(data, name, backend, name === 'addMany2D', 1000 * 1000, 2,
-    name === 'addMany2D' && backend === 'webgl2' ? 3 : 2);
+    name === 'addMany2D' && backend === 'webgl2' && data.drawingBufferFormat === undefined ? 3 : 2);
 }
 
 export function validateFrameWindow(data: Record<string, any>, name: string, backend: string,
@@ -33,7 +33,13 @@ export function validateFrameWindow(data: Record<string, any>, name: string, bac
   assert(data.firstImage === true && data.warmup === 16, 'missing first frame or warmup');
   const { firstDrawMs, firstUseMs, peakTargetBytes, intervals } = data;
   assert(Number.isFinite(firstDrawMs) && Number.isFinite(firstUseMs) && firstUseMs >= firstDrawMs && firstDrawMs > 0);
-  const presentation = zorza && backend === 'webgl2';
+  const direct = data.drawingBufferFormat !== undefined;
+  if (direct) {
+    assert(zorza && backend === 'webgl2');
+    assert.equal(data.drawingBufferFormat, 0x8c43, 'expected SRGB8_ALPHA8');
+    assert.equal(data.directPasses, 137);
+  } else assert.equal(data.directPasses, undefined);
+  const presentation = zorza && backend === 'webgl2' && !direct;
   assert.deepEqual(data.draws, Array(137).fill(draws), 'missing or unexpected draws during frame timing');
   const probe = zorza && backend === 'webgpu';
   assert.equal(data.attachments, presentation ? glTargets : Number(probe));
