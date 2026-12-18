@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.8.0.md) · [Migration from 0.7.2](../guides/migrating-to-0.8.0.md) · [Release plan](plan-0.8.0.md) · [Previous checks](status-0.7.2.md)
 
-**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. The follow-up at `d268a831` includes the scene lifecycle, light grid, material and animation fixes. The changes from that revision to `c98bad0b` affect documentation and its readability checks. The version change affects the package metadata and the error links in production.
+**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. The follow-up at `d268a831` includes the scene lifecycle, light grid, material and animation fixes. The only subsequent changes to engine code are in the 3D joint solver at `da5cf6f0`. The version change affects the package metadata and the error links in production.
 
 The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen 9 9900X and a Radeon AI Pro R9700 with RADV. Chrome ran on Xvfb with Vulkan. WebGL 2 used ANGLE. Phone browsers and Safari remain untested.
 
@@ -10,15 +10,15 @@ The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen
 
 | Check | Revision | Result |
 | --- | --- | --- |
-| Full Node suite with the skinned Fox pack | `c98bad0b` | 554 files, 4,111 tests. 4,105 passed, 6 skipped, 0 failed. |
-| Scene lifetime with `--expose-gc` | `d268a831` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
-| TypeScript and architecture | `c98bad0b` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
-| Package | `c98bad0b` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
-| Standalone ZIP | `d268a831` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
+| Full Node suite with the skinned Fox pack | `da5cf6f0` | 554 files, 4,112 tests. 4,106 passed, 6 skipped, 0 failed. |
+| Scene lifetime with `--expose-gc` | `da5cf6f0` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
+| TypeScript and architecture | `da5cf6f0` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
+| Package | `da5cf6f0` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
+| Standalone ZIP | `da5cf6f0` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
 | Installed `loadGlb` in Chrome | `a48937e1` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
 | API migration | `8ab960a3` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
 | Offline shader validation | `d268a831` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 28 GLSL ES programs. |
-| Physics replays | `d268a831` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
+| Physics replays | `da5cf6f0` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
 | First picture | `80e1a526` | All 46 cold loads of 23 pages across the two backends showed a picture after the first canvas submission. |
 | DOM labels | `d268a831` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
 
@@ -30,11 +30,23 @@ Nine alternating pairs in minified Node code compared 10,000 full pose writes ag
 
 At `d268a831`, changing the local positions of 10,000 children cost 24.49 ns per child against 24.35 ns in 0.7.2. The median paired increase was 0.13 ns. A second test moved the parents and resolved all 10,000 children. With one child per parent the cost rose from 32.59 to 43.45 ns per child. Eight of nine pairs exceeded the target of 10 ns extra per child. With ten or 100 children per parent the paired increases were 0.97 and 0.18 ns. Each comparison used nine alternating pairs. These tests exclude rendering.
 
-At `d268a831` all 64 physics mutations and 20 scene mutations triggered failures in the corresponding tests. Separate [regression tests](../../test/physics/controller-contact.test.ts) cover pending ticks after a contact listener throws and delivery of `contactEnd` when a listener removes a character. The playback tests also cover cancellation of a reversal at a held endpoint. It must leave the clip still and send no duplicate end event.
+At `da5cf6f0` all 64 physics mutations and 20 scene mutations triggered failures in the corresponding tests. Separate [regression tests](../../test/physics/controller-contact.test.ts) cover pending ticks after a contact listener throws and delivery of `contactEnd` when a listener removes a character. The playback tests also cover cancellation of a reversal at a held endpoint. It must leave the clip still and send no duplicate end event.
 
 Five [label regressions](../../test/ui/labels.test.ts) passed after `1f186f75`. A texture-only frame drops labels of removed objects. A camera shared by a canvas and a texture uses the canvas projection for labels. When WebGL 2 clamps the drawing buffer, the conversion to CSS pixels uses the actual buffer size.
 
 At `992de180`, writing two distant single poses in a block of 10,000 submitted 64 bytes of transforms. The separate draw order still used 40,000 bytes. Recording the last bulk pose lets the shadow pass detect an object returning to its earlier position. These checks used a fake WebGPU device.
+
+### Joint limits and step time
+
+At `da5cf6f0`, [hinges and cones](../../src/physics/joints.ts) reuse their limit angles across velocity passes while the poses stay fixed. Each loop refreshes the angles on its first pass. The [rotation test](../../test/physics/joints.test.ts) caught stale angles in each of three controls, one for each contact mode. The solver reuses three existing scratch values per joint. The snapshot layout stays the same.
+
+In the 440-body ragdoll scene, all 5,400 step hashes across six seeds matched `d268a831`. Snapshots taken every 100 steps matched byte for byte in all 54 comparisons. The [median peak anchor gap](plan-0.8.0.md#8-ragdoll-anchors-with-cone-limits) remains 6.061 mm. The target is 2.275 mm.
+
+In a first timing run, three processes each ran three alternating pairs with seed 1. Mean step time fell in all nine pairs. The median paired reduction was 17.8% for the mean and 17.5% for the 95th percentile. The 20-link chain improved in only five pairs.
+
+A second run used fresh processes for nine alternating pairs across six seeds. All nine ragdoll pairs kept the same checks and final hashes. Mean step time fell in every pair. The median paired reduction was 15.2% for the mean and 14.9% for the 95th percentile. The 20-link chain improved in six pairs with a median reduction of 0.8%. These timings cover the physics step alone.
+
+All five 2D scenes at `d268a831` matched 0.7.2 over 720 steps each. The comparison covered poses and counts of sensor entries, exits and dropped events. With sleep disabled, the dense pile took 36.45 µs per step against 43.31 µs in 0.7.2. The 95th percentile fell from 164.14 to 107.17 µs. These are medians of nine runs, each measuring the mean and 95th percentile over steps 181 through 564.
 
 ### Loading
 
@@ -51,6 +63,8 @@ The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960
 | WebGPU | 82 | 84 | Native ASTC and ETC2 |
 | WebGL 2 | 80 | 82 | Native ASTC and ETC2 |
 | Automatic selection | 10 | 10 | None |
+
+At `da5cf6f0` the Radeon repeated the platformer room and streamed door tests for 300 frames on each backend. Both passed 15/15 room checks and 6/6 streaming checks.
 
 The adapter lacks native ASTC and ETC2 support in both backends. BC and the fallback cases passed in both.
 
@@ -82,7 +96,7 @@ The [2D image page](../../examples/2d-image-check/main.ts) passed its texture as
 
 ## Download size
 
-Vite 8.4.0 with Rolldown 1.3.4 at `c98bad0b`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
+Vite 8.4.0 with Rolldown 1.3.4 at `da5cf6f0`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
 
 | Workload | WebGPU minified | WebGPU Brotli | WebGL 2 minified | WebGL 2 Brotli |
 | --- | ---: | ---: | ---: | ---: |
@@ -179,6 +193,8 @@ At `e653a55e`, all 13 GPU runs for GI and the combined scene passed at 300 frame
 The [stepper](../../test/core/stepper-alloc-probe.ts), [2D effect setters](../../test/2d/effect-setters-alloc-probe.ts) and [GI](../../test/gi/frame-alloc-probe.ts) now use the same [exact heap check](../../test/allocations/exact-heap.ts) as the packed 2D shapes. It checks a single sample after warmup and uses an escaping object to verify that the profiler can see allocations.
 
 At `521b93a6` the five stepper loops, two effect backends and four GI loops (traversal, queries, updates with uploads and worker dispatch) each reported zero sampled bytes under three V8 configurations. The probes ran with default inlining, a bytecode limit of 100 and a cumulative inlining limit of zero. Adding an escaping object to each loop made all 33 combinations fail as expected. The traversal and query controls ran at `6d04b530` and the others at `521b93a6`.
+
+At `2a225757` the [input probe](../../test/input/alloc-probe.ts) warms the full loop for two more batches before measuring. With inlining disabled, V8 compiled `secondTouch` in the third measurement window. A runner that completed only four windows could miss the two consecutive clean windows it needed. With four windows available, the revised test passed on Node 26.13.0 and 26.15.0. It still caught an escaping object every 16 frames under all three inlining configurations.
 
 The [allocation plan](plan-0.8.0.md#14-allocations-the-tests-do-not-see) also calls for this method on every other frame path. Some tests, including [2D piles](../../test/physics2d/alloc.test.ts) and [ambient lighting](../../test/render/ambient-alloc-probe.ts), still use heap growth limits. These results establish zero sampled bytes only for the measured loops.
 
