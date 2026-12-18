@@ -272,9 +272,19 @@ export class PickIndex2D {
     if (mask === undefined) return true;
     // The texel the GPU samples there: the region's normalized corner plus the local coordinate across its size.
     const r = this.#source.quads, o = slot * QUAD_FLOATS + 6, w = mask.width, h = mask.height;
+    const owner = this.#source.owners[slot] as Sprite2D;
+    if (owner.tiled) {
+      // The hook repeats inside an atlas region. Mirror the whole panel before wrapping the texel.
+      const { rect, panel } = owner.tiled;
+      const x = Math.floor(u * panel[0]), y = Math.floor(v * panel[1]);
+      const tx = rect[0] + ((r[o + 2] < 0 ? panel[0] - 1 - x : x) + panel[2]) % rect[2];
+      const ty = rect[1] + ((r[o + 3] < 0 ? panel[1] - 1 - y : y) + panel[3]) % rect[3];
+      const texel = ty * w + tx;
+      return (mask.bits[texel >>> 5] >>> (texel & 31) & 1) === 1;
+    }
     // An atlas region starts and ends on integer texels. Undo float32 rounding
     // before testing a texel boundary. Clips and resized targets can cut through a texel.
-    const fractional = (this.#source.owners[slot] as Sprite2D).uv || this.#source.textures[slot]!.renderTarget;
+    const fractional = owner.uv || this.#source.textures[slot]!.renderTarget;
     const sampleX = fractional ? (r[o] + u * r[o + 2]) * w : Math.round(r[o] * w) + u * Math.round(r[o + 2] * w);
     const sampleY = fractional ? (r[o + 1] + v * r[o + 3]) * h : Math.round(r[o + 1] * h) + v * Math.round(r[o + 3] * h);
     const tx = Math.min(w - 1, Math.max(0, r[o + 2] < 0 ? Math.ceil(sampleX) - 1 : Math.floor(sampleX)));

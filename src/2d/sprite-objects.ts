@@ -446,6 +446,8 @@ function badPose(): never {
 
 /** A sprite. Fields read and write the scene's records; remove() frees its slot. */
 export class Sprite2D extends Item2D {
+  /** @internal Sampling parameters shared with the optional tiled sprite hook for masked point queries. */
+  declare tiled?: { rect: number[]; panel: number[] };
   /** Internal: the pose, x, y, rotation and scale of each slot. */
   declare readonly p: Float64Array;
   /** Internal: where this sprite's pose starts in p. */
