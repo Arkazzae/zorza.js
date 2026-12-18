@@ -12,6 +12,9 @@ import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
 interface BatchProgram {
   readonly program: WebGLProgram;
   readonly camera: WebGLUniformLocation | null;
+  readonly firstUnit: WebGLUniformLocation | null;
+  /** Value of firstUnit in this program. The linked default is zero. */
+  offset: number;
   readonly array: WebGLVertexArrayObject;
 }
 
@@ -53,7 +56,8 @@ export function createGlFeatures2D(
         gl.uniform1iv(gl.getUniformLocation(program, 'sources'), units);
         gl.useProgram(null);
         for (let unit = 0; unit < BATCH_TEXTURES; unit++) gl.bindSampler(unit, base.sampler);
-        batched[slot] = { program, array, camera: gl.getUniformLocation(program, 'camera') };
+        batched[slot] = { program, array, camera: gl.getUniformLocation(program, 'camera'),
+          firstUnit: gl.getUniformLocation(program, 'firstUnit'), offset: 0 };
       }, waits);
     },
     /** Uploads the slot words of the quads the scene just gathered; returns the bytes. */
@@ -64,16 +68,38 @@ export function createGlFeatures2D(
       return count * 4;
     },
     /** Points the item word at the batch's first quad and binds its textures, one per unit (spares: its first). */
-    bind(scene: DrawScene<GlTextureRecord, GlBuffer>, batch: number, first: number): void {
+    bind(scene: DrawScene<GlTextureRecord, GlBuffer>, batch: number, first: number, program: BatchProgram): void {
       const features = scene.features!, textures = features.slotTextures, count = features.slotCounts[batch];
-      const base = first;
       gl.bindBuffer(gl.ARRAY_BUFFER, features.itemBuffer.handle);
       gl.vertexAttribIPointer(ITEM_ATTRIBUTE, 1, gl.UNSIGNED_INT, 4, first * 4);
-      // Every unit the program's samplers name is rebound: a target left on a spare unit would be a feedback loop.
-      for (let unit = BATCH_TEXTURES - 1; unit >= 0; unit--) {
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, textures[base + (unit < count ? unit : 0)]!.texture.handle);
+      // A full batch immediately before this one used the same program and set every unit in this pass.
+      // Keep its first texture on the same unit if it recurs. In a cycle just over the unit limit this
+      // aligns the shared run, without changing the order of the quads or their uploaded slot words.
+      const mask = BATCH_TEXTURES - 1;
+      const previous = batch > 0 && features.slotCounts[batch - 1] === BATCH_TEXTURES ? scene.batchStart[batch - 1] : -1;
+      const old = program.offset;
+      let offset = 0;
+      if (previous >= 0) {
+        offset = old;
+        for (let k = 0; k < count; k++) {
+          if (textures[first + k] === textures[previous]) { offset = (old - k) & mask; break; }
+        }
       }
+      if (offset !== old) {
+        gl.uniform1ui(program.firstUnit, offset);
+        program.offset = offset;
+      }
+      // Spares still bind this batch's first texture. Never inherit a possible feedback target from another pass.
+      let active = 0;
+      for (let unit = mask; unit >= 0; unit--) {
+        const slot = (unit - offset) & mask;
+        const texture = textures[first + (slot < count ? slot : 0)]!;
+        if (previous >= 0 && textures[previous + ((unit - old) & mask)] === texture) continue;
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, texture.texture.handle);
+        active = unit;
+      }
+      if (active) gl.activeTexture(gl.TEXTURE0);
     },
   };
 }

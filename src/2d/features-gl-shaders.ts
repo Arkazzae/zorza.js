@@ -26,8 +26,8 @@ ${cases}    default: c = textureLod(sources[0], p, 0.0);
 
 export function batchVertex(emission: boolean): string {
   return editText(quadVertex(emission), [
-    ['uniform vec4 camera;', `layout(location = ${ITEM_ATTRIBUTE}) in uint item;\nflat out uint slot;\nuniform vec4 camera;`, 1],
-    ['color = tint;', 'color = tint;\n  slot = item & 31u;', 1],
+    ['uniform vec4 camera;', `layout(location = ${ITEM_ATTRIBUTE}) in uint item;\nflat out uint slot;\nuniform highp uint firstUnit;\nuniform vec4 camera;`, 1],
+    ['color = tint;', `color = tint;\n  slot = (item + firstUnit) & ${BATCH_TEXTURES - 1}u;`, 1],
   ], 'WebGL 2 batched quad vertex');
 }
 

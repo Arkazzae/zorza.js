@@ -221,3 +221,50 @@ test('2D batchTextures keeps every live WebGPU batch warm past 32 distinct bindi
     assert.equal(gpu!.created.bindGroup, groups);
   });
 });
+
+test('WebGL 2 keeps the shared textures of consecutive full batches and restores texture zero', async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    fake.calls.length = 0;
+    const set = textures(engine, 17), handles = fake.named('createTexture').map(c => c[1]);
+    let offset = 0;
+    for (const n of [270, 34, 33, 16]) {
+      const scene = engine.createScene({ spriteCapacity: n, batchTextures: true });
+      for (let i = 0; i < n; i++) scene.addSprite({ texture: set[i % 17], x: 8, y: 8 });
+      await scene.ready;
+      for (let frame = 0; frame < 2; frame++) {
+        fake.calls.length = 0;
+        engine.render(scene, camera);
+        const bound: unknown[] = [];
+        let active = 0, first = 0, binds = 0, switches = 0, drawing = false;
+        // Match every sampled slot to its original texture, including a partial final batch and a stock tail.
+        for (const c of fake.calls) {
+          if (c[0] === 'drawArrays') break; // presentation
+          if (c[0] === 'vertexAttribIPointer') drawing = true;
+          if (c[0] === 'uniform1ui') offset = c[2] as number;
+          if (!drawing) continue;
+          if (c[0] === 'activeTexture') { active = (c[1] as number) - fake.gl.TEXTURE0; switches++; }
+          if (c[0] === 'bindTexture') { bound[active] = c[2]; binds++; }
+          if (c[0] !== 'drawArraysInstanced') continue;
+          const count = c[4] as number;
+          assert.equal(active, 0);
+          assert.equal(count, Math.min(16, n - first));
+          for (let k = 0; k < (count === 1 ? 1 : 16); k++) {
+            const unit = count === 1 ? 0 : (k + offset) & 15;
+            assert.ok(bound[unit] === handles[(first + (k < count ? k : 0)) % 17], 'slot ' + k + ' at ' + first);
+          }
+          first += count;
+          if (first === n) break; // The following bind presents the frame on the canvas.
+        }
+        assert.equal(first, n);
+        assert.equal(engine.stats.drawCalls, Math.ceil(n / 16));
+        if (n === 270) {
+          assert.equal(binds, 34, '16 initial, 15 replacements, 3 including spares in the last draw');
+          assert.ok(switches <= 49);
+        }
+        if (n === 16) assert.equal(binds, 16);
+      }
+      scene.destroy();
+    }
+  });
+});

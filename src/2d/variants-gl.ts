@@ -360,7 +360,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
               gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
               gl.vertexAttribPointer(EMISSION, 1, gl.FLOAT, false, 4, start * 4);
             }
-            if (several) features!.bind(scene, i, start);
+            if (several) features!.bind(scene, i, start, several);
             // Hook-only quads still have the scene's buffer from the pass setup.
             if (shapes || emission || !hooked || batching) gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
             if (map) {
