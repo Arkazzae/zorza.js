@@ -1,3 +1,4 @@
+import { createAnchors, addInstanceAnchor, projectAnchors, addWorldAnchor } from '../../src/ui/anchors.ts';
 // createLabels (src/ui/labels.ts, labels-3d.ts) through the engine on both backends, without a page: fake elements and a
 // fake container. A label lands on the float the anchor of the same place lands on (projectAnchors), in a scene with and
 // without per-axis scale; the elements are written only when they move by more than 0.1 CSS pixels or change state; a
@@ -8,7 +9,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Engine, type Scene, type SceneOptions } from '../../src/engine.ts';
 import { createLabels, type Label } from '../../src/index.ts';
-import { addWorldAnchor, anchorOffset, createAnchors, projectAnchors, A_VISIBLE, A_X, A_Y } from '../../src/ui/anchors.ts';
+import { anchorOffset, A_VISIBLE, A_X, A_Y } from '../../src/ui/anchors.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
@@ -51,6 +52,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         const scene = await sceneOf(engine, options);
         const camera = engine.createCamera();
         lookAt(camera, 1, 3, 9, 0, 0.5, 0);
+        const reference = createAnchors();
         const a = scene.add(0), b = scene.add(0), c = scene.add(0);
         b.position.set(1, 0.5, 0); b.scale = 0.75; b.quaternion.set(0, 0, Math.SQRT1_2, Math.SQRT1_2); b.parent = a;
         c.position.set(-2, 1, 0.5); c.quaternion.set(0, 0, 0, 1); c.scale = 0.8;
@@ -58,12 +60,12 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         const labels = createLabels(scene, { container: box(container) });
         const pairs: [Label, number][] = [];
         const both = (anchor: number, options: Parameters<typeof labels.add>[1]): void => { pairs.push([labels.add(el(), options), anchor]); };
-        both(scene.addInstanceAnchor(a._handle, 0.5, 1, 0), { follow: a, offset: [0.5, 1, 0] });
-        both(scene.addInstanceAnchor(b._handle, -0.25, 0.5, 0.75), { follow: b, offset: [-0.25, 0.5, 0.75] });
-        both(scene.addInstanceAnchor(c._handle, 0, 0, 0), { follow: c });
-        both(scene.addAnchor(1, 2, 3), { position: [1, 2, 3] });
-        both(scene.addAnchor(0, 0, 20), { position: [0, 0, 20] }); // behind the camera
-        both(scene.addAnchor(40, 0, 0), { position: [40, 0, 0] }); // beside the view
+        both(addInstanceAnchor(reference, a._handle, 0.5, 1, 0), { follow: a, offset: [0.5, 1, 0] });
+        both(addInstanceAnchor(reference, b._handle, -0.25, 0.5, 0.75), { follow: b, offset: [-0.25, 0.5, 0.75] });
+        both(addInstanceAnchor(reference, c._handle, 0, 0, 0), { follow: c });
+        both(addWorldAnchor(reference, 1, 2, 3), { position: [1, 2, 3] });
+        both(addWorldAnchor(reference, 0, 0, 20), { position: [0, 0, 20] }); // behind the camera
+        both(addWorldAnchor(reference, 40, 0, 0), { position: [40, 0, 0] }); // beside the view
         assert.ok(container.children.size === 6);
         let shown = 0;
         for (let f = 0; f < TURNS.length; f++) {
@@ -71,9 +73,10 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
           a.position.set(0.5 + f * 0.125, 0.25, -1 + f * 0.0625); a.quaternion.set(q[0], q[1], q[2], q[3]); a.scale = 1.5;
           if ('stretch' in options) a.scale.set(1 + f * 0.25, f % 2 === 0 ? 0.5 : -0.75, 1.5);
           engine.frame(scene, camera, 16 * (f + 1));
-          const out = scene.anchors.out;
+          projectAnchors(reference, camera, scene.internal.dynamic, 800, 600);
+          const out = reference.out;
           for (const [label, anchor] of pairs) {
-            const o = anchorOffset(scene.anchors, anchor);
+            const o = anchorOffset(reference, anchor);
             assert.equal(label.visible, out[o + A_VISIBLE] === 1, `frame ${f}: visible`);
             if (!label.visible) continue;
             shown++;

@@ -19,7 +19,7 @@
 //
 // Every frame (ARCHITECTURE §15): the game's update → the removal flush →
 // the attachment resolver → the renderer (uploads, culling, passes) → the
-// anchor projection.
+// label projection.
 //
 // Ownership (ARCHITECTURE §5, §10): a scene creates its GPU objects into a
 // memory scope of its own, a child of the engine's (src/gpu/resources.ts), so
@@ -57,7 +57,6 @@ import type { EditQueue, SceneEdit } from './scene/edits.ts';
 import { sceneEditors } from './scene/scene-editors.ts';
 import type { MeshHit, PickOptions } from './scene/mesh-picking.ts';
 import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
-import { projectAnchors, type Anchors } from './ui/anchors.ts';
 import type { LabelHost } from './ui/labels.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
@@ -129,11 +128,6 @@ export type { LightCulling } from './render/cluster-lights.ts';
 export { lookAt, updateCamera } from './scene-contract/camera.ts';
 export type { AttachOptions, Attachments, JointSource } from './scene/attachments.ts';
 export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
-export type { Anchors, AnchorElement, AnchorElements } from './ui/anchors.ts';
-export {
-  ANCHOR_FIELDS, A_DEPTH, A_VISIBLE, A_X, A_Y, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements, isAnchorAlive,
-  rebindAnchorElement,
-} from './ui/anchors.ts';
 export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
 export { spriteCell, writeScale } from './render/instance-layout.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
@@ -437,14 +431,6 @@ export interface Scene {
   setAttachmentOffset(child: number, offset: InstanceTransform | ArrayLike<number>): boolean;
   /** Parent handle of an attached child, else 0. */
   parentOf(child: number): number;
-  /** Anchors for HTML interfaces, projected every frame after rendering (src/ui/anchors.ts): read `anchors.out`. */
-  readonly anchors: Anchors;
-  /** An anchor at a world position; returns its handle. */
-  addAnchor(x: number, y: number, z: number): number;
-  /** An anchor following an instance at (x, y, z) in its local space; invisible once the instance is removed. */
-  addInstanceAnchor(instance: number, x: number, y: number, z: number): number;
-  setAnchorPosition(anchor: number, x: number, y: number, z: number): void;
-  removeAnchor(anchor: number): void;
   /**
    * Nearest triangle along a ray (Float32Array(6): origin, direction; rayFromCss and rayFromCamera in zorzajs/input
    * give one from the near plane with a unit direction) among the static placements and the live, visible dynamic
@@ -549,11 +535,11 @@ export interface Scene {
    * included), so the memory counters in engine.stats are back to what they were before
    * createScene, to the byte, unless the engine allocated objects of its own in between (frames
    * allocate render targets on the first frame and on resize, the bloom and depth-of-field
-   * chains when they are switched on, and opaqueColor on its first capture); its instances, lights, joints, line sets, attachments and anchors. What the engine shares
+   * chains when they are switched on, and opaqueColor on its first capture); its instances, lights, joints, line sets, attachments and labels. What the engine shares
    * between scenes (pipelines, layouts, the environment) stays. Afterwards every handle of the scene
    * is dead: calls that query or write are no-ops with the dead-handle answer (isAlive false, slotOf
    * −1, despawn false, joints and transforms empty), calls that create something (spawn,
-   * allocateJoints, addAnchor, addInstanceAnchor, createLines, meshIndex) and `internal`/`attachments` throw an
+   * allocateJoints, createLines, meshIndex) and `internal`/`attachments` throw an
    * EngineError, and so does engine.frame with the scene. Called inside the update of the frame that
    * renders this scene, that frame ends when the update returns: nothing of it is drawn and the
    * canvas keeps the previous image; engine.start's loop stops before its next frame. A second call
@@ -735,7 +721,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   // The scene and camera of the last frame drawn into the canvas (the pointer events of scene objects pick through it).
   let shownScene: Scene | null = null, shownCamera: Camera | null = null;
   let loopAfter: (() => void) | undefined;
-  // Canvas CSS size from the last resize or the followed canvas (anchors are in CSS pixels); the backing store until then.
+  // Canvas CSS size from the last resize or the followed canvas (labels are in CSS pixels); the backing store until then.
   let cssWidth = canvas.width, cssHeight = canvas.height;
   // A canvas without size attributes follows its CSS size and pixel ratio until resize() (src/core/canvas-size.ts).
   let follow: CanvasSize | null = followsCanvas(canvas)
@@ -798,12 +784,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     shownScene = scene; shownCamera = camera;
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
-    const anchors = scene.anchors;
     let t4 = t3;
-    if (anchors.alive > 0) {
-      projectAnchors(anchors, camera, dyn, cssWidth, cssHeight);
-      t4 = performance.now();
-    } else anchors.visible = 0;
     // The labels (createLabels) move with this camera, over the whole canvas.
     const labels = scene.labelHost.labels;
     if (labels !== null) {
@@ -817,8 +798,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     stats.attachmentsVisited = att.visited;
     stats.attachmentsResolved = att.resolved;
     stats.attachmentsSheared = att.sheared;
-    stats.anchors = anchors.alive;
-    stats.anchorsVisible = anchors.visible;
+    stats.anchors = labels?.count ?? 0;
+    stats.anchorsVisible = labels?.visible ?? 0;
     r.finishFrameStats(clock);
   };
 
@@ -840,6 +821,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     follow?.apply();
     cameraViews.frameViews(scene, list, now, update);
     const labels = scene.destroyed ? null : scene.labelHost.labels;
+    stats.anchors = labels?.count ?? 0;
+    stats.anchorsVisible = 0;
     if (labels !== null && st !== null && !list.released) labelsInViews(labels, list, st.canvas);
   };
 
@@ -851,6 +834,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // The rectangle is in output pixels, the canvas's backing store; the labels are in CSS pixels.
       const r = list.rects[i], kx = cssWidth / canvas.width, ky = cssHeight / canvas.height;
       labels.frame(views[i].camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+      stats.anchors = labels.count;
+      stats.anchorsVisible = labels.visible;
       return;
     }
   };

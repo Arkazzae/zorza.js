@@ -8,11 +8,11 @@
 
 import type { Instance } from '../../src/scene/instance.ts';
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
-import { createLabelWriter } from '../shared/anchor-labels.ts';
+import { createLabels } from '../../src/ui/labels-3d.ts';
 import { bindChurn, CHURN_COUNT, CHURN_PER_FRAME } from '../shared/churn.ts';
 import { bindNativeS5, nativeS5Kinds } from './zorza-s5.ts';
 import { bindSway, swayContent } from './zorza-sway.ts';
-import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/scene-contract/content-types.ts';
@@ -112,7 +112,6 @@ export function createAdapter(): Adapter {
   let engine: Engine;
   let es: EngineScene;
   let camera: Camera;
-  let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindNativeS5> | undefined;
@@ -237,7 +236,7 @@ export function createAdapter(): Adapter {
         // its content, options, post settings and setup, its update and deterministic camera each frame.
         const { buildMaterialsScene } = await import('../../examples/shared/scene-materials.ts');
         const demo = await buildMaterialsScene();
-        swapMaterials = undefined; churn = undefined; closedParticles = undefined; swayFrame = undefined; hazeFrame = undefined; drawLabels = undefined;
+        swapMaterials = undefined; churn = undefined; closedParticles = undefined; swayFrame = undefined; hazeFrame = undefined;
         instanceCount = 0; chars = 0; skinWorld = null; lightCount = 0; lightsMove = false;
         const viewerScene = await engine.createScene(demo.content, { ...demo.options, mergeStatics });
         es = viewerScene;
@@ -416,19 +415,16 @@ export function createAdapter(): Adapter {
       }
       if (s.anchors) {
         const points = s.anchors;
-        const offsets = new Int32Array(points.length / 3);
-        const write = createLabelWriter(offsets.length);
-        for (let i = 0; i < offsets.length; i++) {
-          const handle = es.addAnchor(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
-          offsets[i] = anchorOffset(es.anchors, handle);
+        const layer = document.createElement('div');
+        layer.className = 'anchor-labels';
+        layer.setAttribute('aria-hidden', 'true');
+        document.body.append(layer);
+        const labels = createLabels(es, { container: layer });
+        for (let i = 0; i < points.length; i += 3) {
+          const el = document.createElement('span');
+          el.textContent = String(i / 3 + 1);
+          labels.add(el, { position: [points[i], points[i + 1], points[i + 2]], anchor: [0, 0] });
         }
-        drawLabels = () => {
-          const out = es.anchors.out;
-          for (let i = 0; i < offsets.length; i++) {
-            const o = offsets[i];
-            write(i, out[o + A_X], out[o + A_Y], out[o + A_VISIBLE] !== 0);
-          }
-        };
       }
     },
     sync(frame: number, pose: CameraPose) {
@@ -459,7 +455,6 @@ export function createAdapter(): Adapter {
     render(_frame: number, now: number) {
       engine.frame(es, camera, now);
       if (presentOptics && !presentedOptics) throw new Error('Zorza engine build does not support S6 shared optics');
-      drawLabels?.();
     },
     destroy() {
       presentOptics?.destroy();

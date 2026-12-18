@@ -81,8 +81,6 @@ export function createEngineViews(
     r.views!.render(core, time);
     if (core.released) return;
     const t2 = performance.now();
-    // Anchors project through one camera: a view list leaves them unprojected (Scene.anchors.visible 0).
-    scene.anchors.visible = 0;
     stats.cpuMs.update = t1 - t0;
     stats.cpuMs.total = t2 - t0;
     r.finishFrameStats(clock);

@@ -1,6 +1,6 @@
-# Camera, views and anchors API
+# Camera, views and labels API
 
-Cameras and their projections, the orbit and follow cameras, camera views and portals, and HTML anchors, exported from `zorzajs`.
+Cameras and their projections, the orbit and follow cameras, camera views and portals, and HTML labels, exported from `zorzajs`.
 
 ## `Camera`
 
@@ -29,7 +29,7 @@ Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels 
 
 - Culling has a real far plane (`planes[20..23]`), which the perspective camera lacks.
 - Rays from `invViewProj` (`rayFromCss`, `rayFromPointer`, `ray.fromNdc`) start on the near plane under the pixel and all point along the view axis.
-- Anchors beyond `far` hide (`A_VISIBLE` = 0), as they do in front of `near`.
+- Labels beyond `far` hide (`visible` is false), as they do in front of `near`.
 - An orbit turns its `distance` into the zoom. It sets `height = 2 · distance · tan(fovY / 2)`, the height a perspective view shows at the target. It places the camera `(near + far) / 2` from the target, so zoom moves no geometry across a clipping plane. Pan and zoom to the cursor keep the grabbed point under the cursor.
 - Lighting reads the view direction as the reversed view axis, and transparent draws, static blend chunks and particles sort along that axis.
 - Fog depth is measured from the camera position. An orbit puts that position `(near + far) / 2` from the target, so lower the fog density or tighten `near` and `far` for a map view.
@@ -177,17 +177,3 @@ name.remove();
 | `label.remove()` | Takes the element out of the page. Safe to call twice. |
 
 An element is written only when its place moved by more than 0.1 CSS pixels. A still camera writes nothing and allocates nothing. Under `engine.frameViews`, the labels follow the last view that draws into the canvas, inside its rectangle.
-
-## Anchors
-
-| Export | Signature |
-| --- | --- |
-| `createAnchors(capacity = 64)` | `Anchors` (standalone anchor store for 2D or custom projection) |
-| `addWorldAnchor(anchors, x, y, z)` | `number` (anchor handle for a fixed world point) |
-| `projectAnchors2D(anchors, camera, width, height)` | Projects `anchors` with a 2D camera into CSS pixel coordinates |
-| `anchorOffset(anchors, anchor)` | `number` (`-1` if dead); index into `anchors.out` (`ANCHOR_FIELDS = 4`: `A_X`, `A_Y`, `A_DEPTH`, `A_VISIBLE`) |
-| `isAnchorAlive(anchors, anchor)` | `boolean` |
-| `createAnchorElements(anchors, capacity = 64, threshold = 0.1)` | `AnchorElements` |
-| `bindAnchorElement(e, anchor, element)` | `number` (slot index) |
-| `rebindAnchorElement(e, index, anchor)` | `void` |
-| `applyAnchorElements(e)` | `number` (DOM style writes performed) |

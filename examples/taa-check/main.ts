@@ -1,3 +1,4 @@
+import { createLabels } from '../../src/ui/labels-3d.ts';
 // GPU check of temporal antialiasing (plan 0.6.0, "Temporal antialiasing and screen-space reflections"; 55's contract
 // v1.2: engine.post.taa and taaBlend, engine.caps.taa, engine.cut() and ViewList.cut(i), the automatic resets,
 // stats.taa { historyFrames, jitterX, jitterY }, targetBytes). Expectations come from the CPU twin of the resolve
@@ -730,18 +731,22 @@ async function stable(): Promise<void> {
         }, { mergeStatics: false }));
       }
       const cams = opened.map((o) => moverCamera(o.engine));
-      const handles = scenes.map((s) => s.spawn(2, { position: [0, 0.4, 0] }));
-      scenes.forEach((s, i) => { s.addInstanceAnchor(handles[i], 0, 0.5, 0); s.addAnchor(-2, 1, -1); });
+      const handles = scenes.map((s) => s.add(2, { position: [0, 0.4, 0] }));
+      const points = scenes.map((s, i) => {
+        const labels = createLabels(s, { container: document.createElement('div') });
+        return [labels.add(document.createElement('span'), { follow: handles[i], offset: [0, 0.5, 0] }),
+          labels.add(document.createElement('span'), { position: [-2, 1, -1] })];
+      });
       const ray = new Float32Array(6), hit = [createMeshHit(), createMeshHit()];
       const diffs: string[] = [];
       for (let f = 0; f < TAA_JITTER_LENGTH; f++) {
         const seen = opened.map((o, i) => {
-          scenes[i].setPosition(handles[i], moverX(f) + 1, 0.4, 0);
+          handles[i].position.set(moverX(f) + 1, 0.4, 0);
           o.engine.frame(scenes[i], cams[i], ms(f));
           rayFromCss(ray, W * 0.55, H * 0.6, W, H, cams[i].invViewProj);
           const picked = scenes[i].pick(ray, hit[i]);
           return {
-            viewProj: Array.from(cams[i].viewProj).join(), anchors: Array.from(scenes[i].anchors.out.subarray(0, 8)).join(),
+            viewProj: Array.from(cams[i].viewProj).join(), anchors: points[i].map(p => [p.x, p.y, p.visible].join()).join(),
             pick: picked ? `${hit[i].handle}@${hit[i].t}` : 'none', culled: o.engine.stats.culled, visible: o.engine.stats.dynamicVisible,
           };
         });

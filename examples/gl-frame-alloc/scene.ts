@@ -1,6 +1,6 @@
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-
+import { createLabels } from '../../src/ui/labels-3d.ts';
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content: SceneContent = {
   meshes: [panel],
@@ -23,11 +23,11 @@ export async function makeAllocationScene(canvas: HTMLCanvasElement) {
     backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, timestamps: false, onError: message => { throw new Error(message); },
   });
   const scene = await engine.createScene(content, { fog: { space: 'srgb', color: [0.6, 0.7, 0.8], density: 0.03 } });
-  const handles = new Int32Array(8);
-  for (let i = 0; i < handles.length; i++) handles[i] = scene.spawn('panel', { materials: [i & 1] });
-  scene.addAnchor(0, 1, 0);
-  scene.addInstanceAnchor(handles[0], 0, 1, 0);
-  scene.addInstanceAnchor(handles[5], 0.5, 0, 0);
+  const handles = Array.from({ length: 8 }, (_, i) => scene.add('panel', { materials: [i & 1] }));
+  const labels = createLabels(scene, { container: document.createElement('div') });
+  labels.add(document.createElement('span'), { position: [0, 1, 0], enabled: false });
+  labels.add(document.createElement('span'), { follow: handles[0], offset: [0, 1, 0], enabled: false });
+  labels.add(document.createElement('span'), { follow: handles[5], offset: [0.5, 0, 0], enabled: false });
   const camera = engine.createCamera();
   lookAt(camera, 0, 2, 7, 0, 0, 0);
   const left = engine.createCamera(), right = engine.createCamera({ projection: 'orthographic', height: 7, far: 50 });
@@ -39,7 +39,7 @@ export async function makeAllocationScene(canvas: HTMLCanvasElement) {
   ]);
 
   const move = (n: number): void => {
-    for (let i = 0; i < handles.length; i++) scene.setPosition(handles[i], offsets[(n + i) & 63], offsets[(n + 3 * i) & 63], offsets[(n + 5 * i + 1) & 63]);
+    for (let i = 0; i < handles.length; i++) handles[i].position.set(offsets[(n + i) & 63], offsets[(n + 3 * i) & 63], offsets[(n + 5 * i + 1) & 63]);
   };
   let now = 0;
   const frame = (n: number) => { move(n); engine.frame(scene, camera, now += 16); };

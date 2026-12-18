@@ -138,6 +138,9 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | `Scene.setAnchorPosition`, `Scene.removeAnchor` | `tag.position.set(x, y, z)`, `tag.remove()` |
 | `applyAnchorElements`, `rebindAnchorElement` | The engine moves labels after drawing. To reuse an element, remove its label and add it again. |
 | `Scene.anchors`, `anchorOffset`, `isAnchorAlive`, `A_X`, `A_Y`, `A_VISIBLE` | Read `tag.x`, `tag.y`, `tag.visible` and `tag.removed`. |
+| `Anchors`, `AnchorElement`, `AnchorElements` | Use `Labels` for the set and `Label` for one element. |
+| `ANCHOR_FIELDS`, `A_DEPTH` | Removed. The label reports its CSS position and visibility. |
+| `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D`, `AnchorCamera2D` | Use the scene's `createLabels` and update `label.position`. Projection runs after rendering. |
 
 ## `zorzajs/audio`
 

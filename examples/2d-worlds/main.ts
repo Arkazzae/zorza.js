@@ -6,7 +6,7 @@ import { Stepper } from '../../src/core/index.ts';
 import { circleShape2D, World2D } from '../../src/physics2d/index.ts';
 import {
   addWorldAnchor, applyAnchorElements, bindAnchorElement, createAnchorElements, createAnchors, projectAnchors2D,
-} from '../../src/index.ts';
+} from '../../src/ui/anchors.ts';
 
 const canvas = document.querySelector('canvas')!;
 const params = new URLSearchParams(location.search);

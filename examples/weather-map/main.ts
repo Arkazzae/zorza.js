@@ -1,9 +1,10 @@
+import { createLabels } from '../../src/ui/labels-3d.ts';
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { fetchPackStream } from '../../src/asset/pack-reader.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { createMeshHit } from '../../src/index.ts';
-import { anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements, createEngine, frameBounds, type CameraProjection, type SceneContent, type StaticInstanceDesc, type VolumeDesc, type VolumeGridSize } from '../../src/engine.ts';
+import { createEngine, frameBounds, type CameraProjection, type SceneContent, type StaticInstanceDesc, type VolumeDesc, type VolumeGridSize } from '../../src/engine.ts';
 import { createOrbit } from '../../src/scene/orbit.ts';
 import { fail, harness } from '../lifecycle/harness.ts';
 
@@ -140,10 +141,10 @@ async function main(): Promise<void> {
   });
   scene.clearColor.set([0.27, 0.35, 0.38]);
   scene.envIntensity = 0.4;
-  const labels = createAnchorElements(scene.anchors, 1);
-  bindAnchorElement(labels, scene.addAnchor(houseX, houseGround + 1.8, houseZ), tag);
-  const orbitAnchor = scene.addAnchor(0, 0, 0);
-  const targetOffset = anchorOffset(scene.anchors, orbitAnchor);
+  const labels = createLabels(scene);
+  labels.add(tag, { position: [houseX, houseGround + 1.8, houseZ], anchor: [0, 0] });
+  const orbitPoint = labels.add(document.createElement('span'), { enabled: false });
+  let lastWrites = 0;
   const safeArea = { x: 0, y: 0, width: canvas.width, height: canvas.height };
   const camera = engine.createCamera({ safeArea, projection: params.get('projection') === 'orthographic' ? 'orthographic' : 'perspective', near: 0.2, far: 130, fovY: Math.PI / 3.5 });
   const orbit = createOrbit(camera, canvas, { yaw: 0.52, pitch: 0.50, distance: 37, damping: 0.12, inertia: 0.25, minDistance: 4, maxDistance: 85 });
@@ -215,7 +216,7 @@ async function main(): Promise<void> {
   };
   focus.onclick = () => { bounds = bounds === mapBounds ? houseBounds : mapBounds; fit(); engine.cut(); };
   const ray = new Float32Array(6), hit = createMeshHit();
-  const pickOffset = exercise || profiling ? anchorOffset(scene.anchors, scene.addAnchor(houseX, houseGround + 0.9, houseZ)) : -1;
+  const pickPoint = labels.add(document.createElement('span'), { position: [houseX, houseGround + 0.9, houseZ], enabled: false });
   let startX = 0, startY = 0, maximumError = 0, pickedHouse = false;
   canvas.addEventListener('pointerdown', e => { startX = e.clientX; startY = e.clientY; });
   function selectAt(x: number, y: number): boolean {
@@ -254,7 +255,7 @@ async function main(): Promise<void> {
       workload.panelChanges++;
     }
     orbit.update(dt);
-    scene.setAnchorPosition(orbitAnchor, orbit.target[0], orbit.target[1], orbit.target[2]);
+    orbitPoint.position.set(orbit.target[0], orbit.target[1], orbit.target[2]);
     scene.writeVolume(2, smoke[Math.floor(time * 16) % smoke.length]);
     if (workload) workload.smokeWrites++;
     scroll[0] = time * 0.027;
@@ -265,24 +266,24 @@ async function main(): Promise<void> {
     safeArea.height = Math.max(1, canvas.height * (1 - dockHeight * open));
     applyPanelTransform();
   }, function afterWeather() {
-    const labelWrites = applyAnchorElements(labels);
-    const out = scene.anchors.out;
+    const labelWrites = labels._table.writes - lastWrites;
+    lastWrites = labels._table.writes;
     if (workload) {
       workload.labelWrites += labelWrites;
       workload.frameUploadMin = Math.min(workload.frameUploadMin, engine.stats.uploadBytes);
       workload.frameUploadMax = Math.max(workload.frameUploadMax, engine.stats.uploadBytes);
       if (motion && engine.stats.frame % 60 === 12) {
-        if (!selectAt(out[pickOffset], out[pickOffset + 1])) fail('weather allocation profile missed the glasshouse');
+        if (!selectAt(pickPoint.x, pickPoint.y)) fail('weather allocation profile missed the glasshouse');
         else workload.selections++;
       }
     }
-    const projectedError = Math.hypot(out[targetOffset] - safeArea.width * 0.5 * cssWidth / canvas.width,
-      out[targetOffset + 1] - safeArea.height * 0.5 * cssHeight / canvas.height);
+    const projectedError = Math.hypot(orbitPoint.x - safeArea.width * 0.5 * cssWidth / canvas.width,
+      orbitPoint.y - safeArea.height * 0.5 * cssHeight / canvas.height);
     maximumError = Math.max(maximumError, projectedError);
     harness.stats.safeAreaErrorCss = maximumError;
     if (exercise && engine.stats.frame === 4) toggle.click();
     if (exercise && engine.stats.frame === 12) {
-      rayFromCss(ray, out[pickOffset], out[pickOffset + 1], cssWidth, cssHeight, camera.invViewProj);
+      rayFromCss(ray, pickPoint.x, pickPoint.y, cssWidth, cssHeight, camera.invViewProj);
       pickedHouse = scene.pick(ray, hit);
       harness.stats.pickedGlasshouse = pickedHouse;
     }

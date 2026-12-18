@@ -33,6 +33,8 @@ export interface LabelContainer {
 
 /** What the frame calls on the labels of its scene. @internal */
 export interface LabelFrame<C> {
+  readonly count: number;
+  readonly visible: number;
   /**
    * Places and writes every label, `camera` at its final pose for the frame. The camera drew into the rectangle
    * `left`, `top`, `width`, `height` of the canvas, in CSS pixels from the canvas's top-left corner.
@@ -187,6 +189,7 @@ export interface LabelTable<F> {
   /** Labels alive. */
   alive: number;
   /** Style writes since the labels were made (transform and visibility), for tests. */
+  visibleCount: number;
   writes: number;
 }
 
@@ -194,7 +197,7 @@ export function createLabelTable<F>(capacity: number): LabelTable<F> {
   return {
     count: 0, owner: [], follow: [], place: new Float64Array(capacity * 3), x: new Float64Array(capacity), y: new Float64Array(capacity),
     visible: new Uint8Array(capacity), enabled: new Uint8Array(capacity), shown: new Int8Array(capacity), writtenX: new Float64Array(capacity),
-    writtenY: new Float64Array(capacity), element: [], anchor: [], free: [], alive: 0, writes: 0,
+    writtenY: new Float64Array(capacity), element: [], anchor: [], free: [], alive: 0, visibleCount: 0, writes: 0,
   };
 }
 
@@ -304,6 +307,8 @@ export class Labels<F> {
     }
     const labels = this;
     host.labels = {
+      get count() { return labels.count; },
+      get visible() { return labels.count ? labels._table.visibleCount : 0; },
       frame(camera, left, top, width, height) {
         const t = labels._table;
         if (t.alive === 0) return;
@@ -388,7 +393,7 @@ export class Labels<F> {
  */
 export function writeLabels<F>(t: LabelTable<F>): void {
   const n = t.count, x = t.x, y = t.y, visible = t.visible, enabled = t.enabled, shown = t.shown, wx = t.writtenX, wy = t.writtenY;
-  let writes = 0;
+  let writes = 0, shownCount = 0;
   for (let s = 0; s < n; s++) {
     const el = t.element[s];
     if (el === null) continue;
@@ -400,6 +405,7 @@ export function writeLabels<F>(t: LabelTable<F>): void {
       if (show === 1) wx[s] = NaN; // the place is written below
     }
     if (show === 0) continue;
+    shownCount++;
     const px = x[s], py = y[s];
     if (Math.abs(px - wx[s]) > 0.1 || Math.abs(py - wy[s]) > 0.1 || wx[s] !== wx[s]) {
       el.style.transform = `translate3d(${px.toFixed(2)}px, ${py.toFixed(2)}px, 0)${t.anchor[s]}`;
@@ -407,6 +413,7 @@ export function writeLabels<F>(t: LabelTable<F>): void {
       writes++;
     }
   }
+  t.visibleCount = shownCount;
   t.writes += writes;
 }
 

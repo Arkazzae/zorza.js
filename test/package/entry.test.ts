@@ -53,8 +53,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   '.': {
     values: [
       'createEngine', 'lookAt', 'updateCamera', 'createPostSettings', 'generateLut', 'lutFromStrip', 'lutFromImage', 'neutralLut',
-      'neutralStrip', 'sceneColorForDisplay', 'ANCHOR_FIELDS', 'A_X', 'A_Y', 'A_DEPTH', 'A_VISIBLE', 'anchorOffset', 'isAnchorAlive', 'createAnchorElements',
-      'bindAnchorElement', 'rebindAnchorElement', 'applyAnchorElements', 'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
+      'neutralStrip', 'sceneColorForDisplay', 'createLabels',
+      'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError', 'createOrbit',
       'checkSupport', 'isWebGPUAvailable',
       'createBodyBindings', 'createFollowCamera', 'updateFollowCamera', 'resetFollowCamera', 'createSimulationUpdate',
@@ -66,7 +66,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'SpawnOptions', 'AttachOptions', 'Attachments', 'JointSource',
       'Camera', 'CameraProjection', 'Stats', 'CpuSplit', 'Tier', 'QualityKnobs', 'PostSettings', 'ToneMapper', 'ColorLut', 'LightDesc', 'LightKind',
       'ShadowDesc', 'LightCulling', 'Fog', 'FogDesc', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
-      'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'OpenPackOptions',
+      'MaterialSpecular', 'LightmapSetDesc', 'Label', 'Labels', 'LabelOptions', 'LabelsOptions', 'LabelPosition', 'PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'OpenPackOptions',
       'StreamPackOptions', 'TextureCompression', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',
       'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions', 'MeshInput', 'SubmeshInput',
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',

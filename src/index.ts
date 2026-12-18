@@ -49,9 +49,6 @@ export {
 } from './scene/streaming.ts';
 export { createSceneStreamTarget } from './scene/stream-scene.ts';
 export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, StreamPlacement } from './scene/stream-edits.ts';
-export {
-  addWorldAnchor, createAnchors, projectAnchors2D, removeAnchor, setAnchorPosition, type AnchorCamera2D,
-} from './ui/anchors.ts';
 export { createLabels, type Label3D as Label, type Labels3D as Labels, type LabelOptions, type LabelTarget } from './ui/labels-3d.ts';
 export type { LabelPosition, LabelsOptions } from './ui/labels.ts';
 export {

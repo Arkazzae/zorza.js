@@ -20,7 +20,6 @@ import type { SceneEditor } from './scene/edits.ts';
 import type { MeshPicker, PickInstances } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit } from './scene/pick-hits.ts';
-import { addInstanceAnchor, addWorldAnchor, createAnchors, removeAnchor, setAnchorPosition, type Anchors } from './ui/anchors.ts';
 import { setLightDirection, setLightPosition, writeLight } from './render/lights.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { setHookParam, setTextureTransform } from './render/materials.ts';
@@ -39,7 +38,6 @@ interface SceneState {
   readonly internal: SceneCore;
   readonly dyn: DynamicSet;
   readonly att: Attachments;
-  readonly anchors: Anchors;
   readonly poseScratch: Float64Array;
 }
 
@@ -49,8 +47,6 @@ const NO_FLOATS = new Float32Array(0);
 const pickInstances: { -readonly [K in keyof PickInstances]: PickInstances[K] } = {
   count: 0, handles: new Int32Array(0), mesh: new Int32Array(0), visible: new Uint8Array(0), transforms: NO_FLOATS, stretch: NO_FLOATS,
 };
-/** The anchors of a destroyed scene: none alive (shared, never written). */
-let noAnchors: Anchors | null = null;
 
 function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
@@ -121,7 +117,7 @@ export function wrapScene(
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
-  let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors(), poseScratch: new Float64Array(7) };
+  let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, poseScratch: new Float64Array(7) };
   let lightCulling: LightCulling = internal.clusters.mode;
   let linePicker: LinePicker | null = null;
   function volumeAt(index: number) {
@@ -182,7 +178,6 @@ export function wrapScene(
     // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
     get internal() { return (st ?? destroyedScene('internal')).internal as RenderScene; },
     get attachments() { return (st ?? destroyedScene('attachments')).att; },
-    get anchors() { return st !== null ? st.anchors : (noAnchors ??= createAnchors(0)); },
     get joints() { return st !== null ? st.internal.joints : NO_FLOATS; },
     get transforms() { return st !== null ? st.dyn.transforms : NO_FLOATS; },
     get stretch() { return st !== null && st.dyn.st !== null ? st.dyn.st.ratios : NO_FLOATS; },
@@ -422,18 +417,6 @@ export function wrapScene(
     },
     parentOf(child) {
       return st !== null ? parentOf(st.att, st.dyn, child) : 0;
-    },
-    addAnchor(x, y, z) {
-      return addWorldAnchor((st ?? destroyedScene('addAnchor')).anchors, x, y, z);
-    },
-    addInstanceAnchor(instance, x, y, z) {
-      return addInstanceAnchor((st ?? destroyedScene('addInstanceAnchor')).anchors, instance, x, y, z);
-    },
-    setAnchorPosition(anchor, x, y, z) {
-      if (st !== null) setAnchorPosition(st.anchors, anchor, x, y, z);
-    },
-    removeAnchor(anchor) {
-      if (st !== null) removeAnchor(st.anchors, anchor);
     },
     pick(ray, hit, mask = ALL_VISIBILITY) {
       if (st === null) return false;

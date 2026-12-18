@@ -8,8 +8,8 @@
 // Run with --dpr 1 and 2 and with scale=0.7 (internal render scale): anchors
 // are in canvas CSS pixels whatever the render resolution.
 
-import { A_VISIBLE, A_X, A_Y, lookAt, type Camera, type Engine } from '../../src/engine.ts';
-import { anchorOffset } from '../../src/ui/anchors.ts';
+import { lookAt, type Camera, type Engine } from '../../src/engine.ts';
+import { createLabels, type Label } from '../../src/index.ts';
 import { builder, finish, sphere } from '../shared/mesh-gen.ts';
 import { addMaterial, addMesh, contentBuilder, finishContent } from '../shared/content.ts';
 import { check, finishChecks, frames, harness, readCanvas, rng } from './harness.ts';
@@ -28,25 +28,26 @@ export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement):
   const camera: Camera = engine.createCamera((55 * Math.PI) / 180, 0.1);
   lookAt(camera, 0.7, 1.4, 6, 0, 0.6, -6);
   const random = rng(4242);
-  const carriers: number[] = [], anchors: number[] = [], offsets: number[][] = [];
+  const labels = createLabels(scene);
+  const carriers: (ReturnType<typeof scene.add> | null)[] = [], anchors: Label[] = [], offsets: number[][] = [];
   for (let i = 0; i < MARKERS; i++) {
     // Spread over the view at 3–25 m, kept apart so the bright blobs do not touch.
     const depth = 3 + (i / MARKERS) * 22, gx = (i % 8) / 7 - 0.5, gy = Math.floor(i / 8) / 4 - 0.5;
     const x = 0.7 + gx * depth * 0.9 + (random() - 0.5) * 0.2, y = 1.4 + gy * depth * 0.55, z = 6 - depth;
-    const h = scene.spawn(marker);
+    const h = scene.add(marker);
     if (i % 2 === 0) {
-      scene.setTransform(h, x, y, z, 0, 0, 0, 1, 1);
-      anchors.push(scene.addAnchor(x, y, z));
-      carriers.push(0);
+      h.position.set(x, y, z);
+      anchors.push(labels.add(document.createElement('span'), { position: [x, y, z] }));
+      carriers.push(null);
       offsets.push([0, 0, 0]);
     } else {
       // An instance anchor on an invisible carrier; the marker is attached to the carrier at the same offset.
       const off = [0.4 * (random() - 0.5), 0.4 * (random() - 0.5), 0.4 * (random() - 0.5)];
-      const carrier = scene.spawn(marker, { visible: false });
-      scene.attach(h, carrier, { offset: { position: off } });
+      const carrier = scene.add(marker, { visible: false });
+      h.position.set(off[0], off[1], off[2]); h.parent = carrier;
       carriers.push(carrier);
       offsets.push([x, y, z]);
-      anchors.push(scene.addInstanceAnchor(carrier, off[0], off[1], off[2]));
+      anchors.push(labels.add(document.createElement('span'), { follow: carrier, offset: off }));
     }
   }
   let k = 0, pixels: Uint8ClampedArray | null = null;
@@ -56,7 +57,8 @@ export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement):
         // Carriers bob and turn about Y and X.
         const a = t * 0.7 + i, [x, y, z] = offsets[i];
         const qx = Math.sin(a * 0.3) * 0.3, qy = Math.sin(a / 2), l = Math.hypot(qx, qy, Math.cos(a / 2));
-        scene.setTransform(carriers[i], x, y + 0.2 * Math.sin(a), z, qx / l, qy / l, 0, Math.cos(a / 2) / l, 1);
+        carriers[i]!.position.set(x, y + 0.2 * Math.sin(a), z);
+        carriers[i]!.quaternion.set(qx / l, qy / l, 0, Math.cos(a / 2) / l);
       }
     });
     harness.frame++;
@@ -70,9 +72,8 @@ export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement):
   let worst = 0, measured = 0;
   const errors: number[] = [];
   for (let i = 0; i < MARKERS; i++) {
-    const o = anchorOffset(scene.anchors, anchors[i]);
-    if (scene.anchors.out[o + A_VISIBLE] === 0) continue;
-    const ax = scene.anchors.out[o + A_X], ay = scene.anchors.out[o + A_Y];
+    if (!anchors[i].visible) continue;
+    const ax = anchors[i].x, ay = anchors[i].y;
     // Brightness-weighted centroid in a window around the anchor (backing-store pixels → CSS pixels).
     const cx = ax * sx, cy = ay * sy, rad = Math.ceil(14 * sx);
     let sw = 0, swx = 0, swy = 0;
@@ -92,7 +93,7 @@ export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement):
   }
   check('anchors: the projected points sit on the rendered markers (within 0.5 CSS px)', worst < 0.5 && measured >= MARKERS * 0.8,
     { worstCssPx: worst, markers: measured, devicePixelRatio, renderScale: engine.stats.renderScale, canvas: `${w}x${h}`, css: `${cssW}x${cssH}` });
-  harness.stats.anchors = { errors, visible: scene.anchors.visible };
+  harness.stats.anchors = { errors, visible: anchors.filter(a => a.visible).length };
   void frames((now) => { engine.frame(scene, camera, now); harness.frame++; return true; });
   harness.stats.done = true;
   finishChecks();

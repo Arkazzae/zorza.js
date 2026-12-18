@@ -21,7 +21,6 @@ import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createMemory, release, releaseScope } from '../../src/gpu/resources.ts';
 import { createBuffer, createTexture, replaceBuffer } from '../../src/gpu/resources-webgpu.ts';
 import { EngineError } from '../../src/core/assert.ts';
-import { isAnchorAlive } from '../../src/ui/anchors.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -169,7 +168,6 @@ function exercise(r: Rig, scene: Scene): void {
   const fig = scene.spawn('figure', { jointOffset: first });
   scene.setPosition(fig, 0, 0, 1);
   scene.attach(handles[1], fig, { offset: [0, 1, 0, 1, 0, 0, 0, 1] });
-  scene.addInstanceAnchor(fig, 0, 2, 0);
   frames(r, scene, 3);
   for (let i = 0; i < 40; i += 3) scene.despawn(handles[i]);
   frames(r, scene, 2, (k) => { if (k === 0) scene.setPosition(fig, 0.5, 0, 1); });
@@ -382,7 +380,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
   const r = await rig();
   try {
     const scene = await r.engine.createScene(content());
-    const h = scene.add('crate'), anchor = scene.addAnchor(0, 1, 0);
+    const h = scene.add('crate');
     frames(r, scene, 1);
     scene.destroy();
     const submits = r.fake.submits;
@@ -391,9 +389,9 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
     type Expect = { returns: unknown } | { throws: true } | { check: (v: unknown) => boolean };
     const expect: Record<string, [unknown[], Expect]> = {
       destroyed: [[], { returns: true }], instancesAlive: [[], { returns: 0 }],
+      add: [["crate"], { throws: true }],
       joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
       labelHost: [[], { check: (v) => (v as Scene['labelHost']).labels === null }],
-      anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
       clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], particles: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
       writeVolume: [[0, new Uint8Array(1)], { returns: undefined }],
@@ -407,8 +405,8 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       ambient: [[], { check: (v) => (v as Scene['ambient']).sky.length === 3 && (v as Scene['ambient']).intensity === 0 }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
       lightCulling: [[], { returns: 'auto' }],
-      add: [['crate'], { throws: true }], spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }], addAnchor: [[0, 0, 0], { throws: true }],
-      addInstanceAnchor: [[h, 0, 0, 0], { throws: true }], meshIndex: [['crate'], { throws: true }],
+      spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }],
+      meshIndex: [['crate'], { throws: true }],
       despawn: [[h], { returns: false }], isAlive: [[h], { returns: false }], handleEpoch: [[h], { returns: -1 }],
       isAliveSince: [[h, 0], { returns: false }], slotOf: [[h], { returns: -1 }], parentOf: [[h], { returns: 0 }],
       attach: [[h, h], { returns: false }], detach: [[h], { returns: false }], setAttachmentOffset: [[h, [0, 0, 0, 1, 0, 0, 0, 1]], { returns: false }],
@@ -427,7 +425,6 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       setLayerIntensity: [[0, 2], { returns: undefined }], setLight: [[0, content().lights[0]], { returns: undefined }],
       setLightPosition: [[0, 1, 1, 1], { returns: undefined }], setLightDirection: [[0, 0, -1, 0], { returns: undefined }],
       freeJoints: [[256, 4], { returns: undefined }], markJoints: [[256, 4], { returns: undefined }],
-      setAnchorPosition: [[anchor, 1, 1, 1], { returns: undefined }], removeAnchor: [[anchor], { returns: undefined }],
       pick: [[new Float32Array(6), {}], { returns: false }], pickBytes: [[], { returns: 0 }],
       createLines: [[{ kind: 'points', positions: [0, 0, 0] }], { throws: true }], edit: [[], { throws: true }],
       pickLines: [[r.camera, { x: 0, y: 0, width: 4, height: 4 }, 1, 1, { point: new Float32Array(3) }], { returns: false }],

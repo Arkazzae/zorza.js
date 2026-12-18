@@ -1,3 +1,4 @@
+import { createAnchors, addInstanceAnchor, projectAnchors, addWorldAnchor } from '../../src/ui/anchors.ts';
 // createLabels in Chrome, on the backend of ?backend= (webgpu or webgl2), at the page's device pixel ratio: each label's
 // element stands where the anchor of the same place says, measured with getBoundingClientRect against the canvas's own
 // rectangle. The canvas sits off the page's origin. The places: world places, an instance turned and scaled, its child,
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
   const scene = await engine.createScene({ meshes: [box, floor], materials: [{ name: 'paint' }], statics: [{ mesh: 1 }] }, { stretch: true });
   const camera = engine.createCamera();
   lookAt(camera, 2, 4, 9, 0, 0.5, 0);
+  const reference = createAnchors();
   const parent = scene.add(0), child = scene.add(0), stretched = scene.add(0);
   child.position.set(1.5, 0.5, 0); child.scale = 0.75; child.quaternion.set(0, 0, Math.SQRT1_2, Math.SQRT1_2); child.parent = parent;
   stretched.position.set(-2.5, 1, 1); stretched.quaternion.set(0, 0.3826834323650898, 0, 0.9238795325112867); stretched.scale = 1;
@@ -45,12 +47,12 @@ async function main(): Promise<void> {
     const add = (anchor: number, options: Parameters<Labels['add']>[1], ax = 0.5, ay = 0.5): void => {
       pairs.push({ label: labels.add(tag(), { ...options, anchor: [ax, ay] }), anchor, ax, ay });
     };
-    add(scene.addInstanceAnchor(parent._handle, 0, 0.8, 0), { follow: parent, offset: [0, 0.8, 0] }, 0.5, 1);
-    add(scene.addInstanceAnchor(child._handle, 0.25, 0.5, 0), { follow: child, offset: [0.25, 0.5, 0] });
-    add(scene.addInstanceAnchor(stretched._handle, 0.5, 0.5, 0), { follow: stretched, offset: [0.5, 0.5, 0] }, 0, 0);
-    add(scene.addAnchor(0, 0, 0), { position: [0, 0, 0] });
-    add(scene.addAnchor(3, 2, -2), { position: [3, 2, -2] }, 0.5, 1);
-    add(scene.addAnchor(30, 0, 0), { position: [30, 0, 0] }); // beside the view
+    add(addInstanceAnchor(reference, parent._handle, 0, 0.8, 0), { follow: parent, offset: [0, 0.8, 0] }, 0.5, 1);
+    add(addInstanceAnchor(reference, child._handle, 0.25, 0.5, 0), { follow: child, offset: [0.25, 0.5, 0] });
+    add(addInstanceAnchor(reference, stretched._handle, 0.5, 0.5, 0), { follow: stretched, offset: [0.5, 0.5, 0] }, 0, 0);
+    add(addWorldAnchor(reference, 0, 0, 0), { position: [0, 0, 0] });
+    add(addWorldAnchor(reference, 3, 2, -2), { position: [3, 2, -2] }, 0.5, 1);
+    add(addWorldAnchor(reference, 30, 0, 0), { position: [30, 0, 0] }); // beside the view
     return pairs;
   };
 
@@ -64,9 +66,10 @@ async function main(): Promise<void> {
       engine.frame(scene, camera, (from + f) * 16);
       const canvasBox = canvas.getBoundingClientRect();
       const ox = canvasBox.left + canvas.clientLeft, oy = canvasBox.top + canvas.clientTop;
-      const out = scene.anchors.out;
+      projectAnchors(reference, camera, scene.internal.dynamic, canvas.clientWidth, canvas.clientHeight);
+    const out = reference.out;
       for (const p of pairs) {
-        const o = anchorOffset(scene.anchors, p.anchor);
+        const o = anchorOffset(reference, p.anchor);
         const visible = out[o + A_VISIBLE] === 1;
         const style = getComputedStyle(p.label.element).visibility;
         if (p.label.visible !== visible || style !== (visible ? 'visible' : 'hidden')) wrongState++;
