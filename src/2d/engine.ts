@@ -138,10 +138,11 @@ export interface Engine2D {
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D & { text: true }): Promise<TextEngine2D>;
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions2D): Promise<Engine2D>;
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
-  const { backend, powerPreference, onError, text = false, transparent = false, renderTargets = false, spriteHooks, bloom } = options;
+  // Read the caller's options once, before the first import yields. The renderer and the canvas need the same values.
+  const { backend, powerPreference, onError, timestamps, text = false, transparent = false, renderTargets = false, spriteHooks, bloom } = options;
   const optional = transparent !== false || text !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
-    ? await (await import('./optional.ts')).loadOptions(options) : undefined;
-  const rendererOptions = optional?.rendererOptions ?? { timestamps: options.timestamps };
+    ? await (await import('./optional.ts')).loadOptions({ text, transparent, renderTargets, spriteHooks, bloom, timestamps }) : undefined;
+  const rendererOptions = optional?.rendererOptions ?? { timestamps };
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
   const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
     backend, powerPreference, onError, srgbView: true, alphaMode: optional?.alphaMode,

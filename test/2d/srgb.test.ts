@@ -122,6 +122,39 @@ test('transparent output always uses a dedicated presentation pass on a reused d
   assert.equal(fake.live.size, 0);
 });
 
+test('2D reads each declared option once, synchronously, including inherited getters', async () => {
+  for (const transparent of [false, true]) {
+    const { canvas, calls, gl } = surface();
+    const values = { backend: 'webgl2', powerPreference: 'high-performance', onError: undefined,
+      timestamps: false, text: false, transparent, renderTargets: false, spriteHooks: undefined, bloom: undefined };
+    const reads: string[] = [];
+    const prototype = {};
+    for (const [key, value] of Object.entries(values)) {
+      Object.defineProperty(prototype, key, { get() { reads.push(key); return value; } });
+    }
+    const options = Object.create(prototype);
+    Object.defineProperty(options, 'other', { enumerable: true, get() { throw new Error('unrelated getter'); } });
+    const pending = createEngine2D(canvas.canvas, options);
+    assert.deepEqual([...reads].sort(), Object.keys(values).sort());
+    const engine = await pending;
+    assert.deepEqual([...reads].sort(), Object.keys(values).sort());
+    assert.deepEqual(calls.map(c => c[0]), transparent ? [] : [gl.SRGB8_ALPHA8]);
+    engine.destroy();
+  }
+});
+
+test('changing options while optional code loads cannot change the chosen canvas mode', async () => {
+  const { canvas, calls } = surface();
+  const options = { backend: 'webgl2' as const, transparent: true };
+  const pending = createEngine2D(canvas.canvas, options);
+  options.transparent = false;
+  const engine = await pending;
+  engine.render(engine.createScene({ clearColor: [0, 0, 0, 0] }), engine.createCamera());
+  assert.equal(engine.stats.passCount, 2);
+  assert.deepEqual(calls, []);
+  engine.destroy();
+});
+
 test('a destroyed lost GL engine never resets storage owned by a later engine', async () => {
   const { gl, fake, canvas, open, calls } = surface();
   const engine = await createEngine2D(canvas.canvas, { backend: 'webgl2', onError() {} });
