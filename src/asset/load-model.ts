@@ -5,11 +5,13 @@
 //
 // loadModel opens the pack and reads nothing else of it: createScene reads each model's meshes, textures and
 // materials (merge-models.ts, loaded with the first scene that has models), because only there the block-compressed
-// formats of the device are known (engine.caps). The pack reader loads with the first loadModel.
+// formats of the device are known (engine.caps). Import the same reader the package entry already exports so a
+// bundler can drop it completely from games that never read a pack.
 
 import { fail } from '../core/assert.ts';
 import type { MeshDesc, SceneContent, StaticInstanceDesc } from '../scene-contract/content-types.ts';
 import type { LoadedModel } from './loaded-model.ts';
+import { fetchPackStream } from './pack-reader.ts';
 
 /** How loadModel opens a packed file. */
 export interface LoadModelOptions {
@@ -29,7 +31,6 @@ export interface LoadModelOptions {
  * @experimental
  */
 export async function loadModel(url: string | URL, options: LoadModelOptions = {}): Promise<LoadedModel> {
-  const { fetchPackStream } = await import('./pack-reader.ts');
   const address = String(url);
   const pack = await fetchPackStream(address, options.init === undefined ? {} : { init: options.init });
   const names = pack.toc.models.map((m) => m.name);
