@@ -1,7 +1,7 @@
 // Selected model nodes in streamed regions on a GPU (RFC 24 open item; plan-0.6.0's node contract: region eviction
 // invalidates that placement's node handles). Two regions are levels of the door pack (bench/gen/platformer-door.ts,
-// written beside this page as door.bin): packLevel leaves the door's skinned mesh unplaced, so the page spawns it when
-// a level shows (onShown) with an AnimInstance of its own, and despawns it and removes the instance before the level's
+// written beside this page as door.bin): packLevel leaves the door's skinned mesh unplaced, so the page adds it when
+// a level shows (onShown) with an AnimInstance of its own, and removes both the scene object and the animation instance before the level's
 // release is staged (beforeRelease). The camera shows region 0, then both, opens region 1's door, leaves region 0 and
 // comes back. Checks: a shown region's hinge node reads at its jamb; opening one door leaves the other shut; after
 // the eviction the old handle reads nothing; after the return a new placement reads while the old handle stays
@@ -12,7 +12,7 @@
 import { openPack, packLevel } from '../../src/asset/pack-reader.ts';
 import { createAnimWorld, loadModelAnimations, nodeJoint, type AnimInstance } from '../../src/anim/index.ts';
 import { quat } from '../../src/core/index.ts';
-import { createEngine, createSceneStreamTarget, createWorldStreamer, distancePolicy, lookAt, nodeWorldPose, type StreamLevelContent } from '../../src/index.ts';
+import { createEngine, createSceneStreamTarget, createWorldStreamer, distancePolicy, lookAt, nodeWorldPose, type Instance, type StreamLevelContent } from '../../src/index.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { DOOR_H, DOOR_HALF, WALL_Z } from '../platformer-room/room.ts';
 
@@ -29,16 +29,16 @@ async function main(): Promise<void> {
   const scene = await engine.createScene({ materials: [{ name: 'ground' }], meshes: [], statics: [], lights: [{ kind: 'directional', direction: [-0.3, -1, -0.5], intensity: 3 }] }, { editable: true });
   const camera = engine.createCamera();
   const anim = createAnimWorld();
-  const doors = new Map<number, { handle: number; inst: AnimInstance }>();
+  const doors = new Map<number, { object: Instance; inst: AnimInstance }>();
   const target = createSceneStreamTarget(scene, {
     onShown: (region, _level, placement) => {
       const inst = anim.add(skeleton, { sink: scene });
-      doors.set(region, { handle: scene.spawn(placement.meshes[0], { position: ORIGINS[region], jointOffset: inst.jointOffset }), inst });
+      doors.set(region, { object: scene.add(placement.meshes[0], { position: ORIGINS[region], jointOffset: inst.jointOffset }), inst });
     },
     beforeRelease: (region) => {
       const d = doors.get(region);
       if (d === undefined) return;
-      scene.despawn(d.handle);
+      d.object.remove();
       anim.remove(d.inst);
       doors.delete(region);
     },
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
       await new Promise((r) => setTimeout(r, 0));
     }
   };
-  const read = (d: { handle: number; inst: AnimInstance }): Float64Array | null => (nodeWorldPose(scene, d.handle, d.inst, hinge, pose) ? pose.slice() : null);
+  const read = (d: { object: Instance; inst: AnimInstance }): Float64Array | null => (nodeWorldPose(scene, d.object, d.inst, hinge, pose) ? pose.slice() : null);
   const atJamb = (p: Float64Array | null, region: number): boolean =>
     p !== null && Math.hypot(p[0] - (ORIGINS[region][0] - DOOR_HALF), p[1] - ORIGINS[region][1], p[2] - (ORIGINS[region][2] + WALL_Z)) < 1e-4;
 
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
   await at(0);
   const again = doors.get(0);
   check('back at region 0: a new placement reads at its jamb, the old handle stays stale',
-    again !== undefined && again.handle !== first.handle && atJamb(read(again), 0) && read(first) === null, { drawn: streamer.drawn(0) });
+    again !== undefined && again.object !== first.object && !first.object.alive && atJamb(read(again), 0) && read(first) === null, { drawn: streamer.drawn(0) });
   check('nothing compiled inside a frame', engine.stats.lateCompiles === 0, { lateCompiles: engine.stats.lateCompiles });
   harness.stats.backend = engine.backend;
   finishChecks();

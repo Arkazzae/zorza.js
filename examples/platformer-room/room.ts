@@ -191,7 +191,7 @@ export interface Room {
    * hero passes OPEN_Z), its instance, and its AnimInstance, whose hinge joint (the pack's selected node) takes the
    * joint's angle after every step. `opening` once the motor runs.
    */
-  readonly door: { readonly body: Body; readonly joint: Joint; readonly instance: number; readonly anim: AnimInstance; readonly hinge: number; opening: boolean } | null;
+  readonly door: { readonly body: Body; readonly joint: Joint; readonly instance: Instance; readonly anim: AnimInstance; readonly hinge: number; opening: boolean } | null;
   /** The update to pass to engine.frame / engine.start. */
   readonly update: (dt: number) => void;
 }
@@ -218,7 +218,7 @@ export function createRoom(
     });
     anim = createAnimWorld();
     const inst = anim.add(door.skeleton, { sink: scene });
-    const instance = scene.spawn('door', { jointOffset: inst.jointOffset });
+    const instance = scene.add('door', { jointOffset: inst.jointOffset });
     doorState = { body, joint, instance, anim: inst, hinge: door.hinge, opening: false };
   }
   const rig = createFollowCamera({ anchor: ANCHOR, offset: OFFSET, margin: 0.2 });

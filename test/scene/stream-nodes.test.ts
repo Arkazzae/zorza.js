@@ -1,8 +1,8 @@
 // Selected model nodes in streamed regions (RFC 24 open item; plan-0.6.0's node contract: "Region eviction invalidates
 // that placement's node handles"). Each of two regions is a level of the door pack (bench/gen/platformer-door.ts: a
 // leaf on a selected DoorHinge node), placed at the region's origin. packLevel does not place the door's skinned mesh,
-// so the game spawns it when the level shows (EditStreamTargetOptions.onShown), with an AnimInstance of its own, and
-// despawns it and removes the instance before the level's release is staged (beforeRelease). Checked on the fake
+// so the game adds it when the level shows (EditStreamTargetOptions.onShown), with an AnimInstance of its own, and
+// removes both the scene object and the animation instance before the level's release is staged (beforeRelease). Checked on the fake
 // WebGPU device: while a region shows, its door's hinge node reads where the region placed it and turns with its
 // pose alone; once the region is evicted that node handle reads nothing (nodeWorldPose false); when the camera comes
 // back the region's door is a new placement whose handle reads again, while the old one stays stale.
@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { openPack, packLevel } from '../../src/asset/pack-reader.ts';
 import { createAnimWorld, loadModelAnimations, nodeJoint, type AnimInstance } from '../../src/anim/index.ts';
 import { quat } from '../../src/core/index.ts';
-import { createEngine, createSceneStreamTarget, createWorldStreamer, distancePolicy, lookAt, nodeWorldPose, type StreamLevelContent } from '../../src/index.ts';
+import { createEngine, createSceneStreamTarget, createWorldStreamer, distancePolicy, lookAt, nodeWorldPose, type Instance, type StreamLevelContent } from '../../src/index.ts';
 import { doorPack } from '../../bench/gen/platformer-door.ts';
 import { DOOR_HALF, WALL_Z } from '../../examples/platformer-room/room.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
@@ -29,19 +29,19 @@ test('a streamed level\'s selected node: placed with its region, independent of 
     const scene = await engine.createScene({ materials: [{ name: 'ground' }], meshes: [], statics: [] }, { editable: true });
     const camera = engine.createCamera();
     const anim = createAnimWorld();
-    // The doors the game spawned, by region: their instance handle and AnimInstance.
-    const doors = new Map<number, { handle: number; inst: AnimInstance }>();
+    // Each region owns a scene object and an animation instance.
+    const doors = new Map<number, { object: Instance; inst: AnimInstance }>();
     const target = createSceneStreamTarget(scene, {
       onShown: (region, _level, placement) => {
         // The level's first mesh is the door (packLevel lists the model's meshes; the skinned one is not placed).
         const inst = anim.add(skeleton, { sink: scene });
-        const handle = scene.spawn(placement.meshes[0], { position: ORIGINS[region], jointOffset: inst.jointOffset });
-        doors.set(region, { handle, inst });
+        const object = scene.add(placement.meshes[0], { position: ORIGINS[region], jointOffset: inst.jointOffset });
+        doors.set(region, { object, inst });
       },
       beforeRelease: (region) => {
         const d = doors.get(region);
         if (d === undefined) return;
-        scene.despawn(d.handle);
+        d.object.remove();
         anim.remove(d.inst);
         doors.delete(region);
       },
@@ -62,7 +62,7 @@ test('a streamed level\'s selected node: placed with its region, independent of 
         engine.frame(scene, camera, (t += 16), (dt) => { streamer.update(camera, 720, dt); anim.update(dt); });
       }
     };
-    const read = (d: { handle: number; inst: AnimInstance }): Float64Array | null => (nodeWorldPose(scene, d.handle, d.inst, hinge, pose) ? pose.slice() : null);
+    const read = (d: { object: Instance; inst: AnimInstance }): Float64Array | null => (nodeWorldPose(scene, d.object, d.inst, hinge, pose) ? pose.slice() : null);
     const near = (p: Float64Array | null, region: number): boolean =>
       p !== null && Math.hypot(p[0] - (ORIGINS[region][0] - DOOR_HALF), p[1] - ORIGINS[region][1], p[2] - (ORIGINS[region][2] + WALL_Z)) < 1e-4;
 
@@ -91,7 +91,8 @@ test('a streamed level\'s selected node: placed with its region, independent of 
     await at(0);
     assert.equal(streamer.drawn(0), 0);
     const again = doors.get(0)!;
-    assert.notEqual(again.handle, first.handle);
+    assert.ok(again.object !== first.object);
+    assert.ok(again.object.alive && !first.object.alive);
     assert.ok(near(read(again), 0), 'the new placement\'s hinge reads at region 0\'s jamb');
     assert.equal(read(first), null, 'the old handle stays stale');
     assert.equal(engine.stats.lateCompiles, 0);
