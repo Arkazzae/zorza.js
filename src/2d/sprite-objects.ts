@@ -184,7 +184,7 @@ function locked(): never { fail('2D pose: call follow(null) before writing a fol
 /** What a scene lends its objects: its own arrays, shared, plus the scalars and marks only objects use. */
 export class ObjectHost2D {
   followers?: Set<Follower>;
-  syncBodies(): void {
+  #syncBodies(): void {
     for (const item of this.followers!) {
       if (item.alive && item.binding!.body.alive) sync(item, item.binding!);
       else {
@@ -202,12 +202,12 @@ export class ObjectHost2D {
   readonly parents: (Group2D | null)[];
   /** The object on each slot, for picking and pointer events. */
   readonly owners: (Item2D | null)[];
-  readonly marked: Uint8Array;
-  readonly markedList: Int32Array;
-  markedCount = 0;
+  readonly #marked: Uint8Array;
+  readonly #markedList: Int32Array;
+  #markedCount = 0;
   /** Groups marked since the last flush, the first markedGroupCount of them; the list only grows. */
-  readonly markedGroups: Group2D[] = [];
-  markedGroupCount = 0;
+  readonly #markedGroups: Group2D[] = [];
+  #markedGroupCount = 0;
   /** Scratch: X, Y, A, S of each depth while composing groups. */
   readonly world = new Float64Array(4 * (MAX_DEPTH + 1));
   /**
@@ -215,9 +215,6 @@ export class ObjectHost2D {
    * that no number is boxed when V8 does not inline quad().
    */
   readonly pose = new Float64Array(5);
-  /** Scratch: a group and its ancestors, filled to MAX_DEPTH once so that composing never grows it. */
-  readonly chain: (Group2D | null)[] = Array<Group2D | null>(MAX_DEPTH + 1).fill(null);
-
   constructor(scene: DrawScene, quads: Float32Array, layout: Float64Array, creation: Float64Array) {
     this.scene = scene;
     this.quads = quads;
@@ -227,15 +224,15 @@ export class ObjectHost2D {
     this.scalars = new Float64Array(slots * 4);
     this.parents = Array<Group2D | null>(slots).fill(null);
     this.owners = Array<Item2D | null>(slots).fill(null);
-    this.marked = new Uint8Array(slots);
-    this.markedList = new Int32Array(slots);
+    this.#marked = new Uint8Array(slots);
+    this.#markedList = new Int32Array(slots);
   }
 
   /** A write changed the scalars or layout of sprite `slot`. */
   changed(slot: number): void {
-    if (this.marked[slot] === 0) {
-      this.marked[slot] = 1;
-      this.markedList[this.markedCount++] = slot;
+    if (this.#marked[slot] === 0) {
+      this.#marked[slot] = 1;
+      this.#markedList[this.#markedCount++] = slot;
     }
   }
 
@@ -243,29 +240,31 @@ export class ObjectHost2D {
 
   /** Computes every marked quad. The scene calls it before it gathers or picks. */
   flush(): void {
-    const groups = this.markedGroups, count = this.markedGroupCount;
+    if (this.followers?.size) this.#syncBodies();
+    const groups = this.#markedGroups, count = this.#markedGroupCount;
+    if (!count && !this.#markedCount) return;
     if (count) {
       for (let i = 0; i < count; i++) {
         const group = groups[i];
-        if (group.alive && !group.underMarked()) this.placeGroup(group);
+        if (group.alive && !group.underMarked()) this.#placeGroup(group, 1);
       }
       for (let i = 0; i < count; i++) groups[i].marked = false;
-      this.markedGroupCount = 0;
+      this.#markedGroupCount = 0;
     }
-    const list = this.markedList, marked = this.marked, creation = this.creation, marks = this.markedCount;
+    const list = this.#markedList, marked = this.#marked, creation = this.creation, marks = this.#markedCount;
     let i = 0;
     try {
       for (; i < marks; i++) {
         const slot = list[i];
         marked[slot] = 0;
         // A slot removed after its write holds nothing to place; one taken again holds its new owner's scalars.
-        if (creation[slot] !== 0 && this.owners[slot] instanceof Sprite2D) this.place(slot);
+        if (creation[slot] !== 0 && this.isSprite(slot)) this.place(slot);
       }
     } finally {
       // A pose that cannot be placed throws: the slots after it stay marked for the next flush, and the bad one is
       // marked again by its next write.
       list.copyWithin(0, i + 1, marks);
-      this.markedCount = i < marks ? marks - i - 1 : 0;
+      this.#markedCount = i < marks ? marks - i - 1 : 0;
     }
     this.scene.touch();
   }
@@ -274,7 +273,7 @@ export class ObjectHost2D {
     const parent = this.parents[slot];
     if (parent !== null) {
       this.composeTo(parent, 0);
-      this.placeAt(slot, 0);
+      this.#placeAt(slot, 0);
       return;
     }
     const sc = this.scalars, s = slot * 4, a = sc[s + 2], pose = this.pose;
@@ -282,19 +281,16 @@ export class ObjectHost2D {
     this.quad(slot, true);
   }
 
-  /** Writes the world parent of a group into world[d * 4 ...]. */
+  /** Compose ancestors in place. Depth zero is reserved for individual items, including lines drawn during a group flush. */
   composeTo(group: Group2D, d: number): void {
-    const chain = this.chain, w = this.world;
-    let n = 0;
-    for (let g: Group2D | null = group; g !== null; g = g.parent) chain[n++] = g;
-    if (d + n > MAX_DEPTH) fail('2D group: nested deeper than 32');
-    const root = chain[n - 1]!.p;
-    w[d * 4] = root[0]; w[d * 4 + 1] = root[1]; w[d * 4 + 2] = root[2]; w[d * 4 + 3] = root[3];
-    for (let i = n - 2; i >= 0; i--) this.compose(chain[i]!, d, d);
+    if (group.parent) {
+      this.composeTo(group.parent, d);
+      this.#compose(group, d, d);
+    } else this.world.set(group.p, d * 4);
   }
 
   /** World of `group` at depth `to`, from its parent's world at depth `from`. */
-  compose(group: Group2D, from: number, to: number): void {
+  #compose(group: Group2D, from: number, to: number): void {
     const w = this.world, f = from * 4, t = to * 4, p = group.p;
     const X = w[f], Y = w[f + 1], A = w[f + 2], S = w[f + 3];
     const pc = Math.cos(A) * S, ps = Math.sin(A) * S, x = p[0], y = p[1];
@@ -302,7 +298,7 @@ export class ObjectHost2D {
   }
 
   /** Places a member sprite under the group world at depth d. */
-  placeAt(slot: number, d: number): void {
+  #placeAt(slot: number, d: number): void {
     const w = this.world, o = d * 4, sc = this.scalars, s = slot * 4;
     const X = w[o], Y = w[o + 1], A = w[o + 2], S = w[o + 3];
     const pc = Math.cos(A) * S, ps = Math.sin(A) * S, x = sc[s], y = sc[s + 1], a = sc[s + 2] + A;
@@ -314,36 +310,21 @@ export class ObjectHost2D {
     if (sprite.uv || sprite.parent!.clip) sprite.crop();
   }
 
-  /** Recomputes every sprite below `group`, composing each level once. */
-  placeGroup(group: Group2D): void {
-    this.composeTo(group, 0);
-    this.placeBelow(group, 0);
-    this.scene.touch();
-  }
-
-  placeBelow(group: Group2D, d: number): void {
-    const sprites = group.sprites;
-    for (let i = 0; i < sprites.length; i++) this.placeAt(sprites[i].slot, d);
-
-    const groups = group.groups;
-    if (groups.length && d + 1 > MAX_DEPTH) fail('2D group: nested deeper than 32');
-    for (let i = 0; i < groups.length; i++) {
-      this.compose(groups[i], d, d + 1);
-      this.placeBelow(groups[i], d + 1);
-    }
-    if (group.items.length) {
-      // A line asks composeTo for its parent at depth zero. Preserve the root for the next sibling.
-      const w = this.world, x = w[0], y = w[1], a = w[2], k = w[3];
-      for (const item of group.items) item.placeInGroup();
-      w[0] = x; w[1] = y; w[2] = a; w[3] = k;
-    }
+  /** Recomputes every sprite below a marked group, composing each level once. addGroup bounds the depth. */
+  #placeGroup(group: Group2D, d: number): void {
+    if (d === 1) this.composeTo(group, d);
+    else this.#compose(group, d - 1, d);
+    const { sprites, groups, items } = group;
+    for (let i = 0; i < sprites.length; i++) this.#placeAt(sprites[i].slot, d);
+    for (let i = 0; i < groups.length; i++) this.#placeGroup(groups[i], d + 1);
+    for (let i = 0; i < items.length; i++) items[i].placeInGroup();
   }
 
   /** A group's pose changed. */
   groupMoved(group: Group2D): void {
     if (!group.marked) {
       group.marked = true;
-      this.markedGroups[this.markedGroupCount++] = group;
+      this.#markedGroups[this.#markedGroupCount++] = group;
     }
   }
 

@@ -434,7 +434,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const definition = options.colorMap ?? options.hook;
     if (!definition && (texture.format ?? 'rgba8') !== 'rgba8') fail('2D sprite: a data texture requires a colour map or hook');
     // A tint fails before anything is allocated.
-    const q = this.#quads, tint = TINT_SCRATCH;
+    const tint = TINT_SCRATCH;
     if (options.tint !== undefined) writeTint(tint, 0, options.tint);
     else tint[0] = tint[1] = tint[2] = 1;
     let effect: RetainedEffect2D<R> | null = null;
@@ -449,16 +449,14 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     layout[l] = px; layout[l + 1] = py; layout[l + 2] = width; layout[l + 3] = height;
     sc[l] = x; sc[l + 1] = y; sc[l + 2] = angle; sc[l + 3] = scale;
     try {
-      const pose = this.objects.pose;
-      pose[0] = x; pose[1] = y; pose[2] = Math.cos(angle); pose[3] = Math.sin(angle); pose[4] = scale;
-      this.objects.quad(slot, true);
+      this.objects.place(slot);
     } catch (error) {
       this.free(slot);
       throw error;
     }
     this.#writeRegion(slot, texture, rx, ry, rw, rh);
-    const o = slot * QUAD_FLOATS + TINT;
-    q[o] = tint[0]; q[o + 1] = tint[1]; q[o + 2] = tint[2]; q[o + 3] = alpha;
+    this.#quads.set(tint, slot * QUAD_FLOATS + TINT);
+    this.#quads[slot * QUAD_FLOATS + TINT + 3] = alpha;
     const sprite = new Sprite2D(this.objects, slot);
     if (options.flipX) sprite.flipX = true;
     if (options.flipY) sprite.flipY = true;
@@ -530,8 +528,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     e[0] = x0; e[1] = y0; e[2] = x1; e[3] = y1; e[4] = width;
     this.writeLine(slot);
     this.#writeRegion(slot, this.#white, 0, 0, 1, 1);
-    const q = this.#quads, o = slot * QUAD_FLOATS + TINT;
-    q[o] = tint[0]; q[o + 1] = tint[1]; q[o + 2] = tint[2]; q[o + 3] = alpha;
+    this.#quads.set(tint, slot * QUAD_FLOATS + TINT);
+    this.#quads[slot * QUAD_FLOATS + TINT + 3] = alpha;
     const line = new Line2D(this.objects, slot);
     if (options.visible === false) line.visible = false;
     return line;
@@ -677,11 +675,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   /** Places the quads that sprites and groups marked since the last call. */
   flushObjects(): void {
-    const objects = this.objects;
-    if (objects.followers?.size) objects.syncBodies();
-    let marked = objects.markedCount !== 0;
-    marked ||= objects.markedGroupCount !== 0;
-    if (marked) objects.flush();
+    this.objects.flush();
   }
 
   /** `zoom` and `ratio` (backing pixels per CSS pixel) place a text scene's glyphs on the device pixel grid. */
