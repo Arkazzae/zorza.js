@@ -1,5 +1,5 @@
 // Material animation (ARCHITECTURE §8, Material animation; owner decision 23): MaterialDesc.animatedUv marks the slots
-// Scene.setTextureTransform may move, which are then placed in the fragment stage from the material's parameter
+// Material.setTextureTransform may move, which are then placed in the fragment stage from the material's parameter
 // blocks (the base colour from region 6, FEATURE_BASE_UV). Checked here: the placements a scene build gives such a
 // material (nothing folded when its first textured slot is animated); the refusals; what setTextureTransform writes
 // (the slot's transform after the inverse of what the records carry), how a constant track and an identity one
@@ -359,8 +359,8 @@ test('a scene: statics and spawned instances of an animated material move togeth
     assert.deepEqual(uv0Of(scene.internal.dynamic, it), [2, 1, 0, 0], 'the spawned water, unfolded');
     // One frame with the water moved: one write of the parameter array, no record written.
     writes.length = 0;
-    scene.setTextureTransform(0, 'color', 0.5, 0.25, 0, 3, 3);
-    scene.setTextureTransform(0, 'normal', 0.1, 0.2, 0.3, 4, 4);
+    scene.materials[0].setTextureTransform('color', 0.5, 0.25, 0, 3, 3);
+    scene.materials[0].setTextureTransform('normal', 0.1, 0.2, 0.3, 4, 4);
     engine.frame(scene, camera, (now += 16.7));
     const params = writes.filter((w) => w[0] === 'material params');
     const n = 4, F = MATERIAL_FLOATS * 4;
@@ -369,10 +369,10 @@ test('a scene: statics and spawned instances of an animated material move togeth
     assert.deepEqual(placementOf(scene.internal.materials, 0, 'color'), asF32(T(0.5, 0.25, 0, 3, 3)));
     // A frame without a change writes no parameters; a material not marked is refused at the call.
     writes.length = 0;
-    scene.setTextureTransform(0, 'color', 0.5, 0.25, 0, 3, 3);
+    scene.materials[0].setTextureTransform('color', 0.5, 0.25, 0, 3, 3);
     engine.frame(scene, camera, (now += 16.7));
     assert.deepEqual(writes.filter((w) => w[0] === 'material params'), []);
-    assert.throws(() => scene.setTextureTransform(1, 'color', 0.5, 0, 0, 1, 1), (e: unknown) => e instanceof EngineError && /material 1 \(floor\) does not list color/.test(e.message));
+    assert.throws(() => scene.materials[1].setTextureTransform('color', 0.5, 0, 0, 1, 1), (e: unknown) => e instanceof EngineError && /material 1 \(floor\) does not list color/.test(e.message));
     assert.notEqual(scene.internal.materials.bindGroupOf[2], scene.internal.materials.bindGroupOf[3]);
     assert.equal(engine.stats.lateCompiles, 0);
     engine.destroy();

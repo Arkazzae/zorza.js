@@ -70,7 +70,7 @@ A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ 
 - **Samplers.** One sampler serves every texture on a material (`wrap: 'repeat' | 'clamp'`, or explicit `sampler` with `addressModeU`/`V`, `magFilter`, `minFilter`, `mipmapFilter`). Anisotropy uses the tier level (`1`, `4`, `8`, or `16`) when all filters are `'linear'`. Materials with matching textures and sampler state share a bind group.
 - **Static placement.** `uvScaleOffset: [scaleU, scaleV, offsetU, offsetV]` tiles and offsets all slots at zero per-frame cost. `normalUv`, `ormUv`, and `emissiveUv` place individual slots as a 2×3 affine transform `[a, b, c, d, tx, ty]`.
 - **Per-instance UVs.** `scene.setUvTransform` moves scale and offset for a single instance.
-- **Per-material animated UVs.** List slots in `animatedUv` to drive transforms with `scene.setTextureTransform` (see [Animating a material](#animating-a-material)).
+- **Per-material animated UVs.** List slots in `animatedUv` to drive transforms with `scene.materials[material].setTextureTransform` (see [Animating a material](#animating-a-material)).
 
 ## Glass, specular, clearcoat, and vertex colors
 
@@ -106,8 +106,8 @@ const scene = await engine.createScene({
 });
 
 // Every frame: pass the full transform from mesh UVs (offsetU, offsetV, rotation, scaleU, scaleV).
-scene.setTextureTransform(WATER, 'color', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
-scene.setTextureTransform(WATER, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
+scene.materials[WATER].setTextureTransform('color', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
+scene.materials[WATER].setTextureTransform('normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
 ```
 
 `setTextureTransform` applies `T(offset) · R(rotation) · S(scale)` from mesh UVs (rotation in radians about the UV origin; wrap offsets with `% 1`). Always pass the full transform rather than a delta. Unchanged slots write nothing, and the call allocates nothing.

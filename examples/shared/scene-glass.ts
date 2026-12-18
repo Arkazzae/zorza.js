@@ -79,8 +79,8 @@ export async function buildGlassScene(still = false, dispersion = 0, smooth = fa
     },
     update(scene: Scene, t: number) {
       if (still) return;
-      scene.setTextureTransform(volume, 'transmission', (t * 0.21) % 1, 0, 0, 1, 1);
-      scene.setTextureTransform(volume, 'thickness', 0, (t * 0.33) % 1, 0, 1, 1);
+      scene.materials[volume].setTextureTransform('transmission', (t * 0.21) % 1, 0, 0, 1, 1);
+      scene.materials[volume].setTextureTransform('thickness', 0, (t * 0.33) % 1, 0, 1, 1);
     },
     shotCamera(camera) { lookAt(camera, 0, 0.12, 9.5, 0, 0, 0); },
   };

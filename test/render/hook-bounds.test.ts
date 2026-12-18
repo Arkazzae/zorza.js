@@ -173,7 +173,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         const phase = frame * Math.PI / 8, bend = 4 * Math.cos(phase);
         camera.projection = frame % 2 ? 'perspective' : 'orthographic';
         lookAt(camera, 9 * Math.sin(phase), 2, 9 * Math.cos(phase), 0, 0, 0);
-        scene.setHookParam(1, 'bend', bend);
+        scene.materials[1].params.bend = bend;
         const triangles = population.map(({ kind, handle, angle, sx, sy, x, y, z }) => {
           const slot = handle.slot;
           const py = y + (kind === 2 ? 37 * sy + 2 * Math.sin(phase) : 0);

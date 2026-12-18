@@ -4,7 +4,7 @@
 // engine composes them into its own shaders as it does any hook: no engine shader carries them.
 //
 // What changes the code is an option of the function, written into the WGSL as a constant (the band count, the
-// widths); what a material varies is a hook parameter (MaterialDesc.hookParams, Scene.setHookParam), 0 where unset,
+// widths); what a material varies is a hook parameter (MaterialDesc.hookParams, Material.params), 0 where unset,
 // and every parameter here is a strength or a colour whose 0 adds nothing. Materials that differ only in their
 // parameters share pipelines and draws. The material's own base colour (factor, texture, vertex colour and tint)
 // colours each look.

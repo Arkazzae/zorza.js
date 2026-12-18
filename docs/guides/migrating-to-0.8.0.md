@@ -542,3 +542,11 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | --- | --- |
 | `MaterialTracks.targetSlot` | Look for `'color'` where you used to look for `'baseColor'`. |
 | `TextureTransformSink.setTextureTransform` | If you implement this method, handle `'color'` in its second argument for the base colour texture. |
+
+## Materials, volumes and line sets
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `scene.setHookParam(m, 'glow', x)` | `scene.materials[m].params.glow = x` |
+| `scene.setHookParam(m, 'wind', x, y, z)` | `scene.materials[m].params.wind = [x, y, z]` |
+| `scene.setTextureTransform(m, slot, u, v, r, su, sv)` | `scene.materials[m].setTextureTransform(slot, u, v, r, su, sv)` |

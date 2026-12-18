@@ -52,7 +52,7 @@ test('webgpu: hooked materials in an editable scene: the room\'s stride, an edit
     // The parameter block of material 1 at the room's stride, which frame.counts.w carries.
     const block = (REGION_HOOK * n + 1) * MATERIAL_FLOATS;
     assert.equal(gpu.materials.data[block], 0.5);
-    scene.setHookParam(1, 'k', 0.75);
+    scene.materials[1].params.k = 0.75;
     assert.equal(gpu.materials.data[block], 0.75);
     engine.frame(scene, engine.createCamera(), 16);
     // An edit placing the hooked flag again: drawn, with the hook's pipelines.

@@ -148,7 +148,7 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
       h.material = 1;
       assert.deepEqual(itemsBySlot(gpu).slice(0, 3), [0, 1, 0]);
       h.material = material;
-      scene.setTextureTransform(material, 'color', 0.5, 0, 0, 1, 1);
+      scene.materials[material].setTextureTransform('color', 0.5, 0, 0, 1, 1);
       engine.frame(scene, camera, t += 16);
       h.remove();
       const release = scene.edit();
@@ -166,7 +166,7 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
     assert.equal(gpu.edits!.materials.filter((m) => m !== undefined).length, 2);
     const h = scene.add(0);
     assert.throws(() => { h.material = 50; }, /material: material 50 is not in the scene/);
-    assert.throws(() => scene.setHookParam(50, 'x', 1), /setHookParam: material 50 is not in the scene/);
+    assert.throws(() => scene.materials[50].params.x = 1, /material 50 is not in the scene/);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     engine.destroy();
@@ -322,7 +322,7 @@ test('webgpu: an edit past the room grows the set: blocks as a fresh build has t
     await settle();
     assert.equal(edit.state, 'ready');
     // A frame's write between the prepare and the publish point: the grown set takes it.
-    scene.setTextureTransform(1, 'color', 0.25, 0.5, 0, 2, 2);
+    scene.materials[1].setTextureTransform('color', 0.25, 0.5, 0, 2, 2);
     const moved = blocks(gpu, 1);
     engine.frame(scene, camera, 32);
     const report = await done;
@@ -337,9 +337,9 @@ test('webgpu: an edit past the room grows the set: blocks as a fresh build has t
     assert.equal(gpu.arena.geometry.material[gpu.arena.firstGeometry[gpu.meshArena![mesh]]], gpu.materialSlot![first + 69]);
     // The fresh build of the same materials, given the same placement as a write after the growth: every block the
     // same, at its own stride.
-    scene.setTextureTransform(1, 'color', 0.1, 0.2, 0.3, 1.5, 1.5);
+    scene.materials[1].setTextureTransform('color', 0.1, 0.2, 0.3, 1.5, 1.5);
     const fresh = await engine.createScene(grownContent([BASE, SPIN, GLAZE, ...tinted(70)]));
-    fresh.setTextureTransform(1, 'color', 0.1, 0.2, 0.3, 1.5, 1.5);
+    fresh.materials[1].setTextureTransform('color', 0.1, 0.2, 0.3, 1.5, 1.5);
     for (let i = 0; i < 73; i++) assert.deepEqual(blocks(gpu, i), blocks(fresh.internal, i), `material ${i}`);
     fresh.destroy();
     // Frames draw every chunk and an instance of an added material (the fake checks no destroyed buffer is bound).
@@ -504,7 +504,7 @@ test('webgpu: the edit that grows the set: a static past the old room casts, the
     assert.equal(casts(gpu, gpu.edits!.statics.chunks.statics.length - 1), 1);
     // The shadow views read the parameters at the grown stride, and a hook parameter written after lands there.
     assert.equal(gpu.shadows.materialStride, 128);
-    scene.setHookParam(2, 'k', 0.75);
+    scene.materials[2].params.k = 0.75;
     assert.equal(gpu.materials.data[(REGION_HOOK * 128 + 2) * MATERIAL_FLOATS], 0.75);
     engine.frame(scene, camera, 48);
     engine.destroy();

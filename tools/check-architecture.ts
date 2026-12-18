@@ -79,6 +79,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: '§3' },
     { to: 'src/scene-contract', why: 'camera, view, content and edit records shared with the renderer' },
     { to: 'src/render/dynamic-draws.ts', why: '§3: attachments and lifecycle work on the renderer’s dynamic set' },
+    { to: 'src/render/hook-core.ts', typeOnly: true, from: ['src/scene/params-object.ts', 'src/scene/material-object.ts'], why: 'parameter accessors share the packed hook layout' },
+    { to: 'src/render/backend.ts', from: ['src/scene/material-object.ts'], why: 'editable materials resolve their current slot' },
+    { to: 'src/render/material-layout.ts', from: ['src/scene/material-object.ts'], why: 'hook values are read from the material block' },
+    { to: 'src/render/materials.ts', from: ['src/scene/material-object.ts'], why: 'material properties write the renderer material store' },
     { to: 'src/render/lights.ts', why: 'Light properties write directly to the renderer light store' },
   ],
   'src/anim': [

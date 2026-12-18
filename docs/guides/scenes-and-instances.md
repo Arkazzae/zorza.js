@@ -104,7 +104,7 @@ belt.uvOffset.x = beltOffset;
 
 - `spriteCell(out, columns, rows, frame)` numbers cells row by row from the top-left and wraps `frame` in both directions. Leave a thin transparent border around cells so mipmaps don't bleed into neighbors.
 - Mask shadows follow the animated cutout, and secondary slots (`normalUv`, `ormUv`, `emissiveUv`) move in lockstep with the `'color'` slot.
-- The per-instance UV transform handles scale and offset only (no rotation) and skips uploads when values don't change. To animate rotation or move every static and dynamic instance of a material together, use `scene.setTextureTransform` instead ([animating a material](materials.md#animating-a-material)).
+- The per-instance UV transform handles scale and offset only (no rotation) and skips uploads when values don't change. To animate rotation or move every static and dynamic instance of a material together, use `scene.materials[material].setTextureTransform` instead ([animating a material](materials.md#animating-a-material)).
 
 ## Swapping materials in place
 

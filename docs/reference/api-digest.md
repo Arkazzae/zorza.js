@@ -100,7 +100,7 @@ Instance.follow(body | null, { interpolate? = true, offset? = [0, 0, 0] }?)
 Scene.destroy(); fields, fieldStride, fieldOffset(name), markFields(first, count)
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
 spriteCell(out, cols, rows, frame)
-Scene.setTextureTransform(material, slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
+scene.materials[material].setTextureTransform(slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
 Scene.addLight(desc);  lights[i].position.set(x, y, z);  lights[i].direction.set(x, y, z);  setLayerIntensity(layer, v);  lightCulling
 Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
@@ -114,7 +114,7 @@ Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; 
 Scene.pickLines(camera, viewport { x, y, width, height }, cx, cy, hit = createPrimitiveHit(), slop? = 0 px) -> boolean   // pickable sets; output px; hit: handle, kind 'point' | 'segment', ordinal, point, depth, distance
 HookDesc { name; wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut' and/or 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn'; maxDisplacement (vertex); castShadows? = false; params?: { [name]: 'f32' | 'vec2f' | 'vec3f' | 'vec4f' } (≤ 12 floats); attributes?: { [mesh attribute]: 'f32' | … | 'vec4f' } (≤ 4); instance?: { [field]: … } (a prefix of SceneOptions.instanceFields); textures?: string[] (≤ 8; MaterialDesc.hookTextures) }   // MaterialDesc.hook, hookParams; both backends
 ShaderDesc { name; wgsl: 'fn vertex(v: MaterialVertexIn) -> MaterialVertexOut' and 'fn fragment(f: MaterialFragmentIn) -> vec4f' (and 'fn coverage(f: MaterialFragmentIn) -> f32' when masked); maxDisplacement; compat: 'omit' | hook name; blend? = 'opaque' | 'mask' | 'premultiplied'; cull? = 'back' | 'none'; castShadows? = false; fog? = true; varyings?: { [name]: 'f32' | … | 'vec4f' } (≤ 8); params?; textures? }   // MaterialDesc.shader, hookParams, hookTextures; WebGL 2 draws compat (a hook, or nothing for 'omit')
-Scene.setHookParam(material, name, x, y?, z?, w?)   // a hook parameter of everything drawn with the material
+scene.materials[material].params[name] = value   // a hook parameter of everything drawn with the material
 ScreenHookDesc { name; wgsl: 'fn distort(c: ScreenHookIn) -> vec2f', 'fn grade(c, hdr) -> vec3f' and/or 'fn display(c, color) -> vec3f'; depth? = false; params? (≤ 16 floats) }   // SceneOptions.screen, screenParams; scene.screen!.params[name] = value
   // depth: true adds sceneDepthAt(uv), sceneWorldAt(uv, depth), sceneProject(world); runs before TAA, DoF and bloom; no display
 createWater({ bounds: [minX, minZ, maxX, maxZ], height? = 0, waves? = 0.035, reach? = 24, foam? = 0.12, refraction? = 0.65, reflectance? = 0.0204,

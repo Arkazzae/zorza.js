@@ -166,7 +166,7 @@ export function createAdapter(): QualityAdapter {
           if (!played.includes(c.name)) played.push(c.name);
         }
       }
-      if (materialTracks.length > 0) notes.push(`${materialTracks.length} clips with texture transform tracks (KHR_animation_pointer): sampled at the photographed time and written with Scene.setTextureTransform`);
+      if (materialTracks.length > 0) notes.push(`${materialTracks.length} clips with texture transform tracks (KHR_animation_pointer): sampled at the photographed time and written with Material.setTextureTransform`);
       if (spec.animation) {
         extra.animation = { wanted: names, clips: played };
         if (played.length === 0) warnings.push(`no clip in the pack for animation ${names.map((n) => `'${n}'`).join(', ')}: drawn in the rest pose`);

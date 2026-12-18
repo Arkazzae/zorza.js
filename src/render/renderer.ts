@@ -1300,7 +1300,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     uploadBytes += bytes;
     scene.jointDirtyFirst = 0; scene.jointDirtyEnd = 0;
   }
-  // Material placements moved since the last frame (Scene.setTextureTransform): one range.
+  // Material placements moved since the last frame (Material.setTextureTransform): one range.
   uploadBytes += uploadMaterialParams(device, scene.materials);
   // The screen hook's parameters, when scene.screen.params changed them.
   const screen = scene.screen;

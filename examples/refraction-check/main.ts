@@ -135,14 +135,14 @@ async function main(): Promise<void> {
     cam.projection = 'orthographic';
     const waves = await scene('flow', FADE, 0.18);
     const still = draw(waves);
-    waves.setTextureTransform(3, 'normal', 0.5, 0, 0, 1, 1);
+    waves.materials[3].setTextureTransform('normal', 0.5, 0, 0, 1, 1);
     const moved = draw(waves);
     let highlight = 0, refraction = 0;
     for (let i = 0; i < moved.length; i += 4) {
       if (Math.abs(still[i] - moved[i]) > 50) highlight++;
       if (Math.abs(still[i + 2] - moved[i + 2]) > 50) refraction++;
     }
-    waves.setTextureTransform(3, 'normal', 0, 0, 0, 1, 1);
+    waves.materials[3].setTextureTransform('normal', 0, 0, 0, 1, 1);
     const reset = diffImages(draw(waves), still, W);
     check('normal flow', highlight > 100 && refraction > 100 && reset.pixels === 0, { highlight, refraction, reset: reset.pixels });
     waves.destroy();

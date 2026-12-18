@@ -174,7 +174,7 @@ function glassFeatures(m: MaterialDesc, fallback: boolean): number {
 /**
  * An animated base-colour placement (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): MaterialDesc.animatedUv lists 'color',
  * so the base colour texture is sampled at the placement in the material's block of region 6 (material-layout.ts
- * REGION_BASE_PLACEMENT), which Scene.setTextureTransform writes. Its variants draw with the base placement text of
+ * REGION_BASE_PLACEMENT), which Material.setTextureTransform writes. Its variants draw with the base placement text of
  * their module (shaders/forward.wgsl.ts MODULE_BASE_UV); a material without it keeps its word and its pipeline.
  */
 export const FEATURE_BASE_UV = 1 << 24;
@@ -303,7 +303,7 @@ const has = (t: number | undefined | null): boolean => t !== undefined && t !== 
 
 /*
  * Material animation (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23; owner decision 23). MaterialDesc.animatedUv lists the slots
- * whose placement Scene.setTextureTransform may move; it is known at scene build, where their variants compile. An
+ * whose placement Material.setTextureTransform may move; it is known at scene build, where their variants compile. An
  * animated slot is always placed in the fragment stage, from its block of the parameter array (the base colour from
  * region 6, FEATURE_BASE_UV; normal, ORM and emissive from the placement regions, UVX_*; the specular textures from
  * their block, which always places them), so moving it is a write to that block and one upload, for every instance
@@ -520,7 +520,7 @@ export interface MaterialSet<P = unknown, G = unknown> {
   /** Per material: its name, for messages. */
   readonly names: readonly string[];
   /**
-   * The scene's copy of `params` (MaterialTables.data). Scene.setTextureTransform writes the blocks of animated slots
+   * The scene's copy of `params` (MaterialTables.data). Material.setTextureTransform writes the blocks of animated slots
    * here and widens the dirty range; the frame's upload point (uploadMaterialParams) writes that range as one.
    */
   readonly data: Float32Array;
@@ -1074,7 +1074,7 @@ const animT = new Float64Array(6), animR = new Float64Array(6), animLinear = new
 const ANIM_IDENTITY_EPS = 1e-7;
 
 /**
- * Scene.setTextureTransform: the texture transform of `slot` of `material` becomes T(offset) · R(rotation) · S(scale)
+ * Material.setTextureTransform: the texture transform of `slot` of `material` becomes T(offset) · R(rotation) · S(scale)
  * (KHR_texture_transform's matrix, texture-transform.ts affineOfTransform) from the mesh's UVs as stored. Its placement
  * relative to what the records carry (the transform after the inverse of the fold and the bake, MaterialSet.unseen)
  * is written into the slot's block of `data`, for a normal map with its tangent frame, and the blocks that changed
@@ -1192,10 +1192,10 @@ function writePlacement(data: Float32Array, linear: number, offset: number, r: F
 }
 
 /** setHookParam's numbers (as animIn: no boxed doubles across a call). */
-const hookIn = new Float64Array(4);
+export const hookIn = new Float64Array(4);
 
 /**
- * Scene.setHookParam: writes parameter `name` of material `material`'s hook into its hook block (region 8) and widens
+ * Material.params: writes parameter `name` of material `material`'s hook into its hook block (region 8) and widens
  * the dirty range when a float changed; the frame's upload point writes it. Throws on a material out of range, a name
  * its hook does not declare or a non-finite value among the parameter's floats. Allocation-free.
  */
@@ -1206,7 +1206,7 @@ export function setHookParam(set: MaterialSet, material: number, name: string, x
 }
 
 /** setHookParam's work, on the numbers in hookIn. */
-function writeHookParam(set: MaterialSet, material: number, name: string): void {
+export function writeHookParam(set: MaterialSet, material: number, name: string): void {
   const n = set.count, a = hookIn;
   if (!(Number.isInteger(material) && material >= 0 && material < n)) fail(`setHookParam: material ${material} out of range (the scene has ${n})`);
   const params = set.hookParamsOf?.[material];

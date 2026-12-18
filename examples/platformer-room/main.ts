@@ -58,8 +58,8 @@ async function main(): Promise<void> {
   // are equal with k 0, so the hook, and only the hook, moves it.
   const swaying: Uint8ClampedArray[] = [], still: Uint8ClampedArray[] = [];
   for (let f = 0; f < FRAMES; f++) {
-    if (f === 19) scene.setHookParam(MATERIAL_CLOTH, 'k', 0);
-    if (f === 29) scene.setHookParam(MATERIAL_CLOTH, 'k', 0.15);
+    if (f === 19) scene.materials[MATERIAL_CLOTH].params.k = 0;
+    if (f === 29) scene.materials[MATERIAL_CLOTH].params.k = 0.15;
     engine.frame(scene, camera, (clock++ * 1000) / FPS, room.update);
     if (f === 12 || f === 18) swaying.push(readCanvas(canvas));
     if (f === 22 || f === 28) still.push(readCanvas(canvas));

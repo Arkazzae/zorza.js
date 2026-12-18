@@ -74,7 +74,7 @@ export async function mist(engine: Engine, capture: Capture, show: Show): Promis
       const nearZ = 2.45 - f / 8;
       lookAt(camera, 0, 0, nearZ + camera.near, 0, 0, -6);
       for (const [i, z] of centres.entries()) {
-        if (cards) scene.setHookParam(2 + i, 'drift', sweep(i, f));
+        if (cards) scene.materials[2 + i].params.drift = sweep(i, f);
         else scene.setVolumePose(i, { position: [sweep(i, f), 0, z], halfSize });
         for (let j = 0; j < slices; j++) if (z - 2 + (j + 0.5) * 4 / slices < nearZ) live++;
       }

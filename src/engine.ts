@@ -60,7 +60,7 @@ import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 import type { LabelHost } from './ui/labels.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
-import type { LightDesc, NamedContent, SceneContent, TextureSlot } from './scene-contract/content-types.ts';
+import type { LightDesc, NamedContent, SceneContent } from './scene-contract/content-types.ts';
 import type { Light } from './scene/light-object.ts';
 import type { ModelSceneContent } from './asset/load-model.ts';
 import type { Stats } from './render/stats.ts';
@@ -80,6 +80,7 @@ export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
   TextureSlot, Named, NamedContent,
 } from './scene-contract/content-types.ts';
+export type { Material } from './scene/material-object.ts';
 export type { Light, LightFields } from './scene/light-object.ts';
 export type { LiveVector } from './scene/live-vector.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
@@ -375,30 +376,8 @@ export interface Scene {
    * setTextureTransform, whatever its own scale.
    */
   setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
-  /**
-   * Moves the placement of a material's texture slot (docs/architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23): the slot's whole texture
-   * transform from the mesh's UVs becomes KHR_texture_transform's T(offset) · R(rotation) · S(scale), u' = scaleU·cos·u +
-   * scaleV·sin·v + offsetU, v' = −scaleU·sin·u + scaleV·cos·v + offsetV, rotation in radians (counter-clockwise on the
-   * UVs, so the image turns clockwise). `material` is an index into SceneContent.materials; the slot must be listed in
-   * its MaterialDesc.animatedUv, which compiled the variant that places it when the scene was built (an EngineError
-   * names the material and the slot otherwise, as it does a material out of range or a non-finite number). It is per
-   * material: every instance and static drawn with it moves together, in the frame after the call, through one write
-   * of the changed parameter blocks; an unchanged value writes nothing. For scrolling water, conveyor belts or a
-   * turning dial, call it every frame with a function of time (offset kept within a tile with % 1, the sampler
-   * repeating). No-op on a destroyed scene. Allocation-free.
-   */
-  setTextureTransform(
-    material: number, slot: TextureSlot, offsetU: number, offsetV: number, rotation: number, scaleU: number, scaleV: number,
-  ): void;
-  /**
-   * Sets parameter `name` of the hook material `material` names (HookDesc.params; MaterialDesc.hookParams gave its
-   * value at creation): `x` for an `f32`, `x, y` for a `vec2f`, up to `x, y, z, w` for a `vec4f`. It is per material:
-   * every instance and static drawn with it changes in the frame after the call, its shadow included, through one write
-   * of the changed parameter blocks; an unchanged value writes nothing. Throws an EngineError on a material out of
-   * range, a parameter its hook does not declare or a missing or non-finite number. No-op on a destroyed scene.
-   * Allocation-free.
-   */
-  setHookParam(material: number, name: string, x: number, y?: number, z?: number, w?: number): void;
+  /** Shared materials by name or content index. */
+  readonly materials: import('./scene/named.ts').NamedObjects<import('./scene/material-object.ts').Material>;
   /**
    * The custom screen hook, or null without one, with water or after destruction. Assign a number or an array
    * of the declared width. Vector reads return copies. Only changed float32 values trigger a block upload.

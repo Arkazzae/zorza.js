@@ -120,12 +120,14 @@ test('hook parameters: the hook\'s pipelines and groups read them in the vertex 
     assert.equal(materials.bindGroupOf[1], materials.bindGroupOf[2], 'materials that differ only in values share a group');
     const block = (REGION_HOOK * materials.count + 2) * MATERIAL_FLOATS;
     assert.deepEqual([...materials.data.subarray(block, block + 4)], [0, 0, 0, 2]);
-    scene.setHookParam(2, 'lift', 1, 0, 0);
+    assert.ok(scene.materials.flag2 === scene.materials[2]);
+    assert.deepEqual(scene.materials.flag.params.lift, [0, 1, 0]);
+    scene.materials.flag2.params.lift = [1, 0, 0];
     assert.deepEqual([...materials.data.subarray(block, block + 4)], [1, 0, 0, 2]);
     assert.ok(materials.dirtyEnd > materials.dirtyFirst);
     engine.frame(scene, engine.createCamera(), 0);
     assert.ok(materials.dirtyEnd <= materials.dirtyFirst, 'the frame uploads it');
-    assert.throws(() => scene.setHookParam(0, 'k', 1), /material 0 \(ground\) has no hook parameter k/);
+    assert.throws(() => scene.materials[0].params.k = 1, /Unknown parameter k/);
     scene.destroy();
     // A hook without parameters adds no region.
     const sway = await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] });

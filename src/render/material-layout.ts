@@ -128,7 +128,7 @@ export const MC_UV_LINEAR = M_EMISSIVE;
 export const MC_UV_OFFSET = M_PBR;
 
 // Base placement block (6·N + i), in scenes with a material whose base colour is animated (FEATURE_BASE_UV).
-/** baseColor: linear part of the base colour texture's placement on uv0 (Scene.setTextureTransform writes it). */
+/** baseColor: linear part of the base colour texture's placement on uv0 (Material.setTextureTransform writes it). */
 export const MP_BASE_LINEAR = M_BASE_COLOR;
 /** emissive.xy: offset of the base colour texture's placement. */
 export const MP_BASE_OFFSET = M_EMISSIVE;

@@ -102,7 +102,7 @@ test('a WebGL 2 scene builds and draws each look, and refuses the toon on an unl
   for (const name of ['toon', 'matcap', 'rim']) assert.ok(sources.some(s => s.includes(`// ---- hook ${name}`)), name);
   engine.frame(scene, camera, 16);
   assert.equal(engine.stats.lateCompiles, 0);
-  scene.setHookParam(0, 'fill', 0.2, 0.2, 0.3);
+  scene.materials[0].params.fill = [0.2, 0.2, 0.3];
   scene.destroy();
   const unlitToon = { ...content, materials: [{ name: 'flat', unlit: true, hook: 'toon' }], statics: [{ mesh: 0, position: [0, 0, 0] }] } as unknown as SceneContent;
   await assert.rejects(engine.createScene(unlitToon, { hooks: [toon()] }), /hook 'toon' has a light function, and an unlit material draws its base colour without lights/);

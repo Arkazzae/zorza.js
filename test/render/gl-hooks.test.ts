@@ -114,7 +114,7 @@ test('webgl2 hooks: a hook may not declare the engine\'s names, as on WebGPU', a
   engine.destroy();
 });
 
-test('webgl2 hook parameters: a surface hook reads its material\'s block of region 8, which Scene.setHookParam writes', async () => {
+test('webgl2 hook parameters: a surface hook reads its material\'s block of region 8, which Material.params writes', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
   const camera = engine.createCamera();
@@ -130,7 +130,7 @@ test('webgl2 hook parameters: a surface hook reads its material\'s block of regi
   assert.ok(fragment.includes(', v_hookUser, hookParamsOf(v_ids.x, frame.counts.w)));'));
   engine.frame(scene, camera, 16);
   // A new value is written into the material table's dirty range on the next frame.
-  scene.setHookParam(1, 'k', 0.25);
+  scene.materials[1].params.k = 0.25;
   fake.calls.length = 0;
   engine.frame(scene, camera, 32);
   assert.ok(fake.named('texSubImage2D').length >= 1, 'the material table updated');

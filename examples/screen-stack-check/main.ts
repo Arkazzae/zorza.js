@@ -92,7 +92,7 @@ async function portal(engine: Engine, canvas: HTMLCanvasElement) {
     planeToTarget(cols, consumer, plane, target, rect);
     for (const [j, key] of ['corner', 'across', 'down'].entries()) {
       const k = j * 4;
-      scene.setHookParam(1, key, cols[k], cols[k + 1], cols[k + 2], cols[k + 3]);
+      scene.materials[1].params[key] = [cols[k], cols[k + 1], cols[k + 2], cols[k + 3]];
     }
     engine.frameViews(scene, views, 180 + i * 16);
     const pixels = readCanvas(canvas);

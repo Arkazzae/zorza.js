@@ -16,7 +16,7 @@ const scene = await engine.createScene({
 
 The looks use only the surface and light functions of the hooks' portable subset. They draw the same on WebGPU and WebGL 2. Nothing of them is in the engine's own shaders: a scene that registers none pays nothing for them.
 
-What a function's options set is fixed in the hook's code. What a material varies is a hook parameter: `MaterialDesc.hookParams` gives it, and `scene.setHookParam(material, name, …)` changes it. An unset parameter is 0, and every parameter here adds nothing at 0. Materials that differ only in their parameters share pipelines and draws. The material's base color (factor, texture, vertex colour and instance tint) colors each look.
+What a function's options set is fixed in the hook's code. What a material varies is a hook parameter: `MaterialDesc.hookParams` gives it, and `scene.materials[material].params[name] = value` changes it. An unset parameter is 0, and every parameter here adds nothing at 0. Materials that differ only in their parameters share pipelines and draws. The material's base color (factor, texture, vertex colour and instance tint) colors each look.
 
 The `name` option renames the hook, so one scene can register two versions with different options: `toon({ name: 'toon2', bands: 2 })`. Hook names stay registered for the engine's life, and a later scene may register a name again only with the same options.
 

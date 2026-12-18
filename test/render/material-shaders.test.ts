@@ -167,7 +167,7 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
     engine.frame(scene, camera, 32);
     const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
     assert.ok(set.itemVariant[set.firstItem[h.slot]] >= CUSTOM_VARIANT_FIRST);
-    scene.setHookParam(2, 'pbr', 0.25, 0.5);
+    scene.materials[2].params.pbr = [0.25, 0.5];
     engine.frame(scene, camera, 48);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);

@@ -49,17 +49,17 @@ A static's scale can be a number or three axis scales. Each scale component must
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
-| `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Scene.setTextureTransform` can change at run time. |
+| `animatedUv`, `colorUv` | No animated slots or starting base-color transform. List the slots that `Material.setTextureTransform` can change at run time. |
 | `hook` | None. The name of a portable shader hook the scene registers (`SceneOptions.hooks`); see [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `hookTextures` | None. The textures the hook samples (`HookDesc.textures`) by name, each an index into `SceneContent.textures` (any colour space); white where none is given. Materials with other textures draw with groups of their own |
-| `hookParams` | None. Values of the hook's parameters (`HookDesc.params`) by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `Scene.setHookParam` |
+| `hookParams` | None. Values of the hook's parameters (`HookDesc.params`) by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `Material.params` |
 | `shader` | None. The name of a custom material definition the scene registers (`SceneOptions.shaders`), which draws the material with its own vertex and fragment programs; `hookParams` and `hookTextures` give its values. The material takes the definition's blend and cull, and no `hook`, engine textures or extensions. On WebGL 2 its `compat` stand-in draws it; see [Custom material definitions](shaders-and-hooks.md#custom-material-definitions) |
 
 Set `glass.transmission` from 0 to 1 to enable transmission on a lit material. Increase `roughness` to blur the transmitted image when `ior` is greater than 1. `glass.thickness` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
 
 For water seen at a grazing angle, try `glass.refractionEdgeFade: 0.06`. This fades the transmitted color to the background directly behind the surface over the outer 6% of the shorter viewport dimension, measured at the projected ray exit. An exit outside the view or behind the camera uses the unrefracted sample. The transition takes a second color sample at the same roughness. Thickness and absorption still follow the full ray. The allowed range is 0 to 0.5. Zero (the default) keeps the previous clamp to the last texel. The blended glass fallback ignores this setting.
 
-For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
+For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.materials[material].setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
 
 ### Light kinds
 

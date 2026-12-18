@@ -92,10 +92,16 @@ function glb(nodeAnimation = false, flow = true): Uint8Array {
   return g.glb();
 }
 
+function targets(write: (index: number, slot: TextureSlot, ou: number, ov: number, r: number, su: number, sv: number) => void): TextureTransformSink['materials'] {
+  return Array.from({ length: 64 }, (_, i) => ({
+    setTextureTransform(slot: TextureSlot, ou: number, ov: number, r: number, su: number, sv: number) { write(i, slot, ou, ov, r, su, sv); },
+  }));
+}
+
 /** A sink that records what sampleMaterialTracks writes. */
 function recorder(): TextureTransformSink & { calls: [number, TextureSlot, number[]][] } {
   const calls: [number, TextureSlot, number[]][] = [];
-  return { calls, setTextureTransform: (m, s, ou, ov, r, su, sv) => { calls.push([m, s, [ou, ov, r, su, sv]]); } };
+  return { calls, materials: targets((m, s, ou, ov, r, su, sv) => { calls.push([m, s, [ou, ov, r, su, sv]]); }) };
 }
 const near = (a: ArrayLike<number>, b: ArrayLike<number>, eps: number, label: string): void => {
   assert.equal(a.length, b.length, label);
@@ -148,9 +154,9 @@ test('no allocation: sampling into a scene\'s materials every frame', async () =
   const entry = content.models.get('pond')!;
   const t = buildMaterialTables(content.materials, content.textures.length);
   const set = { ...t, count: content.materials.length, dirtyFirst: 0, dirtyEnd: 0 } as unknown as MaterialSet;
-  // What Scene.setTextureTransform does: setTextureTransform hands its numbers on through an array, so once V8 inlines
+  // What Material.setTextureTransform does: setTextureTransform hands its numbers on through an array, so once V8 inlines
   // the small calls no number is boxed on the way.
-  const sink: TextureTransformSink = { setTextureTransform: (m, s, ou, ov, r, su, sv) => setTextureTransform(set, m, s, ou, ov, r, su, sv) };
+  const sink: TextureTransformSink = { materials: targets((m, s, ou, ov, r, su, sv) => setTextureTransform(set, m, s, ou, ov, r, su, sv)) };
   const tracks = createMaterialTracks(await pack.clip(entry.clips[0]), entry.materials);
   const times: number[] = [{} as unknown as number];
   times.length = 0;
@@ -215,7 +221,7 @@ test('a constant moment: tracks at the file\'s static transform write, through s
   const n = content.materials.length;
   const set = { ...t, count: n, dirtyFirst: 0, dirtyEnd: 0 } as unknown as MaterialSet;
   const built = Array.from(new Uint32Array(set.data.buffer.slice(0)));
-  const sink: TextureTransformSink = { setTextureTransform: (m, s, ou, ov, r, su, sv) => setTextureTransform(set, m, s, ou, ov, r, su, sv) };
+  const sink: TextureTransformSink = { materials: targets((m, s, ou, ov, r, su, sv) => setTextureTransform(set, m, s, ou, ov, r, su, sv)) };
   const clip = await pack.clip(entry.clips[0]);
   // At 0 s the offset is the file's (0, 0), the scale its (2, 2) and the normal map's rotation its 0.5.
   sampleMaterialTracks(createMaterialTracks(clip, entry.materials), 0, sink);
@@ -298,7 +304,7 @@ test('glass: a shared image keeps linear data, and each scale variant gets both 
   const t = buildMaterialTables(c.materials, c.textures.length), count = c.materials.length;
   const set = { ...t, count, dirtyFirst: 0, dirtyEnd: 0 } as unknown as MaterialSet;
   const tracks = createMaterialTracks(await pack.clip(entry.clips[0]), entry.materials);
-  sampleMaterialTracks(tracks, 0.5, { setTextureTransform: (m, slot, x, y, r, u, v) => setTextureTransform(set, m, slot, x, y, r, u, v) });
+  sampleMaterialTracks(tracks, 0.5, { materials: targets((m, slot, x, y, r, u, v) => setTextureTransform(set, m, slot, x, y, r, u, v)) });
   for (let i = 0; i < count; i++) {
     const at = (REGION_GLASS_PLACEMENT * count + i) * MATERIAL_FLOATS;
     near(set.data.subarray(at + MG_TRANSMISSION_OFFSET, at + MG_TRANSMISSION_OFFSET + 2), [0.25, 0.125], 1e-6, 'transmission offset');

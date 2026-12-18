@@ -80,7 +80,7 @@ export interface ShaderDesc {
   readonly castShadows?: boolean;
   /** Default true: in a scene with fog, the fragment's colour is fogged as the engine's materials' is. */
   readonly fog?: boolean;
-  /** Parameters each material sets (MaterialDesc.hookParams, Scene.setHookParam): as HookDesc.params, 12 floats. */
+  /** Parameters each material sets (MaterialDesc.hookParams, Material.params): as HookDesc.params, 12 floats. */
   readonly params?: Readonly<Record<string, HookParamType>>;
   /** Textures it samples (MaterialDesc.hookTextures), with hookSampler: as HookDesc.textures, 8 at most. */
   readonly textures?: readonly string[];

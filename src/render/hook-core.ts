@@ -92,7 +92,7 @@ export interface HookDesc {
    */
   readonly receiveIrradianceGrid?: boolean;
   /**
-   * Parameters each material that names the hook sets (MaterialDesc.hookParams, Scene.setHookParam), by name and
+   * Parameters each material that names the hook sets (MaterialDesc.hookParams, Material.params), by name and
    * type, at most 12 floats in all: the hook reads them as `v.params.<name>` and `s.params.<name>`. Declaration order
    * packs them, each within one vec4f.
    */

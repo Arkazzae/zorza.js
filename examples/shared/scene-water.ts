@@ -1,4 +1,4 @@
-// `scene=water`: material animation (Scene.setTextureTransform, MaterialDesc.animatedUv; ARCHITECTURE §8, Material
+// `scene=water`: material animation (Material.setTextureTransform, MaterialDesc.animatedUv; ARCHITECTURE §8, Material
 // animation), under a shadowed spot light:
 //   pools       two static pools (merged statics) and three spawned water tiles of one lit water material, its base
 //               colour tiled ×3 and scrolled one way, its normal map tiled ×4.5, turning slowly and scrolled another way:
@@ -156,7 +156,7 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
   const v = slot();
   const set = (scene: Scene, material: number, name: 'color' | 'normal', track: Track, t: number): void => {
     track(v, t);
-    scene.setTextureTransform(material, name, v[0], v[1], v[2], v[3], v[4]);
+    scene.materials[material].setTextureTransform(name, v[0], v[1], v[2], v[3], v[4]);
   };
 
   return {

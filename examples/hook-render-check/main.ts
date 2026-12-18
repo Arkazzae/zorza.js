@@ -14,7 +14,7 @@
 //               each frame by Instance.user.set to time × 0.5, against placements (the shadow follows each setUser);
 //   user colour a surface hook scaling the base colour by user.x = 0.5, against the factor halved;
 //   params      a vertex hook moving vertices by params.lift × params.k, with two materials naming it: the static's
-//               k set each frame by Scene.setHookParam to time × 0.5, the dynamic's (material 2) 0.25, against
+//               k set each frame by Material.params to time × 0.5, the dynamic's (material 2) 0.25, against
 //               placements; the two materials differ only in their values, so the draw counts must agree too;
 //   params masked  the same on the alpha-masked flag: the hooked mask depth pipelines read the values too;
 //   params colour  a surface hook scaling the base colour by params.tint (0.5 on one material, (1, 0.5, 0.25) on
@@ -238,7 +238,7 @@ const LIFT_PARAMS = { lift: 'vec3f', k: 'f32' } as const;
 const lift = (name: string): HookDesc => ({
   name, wgsl: vertex('v.position + v.params.lift * v.params.k'), maxDisplacement: 1, castShadows: true, params: LIFT_PARAMS,
 });
-const animateK = (scene: Scene, t: number): void => scene.setHookParam(1, 'k', t * 0.5);
+const animateK = (scene: Scene, t: number): void => { scene.materials[1].params.k = t * 0.5; };
 
 const TINT_HOOK: HookDesc = {
   name: 'texTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(tint, hookSampler, s.uv).rgb; return o; }',

@@ -65,7 +65,7 @@ async function main(): Promise<void> {
     const readFrame = createFrameReader(canvas.width, canvas.height);
     // The time from engine.frame's call to the image read back (which waits for the GPU), and its CPU part.
     const frameAt = (scene: Awaited<ReturnType<typeof engine.createScene>>, camera: ReturnType<typeof engine.createCamera>, phase: number, now: number): { pixels: Uint8ClampedArray; ms: number; cpuMs: number } => {
-      scene.setHookParam(1, 'phase', phase);
+      scene.materials[1].params.phase = phase;
       const t0 = performance.now();
       engine.frame(scene, camera, now);
       const t1 = performance.now();

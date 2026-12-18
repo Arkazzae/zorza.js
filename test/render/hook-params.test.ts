@@ -1,6 +1,6 @@
 // Hook parameters (RFC 20 rung 1; src/render/hooks.ts HookDesc.params, MaterialDesc.hookParams): how a hook's
 // declaration packs into a material's 12-float block of region 8, what a hook sees, the glue that reads the block in
-// the forward and depth stages, the material set's blocks at its stride (its capacity) and Scene.setHookParam's
+// the forward and depth stages, the material set's blocks at its stride (its capacity) and Material.params's
 // writes. examples/hook-render-check holds the GPU side to baked twins.
 
 import { strict as assert } from 'node:assert';

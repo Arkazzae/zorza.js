@@ -260,7 +260,7 @@ export interface MaterialClearcoat {
 }
 
 /**
- * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Scene.setTextureTransform): base colour,
+ * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Material.setTextureTransform): base colour,
  * normal, ORM, emissive, or the specular textures (one placement serves both).
  */
 export type TextureSlot = 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
@@ -342,7 +342,7 @@ export interface MaterialDesc {
   /**
    * Values of the parameters the hook declares (HookDesc.params), by name: a number for an `f32`, 2–4 numbers for a
    * vector. Unset parameters are 0. Materials that differ only in these share their pipelines and draws; change them
-   * with Scene.setHookParam.
+   * with Material.params.
    */
   readonly hookParams?: Readonly<Record<string, number | readonly number[]>>;
   /** The textures the hook samples (HookDesc.textures), by name: an index into SceneContent.textures; white where none. */
@@ -430,7 +430,7 @@ export interface MaterialDesc {
   /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
   readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**
-   * Slots whose placement Scene.setTextureTransform may move while the scene runs (ARCHITECTURE §8, Material
+   * Slots whose placement Material.setTextureTransform may move while the scene runs (ARCHITECTURE §8, Material
    * animation); the pack reader sets it for the slots a clip's KHR_animation_pointer tracks move. Each must hold a
    * texture the material samples (an unlit material samples base colour only). Decided at scene build, where the
    * variants that place these slots in the fragment stage compile; a slot not listed cannot be moved. A material whose

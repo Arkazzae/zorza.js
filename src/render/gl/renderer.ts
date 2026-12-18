@@ -956,7 +956,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         uploadBytes += bytes;
         sl.dirtyFirst = 0; sl.dirtyEnd = 0;
       }
-      // Material placements moved since the last frame (Scene.setTextureTransform): one range.
+      // Material placements moved since the last frame (Material.setTextureTransform): one range.
       const ms = scene.materials;
       if (ms.dirtyEnd > ms.dirtyFirst) {
         const first = ms.dirtyFirst * 4, bytes = (ms.dirtyEnd - ms.dirtyFirst) * 4;

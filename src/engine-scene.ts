@@ -21,8 +21,8 @@ import type { MeshPicker, PickInstances } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit } from './scene/pick-hits.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
-import { setHookParam, setTextureTransform } from './render/materials.ts';
 import { makeParamsClass } from './scene/params-object.ts';
+import { materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { VolumeDensityRegion } from './render/volume-density.ts';
 import type { Camera } from './scene-contract/camera.ts';
@@ -189,6 +189,7 @@ export function wrapScene(
   let screenObject: Scene['screen'] = null;
   const labelHost: Scene['labelHost'] = { canvas: view?.canvas ?? null, labels: null };
   // scene.lights, made at its first read or the first addLight.
+  let materials: ReturnType<typeof materialObjects> | undefined;
   let lights: LightRoot | null = null;
   const lightRoot = (what: string): LightRoot => {
     const s = st ?? destroyedScene(what);
@@ -369,11 +370,9 @@ export function wrapScene(
       checkFloats('setUvTransform', su, sv, ou, ov);
       setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
     },
-    setTextureTransform(material, slot, ou, ov, rotation, su, sv) {
-      if (st !== null) setTextureTransform(st.internal.materials, liveMaterial(st.internal, material, 'setTextureTransform'), slot, ou, ov, rotation, su, sv);
-    },
-    setHookParam(material, name, x, y, z, w) {
-      if (st !== null) setHookParam(st.internal.materials, liveMaterial(st.internal, material, 'setHookParam'), name, x, y, z, w);
+    get materials() {
+      if (!st) destroyedScene('materials');
+      return materials ??= materialObjects(() => (st ?? destroyedScene('materials')).internal);
     },
     get screen() {
       if (screenObject !== null) return screenObject;
