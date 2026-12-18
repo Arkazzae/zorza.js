@@ -14,7 +14,7 @@ export function readGpuWindow(data: Record<string, any>, name: string, backend: 
     for (const window of [data.spans, data.sums]) {
       assert(Array.isArray(window) && window.length === data.ms.length, 'incomplete WebGPU timings');
       for (const [i, t] of window.entries()) {
-        const busy = data.ms[i];
+        const busy: number = data.ms[i];
         assert(Number.isFinite(t) && t >= 0 && busy <= t + 1e-12, 'invalid WebGPU interval');
         if (passes.length === 1) assert(Math.abs(t - busy) <= 1e-12, 'inconsistent single-pass timing');
       }

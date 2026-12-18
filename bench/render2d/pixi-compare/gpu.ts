@@ -63,7 +63,7 @@ async function main(): Promise<void> {
       const adapter = name === 'zorza' ? await zorza(canvas, backend, textures, errors) : await pixi(canvas, backend, textures);
       rows.push({ name, canvas, adapter });
       if (backend === 'webgpu') {
-        const config = canvas.getContext('webgpu')?.getConfiguration();
+        const config = (canvas.getContext('webgpu') as GPUCanvasContext | null)?.getConfiguration();
         if (devices.length !== rows.length || config?.device !== devices[rows.length - 1]) {
           throw new Error('Unexpected WebGPU device for ' + name);
         }
