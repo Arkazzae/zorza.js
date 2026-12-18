@@ -1,5 +1,5 @@
 // See quad-gl-shaders.ts for the vertex packing and the matching premultiplied WebGL 2 read.
-export const GPU_READ = /* wgsl */ `@group(1) @binding(0) var source: texture_2d<f32>;
+export const GPU_READ: string = /* wgsl */ `@group(1) @binding(0) var source: texture_2d<f32>;
 fn tap(p:vec2i)->vec4f {
   let c=textureLoad(source,p,0);
   return vec4f(c.rgb*c.a,c.a);

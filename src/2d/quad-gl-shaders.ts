@@ -20,7 +20,7 @@ void main(){
 
 // Both paths return premultiplied colour. Only linear reads use the opposite sign of tint alpha.
 // q packs the two opposite texels. Swizzling its components gives all four neighbours.
-export const GL_READ = /* glsl */ `uniform highp sampler2D source;
+export const GL_READ: string = /* glsl */ `uniform highp sampler2D source;
 flat in vec4 r;
 vec4 tap(ivec2 p){
   vec4 c=texelFetch(source,p,0);
