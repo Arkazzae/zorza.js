@@ -142,6 +142,25 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | `ANCHOR_FIELDS`, `A_DEPTH` | Removed. The label reports its CSS position and visibility. |
 | `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D`, `AnchorCamera2D` | Use the scene's `createLabels` and update `label.position`. Projection runs after rendering. |
 
+### Particle emitters
+
+Use the kind name when adding an emitter. Keep the returned object and check `e.alive` if the kind can reach its limit.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Particles.kindIndex(name)` | Pass `name` directly to `scene.addEmitter`. For the index use `scene.particles.kinds.indexOf(name)`, which returns -1 for an unknown name. |
+| `Particles.addEmitter(kind, options)` returned a handle or 0 | `const e = scene.addEmitter(name, options)` returns an emitter, inactive when the kind is full |
+| `EmitterOptions.rotation` | `quaternion` for four numbers. `rotation` now takes Euler angles in radians. |
+| `EmitterOptions.attach`, `EmitterOptions.offset` | `parent` and `position`. Move the last four numbers of a rotated offset to `quaternion`. |
+| `Particles.setEmitterPosition(e, x, y, z)` | `e.position.set(x, y, z)` |
+| `Particles.setEmitterTransform(e, x, y, z, qx, qy, qz, qw)` | `e.position.set(x, y, z)` and `e.quaternion.set(qx, qy, qz, qw)` |
+| `Particles.setEmitterRate(e, rate)`, `Particles.stopEmitter(e)` | `e.rate = rate`, `e.rate = 0` |
+| `Particles.burst(e, count)` | `e.burst(count)` |
+| `Particles.attachEmitter(e, instance, offset)` | `e.parent = instance` and `e.position.copy(offset)` |
+| `Particles.detachEmitter(e)` | `e.parent = null`. Set the world pose explicitly to keep the emitter in place. |
+| `Particles.isEmitterAlive(e)` | `e.alive` |
+| `Particles.removeEmitter(e, immediate)` | `e.remove({ now: immediate })` |
+
 ## `zorzajs/audio`
 
 `audio.play()` returns a `Sound`, the one play it started: you read and write `door.volume` instead of calling `audio.setVolume(h, …)` with a number. A `Sound` that has ended reads as ended and ignores writes, and a refused play returns an ended `Sound` instead of 0. Music and dialogue are asked for by name, `createMusic(audio)` and `createDialogue(audio)`, so a game that only plays sounds does not download them. The event queue's codes moved to the new entry `zorzajs/audio/raw`.
