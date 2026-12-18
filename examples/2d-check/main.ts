@@ -6,6 +6,7 @@
 
 import { addMany2D, createEngine2D, createLabels2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
 import { timeCameras } from './camera-timing.ts';
+import { checkSrgb } from './srgb.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 200;
@@ -136,6 +137,7 @@ async function checkCanvasSize(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (backend === 'webgl2' && !location.search.includes('timings')) await checkSrgb();
   if (!location.search.includes('timings')) await checkBlocks();
   if (devicePixelRatio === 2 && !location.search.includes('timings')) await checkCanvasSize();
   const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: (m) => { throw new Error(m); } });

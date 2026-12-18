@@ -1,0 +1,59 @@
+import { createEngine2D } from '../../src/2d/index.ts';
+import { check, readCanvas } from '../lifecycle/harness.ts';
+
+/** Force the presentation shader on a second canvas. Compare every byte, including alpha, before and after
+ * browser composition. A capture renders to an independent sRGB attachment with the opposite row order. */
+async function sample(fallback: boolean) {
+  const canvas = document.createElement('canvas');
+  if (fallback) canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
+  const engine = await createEngine2D(canvas, { backend: 'webgl2', renderTargets: true });
+  const gl = canvas.getContext('webgl2')! as WebGL2RenderingContext & { drawingBufferFormat?: GLenum };
+  const direct = gl.drawingBufferFormat === gl.SRGB8_ALPHA8;
+  const frames: Uint8Array[] = [];
+  try {
+    const camera = engine.createCamera({ x: 128, y: 8 });
+    const scene = engine.createScene({ clearColor: [0.125, 0.25, 0.5], blendModes: ['add', 'multiply'] });
+    const pixels = new Uint8Array(256 * 4);
+    for (let i = 0; i < 256; i++) pixels.set([i, 255 - i, i ^ 85, 255], i * 4);
+    const ramp = engine.createTexture({ width: 256, height: 1, data: pixels });
+    for (let i = 0; i < 256; i++) pixels[4 * i + 3] = i;
+    const coverage = engine.createTexture({ width: 256, height: 1, data: pixels });
+    scene.addSprite({ texture: ramp, y: 0, height: 2 });
+    for (const [i, blend] of (['alpha', 'alpha', 'add', 'multiply'] as const).entries()) {
+      const group = scene.addGroup();
+      group.y = 2 + i * 3;
+      const textures = i === 1 ? [coverage, ramp] : [ramp, coverage];
+      for (const texture of textures) {
+        group.addSprite({ texture, height: 3, blend, alpha: texture === ramp ? 0.375 : 0.75, flipX: texture === ramp });
+      }
+    }
+    await scene.ready;
+    for (const dpr of [1, 1.5, 2, 1]) {
+      engine.resize(256, 16, dpr);
+      const { width, height } = canvas;
+      const captured = await engine.capture(scene, camera, { width, height });
+      engine.render(scene, camera);
+      const { passCount, targetBytes, gpuErrors, lateCompiles } = engine.stats;
+      const raw = new Uint8Array(captured.length);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+      const image = readCanvas(canvas), stride = width * 4;
+      const at = captured.findIndex((value, j) => value !== image[j] ||
+        value !== raw[(height - 1 - Math.floor(j / stride)) * stride + j % stride] || (j % 4 === 3 && value !== 255));
+      check('sRGB canvas, GL and capture agree', at < 0 && !gpuErrors && !lateCompiles && !gl.getError() &&
+        passCount === (direct ? 1 : 2) && targetBytes === passCount * captured.length,
+      { direct, dpr, at, passCount, targetBytes, gpuErrors, lateCompiles });
+      frames.push(captured);
+    }
+    return { direct, frames };
+  } finally {
+    engine.destroy();
+    check('sRGB canvas released', gl.drawingBufferFormat !== gl.SRGB8_ALPHA8 && !engine.stats.targetBytes && !gl.getError(), { direct });
+  }
+}
+
+export async function checkSrgb(): Promise<void> {
+  const candidate = await sample(false), reference = await sample(true);
+  const differences = candidate.frames.map((frame, i) => frame.findIndex((b, j) => b !== reference.frames[i][j]));
+  check('sRGB canvas matches alpha-disabled presentation', !reference.direct && differences.every(x => x < 0),
+    { direct: candidate.direct, differences: differences.join(',') });
+}
