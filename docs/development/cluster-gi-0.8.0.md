@@ -38,7 +38,7 @@ Pages load from memory in this check. Publication switches complete levels and t
 
 ### Loading during a frame
 
-A separate [streaming retry](../../examples/cluster-gi-check/README.md#measure-a-streaming-retry) at `d584846b` uses the same relief with zero pixel error on the full hierarchy. One static and one movable instance draw either 512 or 16,384 triangles together. The test rejects an intermediate count or a return to the root after publication. It measures the intervals between animation callbacks without reading back the canvas. The regular scene above checks the image separately.
+A separate [streaming retry](../../examples/cluster-gi-check/README.md#measure-a-streaming-retry) at `d584846b` uses the same relief with zero pixel error on the full hierarchy. One static and one movable instance draw either 512 or 16,384 triangles together. The test rejected intermediate counts and a return to the root after the first full draw. It measured intervals between animation callbacks without reading back the canvas.
 
 The functional check at 640 × 360 passed on WebGPU and WebGL 2. The second of three pages failed on the first attempt. Only the 5,016-byte root remained. The retry served one page per animation frame and delayed the second by two frames. The page size was 128 KiB. Eight stream samples used the root, including the baseline before the request.
 
@@ -46,7 +46,9 @@ The full level took 326,112 bytes including the hierarchy. The peak root plus pa
 
 At `c05a1d44` the regular scene passed 23/23 checks on each backend at 300 frames. The 109 documentation and timing tests passed. Type checking passed at `d584846b`.
 
-The functional run supplies counts only. The interval includes browser scheduling, page delivery, checksums and the edit. The renderer CPU sample covers frame submission. Neither is a GPU transfer timer. The source pages were in memory. This test places no upper bound on stalls with other meshes or a network reader.
+At `715fefe0`, the test checks the triangle count from the exact frame that publishes the edit. The separate `images=1` run compares each frame against the corresponding reference for both placements. It uses lighting to distinguish the two levels and omits timings.
+
+The original functional run supplies counts only. The interval includes browser scheduling, page delivery, checksums and the edit. The renderer CPU sample covers frame submission. Neither is a GPU transfer timer. The source pages were in memory. This test places no upper bound on stalls with other meshes or a network reader.
 
 ## Dense geometry
 
