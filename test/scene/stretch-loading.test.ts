@@ -66,7 +66,7 @@ const PAGES: Record<string, { file: string; stretched: readonly string[] }> = {
   'an editable scene with a static with a per-axis scale': { file: page('editable', '[{ mesh: 1, scale: [10, 1, 10] }]', '{ editable: true }'), stretched: ['webgl2'] },
   // A static that reads render targets spawns into the dynamic set on WebGPU too, with its per-axis scale.
   'a glass static with a per-axis scale': {
-    file: page('glass', '[{ mesh: 1, scale: [10, 1, 10] }]', '{}', "{ name: 'glass', glass: { transmissionFactor: 1 } }"), stretched: ['webgpu', 'webgl2'],
+    file: page('glass', '[{ mesh: 1, scale: [10, 1, 10] }]', '{}', "{ name: 'glass', glass: { transmission: 1 } }"), stretched: ['webgpu', 'webgl2'],
   },
 };
 

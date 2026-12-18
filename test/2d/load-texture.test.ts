@@ -1,6 +1,7 @@
 // engine.loadTexture under fake GPUs, with fetch and createImageBitmap stubbed: the decoded image reaches the GPU with
 // straight alpha on both backends, and every failure (request, decode, size, a destroyed engine at each await) rejects
 // with the address, makes no texture and closes the bitmap.
+import { createServer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEngine2D } from '../../src/2d/engine.ts';
@@ -122,6 +123,24 @@ test('2D loadTexture on WebGPU: the bitmap is copied with straight alpha into a 
   engine.destroyTexture(texture);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('2D loadTexture reports the HTTP status and URL from a real missing resource', async () => {
+  const { engine } = await glEngine();
+  const server = createServer((_req, res) => { res.writeHead(404); res.end(); });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = new URL(`http://127.0.0.1:${address.port}/missing-image.png`);
+    await assert.rejects(engine.loadTexture(url), { message: `2D loadTexture: ${url.href} answered with status 404` });
+  } finally {
+    server.close();
+    engine.destroy();
+  }
 });
 
 test('2D loadTexture: a failed request, a network failure and a file that is no image reject with the address', async (t) => {

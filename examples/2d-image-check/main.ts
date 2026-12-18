@@ -114,12 +114,21 @@ async function main(): Promise<void> {
     [0, 8, 16].every(x => [0, 1, 2].every(c => Math.abs(reflected[x * 4 + c] - filtered[(16 - x) * 4 + c]) <= 1)),
     { x: image.x, width: image.width });
 
-  const missing = await rejection(engine.loadTexture('./missing-image.png'));
-  // In the opaque sandbox the server's 404 has no CORS header, so fetch rejects before exposing a status.
-  if (self.origin === 'null') {
-    check('an unreadable response names its address', /could not fetch \.\/missing-image\.png/.test(missing), { missing });
-  } else {
+  // Real missing resources produce a browser console error even when the caller handles the rejection.
+  // Inject only these two responses. The relative and absolute PNG loads above use the server.
+  const fetchImage = window.fetch;
+  try {
+    window.fetch = async (input, init) => {
+      if (input === './missing-image.png') return new Response(null, { status: 404 });
+      if (input === './blocked.png') throw new TypeError('Failed to fetch');
+      return fetchImage(input, init);
+    };
+    const missing = await rejection(engine.loadTexture('./missing-image.png'));
     check('a missing file names its address and status', /missing-image\.png answered with status 404/.test(missing), { missing });
+    const blocked = await rejection(engine.loadTexture('./blocked.png'));
+    check('an unreadable response names its address', /could not fetch \.\/blocked\.png/.test(blocked), { blocked });
+  } finally {
+    window.fetch = fetchImage;
   }
   const text = await rejection(engine.loadTexture('./main.js'));
   check('a file that is no image names its address', /\.\/main\.js is not an image this browser can decode/.test(text), { text });
