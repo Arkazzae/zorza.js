@@ -35,7 +35,7 @@ test('small CPU controls require all 72 matching observations and identical work
   const rows = Array.from({ length: 9 }, (_, i) => i + 1).flatMap(group => controlOrder(group).flatMap(role =>
     backendOrder(group, ['webgpu', 'webgl2']).map(backend => {
       const shot = report(1, role === 'A' ? 2 : 1, backend, group % 2 ? 'zorza' : 'pixi');
-      for (const name of CASES) shot.stats.cases[name].timing.paintsPerSample = 32;
+      for (const name of CASES) Object.assign(shot.stats.cases[name].timing, { paintsPerSample: 32 });
       const row = summarizeShot(shot, group, backend, loads, 32);
       return { ...row, role, receipt: '', chrome: { version: 'Chrome/158', flags: [] },
         adapter: { vendor: 'amd', fallback: false }, glRenderers: { zorza: 'AMD', pixi: 'AMD' } };

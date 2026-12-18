@@ -18,7 +18,7 @@
 // comparison inside that spread stays a tie, and fewer than nine launches leave it undecided.
 import assert from 'node:assert/strict';
 import { controlOrder, controlVerdict } from './pixi-controls.ts';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, hostname, loadavg, release, tmpdir } from 'node:os';
@@ -309,7 +309,7 @@ if (import.meta.main) {
           if (existsSync(file) && (JSON.parse(readFileSync(file, 'utf8')) as LaunchResult).ok) continue;
           if (deadline !== null && Date.now() + estimate > deadline) { console.log(`stopping before launch ${launch} ${backend}: deadline`); break outer; }
           const before = loadavg();
-          const shot = spawnSync(process.execPath, [SHOT, '--root', stage, '--page', PAGE, '--mode', 'plain', '--frames', '2', '--timeout', '90',
+          const shot: SpawnSyncReturns<string> = spawnSync(process.execPath, [SHOT, '--root', stage, '--page', PAGE, '--mode', 'plain', '--frames', '2', '--timeout', '90',
             '--size', '1024x864', '--url-params', `backend=${backend}&paints=${paints}&first=${firstRenderer(launch)}${query}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
           let report: Record<string, any>;
           try { report = JSON.parse(shot.stdout); } catch { report = { ok: false, error: `no shot report (exit ${shot.status}): ${(shot.stderr ?? '').slice(-400)}` }; }
