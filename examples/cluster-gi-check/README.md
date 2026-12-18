@@ -18,6 +18,6 @@ Run the following command separately for `webgpu` and `webgl2` at `1920x1080` an
 node tools/shot.ts --root dist --page examples/cluster-gi-check/index.html --size 1920x1080 --frames 2 --timeout 100 --url-params 'backend=webgpu&profile=1'
 ```
 
-`stats.results.combined` is the reference. Each control except `water` names the feature turned off. The water case replaces the contact hook with water. Each case uses a fresh engine with the same camera and fixed time step. Collect 24 frames after eight warm-up frames and wait another eight frames for query results. WebGPU uses timestamp queries. WebGL 2 uses elapsed queries with disjoint detection. Missing timings stay null.
+`stats.results.combined` is the reference. Each control except `water` names the feature turned off. The water case uses the dry `contacts` control as its reference. Both views have contact shading disabled. Each case uses a fresh engine with the same camera and fixed time step. Collect 24 frames after eight warm-up frames and wait another eight frames for query results. WebGPU uses timestamp queries. WebGL 2 uses elapsed queries with disjoint detection. Missing timings stay null.
 
 The comparison reports the number of pixels with any RGB channel differing by more than one byte, the largest channel change and the RMS difference in bytes. These differences measure the effect on this view. Independent geometric, radiometric and visibility checks run without `profile`.

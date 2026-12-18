@@ -44,7 +44,7 @@ export async function profile(backend: 'webgl2' | 'webgpu'): Promise<void> {
   const results: Record<string, unknown> = {};
   harness.stats.backend = backend;
   harness.stats.results = results;
-  let reference: Uint8ClampedArray | undefined;
+  let reference: Uint8ClampedArray | undefined, dry: Uint8ClampedArray | undefined;
   async function measure(engine: Engine, canvas: HTMLCanvasElement, off: string) {
     engine.post.renderScale = 1;
     engine.post.autoExposure = false;
@@ -90,9 +90,13 @@ export async function profile(backend: 'webgl2' | 'webgpu'): Promise<void> {
       const gpu = clock.result.samples.filter(s => s.frame >= start + 8 && s.frame < start + 32).map(s => s.ms);
       const image = readCanvas(canvas);
       reference ??= image;
-      const delta = difference(reference, image);
+      // Water and contact shading occupy the same hook. Compare water against a dry view with contacts off.
+      if (off === 'contacts') dry = image;
+      const control = off === 'water' ? dry : reference;
+      if (!control) throw new Error('Run the dry no-contact control before water');
+      const delta = difference(control, image);
       const s = engine.stats;
-      results[off] = { cpu: quantiles(cpu), gpu: quantiles(gpu), targets: s.targetBytes, textures: s.textureBytes,
+      results[off] = { reference: off === 'water' ? 'contacts' : 'combined', cpu: quantiles(cpu), gpu: quantiles(gpu), targets: s.targetBytes, textures: s.textureBytes,
         buffers: s.bufferBytes, draws: s.drawCalls, triangles: s.triangles, ...delta, errors, late };
       check(off + ' renders at the required size', !errors && !late && s.renderWidth === width && s.renderHeight === height &&
         (off === 'combined' || delta.changed > 0), { errors, late, ...delta });

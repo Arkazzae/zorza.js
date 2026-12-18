@@ -2,6 +2,7 @@
 import { ClusterStream, type ClusterManifest } from '../../../src/cluster-lod/index.ts';
 import { createEngine, type MeshDesc } from '../../../src/engine.ts';
 import { fieldInstances, pathCamera, projectsWithin } from './scene.ts';
+import { FrameWindow } from './frame-window.ts';
 import { terrainCamera } from './terrain.ts';
 
 const flags = new URLSearchParams(location.search);
@@ -54,9 +55,14 @@ async function run(): Promise<void> {
   const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
   const ext = gl?.getExtension('EXT_disjoint_timer_query_webgl2');
   const pending: WebGLQuery[] = [];
-  const cpu: number[] = [], main: number[] = [], gpu: number[] = [], tris: number[] = [], draws: number[] = [], wall: number[] = [];
+  const cpu: number[] = [], gpu: number[] = [], tris: number[] = [], draws: number[] = [], wall: number[] = [];
   const next = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
-  let last = 0, stamp = 0;
+  let last = 0;
+  let window: FrameWindow | undefined;
+  function collectWebGpu(): void {
+    const s = engine.stats;
+    window?.collect(s.gpuSampleFrame, s.gpuSampleView, s.gpuMs.main, s.gpuMs.total);
+  }
   const centre = [0,0,0];
   const radius = Math.hypot(...m.aabbMin.map((x, i) => Math.max(Math.abs(x), Math.abs(m.aabbMax[i]))));
   function collect(): void {
@@ -91,16 +97,26 @@ async function run(): Promise<void> {
     if (s.gpuErrors) throw new Error('GPU error');
     if (f >= 0) {
       cpu.push(s.cpuMs.total); wall.push(now - last); tris.push(s.dynamicTriangles); draws.push(s.drawCalls);
-      if (s.timestampQuery && s.gpuSampleFrame && s.gpuSampleFrame > stamp) {
-        stamp = s.gpuSampleFrame; main.push(s.gpuMs.main); gpu.push(s.gpuMs.total);
+      if (s.timestampQuery && backend === 'webgpu') {
+        if (f === 0) window = new FrameWindow(s.frame, frames);
+        collectWebGpu();
       }
     }
     last = now;
   }
   for (let i = 0; i < 80 && pending.length; i++) { await next(); collect(); }
+  // The renderer publishes timestamp results during frame submission. Keep the final pose while draining.
+  // Never include these extra draws in CPU, geometry or interval statistics.
+  for (let i = 0; i < 80 && window && !window.complete; i++) {
+    engine.frame(scene, camera, await next());
+    if (engine.stats.gpuErrors) throw new Error('GPU error while draining timestamp queries');
+    collectWebGpu();
+  }
+  const total = window?.total ?? gpu;
+  if ((window || ext) && total.length !== frames) throw new Error('Incomplete GPU sample window: ' + total.length + ' of ' + frames);
   const s = engine.stats;
-  Object.assign(stats, { width, height, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
-    cpu: quantiles(cpu), frameMs: quantiles(wall), gpu: quantiles(gpu), main: quantiles(main), triangles: quantiles(tris),
+  Object.assign(stats, { firstGpuFrame: window?.first, width, height, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
+    cpu: quantiles(cpu), frameMs: quantiles(wall), gpu: quantiles(total), main: quantiles(window?.main ?? []), triangles: quantiles(tris),
     draws: quantiles(draws), bufferBytes: s.bufferBytes, targetBytes: s.targetBytes, textureBytes: s.textureBytes });
   harness.ready = true;
   function tick(): void { harness.frame++; requestAnimationFrame(tick); }
