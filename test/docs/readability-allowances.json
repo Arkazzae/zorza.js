@@ -13,7 +13,7 @@
     "docs/reference/api/materials.md": { "sentences": 1 },
     "docs/reference/api/modules.md": { "cells": 3 },
     "docs/reference/api/scene-options.md": { "cells": 4 },
-    "docs/reference/api/scene.md": { "paragraphs": 2, "cells": 12, "sentences": 2 },
+    "docs/reference/api/scene.md": { "cells": 12, "sentences": 2 },
     "docs/reference/api/shaders-and-hooks.md": { "paragraphs": 8, "cells": 9, "sentences": 4 },
     "docs/start/quick-start.md": { "sentences": 1 }
   }
