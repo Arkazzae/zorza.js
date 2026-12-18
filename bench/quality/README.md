@@ -102,12 +102,12 @@ Two adapter adjustments keep the two reference engines aligned: Babylon's glTF l
 
 Metrics (`bench/quality/metrics.ts`) compare 0–255 display RGB over **covered pixels** (luma > 12 in either image). **Mean** is the mean absolute channel difference over all covered pixels; **local** is the worst mean absolute difference of any full `32×32` tile.
 
-Twelve core glTF 2.0 **calibration models** (`calibration: true` in `models.ts`) set the tolerances directly as the largest difference between `three-webgpu` and `babylon-webgpu` with zero padding added: `6.17` mean (from `DamagedHelmet`) and `18.46` local (from `BoomBox`).
+Twelve core glTF 2.0 **calibration models** (`calibration: true` in `models.ts`) set the tolerances directly as the largest difference between `three-webgpu` and `babylon-webgpu` with zero padding. The historical `g6-khronos-full` run measured a mean limit of 6.194612 on `DamagedHelmet` and a local limit of 18.475260 on `BoomBox`. Calculations use the full recorded precision. [Replay both calibrations](recalibrate.md) to compare a complete run with that baseline.
 
 When the two references disagree on a feature, `bench/quality/verdict.ts` handles it tile by tile:
 
-1. If the references differ by more than `6.17` mean overall, the case is `reference disagreement`.
-2. Any `32×32` tile where the references differ by more than `18.46` is marked disputed and grouped by 8-connectivity. If every covered tile is disputed, the case is `reference disagreement`.
+1. If the references differ by more than the mean limit overall, the case is `reference disagreement`.
+2. Any `32×32` tile where the references differ by more than the local limit is marked disputed and grouped by 8-connectivity. If every covered tile is disputed, the case is `reference disagreement`.
 3. Outside disputed tiles, Zorza must agree with both references.
 4. Inside each disputed group, eligible references are those whose loader handles every non-neutral extension in the file (`KHR_xmp`, `KHR_xmp_json_ld`, `KHR_lights_punctual`, `KHR_materials_variants`). If none qualify, the case is `reference disagreement`. Otherwise the group is judged against whichever eligible reference Zorza is closer to (ties break against Zorza).
 
