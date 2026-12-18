@@ -114,8 +114,13 @@ async function main(): Promise<void> {
     [0, 8, 16].every(x => [0, 1, 2].every(c => Math.abs(reflected[x * 4 + c] - filtered[(16 - x) * 4 + c]) <= 1)),
     { x: image.x, width: image.width });
 
-  const missing = await rejection(engine.loadTexture(new URL('./missing-image.png', location.href)));
-  check('a missing file names its address and status', /missing-image\.png answered with status 404/.test(missing), { missing });
+  const missing = await rejection(engine.loadTexture('./missing-image.png'));
+  // In the opaque sandbox the server's 404 has no CORS header, so fetch rejects before exposing a status.
+  if (self.origin === 'null') {
+    check('an unreadable response names its address', /could not fetch \.\/missing-image\.png/.test(missing), { missing });
+  } else {
+    check('a missing file names its address and status', /missing-image\.png answered with status 404/.test(missing), { missing });
+  }
   const text = await rejection(engine.loadTexture('./main.js'));
   check('a file that is no image names its address', /\.\/main\.js is not an image this browser can decode/.test(text), { text });
   const wide = await rejection(engine.loadTexture('./wide.png'));
