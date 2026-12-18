@@ -5,7 +5,7 @@ import { MATERIAL_FLOATS, REGION_HOOK } from '../render/material-layout.ts';
 import { hookIn, setTextureTransform, writeHookParam } from '../render/materials.ts';
 import type { TextureSlot } from '../scene-contract/content-types.ts';
 import type { SceneEditor } from './edits.ts';
-import { namedObjects, indexByName, type NamedObjects } from './named.ts';
+import { namedObjects, indexByName, type NamedObjects } from './object-names.ts';
 import { makeParamsClass, type Params } from './params-object.ts';
 
 export interface Material {

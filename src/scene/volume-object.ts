@@ -1,7 +1,7 @@
 import type { VolumeDensityRegion } from '../render/volume-density.ts';
 import type { VolumeMedium, VolumePose, VolumeStorage } from '../render/volume-fields.ts';
 import { LiveVector } from './live-vector.ts';
-import { namedObjects, type NamedObjects } from './named.ts';
+import { namedObjects, type NamedObjects } from './object-names.ts';
 
 export interface Volume {
   /** World position of the centre, in metres. */

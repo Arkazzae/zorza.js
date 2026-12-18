@@ -24,7 +24,7 @@
 // fails its queued edits the same way.
 
 import { EngineError, fail } from '../core/assert.ts';
-import { indexByName } from './named.ts';
+import { indexByName } from './object-names.ts';
 import type { Instance } from './instance.ts';
 import type { MaterialDesc, MeshDesc, NamedMesh, NamedStatic, TextureDesc } from '../scene-contract/content-types.ts';
 import {

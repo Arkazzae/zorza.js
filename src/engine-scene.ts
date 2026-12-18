@@ -28,7 +28,7 @@ import { volumeObjects } from './scene/volume-object.ts';
 import type { Camera } from './scene-contract/camera.ts';
 import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';
-import { closestNames, indexByName } from './scene/named.ts';
+import { closestNames, indexByName } from './scene/object-names.ts';
 import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
 
 export { decodeTextures } from './render/texture-decode.ts';

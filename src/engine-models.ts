@@ -9,7 +9,7 @@ import {
   type InstancePointerListener, type ObjectRoot,
 } from './scene/instance.ts';
 import { nodeWorldPose } from './scene/model-nodes.ts';
-import { indexByName } from './scene/named.ts';
+import { indexByName } from './scene/object-names.ts';
 
 type Layer<K extends 'addTwoBoneIK' | 'addLookAt' | 'addSpringChain'> =
   (desc: Parameters<AnimWorld[K]>[1]) => ReturnType<AnimWorld[K]>;

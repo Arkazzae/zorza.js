@@ -15,7 +15,7 @@ import {
 } from '../render/lights.ts';
 import type { LightDesc, LightKind } from '../scene-contract/content-types.ts';
 import { LiveVector } from './live-vector.ts';
-import { checkLightName, closestNames } from './named.ts';
+import { checkLightName, closestNames } from './object-names.ts';
 
 /** The largest finite float32. */
 const F32_MAX = 3.4028234663852886e38;
