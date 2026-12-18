@@ -83,8 +83,7 @@ test('createScene and an edit read colour strings, and refuse a bad one naming t
     const at = MATERIAL_FLOATS + M_BASE_COLOR;
     assert.deepEqual(Array.from(scene.internal.materials.data.subarray(at, at + 4)), [0, 1, 0, 1]);
     const bad = scene.edit();
-    bad.addMaterials([{ name: 'olive', color: 'olive' }]);
-    await assert.rejects(bad.commit(), /material 2 \(olive\): color is 'olive', not a colour/);
+    assert.throws(() => bad.addMaterials([{ name: 'olive', color: 'olive' }]), /material 2 \(olive\): color is 'olive', not a colour/);
     bad.abort();
     engine.destroy();
   } finally {
