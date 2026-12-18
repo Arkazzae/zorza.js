@@ -12,6 +12,7 @@ import { Convex } from './convex.ts';
 import { gjk, GjkResult } from './gjk.ts';
 import { heightfieldQuery, heightfieldTriangle } from './heightfield.ts';
 import { BF, BF_PX, BF_PY, BF_PZ, BF_SEP, BF_WSEP, buildFromFeatures, ManifoldBuilder, MAX_RAW_POINTS, NP, NP_ID_BASE, reduceManifold, SEP, separationAlong } from './manifold.ts';
+import { closestOnTriangles, sweepTriangles } from './mesh-sweep.ts';
 import { meshQuery } from './mesh.ts';
 import { collideConvexPair } from './narrowphase.ts';
 import { SHAPE_HEIGHTFIELD, SHAPE_MESH, type Shape, type TriangleCollision } from './shapes.ts';
@@ -320,6 +321,8 @@ export function triangleWorld(w: World, c: number, s: Shape, t: number, out: Flo
 export const TRIANGLE_COLLISION: TriangleCollision = {
   collide: collideMeshPair,
   ray: (s, T, out) => s.type === SHAPE_MESH ? rayMesh(s, T, out) : rayHeightfield(s, T, out),
+  sweep: sweepTriangles,
+  closest: closestOnTriangles,
   overlap: overlapTriangles,
   collect: collectTriangles,
   triangle: triangleWorld,

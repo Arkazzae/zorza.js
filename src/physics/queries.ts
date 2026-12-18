@@ -542,6 +542,8 @@ export function rayCastCollider(w: World, collider: number, ox: number, oy: numb
 // ---- shape queries ------------------------------------------------------------------
 
 const shapeMat = new Float64Array(9);
+const triangleArgs = new Float64Array(14);
+const triangleResult = new Float64Array(9);
 const shapeAabb = new Float64Array(6);
 /** The box a query hands the trees. */
 const queryBox = new Float64Array(6);
@@ -680,7 +682,13 @@ export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayL
           hit.point[2] = T[2] + uz * t - nz * height;
         }
       } else if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
-        continue; // Shape casts against meshes are not implemented (ARCHITECTURE §12, limits).
+        const a = triangleArgs, r = triangleResult;
+        a[0] = sx; a[1] = sy; a[2] = sz;
+        a[3] = ux; a[4] = uy; a[5] = uz; a[6] = best; a[7] = tol;
+        a.set(shapeAabb, 8);
+        if (!cs.triangles!.sweep(w, c, cs, probe, a, r)) continue;
+        found = true; t = r[0]; nx = r[1]; ny = r[2]; nz = r[3]; startIn = r[7] !== 0;
+        hit.point[0] = r[4]; hit.point[1] = r[5]; hit.point[2] = r[6];
       } else {
         t = 0;
         for (let it = 0; it < 64; it++) {
@@ -731,7 +739,17 @@ export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z
       const c = tree.data[cand[i]];
       if (!passes(w, c)) continue;
       const cs = w.shapes[w.colliders.shape[c]];
-      if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) continue;
+      if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
+        const a = triangleArgs, r = triangleResult;
+        a[0] = x; a[1] = y; a[2] = z; a[3] = best;
+        if (!cs.triangles!.closest(w, c, cs, a, r)) continue;
+        best = r[0];
+        hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w._objs[w.colliders.body[c]];
+        hit.distance = best; hit.inside = false;
+        hit.point[0] = r[1]; hit.point[1] = r[2]; hit.point[2] = r[3];
+        hit.normal[0] = r[4]; hit.normal[1] = r[5]; hit.normal[2] = r[6];
+        continue;
+      }
       probe.p[0] = x; probe.p[1] = y; probe.p[2] = z;
       if (cs.type === SHAPE_PLANE) {
         w.setProxy(proxy, c);

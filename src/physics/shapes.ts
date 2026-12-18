@@ -24,6 +24,8 @@ import type { World } from './world.ts';
  * and a game without such shapes does not download it.
  */
 export interface TriangleCollision {
+  sweep(w: World, c: number, s: Shape, probe: Convex, args: Float64Array, out: Float64Array): boolean;
+  closest(w: World, c: number, s: Shape, args: Float64Array, out: Float64Array): boolean;
   /** Contact manifolds between collider ca and the triangle shape s of collider cb. */
   collide(w: World, ctx: MeshCollideContext, ca: number, cb: number, s: Shape): void;
   /** Ray in the shape frame (T: origin, direction, length): writes the hit to out, true on a hit. */
