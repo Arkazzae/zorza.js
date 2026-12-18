@@ -149,4 +149,39 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     engine.render(scene, camera);
     assert.equal(engine.stats.instanceUploadBytes, n * QUAD_BYTES);
   }));
+
+  test(backend + ' reuses the pipeline across scenes and skips linear and styled draws', () => run(async engine => {
+    const texture = engine.createTexture({ width: 4, height: 4 });
+    const linear = engine.createTexture({ width: 4, height: 4, filter: 'linear' });
+    const camera = engine.createCamera();
+    const first = engine.createScene({ spriteCapacity: n }) as DrawScene;
+    const initial = addMany2D(first, texture, n);
+    await first.ready;
+    initial.changed();
+    engine.render(first, camera);
+    const draw = first.packed!.draw;
+    first.destroy();
+    const next = engine.createScene({ spriteCapacity: n }) as DrawScene;
+    const block = addMany2D(next, texture, n);
+    const filtered = engine.createScene({ spriteCapacity: n });
+    const soft = addMany2D(filtered, linear, n);
+    const styled = engine.createScene({ spriteCapacity: n, blendModes: ['add'] });
+    const glow = addMany2D(styled, texture, n, { blend: 'add' });
+    await Promise.all([next.ready, filtered.ready, styled.ready]);
+    block.changed(); soft.changed(); glow.changed();
+    for (const scene of [filtered, styled]) {
+      engine.render(scene, camera);
+      assert.equal(engine.stats.instanceUploadBytes, n * QUAD_BYTES);
+    }
+    engine.render(next, camera);
+    assert.equal(next.packed?.draw, draw);
+    assert.equal(engine.stats.instanceUploadBytes, bytes / 2);
+  }));
+
+  test(backend + ' rejects pending block setup if the engine is destroyed', () => run(async engine => {
+    const scene = engine.createScene({ spriteCapacity: n });
+    addMany2D(scene, engine.createTexture({ width: 4, height: 4 }), n);
+    engine.destroy();
+    await assert.rejects(scene.ready, /destroyed/);
+  }));
 }
