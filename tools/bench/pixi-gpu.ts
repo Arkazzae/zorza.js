@@ -1,4 +1,5 @@
 // Separate GPU windows for the 270-sprite and bitmap text fixtures.
+// node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --controls --case sprites16 --out .shots/gpu16
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -10,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { productionPlugin } from '../production.ts';
 import { CASES, pixiQuery } from './pixi-pairs.ts';
 import { readGpuWindow } from './pixi-window.ts';
+import { controlOrder, controlVerdict } from './pixi-controls.ts';
 
 interface Request { backend: string; case: string; engine: string }
 const engines = ['zorza', 'pixi'];
@@ -51,15 +53,82 @@ export function readGpuShot(report: Record<string, any>, request: Request) {
     renderer, adapter, api: s.api, changed: s.changed };
 }
 
+interface Entry { role?: string; request: Request }
+type Shot = ReturnType<typeof readGpuShot> & { launch: number; role?: string; sha256: string };
+
+// Each control group measures Zorza four times and PixiJS once, adjacent to A.
+export function gpuPlan(launches: number, controls = false, scene?: string): Entry[][] {
+  assert(Number.isSafeInteger(launches) && launches > 0, 'expected a positive launch count');
+  if (!controls) {
+    assert(scene === undefined, '--case requires --controls');
+    const entries = backends.flatMap(backend => CASES.flatMap(name =>
+      engines.map(engine => ({ request: { backend, case: name, engine } }))));
+    return Array.from({ length: launches }, (_, i) => i % 2 ? [...entries].reverse() : entries);
+  }
+  assert(launches === 9 && scene && CASES.some(c => c === scene),
+    '--controls requires nine groups and --case sprites16|sprites17|labels');
+  return Array.from({ length: launches }, (_, i) => {
+    const roles = controlOrder(i + 1);
+    roles.splice(roles.indexOf('A') + (i + 1) % 2, 0, 'P');
+    return (i % 2 ? [...backends].reverse() : backends).flatMap(backend => roles.map(role => ({
+      role, request: { backend, case: scene, engine: role === 'P' ? 'pixi' : 'zorza' },
+    })));
+  });
+}
+
+function sameWork(row: ReturnType<typeof readGpuShot>, first: ReturnType<typeof readGpuShot>) {
+  assert.deepEqual(row.adapter, first.adapter);
+  assert.equal(row.renderer, first.renderer);
+  assert.equal(row.changed, first.changed);
+  assert.deepEqual(row.api, first.api);
+}
+
+export function gpuVerdicts(rows: Shot[], scene: string) {
+  const groups = gpuPlan(9, true, scene);
+  assert.equal(rows.length, 90, 'incomplete GPU controls');
+  const receipts = new Set<string>();
+  let next = 0;
+  for (const [i, group] of groups.entries()) {
+    for (const { role, request } of group) {
+      const row = rows[next++];
+      assert.equal(row.launch, i + 1);
+      assert.equal(row.role, role);
+      const { backend, engine, case: name } = row;
+      assert.deepEqual({ backend, engine, case: name }, request);
+      assert.equal(row.metric, backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs');
+      assert(Number.isFinite(row.ms) && row.ms > 0, 'invalid GPU time');
+      assert(/^[a-f0-9]{64}$/.test(row.sha256) && !receipts.has(row.sha256), 'invalid or repeated shot');
+      receipts.add(row.sha256);
+      assert.deepEqual(row.chrome, rows[0].chrome);
+      assert(row.api && row.changed > 0);
+      sameWork(row, rows.find(r => r.backend === backend)!);
+    }
+  }
+  return backends.map(backend => {
+    const series = rows.filter(r => r.backend === backend);
+    const pixi = series.filter(r => r.role === 'P').map(r => r.ms);
+    const samples = series.filter(r => r.role !== 'P').map(r => ({
+      group: r.launch, role: r.role!, receipt: r.sha256, zorza: r.ms, pixi: pixi[r.launch - 1],
+    }));
+    const verdict = controlVerdict(samples);
+    const zorza = samples.filter(r => r.role === 'A').map(r => r.zorza);
+    const median = (times: number[]) => times.sort((a, b) => a - b)[4];
+    return { backend, case: scene, metric: series[0].metric, launches: 9,
+      medianMs: { zorza: median(zorza), pixi: median(pixi) }, verdict };
+  });
+}
+
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
-    pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '1' },
+    pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string' },
+    controls: { type: 'boolean', default: false }, case: { type: 'string' },
   } });
   assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
-  const launches = Number(values.launches);
-  assert(Number.isSafeInteger(launches) && launches > 0);
+  const { controls, case: scene } = values;
+  const launches = Number(values.launches ?? (controls ? 9 : 1));
+  const plan = gpuPlan(launches, controls, scene);
   const out = resolve(values.out), vendor = resolve(values.pixi, 'node_modules/pixi.js');
   const manifest = JSON.parse(readFileSync(join(vendor, 'package.json'), 'utf8'));
   pixiQuery('8.22.0', manifest, '8.23.0');
@@ -77,20 +146,21 @@ if (import.meta.main) {
     const identity = {
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       pixi: manifest.version, launches, production: true, esbuild: esbuild.version, node: process.version,
+      ...(controls && { controls, case: scene, controlsSha256: hash('tools/bench/pixi-controls.ts'),
+        gateSha256: hash('tools/bench/gate.ts'), windowSha256: hash('tools/bench/pixi-window.ts') }),
       host: hostname(), os: release(), cpu: cpus()[0]?.model, device: process.env.DRI_PRIME,
       runnerSha256: hash(import.meta.filename), shotSha256: hash('tools/shot.ts'),
       siteSha256: Object.fromEntries(readdirSync(stage).sort().map(file => [file, hash(join(stage, file))])),
     };
     writeFileSync(join(out, 'machine.json'), JSON.stringify(identity, null, 2), { flag: 'wx' });
-    const rows: (ReturnType<typeof readGpuShot> & { launch: number; file: string; sha256: string; loadBefore: number[]; loadAfter: number[] })[] = [];
-    const plan = backends.flatMap(backend => CASES.flatMap(scene => engines.map(engine => ({ backend, case: scene, engine }))));
-    for (let i = 0; i < launches; i++) {
-      for (const item of i % 2 ? [...plan].reverse() : plan) {
-        const file = ['launch', i + 1, item.backend, item.case, item.engine].join('-') + '.json';
+    const rows: (Shot & { file: string; loadBefore: number[]; loadAfter: number[] })[] = [];
+    for (const [i, group] of plan.entries()) {
+      for (const { role, request: item } of group) {
+        const file = ['launch', i + 1, ...(role ? [role] : []), item.backend, item.case, item.engine].join('-') + '.json';
         const params = new URLSearchParams({ ...item, 'pixi-version': manifest.version });
         const before = loadavg();
         const shot: SpawnSyncReturns<string> = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
-          '--size', '1024x288', '--frames', '2', '--timeout', '90', '--url-params', params.toString(), '--out', join(stage, 'shot.png')],
+          '--size', '1024x288', '--frames', '2', '--timeout', '90', '--url-params', params.toString(), '--out', join(stage, role ? file + '.png' : 'shot.png')],
         { encoding: 'utf8', maxBuffer: 16 << 20 });
         const path = join(out, file);
         writeFileSync(path, shot.stdout ?? '', { flag: 'wx' });
@@ -98,17 +168,13 @@ if (import.meta.main) {
         assert.equal(shot.status, 0, file + ' failed, see ' + path + '\n' + shot.stderr.slice(-500));
         const result = readGpuShot(JSON.parse(shot.stdout), item);
         const first = rows.find(row => row.backend === item.backend && row.case === item.case);
-        if (first) {
-          assert.deepEqual(result.adapter, first.adapter);
-          assert.equal(result.renderer, first.renderer);
-          assert.equal(result.changed, first.changed);
-          assert.deepEqual(result.api, first.api);
-        }
+        if (first) sameWork(result, first);
         if (rows.length) assert.deepEqual(result.chrome, rows[0].chrome);
-        rows.push({ launch: i + 1, ...result, loadBefore: before, loadAfter: loadavg(), file, sha256: hash(path) });
+        rows.push({ launch: i + 1, ...(role && { role }), ...result, loadBefore: before, loadAfter: loadavg(), file, sha256: hash(path) });
         console.log(file, result.metric, result.ms);
       }
     }
-    writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, rows }, null, 2) + '\n', { flag: 'wx' });
+    const summary = controls ? gpuVerdicts(rows, scene!) : undefined;
+    writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, rows, summary }, null, 2) + '\n', { flag: 'wx' });
   } finally { rmSync(stage, { recursive: true, force: true }); }
 }

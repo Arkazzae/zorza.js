@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readGpuShot } from '../../tools/bench/pixi-gpu.ts';
+import { gpuPlan, gpuVerdicts, readGpuShot } from '../../tools/bench/pixi-gpu.ts';
 
 const request = { backend: 'webgpu', case: 'sprites16', engine: 'zorza' };
 
@@ -92,4 +92,73 @@ test('passing flags cannot hide incorrect pixels, transparency, replay errors or
   assert.throws(() => readGpuShot(shot, request));
   shot.stats.changed = 0;
   assert.throws(() => readGpuShot(shot, request));
+});
+
+test('ordinary GPU launches still alternate all twelve shots without roles', () => {
+  const cases = ['webgpu', 'webgl2'].flatMap(backend => ['sprites16', 'sprites17', 'labels'].flatMap(scene =>
+    ['zorza', 'pixi'].map(engine => ({ request: { backend, case: scene, engine } }))));
+  assert.deepEqual(gpuPlan(3), [cases, [...cases].reverse(), cases]);
+  assert.throws(() => gpuPlan(0));
+  assert.throws(() => gpuPlan(1, false, 'labels'));
+  assert.throws(() => gpuPlan(9, true));
+  assert.throws(() => gpuPlan(8, true, 'labels'));
+  assert.throws(() => gpuPlan(9, true, 'sprites16,sprites17'));
+});
+
+function controls(scene: string) {
+  let index = 0;
+  return gpuPlan(9, true, scene).flatMap((group, i) => group.map(({ role, request: input }) => {
+    const time = (i + 1) * (role === 'P' ? 2 : role === 'C' || role === 'D' ? 3 : 1);
+    return { launch: i + 1, role, sha256: (++index).toString(16).padStart(64, '0'),
+      ...readGpuShot(report(input, time), input) };
+  }));
+}
+
+test('small GPU controls use independent A/A validation and alternate adjacent A/P pairs', () => {
+  for (const scene of ['sprites16', 'sprites17', 'labels']) {
+    const rows = controls(scene);
+    assert.equal(rows.length, 90);
+    for (let group = 1; group <= 9; group++) {
+      const current = rows.filter(r => r.launch === group);
+      assert.equal(current[0].backend, group % 2 ? 'webgpu' : 'webgl2');
+      for (const backend of ['webgpu', 'webgl2']) {
+        const shots = current.filter(r => r.backend === backend);
+        const roles = shots.map(r => r.role);
+        assert.equal(roles.length, 5);
+        assert.equal(roles.indexOf('P') - roles.indexOf('A'), group % 2 ? 1 : -1);
+        for (const row of shots) {
+          assert.equal(row.case, scene);
+          assert.equal(row.engine, row.role === 'P' ? 'pixi' : 'zorza');
+        }
+      }
+    }
+    const summary = gpuVerdicts(rows, scene);
+    assert.deepEqual(summary.map(r => r.backend), ['webgpu', 'webgl2']);
+    for (const result of summary) {
+      assert.equal(result.case, scene);
+      assert.equal(result.metric, result.backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs');
+      assert.deepEqual(result.medianMs, { zorza: 7.5, pixi: 15 });
+      assert.deepEqual(result.verdict.comparison, Array(9).fill(2));
+      assert.equal(result.verdict.decision.verdict, 'win');
+    }
+    for (const row of rows) if (row.backend === 'webgl2' && row.role === 'D') row.ms *= 2;
+    assert.deepEqual(gpuVerdicts(rows, scene).map(r => r.verdict.decision.verdict), ['win', 'incomplete']);
+  }
+});
+
+test('small GPU controls reject missing, reused and inconsistent reports including P', () => {
+  const rows = controls('labels');
+  assert.throws(() => gpuVerdicts(rows.slice(1), 'labels'));
+  assert.throws(() => gpuVerdicts(rows, 'sprites16'));
+  const changes: ((r: typeof rows[number]) => void)[] = [
+    r => r.sha256 = rows[0].sha256, r => r.sha256 = '', r => r.role = 'A', r => r.launch++,
+    r => r.engine = 'zorza', r => r.backend = 'webgl2', r => r.case = 'sprites17', r => r.changed++,
+    r => r.ms = 0, r => r.ms = NaN, r => r.metric = 'elapsedMs', r => r.chrome.version = 'other',
+    r => r.renderer = 'other', r => r.adapter.vendor = 'other', r => r.api.pixi.draws++,
+  ];
+  for (const change of changes) {
+    const copy = structuredClone(rows);
+    change(copy.find(r => r.launch === 9 && r.role === 'P' && r.backend === 'webgpu')!);
+    assert.throws(() => gpuVerdicts(copy, 'labels'), String(change));
+  }
 });

@@ -53,3 +53,11 @@ node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --out .shots/gpu-pairs823 --l
 Each launch uses twelve fresh browsers. Each measures one engine, scene and backend. The two renderers must agree in both phases and reproduce the starting image after timing. The page measures 48 moving frames after 16 warm-up frames. Subsequent launches reverse the order.
 
 The raw reports retain every sample. `summary.json` lists the median in milliseconds per browser and the transfer and draw counts. The [GPU clocks](../pixi-blocks/README.md#separate-gpu-run) cover different work on WebGPU and WebGL 2. Compare engines within a backend. These runs give diagnostic timings without a control margin.
+
+### GPU controls for small scenes
+
+```sh
+node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --controls --case sprites16 --out .shots/gpu16-controls
+```
+
+Choose one of `sprites16`, `sprites17` or `labels` per directory. The nine groups on each backend require 90 fresh browsers in total. Each group places a PixiJS launch next to A and reverses the order on alternate groups. B/A calibrates the margin and D/C validates it, as in the [CPU controls](#how-the-controls-decide). Read `summary[].verdict.decision` in `summary.json` for the two GPU results. A failed control leaves that result open.
