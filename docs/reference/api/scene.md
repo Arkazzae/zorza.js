@@ -318,7 +318,7 @@ if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.object, hit.kind, hi
 
 ## Simulation helpers
 
-Exported from `zorzajs` (`src/scene/body-bindings.ts`, `src/scene/simulation-update.ts`). Both build on `scene.syncBody` and `world.writePose`. They run the frame of the [manual loop](../../start/first-game.md#5-the-frame-loop) in fewer lines. A game that owns its loop can call each piece itself instead.
+Exported from `zorzajs` (`src/scene/body-bindings.ts`, `src/scene/simulation-update.ts`). Choose `Instance.follow` for automatic updates or use bindings to copy poses at a specific point in your loop. They run the frame of the [manual loop](../../start/first-game.md#5-the-frame-loop) in fewer lines. A game that owns its loop can call each piece itself instead.
 
 ### Body bindings
 
@@ -326,10 +326,10 @@ Exported from `zorzajs` (`src/scene/body-bindings.ts`, `src/scene/simulation-upd
 
 | Member | Signature | Meaning |
 | --- | --- | --- |
-| `bind` | `(instance, body) => void` | Binds an instance to a body. Binding an instance again replaces its body. |
+| `bind` | `(instance, body) => void` | Bind an Instance to a Body or body ID. Binding an instance again replaces its body. |
 | `unbind` | `(instance) => boolean` | Removes the instance's binding; false when it had none |
-| `bodyOf` | `(instance) => number` | The bound body, or 0 |
-| `sync` | `(scene, world, interpolate = true) => number` | Copies every bound body's pose to its instance through `scene.syncBody` and returns the number copied. Drops each binding whose instance or body handle is dead, so a stale binding never moves a recycled slot. Allocation-free. |
+| `bodyOf` | `(instance) => number` | The bound body ID, or 0 |
+| `sync` | `(scene, world, interpolate = true) => number` | Copies every bound body's pose to its Instance and returns the number copied. Drops each binding whose instance or body handle is dead, so a stale binding never moves a recycled slot. Allocation-free. |
 | `count`, `clear` | `number`, `() => void` | Bindings held; remove them all |
 
 ### `createSimulationUpdate`

@@ -92,7 +92,7 @@ const jump = actions.action('jump', { bindings: ['Space', 'PadA'] });
 
 ## 5. The frame loop
 
-Snapshot input first, apply forces and jump impulses, step physics and inspect contact events. The scene copies the poses of bodies it follows before drawing.
+Snapshot input first, apply forces and jump impulses, step physics and inspect contact events. The scene copies the poses after the callback returns.
 
 ```ts
 const MOVE_FORCE = 180;
