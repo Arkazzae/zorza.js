@@ -21,6 +21,35 @@ try {
   await removeProfile(dir);
 }
 
+interface ConsumerResult {
+  meshes: number;
+  builds: number;
+  warnings: string[];
+}
+
+function checkLoad(kind: string, { meshes, builds, warnings }: ConsumerResult): void {
+  assert.ok(meshes > 0);
+  if (kind === 'vite build') assert.equal(builds, 1);
+  if (kind === 'esbuild') assert.equal(builds, 0);
+  if (builds === 0) {
+    assert.equal(warnings.length, 1);
+    if (kind === 'vite dev') assert.match(warnings[0], /createPackWorkers/);
+    else {
+      // The installed production module codes both the warning and its nested reason.
+      const file = 'src/pack/load-glb.ts';
+      const sites = errorSites(readFileSync(join(root, file), 'utf8'), file).map(({ site }) => site);
+      const warning = sites.find(s => s.kind === 'warning' && s.template.includes('createPackWorkers'));
+      const reason = sites.find(s => s.kind === 'phrase' && s.template === 'its module did not load');
+      assert.ok(warning && reason);
+      assert.equal(warnings[0], `${warning.code} ${reason.code}|/room.glb`);
+    }
+  } else {
+    assert.equal(builds, 1);
+    assert.deepEqual(warnings, []);
+  }
+  console.log(kind, { meshes, builds, warnings });
+}
+
 async function checkConsumer(dir: string): Promise<void> {
   const npm = (...args: string[]) => execFileSync('npm', args, { cwd: dir, encoding: 'utf8', timeout: 90000 });
   const result = JSON.parse(npm('pack', join(root, PACKAGE_DIR), '--json')) as Record<string, { filename: string }>;
@@ -74,34 +103,16 @@ window.done = loadGlb('/room.glb').then(async model => {
         const deadline = Date.now() + 55000;
         for (;;) {
           await sleep(100);
-          const reply = await cdp.send('Runtime.evaluate', { expression: 'window.done', awaitPromise: true, returnByValue: true }, sessionId, 50000);
+          const reply: { exceptionDetails?: unknown; result?: { value?: ConsumerResult } } = await cdp.send('Runtime.evaluate', {
+            expression: 'window.done', awaitPromise: true, returnByValue: true,
+          }, sessionId, 50000);
           if (reply.exceptionDetails) throw new Error(JSON.stringify(reply.exceptionDetails).slice(0, 900));
-          const value: { meshes: number; builds: number; warnings: string[] } | undefined = reply.result.value;
+          const value: ConsumerResult | undefined = reply.result?.value;
           if (!value) {
             if (Date.now() > deadline) throw new Error(`${kind} did not load`);
             continue;
           }
-          const { meshes, builds, warnings } = value;
-          assert.ok(meshes > 0);
-          if (kind === 'vite build') assert.equal(builds, 1);
-          if (kind === 'esbuild') assert.equal(builds, 0);
-          if (builds === 0) {
-            assert.equal(warnings.length, 1);
-            if (kind === 'vite dev') assert.match(warnings[0], /createPackWorkers/);
-            else {
-              // The installed production module codes both the warning and its nested reason.
-              const file = 'src/pack/load-glb.ts';
-              const sites = errorSites(readFileSync(join(root, file), 'utf8'), file).map(({ site }) => site);
-              const warning = sites.find(s => s.kind === 'warning' && s.template.includes('createPackWorkers'));
-              const reason = sites.find(s => s.kind === 'phrase' && s.template === 'its module did not load');
-              assert.ok(warning && reason);
-              assert.equal(warnings[0], `${warning.code} ${reason.code}|/room.glb`);
-            }
-          } else {
-            assert.equal(builds, 1);
-            assert.deepEqual(warnings, []);
-          }
-          console.log(kind, { meshes, builds, warnings });
+          checkLoad(kind, value);
           break;
         }
         await cdp.send('Target.closeTarget', { targetId });
