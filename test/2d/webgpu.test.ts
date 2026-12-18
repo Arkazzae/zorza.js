@@ -40,6 +40,45 @@ async function renderer(options: RendererOptions2D = {}) {
 
 const styles = { blends: 3, emission: false, shapeBlends: 1, maps: 0 };
 
+test('WebGPU draws four vertices per sprite in stock and batched scenes and six per shape', async () => {
+  const fake = installFakeWebGpu({ timestamps: false });
+  try {
+    const engine = await createEngine2D(fake.canvas, { backend: 'webgpu' });
+    const device = fake.device()!, camera = engine.createCamera();
+    const vertices: number[] = [];
+    const encode = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = descriptor => {
+      const encoder = encode(descriptor);
+      const begin = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = descriptor => {
+        const pass = begin(descriptor);
+        pass.draw = count => { vertices.push(count); };
+        return pass;
+      };
+      return encoder;
+    };
+    const texture = engine.createTexture({ width: 1, height: 1 });
+    const plain = engine.createScene();
+    plain.addSprite({ texture });
+    engine.render(plain, camera);
+    assert.deepEqual(vertices.splice(0), [4]);
+    const shapes = createShapes({ capacity: 1 });
+    const mixed = engine.createScene({ shapes: [shapes], batchTextures: true });
+    mixed.addSprite({ texture });
+    mixed.addSprite({ texture: engine.createTexture({ width: 1, height: 1 }) });
+    shapes.circle(1, 1, 1);
+    await mixed.ready;
+    engine.render(mixed, camera);
+    assert.deepEqual(vertices.splice(0).sort(), [4, 6]);
+    engine.render(plain, camera);
+    assert.deepEqual(vertices, [4]);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
 test('WebGPU 2D keeps the stock canvas pipeline and compiles a scene\'s variants asynchronously as it is created', async () => {
   const { built, renderer: r } = await renderer();
   try {
