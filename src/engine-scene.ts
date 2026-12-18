@@ -22,7 +22,7 @@ import type { LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit } from './scene/pick-hits.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { makeParamsClass } from './scene/params-object.ts';
-import { materialObjects } from './scene/material-object.ts';
+import { MaterialEntry, materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { Camera } from './scene-contract/camera.ts';
 import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectOps, type ObjectRoot } from './scene/instance.ts';
@@ -94,7 +94,7 @@ export function wrapScene(
   materialNames: (string | undefined)[] = [],
   models?: import('./engine-models.ts').SceneModels,
   volumeObjects?: typeof import('./scene/volume-object.ts').volumeObjects,
-  makeMaterials: typeof import('./engine-edits.ts').editableMaterials = materialObjects,
+  editableMaterials?: typeof import('./engine-edits.ts').editableMaterials,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -223,7 +223,12 @@ export function wrapScene(
     },
     get materials() {
       if (!st) destroyedScene('materials');
-      return materials ??= makeMaterials(() => (st ?? destroyedScene('materials')).internal, editor!);
+      if (materials) return materials;
+      const core = () => (st ?? destroyedScene('materials')).internal;
+      const slots = st.internal.materialSlot;
+      return materials = editor && editableMaterials && slots
+        ? editableMaterials(core, editor, slots, MaterialEntry)
+        : materialObjects(core);
     },
     get screen() {
       if (screenObject !== null) return screenObject;

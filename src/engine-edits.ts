@@ -9,7 +9,7 @@ import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/dynamic-draws.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
-import { MaterialEntry, materialObjects, type Material } from './scene/material-object.ts';
+import type { MaterialEntry, Material } from './scene/material-object.ts';
 import { indexByName, type NamedObjects } from './scene/object-names.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';
 import { countDynamicReferences } from './scene/edit-references.ts';
@@ -67,9 +67,9 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
 }
 
 /** Material access for an editable scene. Other scenes use the fixed list in material-object.ts. */
-export function editableMaterials(core: () => SceneCore, editor: SceneEditor): NamedObjects<Material> {
-  const map = core().materialSlot;
-  if (!map) return materialObjects(core);
+export function editableMaterials(
+  core: () => SceneCore, editor: SceneEditor, map: readonly number[], Entry: typeof MaterialEntry,
+): NamedObjects<Material> {
   // Edits append content indices and reuse renderer slots. Keep identity by content index, resolving each use afresh.
   const entries = new Map<number, MaterialEntry>();
   editor.onPublished(plan => {
@@ -78,14 +78,14 @@ export function editableMaterials(core: () => SceneCore, editor: SceneEditor): N
   function read(i: number): MaterialEntry {
     let entry = entries.get(i);
     if (!entry) {
-      entry = new MaterialEntry(core, i);
+      entry = new Entry(core, i);
       entry.slot();
       entries.set(i, entry);
     }
     return entry;
   }
   function* iterate() {
-    for (let i = 0; i < map!.length; i++) if (map![i] >= 0) yield read(i);
+    for (let i = 0; i < map.length; i++) if (map[i] >= 0) yield read(i);
   }
   return new Proxy(Object.create(null) as NamedObjects<Material>, {
     get(_, key) {
@@ -93,7 +93,7 @@ export function editableMaterials(core: () => SceneCore, editor: SceneEditor): N
       if (typeof key !== 'string') return undefined;
       if (/^(0|[1-9]\d*)$/.test(key)) return read(Number(key));
       const names = core().materials.names;
-      const live = map!.map(slot => names[slot]);
+      const live = map.map(slot => names[slot]);
       if ((key === 'then' || key === 'toJSON') && !live.includes(key)) return undefined;
       return read(indexByName(live, key, 'material'));
     },
