@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.8.0.md) · [Migration from 0.7.2](../guides/migrating-to-0.8.0.md) · [Release plan](plan-0.8.0.md) · [Previous checks](status-0.7.2.md)
 
-**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. After `8ab960a3` only examples, tests, tooling and documentation changed. The version change affects the package metadata and the error links in production.
+**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. The follow-up at `d268a831` includes the scene lifecycle, light grid, material and animation fixes. The changes from that revision to `c98bad0b` affect documentation and its readability checks. The version change affects the package metadata and the error links in production.
 
 The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen 9 9900X and a Radeon AI Pro R9700 with RADV. Chrome ran on Xvfb with Vulkan. WebGL 2 used ANGLE. Phone browsers and Safari remain untested.
 
@@ -10,23 +10,41 @@ The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen
 
 | Check | Revision | Result |
 | --- | --- | --- |
-| Full Node suite with the skinned Fox pack | `521b93a6` | 550 files, 4,062 tests. 4,056 passed, 6 skipped, 0 failed. |
-| Scene lifetime with `--expose-gc` | `521b93a6` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
-| TypeScript and architecture | `521b93a6` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
-| Package | `8ab960a3` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
-| Standalone ZIP | `8ab960a3` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
+| Full Node suite with the skinned Fox pack | `c98bad0b` | 554 files, 4,111 tests. 4,105 passed, 6 skipped, 0 failed. |
+| Scene lifetime with `--expose-gc` | `d268a831` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
+| TypeScript and architecture | `c98bad0b` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
+| Package | `c98bad0b` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
+| Standalone ZIP | `d268a831` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
 | Installed `loadGlb` in Chrome | `a48937e1` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
 | API migration | `8ab960a3` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
-| Offline shader validation | `80e1a526` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 28 GLSL ES programs. |
-| Physics replays | `80e1a526` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
+| Offline shader validation | `d268a831` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 28 GLSL ES programs. |
+| Physics replays | `d268a831` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
 | First picture | `80e1a526` | All 46 cold loads of 23 pages across the two backends showed a picture after the first canvas submission. |
-| DOM labels | `d0ead077` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
+| DOM labels | `d268a831` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
+
+### Scene objects and animation
+
+At `1fc21369`, [view lists](../../test/anim/model-anim.test.ts) advance a clip once per frame across two cameras. [Physics followers](../../test/scene/instance.test.ts) use the body pose from the game update before their children move. Removing a parent releases its child model's player in the same frame. All three tests failed on `127fa643`. The focused run passed 59 tests after the fix. Removing each of [20 checks](../../test/scene/instance-mutate.sh) made the corresponding test fail.
+
+Nine alternating pairs in minified Node code compared 10,000 full pose writes against `setTransform` in 0.7.2. With three interleaved meshes the object API took 73.77 ns per write against 45.31 ns. The median paired increase was 28.50 ns. With one mesh the `addMany` block took 19.04 ns against 46.32 ns. The test measured writing and marking the changes on a fake WebGPU device. It compared all eight components after each repetition and excluded rendering and verification from the timer.
+
+At `d268a831`, changing the local positions of 10,000 children cost 24.49 ns per child against 24.35 ns in 0.7.2. The median paired increase was 0.13 ns. A second test moved the parents and resolved all 10,000 children. With one child per parent the cost rose from 32.59 to 43.45 ns per child. Eight of nine pairs exceeded the target of 10 ns extra per child. With ten or 100 children per parent the paired increases were 0.97 and 0.18 ns. Each comparison used nine alternating pairs. These tests exclude rendering.
+
+At `d268a831` all 64 physics mutations and 20 scene mutations triggered failures in the corresponding tests. Separate [regression tests](../../test/physics/controller-contact.test.ts) cover pending ticks after a contact listener throws and delivery of `contactEnd` when a listener removes a character. The playback tests also cover cancellation of a reversal at a held endpoint. It must leave the clip still and send no duplicate end event.
+
+Five [label regressions](../../test/ui/labels.test.ts) passed after `1f186f75`. A texture-only frame drops labels of removed objects. A camera shared by a canvas and a texture uses the canvas projection for labels. When WebGL 2 clamps the drawing buffer, the conversion to CSS pixels uses the actual buffer size.
+
+At `992de180`, writing two distant single poses in a block of 10,000 submitted 64 bytes of transforms. The separate draw order still used 40,000 bytes. Recording the last bulk pose lets the shadow pass detect an object returning to its earlier position. These checks used a fake WebGPU device.
+
+### Loading
 
 The encoder pool drains its last replies and cleans up workers if startup fails partway through. The GLB probe now terminates a worker that fails to answer even when the response body is still open. In 2D, tiled and nine-slice panels preserve opacity. Sprite blocks keep the requested position, rotation and scale when the game edits one member. The WebGL renderer also clears per-mode variant tables on shutdown.
 
+At `c506e544`, nine pairs compared 10,000 sprite writes with 0.7.2 in minified Node code on a fake WebGL 2 context. The median fell from 28.01 to 25.00 ns per write with one texture and from 28.04 to 24.67 ns with two textures. The largest difference between the two controls was 0.39 ns. The test excludes drawing.
+
 ## GPU coverage
 
-On the Radeon at `8ab960a3`, the [GPU manifest](../../tools/gpu-pass-cases.ts) ran all 176 combinations of 99 cases at 300 frames. Of those, 172 passed. The reports recorded no GPU errors or late pipeline compilations.
+The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960a3`, `c506e544` and `d268a831`. Each run requested 300 frames per combination. All three revisions passed 172 of the 176 combinations across 99 cases, with the same four failures. The reports recorded no GPU errors. All 24 runs reporting late compilations at `d268a831` recorded zero.
 
 | Backend | Passed | Total | Failed |
 | --- | ---: | ---: | --- |
@@ -44,9 +62,19 @@ An earlier run at `903dd494` found four more failures on the check pages. At `4f
 
 In a negative control the page wrote the same width back to the canvas after every draw. Both backends caught all 20 clears. At `d0ead077`, the manifest gained two runs for DOM label placement. Both passed.
 
-On an Apple M5, Chrome 159.0.8154.108 ran just the four missing cases using the same build and texture inputs from the Radeon run. At 300 frames per case, native ASTC and ETC2 passed on WebGPU and WebGL 2 with no fallback and zero GPU errors. Together these runs cover all 176 combinations across devices.
+The Apple M5 check covered only `8ab960a3`. Chrome 159.0.8154.108 ran the four missing cases using the same build and texture inputs as the Radeon. At 300 frames per case, native ASTC and ETC2 passed on WebGPU and WebGL 2 with no fallback and zero GPU errors. Together the two devices covered all 176 combinations at that revision.
 
 The manifest also reports pending diagnostics. These include known TAA trails, probes still queued during GI updates and the old screen-space reflection checks for an API removed in 0.7.0. The automatic audio run skipped three checks.
+
+### Glass texture coordinates
+
+The [glass test](../../examples/stretch-glass-check/main.ts) moves the primary UV between black and white while the secondary UV samples white. Before `5754bb96`, WebGL 2 used the primary UV for both transmission and thickness. It passed 32 of 34 checks. With each map using its own selected UV, both backends passed all 34. The centre red channel stayed at 239 for transmission and 54 for thickness on both.
+
+### Double-sided normal maps
+
+The [same page](../../examples/stretch-glass-check/main.ts) now checks both faces of a panel lit from the side. With identical UV0 and UV1 coordinates, moving the normal map between them should preserve the lighting. At `ed3059de`, both backends passed 36 of 37 checks. On the back face the red channel averaged 108 across the central 5 × 5 pixels with UV1 and 233 with UV0.
+
+At `6832b66b`, both shaders reverse the tangent frame for the back face after reconstructing it from the UV gradients. UV1 then gave 233 with the original coordinates and 108 with U mirrored, matching the two UV0 controls. Both backends passed all 37 checks. They passed them again at `d268a831` alongside 13/13 view checks and 6/6 label checks per backend.
 
 ### Browser checks
 
@@ -54,11 +82,11 @@ The [2D image page](../../examples/2d-image-check/main.ts) passed its texture as
 
 ## Download size
 
-Vite 8.4.0 with Rolldown 1.3.4 at `8ab960a3`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
+Vite 8.4.0 with Rolldown 1.3.4 at `c98bad0b`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
 
 | Workload | WebGPU minified | WebGPU Brotli | WebGL 2 minified | WebGL 2 Brotli |
 | --- | ---: | ---: | ---: | ---: |
-| 3D start | 331,342 | 110,679 | 205,102 | 73,892 |
+| 3D start | 331,749 | 110,869 | 205,420 | 74,074 |
 | 2D start | 52,745 | 20,759 | 51,237 | 19,772 |
 | First frame of `sprite-2d` | 53,192 | 20,918 | 51,680 | 19,928 |
 
@@ -78,6 +106,17 @@ The [reference suite](../../bench/quality/README.md) ran in two clean checkouts,
 The [exact comparison](../../bench/quality/qualify-080.ts) reported differences. At most seven pixels changed in any 1280 × 960 image. Seven WebGPU pixels differed by two levels. All other changed pixels differed by at most one level per channel. The suite allows up to two levels between consecutive captures of a stable frame. [Per-model hashes and pixel counts](../../bench/results/080-reference-rgb.csv)
 
 On each backend, 47 models agreed with the two references. The references disagreed on `DispersionTest`, `EnvironmentOrientation` and `EnvironmentSpecular`. Zorza differed on [`PotOfCoalsAnimationPointer`](plan-0.8.0.md#6-the-last-reference-model-that-differs). The same four verdicts appear in the control.
+
+### Replaying the calibration
+
+All 102 Zorza RGB hashes at `d268a831` matched `80e1a526`, `127fa643` and `c506e544` on the same backend. The [calibration replay](../../bench/quality/recalibrate.md) scored the stored measurements at `d268a831` twice with the same tile rules. It kept the historical limits for comparison and separately calculated limits from the differences between three.js and Babylon.js on 12 calibration models in that run.
+
+| Calibration | Mean limit | Local limit | WebGPU agreements | WebGL 2 agreements |
+| --- | ---: | ---: | ---: | ---: |
+| Historical | 6.1946 | 18.4753 | 47/51 | 47/51 |
+| Same run | 6.1644 | 18.4515 | 47/51 | 46/51 |
+
+Only `EnvironmentAndLights` on WebGL 2 changed verdict, from agreement to difference. Outside the two tiles where the references disagreed, the mean error against Babylon.js was 6.1660, between the two limits. The mean error against three.js was 1.80. On WebGPU the corresponding errors were 5.99 and 1.43, below both limits.
 
 ## Short checks
 
@@ -103,6 +142,8 @@ The table shows median ratios of paired times at 1920 × 1080. A ratio above 1 m
 The median cold starts were 441 ms against 518 ms on WebGPU and 430 ms against 434 ms on WebGL 2. These short runs support no speed claim.
 
 All nine WebGPU pairs confirmed the higher CPU cost of `lights500`. The [adapter](../../bench/adapters/zorza.ts) moves 500 point lights each frame. In the first pair, synchronisation took 51.0 µs against 4.1 µs. The development build checked light names on every array read. At `8ab960a3` the [name diagnostic](../../src/scene/light-object.ts) runs only when a list lookup misses. The scene, adapter and workload stayed the same. In the new run, seven of the nine pairs still took longer. The median difference of 7.0% fell inside the 9.7% control spread.
+
+At `c506e544` lights share depth boundaries in dense [cluster grids](../../src/render/cluster-grid.ts). The isolated build took 71.94 µs against 95.90 µs before this change for 500 lights, faster in all nine pairs. The largest control deviation was 5.51%. The cell and light lists matched byte for byte over 300 frames, including orthographic projection and overflow. The whole-frame comparison against 0.7.2 flagged 20 of 27 launches for interference. A repeat left eight clean groups. The median time ratio was 0.976 on the CPU and 1.049 for the whole frame. The corresponding control spreads were 11.92% and 9.37%. Both differences fit inside that variation.
 
 ### Texture encoding
 
@@ -140,6 +181,10 @@ The [stepper](../../test/core/stepper-alloc-probe.ts), [2D effect setters](../..
 At `521b93a6` the five stepper loops, two effect backends and four GI loops (traversal, queries, updates with uploads and worker dispatch) each reported zero sampled bytes under three V8 configurations. The probes ran with default inlining, a bytecode limit of 100 and a cumulative inlining limit of zero. Adding an escaping object to each loop made all 33 combinations fail as expected. The traversal and query controls ran at `6d04b530` and the others at `521b93a6`.
 
 The [allocation plan](plan-0.8.0.md#14-allocations-the-tests-do-not-see) also calls for this method on every other frame path. Some tests, including [2D piles](../../test/physics2d/alloc.test.ts) and [ambient lighting](../../test/render/ambient-alloc-probe.ts), still use heap growth limits. These results establish zero sampled bytes only for the measured loops.
+
+At `c506e544` a minified WebGL 2 [frame loop](../../examples/gl-frame-alloc/scene.ts) wrote 1,000 positions and rendered on a fake context. The same profiler counted zero bytes over 1,000 frames after warm-up and 3,560 bytes in the positive control. With default inlining the global observer still measured 62 B/frame when the loop computed moving light values in place.
+
+Mixing five array and vector inputs in `LiveVector.copy` initially cost 96 sampled bytes per 1,000 frames. At `d6bd2e56`, ordinary arrays take a separate path. The expanded [copy probe](../../test/scene/live-vector-alloc-probe.ts) then recorded zero sampled bytes under all three inlining configurations. Each positive control recorded allocations.
 
 ## What remains experimental
 
