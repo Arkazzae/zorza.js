@@ -187,6 +187,37 @@ test('WebGL batch shifts use resident origins across scenes, sparse edits, rotat
   });
 });
 
+test('WebGL discards the failed upload timer sample before retrying the same frame', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_disjoint_timer_query_webgl2'] });
+  const gl = fake.gl;
+  gl.createQuery = () => ({} as WebGLQuery);
+  gl.getQueryParameter = (_, key) => key === gl.QUERY_RESULT_AVAILABLE ? true : 2_000_000;
+  const engine = await createEngine2D(new FakeCanvas(gl).canvas, { backend: 'webgl2', timestamps: true });
+  try {
+    const scene = engine.createScene({ batchTextures: true, spriteCapacity: 2 });
+    for (const texture of textures(engine, 2)) scene.addSprite({ texture, x: 8, y: 8 });
+    await scene.ready;
+    const camera = engine.createCamera({ x: 32, y: 24 });
+    const draw = () => engine.render(scene, camera);
+    const write = gl.bufferSubData;
+    gl.bufferSubData = () => { throw new Error('injected timer failure'); };
+    try { assert.throws(draw, /injected timer failure/); }
+    finally { gl.bufferSubData = write; }
+    assert.equal(fake.named('endQuery').length, 1);
+    assert.equal(engine.stats.frame, 0);
+    draw();
+    assert.equal(engine.stats.gpuSamples, 0);
+    assert.equal(engine.stats.gpuPassMs, null);
+    assert.equal(engine.stats.gpuSampleFrame, 0);
+    draw();
+    assert.equal(engine.stats.gpuSamples, 1);
+    assert.equal(engine.stats.gpuSampleFrame, 1);
+    assert.equal(engine.stats.gpuPassMs, 2);
+    assert.equal(fake.named('beginQuery').length, 3);
+    assert.equal(fake.named('endQuery').length, 3);
+  } finally { engine.destroy(); }
+});
+
 for (const text of [false, true]) test('WebGL retries interrupted batch writes before a shift or idle draw, text=' + text, async () => {
   await onBackend('webgl2', async ({ engine, gl }) => {
     const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });

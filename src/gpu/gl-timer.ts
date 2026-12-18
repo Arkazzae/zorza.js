@@ -50,9 +50,11 @@ export function createGlTimer(owner: GlBase) {
         active.frame = tag;
       }
     },
-    end(): void {
+    end(discard = false): void {
       if (!active) return;
       gl.endQuery(ext.TIME_ELAPSED_EXT);
+      // Drain aborted queries like disjoint samples, without publishing their frame tag.
+      if (discard) active.frame = 0;
       active.pending = true;
       active = null;
     },

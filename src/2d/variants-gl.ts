@@ -306,7 +306,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
           batching.reuseSlots = false;
           scene.touch();
         }
-        if (!destination) timer?.end();
+        if (!destination) timer?.end(true);
         throw error;
       }
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
