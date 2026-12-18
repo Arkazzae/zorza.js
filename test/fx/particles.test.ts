@@ -61,15 +61,15 @@ async function rig(tier: Tier = 'high'): Promise<Rig> {
       let pipeline = '';
       const setPipeline = pass.setPipeline, draw = pass.draw;
       const bind = pass.setBindGroup;
-      let group2 = "";
+      let group2 = '';
       pass.setBindGroup = (i: unknown, group: unknown, ...args: unknown[]) => {
         if (i === 2) group2 = (group as GPUBindGroup)?.label;
         return bind(i, group, ...args);
       };
       pass.setPipeline = (p: unknown) => { pipeline = (p as { label: string }).label; return setPipeline(p); };
       pass.draw = (vertices: unknown, count: unknown, firstVertex: unknown, first: unknown) => {
-        if (pipeline.startsWith("particles") && pipeline.includes(".volume-fade")) {
-          assert.equal(group2, pipeline.includes(".soft") ? "particles.depth" : "particles.empty");
+        if (pipeline.startsWith('particles') && pipeline.includes('.volume-fade')) {
+          assert.equal(group2, pipeline.includes('.soft') ? 'particles.depth' : 'particles.empty');
         }
         if (pipeline.startsWith('particles')) draws.push({ pass: label, pipeline, first: first as number, count: count as number, vertices: vertices as number });
         return draw(vertices, count, firstVertex, first);
@@ -597,6 +597,7 @@ test('medium resolves multisampled scene depth before temporal sampling without 
     r.engine.post.taa = true;
     const scene = await r.engine.createScene(content());
     frame(r, scene);
+    frame(r, scene); // The first frame requests readable depth.
     assert.ok(r.passes.indexOf('depth resolve') >= 0 && r.passes.indexOf('depth resolve') < r.passes.indexOf('taa resolve'), r.passes.join());
   } finally { r.engine.destroy(); r.fake.restore(); }
 });
@@ -604,6 +605,7 @@ test('medium resolves multisampled scene depth before temporal sampling without 
 test('volume fading selects the correct slot 2 across hard and soft particle draws', async () => {
   const r = await rig();
   try {
+    (r.fake.device()!.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
     const scene = await r.engine.createScene(content(), {
       volumes: [{ size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0], halfSize: [1, 1, 1],
         medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [0.5, 0, 0] }, density: new Uint8Array(8).fill(200) }],
