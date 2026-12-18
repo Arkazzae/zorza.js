@@ -61,7 +61,7 @@ Use the command below for `addMany2D` and `ParticleContainer`. Add `--sprites` w
 node tools/bench/pixi-blocks-gpu.ts --pixi .shots/pixi823 --angles unique --out .shots/gpu-unique823-controls
 ```
 
-Run `repeat` separately. For each pattern the [GPU driver](../../../tools/bench/pixi-blocks-gpu.ts) opens 90 fresh browsers. Each of the nine groups per backend measures `addMany2D` four times (A, B, C and D) and `ParticleContainer` once (P). P runs immediately before or after A, alternating across groups. The first backend alternates too.
+Run `repeat` separately. For each pattern the [GPU driver](../../../tools/bench/pixi-blocks-gpu.ts) opens 90 fresh browsers. Each of the nine groups per backend measures the selected Zorza method four times (A, B, C and D) and its PixiJS counterpart once (P). P runs immediately before or after A, alternating across groups. The first backend alternates too.
 
 Read `summary[].verdict.decision` in `summary.json`. B/A calibrates timing noise, D/C validates the margin and P/A decides the comparison. The medians use only A and P. The GPU measurements have their own margins, independent of CPU timing.
 

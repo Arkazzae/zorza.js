@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.8.0.md) · [Migration from 0.7.2](../guides/migrating-to-0.8.0.md) · [Release plan](plan-0.8.0.md) · [Previous checks](status-0.7.2.md)
 
-**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. The follow-up at `d268a831` includes the scene lifecycle, light grid, material and animation fixes. The 3D joint change landed at `da5cf6f0`. The next review covered scene ownership, animation, lighting, loaders, input, audio, physics and the 2D renderer through `eb9711ad`. The version change affects the package metadata and the error links in production.
+**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. The follow-up at `d268a831` includes the scene lifecycle, light grid, material and animation fixes. The 3D joint change landed at `da5cf6f0`. The next review covered scene ownership, animation, lighting, loaders, input, audio, physics and the 2D renderer through `eb9711ad`. At `929a448c`, dense blocks of sprites can rotate on the GPU and texture batches reuse their slots across pose changes. The version change affects the package metadata and the error links in production.
 
 The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen 9 9900X and a Radeon AI Pro R9700 with RADV. Chrome ran on Xvfb with Vulkan. WebGL 2 used ANGLE. Phone browsers and Safari remain untested.
 
@@ -10,10 +10,10 @@ The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen
 
 | Check | Revision | Result |
 | --- | --- | --- |
-| Full Node suite with the skinned Fox pack | `eb9711ad` | 554 files, 4,157 tests. 4,151 passed, 6 skipped, 0 failed. |
+| Full Node suite with the skinned Fox pack | `929a448c` | 560 files, 4,225 tests. 4,219 passed, 6 skipped, 0 failed. |
 | Scene lifetime with `--expose-gc` | `eb9711ad` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
-| TypeScript and architecture | `eb9711ad` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
-| Package | `eb9711ad` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
+| TypeScript and architecture | `929a448c` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
+| Package | `929a448c` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
 | Standalone ZIP | `eb9711ad` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
 | Installed `loadGlb` in Chrome | `eb9711ad` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
 | API migration | `8ab960a3` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
@@ -121,6 +121,12 @@ In the earlier 8-update sensitivity check at `28af6e31`, four of the six small c
 
 [Section 20](plan-0.8.0.md#20-2d-rendering-against-pixijs) remains open. It also covers rendering costs, frame intervals, memory and the missing group, background and geometry operations.
 
+### Sprite uploads and rotation
+
+In the [270-sprite scene](../../bench/render2d/pixi-compare/fixture.ts), each movement at `054c9c46` sent 1,080 bytes of unchanged texture slots. With the change in `19ac8c07`, the total buffer writes per update fell from 16,200 to 15,120 bytes on WebGL 2 and from 16,216 to 15,136 on WebGPU. The draws and texture uploads stayed the same for 16 and 17 textures. The [regression test](../../test/2d/batch-textures.test.ts) checks that the renderer refreshes the slots as a sprite leaves and re-enters the view.
+
+The [block renderer](../../src/2d/many.ts) at `929a448c` can send positions and angles to the GPU when all sprites in a dense block change together. For two blocks of 5,000 sprites, the pose stream uses 120,256 bytes per update, down from 560,000 bytes for the full quads. These counts exclude camera uniforms. Sparse edits, culling and views that need more precision retain the CPU path. The [image check](../../examples/2d-check/main.ts) compares both paths on the same backend.
+
 ## GPU coverage
 
 The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960a3`, `c506e544`, `d268a831` and `f42dee35`. Each run requested 300 frames per combination. All four revisions passed 172 of the 176 combinations across 99 cases, with the same four failures. The reports recorded no GPU errors. All 24 runs reporting late compilations at `d268a831` recorded zero.
@@ -167,17 +173,17 @@ The [2D image page](../../examples/2d-image-check/main.ts) passed its texture as
 
 ## Download size
 
-Vite 8.4.0 with Rolldown 1.3.4 at `eb9711ad`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
+Vite 8.4.0 with Rolldown 1.3.4 at `929a448c`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
 
 | Workload | WebGPU minified | WebGPU Brotli | WebGL 2 minified | WebGL 2 Brotli |
 | --- | ---: | ---: | ---: | ---: |
 | 3D start | 332,184 | 110,995 | 203,614 | 74,089 |
-| 2D start | 52,562 | 20,761 | 50,807 | 19,760 |
-| First frame of `sprite-2d` | 53,009 | 20,916 | 51,250 | 19,911 |
+| 2D start | 52,604 | 20,810 | 50,713 | 19,759 |
+| First frame of `sprite-2d` | 53,051 | 20,968 | 51,156 | 19,908 |
 
-The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. Both now come in 430 minified bytes under their limits. With Brotli, the start is 12 bytes below its limit and the first frame is 17 bytes below its limit. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
+The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. Both now come in 524 minified bytes under their limits. With Brotli, the start is 13 bytes below its limit and the first frame is 20 bytes below its limit. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
 
-esbuild 0.28.2 loaded 32 files for 3D on WebGPU and 34 on WebGL 2. In 2D it loaded 10 and 7. The 3D counts meet the package limits. Both exceed the ten-file goal.
+esbuild 0.28.2 loaded 32 files for 3D on WebGPU and 34 on WebGL 2. In 2D it loaded 11 and 7. The 3D counts meet the package limits. Both exceed the ten-file goal.
 
 ## Reference images
 
