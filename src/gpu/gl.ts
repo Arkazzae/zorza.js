@@ -253,13 +253,14 @@ export function finishProgram(gl: WebGL2RenderingContext, s: StartedProgram): We
   const { label, program, vs, fs } = s;
   if (!gl.isContextLost()) {
     const shaderError = (shader: WebGLShader, stage: string) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS)
-      && `${stage} shader failed to compile: ${(gl.getShaderInfoLog(shader) ?? '').trim()}`;
+      && new EngineError(`${label}: ${stage} shader failed to compile: ${(gl.getShaderInfoLog(shader) ?? '').trim()}`);
     const problem = shaderError(vs, 'vertex') || shaderError(fs, 'fragment')
-      || (!gl.getProgramParameter(program, gl.LINK_STATUS) && `program failed to link: ${(gl.getProgramInfoLog(program) ?? '').trim()}`);
+      || (!gl.getProgramParameter(program, gl.LINK_STATUS) &&
+        new EngineError(`${label}: program failed to link: ${(gl.getProgramInfoLog(program) ?? '').trim()}`));
     // A query on a context lost meanwhile answers null: nothing failed that a restored context would not redo.
     if (problem && !gl.isContextLost()) {
       dropProgram(gl, s);
-      throw new EngineError(`${label}: ${problem}`);
+      throw problem;
     }
   }
   gl.detachShader(program, vs);
