@@ -54,7 +54,7 @@ import type { LightList } from './lights.ts';
 import type { MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
-import { createShadowViews, fitCasterLists, prepareShadowViews, VIEW_STRIDE, type ShadowViews } from './shadow-views.ts';
+import { createShadowViews, fitCasterLists, type ShadowFrame, VIEW_STRIDE, type ShadowViews } from './shadow-views.ts';
 
 /** A view's uniform: viewProj, then the frame's time and the material stride for hooked casters (ShadowViews.animated; hooks.ts hookDepthWgsl). */
 const VIEW_BYTES = HookShadowViewStruct.size;
@@ -118,9 +118,9 @@ export interface ShadowSystem extends ShadowViews {
  */
 export function createShadowSystem(
   device: GPUDevice, mem: GpuMemory, pipelines: ShadowPipelines | null, knobs: QualityKnobs, lights: LightList, dummyView: GPUTextureView,
-  timestampWrites: GPURenderPassTimestampWrites | undefined,
+  timestampWrites: GPURenderPassTimestampWrites | undefined, frame: ShadowFrame | null,
 ): ShadowSystem {
-  const views = createShadowViews(knobs, lights, pipelines !== null);
+  const views = createShadowViews(knobs, lights, pipelines ? frame : null);
   const V = views.viewCount, pages = views.pages, pageSize = views.pageSize;
   let live: GPUTexture | null = null, cache: GPUTexture | null = null, bytes = 0;
   const liveAttach: GPURenderPassDepthStencilAttachment[] = [], liveDesc: GPURenderPassDescriptor[] = [];
@@ -275,13 +275,13 @@ function cullStaticChunks(sys: ShadowSystem, v: number, local: boolean, lx: numb
 /**
  * Per frame, before encoding: fits views, decides what each view needs,
  * culls casters and uploads view matrices and caster orders
- * (shadow-views.ts prepareShadowViews). Writes the shadow fields of the frame
+ * (shadow-frame.ts prepareShadowViews). Writes the shadow fields of the frame
  * uniform `f`. `layers` are the scene's light-layer intensities;
  * `jointsDirty` is whether joints were written this frame. Allocation-free.
  */
 export function prepareShadows(sys: ShadowSystem, lights: LightList, camera: Camera, layers: Float32Array, jointsDirty: boolean, f: Float32Array): void {
   if (sys.viewCount > 0) ensureCasterCapacity(sys);
-  prepareShadowViews(sys, lights, camera, layers, jointsDirty, f);
+  sys.frame?.prepareShadowViews(sys, lights, camera, layers, jointsDirty, f);
 }
 
 function beginPass(sys: ShadowSystem, encoder: GPUCommandEncoder, desc: GPURenderPassDescriptor, index: number, total: number): GPURenderPassEncoder {

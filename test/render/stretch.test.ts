@@ -41,6 +41,7 @@ import { mergeStatics } from '../../src/render/static-merge.ts';
 import { decodeVertices, encodeVertices } from '../../src/render/vertex-layout.ts';
 import { writeLight } from '../../src/render/lights.ts';
 import { createLightList } from '../../src/render/lights-webgpu.ts';
+import * as shadowFrame from '../../src/render/shadow-frame.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE } from '../../src/render/shadow-maps.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
@@ -464,7 +465,7 @@ test('culling: no stretched or mirrored instance with a corner in view is culled
   writeLight(lights, 0, { kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { cascades: 2, distance: 60 } });
   writeLight(lights, 1, { kind: 'spot', position: [0, 20, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: 30, layer: 0, innerAngle: 0.6 * 0.8, outerAngle: 0.6, castShadows: true });
   const pipelines = { viewLayout: {}, depth: [], clear: {} } as unknown as Parameters<typeof createShadowSystem>[2];
-  const sys = createShadowSystem(fx.device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined);
+  const sys = createShadowSystem(fx.device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined, shadowFrame);
   const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array([-50, -12, -50, 50, 12, 50]), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
   bindShadowScene(sys, world, set, arena, materials.bindGroups, {} as GPUBindGroupLayout);
   const camera = createCamera();

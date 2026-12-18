@@ -10,25 +10,19 @@
 // device goes through the backend's hooks (ShadowHooks): the order ranges, the view matrices and the static casters
 // of a view.
 
-import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
+import { SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
 import * as aabb from '../core/math/aabb.ts';
-import * as mat4 from '../core/math/mat4.ts';
 import { fail } from '../core/assert.ts';
-import type { Camera } from '../scene-contract/camera.ts';
 import type { LightDesc } from '../scene-contract/content-types.ts';
-import { createDrawList, pushDraw, type DrawList } from './draw-list.ts';
+import { createDrawList, type DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
-import {
-  F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME, MAX_CASCADES, MAX_SHADOW_VIEWS,
-} from './frame-uniforms.ts';
-import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_POINT, L_COLOR, L_DIR, L_INFO, L_POS, writeShadowWord, type LightList } from './lights.ts';
-import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
+import { MAX_CASCADES, MAX_SHADOW_VIEWS } from './frame-uniforms.ts';
+import { LIGHT_DIRECTIONAL, LIGHT_POINT, writeShadowWord, type LightList } from './lights.ts';
+import type { MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
-import {
-  allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, fitCascade, orthoBoxDepths, pointFaceMatrix, spotShadowMatrix, type CascadeFit,
-} from './shadow-math.ts';
-import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
-import { TRANSFORM_FLOATS } from './instance-layout.ts';
+import type { CascadeFit } from './shadow-math.ts';
+
+export type ShadowFrame = typeof import('./shadow-frame.ts');
 
 export const SHADOW_SPOT = 0;
 export const SHADOW_POINT = 1;
@@ -52,9 +46,7 @@ export const SHADOW_DEFAULTS = {
 export const SHADOW_CONSTANT_BIAS = 0;
 
 export const VIEW_STRIDE = 256; // minUniformBufferOffsetAlignment
-const POSE = 10;
-/** Casters behind the scene's static bounds (towards the light) still inside the cascade depth range. */
-const CASCADE_BACK_MARGIN = 20;
+export const POSE = 10;
 
 export interface LightEntry {
   light: number;
@@ -76,6 +68,7 @@ export interface ShadowHooks {
 function noUpload(): void {}
 
 export interface ShadowViews {
+  readonly frame: ShadowFrame | null;
   readonly viewCount: number;
   readonly pageSize: number;
   readonly pages: number;
@@ -172,9 +165,9 @@ function shadowOf(d: LightDesc | null): NonNullable<LightDesc['shadow']> {
 
 /**
  * Assigns views to the lights that ask for shadows (LightDesc.castShadows), capped by the tier's knobs, and places
- * them in the atlas (pages of side knobs.shadowMapSize). `enabled` false (no shadow pipelines) assigns none.
+ * them in the atlas (pages of side knobs.shadowMapSize). A null frame module (no shadow pipelines or lights) assigns none.
  */
-export function createShadowViews(knobs: QualityKnobs, lights: LightList, enabled: boolean): ShadowViews {
+export function createShadowViews(knobs: QualityKnobs, lights: LightList, frame: ShadowFrame | null): ShadowViews {
   const pageSize = knobs.shadowMapSize;
   const entries: LightEntry[] = [];
   const tiles: number[] = [];
@@ -182,7 +175,7 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
   const nears: number[] = [], thresholds: number[] = [], normalBiases: number[] = [], depthBiases: number[] = [];
   let locals = 0, cascadeEntry = -1, cascadeCount = 0;
   let cascadeDistance: number = SHADOW_DEFAULTS.distance, cascadeLambda: number = SHADOW_DEFAULTS.split, cascadeBlend: number = SHADOW_DEFAULTS.blend;
-  if (enabled && pageSize > 0) {
+  if (frame && pageSize > 0) {
     for (let i = 0; i < lights.count; i++) {
       if (lights.wantsShadow[i] === 0) continue;
       const s = shadowOf(lights.descs[i]);
@@ -224,7 +217,8 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
   }
   const V = tiles.length;
   for (const e of entries) writeShadowWord(lights, e.light, true);
-  const layout = allocateAtlas(tiles, Math.max(1, pageSize));
+  const layout = frame ? frame.allocateAtlas(tiles, Math.max(1, pageSize))
+    : { pages: 0, page: new Int32Array(0), x: new Int32Array(0), y: new Int32Array(0), size: new Int32Array(0) };
   const pages = V > 0 ? layout.pages : 0;
   const pageTiles = new Int32Array(Math.max(1, pages));
   for (let v = 0; v < V; v++) pageTiles[layout.page[v]]++;
@@ -248,7 +242,7 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
     sampleMatrix[v * 16 + 15] = 1;
   }
   return {
-    viewCount: V, pageSize, pages, entries,
+    frame, viewCount: V, pageSize, pages, entries,
     kind: Uint8Array.from(kinds), sub: Uint8Array.from(subs), lightOf: Int32Array.from(owners),
     page: layout.page, x: layout.x, y: layout.y, size: layout.size,
     near: Float32Array.from(nears), threshold: Float32Array.from(thresholds),
@@ -258,7 +252,7 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
     staticValid: new Uint8Array(V), liveValid: new Uint8Array(V), dynCount: new Int32Array(V),
     pageFirst, pageViews, pageTiles,
     cascadeEntry, cascadeCount, cascadeDistance, cascadeLambda, cascadeBlend,
-    splits: new Float32Array(MAX_CASCADES), fits: Array.from({ length: MAX_CASCADES }, createCascadeFit),
+    splits: new Float32Array(MAX_CASCADES), fits: frame ? Array.from({ length: MAX_CASCADES }, frame.createCascadeFit) : [],
     staticList: new Int32Array(Math.max(1, V)), staticCount: 0, updateList: new Int32Array(Math.max(1, V)), updateCount: 0,
     pageUpdates: new Int32Array(Math.max(1, pages)), pageStatic: new Int32Array(Math.max(1, pages)),
     viewDirtyFirst: 0, viewDirtyEnd: 0,
@@ -282,336 +276,4 @@ export function fitCasterLists(sys: ShadowViews): boolean {
   for (let v = 0; v < V; v++) sys.lists.push(createDrawList(sys.itemCapacity));
   for (let v = 0; v < V; v++) sys.liveValid[v] = 0;
   return true;
-}
-
-function markViewData(sys: ShadowViews, v: number): void {
-  if (sys.viewDirtyEnd <= sys.viewDirtyFirst) { sys.viewDirtyFirst = v; sys.viewDirtyEnd = v + 1; return; }
-  if (v < sys.viewDirtyFirst) sys.viewDirtyFirst = v;
-  if (v + 1 > sys.viewDirtyEnd) sys.viewDirtyEnd = v + 1;
-}
-
-/** Derives the sampling matrix, clamp rectangle, parameters and planes of view v from viewData (its viewProj). */
-function finishView(sys: ShadowViews, v: number, texel: number): void {
-  const vp = sys.viewProjOf[v], m = sys.sampleOf[v];
-  const P = sys.pageSize, x = sys.x[v], y = sys.y[v], s = sys.size[v];
-  atlasTransform(m, vp, x, y, s, P);
-  mat4.frustumPlanes(sys.planes[v], vp);
-  const r = sys.rectData, q = sys.paramData, o = v * 4;
-  r[o] = (x + 0.5) / P; r[o + 1] = (y + 0.5) / P; r[o + 2] = (x + s - 0.5) / P; r[o + 3] = (y + s - 0.5) / P;
-  q[o] = sys.page[v]; q[o + 1] = texel; q[o + 2] = sys.normalBias[v]; q[o + 3] = sys.depthBias[v];
-  sys.staticValid[v] = 0;
-  markViewData(sys, v);
-}
-
-function differs(a: number, b: number, threshold: number): boolean {
-  return threshold > 0 ? Math.abs(a - b) > threshold : a !== b;
-}
-
-/** Spot or point light pose: re-derives the views (and invalidates their static depth) when it moved beyond the threshold. */
-function updateLocalPose(sys: ShadowViews, e: LightEntry, lf: Float32Array): void {
-  const o = e.light * LIGHT_FLOATS;
-  const px = lf[o + L_POS], py = lf[o + L_POS + 1], pz = lf[o + L_POS + 2], range = lf[o + L_POS + 3];
-  const dx = lf[o + L_DIR], dy = lf[o + L_DIR + 1], dz = lf[o + L_DIR + 2];
-  const cosOuter = e.kind === SHADOW_SPOT ? -lf[o + L_COLOR + 3] / lf[o + L_DIR + 3] : 0;
-  const v0 = e.first, p = sys.pose, b = v0 * POSE, thr = sys.threshold[v0];
-  // An unchanged light needs no threshold tests or boxed scalar arguments.
-  if (p[b + 9] !== 0 && px === p[b] && py === p[b + 1] && pz === p[b + 2]
-    && dx === p[b + 3] && dy === p[b + 4] && dz === p[b + 5] && cosOuter === p[b + 6] && range === p[b + 7]) return;
-  // Direction changes move the far end of the cone by |Δdir| · range.
-  const moved = sys.staticValid[v0] === 0 && p[b + 9] === 0
-    || differs(px, p[b], thr) || differs(py, p[b + 1], thr) || differs(pz, p[b + 2], thr)
-    || differs(dx * range, p[b + 3] * range, thr) || differs(dy * range, p[b + 4] * range, thr) || differs(dz * range, p[b + 5] * range, thr)
-    || cosOuter !== p[b + 6] || range !== p[b + 7];
-  if (!moved) return;
-  p[b] = px; p[b + 1] = py; p[b + 2] = pz; p[b + 3] = dx; p[b + 4] = dy; p[b + 5] = dz; p[b + 6] = cosOuter; p[b + 7] = range; p[b + 9] = 1;
-  for (let k = 0; k < e.count; k++) {
-    const v = e.first + k;
-    const vp = sys.viewProjOf[v];
-    const texel = e.kind === SHADOW_SPOT
-      ? spotShadowMatrix(vp, px, py, pz, dx, dy, dz, Math.acos(Math.max(-1, Math.min(1, cosOuter))), sys.near[v], sys.size[v])
-      : pointFaceMatrix(vp, px, py, pz, k, sys.near[v], sys.size[v]);
-    finishView(sys, v, texel);
-  }
-}
-
-/**
- * Cascades of the directional light: splits, fits, and re-fits only where a snapped key changed. Under perspective
- * they cover [near, cascadeDistance] and the last one fades out at its end. Under the orthographic projection every
- * slice has the same cross-section and the distance from the camera position says nothing about what is in view, so
- * they cover the camera's own [near, far], narrowed to the depths where the static bounds can be in view
- * (orthoBoxDepths). There the last split moves out until its fade starts where that range ends, cascadeInfo.z
- * holds where the first cascade starts (0 under perspective), and each fit reaches back over
- * what the shader reads from it: the previous cascade's fade, and for the first, receivers up to half the view
- * height nearer than the range (things above the static bounds).
- */
-const boxDepths = new Float64Array(2);
-const cascadeInput = new Float64Array(15);
-function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camera: Camera, f: Float32Array): void {
-  const o = e.light * LIGHT_FLOATS;
-  const lx = lf[o + L_DIR], ly = lf[o + L_DIR + 1], lz = lf[o + L_DIR + 2];
-  const n = e.count;
-  const w = sys.bounds;
-  const view = camera.view;
-  const fx = -view[2], fy = -view[6], fz = -view[10];
-  const cp = camera.position;
-  const ortho = camera.proj[15] !== 0;
-  const halfHeight = ortho ? camera.height * 0.5 : 0;
-  const args = cascadeInput;
-  let start = camera.near, end = sys.cascadeDistance;
-  if (ortho) {
-    end = camera.far;
-    if (w[0] <= w[3]) {
-      let x = cp[0], y = cp[1], z = cp[2];
-      if (camera.safeArea !== undefined) {
-        const p = camera.proj, sx = -p[12] / p[0], sy = -p[13] / p[5];
-        x += view[0] * sx + view[1] * sy;
-        y += view[4] * sx + view[5] * sy;
-        z += view[8] * sx + view[9] * sy;
-      }
-      args[0] = x; args[1] = y; args[2] = z;
-      args[3] = fx; args[4] = fy; args[5] = fz;
-      args[6] = view[0]; args[7] = view[4]; args[8] = view[8];
-      args[9] = view[1]; args[10] = view[5]; args[11] = view[9];
-      args[12] = halfHeight * camera.aspect; args[13] = halfHeight;
-      orthoBoxDepths(boxDepths, w, args);
-      const a = Math.max(start, boxDepths[0]), b = Math.min(end, boxDepths[1]);
-      if (b > a) { start = a; end = b; }
-    }
-  }
-  const splits = sys.splits;
-  cascadeSplits(splits, start, end, n, sys.cascadeLambda);
-  // The shader (shadow-sample.wgsl.ts cascadeShadow) cross-fades the last `blend` of each cascade's depth into the
-  // next one, the last one out to lit.
-  const fade = Math.min(Math.max(sys.cascadeBlend, 0), 1);
-  if (ortho) {
-    // At least past the shader's smallest band (1e-4) and the f32 rounding of depths near the end.
-    const prev = n > 1 ? splits[n - 2] : start;
-    splits[n - 1] = Math.max(prev + (end - prev) / (1 - Math.min(fade, 0.9)), end * (1 + 1e-6) + 1e-4);
-  }
-  for (let c = 0; c < n; c++) f[F_CASCADE_SPLITS + c] = splits[c];
-  f[F_CASCADE_INFO] = n; f[F_CASCADE_INFO + 1] = sys.cascadeBlend; f[F_CASCADE_INFO + 2] = ortho ? start : 0;
-  // Nearest point of the static bounds along the light (casters between the light and the slice).
-  let sceneNear = Infinity;
-  if (w[0] <= w[3]) {
-    sceneNear = (lx >= 0 ? w[0] : w[3]) * lx + (ly >= 0 ? w[1] : w[4]) * ly + (lz >= 0 ? w[2] : w[5]) * lz - CASCADE_BACK_MARGIN;
-  }
-  const fo = sys.fitOffset;
-  args[0] = cp[0] + fo[0]; args[1] = cp[1] + fo[1]; args[2] = cp[2] + fo[2];
-  args[3] = fx; args[4] = fy; args[5] = fz;
-  args[6] = ortho ? 0 : Math.tan(camera.fovY * 0.5); args[7] = camera.aspect;
-  args[10] = lx; args[11] = ly; args[12] = lz; args[13] = sceneNear; args[14] = halfHeight;
-  const shifted = camera.safeArea === undefined ? undefined : camera;
-  let d0 = start, from = ortho ? Math.max(camera.near, start - halfHeight) : start;
-  for (let c = 0; c < n; c++) {
-    const v = e.first + c, fit = sys.fits[c];
-    const d1 = splits[c];
-    args[8] = from; args[9] = d1;
-    fitCascade(fit, args, sys.size[v], sys.snapCascades, shifted);
-    from = ortho ? d1 - (d1 - d0) * fade : d1;
-    d0 = d1;
-    const p = sys.pose, b = v * POSE, k = fit.key;
-    if (p[b + 9] === 1 && k[0] === p[b] && k[1] === p[b + 1] && k[2] === p[b + 2] && k[3] === p[b + 3] && k[4] === p[b + 4]
-      && lx === p[b + 5] && ly === p[b + 6] && lz === p[b + 7]) continue;
-    p[b] = k[0]; p[b + 1] = k[1]; p[b + 2] = k[2]; p[b + 3] = k[3]; p[b + 4] = k[4]; p[b + 5] = lx; p[b + 6] = ly; p[b + 7] = lz; p[b + 9] = 1;
-    sys.viewProjOf[v].set(fit.viewProj);
-    finishView(sys, v, fit.texel);
-  }
-}
-
-// The sign scratch (sign-bits.ts) as constants of this module, as in dynamic-draws.ts: with the
-// imported bindings in the loop the caster cull measured 3–8 % slower (Node on x64).
-const signF = SIGN_F, signI = SIGN_I, HI = SIGN_HI;
-
-/**
- * Culls the dynamic casters of view v into its draw list and order range; returns the count and
- * sets `castersDirty`: whether a caster it kept moved or was animated this frame.
- */
-let castersDirty = false;
-function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly: number, lz: number, lr: number, jointsDirty: boolean): number {
-  const dyn = sys.dyn!, arena = sys.arena!;
-  const planes = sys.planes[v];
-  const p0 = planes[0], p1 = planes[1], p2 = planes[2], p3 = planes[3], p4 = planes[4], p5 = planes[5], p6 = planes[6], p7 = planes[7];
-  const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
-  const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
-  const tr = dyn.transforms, cullR = dyn.cullRadius, mesh = dyn.mesh, vis = dyn.visible, cast = dyn.castShadow, inst = dyn.itemInstance;
-  // Only the casters' segments: class 3 (the engine's glass, solids that cast no shadow) sorts after them (sort.ts).
-  const sorted = dyn.sortedSolid, segEnd = dyn.segEnd, segCount = dyn.casterSegs;
-  const list = sys.lists[v], order = sys.order, base = v * sys.itemCapacity;
-  list.count = 0;
-  // The form of the opaque cull (prepareDynamic, step 3), for the same reason: casters scattered
-  // over a view pass and fail in no order a branch predictor can learn. One loop per state
-  // segment tests every plane, writes the item and advances by 0 or 1; hidden instances, the
-  // null slot of removed ones and instances that do not cast advance by 0 through their flags
-  // (visible and castShadow hold 0 or 1). A segment that kept anything is one instanced draw.
-  // A plane is failed when its distance is below −rad, which is the sign of distance + rad.
-  // The loop is written twice, with and without the range of a local light, instead of once with
-  // a branch on `local` around the range: where only a sun casts shadows that branch never runs
-  // its body, and the loop holding it then measured 15.6–16.1 ns per item against 8.1 for the
-  // loop without it (Node on x64, 50 000 scattered instances, three cascades). With local lights
-  // in the scene the single loop was 10–17 % slower than these two.
-  let n = base, k = 0;
-  for (let s = 0; s < segCount; s++) {
-    const end = segEnd[s], first = n;
-    if (local) {
-      for (; k < end; k++) {
-        const it = sorted[k];
-        const h = inst[it];
-        const o = h * TRANSFORM_FLOATS;
-        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[h] * tr[o + 3];
-        signF[0] = p0 * x + p1 * y + p2 * z + p3 + rad;
-        signF[1] = p4 * x + p5 * y + p6 * z + p7 + rad;
-        signF[2] = p8 * x + p9 * y + p10 * z + p11 + rad;
-        signF[3] = p12 * x + p13 * y + p14 * z + p15 + rad;
-        signF[4] = p16 * x + p17 * y + p18 * z + p19 + rad;
-        // Beyond the light's range when the squared distance exceeds (range + rad)²: one more sign.
-        const dx = x - lx, dy = y - ly, dz = z - lz, rr = lr + rad;
-        signF[5] = rr * rr - (dx * dx + dy * dy + dz * dz);
-        order[n] = it;
-        n += vis[h] & cast[h] & ((signI[HI] | signI[2 + HI] | signI[4 + HI] | signI[6 + HI] | signI[8 + HI] | signI[10 + HI]) >>> 31 ^ 1);
-      }
-    } else {
-      for (; k < end; k++) {
-        const it = sorted[k];
-        const h = inst[it];
-        const o = h * TRANSFORM_FLOATS;
-        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[h] * tr[o + 3];
-        signF[0] = p0 * x + p1 * y + p2 * z + p3 + rad;
-        signF[1] = p4 * x + p5 * y + p6 * z + p7 + rad;
-        signF[2] = p8 * x + p9 * y + p10 * z + p11 + rad;
-        signF[3] = p12 * x + p13 * y + p14 * z + p15 + rad;
-        signF[4] = p16 * x + p17 * y + p18 * z + p19 + rad;
-        order[n] = it;
-        n += vis[h] & cast[h] & ((signI[HI] | signI[2 + HI] | signI[4 + HI] | signI[6 + HI] | signI[8 + HI]) >>> 31 ^ 1);
-      }
-    }
-    if (n > first) {
-      const it = order[first];
-      pushDraw(list, dyn.itemVariant[it], dyn.itemBindGroup[it], dyn.itemGeometry[it], first, n - first);
-    }
-  }
-  // Whether a kept caster changed is asked of the kept ones only, so it is a second pass over
-  // what was written; it stops at the first one that did.
-  const moved = dyn.moved, mf = dyn.movedRangeFirst, me = dyn.movedRangeEnd, layoutOf = arena.meshLayout;
-  let dirty = false;
-  for (let i = base; i < n; i++) {
-    const h = inst[order[i]];
-    if (moved[h] !== 0 || (h >= mf && h < me) || (jointsDirty && layoutOf[mesh[h]] === LAYOUT_SKINNED)) { dirty = true; break; }
-  }
-  castersDirty = dirty;
-  return n - base;
-}
-
-/**
- * Removed and hidden casters (ARCHITECTURE §15): a view whose volume held one
- * must refresh its page, even when another caster took its place in the list
- * (the count alone would not change: one caster despawned or hidden while
- * another, hidden before, is shown in the same frame). Overflow (many
- * removals, or a removed caster that also moved this frame) refreshes every view.
- */
-function invalidateRemoved(sys: ShadowViews, dyn: DynamicSet): void {
-  const s = dyn.removedSpheres, n = dyn.removedCount;
-  for (let v = 0; v < sys.viewCount; v++) {
-    if (sys.liveValid[v] === 0) continue;
-    if (dyn.removedOverflow) { sys.liveValid[v] = 0; continue; }
-    const pl = sys.planes[v];
-    for (let i = 0; i < n; i++) {
-      const x = s[i * 4], y = s[i * 4 + 1], z = s[i * 4 + 2], r = -s[i * 4 + 3];
-      if (pl[0] * x + pl[1] * y + pl[2] * z + pl[3] < r || pl[4] * x + pl[5] * y + pl[6] * z + pl[7] < r
-        || pl[8] * x + pl[9] * y + pl[10] * z + pl[11] < r || pl[12] * x + pl[13] * y + pl[14] * z + pl[15] < r
-        || pl[16] * x + pl[17] * y + pl[18] * z + pl[19] < r) continue;
-      sys.liveValid[v] = 0;
-      break;
-    }
-  }
-  dyn.removedCount = 0;
-  dyn.removedOverflow = false;
-}
-
-/**
- * Per frame, before encoding and after the backend sized the caster lists (fitCasterLists): fits views, decides
- * what each view needs, culls casters and hands view matrices and caster orders to the hooks. Writes the shadow
- * fields of the frame uniform `f`. `layers` are the scene's light-layer intensities; `jointsDirty` is whether
- * joints were written this frame. Allocation-free.
- */
-export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: Camera, layers: Float32Array, jointsDirty: boolean, f: Float32Array): void {
-  const t0 = performance.now();
-  sys.staticCount = 0; sys.updateCount = 0; sys.draws = 0; sys.passes = 0; sys.updated = 0; sys.staticRenders = 0; sys.idle = 0;
-  if (sys.viewCount === 0) { sys.ms = 0; return; }
-  const dyn = sys.dyn!;
-  if (dyn.removedCount > 0 || dyn.removedOverflow) {
-    if (sys.trackRemovals) invalidateRemoved(sys, dyn);
-    else { dyn.removedCount = 0; dyn.removedOverflow = false; }
-  }
-  f[F_SHADOW_ATLAS] = sys.pageSize; f[F_SHADOW_ATLAS + 1] = 1 / sys.pageSize;
-  const dynChanged = dyn.movedCount > 0 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen || jointsDirty || sys.animated;
-  if (sys.animated) {
-    // The frame's time and the material stride after each view's viewProj (VIEW_STRIDE leaves room), uploaded with every view.
-    const t = f[F_TIME], stride = sys.materialStride, fields = sys.fieldStride;
-    for (let v = 0; v < sys.viewCount; v++) {
-      const o = v * (VIEW_STRIDE >> 2) + SHADOW_VIEW_HOOK;
-      sys.viewData[o] = t;
-      sys.viewData[o + 1] = stride;
-      sys.viewData[o + 2] = fields;
-    }
-    sys.viewDirtyFirst = 0; sys.viewDirtyEnd = sys.viewCount;
-  }
-  sys.epochSeen = dyn.epoch;
-  sys.pageUpdates.fill(0); sys.pageStatic.fill(0);
-  const lf = lights.f32, lu = lights.u32, cam = camera.planes;
-  for (let ei = 0; ei < sys.entries.length; ei++) {
-    const e = sys.entries[ei];
-    const o = e.light * LIGHT_FLOATS;
-    const px = lf[o + L_POS], py = lf[o + L_POS + 1], pz = lf[o + L_POS + 2], range = lf[o + L_POS + 3];
-    // Active: shadows on, contributes light, and (local lights) reaches the camera frustum.
-    let active = lights.wantsShadow[e.light] !== 0 && e.light < lights.count && lu[o + L_INFO + 2] !== 0
-      && (lf[o + L_COLOR] > 0 || lf[o + L_COLOR + 1] > 0 || lf[o + L_COLOR + 2] > 0) && layers[lu[o + L_INFO + 1]] > 0;
-    const local = e.kind !== SHADOW_CASCADE;
-    if (active && local) {
-      const nr = -range;
-      if (cam[0] * px + cam[1] * py + cam[2] * pz + cam[3] < nr || cam[4] * px + cam[5] * py + cam[6] * pz + cam[7] < nr
-        || cam[8] * px + cam[9] * py + cam[10] * pz + cam[11] < nr || cam[12] * px + cam[13] * py + cam[14] * pz + cam[15] < nr
-        || cam[16] * px + cam[17] * py + cam[18] * pz + cam[19] < nr) active = false;
-    }
-    if (!active) {
-      for (let k = 0; k < e.count; k++) sys.liveValid[e.first + k] = 0;
-      sys.idle += e.count;
-      continue;
-    }
-    if (local) updateLocalPose(sys, e, lf); else updateCascades(sys, e, lf, camera, f);
-    for (let k = 0; k < e.count; k++) {
-      const v = e.first + k;
-      const needStatic = sys.staticValid[v] === 0 || !sys.cacheEnabled;
-      if (!needStatic && sys.liveValid[v] !== 0 && !dynChanged) { sys.idle++; sys.hits++; continue; }
-      const n = cullCasters(sys, v, local, px, py, pz, range, jointsDirty);
-      // The order range is uploaded whenever the list is rebuilt: an unchanged view on a refreshed page
-      // redraws its list, and a re-sort after spawning may have permuted it.
-      if (n > 0) sys.hooks.uploadOrder(v, n);
-      if (!needStatic && sys.liveValid[v] !== 0 && !castersDirty && n === sys.dynCount[v]) { sys.idle++; sys.hits++; continue; }
-      const page = sys.page[v];
-      if (needStatic) {
-        const cullStatic = sys.hooks.cullStatic;
-        if (cullStatic !== null) sys.draws += cullStatic(v, local, px, py, pz, range);
-        sys.staticList[sys.staticCount++] = v;
-        sys.pageStatic[page]++;
-        sys.staticRenders++;
-        sys.misses++;
-        sys.staticValid[v] = 1;
-      } else sys.hits++;
-      sys.updateList[sys.updateCount++] = v;
-      sys.pageUpdates[page]++;
-      sys.dynCount[v] = n;
-      sys.liveValid[v] = 1;
-      sys.updated++;
-    }
-  }
-  // Every frame: the frame uniform is shared by every scene a renderer draws.
-  f.set(sys.sampleMatrix, F_SHADOW_MATRICES);
-  f.set(sys.rectData, F_SHADOW_RECTS);
-  f.set(sys.paramData, F_SHADOW_PARAMS);
-  if (sys.viewDirtyEnd > sys.viewDirtyFirst) {
-    sys.hooks.uploadViews(sys.viewDirtyFirst, sys.viewDirtyEnd);
-    sys.viewDirtyFirst = 0; sys.viewDirtyEnd = 0;
-  }
-  sys.idleTotal += sys.idle;
-  sys.ms = performance.now() - t0;
 }

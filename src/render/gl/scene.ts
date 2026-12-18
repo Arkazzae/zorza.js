@@ -439,7 +439,11 @@ async function fillGlScene(
   const gl = host.record.gl;
   // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
   const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
-  const upload = content.textures.length || content.lightmaps ? await import('./texture-upload.ts') : null;
+  const casts = host.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows);
+  const [upload, shadowFrame] = await Promise.all([
+    content.textures.length || content.lightmaps ? import('./texture-upload.ts') : null,
+    casts ? import('../shadow-frame.ts') : null,
+  ]);
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -570,7 +574,7 @@ async function fillGlScene(
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
-  const shadows = createGlShadows(host.record, mem, host.knobs, lights);
+  const shadows = createGlShadows(host.record, mem, host.knobs, lights, shadowFrame);
   if (shadows.viewCount > 0) fitGlStaticBounds(shadows.bounds, dynamic, arena, materials);
   bindGlShadows(host.record, mem, shadows, dynamic, arena, host.maxTableRows);
   // Casters a vertex hook moves with time: every active view is drawn each frame (shadow-views.ts `animated`), and the

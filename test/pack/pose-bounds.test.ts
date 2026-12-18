@@ -24,6 +24,7 @@ import type { MaterialSet } from '../../src/render/materials.ts';
 import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
 import type { MeshArena } from '../../src/render/meshes.ts';
 import { TIERS } from '../../src/render/quality.ts';
+import * as shadowFrame from '../../src/render/shadow-frame.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows } from '../../src/render/shadow-maps.ts';
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
@@ -304,7 +305,7 @@ test('an instance stays in the camera cull and in a shadow view while only its s
     const slot = spawnDynamic(set, arena, l.materials, 0);
     set.transforms.set([0, 0, 0, 1, 0, 0, 0, 1], slot * 8);
     markDirty(set, slot);
-    const sys = createShadowSystem(device, createMemory(), { viewLayout: {}, depth: [], clear: {} } as unknown as ShadowPipelines, TIERS.high, lights, {} as GPUTextureView, undefined);
+    const sys = createShadowSystem(device, createMemory(), { viewLayout: {}, depth: [], clear: {} } as unknown as ShadowPipelines, TIERS.high, lights, {} as GPUTextureView, undefined, shadowFrame);
     const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array([-30, -5, -30, 30, 15, 30]), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
     bindShadowScene(sys, world, set, arena, l.materials.bindGroups, {} as GPUBindGroupLayout);
     prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);

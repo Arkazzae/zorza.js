@@ -798,7 +798,7 @@ async function buildRenderScene(
   const screenReady = screenValues === null ? null : Promise.all([import('./screen-output.ts'), r.startup]).then(([m]) =>
     issueChecked(r.cache, () => m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat)));
   // The engine's own (startup: output, ambient, mips) are awaited with the scene's: a failure there rejects here.
-  const compiling = Promise.all([roughGlassReady, screenReady, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
+  const compiling = Promise.all([roughGlassReady, screenReady, casts ? import('./shadow-frame.ts') : null, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   // The block-compressed texture code only for content that has such a texture, requested before the texture upload
   // so that both arrive in one round.
@@ -833,7 +833,7 @@ async function buildRenderScene(
   }
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
-  const [roughGlass, screenPipeline] = await compiling;
+  const [roughGlass, screenPipeline, shadowFrame] = await compiling;
   checkSceneOpen(mem, 'createScene');
   // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
@@ -885,7 +885,7 @@ async function buildRenderScene(
   const lights = createLightList(device, mem, lightCapacity);
   content.lights.forEach((l, i) => writeLight(lights, i, l));
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
-  const shadows = createShadowSystem(device, mem, casts ? r.shadowPipelines : null, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
+  const shadows = createShadowSystem(device, mem, casts ? r.shadowPipelines : null, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW], shadowFrame);
   if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
   if (usedHooks.some(h => h.vertex && h.castShadows)) {

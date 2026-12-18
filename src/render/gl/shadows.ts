@@ -23,7 +23,7 @@ import type { DynamicSet } from '../dynamic-draws.ts';
 import type { LightList } from '../lights.ts';
 import type { MeshArena } from '../meshes.ts';
 import type { QualityKnobs } from '../quality.ts';
-import { createShadowViews, fitCasterLists, prepareShadowViews, type ShadowViews } from '../shadow-views.ts';
+import { createShadowViews, fitCasterLists, type ShadowFrame, type ShadowViews } from '../shadow-views.ts';
 import type { GlDynamicStores } from './dynamic-tables.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 
@@ -70,9 +70,9 @@ export function createDepthArray(record: Gl, mem: GpuMemory, label: string, size
  * Assigns the views of the lights that ask for shadows (shadow-views.ts createShadowViews) and creates the atlas and
  * its framebuffers. `knobs.shadowMapSize` 0 assigns none. Load time.
  */
-export function createGlShadows(record: Gl, mem: GpuMemory, knobs: QualityKnobs, lights: LightList): GlShadows {
+export function createGlShadows(record: Gl, mem: GpuMemory, knobs: QualityKnobs, lights: LightList, frame: ShadowFrame | null): GlShadows {
   const gl = record.gl;
-  const views = createShadowViews(knobs, lights, knobs.shadowMapSize > 0);
+  const views = createShadowViews(knobs, lights, frame);
   const framebuffers: WebGLFramebuffer[] = [];
   let atlas: GlTexture | null = null;
   if (views.viewCount > 0) {
@@ -127,7 +127,7 @@ function fitOrder(record: Gl, mem: GpuMemory, sh: GlShadows, maxTableRows: numbe
 
 /**
  * Per frame, after the dynamic set's prepare and before the frame uniform is uploaded: the views' fits and casters
- * (shadow-views.ts prepareShadowViews), their order ranges uploaded, the shadow fields of `f` written.
+ * (shadow-frame.ts prepareShadowViews), their order ranges uploaded, the shadow fields of `f` written.
  * `jointsDirty`: joints were written this frame. Allocation-free.
  */
 export function prepareGlShadows(
@@ -136,5 +136,5 @@ export function prepareGlShadows(
 ): void {
   sh.uploadBytes = 0;
   if (sh.viewCount > 0) fitOrder(record, mem, sh, maxTableRows);
-  prepareShadowViews(sh, lights, camera, layers, jointsDirty, f);
+  sh.frame?.prepareShadowViews(sh, lights, camera, layers, jointsDirty, f);
 }
