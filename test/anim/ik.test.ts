@@ -187,3 +187,28 @@ test('a limb folded to 1e-7 of exact ends where the exactly folded limb does', (
     }
   }
 });
+
+test('partial IK blends the requested end rotation in local space along the short arc', () => {
+  const ik = createTwoBoneIK(skel, { root: 'UpperArm.L', mid: 'Forearm.L', end: 'Hand.L' });
+  ik.target.set([0.2, 1.2, 0.3]);
+  ik.endRotation.set(aa(0, 0, 1, 2.4));
+  const o = 4 * ik.end;
+  const solve = (weight: number) => {
+    const { pose, model } = setup(0.5);
+    pose.r.set(aa(1, 0, 0, -0.6), o);
+    computeModel(skel, pose, model);
+    ik.weight = weight;
+    solveTwoBoneIK(skel, pose, model, ik, IDENTITY);
+    const check = new Float64Array(12 * n);
+    computeModel(skel, pose, check);
+    assert.deepEqual(model.slice(ik.end * 12, ik.end * 12 + 12), check.slice(ik.end * 12, ik.end * 12 + 12));
+    return pose.r.slice(o, o + 4);
+  };
+  const start = solve(0), full = solve(1);
+  const sign = start.reduce((d, x, i) => d + x * full[i], 0) < 0 ? -1 : 1;
+  for (const weight of [0.01, 0.5, 0.99]) {
+    const expected = Array.from(start, (x, i) => x * (1 - weight) + sign * full[i] * weight);
+    const norm = Math.hypot(...expected), actual = solve(weight);
+    expected.forEach((v, i) => assert.ok(Math.abs(actual[i] - v / norm) < 1e-6, 'weight ' + weight));
+  }
+});

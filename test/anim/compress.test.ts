@@ -281,3 +281,19 @@ test('real asset compression agrees with independent model-space measurements (r
     assert.ok(r.bytes * 3 < r.rawBytes, `${src.name}: ${r.bytes} vs ${r.rawBytes}`);
   }
 });
+
+test('a STEP channel held by the first key survives a reduced section round trip', () => {
+  const skel = createSkeleton(skeletonData(humanoid40()));
+  // Each offset is within one unit of the first sample, but the box midpoint
+  // is more than one unit from the final sample.
+  const offsets = [[0, 0, 0], [0.98, 0, 0], [0, 0.98, 0], [0, 0, 0.98], [-0.55, -0.55, -0.55]];
+  const src = sampledClip('held', 1, 4, [
+    { joint: 0, path: 0, interp: 0, value: t => offsets[Math.round(t * 4)].map(x => 5 + x) },
+  ]);
+  const c = compressClip(skel, src, { tolerance: 1, frameRate: 4 });
+  const back = decodeReducedClipSection(c.bytes, skel.jointCount, 'held');
+  assert.equal(back.channelKind[0], REDUCED_KIND_CONSTANT);
+  assert.equal(back.channelKeyCount[0], 0);
+  assert.ok(c.report.withinTolerance);
+  assert.ok(modelError(skel, createClip(skel, src), createClip(skel, { ...reduced(c, src), ...back }), grid(1, 4, 2)).max <= 1);
+});

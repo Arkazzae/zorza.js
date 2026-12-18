@@ -114,3 +114,32 @@ test('sphere and capsule colliders keep particles outside', () => {
     checkLengths(sc, inst);
   }
 });
+
+test('world-space spring lengths and contacts follow instance scale', () => {
+  const skel = chainSkeleton('side');
+  for (const scale of [3, 0.5]) {
+    const { world, inst, sc } = rig(skel, { gravity: [0, 0, 0] });
+    world.setWorldTransform(inst, 1, 2, 3, 0, 0, 0, 1, scale);
+    for (let frame = 0; frame < 3; frame++) {
+      world.update(1 / 60);
+      for (let i = 0; i < sc.count; i++) {
+        assert.ok(angle(inst.pose.r, (i + 1) * 4, [0, 0, 0, 1], 0) < 1e-5, 'rest rotation');
+        assert.ok(Math.abs(sc.pos[3 * i] - (1 + scale * 0.1 * (i + 2))) < 1e-6, 'tail position');
+      }
+    }
+  }
+  for (const end of [undefined, [0.2, 0.03, 0.05]]) {
+    const positions = [1, 3, 0.5].map(scale => {
+      const { world, inst, sc } = rig(skel, {
+        gravity: [0, 0, 0], radius: 0.02,
+        colliders: [{ joint: 'anchor', offset: [0.2, 0.03, end ? -0.05 : 0], end, radius: 0.03 }],
+      });
+      world.setWorldTransform(inst, 0, 0, 0, 0, 0, 0, 1, scale);
+      world.update(1 / 120);
+      world.update(1 / 120);
+      return sc.pos[1] / scale;
+    });
+    assert.ok(positions[0] < -0.01);
+    for (const y of positions) assert.ok(Math.abs(y - positions[0]) < 1e-6);
+  }
+});

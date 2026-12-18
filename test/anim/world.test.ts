@@ -93,3 +93,14 @@ test('without a graph the game writes `input`; procedural layers never feed back
   assert.deepEqual([...inst.input.r.subarray(head * 4, head * 4 + 4)], [...aa(0, 1, 0, 0.3)].map(Math.fround));
   assert.notDeepEqual([...inst.pose.r.subarray(head * 4, head * 4 + 4)], [...inst.input.r.subarray(head * 4, head * 4 + 4)]);
 });
+
+test('IK reads the refreshed hand after a look-at on its forearm', () => {
+  const world = createAnimWorld(), inst = world.add(skel, { sink: testSink(n) });
+  world.addLookAt(inst, { chain: [{ joint: 'Forearm.L' }], smoothing: 0 }).target.set([1, 1, 0.1]);
+  const ik = world.addTwoBoneIK(inst, { root: 'UpperArm.L', mid: 'Forearm.L', end: 'Hand.L' });
+  const shoulder = skel.restModel, a = ik.root * 12;
+  ik.target.set([shoulder[a + 3] + 0.2, shoulder[a + 7] - 0.2, shoulder[a + 11] + 0.2]);
+  world.update(1 / 60);
+  const h = ik.end * 12;
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(inst.model[h + 3 + 4 * i] - ik.target[i]) < 2e-5);
+});
