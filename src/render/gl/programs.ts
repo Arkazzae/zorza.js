@@ -19,7 +19,6 @@ import { dropProgram, finishProgram, programsSettled, startProgram, type Started
 import {
   FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
-import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/down13.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
 import type { ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
@@ -126,6 +125,8 @@ export interface GlPrograms {
    * `glassMip`), its source at UNIT_OPAQUE_COLOR; null before.
    */
   glassMip: WebGLProgram | null;
+  /** Loaded alongside textures before the first rough glass variant starts. */
+  glassMipText?: string;
   /** The engine's portable hooks (hooks.ts), registered by the scenes that declare them (gl/scene.ts). */
   readonly hooks: HookRegistry;
   /** Particle programs by particleKey (src/fx/particles-gl.ts), made by the scenes whose kinds need them. */
@@ -410,7 +411,7 @@ export function startVariants(
         batch.depth.push({ key: dk, started: startDepth(p, plan.depth, plan.depthHook), hook: plan.depthHook });
       }
     }
-    if (glassMip && p.glassMip === null) batch.glassMip = startProgram(p.gl, 'glass mip', OUTPUT_VERTEX_GLSL, GLASS_MIP_FRAGMENT_GLSL);
+    if (glassMip && p.glassMip === null) batch.glassMip = startProgram(p.gl, 'glass mip', OUTPUT_VERTEX_GLSL, p.glassMipText!);
   } catch (error) {
     dropVariants(p, batch);
     throw error;

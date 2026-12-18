@@ -398,13 +398,16 @@ export async function buildGlScene(
   const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
   const casts = host.programs.shadows && content.lights.some(l => l.castShadows);
   const texturesNeeded = content.textures.length || content.lightmaps;
-  const [upload, shadowFrame] = texturesNeeded || casts ? await Promise.all([
+  const needsMip = roughGlass !== null && host.programs.glassMipText === undefined;
+  const [upload, shadowFrame, mip] = texturesNeeded || casts || needsMip ? await Promise.all([
     texturesNeeded ? import('./texture-upload.ts') : null,
     casts ? import('./shadow-pass.ts') : null,
+    needsMip ? import('../../../shaders/gl/down13.glsl.ts') : null,
     blocks,
-  ]) : [null, null];
+  ]) : [null, null, null];
   checkSceneOpen(mem, 'createScene');
   if (shadowFrame) host.programs.shadowCode = shadowFrame;
+  if (mip) host.programs.glassMipText = mip.GLASS_MIP_FRAGMENT_GLSL;
   const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
