@@ -45,7 +45,9 @@ if (await stream.request(0)) {
 }
 ```
 
-Keep the frame loop running while an edit commits. Start with `stream.mesh` so WebGPU can refine an existing static. Replacing an ordinary bundled static with a hierarchy requires recreating its placement. Replace an entire cluster mesh when geometry changes. An in-place vertex update would invalidate the error bounds.
+Keep the frame loop running while an edit commits. Start with `stream.mesh` so WebGPU can refine an existing static. A streamed root retains its stretch and mirror variants across replacements. If an unrelated edit fails, retry the commit with `stream.mesh`. A second request for the same resident level returns `false`.
+
+Replacing an ordinary bundled static with a hierarchy requires recreating its placement. Replace an entire cluster mesh when geometry changes. An in-place vertex update would invalidate the error bounds.
 
 `request(error, signal?)` uses absolute object-space error. Zero requests the complete hierarchy and `Infinity` selects the resident root. Intermediate levels are complete fixed cuts. A new request supersedes the last one. No change, cancellation or insufficient budget returns `false`. Missing and corrupt pages reject. The previous cut stays usable. `cancel()` stops pending work. Only a successful request changes `mesh` and `level`. Call `sample(error)` once per frame to count frames above budget in `fallbackFrames`.
 
