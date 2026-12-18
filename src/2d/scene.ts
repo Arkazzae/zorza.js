@@ -174,6 +174,7 @@ export interface EngineLink2D {
  * (sprite-objects.ts): the slot methods below are theirs, and check every value a game hands them.
  */
 export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> implements Scene2D {
+  /** @internal */
   readonly labelHost: LabelHost<number> = { canvas: null, labels: null };
   readonly mem: GpuMemory;
   /** Internal: set by the engine that made the scene. */

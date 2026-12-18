@@ -193,6 +193,7 @@ export interface LabelTable<F> {
   writes: number;
 }
 
+/** @internal */
 export function createLabelTable<F>(capacity: number): LabelTable<F> {
   return {
     count: 0, owner: [], follow: [], place: new Float64Array(capacity * 3), x: new Float64Array(capacity), y: new Float64Array(capacity),
@@ -220,7 +221,7 @@ function takeSlot<F>(t: LabelTable<F>): number {
   return t.count++;
 }
 
-/** Ends the label in `slot`: its element leaves the page and its slot is free. */
+/** @internal Ends the label in `slot`: its element leaves the page and its slot is free. */
 export function dropLabel<F>(t: LabelTable<F>, slot: number): void {
   const label = t.owner[slot]!, el = t.element[slot]!;
   label._lastX = t.x[slot]; label._lastY = t.y[slot];
@@ -389,7 +390,7 @@ export class Labels<F> {
 }
 
 /**
- * Writes the elements whose place moved by more than 0.1 CSS pixels or whose shown state changed; nothing else
+ * @internal Writes the elements whose place moved by more than 0.1 CSS pixels or whose shown state changed; nothing else
  * touches the page. Each transform written is a new string, so this allocates only when something moved.
  */
 export function writeLabels<F>(t: LabelTable<F>): void {
