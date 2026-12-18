@@ -1,5 +1,5 @@
 import { createEngine2D } from '../../src/2d/index.ts';
-import { check, readCanvas } from '../lifecycle/harness.ts';
+import { check, harness, readCanvas } from '../lifecycle/harness.ts';
 
 /** Force the presentation shader on a second canvas. Compare every byte, including alpha, before and after
  * browser composition. A capture renders to an independent sRGB attachment with the opposite row order. */
@@ -61,6 +61,7 @@ async function sample(fallback: boolean) {
 export async function checkSrgb(): Promise<void> {
   const requireDirect = new URLSearchParams(location.search).get('requireDirect') === '1';
   const candidate = await sample(false), reference = await sample(true);
+  harness.stats.srgbDirect = candidate.direct;
   const differences = candidate.frames.map((frame, i) => frame.findIndex((b, j) => b !== reference.frames[i][j]));
   check('sRGB canvas matches alpha-disabled presentation',
     (!requireDirect || candidate.direct) && !reference.direct && differences.every(x => x < 0),
