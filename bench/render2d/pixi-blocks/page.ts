@@ -182,7 +182,14 @@ async function openRows(P: Pixi, backend: Backend, order: number, rows: Row[], e
       } else {
         const gl = row.canvas.getContext('webgl2');
         if (!gl || gl.isContextLost()) throw new Error('Expected a live WebGL 2 context');
-        row.canvas.addEventListener('webglcontextlost', () => errors.push(row.name + ' lost its WebGL context'));
+        const lost = () => errors.push(row.name + ' lost its WebGL context');
+        row.canvas.addEventListener('webglcontextlost', lost);
+        // A renderer may deliberately lose its own context in destroy().
+        const close = row.close;
+        row.close = () => {
+          row.canvas.removeEventListener('webglcontextlost', lost);
+          close();
+        };
         const debug = gl.getExtension('WEBGL_debug_renderer_info');
         const name = String(gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) ?? '');
         if (!name || software.test(name)) throw new Error('Unexpected WebGL renderer ' + name);
@@ -297,6 +304,11 @@ async function main(): Promise<void> {
     await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
     await tick();
     await tick();
+    if (backend === 'webgl2') {
+      for (const row of rows) {
+        if (row.canvas.getContext('webgl2')?.isContextLost() !== false) errors.push(row.name + ' has no live WebGL context');
+      }
+    }
     check('no validation errors', errors.length === 0, { errors: errors.join('\n') });
   } finally {
     for (const row of rows) row.close();
