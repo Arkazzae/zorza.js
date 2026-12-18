@@ -12,7 +12,7 @@ import { TRANSFORM_FLOATS } from './instance-layout.ts';
 import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './lighting-layout.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_POINT, writeShadowWord, LIGHT_FLOATS, L_COLOR, L_DIR, L_INFO, L_POS, type LightList } from './lights.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
-import { allocateAtlas, createCascadeFit, atlasTransform, cascadeSplits, fitCascade, fitShadowSphere, orthoBoxDepths, pointFaceMatrix, spotShadowMatrix } from './shadow-math.ts';
+import { allocateAtlas, createCascadeFit, atlasTransform, cascadeSplits, fitCascade, orthoBoxDepths, pointFaceMatrix, spotShadowMatrix } from './shadow-math.ts';
 import { POSE, SHADOW_CASCADE, SHADOW_SPOT, SHADOW_POINT, SHADOW_DEFAULTS, VIEW_STRIDE, type LightEntry, type ShadowViews } from './shadow-views.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 
@@ -245,9 +245,7 @@ function updateCascades(sys: ShadowViews, e: LightEntry, lf: Float32Array, camer
     const v = e.first + c, fit = sys.fits[c];
     const d1 = splits[c];
     args[8] = from; args[9] = d1;
-    const room = sys.fixedSphere;
-    if (room) fitShadowSphere(fit, room[0], room[1], room[2], room[3], lx, ly, lz, sceneNear, sys.size[v], false);
-    else fitCascade(fit, args, sys.size[v], sys.snapCascades, shifted);
+    fitCascade(fit, args, sys.size[v], sys.snapCascades, shifted, sys.fixedSphere);
     from = ortho ? d1 - (d1 - d0) * fade : d1;
     d0 = d1;
     const p = sys.pose, b = v * POSE, k = fit.key;

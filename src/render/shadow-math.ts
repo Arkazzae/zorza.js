@@ -230,50 +230,50 @@ const cascadeDirection = new Float64Array(3).fill(NaN);
  * the box and survive near-plane culling.
  */
 export function fitCascade(
-  fit: CascadeFit, input: Float64Array, res: number, snap: boolean, camera?: Camera,
+  fit: CascadeFit, input: Float64Array, res: number, snap: boolean, camera?: Camera, fixedSphere?: Float64Array,
 ): void {
-  const cx = input[0], cy = input[1], cz = input[2];
-  const fx = input[3], fy = input[4], fz = input[5];
-  const tanHalfFovY = input[6], aspect = input[7], d0 = input[8], d1 = input[9];
   const lx = input[10], ly = input[11], lz = input[12], sceneNear = input[13], orthoHalfHeight = input[14];
-  // Minimal sphere through the slice's near and far corner rings (centre on the view axis). Under the
-  // orthographic projection (orthoHalfHeight > 0, tanHalfFovY unused) both rings have the same radius.
-  let c: number, r: number;
-  if (orthoHalfHeight > 0) {
-    c = (d0 + d1) * 0.5;
-    r = Math.sqrt((d1 - c) * (d1 - c) + orthoHalfHeight * orthoHalfHeight * (1 + aspect * aspect));
+  // Keep the sphere and light coordinates local. Passing the doubles to a second fit function
+  // can box them on every cascade when the engine does not inline that call.
+  let wx: number, wy: number, wz: number, r: number;
+  if (fixedSphere) {
+    wx = fixedSphere[0]; wy = fixedSphere[1]; wz = fixedSphere[2]; r = fixedSphere[3];
+    snap = false;
   } else {
-    const t2 = tanHalfFovY * tanHalfFovY * (1 + aspect * aspect);
-    c = Math.min((d0 + d1) * (1 + t2) * 0.5, d1);
-    r = Math.sqrt((d1 - c) * (d1 - c) + d1 * d1 * t2);
-  }
-  let wx = cx + fx * c, wy = cy + fy * c, wz = cz + fz * c;
-  if (camera !== undefined) {
-    const p = camera.proj, v = camera.view;
-    const ortho = orthoHalfHeight > 0;
-    const sx = ortho ? -p[12] / p[0] : p[8] / p[0];
-    const sy = ortho ? -p[13] / p[5] : p[9] / p[5];
-    const x = ortho ? sx : sx * c, y = ortho ? sy : sy * c;
-    wx += v[0] * x + v[1] * y;
-    wy += v[4] * x + v[5] * y;
-    wz += v[8] * x + v[9] * y;
-    // The perspective slice's near and far rectangles shift by different
-    // amounts. Bound the farthest corner of each from the shifted sphere centre.
-    if (!ortho) {
-      const w = tanHalfFovY * aspect, h = tanHalfFovY;
-      const nearX = w * d0 + Math.abs(sx * (d0 - c)), nearY = h * d0 + Math.abs(sy * (d0 - c));
-      const farX = w * d1 + Math.abs(sx * (d1 - c)), farY = h * d1 + Math.abs(sy * (d1 - c));
-      r = Math.sqrt(Math.max(nearX ** 2 + nearY ** 2 + (d0 - c) ** 2, farX ** 2 + farY ** 2 + (d1 - c) ** 2));
+    const cx = input[0], cy = input[1], cz = input[2];
+    const fx = input[3], fy = input[4], fz = input[5];
+    const tanHalfFovY = input[6], aspect = input[7], d0 = input[8], d1 = input[9];
+    // Minimal sphere through the slice's near and far corner rings (centre on the view axis). Under the
+    // orthographic projection (orthoHalfHeight > 0, tanHalfFovY unused) both rings have the same radius.
+    let c: number;
+    if (orthoHalfHeight > 0) {
+      c = (d0 + d1) * 0.5;
+      r = Math.sqrt((d1 - c) * (d1 - c) + orthoHalfHeight * orthoHalfHeight * (1 + aspect * aspect));
+    } else {
+      const t2 = tanHalfFovY * tanHalfFovY * (1 + aspect * aspect);
+      c = Math.min((d0 + d1) * (1 + t2) * 0.5, d1);
+      r = Math.sqrt((d1 - c) * (d1 - c) + d1 * d1 * t2);
+    }
+    wx = cx + fx * c; wy = cy + fy * c; wz = cz + fz * c;
+    if (camera !== undefined) {
+      const p = camera.proj, v = camera.view;
+      const ortho = orthoHalfHeight > 0;
+      const sx = ortho ? -p[12] / p[0] : p[8] / p[0];
+      const sy = ortho ? -p[13] / p[5] : p[9] / p[5];
+      const x = ortho ? sx : sx * c, y = ortho ? sy : sy * c;
+      wx += v[0] * x + v[1] * y;
+      wy += v[4] * x + v[5] * y;
+      wz += v[8] * x + v[9] * y;
+      // The perspective slice's near and far rectangles shift by different
+      // amounts. Bound the farthest corner of each from the shifted sphere centre.
+      if (!ortho) {
+        const w = tanHalfFovY * aspect, h = tanHalfFovY;
+        const nearX = w * d0 + Math.abs(sx * (d0 - c)), nearY = h * d0 + Math.abs(sy * (d0 - c));
+        const farX = w * d1 + Math.abs(sx * (d1 - c)), farY = h * d1 + Math.abs(sy * (d1 - c));
+        r = Math.sqrt(Math.max(nearX ** 2 + nearY ** 2 + (d0 - c) ** 2, farX ** 2 + farY ** 2 + (d1 - c) ** 2));
+      }
     }
   }
-  fitShadowSphere(fit, wx, wy, wz, r, lx, ly, lz, sceneNear, res, snap);
-}
-
-/** Shared reverse-Z fit for a camera slice or a world-space room. */
-export function fitShadowSphere(
-  fit: CascadeFit, wx: number, wy: number, wz: number, r: number, lx: number, ly: number, lz: number,
-  sceneNear: number, res: number, snap: boolean,
-): void {
   const last = cascadeDirection, rotation = cascadeView;
   if (lx !== last[0] || ly !== last[1] || lz !== last[2]) {
     lightRotation(rotation, lx, ly, lz);
@@ -283,7 +283,7 @@ export function fitShadowSphere(
   const sx0 = rotation[0] * wx + rotation[4] * wy + rotation[8] * wz;
   const sy0 = rotation[1] * wx + rotation[5] * wy + rotation[9] * wz;
   const sd0 = lx * wx + ly * wy + lz * wz;
-  // snap = false (a debug comparison only) fits the sphere exactly and lets the texel grid swim.
+  // A fixed room or an unsnapped debug view uses the exact sphere diameter.
   const width = snap ? (2 * r * SNAP_CELLS) / (SNAP_CELLS - 1) : 2 * r;
   const g = width / SNAP_CELLS;
   const sx = snap ? Math.round(sx0 / g) * g : sx0, sy = snap ? Math.round(sy0 / g) * g : sy0, sd = snap ? Math.round(sd0 / g) * g : sd0;
