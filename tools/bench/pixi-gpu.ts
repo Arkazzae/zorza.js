@@ -19,6 +19,29 @@ interface Request { backend: string; case: string; engine: string }
 const engines = ['zorza', 'pixi'];
 const backends = ['webgpu', 'webgl2'];
 
+// Only this WebGL path may move without a buffer write. Require the exact GL work and RGBA
+// of both distinct positions, including a no-op repeat that must not qualify as motion.
+function checkTransfers(request: Request, api: Record<string, any>, changed: number, replay: unknown): void {
+  const shifted = request.backend === 'webgl2' && (request.case === 'sprites16' || request.case === 'sprites17') &&
+    api.zorza.bufferBytes === 0;
+  for (const name of engines) {
+    for (const key of ['draws', 'bufferBytes', 'textureBytes']) {
+      const minimum = key === 'textureBytes' || (shifted && name === 'zorza' && key === 'bufferBytes') ? 0 : 1;
+      assert(Number.isSafeInteger(api[name][key]) && api[name][key] >= minimum, name + ' invalid ' + key);
+    }
+  }
+  if (!shifted) return assert.equal(replay, undefined, 'unexpected shift evidence');
+  assert.deepEqual(api.zorza, { draws: 1, bufferBytes: 0, textureBytes: 0 });
+  assert.equal(changed, 9936);
+  assert.deepEqual(replay, [0, 1, 1].map((phase, i) => ({
+    draws: 1, bufferBytes: 0, textureBytes: 0, instances: 270, phase,
+    changed: i === 2 ? 0 : changed, rgba: true, pixels: 0, maxDiff: 0, opaque: true,
+    currentX: phase, currentY: 0, writes: i === 2 ? 0 : 1,
+    writtenX: i === 2 ? '' : phase, writtenY: i === 2 ? '' : 0,
+    uniformBytes: i === 2 ? 0 : 8, uniformMatches: i !== 2,
+  })), 'missing or incorrect WebGL shift evidence');
+}
+
 export function readGpuShot(report: Record<string, any>, request: Request, frames = false) {
   const { stats: s, chrome, adapter } = report;
   assert(backends.includes(request.backend) && engines.includes(request.engine) && CASES.some(c => c === request.case));
@@ -41,16 +64,15 @@ export function readGpuShot(report: Record<string, any>, request: Request, frame
   for (const name of engines) {
     const work = s.api[name];
     assert.deepEqual(work, checks.get(name + ' draws'));
-    for (const key of ['draws', 'bufferBytes', 'textureBytes']) {
-      assert(Number.isSafeInteger(work[key]) && work[key] >= (key === 'textureBytes' ? 0 : 1), name + ' invalid ' + key);
-    }
   }
+  checkTransfers(request, s.api, s.changed, s.shiftReplay);
   const renderer = s.renderers[0];
   assert(typeof renderer === 'string' && renderer.trim() && !/swiftshader|llvmpipe|software|softpipe|WARP/i.test(renderer));
   assert.deepEqual(s.renderers, [renderer, renderer]);
   if (request.backend === 'webgpu') assert(adapter?.vendor && adapter.fallback === false);
   assert(!s.raw && !s.times, 'mixed CPU and GPU samples');
-  const common = { chrome: { version: chrome.version, flags: chrome.flags }, renderer, adapter, api: s.api, changed: s.changed };
+  const common = { chrome: { version: chrome.version, flags: chrome.flags }, renderer, adapter, api: s.api, changed: s.changed,
+    ...(s.shiftReplay === undefined ? {} : { shiftReplay: s.shiftReplay as unknown }) };
   if (frames) {
     assert(!s.gpu && s.frames, 'expected only frame intervals');
     const frame = validateFrameWindow(s.frames, request.engine, request.backend, request.engine === 'zorza',
@@ -90,6 +112,8 @@ export function gpuPlan(launches: number, controls = false, scene?: string, fram
 }
 
 function sameWork(row: ReturnType<typeof readGpuShot>, first: ReturnType<typeof readGpuShot>) {
+  checkTransfers(row, row.api, row.changed, row.shiftReplay);
+  assert.deepEqual(row.shiftReplay, first.shiftReplay);
   assert.deepEqual(row.adapter, first.adapter);
   assert.equal(row.renderer, first.renderer);
   assert.equal(row.changed, first.changed);

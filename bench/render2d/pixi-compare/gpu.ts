@@ -3,6 +3,7 @@ import { prepareGpu } from '../pixi-blocks/gpu.ts';
 import { pixi, zorza, type Adapter } from './adapters.ts';
 import { glCount, gpuCounters, type Counts } from './counters.ts';
 import { height, opaquePixelsMatch, width } from './fixture.ts';
+import { observeShift } from './shift.ts';
 
 declare const PIXI_SMALL_FRAMES: boolean;
 const frames = typeof PIXI_SMALL_FRAMES !== 'undefined' && PIXI_SMALL_FRAMES;
@@ -123,11 +124,23 @@ async function main(): Promise<void> {
     // Both rows are in phase 1 after the even number of alternating frames.
     for (const [i, row] of rows.entries()) compare(row.name + ' replay', initial[i], capture(row, 0));
     const counter = backend === 'webgpu' ? gpuCounters() : null;
-    for (const row of rows) {
+    for (const [i, row] of rows.entries()) {
       const draw = () => row.adapter.draw(1);
       const work = counter ? counter(draw) : glCount(row.canvas.getContext('webgl2')!, draw);
       api[row.name] = work;
       check(row.name + ' draws', work.draws > 0, { ...work });
+      if (backend === 'webgl2' && textures && row.name === 'zorza' && work.bufferBytes === 0) {
+        // A uniform can move the resident batch. Verify both transitions against PixiJS after
+        // the timing window, then repeat the last phase as a negative control.
+        const expected = [initial[1 - i], moved[1 - i]], start = readCanvas(row.canvas);
+        if (!opaquePixelsMatch(start, expected[1]) || diffImages(start, expected[1], width).pixels) {
+          throw new Error('Stationary or incorrect WebGL update');
+        }
+        const left = observeShift(row.canvas, row.adapter, 0, expected, start);
+        const right = observeShift(row.canvas, row.adapter, 1, expected, left.image);
+        const idle = observeShift(row.canvas, row.adapter, 1, expected, right.image);
+        stats.shiftReplay = [left.record, right.record, idle.record];
+      }
     }
     await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
     await tick();
