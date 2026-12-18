@@ -42,20 +42,15 @@
 // the WebGL 2 renderer; this module adds the atlases, the static cache and
 // its bundles, and the passes.
 
-import { HookShadowViewStruct } from './lighting-layout.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
-import { createBuffer, createTexture, textureBytes } from '../gpu/resources-webgpu.ts';
 import type { DrawResources } from './draw-list.ts';
 import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';
-import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { LightList } from './lights.ts';
 import type { MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
-import { createShadowViews, VIEW_STRIDE, type ShadowViews } from './shadow-views.ts';
+import { createShadowViews, type ShadowViews } from './shadow-views.ts';
 
-/** A view's uniform: viewProj, then the frame's time and the material stride for hooked casters (ShadowViews.animated; hooks.ts hookDepthWgsl). */
-export const VIEW_BYTES = HookShadowViewStruct.size;
 import type { StaticWorld } from './static-world.ts';
 
 export { SHADOW_CASCADE, SHADOW_DEFAULTS, SHADOW_POINT, SHADOW_SPOT } from './shadow-views.ts';
@@ -121,57 +116,22 @@ export function createShadowSystem(
 ): ShadowSystem {
   const views = createShadowViews(knobs, lights, pipelines ? frame : null);
   const V = views.viewCount, pages = views.pages, pageSize = views.pageSize;
-  let live: GPUTexture | null = null, cache: GPUTexture | null = null, bytes = 0;
-  const liveAttach: GPURenderPassDepthStencilAttachment[] = [], liveDesc: GPURenderPassDescriptor[] = [];
-  const copyFrom: GPUTexelCopyTextureInfo[] = [], copyTo: GPUTexelCopyTextureInfo[] = [];
-  const cacheAttach: GPURenderPassDepthStencilAttachment[] = [], cacheDesc: GPURenderPassDescriptor[] = [];
-  let viewBuffer: GPUBuffer | null = null, currentBuffer: GPUBuffer | null = null, currentGroup: GPUBindGroup | null = null;
-  const slotGroups: GPUBindGroup[] = [];
-  if (V > 0 && pipelines) {
-    const desc: GPUTextureDescriptor = {
-      label: 'shadow atlas', size: [pageSize, pageSize, pages], format: DEPTH_FORMAT,
-      // Cache pages are copied into live pages; tools also read pages back (debug views).
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+  const resources = V > 0 && pipelines && frame
+    ? frame.createShadowResources(device, mem, pipelines, V, pages, pageSize, timestampWrites)
+    : {
+      atlasView: dummyView, live: null, cache: null, bytes: 0,
+      viewBuffer: null, currentBuffer: null, currentGroup: null, slotGroups: [], copyFrom: [], copyTo: [],
+      liveAttach: [], liveDesc: [], cacheAttach: [], cacheDesc: [], tsBegin: undefined, tsEnd: undefined,
     };
-    live = createTexture(device, mem, desc, true);
-    cache = createTexture(device, mem, { ...desc, label: 'shadow atlas (static cache)' }, true);
-    bytes = textureBytes(desc) * 2;
-    for (let p = 0; p < pages; p++) {
-      copyFrom.push({ texture: cache, origin: { x: 0, y: 0, z: p } });
-      copyTo.push({ texture: live, origin: { x: 0, y: 0, z: p } });
-      for (const [tex, attach, descs, name] of [[live, liveAttach, liveDesc, 'live'], [cache, cacheAttach, cacheDesc, 'cache']] as const) {
-        const a: GPURenderPassDepthStencilAttachment = {
-          view: tex.createView({ dimension: '2d', baseArrayLayer: p, arrayLayerCount: 1 }),
-          depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store',
-        };
-        attach.push(a);
-        descs.push({ label: `shadow ${name} page ${p}`, colorAttachments: [], depthStencilAttachment: a });
-      }
-    }
-    viewBuffer = createBuffer(device, mem, 'shadow views', V * VIEW_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
-    currentBuffer = createBuffer(device, mem, 'shadow current view', VIEW_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-    currentGroup = device.createBindGroup({ label: 'shadow.current', layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: currentBuffer, size: VIEW_BYTES } }] });
-    for (let v = 0; v < V; v++) {
-      slotGroups.push(device.createBindGroup({ label: `shadow.view${v}`, layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: viewBuffer, offset: v * VIEW_STRIDE, size: VIEW_BYTES } }] }));
-    }
-  }
-  let tsBegin: GPURenderPassTimestampWrites | undefined, tsEnd: GPURenderPassTimestampWrites | undefined;
-  if (timestampWrites) {
-    tsBegin = { querySet: timestampWrites.querySet, beginningOfPassWriteIndex: timestampWrites.beginningOfPassWriteIndex };
-    tsEnd = { querySet: timestampWrites.querySet, endOfPassWriteIndex: timestampWrites.endOfPassWriteIndex };
-  }
   const sys: ShadowSystem = {
-    ...views, frame,
-    device, mem,
-    atlasView: live ? live.createView({ dimension: '2d-array' }) : dummyView, live, cache, bytes,
-    pipelines, viewBuffer, currentBuffer, currentGroup, slotGroups,
-    copyFrom, copyTo, copyExtent: { width: Math.max(1, pageSize), height: Math.max(1, pageSize), depthOrArrayLayers: 1 },
-    liveAttach, liveDesc, cacheAttach, cacheDesc, pageCleared: new Uint8Array(Math.max(1, pages)),
+    ...views, ...resources, frame, device, mem, pipelines,
+    copyExtent: { width: Math.max(1, pageSize), height: Math.max(1, pageSize), depthOrArrayLayers: 1 },
+    pageCleared: new Uint8Array(Math.max(1, pages)),
     chunkList: new Int32Array(1), chunkCount: new Int32Array(Math.max(1, V)), chunkScratch: new Int32Array(1),
     orderBuffer: null, resources: [],
     dynGroup: null, dynRecords: null, dynTransforms: null, dynJoints: null, dynMorph: null,
     world: null, dyn: null, arena: null, drawLayout: null,
-    tsBegin, tsEnd, tsBoth: timestampWrites,
+    tsBoth: timestampWrites,
   };
   return sys;
 }

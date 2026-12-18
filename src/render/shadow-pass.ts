@@ -1,17 +1,71 @@
 // WebGPU work for scenes with shadow-casting lights. The renderer requests this
 // module alongside texture uploads, with the shared camera fitting and culling.
-import { replaceBuffer } from '../gpu/resources-webgpu.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture, replaceBuffer, textureBytes } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import type { HookDrawStreams } from './draw-list.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';
 import type { LightList } from './lights.ts';
 import type { MeshArena } from './meshes.ts';
-import { VIEW_BYTES, type ShadowSystem } from './shadow-maps.ts';
+import { DEPTH_FORMAT } from './forward-pipelines.ts';
+import { HookShadowViewStruct } from './lighting-layout.ts';
+import type { ShadowPipelines } from './shadow-pipelines.ts';
+import type { ShadowSystem } from './shadow-maps.ts';
 import { fitCasterLists, VIEW_STRIDE } from './shadow-views.ts';
 import { cullChunks, type StaticWorld } from './static-world.ts';
 
 export * from './shadow-frame.ts';
+
+/** A view's uniform: viewProj, then the frame's time and the material stride for hooked casters (ShadowViews.animated; hooks.ts hookDepthWgsl). */
+const VIEW_BYTES = HookShadowViewStruct.size;
+
+/** Allocate the live depth atlas, its static cache and the bind groups for their views. */
+export function createShadowResources(
+  device: GPUDevice, mem: GpuMemory, pipelines: ShadowPipelines, V: number, pages: number, pageSize: number,
+  timestampWrites: GPURenderPassTimestampWrites | undefined,
+) {
+  const liveAttach: GPURenderPassDepthStencilAttachment[] = [], liveDesc: GPURenderPassDescriptor[] = [];
+  const copyFrom: GPUTexelCopyTextureInfo[] = [], copyTo: GPUTexelCopyTextureInfo[] = [];
+  const cacheAttach: GPURenderPassDepthStencilAttachment[] = [], cacheDesc: GPURenderPassDescriptor[] = [];
+  const slotGroups: GPUBindGroup[] = [];
+  const desc: GPUTextureDescriptor = {
+    label: 'shadow atlas', size: [pageSize, pageSize, pages], format: DEPTH_FORMAT,
+    // Cache pages are copied into live pages; tools also read pages back (debug views).
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+  };
+  const live = createTexture(device, mem, desc, true);
+  const cache = createTexture(device, mem, { ...desc, label: 'shadow atlas (static cache)' }, true);
+  const bytes = textureBytes(desc) * 2;
+  for (let p = 0; p < pages; p++) {
+    copyFrom.push({ texture: cache, origin: { x: 0, y: 0, z: p } });
+    copyTo.push({ texture: live, origin: { x: 0, y: 0, z: p } });
+    for (const [tex, attach, descs, name] of [[live, liveAttach, liveDesc, 'live'], [cache, cacheAttach, cacheDesc, 'cache']] as const) {
+      const a: GPURenderPassDepthStencilAttachment = {
+        view: tex.createView({ dimension: '2d', baseArrayLayer: p, arrayLayerCount: 1 }),
+        depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store',
+      };
+      attach.push(a);
+      descs.push({ label: `shadow ${name} page ${p}`, colorAttachments: [], depthStencilAttachment: a });
+    }
+  }
+  const viewBuffer = createBuffer(device, mem, 'shadow views', V * VIEW_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
+  const currentBuffer = createBuffer(device, mem, 'shadow current view', VIEW_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  const currentGroup = device.createBindGroup({ label: 'shadow.current', layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: currentBuffer, size: VIEW_BYTES } }] });
+  for (let v = 0; v < V; v++) {
+    slotGroups.push(device.createBindGroup({ label: `shadow.view${v}`, layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: viewBuffer, offset: v * VIEW_STRIDE, size: VIEW_BYTES } }] }));
+  }
+  let tsBegin: GPURenderPassTimestampWrites | undefined, tsEnd: GPURenderPassTimestampWrites | undefined;
+  if (timestampWrites) {
+    tsBegin = { querySet: timestampWrites.querySet, beginningOfPassWriteIndex: timestampWrites.beginningOfPassWriteIndex };
+    tsEnd = { querySet: timestampWrites.querySet, endOfPassWriteIndex: timestampWrites.endOfPassWriteIndex };
+  }
+  return {
+    atlasView: live.createView({ dimension: '2d-array' }), live, cache, bytes,
+    viewBuffer, currentBuffer, currentGroup, slotGroups, copyFrom, copyTo,
+    liveAttach, liveDesc, cacheAttach, cacheDesc, tsBegin, tsEnd,
+  };
+}
 
 /**
  * Connects the scene's static world and dynamic set (after they are built)
