@@ -279,12 +279,16 @@ function engineOn<R extends TextureRecord, B>(
     return scene as DrawScene<R, B>;
   }
 
-  const stats = {} as Stats2D;
+  const { outputs, timer } = renderer;
+  const stats = {
+    get gpuPassMs() { return timer?.samples ? timer.spanMs : null; },
+    get gpuSamples() { return timer?.samples ?? 0; },
+    get gpuSampleFrame() { return timer?.sampleTag ?? 0; },
+  } as Stats2D;
   // Forward live counters to their owners. Frame counters have non-configurable descriptors.
   function expose<T extends object>(owner: T, keys: (keyof Stats2D & keyof T)[], configurable = true): void {
     for (const key of keys) Object.defineProperty(stats, key, { enumerable: true, configurable, get: () => owner[key] });
   }
-  expose(renderer, ['gpuPassMs', 'gpuSamples', 'gpuSampleFrame']);
   expose(mem, ['bufferBytes', 'textureBytes', 'targetBytes']);
   expose(renderer, ['lateCompiles', 'gpuErrors', 'fallbackAdapter']);
   expose(last, Object.keys(last) as (keyof typeof last)[], false);
@@ -297,12 +301,12 @@ function engineOn<R extends TextureRecord, B>(
 
   const engine: Engine2D = {
     backend: renderer.backend,
-    bloomMode: renderer.bloomMode,
-    setBloom(strength, radius = renderer.bloomRadius) {
+    bloomMode: outputs?.bloomMode ?? 'off',
+    setBloom(strength, radius = outputs?.bloomRadius ?? 0) {
       checkOpen();
-      if (renderer.bloomMode === 'off') fail('2D bloom was not declared at engine creation');
+      if (!outputs || outputs.bloomMode === 'off') fail('2D bloom was not declared at engine creation');
       bloom!.checkBloomControls(strength, radius);
-      renderer.configureBloom(strength, radius);
+      outputs.configureBloom(strength, radius);
     },
     textureFormats: textureFormats2D,
     skippedBackends: Object.freeze(skipped.slice()),

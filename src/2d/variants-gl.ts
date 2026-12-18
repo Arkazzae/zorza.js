@@ -228,7 +228,10 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     bloomMode: bloom ? bloom.hdr ? 'hdr' as const : 'sdr' as const : 'off' as const,
     get bloomRadius() { return bloom?.radius ?? 0; },
     get passCount() { return passCount; },
-    configureBloom(strength: number, radius: number): void { bloom?.configure(strength, radius); },
+    configureBloom(strength: number, radius: number): void {
+      bloom?.configure(strength, radius);
+      if (strength > 0) base.releaseTarget();
+    },
     /** A render target's framebuffer over `texture`, which it releases if the framebuffer fails. */
     makeTarget(width: number, height: number, format: TextureFormat2D, formatInfo: TextureFormatInfo2D, texture: GlTexture): GlTextureRecord {
       const target = gl.createFramebuffer();

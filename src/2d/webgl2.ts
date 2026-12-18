@@ -53,6 +53,7 @@ export interface GlBase2D {
   compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void): Promise<void>;
   checkActive(): void;
   fitTarget(width: number, height: number): void;
+  releaseTarget(): void;
   pointQuadAttributes(base: number): void;
   /** Copies the canvas frame's target to the canvas. */
   present(): void;
@@ -256,6 +257,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       get quad() { return quad; },
       get camera() { return camera; },
       get framebuffer() { return framebuffer!; },
+      releaseTarget() { release(mem, target); target = null; },
       compile, fitTarget, pointQuadAttributes, present: presentTarget, destroyed, lost, checkActive,
     };
     /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
@@ -281,24 +283,12 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     return {
       backend: 'webgl2', mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
       lostWhat: 'WebGL 2 context',
-      bloomMode: variants?.bloomMode ?? 'off',
-      get bloomRadius() { return variants?.bloomRadius ?? 0; },
-      // Without variants the canvas frame is the quad pass and the present pass.
+      outputs: variants, timer,
       get passCount() { return variants?.passCount ?? 2; },
-      configureBloom(strength, radius) {
-        variants?.configureBloom(strength, radius);
-        if (strength > 0 && target) {
-          release(mem, target);
-          target = null;
-        }
-      },
       get lost() { return record.lost; },
       get gpuErrors() { return record.errorCount; },
       get lateCompiles() { return variants?.lateCompiles ?? 0; },
       fallbackAdapter: caps.isSoftware,
-      get gpuPassMs() { return timer?.samples ? timer.ms : null; },
-      get gpuSamples() { return timer?.samples ?? 0; },
-      get gpuSampleFrame() { return timer?.frame ?? 0; },
       makeTexture,
       copyImage(record, bitmap, copies) { copies.webgl2(gl, record.texture.handle, bitmap); },
       writeTexture,
@@ -368,7 +358,6 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
         timer?.end();
         return 0;
       },
-      readTexture(target, out) { return variants!.readTexture(target, out); },
       destroy() {
         releaseScope(mem);
         deleteObjects();

@@ -141,17 +141,12 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     return {
       backend: 'webgpu', mem, white, maxTextureSize: limit, maxCanvasSize: limit, maxBufferBytes: device.limits.maxBufferSize,
       lostWhat: 'GPU device',
-      bloomMode: variants?.bloomMode ?? 'off',
-      get bloomRadius() { return variants?.bloomRadius ?? 0; },
+      outputs: variants, timer,
       get passCount() { return variants?.passCount ?? 1; },
-      configureBloom(strength, radius) { variants?.configureBloom(strength, radius); },
       get lost() { return gpu.lost; },
       get gpuErrors() { return gpu.errorCount; },
       get lateCompiles() { return variants?.lateCompiles ?? 0; },
       get fallbackAdapter() { return gpu.caps.isFallbackAdapter; },
-      get gpuPassMs() { return timer?.samples ? timer.spanMs : null; },
-      get gpuSamples() { return timer?.samples ?? 0; },
-      get gpuSampleFrame() { return timer?.sampleTag ?? 0; },
       makeTexture,
       copyImage(record, bitmap, copies) { copies.webgpu(queue, record.texture, record.extent, bitmap); },
       writeTexture,
@@ -216,7 +211,6 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         return 0;
       },
       // Render targets are declared at engine creation, which loaded the variants.
-      readTexture(target, out) { return variants!.readTexture(target, out); },
       destroy() {
         if (timer) timer.released = true;
         releaseScope(mem);

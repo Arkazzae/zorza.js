@@ -26,8 +26,8 @@ export function createGlTimer(owner: GlBase) {
   let active: Slot | null = null, samples = 0, frame = 0, ms = 0;
   return {
     get samples() { return samples; },
-    get frame() { return frame; },
-    get ms() { return ms; },
+    get sampleTag() { return frame; },
+    get spanMs() { return ms; },
     begin(tag: number): void {
       const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT) as boolean;
       let available: Slot | null = null;

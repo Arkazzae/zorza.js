@@ -67,7 +67,7 @@ export function installTargets<R extends TextureRecord, B>(
       let reusable = false;
       try {
         drawTo(drawScene, camera, width, height, target);
-        await renderer.readTexture(target, result);
+        await renderer.outputs!.readTexture(target, result);
         reusable = true;
         return result;
       } finally {

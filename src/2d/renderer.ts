@@ -38,13 +38,20 @@ export interface SceneStyles2D {
   readonly features?: number;
 }
 
+/** Output options can only be declared at engine creation. Their operations live with the variants. */
+export interface Outputs2D<R extends TextureRecord> {
+  readonly bloomMode: BloomMode2D;
+  readonly bloomRadius: number;
+  configureBloom(strength: number, radius: number): void;
+  /** Reads the target to a tightly packed RGBA8 array without waiting on the CPU. */
+  readTexture(target: R, out: Uint8Array): Promise<Uint8Array>;
+}
+
 export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R> {
   readonly hookBackend?: SpriteHookBackend<R>;
   readonly backend: Backend;
-  readonly bloomMode: BloomMode2D;
-  readonly bloomRadius: number;
+  readonly outputs?: Outputs2D<R>;
   readonly passCount: number;
-  configureBloom(strength: number, radius: number): void;
   /** The engine's root scope; scene scopes are its children. */
   readonly mem: GpuMemory;
   /** Largest texture edge in texels. */
@@ -62,9 +69,7 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   readonly lateCompiles: number;
   /** A software adapter or renderer. */
   readonly fallbackAdapter: boolean;
-  readonly gpuPassMs: number | null;
-  readonly gpuSamples: number;
-  readonly gpuSampleFrame: number;
+  readonly timer: { readonly samples: number; readonly spanMs: number; readonly sampleTag: number } | null;
   /** A zero-filled RGBA texture. */
   makeTexture(width: number, height: number, renderTarget?: boolean, format?: TextureFormat2D, image?: boolean): R;
   /** Copy into an RGBA8 texture made for an image. The loader owns and closes the bitmap. */
@@ -86,8 +91,6 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
    * Returns additional bytes uploaded for shape and emission records.
    */
   draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number, target?: R, pixelWorld?: number): number;
-  /** Reads the target to a tightly packed RGBA8 array without waiting on the CPU. */
-  readTexture(target: R, out: Uint8Array): Promise<Uint8Array>;
   /** Releases everything and lets go of the device or context. Scenes are destroyed first. */
   destroy(): void;
 }
