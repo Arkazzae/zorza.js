@@ -25,6 +25,9 @@ export interface RendererOptions2D {
   renderTargets?: boolean;
   /** Supplied by optional.ts when an engine needs WebGL variants at startup. */
   loadGlVariants?: typeof import('./scene-features.ts').loadGlVariants;
+  transparent?: boolean;
+  present?: string;
+  resolveLayer?: import('./target-layer.ts').Resolve;
 }
 
 /** What a scene declared that selects pipeline variants. */

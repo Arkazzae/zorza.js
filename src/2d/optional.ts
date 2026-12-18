@@ -5,10 +5,12 @@ import type { RendererOptions2D } from './renderer.ts';
 
 /** Validate and start just the modules selected by this engine. Surface and shader features belong to scene.ready. */
 export async function loadOptions({
-  text = false, spriteHooks, renderTargets = false, bloom: glow, timestamps,
+  text = false, transparent = false, spriteHooks, renderTargets = false, bloom: glow, timestamps,
 }: EngineOptions2D) {
   if (typeof text !== 'boolean') fail('2D engine: text must be a boolean');
   if (typeof renderTargets !== 'boolean') fail('2D engine: renderTargets must be a boolean');
+  if (typeof transparent !== 'boolean' || (transparent && (glow || spriteHooks?.length))) fail('2D transparency requires stock shaders without bloom');
+  if (transparent) renderTargets = true;
   const [textModule, targets, bloom, registration] = await Promise.all([
     text ? import('./text.ts') : undefined,
     renderTargets ? import('./targets.ts') : undefined,
@@ -18,9 +20,20 @@ export async function loadOptions({
   const definitions = registration?.checkSpriteHooks(spriteHooks!);
   const hooks = definitions && registration!.sceneHooks(definitions);
   const rendererOptions: RendererOptions2D = {
-    timestamps, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
+    timestamps, transparent, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
     loadGlVariants: renderTargets || glow !== undefined || definitions?.size ? loadGlVariants : undefined,
   };
+  if (transparent) rendererOptions.present = /* glsl */ `#version 300 es
+precision highp float;
+uniform highp sampler2D scene;
+out vec4 fragColor;
+void main(){
+  vec4 v=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
+  vec3 c=v.a>0.?min(v.rgb/v.a,vec3(1.)):vec3(0.);
+  fragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c)),1)*v.a;
+}
+`;
+
   return { prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 

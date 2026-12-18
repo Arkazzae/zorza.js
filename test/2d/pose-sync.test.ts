@@ -13,7 +13,7 @@ import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 function fixture(capacity = 512) {
   const record = (): TextureRecord => ({ width: 8, height: 4, users: 0 });
   const texture = { width: 8, height: 4 };
-  return { scene: new DrawScene<TextureRecord, unknown>(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, capacity, 4,
+  return { scene: new DrawScene<TextureRecord, unknown>(createMemory(), null, [0, 0, 0, 1], capacity, 4,
     new Map([[texture, record()]]), record(), () => {}), texture };
 }
 

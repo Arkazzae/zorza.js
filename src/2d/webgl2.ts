@@ -1,6 +1,6 @@
 // The WebGL 2 renderer of the 2D engine, drawing what webgpu.ts draws.
 //
-// Linear-light blending: use SRGB8_ALPHA8 on the drawing buffer where supported. Bloom and older contexts blend
+// Linear-light blending: use SRGB8_ALPHA8 on opaque output where supported. Transparency, bloom and older contexts blend
 // into a texture of the same format. A present pass fetches each texel (decoded to linear) and encodes it again
 // in the shader, so the canvas receives the target's bytes unchanged.
 // blitFramebuffer is not used: its sRGB conversion differs between implementations.
@@ -155,10 +155,10 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
 
   try {
     // The format survives canvas resizes. The scene must stay single-sampled on a pre-opened context.
-    // Bloom's final shader encodes its own output, even on a canvas that supports sRGB storage.
+    // Bloom encodes its own output. Transparent presentation premultiplies after encoding to sRGB.
     if (gl.drawingBufferStorage && gl.drawingBufferFormat) {
       const attributes = gl.getContextAttributes();
-      if (!options.bloom && attributes?.alpha && !attributes.antialias) {
+      if (!options.bloom && !options.transparent && attributes?.alpha && !attributes.antialias) {
         storage(gl.SRGB8_ALPHA8);
         const error = gl.getError();
         if (error !== gl.INVALID_ENUM && error !== gl.INVALID_OPERATION) checkGlError(gl, '2D WebGL 2 setup', error);
@@ -176,7 +176,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     })];
     let emptyArray: WebGLVertexArrayObject | null = null;
     if (!direct) {
-      startup.push(compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }));
+      startup.push(compile('2D present', PRESENT_VERTEX, options.present ?? PRESENT_FRAGMENT, program => { present = program; }));
       framebuffer = gl.createFramebuffer();
       emptyArray = gl.createVertexArray();
       arrays.push(emptyArray);

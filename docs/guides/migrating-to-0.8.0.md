@@ -271,6 +271,7 @@ Keep the object returned by each add call. Change its properties before renderin
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `SceneOptions2D.clearColor`, `TextSceneOptions2D.clearColor` | RGB still clears to an opaque color. With `transparent: true`, pass linear RGBA to set coverage. |
 | `SceneOptions2D.shapeBatches`, `TextSceneOptions2D.shapeBatches` | `const batch = createShapes({ capacity }); engine.createScene({ shapes: [batch] })` |
 | `Scene2D.shapeBatches`, `TextScene2D.shapeBatches` | Keep the batch returned by `createShapes`. Each batch belongs to one scene. |
 | `ShapeBatch2D.pushSegment` | `batch.segment` |

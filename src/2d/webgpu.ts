@@ -32,6 +32,7 @@ export interface GpuTextureRecord extends TextureRecord {
 export interface GpuBase2D {
   readonly gpu: Gpu;
   readonly options: RendererOptions2D;
+  makeTexture(width: number, height: number, target: boolean): GpuTextureRecord;
   readonly mem: GpuMemory;
   /** The canvas's sRGB view format. */
   readonly format: GPUTextureFormat;
@@ -104,7 +105,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     writeTexture(white, new Uint8Array([255, 255, 255, 255]), 0, 0, 1, 1, 4, 0);
 
     const base: GpuBase2D = {
-      gpu, options, mem, format, quads, uniform, frameGroup, frame: { attachment, passDesc, viewDesc, commands },
+      gpu, options, makeTexture, mem, format, quads, uniform, frameGroup, frame: { attachment, passDesc, viewDesc, commands },
       timers, timer,
       destroyed: () => new EngineError('2D engine was destroyed'),
       lost: () => new EngineError('2D engine lost its GPU device'),

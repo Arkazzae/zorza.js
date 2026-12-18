@@ -9,7 +9,7 @@ function surface(alpha = true, antialias = false) {
   const calls: number[][] = [];
   const ext = Object.assign(gl, {
     drawingBufferFormat: gl.RGBA8 as GLenum,
-    getContextAttributes: () => ({ alpha, antialias }),
+    getContextAttributes: () => ({ alpha, antialias, premultipliedAlpha: true }),
     drawingBufferStorage(format: GLenum, width: number, height: number) {
       calls.push([format, width, height]);
       ext.drawingBufferFormat = format;
@@ -102,6 +102,24 @@ test('GL allocation failures stay fatal and failed startup frees objects and res
     assert.equal(fake.live.size, 0);
     if (reason !== 'memory') assert.deepEqual(calls.map(c => c[0]), [gl.SRGB8_ALPHA8, gl.RGBA8]);
   }
+});
+
+test('transparent output always uses a dedicated presentation pass on a reused direct canvas', async () => {
+  const { gl, fake, canvas, open, calls } = surface();
+  (await open()).destroy();
+  assert.deepEqual(calls.map(c => c[0]), [gl.SRGB8_ALPHA8, gl.RGBA8]);
+  calls.length = 0;
+  const engine = await createEngine2D(canvas.canvas, { backend: 'webgl2', transparent: true });
+  engine.resize(32, 24);
+  engine.render(engine.createScene({ clearColor: [1, 0, 0, 0.5] }), engine.createCamera());
+  assert.equal(engine.stats.passCount, 2);
+  assert.equal(engine.stats.targetBytes, 32 * 24 * 4);
+  assert.equal(fake.named('drawArrays').length, 1);
+  engine.destroy();
+  assert.deepEqual(calls, []);
+  (await open()).destroy();
+  assert.deepEqual(calls.map(c => c[0]), [gl.SRGB8_ALPHA8, gl.RGBA8]);
+  assert.equal(fake.live.size, 0);
 });
 
 test('a destroyed lost GL engine never resets storage owned by a later engine', async () => {

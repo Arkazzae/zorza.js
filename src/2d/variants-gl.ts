@@ -70,6 +70,11 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   }
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
+  if (options.transparent) {
+    const attrs = gl.getContextAttributes();
+    if (!attrs?.alpha || !attrs.premultipliedAlpha) fail('2D transparency requires a fresh canvas with premultiplied alpha');
+    options.resolveLayer = await (await import('./target-layer-gl.ts')).prepare(base);
+  }
   // An ordinary canvas draw can precede this module's first draw.
   let passCount = base.framebuffer ? 2 : 1;
   const bloom = options.bloom ? await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom) : undefined;
@@ -251,6 +256,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       }
     },
     releaseTexture(texture: GlTextureRecord): void {
+      texture.layer?.release();
       bloom?.remove(texture);
       if (texture.framebuffer && targetFrames.delete(texture.framebuffer) && !record.lost) gl.deleteFramebuffer(texture.framebuffer);
       if (texture.readback) release(mem, texture.readback);
@@ -259,14 +265,19 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection: Float32Array, upload: number, frame: number,
       destination?: GlTextureRecord, pixelWorld = 1): number {
       const { quad, camera, framebuffer } = base;
+      const layer = destination?.layer;
+      if (options.transparent && (scene.batchBlend || scene.emissionBuffer || scene.shapeStream)) {
+        scene.touch(); // prepareView consumed the dirty state but no upload was submitted.
+        fail('Transparent targets require stock alpha blending');
+      }
       // The drawing buffer can be smaller than the canvas attributes request.
       const width = destination?.width ?? gl.drawingBufferWidth;
       const height = destination?.height ?? gl.drawingBufferHeight;
-      const glowFrame = bloom?.enabled ? bloom.frame(width, height, destination) : null;
+      const glowFrame = !layer && bloom?.enabled ? bloom.frame(width, height, destination) : null;
       if (!destination && !glowFrame) base.fitTarget(width, height);
       if (!destination) timer?.begin(frame);
       passCount = 1;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? destination?.framebuffer ?? framebuffer);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? (layer?.scratch as GlTextureRecord | undefined)?.framebuffer ?? destination?.framebuffer ?? framebuffer);
       gl.viewport(0, 0, width, height);
       gl.clearBufferfv(gl.COLOR, 0, scene.clear);
       if (glowFrame) bloom!.clearEmission();
@@ -394,6 +405,10 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         return extraUpload;
       }
       if (destination) {
+        if (layer) {
+          layer.resolve(layer.scratch, destination);
+          passCount++;
+        }
         gl.bindVertexArray(null);
         return extraUpload;
       }
