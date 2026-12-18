@@ -130,11 +130,19 @@ mutate 'R4 2D restore keeps the object of now' test/physics2d/body-objects.test.
 mutate 'S1 the listener flag is never set' test/physics/body-objects.test.ts 'inside one throw' \
   's/      this\.queue\.inListener = true;\n//' $W
 mutate 'S2 a throwing listener leaves the flag set' test/physics/body-objects.test.ts 'inside one throw' \
-  's/try \{ this\.dispatchContacts\(\); \} finally \{ this\.queue\.inListener = false; \}/this.dispatchContacts(); this.queue.inListener = false;/' $W
+  's/        this\.queue\.inListener = false;\n//' $W
 mutate 'S3 2D the listener flag is never set' test/physics2d/body-objects.test.ts 'inside one throw' \
   's/    this\.#inListener = true;\n//' $P
 mutate 'S4 2D a throwing listener leaves the flag set' test/physics2d/body-objects.test.ts 'inside one throw' \
   's/try \{ this\.#dispatch\(\); \} finally \{ this\.#inListener = false; \}/this.#dispatch(); this.#inListener = false;/' $P
+mutate 'S5 a removed body hears the next listener of the same contact' test/physics/body-objects.test.ts '^removing either body during contact takes effect before the next listener on the same side$' \
+  's/        if \(!self\.alive\) return;\n//' $W
+mutate 'S6 2D the next listener sees the removed other body' test/physics2d/body-objects.test.ts '^removing either body during contact takes effect before the next listener on the same side$' \
+  's/        if \(other !== null && !other\.alive\) h\.other = null;\n//' $P
+mutate 'S7 a tick completed before a listener threw is left in the accumulator' test/physics/body-objects.test.ts '^an exception after a fixed tick does not make step replay the tick$' \
+  's/if \(s\[S_STEPS\] > before \+ n\) \{ s\[S_ACC\] -= h; n\+\+; \}/if (s[S_STEPS] > before + n) { n++; }/' $W
+mutate 'S8 clearing the event queue keeps the dispatch cursor' test/physics/body-objects.test.ts '^clearing the event queue between fixed steps keeps the next contact audible$' \
+  's/    this\.dispatched = 0;\n//' $W
 mutate 'N1 a velocity component takes NaN' test/physics/body-objects.test.ts 'not finite' \
   's/    if \(v - v !== 0\) fail\(/    if (false) fail(/' $W
 mutate 'C1 a compound child takes rotation' test/physics/mass.test.ts 'compound child' \

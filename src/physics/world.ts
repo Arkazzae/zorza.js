@@ -434,11 +434,9 @@ export class World {
 
   /** Hands the contact and sensor events of the last fixed step to the bodies' listeners, both sides of each. */
   private dispatchContacts(): void {
-    const E = this.events, n = E.count, objs = this._objs, mask = this.slotMask, H = this.bodies.handle;
-    // If a listener throws, stop dispatching this batch. The raw events remain readable.
-    const start = this.queue.dispatched;
-    this.queue.dispatched = n;
-    for (let i = start; i < n; i++) {
+    const E = this.events, objs = this._objs, mask = this.slotMask, H = this.bodies.handle;
+    // Removing a body can append end events while the queue is being delivered.
+    for (let i = this.queue.dispatched; i < E.count; i++) {
       const t = E.type[i], k = t < LISTENED.length ? LISTENED[t] : -1;
       if (k < 0) continue;
       const ha = E.bodyA[i], hb = E.bodyB[i];
@@ -1646,10 +1644,22 @@ export class World {
     if (this.queue.inListener) notInListener('step');
     this.events.clear();
     const cfg = this.config, s = this.scalars, h = cfg.timestep;
+    // Only an interrupted step leaves whole ticks in the accumulator. Recover their
+    // count from the saved fraction: subtracting 0.01 from 0.03 twice leaves less than 0.01.
+    let pending = 0;
+    if (s[S_ACC] >= h) {
+      pending = Math.round(s[S_ACC] / h - s[S_ALPHA]);
+      s[S_ACC] = s[S_ALPHA] * h;
+    }
     s[S_ACC] += dt * cfg.timeScale;
     const before = s[S_STEPS];
     let n = 0;
     try {
+      while (pending > 0 && n < cfg.maxStepsPerCall) {
+        this.fixedStep();
+        pending--;
+        n++;
+      }
       while (s[S_ACC] >= h && n < cfg.maxStepsPerCall) {
         this.fixedStep();
         s[S_ACC] -= h;
@@ -1657,13 +1667,16 @@ export class World {
       }
     } catch (error) {
       // Only a completed tick reaches the listeners. Charge it even when a listener throws.
-      if (s[S_STEPS] > before + n) { s[S_ACC] -= h; n++; }
+      if (pending > 0 && s[S_STEPS] > before + n) { pending--; n++; }
+      else if (s[S_STEPS] > before + n) { s[S_ACC] -= h; n++; }
       this.lastSteps = n;
       // Preserve unfinished ticks up to this call's limit and the interpolation fraction.
       const whole = Math.floor(s[S_ACC] / h);
       const remainder = s[S_ACC] - whole * h;
       s[S_ALPHA] = remainder / h;
-      if (whole > cfg.maxStepsPerCall - n) s[S_ACC] = (cfg.maxStepsPerCall - n) * h + remainder;
+      if (pending > 0 || whole > cfg.maxStepsPerCall - n) {
+        s[S_ACC] = Math.min(pending + whole, cfg.maxStepsPerCall - n) * h + remainder;
+      }
       throw error;
     }
     if (s[S_ACC] >= h) s[S_ACC] -= Math.floor(s[S_ACC] / h) * h;
@@ -1746,7 +1759,11 @@ export class World {
     this.scalars[S_STEPS] += 1;
     if (this.listened) {
       this.queue.inListener = true;
-      try { this.dispatchContacts(); } finally { this.queue.inListener = false; }
+      try { this.dispatchContacts(); } finally {
+        // A throwing listener ends delivery of this batch, including appended events.
+        this.queue.dispatched = this.events.count;
+        this.queue.inListener = false;
+      }
     }
   }
 

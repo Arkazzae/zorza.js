@@ -312,6 +312,23 @@ test('writes, and with default inlining reads, through bodies of every shape, jo
   await checkAllocationProbe(new URL('./objects-alloc-probe.ts', import.meta.url));
 });
 
+test('step(0) spends all retained 100 Hz ticks, also after restoring an interrupted step', () => {
+  const w = new World({ timestep: 0.01, maxStepsPerCall: 4 });
+  w.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+  const a = ball(w, 0, 0.45);
+  a.on('contact', () => { throw new Error('game error'); });
+  assert.throws(() => w.step(1), /game error/);
+  assert.equal(w.stepCount, 1);
+  const saved = w.snapshot();
+  for (const restore of [false, true]) {
+    if (restore) w.restore(saved);
+    w.step(0);
+    assert.equal(w.stepCount, 4);
+    assert.equal(w.stats.steps, 3);
+    assert.ok(Math.abs(w.alpha) < 1e-12);
+  }
+});
+
 test('a throwing contact listener keeps only unspent ticks within the original step limit', () => {
   const h = 1 / 64;
   const w = new World({ timestep: h, maxStepsPerCall: 3 });
