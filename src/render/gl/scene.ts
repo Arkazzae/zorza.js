@@ -54,7 +54,7 @@ import { planStretch } from '../stretch.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, GL_CASTERS, glVariantTable, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import type { GlVolumes } from './volume-pass.ts';
@@ -394,12 +394,22 @@ export async function buildGlScene(
   const irradianceGrid = opts.irradianceGrid === undefined ? undefined
     : (await import('./irradiance-grid.ts')).prepareGlIrradianceGrid(host.record, mem, opts.irradianceGrid,
       host.programs, host.features, variants, environment.ggx, volumeMode);
+  // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
+  const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
+  const casts = host.programs.shadows && content.lights.some(l => l.castShadows);
+  const texturesNeeded = content.textures.length || content.lightmaps;
+  const [upload, shadowFrame] = texturesNeeded || casts ? await Promise.all([
+    texturesNeeded ? import('./texture-upload.ts') : null,
+    casts ? import('./shadow-pass.ts') : null,
+    blocks,
+  ]) : [null, null];
   checkSceneOpen(mem, 'createScene');
-  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0);
+  if (shadowFrame) host.programs.shadowCode = shadowFrame;
+  const forwardMode = volumeMode | (irradianceGrid?.mode ?? 0) | (casts ? GL_CASTERS : 0);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null, forwardMode);
   try {
     if (lineDraw !== null) batch.others.push(...lineDraw.startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
-    return await fillGlScene(host, mem, content, opts, decoder, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
+    return await fillGlScene(host, mem, content, opts, decoder, { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -409,6 +419,9 @@ export async function buildGlScene(
 /** What buildGlScene worked out before the scene's programs went to the driver. */
 interface GlScenePlan {
   readonly batch: GlProgramBatch;
+  readonly upload: typeof import('./texture-upload.ts') | null;
+  readonly blocks: Promise<typeof import('../texture-blocks.ts')> | null;
+  readonly shadowFrame: GlShadows['frame'];
   readonly variants: readonly number[];
   readonly listed: Uint8Array;
   readonly twins: Uint8Array;
@@ -435,18 +448,8 @@ interface GlScenePlan {
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, decoder: Promise<TextureDecoder>, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
+  const { batch, upload, blocks, shadowFrame, variants, listed, twins, stretched, t0, fog, environment, roughGlass, forwardMode, irradianceGrid, glassFallback, hookMap, fieldLayout, lineHooks, lineDraw, morphStorage } = plan;
   const gl = host.record.gl;
-  // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
-  const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
-  const casts = host.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows);
-  const texturesNeeded = content.textures.length || content.lightmaps;
-  const [upload, shadowFrame] = texturesNeeded || casts ? await Promise.all([
-    texturesNeeded ? import('./texture-upload.ts') : null,
-    casts ? import('./shadow-pass.ts') : null,
-    blocks,
-  ]) : [null, null];
-  checkSceneOpen(mem, 'createScene');
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;

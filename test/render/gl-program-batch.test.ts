@@ -50,6 +50,24 @@ async function start(extensions: string[]) {
 
 const liveOf = (fake: FakeGl, kind: string): number => [...fake.live].filter(o => o.kind === kind).length;
 
+test('webgl2 reuses forward programs and links depth when the same materials later cast shadows', async () => {
+  const { fake, engine } = await start([]);
+  const depth = () => fake.named('shaderSource').filter(c => String(c[2]).includes('uniform mat4 shadowViewProj;')).length;
+  const plain = await engine.createScene({ ...content(), lights: [] });
+  assert.equal(depth(), 0);
+  fake.calls.length = 0;
+  const casting = await engine.createScene(content());
+  assert.ok(depth() > 0);
+  assert.equal(fake.named('linkProgram').length, depth());
+  const first = depth();
+  const next = await engine.createScene(content());
+  assert.equal(depth(), first);
+  next.destroy();
+  casting.destroy();
+  plain.destroy();
+  engine.destroy();
+});
+
 for (const parallel of [true, false]) {
   test(`webgl2 scene load${parallel ? '' : ' without KHR_parallel_shader_compile'}: every program starts before any is asked about, and the textures upload meanwhile`, async () => {
     const { fake, engine } = await start(parallel ? ['KHR_parallel_shader_compile'] : []);

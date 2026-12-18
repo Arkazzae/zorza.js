@@ -18,6 +18,7 @@ import { createGlTable, growGlTable, writeGlTable } from './tables.ts';
 import { bindVao, pointVao } from './vertex.ts';
 
 export * from '../shadow-frame.ts';
+export { shadowDepthFragmentGlsl, shadowDepthVertexGlsl } from '../../../shaders/gl/shadow.glsl.ts';
 
 export function createAtlas(record: Gl, mem: GpuMemory, views: ShadowViews, framebuffers: WebGLFramebuffer[]): GlTexture | null {
   const gl = record.gl;

@@ -4,7 +4,7 @@
 // double-sided), so the dynamic set's items, sort keys and draw lists are the same on both backends. What a
 // WebGPU pipeline holds splits in two here: the program (layout, per-axis scale, alpha mode, texture set, vertex
 // colours: forwardKey), shared by every variant with the same key, and the state the draw sets around it (cull
-// face, front face for the mirror rows, blending and depth writes). On a tier with shadow maps a variant that casts
+// face, front face for the mirror rows, blending and depth writes). In a scene with shadow maps a variant that casts
 // (opaque or masked) also takes a shadow depth program (depthKey: skinned, per-axis scale, mask), shared the same way.
 //
 // The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
@@ -22,7 +22,7 @@ import {
 import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/down13.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
-import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
+import type { ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
 import { FrameStruct } from '../frame-uniforms.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP,
@@ -96,7 +96,7 @@ export interface GlVariant {
   readonly blend: boolean;
   readonly volumeCoverage?: number;
   readonly exactGlass?: boolean;
-  /** Its casters' shadow depth program: null for blended variants (they cast none) and on a tier without shadow maps. */
+  /** Its casters' shadow depth program: null for blended variants (they cast none) and in a scene without shadow maps. */
   readonly depth: GlDepthProgram | null;
   /** The hook a custom variant names (its draws bind the hook's attribute stream, gl/vertex.ts bindVao), else null. */
   readonly hook: HookDef | null;
@@ -112,6 +112,7 @@ export interface GlPrograms {
   readonly layouts: readonly GlVertexLayout[];
   /** The tier has shadow maps: variants that can cast link their depth programs. */
   readonly shadows: boolean;
+  shadowCode?: typeof import('./shadow-pass.ts');
   /** Programs by forwardKey. */
   readonly forward: Map<number, GlForwardProgram>;
   /** Shadow depth programs by depthKey. */
@@ -145,6 +146,9 @@ export interface GlPrograms {
   coatGlass?: typeof import('./coat-glass.ts').GL_COAT_GLASS;
   byMode?: GlVariant[][];
 }
+
+// Share forward programs across scenes, but keep variants with a depth program in a separate table.
+export const GL_CASTERS = 1 << 4;
 
 export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
   if (mode === 0) return custom ? p.customVariants : p.variants;
@@ -216,6 +220,7 @@ function depthProgramKey(o: ShadowDepthGlslOptions, hook: HookDef | null): numbe
 }
 
 function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions, hook: HookDef | null): StartedProgram {
+  const { shadowDepthVertexGlsl, shadowDepthFragmentGlsl } = p.shadowCode!;
   const vertex = shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = shadowDepthFragmentGlsl(o);
   const texts = hook !== null ? glHookTools().gl.hookDepthGlsl(vertex, fragment, hook) : { vertex, fragment };
   return startProgram(p.gl, `shadow depth ${depthKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
@@ -316,7 +321,7 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   const layout = (base / 6) | 0, alpha = ((base % 6) / 2) | 0, doubleSided = base & 1;
   // Mirrored casters share the depth program: no depth program culls a face. Glass and impostors cast no shadow
   // (materials.ts: an impostor's noCastOf).
-  const depth = p.shadows && alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
+  const depth = (forwardMode & GL_CASTERS) !== 0 && alpha !== ALPHA_BLEND && (word & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
     ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
   // A custom variant's hook (forward-variants.ts customIndex), registered by the scene that named it (gl/scene.ts).
   const hookId = variantHook(features, variant);
