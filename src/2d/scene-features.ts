@@ -78,6 +78,8 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly items: Uint32Array<ArrayBuffer>;
   /** A successful pose refresh leaves the existing GPU texture slots intact. */
   reuseSlots = false;
+  /** A failed GL upload requires a full gather and replacement of every retained stream. */
+  retryUpload = false;
   /** World offset of all visible quads relative to the unchanged GPU buffer. */
   shiftX = 0;
   shiftY = 0;
@@ -190,6 +192,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
 
   /** Gathers the quads inside the view v (x0, y0, x1, y1, as DrawScene.view). */
   gather(v: Float64Array): void {
+    this.retryUpload = false;
     this.reuseSlots = false;
     this.shiftX = this.shiftY = 0;
     const x0 = v[0], y0 = v[1], x1 = v[2], y1 = v[3];

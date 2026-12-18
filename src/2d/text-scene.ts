@@ -387,7 +387,10 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
 
   override prepareView(): boolean {
     // The bitmap fast path can bypass the regular gather and pose refresh.
-    if (this.features) this.features.reuseSlots = false;
+    if (this.features) {
+      if (this.features.retryUpload) this.#previousCount = 0;
+      this.features.reuseSlots = false;
+    }
     this.flushObjects();
     let first: number;
     try {

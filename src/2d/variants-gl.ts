@@ -275,30 +275,42 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       // The drawing buffer can be smaller than the canvas attributes request.
       const width = destination?.width ?? gl.drawingBufferWidth;
       const height = destination?.height ?? gl.drawingBufferHeight;
-      const glowFrame = !layer && bloom?.enabled ? bloom.frame(width, height, destination) : null;
-      if (!destination && !glowFrame) base.fitTarget(width, height);
-      if (!destination) timer?.begin(frame);
-      passCount = 1;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? (layer?.scratch as GlTextureRecord | undefined)?.framebuffer ?? destination?.framebuffer ?? framebuffer);
-      gl.viewport(0, 0, width, height);
-      gl.clearBufferfv(gl.COLOR, 0, scene.clear);
-      if (glowFrame) bloom!.clearEmission();
+      const shapes = scene.shapeStream, emission = scene.emissionBuffer, batching = scene.features;
+      let glowFrame;
+      let extraUpload = 0;
+      try {
+        glowFrame = !layer && bloom?.enabled ? bloom.frame(width, height, destination) : null;
+        if (!destination && !glowFrame) base.fitTarget(width, height);
+        if (!destination) timer?.begin(frame);
+        passCount = 1;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? (layer?.scratch as GlTextureRecord | undefined)?.framebuffer ?? destination?.framebuffer ?? framebuffer);
+        gl.viewport(0, 0, width, height);
+        gl.clearBufferfv(gl.COLOR, 0, scene.clear);
+        if (glowFrame) bloom!.clearEmission();
+        gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
+        if (upload > 0) {
+          const start = scene.firstUpload * QUAD_BYTES;
+          gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
+          if (emission) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
+            gl.bufferSubData(gl.ARRAY_BUFFER, scene.firstUpload * 4, scene.uploadEmission!, scene.firstUpload, scene.uploadCount);
+            extraUpload += scene.uploadCount * 4;
+          }
+          if (batching) extraUpload += features!.upload(scene);
+        }
+      } catch (error) {
+        // The CPU already gathered the next records. A partial write leaves no trustworthy
+        // baseline for shifts, reused slots or a text scene's sparse upload comparison.
+        if (batching && upload) {
+          batching.retryUpload = true;
+          batching.reuseSlots = false;
+          scene.touch();
+        }
+        if (!destination) timer?.end();
+        throw error;
+      }
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
       const baseCamera = glowFrame?.emissive ? cameraSdr : camera;
-      gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
-      if (upload > 0) {
-        const start = scene.firstUpload * QUAD_BYTES;
-        gl.bufferSubData(gl.ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
-      }
-      let extraUpload = 0;
-      const shapes = scene.shapeStream, emission = scene.emissionBuffer;
-      if (emission && upload > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, emission.handle);
-        gl.bufferSubData(gl.ARRAY_BUFFER, scene.firstUpload * 4, scene.uploadEmission!, scene.firstUpload, scene.uploadCount);
-        extraUpload += scene.uploadCount * 4;
-      }
-      const batching = scene.features;
-      if (batching && upload > 0) extraUpload += features!.upload(scene);
       if (scene.batchCount > 0 && !shapes && !emission && !batching && !scene.batchBlend && !scene.batchEffect) {
         let current: WebGLProgram | undefined;
         // Offscreen textures keep the top world row at v=0, just like uploaded textures.

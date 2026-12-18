@@ -187,6 +187,69 @@ test('WebGL batch shifts use resident origins across scenes, sparse edits, rotat
   });
 });
 
+for (const text of [false, true]) test('WebGL retries interrupted batch writes before a shift or idle draw, text=' + text, async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
+    const [a, b] = textures(engine, 2);
+    const scene = engine.createScene({ batchTextures: true, spriteCapacity: 2 });
+    const left = scene.addSprite({ texture: a, x: 8, y: 8 });
+    const right = scene.addSprite({ texture: b, x: 16, y: 8 });
+    await scene.ready;
+    const write = fake.gl.bufferSubData;
+    const resident = new Float32Array(28), items = new Uint32Array(2);
+    let fail: 'poses' | 'slots' | undefined, bytes = 0;
+    Reflect.set(fake.gl, 'bufferSubData', function (_target: number, offset: number, data: Uint32Array | Float32Array,
+      first: number, count: number) {
+      if (fail === (data instanceof Uint32Array ? 'slots' : 'poses')) {
+        fail = undefined;
+        throw new Error('injected before write');
+      }
+      const target = data instanceof Uint32Array ? items : resident;
+      target.set(data.subarray(first, first + count), offset / 4);
+      bytes += 4 * count;
+      Reflect.apply(write, fake.gl, arguments);
+    });
+    const render = () => engine.render(scene, camera);
+    const retry = (x: number, y: number) => {
+      fake.calls.length = bytes = 0;
+      render();
+      assert.equal(bytes, 120);
+      assert.equal(engine.stats.instanceUploadBytes, bytes);
+      assert.deepEqual([resident[0], resident[14]], [x, y]);
+      assert.deepEqual(Array.from(items), [0, 1]);
+      assert.deepEqual(fake.named('uniform2f'), []);
+      assert.equal(fake.named('drawArraysInstanced').length, 1);
+      bytes = 0;
+      render();
+      assert.equal(bytes, 0, 'only a successful retry may keep the stream');
+    };
+    try {
+      render();
+      left.x = 10;
+      fail = 'poses';
+      assert.throws(render, /injected/);
+      assert.equal(resident[0], 8);
+      left.x = 11; right.x = 17;
+      retry(11, 17);
+      left.x = 12;
+      fail = 'poses';
+      assert.throws(render, /injected/);
+      retry(12, 17);
+      items.fill(99);
+      left.alpha = 0.5;
+      fail = 'slots';
+      assert.throws(render, /injected/);
+      assert.deepEqual(Array.from(items), [99, 99]);
+      retry(12, 17);
+      left.x++; right.x++;
+      fake.calls.length = 0;
+      render();
+      assert.equal(bytes, 0);
+      assert.deepEqual(fake.named('uniform2f').map(c => c.slice(2)), [[1, 0]]);
+    } finally { fake.gl.bufferSubData = write; }
+  }, { text });
+});
+
 test('WebGL rejects irreversible float shifts and mixed batches with a stock tail', async () => {
   await onBackend('webgl2', async ({ engine, gl }) => {
     const fake = gl!, camera = engine.createCamera({ x: 32, y: 24 });
