@@ -62,7 +62,9 @@ export async function pixi(canvas: HTMLCanvasElement, backend: Backend, textureC
   const modulePath = './pixi.min.mjs';
   const { BitmapFont, BitmapText, BufferImageSource, Cache, Container, EventBoundary, Sprite, Texture, WebGLRenderer, WebGPURenderer, VERSION }
     = await import(modulePath);
-  if (VERSION !== '8.22.0') throw new Error(`Expected PixiJS 8.22.0, got ${VERSION}`);
+  const expected = new URLSearchParams(location.search).get('pixi-version') ?? '8.22.0';
+  if (expected !== '8.22.0' && expected !== '8.23.0') throw new Error('Unsupported PixiJS version');
+  if (VERSION !== expected) throw new Error('Expected PixiJS ' + expected + ', got ' + VERSION);
   const renderer = backend === 'webgpu' ? new WebGPURenderer() : new WebGLRenderer();
   const context = backend === 'webgl2' ? canvas.getContext('webgl2', { alpha: false, antialias: false }) : undefined;
   if (context === null) throw new Error('PixiJS could not open WebGL 2');

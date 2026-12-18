@@ -9,6 +9,13 @@ export const fontWidth = 64;
 export const fontHeight = 8;
 export const fontName = 'ZorzaCompareDigits';
 
+/** Both renderers clear to opaque black. Equal RGB on two transparent canvases would be a false match. */
+export function opaquePixelsMatch(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
+  if (a.length !== width * height * 4 || a.length !== b.length) return false;
+  for (let i = 3; i < a.length; i += 4) if (a[i] !== 255 || b[i] !== 255) return false;
+  return true;
+}
+
 const digits = [
   [14, 17, 19, 21, 25, 17, 14], [4, 12, 4, 4, 4, 4, 14], [14, 17, 1, 2, 4, 8, 31],
   [30, 1, 1, 14, 1, 1, 30], [2, 6, 10, 18, 31, 2, 2], [31, 16, 16, 30, 1, 1, 30],

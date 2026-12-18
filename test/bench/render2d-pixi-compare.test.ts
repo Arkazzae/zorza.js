@@ -1,7 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { expectedHit, fontHeight, fontPixels, fontWidth, glyphs, height, labels, pointerSamples, sprites,
+import { expectedHit, fontHeight, fontPixels, fontWidth, glyphs, height, labels, opaquePixelsMatch, pointerSamples, sprites,
   spriteHeight, spriteWidth, texturePixels, width } from '../../bench/render2d/pixi-compare/fixture.ts';
+
+test('the opaque comparison rejects identical transparency, a single transparent pixel and a cropped frame', () => {
+  const left = new Uint8ClampedArray(width * height * 4).fill(255), right = left.slice();
+  assert.ok(opaquePixelsMatch(left, right));
+  assert.ok(!opaquePixelsMatch(left, right.subarray(4)));
+  assert.ok(!opaquePixelsMatch(left.subarray(4), right.subarray(4)));
+  right[right.length - 1] = 254;
+  assert.ok(!opaquePixelsMatch(left, right));
+  left[left.length - 1] = 254;
+  assert.ok(!opaquePixelsMatch(left, right));
+});
 
 test('Pixi comparison inputs cover every texture and exercise painter order without clipping', () => {
   for (const count of [16, 17]) {

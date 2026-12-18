@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkResume, backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
+import { pixiQuery, pageDigest, checkResume, backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
 
 function report(zorza: number, pixi: number, extra: Record<string, unknown> = {}) {
   const row = { changed: 900, timing: { paintsPerSample: 8, median: { zorza, pixi }, samples: [] }, picking: { medianMicroseconds: { zorza: 3, pixi: 9 } },
@@ -15,6 +15,21 @@ function report(zorza: number, pixi: number, extra: Record<string, unknown> = {}
 const loads = { before: [1, 1, 1], after: [1, 1, 1] };
 const launches = (n: number, ratio: (i: number) => number): LaunchResult[] =>
   Array.from({ length: n }, (_, i) => summarizeShot(report(1, ratio(i)), i + 1, 'webgpu', loads));
+
+test('the page hash covers split modules and ignores the staging path', () => {
+  const dirs = [mkdtempSync(join(tmpdir(), 'pixi-a-')), mkdtempSync(join(tmpdir(), 'pixi-b-'))];
+  try {
+    for (const dir of dirs) {
+      writeFileSync(join(dir, 'index.html'), 'test');
+      writeFileSync(join(dir, 'part.js'), 'one');
+    }
+    assert.equal(pageDigest(dirs[0]), pageDigest(dirs[1]));
+    writeFileSync(join(dirs[1], 'part.js'), 'two');
+    assert.notEqual(pageDigest(dirs[0]), pageDigest(dirs[1]));
+  } finally {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('launches alternate which backend runs first', () => {
   assert.deepEqual(backendOrder(1, ['webgpu', 'webgl2']), ['webgpu', 'webgl2']);
@@ -55,15 +70,29 @@ test('nine launches decide by the sign count beyond the spread between launches,
   assert.equal(judge(launches(8, () => 2))[0].verdict, 'undecided');
 });
 
+test('only an explicit alternate version can change the PixiJS page identity', () => {
+  const pin = '8.22.0', base = { name: 'pixi.js', version: pin }, next = { ...base, version: '8.23.0' };
+  assert.equal(pixiQuery(pin, base), '');
+  assert.equal(pixiQuery(pin, next, next.version), '&pixi-version=8.23.0');
+  assert.throws(() => pixiQuery(pin, next), /pixi.js@8.22.0/);
+  assert.throws(() => pixiQuery(pin, base, next.version), /pixi.js@8.23.0/);
+  assert.throws(() => pixiQuery(pin, { ...next, name: 'other' }, next.version), /pixi.js@8.23.0/);
+  assert.throws(() => pixiQuery(pin, { ...base, version: '8.24.0' }, '8.24.0'), /--pixi-version/);
+  assert.throws(() => pixiQuery(next.version, next, next.version), /fixture/);
+  assert.throws(() => pixiQuery(undefined, next, next.version), /fixture/);
+});
+
 test('successful PixiJS launches cannot be relabelled with another revision', () => {
   const out = mkdtempSync(join(tmpdir(), 'pixi-resume-'));
   try {
-    writeFileSync(join(out, 'machine.json'), JSON.stringify({ revision: 'A' }));
+    const machine = { revision: 'A', pixi: '8.22.0' };
+    writeFileSync(join(out, 'machine.json'), JSON.stringify(machine));
     writeFileSync(join(out, 'launch-1-webgpu.json'), JSON.stringify(launches(1, () => 1)[0]));
-    checkResume(out, { revision: 'A' });
-    assert.throws(() => checkResume(out, { revision: 'B' }), /other inputs/);
-    assert.throws(() => checkResume(out, { revision: 'A', production: true }), /other inputs/);
-    assert.throws(() => checkResume(out, { revision: 'A', paints: 32 }), /other inputs/);
+    checkResume(out, machine);
+    assert.throws(() => checkResume(out, { ...machine, pixi: '8.23.0' }), /other inputs/);
+    assert.throws(() => checkResume(out, { ...machine, revision: 'B' }), /other inputs/);
+    assert.throws(() => checkResume(out, { ...machine, production: true }), /other inputs/);
+    assert.throws(() => checkResume(out, { ...machine, paints: 32 }), /other inputs/);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

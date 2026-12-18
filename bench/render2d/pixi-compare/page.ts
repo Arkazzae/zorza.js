@@ -1,7 +1,7 @@
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../../../examples/lifecycle/harness.ts';
 import { pixi, zorza, type Adapter } from './adapters.ts';
 import { glCount, gpuCounters } from './counters.ts';
-import { expectedHit, height, pointerSamples, sprites, width } from './fixture.ts';
+import { expectedHit, height, opaquePixelsMatch, pointerSamples, sprites, width } from './fixture.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -88,8 +88,10 @@ async function main(): Promise<void> {
         const r = readCanvas(right);
         frames.push(l);
         const diff = diffImages(l, r, width);
-        parity &&= diff.pixels === 0;
-        check(`${name} matches every pixel in phase ${phase}`, diff.pixels === 0, { ...diff });
+        const opaque = opaquePixelsMatch(l, r);
+        const match = opaque && diff.pixels === 0 && left.width === width && right.width === width;
+        parity &&= match;
+        check(`${name} matches every pixel in phase ${phase}`, match, { ...diff, opaque, left: left.width, right: right.width });
         if (phase === 1) {
           ctx.putImageData(new ImageData(new Uint8ClampedArray(l), width, height), 0, i * height);
           ctx.putImageData(new ImageData(new Uint8ClampedArray(r), width, height), width, i * height);

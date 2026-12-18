@@ -4,7 +4,7 @@
 // case and backend; nine give a verdict.
 //
 //   node tools/bench/pixi-pairs.ts run --root <checkout> --pixi <dir holding node_modules/pixi.js> --out <dir>
-//        [--production] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
+//        [--production] [--pixi-version 8.23.0] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
 //   node tools/bench/pixi-pairs.ts judge --out <dir>
 //
 // The page, the engine and the build tool come from --root; this checkout supplies the driver and tools/shot.ts. A
@@ -16,6 +16,7 @@
 // every two launches of the same case and backend (their spread across browsers). It is not an A/A control; a
 // comparison inside that spread stays a tie, and fewer than nine launches leave it undecided.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, hostname, loadavg, release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -73,12 +74,31 @@ export function judge(results: readonly LaunchResult[], launches = 9) {
   }));
 }
 
+/** The alternate comparison must still use the same pinned fixture and a matching PixiJS install. */
+export function pixiQuery(pin: string | undefined, manifest: { name: string; version: string }, requested = '8.22.0'): string {
+  if (pin !== '8.22.0') throw new Error('Expected the PixiJS 8.22.0 fixture');
+  if (requested !== pin && requested !== '8.23.0') throw new Error('--pixi-version must be 8.22.0 or 8.23.0');
+  if (manifest.name !== 'pixi.js' || manifest.version !== requested) throw new Error('--pixi must hold pixi.js@' + requested);
+  return requested === pin ? '' : '&pixi-version=8.23.0';
+}
+
 export function checkResume(out: string, machine: object): void {
   if (!readdirSync(out).some(f => /^launch-\d+-\w+\.json$/.test(f))) return;
   const path = join(out, 'machine.json');
   if (!existsSync(path) || JSON.stringify(JSON.parse(readFileSync(path, 'utf8'))) !== JSON.stringify(machine)) {
     throw new Error('Saved PixiJS launches have other inputs. Use a separate --out directory.');
   }
+}
+
+/** Hash each output by relative name and content. Temporary directory names change between launches. */
+export function pageDigest(stage: string): string {
+  const hash = createHash('sha256');
+  for (const file of readdirSync(stage, { recursive: true }).sort()) {
+    if (!/\.(?:[cm]?js|html)$/.test(file)) continue;
+    const bytes = readFileSync(join(stage, file));
+    hash.update(JSON.stringify([file, bytes.length])).update(bytes);
+  }
+  return hash.digest('hex');
 }
 
 function readResults(out: string): LaunchResult[] {
@@ -90,18 +110,20 @@ if (import.meta.main) {
   const [command, ...rest] = process.argv.slice(2);
   const { values } = parseArgs({ args: rest, options: {
     root: { type: 'string' }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' },
-    production: { type: 'boolean', default: false }, paints: { type: 'string', default: '8' },
+    'pixi-version': { type: 'string' }, production: { type: 'boolean', default: false }, paints: { type: 'string', default: '8' },
     backends: { type: 'string', default: 'webgpu,webgl2' }, deadline: { type: 'string' }, estimate: { type: 'string', default: '120' },
   } });
   if (!values.out) throw new Error('pixi-pairs: --out <dir> is required');
+  if (command !== 'run' && values['pixi-version'] !== undefined) throw new Error('--pixi-version applies only to run');
   const out = resolve(values.out);
   mkdirSync(out, { recursive: true });
   if (command === 'run') {
     if (!values.root || !values.pixi) throw new Error('pixi-pairs run: --root <checkout> and --pixi <dir> are required');
     const root = resolve(values.root), pixiDir = join(resolve(values.pixi), 'node_modules/pixi.js');
     const pinned = readFileSync(join(root, 'bench/render2d/pixi-compare/run.ts'), 'utf8').match(/Expected PixiJS ([\d.]+)/)?.[1];
-    const version = JSON.parse(readFileSync(join(pixiDir, 'package.json'), 'utf8')).version as string;
-    if (!pinned || version !== pinned) throw new Error(`the page pins PixiJS ${pinned ?? '(not found)'}, --pixi holds ${version}`);
+    const manifest = JSON.parse(readFileSync(join(pixiDir, 'package.json'), 'utf8'));
+    const query = pixiQuery(pinned, manifest, values['pixi-version']);
+    const version = manifest.version as string;
     const backends = values.backends!.split(','), launches = Number(values.launches), estimate = Number(values.estimate) * 1000;
     const deadline = values.deadline === undefined ? null : Number(values.deadline) * 1000;
     const paints = Number(values.paints);
@@ -109,10 +131,6 @@ if (import.meta.main) {
     const esbuild = values.production ? await import(pathToFileURL(join(root, 'bench/.vendor/node_modules/esbuild/lib/main.js')).href) : null;
     const revision = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     if (!revision) throw new Error('Cannot identify the benchmark revision');
-    const machine = { revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, host: hostname(), os: release(), cpu: cpus()[0]?.model,
-      node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' };
-    checkResume(out, machine);
-    writeFileSync(join(out, 'machine.json'), JSON.stringify(machine, null, 2));
     const stage = mkdtempSync(join(tmpdir(), 'zorza-pixi-pairs-'));
     try {
       if (esbuild) {
@@ -125,7 +143,14 @@ if (import.meta.main) {
         const { build } = await import(pathToFileURL(join(root, 'tools/build.ts')).href);
         await build({ root, outDir: stage, dirs: ['src', 'shaders', 'bench/render2d/pixi-compare', 'bench/harness', 'examples/lifecycle'] });
       }
-      copyFileSync(join(pixiDir, 'dist/pixi.min.mjs'), join(stage, 'bench/render2d/pixi-compare/pixi.min.mjs'));
+      const pageSha256 = pageDigest(stage);
+      const pixiFile = join(stage, 'bench/render2d/pixi-compare/pixi.min.mjs');
+      copyFileSync(join(pixiDir, 'dist/pixi.min.mjs'), pixiFile);
+      const pixiSha256 = createHash('sha256').update(readFileSync(pixiFile)).digest('hex');
+      const machine = { revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, pageSha256, pixiSha256,
+        host: hostname(), os: release(), cpu: cpus()[0]?.model, node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' };
+      checkResume(out, machine);
+      writeFileSync(join(out, 'machine.json'), JSON.stringify(machine, null, 2));
       outer: for (let launch = 1; launch <= launches; launch++) {
         for (const backend of backendOrder(launch, backends)) {
           const file = join(out, `launch-${launch}-${backend}.json`);
@@ -133,7 +158,7 @@ if (import.meta.main) {
           if (deadline !== null && Date.now() + estimate > deadline) { console.log(`stopping before launch ${launch} ${backend}: deadline`); break outer; }
           const before = loadavg();
           const shot = spawnSync(process.execPath, [SHOT, '--root', stage, '--page', PAGE, '--mode', 'plain', '--frames', '2', '--timeout', '90',
-            '--size', '1024x864', '--url-params', `backend=${backend}&paints=${paints}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
+            '--size', '1024x864', '--url-params', `backend=${backend}&paints=${paints}${query}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
           let report: Record<string, any>;
           try { report = JSON.parse(shot.stdout); } catch { report = { ok: false, error: `no shot report (exit ${shot.status}): ${(shot.stderr ?? '').slice(-400)}` }; }
           const result = summarizeShot(report, launch, backend, { before, after: loadavg() }, paints);
