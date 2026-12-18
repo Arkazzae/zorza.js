@@ -6,10 +6,9 @@ import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct } from '../render/particle-
 import type { Renderer, RenderScene, SceneEffects } from '../render/renderer.ts';
 import type { RenderTargets } from '../render/targets.ts';
 import { createParticleGpu, depthGroupFor, softCapable, type ParticleGpu } from './particle-gpu.ts';
-import type { ParticleKindDesc } from './particle-kinds.ts';
-import { compileKinds, createParticleSystem, type ParticleSystemCore, type ParticleWriter, type SystemState } from './particle-system.ts';
+import { compileKinds, createParticleSystem, type ParticleKinds, type ParticleSystemCore, type ParticleWriter, type SystemState } from './particle-system.ts';
 
-export type { EmitterOptions, Particles, ParticleSystemCore, SystemState } from './particle-system.ts';
+export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleSystemCore, SystemState } from './particle-system.ts';
 export type { ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './particle-kinds.ts';
 
 /** A scene's particles on WebGPU: the renderer's hook (SceneEffects) and the game's API. */
@@ -21,7 +20,7 @@ const RECORD_BYTES = PARTICLE_RECORD_FLOATS * 4;
  * Builds a scene's particles from its kinds (load time: compiles their pipelines, creates their buffers in the
  * scene's scope). Fails with an EngineError naming the kind and field on a description it cannot draw.
  */
-export async function createParticles(r: Renderer, rs: RenderScene, descs: readonly ParticleKindDesc[]): Promise<ParticleSystem> {
+export async function createParticles(r: Renderer, rs: RenderScene, descs: ParticleKinds): Promise<ParticleSystem> {
   const kinds = compileKinds(descs, rs.textures.length, rs.fog !== null, softCapable(r));
   const gpu = await createParticleGpu(r, rs, kinds);
   const queue = r.device.queue;

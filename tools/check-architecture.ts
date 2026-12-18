@@ -123,6 +123,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/scene-contract/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type' },
   ],
   'src/fx': [
+    { to: 'src/scene/instance.ts', from: ['src/fx/emitter-object.ts'], typeOnly: true, why: 'the parent of an emitter is an instance' },
+    { to: 'src/scene/live-vector.ts', from: ['src/fx/emitter-object.ts'], why: 'emitters expose the same live position vector as lights' },
     { to: 'src/core', why: '§3: fx depends on core' },
     { to: 'src/gpu', why: '§3, §18: the particle buffers and pipelines are made through the GPU layer' },
     { to: 'src/render', why: '§3, §18: particles draw in the main pass with the renderer\'s bindings, targets and stats; render reaches them only through its structural hook (SceneEffects)' },

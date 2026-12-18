@@ -11,7 +11,8 @@
 
 import type { Instance } from '../../src/scene/instance.ts';
 import { lookAt, type Camera } from '../../src/scene-contract/camera.ts';
-import type { Particles, ParticleKindDesc, Scene } from '../../src/engine.ts';
+import type { Instance } from '../../src/scene/instance.ts';
+import type { Emitter, Particles, ParticleKindDesc, Scene } from '../../src/engine.ts';
 import { box, builder, cylinder, finish, plane } from './mesh-gen.ts';
 import { bitmapTexture, checker, type Pixel } from './texture-gen.ts';
 import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, type DemoScene } from './content.ts';
@@ -112,7 +113,7 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
     },
   ];
 
-  let mover: Instance, sparks = 0, burst = 0, lastBurst = -1, lastTime = -1;
+  let mover: Instance, sparks: Emitter, burst: Emitter, lastBurst = -1, lastTime = -1;
   let particles: Particles | null = null;
   return {
     content: finishContent(c),
@@ -124,13 +125,13 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
     setup(scene: Scene) {
       const p = scene.particles!;
       particles = p;
-      p.addEmitter('fire', { position: [-2.5, 0.62, 0] });
-      p.addEmitter('smoke', { position: [-2.5, 1.5, 0] });
-      sparks = p.addEmitter('sparks', { position: [2.2, 0.9, 0.6] });
-      p.addEmitter('mist', { position: [0, 0.15, 2.2] });
-      burst = p.addEmitter('burst', { position: [0, 1.6, -2.5] });
+      scene.addEmitter('fire', { position: [-2.5, 0.62, 0] });
+      scene.addEmitter('smoke', { position: [-2.5, 1.5, 0] });
+      sparks = scene.addEmitter('sparks', { position: [2.2, 0.9, 0.6] });
+      scene.addEmitter('mist', { position: [0, 0.15, 2.2] });
+      burst = scene.addEmitter('burst', { position: [0, 1.6, -2.5] });
       mover = scene.add(cube);
-      p.addEmitter('trail', { attach: mover, offset: [0, 0, 0] });
+      scene.addEmitter('trail', { parent: mover });
       scene.envIntensity = 0.5;
     },
     update(_scene: Scene, t: number) {
@@ -144,10 +145,10 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
       const n = Math.floor(t / 2);
       if (n !== lastBurst) {
         lastBurst = n;
-        p.setEmitterPosition(burst, -1 + (n % 3), 1.4 + 0.3 * (n % 2), -2.5);
-        p.burst(burst, 300);
+        burst.position.set(-1 + (n % 3), 1.4 + 0.3 * (n % 2), -2.5);
+        burst.burst(300);
       }
-      p.setEmitterTransform(sparks, 2.2, 0.9, 0.6, 0, Math.sin(0.2 * Math.sin(t)), 0, Math.cos(0.2 * Math.sin(t)));
+      sparks.quaternion.set(0, Math.sin(0.2 * Math.sin(t)), 0, Math.cos(0.2 * Math.sin(t)));
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0.6, 3.2, 8.2, 0, 1.0, 0);

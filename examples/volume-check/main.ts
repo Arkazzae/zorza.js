@@ -347,11 +347,11 @@ async function particleFadeFixture(engine: Engine, size: VolumeDesc['size']): Pr
   for (const kind of ['mist sprite', 'flare sprite']) {
     const samples = [];
     for (const z of [1.3, 0, -1.3]) {
-      const emitter = particles.addEmitter(kind, { position: [0, 0, z] });
-      particles.burst(emitter, 1);
+      const emitter = scene.addEmitter(kind, { position: [0, 0, z] });
+      emitter.burst(1);
       engine.frame(scene, camera, frame++ * 16);
       samples.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[2]);
-      particles.removeEmitter(emitter, true);
+      emitter.remove({ now: true });
     }
     check(`volume attenuates ${kind} particles behind its entry`,
       samples[0] > 170 && samples[0] > samples[1] + 20 && samples[1] > samples[2] + 15, { samples: JSON.stringify(samples) });

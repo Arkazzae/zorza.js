@@ -45,7 +45,7 @@ import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
 export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
-import type { ParticleKindDesc, Particles } from './fx/particles.ts';
+import type { Emitter, EmitterOptions, ParticleKinds, Particles } from './fx/particles.ts';
 import type { Water, WaterScene } from './render/water.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import type { GlBackend } from './render/gl/renderer.ts';
@@ -104,16 +104,16 @@ export type { Camera, CameraOptions, CameraProjection, CameraSafeArea } from './
 export { frameBounds, type CameraBounds, type CameraFrameOptions } from './scene/camera-framing.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
-export type { EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
+export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
 
 /** How a scene is built (src/render/renderer.ts SceneOptions), and the kinds of particle emitter it can make. */
 export interface SceneOptions extends RenderSceneOptions {
   /**
    * Kinds of particle emitter (ARCHITECTURE §18): their pipelines compile and their buffers are made while the scene
-   * loads, and Scene.particles adds and removes emitters of them at run time. Absent: no particles, and nothing of
+   * loads, and Scene.addEmitter creates emitters of them at run time. Absent: no particles, and nothing of
    * them is compiled, allocated or drawn.
    */
-  particles?: readonly ParticleKindDesc[];
+  particles?: ParticleKinds;
   /**
    * Meshes Scene.pick can hit (src/scene/mesh-picking.ts): names or indices of meshes in the static vertex layout
    * without morph targets. Their positions, uv0 and indices, and the static placements that use them, are copied
@@ -541,6 +541,8 @@ export interface Scene {
   readonly ambient: Ambient;
   /** The particles of a scene built with SceneOptions.particles (ARCHITECTURE §18), else null. */
   readonly particles: Particles | null;
+  /** A source of particles. Check alive if the kind can run out of slots. */
+  addEmitter(kind: string, options?: EmitterOptions): Emitter;
   /**
    * Renderer-internal state (for tools and tests). Throws once the scene is destroyed. On the WebGL 2 backend it is
    * that renderer's scene record (src/render/gl/scene.ts GlRenderScene): check `internal.backend` before reading

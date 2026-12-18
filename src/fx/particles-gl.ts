@@ -26,8 +26,8 @@ import {
   UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
 } from '../../shaders/gl/particles.glsl.ts';
 import { UNIT_AMBIENT, UNIT_LIGHTS, UNIT_OPAQUE_COLOR, UNIT_VOLUME_INTERVAL } from '../../shaders/gl/forward.glsl.ts';
-import type { Kind, ParticleKindDesc } from './particle-kinds.ts';
-import { compileKinds, createParticleSystem, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
+import type { Kind } from './particle-kinds.ts';
+import { compileKinds, createParticleSystem, type ParticleKinds, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
 
 /** A scene's particles on WebGL 2: the CPU side, and the draw gl/renderer.ts makes at the end of the main pass. */
 export interface GlParticleSystem extends ParticleSystemCore, GlSceneEffects {}
@@ -61,7 +61,7 @@ function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean): Par
  * a description it cannot draw.
  */
 export async function createGlParticles(
-  host: GlParticleHost, scene: GlRenderScene, descs: readonly ParticleKindDesc[],
+  host: GlParticleHost, scene: GlRenderScene, descs: ParticleKinds,
 ): Promise<GlParticleSystem> {
   const mem: GpuMemory = scene.mem;
   checkSceneOpen(mem, 'particles');

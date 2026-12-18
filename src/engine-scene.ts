@@ -235,6 +235,10 @@ export function wrapScene(
     setVolumeMedium(index, medium) { volumeAt(index)?.setMedium(medium); },
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
+    addEmitter(kind, options) {
+      if (!fx) return fail('addEmitter: declare particle kinds in SceneOptions.particles');
+      return fx.addEmitter(kind, options);
+    },
     get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.reserved : 0; },
     // The statics a renderer spawned are not the game's instances (DynamicSet.reserved).
     maxInstances: internal.dynamic.maxSlots - 1 - internal.dynamic.reserved,

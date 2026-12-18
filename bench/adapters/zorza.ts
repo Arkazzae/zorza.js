@@ -310,7 +310,7 @@ export function createAdapter(): Adapter {
         } : {}),
       });
       if (ps) {
-        for (let i = 0; i < ps.count; i++) es.particles!.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
+        for (let i = 0; i < ps.count; i++) es.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
       }
       swayFrame = bindSway(es, s);

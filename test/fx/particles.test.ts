@@ -2,14 +2,14 @@
 // pipeline per feature set (soft twins only where the tier has scene depth), and a scene without particles creates
 // nothing of them; spawning writes only the new records, one write or two across the ring's wrap, and the draw's
 // instance range maps through the shader's index arithmetic onto exactly the ring positions alive; bursts and the
-// stream; emitter handles (§15 shape), removal draining or at once, reuse, attachment to an instance; the sorted
+// stream; emitter objects, removal draining or at once, reuse, attachment to an instance; the sorted
 // kinds' order far to near; soft emitters in view split the main pass; culling; the curves; validation; teardown to
 // the byte.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
-import { createEngine, lookAt, type Camera, type Engine, type ParticleKindDesc, type Scene, type SceneContent, type Tier } from '../../src/engine.ts';
+import { createEngine, lookAt, type Camera, type Emitter, type Engine, type ParticleKindDesc, type Scene, type SceneContent, type Tier } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import type { ParticleSystem } from '../../src/fx/particles.ts';
 import { compileKind, PARTICLE_PERIOD } from '../../src/fx/particle-kinds.ts';
@@ -136,9 +136,8 @@ test('the stream spawns rate × dt a frame, uploads only the new records, one wr
   const r = await rig();
   // 2.5 particles a frame living 2.4 frames: the ring of 8 never fills.
   const scene = await r.engine.createScene(content(), { particles: [{ ...fire, rate: 150, life: 0.04 }] });
-  const p = scene.particles!;
-  const e = p.addEmitter('fire');
-  assert.ok(e > 0);
+  const e = scene.addEmitter('fire');
+  assert.ok(e.alive);
   const recordBytes = PARTICLE_RECORD_FLOATS * 4;
   let head = 0, wraps = 0;
   for (let f = 0; f < 40; f++) {
@@ -168,9 +167,8 @@ test('the stream spawns rate × dt a frame, uploads only the new records, one wr
 test('the draw\'s instances map, through the shader\'s index arithmetic, onto exactly the live window of the ring', async () => {
   const r = await rig();
   const scene = await r.engine.createScene(content(), { particles: [{ ...fire, capacity: 16, maxEmitters: 3, rate: 300, life: [0.03, 0.06] }] });
-  const p = scene.particles!;
-  const a = p.addEmitter('fire', { position: [-1, 1, 0] }), b = p.addEmitter('fire', { position: [1, 1, 0] });
-  assert.ok(a > 0 && b > 0);
+  const a = scene.addEmitter('fire', { position: [-1, 1, 0] }), b = scene.addEmitter('fire', { position: [1, 1, 0] });
+  assert.ok(a.alive && b.alive);
   const st = system(scene).debug!;
   let wrapped = 0;
   for (let f = 0; f < 50; f++) {
@@ -202,16 +200,15 @@ test('the draw\'s instances map, through the shader\'s index arithmetic, onto ex
 test('bursts spawn in the next frame; beyond the ring they are dropped and counted', async () => {
   const r = await rig();
   const scene = await r.engine.createScene(content(), { particles: [fire] });
-  const p = scene.particles!;
-  const e = p.addEmitter('fire');
+  const e = scene.addEmitter('fire');
   frame(r, scene);
   assert.equal(r.engine.stats.particles.spawned, 0);
-  p.burst(e, 5);
+  e.burst(5);
   frame(r, scene);
   assert.equal(r.engine.stats.particles.spawned, 5);
   assert.equal(r.engine.stats.particles.live, 5);
   assert.equal(r.engine.stats.particles.drawn, 5);
-  p.burst(e, 10);
+  e.burst(10);
   frame(r, scene);
   // Room for 3 more of the ring's 8.
   assert.equal(r.engine.stats.particles.spawned, 3);
@@ -222,7 +219,7 @@ test('bursts spawn in the next frame; beyond the ring they are dropped and count
   assert.equal(r.engine.stats.particles.live, 0);
   assert.equal(r.engine.stats.particles.drawn, 0);
   assert.equal(r.draws.length, 0);
-  p.burst(e, 8);
+  e.burst(8);
   frame(r, scene);
   assert.equal(r.engine.stats.particles.spawned, 8);
   r.engine.destroy(); r.fake.restore();
@@ -236,11 +233,11 @@ test('the live count holds at any frame time: 30 Hz, the clock\'s 0.1 s steps, a
     lookAt(camera, 0, 2, 8, 0, 1, 0);
     const scene = await engine.createScene(content(), { particles: [{ name: 'k', capacity: 400, life: 2, size: 0.1 }] });
     const p = scene.particles!;
-    const e = p.addEmitter('k');
+    const e = scene.addEmitter('k');
     let t = 0;
     const step = (): void => engine.frame(scene, camera, (t += 1000 * dt));
     step();
-    p.burst(e, 300);
+    e.burst(300);
     step();
     // Every particle lives 2 s: all of them are counted until then, none after.
     for (let age = dt; age < 2 - 2 * dt; age += dt) {
@@ -251,66 +248,71 @@ test('the live count holds at any frame time: 30 Hz, the clock\'s 0.1 s steps, a
     assert.equal(engine.stats.particles.live, 0);
     // The same with the particle clock running five times as fast.
     p.timeScale = 5;
-    p.burst(e, 100);
+    e.burst(100);
     step();
     assert.equal(engine.stats.particles.live, 100);
     engine.destroy(); fake.restore();
   }
 });
 
-test('emitter handles: the §15 shape, dead at removal, the slot draining or freed at once, reused oldest first', async () => {
+test('emitter objects: dead at removal, the slot draining or freed at once, reused oldest first', async () => {
   const r = await rig();
   const scene = await r.engine.createScene(content(), { particles: [fire] });
   const p = scene.particles!;
-  const a = p.addEmitter('fire'), b = p.addEmitter('fire');
-  assert.ok(a > 0 && b > 0 && a !== b);
-  assert.equal(p.addEmitter('fire'), 0, 'maxEmitters 2: no third');
+  const a = scene.addEmitter('fire'), b = scene.addEmitter('fire');
+  assert.ok(a.alive && b.alive && a !== b);
+  assert.equal(scene.addEmitter('fire').alive, false, 'maxEmitters 2: no third');
   assert.equal(p.emitters, 2);
-  p.burst(a, 4); p.burst(b, 4);
+  a.burst(4); b.burst(4);
   frame(r, scene);
   assert.equal(r.engine.stats.particles.live, 8);
-  // Removal drains: the handle is dead, the particles live on, the slot is busy until they die.
-  assert.equal(p.removeEmitter(a), true);
-  assert.equal(p.isEmitterAlive(a), false);
-  assert.equal(p.removeEmitter(a), false);
-  p.burst(a, 3); p.setEmitterRate(a, 100); p.setEmitterPosition(a, 1, 2, 3);
+  // Removal drains: the emitter is dead, the particles live on, the slot is busy until they die.
+  assert.equal(a.remove(), true);
+  assert.equal(a.alive, false);
+  assert.equal(a.remove(), false);
+  a.burst(3); a.rate = 100; a.position.set(1, 2, 3);
   frame(r, scene);
-  assert.equal(r.engine.stats.particles.spawned, 0, 'a dead handle does nothing');
+  assert.equal(r.engine.stats.particles.spawned, 0, 'a dead object does nothing');
   assert.equal(r.engine.stats.particles.live, 8);
   assert.equal(p.emitters, 2);
-  assert.equal(p.addEmitter('fire'), 0, 'the drained slot is still busy');
+  assert.equal(scene.addEmitter('fire').alive, false, 'the drained slot is still busy');
   // Immediate removal: the particles vanish and the slot is free now.
-  p.removeEmitter(b, true);
+  b.remove({ now: true });
   assert.equal(p.emitters, 1);
   frame(r, scene);
   assert.equal(r.engine.stats.particles.live, 4);
-  const mask = system(scene).debug!.slotMask;
-  const c = p.addEmitter('fire');
-  assert.ok(c > 0 && c !== b, 'reused slot, new generation');
-  assert.equal(c & mask, b & mask, 'b\'s slot was the one free');
+  const c = scene.addEmitter('fire');
+  assert.ok(c.alive && c !== b, 'reused slot, new object');
+  assert.equal(c._slot, b._slot, 'b\'s slot was the one free');
   // After a's particles die its slot frees itself.
   for (let f = 0; f < 62; f++) frame(r, scene);
   assert.equal(r.engine.stats.particles.live, 0);
   assert.equal(p.emitters, 1);
-  const d = p.addEmitter('fire');
-  assert.equal(d & mask, a & mask);
-  assert.equal(p.isEmitterAlive(a), false, 'a stale handle stays dead after its slot is reused');
-  assert.equal(p.isEmitterAlive(d), true);
-  assert.throws(() => p.addEmitter('smoke'), /no particle kind named smoke/);
+  const d = scene.addEmitter('fire');
+  assert.equal(d._slot, a._slot);
+  assert.equal(a.alive, false, 'a stale object stays dead after its slot is reused');
+  assert.equal(d.alive, true);
+  a.position.x = 9;
+  a.rate = 20;
+  a.burst(4);
+  assert.equal(d.position.x, 0);
+  assert.equal(d.rate, 0);
+  frame(r, scene);
+  assert.equal(r.engine.stats.particles.spawned, 0);
+  assert.throws(() => scene.addEmitter('smoke'), /no particle kind named smoke/);
   r.engine.destroy(); r.fake.restore();
 });
 
 test('an emitter attached to an instance follows it, inherits its velocity, and is removed with it', async () => {
   const r = await rig();
   const scene = await r.engine.createScene(content(), { particles: [{ ...fire, capacity: 512, rate: 600, inherit: 1, life: 0.5 }] });
-  const p = scene.particles!;
-  const cube = scene.spawn('cube');
-  scene.setTransform(cube, 2, 1, 0, 0, 0, 0, 1, 1);
-  const e = p.addEmitter('fire', { attach: cube, offset: [0, 0.5, 0] });
+  const cube = scene.add('cube');
+  cube.position.set(2, 1, 0);
+  const e = scene.addEmitter('fire', { parent: cube, position: [0, 0.5, 0] });
   frame(r, scene);
   // Move the cube 0.1 m along x a frame: 6 m/s.
   for (let f = 1; f <= 10; f++) {
-    scene.setTransform(cube, 2 + 0.1 * f, 1, 0, 0, 0, 0, 1, 1);
+    cube.position.set(2 + 0.1 * f, 1, 0);
     frame(r, scene);
   }
   // The records the CPU kept: the last particles start near the cube, with its velocity.
@@ -319,9 +321,10 @@ test('an emitter attached to an instance follows it, inherits its velocity, and 
   const o = last * PARTICLE_RECORD_FLOATS;
   assert.ok(Math.abs(rec[o] - 3) < 0.11 && Math.abs(rec[o + 1] - 1.5) < 1e-6, `start ${rec[o]}, ${rec[o + 1]}`);
   assert.ok(Math.abs(rec[o + 4] - 6) < 1e-3, `inherited velocity ${rec[o + 4]}`);
-  scene.despawn(cube);
+  cube.remove();
+  assert.equal(e.alive, false);
   frame(r, scene);
-  assert.equal(p.isEmitterAlive(e), false, 'removed with its instance');
+  assert.equal(e.alive, false, 'removed with its instance');
   assert.equal(r.engine.stats.particles.spawned, 0);
   assert.ok(r.engine.stats.particles.live > 0, 'its particles live on');
   r.engine.destroy(); r.fake.restore();
@@ -333,9 +336,9 @@ function recordsOf(scene: Scene, kind: number): Float32Array {
 }
 
 /** Ring index (within the kind) of the newest particle of an emitter. */
-function latest(scene: Scene, kind: number, emitter: number): number {
+function latest(scene: Scene, kind: number, emitter: Emitter): number {
   const d = system(scene).debug!;
-  const slot = emitter & d.slotMask;
+  const slot = emitter._slot;
   const cap = d.kinds[kind].capacity;
   return d.localOf[slot] * cap + ((d.head[slot] - 1) % cap);
 }
@@ -347,8 +350,7 @@ test('a sorted kind draws each emitter\'s live particles far to near (along the 
     blend: 'premultiplied', sort: true,
   };
   const scene = await r.engine.createScene(content(), { particles: [smoke] });
-  const p = scene.particles!;
-  p.addEmitter('smoke', { position: [0, 0.5, 0] });
+  scene.addEmitter('smoke', { position: [0, 0.5, 0] });
   let orderWrites = 0;
   for (let f = 0; f < 150; f++) {
     frame(r, scene);
@@ -392,8 +394,7 @@ test('soft emitters in view split the main pass on tiers with scene depth; elsew
     const scene = await r.engine.createScene(content(), { particles: [soft] });
     const ps = system(scene);
     const softPipelines = ps.pipelines.filter(n => n.includes('.soft'));
-    const p = scene.particles!;
-    const e = p.addEmitter('mist', { position: [0, 1, 0] });
+    const e = scene.addEmitter('mist', { position: [0, 1, 0] });
     for (let f = 0; f < 5; f++) frame(r, scene);
     if (tier === 'high') {
       assert.equal(softPipelines.length, 1);
@@ -410,7 +411,7 @@ test('soft emitters in view split the main pass on tiers with scene depth; elsew
       assert.ok(r.engine.stats.opaqueColorBytes > 0, 'an explicit colour request still captures');
       scene.internal.split.show = false;
       // Out of view: no draw, no split, once the box of the last lifetime no longer holds the old start points.
-      p.setEmitterPosition(e, 0, 1, 60);
+      e.position.set(0, 1, 60);
       for (let f = 0; f < 130; f++) frame(r, scene);
       assert.equal(r.draws.length, 0);
       assert.equal(r.engine.stats.opaqueColor, 0);
@@ -426,12 +427,11 @@ test('soft emitters in view split the main pass on tiers with scene depth; elsew
 test('emitters are culled with the reach of their particles and drawn far to near', async () => {
   const r = await rig();
   const scene = await r.engine.createScene(content(), { particles: [{ ...fire, capacity: 64, maxEmitters: 3, rate: 60, speed: 1, life: 1 }] });
-  const p = scene.particles!;
-  const near = p.addEmitter('fire', { position: [0, 1, 4] }), far = p.addEmitter('fire', { position: [0, 1, -20] });
-  const behind = p.addEmitter('fire', { position: [0, 1, 30] });
+  const near = scene.addEmitter('fire', { position: [0, 1, 4] }), far = scene.addEmitter('fire', { position: [0, 1, -20] });
+  const behind = scene.addEmitter('fire', { position: [0, 1, 30] });
   for (let f = 0; f < 10; f++) frame(r, scene);
   assert.equal(r.draws.length, 2, 'the one behind the camera is not drawn');
-  const slotOf = (h: number): number => h & system(scene).debug!.slotMask;
+  const slotOf = (h: Emitter): number => h._slot;
   const drawnSlot = (d: Draw): number => Math.floor(d.first / 128) + 1;
   assert.deepEqual(r.draws.map(drawnSlot), [slotOf(far), slotOf(near)]);
   void behind;
@@ -521,18 +521,58 @@ test('teardown: the scene\'s particle buffers are released to the byte; its Part
   const before = r.engine.stats.bufferBytes;
   const scene = await r.engine.createScene(content(), { particles: [fire, { name: 'smoke', capacity: 100, life: 2, size: 1, blend: 'premultiplied', sort: true, soft: 1 }] });
   const p = scene.particles!;
-  const e = p.addEmitter('smoke');
-  p.burst(e, 50);
+  const e = scene.addEmitter('smoke');
+  e.burst(50);
   for (let f = 0; f < 5; f++) frame(r, scene);
   assert.ok(r.engine.stats.bufferBytes > before);
   scene.destroy();
   assert.equal(r.engine.stats.bufferBytes, before);
   assert.equal([...r.fake.live].filter(o => o.label.startsWith('particles')).length, 0);
-  assert.equal(p.isEmitterAlive(e), false);
+  assert.equal(e.alive, false);
   assert.equal(p.emitters, 0);
-  p.burst(e, 5); p.setEmitterTransform(e, 0, 0, 0, 0, 0, 0, 1);
-  assert.throws(() => p.addEmitter('smoke'), /scene was destroyed/);
+  e.burst(5); e.quaternion.set(0, 0, 0, 1);
+  assert.throws(() => scene.addEmitter('smoke'), /scene was destroyed/);
   r.engine.destroy();
   assert.equal(r.fake.misuse.length, 0);
   r.fake.restore();
+});
+
+
+test('named kinds, placement, rotation and parent ownership', async () => {
+  const r = await rig();
+  const scene = await r.engine.createScene(content(), {
+    particles: { trail: { capacity: 16, maxEmitters: 1, life: 1, rate: 120, inherit: 1 } },
+  });
+  const other = await r.engine.createScene(content());
+  const foreign = other.add('cube');
+  assert.deepEqual(scene.particles!.kinds, ['trail']);
+  assert.throws(() => other.addEmitter('trail'), /SceneOptions.particles/);
+  assert.throws(() => scene.addEmitter('trail', { parent: foreign }), /live instance/);
+  assert.throws(() => scene.addEmitter('trail', { rotation: [0, 0, 0, 1] as never }), /quaternion/);
+  assert.throws(() => scene.addEmitter('trail', { rate: -1 }), /rate/);
+  const e = scene.addEmitter('trail', { rotation: [0, 0, 0, 'YXZ'] });
+  assert.ok(e.alive);
+  e.rotation.y = Math.PI;
+  assert.ok(Math.abs(e.quaternion.y - 1) < 1e-6);
+  e.quaternion.set(0, 0, 0, 1);
+  assert.throws(() => e.rotation.y++, /rotation.set/);
+  e.rotation.set(0, 0, 0);
+  assert.equal(e.rotation.order, 'YXZ');
+  e.position.set(12, 0, 0);
+  frame(r, scene);
+  const rec = recordsOf(scene, 0);
+  assert.equal(rec[0], 12);
+  assert.equal(rec[4], 0);
+  e.position.x = 14;
+  frame(r, scene);
+  assert.ok(rec[16] > 12 && rec[16] < 14);
+  assert.throws(() => { e.parent = foreign; }, /live instance/);
+  e.parent = scene.add('cube');
+  assert.equal(e.position.x, 14);
+  e.parent = null;
+  e.rate = 0;
+  e.burst(1);
+  frame(r, scene);
+  assert.equal(r.engine.stats.particles.spawned, 1);
+  r.engine.destroy(); r.fake.restore();
 });

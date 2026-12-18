@@ -1,6 +1,6 @@
 // Particles (ARCHITECTURE §18). A scene declares kinds of emitter when it is built (SceneOptions.particles: what
 // decides a pipeline and a parameter block), so every pipeline and buffer exists before its first frame; emitters of
-// those kinds are added and removed at run time without compiling or allocating anything. Each emitter owns a ring
+// those kinds are added and removed at run time without compiling pipelines. Each emitter owns a ring
 // of `capacity` particles in its kind's record buffer. A frame spawns new particles on the CPU (rate, bursts, the
 // spawn shape, the velocity cone, the emitter's own velocity) and uploads only their records; the vertex shader
 // computes where every live particle is in closed form (shaders/particles.wgsl.ts), so a particle that is alive costs
@@ -13,14 +13,14 @@
 //
 // The particle clock is the scene's (Particles.time, scaled by Particles.timeScale, so a game or a test can hold it),
 // kept in double precision and sent to the GPU modulo PARTICLE_PERIOD with each spawn time, so motion keeps 0.12 ms
-// steps however long the game runs. Handles follow ARCHITECTURE §15 (src/core/handle.ts).
+// steps however long the game runs.
 //
 // This module is the CPU side both renderers share: what reaches the GPU goes through a ParticleWriter (the records
 // of new particles, the clock, a sorted kind's order), and each renderer draws the frame's list (SystemState.draw…)
 // itself: src/fx/particles.ts on WebGPU, src/render/gl/particles.ts on WebGL 2. It loads no WGSL.
 
 import { EngineError, fail } from '../core/assert.ts';
-import { handleSplit, nextGeneration } from '../core/handle.ts';
+import { Emitter, type EmitterOptions, type EmitterRoot } from './emitter-object.ts';
 import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct } from '../render/particle-layout.ts';
 import { liveSlot, type DynamicSet } from '../render/dynamic-draws.ts';
 import type { FrameTime, SceneEffects } from '../render/renderer.ts';
@@ -32,60 +32,11 @@ import { MOTION_IO, particleMotionIo, pcg, unit } from './particle-motion.ts';
 
 export type { ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './particle-kinds.ts';
 
-/** How an emitter starts (Particles.addEmitter). */
-export interface EmitterOptions {
-  /** Particles per second (default the kind's rate). */
-  readonly rate?: number;
-  /** World position and rotation (unit quaternion [x, y, z, w]); default the origin, unrotated. */
-  readonly position?: ArrayLike<number>;
-  readonly rotation?: ArrayLike<number>;
-  /** Follow this scene instance (a handle), at `offset` in its frame: [px, py, pz] or [px, py, pz, qx, qy, qz, qw]. */
-  readonly attach?: number;
-  readonly offset?: ArrayLike<number>;
-}
+export type { Emitter, EmitterOptions } from './emitter-object.ts';
+export type ParticleKinds = readonly ParticleKindDesc[] | Readonly<Record<string, Omit<ParticleKindDesc, 'name'>>>;
 
-/**
- * A scene's particles (Scene.particles): its kinds, declared in SceneOptions.particles, and the emitters of those
- * kinds, added and removed at any time. Emitter handles have the §15 shape; 0 is never a live handle, and every call
- * with a dead handle does nothing. Allocation-free.
- */
 export interface Particles {
-  /** The kinds' names, in SceneOptions.particles order. */
   readonly kinds: readonly string[];
-  /** The index of a kind by name (an EngineError for an unknown name). */
-  kindIndex(name: string): number;
-  /**
-   * Adds an emitter of a kind (index or name) and returns its handle, or 0 when every emitter of the kind is in use
-   * (its maxEmitters; a removed emitter is in use until its last particle dies, unless it was removed at once).
-   */
-  addEmitter(kind: number | string, options?: EmitterOptions): number;
-  /**
-   * Removes an emitter: its handle is dead at once and it spawns nothing more. Its particles live out their lives
-   * (its slot is free when the last one dies), or with `immediate` vanish now and the slot is free now.
-   */
-  removeEmitter(emitter: number, immediate?: boolean): boolean;
-  isEmitterAlive(emitter: number): boolean;
-  /**
-   * Moves the emitter (position, unit quaternion). New particles start along the path from its last position, and
-   * inherit its velocity (the move over the frame's time) by the kind's `inherit`; the first call after addEmitter
-   * places it without a path.
-   */
-  setEmitterTransform(emitter: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number): void;
-  setEmitterPosition(emitter: number, px: number, py: number, pz: number): void;
-  /** Particles per second from now on (0 stops the stream; bursts still spawn). */
-  setEmitterRate(emitter: number, rate: number): void;
-  /** Stops the stream (setEmitterRate(emitter, 0)); the particles alive finish their lives. */
-  stopEmitter(emitter: number): void;
-  /** Spawns `count` particles at once in the next frame, at the emitter's position. */
-  burst(emitter: number, count: number): void;
-  /**
-   * Makes the emitter follow an instance of the scene at `offset` ([px, py, pz] or with a rotation [qx, qy, qz, qw]
-   * after it) in the instance's frame (scaled by its uniform scale). When the instance is removed, the emitter is
-   * removed too, its particles living out their lives. False for a dead emitter or instance.
-   */
-  attachEmitter(emitter: number, instance: number, offset?: ArrayLike<number>): boolean;
-  /** Stops following; the emitter stays where it is. */
-  detachEmitter(emitter: number): boolean;
   /** Multiplies the frame time the particle clock advances by (default 1; 0 holds every particle where it is and spawns nothing). */
   timeScale: number;
   /** The particle clock (s). */
@@ -124,16 +75,12 @@ export interface SystemState {
   readonly stats: ParticleStats;
   /** Emitter slots 1 … slots. */
   readonly slots: number;
-  readonly slotBits: number;
-  readonly slotMask: number;
-  readonly genLimit: number;
   readonly kindOf: Uint16Array;
   readonly localOf: Uint32Array;
   /** First global slot of each kind. */
   readonly kindBase: Int32Array;
   readonly state: Uint8Array;
-  readonly gen: Uint32Array;
-  readonly handle: Int32Array;
+  readonly owners: (Emitter | null)[];
   /** Particles spawned into the ring since the emitter was made (head) and the first one possibly alive (tail). */
   readonly head: Float64Array;
   readonly tail: Float64Array;
@@ -198,6 +145,7 @@ const RANDOMS = 6;
  */
 export interface ParticleSystemCore extends Omit<SceneEffects, 'encode'> {
   readonly api: Particles;
+  addEmitter(kind: string, options?: EmitterOptions): Emitter;
   /** The kinds as compiled (tools and tests). */
   readonly kinds: readonly Kind[];
   /** Pipeline names its kinds use (tools and tests). */
@@ -212,8 +160,10 @@ export interface ParticleSystemCore extends Omit<SceneEffects, 'encode'> {
  * Compiles a scene's kinds (load time). `soft`: the renderer can draw soft particles. Fails with an EngineError naming
  * the kind and field on a description it cannot draw.
  */
-export function compileKinds(descs: readonly ParticleKindDesc[], textureCount: number, fog: boolean, soft: boolean): Kind[] {
-  if (!Array.isArray(descs)) fail('SceneOptions.particles must be an array of particle kinds');
+export function compileKinds(input: ParticleKinds, textureCount: number, fog: boolean, soft: boolean): Kind[] {
+  if (!input || typeof input !== 'object') fail('SceneOptions.particles must be a record or array of particle kinds');
+  const descs: readonly ParticleKindDesc[] = Array.isArray(input) ? input
+    : Object.entries(input).map(([name, desc]) => ({ ...desc, name }));
   if (descs.length === 0) fail('SceneOptions.particles must declare at least one kind');
   const kinds = descs.map((d, i) => compileKind(d, i, textureCount, fog, soft));
   const names = new Set<string>();
@@ -232,7 +182,6 @@ export function createParticleSystem(
   kinds: readonly Kind[], dyn: DynamicSet, stats: ParticleStats, writer: ParticleWriter, pipelines: readonly string[],
 ): ParticleSystemCore {
   const slots = kinds.reduce((n, k) => n + k.maxEmitters, 0);
-  const split = handleSplit(slots);
   const kindBase = new Int32Array(kinds.length);
   const kindOf = new Uint16Array(slots + 1), localOf = new Uint32Array(slots + 1);
   const freeRing = new Int32Array(slots + 1), freeFirst = new Int32Array(kinds.length), freeCount = new Int32Array(kinds.length);
@@ -247,9 +196,9 @@ export function createParticleSystem(
   const maxLife = kinds.reduce((n, k) => Math.max(n, k.lifeMax), 0);
   const st: SystemState = {
     writer, kinds, dyn, stats,
-    slots, slotBits: split.slotBits, slotMask: (1 << split.slotBits) - 1, genLimit: split.genLimit,
+    slots,
     kindOf, localOf, kindBase,
-    state: new Uint8Array(slots + 1), gen: new Uint32Array(slots + 1), handle: new Int32Array(slots + 1),
+    state: new Uint8Array(slots + 1), owners: new Array<Emitter | null>(slots + 1).fill(null),
     head: new Float64Array(slots + 1), tail: new Float64Array(slots + 1),
     rate: new Float64Array(slots + 1), acc: new Float64Array(slots + 1), bursts: new Float64Array(slots + 1),
     pose: new Float64Array((slots + 1) * POSE), prev: new Float64Array((slots + 1) * 3), placed: new Uint8Array(slots + 1),
@@ -276,10 +225,10 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
   const kindNames = initial.kinds.map(k => k.name);
   let timeScale = 1;
 
-  const slotOf = (st: SystemState, h: number): number => {
-    const slot = h & st.slotMask;
-    return h > 0 && slot >= 1 && slot <= st.slots && st.handle[slot] === h && st.state[slot] === LIVE ? slot : -1;
-  };
+  const root: EmitterRoot = { state: initial, remove, place: placeEmitter };
+  // development only {
+  const warned = new Set<number>();
+  // } development only
 
   const kindIndex = (name: string): number => {
     const i = kindNames.indexOf(name);
@@ -289,32 +238,36 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
 
   const api: Particles = {
     kinds: kindNames,
-    kindIndex,
     get timeScale() { return timeScale; },
     set timeScale(v: number) { timeScale = Number.isFinite(v) && v >= 0 ? v : timeScale; },
     get time() { return s !== null ? s.now : 0; },
     get emitters() { return s !== null ? s.listCount : 0; },
+  };
+
+  const system: ParticleSystemCore = {
+    api,
     addEmitter(kind, options) {
       const st = s ?? fail('addEmitter: the scene was destroyed');
-      const k = typeof kind === 'string' ? kindIndex(kind) : kind;
-      if (!(Number.isInteger(k) && k >= 0 && k < st.kinds.length)) fail(`addEmitter: no particle kind ${kind}`);
-      if (st.freeCount[k] === 0) return 0;
+      const k = kindIndex(kind);
       const local = st.freeRing[st.kindBase[k] + st.freeFirst[k]];
+      const slot = st.freeCount[k] ? st.kindBase[k] + local : 0;
+      const emitter = new Emitter(root, slot, options?.rate ?? st.kinds[k].rate, options);
+      if (!slot) {
+        // development only {
+        if (!warned.has(k)) {
+          warned.add(k);
+          console.warn(`[zorza] particle kind '${kind}' reached maxEmitters (${st.kinds[k].maxEmitters})`);
+        }
+        // } development only
+        return emitter;
+      }
       st.freeFirst[k] = (st.freeFirst[k] + 1) % st.kinds[k].maxEmitters;
       st.freeCount[k]--;
-      const slot = st.kindBase[k] + local;
-      const g = nextGeneration(st.gen[slot], st.genLimit);
-      st.gen[slot] = g;
-      const h = g * (st.slotMask + 1) + slot;
-      st.handle[slot] = h;
+      st.owners[slot] = emitter;
       st.state[slot] = LIVE;
       st.head[slot] = 0; st.tail[slot] = 0;
-      st.rate[slot] = options?.rate ?? st.kinds[k].rate;
-      if (!(Number.isFinite(st.rate[slot]) && st.rate[slot] >= 0)) st.rate[slot] = 0;
+      st.rate[slot] = emitter.rate;
       st.acc[slot] = 0; st.bursts[slot] = 0;
-      const p = slot * POSE, pos = options?.position, rot = options?.rotation;
-      st.pose[p] = pos ? pos[0] : 0; st.pose[p + 1] = pos ? pos[1] : 0; st.pose[p + 2] = pos ? pos[2] : 0;
-      st.pose[p + 3] = rot ? rot[0] : 0; st.pose[p + 4] = rot ? rot[1] : 0; st.pose[p + 5] = rot ? rot[2] : 0; st.pose[p + 6] = rot ? rot[3] : 1;
       st.placed[slot] = 0;
       st.vel[slot * 3] = 0; st.vel[slot * 3 + 1] = 0; st.vel[slot * 3 + 2] = 0;
       st.attached[slot] = 0;
@@ -323,65 +276,9 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
       st.period[slot] = st.now;
       st.listIndex[slot] = st.listCount;
       st.list[st.listCount++] = slot;
-      if (options?.attach !== undefined && !attach(st, slot, options.attach, options.offset)) {
-        // An emitter added on a dead instance starts free, where the options put it.
-      }
-      return h;
+      emitter._write(emitter.parent !== null);
+      return emitter;
     },
-    removeEmitter(h, immediate = false) {
-      if (s === null) return false;
-      const slot = slotOf(s, h);
-      if (slot < 0) return false;
-      remove(s, slot, immediate);
-      return true;
-    },
-    isEmitterAlive(h) { return s !== null && slotOf(s, h) >= 0; },
-    setEmitterTransform(h, px, py, pz, qx, qy, qz, qw) {
-      if (s === null) return;
-      const slot = slotOf(s, h);
-      if (slot < 0) return;
-      const p = slot * POSE, pose = s.pose;
-      pose[p] = px; pose[p + 1] = py; pose[p + 2] = pz; pose[p + 3] = qx; pose[p + 4] = qy; pose[p + 5] = qz; pose[p + 6] = qw;
-      if (s.placed[slot] === 0) placeNow(s, slot);
-    },
-    setEmitterPosition(h, px, py, pz) {
-      if (s === null) return;
-      const slot = slotOf(s, h);
-      if (slot < 0) return;
-      const p = slot * POSE, pose = s.pose;
-      pose[p] = px; pose[p + 1] = py; pose[p + 2] = pz;
-      if (s.placed[slot] === 0) placeNow(s, slot);
-    },
-    setEmitterRate(h, rate) {
-      if (s === null) return;
-      const slot = slotOf(s, h);
-      if (slot >= 0 && Number.isFinite(rate) && rate >= 0) {
-        s.rate[slot] = rate;
-        if (rate === 0) s.acc[slot] = 0;
-      }
-    },
-    stopEmitter(h) { api.setEmitterRate(h, 0); },
-    burst(h, count) {
-      if (s === null) return;
-      const slot = slotOf(s, h);
-      if (slot >= 0 && count > 0) s.bursts[slot] += Math.floor(count);
-    },
-    attachEmitter(h, instance, offset) {
-      if (s === null) return false;
-      const slot = slotOf(s, h);
-      return slot >= 0 && attach(s, slot, instance, offset);
-    },
-    detachEmitter(h) {
-      if (s === null) return false;
-      const slot = slotOf(s, h);
-      if (slot < 0 || s.attached[slot] === 0) return false;
-      s.attached[slot] = 0;
-      return true;
-    },
-  };
-
-  const system: ParticleSystemCore = {
-    api,
     kinds: initial.kinds,
     pipelines,
     wantsDepth: false, draws: 0, triangles: 0, uploadBytes: 0, ms: 0,
@@ -393,7 +290,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
       (system as Mutable).ms = performance.now() - t0;
     },
     release(): void {
-      s = null;
+      root.state = s = null;
     },
     get debug() { return s; },
   };
@@ -417,24 +314,15 @@ function placeNow(st: SystemState, slot: number): void {
   st.placed[slot] = 1;
 }
 
-function attach(st: SystemState, slot: number, instance: number, offset: ArrayLike<number> | undefined): boolean {
-  if (liveSlot(st.dyn, instance) < 0) return false;
-  st.attached[slot] = instance;
-  const o = slot * POSE, off = st.offset;
-  off[o] = offset && offset.length >= 3 ? offset[0] : 0;
-  off[o + 1] = offset && offset.length >= 3 ? offset[1] : 0;
-  off[o + 2] = offset && offset.length >= 3 ? offset[2] : 0;
-  const rotated = offset !== undefined && offset.length >= 7;
-  off[o + 3] = rotated ? offset[3] : 0; off[o + 4] = rotated ? offset[4] : 0; off[o + 5] = rotated ? offset[5] : 0; off[o + 6] = rotated ? offset[6] : 1;
-  followInstance(st, slot);
-  if (st.placed[slot] === 0) placeNow(st, slot);
-  return true;
+function placeEmitter(st: SystemState, slot: number): void {
+  if (st.attached[slot]) followInstance(st, slot);
+  placeNow(st, slot);
 }
 
 /** Writes an attached emitter's pose from its instance's transform; false when the instance is gone. */
 function followInstance(st: SystemState, slot: number): boolean {
   const inst = liveSlot(st.dyn, st.attached[slot]);
-  if (inst < 0) return false;
+  if (inst < 0 || !st.owners[slot]?.parent?.alive) return false;
   const t = st.dyn.transforms, i = inst * 8, o = slot * POSE, off = st.offset, pose = st.pose;
   const sc = t[i + 3], qx = t[i + 4], qy = t[i + 5], qz = t[i + 6], qw = t[i + 7];
   // Position: instance position + its rotation of the scaled offset.
@@ -462,7 +350,7 @@ function countDeath(st: SystemState, death: number): void {
 
 /** Takes an emitter out of the game's hands: draining until its last particle dies, or freed now. */
 function remove(st: SystemState, slot: number, immediate: boolean): void {
-  st.handle[slot] = 0;
+  st.owners[slot] = null;
   st.attached[slot] = 0;
   st.bursts[slot] = 0;
   if (immediate) {
@@ -480,7 +368,7 @@ function remove(st: SystemState, slot: number, immediate: boolean): void {
 
 function free(st: SystemState, slot: number): void {
   st.state[slot] = FREE;
-  st.handle[slot] = 0;
+  st.owners[slot] = null;
   const k = st.kindOf[slot], max = st.kinds[k].maxEmitters;
   st.freeRing[st.kindBase[k] + (st.freeFirst[k] + st.freeCount[k]) % max] = st.localOf[slot];
   st.freeCount[k]++;
@@ -653,7 +541,7 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
     const q3 = slot * 3, p = slot * POSE;
     if (st.attached[slot] !== 0 && !followInstance(st, slot)) {
       // Its instance was removed: so is the emitter, its particles living out their lives.
-      st.handle[slot] = 0; st.attached[slot] = 0; st.bursts[slot] = 0; st.state[slot] = DRAINING;
+      remove(st, slot, false);
     }
     if (st.placed[slot] === 0) placeNow(st, slot);
     if (dt > 0) {
