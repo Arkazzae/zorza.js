@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { createEngine, createWater, lookAt, type Water } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { checkScreenHookDesc, sameScreenHook, SCREEN_ENGINE_NAMES, type ScreenParamValues } from '../../src/render/screen-hooks.ts';
-import { hexToLinear, loadWaterHook } from '../../src/render/water.ts';
-import { srgbToLinear } from '../../src/core/math/color.ts';
+import { loadWaterHook } from '../../src/render/water.ts';
+import { hexToLinear, srgbToLinear } from '../../src/core/math/color.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 import { installFakeWebGpu } from './fakes.ts';
 

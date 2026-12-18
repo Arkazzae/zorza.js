@@ -19,7 +19,7 @@ const strings = Array.from({ length: 16 }, (_, i) => `#${(i * 0x0f0f0f).toString
 function writeAll(lake: ReturnType<typeof createWater>, k: number): void {
   lake.height = n[k];
   lake.waves = n[(k + 1) & 15];
-  lake.reach = 1 + n[(k + 2) & 15];
+  lake.reach = n[(k + 2) & 15];
   lake.foam = n[(k + 3) & 15];
   lake.refraction = n[(k + 4) & 15];
   lake.reflectance = n[(k + 5) & 15];

@@ -4,7 +4,7 @@
 // call. The hook's name, its parameter order and their packing are fixed: every scene with water shares one pipeline.
 
 import { fail } from '../core/assert.ts';
-import { srgbToLinear } from '../core/math/color.ts';
+import { hexToLinear } from '../core/math/color.ts';
 import type { PendingScreenHook, ScreenHookDesc, ScreenParamValues } from './screen-hooks.ts';
 
 /**
@@ -98,29 +98,6 @@ export function loadWaterHook(): Promise<ScreenHookDesc> {
     // A failed download is tried again by the next scene with water.
     (error: unknown) => { hook = null; throw error; },
   );
-}
-
-/**
- * Linear RGB of an sRGB '#rgb' or '#rrggbb' into `out`; false for anything else, with `out` unchanged. Allocates
- * nothing. The shared reader of src/core/math/color.ts takes its place once the materials stage lands.
- */
-export function hexToLinear(out: Float64Array | number[], text: string): boolean {
-  const n = text.length;
-  if ((n !== 4 && n !== 7) || text.charCodeAt(0) !== 35) return false;
-  const digit = (k: number): number => {
-    const c = text.charCodeAt(k) | 32;
-    return c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : -1;
-  };
-  const short = n === 4;
-  let r = 0, g = 0, b = 0;
-  for (let k = 0; k < 3; k++) {
-    const hi = digit(short ? 1 + k : 1 + 2 * k), lo = digit(short ? 1 + k : 2 + 2 * k);
-    if (hi < 0 || lo < 0) return false;
-    const v = (hi * 16 + lo) / 255;
-    if (k === 0) r = v; else if (k === 1) g = v; else b = v;
-  }
-  out[0] = srgbToLinear(r); out[1] = srgbToLinear(g); out[2] = srgbToLinear(b);
-  return true;
 }
 
 function finite(v: unknown): v is number {
