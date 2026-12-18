@@ -89,6 +89,13 @@ LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
 )
 
 // Scene instances, lights, particles, attachments & anchors
+Scene.add(mesh: string | number, { position?, rotation?: [x, y, z, order?] | quaternion?, scale?: n | [x, y, z], parent?, onParentRemoved? = 'remove', tint?: '#rgb' | '#rrggbb' | [r, g, b, a?],
+  visible? = true, material?, materials?, castShadows? = true, visibility? = 1, lightMask?, user?, params?, morphWeights?, jointOffset? }?): Instance
+Instance: position, rotation (+ order, set(x, y, z, order?)), quaternion, scale (= n | [x, y, z]), worldPosition (read), parent (= other | null), tint (= '#rrggbb' | [r, g, b, a?]), visible, material,
+  setMaterial(m, submesh), uvScale, uvOffset, user, params.name, setMorphWeights(w, off?), slot, alive, remove(), on(type, fn), off(type, fn)   // vectors: x, y, z, set(); events need MeshDesc.pick
+  // on: 'pointerdown' | 'pointerup' | 'pointermove' | 'pointerover' | 'pointerout' | 'click' -> { type, object, point, normal, distance, x, y, button }
+addMany(scene, mesh, count): Many { transforms (8 f32 each), changed(first? = 0, count?), count, capacity, alive, remove() }
+MeshDesc.pick? = false (Scene.pick and on());  MeshDesc.stretch? = false (scale per axis, mirrors)
 Scene.spawn(mesh: number | string, { materials?, tint?, user?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
 Scene.despawn(h);  isAlive(h);  handleEpoch(h);  isAliveSince(h, epoch);  slotOf(h);  meshIndex(name);  destroy()
 Scene.setTransform(h, { position?, euler? | quaternion?, scale? });  syncBody(h, world, body, interpolate = true)
@@ -160,7 +167,7 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 // zorzajs/physics2d: new World2D(opts?); world.createBody({ x?, y?, shape?, ... }) -> Body2D (x, y, rotation, velocity, on(name, fn), remove()), step(dt), stepFixed(), writePose(id, out), writePoses(ids, out, count?), debugDraw2D(world, out)
 
 // Standalone modules
-// zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError
+// zorzajs/core:    vec2, vec3, vec4, quat (fromEuler, toEuler(out, q, order)), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError
 // zorzajs/physics: new World(opts?), world.createBody(def) -> Body (position, velocity, quaternion, applyImpulse, on(name, fn), remove()), createJoint(world, def) -> Joint,
 //                  createWaterVolume(world, def) -> WaterVolume, step, fixedStep, writeTransforms, writeMatrices,
 //                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,

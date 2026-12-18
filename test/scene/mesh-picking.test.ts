@@ -196,7 +196,7 @@ test('mesh picking: options are checked, and only the meshes that take part are 
   assert.throws(() => createMeshPicker({ meshes: [box] }, { meshes: ['crate'] }), /no mesh named "crate"/);
   assert.throws(() => createMeshPicker({ meshes: [box] }, { meshes: [1] }), /mesh 1 out of range/);
   assert.throws(() => createMeshPicker({ meshes: [box] }, { meshes: [0.5] }), /out of range/);
-  assert.throws(() => createMeshPicker({ meshes: [box] }, undefined as never), /expected \{ meshes/);
+  assert.throws(() => createMeshPicker({ meshes: [box] }, null as never), /expected \{ meshes/);
   assert.throws(() => createMeshPicker({ meshes: [{ ...box, layout: 'skinned' }] }, { meshes: [0] }), /skinned vertex layout; picking supports the static layout only/);
   assert.throws(() => createMeshPicker({ meshes: [{ ...box, morph: {} }] }, { meshes: [0] }), /morph targets/);
   const bad = new Uint16Array(box.indices.buffer.slice(box.indices.byteOffset, box.indices.byteOffset + box.indices.byteLength));

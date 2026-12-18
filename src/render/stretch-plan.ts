@@ -42,7 +42,7 @@ export function checkStaticScale(scale: number | ArrayLike<number>, i: number): 
 }
 
 /**
- * The meshes `stretch` (SceneOptions.stretch) lists, every instance of which is stretch-capable, and those that get
+ * The meshes `stretch` (SceneOptions.stretch) lists or that say `stretch: true` (MeshDesc.stretch), every instance of which is stretch-capable, and those that get
  * stretch and mirror twin rows and pipelines: the listed ones and those of statics placed with a per-axis or negative
  * scale that stay instanced (merged ones bake theirs; `merge` is SceneOptions.mergeStatics). Fails, naming it, on a
  * listed mesh that does not exist.
@@ -59,6 +59,7 @@ function stretchMeshes(
       listed[i] = 1;
     }
   }
+  for (let i = 0; i < n; i++) if (content.meshes[i].stretch === true) listed[i] = 1;
   twins.set(listed);
   const statics = content.statics;
   if (statics.some(s => staticAxes(s.scale) !== null)) {

@@ -1,0 +1,121 @@
+// Pointer events of scene objects (Instance.on, src/scene/instance.ts): the listeners on the canvas and the dispatcher.
+// Loaded by a scene's first on(), so a game without events has none of this in its download or its frame.
+//
+// Each DOM pointer event is turned into a ray through the camera of the last frame that showed the scene in the canvas,
+// picked against the meshes that say `pick: true` (Scene.pick), and handed to the listeners of the object hit, nearest
+// first. 'pointerover' and 'pointerout' follow the object under each pointer; a touch has one only while it presses.
+// 'click' is a down and an up on the same object. A listener may remove its object, or another one, or destroy the
+// scene: each call first asks whether the object is still alive, and works on a copy of the listener list.
+
+import { fromNdc } from '../core/math/ray.ts';
+import { createMeshHit } from './pick-hits.ts';
+import type { Instance, InstanceEventType, InstancePointerEvent, ObjectRoot } from './instance.ts';
+
+const DOWN = 0, UP = 1, MOVE = 2, OVER = 3, OUT = 4, CLICK = 5;
+const NAMES: readonly InstanceEventType[] = ['pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerout', 'click'];
+const DOM_TYPES = ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'pointerleave'] as const;
+
+/** What one pointer is over, what it pressed, and whether it is down. */
+interface PointerState { over: Instance | null; pressed: Instance | null; down: boolean }
+
+/** The fields of a DOM PointerEvent the dispatcher reads. */
+export interface PointerInput {
+  readonly type: string;
+  readonly pointerId: number;
+  readonly pointerType: string;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly button: number;
+}
+
+interface EventCanvas {
+  addEventListener(type: string, fn: (e: PointerInput) => void): void;
+  removeEventListener(type: string, fn: (e: PointerInput) => void): void;
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+  setPointerCapture?(id: number): void;
+}
+
+/** Installs the canvas listeners of `root`'s scene; stop() takes them off (the scene's destroy calls it). */
+export function startEvents(root: ObjectRoot): { stop(): void } {
+  const canvas = root.ops.canvas as unknown as EventCanvas;
+  if (typeof canvas.addEventListener !== 'function' || typeof canvas.getBoundingClientRect !== 'function') {
+    console.error('[zorza] on: pointer events need an HTMLCanvasElement on the page; this canvas has none');
+    return { stop() {} };
+  }
+  const pointers = new Map<number, PointerState>();
+  const ray = new Float32Array(6), hit = createMeshHit();
+  let x = 0, y = 0, button = -1, stopped = false;
+
+  /** One event to the listeners of `o` (nothing for null, a removed object or one without them). */
+  function emit(o: Instance | null, type: number): void {
+    if (o === null || stopped || !o.alive) return;
+    const list = o._on?.[type];
+    if (list === undefined || list.length === 0) return;
+    const found = hit.t < Infinity;
+    const event: InstancePointerEvent = {
+      type: NAMES[type], object: o,
+      point: found ? [hit.point[0], hit.point[1], hit.point[2]] : [Number.NaN, Number.NaN, Number.NaN],
+      normal: found ? [hit.normal[0], hit.normal[1], hit.normal[2]] : [Number.NaN, Number.NaN, Number.NaN],
+      distance: hit.t, x, y, button,
+    };
+    for (const fn of list.slice()) {
+      // An earlier listener may have removed the object or destroyed the scene.
+      if (stopped || !o.alive) return;
+      fn(event);
+    }
+  }
+
+  function receive(e: PointerInput): void {
+    if (stopped) return;
+    if (root.dyn === null) { stop(); return; }
+    const box = canvas.getBoundingClientRect();
+    x = e.clientX - box.left; y = e.clientY - box.top; button = e.button;
+    const type = e.type, id = e.pointerId, touch = e.pointerType === 'touch';
+    const leave = type === 'pointercancel' || type === 'pointerleave';
+    const camera = root.ops.camera();
+    let o: Instance | null = null;
+    hit.t = Infinity;
+    if (!leave && camera !== null && x >= 0 && y >= 0 && x < box.width && y < box.height) {
+      fromNdc(ray, camera.invViewProj, (x / box.width) * 2 - 1, 1 - (y / box.height) * 2);
+      if (root.ops.pick(ray, hit)) o = hit.object;
+      else hit.t = Infinity;
+    }
+    let p = pointers.get(id);
+    if (p === undefined) { p = { over: null, pressed: null, down: false }; pointers.set(id, p); }
+    if (type === 'pointerdown') p.down = true;
+    // A touch is over something only while it presses.
+    const now = !leave && (!touch || p.down) ? o : null;
+    if (now !== p.over) {
+      const was = p.over;
+      p.over = now;
+      emit(was, OUT);
+      emit(now, OVER);
+    }
+    if (type === 'pointerdown') {
+      p.pressed = o;
+      if (o !== null) { try { canvas.setPointerCapture?.(id); } catch { /* a synthetic event has no pointer to capture */ } }
+      emit(o, DOWN);
+    } else if (type === 'pointermove') {
+      emit(o, MOVE);
+    } else if (type === 'pointerup') {
+      const pressed = p.pressed;
+      p.pressed = null; p.down = false;
+      emit(o, UP);
+      if (pressed !== null && pressed === o) emit(o, CLICK);
+      if (touch && p.over !== null) { const was = p.over; p.over = null; emit(was, OUT); }
+    } else {
+      p.pressed = null; p.down = false;
+    }
+    if (p.over === null && !p.down) pointers.delete(id);
+  }
+
+  function stop(): void {
+    if (stopped) return;
+    stopped = true;
+    for (const t of DOM_TYPES) canvas.removeEventListener(t, receive);
+    pointers.clear();
+  }
+
+  for (const t of DOM_TYPES) canvas.addEventListener(t, receive);
+  return { stop };
+}

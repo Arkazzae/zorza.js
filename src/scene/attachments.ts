@@ -338,12 +338,17 @@ function writeChild(t: Attachments, dyn: DynamicSet, row: number): void {
   markDirty(dyn, c);
 }
 
+/** Read the current world pose and three axis ratios without writing to the child or its ancestors. */
+export function readChainWorld(t: Attachments, dyn: DynamicSet, row: number, out: Float64Array): void {
+  refreshChain(t, dyn, row, out);
+}
+
 /**
  * Recomputes row's world from the current state of its whole ancestry
- * (without touching the ancestors) into t.world, and writes the child.
+ * (without touching the ancestors) into out if supplied, otherwise into t.world and the child.
  */
-function refreshChain(t: Attachments, dyn: DynamicSet, row: number): void {
-  if (t.stretchRows > 0) { refreshChainStretched(t, dyn, row); return; }
+function refreshChain(t: Attachments, dyn: DynamicSet, row: number, out?: Float64Array): void {
+  if (t.stretchRows > 0) { refreshChainStretched(t, dyn, row, out); return; }
   const rows = t.chainRows, chain = t.chain;
   let n = 0;
   for (let r = row; r >= 0; r = t.parent[r] < t.slotCapacity ? t.rowOf[t.parent[r]] : -1) rows[n++] = r;
@@ -354,6 +359,11 @@ function refreshChain(t: Attachments, dyn: DynamicSet, row: number): void {
     composeOffset(t, r, chain, 64, chain, o);
   }
   const w = t.world, b = row * 8, o = (n - 1) * 8;
+  if (out) {
+    for (let k = 0; k < 8; k++) out[k] = chain[o + k];
+    out[8] = out[9] = out[10] = 1;
+    return;
+  }
   for (let k = 0; k < 8; k++) w[b + k] = chain[o + k];
   writeChild(t, dyn, row);
 }
@@ -772,7 +782,7 @@ function resolveStretched(t: Attachments, dyn: DynamicSet): void {
 }
 
 /** refreshChain for a table with rows of kind 1: each level composed by its kind's rule, ratios carried down the chain. */
-function refreshChainStretched(t: Attachments, dyn: DynamicSet, row: number): void {
+function refreshChainStretched(t: Attachments, dyn: DynamicSet, row: number, out?: Float64Array): void {
   const rows = t.chainRows, chain = t.chain, cr = t.chainRatios;
   let n = 0;
   for (let r = row; r >= 0; r = t.parent[r] < t.slotCapacity ? t.rowOf[t.parent[r]] : -1) rows[n++] = r;
@@ -790,6 +800,11 @@ function refreshChainStretched(t: Attachments, dyn: DynamicSet, row: number): vo
     }
   }
   const w = t.world, b = row * 8, o = (n - 1) * 8, ro = (n - 1) * 4;
+  if (out) {
+    for (let k = 0; k < 8; k++) out[k] = chain[o + k];
+    for (let k = 0; k < 3; k++) out[8 + k] = cr[ro + k];
+    return;
+  }
   for (let k = 0; k < 8; k++) w[b + k] = chain[o + k];
   for (let k = 0; k < 4; k++) t.worldRatios[row * 4 + k] = cr[ro + k];
   writeChild(t, dyn, row);

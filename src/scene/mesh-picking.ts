@@ -23,6 +23,7 @@
 
 import { fail } from '../core/assert.ts';
 import { createMeshHit, resetMeshHit } from './pick-hits.ts';
+import type { Instance } from './instance.ts';
 
 /** The fields of a mesh (MeshDesc) that picking reads. */
 export interface PickMeshSource {
@@ -38,6 +39,8 @@ export interface PickMeshSource {
   readonly uvMax: ArrayLike<number>;
   readonly morph?: unknown;
   readonly submeshes: readonly { readonly firstIndex: number; readonly indexCount: number; readonly baseVertex?: number }[];
+  /** MeshDesc.pick: the mesh takes part. */
+  readonly pick?: boolean;
 }
 
 /** The fields of a static placement (StaticInstanceDesc) that picking reads. */
@@ -64,6 +67,8 @@ export interface PickOptions {
 
 /** The nearest triangle a pick found (createMeshHit). */
 export interface MeshHit {
+  /** The object of scene.add hit, or null for a static placement, an instance made otherwise, or no hit. */
+  object: Instance | null;
   /** Handle of the dynamic instance hit, or 0 for a static placement. */
   handle: number;
   /** Index of the static placement hit in SceneContent.statics, or −1 for a dynamic instance. */
@@ -127,15 +132,19 @@ export interface MeshPicker {
 }
 
 /**
- * Checks the options and copies what picking needs from the content. Throws EngineError for an unknown mesh, a
- * mesh in another layout than static or with morph targets, and an index out of its mesh's vertex range.
+ * Copies what picking needs from the content, for the meshes that say `pick: true` and those `options` lists. Throws
+ * EngineError for an unknown mesh, a mesh in another layout than static or with morph targets, and an index out of its
+ * mesh's vertex range.
  */
-export function createMeshPicker(content: PickContentSource, options: PickOptions): MeshPicker {
+export function createMeshPicker(content: PickContentSource, options?: PickOptions): MeshPicker {
   const n = content.meshes.length;
   const meshes: (PickMesh | null)[] = new Array<PickMesh | null>(n).fill(null);
-  if (!options || !Array.isArray(options.meshes)) fail('pick: expected { meshes: (string | number)[] }');
+  if (options !== undefined && (!options || !Array.isArray(options.meshes))) fail('pick: expected { meshes: (string | number)[] }');
+  const keys: (string | number)[] = [];
+  for (let i = 0; i < n; i++) if (content.meshes[i].pick === true) keys.push(i);
+  if (options !== undefined) keys.push(...options.meshes);
   let bytes = 0;
-  for (const key of options.meshes) {
+  for (const key of keys) {
     let i: number;
     if (typeof key === 'number') {
       if (!(Number.isInteger(key) && key >= 0 && key < n)) fail(`pick: mesh ${key} out of range (the content has ${n} meshes)`);

@@ -1,0 +1,21 @@
+// What addMany (src/scene/many.ts) reaches in a scene: an internal hook, not a member of Scene. This file imports
+// nothing at run time, so a game that imports addMany does not pull the scene's code into its start.
+
+import type { DynamicSet } from '../render/dynamic-draws.ts';
+
+/** The scene side of a block of instances, made by the scene (src/engine-scene.ts) at its first addMany. */
+export interface ManyHost {
+  /** The scene's instances; null once it is destroyed. */
+  dyn(): DynamicSet | null;
+  /** Reserves `count` new slots in a row for mesh `mesh` (a name or an index), every one visible; returns the first. */
+  reserve(mesh: number | string, count: number): number;
+  /** Marks slots [first, first + count) moved. */
+  moved(first: number, count: number): void;
+  /** Shows or hides slot `slot`. */
+  show(slot: number, visible: boolean): void;
+  /** Removes the instance of `handle` (its slot is freed at the next frame). */
+  remove(handle: number): void;
+}
+
+/** The hook of each scene, set by the scene when it is made. */
+export const manyHosts = new WeakMap<object, ManyHost>();

@@ -641,6 +641,7 @@ function markFieldsDirty(fl: DynamicFields, h: number): void {
 
 /** setDynamicField's numbers (no boxed doubles across a call). */
 const fieldIn = new Float64Array(4);
+export { fieldIn as FIELD_IN };
 
 /**
  * Scene.setField: field `name` of slot h's block, `x` for an f32 up to `x, y, z, w` for a vec4f; uploaded with the next
@@ -653,7 +654,8 @@ export function setDynamicField(set: DynamicSet, h: number, name: string, x: num
   writeDynamicField(set, h, name);
 }
 
-function writeDynamicField(set: DynamicSet, h: number, name: string): void {
+/** setDynamicField with x, y, z, w in fieldIn (FIELD_IN): NaN for a number not given. */
+export function writeDynamicField(set: DynamicSet, h: number, name: string): void {
   const fl = set.fields, a = fieldIn;
   if (fl === null) fail(`setField: the scene declares no instance fields (SceneOptions.instanceFields)`);
   const fields = fl.layout.fields;
@@ -1017,7 +1019,8 @@ function itemsMatch(set: DynamicSet, arena: MeshArena, slot: number, mesh: numbe
 /** Per-instance state of a new instance on `slot` (a reused slot starts like a new one): visibility, shadows, tint, identity transform. */
 function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOptions): void {
   set.mesh[slot] = mesh;
-  set.visible[slot] = opts.visible === false ? 0 : 1;
+  // The truth value, absent meaning shown: `visible: 0` from plain JavaScript hides it as `false` does.
+  set.visible[slot] = opts.visible === undefined || opts.visible ? 1 : 0;
   const bits = opts.visibility === undefined ? DEFAULT_VISIBILITY : opts.visibility >>> 0;
   if (set.visibility !== null) set.visibility[slot] = bits;
   else if (bits !== DEFAULT_VISIBILITY) (set.visibility = new Uint32Array(set.capacity).fill(DEFAULT_VISIBILITY))[slot] = bits;
@@ -1331,9 +1334,11 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
 /**
  * Adds an instance and its submesh items and returns its slot (the scene
  * wraps it into a handle). Reuses a free slot when there is one, so it
- * allocates nothing then; grows storage only when no slot is free.
+ * allocates nothing then; grows storage only when no slot is free. With
+ * `fresh` it always takes a new slot at the end (addMany's block, whose
+ * slots must follow each other: free slots are reused oldest first, per kind).
  */
-export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number, opts: SpawnOptions = NO_OPTIONS): number {
+export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number, opts: SpawnOptions = NO_OPTIONS, fresh = false): number {
   if (opts.visibility !== undefined) checkVisibilityBits(opts.visibility, 'spawn');
   const mats = opts.materials;
   // A mesh with its own materials is checked and bucketed once; overrides every time.
@@ -1344,10 +1349,10 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   const stretch = set.st !== null && set.st.listed[mesh] === 1;
   // 1. A slot: the oldest free one of this kind, else a free one of another kind, else a new one.
   let slot: number, keep = false;
-  if (set.sigHead[bucket] >= 0) {
+  if (!fresh && set.sigHead[bucket] >= 0) {
     slot = popFree(set, bucket);
     keep = itemsMatch(set, arena, slot, mesh, mats, stretch);
-  } else if (set.freeCount > 0) {
+  } else if (!fresh && set.freeCount > 0) {
     slot = popFree(set, anyFreeBucket(set));
   } else {
     if (set.count >= set.capacity) growInstances(set, set.capacity * 2);
@@ -1557,6 +1562,20 @@ function markChanged(set: DynamicSet, h: number): void {
 
 /** Updates the tint of every record of instance h (allocation-free). */
 export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number, b: number, a: number): void {
+  const n = DRAW_IN;
+  n[0] = r; n[1] = g; n[2] = b; n[3] = a;
+  writeDynamicTint(set, h);
+}
+
+/**
+ * The numbers of the write* calls below, which take none as arguments: a caller that V8 does not inline them into (an
+ * instance's setter, src/scene/instance.ts) would box each number it passed. Read at once by the call that follows.
+ */
+export const DRAW_IN = new Float64Array(4);
+
+/** setDynamicTint with r, g, b, a in DRAW_IN. */
+export function writeDynamicTint(set: DynamicSet, h: number): void {
+  const n = DRAW_IN, r = n[0], g = n[1], b = n[2], a = n[3];
   // Mask casters alpha-test with the tint's alpha: another alpha on a caster that is drawn is another shadow.
   let alpha = false;
   if (set.tint[h * 4 + 3] !== a) { set.epoch++; alpha = set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0; }
@@ -1576,6 +1595,14 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
  * holds user values: the first values other than 0, 0, 0 a set is given allocate them (SpawnOptions.user does too).
  */
 export function setDynamicUser(set: DynamicSet, h: number, a: number, b: number, c: number): void {
+  const n = DRAW_IN;
+  n[0] = a; n[1] = b; n[2] = c;
+  writeDynamicUser(set, h);
+}
+
+/** setDynamicUser with a, b, c in DRAW_IN. */
+export function writeDynamicUser(set: DynamicSet, h: number): void {
+  const n = DRAW_IN, a = n[0], b = n[1], c = n[2];
   if (set.user === null && a === 0 && b === 0 && c === 0) return;
   const u = set.user ??= new Float32Array(set.capacity * 3), o = h * 3;
   if (u[o] === a && u[o + 1] === b && u[o + 2] === c) return;
@@ -1617,6 +1644,14 @@ export function setDynamicLightmap(set: DynamicSet, h: number, atlas: number, sc
 export function setDynamicUvTransform(
   set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number, su: number, sv: number, ou: number, ov: number,
 ): void {
+  const n = DRAW_IN;
+  n[0] = su; n[1] = sv; n[2] = ou; n[3] = ov;
+  writeDynamicUvTransform(set, arena, materials, h);
+}
+
+/** setDynamicUvTransform with su, sv, ou, ov in DRAW_IN. */
+export function writeDynamicUvTransform(set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number): void {
+  const n = DRAW_IN, su = n[0], sv = n[1], ou = n[2], ov = n[3];
   if (!(Number.isFinite(su) && Number.isFinite(sv) && Number.isFinite(ou) && Number.isFinite(ov))) fail(`setUvTransform: (${su}, ${sv}, ${ou}, ${ov}) is not finite`);
   const uvx = set.uvx ?? (set.uvx = createDynamicUv(set.capacity));
   const v = uvx.values, o = h * UV_FLOATS;
@@ -1881,6 +1916,14 @@ export function checkUniformMeshScale(mesh: number, names: ReadonlyMap<string, n
  * error. Fails on a non-finite component. Allocation-free.
  */
 export function setDynamicScale(set: DynamicSet, h: number, sx: number, sy: number, sz: number, names: ReadonlyMap<string, number> | null = null): void {
+  const n = DRAW_IN;
+  n[0] = sx; n[1] = sy; n[2] = sz;
+  writeDynamicScale(set, h, names);
+}
+
+/** setDynamicScale with sx, sy, sz in DRAW_IN. */
+export function writeDynamicScale(set: DynamicSet, h: number, names: ReadonlyMap<string, number> | null): void {
+  const n = DRAW_IN, sx = n[0], sy = n[1], sz = n[2];
   if (!(Number.isFinite(sx) && Number.isFinite(sy) && Number.isFinite(sz))) fail(`setScale: scale (${sx}, ${sy}, ${sz}) is not finite`);
   const st = set.st;
   if (st === null || st.capable[h] === 0) {

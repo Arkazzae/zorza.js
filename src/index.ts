@@ -38,6 +38,11 @@ export type { ShaderDesc } from './render/material-shaders.ts';
 export type { ScreenHookDesc } from './render/screen-hooks.ts';
 export type { InstanceFieldDesc, InstanceFieldsDesc } from './render/instance-fields.ts';
 export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';
+export type {
+  AddOptions, Instance, InstanceEventType, InstancePointerEvent, InstancePointerListener, Params, Position, Quaternion, Rotation, Scale, Tint, UserValues,
+  UvPair, WorldPosition,
+} from './scene/instance.ts';
+export { addMany, type Many } from './scene/many.ts';
 export type { CommitOptions, EditAddOptions, EditReport, EditState, SceneEdit } from './scene/edits.ts';
 export type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc } from './scene-contract/edit-plan.ts';
 export {

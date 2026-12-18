@@ -7,13 +7,13 @@ import type { PrimitiveHit } from './primitive-picking.ts';
 
 export function createMeshHit(): MeshHit {
   return {
-    handle: 0, staticIndex: -1, mesh: -1, submesh: -1, triangle: -1, t: Infinity,
+    object: null, handle: 0, staticIndex: -1, mesh: -1, submesh: -1, triangle: -1, t: Infinity,
     point: new Float32Array(3), normal: new Float32Array(3), uv: new Float32Array(2),
   };
 }
 
 export function resetMeshHit(h: MeshHit): MeshHit {
-  h.handle = 0; h.staticIndex = -1; h.mesh = -1; h.submesh = -1; h.triangle = -1; h.t = Infinity;
+  h.object = null; h.handle = 0; h.staticIndex = -1; h.mesh = -1; h.submesh = -1; h.triangle = -1; h.t = Infinity;
   return h;
 }
 

@@ -131,6 +131,68 @@ export function fromEuler<T extends Float32Array | Float64Array>(out: T, x: numb
   return out;
 }
 
+/** A quaternion given by its four numbers [x, y, z, w], or by fields, as an instance's `quaternion`. */
+export type QuatSource = ArrayLike<number> | { readonly x: number; readonly y: number; readonly z: number; readonly w: number };
+
+/** Below this |sine| of the middle angle the first and last angles are told apart (three.js's limit). */
+const GIMBAL = 0.9999999;
+
+/**
+ * The Euler angles of rotation `q` in `order`, in radians, written to out[0..3) as x, y, z and returned: the pair of
+ * fromEuler, as three.js's `Euler.setFromQuaternion(q, order)`. `q` need not be of unit length. `order` is required: the
+ * same rotation reads as other angles in another order (a heading of 120° is 0, 120°, 0 in 'YXZ' and −180°, 60°, −180°
+ * in 'XYZ'). The middle angle lies in [−π/2, π/2], the others in [−π, π]. When the middle angle is ±π/2 (gimbal lock)
+ * the last of the order is 0 and the first takes the whole turn about the shared axis; the rotation is the same.
+ * Allocation-free. Throws EngineError for an order missing or not one of the six.
+ */
+export function toEuler<T extends { [i: number]: number }>(out: T, q: QuatSource, order: EulerOrder): T {
+  if (order !== 'XYZ' && order !== 'XZY' && order !== 'YXZ' && order !== 'YZX' && order !== 'ZXY' && order !== 'ZYX') {
+    fail(`quat.toEuler: order ${String(order)} is not one of XYZ, YXZ, ZXY, ZYX, YZX, XZY (it is required: the object does not tell it)`);
+  }
+  const a = q as ArrayLike<number>, f = q as { x: number; y: number; z: number; w: number };
+  const fields = typeof f.w === 'number';
+  let x = fields ? f.x : a[0], y = fields ? f.y : a[1], z = fields ? f.z : a[2], w = fields ? f.w : a[3];
+  const l = Math.sqrt(x * x + y * y + z * z + w * w);
+  if (l > 0 && l !== 1) { x /= l; y /= l; z /= l; w /= l; }
+  // The rotation matrix, row by column (three.js's m11 … m33).
+  const m11 = 1 - 2 * (y * y + z * z), m12 = 2 * (x * y - w * z), m13 = 2 * (x * z + w * y);
+  const m21 = 2 * (x * y + w * z), m22 = 1 - 2 * (x * x + z * z), m23 = 2 * (y * z - w * x);
+  const m31 = 2 * (x * z - w * y), m32 = 2 * (y * z + w * x), m33 = 1 - 2 * (x * x + y * y);
+  let ex: number, ey: number, ez: number;
+  switch (order) {
+    case 'XYZ':
+      ey = Math.asin(clampUnit(m13));
+      if (Math.abs(m13) < GIMBAL) { ex = Math.atan2(-m23, m33); ez = Math.atan2(-m12, m11); } else { ex = Math.atan2(m32, m22); ez = 0; }
+      break;
+    case 'YXZ':
+      ex = Math.asin(-clampUnit(m23));
+      if (Math.abs(m23) < GIMBAL) { ey = Math.atan2(m13, m33); ez = Math.atan2(m21, m22); } else { ey = Math.atan2(-m31, m11); ez = 0; }
+      break;
+    case 'ZXY':
+      ex = Math.asin(clampUnit(m32));
+      if (Math.abs(m32) < GIMBAL) { ey = Math.atan2(-m31, m33); ez = Math.atan2(-m12, m22); } else { ey = 0; ez = Math.atan2(m21, m11); }
+      break;
+    case 'ZYX':
+      ey = Math.asin(-clampUnit(m31));
+      if (Math.abs(m31) < GIMBAL) { ex = Math.atan2(m32, m33); ez = Math.atan2(m21, m11); } else { ex = 0; ez = Math.atan2(-m12, m22); }
+      break;
+    case 'YZX':
+      ez = Math.asin(clampUnit(m21));
+      if (Math.abs(m21) < GIMBAL) { ex = Math.atan2(-m23, m22); ey = Math.atan2(-m31, m11); } else { ex = 0; ey = Math.atan2(m13, m33); }
+      break;
+    default: // XZY
+      ez = Math.asin(-clampUnit(m12));
+      if (Math.abs(m12) < GIMBAL) { ex = Math.atan2(m32, m22); ey = Math.atan2(m13, m11); } else { ex = Math.atan2(-m23, m33); ey = 0; }
+      break;
+  }
+  out[0] = ex; out[1] = ey; out[2] = ez;
+  return out;
+}
+
+function clampUnit(v: number): number {
+  return v < -1 ? -1 : v > 1 ? 1 : v;
+}
+
 /** Intrinsic Y (yaw), then X (pitch), then Z (roll). */
 export function fromYawPitchRoll(out: Quat, yaw: number, pitch: number, roll: number): Quat {
   identity(out);

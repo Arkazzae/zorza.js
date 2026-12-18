@@ -31,6 +31,10 @@ export interface SubmeshInput {
  * accepted; floats are rounded to float32 first, as a glTF file stores them.
  */
 export interface MeshInput {
+  /** Include the mesh in triangle picking. @default false */
+  readonly pick?: boolean;
+  /** Allow unequal or negative scale on instances. @default false */
+  readonly stretch?: boolean;
   /** The mesh's name: error messages use it, and scene.spawn finds the mesh by it. */
   readonly name: string;
   /** x, y, z per vertex, in metres. */
@@ -124,6 +128,8 @@ interface Prepared {
   readonly split: number;
   /** The pinned ranges, given back as they were given (MeshInput.ranges); null for the input's own. */
   readonly pinned: { readonly aabbMin: number[]; readonly aabbMax: number[]; readonly uvMin: number[] | null; readonly uvMax: number[] | null } | null;
+  readonly pick: boolean;
+  readonly stretch: boolean;
   readonly mutable: boolean;
   /** MeshInput.attributes after the seam split, a value per output vertex. */
   readonly custom: readonly CustomStream[];
@@ -238,6 +244,8 @@ function meshOf(
     uvMin: pin?.uvMin ? [...pin.uvMin] : [r.uv0Offset[0], r.uv0Offset[1]],
     uvMax: pin?.uvMax ? [...pin.uvMax] : [r.uv0Offset[0] + r.uv0Scale[0], r.uv0Offset[1] + r.uv0Scale[1]],
     ...(p.colors ? { vertexColors: true } : {}),
+    ...(p.pick ? { pick: true } : {}),
+    ...(p.stretch ? { stretch: true } : {}),
     ...(p.mutable ? { mutable: true } : {}),
     ...(attributes.length > 0 ? { attributes } : {}),
     submeshes,
@@ -452,6 +460,7 @@ function prepare(input: MeshInput, fn: string): Prepared {
   const layout = joints ? 'skinned' : 'static';
   const vertices = quantizeStreams(s, layout, ranges, emptyErrors(), color !== null);
   return {
+    pick: input.pick === true, stretch: input.stretch === true,
     name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true,
     custom: s.custom ?? [],
   };

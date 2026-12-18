@@ -14,10 +14,10 @@ import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { createPrimitiveHit } from '../../src/scene/pick-hits.ts';
 import { pickBox } from './pick-box.ts';
 
-function content(): SceneContent {
+function content(pick = false): SceneContent {
   return {
     // Statics are merged, so the static's mesh is one of its own.
-    meshes: [pickBox('tile'), pickBox('crate'), pickBox('slab')],
+    meshes: [{ ...pickBox('tile'), pick, stretch: true }, pickBox('crate'), { ...pickBox('slab'), pick }],
     materials: [{ name: 'm', roughness: 0.5 }],
     statics: [{ mesh: 2, position: [0, -3, -6], rotation: [0, 0, 0, 1], scale: [3, -1, 2] }],
   };
@@ -42,7 +42,7 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
   const fake = installFakeWebGpu({ width: 640, height: 360 });
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
-    const scene = await engine.createScene(content(), { pick: { meshes: ['tile', 'slab'] }, stretch: true });
+    const scene = await engine.createScene(content(true), { stretch: true });
     assert.ok(scene.pickBytes > 0);
     const q = [0, Math.sin(0.3), 0, Math.cos(0.3)];
     const placed = [
@@ -50,11 +50,10 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
       { position: [0, 0.5, 1], axes: [1.5, 0.5, -1] }, // stretched and mirrored on z
       { position: [3.5, 0, 0], axes: [-1, 1, 1.25] },
     ].map((p) => {
-      const h = scene.spawn('tile');
-      scene.setTransformAxes(h, p.position[0], p.position[1], p.position[2], q[0], q[1], q[2], q[3], p.axes[0], p.axes[1], p.axes[2]);
-      return { ...p, handle: h };
+      const h = scene.add('tile', { position: p.position, quaternion: q, scale: p.axes });
+      return { ...p, object: h };
     });
-    const crate = scene.spawn('crate', { position: [0, 4, 6] });
+    const crate = scene.add('crate', { position: [0, 4, 6] });
     const r = new Float32Array(6), hit = createMeshHit();
     let now = 0;
     const cameras = [
@@ -73,7 +72,7 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
             rayFromCss(r, cx, cy, width, height, cam.invViewProj);
             const what = `${cam.projection} ${width}×${height} ${p.axes} at ${x}, ${z}`;
             assert.ok(scene.pick(r, hit), `${what}: no hit`);
-            assert.equal(hit.handle, p.handle, what);
+            assert.ok(hit.object === p.object, what);
             assert.ok(Math.abs(hit.uv[0] - (x + 1) / 2) < 1e-3 && Math.abs(hit.uv[1] - (z + 1) / 2) < 1e-3, `${what}: uv ${hit.uv}`);
             assert.ok(Math.hypot(hit.point[0] - w[0], hit.point[1] - w[1], hit.point[2] - w[2]) < 2e-3, `${what}: point ${hit.point} vs ${w}`);
           }
@@ -90,34 +89,32 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
         // A crate, which does not take part, is never hit.
         const [kx, ky] = cssOf(cam, [0, 5, 6], width, height);
         rayFromCss(r, kx, ky, width, height, cam.invViewProj);
-        assert.ok(!scene.pick(r, hit) || hit.handle !== crate);
+        assert.ok(!scene.pick(r, hit) || hit.object !== crate);
       }
     }
-    // Hidden, then removed: missed at once, before any frame; the slot's next instance answers with its own handle.
+    // Hidden, then removed: missed at once, before any frame; the slot's next instance answers with its own object.
     const target = placed[1], w = topPoint(0.1, 0.1, target.position, q, target.axes);
     const cam = cameras[1];
     const [cx, cy] = cssOf(cam, w, 300, 500);
     rayFromCss(r, cx, cy, 300, 500, cam.invViewProj);
-    assert.ok(scene.pick(r, hit) && hit.handle === target.handle);
-    scene.setVisible(target.handle, false);
-    assert.ok(!scene.pick(r, hit) || hit.handle !== target.handle, 'hidden');
-    scene.setVisible(target.handle, true);
-    const slot = scene.slotOf(target.handle);
-    scene.despawn(target.handle);
-    assert.ok(!scene.pick(r, hit) || hit.handle !== target.handle, 'removed');
+    assert.ok(scene.pick(r, hit) && hit.object === target.object);
+    target.object.visible = false;
+    assert.ok(!scene.pick(r, hit) || hit.object !== target.object, 'hidden');
+    target.object.visible = true;
+    const slot = target.object.slot;
+    target.object.remove();
+    assert.ok(!scene.pick(r, hit) || hit.object !== target.object, 'removed');
     engine.frame(scene, cam, (now += 16.7));
-    const again = scene.spawn('tile');
-    scene.setTransformAxes(again, target.position[0], target.position[1], target.position[2], q[0], q[1], q[2], q[3], target.axes[0], target.axes[1], target.axes[2]);
-    assert.equal(scene.slotOf(again), slot, 'the removed instance\'s slot is reused');
-    assert.equal(scene.isAlive(target.handle), false);
+    const again = scene.add('tile', { position: target.position, quaternion: q, scale: target.axes });
+    assert.equal(again.slot, slot, 'the removed instance\'s slot is reused');
+    assert.equal(target.object.alive, false);
     assert.ok(scene.pick(r, hit));
-    assert.equal(hit.handle, again);
-    assert.notEqual(again, target.handle);
+    assert.ok(hit.object === again);
+    assert.ok(again !== target.object);
     // A scene without the option keeps nothing and refuses to pick.
     const plain = await engine.createScene(content());
     assert.equal(plain.pickBytes, 0);
-    assert.throws(() => plain.pick(r, hit), (e: unknown) => e instanceof EngineError && /without SceneOptions\.pick/.test(e.message));
-    await assert.rejects(engine.createScene(content(), { pick: { meshes: ['door'] } }), /no mesh named "door"/);
+    assert.throws(() => plain.pick(r, hit), (e: unknown) => e instanceof EngineError && /no mesh of the scene says pick: true/.test(e.message));
     // Nor points and lines (SceneOptions.lines): pickLines refuses by name, and once destroyed resets the hit.
     const ph = createPrimitiveHit(), view = { x: 0, y: 0, width: 640, height: 360 };
     assert.throws(() => plain.pickLines(cameras[0], view, 320, 180, ph), (e: unknown) => e instanceof EngineError && /pickLines: the scene was created without SceneOptions\.lines/.test(e.message));
@@ -129,7 +126,7 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
     assert.equal(scene.pick(r, hit), false);
     assert.equal(scene.pickBytes, 0);
     // engine.destroy while picking's code loads: createScene rejects before its build starts, and nothing stays.
-    const loading = engine.createScene(content(), { pick: { meshes: ['tile'] }, lines: true });
+    const loading = engine.createScene(content(true), { lines: true });
     engine.destroy();
     await assert.rejects(loading, (e: unknown) => e instanceof EngineError && /destroyed while the scene was loading/.test(e.message));
     assert.equal(fake.live.size, 0, [...fake.live].map((x) => `${x.kind} ${x.label}`).join(', '));

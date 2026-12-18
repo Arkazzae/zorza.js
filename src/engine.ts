@@ -28,6 +28,7 @@
 // it held: every method reaches the state through one variable that destroy
 // sets to null.
 
+import type { AddOptions, Instance } from './scene/instance.ts';
 import type { GpuOptions } from './gpu/gpu.ts';
 import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
 import type { Caps } from './gpu/caps.ts';
@@ -210,6 +211,13 @@ export type { InstanceTransform } from './scene/instance-transform.ts';
 export type { BodyPoseSource } from './scene/body-bindings.ts';
 
 export interface Scene {
+  /**
+   * Adds an instance of a mesh (its name, or its index in the content's meshes) and returns its object: `position`,
+   * `rotation`, `quaternion`, `scale`, `tint`, `visible`, `material`, `parent`, `worldPosition`, `on`, `remove()` and
+   * the rest of Instance. Reuses the slot of a removed instance when one is free; grows the storage otherwise. Throws
+   * for a mesh the scene does not have, a bad option, or a destroyed scene. Many instances of one mesh: addMany.
+   */
+  add(mesh: string | number, options?: AddOptions): Instance;
   /**
    * Spawns a dynamic instance of a mesh (by index or name) and returns its handle (slot and
    * generation, src/core/handle.ts). Reuses the slot of a removed instance when one is free
@@ -440,12 +448,12 @@ export interface Scene {
   /**
    * Nearest triangle along a ray (Float32Array(6): origin, direction; rayFromCss and rayFromCamera in zorzajs/input
    * give one from the near plane with a unit direction) among the static placements and the live, visible dynamic
-   * instances of the meshes SceneOptions.pick lists. Writes it to hit (createMeshHit) and returns whether there was
-   * one; allocation-free. Instances are tested where their transforms are now, attached children where the last
-   * frame put them. Throws in a scene created without SceneOptions.pick; false once the scene is destroyed.
+   * instances of the meshes that say `pick: true` (or SceneOptions.pick lists). Writes it to hit (createMeshHit) and
+   * returns whether there was one; hit.object is the object of scene.add that was hit, or null. Allocation-free. Instances are tested where their transforms are now, attached children where the last
+   * frame put them. Throws in a scene where no mesh says `pick: true`; false once the scene is destroyed.
    */
   pick(ray: ArrayLike<number>, hit: MeshHit, mask?: number): boolean;
-  /** CPU bytes picking holds: 0 in a scene without SceneOptions.pick. */
+  /** CPU bytes picking holds: 0 in a scene where no mesh says `pick: true`. */
   readonly pickBytes: number;
   /**
    * Adds a set of world-space points, segments or a strip, drawn with a size or width in output pixels at any render
@@ -697,6 +705,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let running = false, raf = 0;
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
   let loopUpdate: ((dt: number, time: number) => void) | undefined;
+  // The scene and camera of the last frame drawn into the canvas (the pointer events of scene objects pick through it).
+  let shownScene: Scene | null = null, shownCamera: Camera | null = null;
   let loopAfter: (() => void) | undefined;
   // Canvas CSS size from the last resize (anchors are in CSS pixels); the backing store until then.
   let cssWidth = canvas.width, cssHeight = canvas.height;
@@ -714,6 +724,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let submissions: (FrameQueue & { destroy(): void }) | undefined;
   const releaseScene = (scene: Scene, internal: SceneCore): void => {
     scenes.delete(scene);
+    if (shownScene === scene) { shownScene = null; shownCamera = null; }
     if (st === null) return;
     // Its view lists go with it.
     cameraViews?.releaseScene(scene, st.backend);
@@ -751,6 +762,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
     r.renderFrame(rs, camera, time, output);
     if (rs.mem.released) return;
+    shownScene = scene; shownCamera = camera;
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;
@@ -841,12 +853,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       }
       // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
       // picks nothing loads no picker. Without pick or lines the build starts in this call.
-      const wantsPicking = sceneOptions?.pick !== undefined || sceneOptions?.lines === true;
+      const pickMeshes = sceneOptions?.pick !== undefined || content.meshes.some((m) => m.pick === true);
+      const wantsPicking = pickMeshes || sceneOptions?.lines === true;
       const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
-        sceneOptions?.pick !== undefined ? import('./scene/mesh-picking.ts') : null,
+        pickMeshes ? import('./scene/mesh-picking.ts') : null,
         sceneOptions?.lines === true ? import('./scene/line-picking.ts') : null,
       ]) : [null, null];
-      const picker = meshPicking !== null && sceneOptions?.pick !== undefined ? meshPicking.createMeshPicker(content, sceneOptions.pick) : null;
+      const picker = meshPicking !== null ? meshPicking.createMeshPicker(content, sceneOptions?.pick) : null;
       // Scene edits' code (engine-edits.ts) likewise, only for an editable scene; its backend loads its applier.
       if (sceneOptions?.editable === true && editing === null) {
         const edits = await import('./engine-edits.ts');
@@ -907,7 +920,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (editor !== null && picker !== null && meshPicking !== null) {
         editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) meshPicking.updatePickMesh(picker, u.index, u.desc); });
       }
-      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking);
+      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
+        canvas, camera: (s) => (shownScene === s ? shownCamera : null),
+      });
       if (editor !== null) sceneEditors.set(scene, editor);
       scenes.add(scene);
       syncMemory(e.backend);

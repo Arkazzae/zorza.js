@@ -27,6 +27,9 @@ import { setHookParam, setTextureTransform } from './render/materials.ts';
 import { hookTools } from './render/hook-tools.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { VolumeDensityRegion } from './render/volume-density.ts';
+import type { Camera } from './scene-contract/camera.ts';
+import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectRoot } from './scene/instance.ts';
+import { manyHosts } from './scene/many-hook.ts';
 
 export { decodeTextures } from './render/texture-decode.ts';
 
@@ -113,6 +116,8 @@ export function wrapScene(
   picker: MeshPicker | null = null, editor: SceneEditor | null = null,
   // Picking's code, loaded by createScene once SceneOptions.pick or SceneOptions.lines asks for it.
   meshPicking: typeof import('./scene/mesh-picking.ts') | null = null, linePicking: typeof import('./scene/line-picking.ts') | null = null,
+  // The canvas, and the camera of the last frame drawn into it when it showed `scene` (the objects' pointer events).
+  view: { readonly canvas: HTMLCanvasElement | OffscreenCanvas; camera(scene: Scene): Camera | null } | null = null,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -130,8 +135,47 @@ export function wrapScene(
     const field = volumeAt(index);
     if (field !== undefined) st!.internal.volumes!.uploadBytes += field.density.write(density, region);
   }
+  function spawnInstance(mesh: number | string, options: Parameters<Scene['spawn']>[1]): number {
+    const s = st ?? destroyedScene('spawn');
+    const content = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
+    // An editable scene's arena has indices of its own for the meshes edits added (SceneCore.meshArena).
+    const index = arenaMesh(s.internal, content);
+    if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
+    const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
+    const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
+    // The scale's refusal (refuseNegativeScale, setDynamicScale), before a slot is taken. A number has no components
+    // (scale[k] is undefined), so it stands for all three.
+    const scale = options?.scale as (ArrayLike<number> & number) | undefined;
+    if (scale !== undefined && s.dyn.st?.listed[index] !== 1) {
+      checkUniformMeshScale(index, s.internal.arena.names, scale[0] ?? scale, scale[1] ?? scale, scale[2] ?? scale);
+    }
+    // An editable scene's material set has slots of its own for the materials edits added (SceneCore.materialSlot).
+    const opts = options?.materials === undefined || s.internal.materialSlot === undefined ? options : inMaterialSlots(s.internal, options, options.materials);
+    // Validate before allocating a slot. Storage growth may replace both transforms and handles.
+    const slot = spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, opts);
+    if (hasPose) writeNamedTransform(s, slot, options, rotation);
+    return s.dyn.handles[slot];
+  }
+  // The objects of scene.add (src/scene/instance.ts), made with the first one.
+  let objects: ObjectRoot | null = null;
+  const objectRoot = (): ObjectRoot => objects ??= createObjectRoot((st ?? destroyedScene('add')).dyn, att, st!.internal, {
+    spawn: spawnInstance,
+    setMaterial(slot, material, submesh) {
+      const s = st ?? destroyedScene('setMaterial');
+      setDynamicMaterial(s.dyn, s.internal.arena, s.internal.materials, slot, liveMaterial(s.internal, material, 'material'), submesh, s.internal.dynamicResources.pipelines);
+    },
+    materialOf(slot) {
+      const map = (st ?? destroyedScene('material')).internal.materialSlot;
+      return map === undefined ? slot : map.indexOf(slot);
+    },
+    pickable: (mesh) => picker !== null && picker.meshes[mesh] != null,
+    pick: (ray, hit) => scene.pick(ray, hit),
+    canvas: view?.canvas ?? (null as unknown as HTMLCanvasElement),
+    camera: () => (view === null ? null : view.camera(scene)),
+  });
   const scene: Scene = {
     get destroyed() { return st === null; },
+    add(mesh, options) { return addObject(objectRoot(), mesh, options); },
     // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
     get internal() { return (st ?? destroyedScene('internal')).internal as RenderScene; },
     get attachments() { return (st ?? destroyedScene('attachments')).att; },
@@ -170,27 +214,7 @@ export function wrapScene(
     generationLimit: internal.dynamic.genLimit,
     exposure: 1,
     envIntensity: 1,
-    spawn(mesh, options) {
-      const s = st ?? destroyedScene('spawn');
-      const content = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
-      // An editable scene's arena has indices of its own for the meshes edits added (SceneCore.meshArena).
-      const index = arenaMesh(s.internal, content);
-      if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
-      const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
-      const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
-      // The scale's refusal (refuseNegativeScale, setDynamicScale), before a slot is taken. A number has no components
-      // (scale[k] is undefined), so it stands for all three.
-      const scale = options?.scale as (ArrayLike<number> & number) | undefined;
-      if (scale !== undefined && s.dyn.st?.listed[index] !== 1) {
-        checkUniformMeshScale(index, s.internal.arena.names, scale[0] ?? scale, scale[1] ?? scale, scale[2] ?? scale);
-      }
-      // An editable scene's material set has slots of its own for the materials edits added (SceneCore.materialSlot).
-      const opts = options?.materials === undefined || s.internal.materialSlot === undefined ? options : inMaterialSlots(s.internal, options, options.materials);
-      // Validate before allocating a slot. Storage growth may replace both transforms and handles.
-      const slot = spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, opts);
-      if (hasPose) writeNamedTransform(s, slot, options, rotation);
-      return s.dyn.handles[slot];
-    },
+    spawn: spawnInstance,
     despawn(h) {
       return st !== null && despawnDynamic(st.dyn, h);
     },
@@ -401,12 +425,14 @@ export function wrapScene(
     },
     pick(ray, hit, mask = ALL_VISIBILITY) {
       if (st === null) return false;
-      if (picker === null) fail('pick: the scene was created without SceneOptions.pick');
+      if (picker === null) fail('pick: no mesh of the scene says pick: true');
       const dyn = st.dyn;
       // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
       pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
       pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
-      return meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
+      const found = meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
+      hit.object = found && objects !== null ? objectAt(objects, hit.handle) : null;
+      return found;
     },
     get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
     createLines(desc, options) {
@@ -436,12 +462,30 @@ export function wrapScene(
       if (s === null) return;
       lightCulling = s.internal.clusters.mode;
       st = null;
+      if (objects !== null) releaseObjects(objects);
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
       editor?.destroy();
       if (fx !== null) fx.release();
       release(scene, s.internal);
     },
   };
+  // addMany (src/scene/many.ts) reaches the scene through this hook.
+  manyHosts.set(scene, {
+    dyn: () => (st === null ? null : st.dyn),
+    reserve(mesh, count) {
+      const s = st ?? destroyedScene('addMany');
+      const content = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
+      const index = arenaMesh(s.internal, content);
+      if (index < 0) fail(`addMany: mesh ${content} is not in the scene`);
+      // New slots at the end of the storage: free ones are reused oldest first, so they would not follow each other.
+      const first = s.dyn.count;
+      for (let i = 0; i < count; i++) spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, undefined, true);
+      return first;
+    },
+    moved(first, count) { if (st !== null) markDirtyRange(st.dyn, first, count); },
+    show(slot, v) { if (st !== null) setDynamicVisible(st.dyn, st.internal.arena, slot, v); },
+    remove(h) { if (st !== null) despawnDynamic(st.dyn, h); },
+  });
   return scene;
 }
 

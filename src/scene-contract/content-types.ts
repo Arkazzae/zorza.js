@@ -81,6 +81,21 @@ export interface MeshDesc {
   readonly morph?: MorphDesc;
   readonly submeshes: readonly SubmeshDesc[];
   /**
+   * Scene.pick and the pointer events of its instances (`on('pointerdown', …)`) can hit this mesh: its positions, uv0
+   * and indices, and the statics placed with it, are copied while the scene loads, with a tree of boxes over the
+   * triangles (Scene.pickBytes counts them). The mesh must use the static vertex layout and have no morph targets:
+   * createScene throws otherwise.
+   * @default false (nothing is copied, a pick passes through it, and `on()` on its instances throws)
+   */
+  pick?: boolean;
+  /**
+   * Its instances can take a scale per axis (`scale = [x, y, z]`) and a negative one (a mirror), and can be children of
+   * an instance that has one. Every instance of it draws through the mesh's stretch twins: 12 multiplies and one load
+   * more per vertex, and the twin pipelines are compiled while the scene loads.
+   * @default false (one uniform, positive scale; a scale per axis throws and names this field)
+   */
+  stretch?: boolean;
+  /**
    * Every index is already known to be below vertexCount (the pack reader sets it after its own
    * check in verify mode), so the renderer skips its per-index pass over this mesh at load.
    */
