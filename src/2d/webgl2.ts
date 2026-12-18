@@ -69,13 +69,14 @@ void main(){
 }
 `;
 
-const PRESENT_FRAGMENT = /* glsl */ `#version 300 es
+const presentFragment = (transparent = false) => /* glsl */ `#version 300 es
 precision highp float;
 uniform highp sampler2D scene;
 out vec4 fragColor;
 void main(){
-  vec3 c=texelFetch(scene,ivec2(gl_FragCoord.xy),0).rgb;
-  fragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c)),1);
+  vec4 v=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
+  vec3 c=${transparent ? 'v.a>0.?v.rgb/v.a:vec3(0.)' : 'v.rgb'};
+  fragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c)),1)${transparent ? '*v.a' : ''};
 }
 `;
 
@@ -155,7 +156,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       quad = program;
       camera = gl.getUniformLocation(program, 'camera');
     }));
-    startup.push(compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }));
+    startup.push(compile('2D present', PRESENT_VERTEX, presentFragment(options.transparent), program => { present = program; }));
 
     // The quad attributes step per instance; each batch points them at its first quad (draw).
     const quadArray = gl.createVertexArray();

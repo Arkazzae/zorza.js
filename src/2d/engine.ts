@@ -35,6 +35,8 @@ export interface EngineOptions2D {
   spriteHooks?: readonly SpriteHookDesc2D[];
   /** Opt into render targets and capture, whose pipelines then compile at engine creation. @default false */
   renderTargets?: boolean;
+  /** Preserve alpha on the canvas, render targets and captures. Includes renderTargets. @default false */
+  transparent?: boolean;
   /** Opt into fonts and text items (`createFont`, a scene's `textCapacity`), whose code then loads at engine creation. @default false */
   text?: boolean;
 }
@@ -136,14 +138,14 @@ export interface Engine2D {
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D & { text: true }): Promise<TextEngine2D>;
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions2D): Promise<Engine2D>;
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
-  const { text = false, renderTargets = false, spriteHooks, bloom } = options;
-  const optional = text !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
+  const { text = false, transparent = false, renderTargets = false, spriteHooks, bloom } = options;
+  const optional = transparent !== false || text !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
     ? await (await import('./optional.ts')).loadOptions(options) : undefined;
   const rendererOptions = optional?.rendererOptions ?? { timestamps: options.timestamps };
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
   const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
-    backend: options.backend, powerPreference: options.powerPreference, onError: options.onError, srgbView: true,
-    glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
+    backend: options.backend, powerPreference: options.powerPreference, onError: options.onError, srgbView: true, alphaMode: transparent ? 'premultiplied' : 'opaque',
+    glAttributes: { alpha: transparent, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
   });
   // Only the selected renderer is loaded.
   try {
@@ -314,7 +316,7 @@ function engineOn<R extends TextureRecord, B>(
       return new Camera2D(cameraOptions);
     },
     createScene({
-      spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapes, colorMaps,
+      spriteCapacity = 1024, lineCapacity = 128, clearColor = renderer.base.options.transparent ? [0, 0, 0, 0] : [0, 0, 0], blendModes, emission = false, shapes, colorMaps,
       batchTextures = false, picking = false, textCapacity = textSystem ? 32 : undefined, glyphCapacity,
     }: TextSceneOptions2D = {}) {
       checkOpen();
@@ -329,8 +331,8 @@ function engineOn<R extends TextureRecord, B>(
         capacity + (shapes?.length ?? 0) > MAX_HANDLE_SLOTS || capacity * QUAD_BYTES > renderer.maxBufferBytes) {
         fail('2D scene: invalid sprite or line capacity');
       }
-      const [r, g, b] = clearColor;
-      if (!validColor(r, g, b, 1)) fail('2D clear color: expected RGB components in [0, 1]');
+      const [r, g, b, a = 1] = clearColor;
+      if (!validColor(r, g, b, a) || (a !== 1 && !renderer.base.options.transparent)) fail('2D clear color: expected components in [0, 1] and transparent enabled for alpha');
       let blendMask = 1;
       if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
       const sceneMem = createMemory(mem);
@@ -342,7 +344,7 @@ function engineOn<R extends TextureRecord, B>(
         const shapeStream = first?.stream(shapes!, renderer, sceneMem) ?? null;
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
-        const scene = new (glyphs ? textSystem!.Scene : DrawScene)(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity + glyphs, lineCapacity,
+        const scene = new (glyphs ? textSystem!.Scene : DrawScene)(sceneMem, buffer, { r: r * a, g: g * a, b: b * a, a }, spriteCapacity + glyphs, lineCapacity,
           textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer, hooks,
           maps ? Object.freeze(colorMaps!.slice()) : undefined);
         if (shapeStream) for (const batch of shapeStream.batches) batch.adopt(emission);

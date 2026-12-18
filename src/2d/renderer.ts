@@ -23,6 +23,8 @@ export interface RendererOptions2D {
   spriteHookDefinitions?: ReadonlyMap<string, SpriteHookDef2D>;
   /** Render targets and capture were declared: their pipelines compile at creation. */
   renderTargets?: boolean;
+  transparent?: boolean;
+  resolveLayer?: import('./target-layer.ts').Resolve;
 }
 
 /** What a scene declared that selects pipeline variants. */

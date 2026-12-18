@@ -44,9 +44,10 @@ async function main(): Promise<void> {
     requestAnimationFrame(tick);
     return;
   }
-  const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: message => { throw new Error(message); } });
+  const engine = await createEngine2D(canvas, { backend, transparent: params.get('layers') === '1', renderTargets: true, onError: message => { throw new Error(message); } });
   engine.resize(width, height);
   check('requested backend', engine.backend === backend, { backend: engine.backend });
+  if (params.get('layers') === '1') await (await import('./layers.ts')).checkLayers(engine, width, height);
   const scene = engine.createScene({ clearColor: [0.1, 0.1, 0.1], spriteCapacity: 2, lineCapacity: 1 });
   const top = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) });
   const bottom = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([236, 20, 33, 180]) });

@@ -54,7 +54,7 @@ export interface SceneOptions2D {
   /** Data formats of the textures the scene draws through colour maps. @default [] */
   colorMaps?: readonly TextureFormat2D[];
   /** Clear color in linear RGB. Presentation is opaque. @default [0, 0, 0] */
-  clearColor?: readonly [r: number, g: number, b: number];
+  clearColor?: readonly [r: number, g: number, b: number, a?: number];
   /** Let adjacent sprites and lines on different textures share a draw, up to 16 textures or 32 on WebGL 2 with 32 fragment texture units. @default false */
   batchTextures?: boolean;
   /** Index visible sprites for world-space queries. Await scene.ready before querying. @default false */
@@ -87,6 +87,8 @@ export interface Scene2D {
 export interface TextureRecord extends Texture2D {
   linear?: boolean;
   readonly renderTarget?: boolean;
+  /** @internal Transparent-target experiment only. */
+  layer?: import('./target-layer.ts').Layer;
   /** Live scene items that draw it. */
   users: number;
 }
