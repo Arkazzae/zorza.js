@@ -170,6 +170,30 @@ test('a pose that cannot be placed leaves the writes after it marked for the nex
   assert.deepEqual(quad(scene, good.slot), todayPose(50, 0, 0, 8, 30, 0, 0));
 });
 
+test('a sprite block preserves its initial pose, scale and tint through partial edits', () => {
+  const scene = makeScene();
+  const options = { x: 7, y: -3, rotation: 0.6, scale: 1.5, anchor: 0.25, tint: 0xff0000, alpha: 0.5 };
+  const block = addMany2D(scene, gun, 2, options);
+  assert.deepEqual([...block.poses], [7, -3, 0.6, 7, -3, 0.6]);
+  const initial = todayPose(7, -3, 0.6, 12, 45, 0.25, 0.25);
+  assert.deepEqual(quad(scene, 0), initial);
+  block.poses[3] = 9;
+  block.changed(1, 1);
+  assert.deepEqual(quad(scene, 0), initial);
+  assert.deepEqual(quad(scene, 1), todayPose(9, -3, 0.6, 12, 45, 0.25, 0.25));
+  assert.deepEqual([...scene.records.slice(10, 14)], [1, 0, 0, 0.5]);
+  assert.throws(() => addMany2D(scene, gun, 1, { scale: 0 }), /positive scale/);
+});
+
+test('a sprite block created hidden can show its entire prefix', () => {
+  const scene = makeScene();
+  const block = addMany2D(scene, gun, 2, { visible: false });
+  assert.equal(block.count, 0);
+  block.count = 2;
+  scene.prepare(-100, -100, 100, 100);
+  assert.equal(scene.visible, 2);
+});
+
 test('a sprite block refuses writes after removal and outside its range', () => {
   const scene = makeScene();
   const many = addMany2D(scene, gun, 8);

@@ -3,9 +3,9 @@
 // to know which one is under the pointer tests the poses itself, or makes those sprites with addSprite.
 import { fail } from '../core/assert.ts';
 import type { DrawScene, Scene2D, Texture2D } from './scene.ts';
-import { writeTint, type SpriteOptions2D } from './sprite-objects.ts';
+import type { SpriteOptions2D } from './sprite-objects.ts';
 
-const Q = 14, TINT = 10, LIMIT = 2 ** 128 - 2 ** 103;
+const Q = 14, LIMIT = 2 ** 128 - 2 ** 103;
 
 /** Many sprites on one texture, posed from one array of x, y, rotation triples. */
 export class Many2D {
@@ -23,10 +23,17 @@ export class Many2D {
     this.#slots = slots;
     this.#serial = scene.objects.creation[slots[0]];
     this.capacity = slots.length;
-    this.#count = slots.length;
+    this.#count = this.#serial < 0 ? 0 : slots.length;
     this.poses = new Float64Array(slots.length * 3);
     this.#angles = new Float64Array(slots.length * 3);
-    for (let i = 0; i < slots.length; i++) this.#angles[i * 3 + 1] = 1;
+    const scalars = scene.objects.scalars;
+    for (let i = 0; i < slots.length; i++) {
+      const src = slots[i] * 4, dst = i * 3;
+      this.poses[dst] = scalars[src];
+      this.poses[dst + 1] = scalars[src + 1];
+      this.poses[dst + 2] = scalars[src + 2];
+      this.#angles[dst + 1] = 1;
+    }
   }
 
   get alive(): boolean {
@@ -58,7 +65,7 @@ export class Many2D {
       fail('2D sprite block: changed range lies outside the block');
     }
     const h = this.#scene.objects, slots = this.#slots, poses = this.poses, pose = h.pose;
-    pose[4] = 1;
+    pose[4] = h.scalars[slots[0] * 4 + 3];
     for (let i = first; i < first + count; i++) {
       const x = poses[i * 3], y = poses[i * 3 + 1], a = poses[i * 3 + 2];
       if (!(Math.abs(x) < LIMIT && Math.abs(y) < LIMIT && Number.isFinite(a))) fail('2D sprite block: expected finite poses');
@@ -84,20 +91,16 @@ export function addMany2D(scene: Scene2D, texture: Texture2D, count: number, opt
   const s = scene as DrawScene;
   s.checkOpen();
   if (!Number.isInteger(count) || count < 1) fail('2D sprite block: count must be a positive integer');
-  const alpha = options.alpha ?? 1;
-  if (!(alpha >= 0 && alpha <= 1)) fail('2D sprite: expected an alpha in [0, 1]');
-  const slots = new Int32Array(count), q = s.objects.quads;
+  const slots = new Int32Array(count);
+  const sprite = { ...options, texture };
   let made = 0;
   try {
     for (; made < count; made++) {
-      const slot = slots[made] = s.addSprite({ ...options, texture, x: 0, y: 0, rotation: 0, scale: 1 }).slot;
+      const slot = slots[made] = s.addSprite(sprite).slot;
       // Not an object: the block writes the slot, and the object made on the way is dropped.
       s.objects.owners[slot] = null;
       // Not objects, so not picked.
       s.pickIndex?.removed(slot);
-      if (options.tint !== undefined) writeTint(q, slot * Q + TINT, options.tint);
-      q[slot * Q + TINT + 3] = alpha;
-      if (options.visible === false) s.itemVisible(slot, false);
     }
   } catch (error) {
     for (let i = made - 1; i >= 0; i--) s.free(slots[i]);
