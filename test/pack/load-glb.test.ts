@@ -136,6 +136,29 @@ test('a page that refuses the worker by an error event: packed on the calling th
   assert.match(warnings[0], /Refused by worker-src/);
 });
 
+test('a silent worker stops at the probe deadline while the response body is still open', async t => {
+  mode = 'silent';
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const probed = new Promise<void>(resolve => { onPost = () => resolve(); });
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  globalThis.fetch = async () => new Response(new ReadableStream<Uint8Array>({
+    start(controller) { body = controller; },
+  }));
+  const load = loadGlb('models/crate.glb');
+  await probed;
+  t.mock.timers.tick(WORKER_PROBE_MS - 1);
+  assert.equal(made[0].terminated, 0);
+  t.mock.timers.tick(1);
+  assert.equal(made[0].terminated, 1);
+  assert.deepEqual(made[0].posted, [null]);
+  body.enqueue(GLB.slice());
+  body.close();
+  assert.deepEqual((await load).pack.toc, await want());
+  assert.equal(made[0].terminated, 1);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /did not answer within/);
+});
+
 test('a file the packer refuses is a GlbError from the worker, never packed again on the calling thread', async () => {
   await assert.rejects(loadGlb('models/bad.glb'), (e: unknown) => e instanceof GlbError && /bad\.glb/.test((e as Error).message));
   assert.equal(made.length, 1);

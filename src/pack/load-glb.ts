@@ -102,6 +102,10 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
 
   let probing: AbortController | undefined;
   let own: Worker | null = null;
+  const stop = (): void => {
+    own?.terminate();
+    own = null;
+  };
   try {
     let res: Response;
     try {
@@ -123,7 +127,7 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
         // the .ts into .js).
         own = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
         probing = new AbortController();
-        probe = answered(own, probing.signal);
+        probe = answered(own, probing.signal, stop);
       } catch (e) {
         refused = workerRefusal(`new Worker threw ${said(e)}`);
       }
@@ -147,15 +151,12 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
       packed = await abortable(worker.build(inputs, pack), signal);
     } else {
       if (refused !== null) {
-        own?.terminate();
-        own = null;
         console.warn(`[zorza] loadGlb could not start its pack worker (${refused}), so ${address} packs on the calling thread, which stops drawing while it packs. A strict CSP (worker-src), a sandboxed iframe, or a bundler that does not emit new URL('./worker.js', import.meta.url) (esbuild) causes this. Pass { worker: createPackWorkers([new Worker(url, { type: 'module' })]) } with a worker module of your own that imports 'zorzajs/pack/worker', or { worker: false } to pack here without this warning.`);
       }
       const { buildPack } = await abortable(import('./build.ts'), signal);
       packed = buildPack(inputs, pack);
     }
-    own?.terminate();
-    own = null;
+    stop();
     signal?.throwIfAborted();
     const opened = await openPack(packed.bytes);
     signal?.throwIfAborted();
@@ -164,7 +165,7 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
     return { name: model.name, pack: opened, warnings: packed.warnings, events: [] };
   } finally {
     probing?.abort();
-    own?.terminate();
+    stop();
   }
 }
 
@@ -176,13 +177,15 @@ function workerRefusal(reason: string): string { return reason; }
  * WORKER_PROBE_MS (the load's signal ends the wait too). A pack worker answers every message it gets, one of no protocol with a refusal
  * (test/pack/pack-protocol.test.ts), so any message back shows that its module loaded and runs.
  */
-function answered(worker: Worker, signal: AbortSignal): Promise<string | null> {
+function answered(worker: Worker, signal: AbortSignal, stop: () => void): Promise<string | null> {
   return new Promise((resolve) => {
     const done = (why: string | null): void => {
       clearTimeout(timer);
       worker.removeEventListener('message', ok);
       worker.removeEventListener('error', failed);
       signal.removeEventListener('abort', given);
+      // A refused worker is no longer needed, even if the body never finishes downloading.
+      if (why !== null) stop();
       resolve(why);
     };
     // The load is given up: the caller sees the signal's reason (abortable), and the timer goes now.
