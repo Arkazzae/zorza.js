@@ -26,9 +26,10 @@ export function readFrameWindow(data: Record<string, any>, name: string, backend
   assert(Number.isFinite(firstDrawMs) && Number.isFinite(firstUseMs) && firstUseMs >= firstDrawMs && firstDrawMs > 0);
   const presentation = name === 'addMany2D' && backend === 'webgl2';
   assert.deepEqual(data.draws, Array(137).fill(presentation ? 3 : 2), 'missing or unexpected draws during frame timing');
-  assert.equal(data.attachments, Number(presentation));
-  assert.equal(peakTargetBytes, presentation ? 4 * 1000 * 1000 : 0);
-  assert(Number.isSafeInteger(data.passes) && (backend === 'webgpu' ? data.passes >= 137 : data.passes === 0));
+  const probe = name === 'addMany2D' && backend === 'webgpu';
+  assert.equal(data.attachments, Number(presentation || probe));
+  assert.equal(peakTargetBytes, presentation ? 4 * 1000 * 1000 : probe ? 4 : 0);
+  assert.equal(data.passes, backend === 'webgpu' ? 137 + Number(probe) : 0);
   if (name === 'addMany2D') {
     assert.equal(data.lateCompiles, 0);
     assert.equal(data.gpuErrors, 0);

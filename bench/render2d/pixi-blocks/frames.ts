@@ -30,7 +30,8 @@ function watchDraws(webgpu: boolean) {
 }
 
 // These specific scenes draw straight to the canvas, except for Zorza's fixed
-// WebGL presentation target. Reject additional attachments instead of estimating
+// WebGL presentation target and the one-pixel WebGPU startup probe. Reject
+// additional attachments instead of estimating
 // target memory from usage flags, which PixiJS also sets on sampled textures.
 function monitor(webgpu: boolean) {
   let attachments = 0, passes = 0;
@@ -54,7 +55,7 @@ function monitor(webgpu: boolean) {
       return { attachments, passes };
     };
   }
-  const canvas = new WeakSet<object>();
+  const canvas = new WeakSet<object>(), probes = new WeakSet<GPUTextureView>();
   const { getCurrentTexture } = GPUCanvasContext.prototype;
   const { createView } = GPUTexture.prototype;
   const { beginRenderPass } = GPUCommandEncoder.prototype;
@@ -66,12 +67,18 @@ function monitor(webgpu: boolean) {
   GPUTexture.prototype.createView = function (desc) {
     const view = createView.call(this, desc);
     if (canvas.has(this)) canvas.add(view);
+    else if (this.label === 'zorza.probe' && this.format === 'rgba8unorm' && this.width === 1 && this.height === 1 &&
+      this.depthOrArrayLayers === 1 && this.sampleCount === 1 && this.mipLevelCount === 1) probes.add(view);
     return view;
   };
   GPUCommandEncoder.prototype.beginRenderPass = function (desc) {
     if (desc.depthStencilAttachment || !Array.isArray(desc.colorAttachments)) throw new Error('Unexpected pass attachments');
     for (const color of desc.colorAttachments) {
-      if (color && (color.resolveTarget || !canvas.has(color.view))) attachments++;
+      if (!color) continue;
+      if (color.resolveTarget) throw new Error('Unexpected resolve target');
+      if (canvas.has(color.view)) continue;
+      if (passes !== 0 || !probes.has(color.view)) throw new Error('Unexpected offscreen target');
+      attachments++;
     }
     passes++;
     return beginRenderPass.call(this, desc);
@@ -123,9 +130,11 @@ export function startFrames(webgpu: boolean) {
     });
     commands.stop();
     const { attachments, passes } = stop();
-    if (attachments !== Number(!webgpu && !!stats) || (webgpu && passes < warmup + samples + 1)) {
+    if (attachments !== Number(!!stats) || (webgpu && passes !== warmup + samples + 1 + attachments)) {
       throw new Error('Unexpected render targets or missing passes ' + JSON.stringify({ attachments, passes }));
     }
+    // The device probe is released before engine.stats becomes available.
+    if (webgpu) peakTargetBytes = Math.max(peakTargetBytes, 4 * attachments);
     return { name: row.name, firstUseMs: after - started, firstDrawMs: after - before, firstImage: true,
       peakTargetBytes, attachments, passes, lateCompiles: stats?.lateCompiles, gpuErrors: stats?.gpuErrors,
       warmup, intervals: Array.from(intervals), draws: Array.from(draws) };
