@@ -3,7 +3,8 @@ import { pixi, zorza, type Adapter } from './adapters.ts';
 import { glCount, gpuCounters } from './counters.ts';
 import { expectedHit, height, pointerSamples, sprites, width } from './fixture.ts';
 
-const backend = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const params = new URLSearchParams(location.search);
+const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const sheet = document.querySelector('canvas')!;
 const cases = [['sprites16', 16], ['sprites17', 17], ['labels', 0]] as const;
 const nextFrame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
@@ -12,7 +13,8 @@ const median = (data: number[]) => {
   return order.length % 2 === 0 ? (order[middle - 1] + order[middle]) / 2 : order[middle];
 };
 
-const paintsPerSample = 8;
+// Longer samples reduce the effect of browser clock precision on short submissions.
+const paintsPerSample = params.get('paints') === '32' ? 32 : 8;
 
 function paintTime(adapter: Adapter): number {
   const start = performance.now();

@@ -4,11 +4,12 @@
 // case and backend; nine give a verdict.
 //
 //   node tools/bench/pixi-pairs.ts run --root <checkout> --pixi <dir holding node_modules/pixi.js> --out <dir>
-//        [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
+//        [--production] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
 //   node tools/bench/pixi-pairs.ts judge --out <dir>
 //
 // The page, the engine and the build tool come from --root; this checkout supplies the driver and tools/shot.ts. A
 // launch whose JSON is on disk is not run again, so a part stopped by --deadline resumes with the same command.
+// --production uses the checkout's production transform and vendored esbuild. Keep each configuration in its own --out.
 //
 // Judging: the paired ratio is PixiJS's median over Zorza's (above 1 favours Zorza), judged by gate.ts over nine
 // launches. The page has no Zorza-against-Zorza row, so the margin is a proxy: noiseMargin over the ratios between
@@ -38,18 +39,19 @@ export function backendOrder(launch: number, backends: readonly string[]): strin
 }
 
 /** The fields one launch keeps from the shot report: medians, counters and identity, not the samples. */
-export function summarizeShot(report: Record<string, any>, launch: number, backend: string, loads: { before: number[]; after: number[] }): LaunchResult {
+export function summarizeShot(report: Record<string, any>, launch: number, backend: string, loads: { before: number[]; after: number[] }, paints = 8): LaunchResult {
   const stats = report.stats ?? {};
   const cases = Object.fromEntries(CASES.map(name => {
     const row = stats.cases?.[name];
     const t = row?.timing?.median;
-    return [name, t && Number.isFinite(t.zorza) && Number.isFinite(t.pixi)
+    return [name, t && row.timing.paintsPerSample === paints && Number.isFinite(t.zorza) && Number.isFinite(t.pixi)
       ? { zorza: t.zorza, pixi: t.pixi, api: row.api ?? null, changed: row.changed ?? null, picking: row.picking?.medianMicroseconds ?? null } : null];
   }));
   const gpuErrors = report.gpuErrors?.count ?? 0, exceptions = report.exceptions?.length ?? 0;
   return {
     launch, backend, ok: report.ok === true && gpuErrors === 0 && exceptions === 0 && CASES.every(c => cases[c] !== null),
-    error: report.error ?? (gpuErrors ? `${gpuErrors} GPU errors` : exceptions ? `${exceptions} exceptions` : null),
+    error: report.error ?? (gpuErrors ? `${gpuErrors} GPU errors` : exceptions ? `${exceptions} exceptions` :
+      CASES.some(c => !cases[c]) ? `missing timing for ${paints} paints per sample` : null),
     at: new Date().toISOString(), loadBefore: loads.before, loadAfter: loads.after, chrome: report.chrome ?? null, adapter: report.adapter ?? null,
     glRenderers: stats.glRenderers ?? null, checks: typeof stats.passed === 'number' ? { passed: stats.passed, failed: stats.failed } : null, cases,
   };
@@ -88,6 +90,7 @@ if (import.meta.main) {
   const [command, ...rest] = process.argv.slice(2);
   const { values } = parseArgs({ args: rest, options: {
     root: { type: 'string' }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' },
+    production: { type: 'boolean', default: false }, paints: { type: 'string', default: '8' },
     backends: { type: 'string', default: 'webgpu,webgl2' }, deadline: { type: 'string' }, estimate: { type: 'string', default: '120' },
   } });
   if (!values.out) throw new Error('pixi-pairs: --out <dir> is required');
@@ -101,16 +104,27 @@ if (import.meta.main) {
     if (!pinned || version !== pinned) throw new Error(`the page pins PixiJS ${pinned ?? '(not found)'}, --pixi holds ${version}`);
     const backends = values.backends!.split(','), launches = Number(values.launches), estimate = Number(values.estimate) * 1000;
     const deadline = values.deadline === undefined ? null : Number(values.deadline) * 1000;
+    const paints = Number(values.paints);
+    if (paints !== 8 && paints !== 32) throw new Error('pixi-pairs: --paints must be 8 or 32');
+    const esbuild = values.production ? await import(pathToFileURL(join(root, 'bench/.vendor/node_modules/esbuild/lib/main.js')).href) : null;
     const revision = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     if (!revision) throw new Error('Cannot identify the benchmark revision');
-    const machine = { revision, pixi: version, host: hostname(), os: release(), cpu: cpus()[0]?.model,
+    const machine = { revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, host: hostname(), os: release(), cpu: cpus()[0]?.model,
       node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' };
     checkResume(out, machine);
     writeFileSync(join(out, 'machine.json'), JSON.stringify(machine, null, 2));
     const stage = mkdtempSync(join(tmpdir(), 'zorza-pixi-pairs-'));
     try {
-      const { build } = await import(pathToFileURL(join(root, 'tools/build.ts')).href);
-      await build({ root, outDir: stage, dirs: ['src', 'shaders', 'bench/render2d/pixi-compare', 'bench/harness', 'examples/lifecycle'] });
+      if (esbuild) {
+        const { productionPlugin } = await import(pathToFileURL(join(root, 'tools/production.ts')).href);
+        const page = 'bench/render2d/pixi-compare/page.ts';
+        await esbuild.build({ entryPoints: [join(root, page)], outbase: root, outdir: stage, format: 'esm', target: 'es2022',
+          splitting: true, minify: true, bundle: true, external: ['./pixi.min.mjs'], plugins: [productionPlugin([root])] });
+        copyFileSync(join(root, PAGE), join(stage, PAGE));
+      } else {
+        const { build } = await import(pathToFileURL(join(root, 'tools/build.ts')).href);
+        await build({ root, outDir: stage, dirs: ['src', 'shaders', 'bench/render2d/pixi-compare', 'bench/harness', 'examples/lifecycle'] });
+      }
       copyFileSync(join(pixiDir, 'dist/pixi.min.mjs'), join(stage, 'bench/render2d/pixi-compare/pixi.min.mjs'));
       outer: for (let launch = 1; launch <= launches; launch++) {
         for (const backend of backendOrder(launch, backends)) {
@@ -119,10 +133,10 @@ if (import.meta.main) {
           if (deadline !== null && Date.now() + estimate > deadline) { console.log(`stopping before launch ${launch} ${backend}: deadline`); break outer; }
           const before = loadavg();
           const shot = spawnSync(process.execPath, [SHOT, '--root', stage, '--page', PAGE, '--mode', 'plain', '--frames', '2', '--timeout', '90',
-            '--size', '1024x864', '--url-params', `backend=${backend}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
+            '--size', '1024x864', '--url-params', `backend=${backend}&paints=${paints}`, '--out', join(stage, `${backend}.png`)], { encoding: 'utf8', maxBuffer: 16 << 20 });
           let report: Record<string, any>;
           try { report = JSON.parse(shot.stdout); } catch { report = { ok: false, error: `no shot report (exit ${shot.status}): ${(shot.stderr ?? '').slice(-400)}` }; }
-          const result = summarizeShot(report, launch, backend, { before, after: loadavg() });
+          const result = summarizeShot(report, launch, backend, { before, after: loadavg() }, paints);
           writeFileSync(file, JSON.stringify(result, null, 1));
           if (launch === 1) copyFileSync(join(stage, `${backend}.png`), join(out, `${backend}.png`));
           console.log(JSON.stringify({ launch, backend, ok: result.ok, error: result.error,

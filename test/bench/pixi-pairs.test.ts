@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { checkResume, backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
 
 function report(zorza: number, pixi: number, extra: Record<string, unknown> = {}) {
-  const row = { changed: 900, timing: { median: { zorza, pixi }, samples: [] }, picking: { medianMicroseconds: { zorza: 3, pixi: 9 } },
+  const row = { changed: 900, timing: { paintsPerSample: 8, median: { zorza, pixi }, samples: [] }, picking: { medianMicroseconds: { zorza: 3, pixi: 9 } },
     api: { zorza: { update: { draws: 1 } }, pixi: { update: { draws: 2 } } } };
   return { ok: true, error: null, gpuErrors: { count: 0 }, exceptions: [], chrome: { version: 'Chrome/158' },
     stats: { passed: 10, failed: 0, cases: Object.fromEntries(CASES.map(c => [c, row])) }, ...extra };
@@ -33,6 +33,16 @@ test('a launch keeps medians and counters, and fails without timings or with err
   assert.equal(summarizeShot(report(0.2, 0.5, { ok: false, error: 'check failed: sprites16 matches every pixel' }), 1, 'webgl2', loads).ok, false);
 });
 
+test('a longer sample requires the requested number of paints in every case', () => {
+  const shot = report(0.2, 0.5);
+  for (const name of CASES) shot.stats.cases[name].timing.paintsPerSample = 32;
+  assert.equal(summarizeShot(shot, 1, 'webgpu', loads, 32).ok, true);
+  shot.stats.cases.labels = { ...shot.stats.cases.labels, timing: { ...shot.stats.cases.labels.timing, paintsPerSample: 8 } };
+  const mixed = summarizeShot(shot, 1, 'webgpu', loads, 32);
+  assert.equal(mixed.ok, false);
+  assert.match(mixed.error!, /32 paints/);
+});
+
 test('nine launches decide by the sign count beyond the spread between launches, fewer stay undecided', () => {
   const ahead = judge(launches(9, i => 2 + (i % 3) * 0.02)).find(v => v.case === 'sprites16')!;
   assert.equal(ahead.verdict, 'ahead');
@@ -52,6 +62,8 @@ test('successful PixiJS launches cannot be relabelled with another revision', ()
     writeFileSync(join(out, 'launch-1-webgpu.json'), JSON.stringify(launches(1, () => 1)[0]));
     checkResume(out, { revision: 'A' });
     assert.throws(() => checkResume(out, { revision: 'B' }), /other inputs/);
+    assert.throws(() => checkResume(out, { revision: 'A', production: true }), /other inputs/);
+    assert.throws(() => checkResume(out, { revision: 'A', paints: 32 }), /other inputs/);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
