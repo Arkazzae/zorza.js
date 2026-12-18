@@ -380,11 +380,11 @@ export class UvPair extends View {
   constructor(o: Instance, k: number) { super(o); this._k = k; }
   get x(): number { return uvAt(this._o, this._k); }
   get y(): number { return uvAt(this._o, this._k + 1); }
-  set x(v: number) { if (!(typeof v === 'number' && v - v === 0)) notUv(); const n = DRAW_IN; uvNow(this._o); n[this._k] = v; uvWrite(this._o); }
-  set y(v: number) { if (!(typeof v === 'number' && v - v === 0)) notUv(); const n = DRAW_IN; uvNow(this._o); n[this._k + 1] = v; uvWrite(this._o); }
+  set x(v: number) { if (!(typeof v === 'number' && v > -F32_OVERFLOW && v < F32_OVERFLOW)) notUv(); const n = DRAW_IN; uvNow(this._o); n[this._k] = v; uvWrite(this._o); }
+  set y(v: number) { if (!(typeof v === 'number' && v > -F32_OVERFLOW && v < F32_OVERFLOW)) notUv(); const n = DRAW_IN; uvNow(this._o); n[this._k + 1] = v; uvWrite(this._o); }
   /** Sets both: u, then v. */
   set(u: number, v: number): this {
-    if (!(typeof u === 'number' && typeof v === 'number' && u - u === 0 && v - v === 0)) notUv();
+    if (!(typeof u === 'number' && typeof v === 'number' && u > -F32_OVERFLOW && u < F32_OVERFLOW && v > -F32_OVERFLOW && v < F32_OVERFLOW)) notUv();
     const n = DRAW_IN;
     uvNow(this._o);
     n[this._k] = u; n[this._k + 1] = v;
@@ -394,7 +394,7 @@ export class UvPair extends View {
 }
 
 function notUv(): never {
-  return fail('uvScale, uvOffset: expected finite numbers');
+  return fail('uvScale, uvOffset: expected finite float32 values');
 }
 
 function uvAt(o: Instance, k: number): number {
@@ -675,7 +675,7 @@ export class Instance {
     return s;
   }
 
-  /** False once the object was removed (by remove(), with its parent, or with its scene). */
+  /** False once the object was removed (by remove(), with its parent, or with its scene). @default true */
   get alive(): boolean {
     const d = this._root.dyn;
     if (d === null) return false;
@@ -686,13 +686,13 @@ export class Instance {
   /** Its slot in the scene's bulk arrays: Scene.transforms from slot × 8, Scene.stretch from slot × 4. */
   get slot(): number { return this._slot(); }
 
-  /** Its position in metres: in the world, or in the parent's space for a child. */
+  /** Its position in metres: in the world, or in the parent's space for a child. @default [0, 0, 0] */
   get position(): Position { this._slot(); return this._position ??= new Position(this); }
-  /** Its rotation as Euler angles in radians, in the parent's space for a child. */
+  /** Its rotation as Euler angles in radians, in the parent's space for a child. @default [0, 0, 0, 'XYZ'] */
   get rotation(): Rotation { this._slot(); return this._rotation ??= new Rotation(this); }
-  /** Its rotation as a unit quaternion, in the parent's space for a child. */
+  /** Its rotation as a unit quaternion, in the parent's space for a child. @default [0, 0, 0, 1] */
   get quaternion(): Quaternion { this._slot(); return this._quaternion ??= new Quaternion(this); }
-  /** Its scale on each axis, in the parent's space for a child. */
+  /** Its scale on each axis, in the parent's space for a child. @default 1 */
   get scale(): Scale { this._slot(); return this._scale ??= new Scale(this); }
   /**
    * One number for all three axes, or three numbers. Three unequal numbers or a negative one need `stretch: true` on the
@@ -745,7 +745,7 @@ export class Instance {
     markDirty(dyn, s);
   }
 
-  /** Its tint: linear numbers multiplied into the material's base colour and alpha. */
+  /** Its tint: linear numbers multiplied into the material's base colour and alpha. @default [1, 1, 1, 1] */
   get tint(): Tint { this._slot(); return this._tint ??= new Tint(this); }
   /**
    * '#rgb' or '#rrggbb' (sRGB, converted to linear numbers; alpha 1), or linear [r, g, b] or [r, g, b, a] (they may
@@ -816,7 +816,7 @@ export class Instance {
   /** Its place in the world in metres, its parents' poses applied, as the next frame draws it. Read-only. */
   get worldPosition(): WorldPosition { this._slot(); return this._world ??= new WorldPosition(this); }
 
-  /** The object it hangs from, or null. A parent that scene.add did not make reads as null. */
+  /** The object it hangs from, or null. A parent that scene.add did not make reads as null. @default null */
   get parent(): Instance | null {
     const s = this._slot(), att = this._root.att;
     const r = att.count !== 0 && s < att.slotCapacity ? att.rowOf[s] : -1;
