@@ -152,7 +152,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       get lost() { return gpu.lost; },
       get gpuErrors() { return gpu.errorCount; },
       get lateCompiles() { return cache.lateCreations; },
-      get software() { return gpu.caps.isFallbackAdapter; },
+      get fallbackAdapter() { return gpu.caps.isFallbackAdapter; },
       get gpuPassMs() { return timer?.samples ? timer.spanMs : null; },
       get gpuSamples() { return timer?.samples ?? 0; },
       get gpuSampleFrame() { return timer?.sampleTag ?? 0; },

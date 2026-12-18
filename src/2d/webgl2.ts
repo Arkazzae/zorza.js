@@ -323,7 +323,7 @@ export async function createWebGL2Renderer2D(record: Gl, options: RendererOption
       get lost() { return record.lost; },
       get gpuErrors() { return record.errorCount; },
       get lateCompiles() { return lateCompiles; },
-      software: caps.isSoftware,
+      fallbackAdapter: caps.isSoftware,
       get gpuPassMs() { return timer?.samples ? timer.ms : null; },
       get gpuSamples() { return timer?.samples ?? 0; },
       get gpuSampleFrame() { return timer?.frame ?? 0; },

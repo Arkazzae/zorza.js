@@ -275,24 +275,24 @@ function engineOn<R extends TextureRecord, B>(
   }
 
   function ownedScene(scene: Scene2D): DrawScene<R, B> {
-    if (!(scene instanceof DrawScene) || !scenes.has(scene as DrawScene<R, B>)) fail('2D scene is destroyed or belongs to another engine');
+    if (!scenes.has(scene as DrawScene<R, B>)) fail('2D scene is destroyed or belongs to another engine');
     return scene as DrawScene<R, B>;
   }
 
-  const stats = {
-    get gpuPassMs() { return renderer.gpuPassMs; },
-    get gpuSamples() { return renderer.gpuSamples; },
-    get gpuSampleFrame() { return renderer.gpuSampleFrame; },
-    get bufferBytes() { return mem.bufferBytes; },
-    get textureBytes() { return mem.textureBytes; },
-    get targetBytes() { return mem.targetBytes; },
-    get lateCompiles() { return renderer.lateCompiles; },
-    get gpuErrors() { return renderer.gpuErrors; },
-    get fallbackAdapter() { return renderer.software; },
-  } as Stats2D;
-  // Expose the mutable frame counters as live, read-only properties.
-  for (const key of Object.keys(last) as (keyof typeof last)[]) {
-    Object.defineProperty(stats, key, { enumerable: true, get: () => last[key] });
+  const stats = {} as Stats2D;
+  // Forward live counters to their owners. Frame counters have non-configurable descriptors.
+  function expose<T extends object>(owner: T, keys: (keyof Stats2D & keyof T)[], configurable = true): void {
+    for (const key of keys) Object.defineProperty(stats, key, { enumerable: true, configurable, get: () => owner[key] });
+  }
+  expose(renderer, ['gpuPassMs', 'gpuSamples', 'gpuSampleFrame']);
+  expose(mem, ['bufferBytes', 'textureBytes', 'targetBytes']);
+  expose(renderer, ['lateCompiles', 'gpuErrors', 'fallbackAdapter']);
+  expose(last, Object.keys(last) as (keyof typeof last)[], false);
+
+  function sizeCanvas(width: number, height: number, w: number, h: number): void {
+    cssWidth = width; cssHeight = height;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
   }
 
   const engine: Engine2D = {
@@ -426,9 +426,7 @@ function engineOn<R extends TextureRecord, B>(
       }
       following?.disconnect();
       following = undefined;
-      cssWidth = width; cssHeight = height;
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
+      sizeCanvas(width, height, w, h);
     },
     clampCamera,
     zoomCameraAt(camera, x, y, zoom) {
@@ -436,7 +434,7 @@ function engineOn<R extends TextureRecord, B>(
       if (zoom === camera.zoom) return;
       const scale = zoom / camera.zoom;
       const pixelsX = canvas.width, pixelsY = canvas.height;
-      const origin = screenOffset(camera, cssWidth, cssHeight, pixelsX, pixelsY), v = place;
+      const origin = offsets(camera), v = place;
       v[0] = x - (x - origin[0]) * scale;
       v[1] = y - (y - origin[1]) * scale;
       v[2] = zoom;
@@ -538,9 +536,7 @@ function engineOn<R extends TextureRecord, B>(
       const ratio = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
       const w = Math.min(canvasLimit, device ? device.inlineSize : Math.round(box.inlineSize * ratio));
       const h = Math.min(canvasLimit, device ? device.blockSize : Math.round(box.blockSize * ratio));
-      cssWidth = box.inlineSize; cssHeight = box.blockSize;
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
+      sizeCanvas(box.inlineSize, box.blockSize, w, h);
     });
     try {
       observer.observe(canvas, { box: 'device-pixel-content-box' });

@@ -61,7 +61,7 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   readonly gpuErrors: number;
   readonly lateCompiles: number;
   /** A software adapter or renderer. */
-  readonly software: boolean;
+  readonly fallbackAdapter: boolean;
   readonly gpuPassMs: number | null;
   readonly gpuSamples: number;
   readonly gpuSampleFrame: number;
