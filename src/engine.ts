@@ -639,24 +639,21 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     syncMemory(st.backend);
   };
 
-  const frame = (scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void => {
-    if (st === null) destroyedEngine('frame');
-    if (scene.destroyed) destroyedScene('frame');
-    const r = st.backend;
-    follow?.apply();
+  // The game, physics followers, model players and attachment resolver advance once per frame, even for a view list.
+  const advanceScene = (scene: Scene, now: number, update?: (dt: number, time: number) => void, list?: ViewList): number | null => {
     tick(clock, now);
     const t0 = performance.now();
     if (update) {
       update(clock.dt, clock.time);
       // The update may have destroyed the scene or the engine: the frame ends here, before anything reads them.
-      if (st === null || scene.destroyed) return;
+      if (st === null || scene.destroyed || list?.released) return null;
     }
     // World-space animation targets and joint queries need this frame's interpolated body poses.
     scene.internal.dynamic.syncFollowers?.();
     const models = modelScenes.get(scene);
     if (models) {
       models.update(clock.dt);
-      if (st === null || scene.destroyed) return;
+      if (st === null || scene.destroyed || list?.released) return null;
     }
     const t1 = performance.now();
     // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22). Without frames the
@@ -675,6 +672,23 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     rs.exposure = scene.exposure;
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
+    stats.cpuMs.update = t1 - t0;
+    stats.cpuMs.lifecycle = t2 - t1;
+    stats.attachments = att.count;
+    stats.attachmentsVisited = att.visited;
+    stats.attachmentsResolved = att.resolved;
+    stats.attachmentsSheared = att.sheared;
+    return t0;
+  };
+
+  const frame = (scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void => {
+    if (st === null) destroyedEngine('frame');
+    if (scene.destroyed) destroyedScene('frame');
+    const r = st.backend;
+    follow?.apply();
+    const t0 = advanceScene(scene, now, update);
+    if (t0 === null) return;
+    const rs = scene.internal;
     r.renderFrame(rs, camera, time, output);
     if (rs.mem.released) return;
     shownScene = scene; shownCamera = camera;
@@ -687,13 +701,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       labels.frame(camera, 0, 0, cssWidth, cssHeight);
       t4 = performance.now();
     }
-    stats.cpuMs.update = t1 - t0;
-    stats.cpuMs.lifecycle = (t2 - t1) + (t4 - t3);
+    stats.cpuMs.lifecycle += t4 - t3;
     stats.cpuMs.total = t4 - t0;
-    stats.attachments = att.count;
-    stats.attachmentsVisited = att.visited;
-    stats.attachmentsResolved = att.resolved;
-    stats.attachmentsSheared = att.sheared;
     stats.anchors = labels?.count ?? 0;
     stats.anchorsVisible = labels?.visible ?? 0;
     r.finishFrameStats(clock);
@@ -704,9 +713,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (scene.destroyed) destroyedScene('prepareViews');
     const { createEngineViews } = await import('./engine-views.ts');
     if (st === null || scene.destroyed) fail('prepareViews: the engine or the scene was destroyed while the views were prepared');
-    cameraViews ??= createEngineViews(() => st?.backend ?? null, clock, time, syncMemory, () => {
-      if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
-    });
+    cameraViews ??= createEngineViews(() => st?.backend ?? null, clock, time, syncMemory, advanceScene);
     return cameraViews.prepareViews(scene, views);
   };
 

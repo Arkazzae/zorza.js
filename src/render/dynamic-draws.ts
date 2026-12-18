@@ -269,6 +269,8 @@ export interface WebGpuDynamicStores extends DynamicStores {
 export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   /** Copy followed body poses before resolving child transforms. */
   syncFollowers?: () => void;
+  /** Release animation players of models removed with their parent at the removal point. */
+  releasePlayer?: (slot: number) => void;
   /** The GPU half: WebGpuDynamicStores on WebGPU. */
   readonly stores: S;
   capacity: number;

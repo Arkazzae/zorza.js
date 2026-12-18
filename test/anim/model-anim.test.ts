@@ -66,7 +66,7 @@ test('scene players update before joint children and release their poses on remo
     const hand = actor.joint('outer');
     const child = scene.add('hero', { parent: hand, onParentRemoved: 'detach' });
     let count = 0;
-    actor.on('up', event => { assert.equal(event.object, actor); count++; });
+    actor.on('up', event => { assert.ok(event.object === actor); count++; });
     actor.play('bend', { fade: 0 });
     for (let i = 0; i < 6; i++) engine.frame(scene, camera, i * 16);
     assert.equal(count, 1);
@@ -79,5 +79,48 @@ test('scene players update before joint children and release their poses on remo
     assert.equal(child.parent, null);
     scene.destroy();
     assert.throws(() => child.play('bend'), /removed|destroyed/);
+  } finally { engine.destroy(); fake.restore(); }
+});
+
+test('a view list advances clips and joint children once, even with two cameras', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'high' });
+  try {
+    const pack = await openPack(buildPack([{ file: 'strip.glb', bytes: strip() }], { codecs: nodeCodecs }).bytes);
+    const hero = { pack, name: 'strip', events: [{ clip: 'bend', time: 0.02, name: 'up' }], warnings: [] };
+    const scene = await engine.createScene({ models: { hero } });
+    const actor = scene.add('hero');
+    const hand = actor.joint('outer');
+    const child = scene.add('hero', { parent: hand });
+    const views = await engine.prepareViews(scene, [
+      { camera: engine.createCamera(), rect: { x: 0, y: 0, width: 32, height: 48 } },
+      { camera: engine.createCamera(), rect: { x: 32, y: 0, width: 32, height: 48 } },
+    ]);
+    let ups = 0;
+    actor.on('up', () => { ups++; });
+    engine.frameViews(scene, views, 0);
+    engine.frameViews(scene, views, 16, () => actor.play('bend', { fade: 0 }));
+    assert.equal(ups, 0);
+    engine.frameViews(scene, views, 32);
+    assert.equal(ups, 1);
+    assert.ok(hand.worldPosition.y > 0);
+    assert.ok(Math.abs(child.worldPosition.y - hand.worldPosition.y) < 1e-5);
+  } finally { engine.destroy(); fake.restore(); }
+});
+
+test('a model removed with its parent gives up its player in the same frame', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'high' });
+  try {
+    const pack = await openPack(buildPack([{ file: 'strip.glb', bytes: strip() }], { codecs: nodeCodecs }).bytes);
+    const scene = await engine.createScene({ models: { hero: { pack, name: 'strip', events: [], warnings: [] } } });
+    const parent = scene.add('hero');
+    const child = scene.add('hero', { parent });
+    const play = child.play.bind(child);
+    parent.remove();
+    engine.frame(scene, engine.createCamera(), 0);
+    assert.equal(child.alive, false);
+    assert.throws(() => play('bend'), /removed/);
+    assert.throws(() => child.stop(), /removed/);
   } finally { engine.destroy(); fake.restore(); }
 });

@@ -1,21 +1,58 @@
 #!/bin/bash
 # Takes each check of the scene objects out in turn, runs the case that names it, and requires that case to fail.
-# Prints each failure. Exits non-zero when a mutated run still passes or a patch did not apply. Run from the repository
+# Only a named assertion failure on a passing baseline counts. Run from the repository
 # root of a clean checkout (h3-run.sh gives one); it restores the file after each case.
 #
 #   bash test/scene/instance-mutate.sh
 set -u
 bad=0
+run_cases() {
+  timeout 60 node --max-old-space-size=1024 --test --test-reporter=tap --test-name-pattern="$1" "$2"
+}
+
+# Require a complete TAP run. A file that fails to load, a failed hook or an
+# uncaught exception can also make node exit 1, but cannot kill a mutant.
+assertion_failures() {
+  PATTERN=$1 perl -ne '
+    if (/^not ok \d+ - (.*)$/) {
+      exit 1 unless $1 =~ /$ENV{PATTERN}/;
+      ++$failed;
+      $in_case = 1;
+    }
+    if ($in_case && /^  failureType: ["\x27]?testCodeFailure["\x27]?$/) {
+      ++$test_failures;
+    }
+    if ($in_case && /^  code: ["\x27]?ERR_ASSERTION["\x27]?$/) {
+      ++$assertions;
+    }
+    $in_case = 0 if /^  \.\.\./;
+    $total = $1 if /^# fail (\d+)$/;
+    END { exit 1 unless $total && $total == $failed && $total == $test_failures && $total == $assertions }
+  '
+}
+
+for file in test/scene/instance.test.ts test/core/math.test.ts; do
+  baseline=$(run_cases '.*' "$file" 2>&1) || { echo "Baseline failed: $file"; echo "$baseline"; exit 1; }
+done
+
 mutate() { # name, test-name pattern, perl substitution [, file, test file]
   local name=$1 pattern=$2 sub=$3 F=${4:-src/scene/instance.ts} T=${5:-test/scene/instance.test.ts}
-  perl -0pi -e "$sub" "$F"
+  local out s
+  git diff --quiet -- "$F" || { echo "Dirty source: $F"; exit 1; }
+  perl -0pi -e "$sub" "$F" || exit 1
   if git diff --quiet -- "$F"; then echo "== $name: PATCH DID NOT APPLY"; bad=1; return; fi
   echo "== $name"
   git diff -U0 -- "$F" | grep '^[-+][^-+]' | sed 's/^/   /'
-  out=$(timeout 60 node --max-old-space-size=1024 --test --test-name-pattern="$pattern" "$T" 2>&1); s=$?
-  if [ $s -eq 0 ]; then echo "   STILL PASSES: the case does not test this check"; bad=1
-  else echo "$out" | grep -E '^not ok|^# (pass|fail)|AssertionError|Missing expected|actual|expected' | head -8 | sed 's/^/   /'; fi
-  git checkout -q -- "$F"
+  out=$(run_cases "$pattern" "$T" 2>&1); s=$?
+  git checkout -q -- "$F" || exit 1
+  if [ "$s" -eq 0 ]; then
+    echo "   STILL PASSES: the case does not test this check"; bad=1
+  elif [ "$s" -eq 1 ] && assertion_failures "$pattern" <<<"$out"; then
+    grep -E '^not ok|^# (pass|fail)|ERR_ASSERTION|Missing expected|actual|expected' <<<"$out" | head -8 | sed 's/^/   /'
+  else
+    echo "   INVALID RUN (exit $s): expected an assertion failure in the named case"; bad=1
+    echo "$out"
+  fi
 }
 mutate 'M1 handle compare removed' 'removed object|parent removed before its child \(onParentRemoved .remove.\)' \
   's/if \(d\.handles\[s\] !== h \|\| d\.slotInfo\[s \* SLOT_INFO \+ S_GEN\] !== this\._gen\) return gone\(this\);/if (d.slotInfo[s * SLOT_INFO + S_GEN] !== this._gen) return gone(this);/'
@@ -38,11 +75,11 @@ mutate 'M7b made with a quaternion keeps zero angles' 'made with a quaternion' \
 mutate 'M8 worldPosition reads the slot' 'worldPosition before the resolver' \
   's/if \(r < 0\) return dyn\.transforms\[s \* 8 \+ k\];/return dyn.transforms[s * 8 + k];/'
 mutate 'M9 registry entry trusted without the owner check' 'listener of a removed object' \
-  's/return o !== undefined && o\._handle === handle && o\.alive \? o : null;/return o !== undefined ? o : null;/'
+  's/return o !== undefined && o\._handle === handle && o\.alive \? o\._modelOwner \?\? o : null;/return o !== undefined ? o._modelOwner ?? o : null;/'
 mutate 'M10 attachment row cached at first use' "parent removed before its child \\(onParentRemoved .detach.\\)" \
   's/const r = att\.rowOf\[slot\];\n    if \(r >= 0\)/const r = ((o as unknown as { row_?: number }).row_ ??= att.rowOf[slot]);\n    if (r >= 0)/'
 mutate 'M11 per-axis chain read without the stretch half' 'per-axis scale composes' \
-  's/  if \(t\.stretchRows > 0\) \{ stretchHalf\(\)\.readChain\(t, dyn, row, out\); return; \}\n//' src/scene/attachments.ts
+  's/  if \(t\.stretchRows > 0\) \{ stretchHalf\(\)\.refreshChain\(t, dyn, row, out\); return; \}\n//' src/scene/attachments.ts
 mutate 'M12 listener called on a removed object' 'removes its object or another one' \
   's/      if \(stopped \|\| !o\.alive\) return;\n      fn\(event\);/      if (stopped) return;\n      fn(event);/' src/scene/instance-events.ts
 mutate 'M13 touch hovers without a press' 'touch has no pointerover' \

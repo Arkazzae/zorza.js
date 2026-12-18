@@ -1,12 +1,10 @@
 // Camera view lists are optional. The engine loads their lifecycle code on first prepareViews.
 
 import { fail } from './core/assert.ts';
-import { tick, type Clock } from './core/clock.ts';
+import type { Clock } from './core/clock.ts';
 import type { ViewHistory } from './render/temporal-view.ts';
 import type { CameraView, Scene, ViewList } from './engine.ts';
 import type { FrameTime, RenderBackend, ViewListCore } from './render/backend.ts';
-import { resolveAttachments } from './scene/attachments.ts';
-import { flushRemovals } from './scene/lifecycle.ts';
 import { ALL_VISIBILITY, CANVAS } from './scene-contract/views.ts';
 
 export interface EngineViews {
@@ -17,7 +15,7 @@ export interface EngineViews {
 
 export function createEngineViews(
   backend: () => RenderBackend | null, clock: Clock, time: FrameTime, syncMemory: (renderer: RenderBackend) => void,
-  publishEdits: () => void,
+  advanceScene: (scene: Scene, now: number, update?: (dt: number, time: number) => void, list?: ViewList) => number | null,
 ): EngineViews {
   // Prepared view lists, so a released scene or engine releases what its lists made.
   const viewLists = new Map<ViewListCore, Scene>();
@@ -61,27 +59,11 @@ export function createEngineViews(
     const core = viewListCores.get(list);
     if (core === undefined || core.released) fail('frameViews: the view list was released, or is not this engine\'s');
     if (viewLists.get(core) !== scene) fail('frameViews: the view list was prepared for another scene');
-    tick(clock, now);
-    const t0 = performance.now();
-    if (update) {
-      update(clock.dt, clock.time);
-      if (backend() === null || scene.destroyed) return;
-    }
-    const t1 = performance.now();
-    // One edit publication and one lifecycle pass for every view.
-    publishEdits();
-    const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
-    if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
-      flushRemovals(dyn, rs.arena, att);
-      resolveAttachments(att, dyn);
-    }
-    rs.exposure = scene.exposure;
-    rs.envIntensity = scene.envIntensity;
-    time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
+    const t0 = advanceScene(scene, now, update, list);
+    if (t0 === null) return;
     r.views!.render(core, time);
     if (core.released) return;
     const t2 = performance.now();
-    stats.cpuMs.update = t1 - t0;
     stats.cpuMs.total = t2 - t0;
     r.finishFrameStats(clock);
   };

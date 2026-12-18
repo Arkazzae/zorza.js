@@ -569,6 +569,18 @@ test('follow copies a body before children resolve and leaves its last pose on r
   assert.equal(a.position.x, 7);
 });
 
+test('frameViews copies a body after the update and before resolving children', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const body = new World().createBody({ position: [1, 0, 0] });
+  const parent = s.scene.add('box');
+  const child = s.scene.add('tri', { parent, position: [1, 0, 0] });
+  parent.follow(body, { interpolate: false });
+  const views = await s.engine.prepareViews(s.scene, [{ camera: s.camera }]);
+  s.engine.frameViews(s.scene, views, 16, () => body.position.set(6, 2, 1));
+  assert.deepEqual(slotPose(s.scene, parent).slice(0, 3), [6, 2, 1]);
+  assert.deepEqual(slotPose(s.scene, child).slice(0, 3), [7, 2, 1]);
+});
+
 test('refused additions leave room for a full block', async (t) => {
   const s = await objectScene({ dynamicCapacity: 2, maxInstances: 2, instanceFields: { glow: 'f32' } });
   t.after(s.close);

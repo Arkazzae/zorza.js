@@ -119,7 +119,16 @@ export async function prepareModels(models: SceneModel[]) {
       throw error;
     }
     const o = parts[0] as ModelInstance;
-    if (player) { player.object = o; slots.set(o, live.length); live.push(player); }
+    if (player) {
+      player.object = o;
+      slots.set(o, live.length);
+      live.push(player);
+      // A child removed by attachment policy never goes through its public remove().
+      root.dyn!.releasePlayer ??= slot => {
+        const removed = root.objects[slot];
+        if (removed) release(removed);
+      };
+    }
     for (let i = 1; i < parts.length; i++) parts[i]._modelOwner = o;
     function active(): AnimPlayer<ModelInstance> {
       o._slot();
