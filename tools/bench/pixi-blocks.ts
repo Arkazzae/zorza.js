@@ -1,6 +1,6 @@
 // node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks [--gpu] [--launches 9] [--angles repeat|unique|mixed]
 // CPU submission or separate GPU timings for 10,000 moving sprites. The GPU mode opens one
-// browser per implementation. There is no A/A control here, so the summary gives no verdict.
+// browser per implementation. CPU controls use PixiJS 8.23.0 with --controls --angles repeat or unique.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { productionPlugin } from '../production.ts';
+import { controlOrder, controlVerdict } from './pixi-controls.ts';
 
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'];
 function workloads(selection?: string) {
@@ -131,12 +132,61 @@ function launchOrder(i: number, gpu: boolean): number {
   return gpu && Math.floor(i / 4) % 2 ? 3 - i % 4 : i % 4;
 }
 
+export function launchPlan(launches: number, pixi: string, selection?: string, gpu = false, controls = false) {
+  const cases = workloads(selection);
+  const plan: { group: number; role: string | undefined; request: Request }[] = [];
+  if (controls) {
+    assert(!gpu && pixi === '8.23.0' && launches === 9 && (selection === 'repeat' || selection === 'unique'),
+      '--controls requires CPU, PixiJS 8.23.0, nine launches and --angles repeat or unique');
+  }
+  for (let i = 0; i < (gpu ? launches * names.length : launches); i++) {
+    const group = i + 1;
+    for (const role of controls ? controlOrder(group) : [undefined]) {
+      for (const item of i % 2 ? [...cases].reverse() : cases) {
+        plan.push({ group, role, request: { ...item, pixi, order: launchOrder(i, gpu) } });
+      }
+    }
+  }
+  return plan;
+}
+
+type Launch = ReturnType<typeof readLaunch> & { launch: number; role?: string; sha256: string; api?: object };
+
+export function summarizeControls(rows: Launch[], angles?: string) {
+  const plan = launchPlan(9, '8.23.0', angles, false, true);
+  assert.equal(rows.length, plan.length, 'incomplete controls');
+  assert.equal(new Set(rows.map(r => r.sha256)).size, rows.length, 'reused shot report');
+  for (const [i, row] of rows.entries()) {
+    const { group, role, request } = plan[i];
+    assert.equal(row.launch, group);
+    assert.equal(row.role, role);
+    const { backend, angles, pixi, order } = row;
+    assert.deepEqual({ backend, angles, pixi, order }, request);
+    assert.deepEqual(Object.keys(row.ms).sort(), [...names].sort());
+    assert.deepEqual(row.chrome, rows[0].chrome);
+    const first = rows.find(r => r.backend === backend)!;
+    assert.equal(row.renderer, first.renderer);
+    assert.deepEqual(row.adapter, first.adapter);
+    assert(row.api);
+    assert.deepEqual(row.api, first.api, 'work counters changed on ' + backend);
+  }
+  return workloads(angles).flatMap(({ backend, angles }) => {
+    const group = rows.filter(r => r.backend === backend);
+    return [['addSprite', 'Sprite'], ['addMany2D', 'ParticleContainer']].map(([zorza, pixi]) => {
+      const samples = group.map(row => ({ group: row.launch, role: row.role!, receipt: row.sha256,
+        zorza: row.ms[zorza], pixi: row.ms[pixi] }));
+      return { backend, angles, zorza, pixi, metric: 'submissionMs', verdict: controlVerdict(samples) };
+    });
+  });
+}
+
 function sha256(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
+    controls: { type: 'boolean', default: false },
     gpu: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' }, angles: { type: 'string' },
   } });
   assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
@@ -148,6 +198,7 @@ if (import.meta.main) {
   assert.equal(manifest.name, 'pixi.js');
   const pixi = manifest.version as string;
   assert(pixi === '8.22.0' || pixi === '8.23.0', 'expected PixiJS 8.22.0 or 8.23.0');
+  const plan = launchPlan(launches, pixi, values.angles, gpu, values.controls);
   const esbuild = await import(pathToFileURL(resolve('bench/.vendor/node_modules/esbuild/lib/main.js')).href);
   assert.equal(esbuild.version, '0.28.2');
   mkdirSync(out, { recursive: true });
@@ -162,32 +213,33 @@ if (import.meta.main) {
     const identity = {
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       pixi, launches, cases, gpu, production: true, esbuild: esbuild.version, node: process.version,
+      ...(values.controls && { controls: true, controlsSha256: sha256('tools/bench/pixi-controls.ts') }),
       host: hostname(), os: release(), cpu: cpus()[0]?.model, device: process.env.DRI_PRIME,
       runnerSha256: sha256(import.meta.filename), shotSha256: sha256('tools/shot.ts'),
       siteSha256: Object.fromEntries(readdirSync(stage).sort().map(file => [file, sha256(join(stage, file))])),
     };
     writeFileSync(join(out, 'machine.json'), JSON.stringify(identity, null, 2), { flag: 'wx' });
     const rows = [];
-    for (let i = 0; i < (gpu ? launches * names.length : launches); i++) {
-      for (const item of i % 2 ? [...cases].reverse() : cases) {
-        const request: Request = { ...item, pixi, order: launchOrder(i, gpu) };
-        const file = 'launch-' + (i + 1) + '-' + item.backend + '-' + item.angles;
-        const params: URLSearchParams = new URLSearchParams({ ...request, order: String(request.order) });
-        const before = loadavg();
-        const shot: SpawnSyncReturns<string> = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
-          '--size', '1000x1000', '--frames', '2', '--timeout', '90', '--url-params', params.toString(), '--out', join(stage, 'shot.png')],
-        { encoding: 'utf8', maxBuffer: 16 << 20 });
-        const path = join(out, file + '.json');
-        writeFileSync(path, shot.stdout ?? '', { flag: 'wx' });
-        if (shot.error) throw shot.error;
-        assert.equal(shot.status, 0, file + ' failed, see ' + path + '\n' + shot.stderr.slice(-500));
-        const result = readLaunch(JSON.parse(shot.stdout), request, gpu);
-        rows.push({ launch: i + 1, ...result, loadBefore: before, loadAfter: loadavg(), file: file + '.json', sha256: sha256(path) });
-        console.log(file, result.ms);
-      }
+    for (const { group, role, request } of plan) {
+      const file = ['launch', group, ...(role ? [role] : []), request.backend, request.angles].join('-');
+      const params: URLSearchParams = new URLSearchParams({ ...request, order: String(request.order) });
+      const before = loadavg();
+      const shot: SpawnSyncReturns<string> = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
+        '--size', '1000x1000', '--frames', '2', '--timeout', '90', '--url-params', params.toString(), '--out', join(stage, role ? file + '.png' : 'shot.png')],
+      { encoding: 'utf8', maxBuffer: 16 << 20 });
+      const path = join(out, file + '.json');
+      writeFileSync(path, shot.stdout ?? '', { flag: 'wx' });
+      if (shot.error) throw shot.error;
+      assert.equal(shot.status, 0, file + ' failed, see ' + path + '\n' + shot.stderr.slice(-500));
+      const report = JSON.parse(shot.stdout);
+      const result = readLaunch(report, request, gpu);
+      rows.push({ launch: group, ...result, ...(role && { role, api: report.stats.api }),
+        loadBefore: before, loadAfter: loadavg(), file: file + '.json', sha256: sha256(path) });
+      console.log(file, result.ms);
     }
-    const summary = summarize(rows, launches, pixi, values.angles, gpu);
-    writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, summary, rows }, null, 2) + '\n', { flag: 'wx' });
+    const controls = values.controls ? summarizeControls(rows, values.angles) : undefined;
+    const summary = summarize(controls ? rows.filter(r => r.role === 'A') : rows, launches, pixi, values.angles, gpu);
+    writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, summary, rows, controls }, null, 2) + '\n', { flag: 'wx' });
     console.log(JSON.stringify(summary, null, 2));
   } finally { rmSync(stage, { recursive: true, force: true }); }
 }

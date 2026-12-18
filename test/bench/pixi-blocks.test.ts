@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readLaunch, summarize } from '../../tools/bench/pixi-blocks.ts';
+import { launchPlan, readLaunch, summarize, summarizeControls } from '../../tools/bench/pixi-blocks.ts';
+import { controlOrder } from '../../tools/bench/pixi-controls.ts';
 
 const request = { backend: 'webgpu', angles: 'repeat', pixi: '8.22.0', order: 0 };
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'];
@@ -78,6 +79,55 @@ test('mixed rotations require a separate series on both backends', () => {
   assert.throws(() => summarize(rows, 1, request.pixi));
   assert.throws(() => summarize(rows, 1, request.pixi, 'unique'));
   assert.throws(() => summarize(rows, 1, request.pixi, 'other'));
+});
+
+test('CPU controls repeat the same two browser launches for every role in each group', () => {
+  const pixi = '8.23.0';
+  assert.throws(() => launchPlan(9, '8.22.0', 'repeat', false, true));
+  assert.throws(() => launchPlan(8, pixi, 'repeat', false, true));
+  assert.throws(() => launchPlan(9, pixi, 'repeat', true, true));
+  for (const angles of [undefined, 'mixed']) assert.throws(() => launchPlan(9, pixi, angles, false, true));
+  for (const angles of ['repeat', 'unique']) {
+    const plan = launchPlan(9, pixi, angles, false, true);
+    assert.equal(plan.length, 72);
+    for (let group = 1; group <= 9; group++) {
+      const backends = group % 2 ? ['webgpu', 'webgl2'] : ['webgl2', 'webgpu'];
+      assert.deepEqual(plan.filter(p => p.group === group), controlOrder(group).flatMap(role =>
+        backends.map(backend => ({ group, role, request: { backend, angles, pixi, order: (group - 1) % 4 } }))));
+    }
+  }
+});
+
+test('controls require independent shots, matching browser and GPU identities and the same work per backend', () => {
+  const rows = launchPlan(9, '8.23.0', 'repeat', false, true).map(({ group, role, request }, i) => {
+    const shot = report(request);
+    const row = readLaunch(shot, request);
+    if (role === 'A') {
+      row.ms.Sprite *= 2;
+      row.ms.ParticleContainer *= 3;
+    }
+    return { ...row, launch: group, role, api: shot.stats.api, sha256: (i + 1).toString(16).padStart(64, '0') };
+  });
+  const results = summarizeControls(rows, 'repeat');
+  assert.deepEqual(results.map(r => [r.backend, r.zorza, r.pixi]), ['webgpu', 'webgl2'].flatMap(backend =>
+    [[backend, 'addSprite', 'Sprite'], [backend, 'addMany2D', 'ParticleContainer']]));
+  for (const result of results) assert.deepEqual(result.verdict.comparison, Array(9).fill(result.pixi === 'Sprite' ? 2 : 3));
+  assert.throws(() => summarizeControls(rows.slice(1), 'repeat'));
+  const index = rows.findIndex(row => row.role === 'D' && row.launch === 9);
+  const edits: ((r: typeof rows[number]) => void)[] = [
+    r => r.sha256 = rows[0].sha256,
+    r => r.role = 'A',
+    r => r.order++,
+    r => r.chrome.version = 'other',
+    r => r.adapter.vendor = 'other',
+    r => r.renderer = 'other',
+    r => r.api.Sprite.bufferBytes++,
+  ];
+  for (const edit of edits) {
+    const changed = structuredClone(rows);
+    edit(changed[index]);
+    assert.throws(() => summarizeControls(changed, 'repeat'));
+  }
 });
 
 function gpuReport(input = request) {
