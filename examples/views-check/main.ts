@@ -151,7 +151,11 @@ async function main(): Promise<void> {
   {
     const { engine, canvas } = await engineAt(W, H);
     engine.post.dither = 1;
+    // prepareViews issues all post pipelines for this tier. Preload the same set (bloom and exposure
+    // on medium) with the reference scene, so its count includes them before the first frame.
+    if (engine.backend === 'webgpu') engine.post.bloom = 1;
     const scene = await engine.createScene(content(true, true), { mergeStatics: false });
+    if (engine.backend === 'webgpu') engine.post.bloom = 0;
     const { a } = cameras(engine);
     engine.frame(scene, a, 0);
     engine.frame(scene, a, 16);

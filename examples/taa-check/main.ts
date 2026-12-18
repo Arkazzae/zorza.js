@@ -212,11 +212,17 @@ interface MoverRun { readonly o: Opened; readonly scene: Scene; readonly camera:
  */
 type TaaStart = 'off' | 'on' | 'preload';
 
-async function moverRun(mode: Mover, w = W, h = H, transparent = false, taa: TaaStart = 'off'): Promise<MoverRun> {
+async function moverRun(mode: Mover, w = W, h = H, transparent = false, taa: TaaStart = 'off', preloadEffects = false): Promise<MoverRun> {
   const o = await open(w, h, { transparent });
   const { content, options } = await moverContent(mode, transparent);
   if (taa !== 'off') postOf(o.engine).taa = true;
+  // stats.pipelines counts requests. WebGPU normally issues unused effects one per frame.
+  // For the count comparison only, issue them with both scenes and draw every frame without them.
+  const post = o.engine.post;
+  const preload = preloadEffects && o.engine.backend === 'webgpu';
+  if (preload) { post.bloom = 1; post.depthOfField = true; }
   const scene = await o.engine.createScene(content, options);
+  if (preload) { post.bloom = 0; post.depthOfField = false; }
   if (taa === 'preload') postOf(o.engine).taa = false;
   return { o, scene, camera: moverCamera(o.engine), pose: spawnMover(scene, mode) };
 }
@@ -381,10 +387,11 @@ async function offCostsNothing(): Promise<void> {
 async function historyAndCompiles(): Promise<void> {
   await runCase('history, jitter, compiles, memory', async () => {
     // The stock pipeline count: the same scene on an engine that never turns TAA on.
-    const stock = await moverRun('rigid');
+    const forCount = (taa: TaaStart) => moverRun('rigid', W, H, false, taa, true);
+    const stock = await forCount('off');
     let pipelinesStock = -1;
     try { frameAt(stock, 0); pipelinesStock = stock.o.engine.stats.pipelines; } finally { closeRun(stock); }
-    const r = await moverRun('rigid', W, H, false, 'preload');
+    const r = await forCount('preload');
     try {
       need(r.o.engine, 'taa');
       const e = r.o.engine, post = postOf(e);
