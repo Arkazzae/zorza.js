@@ -9,9 +9,9 @@ import { EngineError } from '../../src/core/assert.ts';
 import { fromEuler, toEuler, type EulerOrder } from '../../src/core/math/quat.ts';
 import { World } from '../../src/physics/world.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
-import { spawnDynamic } from '../../src/render/dynamic-draws.ts';
+import { despawnDynamic, spawnDynamic } from '../../src/render/dynamic-draws.ts';
 import { addMany } from '../../src/scene/many.ts';
-import type { Instance, InstancePointerEvent } from '../../src/scene/instance.ts';
+import { objectAt, type Instance, type InstancePointerEvent } from '../../src/scene/instance.ts';
 import type { Scene } from '../../src/engine.ts';
 import { meshes, objectScene } from './instance-scene.ts';
 
@@ -542,6 +542,26 @@ test('events: a listener that removes its object or another one during the dispa
   assert.ok(!calls.includes('after destroy'));
   // The listeners left the canvas with the scene.
   assert.equal((s.listeners.get('pointerdown') ?? []).length, 0);
+});
+
+test('objectAt rejects a dead handle before the flush and a stale handle after reuse [check: registry ownership]', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const a = s.scene.add('box');
+  const root = a._root, slot = a.slot, handle = a._handle;
+  assert.ok(objectAt(root, handle) === a);
+
+  // The renderer invalidates the handle immediately. The registry still holds the object until flushRemovals.
+  assert.ok(despawnDynamic(s.scene.internal.dynamic, handle));
+  assert.ok(root.objects[slot] === a);
+  assert.ok(objectAt(root, handle) === null, 'the registered object is no longer alive');
+
+  s.frame();
+  assert.ok(root.objects[slot] === undefined);
+  const b = s.scene.add('box');
+  assert.equal(b.slot, slot);
+  assert.notEqual(b._handle, handle);
+  assert.ok(objectAt(root, b._handle) === b);
+  assert.ok(objectAt(root, handle) === null, 'the live object owns a different handle');
 });
 
 test('a listener of a removed object never reaches the next owner of its slot [check: the registry entry owns the slot]', async (t) => {

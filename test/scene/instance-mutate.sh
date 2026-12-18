@@ -74,7 +74,7 @@ mutate 'M7b made with a quaternion keeps zero angles' 'made with a quaternion' \
   's/\} else \{\n      r\.x_ = Number\.NaN;\n    \}/}/'
 mutate 'M8 worldPosition reads the slot' 'worldPosition before the resolver' \
   's/if \(r < 0\) return dyn\.transforms\[s \* 8 \+ k\];/return dyn.transforms[s * 8 + k];/'
-mutate 'M9 registry entry trusted without the owner check' 'listener of a removed object' \
+mutate 'M9 registry entry trusted without the owner check' 'objectAt rejects a dead handle|listener of a removed object' \
   's/return o !== undefined && o\._handle === handle && o\.alive \? o\._modelOwner \?\? o : null;/return o !== undefined ? o._modelOwner ?? o : null;/'
 mutate 'M10 attachment row cached at first use' "parent removed before its child \\(onParentRemoved .detach.\\)" \
   's/const r = att\.rowOf\[slot\];\n    if \(r >= 0\)/const r = ((o as unknown as { row_?: number }).row_ ??= att.rowOf[slot]);\n    if (r >= 0)/'
