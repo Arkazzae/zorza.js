@@ -541,7 +541,7 @@ test('teardown: the scene\'s particle buffers are released to the byte; its Part
 test('named kinds, placement, rotation and parent ownership', async () => {
   const r = await rig();
   const scene = await r.engine.createScene(content(), {
-    particles: { trail: { capacity: 16, maxEmitters: 1, life: 1, rate: 120, inherit: 1 } },
+    particles: { trail: { capacity: 16, maxEmitters: 1, life: 1, size: 1, rate: 120, inherit: 1 } },
   });
   const other = await r.engine.createScene(content());
   const foreign = other.add('cube');

@@ -443,8 +443,9 @@ function openEdit(ed: EditorState): SceneEdit {
       return first;
     },
     addStatics(descs) {
-      const l = staging(r, 'addStatics'), list = listOf(descs, 'addStatics').map(s => ({
-        ...s, mesh: meshIndexOf(ed, l, s.mesh), materials: s.materials?.map(m => resolveMaterial(l, m)),
+      const l = staging(r, 'addStatics'), list = listOf(descs, 'addStatics').map(({ mesh, materials, ...s }) => ({
+        ...s, mesh: meshIndexOf(ed, l, mesh),
+        ...(materials === undefined ? {} : { materials: materials.map(m => resolveMaterial(l, m)) }),
       })), first = ed.next.static;
       addStatics(l, first, list, ctx);
       r.ops.push({ op: 'addStatics', first, descs: list });

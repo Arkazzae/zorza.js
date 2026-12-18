@@ -243,6 +243,7 @@ test('orbit: right-drag and Shift-drag pan in the view plane; the point under th
   near(o.target[1], 50 * perPixel, 1e-6, 'drag down moves the target up');
   // Pan scales with distance, and follows yaw: at yaw π/2 screen right is -Z.
   const el2 = new FakeElement(), far = orbitOn(el2, { yaw: Math.PI / 2, pitch: 0, distance: 20 });
+  far.camera.fovY = fov;
   drag(el2, 400, 300, 100, 0, { button: 2 });
   near(far.target[2], 100 * 2 * perPixel, 1e-5, 'twice as far, twice the pan; along +Z');
   near(far.target[0], 0, 1e-6, 'no x');

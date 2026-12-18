@@ -242,8 +242,12 @@ test('a scene holds its environment from the call on, also when it loads code fi
   try {
     const environment = await engine.createEnvironment(hdr, { size: 16 });
     // Each of these awaits before the backend's build begins: picking's code, lines, the edits' code, TAA's passes.
+    const pick = (name: string) => {
+      const data = content();
+      return { ...data, meshes: data.meshes.map(m => m.name === name ? { ...m, pick: true } : m) };
+    };
     const ways: [string, () => Promise<Scene>][] = [
-      ['pick', () => engine.createScene(content(), { environment, pick: { meshes: ['crate'] } })],
+      ['pick', () => engine.createScene(pick('crate'), { environment })],
       ['lines', () => engine.createScene(content(), { environment, lines: true })],
       ['editable', () => engine.createScene(content(), { environment, editable: true })],
       ['taa', () => { engine.post.taa = true; return engine.createScene(content(), { environment }); }],
@@ -256,13 +260,13 @@ test('a scene holds its environment from the call on, also when it loads code fi
       scene.destroy();
     }
     engine.post.taa = false;
-    // A build that fails after the hold, early (picking's options) and late (the content), gives it back.
-    await assert.rejects(engine.createScene(content(), { environment, pick: { meshes: [99] } }), /out of range/);
+    // A build that fails after the hold, early (picking a skinned mesh) and late (the content), gives it back.
+    await assert.rejects(engine.createScene(pick('figure'), { environment }), /static layout only/);
     await assert.rejects(engine.createScene({ ...content(), meshes: [] }, { environment, lines: true }), /out of range/);
     // A dead environment is refused at once.
     environment.destroy();
     assert.equal(environment.destroyed, true);
-    await assert.rejects(engine.createScene(content(), { environment, pick: { meshes: ['crate'] } }), /must be live and belong to this engine/);
+    await assert.rejects(engine.createScene(pick('crate'), { environment }), /must be live and belong to this engine/);
   } finally {
     engine.destroy();
     fake.restore();
