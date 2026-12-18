@@ -44,7 +44,7 @@ function slots(capacity: number, stretched: boolean): PickInstances & { count: n
   };
 }
 
-/** Writes a dynamic instance at slot: transform word 3 is the largest |axis| and the ratios carry the rest (Scene.setScale). */
+/** Writes a dynamic instance at slot: transform word 3 is the largest |axis| and the ratios carry the rest (Instance.scale). */
 function put(inst: PickInstances & { count: number }, slot: number, handle: number, mesh: number, position: number[], q: number[], axes: number[]): void {
   const s = Math.max(...axes.map(Math.abs)), b = slot * 8;
   inst.handles[slot] = handle; inst.mesh[slot] = mesh; inst.visible[slot] = 1;

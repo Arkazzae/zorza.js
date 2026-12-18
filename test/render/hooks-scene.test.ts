@@ -98,7 +98,7 @@ test('a scene without hooks creates the pipelines it did before, with or without
   assert.ok(!runs[0].some((l) => l.includes('hook')));
 });
 
-test('hook parameters: the hook\'s pipelines and groups read them in the vertex stage, setHookParam uploads them; a scene without parameters keeps one region', async () => {
+test('hook parameters: the hook\'s pipelines and groups read them in the vertex stage, material.params updates them; a scene without parameters keeps one region', async () => {
   const LIFT: HookDesc = {
     name: 'lift', wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + v.params.lift * v.params.k, v.normal, v.tangent); }',
     maxDisplacement: 2, castShadows: true, params: { lift: 'vec3f', k: 'f32' },

@@ -27,7 +27,7 @@ const spot: LightDesc = {
 };
 const scene = await engine.createScene({ meshes: [geometry], statics: [{ mesh: 0 }], lights: [sun, point, spot] }, { mergeStatics: false });
 
-await checkExactHeap('setLight, directional', (n) => {
+await checkExactHeap('writeLight, directional', (n) => {
   for (let i = 0; i < n; i++) writeLight(scene.internal.lights, 0, sun);
 });
 
@@ -51,7 +51,7 @@ for (let round = 0; round < 2000; round++) {
 }
 writeLight(scene.internal.lights, 1, point);
 writeLight(scene.internal.lights, 2, spot);
-await checkExactHeap('setLight, directional after lights of every shape', (n) => {
+await checkExactHeap('writeLight, directional after lights of every shape', (n) => {
   for (let i = 0; i < n; i++) writeLight(scene.internal.lights, 0, sun);
 });
 

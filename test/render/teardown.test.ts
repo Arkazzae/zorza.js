@@ -142,11 +142,11 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   assert.deepEqual(short.internal.lights.f32, explicit.internal.lights.f32);
 });
 
-test('setLight allocates nothing a call, for one light and after lights of every shape', async () => {
+test('writeLight allocates nothing per call, for one light and after lights of every shape', async () => {
   const outputs = await checkAllocationProbe(new URL('./set-light-alloc-probe.ts', import.meta.url));
   for (const output of outputs) {
-    assert.match(output, /"name":"setLight, directional","sampledBytes":0,/);
-    assert.match(output, /"name":"setLight, directional after lights of every shape","sampledBytes":0,/);
+    assert.match(output, /"name":"writeLight, directional","sampledBytes":0,/);
+    assert.match(output, /"name":"writeLight, directional after lights of every shape","sampledBytes":0,/);
     assert.match(output, /"name":"light objects, moving point and spot","sampledBytes":0,/);
   }
 });

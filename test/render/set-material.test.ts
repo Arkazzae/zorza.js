@@ -1,4 +1,4 @@
-// Material swap on a live dynamic instance (Scene.setMaterial, ARCHITECTURE §15): a submesh, or every submesh, takes
+// Material swap on a live dynamic instance (Instance.material and Instance.setMaterial, ARCHITECTURE §15): a submesh, or every submesh, takes
 // another of the scene's materials in place. Checked against a fresh set (and a fresh scene) spawned with the final
 // materials and the same state: the same draws in the same order, the same record bits (uv0 recomposed with the new
 // material's placement and the instance's UV transform, tint, joints, light mask and morph block kept), segments and

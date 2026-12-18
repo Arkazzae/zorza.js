@@ -1,6 +1,6 @@
 // Instance fields (src/render/instance-fields.ts; SceneOptions.instanceFields, HookDesc.instance): the layout and its
 // defaults, the prefix rule that keeps a hook's offsets the engine's for its life, the glue that reads a slot's block
-// behind the transform slots, and the dynamic set's blocks on the fake device: spawn, reuse, setField, the bulk view,
+// behind the transform slots, and the dynamic set's blocks on the fake device: spawn, reuse, instance.params, the bulk view,
 // growth and the refusals. examples/hook-render-check holds the GPU side to placements (renderFields).
 
 import { strict as assert } from 'node:assert';
@@ -86,7 +86,7 @@ const content = (statics: unknown[] = []): SceneContent => ({
   lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
 }) as SceneContent;
 
-test('spawns, reused slots, setField, the bulk view and growth keep each slot\'s block; a stock scene has none', async () => {
+test('spawns, reused slots, instance.params, the bulk view and growth keep each slot\'s block; a stock scene has none', async () => {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
   try {
@@ -118,7 +118,7 @@ test('spawns, reused slots, setField, the bulk view and growth keep each slot\'s
     assert.throws(() => c.params.amount = 9, /removed/);
     assert.deepEqual(block(d)[3], 0);
     assert.throws(() => d.params.nope = 1, TypeError);
-    assert.throws(() => d.params.dir = [1, 2], /setField: dir is a vec3f: 3 finite numbers/);
+    assert.throws(() => d.params.dir = [1, 2], /instance\.params\.dir expects vec3f \(3 finite float32 values\)/);
     assert.throws(() => scene.add(1, { params: { nope: 1 } }), /spawn: 'nope' is not one of the scene's instance fields \(dir, amount, shade, spare\)/);
     assert.throws(() => scene.add(1, { params: { amount: [1, 2] } }), /spawn: amount is a f32, which takes a number/);
     scene.destroy();
@@ -150,7 +150,7 @@ test('spawns, reused slots, setField, the bulk view and growth keep each slot\'s
   }
 });
 
-test('one setField uploads one block and an unchanged value none; a set without fields keeps its buffer; no allocation', () => {
+test('one setDynamicField uploads one block and an unchanged value none; a set without fields keeps its buffer; no allocation', () => {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc') as () => void;
   const { device, counts } = countingDevice();
@@ -199,7 +199,7 @@ test('one setField uploads one block and an unchanged value none; a set without 
       for (let f = 0; f < 300; f++) frame(f);
       best = Math.min(best, process.memoryUsage().heapUsed - heap);
     }
-    assert.ok(best < 64 * 1024, `the heap grew ${best} B over 300 frames of 2 000 setField calls (the best of three rounds)`);
+    assert.ok(best < 64 * 1024, `the heap grew ${best} B over 300 frames of 2 000 setDynamicField calls (the best of three rounds)`);
   } finally {
     (performance as unknown as { now: () => number }).now = now;
   }

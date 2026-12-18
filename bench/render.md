@@ -462,7 +462,7 @@ The timing driver rotates the engine order each repetition. Cold loads use the s
 
 ### Instance churn
 
-S8 starts with 50,000 live crates. From frame 1, every frame retires one cohort of 2,000 live handles before creating 2,000 replacements. Zorza uses `Scene.spawn` and `Scene.despawn`. Three.js, Babylon.js and PlayCanvas compact the live rows of their hardware instance buffers, change the draw count as handles leave and enter, and upload the affected matrix range. The rows use deterministic logical IDs. Native handles may be assigned differently when a frame is restored.
+S8 starts with 50,000 live crates. From frame 1, every frame retires one cohort of 2,000 live handles before creating 2,000 replacements. Zorza uses `Scene.add` and `Instance.remove`. Three.js, Babylon.js and PlayCanvas compact the live rows of their hardware instance buffers, change the draw count as handles leave and enter, and upload the affected matrix range. The rows use deterministic logical IDs. Native handles may be assigned differently when a frame is restored.
 
 Before each image capture the harness checks that the population went down to 48,000 and recovered to 50,000, that exactly 2,000 instances left and entered, and that the live IDs match the expected fingerprint. After capturing frames 60, 180 and 420 it reconstructs frame 60. The replay must restore the live IDs and match the first image within one RGB level per channel.
 

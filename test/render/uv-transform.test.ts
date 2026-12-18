@@ -1,4 +1,4 @@
-// Per-instance UV transforms (Scene.setUvTransform, ARCHITECTURE §5, §8, §15): uv0 = instance ∘ material ∘ mesh range,
+// Per-instance UV transforms (Instance.uvScale and Instance.uvOffset, ARCHITECTURE §5, §8, §15): uv0 = instance ∘ material ∘ mesh range,
 // composed on the CPU into the record's uv0 words, so no shader text changes. Checked here against every case of
 // KHR_texture_transform the pack reader places (folded, baked rotation and mirror, TEXCOORD_1, slots placed on their
 // own), the sprite-cell helper, what is marked for upload and for the shadow views, lifecycle (reuse, rewrite,
