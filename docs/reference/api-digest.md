@@ -105,7 +105,9 @@ Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
 Scene.addLight(desc);  lights[i].position.set(x, y, z);  lights[i].direction.set(x, y, z);  setLayerIntensity(layer, v);  lightCulling
 Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
 Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // HemisphereLight; first values: SceneOptions.ambient
-Scene.particles: addEmitter(kind, opts?), removeEmitter(e, immediate?), setEmitterTransform/Position/Rate, stopEmitter, burst, attach/detachEmitter, timeScale
+Scene.addEmitter(name, { position?, rotation?, quaternion?, parent?, rate? }?) -> Emitter
+Emitter: position, rotation, quaternion, parent, rate, alive, burst(count), remove({ now? }?)
+Scene.particles: kinds, emitters, time, timeScale
 Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // MeshDesc.pick: true, hit: object | staticIndex, mesh, submesh, triangle, t, point, normal, uv
 Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; indices?; first?; count?; colors?; color? = [1, 1, 1, 1]; size? = 1 px; round? = true; joins? = true },
   { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), destroy() }   // SceneOptions.lines

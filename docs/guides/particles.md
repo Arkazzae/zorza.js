@@ -4,13 +4,12 @@ Zorza evaluates billboard particles on the GPU. Your CPU code only writes a 32-b
 
 ## Kinds and emitters
 
-Declare particle **kinds** up front in `SceneOptions.particles` so pipelines compile and ring buffers allocate during `createScene`. At runtime, add, move, burst, and remove **emitters** without allocating:
+Declare particle **kinds** up front in `SceneOptions.particles` so pipelines compile and ring buffers allocate during `createScene`. Create an **emitter** for each source and keep it for later bursts. You can also supply a list of kinds with a `name` on each entry.
 
 ```ts
 const scene = await engine.createScene(content, {
-  particles: [
-    {
-      name: 'fire',
+  particles: {
+    fire: {
       capacity: 1500,
       maxEmitters: 4,
       rate: 700,
@@ -29,8 +28,7 @@ const scene = await engine.createScene(content, {
         [1, 0, 0, 0, 0],
       ],
     },
-    {
-      name: 'sparks',
+    sparks: {
       capacity: 1200,
       rate: 140,
       life: [1.2, 2.2],
@@ -43,19 +41,18 @@ const scene = await engine.createScene(content, {
       stretch: 0.025,
       color: [[0, 6, 4, 1.5, 1], [1, 0.4, 0.05, 0, 0]],
     },
-  ],
+  },
 });
 
-const p = scene.particles!;
-const brazier = p.addEmitter('fire', { position: [-2.5, 0.6, 0] });
-const hit = p.addEmitter('sparks', { rate: 0 }); // bursts only
+const brazier = scene.addEmitter('fire', { position: [-2.5, 0.6, 0] });
+const hit = scene.addEmitter('sparks', { rate: 0 }); // bursts only
 
 // On impact (allocation-free):
-p.setEmitterPosition(hit, x, y, z);
-p.burst(hit, 80);
+hit.position.set(x, y, z);
+hit.burst(80);
 ```
 
-`addEmitter` returns a generation-checked handle, or `0` if every slot up to `maxEmitters` (default `4`) is busy. Dead handles are safe no-ops. Invalid fields in `ParticleKindDesc` fail `createScene` with an `EngineError` (full table: [Particles API](../reference/api/particles.md)).
+Check `hit.alive` if your scene can run out of emitters. When all `maxEmitters` slots (default `4`) are busy, `scene.addEmitter` returns an inactive emitter. Writes to inactive or removed emitters have no effect. Invalid fields in `ParticleKindDesc` fail `createScene` with an `EngineError` (full table: [Particles API](../reference/api/particles.md)).
 
 ## Shapes and motion
 
@@ -81,15 +78,17 @@ Without a `texture`, particles render as soft round dots. Pass a texture index f
 ## Attaching, removal, and pausing
 
 ```ts
-const torch = scene.spawn('torch');
-const flame = p.addEmitter('fire', { attach: torch, offset: [0, 0.4, 0] });
+const torch = scene.add('torch');
+const flame = scene.addEmitter('fire', { parent: torch, position: [0, 0.4, 0] });
 
-p.removeEmitter(flame);       // stops spawning; live particles finish naturally
-p.removeEmitter(other, true); // wipes live particles and frees the slot right away
+flame.remove();       // stops spawning; live particles finish naturally
+brazier.remove({ now: true }); // wipes live particles and frees the slot right away
 ```
 
+The position and rotation are local to the parent. Setting `flame.parent = null` interprets those same values in world space.
+
 > [!NOTE]
-> Despawning a parent instance removes attached emitters automatically and lets live particles drain. A draining emitter keeps its slot busy until its last particle dies; pass `removeEmitter(e, true)` if you need the slot freed immediately.
+> Removing a parent instance removes attached emitters automatically and lets live particles drain. A draining emitter keeps its slot busy until its last particle dies; pass `e.remove({ now: true })` if you need the slot freed immediately.
 
 Set `scene.particles.timeScale = 0` to freeze particles for a pause menu or screenshot. With `createEngine({ fixedDt })`, per-emitter seeds keep particle output deterministic.
 
