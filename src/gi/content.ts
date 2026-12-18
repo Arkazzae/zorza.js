@@ -599,12 +599,16 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
       const emits = emission !== undefined && Math.max(emission[0], emission[1], emission[2]) > 0;
       t = {
         color: linear(i, 'color'), emission,
-        base: own ? null : await (readable(m.colorTexture) ?? null),
+        base: own && m.alphaMode !== 'mask' ? null : await (readable(m.colorTexture) ?? null),
         orm: own ? null : await (readable(m.ormTexture) ?? null),
         emissive: emits ? await (readable(m.emissiveTexture) ?? null) : null,
       };
       for (const [slot, value, index] of [['base colour', t.base, m.colorTexture], ['emissive', t.emissive, m.emissiveTexture]] as const) {
         if (typeof value !== 'string') continue;
+        if (own && slot === 'base colour') {
+          warn(`GI content: ${label(i)}: its mask texture ${index} cannot be read (${value}), so texture alpha defaults to 1`);
+          continue;
+        }
         const hint = m.name === undefined ? 'name the material and set options.albedo for it' : `set options.albedo[${JSON.stringify(m.name)}]`;
         warn(`GI content: ${label(i)}: its ${slot} texture ${index} cannot be read (${value}), so it counts as 0.5 × its factor; ${hint} to give its colour`);
       }
@@ -644,24 +648,25 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
         }
       };
       const own = given.get(i);
-      let coverage = 1;
+      // An albedo override replaces RGB only. An unreadable texture still leaves the other alpha factors.
+      alpha *= m.alpha ?? 1;
+      const cutoff = m.alphaCutoff ?? 0.5;
+      let coverage = alpha >= cutoff ? 1 : 0;
+      let tr = 1, tg = 1, tb = 1;
+      if (typeof tex.base === 'string') { tr = tg = tb = 0.5; } else if (tex.base !== null) {
+        uvOf(false, m.animatedUv?.includes('color') ? m.colorUv : undefined);
+        sampleTriangle(tex.base, corner, modeU, modeV, samples);
+        tr = tg = tb = 0; coverage = 0;
+        for (let k = 0; k < 4; k++) {
+          tr += samples[k * 4] / 4; tg += samples[k * 4 + 1] / 4; tb += samples[k * 4 + 2] / 4;
+          if (samples[k * 4 + 3] * alpha >= cutoff) coverage += 0.25;
+        }
+      }
       if (own !== undefined) {
         r *= own[0]; g *= own[1]; bl *= own[2];
       } else {
         const f = tex.color;
-        let tr = 1, tg = 1, tb = 1;
         if (f !== undefined) { r *= f[0]; g *= f[1]; bl *= f[2]; }
-        alpha *= m.alpha ?? 1;
-        const cutoff = m.alphaCutoff ?? 0.5;
-        if (typeof tex.base === 'string') { tr = tg = tb = 0.5; } else if (tex.base !== null) {
-          uvOf(false, m.animatedUv?.includes('color') ? m.colorUv : undefined);
-          sampleTriangle(tex.base, corner, modeU, modeV, samples);
-          tr = tg = tb = 0; coverage = 0;
-          for (let k = 0; k < 4; k++) {
-            tr += samples[k * 4] / 4; tg += samples[k * 4 + 1] / 4; tb += samples[k * 4 + 2] / 4;
-            if (samples[k * 4 + 3] * alpha >= cutoff) coverage += 0.25;
-          }
-        } else coverage = alpha >= cutoff ? 1 : 0;
         r *= tr; g *= tg; bl *= tb;
         let metallic = m.metallic ?? 0;
         if (tex.orm !== null && typeof tex.orm !== 'string' && metallic > 0) {

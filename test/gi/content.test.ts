@@ -272,6 +272,21 @@ test('materials that do not reflect diffusely leave, and masked ones that are mo
   assert.deepEqual(entries.flatMap(e => e.materials).sort(), [0, 6]);
 });
 
+test('mask coverage survives albedo overrides and unreadable textures', async () => {
+  const materials: MaterialDesc[] = [
+    { name: 'leaves', alphaMode: 'mask', colorTexture: 0 },
+    { name: 'leaves', alphaMode: 'mask', alpha: 0 },
+    { alphaMode: 'mask', colorTexture: 1, alpha: 0.25 },
+    { name: 'leaves', alphaMode: 'mask', colorTexture: 2 },
+  ];
+  const meshes = materials.map((_, material) => ({ ...mesh(quad()), submeshes: [{ firstIndex: 0, indexCount: 6, material }] }));
+  const textures = [pixels(4, 4, () => [255, 255, 255, 0]), { usage: 'color', compressed: {} }, pixels(4, 4, () => [0, 0, 0, 255])];
+  const statics = meshes.map((_, mesh) => ({ mesh, position: [mesh * 3, 0, 0] }));
+  const entries = await diffuseGiMeshes({ meshes, textures, materials, statics }, { albedo: { leaves: [0.2, 0.3, 0.4] }, ...quiet });
+  assert.deepEqual(entries.flatMap(e => e.materials), [3]);
+  close(entries[0].albedo, [0.2, 0.3, 0.4]);
+});
+
 test('GI reads hex colour and emission in linear space', async () => {
   const scene = { meshes: [mesh(quad())], statics: [{ mesh: 0 }] };
   const [entry] = await diffuseGiMeshes({ ...scene, materials: [{ color: '#808000', emissive: '#08f' }] });
