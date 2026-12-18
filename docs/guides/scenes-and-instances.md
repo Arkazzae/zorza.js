@@ -116,16 +116,16 @@ field.material = DRY_SOIL;      // all submeshes
 planter.setMaterial(WET_SOIL, 1); // submesh 1 only
 ```
 
-The object, transform, scale/mirror, tint, UV transform, joints, morph weights, attachments, and anchors all stay put. Any alpha mode (`opaque`, `mask`, `blend`, `additive`) swaps freely with zero shader compilation, and shadow views refresh automatically when shadow behavior changes (such as switching between `opaque` and `mask`, or to/from `blend`/`additive`). The new material must match the submesh's baked UV state. Statics can't swap materials because they're baked into chunk bundles at build time.
+The object, transform, scale/mirror, tint, UV transform, joints, morph weights, attachments, and labels all stay put. Any alpha mode (`opaque`, `mask`, `blend`, `additive`) swaps freely with zero shader compilation, and shadow views refresh automatically when shadow behavior changes (such as switching between `opaque` and `mask`, or to/from `blend`/`additive`). The new material must match the submesh's baked UV state. Statics can't swap materials because they're baked into chunk bundles at build time.
 
 ## Teardown
 
 ```ts
-scene.destroy();  // frees all buffers, textures, lights, instances, and anchors for this scene
+scene.destroy();  // frees all buffers, textures, lights, instances, and labels for this scene
 engine.destroy(); // stops the loop, destroys live scenes, frees shared GPU objects and the device
 ```
 
-Both are idempotent. After `scene.destroy()`, instance access throws and creating calls (`add`, `allocateJoints`, `addAnchor`, `engine.frame(scene, ...)`) throw `EngineError`. Destroying the active scene inside `update` cleanly ends the current frame and stops `engine.start()` before the next tick.
+Both are idempotent. After `scene.destroy()`, instance access throws and creating calls (`add`, `allocateJoints`, `createLabels`, `engine.frame(scene, ...)`) throw `EngineError`. Destroying the active scene inside `update` cleanly ends the current frame and stops `engine.start()` before the next tick.
 
 Browse interactive 3D scenes on [zorzajs.vercel.app/examples](https://zorzajs.vercel.app/examples/) or edit one live in the [Playground](https://zorzajs.vercel.app/playground/).
 

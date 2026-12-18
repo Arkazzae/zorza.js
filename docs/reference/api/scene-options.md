@@ -9,13 +9,13 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `dynamicCapacity` | `1024` | Initial dynamic instance capacity (grows on demand) |
 | `maxInstances` | `max(65535, dynamicCapacity)` | Max live instances; sets `generationLimit`. On WebGL 2 statics are instances too (each instanced static one, each chunk's merged mesh of a material one): they take slots above this maximum where its handle split has room and count against it otherwise (the default 65 535 has none, so `scene.maxInstances` reports 65 535 less the statics) |
 | `jointCapacity` | `1024` | Initial joint matrix capacity |
-| `maxLights` | `max(64, content.lights?.length ?? 0)` | Maximum light slots |
+| `maxLights` | `max(64, initial light count)` | Maximum light slots |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning. On WebGL 2 each merged mesh is drawn as one instance, culled by its own bounds; an editable scene does not merge there |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
 | `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
 | `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |
-| `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
+| `particles` | none | `ParticleKinds` enables `scene.particles` |
 | `stretch` | none | Set `stretch: true` on individual meshes or pass `true` here to enable per-axis scale and mirrors on dynamic instances. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](scene.md#points-and-lines) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |

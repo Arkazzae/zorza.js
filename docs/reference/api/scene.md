@@ -15,7 +15,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `materials` | `NamedObjects<Material>` | Read by name or index. `scene.materials.flag.params.wind = [1, 0, 0]` changes a [hook parameter](shaders-and-hooks.md#portable-shader-hooks) for every draw of the material. `scene.materials.water.setTextureTransform(slot, offsetU, offsetV, rotation, scaleU, scaleV)` moves a slot listed in [animatedUv](../../guides/materials.md#animating-a-material). |
 | `screen` | `{ params } ∣ null` | The custom [screen hook](shaders-and-hooks.md#screen-hooks). Null without a hook, with water or after destruction. Assign a number or an array of the declared width. Vector reads return copies. Only changed values upload on the next frame. |
 | `volumes` | `NamedObjects<Volume>` | Move a density box with `scene.volumes.smoke.position.set(x, y, z)` or upload density with `scene.volumes.smoke.write(bytes, region?)`. See [Volumetric media](volumes-and-atmosphere.md#volumetric-media). |
-| `lights`, `addLight(desc)`, `setLayerIntensity(layer, value)` | `scene.lights.sun.intensity = 2` | Runtime light updates (`layer` 0–7) |
+| `lights`, `addLight(desc)`, `setLayerIntensity(layer, value)` | `scene.lights.sun.intensity = 2` | [Light updates](../../guides/lights-and-shadows.md) by name or list index. `addLight` returns a `Light`. Call `light.remove()` to free its slot. Layers range from 0 to 7. |
 | `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
 | `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh with `pick: true` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
 | `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
@@ -42,7 +42,7 @@ Instance setters reject components that cannot be stored as finite float32 value
 | `quaternion` | The same rotation as a unit Quaternion, initially [0, 0, 0, 1]. |
 | `scale` | Read a Scale or assign a number or three axis factors. Defaults to 1. |
 | `worldPosition` | Read the current world coordinates including parent transforms before the next frame. |
-| `parent` | Assign another Instance or model joint in the scene to use the current pose as a local offset. Assign null to detach in place. Maximum depth 8. |
+| `parent` | Assign another Instance or model joint in the scene to use the current pose as a local offset. Assign null to detach in place. Reading `parent` returns the owning instance for a joint. Maximum depth 8. |
 | `follow` | Call `follow(body, { interpolate: true, offset: [0, 0, 0] })` to copy a physics pose before child transforms each frame. The offset is in body-local metres. Detach first. Call `follow(null)` before writing position or orientation. Removing the body leaves the last pose. |
 | `tint` | Read linear Tint channels. Assign a hex sRGB color or linear RGB or RGBA. |
 | `visible` | Set false to hide the object and skip it in picks. |
@@ -229,12 +229,12 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 ```
 
-- The scene copies only the listed meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices), a bounding volume hierarchy over the triangles (about 12 B per triangle) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without the option holds nothing, and its `pick` throws `EngineError`.
-- A listed mesh must use the static vertex layout and have no morph targets: the copy would hold only the bind pose of a skinned or morphed mesh. Others fail `createScene` with `EngineError`, as does an invalid index buffer.
+- The scene copies only the pickable meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices), a bounding volume hierarchy over the triangles (about 12 B per triangle) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without pickable meshes holds nothing, and its `pick` throws `EngineError`.
+- A pickable mesh must use the static vertex layout and have no morph targets: the copy would hold only the bind pose of a skinned or morphed mesh. Others fail `createScene` with `EngineError`, as does an invalid index buffer.
 - `MeshHit` (`createMeshHit()`, cleared manually with `resetMeshHit(hit)`) holds `object` (the Instance, or null for a static, bulk instance or miss), `staticIndex` (its index in `SceneContent.statics`, or `-1`), `mesh`, `submesh`, `triangle` (its indices start at `firstIndex + 3 × triangle` of the submesh), `t` (distance along the ray), `point`, `normal` (unit, the front side of the triangle in the world, mirrors included) and `uv` (uv0 at the hit, before the instance's UV transform). A miss resets it to `t = Infinity` and `mesh = -1`.
-- Instances are placed as they are drawn, with per-axis scale and mirrors (`SceneOptions.stretch`). A pick reads the transforms as they are now, so it sees pose changes, visibility changes and removal at once. Attached children are where the last frame put them.
+- Instances are placed as they are drawn, with per-axis scale and mirrors (`MeshDesc.stretch`). A pick reads the transforms as they are now, so it sees pose changes, visibility changes and removal at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
-- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the listed meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
+- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the pickable meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
 
 ## Scene edits
 
@@ -367,7 +367,7 @@ const actor = scene.add('hero', { position: [0, 0, 2] });
 actor.play('walk', { fade: 0.3 });
 ```
 
-For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
+For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Edit shared materials through `scene.materials['hero/skin']`. A model rejects the `material` and `materials` options, access to `actor.material` and calls to `actor.setMaterial`. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
 
 The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`. A non-looping clip holds its final pose and sends `end`. With a graph, use `actor.setGraph(desc)`, `actor.params.speed` and `actor.trigger(name)`.
 

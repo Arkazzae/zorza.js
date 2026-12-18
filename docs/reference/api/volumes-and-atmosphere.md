@@ -178,4 +178,4 @@ The box clips all fog and cloud at its faces. It uses one scattering medium and 
 
 ## See also
 
-[Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and anchors](camera-and-views.md) and [Post-processing](post-processing.md).
+[Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and labels](camera-and-views.md) and [Post-processing](post-processing.md).

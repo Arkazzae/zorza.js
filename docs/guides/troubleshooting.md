@@ -23,7 +23,7 @@ A production build prints a short code, the values and a link, such as `EngineEr
 | Frames are very slow | `checkSupport()` returns status `'fallback-adapter'`, or `engine.caps.isFallbackAdapter` is `true` | The browser draws in software. Turn on hardware acceleration in the browser settings and update the GPU driver. |
 | `createEngine` throws on a canvas an earlier engine used | The message says a canvas keeps the first context type it was given: WebGPU or WebGL 2 | Create a new `<canvas>` for every new engine, also after `engine.destroy()` and when you change `backend`. |
 
-## Scene & handle errors
+## Scene & instance errors
 
 | What you see | How to confirm | What to change |
 | --- | --- | --- |
@@ -36,13 +36,12 @@ A production build prints a short code, the values and a link, such as `EngineEr
 | `engine.stats.lateCompiles` is above `0` | A shader or pipeline compiled after frame 1. Read the count after the first frames and again after an effect first shows | Declare fog, particles, stretch meshes and every material in `createScene`. |
 
 ```ts
-const scene = await engine.createScene(content, {
-  keepMergedSources: true,      // spawn meshes that are also placed in content.statics
-  stretch: ['crate', 'door'],   // allow per-axis or negative scales on these meshes
-});
-
-const handle = scene.add('crate');
-const transforms = scene.transforms; // read again after every add() or allocateJoints()
+for (const mesh of content.meshes) {
+  if (mesh.name === 'crate' || mesh.name === 'door') mesh.stretch = true;
+}
+const scene = await engine.createScene(content, { keepMergedSources: true });
+const crate = scene.add('crate');
+crate.scale.set(2, 1, 1);
 ```
 
 ## Assets, textures, and colors

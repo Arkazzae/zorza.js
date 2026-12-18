@@ -1,6 +1,6 @@
 # Attachments and anchors
 
-Attachments link one dynamic instance to another (or to a skeleton joint) so it moves along automatically. Anchors project 3D points into CSS pixels so you can pin HTML labels and HUD elements over the canvas.
+Attachments link one dynamic instance to another (or to a skeleton joint) so it moves along automatically. Use `createLabels(scene)` to pin HTML elements to world points or moving instances over the canvas.
 
 ## Instance attachments
 
@@ -93,7 +93,7 @@ For a fixed point, use `labels.add(element, { position: [x, y, z] })`. Move it w
 
 Suppose a 3D canvas is 960 × 540 CSS pixels and its output is 1920 × 1080. A 240 CSS pixel panel covers the left side. The visible rectangle starts at output x = 480 and has width 1440. Its center sits at x = 1200. Set that rectangle as `camera.safeArea` so the target projects there. Pass the full output size to [`frameBounds`](../reference/api/camera-and-views.md#camera) when fitting a box or a sphere inside it.
 
-Recompute the rectangle when the canvas or panel changes. Use the actual ratio between output and CSS dimensions on each axis. A 12 CSS pixel inset in this example is 24 output pixels. Update the camera with the view dimensions before picking or projecting labels outside the render loop.
+Recompute the rectangle when the canvas or panel changes. Use the actual ratio between output and CSS dimensions on each axis. A 12 CSS pixel inset in this example is 24 output pixels. Call `updateCamera(camera, width, height)` before picking outside the render loop. The engine positions labels after it draws the frame.
 
 For a 2D camera, import `fitCamera` from `zorzajs/2d`. Call `fitCamera(engine, camera, bounds, { padding: 12 })` for the same inset in CSS pixels. See [Move the camera](2d.md#move-the-camera).
 

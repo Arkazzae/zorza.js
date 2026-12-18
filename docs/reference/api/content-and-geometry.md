@@ -15,6 +15,8 @@ interface SceneContent {
 }
 ```
 
+The array form above is one way to pass content to `engine.createScene`. Its argument, `SceneInput`, also accepts records keyed by name for `meshes`, `materials` and `lights`. Use the keys in `scene.add('crate')`, `scene.materials.paint` and `scene.lights.sun`. You can omit `meshes`, supply [packed models](scene.md#packed-models) in `models` and place a fixed model in `statics` with `{ model: 'room' }`.
+
 Omit `materials` to use one default material at index 0. Omit `textures`, `statics` or `lights` to use an empty list. Omitting `lightmaps` gives the scene no baked lightmaps.
 
 | Descriptor | Required | Defaults |

@@ -10,7 +10,7 @@ Give the scene a record of lights to reach them by name. With a list, use each l
 | `'spot'` | Point fields + `direction` (pointing away from light), `innerAngle`, `outerAngle` | Point falloff × smooth cone. Use half-angles in radians. |
 | `'directional'` | `direction` (direction light travels) | None |
 
-Lights default to linear white, intensity 1, layer 0 and all channels. Up to 3 directional lights shade a scene, and the first shadowed directional light receives cascades. Set `SceneOptions.maxLights` (default `max(64, content.lights?.length ?? 0)`) at scene build if you plan to add lights later via `scene.addLight`.
+Lights default to linear white, intensity 1, layer 0 and all channels. Up to 3 directional lights shade a scene, and the first shadowed directional light receives cascades. Set `SceneOptions.maxLights` (default `max(64, initial light count)`) at scene build if you plan to add lights later via `scene.addLight`.
 
 ```ts
 import type { LightDesc } from 'zorzajs';
@@ -43,13 +43,13 @@ scene.lights.lamp.position.set(x, 4, z);
 scene.setLayerIntensity(1, 0.85 + 0.15 * Math.sin(time * 23)); // flicker layer 1
 ```
 
-Assign `scene.lights.lamp.visible = false` on the live light to hide it while keeping its intensity. Use `scene.addLight(desc)` to reserve a free slot and `light.remove()` to return it. A removed light cannot be reused.
+Assign `scene.lights.lamp.visible = false` on the live light to hide it while keeping its intensity. Use `const light = scene.addLight(desc)` to reserve a free slot and `light.remove()` to return it. After removal, `light.alive` is false. For a light that will cast shadows later, include it in the initial scene with `castShadows: true, visible: false`. Calling `addLight` with `castShadows: true` throws.
 
 ## Layers and channels
 
 Every light belongs to one of 8 **layers** (`0–7`). Calling `scene.setLayerIntensity(layer, value)` scales every light in that layer with a single float per frame, which is ideal for flickering lamps, switching rooms off, or blending day and night.
 
-**Channels** (`LightDesc.channels` and `SpawnOptions.lightMask` / `StaticInstanceDesc.lightMask`) are bitmasks with all bits set by default. A light affects an instance only when their masks share a bit, so you can keep a room's lamp from bleeding through walls or isolate a character's rim light.
+**Channels** (`LightDesc.channels` and `AddOptions.lightMask` / `StaticInstanceDesc.lightMask`) are bitmasks with all bits set by default. A light affects an instance only when their masks share a bit, so you can keep a room's lamp from bleeding through walls or isolate a character's rim light.
 
 ## Ambient light (hemisphere)
 

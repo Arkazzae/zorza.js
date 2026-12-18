@@ -48,7 +48,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 // Engine & loop
 checkSupport(opts?: { powerPreference? }): Promise<{ supported, status, message }>;  isWebGPUAvailable(): Promise<boolean>
 createEngine(canvas, { backend?: 'webgpu' | 'webgl2' | 'auto', tier?: 'low' | 'medium' | 'high' | 'ultra', fixedDt?, timestamps?, transparent?, onError?, gpu? }): Promise<Engine>
-Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>
+Engine.createScene(content: SceneInput, options?: SceneOptions): Promise<ModelScene<K>>  // K = keys of content.models
 Engine.createEnvironment(source: EnvironmentSource, options?: { size?, rotation?, maxRadiance? }): Promise<Environment>;  defaultEnvironment;  parseRgbe(buf)
 Engine.createCamera({ position?, target?, projection? = 'perspective' | 'orthographic', fovY?, height? = 10, near?, far? = 1000 });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
@@ -72,9 +72,13 @@ nodeWorldPose(scene, object, animInstance, joint, out, offset = 0) -> boolean   
 
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
+SceneInput extends NamedContent with optional meshes, models?: Record<string, LoadedModel>, water?: Water and statics that can also take { model }
+  // meshes, materials and lights accept lists or records keyed by name
+loadModel(url, { name?, init? }?) -> Promise<LoadedModel>   // experimental
+ModelScene.add(model: K, options?) -> ModelInstance   // clips, playing, play(name, options?), stop(options?), joint(name), setGraph(desc), params, trigger(name)
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
-  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: HemisphereLight,
-  environment?: Environment, stretch?: boolean | 'static', particles?: ParticleKindDesc[], lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
+  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: AmbientDesc,
+  environment?: Environment, stretch?: boolean | 'static', particles?: ParticleKinds, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
 MaterialDesc { name?; color?: '#rrggbb' | [r, g, b]; alpha? = 1; emissive?: '#rrggbb' | [r, g, b]; roughness?; metallic?;
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
@@ -83,7 +87,7 @@ MaterialDesc { name?; color?: '#rrggbb' | [r, g, b]; alpha? = 1; emissive?: '#rr
 TextureDesc { name?; usage: 'color' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
   & ({ image: TextureImage } | { bytes: Uint8Array; mime: string } | { compressed: CompressedLevels { format: 'bc7-rgba-unorm-srgb' | 'bc7-rgba-unorm' | 'bc5-rg-unorm' | `astc-${WxH}-unorm[-srgb]` | 'etc2-rgb8unorm[-srgb]' | 'etc2-rgba8unorm[-srgb]' | 'eac-rg11unorm'; width; height; levels: Uint8Array[] } })
 normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels
-LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
+LightDesc { name?; visible? = true; color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
   { kind: 'directional'; direction } | { kind: 'point'; position; range } |
   { kind: 'spot'; position; range; direction; innerAngle; outerAngle }
 )
@@ -91,7 +95,7 @@ LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
 // Scene instances, lights, particles, attachments & labels
 Scene.add(mesh: string | number, { position?, rotation?: [x, y, z, order?] | quaternion?, scale?: n | [x, y, z], parent?, onParentRemoved? = 'remove', tint?: '#rgb' | '#rrggbb' | [r, g, b, a?],
   visible? = true, material?, materials?, castShadows? = true, visibility? = 1, lightMask?, user?, params?, morphWeights?, jointOffset? }?): Instance
-Instance: position, rotation (+ order, set(x, y, z, order?)), quaternion, scale (= n | [x, y, z]), worldPosition (read), parent (= other | null), tint (= '#rrggbb' | [r, g, b, a?]), visible, material,
+Instance: position, rotation (+ order, set(x, y, z, order?)), quaternion, scale (= n | [x, y, z]), worldPosition (read), parent (= other | joint | null), tint (= '#rrggbb' | [r, g, b, a?]), visible, material,
   setMaterial(m, submesh), uvScale, uvOffset, user, params.name, setMorphWeights(w, off?), slot, alive, remove(), on(type, fn), off(type, fn)   // vectors: x, y, z, set(); events need MeshDesc.pick
   // on: 'pointerdown' | 'pointerup' | 'pointermove' | 'pointerover' | 'pointerout' | 'click' -> { type, object, point, normal, distance, x, y, button }
 addMany(scene, mesh, count): Many { transforms (8 f32 each), changed(first? = 0, count?), count, capacity, alive, remove() }
@@ -102,9 +106,10 @@ Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, 
 spriteCell(out, cols, rows, frame)
 scene.materials[material].setTextureTransform(slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
-Scene.addLight(desc);  lights[i].position.set(x, y, z);  lights[i].direction.set(x, y, z);  setLayerIntensity(layer, v);  lightCulling
+Scene.addLight(desc) -> Light;  scene.lights.sun.direction.set(x, y, z);  scene.setLayerIntensity(layer, v);  scene.lightCulling
+Light: name, kind, color, intensity, visible, set(fields), alive, remove();  point/spot: position, range;  directional/spot: direction;  spot: innerAngle, outerAngle
 Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
-Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // HemisphereLight; first values: SceneOptions.ambient
+Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // Ambient, initialized from SceneOptions.ambient
 Scene.addEmitter(name, { position?, rotation?, quaternion?, parent?, rate? }?) -> Emitter
 Emitter: position, rotation, quaternion, parent, rate, alive, burst(count), remove({ now? }?)
 Scene.particles: kinds, emitters, time, timeScale

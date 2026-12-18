@@ -2,6 +2,21 @@
 
 `zorzajs/anim` runs skeleton evaluation, layered state machines, morph weights, two-bone IK, look-at, and spring bones on the CPU, writing 3×4 skinning matrices into your scene's joint buffer. It has no renderer dependency, so you can also test or run it standalone.
 
+## Play a packed clip
+
+For a packed character with a walk cycle, load the model once and add it by key. Each actor has its own playback state.
+
+```ts
+import { loadModel } from 'zorzajs';
+
+const hero = await loadModel('hero.zpack');
+const scene = await engine.createScene({ models: { hero } });
+const actor = scene.add('hero');
+actor.play('walk', { fade: 0.3 });
+```
+
+The engine advances [packed models](../reference/api/scene.md#packed-models) each frame. Read `actor.clips` for the available names and call `actor.remove()` to release the character and its animation. The examples below use a separate `AnimWorld` for direct control over evaluation and joint buffers.
+
 ## Building blocks
 
 | Piece | Created with | Role |

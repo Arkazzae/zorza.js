@@ -66,10 +66,10 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `HemisphereLight(sky, ground, intensity)` | `scene.ambient` (first values in `SceneOptions.ambient`) | Same formula and numbers, colors converted from sRGB ([ambient light](lights-and-shadows.md#ambient-light-hemisphere)) |
 | `FogExp2(color, density)` | `SceneOptions.fog: { color, density }` + `scene.fog` | Use `sceneColorForDisplay` for `WebGLRenderer` colors |
 | `Points` / particle sprites | `SceneOptions.particles` + `scene.particles` | GPU billboard emitters with shapes, bounce, soft fade |
-| `GLTFLoader` | [`buildPack`](packing-in-the-browser.md) from `zorzajs/pack` (experimental in 0.7.2), or `createPackWorkers` to pack off the page's thread, + `openPack` from `zorzajs/asset` + `placeModel` | Pack a GLB in the browser (on the page's thread, or on workers you create that import `zorzajs/pack/worker`), or run `npx zorzajs pack` ahead of time and load the resulting `.bin` with `fetchPackStream`. See [supported glTF features](../reference/gltf-support.md). |
-| `AnimationMixer` | `zorzajs/anim` (`createAnimWorld`, `compileGraph`) | Layered graphs, IK, look-at, spring bones, morph weights |
+| `GLTFLoader` | [`loadModel(url)`](../reference/api/scene.md#packed-models) for a pack or `loadGlb(url)` from `zorzajs/pack` for a GLB | Pass the result to `engine.createScene({ models: { hero } })`. See [packing in the browser](packing-in-the-browser.md) and [supported glTF features](../reference/gltf-support.md). |
+| `AnimationMixer` | [`actor.play(clipName)`](animation.md#play-a-packed-clip) or `zorzajs/anim` (`createAnimWorld`, `compileGraph`) | Layered graphs, IK, look-at, spring bones, morph weights |
 | `Raycaster` | `zorzajs/input` (`createPickList`) or `zorzajs/physics` (`world.rayCast`) | |
-| `CSS2DRenderer` | `scene.addInstanceAnchor` + `applyAnchorElements` | Allocation-free 3D-to-CSS projection |
+| `CSS2DRenderer` | `const labels = createLabels(scene)`, then `labels.add(element, { follow: h })` | Create one label set per scene |
 | `Vector3`, `Quaternion`, `Matrix4`, `Color` | `zorzajs/core` (`vec3`, `quat`, `mat4`, `color`) | Allocation-free `fn(out, a, b)` |
 
 ## From a dropped GLB to a scene
