@@ -428,6 +428,22 @@ test('a flipped atlas region mirrors its hit mask without moving the anchor', ()
   assert.ok(sprite.flipX && sprite.flipY);
 });
 
+test('a block touching each viewport edge can lend its records without compacting', () => {
+  const scene = makeScene(4);
+  const block = addMany2D(scene, gun, 4, { anchor: 0.5 });
+  block.poses.set([-4, 20, 0, 44, 20, 0, 20, -15, 0, 20, 55, 0]);
+  block.changed();
+  scene.prepare(0, 0, 40, 40);
+  assert.equal(scene.visible, 4);
+  assert.ok(scene.upload === scene.records);
+  block.poses[0] = -4.125;
+  block.changed(0, 1);
+  scene.prepare(0, 0, 40, 40);
+  assert.equal(scene.visible, 3);
+  assert.ok(scene.upload !== scene.records);
+  assert.equal(scene.upload[0], 40);
+});
+
 test('a dense crowd lends its records until clipping or another item requires compaction', () => {
   const scene = makeScene(4);
   const many = addMany2D(scene, gun, 2);
@@ -441,6 +457,95 @@ test('a dense crowd lends its records until clipping or another item requires co
   assert.ok(scene.upload !== scene.records);
   assert.equal(scene.upload[0], 12);
   assert.equal(scene.visible, 1);
+});
+
+test('a rotating block and ordinary sprites upload identical words through clipping, hiding and edits', () => {
+  const count = 137;
+  const dense = makeScene(count), ordinary = makeScene(count);
+  const options = { width: 18.625, height: 23.125, anchorX: 0.375, anchorY: 0.875, scale: 1.25,
+    flipX: true, alpha: 0.625, tint: 0x79aabb };
+  const block = addMany2D(dense, bunny, count, options);
+  const sprites = Array.from({ length: count }, () => ordinary.addSprite({ texture: bunny, ...options }));
+  function move(first: number, length: number, frame: number): void {
+    for (let i = first; i < first + length; i++) {
+      const sprite = sprites[i];
+      sprite.x = block.poses[3 * i] = ((i * 43 + frame * 23) % 177) - 30.25;
+      sprite.y = block.poses[3 * i + 1] = ((i * 61 + frame * 37) % 163) - 17.625;
+      sprite.rotation = block.poses[3 * i + 2] = (i - 52) * 0.79 + frame * 0.7;
+    }
+    block.changed(first, length);
+  }
+  function compare(left: number, top: number, right: number, bottom: number): void {
+    dense.prepare(left, top, right, bottom);
+    ordinary.prepare(left, top, right, bottom);
+    assert.equal(dense.visible, ordinary.visible);
+    assert.equal(dense.uploadCount, ordinary.uploadCount);
+    assert.equal(dense.batchCount, ordinary.batchCount);
+    assert.equal(dense.quadBatches, ordinary.quadBatches);
+    const words = dense.visible * QUAD_FLOATS;
+    assert.deepEqual(new Uint32Array(dense.upload.buffer, dense.upload.byteOffset, words),
+      new Uint32Array(ordinary.upload.buffer, ordinary.upload.byteOffset, words));
+    assert.deepEqual(new Uint32Array(dense.records.buffer), new Uint32Array(ordinary.records.buffer));
+  }
+  move(0, count, 0);
+  compare(-100, -100, 300, 300);
+  compare(0, 0, 100, 100);
+  assert.ok(dense.visible > 0 && dense.visible < count);
+  move(0, count, 1);
+  compare(0, 0, 100, 100);
+  compare(400, 400, 500, 500);
+  assert.equal(dense.visible, 0);
+  assert.equal(dense.batchTexture[0], null);
+  block.count = 93;
+  for (let i = 93; i < count; i++) sprites[i].visible = false;
+  move(85, 24, 2);
+  compare(8, 8, 72, 72);
+  block.count = count;
+  for (let i = 93; i < count; i++) sprites[i].visible = true;
+  compare(8, 8, 72, 72);
+  compare(-100, -100, 300, 300);
+  assert.ok(dense.upload === dense.records);
+});
+
+test('repeated directions, collisions and independent rotations preserve all quad bits through partial edits', () => {
+  const count = 521;
+  const scene = makeScene(count);
+  const block = addMany2D(scene, gun, count, { anchorX: 0.375, anchorY: 0.25, scale: 1.25 });
+  const poses = block.poses;
+  function edit(first: number, length: number, angle: (i: number) => number): void {
+    for (let i = first; i < first + length; i++) {
+      poses[i * 3] = i / 3;
+      poses[i * 3 + 1] = -i / 7;
+      poses[i * 3 + 2] = angle(i);
+    }
+    block.changed(first, length);
+    const words = new Uint32Array(scene.records.buffer);
+    for (let i = 0; i < count; i++) {
+      const expected = todayPose(poses[i * 3], poses[i * 3 + 1], poses[i * 3 + 2], 10, 37.5, 0.375, 0.25);
+      assert.deepEqual([...words.subarray(i * QUAD_FLOATS, i * QUAD_FLOATS + 6)], expected);
+    }
+  }
+  edit(0, count, i => (i % 17) / 11);
+  edit(5, 447, i => (i % 23) / 10000);
+  edit(0, count, i => (i - 90) * 1.013);
+  edit(102, 3, i => i * 0.375);
+  block.poses[0] = 2e38;
+  block.poses[3] = Infinity;
+  assert.throws(() => block.changed(), /finite poses/);
+  assert.equal(scene.records[0], Math.fround(2e38));
+});
+
+test('a block keeps the visible prefix and the invalid record intact on placement overflow', () => {
+  const scene = makeScene(2);
+  const block = addMany2D(scene, gun, 2, { width: 1e38, height: 1 });
+  scene.prepare(0, 0, 100, 100);
+  const before = scene.records.slice(QUAD_FLOATS);
+  block.poses[0] = 17;
+  block.poses[3] = 3e38;
+  assert.throws(() => block.changed(), /placed sprite lies outside the drawable range/);
+  assert.ok(scene.prepare(0, 0, 100, 100));
+  assert.equal(scene.upload[0], 17);
+  assert.deepEqual(scene.records.slice(QUAD_FLOATS), before);
 });
 
 test('a nested group owns its lines and text through removal and slot reuse', async () => {
@@ -460,4 +565,56 @@ test('a nested group owns its lines and text through removal and slot reuse', as
   assert.throws(() => { line.width = 3; }, /removed/);
   assert.equal(replacement.text, 'b');
   rig.destroy();
+});
+
+test('removing a dense block releases its gather entry before another draw and returns the scratch buffer', () => {
+  const scene = makeScene(6);
+  const scratch = scene.upload;
+  const first = addMany2D(scene, gun, 2), last = addMany2D(scene, bunny, 2);
+  scene.prepare(-100, -100, 100, 100);
+  assert.ok(scene.upload === scene.records);
+  const gather = scene.direct as unknown as { blocks: unknown[] };
+  last.remove();
+  assert.equal(gather.blocks.length, 1);
+  assert.equal(gather.blocks[0], first);
+  assert.ok(scene.upload === scratch);
+  const replacement = addMany2D(scene, bunny, 2);
+  scene.prepare(-100, -100, 100, 100);
+  assert.ok(scene.upload === scene.records);
+  first.remove();
+  assert.equal(gather.blocks.length, 0);
+  assert.equal(scene.direct, undefined);
+  assert.ok(scene.upload === scratch);
+  replacement.poses[0] = 15;
+  replacement.changed();
+  scene.prepare(-100, -100, 100, 100);
+  assert.equal(scene.upload[0], 15);
+  assert.equal(scene.records[2 * QUAD_FLOATS], 15);
+});
+
+test('adjacent blocks keep texture order through hidden runs, clipping, reuse and a layer change', () => {
+  const s = makeScene(8);
+  const a = addMany2D(s, gun, 2), b = addMany2D(s, bunny, 2), c = addMany2D(s, gun, 2);
+  a.poses.set([1, 1, 0, 2, 1, 0]);
+  b.poses.set([3, 1, 0, 4, 1, 0]);
+  c.poses.set([5, 1, 0, 6, 1, 0]);
+  a.changed(); b.changed(); c.changed();
+  function verify(xs: number[], starts: number[]): void {
+    s.prepare(0, 0, 40, 40);
+    assert.deepEqual(Array.from({ length: s.visible }, (_, i) => s.upload[i * QUAD_FLOATS]), xs);
+    assert.deepEqual(Array.from(s.batchStart.slice(0, s.batchCount)), starts);
+  }
+  verify([1, 2, 3, 4, 5, 6], [0, 2, 4]);
+  assert.ok(s.upload === s.records);
+  a.count = 1; b.count = 0;
+  verify([1, 5, 6], [0]);
+  assert.ok(s.upload !== s.records);
+  b.count = 2; b.poses[0] = 100; b.changed(0, 1);
+  verify([1, 4, 5, 6], [0, 1, 2]);
+  b.remove();
+  verify([1, 5, 6], [0]);
+  s.addSprite({ texture: bunny, x: 7, layer: -1 });
+  s.addSprite({ texture: bunny, x: 8, layer: -1 });
+  verify([7, 8, 1, 5, 6], [0, 2]);
+  assert.ok(s.upload !== s.records);
 });
