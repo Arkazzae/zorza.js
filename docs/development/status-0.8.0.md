@@ -10,17 +10,19 @@ The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen
 
 | Check | Revision | Result |
 | --- | --- | --- |
-| Full Node suite with the skinned Fox pack | `929a448c` | 560 files, 4,225 tests. 4,219 passed, 6 skipped, 0 failed. |
-| Scene lifetime with `--expose-gc` | `929a448c` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
-| TypeScript and architecture | `929a448c` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
-| Package | `929a448c` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
-| Standalone ZIP | `929a448c` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
-| Installed `loadGlb` in Chrome | `929a448c` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
+| Full Node suite with the skinned Fox pack | `d580677c` | 566 files, 4,277 tests. 4,271 passed, 6 skipped, 0 failed. |
+| Scene lifetime with `--expose-gc` | `b98bc322` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
+| TypeScript and architecture | `d580677c` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
+| Package | `d580677c` | 57/57 checks passed, including five guide examples compiled against the installed declarations. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
+| Standalone ZIP | `b98bc322` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
+| Installed `loadGlb` in Chrome | `b98bc322` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
 | API migration | `8ab960a3` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
 | Offline shader validation | `eb9711ad` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 31 GLSL ES programs. |
 | Physics replays | `eb9711ad` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
 | First picture | `80e1a526` | All 46 cold loads of 23 pages across the two backends showed a picture after the first canvas submission. |
 | DOM labels | `eb9711ad` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
+
+The combined revision `d580677c` has the same Git tree as the tested `5bf57870`. Only commit titles and parent IDs changed. The installation tests ran on `a9021e3b`, now `b98bc322`. Its package sources match the combined revision. The additional files in the merge cover documentation, measurements and a regression test.
 
 ### Scene objects and animation
 
@@ -188,6 +190,8 @@ Each sample covered 32 updates. The ratio is the median of nine paired ratios. T
 
 ## GPU coverage
 
+The combined renderer at `d580677c` passed 31/31 combinations on the Radeon at 300 frames each. The [cluster and lighting checks](../../examples/cluster-gi-check/README.md) passed 23/23 on each backend, including streamed geometry with stretch and mirroring. Water passed 53/53 per backend. This subset covers the latest changes. The full manifest results below apply to earlier revisions.
+
 At `929a448c`, all 53 combinations in the 2D and related subset passed with two workers at 300 frames each. The reports recorded no GPU errors. The block image check passed all 17 assertions on each backend.
 
 The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960a3`, `c506e544`, `d268a831` and `f42dee35`. Each run requested 300 frames per combination. All four revisions passed 172 of the 176 combinations across 99 cases, with the same four failures. The reports recorded no GPU errors. All 24 runs reporting late compilations at `d268a831` recorded zero.
@@ -232,17 +236,21 @@ At `6832b66b`, both shaders reverse the tangent frame for the back face after re
 
 The [2D image page](../../examples/2d-image-check/main.ts) passed its texture assertions but omitted the backend in its result. Firefox rejected it in CI. At `8f206789` the page reports the backend selected by the engine. Chrome and Firefox then each passed all 16 checks on WebGPU and WebGL 2. At `159fce3b` all eight WebGPU smoke cases passed in Firefox on Linux with Mesa.
 
+At `bed9a866`, the [sRGB check](../../examples/2d-check/srgb.ts) passed as part of 30/30 assertions on WebGL 2 in Chrome on the Radeon, Chrome with SwiftShader and Firefox with Mesa. At a pixel ratio of 1.5, every third pixel centre lies exactly between two texels. Flipping the vertical axis for capture can change which neighbour a driver selects.
+
+The test compares every byte of the original images for matching orientations across both paths. It also checks the canvas against raw WebGL bytes. For comparisons across orientations, the test checks all unambiguous colours and every alpha value, then moves the camera by one eighth of a CSS pixel and checks every byte. The Radeon run requires a direct sRGB canvas.
+
 ## Download size
 
-Vite 8.4.0 with Rolldown 1.3.4 at `929a448c`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
+Vite 8.4.0 with Rolldown 1.3.4 at `d580677c`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
 
 | Workload | WebGPU minified | WebGPU Brotli | WebGL 2 minified | WebGL 2 Brotli |
 | --- | ---: | ---: | ---: | ---: |
-| 3D start | 332,184 | 110,995 | 203,614 | 74,089 |
-| 2D start | 52,604 | 20,810 | 50,713 | 19,759 |
-| First frame of `sprite-2d` | 53,051 | 20,968 | 51,156 | 19,908 |
+| 3D start | 332,607 | 111,134 | 203,894 | 74,160 |
+| 2D start | 52,902 | 20,958 | 50,988 | 19,767 |
+| First frame of `sprite-2d` | 53,349 | 21,113 | 51,431 | 19,918 |
 
-The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. Both now come in 524 minified bytes under their limits. With Brotli, the start is 13 bytes below its limit and the first frame is 20 bytes below its limit. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
+The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. Both now come in 249 minified bytes under their limits. With Brotli, the start is 5 bytes below its limit and the first frame is 10 bytes below its limit. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
 
 esbuild 0.28.2 loaded 32 files for 3D on WebGPU and 34 on WebGL 2. In 2D it loaded 11 and 7. The 3D counts meet the package limits. Both exceed the ten-file goal.
 
@@ -259,9 +267,11 @@ The [exact comparison](../../bench/quality/qualify-080.ts) reported differences.
 
 On each backend, 47 models agreed with the two references. The references disagreed on `DispersionTest`, `EnvironmentOrientation` and `EnvironmentSpecular`. Zorza differed on [`PotOfCoalsAnimationPointer`](plan-0.8.0.md#6-the-last-reference-model-that-differs). The same four verdicts appear in the control.
 
+The combined renderer at `d580677c` reproduced all 102 RGB hashes from `eb9711ad` and the candidate column of the CSV. This run covered the ordinary rendering path with the new cluster and lighting features disabled. The exact check against 0.7.2 still failed on the same 36 images. Neither backend changed any historical verdict. The [cluster and lighting record](cluster-gi-0.8.0.md) covers scenes using the new features.
+
 ### Replaying the calibration
 
-All 102 Zorza RGB hashes at `eb9711ad` matched `80e1a526`, `127fa643`, `c506e544` and `d268a831` on the same backend. The historical and fresh verdict counts below also held at `eb9711ad`. The [calibration replay](../../bench/quality/recalibrate.md) scored the stored measurements at `d268a831` twice with the same tile rules. It kept the historical limits for comparison and separately calculated limits from the differences between three.js and Babylon.js on 12 calibration models in that run.
+All 102 Zorza RGB hashes at `eb9711ad` matched `80e1a526`, `127fa643`, `c506e544` and `d268a831` on the same backend. The historical and fresh verdict counts below also held at `eb9711ad` and `d580677c`. The [calibration replay](../../bench/quality/recalibrate.md) scored the stored measurements at `d268a831` twice with the same tile rules. It kept the historical limits for comparison and separately calculated limits from the differences between three.js and Babylon.js on 12 calibration models in that run.
 
 | Calibration | Mean limit | Local limit | WebGPU agreements | WebGL 2 agreements |
 | --- | ---: | ---: | ---: | ---: |
