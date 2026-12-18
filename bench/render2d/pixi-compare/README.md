@@ -21,3 +21,35 @@ node tools/bench/pixi-pairs.ts run --root . --pixi .shots/pixi823 --pixi-version
 ```
 
 For the shorter sensitivity check, pass `--paints 8` with a fresh output directory. Each directory records the revision, build hashes, PixiJS version, build mode and sample length in `machine.json`. Changes to these inputs prevent resuming a partial run. The spread estimate in `verdicts.json` is diagnostic. The [release comparison](../../../docs/development/plan-0.8.0.md#20-2d-rendering-against-pixijs) also requires independent control runs and GPU measurements.
+
+## CPU controls
+
+Use the isolated PixiJS 8.23.0 install above and an empty output directory.
+
+```sh
+node tools/bench/pixi-pairs.ts run --root . --pixi .shots/pixi823 --pixi-version 8.23.0 --production --paints 32 --controls --out .shots/pairs823-controls
+```
+
+Keep the defaults of nine groups and both backends. Controls require 32 updates per sample and a production build. Omit `--deadline`. Each group opens four fresh browsers per backend. All 72 reports must be distinct and complete. Keep the Chrome version and flags fixed, with a stable hardware renderer, image checks and work counters on each backend. An interrupted run requires a fresh directory.
+
+Read `controls.json` directly. It contains the launch rows and six `controls` entries, one per scene and backend. Each entry reports the ratios, validated margin and `verdict.decision` for CPU update and draw submission. The `judge` command only handles diagnostic runs. A CPU win still requires a separate GPU regression check. Measure frame rate separately.
+
+### How the controls decide
+
+The [shared procedure](../../../tools/bench/pixi-controls.ts) rotates the launch order of A, B, C and D. Each launch times both libraries in the same order within a group. The roles are fixed before timing.
+
+1. **Calibrate with A and B.** Use Zorza's B/A time ratios in the first five groups. The margin is the larger of 5% and the 90th percentile of `abs(ratio - 1)`.
+2. **Validate with C and D.** Zorza's D/C ratios must yield a tie over the first five groups and again over all nine. Both medians must lie between `1 / (1 + margin)` and `1 + margin`, inclusive. Failed validation leaves the decision `incomplete`.
+3. **Compare in A.** Use the nine PixiJS/Zorza time ratios from A alone. A win requires at least eight ratios above 1 and a median at or above the upper bound. A loss requires at least eight below 1 and a median at or below the lower bound. Other complete results tie.
+
+## Separate GPU timings
+
+Run the [GPU driver](../../../tools/bench/pixi-gpu.ts) from the repository root with the separate 8.23.0 install.
+
+```sh
+node tools/bench/pixi-gpu.ts --pixi .shots/pixi823 --out .shots/gpu-pairs823 --launches 1
+```
+
+Each launch uses twelve fresh browsers. Each measures one engine, scene and backend. The two renderers must agree in both phases and reproduce the starting image after timing. The page measures 48 moving frames after 16 warm-up frames. Subsequent launches reverse the order.
+
+The raw reports retain every sample. `summary.json` lists the median in milliseconds per browser and the transfer and draw counts. The [GPU clocks](../pixi-blocks/README.md#separate-gpu-run) cover different work on WebGPU and WebGL 2. Compare engines within a backend. These runs give diagnostic timings without a control margin.

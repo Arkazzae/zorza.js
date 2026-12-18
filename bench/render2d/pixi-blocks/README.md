@@ -30,6 +30,19 @@ Each launch uses 16 warm-up samples and 48 measured samples. Each sample times f
 
 These are diagnostic timings. The [0.8.0 plan](../../../docs/development/plan-0.8.0.md#20-2d-rendering-against-pixijs) defines the independent controls, GPU measurements and additional checks needed before making a release claim.
 
+## CPU controls
+
+Run each pattern in its own empty directory with PixiJS 8.23.0. Keep the default nine groups. The runner requires an explicit `repeat` or `unique` selection for controls. Run `mixed` and `--gpu` separately.
+
+```sh
+node tools/bench/pixi-blocks.ts --pixi .shots/pixi823 --controls --angles unique --out .shots/unique823-controls
+node tools/bench/pixi-blocks.ts --pixi .shots/pixi823 --controls --angles repeat --out .shots/repeat823-controls
+```
+
+Each command needs 72 distinct browser reports, four per group on each backend. Keep Chrome fixed and the renderer, adapter and work counters stable per backend. Each report must include valid timings for all four implementations.
+
+In `summary.json`, `rows` contains every launch and `summary` uses only role A. Read `controls[].verdict.decision` for each API pair on each backend. The [shared CPU controls](../pixi-compare/README.md#how-the-controls-decide) calibrate noise with A and B and validate it with C and D. Zorza must beat PixiJS in at least eight of nine A launches and the median PixiJS/Zorza ratio must reach `1 + margin` (at least 1.05). A tie or an incomplete decision leaves the case open. A CPU win establishes neither GPU performance nor frame rate.
+
 ## Separate GPU run
 
 ```sh

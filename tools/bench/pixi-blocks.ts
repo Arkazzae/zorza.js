@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { productionPlugin } from '../production.ts';
+import { readGpuWindow } from './pixi-window.ts';
 import { controlOrder, controlVerdict } from './pixi-controls.ts';
 
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'];
@@ -61,28 +62,8 @@ export function readLaunch(report: Record<string, any>, request: Request, gpu = 
 
   const identity = { ...request, chrome: { version: chrome.version, flags: chrome.flags }, renderer, adapter };
   if (gpu) {
-    const data = s.gpu;
     assert(!s.raw && !s.times, 'mixed CPU and GPU samples');
-    assert.equal(data.name, names[request.order]);
-    assert.equal(data.metric, request.backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs');
-    assert(Array.isArray(data.ms) && data.ms.length === 48 && data.ms.every((t: number) => Number.isFinite(t) && t >= 0));
-    if (request.backend === 'webgpu') {
-      assert.equal(data.first.frame, 0);
-      const passes = data.first.passes;
-      assert(Array.isArray(passes) && passes.some(p => p.kind === 'render'), 'missing WebGPU render pass');
-      assert.deepEqual(data.counts, Array(48).fill(passes.length));
-      // Busy time is the union of pass intervals. Allow rounding well below one nanosecond.
-      for (const window of [data.spans, data.sums]) {
-        assert(Array.isArray(window) && window.length === data.ms.length, 'incomplete WebGPU timings');
-        for (const [i, t] of window.entries()) {
-          const busy = data.ms[i];
-          assert(Number.isFinite(t) && t >= 0 && busy <= t + 1e-12, 'invalid WebGPU interval');
-          if (passes.length === 1) assert(Math.abs(t - busy) <= 1e-12, 'inconsistent single-pass timing');
-        }
-      }
-    }
-    const value = median([...data.ms]);
-    assert(value > 0, 'GPU median below timer resolution');
+    const value = readGpuWindow(s.gpu, names[request.order], request.backend);
     return { ...identity, ms: { [names[request.order]]: value } };
   }
   assert(!s.gpu, 'unexpected GPU samples');
