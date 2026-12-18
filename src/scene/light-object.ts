@@ -31,7 +31,7 @@ export interface LightRoot {
   readonly bySlot: (Light | null)[];
   /** What `scene.lights` returns. */
   readonly lights: Record<string, Light>;
-  /** The record behind `lights` (a Proxy stands in front of it in the development copy). */
+  /** Own properties of `lights`, before development diagnostics. */
   readonly target: Record<string, Light>;
 }
 
@@ -367,15 +367,19 @@ export function createLightRoot(list: LightList, byName: boolean): LightRoot {
   const target: Record<string, Light> = byName ? {} : [] as unknown as Record<string, Light>;
   let lights = target;
   // development only {
-  lights = new Proxy(target, {
+  // A list may have hundreds of moving lights. Intercept misses on its prototype so
+  // updating a known slot never goes through the name diagnostic. Keep Array methods.
+  const diagnostic = new Proxy(byName ? target : Object.create(Array.prototype), {
     get(t, key, receiver) {
       if (typeof key === 'string' && !(key in t) && key !== 'then' && key !== 'toJSON' && !/^\d+$/.test(key)) {
-        const names = Object.keys(t).filter((k) => !/^\d+$/.test(k));
+        const names = Object.getOwnPropertyNames(target).filter(k => k !== 'length' && !/^\d+$/.test(k));
         fail(`scene.lights has no light '${key}'${hint(key, names)}`);
       }
       return Reflect.get(t, key, receiver);
     },
   });
+  if (byName) lights = diagnostic;
+  else Object.setPrototypeOf(target, diagnostic);
   // } development only
   const root: LightRoot = { list, byName, bySlot: new Array<Light | null>(list.capacity).fill(null), lights, target };
   for (let i = 0; i < list.count; i++) {

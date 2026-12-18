@@ -70,6 +70,11 @@ test('a list gives its lights by index and by the name of their entry; a shared 
   await withScene([{ ...sun, name: 'sun' }, lamp, { ...lamp, name: 'torch' }, { ...cone, name: 'torch' }], (scene) => {
     const lights = scene.lights;
     assert.ok(lights.sun === lights[0]);
+    assert.deepEqual(Object.keys(lights), ['0', '1', '2', '3']);
+    assert.equal(lights[4], undefined);
+    assert.throws(() => lights.snu, /did you mean 'sun'\?/);
+    assert.ok(Array.isArray(lights) && lights instanceof Array);
+    assert.deepEqual(Array.from(lights, light => light.index), [0, 1, 2, 3]);
     assert.equal(lights[1].name, null);
     assert.equal(lights[2].name, 'torch');
     assert.throws(() => lights.torch, /scene\.lights\.torch: 2 lights have this name; use scene\.lights\[2\] or \[3\]/);
