@@ -1,6 +1,6 @@
 # Zorza.js 0.8.0 release notes
 
-[What breaks](#what-breaks) · [Migrating to 0.8.0](../guides/migrating-to-0.8.0.md) · [Previous release](release-notes-0.7.2.md)
+[What breaks](#what-breaks) · [Implementation and checks](status-0.8.0.md) · [Migrating to 0.8.0](../guides/migrating-to-0.8.0.md) · [Previous release](release-notes-0.7.2.md)
 
 Scene instances, sprites, actions, sounds and physics bodies are objects. A material can put a clearcoat over glass, and distant transparent surfaces blend in depth order. On WebGPU, the scene decides which pipelines to compile for its first picture.
 
@@ -128,7 +128,7 @@ The package groups lazy imports at startup. In the [3D comparison at `94eafeb3`]
 
 ## Known limits
 
-- **Devices.** Phones and Safari remain untested. The native ASTC and ETC2 upload paths lack a phone GPU check.
+- **Devices.** Phones and Safari remain untested. The Linux GPU used for this release lacks native ASTC and ETC2 support. BC and fallback textures passed on both backends.
 - **Temporal trails.** A trail can persist after a light goes out or an occluder leaves a view seen through another view's portal. [Temporal cases](plan-0.8.0.md#3-residual-temporal-trails)
 - **ASTC encoding.** Only 14 of 30 profiles met the [encoding time target](plan-0.8.0.md#1-astc-encoding-time).
 - **Dense 2D pile.** The revised contact solver preserved the replay results in [five benchmark scenes](plan-0.8.0.md#9-the-dense-2d-pile). For about the first 200 ticks of the pile, the columns still creep and each tick uses all 32 sweeps.

@@ -1,6 +1,6 @@
 # Zorza.js 0.8.0 plan: carried limits, speed and quality
 
-[0.7.2 implementation and checks](status-0.7.2.md) · [0.7.2 known limits](release-notes-0.7.2.md#experimental-and-known-limits) · [0.9.0 plan](plan-0.9.0.md) · [Hardware testing](gpu-testing.md) · [Performance rules](plan-0.7.0.md#performance-gates)
+[0.8.0 implementation and checks](status-0.8.0.md) · [0.7.2 implementation and checks](status-0.7.2.md) · [0.7.2 known limits](release-notes-0.7.2.md#experimental-and-known-limits) · [0.9.0 plan](plan-0.9.0.md) · [Hardware testing](gpu-testing.md) · [Performance rules](plan-0.7.0.md#performance-gates)
 
 **16 December 2026.** The reference is the 0.7.2 release, tag `v0.7.2` at `14809a5f`. The figures below come from the revisions named beside them, and each control is measured again at the release before its change.
 
@@ -8,7 +8,7 @@ On this day the release owner decided that everything in progress ships as one r
 
 This plan has four sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.9.0 plan](plan-0.9.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day, and two timing comparisons that move with them. Sections 12 to 17 come from the 0.7.2 release work: the package size gate, the WebGPU glass limit, allocations the tests do not see, the pack workers' failure handling, a duplicated error link and Chrome's start on the hosted runner. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
 
-Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. No change in this plan raises a [startup](../../tools/start-ceiling.json) or [first-frame](../../tools/first-frame-ceiling.json) ceiling. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
+Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. Changes must stay within the [startup](../../tools/start-ceiling.json) and [first-frame](../../tools/first-frame-ceiling.json) ceilings. [Section 18](#18-a-clearer-api-without-old-names) records the one-time exception for two WebGL 2 rows. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
 
 ## Delivery sequence
 
