@@ -17,6 +17,7 @@ function hexDigit(c: number): number {
  * srgbToLinear(byte / 255) exactly, '#rgb' being '#rrggbb'. It allocates nothing, so a tint may be written every frame.
  */
 export function hexToLinear(out: { [index: number]: number }, text: string): boolean {
+  if (typeof text !== 'string') return false;
   const n = text.length;
   if ((n !== 4 && n !== 7) || text.charCodeAt(0) !== 35) return false;
   let rgb = 0;
@@ -26,9 +27,11 @@ export function hexToLinear(out: { [index: number]: number }, text: string): boo
     rgb = rgb * 16 + d;
   }
   if (n === 4) rgb = ((rgb >> 8) & 15) * 0x110000 + ((rgb >> 4) & 15) * 0x1100 + (rgb & 15) * 0x11;
-  out[0] = srgbToLinear(((rgb >> 16) & 255) / 255);
-  out[1] = srgbToLinear(((rgb >> 8) & 255) / 255);
-  out[2] = srgbToLinear((rgb & 255) / 255);
+  // Keep the transfer here: a call to srgbToLinear boxes both input and output without inlining.
+  for (let k = 0; k < 3; k++) {
+    const c = ((rgb >> (16 - 8 * k)) & 255) / 255;
+    out[k] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
   return true;
 }
 

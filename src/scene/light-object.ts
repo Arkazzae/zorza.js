@@ -7,6 +7,8 @@
 // nothing a frame. Lights given as a record are found by name; lights given as a list by index, and by the `name` of
 // their entry as well.
 
+import { hexToLinear } from '../core/math/color.ts';
+export { hexToLinear } from '../core/math/color.ts';
 import { fail } from '../core/assert.ts';
 import {
   freeLight, freeLightSlot, LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_OWN, LIGHT_POINT, LIGHT_SPOT, L_INFO, L_POS, markLight, O_COLOR, O_DIR,
@@ -32,30 +34,6 @@ export interface LightRoot {
   readonly lights: Record<string, Light>;
   /** The record behind `lights` (a Proxy stands in front of it in the development copy). */
   readonly target: Record<string, Light>;
-}
-
-/**
- * Writes the linear RGB of a CSS hex colour, `'#rgb'` or `'#rrggbb'` (sRGB), into `out[0..2]`. False, with `out`
- * untouched, for any other text. Allocates nothing.
- */
-export function hexToLinear(out: { [index: number]: number }, text: string): boolean {
-  // Local until src/core/math/color.ts has the engine's one reader of this shape (stage 3D-M).
-  if (typeof text !== 'string' || text.charCodeAt(0) !== 35) return false;
-  const short = text.length === 4;
-  if (!short && text.length !== 7) return false;
-  let value = 0;
-  for (let k = 1; k < text.length; k++) {
-    const c = text.charCodeAt(k);
-    const d = c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1;
-    if (d < 0) return false;
-    value = short ? value * 256 + d * 17 : value * 16 + d;
-  }
-  // srgbToLinear written out: a number returned by a call V8 does not inline is boxed.
-  for (let k = 0; k < 3; k++) {
-    const c = ((value >> (16 - 8 * k)) & 255) / 255;
-    out[k] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  }
-  return true;
 }
 
 /** The colour a string writes, read by Light.color before it goes into the light. */

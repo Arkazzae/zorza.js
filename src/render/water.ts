@@ -182,11 +182,7 @@ class WaterObject implements Water {
     return this.boundsRead ??= Object.freeze([v[BOUNDS], v[BOUNDS + 1], v[BOUNDS + 2], v[BOUNDS + 3]] as const);
   }
   set bounds(value: readonly [number, number, number, number]) {
-    if (value?.length !== 4 || !finite(value[0]) || !finite(value[1]) || !finite(value[2]) || !finite(value[3])
-      || !(value[0] < value[2] && value[1] < value[3])) {
-      fail('water.bounds: expected ordered finite [minX, minZ, maxX, maxZ]');
-    }
-    this.put(BOUNDS, value[0]); this.put(BOUNDS + 1, value[1]); this.put(BOUNDS + 2, value[2]); this.put(BOUNDS + 3, value[3]);
+    if (!this.vector(BOUNDS, value)) fail('water.bounds: expected ordered finite [minX, minZ, maxX, maxZ]');
     this.boundsRead = null;
   }
   get absorption(): readonly [number, number, number] {
@@ -194,10 +190,7 @@ class WaterObject implements Water {
     return this.absorptionRead ??= Object.freeze([v[ABSORPTION], v[ABSORPTION + 1], v[ABSORPTION + 2]] as const);
   }
   set absorption(value: readonly [number, number, number]) {
-    if (value?.length !== 3 || !finite(value[0]) || !finite(value[1]) || !finite(value[2]) || value[0] < 0 || value[1] < 0 || value[2] < 0) {
-      fail('water.absorption: expected three finite numbers per world unit, each 0 or more');
-    }
-    this.put(ABSORPTION, value[0]); this.put(ABSORPTION + 1, value[1]); this.put(ABSORPTION + 2, value[2]);
+    if (!this.vector(ABSORPTION, value)) fail('water.absorption: expected three finite numbers per world unit, each 0 or more');
     this.absorptionRead = null;
   }
   get sky(): readonly [number, number, number] {
@@ -207,24 +200,41 @@ class WaterObject implements Water {
   set sky(value: readonly [number, number, number] | string) {
     if (typeof value === 'string') {
       if (!hexToLinear(rgb, value)) fail(`water.sky: '${value}' is not a colour: '#rrggbb' or '#rgb', or three linear numbers`);
-      this.put(SKY, rgb[0]); this.put(SKY + 1, rgb[1]); this.put(SKY + 2, rgb[2]);
-    } else {
-      if (value?.length !== 3 || !finite(value[0]) || !finite(value[1]) || !finite(value[2]) || value[0] < 0 || value[1] < 0 || value[2] < 0) {
-        fail(`water.sky: expected '#rrggbb', '#rgb' or three finite linear numbers, each 0 or more`);
-      }
-      this.put(SKY, value[0]); this.put(SKY + 1, value[1]); this.put(SKY + 2, value[2]);
+      this.vector(SKY, rgb);
+    } else if (!this.vector(SKY, value)) {
+      fail(`water.sky: expected '#rrggbb', '#rgb' or three finite linear numbers, each 0 or more`);
     }
     this.skyRead = null;
   }
 
-  /** Writes float `i` of the block: the number as given, and its float32 into a live scene's block. */
+  // Pass the vector intact: calling a helper per component boxes doubles without inlining.
+  vector(start: number, values: ArrayLike<number>): boolean {
+    const bounds = start === BOUNDS, count = bounds ? 4 : 3;
+    if (values?.length !== count) return false;
+    for (let i = 0; i < count; i++) {
+      const x = values[i];
+      if (typeof x !== 'number' || !Number.isFinite(Math.fround(x)) || (!bounds && x < 0)) return false;
+    }
+    if (bounds && !(values[0] < values[2] && values[1] < values[3])) return false;
+    for (let i = 0; i < count; i++) this.v[start + i] = values[i];
+    this.sync(start, count);
+    return true;
+  }
+
   put(i: number, value: number): void {
     this.v[i] = value;
+    this.sync(i, 1);
+  }
+
+  /** Mirror a range into the live scene's float32 block. */
+  sync(start: number, count: number): void {
     const block = this.block;
     if (block === null) return;
     if (this.owner!.destroyed) { this.block = null; this.owner = null; return; }
-    const f = Math.fround(value);
-    if (block.data[i] !== f) { block.data[i] = f; block.dirty = true; }
+    for (let i = start; i < start + count; i++) {
+      const f = Math.fround(this.v[i]);
+      if (block.data[i] !== f) { block.data[i] = f; block.dirty = true; }
+    }
   }
 
   /** SceneOptions.screenParams of the numbers written. */
@@ -264,7 +274,7 @@ class WaterObject implements Water {
       this.block = values;
       if (values !== null) values.water = true;
       // Fields written while the scene loaded.
-      if (values !== null) for (let i = 0; i < 16; i++) this.put(i, this.v[i]);
+      if (values !== null) this.sync(0, 16);
       return scene;
     }, (error: unknown) => {
       this.owner = null;
