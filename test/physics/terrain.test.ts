@@ -195,3 +195,20 @@ test('continuous collision stops a fast spinning plank at a thin wall', () => {
     else assert.ok(maxX > 1, 'without ccd this case tunnels');
   }
 });
+
+test('a tilted wide box touches either far edge of a dense floor beyond 4096 candidates', () => {
+  const g = grid(72, 4);
+  for (const shape of [triangleMesh(g.v, g.i), heightfield(73, 73, new Float64Array(73 * 73), 4 / 72, 4 / 72)]) {
+    for (const angle of [0.2, -0.2]) {
+      const w = new World({ maxBodies: 4, gravity: [0, 0, 0] });
+      w.createBody({ type: 'static', shape, position: shape.mesh ? [0, 0, 0] : [-2, 0, -2] });
+      // Only a strip along the low edge penetrates, but the box spans almost the entire grid.
+      const y = 1.9 * Math.sin(0.2) + 0.1 * Math.cos(0.2) - 0.002;
+      const probe = { shape: S.boxShape(3.8, 0.2, 3.8), position: [0, y, 0] as [number, number, number], quaternion: axisAngle(1, 0, 0, angle) };
+      assert.equal(w.overlapShape(probe).length, 1);
+      w.createBody(probe);
+      w.fixedStep();
+      assert.ok(w.stats.manifolds > 0);
+    }
+  }
+});
