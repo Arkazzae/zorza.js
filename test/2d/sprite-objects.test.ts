@@ -221,6 +221,38 @@ test('empty or hidden block writes leave the visible upload alone until the pref
   assert.equal(scene.visible, 2);
 });
 
+test('a hidden tail survives texture and layer changes beside its block', () => {
+  const scene = makeScene(3);
+  const block = addMany2D(scene, gun, 2, { x: 5 });
+  const prepare = () => scene.prepare(0, 0, 100, 100);
+  block.count = 1;
+  prepare();
+  const sprite = scene.addSprite({ texture: gun, x: 40 });
+  prepare();
+  block.poses[3] = 25;
+  block.changed(1, 1);
+  assert.equal(prepare(), false);
+  sprite.texture = bunny;
+  assert.ok(prepare());
+  assert.equal(scene.batchCount, 2);
+  assert.equal(scene.batchTexture[1], scene.textureOf(sprite.slot));
+  sprite.layer = -1;
+  assert.ok(prepare());
+  assert.equal(scene.visible, 2);
+  assert.equal(scene.upload[0], 40);
+  assert.equal(scene.upload[QUAD_FLOATS], 5);
+  block.count = 2;
+  assert.ok(prepare());
+  assert.equal(scene.visible, 3);
+  assert.equal(scene.upload[2 * QUAD_FLOATS], 25);
+  assert.equal(scene.batchTexture[0], scene.textureOf(sprite.slot));
+  assert.equal(scene.batchStart[1], 1);
+  sprite.remove();
+  assert.ok(prepare());
+  assert.equal(scene.batchCount, 1);
+  assert.equal(scene.upload[QUAD_FLOATS], 25);
+});
+
 test('a sprite block created hidden can show its entire prefix', () => {
   const scene = makeScene();
   const block = addMany2D(scene, gun, 2, { visible: false });
