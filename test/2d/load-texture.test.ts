@@ -215,7 +215,7 @@ test('2D loadTexture: a data: address is decoded without a request, base64 or pe
   assert.deepEqual([a.width, a.height, b.width, b.height], [2, 3, 4, 1]);
   assert.deepEqual(browser.fetched, [], 'no request for a data: address');
   await assert.rejects(engine.loadTexture('data:image/png;base64,@@@'), /data:image\/png;base64,@@@ is a data: address whose base64 is broken/);
-  await assert.rejects(engine.loadTexture('data:image/png,%8'), /broken percent escape at byte 11/);
+  await assert.rejects(engine.loadTexture('data:image/png,%8'), /broken percent escape at byte 15/);
   await assert.rejects(engine.loadTexture('data:image/png'), /data:image\/png is a data: address without a comma/);
   assert.equal(browser.bitmaps.length, 2);
   engine.destroy();
