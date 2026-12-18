@@ -71,6 +71,6 @@ node tools/bench/pixi-blocks.ts --pixi .shots/pixi823 --frames --angles unique -
 
 Each launch opens one renderer, creates the scene, submits a frame and checks it against the CPU image. `firstUseMs` runs from the start of renderer setup through that submission, including scene readiness. `firstDrawMs` covers the update and submission alone. Both exclude loading the libraries, generating poses, GPU completion and readback.
 
-The page then draws once per animation callback. After 16 warm-up frames it records 120 callback intervals before opening any other renderers. `frameP99Ms` is the median of the per-launch 99th percentiles. Browser scheduling and the display refresh rate affect these intervals. Use the separate controls above for performance decisions.
+The page then draws once per animation callback. After 16 warm-up frames it records 120 callback intervals before opening any other renderers. This run checks draw counts on every frame. Pixel checks bracket the sample window. `frameP99Ms` is the median of the per-launch 99th percentiles. Browser scheduling and the display refresh rate affect these intervals. Use the separate controls above for performance decisions.
 
 `peakTargetBytes` counts logical offscreen target storage through the last measured frame. The 1000 × 1000 WebGL 2 presentation target uses 4,000,000 bytes. Zorza reports its live storage after each draw. The page checks WebGL attachments and WebGPU canvas passes, rejecting any unexpected targets. This excludes browser swap chains, sampled sprite textures and driver overhead.

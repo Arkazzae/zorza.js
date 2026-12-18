@@ -35,6 +35,7 @@ function frames(name: string, backend: string) {
   const glTarget = backend === 'webgl2' && name === 'addMany2D';
   return { name, firstDrawMs: 1, firstUseMs: 5, firstImage: true, warmup: 16,
     intervals: [80, ...Array(118).fill(16), 19] as number[], passes: backend === 'webgpu' ? 137 : 0,
+    draws: Array(137).fill(glTarget ? 3 : 2),
     attachments: glTarget ? 1 : 0, peakTargetBytes: glTarget ? 4_000_000 : 0, lateCompiles: 0, gpuErrors: 0 };
 }
 
@@ -67,6 +68,7 @@ test('frame timings require complete intervals, a matching first image and known
     r => r.intervals.pop(), r => r.intervals[3] = 0, r => r.intervals[0] = NaN, r => r.name = 'ParticleContainer',
     r => r.firstDrawMs = 0, r => r.firstUseMs = 0.1, r => r.firstImage = false, r => r.warmup--,
     r => r.peakTargetBytes++, r => r.passes--, r => r.attachments++, r => r.lateCompiles++, r => r.gpuErrors++,
+    r => r.draws[80] = 0, r => r.draws.pop(),
   ];
   for (const edit of edits) {
     const data = frames('addMany2D', 'webgpu');

@@ -9,6 +9,26 @@ interface Row {
   stats?: { readonly targetBytes: number; readonly lateCompiles: number; readonly gpuErrors: number };
 }
 
+// Sample actual commands on every callback, including frames that have no image readback.
+function watchDraws(webgpu: boolean) {
+  const proto = webgpu ? GPURenderPassEncoder.prototype : WebGL2RenderingContext.prototype;
+  const methods = webgpu ? ['draw', 'drawIndexed'] : ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'];
+  let count = 0;
+  const restore = methods.map(name => {
+    const own = Object.getOwnPropertyDescriptor(proto, name);
+    const original = Reflect.get(proto, name);
+    Reflect.set(proto, name, function (this: unknown, ...args: unknown[]) {
+      count++;
+      return Reflect.apply(original, this, args);
+    });
+    return () => own ? Object.defineProperty(proto, name, own) : Reflect.deleteProperty(proto, name);
+  });
+  return {
+    read() { return count; },
+    stop() { for (const reset of restore) reset(); },
+  };
+}
+
 // These specific scenes draw straight to the canvas, except for Zorza's fixed
 // WebGL presentation target. Reject additional attachments instead of estimating
 // target memory from usage flags, which PixiJS also sets on sampled textures.
@@ -68,11 +88,15 @@ function monitor(webgpu: boolean) {
 // afterwards for the same image and work checks as in the paired runs.
 export function startFrames(webgpu: boolean) {
   const stop = monitor(webgpu);
+  const commands = watchDraws(webgpu);
   const started = performance.now();
   return async (row: Row, poses: Float64Array[]) => {
+    const warmup = 16, samples = 120, draws = new Uint32Array(1 + warmup + samples);
+    const init = commands.read();
     const before = performance.now();
     row.frame(poses[0]);
     const after = performance.now();
+    draws[0] = commands.read() - init;
     const stats = row.stats;
     let peakTargetBytes = stats?.targetBytes ?? 0;
     row.verify(poses[0]);
@@ -80,14 +104,16 @@ export function startFrames(webgpu: boolean) {
     if (diffImages(image, reference, width).pixels || image.length !== width * height * 4 ||
       image.some((channel, i) => (i & 3) === 3 && channel !== reference[i])) throw new Error('First frame mismatch');
 
-    const warmup = 16, samples = 120, intervals = new Float64Array(samples);
+    const intervals = new Float64Array(samples);
     await new Promise<void>((resolve, reject) => {
       let n = 0, previous = 0;
       function frame(now: number): void {
         try {
           if (n >= warmup) intervals[n - warmup] = now - previous;
           previous = now;
+          const previousDraws = commands.read();
           row.frame(poses[(n + 1) % poses.length]);
+          draws[n + 1] = commands.read() - previousDraws;
           peakTargetBytes = Math.max(peakTargetBytes, stats?.targetBytes ?? 0);
           if (++n < warmup + samples) requestAnimationFrame(frame);
           else resolve();
@@ -95,12 +121,13 @@ export function startFrames(webgpu: boolean) {
       }
       requestAnimationFrame(frame);
     });
+    commands.stop();
     const { attachments, passes } = stop();
     if (attachments !== Number(!webgpu && !!stats) || (webgpu && passes < warmup + samples + 1)) {
       throw new Error('Unexpected render targets or missing passes ' + JSON.stringify({ attachments, passes }));
     }
     return { name: row.name, firstUseMs: after - started, firstDrawMs: after - before, firstImage: true,
       peakTargetBytes, attachments, passes, lateCompiles: stats?.lateCompiles, gpuErrors: stats?.gpuErrors,
-      warmup, intervals: Array.from(intervals) };
+      warmup, intervals: Array.from(intervals), draws: Array.from(draws) };
   };
 }
