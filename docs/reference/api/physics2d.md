@@ -24,7 +24,7 @@ A wrong argument throws an `EngineError` whose message names the right form.
 | `createBody(def?)` | `Body2D` | Creates a body from a [`BodyDef2D`](#bodydef2d). Throws past `maxBodies`. |
 | `body(id)` | `Body2D \| null` | The object of a live body id; null for a removed body. |
 | `step(dt)` | `number` | Clears `events`, runs fixed ticks for `dt` seconds, at most `maxStepsPerCall`, and returns how many ran. Time past them goes to `stats.droppedTime`. |
-| `stepFixed()` | `void` | Runs one tick. Keeps `events`. |
+| `stepFixed()` | `void` | Clears `events` and runs one tick. |
 | `timestep` | `number` | One tick, s. |
 | `stepCount` | `number` | Ticks run. |
 | `events` | `Events2D` | The events of the last step. See [Events](#events). |
@@ -37,7 +37,7 @@ A wrong argument throws an `EngineError` whose message names the right form.
 | `snapshotBytes` | `number` | Bytes a snapshot takes. |
 | `restore(bytes)` | `void` | Restores a snapshot of a world with the same capacities and settings. |
 
-Call `snapshot` and `restore` after the step returns. Both throw inside a contact listener.
+Call `snapshot` and `restore` after the step returns. Both throw inside a contact listener. Removing a body inside a listener stops further callbacks on it. The other body can still receive the event with `hit.other === null`.
 
 To recover the original body objects, pass the exact `Uint8Array` returned by `snapshot` back to the same world. Reusing the view for another snapshot replaces that association. A copy (`slice()`) or another view (`subarray()`) restores simulation data and matches objects by id. If a rollback has reassigned an id, the matching body can have different listeners and `userData`. The bytes contain neither.
 

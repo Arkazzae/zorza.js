@@ -82,6 +82,26 @@ test('2D listener after reuse: a removed body\'s listener never hears the next o
   assert.ok(got.length === 1 && got[0] === ground);
 });
 
+test('removing either body during contact takes effect before the next listener on the same side', () => {
+  for (const removeSelf of [true, false]) {
+    const { w, ground } = world();
+    const a = disc(w, 0, 0.6);
+    const calls: string[] = [];
+    a.on('contact', hit => {
+      assert.ok(hit.other === ground);
+      calls.push('first');
+      const removed = removeSelf ? a : ground;
+      assert.ok(removed.remove());
+      const replacement = disc(w, 10, 4);
+      assert.equal(replacement.slot, removed.slot);
+      replacement.on('contact', () => calls.push('replacement'));
+    });
+    a.on('contact', hit => calls.push(hit.other === null ? 'gone' : 'stale'));
+    for (let i = 0; i < 30 && !calls.length; i++) w.step(1 / 60);
+    assert.deepEqual(calls, removeSelf ? ['first'] : ['first', 'gone']);
+  }
+});
+
 test('2D listeners: a body removed by its own listener hears nothing more in that step', () => {
   const { w } = world();
   const a = w.createBody({ y: 0.45, shape: boxShape2D(1, 1) });

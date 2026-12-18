@@ -123,6 +123,37 @@ test('listener after reuse: a removed body\'s listener never hears the next owne
   assert.ok(got.length === 1 && got[0] === ground);
 });
 
+test('a contact listener cannot clear the queue underneath the other listener', () => {
+  const { w, ground } = world3();
+  const a = ball(w, 0, 0.45);
+  let calls = 0;
+  const listen = (): void => {
+    assert.throws(() => w.events.clear(), /events.clear.*inside a contact listener/);
+    calls++;
+  };
+  ground.on('contact', listen);
+  a.on('contact', listen);
+  w.fixedStep();
+  assert.equal(calls, 2);
+  assert.equal(w.events.count, 1);
+  w.events.clear();
+  assert.equal(w.events.count, 0);
+});
+
+test('a thrown listener stops this batch without replaying it on the next fixed step', () => {
+  const { w, ground } = world3();
+  let calls = 0;
+  ground.on('contact', () => { if (++calls === 1) throw new Error('game error'); });
+  ball(w, 0, 0.45);
+  ball(w, 3, 0.45);
+  assert.throws(() => w.fixedStep(), /game error/);
+  assert.equal(w.events.count, 2);
+  assert.equal(calls, 1);
+  ball(w, 6, 0.45);
+  w.fixedStep();
+  assert.equal(calls, 2, 'only the newly created contact is delivered');
+});
+
 test('listeners: both sides hear a contact, each with the normal towards the other', () => {
   const { w, ground } = world3();
   const a = ball(w, 0, 0.6);
@@ -138,6 +169,26 @@ test('listeners: both sides hear a contact, each with the normal towards the oth
   assert.ok(byName.get('ground')![2] === a);
 });
 
+test('removing either body during contact takes effect before the next listener on the same side', () => {
+  for (const removeSelf of [true, false]) {
+    const { w, ground } = world3();
+    const a = ball(w, 0, 0.6);
+    const calls: string[] = [];
+    a.on('contact', hit => {
+      assert.ok(hit.other === ground);
+      calls.push('first');
+      const removed = removeSelf ? a : ground;
+      assert.ok(removed.remove());
+      const replacement = ball(w, 10, 4);
+      assert.equal(replacement.slot, removed.slot);
+      replacement.on('contact', () => calls.push('replacement'));
+    });
+    a.on('contact', hit => calls.push(hit.other === null ? 'gone' : 'stale'));
+    for (let i = 0; i < 30 && !calls.length; i++) w.step(1 / 60);
+    assert.deepEqual(calls, removeSelf ? ['first'] : ['first', 'gone']);
+  }
+});
+
 test('listeners: a body removed by its own listener hears nothing more in that step', () => {
   const { w } = world3();
   const a = w.createBody({ shape: boxShape(4, 0.5, 0.5), mass: 1, position: [0, 0.3, 0] });
@@ -148,6 +199,19 @@ test('listeners: a body removed by its own listener hears nothing more in that s
   for (let i = 0; i < 30 && calls === 0; i++) w.step(1 / 60);
   assert.equal(calls, 1);
   assert.ok(w.events.count > 1, 'the step that removed it raised more than one contact');
+});
+
+test('clearing the event queue between fixed steps keeps the next contact audible', () => {
+  const { w, ground } = world3();
+  let calls = 0;
+  ground.on('contact', () => calls++);
+  ball(w, 0, 0.45);
+  w.fixedStep();
+  assert.equal(calls, 1);
+  w.events.clear();
+  ball(w, 3, 0.45);
+  w.fixedStep();
+  assert.equal(calls, 2);
 });
 
 test('listeners: contactEnd, enter and exit reach both sides; an unknown name lists the four', () => {
@@ -171,6 +235,17 @@ test('listeners: contactEnd, enter and exit reach both sides; an unknown name li
     assert.ok(log.includes(line), `heard: ${line} (log: ${log.join(', ')})`);
   }
   assert.throws(() => mover.on('touch' as never, () => {}), /'contact', 'contactEnd', 'enter' and 'exit'/);
+});
+
+test('an exception in the timing callback before a tick leaves it unspent', () => {
+  const { w } = world3();
+  w.setClock(() => { throw new Error('clock error'); });
+  assert.throws(() => w.step(w.config.timestep), /clock error/);
+  assert.equal(w.stepCount, 0);
+  assert.equal(w.stats.steps, 0);
+  w.setClock(null);
+  w.step(0);
+  assert.equal(w.stepCount, 1);
 });
 
 test('rotation: one angle throws; rotation.set, rotation in createBody and quaternion work', () => {
@@ -237,6 +312,24 @@ test('writes, and with default inlining reads, through bodies of every shape, jo
   await checkAllocationProbe(new URL('./objects-alloc-probe.ts', import.meta.url));
 });
 
+test('a throwing contact listener keeps only unspent ticks within the original step limit', () => {
+  const h = 1 / 64;
+  const w = new World({ timestep: h, maxStepsPerCall: 3 });
+  w.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+  const a = ball(w, 0, 0.45);
+  a.on('contact', () => { throw new Error('game error'); });
+  assert.throws(() => w.step(10.25 * h), /game error/);
+  assert.equal(w.stepCount, 1);
+  assert.equal(w.stats.steps, 1);
+  assert.equal(w.alpha, 0.25);
+  w.step(0);
+  assert.equal(w.stepCount, 3);
+  assert.equal(w.stats.steps, 2);
+  assert.equal(w.alpha, 0.25);
+  w.step(0.75 * h);
+  assert.equal(w.stepCount, 4);
+});
+
 test('restore: the snapshot\'s own object comes back, not the object of now that took its handle number', () => {
   const { w } = world3();
   const old = w.snapshot();
@@ -248,6 +341,18 @@ test('restore: the snapshot\'s own object comes back, not the object of now that
   w.restore(a);
   assert.ok(x.alive && !z.alive, 'the snapshot held x, so x answers');
   assert.ok(w.body(x.id) === x);
+});
+
+test('an exception after a fixed tick does not make step replay the tick', () => {
+  const { w } = world3();
+  const a = ball(w, 0, 0.6);
+  a.on('contact', () => { throw new Error('game error'); });
+  assert.throws(() => { for (let i = 0; i < 30; i++) w.step(w.config.timestep); }, /game error/);
+  const completed = w.stepCount;
+  w.step(0);
+  assert.equal(w.stepCount, completed);
+  w.step(w.config.timestep);
+  assert.equal(w.stepCount, completed + 1);
 });
 
 test('listeners: step, fixedStep, snapshot and restore inside one throw, and the world steps again afterwards', () => {

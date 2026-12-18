@@ -342,7 +342,14 @@ export class World2D {
     if (m >= 0) f.writeHit(m, sign, h.normal, h.point);
     else { h.normal.x = 0; h.normal.y = 0; h.point.x = 0; h.point.y = 0; }
     const list = self._on![k]!;
-    for (let j = 0; j < list.length; j++) list[j](h);
+    for (let j = 0; j < list.length; j++) {
+      list[j](h);
+      // The callback can remove either body and immediately reuse its slot.
+      if (j + 1 < list.length) {
+        if (!self.alive) return;
+        if (other !== null && !other.alive) h.other = null;
+      }
+    }
   }
 
   /** @internal Adds a collider to the live body in `body` (a slot) and returns its id. */

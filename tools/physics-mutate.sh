@@ -128,9 +128,9 @@ mutate 'R3 restore keeps the volume object of now' test/physics/water-objects.te
 mutate 'R4 2D restore keeps the object of now' test/physics2d/body-objects.test.ts 'own object comes back' \
   's/objs\[s\] = was !== null && was\.id === h \? was : o !== null && o\.id === h \? o : new/objs[s] = o !== null \&\& o.id === h ? o : was !== null ? was : new/' $P
 mutate 'S1 the listener flag is never set' test/physics/body-objects.test.ts 'inside one throw' \
-  's/      this\.inListener = true;\n//' $W
+  's/      this\.queue\.inListener = true;\n//' $W
 mutate 'S2 a throwing listener leaves the flag set' test/physics/body-objects.test.ts 'inside one throw' \
-  's/try \{ this\.dispatchContacts\(\); \} finally \{ this\.inListener = false; \}/this.dispatchContacts(); this.inListener = false;/' $W
+  's/try \{ this\.dispatchContacts\(\); \} finally \{ this\.queue\.inListener = false; \}/this.dispatchContacts(); this.queue.inListener = false;/' $W
 mutate 'S3 2D the listener flag is never set' test/physics2d/body-objects.test.ts 'inside one throw' \
   's/    this\.#inListener = true;\n//' $P
 mutate 'S4 2D a throwing listener leaves the flag set' test/physics2d/body-objects.test.ts 'inside one throw' \

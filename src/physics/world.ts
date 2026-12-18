@@ -182,6 +182,18 @@ export interface WorldStats {
   generationWraps: number;
 }
 
+// The dispatch cursor belongs to the queue. A standalone EventQueue has no listeners.
+class WorldEvents extends EventQueue {
+  dispatched = 0;
+  inListener = false;
+
+  override clear(): void {
+    if (this.inListener) notInListener('events.clear');
+    super.clear();
+    this.dispatched = 0;
+  }
+}
+
 export class World {
   readonly config: WorldConfig;
   readonly state = new StateRegistry();
@@ -264,7 +276,7 @@ export class World {
     this.moveBuf = reg.i32(cfg.maxColliders);
     this.moveMeta = reg.i32(1);
     this.overflowCount = reg.i32(1);
-    this.events = new EventQueue(cfg.maxEvents);
+    this.events = this.queue = new WorldEvents(cfg.maxEvents);
     this._objs = new Array<Body | null>(cfg.maxBodies).fill(null);
     this.solver = new ContactSolver(cfg.maxManifolds);
 
@@ -410,10 +422,7 @@ export class World {
   private readonly snapObjs = new WeakMap<Uint8Array, (Body | null)[]>();
   /** Set by the first listener: until then the step does no listener work. */
   private listened = false;
-  /** Events already handed to listeners in this step(dt). */
-  private dispatched = 0;
-  /** While listeners run, event delivery and frame time accounting are still in progress. */
-  private inListener = false;
+  private readonly queue: WorldEvents;
   private readonly hit = new ContactHitRecord();
 
   private adopt(b: number): void {
@@ -426,7 +435,10 @@ export class World {
   /** Hands the contact and sensor events of the last fixed step to the bodies' listeners, both sides of each. */
   private dispatchContacts(): void {
     const E = this.events, n = E.count, objs = this._objs, mask = this.slotMask, H = this.bodies.handle;
-    for (let i = this.dispatched; i < n; i++) {
+    // If a listener throws, stop dispatching this batch. The raw events remain readable.
+    const start = this.queue.dispatched;
+    this.queue.dispatched = n;
+    for (let i = start; i < n; i++) {
       const t = E.type[i], k = t < LISTENED.length ? LISTENED[t] : -1;
       if (k < 0) continue;
       const ha = E.bodyA[i], hb = E.bodyB[i];
@@ -438,7 +450,6 @@ export class World {
       // A listener of A may have removed B, or A itself: B hears only while it lives, and an A gone since is null.
       if (ob !== null && ob._on !== null && ob._on[k] !== null && H[ob.slot] === hb) this.emit(ob, H[ha & mask] === ha ? oa : null, i, -1, k);
     }
-    this.dispatched = n;
   }
 
   private emit(self: Body, other: Body | null, i: number, sign: number, k: number): void {
@@ -447,7 +458,14 @@ export class World {
     h.point.x = E.point[3 * i]; h.point.y = E.point[3 * i + 1]; h.point.z = E.point[3 * i + 2];
     h.normal.x = sign * E.normal[3 * i]; h.normal.y = sign * E.normal[3 * i + 1]; h.normal.z = sign * E.normal[3 * i + 2];
     const list = self._on![k]!;
-    for (let j = 0; j < list.length; j++) list[j](h);
+    for (let j = 0; j < list.length; j++) {
+      list[j](h);
+      // The callback can remove either body and immediately reuse its slot.
+      if (j + 1 < list.length) {
+        if (!self.alive) return;
+        if (other !== null && !other.alive) h.other = null;
+      }
+    }
   }
 
   /** @internal Sets origin and, when `rotate`, the rotation of the body in slot b: setTransform's work, without arrays. */
@@ -1625,16 +1643,28 @@ export class World {
 
   /** Advances by dt seconds of real time using fixed steps. Throws inside a contact listener. */
   step(dt: number): void {
-    if (this.inListener) notInListener('step');
+    if (this.queue.inListener) notInListener('step');
     this.events.clear();
-    this.dispatched = 0;
     const cfg = this.config, s = this.scalars, h = cfg.timestep;
     s[S_ACC] += dt * cfg.timeScale;
+    const before = s[S_STEPS];
     let n = 0;
-    while (s[S_ACC] >= h && n < cfg.maxStepsPerCall) {
-      this.fixedStep();
-      s[S_ACC] -= h;
-      n++;
+    try {
+      while (s[S_ACC] >= h && n < cfg.maxStepsPerCall) {
+        this.fixedStep();
+        s[S_ACC] -= h;
+        n++;
+      }
+    } catch (error) {
+      // Only a completed tick reaches the listeners. Charge it even when a listener throws.
+      if (s[S_STEPS] > before + n) { s[S_ACC] -= h; n++; }
+      this.lastSteps = n;
+      // Preserve unfinished ticks up to this call's limit and the interpolation fraction.
+      const whole = Math.floor(s[S_ACC] / h);
+      const remainder = s[S_ACC] - whole * h;
+      s[S_ALPHA] = remainder / h;
+      if (whole > cfg.maxStepsPerCall - n) s[S_ACC] = (cfg.maxStepsPerCall - n) * h + remainder;
+      throw error;
     }
     if (s[S_ACC] >= h) s[S_ACC] -= Math.floor(s[S_ACC] / h) * h;
     s[S_ALPHA] = s[S_ACC] / h;
@@ -1668,7 +1698,7 @@ export class World {
 
   /** One fixed step. Throws inside a contact listener. */
   fixedStep(): void {
-    if (this.inListener) notInListener('fixedStep');
+    if (this.queue.inListener) notInListener('fixedStep');
     const cfg = this.config, B = this.bodies;
     const h = cfg.timestep;
     if (this.clock !== null) this.clockMark[0] = this.clock();
@@ -1715,8 +1745,8 @@ export class World {
     this.scalars[S_TIME] += h;
     this.scalars[S_STEPS] += 1;
     if (this.listened) {
-      this.inListener = true;
-      try { this.dispatchContacts(); } finally { this.inListener = false; }
+      this.queue.inListener = true;
+      try { this.dispatchContacts(); } finally { this.queue.inListener = false; }
     }
   }
 
@@ -2401,7 +2431,7 @@ export class World {
    * water store (the first createWaterVolume or prepareWater): a buffer made ahead of those must be made again.
    */
   snapshot(out?: Uint8Array): Uint8Array {
-    if (this.inListener) notInListener('snapshot');
+    if (this.queue.inListener) notInListener('snapshot');
     const size = this.snapshotSize;
     const buf = out ?? new Uint8Array(size);
     if (buf.byteLength < size) fail(`physics snapshot: buffer of ${buf.byteLength} bytes, need ${size}`);
@@ -2433,7 +2463,7 @@ export class World {
    * With a copy or another view, objects are matched by id.
    */
   restore(buf: Uint8Array): void {
-    if (this.inListener) notInListener('restore');
+    if (this.queue.inListener) notInListener('restore');
     if (buf.byteLength < SNAP_HEADER || get32(buf, 0) !== SNAP_MAGIC || get32(buf, 4) !== SNAP_LAYOUT) {
       fail(`physics restore: not a snapshot of layout ${SNAP_LAYOUT}, the one this version reads`);
     }
@@ -2460,7 +2490,6 @@ export class World {
     if (J !== null && (stores & SNAP_JOINTS) !== 0) { J.registry.restore(buf, at); at += J.registry.byteLength; } else J?.reset();
     if (W !== null && (stores & SNAP_WATER) !== 0) W.registry.restore(buf, at); else W?.reset();
     this.events.clear();
-    this.dispatched = 0;
     // Each live body gets back the object that had its handle: a body removed after the snapshot comes back with the
     // object the game holds, and a body made after it is gone, so its object reads dead.
     const H = this.bodies.handle, objs = this._objs, held = this.snapObjs.get(buf);

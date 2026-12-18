@@ -48,7 +48,9 @@ A replay gives the same bits on every machine with the same version: see `hash` 
 | `stats` | `WorldStats` | A summary built at each read. Not for frame code. |
 | `bodies`, `colliders`, `contacts` | stores | Typed arrays indexed by slot, for tools that read many bodies at once. |
 
-Call `snapshot` and `restore` after the step returns. Both throw inside a contact listener.
+Call `snapshot`, `restore` and `world.events.clear()` outside contact listeners. All three throw inside a listener. Clearing the queue between `fixedStep()` calls also resets the delivery position.
+
+Removing a body inside a listener stops further callbacks on that body. The other body can still receive the event with `hit.other === null`. If a listener throws, the exception reaches the caller and delivery of that batch stops. The completed tick still counts. A later `step(0)` can finish any unused ticks within the original `maxStepsPerCall` limit.
 
 To recover the original body, joint and water volume objects, pass the exact `Uint8Array` returned by `snapshot` back to the same world. Reusing the view for another snapshot replaces that association. A copy (`slice()`) or another view (`subarray()`) restores simulation data and matches objects by id. If a rollback has reassigned an id, the matching body can have different listeners and `userData`. The bytes contain neither.
 
