@@ -68,13 +68,13 @@ updateFollowCamera(f, cam, pose /* x y z qx qy qz qw */, dt, obstruction? /* (ar
 createBodyBindings(capacity = 64): { bind(instance, body), unbind(instance), bodyOf(instance), sync(scene, world, interpolate = true), count, clear() }
 createSimulationUpdate({ scene, world, input?, bindings?, interpolate? = true, update?, afterStep?, follow?: { rig, camera, target, obstruction? } }): (dt, time) => void
   // input.beginFrame → update → world.step → bindings.sync → afterStep → updateFollowCamera
-nodeWorldPose(scene, handle, animInstance, joint, out, offset = 0) -> boolean   // selected model node: px py pz s qx qy qz qw; false for a stale handle
+nodeWorldPose(scene, object, animInstance, joint, out, offset = 0) -> boolean   // selected model node: px py pz s qx qy qz qw; false for a removed object
 
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
   keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { space?: 'hdr' | 'srgb', color?, density? }, ambient?: HemisphereLight,
-  environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] }, lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
+  environment?: Environment, stretch?: boolean | 'static', particles?: ParticleKindDesc[], lines? = false, hooks?: HookDesc[], shaders?: ShaderDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
 MaterialDesc { name?; color?: '#rrggbb' | [r, g, b]; alpha? = 1; emissive?: '#rrggbb' | [r, g, b]; roughness?; metallic?;
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;

@@ -69,7 +69,7 @@ A texture's source can be an `ImageBitmap`, canvas, `ImageData`, raw pixels (`{ 
 
 - **Samplers.** One sampler serves every texture on a material (`wrap: 'repeat' | 'clamp'`, or explicit `sampler` with `addressModeU`/`V`, `magFilter`, `minFilter`, `mipmapFilter`). Anisotropy uses the tier level (`1`, `4`, `8`, or `16`) when all filters are `'linear'`. Materials with matching textures and sampler state share a bind group.
 - **Static placement.** `uvScaleOffset: [scaleU, scaleV, offsetU, offsetV]` tiles and offsets all slots at zero per-frame cost. `normalUv`, `ormUv`, and `emissiveUv` place individual slots as a 2×3 affine transform `[a, b, c, d, tx, ty]`.
-- **Per-instance UVs.** `scene.setUvTransform` moves scale and offset for a single instance.
+- **Per-instance UVs.** `object.uvScale` and `object.uvOffset` move scale and offset for a single instance.
 - **Per-material animated UVs.** List slots in `animatedUv` to drive transforms with `scene.materials[material].setTextureTransform` (see [Animating a material](#animating-a-material)).
 
 ## Glass, specular, clearcoat, and vertex colors
@@ -115,7 +115,7 @@ scene.materials[WATER].setTextureTransform('normal', (-0.04 * t) % 1, (0.05 * t)
 > [!IMPORTANT]
 > Only slots listed in `MaterialDesc.animatedUv` can be moved at runtime so pipelines compile during `createScene` (`lateCompiles === 0`). Passing an unlisted slot throws an `EngineError`.
 
-- **Composition with `setUvTransform`.** On animated materials, instance UVs apply before the material transform so every instance scrolls by the same amount regardless of its own tiling.
+- **Composition with instance UVs.** On animated materials, instance UVs apply before the material transform so every instance scrolls by the same amount regardless of its own tiling.
 - **Alpha-tested shadows.** An alpha-tested material with an animated `'color'` slot evaluates shadows at mesh UVs without the animated offset.
 - **glTF `KHR_animation_pointer`.** Packed texture-transform clips are sampled via `zorzajs/anim`:
 

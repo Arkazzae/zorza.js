@@ -571,8 +571,8 @@ test('mirrors: a sign change moves the items to the mirror rows and their clockw
   assert.equal(set.st!.capable[plain], 0);
   setDynamicScale(set, plain, 2, 2, 2);
   assert.equal(set.transforms[plain * 8 + 3], 2);
-  assert.throws(() => setDynamicScale(set, plain, 1, 2, 3, arena.names), /mesh 1 \(plain\): unequal or negative components need the mesh listed in SceneOptions.stretch/);
-  assert.throws(() => setDynamicScale(set, plain, -1, -1, -1), /SceneOptions.stretch/);
+  assert.throws(() => setDynamicScale(set, plain, 1, 2, 3, arena.names), /mesh 1 \(plain\): unequal or negative components need stretch: true on the mesh/);
+  assert.throws(() => setDynamicScale(set, plain, -1, -1, -1), /stretch: true/);
   assert.throws(() => setDynamicScale(set, h, NaN, 1, 1), /not finite/);
   // The draw list draws the mirrored item with its mirror variant and row.
   setDynamicScale(set, h, 1, 1, -1);
@@ -614,7 +614,7 @@ test('a set without a stretch region allocates, uploads and draws exactly what i
   assert.equal(writes.count, 0);
   const h = spawnDynamic(set, arena, plainMaterials(1), 0);
   assert.equal(set.itemGeometry[set.firstItem[h]], arena.firstGeometry[0]);
-  assert.throws(() => setDynamicScale(set, h, 1, 2, 3, arena.names), /mesh 0 \(a\): unequal or negative components need the mesh listed in SceneOptions.stretch/);
+  assert.throws(() => setDynamicScale(set, h, 1, 2, 3, arena.names), /mesh 0 \(a\): unequal or negative components need stretch: true on the mesh/);
 });
 
 // ---- statics ----
@@ -732,7 +732,7 @@ test('a scene with stretch: instanced statics on the twin rows with exact chunk 
     for (let i = 0; i < 30; i++) {
       const h = scene.add(i % 3 === 0 ? 'c' : i % 2 ? 'a' : 'b');
       if (i % 3 !== 0) { h.position.x = i; h.scale.set(1, i % 4 === 0 ? -2 : 2, 1); }
-      else assert.throws(() => h.scale.set(1, 2, 1), /mesh 2 \(c\): unequal or negative components need the mesh listed in SceneOptions.stretch/);
+      else assert.throws(() => h.scale.set(1, 2, 1), /mesh 2 \(c\): unequal or negative components need stretch: true on the mesh/);
       hs.push(h);
     }
     for (let k = 0; k < 4; k++) {
@@ -776,7 +776,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const content = negativeContent;
       for (const [stretch, mesh, name] of UNLISTED) {
         const scene = await engine.createScene(content(stretch));
-        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need the mesh listed in SceneOptions\\.stretch`);
+        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need stretch: true on the mesh`);
         const h = scene.add(mesh, { position: [1, 2, 3], scale: 2 });
         const slot = h.slot, alive = scene.instancesAlive;
         const words = () => Array.from(scene.transforms.subarray(slot * 8, slot * 8 + 8));
@@ -826,7 +826,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       let now = 0;
       for (const [stretch, mesh, name] of UNLISTED) {
         const scene = await engine.createScene(negativeContent(stretch));
-        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need the mesh listed in SceneOptions\\.stretch`);
+        const message = new RegExp(`mesh ${mesh} \\(${name}\\): unequal or negative components need stretch: true on the mesh`);
         const parent = scene.add(mesh, { position: [1, 2, 3] }), child = scene.add(mesh);
         assert.ok(child.parent === null);
         child.parent = parent;
@@ -934,7 +934,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
           const placed = [...dyn.staticSlot.keys()].filter((s) => dyn.staticSlot[s] === 1 && dyn.mesh[s] === 0);
           assert.deepEqual(placed.map((s) => [st!.capable[s], st!.mirrored[s]]), [[1, 1], [1, 1]], `editable ${editable}`);
         }
-        const message = /mesh 0 \(a\): unequal or negative components need the mesh listed in SceneOptions\.stretch/;
+        const message = /mesh 0 \(a\): unequal or negative components need stretch: true on the mesh/;
         const h = scene.add(0, { position: [1, 2, 3], scale: 2 });
         const slot = h.slot, alive = scene.instancesAlive;
         const words = () => Array.from(scene.transforms.subarray(slot * 8, slot * 8 + 8));
@@ -1039,7 +1039,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   test(`${backend}: next to a glass or volume-faded static with a mirrored or per-axis scale, the game's instances of its mesh take such a scale only once SceneOptions.stretch lists it`, async () => {
     const { engine, misuse, done } = await engineOn(backend);
     try {
-      const message = /^setScale: .* on an instance of mesh 0 \(a\): unequal or negative components need the mesh listed in SceneOptions\.stretch$/;
+      const message = /^setScale: .* on an instance of mesh 0 \(a\): unequal or negative components need stretch: true on the mesh$/;
       for (const [reader, material, options] of READERS) {
         for (const scale of [-1, [1, 2, 1] as V3]) {
           const what = `${reader} static at scale ${JSON.stringify(scale)}`;

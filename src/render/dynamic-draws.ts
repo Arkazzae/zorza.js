@@ -1906,7 +1906,7 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
 export function checkUniformMeshScale(mesh: number, names: ReadonlyMap<string, number> | null, sx: number, sy: number, sz: number): void {
   if (sx === sy && sy === sz && sx >= 0) return;
   const name = names === null ? undefined : [...names].find(([, i]) => i === mesh)?.[0];
-  fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need the mesh listed in SceneOptions.stretch`);
+  fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need stretch: true on the mesh`);
 }
 
 /**

@@ -83,7 +83,7 @@ export interface Attachments {
   offset: Float64Array;
   /** The child's world transform as last resolved, same layout. */
   world: Float64Array;
-  /** Per row: 1 when the child is stretch-capable (its mesh listed in SceneOptions.stretch): resolved by the per-axis rule. */
+  /** Per row: 1 when the child is stretch-capable (its mesh marked stretch: true): resolved by the per-axis rule. */
   kind: Uint8Array;
   /** Rows of kind 1; above 0 the table resolves with resolveStretched. */
   stretchRows: number;
@@ -439,11 +439,11 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
   // A child of a stretch-capable parent can be stretched by it, so it must be able to draw a per-axis scale.
   const st = dyn.st, childStretch = st !== null && st.capable[c] !== 0 ? 1 : 0;
   if (st !== null && st.capable[p] !== 0 && childStretch === 0) {
-    fail(`attach: the parent's mesh ${dyn.mesh[p]} is listed in SceneOptions.stretch, so the child's mesh ${dyn.mesh[c]} must be too`);
+    fail(`attach: the parent's mesh ${dyn.mesh[p]} has stretch: true, so the child's mesh ${dyn.mesh[c]} needs it too`);
   }
   const axes = opts?.keepWorld === true || opts?.offset === undefined ? undefined : packOffset(opts.offset);
   if (axes !== undefined && axes.length >= 11 && childStretch === 0 && !(axes[8] === 1 && axes[9] === 1 && axes[10] === 1)) {
-    fail(`attach: offset factors per axis (${axes[8]}, ${axes[9]}, ${axes[10]}) need the child's mesh ${dyn.mesh[c]} listed in SceneOptions.stretch`);
+    fail(`attach: offset factors per axis (${axes[8]}, ${axes[9]}, ${axes[10]}) need the child's mesh ${dyn.mesh[c]} marked stretch: true`);
   }
   const pr = t.rowOf[p];
   const d = pr >= 0 ? t.depth[pr] + 1 : 0;
@@ -521,7 +521,7 @@ export function setOffset(t: Attachments, dyn: DynamicSet, childHandle: number, 
   const offset = packOffset(value);
   const row = t.rowOf[c], f = t.offset, b = row * 8;
   if (offset.length >= 11 && t.kind[row] === 0 && !(offset[8] === 1 && offset[9] === 1 && offset[10] === 1)) {
-    fail(`setAttachmentOffset: offset factors per axis (${offset[8]}, ${offset[9]}, ${offset[10]}) need the child's mesh ${dyn.mesh[c]} listed in SceneOptions.stretch`);
+    fail(`setAttachmentOffset: offset factors per axis (${offset[8]}, ${offset[9]}, ${offset[10]}) need the child's mesh ${dyn.mesh[c]} marked stretch: true`);
   }
   for (let k = 0; k < 8; k++) f[b + k] = offset[k];
   const a = t.offsetAxes, a4 = row * 4, eleven = offset.length >= 11;

@@ -90,7 +90,7 @@ test('webgl2: an instance of a mesh with a mirrored static, which SceneOptions.s
   assert.deepEqual(Array.from(st.ratios.subarray(slot * 4, slot * 4 + 3)), [1, 1, 1]);
   assert.equal(dyn.itemGeometry[it], rs.arena.firstGeometry[0], 'the mesh\'s own rows');
   assert.equal(variantWord(dyn.features!, dyn.itemVariant[it]) & (FEATURE_STRETCH | FEATURE_MIRROR), 0, 'the plain variant');
-  assert.throws(() => h.scale.set(-2, 2, 2), /mesh 0 \(panel\): unequal or negative components need the mesh listed in SceneOptions\.stretch/);
+  assert.throws(() => h.scale.set(-2, 2, 2), /mesh 0 \(panel\): unequal or negative components need stretch: true on the mesh/);
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 12, 0, 0, 0);
   engine.frame(scene, camera, 0);

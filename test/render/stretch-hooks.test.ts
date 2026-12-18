@@ -76,7 +76,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       h.material = 0;
       engine.frame(scene, camera, 16);
       assert.equal(engine.stats.lateCompiles, 0);
-      assert.throws(() => h.scale.set(1, -2, 1), /SceneOptions.stretch/);
+      assert.throws(() => h.scale.set(1, -2, 1), /stretch: true/);
       // The next scene on the same engine can still request the previously omitted hook variants.
       const dynamic = await engine.createScene(content, { hooks: [lift], stretch: true, mergeStatics: false });
       dynamic.add(0, { materials: [1], scale: [-1, 1, 2] });

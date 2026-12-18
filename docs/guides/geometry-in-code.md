@@ -198,7 +198,7 @@ Each part also takes:
 
 Above 65,535 vertices, pass `{ wideIndices: true }` to `build()`, or split the model with `buildMeshes(model.toMeshInput(name, options))`.
 
-Parts that move on their own at run time, such as turrets, doors and spinning wheels, need separate meshes. Link them with `scene.attach()` ([Attachments](attachments-and-anchors.md)).
+Parts that move on their own at run time, such as turrets, doors and spinning wheels, need separate meshes. Link them with `child.parent = base` ([Attachments](attachments-and-anchors.md)).
 
 Explore procedural geometry live on [zorzajs.vercel.app/examples](https://zorzajs.vercel.app/examples/) or in the [Playground](https://zorzajs.vercel.app/playground/).
 

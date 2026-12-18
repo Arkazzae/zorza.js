@@ -27,11 +27,11 @@ A production build prints a short code, the values and a link, such as `EngineEr
 
 | What you see | How to confirm | What to change |
 | --- | --- | --- |
-| `spawn` throws on a mesh that is in `content.meshes` | The message says "was merged into static geometry and not uploaded" | Pass `keepMergedSources: true` to `createScene`, or remove the mesh's only static placement. |
-| An error starting `setScale:` names a mesh | The message says "unequal or negative components need the mesh listed in SceneOptions.stretch" | List the mesh in `stretch: ['meshName']` (or pass `true`) in `createScene`. `setScale`, `setTransform`, `spawn`, `attach` and `setAttachmentOffset` all check this. |
-| `setMaterial` or `spawn({ materials })` throws "so its textures would be misplaced here" | The message says the texture transform was written into the UVs of one material's geometry | Swap only between materials packed with the same texture transform, or remove the rotation or mirroring from the texture transform in your exporter. |
+| `scene.add` throws on a mesh that is in `content.meshes` | The message says "was merged into static geometry and not uploaded" | Pass `keepMergedSources: true` to `createScene`, or remove the mesh's only static placement. |
+| An error starting `setScale:` names a mesh | The scale has unequal or negative components. | Set `stretch: true` on that mesh before creating the scene. |
+| `setMaterial` or `scene.add(mesh, { materials })` throws "so its textures would be misplaced here" | The message says the texture transform was written into the UVs of one material's geometry | Swap only between materials packed with the same texture transform, or remove the rotation or mirroring from the texture transform in your exporter. |
 | Access throws after removal | The instance or scene is gone | Check `object.alive` before using a saved view. |
-| Writes to `scene.transforms` stop showing after more spawns | `scene.transforms` is no longer the array you stored | Read `scene.transforms` again after `spawn` or `allocateJoints`; growth replaces the array. The same holds for `scene.stretch` and `scene.joints`. |
+| Writes to `scene.transforms` stop showing after more spawns | `scene.transforms` is no longer the array you stored | Read `scene.transforms` again after `scene.add` or `allocateJoints`; growth replaces the array. The same holds for `scene.stretch` and `scene.joints`. |
 | A skinned or morphed mesh disappears while still on screen | It happens only in some poses: animation, IK, springs or large morph weights move vertices outside the culling box | Widen `MeshDesc.boundsMin` and `boundsMax` before `createScene`. |
 | `engine.stats.lateCompiles` is above `0` | A shader or pipeline compiled after frame 1. Read the count after the first frames and again after an effect first shows | Declare fog, particles, stretch meshes and every material in `createScene`. |
 
@@ -42,7 +42,7 @@ const scene = await engine.createScene(content, {
 });
 
 const handle = scene.add('crate');
-const transforms = scene.transforms; // read again after every spawn() or allocateJoints()
+const transforms = scene.transforms; // read again after every add() or allocateJoints()
 ```
 
 ## Assets, textures, and colors

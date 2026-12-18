@@ -110,7 +110,7 @@ function setup(capacity = 64) {
     uvFold: new Uint8Array(1), uv: new Float32Array([1, 1, 0, 0]), uvBakeOf: new Uint16Array(1), names: ['m'],
   } as unknown as MaterialSet;
   const att = createAttachments();
-  // Mesh 0 is listed in SceneOptions.stretch, mesh 1 not. The slot first: a spawn that grows storage replaces dyn.handles.
+  // Mesh 0 is marked stretch: true, mesh 1 not. The slot first: a spawn that grows storage replaces dyn.handles.
   const spawn = (stretch = true): number => { const s = spawnDynamic(dyn, arena, materials, stretch ? 0 : 1); return dyn.handles[s]; };
   const slot = (h: number): number => liveSlot(dyn, h);
   /** Places an instance: position, rotation, per-axis scale. */
@@ -260,11 +260,11 @@ test('keepWorld and detach keep the child where it is; a child of a stretch-capa
   assert.ok(diff(slotMatrix(dyn, slot(child)), held) < 1e-6);
   assert.equal(dyn.st!.mirrored[slot(child)], mirrored);
   // A plain child under a stretch-capable parent, and per-axis factors on a plain child, fail naming the meshes.
-  assert.throws(() => attach(att, dyn, plain, parent, {}), /the parent's mesh 0 is listed in SceneOptions.stretch, so the child's mesh 1 must be too/);
+  assert.throws(() => attach(att, dyn, plain, parent, {}), /the parent's mesh 0 has stretch: true, so the child's mesh 1 needs it too/);
   const plainParent = spawn(false);
-  assert.throws(() => attach(att, dyn, plain, plainParent, { offset: [0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 1] }), /need the child's mesh 1 listed in SceneOptions.stretch/);
+  assert.throws(() => attach(att, dyn, plain, plainParent, { offset: [0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 1] }), /need the child's mesh 1 marked stretch: true/);
   attach(att, dyn, plain, plainParent, { offset: [0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1] });
-  assert.throws(() => setOffset(att, dyn, plain, [0, 0, 0, 1, 0, 0, 0, 1, 2, 1, 1]), /listed in SceneOptions.stretch/);
+  assert.throws(() => setOffset(att, dyn, plain, [0, 0, 0, 1, 0, 0, 0, 1, 2, 1, 1]), /marked stretch: true/);
   // A stretch child under a plain parent: the parent's ratios are 1.
   const sc = spawn();
   attach(att, dyn, sc, plainParent, { offset: [0, 1, 0, 2, 0, 0, 0, 1, 1, 0.5, -1] });

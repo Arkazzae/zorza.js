@@ -316,5 +316,5 @@ test('spawnStatics: a glass static becomes a dynamic instance with its materials
   checkGlass(set, mats, 'spawned statics');
   // A per-axis scale on a mesh the dynamic set does not list fails, naming the mesh (the scene build lists it).
   assert.throws(() => spawnStatics(set, arena as MeshArena, mats, [at(0, 0, 0, { materials: [PANE], scale: [1, 2, 1] })], [0]),
-    (e: Error) => e instanceof EngineError && /setScale: \(1, 2, 1\) on an instance of mesh 0: unequal or negative components need the mesh listed in SceneOptions\.stretch/.test(e.message));
+    (e: Error) => e instanceof EngineError && /setScale: \(1, 2, 1\) on an instance of mesh 0: unequal or negative components need stretch: true on the mesh/.test(e.message));
 });

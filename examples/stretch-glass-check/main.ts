@@ -20,7 +20,7 @@ const READERS = [
   ['volume-faded', { unlit: true, alphaMode: 'blend' as const, color: [0, 0, 0.8] as [number, number, number], alpha: 0.6, volumeFade: true },
     { volumes: [volume] }],
 ] as const;
-const REFUSAL = /^setScale: .* on an instance of mesh 0 \(pane\): unequal or negative components need the mesh listed in SceneOptions\.stretch$/;
+const REFUSAL = /^setScale: .* on an instance of mesh 0 \(pane\): unequal or negative components need stretch: true on the mesh$/;
 
 async function main(): Promise<void> {
   harness.stats.backend = backend;

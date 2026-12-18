@@ -8,6 +8,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | --- | --- | --- |
 | `add(key, options?)` | `Instance` or `ModelInstance` | Use a mesh name or index, or the key of a loaded model. A model shares its pose, tint and visibility across meshes. |
 | `instancesAlive`, `maxInstances` | `number` | Live instances and the limit for this scene. |
+| `generationLimit` | `number` | Slot reuses before its internal handle repeats. Instances check the full generation. |
 | `transforms`, `markMoved` | `Float32Array`, `(first, count) => void` | Bulk 8-float slots (`px, py, pz, s, qx, qy, qz, qw`); re-read after spawns |
 | `stretch`, `markStretched` | `Float32Array`, `(first, count) => void` | Bulk 4-float ratio slots (`rx, ry, rz, 0`); pair with `writeScale()` |
 | `fields`, `fieldStride`, `fieldOffset(name)`, `markFields` | `Float32Array`, `number`, `(name) => number`, `(first, count) => void` | Bulk instance fields: `fieldStride` floats per slot, field `name` at `fields[slot * fieldStride + fieldOffset(name)]` (`-1` for an undeclared name). Write, then `markFields`; re-read `fields` after spawns. Empty in a scene without fields |
@@ -22,7 +23,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](engine.md#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
 | `edit` | `() => SceneEdit` | Opens an edit of an editable scene (`SceneOptions.editable`): stage what to add, replace, write and release, then `commit()`. See [Scene edits](#scene-edits) |
-| `destroy()`, `destroyed` | utilities | Release scene scope. Related exports: `DEFAULT_MAX_INSTANCES` (`65535`), `parseRgbe(buf)` (decodes Radiance `.hdr` into an `RgbeImage` for `engine.createEnvironment`), and `nodeWorldPose(scene, handle, animSource, joint, out, offset?)` (writes a skeleton joint's world pose `[px, py, pz, scale, qx, qy, qz, qw]` into `out`) |
+| `destroy()`, `destroyed` | utilities | Release scene scope. Related exports: `DEFAULT_MAX_INSTANCES` (`65535`), `parseRgbe(buf)` (decodes Radiance `.hdr` into an `RgbeImage` for `engine.createEnvironment`), and `nodeWorldPose(scene, object, animSource, joint, out, offset?)` (writes a skeleton joint's world pose `[px, py, pz, scale, qx, qy, qz, qw]` into `out`) |
 
 Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
 
@@ -41,7 +42,7 @@ Instance setters reject components that cannot be stored as finite float32 value
 | `quaternion` | The same rotation as a unit Quaternion, initially [0, 0, 0, 1]. |
 | `scale` | Read a Scale or assign a number or three axis factors. Defaults to 1. |
 | `worldPosition` | Read the current world coordinates including parent transforms before the next frame. |
-| `parent` | Assign another Instance in the scene to use the current pose as a local offset. Assign null to detach in place. Maximum depth 8. |
+| `parent` | Assign another Instance or model joint in the scene to use the current pose as a local offset. Assign null to detach in place. Maximum depth 8. |
 | `follow` | Call `follow(body, { interpolate: true, offset: [0, 0, 0] })` to copy a physics pose before child transforms each frame. The offset is in body-local metres. Detach first. Call `follow(null)` before writing position or orientation. Removing the body leaves the last pose. |
 | `tint` | Read linear Tint channels. Assign a hex sRGB color or linear RGB or RGBA. |
 | `visible` | Set false to hide the object and skip it in picks. |
@@ -70,7 +71,7 @@ Supply either rotation or quaternion. Set `pick` and `stretch` on the mesh befor
 | `rotation` | [x, y, z, order?] in radians, default [0, 0, 0, 'XYZ']. |
 | `quaternion` | Unit [x, y, z, w], default [0, 0, 0, 1]. |
 | `scale` | One factor or three, default 1. Unequal or negative factors need `stretch: true`. |
-| `parent` | Instance in this scene, default null. |
+| `parent` | Instance or model joint in this scene, default null. |
 | `onParentRemoved` | Default 'remove' removes the child. 'detach' keeps it in place. |
 | `tint` | Hex sRGB or linear RGB or RGBA, default [1, 1, 1, 1]. |
 | `visible` | Draw the object, default true. |

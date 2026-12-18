@@ -167,7 +167,7 @@ world.addSpringChain(hero, {
 > [!IMPORTANT]
 > When removing an animated character, call both `body.remove()` and `world.remove(hero)` so its joint buffer slice returns to the pool.
 
-To pin a weapon or prop to a joint (including node-animated wheels), pass `joint: { source: hero, index: handIndex }` to `scene.attach()` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
+To pin a weapon or prop to a joint (including node-animated wheels), assign `weapon.parent = { owner: body, source: hero, index: handIndex }` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
 
 Inspect `world.stats` for `instances`, `evaluated`, `invisible`, `unchanged`, `jointsWritten`, `events`, and per-stage timings. Pass `{ trackChanges: true }` to `createAnimWorld` to upload only changed joint ranges, and `{ timings: false }` under Node to avoid `performance.now()` allocations. For a `reduced-q16` clip, call `pack.reducedClip(index)` to keep the compressed representation or `pack.clip(index)` to read dequantized samples. Pass the resulting data to `createClip`.
 

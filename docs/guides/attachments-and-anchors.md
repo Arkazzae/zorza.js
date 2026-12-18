@@ -23,15 +23,13 @@ The resolver runs once per frame after `update` and the removal flush, composing
 
 ### Attaching to skeleton joints
 
-Pass the skinned scene instance as `parent` and the `AnimInstance` plus joint index in `joint`:
+A packed model exposes its joints by name. Use `scene.add('lamp', { parent: actor.joint('hand.R') })` to place the lamp at the hand. For a manually animated mesh, give the parent its owner, animation source and joint index.
 
 ```ts
 const hand = skeleton.index.get('hand.R')!;
-const lamp = scene.spawn('lamp');
-
-scene.attach(lamp, characterInstance, {
-  joint: { source: animInstance, index: hand },
-  offset: { position: [0.1, -0.04, 0] },
+const lamp = scene.add('lamp', {
+  parent: { owner: characterInstance, source: animInstance, index: hand },
+  position: [0.1, -0.04, 0],
   onParentRemoved: 'detach',
 });
 ```
@@ -59,7 +57,7 @@ const mount = nodeJoint(nodes, 'CameraMount');
 
 const anim = createAnimWorld();
 const houseA = anim.add(skeleton, { sink: scene });
-const meshA = scene.spawn(content.models.get('house')!.meshes[0], { jointOffset: houseA.jointOffset });
+const meshA = scene.add(content.models.get('house')!.meshes[0], { jointOffset: houseA.jointOffset });
 
 // Open A's door: its rest rotation, then a turn about the hinge's own Y axis. Other houses keep their doors shut.
 const j = hinge * 4;
@@ -67,12 +65,12 @@ quat.rotateY(houseA.input.r.subarray(j, j + 4), skeleton.restR.subarray(j, j + 4
 houseA.dirty = true;
 anim.update(dt);
 
-// Where the mount is now: px, py, pz, uniform scale, qx, qy, qz, qw. False if a handle went stale.
+// Where the mount is now: px, py, pz, uniform scale, qx, qy, qz, qw. False if either object was removed.
 const pose = new Float32Array(8);
 if (nodeWorldPose(scene, meshA, houseA, mount, pose)) placeCamera(pose);
 ```
 
-`nodeWorldPose` uses the same math as an attachment to `joint: { source: houseA, index: mount }`, so a prop attached to the node and a camera read from it agree. It reads the pose from the last `AnimWorld.update` and ignores the placement's per-axis `stretch`.
+`nodeWorldPose` uses the same math as an attachment to `parent: { owner: meshA, source: houseA, index: mount }`, so a prop attached to the node and a camera read from it agree. It reads the pose from the last `AnimWorld.update` and ignores the placement's per-axis `stretch`.
 
 A model with no skin and a selection is drawn as one skinned mesh (32 B vertices), even when nothing moves. It is not merged into static batches. `placeModel` skips skinned meshes, so spawn the model as shown above. Its cull bounds cover the rest pose and any clips. As with IK, widen `MeshDesc.boundsMin`/`boundsMax` before `createScene` if the game swings a part beyond them. For a large static level with one moving part, export that part as a GLB of its own and attach it instead. The level then keeps its static bake.
 
