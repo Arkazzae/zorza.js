@@ -1,9 +1,9 @@
 # Diffuse global illumination
 
 > [!WARNING]
-> Diffuse GI is experimental in 0.7.2. `zorzajs/gi` and `irradianceGrid` may change in a later minor release. A scene without `irradianceGrid` is unaffected. [Known limits in 0.7.2](../development/release-notes-0.7.2.md#experimental-and-known-limits)
+> Diffuse GI is experimental. The `zorzajs/gi` API and `irradianceGrid` may change in a minor release.
 
-Use a world-space probe grid to carry light reflected by opaque surfaces. A colored wall can tint a nearby diffuse surface while the camera faces away from the wall. The producer traces on the CPU the light that direct lights, emissive meshes and an optional constant sky leave at each probe ray's hit, weighted like the engine's own dielectric diffuse. The `bounces` option adds up to eight further generations of light bounced off that field. The renderer samples the result on WebGPU or WebGL 2. For scenes where a change reaches only part of the grid, `createDynamicDiffuseGi` re-solves only the probes the change can affect ([Spatial updates](../reference/api/gi.md#spatial-updates)).
+A world-space probe grid carries light reflected by opaque surfaces. A colored wall can tint a nearby floor even when the camera faces away from the wall. The CPU traces the rays and WebGPU or WebGL 2 samples the grid.
 
 ## Make a scene and bake its first grid
 
@@ -45,7 +45,9 @@ const camera = engine.createCamera({ position: [2.8, 2.2, 4], target: [0, 0.7, 0
 requestAnimationFrame(now => engine.frame(scene, camera, now));
 ```
 
-The grid's bounds reach slightly past the floor, the wall and the wall's top. The grid must reach every floor, wall and ceiling, or go slightly past it. Without a sky, a surface outside the grid gets no light from the grid and reflects none in later bounces.
+Extend the grid slightly past every floor, wall and ceiling. Without a sky, surfaces outside the grid receive no light from it and reflect none in later bounces.
+
+Use [`bounces`](../reference/api/gi.md#bounced-light) for up to eight additional generations of reflected light.
 
 The initial bake above is synchronous. Run it before interactive work, or use the worker-backed producer below. The synchronous producer can also run in Node to make a pre-baked grid.
 
@@ -78,7 +80,7 @@ The result has these limits:
 
 ## Update after a light or object moves
 
-Moving the renderer's light or a rigid instance does not change the producer's geometry. Send the corresponding mutation to the producer once, then solve a few probes before rendering each subsequent frame. Make the update record and the upload descriptor once: the frame then reuses them and the producer's own arrays, and allocates nothing.
+Send each light or pose change to both the scene and the producer. Solve a few probes before each frame. Reuse the update record and upload descriptor to avoid allocating them per frame.
 
 ```ts
 function moveLamp(position: readonly [number, number, number]): void {
@@ -88,7 +90,7 @@ function moveLamp(position: readonly [number, number, number]): void {
 }
 
 const solved = { start: 0, count: 0, complete: false, rays: 0 };
-const upload = { irradiance: gi.grid.irradiance, visibility: gi.grid.visibility, firstProbe: 0, probeCount: 0 };
+const upload = { irradiance: gi.grid.irradiance, visibility: gi.grid.visibility, offsets: gi.grid.offsets, firstProbe: 0, probeCount: 0 };
 
 function frame(now: number): void {
   if (scene.irradianceGridCaps?.supported && gi.pendingProbes > 0) {
@@ -152,7 +154,11 @@ function disposeGi(): void {
 }
 ```
 
-Here `definition` is the GI options object used for a synchronous producer. Call `updateGi()` before drawing each frame. A call dispatches work and can return zero completed ranges, even with probes still pending. Consume every range it returns, including blackouts with `stale: 'dark'`. With bounces enabled, a probe retains its previous irradiance or blackout until its final gather. Use `await gi.settle()` when a capture or export needs the converged field. An initial `bake()` or a re-bake produces a whole grid for upload. Call `disposeGi()` after the last update.
+Use the synchronous producer’s options as `definition`. For [spatial updates](../reference/api/gi.md#spatial-updates), the dynamic producer skips probes outside the affected area.
+
+Call `updateGi()` before drawing each frame. A call dispatches work and can return zero completed ranges, even with probes still pending. Consume every range it returns, including blackouts with `stale: 'dark'`. With bounces enabled, a probe retains its previous irradiance or blackout until its final gather.
+
+Use `await gi.settle()` when a capture or export needs the converged field. An initial `bake()` or a re-bake produces a whole grid for upload. Call `disposeGi()` after the last update.
 
 Serve the worker script from the application's origin. A sandboxed iframe needs a non-opaque origin and a policy that permits the script. The producer uses transferable buffers and works without cross-origin isolation. Each worker builds its own scene and acceleration structures and keeps hits for its assigned probes. The main thread also keeps a scene and hit cache for fallback, so budget memory for both.
 
@@ -160,13 +166,13 @@ The [worker check](../../examples/gi-worker-check/README.md) compares settled im
 
 ## Budget and inspect
 
-The producer holds 120 bytes per probe for six RGB lobes and six two-component visibility moments. The receiver packs them into 128 bytes per probe plus a 64-byte grid header. WebGL 2 pads its resident texture to whole rows. A 16-probe update submits 2,048 packed bytes. Check `scene.irradianceGridCaps` for actual resident and cumulative uploaded bytes.
+Each probe stores 120 bytes of irradiance and visibility plus 12 bytes of offsets. The receiver packs them into 128 bytes per probe plus a 64-byte grid header. WebGL 2 pads its resident texture to whole rows. A 16-probe update submits 2,048 packed bytes. Check `scene.irradianceGridCaps` for actual resident and cumulative uploaded bytes.
 
-The producer also keeps each probe ray's primary hit, 4 bytes per ray, allocated when it is created: 351 KiB for 702 probes at 128 rays and at most 16 MiB at the 4,096-probe, 1,024-ray limit. A light change then re-runs only each hit's lighting, and a moved mesh traces only the rays it can affect, so probe updates after a change cost a fraction of the initial bake while producing the same grid.
+The producer also keeps each probe ray's primary hit, 4 bytes per ray, allocated when it is created: 351 KiB for 702 probes at 128 rays and at most 16 MiB at the 4,096-probe, 1,024-ray limit. A light change then re-runs only each hit's lighting, and a moved mesh can reuse unaffected hits.
 
-Start with a small grid and around 16–72 probes per update so CPU ray tracing stays within your frame budget. Larger scenes or higher ray counts should run on a worker via `zorzajs/gi/worker` so updates never stall rendering. See [bench/results](../../bench/results/README.md) for measured hardware diagnostics.
+Start with a small grid and around 16–72 probes per update so CPU ray tracing stays within your frame budget. Larger scenes or higher ray counts should run on a worker via `zorzajs/gi/worker` to move tracing off the main thread. See [bench/results](../../bench/results/README.md) for measured hardware diagnostics.
 
-Stock opaque and masked PBR surfaces receive diffuse GI. Metal-only, unlit, baked-lightmapped and outside-grid controls keep their existing light response. Glass, blended materials and custom material hooks keep their usual shading. Existing direct light, ambient light and specular reflections retain their own paths. Place probes on both sides of important walls and compare received light across thin partitions.
+Stock opaque and masked PBR surfaces receive diffuse GI. Fully metallic, unlit and lightmapped surfaces keep their existing lighting. Glass and blended materials keep their usual shading. Lit opaque and masked hooks can [opt in](../reference/api/gi.md#rendering-the-grid). When you pass `sky`, the grid replaces [ambient light](../reference/api/gi.md#rendering-the-grid) where probes see the surface. Place probes on both sides of important walls and compare received light across thin partitions.
 
 If a backend cannot fit the requested grid alongside the scene materials, the caps report `supported: false` and provide a reason. The scene keeps rendering its ordinary lighting. Destroy it to release the grid with the scene resources.
 

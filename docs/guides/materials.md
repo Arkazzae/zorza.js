@@ -2,7 +2,7 @@
 
 Zorza.js uses glTF 2.0 metallic-roughness PBR with built-in analytic multiple-scattering compensation (so rough metals don't darken) and closed-form specular anti-aliasing (so fine normal maps don't shimmer). Both are always on across every tier with no extra texture bindings.
 
-This guide covers the material object, alpha modes, textures, UV animation, glTF packing, and the three ways to customize shading: hooks, ready-made looks (`zorzajs/materials`), and custom definitions. For creating textures in code, see [Procedural textures](procedural-textures.md). For every field and default, see the [content reference](../reference/api/content-and-geometry.md#material-defaults).
+For procedural images, see [Procedural textures](procedural-textures.md). The [content reference](../reference/api/content-and-geometry.md#material-defaults) lists material defaults.
 
 ## The material object
 
@@ -110,7 +110,7 @@ scene.materials[WATER].setTextureTransform('color', (0.06 * t) % 1, (0.025 * t) 
 scene.materials[WATER].setTextureTransform('normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
 ```
 
-`setTextureTransform` applies `T(offset) · R(rotation) · S(scale)` from mesh UVs (rotation in radians about the UV origin; wrap offsets with `% 1`). Always pass the full transform rather than a delta. Unchanged slots write nothing, and the call allocates nothing.
+`setTextureTransform` applies `T(offset) · R(rotation) · S(scale)` from mesh UVs (rotation in radians about the UV origin; wrap offsets with `% 1`). Pass the full transform on every call. Unchanged slots write nothing, and the call allocates nothing.
 
 > [!IMPORTANT]
 > Only slots listed in `MaterialDesc.animatedUv` can be moved at runtime so pipelines compile during `createScene` (`lateCompiles === 0`). Passing an unlisted slot throws an `EngineError`.
@@ -147,6 +147,8 @@ const scene = await engine.createScene(
   { hooks: [bands] },
 );
 ```
+
+To receive [diffuse GI](../reference/api/gi.md#rendering-the-grid) on a lit opaque or masked material, set `receiveIrradianceGrid: true` on the hook. The default is `false`.
 
 Hooks cannot be placed on additive or glass materials, or on meshes with morph targets or a secondary UV set. See [portable shader hooks](../reference/api/shaders-and-hooks.md#portable-shader-hooks).
 
@@ -185,7 +187,7 @@ const flat = {
   fn fragment(f: MaterialFragmentIn) -> vec4f {
     return vec4f(shade(f, MaterialSurface(f.params.color, f.normal, 0.5, 0.0, 1.0, vec3f(0.0))), 1.0);
   }`,
-};
+} as const;
 const scene = await engine.createScene(
   { ...content, materials: [{ name: 'pillar', shader: 'flat', hookParams: { color: [1, 0.6, 0.2] } }] },
   { shaders: [flat] },
