@@ -118,8 +118,8 @@
         "rounds": 3
       },
       "webgl2": {
-        "minified": 48318,
-        "brotli": 19098,
+        "minified": 51680,
+        "brotli": 19928,
         "rounds": 2
       }
     }

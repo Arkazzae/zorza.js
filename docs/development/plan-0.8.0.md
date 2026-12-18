@@ -419,6 +419,13 @@ This section first quoted 939 MiB and 72 MiB for the last and the first row. The
 
 **Gate.** A loop written as the guide teaches it allocates nothing per frame. 10,000 movers through the bulk form take no longer than today's `setTransform` or `setSpritePose` loop. A removed object, a reused slot or a value another writer changed is never silently wrong. No start or first-frame ceiling rises. A migration page lists every removed or renamed name beside its replacement, and a test compares it with the 0.7.2 export and method list.
 
+**WebGL 2 exception (18 December 2026).** The release owner accepted a one-time increase for the 2D object API. The installed package at `1b8eee1f` sets the two limits below. All other ceilings and the two import rounds for `sprite-2d` stay as they were.
+
+| WebGL 2 workload | Minified bytes before → after | Brotli bytes at quality 9 before → after |
+| --- | ---: | ---: |
+| 2D start | 47,875 → 51,237 | 18,948 → 19,772 |
+| `sprite-2d` first frame | 48,318 → 51,680 | 19,098 → 19,928 |
+
 ## 19. Image quality
 
 **Scope.** Five candidates: ambient occlusion on indirect light only, reflections captured from the scene with a box correction, diffuse GI built from the scene's own meshes and a directional sky, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`), and shadows that soften with distance. None of them holds the release: each lands when its own gate passes. Screen-space reflections and screen-space GI wait for the temporal work in the [0.9.0 plan](plan-0.9.0.md).
