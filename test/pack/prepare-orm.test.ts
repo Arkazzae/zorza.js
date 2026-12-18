@@ -192,6 +192,54 @@ test('rejects invalid strength, extended sources, incompatible slots and danglin
   } } } }] }]; }, /Animated/);
 });
 
+test('appending ORM cannot resolve a missing base colour texture on a material without AO', () => {
+  const input = fixture(false, j => {
+    j.materials[1].pbrMetallicRoughness.baseColorTexture.index = j.textures.length;
+  });
+  assert.throws(() => prepareOrm(input), /Missing texture 1/);
+});
+
+test('appended ORM entries cannot satisfy unrelated texture, image or view references', () => {
+  const bad = (edit: (j: GltfJson) => void, message: RegExp) => assert.throws(() => prepareOrm(fixture(false, edit)), message);
+  bad(j => {
+    j.materials[1].extensions = { KHR_materials_unlit: {} };
+    j.materials[1].occlusionTexture = { index: j.textures.length };
+  }, /Missing texture 1/);
+  bad(j => {
+    j.materials[1].extensions = { KHR_materials_clearcoat: { clearcoatNormalTexture: { index: j.textures.length } } };
+  }, /Missing texture 1/);
+  bad(j => {
+    j.materials[1].normalTexture = { index: j.textures.push({ source: j.images.length }) - 1 };
+  }, /Missing image 1/);
+  bad(j => {
+    const source = j.images.push({ mimeType: 'image/png', bufferView: j.bufferViews.length }) - 1;
+    j.materials[1].emissiveTexture = { index: j.textures.push({ source }) - 1 };
+  }, /Missing bufferView/);
+  for (const name of ['EXT_texture_webp', 'KHR_texture_basisu']) {
+    bad(j => {
+      j.textures.push({ source: 0, extensions: { [name]: { source: j.images.length } } });
+    }, /Missing image 1/);
+  }
+  bad(j => { j.accessors[0].bufferView = j.bufferViews.length; }, /Missing bufferView/);
+  bad(j => { j.accessors[0].sparse = { indices: { bufferView: j.bufferViews.length } }; }, /Missing bufferView/);
+  bad(j => {
+    j.meshes[0].primitives[0].extensions = { KHR_draco_mesh_compression: { bufferView: j.bufferViews.length } };
+  }, /Missing bufferView/);
+});
+
+test('unconverted slots keep their own samplers and may use extension-only image sources', () => {
+  const input = fixture(false, j => {
+    const source = j.images.push({ uri: 'other.webp' }) - 1;
+    const index = j.textures.push({ extensions: { EXT_texture_webp: { source } } }) - 1;
+    j.materials[1].normalTexture = { index };
+    j.materials.push({ occlusionTexture: { index: 0 }, normalTexture: { index },
+      pbrMetallicRoughness: { metallicRoughnessTexture: { index: 0 } } });
+  });
+  const result = prepareOrm(input);
+  assert.deepEqual(result.converted, [0]);
+  assert.deepEqual(parseGlb(result.bytes, 'after').json.materials.slice(1), parseGlb(input, 'before').json.materials.slice(1));
+});
+
 test('a corrupt PNG CRC and an oversized IHDR are refused before decompression', () => {
   for (const oversized of [false, true]) {
     const input = fixture(false);

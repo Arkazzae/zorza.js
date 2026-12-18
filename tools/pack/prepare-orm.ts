@@ -39,14 +39,40 @@ function placement(info: GltfJson): string {
   return JSON.stringify([texCoord, offset, scale, rotation]);
 }
 
-// The scene uses one sampler for all its stock material slots. Inserting a new ORM slot must
-// not change the sampler the packer chooses for another map on the same material.
-function checkOtherSlots(j: GltfJson, material: GltfJson, sampler: string): void {
-  const groups = [material, material.pbrMetallicRoughness, ...Object.values(material.extensions ?? {})];
+function* textureSlots(material: GltfJson): Generator<[string, GltfJson]> {
+  const groups = [material, material.pbrMetallicRoughness, ...Object.entries(material.extensions ?? {})
+    .filter(([name]) => name.startsWith('KHR_materials_')).map(([, group]) => group)];
   for (const group of groups) {
     for (const [key, ref] of Object.entries(group ?? {})) {
-      if (key.endsWith('Texture') && sampling(j, ref as GltfJson) !== sampler) throw Error('Incompatible sampler on ' + key);
+      if (key.endsWith('Texture')) yield [key, ref as GltfJson];
     }
+  }
+}
+
+// Converted materials already checked every slot before replacing their indices. Check the
+// remaining references against the original tables, without imposing a sampler or image format.
+function checkReferences(j: GltfJson, converted: Set<number>): void {
+  for (const [i, material] of j.materials.entries()) {
+    if (converted.has(i)) continue;
+    for (const [, ref] of textureSlots(material)) entry(j.textures, ref.index, 'texture');
+  }
+  for (const texture of j.textures) {
+    const ext = texture.extensions;
+    for (const source of [texture.source, ext?.EXT_texture_webp?.source, ext?.KHR_texture_basisu?.source, ext?.EXT_texture_avif?.source]) {
+      if (source !== undefined) entry(j.images, source, 'image');
+    }
+  }
+  function view(ref?: GltfJson) {
+    if (ref?.bufferView !== undefined) entry(j.bufferViews, ref.bufferView, 'bufferView');
+  }
+  for (const image of j.images) view(image);
+  for (const accessor of j.accessors ?? []) {
+    view(accessor);
+    view(accessor.sparse?.indices);
+    view(accessor.sparse?.values);
+  }
+  for (const mesh of j.meshes ?? []) {
+    for (const primitive of mesh.primitives ?? []) view(primitive.extensions?.KHR_draco_mesh_compression);
   }
 }
 
@@ -141,14 +167,17 @@ export function prepareOrm(input: Uint8Array, file = 'input.glb'): { bytes: Uint
       }
       const uv = placement(ao);
       if (mr && placement(mr) !== uv) throw Error('Incompatible UV set or texture transform');
-      const sampler = sampling(sources, ao);
-      checkOtherSlots(sources, m, sampler);
       const a = entry(sources.textures, ao.index, 'texture');
       const b = mr ? entry(sources.textures, mr.index, 'texture') : undefined;
       if (a.extensions || b?.extensions) throw Error('Compressed or extended texture source');
       entry(sources.images, a.source, 'image');
       if (b) entry(sources.images, b.source, 'image');
       if (b && a.source === b.source) continue;
+      // Inserting an ORM slot must preserve the sampler chosen for every other map.
+      const sampler = sampling(sources, ao);
+      for (const [key, ref] of textureSlots(m)) {
+        if (sampling(sources, ref) !== sampler) throw Error('Incompatible sampler on ' + key);
+      }
       const key = JSON.stringify([a.source, b?.source ?? null, a.sampler ?? null]);
       let target = reused.get(key);
       if (target === undefined) {
@@ -180,6 +209,7 @@ export function prepareOrm(input: Uint8Array, file = 'input.glb'): { bytes: Uint
       throw Error(file + ' materials[' + index + '] ' + (m.name ?? '') + ': ' + (error as Error).message);
     }
   }
+  if (converted.length) checkReferences(sources, new Set(converted));
   return { bytes: converted.length ? container(j, parts, length) : input, converted };
 }
 
