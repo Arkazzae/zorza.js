@@ -967,19 +967,20 @@ const world = createAnimWorld({ timings: false });
 const inst = world.add(skeleton);
 world.update(0);
 // The placement: scene slot 0, 2 m along x.
-const scene = { slotOf: (h) => (h === 7 ? 0 : -1), transforms: new Float32Array([2, 0, 0, 1, 0, 0, 0, 1]) };
+const object = { alive: true, slot: 0 };
+const scene = { transforms: new Float32Array([2, 0, 0, 1, 0, 0, 0, 1]) };
 const out = new Float32Array(8);
-assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), true);
+assert.equal(nodeWorldPose(scene, object, inst, hinge, out), true);
 assert.ok(Math.abs(out[0] - 2) < 1e-5 && Math.abs(out[1] - 1) < 1e-5 && Math.abs(out[2]) < 1e-5, 'the hinge at rest: ' + out);
 const clip = createClip(skeleton, await pack.clip(pack.toc.models[0].clips[0]));
 sampleClip(clip, createCursors(clip), 1, inst.input, null);
 inst.dirty = true;
 world.update(1 / 60);
-assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), true);
+assert.equal(nodeWorldPose(scene, object, inst, hinge, out), true);
 assert.ok(Math.abs(Math.abs(out[6]) - Math.SQRT1_2) < 1e-4 && Math.abs(Math.abs(out[7]) - Math.SQRT1_2) < 1e-4, 'turned by the clip: ' + out);
-assert.equal(nodeWorldPose(scene, 8, inst, hinge, out), false, 'a stale scene handle');
+assert.equal(nodeWorldPose(scene, { alive: false, slot: 0 }, inst, hinge, out), false, 'a removed object');
 world.remove(inst);
-assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), false, 'a removed animated instance');
+assert.equal(nodeWorldPose(scene, object, inst, hinge, out), false, 'a removed animated instance');
 console.log(JSON.stringify({ joint: hinge, joints: skeleton.jointCount }));
 `;
 
