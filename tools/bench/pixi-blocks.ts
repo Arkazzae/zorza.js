@@ -2,7 +2,7 @@
 // CPU milliseconds per update and render of 10,000 moving sprites. Each browser contributes one
 // median per implementation. There is no A/A control here, so the summary gives no verdict.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, hostname, loadavg, release, tmpdir } from 'node:os';
@@ -121,11 +121,11 @@ if (import.meta.main) {
     const rows = [];
     for (let i = 0; i < launches; i++) {
       for (const item of i % 2 ? [...cases].reverse() : cases) {
-        const request = { ...item, pixi, order: i % 4 };
+        const request: Request = { ...item, pixi, order: i % 4 };
         const file = 'launch-' + (i + 1) + '-' + item.backend + '-' + item.angles;
-        const params = new URLSearchParams({ ...request, order: String(request.order) });
+        const params: URLSearchParams = new URLSearchParams({ ...request, order: String(request.order) });
         const before = loadavg();
-        const shot = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
+        const shot: SpawnSyncReturns<string> = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
           '--size', '1000x1000', '--frames', '2', '--timeout', '90', '--url-params', params.toString(), '--out', join(stage, 'shot.png')],
         { encoding: 'utf8', maxBuffer: 16 << 20 });
         const path = join(out, file + '.json');
