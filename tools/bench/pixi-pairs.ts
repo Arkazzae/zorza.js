@@ -4,17 +4,20 @@
 // case and backend; nine give a verdict.
 //
 //   node tools/bench/pixi-pairs.ts run --root <checkout> --pixi <dir holding node_modules/pixi.js> --out <dir>
-//        [--production] [--pixi-version 8.23.0] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
+//        [--production] [--controls] [--pixi-version 8.23.0] [--paints 8|32] [--launches 9] [--backends webgpu,webgl2] [--deadline <unix s>] [--estimate 120]
 //   node tools/bench/pixi-pairs.ts judge --out <dir>   (legacy summaries are diagnostic only)
 //
 // The page, the engine and the build tool come from --root; this checkout supplies the driver and tools/shot.ts. A
 // launch whose JSON is on disk is not run again, so a part stopped by --deadline resumes with the same command.
 // --production uses the checkout's production transform and vendored esbuild. Keep each configuration in its own --out.
 //
-// Judging: the paired ratio is PixiJS's median over Zorza's (above 1 favours Zorza), judged by gate.ts over nine
+// --controls runs a fresh, complete set of independent controls and writes controls.json.
+// Diagnostic judging without --controls: the paired ratio is PixiJS's median over Zorza's (above 1 favours Zorza), judged by gate.ts over nine
 // launches. The page has no Zorza-against-Zorza row, so the margin is a proxy: noiseMargin over the ratios between
 // every two launches of the same case and backend (their spread across browsers). It is not an A/A control; a
 // comparison inside that spread stays a tie, and fewer than nine launches leave it undecided.
+import assert from 'node:assert/strict';
+import { controlOrder, controlVerdict } from './pixi-controls.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,7 +35,7 @@ const engines = ['zorza', 'pixi'] as const;
 type Pair = Record<typeof engines[number], number>;
 type Case = Pair & {
   samples: Pair[]; paintsPerSample: number; changed: number; picking: Pair | null;
-  api: Record<typeof engines[number], Record<'idle' | 'update', { draws: number }>>;
+  api: Record<typeof engines[number], Record<'idle' | 'update', { draws: number; bufferBytes: number; textureBytes: number }>>;
 };
 interface Check { name: string; pass: boolean; measured: Record<string, unknown> }
 
@@ -188,10 +191,61 @@ function readResults(out: string, requestedPaints?: number): LaunchResult[] {
     }) : [];
 }
 
+type ControlRow = LaunchResult & { role: string; receipt: string };
+
+export function summarizeControls(rows: ControlRow[]) {
+  assert.equal(rows.length, 72, 'incomplete controls');
+  assert.equal(new Set(rows.map(r => r.receipt)).size, rows.length, 'reused shot report');
+  const backends = ['webgpu', 'webgl2'];
+  let next = 0;
+  for (let group = 1; group <= 9; group++) {
+    for (const role of controlOrder(group)) {
+      for (const backend of backendOrder(group, backends)) {
+        const row = rows[next++];
+        assert(row.ok && !row.error && row.format === FORMAT && row.launch === group && row.role === role && row.backend === backend);
+        assert.equal(invalidEvidence(row, 32), null);
+        const first = rows.find(r => r.backend === backend)!;
+        const chrome = row.chrome as { version: string; flags: string[] };
+        const initial = rows[0].chrome as typeof chrome;
+        assert(chrome?.version && Array.isArray(chrome.flags), 'missing Chrome identity');
+        assert.equal(chrome.version, initial.version);
+        assert.deepEqual(chrome.flags, initial.flags);
+        assert.deepEqual(row.glRenderers, first.glRenderers);
+        assert.deepEqual(row.adapter, first.adapter);
+        if (backend === 'webgpu') {
+          const adapter = row.adapter as { fallback: boolean; vendor: string };
+          assert(adapter?.vendor && adapter.fallback === false, 'missing or fallback WebGPU adapter');
+        } else {
+          const gl = row.glRenderers as { zorza: string; pixi: string };
+          assert(typeof gl?.zorza === 'string' && gl.zorza.trim() && gl.zorza === gl.pixi &&
+            !/swiftshader|llvmpipe|software|softpipe|WARP/i.test(gl.zorza), 'different, unknown or software GL renderer');
+        }
+        for (const name of CASES) {
+          const work = row.cases[name]!;
+          assert.deepEqual(work.api, first.cases[name]!.api, 'inconsistent work counters');
+          assert.equal(work.changed, first.cases[name]!.changed);
+          for (const engine of engines) {
+            for (const count of Object.values(work.api[engine])) {
+              assert([count.bufferBytes, count.textureBytes].every(n => Number.isSafeInteger(n) && n >= 0), 'invalid transfer size');
+            }
+          }
+        }
+      }
+    }
+  }
+  return backends.flatMap(backend => CASES.map(name => {
+    const samples = rows.filter(r => r.backend === backend).map(row => ({
+      group: row.launch, role: row.role, receipt: row.receipt,
+      zorza: row.cases[name]!.zorza, pixi: row.cases[name]!.pixi,
+    }));
+    return { backend, case: name, metric: 'submissionMs', verdict: controlVerdict(samples) };
+  }));
+}
+
 if (import.meta.main) {
   const [command, ...rest] = process.argv.slice(2);
   const { values } = parseArgs({ args: rest, options: {
-    root: { type: 'string' }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' },
+    controls: { type: 'boolean', default: false }, root: { type: 'string' }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' },
     'pixi-version': { type: 'string' }, production: { type: 'boolean', default: false }, paints: { type: 'string', default: '8' },
     backends: { type: 'string', default: 'webgpu,webgl2' }, deadline: { type: 'string' }, estimate: { type: 'string', default: '120' },
   } });
@@ -199,6 +253,11 @@ if (import.meta.main) {
   if (command !== 'run' && values['pixi-version'] !== undefined) throw new Error('--pixi-version applies only to run');
   const out = resolve(values.out);
   mkdirSync(out, { recursive: true });
+  const controlled = values.controls;
+  if (controlled && (command !== 'run' || readdirSync(out).length)) throw new Error('--controls requires run and an empty directory');
+  if (existsSync(join(out, 'machine.json')) && JSON.parse(readFileSync(join(out, 'machine.json'), 'utf8')).controls) {
+    throw new Error('Controls use a separate directory. See controls.json for completed runs.');
+  }
   if (command === 'run') {
     if (!values.root || !values.pixi) throw new Error('pixi-pairs run: --root <checkout> and --pixi <dir> are required');
     const root = resolve(values.root), pixiDir = join(resolve(values.pixi), 'node_modules/pixi.js');
@@ -210,6 +269,10 @@ if (import.meta.main) {
     const deadline = values.deadline === undefined ? null : Number(values.deadline) * 1000;
     const paints = Number(values.paints);
     if (paints !== 8 && paints !== 32) throw new Error('pixi-pairs: --paints must be 8 or 32');
+    if (controlled) {
+      assert(version === '8.23.0' && values.production && paints === 32 && launches === 9 && deadline === null &&
+        values.backends === 'webgpu,webgl2', '--controls requires PixiJS 8.23.0, production, 32 paints, nine full groups and both backends');
+    }
     const esbuild = values.production ? await import(pathToFileURL(join(root, 'bench/.vendor/node_modules/esbuild/lib/main.js')).href) : null;
     const revision = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     if (!revision) throw new Error('Cannot identify the benchmark revision');
@@ -229,13 +292,20 @@ if (import.meta.main) {
       const pixiFile = join(stage, 'bench/render2d/pixi-compare/pixi.min.mjs');
       copyFileSync(join(pixiDir, 'dist/pixi.min.mjs'), pixiFile);
       const pixiSha256 = createHash('sha256').update(readFileSync(pixiFile)).digest('hex');
-      const machine = { format: FORMAT, revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, pageSha256, pixiSha256,
+      const machine = { format: FORMAT, controls: controlled,
+        runnerSha256: createHash('sha256').update(readFileSync(import.meta.filename)).digest('hex'),
+        controlsSha256: createHash('sha256').update(readFileSync(new URL('./pixi-controls.ts', import.meta.url))).digest('hex'),
+        shotSha256: createHash('sha256').update(readFileSync(SHOT)).digest('hex'), revision, pixi: version, paints, production: values.production, esbuild: esbuild?.version, pageSha256, pixiSha256,
         host: hostname(), os: release(), cpu: cpus()[0]?.model, node: process.version, chromeFlags: process.env.CHROME_FLAGS ?? '' };
       checkResume(out, machine);
       writeFileSync(join(out, 'machine.json'), JSON.stringify(machine, null, 2));
-      outer: for (let launch = 1; launch <= launches; launch++) {
+      const rows: ControlRow[] = [];
+      const plan = Array.from({ length: launches }, (_, i) => i + 1).flatMap(launch =>
+        (controlled ? controlOrder(launch) : ['']).map(role => ({ launch, role })));
+      outer: for (const { launch, role } of plan) {
         for (const backend of backendOrder(launch, backends)) {
-          const file = join(out, `launch-${launch}-${backend}.json`);
+          const name = `launch-${launch}-${backend}` + (role ? '-' + role : '');
+          const file = join(out, name + '.json');
           if (existsSync(file) && (JSON.parse(readFileSync(file, 'utf8')) as LaunchResult).ok) continue;
           if (deadline !== null && Date.now() + estimate > deadline) { console.log(`stopping before launch ${launch} ${backend}: deadline`); break outer; }
           const before = loadavg();
@@ -244,18 +314,29 @@ if (import.meta.main) {
           let report: Record<string, any>;
           try { report = JSON.parse(shot.stdout); } catch { report = { ok: false, error: `no shot report (exit ${shot.status}): ${(shot.stderr ?? '').slice(-400)}` }; }
           const result = summarizeShot(report, launch, backend, { before, after: loadavg() }, paints);
-          writeFileSync(file, JSON.stringify(result, null, 1));
-          if (launch === 1) copyFileSync(join(stage, `${backend}.png`), join(out, `${backend}.png`));
-          console.log(JSON.stringify({ launch, backend, ok: result.ok, error: result.error,
+          if (controlled) {
+            writeFileSync(file, shot.stdout, { flag: 'wx' });
+            assert(shot.status === 0 && result.ok, name + ' failed: ' + result.error);
+            rows.push({ ...result, role, receipt: createHash('sha256').update(shot.stdout).digest('hex') });
+          } else writeFileSync(file, JSON.stringify(result, null, 1));
+          if (launch === 1 && (!controlled || role === 'A') && result.ok) copyFileSync(join(stage, `${backend}.png`), join(out, `${backend}.png`));
+          console.log(JSON.stringify({ launch, role, backend, ok: result.ok, error: result.error,
             ratios: Object.fromEntries(CASES.map(c => [c, result.cases[c] ? Number((result.cases[c]!.pixi / result.cases[c]!.zorza).toFixed(3)) : null])) }));
         }
+      }
+      if (controlled) {
+        const controls = summarizeControls(rows);
+        writeFileSync(join(out, 'controls.json'), JSON.stringify({ rows, controls }, null, 2) + '\n', { flag: 'wx' });
+        for (const r of controls) console.log(r.backend, r.case, r.verdict.decision.verdict, r.verdict.decision.medianRatio);
       }
     } finally { rmSync(stage, { recursive: true, force: true }); }
   } else if (command !== 'judge') {
     throw new Error('usage: node tools/bench/pixi-pairs.ts run|judge --out <dir> …');
   }
-  const verdicts = judge(readResults(out, command === 'run' ? Number(values.paints) : undefined), Number(values.launches));
-  if (verdicts.some(v => v.diagnosticOnly)) console.warn('Diagnostic only. Legacy launches lack the original pairs and page checks.');
-  writeFileSync(join(out, 'verdicts.json'), JSON.stringify(verdicts, null, 2) + '\n');
-  for (const v of verdicts) console.log(`${v.backend} ${v.case}: ${v.verdict}, ${v.launches} launches, median ratio ${v.medianRatio}, margin proxy ${v.marginProxy}`);
+  if (!controlled) {
+    const verdicts = judge(readResults(out, command === 'run' ? Number(values.paints) : undefined), Number(values.launches));
+    if (verdicts.some(v => v.diagnosticOnly)) console.warn('Diagnostic only. Legacy launches lack the original pairs and page checks.');
+    writeFileSync(join(out, 'verdicts.json'), JSON.stringify(verdicts, null, 2) + '\n');
+    for (const v of verdicts) console.log(`${v.backend} ${v.case}: ${v.verdict}, ${v.launches} launches, median ratio ${v.medianRatio}, margin proxy ${v.marginProxy}`);
+  }
 }

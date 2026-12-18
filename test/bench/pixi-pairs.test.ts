@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pixiQuery, pageDigest, checkResume, backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
+import { controlOrder } from '../../tools/bench/pixi-controls.ts';
+import { summarizeControls, pixiQuery, pageDigest, checkResume, backendOrder, CASES, judge, summarizeShot, type LaunchResult } from '../../tools/bench/pixi-pairs.ts';
 
 function report(zorza: number, pixi: number, backend = 'webgpu', first = 'zorza') {
   const checks: { name: string; pass: boolean; measured: Record<string, unknown> }[] = [];
@@ -16,7 +17,7 @@ function report(zorza: number, pixi: number, backend = 'webgpu', first = 'zorza'
     if (name !== 'labels') check(`${name === 'sprites16' ? 16 : 17} textures match topmost pointer hits`, { wrong: 0, hits: 651, samples: 1024 });
     const draws = backend === 'webgl2' ? { zorza: 2, pixi: 1 } : { zorza: 1, pixi: 1 };
     check(`${name} observed both renderers' draws`, draws);
-    const counters = (draws: number) => ({ idle: { draws }, update: { draws } });
+    const counters = (draws: number) => ({ idle: { draws, bufferBytes: 0, textureBytes: 0 }, update: { draws, bufferBytes: 64, textureBytes: 0 } });
     return [name, { changed, timing: { paintsPerSample: 8, median: { zorza, pixi }, samples: Array.from({ length: 24 }, () => ({ zorza, pixi })) },
       picking: name === 'labels' ? null : { medianMicroseconds: { zorza: 3, pixi: 9 } },
       api: { zorza: counters(draws.zorza), pixi: counters(draws.pixi) } }] as const;
@@ -29,6 +30,33 @@ function report(zorza: number, pixi: number, backend = 'webgpu', first = 'zorza'
 const loads = { before: [1, 1, 1], after: [1, 1, 1] };
 const launches = (n: number, ratio: (i: number) => number): LaunchResult[] =>
   Array.from({ length: n }, (_, i) => summarizeShot(report(1, ratio(i), 'webgpu', i % 2 ? 'pixi' : 'zorza'), i + 1, 'webgpu', loads));
+
+test('small CPU controls require all 72 matching observations and identical work', () => {
+  const rows = Array.from({ length: 9 }, (_, i) => i + 1).flatMap(group => controlOrder(group).flatMap(role =>
+    backendOrder(group, ['webgpu', 'webgl2']).map(backend => {
+      const shot = report(1, role === 'A' ? 2 : 1, backend, group % 2 ? 'zorza' : 'pixi');
+      for (const name of CASES) shot.stats.cases[name].timing.paintsPerSample = 32;
+      const row = summarizeShot(shot, group, backend, loads, 32);
+      return { ...row, role, receipt: '', chrome: { version: 'Chrome/158', flags: [] },
+        adapter: { vendor: 'amd', fallback: false }, glRenderers: { zorza: 'AMD', pixi: 'AMD' } };
+    })));
+  rows.forEach((r, i) => { r.receipt = i.toString(16).padStart(64, '0'); });
+  const result = summarizeControls(rows);
+  assert.equal(result.length, 6);
+  for (const r of result) assert.equal(r.verdict.decision.verdict, 'win');
+  assert.throws(() => summarizeControls(rows.slice(1)));
+  const edits: ((input: typeof rows) => void)[] = [
+    r => r[3].role = 'A', r => r[4].receipt = r[6].receipt, r => r[5].chrome.version = 'other',
+    r => r[1].glRenderers.pixi = 'SwiftShader', r => r[0].adapter.fallback = true,
+    r => r[7].cases.labels!.api.pixi.update.bufferBytes++,
+    r => r[8].cases.sprites16!.samples.pop(), r => r[9].cases.sprites17!.paintsPerSample = 8,
+  ];
+  for (const edit of edits) {
+    const changed = structuredClone(rows);
+    edit(changed);
+    assert.throws(() => summarizeControls(changed));
+  }
+});
 
 test('the page hash covers split modules and ignores the staging path', () => {
   const dirs = [mkdtempSync(join(tmpdir(), 'pixi-a-')), mkdtempSync(join(tmpdir(), 'pixi-b-'))];
