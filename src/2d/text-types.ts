@@ -75,7 +75,7 @@ export interface GlyphMetrics2D {
   right: number;
   ascent: number;
   descent: number;
-  /** The font's ascent and descent, which set the default line height. */
+  /** The font's ascent and descent, which set the default line height. Use NaN for unavailable font bounds. */
   fontAscent: number;
   fontDescent: number;
 }

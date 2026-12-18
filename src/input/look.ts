@@ -287,6 +287,12 @@ export function createLook(input: Input, o: LookOptions = {}): Look {
             if (dx !== 0 || dy !== 0) { st[YAW] -= dx * look.touchSensitivity; st[PITCH] -= dy * look.touchSensitivity; src = 'touch'; }
           }
         }
+      } else {
+        // The mouse slot survives button release. Drop both ownership and pending press motion.
+        for (let s = 0; s < p.capacity; s++) {
+          if (p.owner[s] === OWNER_LOOK) p.owner[s] = 0;
+          pend[s] = 0;
+        }
       }
       if (look.enabled && stick >= 0 && !input.padBlocked && input.pads.count > 0) {
         // Read the processed axes directly (pad −1: the most deflected stick).

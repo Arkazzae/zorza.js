@@ -59,6 +59,7 @@ export type NamedResolver = (name: string) => number;
 function padSuffix(name: string): { base: string; pad: number; suffix: string } | null {
   const at = name.lastIndexOf('@');
   if (at < 0) return { base: name, pad: -1, suffix: '' };
+  if (!/^\d+$/.test(name.slice(at + 1))) return null;
   const pad = Number(name.slice(at + 1));
   if (!Number.isInteger(pad) || pad < 0 || pad >= MAX_PADS) return null;
   return { base: name.slice(0, at), pad, suffix: name.slice(at) };
@@ -135,6 +136,8 @@ function splitTop(s: string, sep: string): string[] {
     const c = s[i];
     if (c === '(') depth++;
     else if (c === ')') depth--;
+    // The sign in PadLY+@0 belongs to the axis, even inside a chord.
+    else if (c === '+' && s[i + 1] === '@') continue;
     else if (c === sep && depth === 0) { out.push(s.slice(start, i)); start = i + 1; }
   }
   out.push(s.slice(start));

@@ -63,6 +63,7 @@ class Deck {
   readonly track: ParamTrack;
   readonly sounds: Sound[] = [];
   count = 0;
+  stemStart = 0;
   name = '';
   /** Context time after which a fading deck is silent and its voices stop. */
   releaseAt = Infinity;
@@ -103,6 +104,8 @@ export class MusicPlayer {
     const parts = (def.sound ? 1 : 0) + (def.intro ? 1 : 0) + (def.loop ? 1 : 0) + (def.stems?.length ?? 0);
     if (parts === 0) throw new EngineError(`music: track '${name}' needs sound, intro+loop or stems`);
     if (parts > MAX_PARTS) throw new EngineError(`music: track '${name}' has more than ${MAX_PARTS} parts`);
+    if (def.sound && (def.intro || def.loop)) throw new EngineError(`music: track '${name}' cannot combine sound with intro or loop`);
+    if (def.loop && !def.intro) throw new EngineError(`music: track '${name}' has a loop but no intro`);
     if (def.intro && !def.loop) throw new EngineError(`music: track '${name}' has an intro but no loop`);
     for (const s of [def.sound, def.intro, def.loop, ...(def.stems ?? [])]) {
       if (s && !this.engine.has(s)) throw new EngineError(`music: track '${name}' references unknown sound '${s}'`);
@@ -147,6 +150,7 @@ export class MusicPlayer {
       const loopStart = Number.isFinite(end) && end > when ? end : when;
       this.add(deck, e.playInto(def.loop!, { when: loopStart, loop: true }, target));
     }
+    deck.stemStart = deck.count;
     if (def.stems) {
       for (let i = 0; i < def.stems.length; i++) {
         this.add(deck, e.playInto(def.stems[i], { when, loop: true, offset, volume: def.stemVolumes?.[i] ?? 1 }, target));
@@ -202,11 +206,9 @@ export class MusicPlayer {
   setStemVolume(stem: number, volume: number, time = 1, curve: Curve = 'linear'): boolean {
     const d = this.current;
     if (!d) return false;
-    const def = this.tracks.get(d.name)!;
-    if (!def.stems || stem < 0 || stem >= def.stems.length) return false;
-    // Stems come after the single sound / intro+loop parts.
-    const base = (def.sound ? 1 : 0) + (def.intro ? 2 : 0);
-    return d.sounds[base + stem].fade(volume, time, curve);
+    // A definition may have changed since this deck started playing.
+    if (!Number.isInteger(stem) || stem < 0 || d.stemStart + stem >= d.count) return false;
+    return d.sounds[d.stemStart + stem].fade(volume, time, curve);
   }
 
   /** Track level (the deck gain), e.g. for a "music quieter in menus" effect. */
