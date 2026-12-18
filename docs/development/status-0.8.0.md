@@ -58,7 +58,7 @@ At `c506e544`, nine pairs compared 10,000 sprite writes with 0.7.2 in minified N
 
 At `e44b7662`, the [diffuse GI producer](../reference/api/gi.md) accepts six linear RGB triplets as an alternative to a constant sky. The [sky checks](../../test/gi/sky.test.ts) cover the six directions, invalid updates and cached rays. The [worker checks](../../test/gi/workers.test.ts) verify that workers receive the same validated values even when a getter changes between reads. All 247 GI and irradiance checks passed on that revision.
 
-[Cluster LOD and GI](plan-0.8.0.md#21-cluster-lod-and-diffuse-gi) remain open. The directional sky change alone does not establish support for streaming, material and shadow passes or cluster proxies for lighting.
+The [3D verification record](cluster-gi-0.8.0.md) covers the cluster hierarchy, streaming, lighting proxies and room checks. The [release plan](plan-0.8.0.md#21-cluster-lod-and-diffuse-gi) requires these features and their integration in 0.8.0.
 
 ## 2D comparisons with PixiJS
 
@@ -160,7 +160,20 @@ The [independent GPU controls](../../bench/render2d/pixi-blocks/README.md#gpu-co
 | WebGL 2 elapsed time | 47.90 µs | 65.48 µs | 1.367 | 9/9 |
 | WebGPU time in passes | 13.64 µs | 14.42 µs | 1.068 | 8/9 |
 
-Each pair compares the medians of two independent 48-frame windows. The median of the paired ratios can differ from the ratio of the two medians shown. On WebGL 2, Zorza used two scene draws and a presentation draw against two draws for PixiJS. On WebGPU both used two draws. These results cover blocks with distinct angles. Individual sprites, repeating angles and the smaller scenes still need separate GPU decisions.
+Each pair compares the medians of two independent 48-frame windows. The median of the paired ratios can differ from the ratio of the two medians shown. On WebGL 2, Zorza used two scene draws and a presentation draw against two draws for PixiJS. On WebGPU both used two draws. These results cover blocks with distinct angles. Repeating angles and the smaller scenes need separate GPU decisions.
+
+### Direct sRGB on WebGL 2
+
+At `514f296e`, two series of 90 fresh Chrome launches compared 10,000 rotating sprites at distinct angles with PixiJS 8.23.0. WebGL 2 drew straight to a single-sample sRGB canvas. This removed the presentation draw. Each row uses nine pairs and its own [independent controls](../../bench/render2d/pixi-blocks/README.md#gpu-controls-for-moving-blocks).
+
+| GPU workload | Zorza | PixiJS | Paired ratio | Margin | Pairs favouring Zorza | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| WebGL 2 individual sprites | 38.14 µs | 53.14 µs | 1.392 | 5.0% | 9/9 | Win |
+| WebGL 2 blocks | 26.40 µs | 65.34 µs | 2.484 | 5.0% | 9/9 | Win |
+| WebGPU individual sprites | 18.80 µs | 17.92 µs | 0.963 | 15.8% | 1/9 | Tie |
+| WebGPU blocks | 13.54 µs | 13.88 µs | 1.044 | 5.0% | 8/9 | Tie |
+
+The WebGPU block ratio fell below 1.05 in this repeat. Count it as a tie even though the earlier series passed. WebGPU measures time inside passes and WebGL 2 measures elapsed GPU time. Neither measures displayed frame rate. These trials preceded the [transparent canvas option](../reference/api/2d.md#render-targets-and-capture). The combined renderer needs its own qualification.
 
 ## GPU coverage
 
