@@ -322,7 +322,6 @@ export interface SceneOptions {
   volumes?: readonly VolumeDesc[];
   /**
    * One world-space grid or a weighted set. Lit opaque and masked materials with hooks opt in via HookDesc.receiveIrradianceGrid.
-   * @experimental
    */
   irradianceGrid?: IrradianceGridSource;
   /**
@@ -373,6 +372,8 @@ export interface SceneOptions {
   maxLights?: number;
   /** Merge singleton static meshes per chunk and material (default true). */
   mergeStatics?: boolean;
+  /** Optional per-view occlusion for cluster instances. Supply opaque quads using zorzajs/cluster-lod. */
+  clusterVisibility?: import('../core/cluster-lod.ts').ClusterVisibilitySource;
   /** Edge of the static chunk grid in metres (default 16). Chunks are culled and drawn as units. */
   chunkSize?: number;
   /**
@@ -1268,6 +1269,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   ea[0] = eye[0]; ea[1] = eye[1]; ea[2] = eye[2];
   ea[3] = ortho ? -v[2] : 0; ea[4] = ortho ? -v[6] : 0; ea[5] = ortho ? -v[10] : 0;
   prepareDynamicAt(dyn, scene.arena, camera.planes, ea, scene.hasBlendedGlass, view === undefined ? ALL_VISIBILITY : view.mask | 0);
+  dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === undefined ? ALL_VISIBILITY : view.mask);
   // Whether the main pass splits this frame (docs/design/20-custom-shaders.md#frame-slots-and-split-main-pass).
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
   const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;

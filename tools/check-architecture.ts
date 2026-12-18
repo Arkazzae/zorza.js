@@ -58,6 +58,11 @@ export interface Edge {
 /** Which module may import which (ARCHITECTURE §3). Imports inside one module are always allowed. */
 export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/core': [],
+  'src/cluster-lod': [
+    { to: 'src/asset', why: 'indexed cluster cuts use the stock packed vertex layout and tangent generator' },
+    { to: 'src/core', why: 'shared cut and validation rules' },
+    { to: 'src/scene-contract', typeOnly: true, why: 'indexed mesh descriptions and view data' },
+  ],
   'src/gi': [
     { to: 'src/core', why: 'the standalone diffuse-light producer uses core triangle geometry' },
   ],

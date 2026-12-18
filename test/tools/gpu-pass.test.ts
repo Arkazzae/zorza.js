@@ -46,6 +46,7 @@ test('release coverage fixes backend choices and independently schedules exercis
   both('weather-check');
   both('water-check');
   both('confluence-check');
+  both('cluster-gi-check');
   both('flight-temporal', 'native=1&width=1920');
   both('2d-target-loss', 'loss=1');
   both('2d-target-churn', 'churn=1');

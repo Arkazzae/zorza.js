@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildClusterLodDag } from '../../bench/cluster-lod/dag/build.ts';
-import type { ClusterLodDag } from '../../bench/cluster-lod/dag/types.ts';
+import { buildClusterLodDag } from '../../src/cluster-lod/dag/build.ts';
+import type { ClusterLodDag } from '../../src/cluster-lod/dag/types.ts';
 import { cutAt } from '../../bench/cluster-lod/gpu/cuts.ts';
 import { fixtures, torusMesh } from '../../bench/cluster-lod/gpu/fixtures.ts';
 import { distances, watertightProblems } from '../../bench/cluster-lod/proxy/checks.ts';

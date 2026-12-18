@@ -21,6 +21,7 @@ export interface DiffuseGiCore {
   /** Validated sky snapshot. Only the first skySize() components are in use. */
   sky: Float64Array;
   skySize(): number;
+  light(index: number): Float64Array;
   /** Ray queries traced since the last call. */
   takeRays(): number;
 }

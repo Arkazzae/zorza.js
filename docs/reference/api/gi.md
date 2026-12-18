@@ -1,8 +1,5 @@
 # Diffuse global illumination
 
-> [!WARNING]
-> Diffuse GI is experimental. The `zorzajs/gi` API and `irradianceGrid` may change in a minor release.
-
 The producer computes diffuse lighting on the CPU in a browser, worker or Node.
 
 ```ts
@@ -16,6 +13,7 @@ const scene = await engine.createScene(content, { irradianceGrid: gi.bake() });
 
 - Use indexed opaque triangles with consistent counter-clockwise front faces and one constant linear RGB Lambert albedo per mesh. Optional emission specifies linear outgoing radiance, and `setMeshEmission(index, emission)` replaces it later. Backfaces occlude and contribute light when `doubleSided` is enabled. Give an opaque plane physical thickness where both sides need distinct materials.
 - For each hit, the producer traces shadows toward each contributing light. It multiplies direct irradiance by `(1 − 0.04)(1 − (1 − V·H)^5) × albedo / π` and adds emission. V points toward the probe, H bisects V and the light direction, and 0.04 is the glTF dielectric F0.
+- Spotlights (`kind: 'spot'`) use a position and an outward `direction`. Set `innerAngle` and `outerAngle` to cone half-angles in radians. The intensity follows the renderer's squared cosine ramp. A shadow ray blocks the reflected contribution behind opaque geometry. Moving a finite cone invalidates probes in range of the old or new pose.
 - Point lights use inverse-square falloff with a minimum distance of 0.01 world units. A finite range fades by `(1 - (distance/range)^4)^2`. Directional light intensity is irradiance at perpendicular incidence.
 - The grid includes both endpoints on each axis. Probes sample deterministic spherical directions with cosine weights for six lobes. Normalization preserves constant incoming radiance in the E/π convention.
 - Rays that miss within `maxRayDistance` sample `sky` (black by default) at that distance. Supply one linear RGB triplet for a constant sky, or six consecutive triplets in world order +X, −X, +Y, −Y, +Z, −Z. A ray selects one triplet per axis by sign and weights it by the squared direction component. Both forms work with `setSky`, including on workers. Set the distance beyond the largest enclosed space to avoid sampling the sky indoors.
@@ -58,11 +56,16 @@ For scenes with detailed geometry, [worker-backed producers](#worker-backed-prod
 <!-- members: zorzajs/gi DiffuseGiContentOptions -->
 | Option | Type | Effect |
 | --- | --- | --- |
+| `raysPerProbe` | `number` | Match the producer's ray count. Defaults to 64. |
+| `clusterProxy` | `number \| false` | Maximum object-space error as a fraction of the mesh radius. Set to `false` for full detail. |
+| `maxTriangles` | `number` | Hard total across all placements, up to 262,144. A cut over budget throws. |
 | `dynamic` | `readonly string[]` | Keeps one entry per mesh name for `setMeshTransform`. Defaults to an empty list. |
 | `albedo` | `Readonly<Record<string, ArrayLike<number>>>` | Overrides linear RGB by material name, each channel 0 to 1. Defaults to no overrides. |
 | `onWarning` | `(message: string) => void` | Receives each warning. Defaults to `console.warn`. |
 
 An unknown name in `dynamic` or `albedo` throws, and the error lists the valid names. An `albedo` value outside 0 to 1 throws. Content without `materials` uses one default material at index 0, as `createScene` does, and an empty list throws.
+
+For [cluster meshes](cluster-lod.md), the default error fraction is 1/128 at 64 rays and 2⁻⁹·⁵ at 256 rays. Other ray counts keep full detail. The cut comes from the source mesh independently of the visible camera. Count each placement against `maxTriangles`, including the entries in `dynamic`. A smaller budget never relaxes the requested error.
 
 ### Geometry
 
@@ -235,7 +238,7 @@ At creation, the scene copies `SceneOptions.irradianceGrid` into its own storage
 - Optional visibility stores mean distance and mean squared distance per lobe, divided by `maxRayDistance` and its square respectively.
 - Optional `offsets` contain three world-space floats per probe. Each component must stay within half a probe spacing. The receiver stores them in steps of 1/254 of that axis’s spacing.
 
-Stock opaque and masked PBR materials sample the grid with their shading normals. Fully metallic and unlit surfaces receive no diffuse GI. Lightmapped instances use baked diffuse light. Custom shaders, impostors, glass and blended materials keep their existing shading.
+Stock opaque and masked PBR materials sample the grid with their shading normals. Fully metallic and unlit surfaces receive no diffuse GI. Lightmapped instances use baked diffuse light by default. To add a separate moving light, give its grid `addToLightmaps: true`. Leave out sky and any lights already present in the bake. A grid with `includesSky: true` cannot use this option. All grids in a set must agree on `addToLightmaps`. Custom shaders, impostors, glass and blended materials keep their existing shading.
 
 By default, the grid adds to ambient light inside the bounds and contributes nothing outside. With `includesSky: true`, the forward pass uses `ambient × (1 − α) + grid` to count sky light once. Ambient includes the hemisphere and diffuse environment.
 
@@ -290,3 +293,29 @@ The allocation uses 64 bytes per grid plus 128 bytes per probe, with another 16 
 Check `byteLimit`, `requestedGrids`, `supportedGrids` (the leading grids fitting the allocation), `allocatedGrids` and `activeGrids` (allocated with nonzero weight). `probes` counts all requested probes and `visibility` reports whether any member has moments. An oversized set or a sampler shortage disables the whole receiver and reports a reason.
 
 For an offline path see the [versioned bake example and measured controls](../../../bench/gi/README.md#weighted-grids-and-reusable-bakes). The example stays separate from the asset pack. A loaded bake retains the illumination of its source until you update the probes or load a replacement.
+
+## Baking lightmaps
+
+`bakeLightmaps(content, options)` traces diffuse paths on the CPU. Run it in Node or a worker before loading a scene. Each receiver is a static placement with non-overlapping UV2 charts. Supply `lightmapUvs` when calling `buildMesh`. Give each island enough room for padding and give blockers real thickness.
+
+```ts
+import { bakeLightmaps } from 'zorzajs/gi';
+
+const result = await bakeLightmaps(content, {
+  receivers: [0, 1], tileSize: 64, padding: 2,
+  samples: 768, bounces: 5, sky: [0.6, 0.8, 1], lights,
+  probes: { bounds, size: [8, 4, 8], maxRayDistance: 24, raysPerProbe: 64 },
+});
+const scene = await engine.createScene(
+  { ...content, statics: result.statics, lightmaps: result.lightmaps },
+  { irradianceGrid: result.grid },
+);
+```
+
+`receivers` lists distinct indices into `content.statics` and defaults to all placements. Other placements still block rays. The baker uses full geometry. Load the complete hierarchy and resolve names to numeric material indices before converting geometry. Replacing an atlas clears old bindings even on omitted receivers. With `padding: 0` the tile endpoints move to texel centres to avoid sampling the next tile.
+
+It keeps `content` intact and returns updated placements, two half-float RGBA layers per atlas, `coveredTexels` and `paths`. Layer zero holds unoccluded sky. Layer one holds visible emission and reflected light. Both store linear irradiance divided by π. Keep direct lights in the renderer. The optional `probes` field also produces a grid for movable receivers.
+
+`tileSize` defaults to 64 pixels including the gutter and `padding` to 2 pixels. `tilesPerSide` defaults to the smallest square that holds the receivers, capped at eight tiles per side. The output is limited to 8192 pixels per edge, 255 atlases and 67,108,864 pixels across atlases.
+
+`samples` defaults to 64 paths per covered texel, `bounces` to 3 (0–8), `seed` to 1 and `bias` to 0.0001 world units. `sky` accepts the same three or eighteen values as the producer. Supply `signal` to cancel and `onProgress(finishedTiles, total)` to track completion. Rebuild the bake when a stationary blocker moves.

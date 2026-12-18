@@ -5,7 +5,6 @@ type Triple = readonly [number, number, number];
 
 /**
  * A regular grid of indirect irradiance at world-space probes.
- * @experimental
  */
 export interface IrradianceGridDesc {
   readonly bounds: { readonly min: Triple; readonly max: Triple };
@@ -23,6 +22,9 @@ export interface IrradianceGridDesc {
    * spacing. Default false: the grid adds to the ambient.
    */
   readonly includesSky?: boolean;
+  /** Add a separate live indirect field to baked receivers, for example a moving flashlight.
+   * Supply only lighting absent from the bake. In a set all members must use the same setting. */
+  readonly addToLightmaps?: boolean;
   /**
    * Optional world-space offset of each probe from its lattice point, three floats per probe in grid order, at most
    * half a probe spacing on each axis, as a GI producer publishes for probes it moved out of geometry. The receiver
@@ -33,7 +35,7 @@ export interface IrradianceGridDesc {
 }
 
 /** Multiple local grids share one GPU allocation. IDs remain stable across probe and weight updates.
- * @experimental */
+ */
 export interface IrradianceGridSetDesc {
   readonly grids: readonly (IrradianceGridDesc & {
     readonly id: string;
@@ -44,7 +46,6 @@ export interface IrradianceGridSetDesc {
   })[];
 }
 
-/** @experimental */
 export interface IrradianceGridWeight {
   readonly gridId: string;
   readonly weight: number;
@@ -53,7 +54,6 @@ export interface IrradianceGridWeight {
 export type IrradianceGridSource = IrradianceGridDesc | IrradianceGridSetDesc;
 export type IrradianceGridChange = IrradianceGridUpdate | IrradianceGridWeight;
 
-/** @experimental */
 export interface IrradianceGridUpdate {
   /** Required for a set of grids. Omit for a single grid. */
   readonly gridId?: string;
@@ -71,7 +71,6 @@ export interface IrradianceGridUpdate {
   readonly probeCount?: number;
 }
 
-/** @experimental */
 export interface IrradianceGridCaps {
   readonly supported: boolean;
   readonly probes: number;
@@ -145,6 +144,10 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
   }
   const data = storage ?? new Float32Array(HEADER_FLOATS + probes * PROBE_FLOATS);
   if (desc.includesSky !== undefined && typeof desc.includesSky !== 'boolean') fail('irradianceGrid.includesSky: expected a boolean');
+  if (desc.addToLightmaps !== undefined && typeof desc.addToLightmaps !== 'boolean') fail('Expected boolean addToLightmaps');
+  if (desc.addToLightmaps && desc.includesSky) fail('A live lightmap overlay cannot include the baked sky');
+  // A negative fourth word enables additive reception. In a set the magnitude still gives the member count.
+  data[3] = desc.addToLightmaps ? -1 : 0;
   data.set(min, 0);
   data.set(inverseSpan, 4);
   data.set(size, 8);
@@ -267,7 +270,8 @@ export function packIrradianceField(desc: IrradianceGridSource): PackedIrradianc
     }
     byId.set(id, i);
     members.push(member);
-    data.set([offset / 4, weight, grid.fade, grids.length], i * 4);
+    if (!!grid.addToLightmaps !== !!grids[0].addToLightmaps) fail('Grids must agree on addToLightmaps');
+    data.set([offset / 4, weight, grid.fade, grid.addToLightmaps ? -grids.length : grids.length], i * 4);
     if (weight > 0) active++;
     offset += member.data.length;
     probes += member.probes;

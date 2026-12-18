@@ -108,7 +108,9 @@ In [nine cold pairs](plan-0.8.0.md#10-time-to-the-first-picture) on a Radeon AI 
 - **Secondary UVs.** WebGL 2 now honours the UV set chosen separately for transmission and thickness maps on glass. On both backends, double-sided materials orient UV1 normal maps correctly on back faces, including mirrored UVs.
 - **Clearcoat over glass.** WebGPU and WebGL 2 draw the coat over the glass. The packer keeps a glTF coat over transmission. If texture slots run out, the engine drops the coat's normal map first, then its roughness map, then the coat. [Glass limits and comparison](plan-0.8.0.md#5-clearcoat-over-glass)
 - **Blend order.** In 0.7.2, blended items beyond 4,096 m shared a sort key and drew in submission order. The [distance key](plan-0.8.0.md#7-blend-order-at-any-distance) has no such cutoff. Equal keys still keep submission order.
-- **Diffuse GI** (experimental). In `zorzajs/gi`, [`await diffuseGiMeshes(content)`](../reference/api/gi.md#from-scene-content) builds the probe solver's input from `SceneContent` with arrays and numeric indices. It places the statics and groups triangles by material and colour.
+- **[Cluster LOD](../reference/api/cluster-lod.md)** selects detail per camera on WebGPU and WebGL 2. Build the hierarchy offline, stream complete levels and use the same geometry to trace indirect light.
+- **[Diffuse GI](../reference/api/gi.md)** supports a directional sky, spotlights, worker updates and [HDR lightmap baking](../reference/api/gi.md#baking-lightmaps). Update the main and worker bundles together. See the [migration guide](../guides/migrating-to-0.8.0.md#zorzajsgi).
+- **[Interior lighting](../reference/api/materials.md#interior-lighting)** adds planar and local reflections, wet tiles, caustics and contact shading. Water attenuates a submerged view until the ray leaves the water volume.
 
 ## Load a GLB in the browser
 

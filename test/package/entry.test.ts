@@ -36,6 +36,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
+  './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',
@@ -131,11 +132,15 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc',
     ],
   },
+  './cluster-lod': {
+    values: ['buildClusterMesh', 'packClusterMesh', 'ClusterStream', 'ClusterVisibility'],
+    types: ['ClusterMeshInput', 'ClusterMeshOptions', 'ClusterMesh', 'ClusterManifest', 'ClusterPageReader', 'ClusterOccluder'],
+  },
   './gi': {
-    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi', 'diffuseGiMeshes'],
+    values: ['createDiffuseGi', 'createDynamicDiffuseGi', 'createWorkerDiffuseGi', 'createWorkerDynamicDiffuseGi', 'diffuseGiMeshes', 'bakeLightmaps'],
     types: ['DiffuseGi', 'DiffuseGiGrid', 'DiffuseGiLight', 'DiffuseGiMesh', 'DiffuseGiOptions', 'DiffuseGiUpdate', 'DiffuseGiVec3',
       'DiffuseGiWorkerOptions', 'DiffuseGiWorkerPort', 'WorkerDiffuseGi', 'WorkerDynamicDiffuseGi', 'DiffuseGiContentMesh',
-      'DiffuseGiContentOptions', 'DiffuseGiContentSource'],
+      'DiffuseGiContentOptions', 'DiffuseGiContentSource', 'LightmapBake', 'LightmapBakeOptions'],
   },
   './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {
@@ -145,8 +150,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './pack/worker': { values: ['servePack'], types: ['PackWorkerScope'] },
   './materials': {
-    values: ['matcap', 'toon', 'rim'],
-    types: ['MatcapOptions', 'ToonOptions', 'RimOptions'],
+    values: ['matcap', 'toon', 'rim', 'localReflection', 'planarReflection', 'reflectCamera', 'reflectionProjection'],
+    types: ['MatcapOptions', 'ToonOptions', 'RimOptions', 'ReflectionPose'],
   },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],

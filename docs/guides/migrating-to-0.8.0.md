@@ -659,6 +659,18 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 
 `world.createBody()` returns the `Body2D`, and `body.id` is the handle in `world.events`. In the development copy the old names `position`, `angle` and `linearVelocity` throw, with a message that names the new ones.
 
+## `zorzajs/gi`
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `DiffuseGiLight` | Handle `kind: 'spot'` as well as point and directional lights. Its direction points out of the cone. Both half-angles are radians. |
+| `DiffuseGi.setSky` | A linear RGB triple still works. For a directional sky supply 18 values in +X, −X, +Y, −Y, +Z, −Z order. Set an initially dark sky explicitly if it will light up later. |
+| Worker module | Deploy the main bundle and `zorzajs/gi/worker` together. The protocol now carries sky lobes and spotlight changes. |
+
+For meshes made with `buildClusterMesh`, pass the producer's `raysPerProbe` to `diffuseGiMeshes(content, options)`. Set `clusterProxy: false` for full-detail tracing. Other meshes keep their original geometry.
+
+Use [Cluster LOD](../reference/api/cluster-lod.md) on selected meshes. Existing meshes need no conversion. [Baked lighting](../reference/api/gi.md#baking-lightmaps) uses the existing lightmap format. Leave `addToLightmaps` off for a probe grid baked from the same lights.
+
 ## `zorzajs/geometry`
 
 | 0.7.2 | 0.8.0 |

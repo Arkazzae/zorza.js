@@ -11,6 +11,20 @@ import type { HookModule } from '../gpu/hooks/wgsl-subset.ts';
 /** A hook parameter's type: one to four floats. */
 export type HookParamType = 'f32' | 'vec2f' | 'vec3f' | 'vec4f';
 
+export interface ScreenHookDesc {
+  /** Unique in the engine among screen hooks: another scene may give it only with the same source and parameters. */
+  readonly name: string;
+  /** WGSL declaring any of `fn distort`, `fn grade` and `fn display`, and their helpers. */
+  readonly wgsl: string;
+  /** Expose sceneDepthAt, sceneWorldAt and sceneProject. May require a depth resolve under MSAA. */
+  readonly depth?: boolean;
+  /**
+   * Parameters the scene sets (SceneOptions.screenParams, scene.screen.params), by name and type, 16 floats at most:
+   * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
+   */
+  readonly params?: Readonly<Record<string, HookParamType>>;
+}
+
 /** A declared parameter and where it lies in the material's hook block (12 floats, material-layout.ts REGION_HOOK). */
 export interface HookParam {
   readonly name: string;
@@ -82,7 +96,6 @@ export interface HookDesc {
   /**
    * Add the scene's irradiance grid to diffuse lighting after this hook shades a lit opaque or masked surface.
    * Defaults to false so hooks that already supply indirect light keep their result. A baked lightmap takes precedence.
-   * @experimental
    */
   readonly receiveIrradianceGrid?: boolean;
   /**

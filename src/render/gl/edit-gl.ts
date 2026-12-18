@@ -503,7 +503,8 @@ async function prepareGlMeshes(
     const a = edits.meshArena[index] ?? -1, where = `scene edit: replaceMesh: mesh ${index} (${desc.name})`;
     if (a < 0) fail(`${where} is not in the scene`);
     const d = toSlots(desc, `mesh ${index}`);
-    check(d, where, arena.twinGeometry[a] >= 0 || edits.meshes[index]?.morph !== undefined);
+    const streamed = edits.meshes[index]?.clusterStream && d.clusterStream;
+    check(d, where, (arena.twinGeometry[a] >= 0 && !streamed) || edits.meshes[index]?.morph !== undefined);
     giveBack(index);
     return { index, arena: a, desc: d };
   });

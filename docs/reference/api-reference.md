@@ -17,12 +17,13 @@ For the export names available from each package entry, see the [runtime export 
 | [Post-processing](api/post-processing.md) | `zorzajs` | `Post`, LUT helpers |
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
-| [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs/gi/worker`, `zorzajs` | **Experimental.** Synchronous and worker-backed diffuse GI producers and irradiance grids |
+| [Cluster LOD](api/cluster-lod.md) | `zorzajs/cluster-lod` | Per-camera detail, depth culling, paged meshes and GI proxies |
+| [Diffuse GI](api/gi.md) | `zorzajs/gi`, `zorzajs/gi/worker`, `zorzajs` | Synchronous and worker-backed diffuse GI producers, lightmap baking and irradiance grids |
 | [Shaders, hooks, and water](api/shaders-and-hooks.md) | `zorzajs` | Portable material hooks, custom material definitions, screen hooks, depth hooks, and experimental `createWater` |
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | `zorzajs` | **Experimental.** Density fields, `createAtmosphere`, shadows, local lights, glass and volume packs |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [World streaming](api/streaming.md) | `zorzajs` | `createWorldStreamer`, `distancePolicy`, `heightPolicy`, `createSceneStreamTarget`, `WorldStreamer`, `EditStreamTarget` |
-| [Material looks](api/materials.md) | `zorzajs/materials` | **Experimental.** `matcap`, `toon` and `rim`: ready-made looks as portable shader hooks |
+| [Material looks](api/materials.md) | `zorzajs/materials` | **Experimental.** Portable hooks for surface shading, contact lighting and local and planar reflections |
 | [Packer](api/packer.md) | `zorzajs/pack`, `zorzajs/pack/worker` | **Experimental.** `buildPack`, `PackInput`, `PackBuildOptions`, `PackResult`, `PackCodecs`, `GlbError`, `createPackWorkers`; the worker entry's `servePack` |
 | [Pack Reader](api/pack-reader.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `packLevel`, `Pack`, `PackContent`, `PackLevel`, `PackError` |
 | [Physics](api/physics.md) | `zorzajs/physics` | `World`, bodies, colliders, shapes, joints, queries, events, `CharacterController`, builders, `debugDraw` |

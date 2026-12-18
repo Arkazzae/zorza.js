@@ -14,7 +14,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | [Pack GLB files in the page](api/packer.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
 | [Draw water over a bed](api/shaders-and-hooks.md#water-over-an-opaque-bed) | **Experimental.** `createWater({ bounds, ... })` returns a `Water` at once. Give it to `createScene` beside `meshes` as `water`, supply the bed and banks as opaque geometry, and write its fields (`river.height = 0.5`) at any time. |
 | [Drive fog and clouds from time](api/volumes-and-atmosphere.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |
-| [Update GI as meshes move](api/gi.md#spatial-updates) | **Experimental.** `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
+| [Update GI as meshes move](api/gi.md#spatial-updates) | `createDynamicDiffuseGi(options)` from `zorzajs/gi`. Its `update(maxProbes)` returns `rangeCount` spans in `starts` and `counts`; upload each with `scene.updateIrradianceGrid`, passing `offsets` as well. Both producers take `sky` and `bounces` (0–8) and have `setSky` and `setMeshEmission`. |
 | [Resolve a view on its own](api/camera-and-views.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
 | [Subdivide for the camera](api/content-and-geometry.md#camera-adaptive-subdivision) | Pass `projection` to `tessellate`, or create `createTessellationController(mesh, options)` once and call `await controller.update(projection)` outside rendering. `controller.current` is the last prepared resource. |
 | [Read depth in a screen hook](api/shaders-and-hooks.md#depth-in-a-screen-hook) | Set `depth: true` on the `ScreenHookDesc` for `sceneDepthAt`, `sceneWorldAt` and `sceneProject`. The hook then runs before the temporal resolve, depth of field and bloom, and cannot declare `fn display`. |
@@ -35,7 +35,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | [Frame the world](api/camera-and-views.md#camera) | `frameBounds` uses output pixels for the 3D view and padding. In 2D, `fitCamera` and `zoomCameraAt` take CSS pixels. `clampCamera` confines the 2D view to a world rectangle. |
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createLabels2D` from `zorzajs/2d`. Call `createLabels2D(scene).add(element, { position: [x, y] })` or pass `{ follow: sprite }`. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
-| [Diffuse GI](api/gi.md#overlapping-regions) | **Experimental.** Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
+| [Diffuse GI](api/gi.md#overlapping-regions) | Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `scene.volumes[i].write(bytes, region?)`. |
 
 ## Common signatures
@@ -153,7 +153,7 @@ packLevel(pack, [{ model, position, rotation?, scale? }], contentOptions?): Prom
 //   { order? = 'priority' | 'input', smallImageBytes? = 262144, nodeAnimation? = true, compress?: ['bc'], imageFallback? = true, codecs? }?) -> { bytes, toc, stats, warnings }
 //   PackCodecs { deflateRaw?, inflate?, zstdDecompress? };  GlbError extends PackError
 
-// Diffuse GI (zorzajs/gi, experimental)
+// Diffuse GI (zorzajs/gi)
 createDiffuseGi({ bounds: { min, max }, size, maxRayDistance, meshes, lights, raysPerProbe? = 64, sky? = [0, 0, 0], bounces? = 0 (≤ 8) }): DiffuseGi
 DiffuseGi: grid { irradiance, visibility, offsets, includesSky? }, bake(), update(maxProbes = 8, out?), setMeshTransform(i, position, rotation?), setLight(i, light), setSky(rgb), setMeshEmission(i, rgb), pendingProbes
 createDynamicDiffuseGi({ ...createDiffuseGi options, stale? = 'keep' | 'dark' }): update(maxProbes = 8) -> { count, rays, complete, changed, rangeCount, starts, counts };  isProbeValid(i)

@@ -161,6 +161,21 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     const mirror = (row * W + col) * 4;
     check(tier + ' perspective reflected centre', angled[mirror] > 170 && angled[mirror + 1] < 60,
       { red: angled[mirror], green: angled[mirror + 1], col, row });
+    // A horizontal ray starts inside the pool and exits at the end wall. Crossing back must clear the tint immediately.
+    marker.position.set(0, -0.15, -0.99);
+    const mid = 4 * ((H >> 1) * W + (W >> 1));
+    lookAt(camera, 0, -0.15, 3, 0, -0.15, -1);
+    water.absorption = [0,0,0];
+    const clear = frame()[mid];
+    water.absorption = [0.58,0.16,0.09];
+    const submerged = frame()[mid];
+    marker.position.set(0, 0.15, -0.99);
+    lookAt(camera, 0, 0.15, 3, 0, 0.15, -1);
+    const emerged = frame()[mid];
+    check(tier + ' underwater path and first frame above the surface', clear > 180 &&
+      submerged < clear - 60 && Math.abs(emerged - clear) <= 1, { clear, submerged, emerged });
+    marker.position.set(1.5, 0.91, -0.99);
+    lookAt(camera, 0, 3 * cosine, 5, 0, 0, 0.5);
     // Present readbacks even after engine.destroy releases the GPU canvas.
     const group = document.createElement('section');
     group.textContent = tier;

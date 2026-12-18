@@ -111,3 +111,13 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     } finally { engine.destroy(); gpu?.restore(); }
   });
 }
+
+test('live indirect can overlay lightmaps without adding the baked sky twice', () => {
+  const local = { ...valley, addToLightmaps: true };
+  const solo = packIrradianceGrid(local), both = packIrradianceField({ grids: [local, { ...islands, addToLightmaps: true }] });
+  assert.equal(solo.data[3], -1);
+  assert.equal(both.data[3], -2);
+  assert.equal(both.data.byteLength, packIrradianceField(set).data.byteLength);
+  assert.throws(() => packIrradianceField({ grids: [local, islands] }), /agree/);
+  assert.throws(() => packIrradianceGrid({ ...local, includesSky: true }), /sky/);
+});

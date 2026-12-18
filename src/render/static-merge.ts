@@ -112,7 +112,7 @@ export function staysInstanced(
   // Keep the vertex order of meshes with morph deltas, an independent material UV stream or vertex attributes of their own.
   // A placement with user values keeps a record of its own (merged geometry has none to hold them), and so does one
   // that asks not to be merged (a scene edit's `merge: false`: a mesh whose vertices edits update in place).
-  return !(uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined && m.secondaryUv === undefined
+  return !(uses[s.mesh] === 1 && !m.clusterLod && !m.clusterStream && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined && m.secondaryUv === undefined
     && !m.attributes?.length && s.user === undefined && s.fields === undefined && (s as { readonly merge?: boolean }).merge !== false
     && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
 }

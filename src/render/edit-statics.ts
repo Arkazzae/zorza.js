@@ -97,6 +97,12 @@ export async function prepareStatics(
     (_, i) => edits.meshes[i] ?? (i >= meshes.first && i < meshes.first + meshes.descs.length ? meshes.descs[i - meshes.first] : undefined)!);
   // A mesh this plan replaces is planned as the replacement (materials as slots).
   for (const u of plan.replaceMeshes) content[u.index] = u.desc;
+  // The resident root is spawned at createScene. A previously ordinary chunk has no per-camera draw list.
+  for (const { index, desc } of plan.replaceMeshes) {
+    if ((desc.clusterLod || desc.clusterStream) && st.chunks.uses[index] > 0) {
+      throw new RangeError('A static cluster replacement needs a streamed root at createScene or an instance placed with scene.add');
+    }
+  }
   // A mesh this plan updates is merged as the update leaves it (EditPlan.addStatics), with the submeshes it keeps.
   for (const u of plan.updateMeshes) if (content[u.index] !== undefined) content[u.index] = { ...u.desc, submeshes: content[u.index].submeshes };
   // Streaming can reuse a retired row. Use the same placement as the mesh upload and commit.
@@ -104,7 +110,7 @@ export async function prepareStatics(
     ? meshes.indices[c - meshes.first] : edits.meshArena[c] ?? -1);
   const added = descs.map((d, k) => {
     const s = resolveStatic(d), i = first + k;
-    const why = staticAxes(s.scale) !== null ? 'has a per-axis scale'
+    const why = content[s.mesh]?.clusterLod || content[s.mesh]?.clusterStream ? 'has a view-dependent cluster cut' : staticAxes(s.scale) !== null ? 'has a per-axis scale'
         : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & (FEATURE_GLASS | FEATURE_VOLUME_FADE)) !== 0) ? 'has a glass or volume-faded material'
           : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);

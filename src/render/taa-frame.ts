@@ -465,7 +465,8 @@ function drawMovers(
     if (vs !== vertexSlot) { p.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!); vertexSlot = vs; }
     const is = g.indexSlot[geo];
     if (is !== indexSlot) { p.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, (is & 1) === 0 ? 'uint16' : 'uint32'); indexSlot = is; }
-    p.drawIndexed(g.indexCount[geo], d[o + D_INSTANCE_COUNT], g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
+    const ranges = statics ? undefined : scene.dynamic.list.ranges;
+    p.drawIndexed(ranges?.[i * 2 + 1] ?? g.indexCount[geo], d[o + D_INSTANCE_COUNT], ranges?.[i * 2] ?? g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
   }
 }
 

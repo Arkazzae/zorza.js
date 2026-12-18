@@ -177,7 +177,20 @@ fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f {
   let spanSquared = dot(span, span);
   if (!(spanSquared > 1e-12 && spanSquared < 1e30)) { return hdr; }
   let viewRay = span * inverseSqrt(spanSquared);
-  if (viewRay.y >= -0.0001 || nearPoint.y <= waterPlane.x) { return hdr; }
+  if (nearPoint.y < waterPlane.x) {
+    if (nearPoint.x < shore.x || nearPoint.z < shore.y || nearPoint.x > shore.z || nearPoint.z > shore.w) { return hdr; }
+    // Clip the submerged segment at the bed, waterline or first side of the water volume.
+    let hit = sceneWorldAt(c.uv, max(sceneDepthAt(c.uv), 0.000001));
+    var submerged = waterBound(length(hit - nearPoint), waterPlane.x - nearPoint.y, -viewRay.y);
+    submerged = waterBound(submerged, nearPoint.x - shore.x, viewRay.x);
+    submerged = waterBound(submerged, shore.z - nearPoint.x, -viewRay.x);
+    submerged = waterBound(submerged, nearPoint.z - shore.y, viewRay.z);
+    submerged = waterBound(submerged, shore.w - nearPoint.z, -viewRay.z);
+    let transmission = exp(-c.params.extinction.xyz * submerged);
+    let haze = c.params.environment.xyz * vec3f(0.04, 0.23, 0.21);
+    return mix(haze, hdr, transmission);
+  }
+  if (viewRay.y >= -0.0001) { return hdr; }
   let surface = nearPoint + viewRay * ((waterPlane.x - nearPoint.y) / viewRay.y);
   if (surface.x < shore.x || surface.z < shore.y || surface.x > shore.z || surface.z > shore.w) { return hdr; }
   let waterClip = sceneProject(surface);

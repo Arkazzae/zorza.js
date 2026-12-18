@@ -4,3 +4,6 @@
 
 export { matcap, rim, toon } from './presets.ts';
 export type { MatcapOptions, RimOptions, ToonOptions } from './presets.ts';
+export { localReflection, planarReflection, reflectCamera, reflectionProjection } from './reflection.ts';
+export type { ReflectionPose } from './reflection.ts';
+export { contactLighting, wetSurface } from './interior.ts';

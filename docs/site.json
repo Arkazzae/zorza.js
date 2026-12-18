@@ -111,7 +111,6 @@
       "id": "gi",
       "name": "Global illumination",
       "import": "zorzajs/gi",
-      "status": "experimental",
       "importLine": "import { createDiffuseGi } from 'zorzajs/gi';",
       "summary": "Diffuse light bounced off opaque surfaces, traced on the CPU into a world-space probe grid that the renderer samples on WebGPU or WebGL 2.",
       "source": "docs/guides/global-illumination.md",
@@ -124,7 +123,7 @@
       "import": "zorzajs/materials",
       "status": "experimental",
       "importLine": "import { matcap, toon, rim } from 'zorzajs/materials';",
-      "summary": "Ready-made looks as portable shader hooks: matcap, toon and rim. A scene registers the hook and a material names it.",
+      "summary": "Portable hooks for matcap, toon, rim, local and planar reflections, wet surfaces and contact shading.",
       "source": "docs/reference/api/materials.md",
       "guides": [{ "pages": [{ "doc": "guides/materials", "alias": true }] }],
       "api": [{ "pages": ["reference/api/materials"] }]
@@ -172,9 +171,11 @@
     {
       "id": "cluster-lod",
       "name": "Cluster LOD",
-      "status": "in-development",
-      "summary": "Splits a mesh into clusters of up to 128 triangles, simplifies them level by level into a hierarchy and draws the cut that projected error selects. A benchmark in 0.7.2: nothing in the package depends on it.",
-      "source": "docs/development/cluster-lod-0.7.2.md"
+      "import": "zorzajs/cluster-lod",
+      "importLine": "import { buildClusterMesh } from 'zorzajs/cluster-lod';",
+      "summary": "Build an indexed hierarchy, stream complete levels and select detail per view. Reuse the same mesh for diffuse GI.",
+      "source": "docs/reference/api/cluster-lod.md",
+      "api": [{ "pages": ["reference/api/cluster-lod"] }]
     }
   ],
   "splits": {

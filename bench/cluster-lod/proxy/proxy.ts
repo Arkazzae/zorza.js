@@ -6,7 +6,7 @@
 // crack-free, and every point of it lies within its error of the source and every source point within it of the cut
 // (dag/types.ts, ClusterLodDagGroup.error). That error is the largest group error not above the request, so it can be
 // smaller than the request; it is what this function reports.
-import type { ClusterLodDag } from '../dag/types.ts';
+import type { ClusterLodDag } from '../../../src/cluster-lod/dag/types.ts';
 import { cutAt } from '../gpu/cuts.ts';
 import { boundingSphere } from '../quality/measure.ts';
 

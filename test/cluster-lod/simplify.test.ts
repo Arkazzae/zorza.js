@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addPlane, addQuadric, addReduced, ATTR, bestLanes, evaluate, evaluateAttributes, faceAttributes, GEO, LANES, minimise } from '../../bench/cluster-lod/dag/quadric.ts';
-import { simplifyMesh, type Guard, type SimplifiedMesh } from '../../bench/cluster-lod/dag/simplify.ts';
+import { addPlane, addQuadric, addReduced, ATTR, bestLanes, evaluate, evaluateAttributes, faceAttributes, GEO, LANES, minimise } from '../../src/cluster-lod/dag/quadric.ts';
+import { simplifyMesh, type Guard, type SimplifiedMesh } from '../../src/cluster-lod/dag/simplify.ts';
 import { inspectMesh } from '../../bench/cluster-lod/geometry.ts';
 import { simplify } from '../../bench/cluster-lod/simplify.ts';
 import { ridgeMesh, seeded, sphereMesh, torusMesh, tubeMesh, type TestMesh } from './meshes.ts';
