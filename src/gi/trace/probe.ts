@@ -154,6 +154,7 @@ export class ProbeRayQuery {
   readonly #scene: TraceScene;
   readonly #query: TraceQuery;
   readonly #prepared: boolean;
+  #hasRotation = true;
   /** Flags of a closest-hit ray: ORIGIN_FRONT, and PREPARED for a primary query. */
   readonly #closest: number;
   /** Per mesh: the local origin rounded to f32, and whether primary rays start from it. */
@@ -205,9 +206,12 @@ export class ProbeRayQuery {
     const scene = this.#probe.scene, query = this.#query, origins = query.origins;
     prepareOrigins(scene, ray, query);
     const exact = this.#exact, rounded = this.#rounded, bounds = this.#probe.bounds;
+    // Replay uses these same poses until the next probe. With no rotation
+    // in the scene it can skip looking up a mesh object for each ray.
+    let rotated = false;
     for (let m = 0; m < scene.instanceCount; m++) {
       const o = m * 3;
-      exact[o] = origins[o]; exact[o + 1] = origins[o + 1]; exact[o + 2] = origins[o + 2];
+      rotated ||= meshes[m].rotated;
       this.#fromRounded[m] = 0;
       if (!meshes[m].float32Positions && this.#probe.exact[m] === 1) continue;
       rounded[o] = origins[o]; rounded[o + 1] = origins[o + 1]; rounded[o + 2] = origins[o + 2];
@@ -215,9 +219,11 @@ export class ProbeRayQuery {
       if (rx === origins[o] && ry === origins[o + 1] && rz === origins[o + 2]) continue;
       if (!(rx >= bounds[b] && rx <= bounds[b + 3] && ry >= bounds[b + 1] && ry <= bounds[b + 4] && rz >= bounds[b + 2] && rz <= bounds[b + 5])) continue;
       if (!this.#onFace(m)) continue;
+      exact[o] = origins[o]; exact[o + 1] = origins[o + 1]; exact[o + 2] = origins[o + 2];
       this.#fromRounded[m] = 1;
       origins[o] = rx; origins[o + 1] = ry; origins[o + 2] = rz;
     }
+    this.#hasRotation = rotated;
   }
 
   /**
@@ -335,17 +341,17 @@ export class ProbeRayQuery {
    * distance with trace's arithmetic from the same local origin.
    */
   replay(meshes: readonly DiffuseMesh[], ray: Float64Array, mesh: number, record: number, front: boolean, rounded: boolean): void {
-    const item = meshes[mesh], triangles = this.#triangles, tr = Math.imul(record, TRIANGLE_WORDS);
+    const triangles = this.#triangles, tr = Math.imul(record, TRIANGLE_WORDS);
     this.mesh = mesh; this.record = record; this.triangle = this.#triangleWords[(tr + TRIANGLE_INDEX) | 0] | 0;
     this.front = front; this.rounded = rounded;
     if (rounded) {
-      this.#setOriginOffset(item, mesh);
+      this.#setOriginOffset(meshes[mesh], mesh);
       this.distance = 0;
       return;
     }
     let dx = ray[3], dy = ray[4], dz = ray[5];
-    if (item.rotated) {
-      const r = item.rotation, wx = dx, wy = dy, wz = dz;
+    if (this.#hasRotation && meshes[mesh].rotated) {
+      const r = meshes[mesh].rotation, wx = dx, wy = dy, wz = dz;
       dx = r[0] * wx + r[3] * wy + r[6] * wz;
       dy = r[1] * wx + r[4] * wy + r[7] * wz;
       dz = r[2] * wx + r[5] * wy + r[8] * wz;
