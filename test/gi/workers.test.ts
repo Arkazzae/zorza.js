@@ -71,6 +71,29 @@ for (const [producer, create] of [
     equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky: [0, 0, 0] }).bake());
   });
 
+  test(`${producer} sends exactly the sky components that the local solver validated`, workerTest, async t => {
+    const { port1, port2 } = new MessageChannel();
+    serveDiffuseGi(port2);
+    const once = (values: number[]) => {
+      const obj = { length: values.length, *[Symbol.iterator]() { yield -1; } };
+      values.forEach((v, i) => {
+        let read = false;
+        Object.defineProperty(obj, i, { get() { assert.equal(read, false); read = true; return v; } });
+      });
+      return obj as ArrayLike<number>;
+    };
+    const initial = Array.from({ length: 18 }, (_, i) => i / 3);
+    const faults: Error[] = [];
+    const gi = create({ ...channelOptions, sky: once(initial) }, [port1], { onWorkerError: (_, e) => faults.push(e) });
+    t.after(() => { gi.dispose(); port1.close(); port2.close(); });
+    equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky: initial }).bake());
+    for (const sky of [[0, 1, 2], initial]) {
+      gi.setSky(once(sky));
+      equalGrid(await gi.settle(), createDiffuseGi({ ...channelOptions, sky }).bake());
+    }
+    assert.deepEqual(faults, []);
+  });
+
   test(`${producer} settles a sky change queued just after an idle settle`, workerTest, async t => {
     const { gi } = producerOnChannel(t);
     const initial = await gi.settle();

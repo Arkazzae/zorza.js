@@ -40,7 +40,7 @@ export function slotWords(capacity: number, total: number, bounces: number, dyna
 }
 
 /** Snapshot public ArrayLike inputs as ordinary arrays; a valid ArrayLike need not be cloneable. */
-export function workerOptions(options: DynamicDiffuseGiOptions): DynamicDiffuseGiOptions {
+export function workerOptions(options: DynamicDiffuseGiOptions, sky: ArrayLike<number> | null = options.sky ?? null): DynamicDiffuseGiOptions {
   const { min, max } = options.bounds;
   return {
     bounds: { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] },
@@ -48,7 +48,7 @@ export function workerOptions(options: DynamicDiffuseGiOptions): DynamicDiffuseG
     maxRayDistance: options.maxRayDistance,
     ...(options.raysPerProbe === undefined ? {} : { raysPerProbe: options.raysPerProbe }),
     ...(options.bounces === undefined ? {} : { bounces: options.bounces }),
-    ...(options.sky === undefined ? {} : { sky: Array.from(options.sky) }),
+    ...(sky === null ? {} : { sky: Array.from({ length: sky.length }, (_, i) => sky[i]) }),
     meshes: options.meshes.map(mesh => ({
       positions: Object.prototype.toString.call(mesh.positions) === '[object Float32Array]'
         ? Float32Array.from(mesh.positions) : Float64Array.from(mesh.positions), indices: Uint32Array.from(mesh.indices), albedo: Array.from(mesh.albedo),

@@ -173,7 +173,8 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
   if (!Number.isInteger(bounces) || bounces < 0 || bounces > 8) fail('GI bounces must be an integer from 0 to 8');
   // Radiance of a ray that leaves the scene. setSky writes it in place.
   const sky = new Float64Array(18), nextSky = new Float64Array(18);
-  let skySize = readSky(sky, options.sky ?? BLACK);
+  const initialSky = options.sky;
+  let skySize = readSky(sky, initialSky ?? BLACK);
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
   // The meshes' bottom trees and instances on the tracing core, in mesh order.
   const tracing = new ProbeScene(meshes, options.meshes);
@@ -191,7 +192,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
     bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
     offsets,
     // Only a producer given a sky marks its grid, so a grid without one keeps the shape of a loaded bake.
-    ...(options.sky === undefined ? {} : { includesSky: true }),
+    ...(initialSky === undefined ? {} : { includesSky: true }),
   };
   // Rounding a probe before tracing can move it across an opaque face. Keep the CPU trace at its authored
   // position, while the published bounds describe the float32 grid used by the receiver.
@@ -809,6 +810,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
   if (core) {
     core.schedule = schedule; core.sources = sources; core.solve = solve; core.gather = gather;
     core.version = () => version;
+    core.sky = sky; core.skySize = () => skySize;
     core.takeRays = () => { const traced = rayCount; rayCount = 0; return traced; };
   }
   if (!schedule) return producer;
