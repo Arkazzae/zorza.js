@@ -44,6 +44,8 @@ export interface ClusterGrid {
   readonly pairCell: Uint32Array;
   readonly pairLight: Uint32Array;
   readonly counts: Uint32Array;
+  /** Depth boundaries shared by all lights in a dense build, including 0 and Infinity. */
+  readonly boundaries: Float64Array;
   /** Per cell (first, count) into `list`. */
   grid: Uint32Array;
   list: Uint32Array;
@@ -65,6 +67,7 @@ export function createClusterGrid(capacity: number, dimX = CLUSTER_X, dimY = CLU
   return {
     dimX, dimY, dimZ, cells, capacity,
     pairCell: new Uint32Array(capacity), pairLight: new Uint32Array(capacity), counts: new Uint32Array(cells),
+    boundaries: new Float64Array(dimZ + 1),
     grid: new Uint32Array(cells * 2), list: new Uint32Array(capacity),
     prevGrid: new Uint32Array(cells * 2), prevList: new Uint32Array(capacity),
     entries: 0, prevEntries: 0, overflow: 0, zNear: CLUSTER_Z_NEAR, zFar: CLUSTER_Z_NEAR * 2, scale: 1, bias: 0,
@@ -139,6 +142,13 @@ export function buildClusters(
   g.zFar = zFar;
   g.scale = g.dimZ / Math.log2(zFar / g.zNear);
   g.bias = -Math.log2(g.zNear) * g.scale;
+  // The farthest light sets the scale each frame. Share the powers of two
+  // across lights, but avoid computing a whole table for a sparse grid.
+  const bounds = count >= g.dimZ ? g.boundaries : null;
+  if (bounds) {
+    for (let s = 1; s < g.dimZ; s++) bounds[s] = sliceStart(g, s);
+    bounds[g.dimZ] = Infinity;
+  }
   const X = g.dimX, Y = g.dimY, cap = g.capacity, pc = g.pairCell, pl = g.pairLight;
   let n = 0, overflow = 0;
   for (let i = 0; i < count; i++) {
@@ -155,7 +165,8 @@ export function buildClusters(
     const s0 = clusterSlice(g, zmin), s1 = clusterSlice(g, zmax);
     const r2 = r * r;
     for (let s = s0; s <= s1; s++) {
-      const za = Math.max(sliceStart(g, s) * (1 - EPS), zmin), zb = Math.min(sliceEnd(g, s) * (1 + EPS), zmax);
+      const za = Math.max((bounds ? bounds[s] : sliceStart(g, s)) * (1 - EPS), zmin);
+      const zb = Math.min((bounds ? bounds[s + 1] : sliceEnd(g, s)) * (1 + EPS), zmax);
       if (zb < za) continue;
       const dz = d < za ? za - d : d > zb ? d - zb : 0;
       const rho2 = r2 - dz * dz;

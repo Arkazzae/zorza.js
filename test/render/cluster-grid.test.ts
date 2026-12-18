@@ -60,6 +60,23 @@ function listed(grid: ClusterGrid, cell: number, light: number): boolean {
   return false;
 }
 
+test('shared depth boundaries match individual evaluations as the light range changes', () => {
+  const sparse = createClusterGrid(20000), dense = createClusterGrid(20000);
+  for (const seed of [3, 5, 9]) {
+    // The last light is directional. It crosses the threshold without contributing to the local grid.
+    const s = setup(dense.dimZ - 1, seed);
+    for (const grid of [sparse, dense]) {
+      const count = grid === sparse ? grid.dimZ - 1 : grid.dimZ;
+      buildClusters(grid, s.lights.f32, s.lights.u32, count, s.view, s.proj[0], s.proj[5], s.near);
+      assert.equal(grid.overflow, 0);
+      assert.ok(grid.entries > 0);
+    }
+    assert.equal(dense.entries, sparse.entries);
+    assert.deepEqual(dense.grid, sparse.grid);
+    assert.deepEqual(dense.list.subarray(0, dense.entries), sparse.list.subarray(0, sparse.entries));
+  }
+});
+
 test('cluster assignment is conservative against dense sampling of every light sphere, in perspective and orthographic views', () => {
   const cases = [[1, 16 / 9, false, 0, 0], [2, 2560 / 1664, false, -0.5, 0.4],
     [3, 0.6, false, 0, 0], [4, 16 / 9, true, 0.4, -0.3], [5, 0.6, true, 0, 0]] as const;
