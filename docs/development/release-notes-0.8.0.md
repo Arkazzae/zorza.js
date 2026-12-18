@@ -49,6 +49,8 @@ In [a sprite block](../guides/2d-advanced.md#move-a-crowd), `changed(first, coun
 
 With [`batchTextures: true`](../reference/api/2d.md#texture-batches), WebGL 2 can draw up to 32 different RGBA8 textures in one batch on devices with at least 32 fragment texture units. Other devices and WebGPU keep the limit of 16. Sprite order stays the same.
 
+Pass [`transparent: true`](../reference/api/2d.md#render-targets-and-capture) to `createEngine2D` to preserve alpha in the canvas, render targets and captures. This mode supports ordinary alpha blending without bloom, emission or shape batches. On compatible WebGL 2 contexts, opaque scenes without bloom draw directly to an sRGB canvas.
+
 For a [scrolling background](../guides/2d.md#scroll-a-repeating-background), register `tiledSpriteHook` and call `addTiledSprite`. A 32 × 32 atlas region fills 1920 × 1080 with one sprite slot. The existing `tile()` helper uses 2,040 slots for the same panel at zero offset.
 
 Moving a sprite or changing a digit in a bitmap label can now reuse the rest of the batch. The [2D measurements](status-0.8.0.md#2d-comparisons-with-pixijs) cover both individual sprites and large blocks with different rotation patterns. For a first project, start with the [2D guide](../guides/2d.md). The [advanced guide](../guides/2d-advanced.md) covers large sprite blocks and the [physics guide](../guides/physics2d.md) shows how to move sprites with bodies.

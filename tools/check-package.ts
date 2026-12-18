@@ -723,10 +723,9 @@ function guideExamples(consumer: string, readme: string): string[] {
     if (syntax.status !== 0) throw new Error(id + ' must run as JavaScript\n' + syntax.stderr);
     add(id, code);
   }
-  const blocks = (page: string): string[] => Array.from(
-    readFileSync(join(ENGINE_ROOT, 'docs', page + '.md'), 'utf8').matchAll(/^```ts\r?\n([\s\S]*?)\r?\n```/gm),
-    block => block[1]!,
-  );
+  const blocks = (page: string, language = 'ts'): string[] => Array.from(
+    readFileSync(join(ENGINE_ROOT, 'docs', page + '.md'), 'utf8').matchAll(/^```(ts|js)\r?\n([\s\S]*?)\r?\n```/gm),
+  ).filter(block => block[1] === language).map(block => block[2]!);
   const engine = "declare const engine: import('zorzajs').Engine;\n";
   const quick = blocks('start/quick-start'), game = blocks('start/first-game');
   if (quick.length !== 2 || game.length !== 6) throw new Error('Review the quick start and first game examples');
@@ -734,6 +733,27 @@ function guideExamples(consumer: string, readme: string): string[] {
   add('packed-level', engine + "import { loadModel } from 'zorzajs';\n" + quick[1]);
   add('first-game', game.slice(0, 5).join('\n'));
   add('sprite', blocks('reference/api/2d')[0]!);
+  // Qualify the exact guide snippets, including the public entry points used outside the main bundle.
+  function example(page: string, marker: string, language = 'ts'): string {
+    const matches = blocks(page, language).filter(code => code.includes(marker));
+    if (matches.length !== 1) throw new Error('Review the ' + marker + ' example in ' + page);
+    return matches[0]!;
+  }
+  const canvas = 'declare const canvas: HTMLCanvasElement;\n';
+  add('transparent-target', canvas + "import { createEngine2D } from 'zorzajs/2d';\n"
+    + example('reference/api/2d', 'const engine = await createEngine2D(canvas, { transparent: true'));
+  add('scrolling-atlas', canvas + example('guides/2d', 'const sky = addTiledSprite(', 'js'));
+  const materials = "declare const materials: NonNullable<import('zorzajs').SceneContent['materials']>;\n";
+  add('cluster-mesh', engine + materials
+    + 'declare const positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array;\n'
+    + example('reference/api/cluster-lod', 'const relief = buildClusterMesh('));
+  add('cluster-pages', engine + materials
+    + "declare const manifest: import('zorzajs/cluster-lod').ClusterManifest;\n"
+    + example('reference/api/cluster-lod', 'await ClusterStream.open('));
+  add('baked-lighting', engine
+    + "declare const content: { meshes: import('zorzajs').MeshDesc[]; statics: { mesh: number }[] };\n"
+    + "declare const lights: import('zorzajs/gi').DiffuseGiLight[], bounds: import('zorzajs/gi').DiffuseGiGrid['bounds'];\n"
+    + example('reference/api/gi', 'const result = await bakeLightmaps(') + '\nvoid scene;');
   add('from-three', engine + 'declare const file: File;\n' + blocks('guides/coming-from-three')[0]);
   add('pack-reader', engine + blocks('reference/api/pack-reader')[0] + '\nvoid scene;');
   add('load-glb', engine + blocks('guides/packing-in-the-browser')[0]);

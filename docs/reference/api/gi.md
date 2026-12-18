@@ -308,7 +308,7 @@ const result = await bakeLightmaps(content, {
 });
 const scene = await engine.createScene(
   { ...content, statics: result.statics, lightmaps: result.lightmaps },
-  { irradianceGrid: result.grid },
+  result.grid ? { irradianceGrid: result.grid } : {},
 );
 ```
 
