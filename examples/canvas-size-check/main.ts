@@ -131,7 +131,10 @@ async function main(): Promise<void> {
     run.box.style.width = '500px';
     await frames(run, 3);
     sized(run, 'percent: the box grew', 500, 150);
+    const canvas = run.canvas;
     finish(run, 'percent');
+    check('destroy: a new engine can follow the same canvas', !canvas.hasAttribute('width') && !canvas.hasAttribute('height'),
+      { width: canvas.width, height: canvas.height });
   }
   {
     const run = await make('display: flex; width: 600px; height: 100px', 'display: block; flex: 1; min-width: 0');

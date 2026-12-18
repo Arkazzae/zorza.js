@@ -1,5 +1,4 @@
 // Loaded only for textured scenes, view targets, lightmaps or editable content.
-import type { TextureDecoder } from '../texture-decode.ts';
 import { checkSceneOpen } from '../backend.ts';
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -7,7 +6,7 @@ import { mipCount, type GlTexture, type GpuMemory } from '../../gpu/resources.ts
 import { createGlTexture } from '../../gpu/resources-gl.ts';
 import type { ResolvedTexture } from '../content-defaults.ts';
 import type { LightmapSetDesc } from '../../scene-contract/content-types.ts';
-import { hasBlocks, isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
+import { type TextureDecoder, decodeTextures, hasBlocks, isCompressed, isPixels, texelBytes } from '../texture-decode.ts';
 import { createGlViewTarget } from './view-target.ts';
 import type { GlSceneHost } from './scene.ts';
 
@@ -45,7 +44,7 @@ export async function uploadGlTextureList(
   const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
   const [decode, kit] = plain.length === 0 ? [null, null] : await Promise.all([
-    decoder ?? import('../texture-decode.ts'), blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('../texture-blocks.ts') : null,
+    decoder ?? { decodeTextures }, blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('../texture-blocks.ts') : null,
   ]);
   const decoded = decode === null ? { sources: [], formats: [], samples: [] }
     : await decode.decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, kit === null ? null : kit.glBlockKit(caps));

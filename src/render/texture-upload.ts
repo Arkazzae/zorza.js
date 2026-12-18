@@ -1,7 +1,6 @@
 // Texture uploads on WebGPU: the decoded pixels (texture-decode.ts decodeTextures, shared with the WebGL 2 renderer) become
 // textures with every mip level, made by the mip generator (gpu/mipmaps.ts), whose shaders only this renderer loads.
 
-import type { TextureDecoder } from './texture-decode.ts';
 import { checkSceneOpen } from './backend.ts';
 import { fail } from '../core/assert.ts';
 import { mipCount, type GpuMemory } from '../gpu/resources.ts';
@@ -10,7 +9,7 @@ import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
 import type { Renderer } from './renderer.ts';
-import { hasBlocks, isCompressed, isPixels, texelBytes, texelSize } from './texture-sources.ts';
+import { type TextureDecoder, decodeTextures, hasBlocks, isCompressed, isPixels, texelBytes, texelSize } from './texture-decode.ts';
 
 /** The block-compressed texture code (texture-blocks.ts), which only content that has such a texture loads. */
 export type TextureBlocks = typeof import('./texture-blocks.ts');
@@ -40,7 +39,7 @@ export async function uploadTextures(
   const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
   // The block-format code, for block-compressed levels only: as the caller requested it beside this module, or now.
   const [decode, kit] = plain.length === 0 ? [null, null] : await Promise.all([
-    decoder ?? import('./texture-decode.ts'), blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('./texture-blocks.ts') : null,
+    decoder ?? { decodeTextures }, blocks !== undefined ? blocks : plain.some(hasBlocks) ? import('./texture-blocks.ts') : null,
   ]);
   const { sources, formats, samples } = decode === null ? { sources: [], formats: [], samples: [] }
     : await decode.decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, kit === null ? null : kit.webGpuBlockKit(device));

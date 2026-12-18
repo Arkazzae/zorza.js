@@ -39,7 +39,7 @@ import { CanvasSize, followsCanvas } from './core/canvas-size.ts';
 import { createCamera, updateCameraSize, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { CANVAS, type ViewRect } from './scene-contract/views.ts';
+import { CANVAS, type ViewRect, type PointerViews } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
 export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
@@ -609,7 +609,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
   let loopUpdate: ((dt: number, time: number) => void) | undefined;
   // The scene and camera of the last frame drawn into the canvas (the pointer events of scene objects pick through it).
-  let shownScene: Scene | null = null, shownCamera: Camera | null = null;
+  const projection = { invViewProj: new Float32Array(16) };
+  let shownScene: Scene | null = null, shownCamera: typeof projection | PointerViews | null = null;
+  const showCanvas = (scene: Scene, camera: typeof shownCamera): void => {
+    if (shownScene !== scene) shownScene?.labelHost.labels?.hide();
+    shownScene = scene;
+    shownCamera = camera;
+  };
   let loopAfter: (() => void) | undefined;
   // Canvas CSS size from the last resize or the followed canvas (labels are in CSS pixels); the backing store until then.
   let cssWidth = canvas.width, cssHeight = canvas.height;
@@ -691,7 +697,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     const rs = scene.internal;
     r.renderFrame(rs, camera, time, output);
     if (rs.mem.released) return;
-    shownScene = scene; shownCamera = camera;
+    // The same camera can render to a texture later without changing what the canvas shows.
+    if (scene.pickBytes) projection.invViewProj.set(camera.invViewProj);
+    showCanvas(scene, projection);
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     let t4 = t3;
@@ -723,6 +731,10 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
     follow?.apply();
     const rendered = cameraViews.frameViews(scene, list, now, update);
+    if (rendered !== null) {
+      const shown = cameraViews.pointerViews(rendered);
+      if (shown !== undefined) showCanvas(scene, shown);
+    }
     const labels = scene.destroyed ? null : scene.labelHost.labels;
     stats.anchors = labels?.count ?? 0;
     stats.anchorsVisible = 0;
@@ -790,7 +802,15 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // Records and names (src/scene/named.ts), loaded only for content that has one.
     const input = (given.meshes === undefined ? { ...given, meshes: [] } : given) as NamedContent;
     let content = input as SceneContent, lightsByName = false;
-    if (hasNames(input)) ({ content, lightsByName } = (await import('./scene/named.ts')).resolveNames(input));
+    if (hasNames(input)) {
+      // Only raw geometry needs the builder. Fetch it in the same round as the name resolver.
+      const raw = !Array.isArray(input.meshes) && Object.values(input.meshes).some(m => m && typeof m === 'object' && !('vertices' in m) && 'positions' in m);
+      const [names, build] = await Promise.all([
+        import('./scene/named.ts'),
+        raw ? import('./asset/mesh-builder.ts').then(m => m.buildMesh) : undefined,
+      ]);
+      ({ content, lightsByName } = names.resolveNames(input, build));
+    }
     let models: SceneModels | undefined;
     const withModels = content as ModelSceneContent;
     // Loaded models (src/asset/merge-models.ts, loaded only for content that has them): their content read and merged
@@ -967,8 +987,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     destroy() {
       const e = st;
       if (e === null) return;
-      follow?.end();
-      follow = null;
       stopLoop();
       // Scenes first: their release needs the renderer.
       for (const scene of [...scenes]) scene.destroy();
@@ -977,6 +995,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       submissions?.destroy();
       submissions = undefined;
       e.backend.release();
+      follow?.end(true);
+      follow = null;
       syncMemory(e.backend);
     },
   };

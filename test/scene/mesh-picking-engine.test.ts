@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeWebGpu } from '../render/fakes.ts';
-import { createEngine, lookAt, type Camera, type NamedContent } from '../../src/engine.ts';
+import { resolveContent } from '../../src/scene/named.ts';
+import { buildMesh, createEngine, geometry, lookAt, type Camera, type NamedContent } from '../../src/engine.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
@@ -130,6 +131,56 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
     engine.destroy();
     await assert.rejects(loading, (e: unknown) => e instanceof EngineError && /destroyed while the scene was loading/.test(e.message));
     assert.equal(fake.live.size, 0, [...fake.live].map((x) => `${x.kind} ${x.label}`).join(', '));
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('named geometry builds like buildMesh and coexists with packed meshes', () => {
+  const box = Object.freeze({ ...geometry.box(), name: 'old', material: 'red', pick: true, stretch: true });
+  const tile = buildMesh({ ...geometry.plane(), name: 'plane' });
+  const input: NamedContent = {
+    meshes: { tile, crate: box, plain: geometry.box(), numbered: { ...geometry.box(), material: 1 } },
+    materials: { stone: {}, red: { color: '#c8102e' } },
+    statics: [{ mesh: 'crate' }],
+  };
+  const out = resolveContent(input, buildMesh);
+  assert.deepEqual(out.meshes[0], { ...tile, name: 'tile' });
+  assert.deepEqual(out.meshes[1], buildMesh({ ...box, name: 'crate', material: 1 }));
+  assert.equal(out.meshes[2].submeshes[0].material, 0);
+  assert.equal(out.meshes[3].submeshes[0].material, 1);
+  assert.equal(out.statics?.[0].mesh, 1);
+  assert.equal(box.name, 'old');
+  assert.equal(box.material, 'red');
+  assert.ok(resolveContent(out) === out);
+});
+
+test('createScene builds named geometry before picking and reports invalid inputs by name', async () => {
+  const fake = installFakeWebGpu({ width: 640, height: 360 });
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const materials = { stone: { color: '#8a8378' }, red: { color: '#c8102e' } };
+    await assert.rejects(engine.createScene({ meshes: { crate: { ...geometry.box(), material: 'reed' } }, materials }),
+      (e: unknown) => e instanceof EngineError && /reed.*red/.test(e.message));
+    await assert.rejects(engine.createScene({ meshes: { crate: { ...geometry.box(), indices: [0, 1, 999] } } }),
+      (e: unknown) => e instanceof EngineError && /crate.*indices/.test(e.message));
+    const scene = await engine.createScene({
+      meshes: {
+        floor: { ...geometry.box(20, 1, 20), material: 'stone' },
+        crate: { ...geometry.box(), material: 'red', pick: true },
+      },
+      materials,
+      statics: [{ mesh: 'floor', position: [0, -0.5, 0] }],
+    });
+    const crate = scene.add('crate', { position: [0, 0.5, 0] });
+    const hit = createMeshHit();
+    assert.ok(scene.pick(new Float32Array([0.1, 0.5, 4, 0, 0, -1]), hit));
+    assert.ok(hit.object === crate);
+    assert.ok(Math.abs(hit.point[2] - 0.5) < 1e-4);
+    scene.destroy();
+    engine.destroy();
+    assert.equal(fake.live.size, 0);
     assert.deepEqual(fake.misuse, []);
   } finally {
     fake.restore();

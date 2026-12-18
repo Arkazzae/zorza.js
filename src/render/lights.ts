@@ -59,7 +59,10 @@ export interface LightList<B = unknown> {
   readonly f32: Float32Array;
   readonly u32: Uint32Array;
   readonly buffer: B;
+  /** Span read by the shader, including vacant slots below the last light. */
   count: number;
+  /** Occupied slots, including lights currently hidden. */
+  liveCount: number;
   /** Dirty light range [dirtyFirst, dirtyEnd) to upload. */
   dirtyFirst: number;
   dirtyEnd: number;
@@ -96,7 +99,7 @@ export function createLightRecords<B>(capacity: number, buffer: B): LightList<B>
   return {
     capacity: n, f32, u32: new Uint32Array(f32.buffer),
     buffer,
-    count: 0, dirtyFirst: 0, dirtyEnd: 0,
+    count: 0, liveCount: 0, dirtyFirst: 0, dirtyEnd: 0,
     kind: new Uint8Array(n), wantsShadow: new Uint8Array(n), shadowView: new Int32Array(n).fill(-1),
     directional: new Int32Array(MAX_DIRECTIONAL), directionalCount: 0, descs: new Array<LightDesc | null>(n).fill(null),
     own: new Float32Array(LIGHT_OWN * n),
@@ -124,7 +127,7 @@ const WHITE_LIGHT = [1, 1, 1] as const;
 const DOWN = [0, -1, 0] as const;
 
 /** Validates and writes light i (load time, or when a light is reconfigured). */
-export function writeLight(list: LightList, i: number, d: LightDesc): void {
+export function writeLight(list: LightList, i: number, d: LightDesc, keepDirection = false): void {
   if (!(i >= 0 && i < list.capacity)) fail(`light index ${i} out of range (capacity ${list.capacity}; raise SceneOptions.maxLights)`);
   const { kind: name, layer = 0, intensity = 1, color = WHITE_LIGHT } = d;
   if (name !== 'point' && name !== 'spot' && name !== 'directional') fail(`light ${i}: unknown kind ${name}`);
@@ -136,7 +139,7 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
   const dir = name === 'point' ? DOWN : d.direction;
   if (dir === undefined) fail(`light ${i}: ${name} needs a direction`);
   const dirLen = Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-  if (!(dirLen > 0 && dirLen < Infinity)) fail(`light ${i}: ${name} direction must be finite and non-zero`);
+  if (!keepDirection && !(dirLen > 0 && dirLen < Infinity)) fail(`light ${i}: ${name} direction must be finite and non-zero`);
   if (name === 'spot' && (!Number.isFinite(d.innerAngle) || !Number.isFinite(d.outerAngle))) {
     fail(`light ${i}: spot needs finite innerAngle and outerAngle`);
   }
@@ -154,11 +157,16 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
     f[o + L_POS] = d.position[0]; f[o + L_POS + 1] = d.position[1]; f[o + L_POS + 2] = d.position[2]; f[o + L_POS + 3] = d.range;
   }
   // A light rewritten keeps whether it is visible; a new one is.
-  if (list.descs[i] === null) own[w + O_VISIBLE] = d.visible === false ? 0 : 1;
+  if (list.descs[i] === null) {
+    list.liveCount++;
+    own[w + O_VISIBLE] = d.visible === false ? 0 : 1;
+  }
   own[w + O_COLOR] = color[0]; own[w + O_COLOR + 1] = color[1]; own[w + O_COLOR + 2] = color[2]; own[w + O_INTENSITY] = intensity;
   own[w + O_DIR] = dir[0]; own[w + O_DIR + 1] = dir[1]; own[w + O_DIR + 2] = dir[2];
   own[w + O_INNER] = name === 'spot' ? d.innerAngle : 0; own[w + O_OUTER] = name === 'spot' ? d.outerAngle : 0;
-  f[o + L_DIR] = dir[0] / dirLen; f[o + L_DIR + 1] = dir[1] / dirLen; f[o + L_DIR + 2] = dir[2] / dirLen;
+  if (!keepDirection) {
+    f[o + L_DIR] = dir[0] / dirLen; f[o + L_DIR + 1] = dir[1] / dirLen; f[o + L_DIR + 2] = dir[2] / dirLen;
+  }
   if (name === 'spot') {
     writeSpotCone(list, i);
   } else {
@@ -175,6 +183,11 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
   if (i >= list.count) list.count = i + 1;
   writeShadowWord(list, i, true);
   if (directional || wasDirectional) refreshDirectional(list);
+}
+
+/** The viewer may cap the shader span to benchmark a prefix of the list. */
+export function lightCount(list: LightList): number {
+  return Math.min(list.count, list.liveCount);
 }
 
 function refreshDirectional(list: LightList): void {
@@ -230,6 +243,7 @@ export function freeLight(list: LightList, i: number): void {
   list.kind[i] = LIGHT_DIRECTIONAL;
   list.wantsShadow[i] = 0;
   list.descs[i] = null;
+  list.liveCount--;
   markLight(list, i);
   while (list.count > 0 && list.descs[list.count - 1] === null) list.count--;
   refreshDirectional(list);

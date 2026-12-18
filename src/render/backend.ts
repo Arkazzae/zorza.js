@@ -169,6 +169,7 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
 
 /** One camera view a backend draws (src/scene/views.ts ViewDesc and its camera). */
 export interface ViewSpec extends ViewDesc {
+  readonly pointerMatrix?: Float32Array;
   readonly camera: Camera;
 }
 

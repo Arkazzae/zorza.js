@@ -40,6 +40,7 @@ export interface LabelFrame<C> {
    * `left`, `top`, `width`, `height` of the canvas, in CSS pixels from the canvas's top-left corner.
    */
   frame(camera: C, left: number, top: number, width: number, height: number): void;
+  hide(): void;
   prune(): void;
   /** The scene was destroyed: every label goes, with the element createLabels made. */
   release(): void;
@@ -317,6 +318,11 @@ export class Labels<F> {
         const t = labels._table;
         if (t.alive === 0) return;
         labels._kind.project(t, labels._source, camera, left, top, width, height);
+        writeLabels(t);
+      },
+      hide() {
+        const t = labels._table;
+        t.visible.fill(0, 0, t.count);
         writeLabels(t);
       },
       prune() { labels._kind.prune?.(labels._table); },

@@ -621,11 +621,22 @@ export type Named<T> = readonly T[] | Readonly<Record<string, T>>;
 
 /** What createScene takes: SceneContent, with records by name where it takes lists. */
 export interface NamedContent extends Omit<SceneContent, 'lights' | 'materials' | 'meshes' | 'statics'> {
-  readonly meshes: readonly NamedMesh[] | Readonly<Record<string, Omit<NamedMesh, 'name'> & { name?: string }>>;
+  readonly meshes: readonly NamedMesh[] | Readonly<Record<string, (Omit<NamedMesh, 'name'> | NamedGeometry) & { name?: string }>>;
   readonly materials?: Named<MaterialDesc>;
   readonly statics?: readonly NamedStatic[];
   /** A list, or a record by name: `{ sun: { kind: 'directional', … } }`. Defaults to none. */
   readonly lights?: Named<LightDesc>;
+}
+
+/** Indexed geometry under a mesh key. One material covers all triangles, as in buildMesh. */
+export interface NamedGeometry {
+  readonly positions: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
+  readonly normals?: ArrayLike<number>;
+  readonly uvs?: ArrayLike<number>;
+  readonly material?: number | string;
+  readonly pick?: boolean;
+  readonly stretch?: boolean;
 }
 
 export interface NamedMesh extends Omit<MeshDesc, 'submeshes'> {

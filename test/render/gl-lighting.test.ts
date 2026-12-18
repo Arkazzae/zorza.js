@@ -164,6 +164,10 @@ test('webgl2: a lit frame writes the light count, the directional list and the s
   assert.equal(frameWords(fake).u[F_COUNTS], 4);
   assert.deepEqual([...frameWords(fake).u.subarray(F_DIRECTIONAL, F_DIRECTIONAL + 3)], [2, 0, 3]);
   assert.equal(engine.stats.lights, 4);
+  scene.lights[1].remove();
+  engine.frame(scene, camera, 64);
+  assert.equal(frameWords(fake).u[F_COUNTS], 4, 'the last directional light still uses slot 3');
+  assert.equal(engine.stats.lights, 3);
   engine.destroy();
 });
 

@@ -8,7 +8,7 @@ import { fail } from '../core/assert.ts';
 import type { TextureSampledAs } from '../gpu/texture-levels.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import { resolveTexture, type ResolvedTexture } from './content-defaults.ts';
-import { texelSize } from './texture-sources.ts';
+import { texelSize } from './texture-decode.ts';
 
 /** A field of an edit plan, for the table of what each backend applies (RFC 22). */
 export type EditField =

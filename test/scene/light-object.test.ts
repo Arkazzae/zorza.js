@@ -130,6 +130,11 @@ test('a direction written through zero keeps the last until it is not zero', asy
     const list = scene.internal.lights, d = scene.lights.sun.direction;
     d.set(0, 0, 0);
     assert.deepEqual(recordAt(list, 0), recordOf(sun));
+    scene.lights.sun.set({ intensity: 4 });
+    assert.deepEqual(recordAt(list, 0), recordOf({ ...sun, intensity: 4 }));
+    assert.deepEqual(Array.from(d), [0, 0, 0], 'the live vector keeps the partial edit');
+    assert.throws(() => scene.lights.sun.set({ direction: [0, 0, 0] }), /direction must be finite and non-zero/);
+    scene.lights.sun.set({ intensity: sun.intensity });
     d.x = 2;
     assert.deepEqual(recordAt(list, 0), recordOf({ ...sun, direction: [1, 0, 0] }));
   });
@@ -236,6 +241,25 @@ test('addLight takes the first free slot, remove() frees it, and the old object 
     assert.equal(list.count, 1);
     assert.equal(scene.addLight(lamp).index, 1);
   });
+});
+
+test('auto clustering and stats count live lights across a hole and its reuse', async () => {
+  const { engine, restore } = await open();
+  try {
+    const scene = await engine.createScene({ meshes: [box], lights: [sun, ...Array.from({ length: 12 }, () => lamp)] });
+    const camera = engine.createCamera();
+    engine.frame(scene, camera, 0);
+    assert.deepEqual([engine.stats.clustered, engine.stats.lights], [1, 13]);
+    scene.lights[1].remove();
+    engine.frame(scene, camera, 16);
+    assert.equal(scene.internal.lights.count, 13, 'the last light still needs slot 12');
+    assert.deepEqual([engine.stats.clustered, engine.stats.lights], [0, 12]);
+    const replacement = scene.addLight(lamp);
+    assert.equal(replacement.index, 1);
+    replacement.set({ intensity: 3 });
+    engine.frame(scene, camera, 32);
+    assert.deepEqual([engine.stats.clustered, engine.stats.lights], [1, 13]);
+  } finally { restore(); }
 });
 
 test('a kept vector of a removed light writes no other light', async () => {

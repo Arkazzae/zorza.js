@@ -45,6 +45,24 @@ const TURNS = [
 ] as const;
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: canvas scene changes hide and restore labels`, async () => {
+    await onBackend(backend, async engine => {
+      const a = await sceneOf(engine), b = await sceneOf(engine);
+      const camera = engine.createCamera({ position: [0, 0, 5] });
+      const node = el();
+      createLabels(a, { container: box(new FakeContainer()) }).add(node, { position: [0, 0, 0] });
+      const list = await engine.prepareViews(b, [{ camera }]);
+      engine.frame(a, camera, 16);
+      assert.equal(node.style.visibility, 'visible');
+      engine.frame(b, camera, 32);
+      assert.equal(node.style.visibility, 'hidden');
+      engine.frame(a, camera, 48);
+      assert.equal(node.style.visibility, 'visible');
+      engine.frameViews(b, list, 64);
+      assert.equal(node.style.visibility, 'hidden');
+    });
+  });
+
   test(`${backend}: a texture-only frame drops labels of a removed parent and its children`, async () => {
     await onBackend(backend, async engine => {
       const scene = await engine.createScene({
@@ -72,6 +90,20 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       scene.destroy();
       assert.equal(fake(a.element).removed, 1);
       assert.equal(fake(b.element).removed, 1);
+    });
+  });
+
+  test(`${backend}: reusing a descriptor does not redirect an already prepared canvas label`, async () => {
+    await onBackend(backend, async engine => {
+      const scene = await sceneOf(engine);
+      const camera = engine.createCamera({ position: [0, 0, 5] });
+      const tag = createLabels(scene, { container: box(new FakeContainer()) }).add(el(), { position: [0, 0, 0] });
+      const view = { camera, destination: -1 };
+      const list = await engine.prepareViews(scene, [view]);
+      view.destination = 0;
+      engine.frameViews(scene, list, 16);
+      assert.ok(tag.visible);
+      assert.equal(list.views[0].destination, -1);
     });
   });
 

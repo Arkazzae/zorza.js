@@ -7,6 +7,9 @@ import type { TextureDesc, TexturePixels } from '../scene-contract/content-types
 import type { BlockKit } from './texture-blocks.ts';
 import { fitSize, textureSourceKind } from './texture-sources.ts';
 
+// Scene uploads and edits share one entry for source inspection and decoding.
+export { hasBlocks, isCompressed, isPixels, texelBytes, texelSize, textureSourceKind } from './texture-sources.ts';
+
 export function formatFor(t: ResolvedTexture): GPUTextureFormat {
   switch (t.usage) {
     case 'color':

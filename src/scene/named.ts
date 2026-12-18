@@ -3,7 +3,7 @@
 // has a record or a name, so the start of the engine carries none of it (tools/check-architecture.ts, LAZY).
 
 import { fail } from '../core/assert.ts';
-import type { LightDesc, NamedMesh, NamedContent, SceneContent } from '../scene-contract/content-types.ts';
+import type { LightDesc, MeshDesc, NamedGeometry, NamedMesh, NamedContent, SceneContent } from '../scene-contract/content-types.ts';
 
 import { checkLightName, indexByName } from './object-names.ts';
 export { checkLightName, closestNames, indexByName, namedObjects, type NamedObjects } from './object-names.ts';
@@ -42,13 +42,19 @@ function list<T extends object>(input: readonly T[] | Readonly<Record<string, T>
   });
 }
 
-export function resolveContent(input: NamedContent): SceneContent {
+type Build = (mesh: NamedGeometry & { name: string; material: number }) => MeshDesc;
+
+export function resolveContent(input: NamedContent, build?: Build): SceneContent {
   const materials = input.materials && list(input.materials, 'materials');
   const names = materials?.map(m => m.name) ?? [];
   const material = (m: string | number) => typeof m === 'number' ? m : indexByName(names, m, 'material');
-  const original = list(input.meshes, 'meshes') as readonly NamedMesh[];
+  const original = list<Omit<NamedMesh, 'name'> | NamedGeometry>(input.meshes, 'meshes') as readonly (NamedMesh | (NamedGeometry & { name: string }))[];
   let changed = original !== input.meshes || materials !== input.materials;
   const meshes = original.map(m => {
+    if (!('vertices' in m) && 'positions' in m) {
+      if (!build) fail('meshes.' + m.name + ': expected a built mesh in a list');
+      return build({ ...m, material: material(m.material === undefined ? 0 : m.material) });
+    }
     if (m.material === undefined && m.submeshes.every(s => typeof s.material === 'number')) return m;
     changed = true;
     const { material: all, ...mesh } = m;
@@ -63,6 +69,6 @@ export function resolveContent(input: NamedContent): SceneContent {
   return resolveLights(changed ? { ...input, meshes, materials, statics } : input).content;
 }
 
-export function resolveNames(input: NamedContent): Resolved {
-  return { content: resolveContent(input), lightsByName: input.lights !== undefined && !Array.isArray(input.lights) };
+export function resolveNames(input: NamedContent, build?: Build): Resolved {
+  return { content: resolveContent(input, build), lightsByName: input.lights !== undefined && !Array.isArray(input.lights) };
 }

@@ -13,7 +13,7 @@ import { spawnDynamic } from '../../src/render/dynamic-draws.ts';
 import { addMany } from '../../src/scene/many.ts';
 import type { Instance, InstancePointerEvent } from '../../src/scene/instance.ts';
 import type { Scene } from '../../src/engine.ts';
-import { objectScene } from './instance-scene.ts';
+import { meshes, objectScene } from './instance-scene.ts';
 
 const f32 = Math.fround;
 const DEG = Math.PI / 180;
@@ -273,6 +273,19 @@ test('rotation.set in all six orders matches quat.fromEuler; YXZ yaw 120 then +=
   throwsEngine(() => s.scene.add('tri', { rotation: [0, 0, 0, 'xyz' as EulerOrder] }), /order xyz/);
 });
 
+test('cascade removal releases the child and its listeners before slot reuse', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const parent = s.scene.add('quad');
+  const child = s.scene.add('box', { parent });
+  const slot = child.slot;
+  child.on('click', () => {});
+  parent.remove();
+  s.frame();
+  assert.equal(child.alive, false);
+  assert.ok(child._root.objects[slot] === undefined);
+  assert.equal(child._on, null);
+});
+
 for (const policy of ['remove', 'detach'] as const) {
   test(`parent removed before its child (onParentRemoved '${policy}') [check: slot holds the handle; offset row read afresh]`, async (t) => {
     const s = await objectScene(); t.after(s.close);
@@ -306,6 +319,21 @@ for (const policy of ['remove', 'detach'] as const) {
   });
 }
 
+test('a detached grandchild keeps the latest world pose through cascading removal', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const a = s.scene.add('quad');
+  const b = s.scene.add('tri', { parent: a, position: [2, 0, 0] });
+  const c = s.scene.add('quad', { parent: b, position: [3, 0, 0], onParentRemoved: 'detach' });
+  s.frame();
+  a.position.x = 10;
+  assert.equal(c.worldPosition.x, 15);
+  a.remove();
+  s.frame();
+  assert.equal(b.alive, false);
+  assert.equal(c.parent, null);
+  assert.equal(c.position.x, 15);
+});
+
 test('child worldPosition before the resolver ran is the composed pose [check: chain composed on read]', async (t) => {
   const s = await objectScene(); t.after(s.close);
   const parent = s.scene.add('quad', { position: [5, 0, 0] });
@@ -330,6 +358,23 @@ test('child worldPosition before the resolver ran is the composed pose [check: c
   s.frame();
   assert.ok(Math.abs(slotPose(s.scene, child)[0] - 8) < 1e-5 && Math.abs(slotPose(s.scene, child)[1] - 1) < 1e-5);
   throwsEngine(() => { parent.parent = child; }, /cycle/);
+});
+
+test('a joint carries its removal policy into scene.add unless explicitly overridden', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const owner = s.scene.add('quad');
+  const source = {
+    model: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
+    version: 1, owner: { version: 1 }, skeleton: { jointCount: 1 },
+  };
+  const parent = { owner, source, index: 0, onParentRemoved: 'detach' as const };
+  const kept = s.scene.add('tri', { parent });
+  const removed = s.scene.add('tri', { parent, onParentRemoved: 'remove' });
+  owner.remove();
+  s.frame();
+  assert.equal(kept.alive, true);
+  assert.equal(kept.parent, null);
+  assert.equal(removed.alive, false);
 });
 
 test('worldPosition in a scene with per-axis scale composes the stretched chain [check: the stretch half reads the chain]', async (t) => {
@@ -366,6 +411,54 @@ test('an array scale on a child whose mesh says stretch: true, and a refusal nam
   throwsEngine(() => { plain.scale = [1, 2, 3]; }, /stretch/);
   throwsEngine(() => { plain.scale = -1; }, /stretch/);
   throwsEngine(() => s.scene.add('tri', { scale: [1, 2, 3] }), /stretch/);
+});
+
+test('frameViews routes pointer events through the displayed rectangle and mask', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const seen: string[] = [];
+  s.scene.add('box', { visibility: 1 }).on('pointerdown', () => seen.push('back'));
+  s.scene.add('box', { position: [0, 0, 3], visibility: 2 }).on('pointerdown', () => seen.push('front'));
+  await s.listening();
+  const views = await s.engine.prepareViews(s.scene, [
+    { camera: s.camera, mask: 1, rect: { x: 0, y: 0, width: 32, height: 48 } },
+    { camera: s.camera, mask: 2, rect: { x: 32, y: 0, width: 32, height: 48 } },
+  ]);
+  s.engine.frameViews(s.scene, views, 16);
+  s.press('pointerdown', 16, 24); s.press('pointerup', 16, 24);
+  s.press('pointerdown', 48, 24); s.press('pointerup', 48, 24);
+  assert.deepEqual(seen, ['back', 'front']);
+  views.release();
+});
+
+test('follow waits for an explicit detach when a parent is pending removal', async t => {
+  const s = await objectScene(); t.after(s.close);
+  const a = s.scene.add('quad', { position: [10, 0, 0] });
+  const b = s.scene.add('tri', { position: [2, 0, 0], parent: a, onParentRemoved: 'detach' });
+  const body = new World().createBody({ position: [30, 0, 0] });
+  a.remove();
+  throwsEngine(() => b.follow(body), /parent = null/);
+  b.parent = null;
+  b.follow(body, { interpolate: false });
+  s.frame();
+  assert.equal(b.worldPosition.x, 30);
+});
+
+test('events: a canvas view replaces the previous scene for picking', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  let presses = 0;
+  s.scene.add('box').on('pointerdown', () => { presses++; });
+  await s.listening();
+  const other = await s.engine.createScene({ meshes: meshes(false) });
+  const list = await s.engine.prepareViews(other, [{ camera: s.camera }]);
+  const back = await s.engine.prepareViews(s.scene, [{ camera: s.camera }]);
+  s.frame();
+  s.engine.frameViews(other, list, 1000);
+  s.press('pointerdown');
+  assert.equal(presses, 0);
+  s.press('pointerup');
+  s.engine.frameViews(s.scene, back, 1016);
+  s.press('pointerdown');
+  assert.equal(presses, 1);
 });
 
 test('events: over, down, up, click, move and out through the camera of the last frame; hit.object is the object', async (t) => {

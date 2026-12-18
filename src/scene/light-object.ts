@@ -255,7 +255,9 @@ export class Light {
     const kind = fields.kind ?? KINDS[list.kind[i]];
     if (fields.castShadows === true && list.shadowView[i] < 0) noShadowViews(label(this));
     const desc = mergeLight(list, i, kind, fields, label(this), this.name);
-    writeLight(list, i, desc);
+    // A component edit may leave the live vector at zero while the renderer keeps its last valid axis.
+    const keepDirection = fields.direction === undefined && kind !== 'point' && list.kind[i] !== LIGHT_POINT;
+    writeLight(list, i, desc, keepDirection);
     if (fields.visible !== undefined) this.visible = fields.visible;
     return this;
   }

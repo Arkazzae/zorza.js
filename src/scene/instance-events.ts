@@ -7,6 +7,7 @@
 // 'click' is a down and an up on the same object. A listener may remove its object, or another one, or destroy the
 // scene: each call first asks whether the object is still alive, and works on a copy of the listener list.
 
+import { viewAt } from '../scene-contract/views.ts';
 import { fromNdc } from '../core/math/ray.ts';
 import { createMeshHit } from './pick-hits.ts';
 import type { Instance, InstanceEventType, InstancePointerEvent, ObjectRoot } from './instance.ts';
@@ -76,9 +77,19 @@ export function startEvents(root: ObjectRoot): { stop(): void } {
     let o: Instance | null = null;
     hit.t = Infinity;
     if (!leave && camera !== null && x >= 0 && y >= 0 && x < box.width && y < box.height) {
-      fromNdc(ray, camera.invViewProj, (x / box.width) * 2 - 1, 1 - (y / box.height) * 2);
-      if (root.ops.pick(ray, hit)) o = hit.object;
-      else hit.t = Infinity;
+      if ('views' in camera) {
+        const px = x * camera.width / box.width, py = y * camera.height / box.height;
+        const i = viewAt(camera.views, camera.plan, px, py);
+        if (i >= 0 && camera.views[i].pointerMatrix) {
+          const v = camera.views[i], rect = camera.plan.rects[i];
+          fromNdc(ray, v.pointerMatrix!, 2 * (px - rect.x) / rect.width - 1, 1 - 2 * (py - rect.y) / rect.height);
+          if (root.ops.pick(ray, hit, v.mask)) o = hit.object;
+        }
+      } else {
+        fromNdc(ray, camera.invViewProj, (x / box.width) * 2 - 1, 1 - (y / box.height) * 2);
+        if (root.ops.pick(ray, hit)) o = hit.object;
+      }
+      if (o === null) hit.t = Infinity;
     }
     let p = pointers.get(id);
     if (p === undefined) { p = { over: null, pressed: null, down: false }; pointers.set(id, p); }

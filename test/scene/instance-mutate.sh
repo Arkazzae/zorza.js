@@ -93,7 +93,7 @@ mutate 'M16 the setter takes only true' 'visible takes the truth value' \
 mutate 'M17 add shows anything but false' 'visible takes the truth value' \
   's/opts\.visible === undefined \|\| opts\.visible \? 1 : 0;/opts.visible === false ? 0 : 1;/' src/render/dynamic-draws.ts
 mutate "M18 add drops onParentRemoved" "onParentRemoved .detach." \
-  "s/o\._attach\(parent, options!\.onParentRemoved \?\? 'remove'\);/o.parent = parent;/"
+  "s/o\._attach\(parent, options!\.onParentRemoved \?\? \(parent instanceof Instance \? 'remove' : parent\.onParentRemoved \?\? 'remove'\)\);/o.parent = parent;/"
 echo
 [ $bad -eq 0 ] && echo "instance-mutate: every case failed with its check taken out" || echo "instance-mutate: FAILED (see above)"
 exit $bad

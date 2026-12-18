@@ -56,11 +56,11 @@ export interface ObjectOps {
   /** Whether instances of arena mesh `mesh` can be picked (MeshDesc.pick). */
   pickable(mesh: number): boolean;
   /** Scene.pick. */
-  pick(ray: Float32Array, hit: MeshHit): boolean;
+  pick(ray: Float32Array, hit: MeshHit, mask?: number): boolean;
   /** The canvas the scene's frames draw into. */
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   /** The camera of the last frame drawn into the canvas, when it showed this scene; else null. */
-  camera(): Camera | null;
+  camera(): Pick<Camera, 'invViewProj'> | import('../scene-contract/views.ts').PointerViews | null;
 }
 
 /** What a scene's objects reach. `dyn` becomes null when the scene is destroyed. */
@@ -81,7 +81,16 @@ export interface ObjectRoot {
 }
 
 export function createObjectRoot(dyn: DynamicSet, att: Attachments, core: SceneCore, ops: ObjectOps): ObjectRoot {
-  return { dyn, att, core, ops, followers: [], objects: [], events: null, eventsLoading: null, paramsClass: null };
+  const root: ObjectRoot = { dyn, att, core, ops, followers: [], objects: [], events: null, eventsLoading: null, paramsClass: null };
+  dyn.releaseObject = slot => {
+    const o = root.objects[slot];
+    if (o) {
+      unbind(o);
+      o._on = null;
+      root.objects[slot] = undefined;
+    }
+  };
+  return root;
 }
 
 /** The scene's part of destroy(): every object of it refuses from now on, and the canvas listeners go. */
@@ -626,10 +635,11 @@ export class Instance {
    * Interpolation defaults to true. A removed body or follow(null) leaves the last pose in place.
    */
   follow(body: FollowBody | null, options?: { interpolate?: boolean; offset?: ArrayLike<number> }): this {
-    this._slot();
+    const slot = this._slot();
     if (body === null) { unbind(this); return this; }
     if (!body.alive) fail('follow: expected a live body');
-    if (this.parent) fail('follow: set object.parent = null first');
+    // The parent handle may have died before the attachment is flushed.
+    if (this._root.att.rowOf[slot] >= 0) fail('follow: set object.parent = null first');
     const a = options?.offset, x = a ? a[0] : 0, y = a ? a[1] : 0, z = a ? a[2] : 0;
     checkF32(x, 'follow offset'); checkF32(y, 'follow offset'); checkF32(z, 'follow offset');
     const root = this._root;
@@ -969,7 +979,7 @@ export function addObject(root: ObjectRoot, mesh: number | string, options?: Add
   }
   if (parent !== null) {
     try {
-      o._attach(parent, options!.onParentRemoved ?? 'remove');
+      o._attach(parent, options!.onParentRemoved ?? (parent instanceof Instance ? 'remove' : parent.onParentRemoved ?? 'remove'));
     } catch (e) {
       o.remove();
       throw e;

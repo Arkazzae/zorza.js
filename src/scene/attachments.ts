@@ -591,8 +591,10 @@ export function onInstanceRemoved(t: Attachments, dyn: DynamicSet, slot: number)
   while (r >= 0) {
     const next = t.next[r], c = t.child[r];
     if (t.policy[r] === POLICY_REMOVE) {
-      unlinkRow(t, dyn, r);
+      // Resolve surviving descendants while the full chain is available. Depth is bounded by MAX_ATTACH_DEPTH.
       despawnDynamic(dyn, dyn.handles[c]);
+      if (t.firstChild[c] >= 0) onInstanceRemoved(t, dyn, c);
+      else unlinkRow(t, dyn, r);
     } else {
       detachRow(t, dyn, r);
     }

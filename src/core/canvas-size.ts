@@ -99,10 +99,15 @@ export class CanvasSize {
    * Stops following for good: engine.resize, engine.destroy, or the game's own size. A CSS size the engine pinned goes
    * back to what the page had, so a page that sizes the canvas itself sees no trace of the following.
    */
-  end(): void {
+  end(restoreAttributes = false): void {
     if (this.#ended) return;
     this.#ended = true;
     this.#observer.disconnect();
+    const canvas = this.#canvas;
+    if (restoreAttributes && this.#probed && canvas.width === this.#writtenWidth && canvas.height === this.#writtenHeight) {
+      canvas.removeAttribute('width');
+      canvas.removeAttribute('height');
+    }
     const style = this.#canvas.style;
     if (this.#styleWidth !== null) style.width = this.#styleWidth;
     if (this.#styleHeight !== null) style.height = this.#styleHeight;

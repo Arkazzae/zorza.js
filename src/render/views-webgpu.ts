@@ -44,6 +44,7 @@ import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
 
 /** One camera view: its camera, its destination (CANVAS or a view target's ordinal), rectangle and mask. */
 export interface RenderViewSpec extends ViewDesc {
+  readonly pointerMatrix?: Float32Array;
   readonly camera: Camera;
 }
 
@@ -214,6 +215,7 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     scene.nearOrder = own.nearOrder; scene.nearCount = own.nearCount;
     try {
       renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
+      spec.pointerMatrix?.set(spec.camera.invViewProj);
     } finally {
       leaveView(stats, saved, slot.history);
       own.nearOrder = scene.nearOrder; own.nearCount = scene.nearCount;

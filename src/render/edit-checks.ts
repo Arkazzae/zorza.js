@@ -10,10 +10,9 @@ import { resolveMaterial, resolveTexture } from './content-defaults.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../scene-contract/content-types.ts';
 import { COAT } from './coat.ts';
 import { coatCode, declaresCoat, validateMaterial } from './materials.ts';
-import { formatFor } from './texture-decode.ts';
+import { formatFor, textureSourceKind } from './texture-decode.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
-import { textureSourceKind } from './texture-sources.ts';
 import { namesShader } from './hook-core.ts';
 
 /** Fails unless `a` holds `n` finite numbers. */

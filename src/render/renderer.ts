@@ -31,7 +31,7 @@ import {
   F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
 import { createFrameUniforms, uploadFrameUniforms } from './frame-uniforms-webgpu.ts';
-import { writeLight, type LightList } from './lights.ts';
+import { lightCount, writeLight, type LightList } from './lights.ts';
 import { createLightList, uploadLights } from './lights-webgpu.ts';
 import {
   checkMaterialOverride, coatCode, declaresCoat, geometryFeatures, impostorFeatures, materialFeatures, ALPHA_BLEND, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR,
@@ -1414,7 +1414,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.culled = dyn.culled;
   stats.instances = scene.world.records + dyn.visibleItems;
   stats.staticMeshesMerged = scene.world.mergedStatics;
-  stats.lights = scene.lights.count;
+  stats.lights = lightCount(scene.lights);
   stats.textureBytes = r.mem.textureBytes;
   stats.targetBytes = r.mem.targetBytes;
   stats.bufferBytes = r.mem.bufferBytes;
