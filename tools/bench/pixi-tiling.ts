@@ -8,7 +8,6 @@ import { hostname, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import type { Counts } from '../../bench/render2d/pixi-compare/counters.ts';
 import { controlOrder, controlVerdict } from './pixi-controls.ts';
 import { productionPlugin } from '../production.ts';
 
@@ -70,6 +69,7 @@ export function tilingPlan() {
 }
 
 type Entry = ReturnType<typeof tilingPlan>[number];
+interface Counts { draws: number; bufferBytes: number; textureBytes: number }
 type Launch = Entry & ReturnType<typeof readShot> & {
   sha256: string;
   chrome: { version: string; flags: string[] };
@@ -93,6 +93,8 @@ export function summarizeTiling(rows: Launch[]) {
     assert.equal(row.renderer, base.renderer);
     if (backend === 'webgpu') assert(row.adapter?.vendor && row.adapter.fallback === false);
     assert.deepEqual(row.adapter, base.adapter);
+    assert.equal(row.api.zorza.draws, backend === 'webgpu' ? 1 : 2);
+    assert.equal(row.api.pixi.draws, 1);
     for (const work of [row.api.zorza, row.api.pixi]) {
       assert(Number.isSafeInteger(work.draws) && work.draws > 0);
       assert(Number.isSafeInteger(work.bufferBytes) && work.bufferBytes >= 0);
