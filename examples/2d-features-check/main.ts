@@ -15,7 +15,7 @@ function picked(scene: Scene2D, slot: Sprite2D, x: number, y: number): boolean {
   return hits(scene, x, y) === 1 && scene.pick(x, y) === slot;
 }
 
-// Exercise all physical sampler units, including a rotated firstUnit and a partially filled final batch.
+// Exercise all texture bindings, including a rotated firstUnit on GL and a partially filled final batch.
 // Adjacent quads overlap so that a reordering of the translucent edges changes the reference pixels.
 async function checkSlots(engine: Engine2D, camera: Camera2D, slots: number): Promise<void> {
   const textures = Array.from({ length: 33 }, (_, i) => {
@@ -61,9 +61,12 @@ async function checkSlots(engine: Engine2D, camera: Camera2D, slots: number): Pr
       const bytes = engine.stats.instanceUploadBytes;
       const moved = await engine.capture(batch, camera, { width, height });
       const mismatch = expected.findIndex((v, i) => v !== moved[i]);
+      // WebGPU sends the poses on each move unless capture already submitted them.
+      // GL shifts the resident stream until the last quad rotates.
+      const upload = engine.backend === 'webgpu' ? step !== -1 : step === 2;
       check(`${n} textures, shift ${step} restores RGBA and sends the expected range`,
         mismatch === -1 && (step === 0 || expected.some((v, i) => v !== reference[i])) &&
-        engine.stats.drawCalls === drawCalls && bytes === (step === 2 ? count * 56 : 0), { mismatch, bytes });
+        engine.stats.drawCalls === drawCalls && bytes === (upload ? count * 56 : 0), { mismatch, bytes });
     }
     plain.destroy();
     batch.destroy();
@@ -117,8 +120,8 @@ async function main(): Promise<void> {
   await Promise.all([plain.ready, batch.ready]);
   const gl = engine.backend === 'webgl2' ? canvas.getContext('webgl2') : null;
   const slots = gl && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 32 ? 32 : 16;
-  if (gl) await checkSlots(engine, camera, slots);
-  if (gl) await checkRegions(engine, camera, slots);
+  await checkSlots(engine, camera, slots);
+  await checkRegions(engine, camera, slots);
   const sprites: Sprite2D[] = [];
   let last: Sprite2D | null = null;
   for (let i = 0; i < 17; i++) {
