@@ -1,4 +1,4 @@
-// node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks [--gpu] [--launches 9] [--angles repeat|unique|mixed]
+// node tools/bench/pixi-blocks.ts --pixi bench/.vendor --out .shots/blocks [--gpu|--frames|--controls] [--launches 9] [--angles repeat|unique|mixed]
 // CPU submission or separate GPU timings for 10,000 moving sprites. The GPU mode opens one
 // browser per implementation. CPU controls use PixiJS 8.23.0 with --controls --angles repeat or unique.
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { productionPlugin } from '../production.ts';
 import { readGpuWindow } from './pixi-window.ts';
 import { controlOrder, controlVerdict } from './pixi-controls.ts';
+import { framePlan, readFrameWindow, summarizeFrames } from './pixi-blocks-frames.ts';
 
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'];
 function workloads(selection?: string) {
@@ -26,14 +27,14 @@ function median(values: number[]): number {
   return (values[(values.length - 1) >> 1] + values[values.length >> 1]) / 2;
 }
 
-export function readLaunch(report: Record<string, any>, request: Request, gpu = false) {
+export function readLaunch(report: Record<string, any>, request: Request, gpu = false, frames = false) {
   const { stats: s, chrome, adapter } = report;
   assert(report.ok === true && !report.error && report.gpuErrors?.count === 0, 'shot or GPU error');
   assert.deepEqual(report.exceptions, []);
   assert(chrome?.version && Array.isArray(chrome.flags), 'missing Chrome identity');
   assert.deepEqual(report.size, { width: 1000, height: 1000 });
   assert.equal(report.devicePixelRatio, 1);
-  for (const [key, value] of Object.entries({ ...request, N: 10000, W: 1000, H: 1000, warmup: 16, paints: gpu ? 1 : 4, samples: 48,
+  for (const [key, value] of Object.entries({ ...request, N: 10000, W: 1000, H: 1000, warmup: 16, paints: gpu || frames ? 1 : 4, samples: frames ? 120 : 48,
     checksDone: true, passed: 27, failed: 0 })) assert.equal(s[key], value, key);
   assert.deepEqual(s.errors, []);
   assert(Array.isArray(s.checks) && s.checks.length === 27 && s.checks.every((c: any) => c.pass === true), 'failed checks');
@@ -61,6 +62,12 @@ export function readLaunch(report: Record<string, any>, request: Request, gpu = 
   if (request.backend === 'webgpu') assert(adapter?.vendor && adapter.fallback === false, 'missing or fallback WebGPU adapter');
 
   const identity = { ...request, chrome: { version: chrome.version, flags: chrome.flags }, renderer, adapter };
+  if (frames) {
+    assert(!gpu && !s.raw && !s.times && !s.gpu, 'mixed frame timings');
+    const name = names[request.order], frame = readFrameWindow(s.frames, name, request.backend);
+    return { ...identity, ms: { [name]: frame.p99Ms }, frame };
+  }
+  assert(!s.frames, 'unexpected frame intervals');
   if (gpu) {
     assert(!s.raw && !s.times, 'mixed CPU and GPU samples');
     const value = readGpuWindow(s.gpu, names[request.order], request.backend);
@@ -131,7 +138,9 @@ export function launchPlan(launches: number, pixi: string, selection?: string, g
   return plan;
 }
 
-type Launch = ReturnType<typeof readLaunch> & { launch: number; role?: string; sha256: string; api?: object };
+export type Launch = ReturnType<typeof readLaunch> & {
+  launch: number; role?: string; sha256: string; api?: object; frame?: ReturnType<typeof readFrameWindow>;
+};
 
 export function summarizeControls(rows: Launch[], angles?: string) {
   const plan = launchPlan(9, '8.23.0', angles, false, true);
@@ -165,21 +174,20 @@ function sha256(file: string): string {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
-if (import.meta.main) {
-  const { values } = parseArgs({ options: {
-    controls: { type: 'boolean', default: false },
-    gpu: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' }, angles: { type: 'string' },
-  } });
-  assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
-  const launches = Number(values.launches), gpu = !!values.gpu;
-  const cases = workloads(values.angles);
+interface Series {
+  pixi: string; out: string; launches: number; gpu: boolean; controls: boolean; angles?: string; frames?: boolean;
+}
+
+// Keep production assets, browser options, and image and timing checks identical for both drivers.
+export async function collectBlockShots(values: Series, planFor: (pixi: string) => ReturnType<typeof launchPlan>, runner: string) {
+  const { launches, gpu } = values, cases = workloads(values.angles);
   assert(Number.isSafeInteger(launches) && launches > 0, '--launches must be a positive integer');
   const root = process.cwd(), out = resolve(values.out), vendor = resolve(values.pixi, 'node_modules/pixi.js');
   const manifest = JSON.parse(readFileSync(join(vendor, 'package.json'), 'utf8'));
   assert.equal(manifest.name, 'pixi.js');
   const pixi = manifest.version as string;
   assert(pixi === '8.22.0' || pixi === '8.23.0', 'expected PixiJS 8.22.0 or 8.23.0');
-  const plan = launchPlan(launches, pixi, values.angles, gpu, values.controls);
+  const plan = planFor(pixi);
   const esbuild = await import(pathToFileURL(resolve('bench/.vendor/node_modules/esbuild/lib/main.js')).href);
   assert.equal(esbuild.version, '0.28.2');
   mkdirSync(out, { recursive: true });
@@ -187,7 +195,8 @@ if (import.meta.main) {
   const stage = mkdtempSync(join(tmpdir(), 'zorza-pixi-blocks-'));
   try {
     const page = 'bench/render2d/pixi-blocks';
-    await esbuild.build({ entryPoints: [page + '/page.ts'], outdir: stage, define: { PIXI_BLOCKS_GPU: String(gpu) }, format: 'esm', target: 'es2022',
+    const define = { PIXI_BLOCKS_GPU: String(gpu), PIXI_BLOCKS_FRAMES: String(!!values.frames) };
+    await esbuild.build({ entryPoints: [page + '/page.ts'], outdir: stage, define, format: 'esm', target: 'es2022',
       splitting: true, minify: true, bundle: true, external: ['./pixi.min.mjs'], plugins: [productionPlugin([root])] });
     copyFileSync(page + '/index.html', join(stage, 'index.html'));
     copyFileSync(join(vendor, 'dist/pixi.min.mjs'), join(stage, 'pixi.min.mjs'));
@@ -195,8 +204,10 @@ if (import.meta.main) {
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       pixi, launches, cases, gpu, production: true, esbuild: esbuild.version, node: process.version,
       ...(values.controls && { controls: true, controlsSha256: sha256('tools/bench/pixi-controls.ts') }),
+      ...(values.frames && { frames: true, framesSha256: sha256('tools/bench/pixi-blocks-frames.ts') }),
       host: hostname(), os: release(), cpu: cpus()[0]?.model, device: process.env.DRI_PRIME,
-      runnerSha256: sha256(import.meta.filename), shotSha256: sha256('tools/shot.ts'),
+      runnerSha256: sha256(runner), shotSha256: sha256('tools/shot.ts'),
+      ...(gpu && { blocksSha256: sha256(import.meta.filename), windowSha256: sha256('tools/bench/pixi-window.ts') }),
       siteSha256: Object.fromEntries(readdirSync(stage).sort().map(file => [file, sha256(join(stage, file))])),
     };
     writeFileSync(join(out, 'machine.json'), JSON.stringify(identity, null, 2), { flag: 'wx' });
@@ -213,14 +224,28 @@ if (import.meta.main) {
       if (shot.error) throw shot.error;
       assert.equal(shot.status, 0, file + ' failed, see ' + path + '\n' + shot.stderr.slice(-500));
       const report = JSON.parse(shot.stdout);
-      const result = readLaunch(report, request, gpu);
+      const result = readLaunch(report, request, gpu, values.frames);
       rows.push({ launch: group, ...result, ...(role && { role, api: report.stats.api }),
         loadBefore: before, loadAfter: loadavg(), file: file + '.json', sha256: sha256(path) });
       console.log(file, result.ms);
     }
-    const controls = values.controls ? summarizeControls(rows, values.angles) : undefined;
-    const summary = summarize(controls ? rows.filter(r => r.role === 'A') : rows, launches, pixi, values.angles, gpu);
-    writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, summary, rows, controls }, null, 2) + '\n', { flag: 'wx' });
-    console.log(JSON.stringify(summary, null, 2));
+    return { identity, rows, out };
   } finally { rmSync(stage, { recursive: true, force: true }); }
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({ options: {
+    controls: { type: 'boolean', default: false }, frames: { type: 'boolean', default: false },
+    gpu: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' }, launches: { type: 'string', default: '9' }, angles: { type: 'string' },
+  } });
+  const { pixi, out, angles, gpu, frames, controls: calibrate } = values, launches = Number(values.launches);
+  assert(pixi && out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
+  assert(!frames || (!gpu && !calibrate), 'run --frames separately from --gpu and --controls');
+  const { identity, rows } = await collectBlockShots({ pixi, out, angles, gpu, frames, launches, controls: calibrate },
+    version => frames ? framePlan(launches, version, angles) : launchPlan(launches, version, angles, gpu, calibrate), import.meta.filename);
+  const controls = calibrate ? summarizeControls(rows, angles) : undefined;
+  const summary = frames ? summarizeFrames(rows, launches, angles)
+    : summarize(controls ? rows.filter(r => r.role === 'A') : rows, launches, identity.pixi, angles, gpu);
+  writeFileSync(join(out, 'summary.json'), JSON.stringify({ identity, summary, rows, controls }, null, 2) + '\n', { flag: 'wx' });
+  console.log(JSON.stringify(summary, null, 2));
 }

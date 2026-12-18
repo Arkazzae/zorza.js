@@ -82,7 +82,8 @@ export async function createGpuVariants2D(base: GpuBase2D) {
   const bloom = bloomModule ? await withErrorScope(device, '2D bloom pipelines', () =>
     bloomModule.makeBloomGpu2D(cache, mem, format, options.bloom!)) : null;
   const bloomFormat = bloomModule?.BLOOM_FORMAT_2D;
-  let passCount = 0;
+  // An ordinary canvas draw can precede this module's first draw.
+  let passCount = 1;
   const timing = timer?.writes[0];
   const beginBloomTiming = bloom && timing ? {
     querySet: timing.querySet, beginningOfPassWriteIndex: timing.beginningOfPassWriteIndex,

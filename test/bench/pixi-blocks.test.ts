@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { launchPlan, readLaunch, summarize, summarizeControls } from '../../tools/bench/pixi-blocks.ts';
 import { controlOrder } from '../../tools/bench/pixi-controls.ts';
+import { framePlan, readFrameWindow, summarizeFrames } from '../../tools/bench/pixi-blocks-frames.ts';
 
 const request = { backend: 'webgpu', angles: 'repeat', pixi: '8.22.0', order: 0 };
 const names = ['addSprite', 'Sprite', 'addMany2D', 'ParticleContainer'];
@@ -29,6 +30,52 @@ function report(input = request, time = 1) {
       checksDone: true, passed: 27, failed: 0, checks, errors: [], raw, renderers: names.map(() => 'AMD'),
       api: Object.fromEntries(names.map(name => [name, { ...work }])), times: names.map(name => ({ name, medianMs: time + 0.5 })) } };
 }
+
+function frames(name: string, backend: string) {
+  const glTarget = backend === 'webgl2' && name === 'addMany2D';
+  return { name, firstDrawMs: 1, firstUseMs: 5, firstImage: true, warmup: 16,
+    intervals: [80, ...Array(118).fill(16), 19] as number[], passes: backend === 'webgpu' ? 137 : 0,
+    draws: Array(137).fill(glTarget ? 3 : 2),
+    attachments: glTarget ? 1 : 0, peakTargetBytes: glTarget ? 4_000_000 : 0, lateCompiles: 0, gpuErrors: 0 };
+}
+
+test('one frame series times one implementation at a time and reports the median of launch p99 values', () => {
+  assert.throws(() => framePlan(1, '8.22.0', 'unique'));
+  assert.throws(() => framePlan(1, '8.23.0', 'mixed'));
+  const plan = framePlan(3, '8.23.0', 'unique');
+  assert.deepEqual(plan.slice(0, 8).map(r => r.request.order), [2, 3, 2, 3, 3, 2, 3, 2]);
+  const rows = plan.map(({ group, role, request }, i) => {
+    const r = report(request);
+    const data = frames(role, request.backend);
+    data.firstUseMs += group;
+    const stats = { ...r.stats, samples: 120, paints: 1, raw: undefined, times: undefined, frames: data };
+    const shot = { ...r, stats };
+    assert.throws(() => readLaunch(shot, request, true));
+    assert.throws(() => readLaunch({ ...shot, stats: { ...stats, raw: r.stats.raw } }, request, false, true));
+    return { ...readLaunch(shot, request, false, true), launch: group, role, api: stats.api,
+      sha256: (i + 1).toString(16).padStart(64, '0') };
+  });
+  const summary = summarizeFrames(rows, 3, 'unique');
+  assert.deepEqual(summary.map(s => s.peakTargetBytes), [0, 0, 4_000_000, 0]);
+  assert(summary.every(s => s.frameP99Ms === 19 && s.firstUseMs === 7 && s.firstDrawMs === 1));
+  assert.throws(() => summarizeFrames(rows.slice(1), 3, 'unique'));
+  rows[2].sha256 = rows[1].sha256;
+  assert.throws(() => summarizeFrames(rows, 3, 'unique'));
+});
+
+test('frame timings require complete intervals, a matching first image and known target memory', () => {
+  const edits: ((r: ReturnType<typeof frames>) => void)[] = [
+    r => r.intervals.pop(), r => r.intervals[3] = 0, r => r.intervals[0] = NaN, r => r.name = 'ParticleContainer',
+    r => r.firstDrawMs = 0, r => r.firstUseMs = 0.1, r => r.firstImage = false, r => r.warmup--,
+    r => r.peakTargetBytes++, r => r.passes--, r => r.attachments++, r => r.lateCompiles++, r => r.gpuErrors++,
+    r => r.draws[80] = 0, r => r.draws.pop(),
+  ];
+  for (const edit of edits) {
+    const data = frames('addMany2D', 'webgpu');
+    edit(data);
+    assert.throws(() => readFrameWindow(data, 'addMany2D', 'webgpu'));
+  }
+});
 
 test('blocks reject incomplete, mislabelled or inconsistent shots', () => {
   const changes: ((r: ReturnType<typeof report>) => void)[] = [

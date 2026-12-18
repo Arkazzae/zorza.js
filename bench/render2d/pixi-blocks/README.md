@@ -52,3 +52,25 @@ node tools/bench/pixi-blocks.ts --gpu --angles unique --launches 1 --pixi .shots
 One launch per backend and pattern opens four browsers in GPU mode. Each browser checks the four images and then times one implementation, with 16 warm-up frames and 48 measured frames. The measured implementation opens its device first. Each subsequent group reverses the order. The raw samples are in `stats.gpu` in the per-launch files.
 
 On WebGPU, `passBusyMs` merges timestamp intervals from the application's render and compute passes. Uploads and copies outside those passes are excluded. The runner checks pass counts and rejects skipped timestamps. On WebGL 2, `elapsedMs` uses an elapsed-time query around the draw submission, including Zorza's final presentation draw. A disjoint clock invalidates the run. Both measurements exclude the system compositor. Compare the two libraries within the same backend.
+
+## GPU controls for moving blocks
+
+```sh
+node tools/bench/pixi-blocks-gpu.ts --pixi .shots/pixi823 --angles unique --out .shots/gpu-unique823-controls
+```
+
+Run `repeat` separately. For each pattern the [GPU driver](../../../tools/bench/pixi-blocks-gpu.ts) opens 90 fresh browsers. Each of the nine groups per backend measures `addMany2D` four times (A, B, C and D) and `ParticleContainer` once (P). P runs immediately before or after A, alternating across groups. The first backend alternates too.
+
+Read `summary[].verdict.decision` in `summary.json`. B/A calibrates timing noise, D/C validates the margin and P/A decides the comparison. The medians use only A and P. The GPU measurements have their own margins, independent of CPU timing.
+
+## First use and frame intervals
+
+```sh
+node tools/bench/pixi-blocks.ts --pixi .shots/pixi823 --frames --angles unique --out .shots/frames-unique823
+```
+
+Each launch opens one renderer, creates the scene, submits a frame and checks it against the CPU image. `firstUseMs` runs from the start of renderer setup through that submission, including scene readiness. `firstDrawMs` covers the update and submission alone. Both exclude loading the libraries, generating poses, GPU completion and readback.
+
+The page then draws once per animation callback. After 16 warm-up frames it records 120 callback intervals before opening any other renderers. This run checks draw counts on every frame. Pixel checks bracket the sample window. `frameP99Ms` is the median of the per-launch 99th percentiles. Browser scheduling and the display refresh rate affect these intervals. Use the separate controls above for performance decisions.
+
+`peakTargetBytes` counts logical offscreen target storage through the last measured frame. The 1000 × 1000 WebGL 2 presentation target uses 4,000,000 bytes. Zorza reports its live storage after each draw. The page checks WebGL attachments and WebGPU canvas passes, rejecting any unexpected targets. This excludes browser swap chains, sampled sprite textures and driver overhead.

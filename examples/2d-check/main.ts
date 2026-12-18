@@ -4,7 +4,7 @@
 // worldToScreen puts it and screenToWorld must give back its world point. Each probe is recorded in stats.probes, so
 // the two backends' runs can be compared value for value (they must agree within 1 step).
 
-import { createEngine2D, createLabels2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
+import { addMany2D, createEngine2D, createLabels2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
 import { timeCameras } from './camera-timing.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
@@ -19,6 +19,77 @@ function blend(layers: [number, number, number, number][]): number[] {
   const out = [0, 0, 0];
   for (const [r, g, b, a] of layers) [r, g, b].forEach((c, k) => { out[k] = out[k] * (1 - a) + toLinear(c / 255) * a; });
   return out.map(toSrgb);
+}
+
+// Compare the packed stream with ordinary sprites at every pixel, including
+// different rotations, a flipped subregion, and two sources of alpha.
+async function checkBlocks(): Promise<void> {
+  const probe = document.createElement('canvas');
+  const engine = await createEngine2D(probe, { backend, onError: message => { throw new Error(message); } });
+  try {
+    engine.resize(192, 192);
+    const camera = engine.createCamera({ x: 96, y: 96 });
+    const packed = engine.createScene({ spriteCapacity: 512, clearColor: [0, 0, 0] });
+    const ordinary = engine.createScene({ spriteCapacity: 512, clearColor: [0, 0, 0] });
+    const red = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) });
+    const atlas = engine.createTexture({ width: 3, height: 1, data: new Uint8Array([
+      255, 255, 255, 255, 0, 255, 0, 128, 0, 0, 255, 255,
+    ]) });
+    const layers = [
+      { texture: red, anchor: 0.5, scale: 8, alpha: 0.5 },
+      { texture: atlas, region: { x: 1, y: 0, width: 2, height: 1 }, anchor: 0.5, scale: 4, flipX: true, alpha: 0.5 },
+    ];
+    const blocks = layers.map(layer => addMany2D(packed, layer.texture, 256, layer));
+    await packed.ready;
+    for (const [k, block] of blocks.entries()) {
+      for (let i = 0; i < 256; i++) {
+        const x = 6 + 12 * (i % 16), y = 6 + 12 * (i >> 4);
+        const rotation = (k ? 200 * Math.PI + 0.23 : 0.05) + i / 100000;
+        ordinary.addSprite({ ...layers[k], x, y, rotation });
+        block.poses.set([x, y, rotation], i * 3);
+      }
+      block.changed();
+    }
+    engine.render(packed, camera);
+    const actual = readCanvas(probe), bytes = engine.stats.instanceUploadBytes;
+    engine.render(ordinary, camera);
+    const reference = readCanvas(probe);
+    let different = 0;
+    for (let i = 0; i < actual.length; i++) if (actual[i] !== reference[i]) different++;
+    const expected = blend([[255, 0, 0, 0.5], [0, 255, 0, 64 / 255]]);
+    const at = (6 * 192 + 7) * 4;
+    const overlap = expected.every((value, i) => Math.abs(actual[at + i] - value) <= 1) && actual[at + 3] === 255;
+    check('rotated blocks match ordinary RGBA and linear blending', different === 0 && overlap &&
+      bytes === 512 * 12 + 2 * 128, { different, bytes, rgba: actual.slice(at, at + 4).join(',') });
+
+    // At this magnitude rounding the centre first would collapse both horizontal edges.
+    engine.resize(256, 256);
+    camera.setView(8388610, 0);
+    const distant = engine.createScene({ spriteCapacity: 256, clearColor: [0, 0, 0] });
+    const narrow = addMany2D(distant, red, 256, { x: 8388610.25, width: 1, height: 2, anchor: 0.5 });
+    await distant.ready;
+    narrow.changed();
+    engine.render(distant, camera);
+    const full = readCanvas(probe);
+    narrow.changed(0, 1);
+    engine.render(distant, camera);
+    const sparse = readCanvas(probe);
+    let redPixels = 0;
+    for (let i = 0; i < full.length; i += 4) if (full[i] === 255) redPixels++;
+    check('narrow sprites at large coordinates survive a path change', redPixels === 2 &&
+      full.every((value, i) => value === sparse[i]), { redPixels });
+
+    const zoomed = engine.createScene({ spriteCapacity: 256, clearColor: [0, 0, 0] });
+    const strip = addMany2D(zoomed, red, 256, { x: 32768.005, anchorX: 0.0025 });
+    await zoomed.ready;
+    camera.setView(32768, 0, 256);
+    strip.changed();
+    engine.render(zoomed, camera);
+    const edge = readCanvas(probe);
+    const x = (128 * 256 + 128) * 4;
+    check('zoom preserves the subpixel anchor', edge[x] === 0 && edge[x + 4] === 255,
+      { left: edge[x], right: edge[x + 4] });
+  } finally { engine.destroy(); }
 }
 
 async function checkCanvasSize(): Promise<void> {
@@ -65,6 +136,7 @@ async function checkCanvasSize(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (!location.search.includes('timings')) await checkBlocks();
   if (devicePixelRatio === 2 && !location.search.includes('timings')) await checkCanvasSize();
   const engine = await createEngine2D(canvas, { backend, renderTargets: true, onError: (m) => { throw new Error(m); } });
   const timing = new URLSearchParams(location.search).get('timings');

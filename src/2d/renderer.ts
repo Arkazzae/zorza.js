@@ -48,6 +48,8 @@ export interface Outputs2D<R extends TextureRecord> {
 }
 
 export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> extends ColorMapBackend<R> {
+  /** Shared by optional render paths that prepare their own vertex stream. */
+  readonly base: import('./webgl2.ts').GlBase2D | import('./webgpu.ts').GpuBase2D;
   readonly hookBackend?: SpriteHookBackend<R>;
   readonly backend: Backend;
   readonly outputs?: Outputs2D<R>;

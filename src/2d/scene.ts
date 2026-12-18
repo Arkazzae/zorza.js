@@ -167,8 +167,9 @@ export function culled(q: Float32Array, o: number, v: Float64Array): boolean {
  */
 export interface EngineLink2D {
   readonly engine: unknown;
+  readonly base: import('./renderer.ts').Renderer2D['base'];
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
-  readonly viewport: { readonly width: number; readonly height: number };
+  readonly viewport: { readonly width: number; readonly height: number; readonly frame: number };
   /** The largest texture side. */
   readonly limit: number;
   /** The engine was destroyed or lost its device. */
@@ -191,12 +192,15 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   camera?: import('./camera.ts').Camera2D;
   unlisten?: () => void;
   replay?: () => void;
-  eventsReady?: Promise<void>;
+  ready = READY;
   declare readonly buffer: B;
-  declare readonly clear: ClearColor2D;
+  /** One immutable RGBA sequence for WebGL clearBufferfv and WebGPU clearValue. */
+  declare readonly clear: number[];
   declare upload: Float32Array<ArrayBuffer>;
   /** A dense sprite block can lend its records directly when no compaction is needed. */
   direct?: () => boolean;
+  /** Active only when every draw uses the packed block layout. */
+  declare packed?: import('./many.ts').PackedBlocks;
   declare readonly batchStart: Uint32Array;
   declare readonly batchTexture: (R | null)[];
   batchEffect: (SpriteEffect2D<R> | null)[] | null = null;
@@ -216,7 +220,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** What the scene declared beyond the stock items (scene-features.ts), once it has loaded; null in a stock scene. */
   features: SceneFeatures2D<R, B> | null = null;
   #destroyed = false;
-  #ready = READY;
   #compiled = true;
   #compileFailed = false;
   #compileError: unknown;
@@ -267,7 +270,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#mapFormats = mapFormats;
     this.mem = mem;
     this.buffer = buffer;
-    this.clear = clear;
+    this.clear = [clear.r, clear.g, clear.b, clear.a];
     this.upload = new Float32Array(capacity * QUAD_FLOATS);
     const shapeCount = shapeStream?.batches.length ?? 0, batches = capacity + shapeCount;
     this.batchStart = new Uint32Array(batches);
@@ -299,20 +302,17 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   get destroyed(): boolean { return this.#destroyed; }
 
-  get ready(): Promise<void> { return this.eventsReady ? Promise.all([this.#ready, this.eventsReady]).then(() => {}) : this.#ready; }
-
-
   /** Scene creation: the scene draws once `pending`, its pipeline compilation, settles. */
   compileWith(pending: Promise<void> | null): void {
     if (pending === null) return;
     this.#compiled = false;
-    this.#ready = pending.then(() => { this.#compiled = true; }, (error: unknown) => {
+    this.ready = pending.then(() => { this.#compiled = true; }, (error: unknown) => {
       this.#compileFailed = true;
       this.#compileError = error;
       throw error;
     });
     // A caller that never awaits ready learns of a failure from render instead (checkCompiled).
-    this.#ready.catch(() => {});
+    this.ready.catch(() => {});
   }
 
   /** Colour-map variants compile with the scene, for the data formats it declared; other formats have none. */
@@ -357,7 +357,9 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   #sameView(): boolean {
     const b = this.#bounds, v = this.view;
-    return b[0] === v[0] && b[1] === v[1] && b[2] === v[2] && b[3] === v[3];
+    // Packed poses also depend on device-pixel precision, even at unchanged world bounds.
+    for (let i = this.packed ? 6 : 4; i--;) if (b[i] !== v[i]) return false;
+    return true;
   }
 
   /** Position in the last gathered stream when all slots were visible and the view and order still match. */
@@ -753,7 +755,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.unlisten?.();
-    this.unlisten = this.replay = this.direct = undefined;
+    this.unlisten = this.replay = this.direct = this.packed = undefined;
     this.labelHost.labels?.release();
     this.labelHost.canvas = null;
     this.pickIndex = this.styles = this.features = null;
