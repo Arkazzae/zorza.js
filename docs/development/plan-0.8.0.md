@@ -6,7 +6,11 @@
 
 On this day the release owner decided that everything in progress ships as one release, 0.8.0, and that it may break the public API. Records from 15 December call this work 0.7.4. The earlier 0.8.0 roadmap, with the temporal upscaler and the path tracer, is now the [0.9.0 plan](plan-0.9.0.md). [Section 18](#18-a-clearer-api-without-old-names) is the API and documentation rewrite, and [section 19](#19-image-quality) the image-quality work.
 
-This plan has four sources. Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`: each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.9.0 plan](plan-0.9.0.md). Section 11 holds six qualification checks the release owner moved from 0.7.2 later the same day, and two timing comparisons that move with them. Sections 12 to 17 come from the 0.7.2 release work: the package size gate, the WebGPU glass limit, allocations the tests do not see, the pack workers' failure handling, a duplicated error link and Chrome's start on the hosted runner. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
+**18 December 2026.** [Section 20](#20-2d-rendering-against-pixijs) adds the 2D renderer work to 0.8.0. The goal is to beat PixiJS at the same image quality on both WebGPU and WebGL 2. A tie leaves that workload open.
+
+Sections 1 to 5 are the five limits the release owner moved from 0.7.2 on 15 December 2026. Sections 6 to 10 come from an outside reading of `dev` at `3b04707e`. Each was checked against the tree, concerns speed or the quality of an image or a simulation, and is in neither the 0.7.2 limits nor the [0.9.0 plan](plan-0.9.0.md).
+
+Section 11 records the six qualification checks and two timing comparisons carried from 0.7.2. Sections 12 to 17 cover the package size gate, the WebGPU glass limit, allocations the tests do not see, the pack workers' failure handling, a duplicated error link and Chrome's start on the hosted runner. The GPU case manifest at 300 frames and the 51 reference models per backend against 0.7.1 stay [0.7.2 release conditions](status-0.7.2.md#release-qualification).
 
 Speed and quality decide every choice below. The amount of code a design needs is not a reason to pick a smaller one. The package keeps no runtime dependency and no WebAssembly. References are read and never copied, and reference binaries are used as black boxes. Changes must stay within the [startup](../../tools/start-ceiling.json) and [first-frame](../../tools/first-frame-ceiling.json) ceilings. [Section 18](#18-a-clearer-api-without-old-names) records the one-time exception for two WebGL 2 rows. A speed claim needs nine clean matched-quality pairs, eight wins and a median above the A/A noise floor.
 
@@ -14,11 +18,12 @@ Speed and quality decide every choice below. The amount of code a design needs i
 
 | Step | Work | Evidence needed to move on |
 | --- | --- | --- |
-| 1. Reproduce | Measure every control below at the 0.7.2 release revision on the hardware named with it. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
+| 1. Reproduce | Measure the carried controls at the 0.7.2 release revision on the hardware named with them. Use the 0.8.0 object API for section 20. | One failing check per section, kept with its inputs, and a 0.7.2 result for each carried check. |
 | 2. Green base | `main` gained eight commits after 0.7.2 (`d13a023a` to `7a3bb715`). At `7a3bb715` nine shader-text tests and 20 of 55 package checks fail: the WebGPU start is 542 B and the WebGL 2 start 189 B over its minified ceiling. Remove the growth, compare the 51 reference models with 0.7.2 before any recorded shader hash changes, and check the water fix on both backends. | Every gate passes on the base, with no ceiling raised. |
 | 3. Independent work | Sections 1 to 3, 5 to 10 and 12 to 17 in parallel. Each fix starts from its failing check. Section 12 lands before any change that moves start or first-frame bytes, section 13 among them. | The section's gate, on both backends where it draws. |
 | 4. Devices | Section 4. The release owner left phones and Safari out of 0.8.0. | Both named as untested in the release notes. |
-| 5. Qualify | Source, installed package, GPU manifest, 51 reference models per backend, replays and the checks of section 11 on one clean candidate. | A verification record with the revision of every result. |
+| 5. 2D rendering | Reproduce the losses and ties in [section 20](#20-2d-rendering-against-pixijs), optimise the existing paths, then measure each added feature against PixiJS. | Matched images and a win for each workload on each backend. |
+| 6. Qualify | Source, installed package, GPU manifest, 51 reference models per backend, replays and the checks of sections 11 and 20 on one clean candidate. | A verification record with the revision of every result. |
 
 ## 1. ASTC encoding time
 
@@ -278,7 +283,9 @@ On 17 December 2026 the release owner cut these checks, because the long form ne
 | Combined scene | The [moving cut review](status-0.7.2.md#combined-scene) once on both backends. | A failed check, or a cut that shows the wrong side. |
 | ETC2/EAC encoding time | `node bench/texture/astc-time.ts etc2` on seven rows, 0.7.2 and the candidate alternating in one run. | A row over 3× BC7 or BC5 only on the candidate. |
 
-Left out: the comparison of 0.7.2 with 0.7.1, every resolution above 1920 × 1080, `instances100k`, `static10k:merge=0`, the temporal flight (section 3 changed nothing in temporal antialiasing), the per-pass timestamps of the combined scene, and the timings against PixiJS, three.js, Babylon.js and PlayCanvas. The tools for the long form stay in the repository.
+The short form omits the comparison of 0.7.2 with 0.7.1, resolutions above 1920 × 1080, `instances100k`, `static10k:merge=0` and the combined scene's per-pass timestamps. Section 3 left temporal antialiasing unchanged, so the flight is omitted too.
+
+The short form also skips timings against PixiJS, three.js, Babylon.js and PlayCanvas. The tools for the long form stay in the repository. [Section 20](#20-2d-rendering-against-pixijs) runs the PixiJS comparison separately.
 
 **Gate.** Every row has a result on the candidate, with hardware, browser and revision, and no row blocks the release. The release notes say that 0.8.0 makes no speed claim from these checks.
 
@@ -432,9 +439,59 @@ This section first quoted 939 MiB and 72 MiB for the last and the first row. The
 
 **Gate.** Every effect is off by default. A scene without it compiles the same shader text, draws the same pixels and loads the same bytes, and the 51 reference models keep their hashes on both backends. Each effect is compared with a reference integral or with three.js and Babylon.js, and its record states GPU time per pass and memory per view at 1920 × 1080 and 2560 × 1664.
 
+## 20. 2D rendering against PixiJS
+
+**Open for 0.8.0.** Beat PixiJS on each workload on both WebGPU and WebGL 2. Start with the [losses and ties on h3](status-0.8.0.md#2d-comparisons-with-pixijs). Measure the cost of the new drawing operations before adding them to the public API.
+
+### Close the gaps in the existing renderer
+
+1. **Moving blocks.** Add the [10,000-sprite experiment](status-0.8.0.md#large-sprite-sets-and-pointer-events) to the benchmark suite. Move two blocks of 5,000 sprites, one texture per block. Compare `addMany2D` with `ParticleContainer` at 32 repeating directions and at 10,000 distinct angles. Both patterns change every frame. At `eb9711ad` the first tied and the second cost Zorza an extra 225 µs of CPU time per update on each backend.
+2. **Texture batches.** Reuse the [270-sprite scene](../../bench/render2d/pixi-compare/fixture.ts) at 16 and 17 textures. Profile pose writes, batch preparation, uploads and the WebGL 2 presentation pass separately. Count every draw and preserve painter order. Check linear blending in a separate scene with translucent overlaps.
+3. **Individual sprites and text.** Repeat the two rotation patterns with `addSprite` and `Sprite`. Change one digit among 100 bitmap labels. Time these three cases separately. Check sparse edits, unchanged frames, culling and pointer hits against the existing renderer.
+
+The [block update](../../src/2d/many.ts) reuses sine and cosine for repeated angles. An experiment at `eb9711ad` skipped cache writes after 256 misses. In three pairs on h3, the median time for distinct angles stayed flat. With a mix of changing and fixed angles, WebGL 2 rose from 125 to 350 µs and WebGPU from 225 to 450 µs. Keep that mixed case as a regression test.
+
+Next, compare the existing path with uploading positions and angles directly and rotating vertices on the GPU. Measure the extra GPU work and check objects crossing the viewport. Keep the sparse update path for blocks with few changes.
+
+| 10,000 distinct angles on h3 | Zorza at `eb9711ad` | PixiJS 8.22.0 | CPU budget at a 1.05× ratio |
+| --- | ---: | ---: | ---: |
+| WebGL 2 | 350 µs | 125 µs | 119 µs |
+| WebGPU | 450 µs | 225 µs | 214 µs |
+
+The first two columns of times are measured medians for one update and draw submission. The last column estimates the target by dividing the historical PixiJS time by 1.05. Fresh paired runs decide the result.
+
+### Add the missing drawing operations
+
+Build transparent targets before group caching and filters. Keep each feature optional. The last column names the metric that must beat PixiJS for each case.
+
+| Work | Matched scene and PixiJS reference | Win on |
+| --- | --- | --- |
+| Repeating backgrounds | Scroll a 32 × 32 atlas region across 1920 × 1080 against `TilingSprite`. Replace [2,040 tiles at zero offset](../reference/api/2d.md#nine-slice-and-tiled-panels) with one quad. Check seams and signed offsets. | CPU |
+| Transparent canvas and render targets | Compare a transparent canvas and a `RenderTexture` sampled in another scene. Draw translucent edges over black and white. Check capture, resize and repeated composition. | GPU |
+| Moving groups | Transform a parent of 10,000 sprites against a PixiJS render group. Move the group on the GPU without uploading each child again. Check nested transforms and picking. | CPU |
+| Cached groups | Compare a static panel with `cacheAsTexture`. Time reuse and a one-child edit separately. Verify refresh after a texture write and release the target on removal. | CPU |
+| Masks | Move a shape mask and a sprite alpha mask over rotated sprites, text and nested groups. Compare with PixiJS masks, including inversion. Avoid a full CPU texture upload on each move. | GPU |
+| Filters | Apply blur, a colour matrix and displacement to a group. Compare with the corresponding PixiJS filters individually and in sequence at the same resolution and radius. | GPU |
+| Vector paths | Draw filled and stroked polygons, holes, Bézier curves and gradients against `Graphics`. Measure reuse of tessellation and rebuilding an edited path separately. | CPU |
+| Textured meshes | Update vertices and UVs for a rope, a deforming grid and a perspective quad against `MeshRope`, `MeshPlane` and `PerspectiveMesh`. Check edges and texture alignment. | CPU |
+
+### Decide each comparison
+
+In the [production runs at `ff7e118b`](status-0.8.0.md#2d-comparisons-with-pixijs), changing the sample length from 8 to 32 updates changed two verdicts. The 17-texture WebGL 2 case went from a win to a tie. The 16-texture WebGPU case went from a tie to a win. Both WebGL 2 sprite cases tied at 32 updates.
+
+- **Reference.** Reproduce the [8.22.0 results](status-0.8.0.md#2d-comparisons-with-pixijs) with the existing pin. Add an isolated [PixiJS 8.23.0](https://pixijs.com/versions) pin for the 0.8.0 decision. Store each version's results separately. Record the revision, build hashes, hardware, driver and browser.
+- **Images.** Use the same inputs, camera, update sequence and output size. Check RGB and alpha before timing. Require exact agreement for deterministic fixtures. For filtered or antialiased edges, fix the reference image and error bounds before measuring. Reject missing draws, stale caches and mismatched frames.
+- **Timing.** Use minified production builds. Decide the [270-sprite and label cases](../../tools/bench/pixi-pairs.ts) with `--production --paints 32` and report the 8-update sensitivity check separately. CPU time covers update through draw submission. Measure GPU time for all passes, including composition and presentation draws, in a separate run. Report first use and the 99th percentile of warmed frame intervals.
+- **Win.** Replace the runner's spread estimate with the [independently validated A/A controls](../../bench/render2d/README.md) for each metric, workload and backend. Run nine clean, alternating pairs. Zorza must win at least eight and the median PixiJS/Zorza time ratio must reach `1 + margin`. The [margin](../../tools/bench/gate.ts) is the larger of 5% and the 90th percentile of absolute A/A ratio deviations from 1.
+- **Costs.** Require a CPU win for the seven existing workloads. For each CPU win check for a GPU regression, and vice versa, using the validated margin. Record draw calls, upload bytes and peak target memory. Keep warmed frame allocations, GPU errors and late compiles at zero. Retain the startup and first-frame limits in section 18.
+
+**Gate.** Record the candidate's results in the [verification record](status-0.8.0.md#2d-comparisons-with-pixijs). A tie or loss on the deciding metric, a regression on the other, a failed image check or a missing measurement leaves that case open. Report CPU and GPU wins by workload and backend. Frame rate requires a separate measurement.
+
 ## Release checks
 
-Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate, with the gates of sections 1 to 18 added, and those of section 19 for each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record. For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
+Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate. Include the gates of sections 1 to 18 and [section 20](#20-2d-rendering-against-pixijs). Apply section 19 to each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record.
+
+For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
 
 ### Sphere diagnostic
 
