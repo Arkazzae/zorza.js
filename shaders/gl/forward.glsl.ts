@@ -545,7 +545,6 @@ Surface sampleSurface(bool front) {
     b = v_tangent.w * ${m('p', MB_NORMAL_HANDED, 1)} * cross(ng, t);
   }
 #endif
-  if (!front) { ng = -ng; t = -t; b = -b; }
 #ifdef SECONDARY_UV
   {
     // The packed tangent frame belongs to the primary UVs: recover the secondary stream's frame from its own gradients.
@@ -567,6 +566,7 @@ Surface sampleSurface(bool front) {
     }
   }
 #endif
+  if (!front) { ng = -ng; t = -t; b = -b; }
   // Two-channel normal map (+Y green up, glTF); z reconstructed.
   vec2 tn = nTex * 2.0 - 1.0;
   float tz = sqrt(clamp(1.0 - dot(tn, tn), 0.0, 1.0));

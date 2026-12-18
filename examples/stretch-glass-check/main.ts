@@ -99,6 +99,41 @@ async function main(): Promise<void> {
         Math.abs(left - right) > 40 && Math.abs(first - right) <= 2 && Math.abs(second - right) <= 2,
         { left, right, first, second });
     }
+
+    // The pane's U points along +X. Light from -X picks out the +U tilt on the back and the -U tilt
+    // on the front. Reversing only UV1's U gradient must switch those results even with a solid map.
+    engine.post.dither = 0;
+    const front: number[] = [], back: number[] = [];
+    for (const [secondary, mirrored, red] of [
+      [false, false, 204], [false, false, 51], [true, false, 204], [true, true, 204],
+    ] as const) {
+      const uv1 = mirrored ? [1, 1, 0, 1, 0, 0, 1, 0] : [0, 1, 1, 1, 1, 0, 0, 0];
+      const scene = await engine.createScene({
+        textures: [{ usage: 'normal', image: { width: 1, height: 1, data: Uint8Array.of(red, 128, 255, 255) } }],
+        materials: [{}, { doubleSided: true, normalTexture: 0, secondaryUv: secondary ? ['normal'] : [], metallic: 0, roughness: 1 }],
+        meshes: [secondary ? { ...pane, secondaryUv: new Uint8Array(Float32Array.from(uv1).buffer) } : pane],
+        statics: [{ mesh: 0, position: [0, 0, 0] }],
+        lights: [{ kind: 'directional', direction: [1, 0, 0], intensity: 3 }],
+      }, { mergeStatics: false });
+      try {
+        for (const side of [1, -1]) {
+          lookAt(camera, 0, 0, side * 3, 0, 0, 0);
+          engine.frame(scene, camera, harness.frame++ * 17);
+          const pixels = readCanvas(canvas);
+          let sum = 0;
+          for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+            sum += pixels[4 * (((canvas.height >> 1) + y) * canvas.width + (canvas.width >> 1) + x)];
+          }
+          (side === 1 ? front : back).push(sum / 25);
+        }
+      } finally { scene.destroy(); }
+    }
+    check('UV0 normal X reverses on the back face', front[1] - front[0] > 40 && back[0] - back[1] > 40,
+      { frontPlus: front[0], frontMinus: front[1], backPlus: back[0], backMinus: back[1] });
+    for (const [face, [plus, minus, same, reversed]] of [['front', front], ['back', back]] as const) {
+      check(`UV1 normal frame on the ${face} face`, Math.abs(same - plus) <= 2 && Math.abs(reversed - minus) <= 2,
+        { plus, minus, same, reversed });
+    }
   } finally { engine.destroy(); canvas.remove(); }
   harness.stats.refusals = [...new Set(refusals.map(r => r.replace(/\(.*?\) on/, '(…) on')))];
   finishChecks();

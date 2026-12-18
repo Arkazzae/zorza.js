@@ -850,7 +850,8 @@ function forwardSecondaryUvWgsl(features: number): string {
       ['emissiveTex, materialSampler, uv)', 'emissiveTex, materialSampler, emissiveInput)', 1],
     );
   }
-  edits.push(['    // Two-channel normal map', /* wgsl */ `    // The packed tangent frame belongs to the primary UVs. Recover the alternate frame from its own gradients.
+  const turnFrame = '    if (!front) { ng = -ng; t = -t; b = -b; }';
+  edits.push([turnFrame, /* wgsl */ `    // The packed tangent frame belongs to the primary UVs. Recover the alternate frame from its own gradients.
     let dpX = dpdx(in.world);
     let dpY = dpdy(in.world);
     let duvX = dpdx(${placed ? 'uvNormal' : 'normalInput'});
@@ -866,7 +867,7 @@ function forwardSecondaryUvWgsl(features: number): string {
         b = select(side, -side, dot(side, v) < 0.0);
       }
     }
-    // Two-channel normal map`, 1]);
+${turnFrame}`, 1]);
   if ((features & (MODULE_SPECULAR | MODULE_GLASS)) !== 0) edits.push(
     ['  let specularUv =', /* wgsl */ `  let specularInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_SPECULAR}u) != 0u);
   let colorInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_SPECULAR_COLOR}u) != 0u);
