@@ -1,7 +1,7 @@
 // Run by live-vector.test.ts through checkAllocationProbe, under each inlining flag set: writing x, y and z, set() and
 // copy() on vectors of three owners with callbacks of their own (as a light's position, a light's direction and a
 // volume's position would be) allocates nothing; under default inlining, reading them neither. Every branch comes round
-// in a period of 8 frames. The written values are heap numbers made before the measured frames, as a caller's own are
+// in 16 frames across the owners. The written values are heap numbers made before the measured frames, as a caller's own are
 // (test/2d/pose-sync-alloc-probe.ts): a caller that computes a double and passes it to a setter V8 did not inline boxes
 // it, which is the caller's allocation.
 
@@ -52,6 +52,9 @@ const read = (frames: number): void => {
   }
 };
 
-await checkExactHeap('LiveVector x, y, z, set and copy over three owners', frame, undefined, observer);
+const writes = process.argv.includes('--all-sources')
+  ? 'LiveVector writes with Float32Array and Float64Array'
+  : 'LiveVector x, y, z, set and copy over three owners';
+await checkExactHeap(writes, frame, undefined, observer);
 if (!process.execArgv.some(a => a.startsWith('--max-inlined-bytecode-size'))) await checkExactHeap('LiveVector reads by name and by index', read, undefined, observer);
 if (sum + marks + normals + volumes < 0) console.log('unreachable');

@@ -134,34 +134,42 @@ export class LiveVector implements ArrayLike<number> {
    * @throws {EngineError} When `from` holds fewer than three numbers or one of them is not finite; then none is written.
    */
   copy(from: ArrayLike<number>): this {
-    if (from === null || typeof from !== 'object' || !(from.length >= 3)) fail(`${this._what}: expected an array of 3 numbers`);
-    // Each kind of source is read and stored in a branch of its own, and nothing read is passed to a call: a number
-    // read from a typed array and merged with one from a plain array, or passed to a call V8 does not inline, is boxed.
-    const d = this._data, o = this._at;
     if (Array.isArray(from)) {
+      if (!(from.length >= 3)) fail(`${this._what}: expected an array of 3 numbers`);
+      const d = this._data, o = this._at;
       const x = from[0], y = from[1], z = from[2];
       if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'
         || !(x >= -F32_MAX && x <= F32_MAX && y >= -F32_MAX && y <= F32_MAX && z >= -F32_MAX && z <= F32_MAX)) refuseIn(this._what, from);
-      d[o] = x; d[o + 1] = y; d[o + 2] = z;
-    } else if (from instanceof LiveVector) {
-      const f = from._data, k = from._at;
-      d[o] = f[k]; d[o + 1] = f[k + 1]; d[o + 2] = f[k + 2];
-    } else if (from instanceof Float32Array) {
-      const x = from[0], y = from[1], z = from[2];
-      if (!(x >= -F32_MAX && x <= F32_MAX && y >= -F32_MAX && y <= F32_MAX && z >= -F32_MAX && z <= F32_MAX)) refuseIn(this._what, from);
-      d[o] = x; d[o + 1] = y; d[o + 2] = z;
-    } else if (from instanceof Float64Array) {
-      const x = from[0], y = from[1], z = from[2];
-      if (!(x >= -F32_MAX && x <= F32_MAX && y >= -F32_MAX && y <= F32_MAX && z >= -F32_MAX && z <= F32_MAX)) refuseIn(this._what, from);
       d[o] = x; d[o + 1] = y; d[o + 2] = z;
     } else {
-      const x = from[0], y = from[1], z = from[2];
-      if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'
-        || !(x >= -F32_MAX && x <= F32_MAX && y >= -F32_MAX && y <= F32_MAX && z >= -F32_MAX && z <= F32_MAX)) refuseIn(this._what, from);
-      d[o] = x; d[o + 1] = y; d[o + 2] = z;
+      copyNonArray(this, from);
     }
     this._changed();
     return this;
+  }
+}
+
+// Keep array and non-array input shapes separate for length and indexed reads.
+// Pass only references across this call so fractional coordinates stay unboxed.
+function copyNonArray(target: LiveVector, from: ArrayLike<number>): void {
+  if (from === null || typeof from !== 'object' || !(from.length >= 3)) fail(`${target._what}: expected an array of 3 numbers`);
+  const d = target._data, o = target._at;
+  if (from instanceof LiveVector) {
+    const f = from._data, k = from._at;
+    d[o] = f[k]; d[o + 1] = f[k + 1]; d[o + 2] = f[k + 2];
+  } else if (from instanceof Float32Array) {
+    const x = from[0], y = from[1], z = from[2];
+    if (!(x >= -F32_MAX && x <= F32_MAX && y >= -F32_MAX && y <= F32_MAX && z >= -F32_MAX && z <= F32_MAX)) refuseIn(target._what, from);
+    d[o] = x; d[o + 1] = y; d[o + 2] = z;
+  } else if (from instanceof Float64Array) {
+    const x = from[0], y = from[1], z = from[2];
+    if (!(x >= -F32_MAX && x <= F32_MAX && y >= -F32_MAX && y <= F32_MAX && z >= -F32_MAX && z <= F32_MAX)) refuseIn(target._what, from);
+    d[o] = x; d[o + 1] = y; d[o + 2] = z;
+  } else {
+    const x = from[0], y = from[1], z = from[2];
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'
+      || !(x >= -F32_MAX && x <= F32_MAX && y >= -F32_MAX && y <= F32_MAX && z >= -F32_MAX && z <= F32_MAX)) refuseIn(target._what, from);
+    d[o] = x; d[o + 1] = y; d[o + 2] = z;
   }
 }
 

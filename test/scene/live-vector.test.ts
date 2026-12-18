@@ -110,10 +110,42 @@ test('copy refuses what is not an array of three', () => {
   assert.equal(told(), 0);
 });
 
+test('copy alternates between typed arrays, plain arrays, vectors and other array-like objects', () => {
+  const { data, v, told } = owner();
+  const other = owner(7);
+  other.v.set(3, -4, 5);
+  const sources: ArrayLike<number>[] = [
+    new Float32Array([1, 0.1, -0]), [1.25, 2.5, 3.75], other.v,
+    new Float64Array([-0, -0.1, 5, Infinity]), { 0: 6, 1: 7, 2: 8, length: 3 },
+  ];
+  for (const [i, source] of sources.entries()) {
+    assert.equal(v.copy(source), v);
+    assert.deepEqual([...data.subarray(4, 7)], [source[0], source[1], source[2]].map(Math.fround));
+    assert.equal(told(), i + 1);
+  }
+  const before = [...data];
+  for (const short of [new Float32Array(2), new Float64Array(2), { 0: 1, 1: 2, 2: 3, length: NaN }]) {
+    assert.throws(() => v.copy(short), /light 'lamp': position: expected an array of 3 numbers/);
+  }
+  for (const bad of [new Float32Array([1, 2, NaN]), new Float64Array([1, 2, Infinity]), new Float64Array([1, 2, 1e39])]) {
+    assert.throws(() => v.copy(bad), /light 'lamp': position\.z: expected a finite number/);
+  }
+  assert.deepEqual([...data], before);
+  assert.equal(told(), sources.length);
+});
+
 test('a write allocates nothing, over owners of several kinds, under each inlining flag set', async () => {
   const outputs = await checkAllocationProbe(new URL('./live-vector-alloc-probe.ts', import.meta.url));
   for (const output of outputs) {
     assert.match(output, /"name":"LiveVector x, y, z, set and copy over three owners","sampledBytes":0,/);
+  }
+  assert.match(outputs[0], /"name":"LiveVector reads by name and by index","sampledBytes":0,/);
+});
+
+test('writes still allocate nothing when Float32Array and Float64Array alternate in the same loop', async () => {
+  const outputs = await checkAllocationProbe(new URL('./live-vector-alloc-probe.ts', import.meta.url), ['--all-sources']);
+  for (const output of outputs) {
+    assert.match(output, /"name":"LiveVector writes with Float32Array and Float64Array","sampledBytes":0,"positiveControlBytes":[1-9]/);
   }
   assert.match(outputs[0], /"name":"LiveVector reads by name and by index","sampledBytes":0,/);
 });
