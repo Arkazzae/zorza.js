@@ -132,4 +132,5 @@ The package groups lazy imports at startup. In the [3D comparison at `94eafeb3`]
 - **Temporal trails.** A trail can persist after a light goes out or an occluder leaves a view seen through another view's portal. [Temporal cases](plan-0.8.0.md#3-residual-temporal-trails)
 - **ASTC encoding.** Only 14 of 30 profiles met the [encoding time target](plan-0.8.0.md#1-astc-encoding-time).
 - **Dense 2D pile.** The revised contact solver preserved the replay results in [five benchmark scenes](plan-0.8.0.md#9-the-dense-2d-pile). For about the first 200 ticks of the pile, the columns still creep and each tick uses all 32 sweeps.
+- **Occlusion maps.** The loader warns and drops a separate occlusion map. [Combine compatible PNG maps before packing](../guides/materials.md#keep-a-separate-occlusion-map) to preserve occlusion under indirect light.
 - **Reference models.** On `PotOfCoalsAnimationPointer`, the packer computes missing tangents with MikkTSpace. Both references use screen-space derivatives, so the copper pot looks different. [The comparison](plan-0.8.0.md#6-the-last-reference-model-that-differs) also covers a WebGL 2 difference on `EnvironmentAndLights`.

@@ -229,4 +229,6 @@ For distant billboard LODs baked with `npx zorzajs pack --impostor`, `impostorQu
 normalMapFromHeight(height: HeightSource, options: NormalMapOptions): TexturePixels
 ```
 
+At load time the CPU estimates the height gradient with a 3×3 Sobel filter divided by eight. It converts the result to a tangent-space normal map.
+
 `HeightSource` accepts `{ width, height, data }` (`Float32Array` 1/texel, `Uint8Array` 1/texel or 4/texel RGBA), `ImageData`, `HTMLCanvasElement`, `OffscreenCanvas`, or `ImageBitmap`. `NormalMapOptions` takes `strength` (required relief depth as a fraction of texture width), `wrap` (`'repeat' | 'clamp'`, default `'repeat'`), `channel` (`'r' | 'g' | 'b' | 'a'`, default `'r'`), and `invertY` (`false`, keeping +Y green up).

@@ -44,7 +44,7 @@ Instance setters reject components that cannot be stored as finite float32 value
 | `worldPosition` | Read the current world coordinates including parent transforms before the next frame. |
 | `parent` | Assign another Instance or model joint in the scene to use the current pose as a local offset. Assign null to detach in place. Reading `parent` returns the owning instance for a joint. Maximum depth 8. |
 | `follow` | Call `follow(body, { interpolate: true, offset: [0, 0, 0] })` to copy a physics pose before child transforms each frame. The offset is in body-local metres. Detach first. Call `follow(null)` before writing position or orientation. Removing the body leaves the last pose. |
-| `tint` | Read linear Tint channels. Assign a hex sRGB color or linear RGB or RGBA. |
+| `tint` | Multiplies the material’s base color. Read linear channels. Assign a hex sRGB color or linear RGB or RGBA. |
 | `visible` | Set false to hide the object and skip it in picks. |
 | `material` | Read the first submesh's material index. Assign to replace all submesh materials. |
 | `setMaterial` | Call `setMaterial(material, submesh)` for a single submesh, numbered from zero. |
@@ -369,6 +369,8 @@ actor.play('walk', { fade: 0.3 });
 
 For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Edit shared materials through `scene.materials['hero/skin']`. A model rejects the `material` and `materials` options, access to `actor.material` and calls to `actor.setMaterial`. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
 
-The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`. A non-looping clip holds its final pose and sends `end`. With a graph, use `actor.setGraph(desc)`, `actor.params.speed` and `actor.trigger(name)`.
+The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`. A non-looping clip holds its final pose and sends `end` once. Starting another clip inside a listener defers its first update until the next frame, including a zero-duration clip. Changing the graph preserves the names of markers already queued. With a graph, use `actor.setGraph(desc)`, `actor.params.speed` and `actor.trigger(name)`.
+
+Add clip markers to `hero.events` before creating the scene. The player rejects `end` as a marker name. On model instances, `on` and `off` always route `click`, `pointerdown`, `pointerup`, `pointermove`, `pointerover` and `pointerout` to pointer handling. Use a distinct marker name such as `button-click` for a click in a clip.
 
 A joint such as `actor.joint('hand_R')` exposes `worldPosition` and `worldQuaternion`. Assign the joint to a prop's `parent` to follow the hand. Set `onParentRemoved: 'detach'` when adding the prop to keep it when the actor is removed.

@@ -51,9 +51,11 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `caps.viewTargetMaxSize` | `number` | Maximum width or height of a camera view target in pixels. Zero means the device cannot render one. The field is optional in the shared `Caps` type and present on both 3D backends. |
 | `caps.bc`, `caps.astc`, `caps.etc2` | `boolean` | The block-compressed texture families the device samples: BC7 and BC5 (WebGPU's `texture-compression-bc`; WebGL 2's `EXT_texture_compression_bptc` and `EXT_texture_compression_rgtc`), ASTC (`texture-compression-astc`; `WEBGL_compressed_texture_astc`), ETC2 and EAC (`texture-compression-etc2`; `WEBGL_compressed_texture_etc`). WebGPU guarantees `bc`, or both `astc` and `etc2`; WebGL 2 promises none. Pass `engine.caps` as a pack's `compression` to load its [variants](../pack-format.md#texture-variants), and choose [one pack per family](../pack-format.md#one-family-per-pack) by them. On WebGL 2 an extension is enabled when a texture needs it |
 | `prepareViews(scene, views)` | `Promise<ViewList>` | Check the ordered camera views and allocate their targets and passes. Call during loading. |
-| `frameViews(scene, list, nowMs, update?)` | `void` | Advance the clock, run the update and publish scene edits once, then draw each camera from that snapshot. |
-| `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
+| `frameViews(scene, list, nowMs, update?)` | `void` | Runs `update` once, then moves followers and advances model animations before resolving attachments. Every camera draws the same scene state. |
+| `start(scene, camera, update?, after?)` | `void` | Runs a `requestAnimationFrame` loop until the scene is destroyed or you call `stop()`. Calls `after()` once the frame is submitted. |
 | `stop()`, `destroy()` | `void` | Stops loop; `destroy()` frees all live scenes, engine resources, and `GPUDevice` (idempotent) |
+
+`frame` and `frameViews` take a timestamp in milliseconds. Use the timestamp from `requestAnimationFrame`. Both methods and `start` call `update(dt, time)` with **seconds**. The first `dt` is zero. Later frames cap `dt` at 0.1 seconds. If you set a positive `fixedDt`, every frame uses that value, including the first. `time` is the sum of those steps.
 
 ## Backends
 

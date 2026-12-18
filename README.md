@@ -38,10 +38,10 @@
 - **WebGPU first, WebGL 2 fallback.** One codebase and one asset pack format across both backends.
 - **Tiny startup.** CI holds the first download to **121.9 kB** (3D WebGPU), **82.6 kB** (3D WebGL 2) or **21.3 kB** (2D), Brotli-compressed, with zero dependencies ([limits](tools/start-ceiling.json)).
 - **Modern 3D rendering.** PBR & refractive glass, clustered lighting, cascaded shadows, GPU particles, TAA, portals, and world streaming.
-- **Standalone 2D renderer.** Sprites, shape batches, data textures, palettes, text, and bloom (`zorzajs/2d`), sharing zero runtime code with 3D.
+- **Standalone 2D renderer.** Sprites, shape batches, data textures, palettes, text, and bloom (`zorzajs/2d`), without loading the 3D renderer.
 - **Deterministic physics.** Built-in 3D (`zorzajs/physics`) and 2D (`zorzajs/physics2d`) rigid bodies, joints, queries, CCD, and bit-identical replays.
 - **Complete game kit.** Skeletal animation & IK, spatial Web Audio, unified input & replay, procedural geometry, and adaptive tessellation.
-- **Zero-hitch runtime.** Shaders compile before frame one (`stats.lateCompiles === 0`) and frame loops stay allocation-free.
+- **Frame diagnostics.** Check `stats.lateCompiles` for shader compilation after startup. See [measured frame loops](docs/development/status-0.8.0.md) for GPU and allocation results.
 - **Portal & embed ready.** Runs inside opaque-origin sandboxed iframes under strict CSP, with streaming `.bin` packs.
 
 Everything is written in tree-shakeable TypeScript. Import only what your game uses and let your bundler drop the rest.
@@ -65,7 +65,7 @@ Prefer no build step? Grab `zorza-standalone.zip` from [GitHub Releases](https:/
 
 ## Spin a cube in JavaScript
 
-In a Vite project (`npm init -y && npm install zorzajs && npm install -D vite`), add a `<canvas id="view">` in `index.html` and save this as `main.js` (works identically in TypeScript):
+In a Vite project (`npm init -y && npm install zorzajs && npm install -D vite`), add `<canvas id="view"></canvas><script type="module" src="./main.js"></script>` to `index.html` and save the code below as `main.js`. For TypeScript, use `main.ts` in both places.
 
 <!-- first-mesh -->
 
@@ -118,7 +118,7 @@ try {
 ## Explore
 
 - **Learn:** [Quick start](https://zorzajs.vercel.app/docs/3d/guides/quick-start/) · [Your first game](https://zorzajs.vercel.app/docs/3d/guides/first-game/) · [Coming from three.js](https://zorzajs.vercel.app/docs/3d/guides/coming-from-three/) · [2D & Physics 2D](https://zorzajs.vercel.app/docs/2d/guides/2d/)
-- **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.7.2 Release Notes](docs/development/release-notes-0.7.2.md)
+- **Reference:** [Full Documentation](https://zorzajs.vercel.app/docs/) · [API Reference](https://zorzajs.vercel.app/docs/3d/api/api-reference/) · [0.8.0 Release Notes](docs/development/release-notes-0.8.0.md)
 - **Modules:** `zorzajs` · `zorzajs/2d` · `zorzajs/physics` · `zorzajs/physics2d` · `zorzajs/anim` · `zorzajs/audio` · `zorzajs/input` · `zorzajs/geometry` · `zorzajs/asset` · `zorzajs/core` · experimental `zorzajs/gi`, `zorzajs/materials`, `zorzajs/pack`
 - **Benchmarks & Internals:** [Measurements](bench/results/README.md) · [Architecture](ARCHITECTURE.md) · [Clean-room internals](docs/architecture/clean-room.md) · [Markdown docs index](docs/README.md)
 

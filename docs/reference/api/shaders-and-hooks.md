@@ -198,7 +198,7 @@ Every option is a field of the returned `Water` with the same name, range and de
 | --- | --- | --- | --- |
 | `bounds` | `[minX, minZ, maxX, maxZ]`, world units, each minimum below its maximum | required | The rectangle the surface covers |
 | `height` | world units, finite | `0` | Height of the surface |
-| `waves` | 0 or more | `0.035` | Tilt of the surface normal by the waves; `0` gives a flat mirror |
+| `waves` | 0 or more | `0.035` | The shader uses scene time to animate the surface normal. `waves` sets the tilt. The surface height stays fixed. Set `0` for a flat mirror. |
 | `reach` | world units, above 0 | `24` | Farthest a reflected ray looks for a surface |
 | `foam` | world units, 0 or more | `0.12` | Depth of water over which foam at a bank or obstacle fades out; `0` turns foam off |
 | `refraction` | 0 to 1 | `0.65` | How far the bed seen through the surface shifts towards where the refracted ray meets it; `0` shows the bed straight behind |
