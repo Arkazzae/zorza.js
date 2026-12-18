@@ -5,7 +5,8 @@ import { fail } from '../core/assert.ts';
 import type { DrawScene, Scene2D, Texture2D } from './scene.ts';
 import type { SpriteOptions2D } from './sprite-objects.ts';
 
-const Q = 14, LIMIT = 2 ** 128 - 2 ** 103;
+const Q = 14, LIMIT = 2 ** 128 - 2 ** 103, TURN = 2 * Math.PI;
+const MIN_BLOCK = 256;
 
 // Each block shares four strip vertices (local xy, uv, tint). All pose triples precede
 // the vertices so that both backends can upload the whole scene in one contiguous write.
@@ -46,13 +47,13 @@ export class Many2D {
   readonly capacity: number;
   /** x, y and clockwise rotation of each sprite. Write it, then call changed(). */
   readonly poses: Float64Array;
+  // While packed, the angle cache holds committed x/y/rotation triples instead.
+  // The caller can change poses again before rendering, even without calling changed().
   readonly #angles: Float64Array;
   readonly #uniform: boolean;
   #count: number;
-  // The caller can change poses again before rendering. Keep the last *committed*
-  // doubles until a sparse write, clipping or a change in draw order needs CPU quads.
-  #saved?: Float64Array;
-  #bounds = new Float64Array(4);
+  readonly #bounds = new Float64Array(4);
+  #wrap = false;
   #pending = false;
 
   constructor(scene: DrawScene, slots: Int32Array) {
@@ -119,20 +120,22 @@ export class Many2D {
 
   #save(): boolean {
     const poses = this.poses, h = this.#scene.objects, l = this.#slots[0] * 4;
-    if ((h.layout[l + 2] + h.layout[l + 3]) * h.scalars[l + 3] >= LIMIT / 8) return false;
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    const scale = h.scalars[l + 3];
+    if (h.layout[l + 2] * scale + h.layout[l + 3] * scale >= LIMIT / 8) return false;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, angle = 0;
     for (let i = 0; i < poses.length; i += 3) {
       const x = poses[i], y = poses[i + 1];
-      // Large angles lose phase on conversion to float. The CPU path also handles
-      // invalid poses in order, preserving exactly the valid prefix before a throw.
-      if (!(Math.abs(poses[i + 2]) <= 8)) return false;
+      angle = Math.max(angle, Math.abs(poses[i + 2]));
       left = Math.min(left, x); top = Math.min(top, y);
       right = Math.max(right, x); bottom = Math.max(bottom, y);
     }
-    if (!(left > -LIMIT / 2 && top > -LIMIT / 2 && right < LIMIT / 2 && bottom < LIMIT / 2)) return false;
+    // At very large angles even reducing modulo a turn in double precision loses
+    // phase. The CPU handles those and validates invalid poses in order before a throw.
+    if (!(angle < 2 ** 26 && left > -LIMIT / 2 && top > -LIMIT / 2 && right < LIMIT / 2 && bottom < LIMIT / 2)) return false;
     const bounds = this.#bounds;
     bounds[0] = left; bounds[1] = top; bounds[2] = right; bounds[3] = bottom;
-    (this.#saved ??= new Float64Array(poses.length)).set(poses);
+    this.#angles.set(poses);
+    this.#wrap = angle > TURN;
     this.#pending = true;
     return true;
   }
@@ -141,7 +144,7 @@ export class Many2D {
   expand(): void {
     if (!this.#pending) return;
     this.#pending = false;
-    this.#place(this.#saved!, 0, this.capacity);
+    this.#place(this.#angles, 0, this.capacity);
   }
 
   /** @internal */
@@ -153,7 +156,14 @@ export class Many2D {
       bounds[2] > v[2] || bounds[3] > v[3]) return false;
     const base = this.#slots[0], h = this.#scene.objects, layout = h.layout, q = h.quads;
     const l = base * 4, u = base * Q + 6, k = h.scalars[l + 3];
-    out.set(this.#saved!, base * 3);
+    const poses = this.#angles;
+    out.set(poses, base * 3);
+    if (this.#wrap) {
+      for (let i = 2; i < poses.length; i += 3) {
+        const a = poses[i];
+        out[base * 3 + i] = a - Math.round(a / TURN) * TURN;
+      }
+    }
     for (let i = 0; i < 4; i++, vertex += 8) {
       const x = i & 1, y = i >> 1;
       out[vertex] = (x - layout[l]) * layout[l + 2] * k;
@@ -179,7 +189,10 @@ export class Many2D {
         // Sample a bounded prefix. Repeating headings can share the existing sine/cosine
         // triples by angle. Independent rotations keep the sequential per-sprite cache.
         let shared = false;
-        if (count >= 256) {
+        // Expanding a snapshot consumes it sequentially, replacing each triple
+        // with that sprite's cached angle, cosine and sine only after reading it.
+        const expanding = poses === angles;
+        if (!expanding && count >= 256) {
           const start = first * 3 + 2;
           for (let j = start + 3; j < start + 256 * 3; j += 3) {
             if (poses[j] === poses[start]) { shared = true; break; }
@@ -191,7 +204,7 @@ export class Many2D {
           // Multiplicative hashing chooses a slot only. The full angle decides each hit.
           const key = shared ? ((a * 0x9e3779b1) >>> 24) * 3 : at;
           let c: number, s: number;
-          if (Object.is(angles[key], a)) {
+          if (!expanding && Object.is(angles[key], a)) {
             c = angles[key + 1]; s = angles[key + 2];
           } else {
             c = Math.cos(a); s = Math.sin(a);
@@ -256,7 +269,7 @@ export function addMany2D(scene: Scene2D, texture: Texture2D, count: number, opt
       s.direct = direct;
       direct.blocks.push(block);
       direct.capacity += count;
-      if (!start && count >= 256) prepare(s, direct);
+      if (!start && count >= MIN_BLOCK) prepare(s, direct);
     }
   }
   return block;
