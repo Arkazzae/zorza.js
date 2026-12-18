@@ -24,16 +24,32 @@ export function createGlBuffer(owner: GlOwner, mem: GpuMemory, label: string, si
   return record(mem, buffer, COUNT_BUFFER, bytes);
 }
 
+function newTexture(
+  owner: GlOwner, mem: GpuMemory, label: string, width: number, height: number, layers: number, target: GLenum,
+): GlTexture {
+  checkOpen(mem, label);
+  const gl = owner.gl, handle = gl.createTexture();
+  if (handle === null) throw new EngineError(`${label}: WebGL could not create a texture (context lost?)`);
+  gl.bindTexture(target, handle);
+  return { label, gl, handle, width, height, layers, destroy: () => { if (!owner.lost) gl.deleteTexture(handle); } };
+}
+
+/** A single-level 2D image. No arrays, volume textures, cube faces or mip accounting on the sprite path. */
+export function createGlImage(
+  owner: GlOwner, mem: GpuMemory, label: string, width: number, height: number, format: GLenum, bytesPerTexel: number, target: boolean,
+): GlTexture {
+  const gl = owner.gl, texture = newTexture(owner, mem, label, width, height, 1, gl.TEXTURE_2D);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height);
+  return record(mem, texture, target ? COUNT_TARGET : COUNT_TEXTURE, width * height * bytesPerTexel);
+}
+
 /**
  * An immutable texture (texStorage2D, or texStorage3D for an array) left bound to its target on the active unit.
  * `counter` names the byte counter it adds to (GlTextureCounter); a cube map counts six faces.
  */
 export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureDesc, counter: GlTextureCounter = 'texture'): GlTexture {
-  checkOpen(mem, desc.label);
-  const gl = owner.gl, handle = gl.createTexture();
-  if (handle === null) throw new EngineError(`${desc.label}: WebGL could not create a texture (context lost?)`);
-  const levels = desc.levels ?? 1, layers = desc.layers ?? 1, target = desc.target ?? gl.TEXTURE_2D;
-  gl.bindTexture(target, handle);
+  const gl = owner.gl, levels = desc.levels ?? 1, layers = desc.layers ?? 1, target = desc.target ?? gl.TEXTURE_2D;
+  const texture = newTexture(owner, mem, desc.label, desc.width, desc.height, layers, target);
   const volume = target === gl.TEXTURE_3D;
   if (target === gl.TEXTURE_2D_ARRAY || volume) gl.texStorage3D(target, levels, desc.internalFormat, desc.width, desc.height, layers);
   else gl.texStorage2D(target, levels, desc.internalFormat, desc.width, desc.height);
@@ -45,10 +61,6 @@ export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureD
     w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
     if (volume) faces = Math.max(1, faces >> 1);
   }
-  const texture: GlTexture = {
-    label: desc.label, gl, handle, width: desc.width, height: desc.height, layers,
-    destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
-  };
   return record(mem, texture, counter === 'target' ? COUNT_TARGET : counter === 'buffer' ? COUNT_BUFFER : COUNT_TEXTURE, bytes);
 }
 

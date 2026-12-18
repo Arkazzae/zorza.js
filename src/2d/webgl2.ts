@@ -18,7 +18,7 @@ import {
   checkGlError, createGl2D, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type GlBase, type StartedProgram,
 } from '../gpu/gl.ts';
 import { createMemory, release, releaseScope, type GpuMemory, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
-import { createGlBuffer, createGlTexture } from '../gpu/resources-gl.ts';
+import { createGlBuffer, createGlImage } from '../gpu/resources-gl.ts';
 import { QUAD_FRAGMENT, QUAD_VERTEX } from './quad-gl-shaders.ts';
 import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
@@ -195,8 +195,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
 
     function makeTexture(width: number, height: number, renderTarget = false, format: TextureFormat2D = 'rgba8'): GlTextureRecord {
       const formatInfo = textureFormatInfo(format);
-      const texture = createGlTexture(record, mem, { label: '2d texture', width, height, internalFormat: gl[formatInfo.internal],
-        bytesPerTexel: formatInfo.bytesPerTexel }, renderTarget ? 'target' : 'texture');
+      const texture = createGlImage(record, mem, '2d texture', width, height, gl[formatInfo.internal], formatInfo.bytesPerTexel, renderTarget);
       // engine.ts makes targets only when the engine declared them, which loaded the variants at its creation.
       return renderTarget ? variants!.makeTarget(width, height, format, formatInfo, texture)
         : { width, height, format, formatInfo, texture, framebuffer: null, users: 0 };
@@ -224,7 +223,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       if (target !== null && target.width === width && target.height === height) return;
       release(mem, target);
       target = null;
-      const next = createGlTexture(record, mem, { label: '2d target', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 }, 'target');
+      const next = createGlImage(record, mem, '2d target', width, height, gl.SRGB8_ALPHA8, 4, true);
       target = next;
       gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
       gl.framebufferTexture2D(FRAMEBUFFER, gl.COLOR_ATTACHMENT0, TEXTURE_2D, next.handle, 0);
