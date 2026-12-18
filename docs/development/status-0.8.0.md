@@ -11,11 +11,11 @@ The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen
 | Check | Revision | Result |
 | --- | --- | --- |
 | Full Node suite with the skinned Fox pack | `929a448c` | 560 files, 4,225 tests. 4,219 passed, 6 skipped, 0 failed. |
-| Scene lifetime with `--expose-gc` | `eb9711ad` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
+| Scene lifetime with `--expose-gc` | `929a448c` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
 | TypeScript and architecture | `929a448c` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
 | Package | `929a448c` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
-| Standalone ZIP | `eb9711ad` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
-| Installed `loadGlb` in Chrome | `eb9711ad` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
+| Standalone ZIP | `929a448c` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
+| Installed `loadGlb` in Chrome | `929a448c` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
 | API migration | `8ab960a3` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
 | Offline shader validation | `eb9711ad` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 31 GLSL ES programs. |
 | Physics replays | `eb9711ad` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
@@ -53,6 +53,12 @@ All five 2D scenes at `d268a831` matched 0.7.2 over 720 steps each. The comparis
 The encoder pool drains its last replies and cleans up workers if startup fails partway through. The GLB probe now terminates a worker that fails to answer even when the response body is still open. In 2D, tiled and nine-slice panels preserve opacity. Sprite blocks keep the requested position, rotation and scale when the game edits one member. The WebGL renderer also clears per-mode variant tables on shutdown.
 
 At `c506e544`, nine pairs compared 10,000 sprite writes with 0.7.2 in minified Node code on a fake WebGL 2 context. The median fell from 28.01 to 25.00 ns per write with one texture and from 28.04 to 24.67 ns with two textures. The largest difference between the two controls was 0.39 ns. The test excludes drawing.
+
+## Directional sky lighting
+
+At `e44b7662`, the [diffuse GI producer](../reference/api/gi.md) accepts six linear RGB triplets as an alternative to a constant sky. The [sky checks](../../test/gi/sky.test.ts) cover the six directions, invalid updates and cached rays. The [worker checks](../../test/gi/workers.test.ts) verify that workers receive the same validated values even when a getter changes between reads. All 247 GI and irradiance checks passed on that revision.
+
+[Cluster LOD and GI](plan-0.8.0.md#21-cluster-lod-and-diffuse-gi) remain open. The directional sky change alone does not establish support for streaming, material and shadow passes or cluster proxies for lighting.
 
 ## 2D comparisons with PixiJS
 
@@ -127,7 +133,38 @@ In the [270-sprite scene](../../bench/render2d/pixi-compare/fixture.ts), each mo
 
 The [block renderer](../../src/2d/many.ts) at `929a448c` can send positions and angles to the GPU when all sprites in a dense block change together. For two blocks of 5,000 sprites, the pose stream uses 120,256 bytes per update, down from 560,000 bytes for the full quads. These counts exclude camera uniforms. Sparse edits, culling and views that need more precision retain the CPU path. The [image check](../../examples/2d-check/main.ts) compares both paths on the same backend.
 
+On Node 26.15.0, one CI run at `6e657ce2` charged 2,376 bytes to `changed()` while V8 code and bytecode grew by 1,545 bytes. The [allocation probe](../../test/2d/packed-blocks-alloc-probe.ts) at `347daca3` uses 2,000 frames per warm-up window. The measured window still requires zero bytes across 1,000 frames. Node 26.13.0 and 26.15.0 passed all three inlining configurations on the Linux host. Adding one escaping object per block update produced 80,000 bytes in 2,000 samples on each version with inlining disabled. The original failure did not reproduce on that host.
+
+### CPU checks after the block change
+
+All seven workloads ran again on both backends at `929a448c` against PixiJS 8.23.0. The three runs used 216 fresh Chrome launches. The [small scenes](../../bench/render2d/pixi-compare/README.md#how-the-controls-decide) used 32 updates per sample. The [10,000-sprite scenes](../../bench/render2d/pixi-blocks/README.md) used four. Each cell gives the median ratio of PixiJS time to Zorza time, the validated margin and the result for CPU update and draw submission.
+
+| Workload | WebGL 2 | WebGPU |
+| --- | --- | --- |
+| 16 textures | 1.00, 5.0%, tie | 1.19, 12.5%, win |
+| 17 textures | 1.00, 16.7%, tie | 1.25, 12.5%, win |
+| One changed digit | 16.00, 50.0%, win | 12.67, 5.0%, win |
+| Individual sprites, 32 directions | 1.84, 5.0%, win | 1.77, 5.0%, win |
+| Individual sprites, 10,000 angles | 1.84, 5.0%, win | 1.77, 5.0%, win |
+| Blocks, 32 directions | 1.67, 5.0%, win | 2.25, 5.0%, win |
+| Blocks, 10,000 angles | 1.67, 5.0%, win | 2.25, 5.0%, win |
+
+The CPU checks gave 12 wins and 2 ties. At 10,000 distinct angles, the block path took 75 µs against 125 µs on WebGL 2 and 100 µs against 225 µs on WebGPU. These are medians of the nine deciding launches. The counts above concern CPU time only.
+
+### GPU checks for blocks with distinct angles
+
+The [independent GPU controls](../../bench/render2d/pixi-blocks/README.md#gpu-controls-for-moving-blocks) at `747b9d51` compared `addMany2D` with `ParticleContainer` in 90 browser launches. Both control margins were 5%. The measurements preceded a [precision fix](../../test/2d/packed-blocks.test.ts) for a change in pixel density without a change in world bounds. The tests kept pixel density fixed and submitted all 10,000 poses on each frame.
+
+| Metric | Zorza | PixiJS 8.23.0 | Median paired ratio | Pairs favouring Zorza |
+| --- | ---: | ---: | ---: | ---: |
+| WebGL 2 elapsed time | 47.90 µs | 65.48 µs | 1.367 | 9/9 |
+| WebGPU time in passes | 13.64 µs | 14.42 µs | 1.068 | 8/9 |
+
+Each pair compares the medians of two independent 48-frame windows. The median of the paired ratios can differ from the ratio of the two medians shown. On WebGL 2, Zorza used two scene draws and a presentation draw against two draws for PixiJS. On WebGPU both used two draws. These results cover blocks with distinct angles. Individual sprites, repeating angles and the smaller scenes still need separate GPU decisions.
+
 ## GPU coverage
+
+At `929a448c`, all 53 combinations in the 2D and related subset passed with two workers at 300 frames each. The reports recorded no GPU errors. The block image check passed all 17 assertions on each backend.
 
 The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960a3`, `c506e544`, `d268a831` and `f42dee35`. Each run requested 300 frames per combination. All four revisions passed 172 of the 176 combinations across 99 cases, with the same four failures. The reports recorded no GPU errors. All 24 runs reporting late compilations at `d268a831` recorded zero.
 
