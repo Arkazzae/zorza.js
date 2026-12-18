@@ -70,7 +70,11 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   }
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
-  if (options.transparent) options.resolveLayer = await (await import('./target-layer-gl.ts')).prepare(base);
+  if (options.transparent) {
+    const attrs = gl.getContextAttributes();
+    if (!attrs?.alpha || !attrs.premultipliedAlpha) fail('2D transparency requires a fresh canvas with premultiplied alpha');
+    options.resolveLayer = await (await import('./target-layer-gl.ts')).prepare(base);
+  }
   // An ordinary canvas draw can precede this module's first draw.
   let passCount = 2;
   const bloom = options.bloom ? await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom) : undefined;

@@ -22,6 +22,17 @@ export async function loadOptions({
   const rendererOptions: RendererOptions2D = {
     timestamps, transparent, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
   };
+  if (transparent) rendererOptions.present = /* glsl */ `#version 300 es
+precision highp float;
+uniform highp sampler2D scene;
+out vec4 fragColor;
+void main(){
+  vec4 v=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
+  vec3 c=v.a>0.?min(v.rgb/v.a,vec3(1.)):vec3(0.);
+  fragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c)),1)*v.a;
+}
+`;
+
   return { prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 

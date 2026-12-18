@@ -24,6 +24,7 @@ export interface RendererOptions2D {
   /** Render targets and capture were declared: their pipelines compile at creation. */
   renderTargets?: boolean;
   transparent?: boolean;
+  present?: string;
   resolveLayer?: import('./target-layer.ts').Resolve;
 }
 
