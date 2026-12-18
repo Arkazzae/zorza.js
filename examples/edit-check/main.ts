@@ -24,6 +24,7 @@
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, impostorQuad, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import type { EditTextureDesc } from '../../src/index.ts';
 import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
@@ -309,7 +310,7 @@ async function renderWrite(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final
     const camera = engine.createCamera();
     lookAt(camera, 0, 1.2, 4, 0, 1.2, 0);
     const clock = { f: 0 };
-    const texture = { name: 'canvas', usage: 'color', image: { width: SIDE, height: SIDE, data: canvasImage(how === 'fresh') }, editable: true } as unknown as TextureDesc;
+    const texture: EditTextureDesc = { name: 'canvas', usage: 'color', image: { width: SIDE, height: SIDE, data: canvasImage(how === 'fresh') }, editable: true };
     const content: SceneContent = {
       textures: [texture], materials: [{ name: 'canvas', unlit: true, colorTexture: 0 }], meshes: [panelMesh],
       statics: [{ mesh: 0, position: [-0.8, 0, 0] }, { mesh: 0, position: [3, 0.6, -14], scale: 0.5 }],

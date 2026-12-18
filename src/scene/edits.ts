@@ -31,7 +31,7 @@ import {
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
 import { meshAttributes } from '../scene-contract/edit-plan.ts';
-import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
+import type { EditIndices, EditMeshDesc, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureDesc, EditTextureWrite } from '../scene-contract/edit-plan.ts';
 
 /** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
 export interface EditApplier<P = unknown> {
@@ -91,17 +91,17 @@ export interface SceneEdit {
   readonly id: number;
   readonly state: EditState;
   /** Adds meshes; returns the index of the first. Their submeshes' materials must exist (add materials before meshes). */
-  addMeshes(descs: readonly MeshDesc[], options?: EditAddOptions): number;
+  addMeshes(descs: readonly EditMeshDesc[], options?: EditAddOptions): number;
   /** Replaces a mesh's geometry, keeping its name, layout, submesh count and materials and its geometry features. */
-  replaceMesh(index: number, desc: MeshDesc): void;
+  replaceMesh(index: number, desc: EditMeshDesc): void;
   /**
    * Updates a mutable mesh's vertices in place: `desc` is the mesh built again with its own ranges (buildMesh's
    * `ranges: mesh` and `mutable: true`), so that only the vertices whose bytes changed are uploaded.
    */
-  updateMesh(index: number, desc: MeshDesc): void;
-  addTextures(descs: readonly TextureDesc[], options?: EditAddOptions): number;
+  updateMesh(index: number, desc: EditMeshDesc): void;
+  addTextures(descs: readonly EditTextureDesc[], options?: EditAddOptions): number;
   /** Replaces a texture's image, keeping its usage. */
-  replaceTexture(index: number, desc: TextureDesc): void;
+  replaceTexture(index: number, desc: EditTextureDesc): void;
   /**
    * Writes a rectangle of RGBA8 texels to an editable texture's base level, as the 2D API's writeTextureRegion does:
    * rows tightly packed by default, or `layout.offset` and `layout.bytesPerRow` in bytes. The texels are copied now, so

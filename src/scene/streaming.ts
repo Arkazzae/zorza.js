@@ -18,7 +18,7 @@
 //
 // The scene side comes with scene edits (RFC 22, docs/design/24-world-streaming.md): a target that stages the swaps of
 // an update as one edit (each new level added under a group of its own, the old levels' groups released, shared
-// textures claimed) and publishes it between frames. Until edits have a public surface, this module has none either.
+// textures claimed) and publishes it between frames.
 //
 // Time comes from update()'s step, never from timers. update() allocates nothing while the regions it would load or swap
 // stay the same; starting a load or a swap creates its promise.

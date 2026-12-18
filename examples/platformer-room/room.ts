@@ -15,8 +15,8 @@
 
 import {
   buildMesh, createBodyBindings, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, nodeWorldPose, resetFollowCamera,
-  updateFollowCamera, type BodyBindings, type Camera, type FollowCamera, type HookDesc, type MeshDesc, type MaterialDesc, type Scene,
-  type SceneContent, type SceneOptions, type StaticInstanceDesc, type StreamLevelContent, type TextureDesc, type WorldStreamer,
+  updateFollowCamera, type BodyBindings, type Camera, type EditTextureDesc, type FollowCamera, type HookDesc, type MeshDesc, type MaterialDesc, type Scene,
+  type SceneContent, type SceneOptions, type StaticInstanceDesc, type StreamLevelContent, type WorldStreamer,
 } from '../../src/index.ts';
 import type { PackContent } from '../../src/asset/pack-reader.ts';
 import { createAnimWorld, type AnimInstance, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
@@ -107,13 +107,13 @@ export function platformMesh(): MeshDesc {
 }
 
 /** The platform's texture: a light tiled pattern, editable, so the mark is written to it. */
-function platformTexture(): TextureDesc {
+function platformTexture(): EditTextureDesc {
   const n = PLATFORM_TEXELS, data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const v = ((x >> 3) + (y >> 3)) % 2 === 0 ? 210 : 185;
     data.set([v, v - 6, v - 16, 255], (y * n + x) * 4);
   }
-  return { name: 'platform', usage: 'color', image: { width: n, height: n, data }, editable: true } as TextureDesc;
+  return { name: 'platform', usage: 'color', image: { width: n, height: n, data }, editable: true };
 }
 
 /**

@@ -1,6 +1,5 @@
 // World streaming's scene side on an engine scene (RFC 24): createEditStreamTarget (stream-edits.ts) on the editor of
-// a scene created with SceneOptions.editable. Not exported from the package until both renderers apply the scene edits
-// streaming stages (RFC 22's table); WebGPU does.
+// a scene created with SceneOptions.editable.
 
 import { fail } from '../core/assert.ts';
 import { sceneEditors } from './scene-editors.ts';
