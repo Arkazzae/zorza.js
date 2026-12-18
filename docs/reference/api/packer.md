@@ -15,12 +15,16 @@ for (const warning of warnings) console.warn(warning);
 const pack = await openPack(bytes);
 ```
 
-Open the result with [`openPack`](pack-reader.md), from `zorzajs/asset` or `zorzajs`. To keep the page's thread free, build on workers with [`createPackWorkers`](#packing-on-workers). The [packing in the browser guide](../../guides/packing-in-the-browser.md) goes from a dropped file to a loaded model, with the limits of time and memory.
+Open the result with [`openPack`](pack-reader.md), from `zorzajs/asset` or `zorzajs`. To keep the page's thread free, build on workers with [`createPackWorkers`](#packing-on-workers). [`loadGlb`](#loadglb) fetches one file, packs it on a worker and opens the pack in one call. The [packing in the browser guide](../../guides/packing-in-the-browser.md) goes from a dropped file to a loaded model, with the limits of time and memory.
 
 ## Exports
 
 | Export | Kind | What it is |
 | --- | --- | --- |
+| [`loadGlb`](#loadglb) | function | Fetches a `.glb`, packs it on a worker and opens the pack. |
+| [`LoadGlbOptions`](#loadglb) | interface | `{ worker?, pack?, signal? }`. |
+| [`LoadedModel`](#loadglb) | interface | `{ name, pack, warnings, events }`: what `loadGlb` resolves to. |
+| `ModelEvent` | interface | `{ clip, time, name }`: an event at `time` seconds into a clip of the model. |
 | [`buildPack`](#buildpack) | function | Packs GLB files into one pack, synchronously. |
 | [`PackInput`](#packinput) | interface | One GLB and what to make of it. |
 | [`PackBuildOptions`](#packbuildoptions) | interface | Options for the whole pack. |
@@ -45,6 +49,54 @@ Open the result with [`openPack`](pack-reader.md), from `zorzajs/asset` or `zorz
 The worker entry `zorzajs/pack/worker` exports [`servePack`](#serve-a-port) and its `PackWorkerScope` type.
 
 The types nested in these (a model's stats, a pre-encoded texture variant, a density volume) have no exported names. Reach them through the exported ones, for example `PackStats['assets'][number]` or `NonNullable<PackInput['volumes']>[number]`.
+
+## `loadGlb`
+
+```ts
+function loadGlb(url: string | URL, options?: LoadGlbOptions): Promise<LoadedModel>;
+```
+
+Fetches the file at `url`, packs it and opens the pack. Read its meshes, textures and materials with `await model.pack.content()`.
+
+```ts
+import { loadGlb } from 'zorzajs/pack';
+
+const hero = await loadGlb('models/hero.glb');
+const content = await hero.pack.content();
+```
+
+| `LoadGlbOptions` | Default | Meaning |
+| --- | --- | --- |
+| `worker` | its own worker | Where the file packs: a pool from `createPackWorkers`, or `false` for the calling thread. |
+| `pack` | `{}` | `PackBuildOptions` without `encode` and `codecs`, which are refused on every path. |
+| `signal` | none | An `AbortSignal` that gives up the load. |
+
+| `LoadedModel` | Type | Meaning |
+| --- | --- | --- |
+| `name` | `string` | The model's name: the name the file gives itself, else the file name without `.glb`. |
+| `pack` | `Pack` | The opened pack. |
+| `warnings` | `readonly string[]` | What the packer could not use, as `PackResult.warnings`. |
+| `events` | `ModelEvent[]` | Empty. The game adds `{ clip, time, name }` entries: `time` in seconds from the clip's start. |
+
+By default `loadGlb` starts one module worker from the package's `zorzajs/pack/worker` entry while the file downloads, and terminates it before it returns or throws. The pool and the packer load on the first call. With `worker: pool`, the game's workers pack and stay open. Where there is no `Worker` (Node), the file packs on the calling thread.
+
+### When the page refuses the worker
+
+The worker must answer a first message before the file is sent to it. When `new Worker` throws, the worker raises an `error` event first, or it does not answer within 30 s, `loadGlb` packs on the calling thread and writes one console warning. A strict CSP (`worker-src`), a sandboxed iframe, and a bundler that does not emit the worker's file cause this. Pass a pool of your own worker ([below](#start-the-pool)), or `worker: false`, to pack without the warning.
+
+Once the file is sent to a worker, nothing falls back. A `GlbError` or a worker that fails mid-build rejects the promise, and the file is not packed a second time.
+
+### Errors and limits
+
+| Case | Result |
+| --- | --- |
+| The request fails | `PackError` naming the address and the HTTP status, or the network error. |
+| The file is larger than `pack.budget.bytes`, or 2 GiB without one | `PackError` before the body is read whole. A larger `Content-Length` is refused before any byte is read. |
+| The packer refuses the file | `GlbError`, as from `buildPack`. |
+| `signal` aborts | The request stops, the own worker is terminated, and the promise rejects with the signal's reason. A build on the game's pool runs to its end there. |
+| `worker`, `pack` or `options` of the wrong kind | `PackError` before anything is fetched. |
+
+Every [budget](#budget) of the packer holds on each path: the own worker and the game's pool check what the builder sends against it, as `createPackWorkers` does.
 
 ## `buildPack`
 
@@ -150,7 +202,7 @@ Returns the blocks of one mip level, encoded by the packer's encoder for `job.fo
 
 `createPackWorkers` builds on dedicated workers that the application makes and owns, one port each. `build()` resolves to the pack `buildPack` makes of the same inputs and options. The page's thread keeps running.
 
-Neither side needs `SharedArrayBuffer`, `Atomics` or cross-origin isolation, and the engine makes no `Worker`. Packing on workers therefore works under a strict CSP and in an opaque-origin iframe.
+Neither side needs `SharedArrayBuffer`, `Atomics` or cross-origin isolation, and `createPackWorkers` makes no `Worker`. Packing on your own workers therefore works under a strict CSP and in an opaque-origin iframe.
 
 ### Start the pool
 

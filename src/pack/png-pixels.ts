@@ -11,7 +11,7 @@
 // Reference: PNG (Third Edition), W3C, chapters 7 to 11.
 
 import type { Inflate } from './codecs.ts';
-import { GlbError } from './glb.ts';
+import { GlbError, MAX_PNG_SIDE, MAX_PNG_TEXELS } from './limits.ts';
 
 export interface RgbaPixels {
   readonly width: number;
@@ -21,9 +21,8 @@ export interface RgbaPixels {
 }
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-/** The largest image the packer decodes: 16,384 texels on a side, 2^26 texels in all. */
-export const MAX_PNG_SIDE = 16_384;
-export const MAX_PNG_TEXELS = 1 << 26;
+// The largest image the packer decodes, in limits.ts so the pack workers' client reads it without this decoder.
+export { MAX_PNG_SIDE, MAX_PNG_TEXELS } from './limits.ts';
 /** Channels per colour type: 0 grey, 2 RGB, 3 palette, 4 grey and alpha, 6 RGBA. */
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 const DEPTHS: Record<number, readonly number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };

@@ -10,9 +10,9 @@
 // only if that port prepares the build, and the build is refused if that port answers the same way.
 
 import { PackError } from '../asset/pack-format.ts';
-import { checkBuildOptions, checkInputs } from './build-arguments.ts';
+import { checkBuildOptions, checkInputs, listed, namedOptions } from './build-arguments.ts';
 import type { BuildOptions, PackInput, PackResult } from './build.ts';
-import { defaultBudget, GlbError } from './glb.ts';
+import { defaultBudget, GlbError } from './limits.ts';
 import {
   BATCH_OVERHEAD_BYTES, batchSize, DEFAULT_BAND_TEXELS, isRecord, MAX_BAND_TEXELS, MIN_BATCH_TEXELS, PACK_PROTOCOL, viewOf, wholeView,
 } from './protocol.ts';
@@ -735,8 +735,6 @@ class PackWorkerPool {
   }
 }
 
-/** The options of a build on pack workers, as buildPack reads its own, and transferInputs. */
-const OPTION_FIELDS = ['order', 'smallImageBytes', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback', 'codecs', 'budget', 'transferInputs'] as const;
 /** The fields of an entry of a PackInput's textureVariants and volumes, and of its impostor, as buildPack reads them. */
 const VARIANT_FIELDS = ['image', 'file', 'bytes'] as const;
 const VOLUME_FIELDS = ['name', 'file', 'bytes', 'width', 'height', 'depth', 'codec'] as const;
@@ -800,41 +798,6 @@ function namedInput(input: unknown): unknown {
     own.impostor = kept;
   }
   return own;
-}
-
-/**
- * `options` as buildPack reads them, into an object of their own: each option read once by name, its own or inherited,
- * a getter's included, and transferInputs; the entries of compress and astcBlock by index, and budget's bytes and steps
- * by name. What is not an object stays as it is, for checkBuildOptions to refuse.
- */
-function namedOptions(options: unknown): unknown {
-  if (!isRecord(options)) return options;
-  const own: Record<string, unknown> = {};
-  for (const key of OPTION_FIELDS) {
-    const v = options[key];
-    if (v !== undefined) own[key] = v;
-  }
-  for (const key of ['compress', 'astcBlock'] as const) {
-    const list = own[key];
-    if (Array.isArray(list)) own[key] = listed(list, (v) => v);
-  }
-  const budget = own.budget;
-  if (isRecord(budget)) {
-    const kept: Record<string, unknown> = {};
-    for (const key of ['bytes', 'steps'] as const) {
-      const v = budget[key];
-      if (v !== undefined) kept[key] = v;
-    }
-    own.budget = kept;
-  }
-  return own;
-}
-
-/** The entries of `list` by index up to its length, read once each, as checkInputs reads them; a hole reads as undefined. */
-function listed<T>(list: readonly unknown[], map: (v: unknown, i: number) => T): T[] {
-  const out: T[] = [];
-  for (let i = 0, n = list.length; i < n; i++) out.push(map(list[i], i));
-  return out;
 }
 
 /**

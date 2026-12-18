@@ -139,9 +139,9 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './gi/worker': { values: ['serveDiffuseGi'], types: ['DiffuseGiWorkerScope'] },
   './pack': {
-    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob', 'createPackWorkers'],
+    values: ['buildPack', 'GlbError', 'PackError', 'encodeJob', 'createPackWorkers', 'loadGlb'],
     types: ['PackInput', 'PackBuildOptions', 'PackResult', 'PackStats', 'PackCodecs', 'DeflateSettings', 'EncodeJob', 'EncodeRunner',
-      'PackWorkerPort', 'PackWorkers', 'PackWorkersBuildOptions', 'PackWorkersOptions'],
+      'PackWorkerPort', 'PackWorkers', 'PackWorkersBuildOptions', 'PackWorkersOptions', 'LoadGlbOptions', 'LoadedModel', 'ModelEvent'],
   },
   './pack/worker': { values: ['servePack'], types: ['PackWorkerScope'] },
   './materials': {
@@ -167,14 +167,18 @@ function exportedBindings(file: string): Map<string, ts.Symbol | string> {
   return new Map(exports.map(symbol => [symbol.name, symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol]));
 }
 
-/** Every file a program that imports `entry` loads: relative imports of every form (type-only too) and `/// <reference path>`. */
-function reach(entry: string): Set<string> {
+/**
+ * Every file a program that imports `entry` loads: relative imports of every form (type-only too) and `/// <reference path>`.
+ * With `loaded`, only what importing it loads: a `new URL(…, import.meta.url)` names a file to start as a worker, which the
+ * importing thread does not load.
+ */
+function reach(entry: string, loaded = false): Set<string> {
   const seen = new Set<string>([entry]);
   const queue = [entry];
   while (queue.length > 0) {
     const file = queue.shift()!;
     const code = readFileSync(file, 'utf8');
-    const specs = findImports(parseSource(code)).map(r => r.specifier);
+    const specs = findImports(parseSource(code)).filter(r => !loaded || r.form !== 'url').map(r => r.specifier);
     for (const m of code.matchAll(/^\/\/\/\s*<reference\s+path="([^"]+)"\s*\/>/gm)) specs.push(m[1]);
     for (const s of specs) {
       if (!s.startsWith('./') && !s.startsWith('../')) continue;
@@ -315,7 +319,8 @@ test('the GI producers and worker are independent of both renderer entries', () 
 test('the packer entries reach neither renderer, and no other entry reaches the packer', () => {
   const packer = [...reach(join(ROOT, ENTRIES['./pack']))].map(rel);
   const worker = [...reach(join(ROOT, ENTRIES['./pack/worker']))].map(rel);
-  assert.ok(!packer.includes(ENTRIES['./pack/worker']), 'the importing thread leaves the worker entry unloaded');
+  // loadGlb names the worker entry by URL to start its worker; importing zorzajs/pack does not load it.
+  assert.ok(![...reach(join(ROOT, ENTRIES['./pack']), true)].map(rel).includes(ENTRIES['./pack/worker']), 'the importing thread leaves the worker entry unloaded');
   assert.ok(worker.every(file => packer.includes(file) || file === ENTRIES['./pack/worker']), 'the worker entry loads only what zorzajs/pack does');
   const deviceFree = ['src/gpu/texture-levels.ts', 'src/gpu/block-formats.ts'];
   assert.ok(packer.every(file => !file.startsWith('src/gpu/') || deviceFree.includes(file)), 'only the texture level arithmetic and the block-format table of src/gpu');

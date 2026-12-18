@@ -10,6 +10,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 
 | Task | Entry point and contract |
 | --- | --- |
+| [Load a .glb from an address](api/packer.md#loadglb) | **Experimental.** `await loadGlb(url, { worker?, pack?, signal? })` from `zorzajs/pack` returns `{ name, pack, warnings, events }`. It packs on a worker it starts and terminates itself; a page that refuses the worker packs on its own thread with one warning. Read the meshes with `await model.pack.content()`. |
 | [Pack GLB files in the page](api/packer.md) | **Experimental.** `buildPack(inputs, options?)` from `zorzajs/pack` returns `{ bytes, toc, stats, warnings }` synchronously. Open `bytes` with `openPack`. An input it cannot pack throws `GlbError`, which extends `PackError`. Without `options.codecs` it uses its own inflate and deflate. |
 | [Draw water over a bed](api/shaders-and-hooks.md#water-over-an-opaque-bed) | **Experimental.** `await createWaterScreen({ bounds, ... })` returns `{ screen, screenParams }`. Spread both into `createScene`'s options and supply the bed and banks as opaque geometry. |
 | [Drive fog and clouds from time](api/volumes-and-atmosphere.md#shared-atmosphere) | **Experimental.** `createAtmosphere(options)` returns `volume` and `lights` for the scene. Call `update(seconds, scene)` before each frame. `budget: true` bounds the work per update; `fieldTime` and `pendingCells` report the published field and the one in progress. |

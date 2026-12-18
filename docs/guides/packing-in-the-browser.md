@@ -5,6 +5,19 @@
 
 `zorzajs/pack` is the asset packer as a library. An editor, a viewer or a game's upload form can turn a `.glb` into a pack in the page and draw it at once, without a build step, a server, WebAssembly or anything to configure. The packer decodes PNG textures and compresses sections with its own inflate and deflate. For packs you ship with a game, keep using `npx zorzajs pack` ([Assets and packs](assets-and-packs.md)): it runs the same packer with Node's zlib. Every option and its CLI flag are in the [Packer API](../reference/api/packer.md).
 
+## Load a .glb from an address
+
+`loadGlb` fetches the file, packs it on a worker and opens the pack. The page keeps drawing while the file packs.
+
+```ts
+import { loadGlb } from 'zorzajs/pack';
+
+const hero = await loadGlb('models/hero.glb');
+const content = await hero.pack.content();
+```
+
+`loadGlb` starts its own module worker and terminates it before it returns. If the page cannot start it, the file packs on the page's thread and the console gets one warning. A strict CSP, a sandboxed iframe or a build by esbuild causes that: pass a pool of your own worker as `{ worker: pool }` ([below](#packing-on-workers)). The [Packer API](../reference/api/packer.md#loadglb) lists its options and errors.
+
 ## From a dropped file to a model on screen
 
 ```ts
@@ -118,7 +131,7 @@ async function pack(file: File) {
 
 Running `createPackWorkers` with four workers cuts multi-texture block-compression time roughly in half compared to single-threaded `buildPack` and keeps main-thread stalls to a few milliseconds.
 
-Nothing here needs `SharedArrayBuffer` or cross-origin isolation, and the engine makes no worker, so a page under a strict CSP packs on workers too. A page in an opaque-origin iframe (sandboxed without `allow-same-origin`) can start workers from `blob:` URLs only, and Chrome refuses a module worker from a `blob:` URL there. Start each as a classic `blob:` script that imports the worker entry by its absolute URL and holds the messages that arrive before the entry serves, as `examples/pack-worker-check` does:
+Nothing here needs `SharedArrayBuffer` or cross-origin isolation. `createPackWorkers` makes no worker, so a page under a strict CSP packs on its own workers too. A page in an opaque-origin iframe (sandboxed without `allow-same-origin`) can start workers from `blob:` URLs only, and Chrome refuses a module worker from a `blob:` URL there. Start each as a classic `blob:` script that imports the worker entry by its absolute URL and holds the messages that arrive before the entry serves, as `examples/pack-worker-check` does:
 
 ```ts
 const entry = new URL('./pack-worker.js', import.meta.url).href; // the built worker module

@@ -13,7 +13,7 @@
 import type { TextureBlockFormat } from '../asset/pack-format.ts';
 import { BLOCK_FORMAT_INFO, TEXTURE_BLOCK_FORMATS, textureLevelBytes } from '../asset/texture-variant-formats.ts';
 import type { BuildOptions, PackInput, PackResult } from './build.ts';
-import { MAX_PNG_SIDE, MAX_PNG_TEXELS } from './png-pixels.ts';
+import { MAX_PNG_SIDE, MAX_PNG_TEXELS } from './limits.ts';
 
 /** Raised when a message changes shape; a port on another version answers with a malformed reply. */
 export const PACK_PROTOCOL = 1;

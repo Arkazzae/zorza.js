@@ -7,7 +7,7 @@
 import { PackError } from '../asset/pack-format.ts';
 import { BLOCK_FORMAT_INFO, TEXTURE_BLOCK_FORMATS } from '../asset/texture-variant-formats.ts';
 import type { BuildOptions } from './build.ts';
-import { GlbError, type PackBudget } from './glb.ts';
+import { GlbError, type PackBudget } from './limits.ts';
 
 /**
  * A family of block formats the packer can make: 'bc' is BC7 and BC5, which desktop GPUs sample; 'astc' ASTC and 'etc2'
@@ -118,4 +118,44 @@ export function checkBudgetOption(budget: unknown): asserts budget is PackBudget
       throw new PackError(`PackBuildOptions.budget.${key} ${text(v)} is not a non-negative integer`);
     }
   }
+}
+
+/** The options of a build on pack workers, as buildPack reads its own, and transferInputs. */
+const OPTION_FIELDS = ['order', 'smallImageBytes', 'nodeAnimation', 'compress', 'astcBlock', 'encode', 'imageFallback', 'codecs', 'budget', 'transferInputs'] as const;
+
+/**
+ * `options` as buildPack reads them, into an object of their own: each option read once by name, its own or inherited,
+ * a getter's included, and transferInputs; the entries of compress and astcBlock by index, and budget's bytes and steps
+ * by name. What is not an object stays as it is, for checkBuildOptions to refuse.
+ */
+export function namedOptions(options: unknown, forLoad = false): unknown {
+  if (!isObject(options)) return options;
+  const own: Record<string, unknown> = {};
+  for (const key of OPTION_FIELDS) {
+    if (forLoad && key === 'transferInputs') continue;
+    const v = options[key];
+    if (v !== undefined) own[key] = v;
+  }
+  for (const key of ['compress', 'astcBlock'] as const) {
+    const list = own[key];
+    if (Array.isArray(list)) own[key] = listed(list, (v) => v);
+  }
+  const budget = own.budget;
+  if (forLoad && Array.isArray(budget)) throw new PackError('PackBuildOptions.budget is not an object');
+  if (isObject(budget)) {
+    const kept: Record<string, unknown> = {};
+    for (const key of ['bytes', 'steps'] as const) {
+      const v = budget[key];
+      if (v !== undefined) kept[key] = v;
+    }
+    own.budget = kept;
+  }
+  return own;
+}
+
+/** The entries of `list` by index up to its length, read once each, as checkInputs reads them; a hole reads as undefined. */
+export function listed<T>(list: readonly unknown[], map: (v: unknown, i: number) => T): T[] {
+  const out: T[] = [];
+  for (let i = 0, n = list.length; i < n; i++) out.push(map(list[i], i));
+  return out;
 }
