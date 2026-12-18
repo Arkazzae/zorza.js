@@ -121,7 +121,7 @@ async function main(): Promise<void> {
       const work = counter ? counter(draw) : glCount(row.canvas.getContext('webgl2')!, draw);
       const replay = compare(moved[i], readCanvas(row.canvas));
       api[row.name] = work;
-      const minimum = row.name === 'pixi' ? 2 : backend === 'webgpu' ? 4 : 5;
+      const minimum = row.name === 'pixi' ? 2 : 5;
       check(row.name + ' draws', work.draws >= minimum && work.textureBytes === 0 && replay.exact,
         { ...work, minimum, mismatches: replay.pixels, alpha: replay.alpha });
     }

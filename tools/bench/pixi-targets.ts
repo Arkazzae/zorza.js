@@ -30,7 +30,7 @@ function inspect(report: Record<string, any>, backend: string, engine: string, t
   assert(stats.checks.length === 9 && stats.checks.every((c: any) => c.pass === true));
   for (const name of ['zorza', 'pixi']) {
     const row = stats.api[name];
-    assert(Number.isSafeInteger(row.draws) && row.draws >= (name === 'pixi' ? 2 : backend === 'webgpu' ? 4 : 5));
+    assert(Number.isSafeInteger(row.draws) && row.draws >= (name === 'pixi' ? 2 : 5));
     assert(Number.isSafeInteger(row.bufferBytes) && row.bufferBytes >= 0 && row.textureBytes === 0);
     for (const phase of [0, 1]) {
       const probe = stats.images[name + phase];
@@ -44,7 +44,7 @@ function inspect(report: Record<string, any>, backend: string, engine: string, t
   assert.equal(stats.comparisons.length, 2);
   assert.equal(stats.parity, stats.comparisons.every((c: any) => c.pixels === 0 && c.alpha === 0 && c.maxDiff === 0));
   const gpuMs = timing ? readGpuWindow(stats.gpu, engine, backend) : undefined;
-  if (timing && backend === 'webgpu') assert(stats.gpu.counts[0] >= (engine === 'pixi' ? 2 : 3));
+  if (timing && backend === 'webgpu') assert(stats.gpu.counts[0] >= (engine === 'pixi' ? 2 : 4));
   return { backend, engine, renderer: stats.renderers[0], chrome: chrome.version, gpuMs, parity: stats.parity,
     comparisons: stats.comparisons, api: stats.api, models: [stats.images.zorza0.model, stats.images.pixi0.model] };
 }
@@ -104,7 +104,7 @@ if (import.meta.main) {
       }
     }
     const exactParity = failures.length === 0 && rows.every(row => row.parity);
-    writeFileSync(join(out, 'summary.json'), JSON.stringify({ diagnostic: true, exactParity, rows, failures }, null, 2), { flag: 'wx' });
+    writeFileSync(join(out, 'summary.json'), JSON.stringify({ diagnostic: true, exactParity, verdict: null, reason: exactParity ? 'diagnostic only' : 'image parity not established', rows, failures }, null, 2), { flag: 'wx' });
     assert.equal(failures.length, 0, failures.join('\n'));
   } finally { rmSync(stage, { recursive: true, force: true }); }
 }

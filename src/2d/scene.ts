@@ -87,14 +87,11 @@ export interface Scene2D {
 export interface TextureRecord extends Texture2D {
   linear?: boolean;
   readonly renderTarget?: boolean;
-  /** @internal Transparent-target experiment only. */
+  /** @internal Scratch surface and resolve pass for transparent output. */
   layer?: import('./target-layer.ts').Layer;
   /** Live scene items that draw it. */
   users: number;
 }
-
-/** A linear RGBA clear colour. */
-
 
 export interface ShapeStream2D<B> {
   readonly batches: readonly ShapeBatch[];
