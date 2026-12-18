@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { controlOrder } from '../../tools/bench/pixi-controls.ts';
-import { summarizeTiling, tilingPlan } from '../../tools/bench/pixi-tiling.ts';
+import { readTilingWindow, summarizeTiling, summarizeTilingGpu, tilingGpuPlan, tilingPlan } from '../../tools/bench/pixi-tiling.ts';
 
 test('tiling controls rotate roles and alternate backend and submission order across nine groups', () => {
   const plan = tilingPlan();
@@ -85,4 +85,74 @@ test('failed independent D/C replay leaves the affected CPU comparison incomplet
   assert.equal(gpu.verdict.margin, null);
   assert.equal(gpu.verdict.decision.verdict, 'incomplete');
   assert.equal(gl.verdict.decision.verdict, 'tie');
+});
+
+test('tiling GPU samples require the measured engine, verified phases and a complete timer window', () => {
+  const ms: number[] = Array.from({ length: 48 }, (_, i) => i % 2 ? 0.125 : 0.25);
+  const stats = { backend: 'webgpu', first: 'pixi', gpu: {
+    name: 'pixi', metric: 'passBusyMs', warmup: 16, samples: 48, paints: 1, ms,
+    phases: [[0, 0], [1, -1], [-33, 65], [31, 31]], counts: Array(48).fill(1),
+    spans: ms.slice(), sums: ms.slice(), first: { frame: 0, passes: [{ kind: 'render' }] },
+  } };
+  const read = (s: typeof stats) => readTilingWindow(s, 'pixi', 'webgpu');
+  assert.equal(read(stats).ms, 0.1875);
+  const edits: ((s: typeof stats) => void)[] = [
+    s => s.first = 'zorza',
+    s => s.gpu.name = 'zorza',
+    s => s.gpu.paints = 8,
+    s => s.gpu.phases.reverse(),
+    s => s.gpu.ms.pop(),
+    s => s.gpu.spans[0] = 0,
+    s => s.gpu.counts[12]++,
+    s => s.gpu.first.passes[0].kind = 'compute',
+    s => Object.assign(s, { cpu: {} }),
+  ];
+  for (const edit of edits) {
+    const changed = structuredClone(stats);
+    edit(changed);
+    assert.throws(() => read(changed), String(edit));
+  }
+});
+
+test('tiling GPU pairs stay diagnostic until independent controls validate each backend', () => {
+  for (const backend of ['webgpu', 'webgl2']) {
+    const fixture = shots().find(s => s.backend === backend)!;
+    const series = (controls: boolean) => tilingGpuPlan(backend, controls).map((entry, i) => ({
+      ...entry, chrome: fixture.chrome, adapter: fixture.adapter, renderer: fixture.renderer, api: structuredClone(fixture.api),
+      sha256: (i + 1).toString(16).padStart(64, '0'), metric: backend === 'webgpu' ? 'passBusyMs' : 'elapsedMs',
+      ms: entry.engine === 'pixi' ? 0.25 : 0.125,
+    }));
+    const pair = series(false);
+    assert.equal(pair.length, 2);
+    assert(!('verdict' in summarizeTilingGpu(pair, backend, false)));
+    const full = series(true);
+    assert.equal(full.length, 45);
+    for (let n = 1; n <= 9; n++) {
+      const group = full.filter(s => s.launch === n);
+      const roles = group.map(s => s.role);
+      assert.deepEqual(roles.filter(r => r !== 'P'), controlOrder(n));
+      assert.equal(roles.indexOf('P') - roles.indexOf('A'), n % 2 ? 1 : -1);
+      assert.equal(group.filter(s => s.engine === 'pixi').length, 1);
+    }
+    const judge = (rows: typeof full) => summarizeTilingGpu(rows, backend, true);
+    const result = judge(full);
+    assert('verdict' in result && result.verdict?.decision.verdict === 'win');
+    assert.throws(() => judge(pair));
+    const edits: ((s: typeof full) => void)[] = [
+      s => s[1].sha256 = s[0].sha256,
+      s => s[1].engine = 'zorza',
+      s => s[1].metric = 'submissionMs',
+      s => s[1].ms = NaN,
+      s => s[1].api.zorza.bufferBytes++,
+      s => s.reverse(),
+    ];
+    for (const edit of edits) {
+      const changed = structuredClone(full);
+      edit(changed);
+      assert.throws(() => judge(changed), String(edit));
+    }
+    for (const row of full) if (row.role === 'D') row.ms *= 2;
+    const failed = judge(full);
+    assert('verdict' in failed && failed.verdict?.decision.verdict === 'incomplete');
+  }
 });

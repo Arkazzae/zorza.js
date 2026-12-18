@@ -75,6 +75,9 @@ function compare(name: string, a: Uint8ClampedArray, b: Uint8ClampedArray) {
 
 async function main(): Promise<void> {
   const query = new URLSearchParams(location.search), backend = query.get('backend');
+  const gpu = query.get('gpu');
+  if (gpu !== null && gpu !== 'zorza' && gpu !== 'pixi') throw new Error('Invalid GPU engine');
+  if (gpu && ['first', 'images', 'paints'].some(key => query.has(key))) throw new Error('Mixed timing modes');
   const paints = Number(query.get('paints') ?? 32);
   if (paints !== 8 && paints !== 32) throw new Error('Expected 8 or 32 paints');
   const first = query.get('first') ?? 'zorza';
@@ -85,6 +88,8 @@ async function main(): Promise<void> {
   const errors: string[] = [], devices: GPUDevice[] = [], renderers: string[] = [];
   const stats = harness.stats;
   Object.assign(stats, { backend, width, height, region, offsets, checks, errors, renderers });
+  // The timer observes the first timestamp-capable device. Open the measured renderer first.
+  const measure = gpu ? (await import('../pixi-blocks/gpu.ts')).prepareGpu(backend === 'webgpu') : null;
   const request = backend === 'webgpu' ? GPUAdapter.prototype.requestDevice : undefined;
   if (request) {
     GPUAdapter.prototype.requestDevice = async function (this: GPUAdapter, options?: GPUDeviceDescriptor) {
@@ -99,8 +104,9 @@ async function main(): Promise<void> {
       return device;
     };
   }
-  const engine = await createEngine2D(left, { backend, spriteHooks: [tiledSpriteHook], onError: e => errors.push(e) });
   let pixi: Awaited<ReturnType<typeof openPixi>> | undefined;
+  if (gpu === 'pixi') pixi = await openPixi(right, backend);
+  const engine = await createEngine2D(left, { backend, spriteHooks: [tiledSpriteHook], onError: e => errors.push(e) });
   try {
     if (engine.backend !== backend || engine.stats.fallbackAdapter) throw new Error('Unexpected adapter');
     engine.resize(width, height, 1);
@@ -114,7 +120,7 @@ async function main(): Promise<void> {
       sky.setOffset(x, y);
       engine.render(scene, camera);
     }
-    pixi = await openPixi(right, backend);
+    pixi ??= await openPixi(right, backend);
     stats.pixi = pixi.version;
     for (const [x, y] of offsets) {
       const group = tile(reference, { texture, region, width, height, offsetX: x, offsetY: y });
@@ -140,7 +146,8 @@ async function main(): Promise<void> {
       check('atlas ' + label, !invalid && visibleItems === 1 && drawCalls === 1 &&
         tiles === Math.ceil((width + u) / 32) * Math.ceil((height + v) / 32), { invalid, tiles, visibleItems, drawCalls });
     }
-    for (const [i, canvas] of [left, right].entries()) {
+    const canvases = gpu === 'pixi' ? [right, left] : [left, right];
+    for (const [i, canvas] of canvases.entries()) {
       if (canvas.width !== width || canvas.height !== height) throw new Error('Unexpected canvas dimensions');
       if (backend === 'webgpu') {
         const config = (canvas.getContext('webgpu') as GPUCanvasContext | null)?.getConfiguration();
@@ -153,12 +160,24 @@ async function main(): Promise<void> {
     if (!renderers[0] || renderers[0] !== renderers[1] || /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|warp/i.test(renderers[0])) {
       throw new Error('Different or unconfirmed hardware ' + renderers.join(', '));
     }
-    if (!query.has('images') && checks.every(c => c.pass) && !errors.length) stats.cpu = await cpu(draw, pixi.draw, first, paints);
+    if (!query.has('images') && checks.every(c => c.pass) && !errors.length) {
+      if (measure) {
+        await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
+        // Cycle four distinct, already proven phases. Keep the other renderer idle until replay.
+        const phases = offsets.slice(0, 4), paint = gpu === 'pixi' ? pixi.draw : draw;
+        const warmup = 16, samples = 48;
+        const window = await measure(canvases[0], devices[0], n => {
+          const [x, y] = phases[n % phases.length];
+          paint(x, y);
+        }, warmup, samples);
+        stats.gpu = { name: gpu, phases, warmup, samples, paints: 1, ...window };
+      } else stats.cpu = await cpu(draw, pixi.draw, first, paints);
+    }
     draw(1, -1);
     compare('zorza replay', sheet.getImageData(0, 0, width, height).data, readCanvas(left));
     pixi.draw(1, -1);
     compare('pixi replay', sheet.getImageData(0, 0, width, height).data, readCanvas(right));
-    if (query.has('first') || query.has('images')) {
+    if (gpu || query.has('first') || query.has('images')) {
       // Count a separate scrolling frame after timing and image checks.
       const { glCount, gpuCounters } = await import('../pixi-compare/counters.ts');
       const counter = backend === 'webgpu' ? gpuCounters() : null;
@@ -166,7 +185,7 @@ async function main(): Promise<void> {
         const update = () => paint(2, -6);
         return counter ? counter(update) : glCount(canvas.getContext('webgl2')!, update);
       };
-      stats.first = first;
+      stats.first = gpu ?? first;
       stats.api = { zorza: count(left, draw), pixi: count(right, pixi.draw) };
     }
     await Promise.all(devices.map(device => device.queue.onSubmittedWorkDone()));
