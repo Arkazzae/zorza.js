@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { createEngine, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import type { Instance } from '../../src/scene/instance.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 
 function mesh(name: string): MeshDesc {
@@ -36,7 +37,7 @@ export async function withEngine<T>(body: (engine: Engine, scene: Scene, camera:
 }
 
 /** An instance's 8-float transform slot: px, py, pz, scale, qx, qy, qz, qw. */
-export const transformOf = (scene: Scene, instance: number): number[] => {
-  const o = 8 * scene.slotOf(instance);
+export const transformOf = (scene: Scene, instance: Instance): number[] => {
+  const o = 8 * instance.slot;
   return Array.from(scene.transforms.subarray(o, o + 8));
 };

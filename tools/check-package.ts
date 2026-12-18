@@ -507,8 +507,8 @@ xy.createBody({ type: 'static', y: -0.5, shape: boxShape2D(8, 1) });
 const circle = xy.createBody({ y: 2, shape: circleShape2D(0.5) });
 for (let i = 0; i < 120; i++) xy.stepFixed();
 const y2d = circle.y;
-// Body bindings and the follow camera, through the update sequence and through a loop of the consumer's own: a
-// scene is anything with syncBody, a camera anything with position and target. A wall stands behind the player.
+// The installed package runs headlessly. Check rejection of old instance handles, then compare the
+// post-step poses and follow camera through the helper and a consumer's loop. A wall stands behind the player.
 const simulate = useHelper => {
   const sim = new World();
   sim.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
@@ -516,18 +516,21 @@ const simulate = useHelper => {
   const player = sim.createBody({ shape: boxShape(1, 1, 1), position: [0, 0.5, 0] });
   const copy = new Float64Array(7);
   let synced = 0;
-  const scene = { syncBody: (instance, w, body, interpolate) => w.writePose(body, copy, interpolate) && ++synced > 0 };
+  const scene = { transforms: new Float32Array(0) };
   const bindings = root.createBodyBindings();
-  bindings.bind(1, player);
+  let refused = false;
+  try { bindings.bind(1, player); } catch (e) { if (!(e instanceof root.EngineError)) throw e; refused = true; }
+  if (!refused || bindings.count !== 0) throw new Error('bind accepted an old instance handle');
+  const afterStep = () => { if (sim.writePose(player.id, copy, true)) synced++; };
   const camera = { position: new Float32Array(3), target: new Float32Array(3) };
   const rig = root.createFollowCamera();
   const obstruction = cameraObstruction(sim, { filter: { excludeBody: player } });
   const pose = new Float64Array(7);
   const frame = useHelper
-    ? root.createSimulationUpdate({ scene, world: sim, bindings, follow: { rig, camera, target: player.id, obstruction } })
-    : dt => { sim.step(dt); bindings.sync(scene, sim); if (sim.writePose(player.id, pose, true)) root.updateFollowCamera(rig, camera, pose, dt, obstruction); };
+    ? root.createSimulationUpdate({ scene, world: sim, bindings, afterStep, follow: { rig, camera, target: player.id, obstruction } })
+    : dt => { sim.step(dt); bindings.sync(scene, sim); afterStep(); if (sim.writePose(player.id, pose, true)) root.updateFollowCamera(rig, camera, pose, dt, obstruction); };
   for (let i = 0; i < 60; i++) frame(1 / 60, i / 60);
-  return { hash: sim.hash(), synced, arm: rig.distance, camera: Array.from(camera.position) };
+  return { hash: sim.hash(), synced, copy: Array.from(copy), arm: rig.distance, camera: Array.from(camera.position) };
 };
 const helper = simulate(true), own = simulate(false);
 // The packer with no codecs: its own deflate compresses the quad's vertices, and zorzajs/asset reads them back.
