@@ -20,7 +20,7 @@ import {
 import { createMemory, release, releaseScope, type GpuMemory, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../gpu/resources-gl.ts';
 import { QUAD_FRAGMENT, QUAD_VERTEX } from './quad-gl-shaders.ts';
-import type { Renderer2D, RendererOptions2D, SceneStyles2D } from './renderer.ts';
+import type { Renderer2D, RendererOptions2D } from './renderer.ts';
 import { textureFormatInfo, type TextureFormat2D, type TextureFormatInfo2D } from './texture-formats.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
 import type { GlVariants2D } from './variants-gl.ts';
@@ -50,9 +50,8 @@ export interface GlBase2D {
   readonly quad: WebGLProgram;
   readonly camera: WebGLUniformLocation | null;
   readonly framebuffer: WebGLFramebuffer;
-  compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void;
-  /** Runs `start`, which starts a scene's programs, counting them as started in time. */
-  inTime<T>(start: () => T): T;
+  compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void): Promise<void>;
+  checkActive(): void;
   fitTarget(width: number, height: number): void;
   pointQuadAttributes(base: number): void;
   /** Copies the canvas frame's target to the canvas. */
@@ -104,11 +103,8 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
   const clear = new Float32Array(4);
   let timer: GlBase2D['timer'] = null;
   let variants: GlVariants2D | undefined, loading: Promise<GlVariants2D> | undefined;
-  // Programs handed to the driver and not yet checked, which a destroy drops; and the late-compile ledger: every
-  // program starts at engine creation or in a scene's creation (starting), and one started otherwise counts as late.
+  // Programs the driver has not finished yet. A destroy drops them.
   const pending = new Set<StartedProgram>();
-  const compiling = new Map<string, Promise<void>>();
-  let starting = 1, lateCompiles = 0;
 
   function deleteObjects(): void {
     for (const object of owned) object.destroy();
@@ -134,31 +130,22 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     if (record.lost || gl.isContextLost()) throw lost();
   }
 
-  /**
-   * Hands a program to the driver now and checks it once the driver is done (with KHR_parallel_shader_compile without
-   * blocking), then `setup` reads its uniforms. Programs started together compile together. A key already compiling
-   * is not started twice: its waiters share one promise.
-   */
-  function compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void {
-    let done = compiling.get(key);
-    if (!done) {
-      if (starting === 0) lateCompiles++;
-      const started = startProgram(gl, key, vertex, fragment);
-      pending.add(started);
-      const stopped = (): boolean => !pending.has(started);
-      done = programsSettled(gl, record.caps.parallelCompile, [started], stopped).then(() => {
-        if (stopped()) throw destroyed();
-        checkActive();
-        pending.delete(started);
-        const program = finishProgram(gl, started);
-        programs.push(program);
-        setup(program);
-      }).finally(() => compiling.delete(key));
-      // Its waiters see a failure; this keeps one that a throwing scene start never awaited from going unhandled.
-      done.catch(() => {});
-      compiling.set(key, done);
-    }
-    waits.push(done);
+  /** Hand a program to the driver now. Once it settles, check it and let setup read its uniforms. */
+  function compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void): Promise<void> {
+    const started = startProgram(gl, key, vertex, fragment);
+    pending.add(started);
+    const stopped = (): boolean => !pending.has(started);
+    const done = programsSettled(gl, record.caps.parallelCompile, [started], stopped).then(() => {
+      if (stopped()) throw destroyed();
+      checkActive();
+      pending.delete(started);
+      const program = finishProgram(gl, started);
+      programs.push(program);
+      setup(program);
+    });
+    // The next program may throw before its caller awaits this one.
+    done.catch(() => {});
+    return done;
   }
 
   try {
@@ -168,11 +155,11 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     let quad: WebGLProgram = null!, present: WebGLProgram = null!;
     let camera: WebGLUniformLocation | null = null;
     // Each stock program has one sampler on unit zero, the initial value of a linked sampler uniform.
-    compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
+    startup.push(compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
       quad = program;
       camera = gl.getUniformLocation(program, 'camera');
-    }, startup);
-    compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }, startup);
+    }));
+    startup.push(compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }));
 
     // The quad attributes step per instance; each batch points them at its first quad (draw).
     const quadArray = gl.createVertexArray();
@@ -270,7 +257,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       get quad() { return quad; },
       get camera() { return camera; },
       get framebuffer() { return framebuffer!; },
-      compile, fitTarget, pointQuadAttributes, present: presentTarget, destroyed, lost, inTime,
+      compile, fitTarget, pointQuadAttributes, present: presentTarget, destroyed, lost, checkActive,
     };
     /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
     function loadVariants(startup: Promise<void>[] = []): Promise<GlVariants2D> {
@@ -283,19 +270,6 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       }
       return loading;
     }
-    /** Starts a scene's programs, counted as started in time. */
-    function inTime<T>(start: () => T): T {
-      checkActive();
-      starting++;
-      try {
-        return start();
-      } finally {
-        starting--;
-      }
-    }
-    function prepare(loaded: GlVariants2D, styles: SceneStyles2D): Promise<void> | null {
-      return inTime(() => loaded.prepareStyles(styles));
-    }
     // What an engine declares compiles with it: targets, bloom and hooks need the variants now.
     if (options.renderTargets || options.bloom || options.spriteHookDefinitions?.size) await loadVariants(startup);
     if (!variants?.bloomEnabled && gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0) fitTarget(gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -304,7 +278,6 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
 
     await Promise.all(startup);
     gl.useProgram(null);
-    starting = 0;
 
     return {
       backend: 'webgl2', mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
@@ -322,7 +295,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       },
       get lost() { return record.lost; },
       get gpuErrors() { return record.errorCount; },
-      get lateCompiles() { return lateCompiles; },
+      get lateCompiles() { return variants?.lateCompiles ?? 0; },
       fallbackAdapter: caps.isSoftware,
       get gpuPassMs() { return timer?.samples ? timer.ms : null; },
       get gpuSamples() { return timer?.samples ?? 0; },
@@ -348,7 +321,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
         // Blend modes are GL state. Only a scene that declares a program loads the variants and compiles one.
         let pending: Promise<void | null> | null = null;
         if (styles.emission || styles.shapeBlends || styles.maps || styles.features) {
-          pending = variants ? prepare(variants, styles) : loadVariants().then(loaded => prepare(loaded, styles));
+          pending = variants ? variants.prepareStyles(styles) : loadVariants().then(loaded => loaded.prepareStyles(styles));
         }
         return Promise.resolve(pending).then(checkActive);
       },

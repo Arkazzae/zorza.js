@@ -18,7 +18,9 @@ interface BatchProgram {
 export type GlFeatures2D = ReturnType<typeof createGlFeatures2D>;
 
 /** `sdr` names the SDR bloom path, whose quads also write emission. */
-export function createGlFeatures2D(base: GlBase2D, sdr: boolean) {
+export function createGlFeatures2D(
+  base: GlBase2D, sdr: boolean, compile: (...args: [...Parameters<GlBase2D['compile']>, Promise<void>[]]) => void,
+) {
   const gl = base.record.gl;
   const units = Int32Array.from({ length: BATCH_TEXTURES }, (_, unit) => unit);
   /** Batched quads, without and with emission. */
@@ -45,7 +47,7 @@ export function createGlFeatures2D(base: GlBase2D, sdr: boolean) {
     prepare(emission: boolean, waits: Promise<void>[]): void {
       const slot = Number(emission);
       if (batched[slot]) return;
-      base.compile(`2D batched quads${emission ? ' with emission' : ''}`, batchVertex(emission), batchFragment(emission, sdr), program => {
+      compile(`2D batched quads${emission ? ' with emission' : ''}`, batchVertex(emission), batchFragment(emission, sdr), program => {
         const array = attributes(emission);
         gl.useProgram(program);
         gl.uniform1iv(gl.getUniformLocation(program, 'sources'), units);

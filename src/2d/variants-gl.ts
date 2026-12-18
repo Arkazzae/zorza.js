@@ -52,8 +52,22 @@ export type GlVariants2D = Awaited<ReturnType<typeof createGlVariants2D>>;
  * creation; a scene's own programs start in prepareStyles. Nothing compiles while drawing.
  */
 export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[]) {
-  const { record, options, mem, sampler, white, arrays, quadArray, emptyArray, timer, compile } = base;
+  const { record, options, mem, sampler, white, arrays, quadArray, emptyArray, timer } = base;
   const gl = record.gl;
+  // Only variants can be requested twice or after startup. Concurrent scenes share each pending compilation.
+  const compiling = new Map<string, Promise<void>>();
+  let loading = 1, lateCompiles = 0;
+  function compile(key: string, vertex: string, fragment: string, setup: (program: WebGLProgram) => void, waits: Promise<void>[]): void {
+    let done = compiling.get(key);
+    if (!done) {
+      if (!loading) lateCompiles++;
+      done = base.compile(key, vertex, fragment, setup);
+      compiling.set(key, done);
+      const clear = () => compiling.delete(key);
+      done.then(clear, clear);
+    }
+    waits.push(done);
+  }
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
   const clear = new Float32Array(4);
@@ -170,7 +184,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       loadingFeatures = import('./features-gl.ts').then(module => {
         if (mem.released) throw base.destroyed();
         if (record.lost || gl.isContextLost()) throw base.lost();
-        return features = module.createGlFeatures2D(base, sdr);
+        return features = module.createGlFeatures2D(base, sdr, compile);
       });
       loadingFeatures.catch(() => { loadingFeatures = undefined; });
     }
@@ -178,9 +192,15 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   }
 
   function prepareStyles(styles: SceneStyles2D): Promise<void> | null {
+    base.checkActive();
+    loading++;
+    try { return startStyles(styles); } finally { loading--; }
+  }
+
+  function startStyles(styles: SceneStyles2D): Promise<void> | null {
     const { emission, shapeBlends, maps } = styles;
     // The scene's programs start once its features have loaded, still counted as started with the scene.
-    if (styles.features && !features) return loadFeatures().then(() => base.inTime(() => prepareStyles(styles)) ?? undefined);
+    if (styles.features && !features) return loadFeatures().then(() => prepareStyles(styles) ?? undefined);
     const waits: Promise<void>[] = [];
     if (styles.features) features!.prepare(emission, waits);
     if (emission) compileEmissive(waits);
@@ -200,7 +220,9 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     captureFences.clear();
   } });
 
+  loading = 0;
   return {
+    get lateCompiles() { return lateCompiles; },
     /** Whether the canvas frame draws into bloom's scene target instead of the engine's own. */
     get bloomEnabled() { return bloom?.enabled ?? false; },
     bloomMode: bloom ? bloom.hdr ? 'hdr' as const : 'sdr' as const : 'off' as const,
