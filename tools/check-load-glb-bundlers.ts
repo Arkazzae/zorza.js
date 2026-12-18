@@ -87,6 +87,8 @@ window.done = loadGlb('/room.glb').then(async model => {
   writeFileSync(join(out, 'room.glb'), model);
 
   const profile = join(dir, 'profile');
+  // The Xvfb launcher writes its authorization cookie here before Chrome starts.
+  mkdirSync(profile);
   const proc = spawn(CHROME, ['--headless=new', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...CHROME_FLAGS, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'pipe'] });
   let cdp: Cdp | undefined;
