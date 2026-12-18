@@ -1,6 +1,6 @@
 import { EngineError } from '../core/assert.ts';
 import { bloomMipSizes } from '../gpu/bloom-size.ts';
-import { dropProgram, finishPrograms, programsSettled, startProgram, type Gl, type StartedProgram } from '../gpu/gl.ts';
+import { dropProgram, finishPrograms, programsSettled, startProgram, type GlBase, type StartedProgram } from '../gpu/gl.ts';
 import { createMemory, releaseScope, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createGlTexture } from '../gpu/resources-gl.ts';
 import type { BloomConfig2D } from './bloom-options.ts';
@@ -27,7 +27,7 @@ interface BloomFrame {
   readonly attachments: WebGLFramebuffer[];
 }
 
-export async function makeBloomGl2D(owner: Gl, mem: GpuMemory, config: BloomConfig2D) {
+export async function makeBloomGl2D(owner: GlBase, mem: GpuMemory, config: BloomConfig2D) {
   const { gl } = owner;
   // The advertised extension must be enabled before attaching half-float colour.
   const hdr = owner.caps.floatColor && !config.forceSdr && gl.getExtension('EXT_color_buffer_float') !== null;

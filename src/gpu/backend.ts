@@ -10,7 +10,7 @@
 
 import { EngineError, fail } from '../core/assert.ts';
 import type { Gpu, GpuOptions, GpuStartFailure } from './gpu.ts';
-import type { Gl, GlOptions } from './gl.ts';
+import type { GlBase, GlOptions } from './gl.ts';
 import { acquireGl, isSoftwareRenderer, NO_WEBGL2 } from './gl-context.ts';
 import { checkSupport, requestAdapter, REQUIREMENTS_URL, supportError, supportReason, type WebGPUSupport } from './support.ts';
 
@@ -34,14 +34,14 @@ export interface BackendFailure {
  * when the renderer's start fails.
  */
 export interface GlStart {
-  createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options?: GlOptions, held?: Event | null): Gl;
-  destroyGl(record: Gl): void;
+  createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options?: GlOptions, held?: Event | null): GlBase;
+  destroyGl(record: GlBase): void;
 }
 
 /** The started backend; on WebGL 2 with the renderer's module that the caller's loader gave (`glModule`). */
 export type OpenedBackend<M extends GlStart = GlStart> =
   | { readonly backend: 'webgpu'; readonly gpu: Gpu; readonly gl: null; readonly glModule: null; readonly skipped: readonly BackendFailure[] }
-  | { readonly backend: 'webgl2'; readonly gpu: null; readonly gl: Gl; readonly glModule: M; readonly skipped: readonly BackendFailure[] };
+  | { readonly backend: 'webgl2'; readonly gpu: null; readonly gl: ReturnType<M['createGl']>; readonly glModule: M; readonly skipped: readonly BackendFailure[] };
 
 export interface OpenBackendOptions {
   backend?: BackendPreference;
@@ -124,7 +124,7 @@ export async function openBackend<M extends GlStart>(
   } finally {
     canvas.removeEventListener('webglcontextlost', hold);
   }
-  const gl = glModule.createGl(canvas, context, { onError: options.onError, disableExtensions: options.disableExtensions }, held);
+  const gl = glModule.createGl(canvas, context, { onError: options.onError, disableExtensions: options.disableExtensions }, held) as ReturnType<M['createGl']>;
   return { backend: 'webgl2', gpu: null, gl, glModule, skipped };
 }
 

@@ -15,7 +15,7 @@
 
 import { EngineError } from '../core/assert.ts';
 import {
-  checkGlError, createGl, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type Gl, type StartedProgram,
+  checkGlError, createGl2D, destroyGl, dropProgram, finishProgram, programsSettled, startProgram, type GlBase, type StartedProgram,
 } from '../gpu/gl.ts';
 import { createMemory, release, releaseScope, type GpuMemory, type GlBuffer, type GlTexture } from '../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../gpu/resources-gl.ts';
@@ -35,7 +35,7 @@ export interface GlTextureRecord extends TextureRecord {
 
 /** What variants-gl.ts draws with: the engine's context, objects and stock programs. */
 export interface GlBase2D {
-  readonly record: Gl;
+  readonly record: GlBase;
   readonly options: RendererOptions2D;
   readonly mem: GpuMemory;
   readonly sampler: WebGLSampler;
@@ -91,10 +91,10 @@ export const GL_ATTRIBUTES_2D: WebGLContextAttributes = {
  * What engine.ts loads of this module: the context's record arrives with the renderer (gpu/backend.ts openBackend), so a
  * WebGPU start downloads none of gl.ts. One object read off the import, so the bundle keeps no namespace of the module.
  */
-export const glStart2D = { createGl, destroyGl, createWebGL2Renderer2D };
+export const glStart2D = { createGl: createGl2D, destroyGl, createWebGL2Renderer2D };
 
 /** Takes over `record`: a failed start releases what it made, and the caller lets go of the context. */
-export async function createWebGL2Renderer2D(record: Gl, options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
+export async function createWebGL2Renderer2D(record: GlBase, options: RendererOptions2D = {}): Promise<Renderer2D<GlTextureRecord, GlBuffer>> {
   const gl = record.gl, mem = createMemory();
   const { TEXTURE_2D, FRAMEBUFFER, ARRAY_BUFFER, ONE_MINUS_SRC_ALPHA, FLOAT, ONE, UNPACK_ROW_LENGTH } = gl;
   const programs: WebGLProgram[] = [];
