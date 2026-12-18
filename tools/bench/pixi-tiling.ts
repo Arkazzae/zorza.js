@@ -110,7 +110,7 @@ if (import.meta.main) {
     paints: { type: 'string', default: '32' }, controls: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' },
   } });
   assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
-  const controls = values.controls, paints = Number(values.paints);
+  const controls = values.controls, paints: number = Number(values.paints);
   assert(paints === 8 || paints === 32, 'expected --paints 8 or 32');
   const vendor = resolve(values.pixi, 'node_modules/pixi.js'), out = resolve(values.out);
   const manifest = JSON.parse(readFileSync(join(vendor, 'package.json'), 'utf8'));
@@ -141,7 +141,7 @@ if (import.meta.main) {
     for (const entry of plan) {
       const { backend } = entry;
       const file = 'group' in entry ? [entry.group, entry.role, backend].join('-') : backend;
-      const params = new URLSearchParams({ backend, paints: String(paints) });
+      const params: URLSearchParams = new URLSearchParams({ backend, paints: String(paints) });
       if ('group' in entry) params.set('first', entry.first);
       const shot = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
         '--size', '1920x1080', '--frames', '2', '--timeout', '90', '--url-params', params.toString(),
