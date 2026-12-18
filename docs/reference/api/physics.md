@@ -212,7 +212,7 @@ Each query has an object form, which builds its result unless you pass `out`, an
 | `closestPoint({ point, maxDistance, filter?, out? })` | `PointHit \| null` | The nearest surface within `maxDistance` m. |
 | `closestPoint(x, y, z, maxDistance, hit, filter?)` | `boolean` | The same, into `hit`. |
 
-`shapeCast` and `closestPoint` skip triangle meshes and heightfields; rays and overlaps meet them.
+Bodies, shape casts and characters meet a triangle from its front side only. Rays, overlaps and closest points see both sides. A mesh or heightfield is a surface, so `PointHit.inside` is always false for it.
 
 | `RayHit` field | What it holds |
 | --- | --- |
@@ -374,7 +374,7 @@ A removed joint reads zeros and ignores writes. Removing either body removes the
 | `body` | `Body` | The kinematic body other bodies collide with. |
 
 > [!NOTE]
-> The controller passes through triangle meshes and heightfields. Give walkable ground box or convex colliders.
+The controller walks on triangle meshes and heightfields. Wind floor triangles counterclockwise as seen from above.
 
 ## Builders and debug lines
 

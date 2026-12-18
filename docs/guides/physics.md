@@ -135,7 +135,7 @@ import { triangleMesh } from 'zorzajs/physics';
 world.createBody({ type: 'static', shape: triangleMesh(positions, indices) });
 ```
 
-A triangle mesh or a `heightfield` goes on a static or kinematic body only. The character controller and `shapeCast` pass through both: give the ground a character walks on box or convex colliders.
+A triangle mesh or a `heightfield` goes on a static or kinematic body only. Both can support a character. For a mesh floor, order the corners of each triangle so its normal points up.
 
 ## Shapes
 

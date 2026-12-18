@@ -83,7 +83,7 @@ filter.excludeBody = player;
 if (world.rayCast(x, 2, z, 0, -1, 0, 10, hit, filter)) groundY = hit.point[1];
 ```
 
-`shapeCast` sweeps a shape, `overlapShape` and `overlapAabb` find what a shape or a box touches, and `closestPoint` finds the nearest surface. The object forms of the overlaps give each `Body` once; the number forms write collider ids into an `Int32Array`. `shapeCast` and `closestPoint` skip triangle meshes and heightfields.
+`shapeCast` sweeps a shape, `overlapShape` and `overlapAabb` find what a shape or a box touches, and `closestPoint` finds the nearest surface. The object forms of the overlaps give each `Body` once; the number forms write collider ids into an `Int32Array`. On a triangle mesh or heightfield, a shape cast stops on the front face. A closest point can lie on either side.
 
 A filter's `mask` keeps the colliders whose `category` shares a bit with it. `excludeBody` and `excludeBody2` leave out two bodies, and `includeSensors`, `excludeStatic` and `excludeDynamic` choose kinds.
 
@@ -134,7 +134,9 @@ function update(dt: number): void {
 }
 ```
 
-`maxSlope` is 0.8 rad (about 46°) and `stepHeight` 0.3 m unless you set them. `hero.position.x` reads the capsule centre, and `hero.position.set(x, y, z)` teleports it. The controller passes through triangle meshes and heightfields: give the ground it walks on box or convex colliders.
+`maxSlope` is 0.8 rad (about 46°) and `stepHeight` 0.3 m unless you set them. `hero.position.x` reads the capsule centre, and `hero.position.set(x, y, z)` teleports it. The controller can walk on a triangle mesh or a heightfield.
+
+If the character walks through the back of a wall, check the order of its vertices. For example, swap the last two indices of each triangle to make the wall face the room. For a wall between two rooms, use a closed mesh with outward normals.
 
 ## Draw the colliders
 
