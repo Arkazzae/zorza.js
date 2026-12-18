@@ -26,9 +26,10 @@
 // `display`, which runs on display colour after all of those.
 
 import { editText } from '../../shaders/edit-text.ts';
+import { packNamedFloats } from './named-floats.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
-import { packNamedFloats, SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
+import { SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 

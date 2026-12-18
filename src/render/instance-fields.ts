@@ -15,8 +15,9 @@
 // `instance` declaration is the first fields of every scene's layout that registers it (refused otherwise, naming
 // the hook), and both pack alike, so the offsets agree.
 
+import { packNamedFloats } from './named-floats.ts';
 import { fail } from '../core/assert.ts';
-import { INSTANCE_FIELD_FLOATS, packNamedFloats, type HookParam, type HookParamType } from './hook-core.ts';
+import { INSTANCE_FIELD_FLOATS, type HookParam, type HookParamType } from './hook-core.ts';
 import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 
 /** One field of SceneOptions.instanceFields: its type, and its value for an instance that is given none (default 0). */
