@@ -299,3 +299,26 @@ test('lock: a SecurityError that does not name a block (Escape during the first 
   for (let i = 0; i < 3; i++) { g.r.ptr('pointerdown', 1, 1, 1); g.r.ptr('pointerup', 1, 1, 1); await settle(); g.r.frame(); }
   assert.equal(g.look.lockState, 'refused');
 });
+
+for (const mode of ['disabled', 'blocked']) test('drag ownership ends when look is ' + mode, () => {
+  const { r, look } = setup('grant', { pointerLock: false });
+  r.frame();
+  r.ptr('pointerdown', 1, 10, 20);
+  r.frame();
+  r.ptr('pointermove', 1, 15, 20, { buttons: 1 });
+  r.frame();
+  const pointers = r.input.pointers, slot = pointers.mouse;
+  assert.ok(look.dragging && pointers.owner[slot] !== 0);
+  if (mode === 'disabled') look.enabled = false;
+  else r.input.claim('pointer');
+  r.frame();
+  assert.equal(look.dragging, false);
+  assert.equal(pointers.owner[slot], 0);
+  r.ptr('pointerup', 1, 15, 20);
+  r.frame();
+  if (mode === 'blocked') r.input.release('pointer');
+  look.enabled = true;
+  r.ptr('pointerdown', 1, 2, 4);
+  r.frame();
+  assert.equal(pointers.owner[slot], 0, 'next press is free for picking');
+});

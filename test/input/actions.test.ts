@@ -521,3 +521,15 @@ test('fixed step: edges reach exactly one tick, carry over when a frame runs non
   assert.deepEqual(held, [true, true]);
   assert.deepEqual(pressed, [true, false]);
 });
+
+test('indexed positive pad axes work standalone, with modifiers and in composites', () => {
+  for (const spec of ['PadLY+@0', 'PadLB+PadLY+@0', 'PadAxis5+@1', 'PadLX+@0+PadA@0', '1d(PadLY-@1,PadLY+@1)']) {
+    assert.equal(parseBinding(spec, null, null).spec, spec);
+  }
+  const pos = parseBinding('PadLY+@0', null, null).parts[0];
+  assert.equal(pos.ctrl, parseBinding('PadLY-@0', null, null).parts[0].ctrl);
+  assert.equal(pos.read, parseBinding('PadLY+', null, null).parts[0].read);
+  for (const spec of ['PadLY+@', 'PadLY+@99', 'PadLY+@x', 'PadA+@1', 'Ctrl++KeyS']) {
+    assert.throws(() => parseBinding(spec, null, null), spec);
+  }
+});

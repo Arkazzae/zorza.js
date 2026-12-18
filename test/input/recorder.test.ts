@@ -161,3 +161,21 @@ test('a full recorder stops cleanly and says so', () => {
   for (let f = 0; f < 60; f++) input.beginFrame(0);
   assert.equal(input.stats.replayMismatches, 0, 'what was recorded replays');
 });
+
+test('mid-run replay derives the first delta from the prelude on fresh, live and looped input', () => {
+  const live = headless(), rec = createRecorder();
+  live.beginFrame(400);
+  live.record(rec);
+  live.beginFrame(416);
+  live.beginFrame(440);
+  live.stopRecording();
+  for (const prior of [false, true]) {
+    const play = headless();
+    if (prior) play.beginFrame(8000);
+    play.replay(recordingBytes(rec).slice(), { loop: true });
+    for (const dt of [0.016, 0.024, 0.016, 0.024]) {
+      play.beginFrame(9999);
+      assert.equal(play.dt, dt);
+    }
+  }
+});

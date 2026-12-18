@@ -597,3 +597,22 @@ test('dispose: stops voices and closes a context it created', async () => {
   assert.equal(r.ctx.state, 'closed');
   assert.equal(r.audio.play('bed').playing, false);
 });
+
+test('stream seek while paused survives resume and clamps negative positions', () => {
+  const r = rig();
+  r.audio.define('voice', { src: 'voice.ogg', stream: true });
+  const sound = r.audio.play('voice');
+  const media = r.elements[r.elements.length - 1];
+  media.currentTime = 3;
+  assert.ok(sound.pause());
+  sound.time = 30;
+  assert.equal(sound.time, 30);
+  assert.equal(sound.state, 'paused');
+  assert.ok(sound.resume());
+  assert.equal(media.currentTime, 30);
+  assert.ok(sound.pause());
+  sound.time = -3;
+  assert.equal(sound.time, 0);
+  assert.ok(sound.resume());
+  assert.equal(media.currentTime, 0);
+});
