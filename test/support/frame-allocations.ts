@@ -65,6 +65,9 @@ export function measureFrameAllocations(run: (frames: number) => void, limit: nu
   const used = () => getHeapStatistics().used_heap_size;
   const profiler = new GCProfiler();
   profiler.start(); used(); run(1); used(); profiler.stop();
+  // Warm the heap reader itself before comparing adjacent reads. Its first
+  // few calls can still initialize fields of the statistics object.
+  if (options.matchEmptyWindow) for (let i = 0; i < 32; i++) used();
   const deadline = cpuMs() + (options.settleMs ?? 60_000);
   let clean = 0, window = 0, lastPerFrame = 0, badWindow = 0, badPerFrame = 0, badCollections = 0;
   const least = options.windows ?? 4;

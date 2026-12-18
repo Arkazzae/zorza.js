@@ -40,7 +40,8 @@ export async function checkExactHeap(name: string, run: RunFrames, frames?: numb
   // machine fits some 280.
   const measured = measureFrameAllocations(run, typeof observerLimit === 'number' ? observerLimit : 0.01,
     { settleMs: 3000, frames, matchEmptyWindow: observerLimit === 'empty', windows: observerLimit === null ? UNSETTLED_WINDOWS : 4 });
-  if (observerLimit !== null) assert.ok(measured.settled, `${name}: global heap grew ${measured.perFrame} B/frame`);
+  if (observerLimit === 'empty') assert.ok(measured.settled, `${name}: heap growth differs from empty windows or GC ran`);
+  else if (observerLimit !== null) assert.ok(measured.settled, `${name}: global heap grew ${measured.perFrame} B/frame`);
   await sampleExactly(name, run, { observerInclusiveBPerFrame: measured.perFrame, observerWindows: measured.windows });
 }
 

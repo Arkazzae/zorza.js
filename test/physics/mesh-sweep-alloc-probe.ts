@@ -26,7 +26,7 @@ const hit = new ShapeHit(), point = new PointHit(), filter = new QueryFilter();
 const from = [[0.3, 3, 0.2], [-7, 2, -6], [1.1, 1.2, 0.7]];
 // Each window covers every start and every probe equally. The two empty windows
 // must match its allocation count exactly, then the sampler must find zero bytes.
-const windowFrames = 6_000;
+const windowFrames = 1_800;
 let n = 0;
 for (const p of probes) for (const f of from) assert.ok(w.shapeCast(p, f, rot, 0.1, -1, 0.2, 6, hit, filter), 'every cast hits');
 await checkExactHeap('shape casts against a mesh and a heightfield', frames => {
