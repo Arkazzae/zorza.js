@@ -1,5 +1,5 @@
 // The light part of the portable hooks (RFC 20 rung 1): their types, constants and the few helpers that code drawing
-// no hook still reaches (the registry, named-float packing for instance fields, stream layouts, module names). The
+// no hook still reaches (the registry, stream layouts, module names). The
 // checking, composition and translation (hooks.ts, wgsl-subset.ts, screen-hooks.ts, line-hooks.ts,
 // material-shaders.ts, gl/hooks.ts) load on demand (hook-tools.ts), only for a scene that uses hooks: a scene without
 // them fetches none of that code.

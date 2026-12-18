@@ -177,6 +177,36 @@ test('webgl2 shadows: a view never fitted samples as lit (a light idle from the 
   engine.destroy();
 });
 
+test('a shadowed light hidden at load keeps its view through activation and changes on both backends', async () => {
+  async function check(engine: Engine) {
+    try {
+      const c = content();
+      const scene = await engine.createScene({ ...c, lights: [{ ...c.lights![0], visible: false }] });
+      const camera = engine.createCamera(), spot = scene.lights[0];
+      lookAt(camera, 0, 6, 10, 0, 0, 0);
+      engine.frame(scene, camera, 0);
+      assert.equal(engine.stats.shadowViews, 1);
+      assert.equal(engine.stats.shadowPasses, 0);
+      spot.visible = true;
+      engine.frame(scene, camera, 16);
+      assert.ok(engine.stats.shadowPasses > 0);
+      spot.set({ castShadows: false });
+      engine.frame(scene, camera, 32);
+      assert.equal(engine.stats.shadowPasses, 0);
+      spot.set({ castShadows: true });
+      spot.position.x += 1;
+      engine.frame(scene, camera, 48);
+      assert.ok(engine.stats.shadowPasses > 0);
+    } finally {
+      engine.destroy();
+    }
+  }
+  await check((await start()).engine);
+  const gpu = installFakeWebGpu();
+  try { await check(await createEngine(gpu.canvas, { tier: 'high' })); }
+  finally { gpu.restore(); }
+});
+
 // Last: it installs WebGPU's globals, which the tests above run without.
 test('webgl2 shadows: the cascades fit against the same static box as the WebGPU scene (StaticWorld.bounds)', async () => {
   const { engine } = await start();

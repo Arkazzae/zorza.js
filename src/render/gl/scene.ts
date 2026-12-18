@@ -440,10 +440,13 @@ async function fillGlScene(
   // The block-compressed texture code only for content that has such a texture, requested beside the texture upload.
   const blocks = content.textures.some((t) => t.compressed) ? import('../texture-blocks.ts') : null;
   const casts = host.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows);
-  const [upload, shadowFrame] = await Promise.all([
-    content.textures.length || content.lightmaps ? import('./texture-upload.ts') : null,
+  const texturesNeeded = content.textures.length || content.lightmaps;
+  const [upload, shadowFrame] = texturesNeeded || casts ? await Promise.all([
+    texturesNeeded ? import('./texture-upload.ts') : null,
     casts ? import('../shadow-frame.ts') : null,
-  ]);
+    blocks,
+  ]) : [null, null];
+  checkSceneOpen(mem, 'createScene');
   const { textures, formats } = upload ? await upload.uploadGlTextureList(host, mem, content.textures, decoder, blocks) : { textures: [], formats: [] };
   checkSceneOpen(mem, 'createScene');
   const lightmaps = content.lightmaps ? upload!.uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
