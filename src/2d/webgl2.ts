@@ -154,10 +154,11 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
   }
 
   try {
-    // The chosen format survives canvas resizes. Read it once, before making any resources. A canvas can
-    // already have an alpha-disabled context. Bloom's final shader always encodes its output itself.
-    if (gl.drawingBufferStorage && gl.drawingBufferFormat && gl.getContextAttributes()?.alpha) {
-      if (!options.bloom) {
+    // The format survives canvas resizes. The scene must stay single-sampled on a pre-opened context.
+    // Bloom's final shader encodes its own output, even on a canvas that supports sRGB storage.
+    if (gl.drawingBufferStorage && gl.drawingBufferFormat) {
+      const attributes = gl.getContextAttributes();
+      if (!options.bloom && attributes?.alpha && !attributes.antialias) {
         storage(gl.SRGB8_ALPHA8);
         const error = gl.getError();
         if (error !== gl.INVALID_ENUM && error !== gl.INVALID_OPERATION) checkGlError(gl, '2D WebGL 2 setup', error);

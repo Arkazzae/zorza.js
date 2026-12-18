@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { createEngine2D } from '../../src/2d/engine.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
-function surface(alpha = true) {
+function surface(alpha = true, antialias = false) {
   const fake = createFakeGl(), { gl } = fake;
   const canvas = new FakeCanvas(gl, 300, 150);
   const calls: number[][] = [];
   const ext = Object.assign(gl, {
     drawingBufferFormat: gl.RGBA8 as GLenum,
-    getContextAttributes: () => ({ alpha }),
+    getContextAttributes: () => ({ alpha, antialias }),
     drawingBufferStorage(format: GLenum, width: number, height: number) {
       calls.push([format, width, height]);
       ext.drawingBufferFormat = format;
@@ -65,8 +65,8 @@ test('direct GL still renders to declared textures and can return to the canvas'
 });
 
 test('alpha-disabled, unavailable, ignored or rejected storage uses two passes and resizes its texture', async () => {
-  for (const reason of ['alpha', 'absent', 'unknown', 'ignored', 'INVALID_ENUM', 'INVALID_OPERATION'] as const) {
-    const { gl, ext, fake, open, calls } = surface(reason !== 'alpha');
+  for (const reason of ['alpha', 'antialias', 'absent', 'unknown', 'ignored', 'INVALID_ENUM', 'INVALID_OPERATION'] as const) {
+    const { gl, ext, fake, open, calls } = surface(reason !== 'alpha', reason === 'antialias');
     let error = gl.NO_ERROR as number;
     if (reason === 'absent') Reflect.set(ext, 'drawingBufferStorage', undefined);
     if (reason === 'unknown') Reflect.set(ext, 'drawingBufferFormat', undefined);
