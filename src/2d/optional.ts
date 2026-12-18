@@ -33,7 +33,8 @@ void main(){
 }
 `;
 
-  return { transparent, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
+  const alphaMode: GPUCanvasAlphaMode = transparent ? 'premultiplied' : 'opaque';
+  return { transparent, alphaMode, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;
