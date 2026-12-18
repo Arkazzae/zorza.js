@@ -80,7 +80,7 @@ export interface LineOptions2D extends ItemOptions2D {
   width?: number;
 }
 
-const TINT_TEXT = '2D tint: expected #rrggbb, 0xrrggbb or linear [r, g, b] in [0, 1]';
+function badTint(): never { fail('2D tint: expected #rrggbb, 0xrrggbb or linear [r, g, b] in [0, 1]'); }
 
 // development only {
 /**
@@ -110,15 +110,15 @@ function encode(c: number): number {
 export function writeTint(q: Float32Array, o: number, tint: Tint2D): void {
   let r: number, g: number, b: number;
   if (typeof tint === 'string') {
-    if (!/^#[\da-f]{6}$/i.test(tint)) fail(TINT_TEXT);
+    if (!/^#[\da-f]{6}$/i.test(tint)) badTint();
     tint = parseInt(tint.slice(1), 16);
   }
   if (typeof tint === 'number') {
-    if (!Number.isInteger(tint) || tint < 0 || tint > 0xffffff) fail(TINT_TEXT);
+    if (!Number.isInteger(tint) || tint < 0 || tint > 0xffffff) badTint();
     r = SRGB_LINEAR[tint >> 16]; g = SRGB_LINEAR[(tint >> 8) & 255]; b = SRGB_LINEAR[tint & 255];
   } else {
     r = tint[0]; g = tint[1]; b = tint[2];
-    if (!(r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1)) fail(TINT_TEXT);
+    if (!(r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1)) badTint();
   }
   q[o] = r; q[o + 1] = g; q[o + 2] = b;
 }
@@ -376,7 +376,8 @@ export class Item2D {
 
   /** Cold path of live(), kept out of it so the setters that call it stay small enough to inline. */
   gone(): never {
-    fail(this.h.scene.destroyed ? '2D scene was destroyed' : '2D item was removed');
+    this.h.scene.checkOpen();
+    fail('2D item was removed');
   }
 
   /** Opacity in [0, 1]; 1 by default. */
@@ -699,7 +700,8 @@ export class Group2D {
   get alive(): boolean { return this.#alive && !this.#h.scene.destroyed; }
 
   check(): void {
-    if (!this.alive) fail(this.#h.scene.destroyed ? '2D scene was destroyed' : '2D group was removed');
+    this.#h.scene.checkOpen();
+    if (!this.#alive) fail('2D group was removed');
   }
 
   moved(): void { this.#h.groupMoved(this); }

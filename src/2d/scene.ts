@@ -402,7 +402,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const isMap = 'mode' in definition;
     const make = isMap ? (definition as ColorMapSource2D).sceneEffects : this.#hooks?.sceneEffects;
     if (typeof make !== 'function') {
-      fail(isMap ? '2D sprite: a colour map comes from createColorMap' : `2D sprite hook: unknown hook '${(definition as SpriteHookBinding2D).name}'`);
+      if (isMap) fail('2D sprite: a colour map comes from createColorMap');
+      fail(`2D sprite hook: unknown hook '${(definition as SpriteHookBinding2D).name}'`);
     }
     return this.effects = make(this, this.#textures.length, this.#textureLookup, this.#effectBackend, this.#hooks);
   }
@@ -603,7 +604,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   /** The effects, for a sprite's colorMap, hook and params: fails while no sprite of the scene has one. */
   spriteEffects(replace = false): SceneEffects2D<R> {
-    if (!this.effects) fail(replace ? '2D sprite: replacement requires an item with the same effect kind' : '2D sprite: expected a sprite drawn through a hook');
+    if (!this.effects) {
+      if (replace) fail('2D sprite: replacement requires an item with the same effect kind');
+      fail('2D sprite: expected a sprite drawn through a hook');
+    }
     return this.effects;
   }
 
