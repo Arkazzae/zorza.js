@@ -251,6 +251,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
       const k = kindIndex(kind);
       const local = st.freeRing[st.kindBase[k] + st.freeFirst[k]];
       const slot = st.freeCount[k] ? st.kindBase[k] + local : 0;
+      const positioned = options?.position !== undefined;
       const emitter = new Emitter(root, slot, options?.rate ?? st.kinds[k].rate, options);
       if (!slot) {
         // development only {
@@ -276,7 +277,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
       st.period[slot] = st.now;
       st.listIndex[slot] = st.listCount;
       st.list[st.listCount++] = slot;
-      emitter._write(emitter.parent !== null);
+      emitter._write(emitter.parent !== null || positioned);
       return emitter;
     },
     kinds: initial.kinds,

@@ -574,5 +574,10 @@ test('named kinds, placement, rotation and parent ownership', async () => {
   e.burst(1);
   frame(r, scene);
   assert.equal(r.engine.stats.particles.spawned, 1);
+  e.remove({ now: true });
+  const moved = scene.addEmitter('trail', { position: [2, 0, 0] });
+  moved.position.x = 4;
+  frame(r, scene);
+  assert.ok(rec[0] > 2 && rec[0] < 4, 'an explicit initial position starts the path before the first frame');
   r.engine.destroy(); r.fake.restore();
 });
