@@ -5,7 +5,6 @@
   "docs/guides/geometry-in-code.md": { "unmarked": 1 },
   "docs/guides/lights-and-shadows.md": { "unmarked": 2 },
   "docs/guides/materials.md": { "unmarked": 1 },
-  "docs/guides/physics.md": { "unmarked": 2 },
   "docs/guides/procedural-textures.md": { "unmarked": 2 },
   "docs/guides/world-streaming-and-edits.md": { "unmarked": 1 },
   "docs/reference/api/content-and-geometry.md": { "unmarked": 2 },

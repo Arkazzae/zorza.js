@@ -14,9 +14,13 @@ mutate() { # name, test file, test-name pattern, perl substitution, file
   if git diff --quiet -- "$F"; then echo "== $name: PATCH DID NOT APPLY"; bad=1; return; fi
   echo "== $name"
   git diff -U0 -- "$F" | grep '^[-+][^-+]' | sed 's/^/   /'
-  out=$(timeout 60 node --max-old-space-size=1024 --test --test-name-pattern="$pattern" "$T" 2>&1); s=$?
+  out=$(timeout 60 node --max-old-space-size=1024 --test --test-reporter=tap --test-name-pattern="$pattern" "$T" 2>&1); s=$?
   if [ $s -eq 0 ]; then echo "   STILL PASSES: the case does not test this check"; bad=1
-  else echo "$out" | grep -E '^not ok|✖|^ℹ (pass|fail)|^# (pass|fail)' | head -6 | sed 's/^/   /'; fi
+  elif [ "$s" -ne 1 ] || ! echo "$out" | sed -nE 's/^not ok [0-9]+ - //p' | grep -Eq "$pattern"; then
+    echo "   No matching test failure in $T (exit $s)"
+    echo "$out" | head -16
+    bad=1
+  else echo "$out" | grep -E '^not ok|^# (pass|fail)' | head -6 | sed 's/^/   /'; fi
   git checkout -q -- "$F"
 }
 W=src/physics/world.ts
@@ -139,6 +143,7 @@ mutate 'C2 a compound child ignores its quaternion' test/physics/mass.test.ts 'c
   's/child\.position, child\.quaternion\);/child.position, undefined);/' $W
 mutate 'A1 2D awake = false does nothing' test/physics2d/body-objects.test.ts '2D awake' \
   's/ else if \(!b\[o \+ B\.asleep\]\) b\[o \+ B\.sleepTime\] = this\.world\._sleepDelay;//' $P
+T=test/physics/body-objects.test.ts
 mutate 'U1 createBody ignores bodyUserData' $T 'old option names' \
   's/    if \(old\.bodyUserData !== undefined\) fail[^\n]*\n//' $W
 mutate 'U2 createBody ignores linearVelocity' $T 'old option names' \
