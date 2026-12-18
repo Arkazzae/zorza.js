@@ -63,10 +63,7 @@ async function main(): Promise<void> {
       const adapter = name === 'zorza' ? await zorza(canvas, backend, textures, errors) : await pixi(canvas, backend, textures);
       rows.push({ name, canvas, adapter });
       if (backend === 'webgpu') {
-        const config = (canvas.getContext('webgpu') as GPUCanvasContext | null)?.getConfiguration();
-        if (devices.length !== rows.length || config?.device !== devices[rows.length - 1]) {
-          throw new Error('Unexpected WebGPU device for ' + name);
-        }
+        if (devices.length !== rows.length) throw new Error('Expected one WebGPU device per engine');
       } else {
         const gl = canvas.getContext('webgl2');
         if (!gl || gl.isContextLost()) throw new Error('Expected a live WebGL 2 context');
@@ -78,6 +75,13 @@ async function main(): Promise<void> {
     }
     if (new Set(renderers).size !== 1) throw new Error('Different adapters ' + renderers.join(', '));
     const initial = rows.map(row => capture(row, 0));
+    // PixiJS can configure its presentation canvas on the first render.
+    if (backend === 'webgpu') {
+      for (const [i, row] of rows.entries()) {
+        const config = (row.canvas.getContext('webgpu') as GPUCanvasContext | null)?.getConfiguration();
+        if (config?.device !== devices[i]) throw new Error('Unexpected WebGPU device for ' + row.name);
+      }
+    }
     compare('phase 0', initial[0], initial[1]);
     const moved = rows.map(row => capture(row, 1));
     compare('phase 1', moved[0], moved[1]);
