@@ -11,7 +11,7 @@ const backend = new URLSearchParams(location.search).get('backend') === 'webgl2'
 async function run(): Promise<void> {
   const options = new URLSearchParams(location.search);
   if (options.has('profile')) return (await import('./profile.ts')).profile(backend);
-  const streaming = options.has('stream');
+  const streaming = options.has('stream'), images = streaming && options.has('images');
   const canvas = document.createElement('canvas');
   const w = canvas.width = streaming ? innerWidth : 480;
   canvas.height = streaming ? innerHeight : 256;
@@ -37,12 +37,20 @@ async function run(): Promise<void> {
     for (let i = 0; i < source.positions.length; i += 3) {
       const x = source.positions[i], y = source.positions[i + 1];
       source.positions[i + 2] = 0.035 * Math.sin(6 * x) * Math.cos(5 * y);
+      if (images) {
+        // The plane has constant normals. Differentiate its relief to expose the two cuts in the lit image.
+        const nx = -0.21 * Math.cos(6 * x) * Math.cos(5 * y), ny = 0.175 * Math.sin(6 * x) * Math.sin(5 * y);
+        const length = Math.hypot(nx, ny, 1);
+        source.normals[i] = nx / length;
+        source.normals[i + 1] = ny / length;
+        source.normals[i + 2] = 1 / length;
+      }
     }
     const original = buildMesh(source), reduced = buildClusterMesh(source, { pixelError: 6 });
     if (!reduced.clusterLod) throw new Error(reduced.fallbackReason ?? 'No cluster hierarchy');
     const exact = { ...reduced, clusterLod: { ...reduced.clusterLod, pixelError: 0 } };
     if (streaming) {
-      await (await import('./stream.ts')).measureStream(engine, camera, exact, backend, options.has('images') ? canvas : undefined);
+      await (await import('./stream.ts')).measureStream(engine, camera, exact, backend, images ? canvas : undefined);
       finishChecks();
       return;
     }
