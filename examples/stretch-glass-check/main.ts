@@ -1,5 +1,5 @@
 // A glass or volume-faded static placed with a mirrored or per-axis scale: the game's own instances of its mesh take
-// such a scale only once SceneOptions.stretch lists the mesh, with the same refusal on both backends, and every scene
+// such a scale only once the mesh has stretch: true, with the same refusal on both backends, and every scene
 // draws without GPU errors.
 import { createEngine, lookAt } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -40,14 +40,14 @@ async function main(): Promise<void> {
           const scene = await engine.createScene({
             textures: [],
             materials: [{ unlit: true, color: [0.1, 0.3, 0.2] }, material],
-            meshes: [pane, wall],
+            meshes: [{ ...pane, stretch: listed }, wall],
             statics: [{ mesh: 0, position: [-1.5, 0, 1], scale }, { mesh: 1, position: [0, 0, -1] }],
-          }, { ...options, ...(listed ? { stretch: ['pane'] } : {}) });
-          const plain = scene.spawn(0, { position: [1.5, 0, 1] });
+          }, options);
+          const plain = scene.add(0, { position: [1.5, 0, 1] });
           const tries: [string, () => void][] = [
-            ['spawn mirrored', () => scene.spawn(0, { position: [1.5, 1, 1], scale: -1 })],
-            ['spawn per-axis', () => scene.spawn(0, { position: [1.5, -1, 1], scale: [1, 2, 1] })],
-            ['setScale', () => scene.setScale(plain, 1, 2, 1)],
+            ['spawn mirrored', () => scene.add(0, { position: [1.5, 1, 1], scale: -1 })],
+            ['spawn per-axis', () => scene.add(0, { position: [1.5, -1, 1], scale: [1, 2, 1] })],
+            ['setScale', () => plain.scale.set(1, 2, 1)],
           ];
           for (const [call, run] of tries) {
             let error: unknown = null;

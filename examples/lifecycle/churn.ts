@@ -24,9 +24,9 @@
 //     core type, other load, clocks);
 //   - the medians, and the median of the rounds' ratios, over those rounds.
 // Each part is also timed per operation: despawn, spawn, the flush per
-// removed instance, the full rewrite, the placement (setTransform).
+// removed instance, the full rewrite, the placement (position, quaternion and scale).
 //
-// It also checks that nothing grew after the warm-up, that every stale handle
+// It also checks that nothing grew after the warm-up, that each sampled object
 // is rejected (and a write through one changes nothing), and that the image
 // equals a fresh scene holding only the final live instances (image=0 skips
 // that comparison).
@@ -35,7 +35,8 @@
 // integer random generator, preallocated tables), so the heap growth
 // tools/shot.ts reports is the engine's.
 
-import { lookAt, type Camera, type Engine, type Scene, type SpawnOptions } from '../../src/engine.ts';
+import type { Instance } from '../../src/scene/instance.ts';
+import { lookAt, type Camera, type Engine, type Scene } from '../../src/engine.ts';
 import { rewriteDynamic } from '../../src/render/dynamic-draws.ts';
 import { box, builder, beginSubmesh, cylinder, finish, plane, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
@@ -113,8 +114,8 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
     return x & 0x3fffffff;
   };
   const U = 1 / 1073741824;
-  const options: SpawnOptions[] = PALETTE.map((tint) => ({ tint }));
-  const live = new Int32Array(LIVE), kindOf = new Uint8Array(LIVE), picks = new Int32Array(CHURN);
+  const options = PALETTE.map((tint) => ({ tint }));
+  const live = new Array<Instance>(LIVE), kindOf = new Uint8Array(LIVE), picks = new Int32Array(CHURN);
   // CHURN distinct instances per frame (a stamp per instance marks this frame's picks).
   const picked = new Int32Array(LIVE);
   let stamp = 0;
@@ -126,19 +127,22 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
   // image of a churned scene can then be compared exactly with a fresh one (overlapping surfaces would
   // tie in depth along their intersections, and ties resolve by draw order).
   const side = Math.ceil(Math.sqrt(LIVE)), cell = 200 / side;
-  const place = (i: number, h: number, k: number): void => {
+  const place = (i: number, h: Instance, k: number): void => {
     const s = 0.6 + rand30() * U * 0.4, yaw = rand30() * U * 6.283, room = Math.max(0, cell - 0.85) * 0.5;
     const x = ((i % side) + 0.5) * cell - 100 + (rand30() * U * 2 - 1) * room, z = (Math.floor(i / side) + 0.5) * cell - 100 + (rand30() * U * 2 - 1) * room;
-    scene.setTransform(h, x, lift[k] * s, z, 0, Math.sin(yaw * 0.5), 0, Math.cos(yaw * 0.5), s);
+    h.position.set(x, lift[k] * s, z);
+    h.quaternion.set(0, Math.sin(yaw * 0.5), 0, Math.cos(yaw * 0.5));
+    h.scale = s;
   };
   for (let i = 0; i < LIVE; i++) {
     const k = rand30() & 3;
-    live[i] = scene.spawn(kinds[k], options[rand30() % options.length]);
+    live[i] = scene.add(kinds[k], options[rand30() % options.length]);
     kindOf[i] = k;
     place(i, live[i], k);
   }
 
-  const dead = new Int32Array(CHURN * (CHURN_FRAMES + WARMUP + BLOCK * 6) + 16);
+  // Retain a bounded sample across slot reuse without keeping every removed object alive.
+  const dead = new Array<Instance>(CHURN), slots = new Int32Array(CHURN);
   let deadCount = 0;
   let variant = 2;
   // Section timings of the current frame (ms), read after the frame.
@@ -150,11 +154,16 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
     if (variant === 2) {
       // Despawn, spawn and placement in separate loops, each timed.
       const t0 = performance.now();
-      for (let k = 0; k < CHURN; k++) { const h = live[picks[k]]; scene.despawn(h); dead[deadCount++] = h; }
+      for (let k = 0; k < CHURN; k++) {
+        const h = live[picks[k]];
+        if (deadCount < CHURN) { slots[k] = h.slot; dead[k] = h; }
+        h.remove();
+        deadCount++;
+      }
       const t1 = performance.now();
       for (let k = 0; k < CHURN; k++) {
         const i = picks[k], kind = rand30() & 3;
-        live[i] = scene.spawn(kinds[kind], options[rand30() % options.length]);
+        live[i] = scene.add(kinds[kind], options[rand30() % options.length]);
         kindOf[i] = kind;
       }
       const t2 = performance.now();
@@ -163,7 +172,7 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
     } else {
       // Everything a spawn writes, into existing instances, then the same placement.
       const t0 = performance.now();
-      for (let k = 0; k < CHURN; k++) rewriteDynamic(dyn, arena, materials, scene.slotOf(live[picks[k]]), options[rand30() % options.length]);
+      for (let k = 0; k < CHURN; k++) rewriteDynamic(dyn, arena, materials, live[picks[k]].slot, options[rand30() % options.length]);
       const t1 = performance.now();
       for (let k = 0; k < CHURN; k++) { const i = picks[k]; place(i, live[i], kindOf[i]); }
       sec[3] = t1 - t0; sec[2] = performance.now() - t1;
@@ -227,19 +236,21 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
   const sizesEnd = sizes();
   const rebuilds = dyn.rebuilds - rebuildsAtStart.value;
 
-  // Stale handles of every generation are rejected; a write through one changes nothing.
+  // Removed objects reject writes after slot reuse; a write through one changes nothing.
+  const sampled = Math.min(deadCount, CHURN);
   let staleAccepted = 0;
-  for (let k = 0; k < deadCount; k++) if (scene.isAlive(dead[k])) staleAccepted++;
+  for (let k = 0; k < sampled; k++) if (dead[k].alive) staleAccepted++;
   let probes = 0, writesLeaked = 0;
-  for (let k = deadCount - 1; k >= 0 && probes < 200; k--) {
-    const stale = dead[k], s = stale & dyn.slotMask;
+  for (let k = sampled - 1; k >= 0 && probes < 200; k--) {
+    const stale = dead[k], s = slots[k];
     if (dyn.handles[s] === 0) continue;
     const before = dyn.transforms.slice(s * 8, s * 8 + 8);
-    scene.setTransform(stale, 999, 999, 999, 0, 0, 0, 1, 9);
-    scene.setTint(stale, 0, 0, 0, 0);
-    scene.despawn(stale);
+    const owner = dyn.handles[s];
+    try { stale.position.set(999, 999, 999); writesLeaked++; } catch { /* removed */ }
+    try { stale.tint = [0, 0, 0, 0]; writesLeaked++; } catch { /* removed */ }
+    if (stale.remove()) writesLeaked++;
     const after = dyn.transforms.subarray(s * 8, s * 8 + 8);
-    if (after.some((v, i) => v !== before[i]) || !scene.isAlive(dyn.handles[s])) writesLeaked++;
+    if (after.some((v, i) => v !== before[i]) || dyn.handles[s] !== owner) writesLeaked++;
     probes++;
   }
 
@@ -257,9 +268,11 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
     const fresh = await engine.createScene(finishContent(c), { dynamicCapacity: LIVE });
     fresh.envIntensity = scene.envIntensity;
     for (let i = 0; i < LIVE; i++) {
-      const s = scene.slotOf(live[i]), o = s * 8, t = dyn.transforms, tint = dyn.tint;
-      const h = fresh.spawn(kinds[kindOf[i]], { tint: [tint[s * 4], tint[s * 4 + 1], tint[s * 4 + 2], tint[s * 4 + 3]] });
-      fresh.setTransform(h, t[o], t[o + 1], t[o + 2], t[o + 4], t[o + 5], t[o + 6], t[o + 7], t[o + 3]);
+      const s = live[i].slot, o = s * 8, t = dyn.transforms, tint = dyn.tint;
+      const h = fresh.add(kinds[kindOf[i]], { tint: [tint[s * 4], tint[s * 4 + 1], tint[s * 4 + 2], tint[s * 4 + 3]] });
+      h.position.set(t[o], t[o + 1], t[o + 2]);
+      h.quaternion.set(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
+      h.scale = t[o + 3];
     }
     f = 0;
     await frames((now) => {
@@ -314,8 +327,8 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
   const ratioMedian = median(ratios);
   const grew = sizesAfterWarmup.some((v, i) => v !== sizesEnd[i]);
   check('churn: no buffer or typed array grows after warm-up', !grew, { sizesAfterWarmup: sizesAfterWarmup.join(','), sizesEnd: sizesEnd.join(',') });
-  check('churn: stale handles of every generation are rejected', staleAccepted === 0 && writesLeaked === 0 && probes > 0,
-    { staleChecked: deadCount, staleAccepted, writesThroughStaleHandles: probes, leaked: writesLeaked });
+  check('churn: removed objects reject writes after slot reuse', staleAccepted === 0 && writesLeaked === 0 && probes > 0,
+    { staleChecked: sampled, staleAccepted, writesThroughStaleHandles: probes, leaked: writesLeaked });
   if (diff) {
     check('churn: the image equals a fresh scene with the final live instances', diff.pixels === 0,
       { differingPixels: diff.pixels, maxChannelDiff: diff.maxDiff, pixels: canvas.width * canvas.height, at: diff.at });

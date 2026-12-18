@@ -177,8 +177,8 @@ async function thinFeatureFixture(engine: Engine, size: VolumeDesc['size']): Pro
   // inner set stands in the smoke's upper half (6 m away), the front set 0.5 m before it, below (4.5 m away).
   const place = (scene: Scene): void => {
     for (let i = 0; i < 16; i++) {
-      scene.spawn(0, { position: [(i - 7.5) * 0.12023, 0.5, 0] });
-      scene.spawn(1, { position: [(i - 7.5) * 0.09018, -0.45, 1.5] });
+      scene.add(0, { position: [(i - 7.5) * 0.12023, 0.5, 0] });
+      scene.add(1, { position: [(i - 7.5) * 0.09018, -0.45, 1.5] });
     }
   };
   // The poles alone: which pixels they cover, and which wholly. WebGL 2 reads one sample's depth of an antialiased
@@ -239,7 +239,7 @@ async function fadeOutOfViewFixture(engine: Engine, size: VolumeDesc['size']): P
     volumes: [{ size, position: [0, 0, 40], halfSize: [1, 1, 1], density: new Uint8Array(size.width * size.height * size.depth).fill(210),
       medium: { scattering: [0, 0, 0], extinction: 0.6, emission: [0.5, 0, 0] } }],
   });
-  scene.spawn(0, { position: [0, 0, 0] });
+  scene.add(0, { position: [0, 0, 0] });
   const camera = engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0], near: 0.1, far: 20 });
   for (let frame = 0; frame < 2; frame++) engine.frame(scene, camera, frame * 16);
   scene.destroy();
@@ -267,16 +267,16 @@ async function glassFixture(engine: Engine, size: VolumeDesc['size']): Promise<v
   check('volume reports glass support', scene.volumeCaps?.glass === true, { glass: scene.volumeCaps?.glass ?? false });
   let frame = 0;
   for (const [material, label] of ['clear', 'rough'].entries()) {
-    const pane = scene.spawn(0, { materials: [material] });
+    const pane = scene.add(0, { materials: [material] });
     const samples = [];
     for (const z of [1.3, 0, -1.3]) {
-      scene.setPosition(pane, 0, 0, z);
+      pane.position.set(0, 0, z);
       engine.frame(scene, camera, frame++ * 16);
       samples.push(sample(readCanvas(canvas), canvas.width / 2, canvas.height / 2)[0]);
     }
     check(`volume transport through ${label} glass follows front, middle and back of the ray`,
       samples[0] > 45 && samples[1] > samples[0] + 25 && samples[2] > samples[1] + 10, { samples: JSON.stringify(samples) });
-    scene.despawn(pane);
+    pane.remove();
   }
   scene.destroy();
 }
@@ -302,11 +302,11 @@ async function fadeFixture(engine: Engine): Promise<void> {
   check('volume reports blended coverage support', scene.volumeCaps?.fade === true, { fade: scene.volumeCaps?.fade ?? false });
   let frame = 0;
   for (const [material, label] of ['alpha', 'additive'].entries()) {
-    const sprite = scene.spawn(0, { materials: [material] });
+    const sprite = scene.add(0, { materials: [material] });
     const samples = [];
     for (const z of [1.3, 0, -1.3]) {
       density[frame] += 1;
-      scene.setPosition(sprite, 0, 0, z);
+      sprite.position.set(0, 0, z);
       engine.frame(scene, camera, frame++ * 16);
       scene.writeVolume(0, density);
       engine.frame(scene, camera, frame++ * 16);
@@ -320,7 +320,7 @@ async function fadeFixture(engine: Engine): Promise<void> {
     }
     check(`volume attenuates ${label} sprites behind its entry`,
       samples[0] > 170 && samples[0] > samples[1] + 20 && samples[1] > samples[2] + 15, { samples: JSON.stringify(samples) });
-    scene.despawn(sprite);
+    sprite.remove();
   }
   scene.destroy();
 }
@@ -379,8 +379,8 @@ async function churnFixture(engine: Engine, size: VolumeDesc['size']): Promise<v
   let baseline = '';
   for (let i = 0; i < 4; i++) {
     const scene = await engine.createScene(content, { volumes });
-    scene.spawn(0, { position: [-0.5, 0, 0] });
-    scene.spawn(0, { position: [0.5, 0, 0], materials: [1] });
+    scene.add(0, { position: [-0.5, 0, 0] });
+    scene.add(0, { position: [0.5, 0, 0], materials: [1] });
     const caps = scene.volumeCaps;
     check('volume tier reports composite, shadows, glass and blend capabilities',
       caps?.hdr === !sdr && caps.receiveShadows === (tier !== 'low') && caps.beforeBlended && caps.glass === !sdr && caps.fade === !sdr,

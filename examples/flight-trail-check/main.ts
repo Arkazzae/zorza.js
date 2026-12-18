@@ -70,7 +70,7 @@ async function sample(dual: boolean) {
       lights: [lamp(0, 0)],
     }, { ambient: { intensity: Math.PI * 0.5 }, mergeStatics: false });
     scene.envIntensity = 0;
-    const shutter = scene.spawn(1, { visibility: source });
+    const shutter = scene.add(1, { visibility: source });
     const camera = () => engine.createCamera({ projection: 'orthographic', position: [0, 0, 3], target: [0, 0, 0],
       height: 4.5, near: 0.1, far: 20 });
     const views = await engine.prepareViews(scene, [{ camera: camera(), mask: source, destination: 0, temporalScale: 1 },
@@ -80,7 +80,7 @@ async function sample(dual: boolean) {
     function draw(name: Stimulus, frame: number) {
       const active = frame >= change - 8 && frame < (name === 'delayed' ? change + 1 : change);
       const x = (Math.min(change - 1, frame) - (change - 4.5)) * 0.25 / ppm;
-      scene.setPosition(shutter, active && (name === 'shutter' || name === 'delayed') ? x : 10, 0, 0.5);
+      shutter.position.set(active && (name === 'shutter' || name === 'delayed') ? x : 10, 0, 0.5);
       const lightOn = active && name === 'light';
       scene.setLight(0, lamp(lightOn ? x : 0, lightOn ? 6 : 0));
       engine.frameViews(scene, views, (frame + 1) * 1000 / 60);

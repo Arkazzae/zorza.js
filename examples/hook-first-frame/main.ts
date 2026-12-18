@@ -75,7 +75,7 @@ async function main(): Promise<void> {
     const scene = await engine.createScene(content(true), { hooks: [WAVE], mergeStatics: false } as SceneOptions);
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    scene.spawn(1, { position: [1.2, 0, 0] });
+    scene.add(1, { position: [1.2, 0, 0] });
     const POSE = 1.3;
     const first = frameAt(scene, camera, POSE, 0);
     const warm: number[] = [], warmCpu: number[] = [];
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     scene.destroy();
     // The same pose without the sun's shadows, for the shadow's presence.
     const unshadowed = await engine.createScene(content(false), { hooks: [WAVE], mergeStatics: false } as SceneOptions);
-    unshadowed.spawn(1, { position: [1.2, 0, 0] });
+    unshadowed.add(1, { position: [1.2, 0, 0] });
     const plain = frameAt(unshadowed, camera, POSE, 0);
     unshadowed.destroy();
 

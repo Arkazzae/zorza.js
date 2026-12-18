@@ -72,9 +72,9 @@ async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOpt
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    const h = scene.spawn(1, { ...(lightMask !== undefined ? { lightMask } : {}) });
-    scene.setPosition(h, 1, 0, 0);
-    scene.setUser(h, 1, 0, 0);
+    const h = scene.add(1, { ...(lightMask !== undefined ? { lightMask } : {}) });
+    h.position.set(1, 0, 0);
+    h.user.set(1, 0, 0);
     let pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
       engine.frame(scene, camera, f * 1000 * FIXED_DT);

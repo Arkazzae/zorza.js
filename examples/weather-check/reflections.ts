@@ -56,13 +56,13 @@ export async function reflections(engine: Engine, capture: Capture, show: Show):
         scale: [1, height, 1], visibility: 1 }))],
     }, { mergeStatics: false, screen: mode === 'screen' ? screen : undefined });
     scene.clearColor.set([0.089, 0.227, 0.429]);
-    const marker = scene.spawn(2, { visibility: 1 });
+    const marker = scene.add(2, { visibility: 1 });
     const views = planar ? await engine.prepareViews(scene, [
       { camera: reflection, mask: 1, destination: 0 }, { camera: main, mask: 3 },
     ]) : undefined;
     capture('', scene, main, views);
     for (const [i, px] of x.entries()) {
-      scene.setPosition(marker, px, y[i], -0.99);
+      marker.position.set(px, y[i], -0.99);
       const frame = capture(mode, scene, main, views);
       if (i === 3) show(mode + ' · offscreen source', frame);
       if (mode === 'baked') baseline.push(frame);

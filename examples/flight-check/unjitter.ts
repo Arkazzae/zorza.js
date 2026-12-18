@@ -82,7 +82,7 @@ async function still(): Promise<void> {
   const { canvas, engine, read } = await engineOn(2 * W, H);
   try {
     const scene = await engine.createScene(stillContent(true), { mergeStatics: false });
-    const p2 = scene.spawn(3, { position: [0.9, 0, 0], visibility: 4 });
+    const p2 = scene.add(3, { position: [0.9, 0, 0], visibility: 4 });
     const source = camera(engine, 0.9), second = camera(engine, 0.7875 * 0.8), left = camera(engine, 2), right = camera(engine, 2);
     const targets = [{ camera: source, mask: 1, destination: 0 }, { camera: second, mask: 2, destination: 1 }];
     const at = (x: number) => ({ x, y: 0, width: W, height: H });
@@ -91,7 +91,7 @@ async function still(): Promise<void> {
       for (let k = 0; k < frames; k++, f++) {
         await new Promise(requestAnimationFrame);
         // Whole output pixels a frame, so the history the movers' velocity finds is last frame's texel for texel.
-        if (move) scene.setPosition(p2, 0.9, (k + 1) * 3 * PX, 0);
+        if (move) p2.position.set(0.9, (k + 1) * 3 * PX, 0);
         engine.frameViews(scene, views, f * 1000 / 60);
       }
       return read();
@@ -148,7 +148,7 @@ async function parityFrame(temporal: boolean, direct: boolean): Promise<{ pixels
     engine.post.directOutput = direct;
     const scene = await engine.createScene(parityContent(), { mergeStatics: false });
     // The portal as an instance, so its shadow is drawn from the dynamic set's depth list.
-    scene.spawn(2, { position: [0, 0, 0.5], visibility: 2 });
+    scene.add(2, { position: [0, 0, 0.5], visibility: 2 });
     const source = engine.createCamera({ projection: 'orthographic', height: 0.9, position: [0, 0, -3], target: [0, 0, -4], near: 0.1, far: 20 });
     const main = camera(engine, 2);
     const views = await engine.prepareViews(scene, [{ camera: source, mask: 1, destination: 0 },
@@ -207,7 +207,7 @@ async function edit(): Promise<void> {
       void done.then(() => { published = true; }, () => { published = true; });
       for (let k = 0; k < 240 && !published; k++) { frame(); await new Promise((r) => setTimeout(r, 0)); }
       await done;
-      scene.spawn(mesh, { position: [0.9, 0, 0], visibility: 4 });
+      scene.add(mesh, { position: [0.9, 0, 0], visibility: 4 });
       drawn = mesh;
     } catch (e) { error = String((e as Error)?.message ?? e); }
     for (let k = 0; k < 12; k++) { await new Promise(requestAnimationFrame); frame(); }

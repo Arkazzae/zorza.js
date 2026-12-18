@@ -59,12 +59,12 @@ async function trunk(tier: 'low' | 'medium'): Promise<void> {
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }],
       water: createWater({ bounds: [-4, -1, 4, 8], waves: 0, refraction: 0, foam: 0, reflectance: 1 }),
     });
-    const log = scene.spawn(2);
+    const log = scene.add(2);
     const camera = engine.createCamera({ projection: 'orthographic', height: H / ppm, near: 0.1, far: 20 });
     lookAt(camera, 0, 3 * cosine, 5, 0, 0, 0.5);
     let time = 0, errors = 0;
     const shot = (y: number): Uint8ClampedArray => {
-      scene.setPosition(log, 0, y, 1.35);
+      log.position.set(0, y, 1.35);
       engine.frame(scene, camera, time += 17);
       errors += engine.stats.gpuErrors;
       return readCanvas(canvas);

@@ -81,12 +81,12 @@ async function main() {
     materials: [{ color: [0.6, 0.12, 0.08], roughness: 0.4 }],
     lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
   });
-  const cube = scene.spawn('cube');
+  const cube = scene.add('cube');
   const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
   const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
   resize();
   new ResizeObserver(resize).observe(canvas);
-  engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
+  engine.start(scene, camera, (_dt, time) => cube.rotation.set(0, time, 0));
 }
 main();
 ```

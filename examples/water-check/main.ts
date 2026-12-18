@@ -39,7 +39,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] }],
       water,
     });
-    const marker = scene.spawn(2);
+    const marker = scene.add(2);
     const camera = engine.createCamera({ projection: 'orthographic', height: H / ppm, near: 0.1, far: 20 });
     lookAt(camera, 0, 3 * cosine, 5, 0, 0, 0.5);
     let time = 0, errors = 0, late = 0;
@@ -52,7 +52,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     // Orthographic reference from geometry only. The mirror image sits below the bank
     // by the original marker height projected onto the camera's up axis.
     for (const [px, py] of [[-2, 0.72], [1.5, 0.91], [-1, 2.45]]) {
-      scene.setPosition(marker, px, py, -0.99);
+      marker.position.set(px, py, -0.99);
       const image = frame();
       let count = 0, x = 0, y = 0;
       for (let row = H / 3 + 2; row < H; row++) for (let col = 0; col < W; col++) {
@@ -81,7 +81,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
       { blue: bent[front + 2], red: bent[front] });
 
     // A flat surface with no foam or absorption. Only the refraction strength changes between captures.
-    const square = scene.spawn(4);
+    const square = scene.add(4);
     water.sky = [0.32, 0.51, 0.74]; water.waves = 0;
     water.absorption = [0, 0, 0]; water.foam = 0;
     water.refraction = 0; water.reflectance = 0;
@@ -89,12 +89,12 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     water.refraction = 0.85; water.reflectance = 0;
     const shift = refraction(straight, frame());
     check(tier + ' submerged tile refraction', shift.pass, shift.measured);
-    scene.despawn(square);
+    square.remove();
 
     // A red panel straddles the waterline. Its top is above water, so no refraction
     // can put red pixels above it. A tap displaced by the bed depth can copy the
     // submerged half there, including a thin fringe from bilinear colour sampling.
-    scene.setPosition(marker, 1.5, 0, 1.3);
+    marker.position.set(1.5, 0, 1.3);
     const centre = W / 2 + 1.5 * ppm, halfWidth = Math.ceil(0.23 * ppm);
     const top = Math.floor(H / 2 + ((1.3 - 0.5) / 2 - 0.23 * cosine) * ppm);
     water.refraction = 0; water.reflectance = 0;
@@ -115,7 +115,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
 
     // Mirror only, no refraction. Repeat the flat reference, then compare the reflection at two wave
     // phases a quarter second apart. A stationary distortion must fail just like a missing ripple.
-    scene.setPosition(marker, 1.5, 0.91, -0.99);
+    marker.position.set(1.5, 0.91, -0.99);
     water.refraction = 0; water.reflectance = 1;
     water.absorption = [0.58, 0.16, 0.09]; water.foam = 0;
     const flat = frame(), repeat = frame();

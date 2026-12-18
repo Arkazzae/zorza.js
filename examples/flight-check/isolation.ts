@@ -18,8 +18,8 @@ export async function isolation(): Promise<void> {
       meshes: [plane('near', 0.3, 0.35), plane('far', 1, 0.22, 1)],
       materials: [{ unlit: true, color: [1, 0, 0] }, { unlit: true, color: [0, 1, 0] }],
     });
-    const mover = scene.spawn(0);
-    scene.spawn(1, { position: [0, 0, -0.5] });
+    const mover = scene.add(0);
+    scene.add(1, { position: [0, 0, -0.5] });
     const left = { camera: engine.createCamera(), temporalScale: 1, rect: { x: 0, y: 0, width, height } };
     const right = { camera: engine.createCamera(), temporalScale: 1, rect: { x: width, y: 0, width, height } };
     lookAt(right.camera, 1, 1, 3, 0, 0, 0);
@@ -32,7 +32,7 @@ export async function isolation(): Promise<void> {
         await new Promise(requestAnimationFrame);
         const x = frame * 0.12 - 0.4;
         lookAt(left.camera, -x * 0.5, 0.2, 3, 0, 0, 0);
-        scene.setPosition(mover, x, 0, 0.2);
+        mover.position.set(x, 0, 0.2);
         if (paired && frame === 5) views.cut(0);
         engine.frameViews(scene, views, (frame + (paired ? 8 : 0)) * 1000 / 60);
         read.clearRect(0, 0, width, height);

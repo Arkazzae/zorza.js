@@ -35,7 +35,7 @@ async function overlap(placement: Placement, ortho: boolean, split: boolean): Pr
       statics,
     });
     scene.clearColor.fill(0);
-    if (placement === 'spawned') DISTANCES.forEach((d, i) => scene.spawn(0, { position: [0, 0, -d], scale: scale(d), materials: [i] }));
+    if (placement === 'spawned') DISTANCES.forEach((d, i) => scene.add(0, { position: [0, 0, -d], scale: scale(d), materials: [i] }));
     const camera = engine.createCamera(ortho ? { projection: 'orthographic', height: 10, near: 0.05, far: 10_000 } : { near: 0.05, fovY: Math.PI / 3 });
     lookAt(camera, 0, 0, 0, 0, 0, -1);
     const layout = split ? panes : [{ x: 0, y: 0, width: W, height: H }];

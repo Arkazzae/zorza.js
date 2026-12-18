@@ -193,11 +193,11 @@ function moverCamera(engine: Engine): Camera {
 /** Spawns the mover; returns how to pose it at frame f. */
 function spawnMover(scene: Scene, mode: Mover): (f: number) => void {
   // The hook slides the box SLIDE either way of 0; the morph target moves it from −SLIDE by up to 2 SLIDE.
-  const h = scene.spawn(2, { position: [mode === 'hook' ? 0 : mode === 'morph' ? -SLIDE : moverX(0), 0.4, 0] });
+  const h = scene.add(2, { position: [mode === 'hook' ? 0 : mode === 'morph' ? -SLIDE : moverX(0), 0.4, 0] });
   const weights = new Float32Array(1);
   return (f) => {
-    if (mode === 'rigid' || mode === 'idle') scene.setPosition(h, moverX(f), 0.4, 0);
-    if (mode === 'morph') { weights[0] = morphWeight(f); scene.setMorphWeights(h, weights); }
+    if (mode === 'rigid' || mode === 'idle') h.position.set(moverX(f), 0.4, 0);
+    if (mode === 'morph') { weights[0] = morphWeight(f); h.setMorphWeights(weights); }
   };
 }
 
@@ -263,19 +263,20 @@ async function railingScene(engine: Engine, withCharacter: boolean, hooked = fal
     lights: [{ kind: 'directional', direction: [-0.3, -1, -0.6], color: [1, 1, 1], intensity: 2.5, castShadows: false }],
   } as unknown as SceneContent;
   const scene = await engine.createScene(content, { mergeStatics: false, ...(hooked ? { hooks: [SLIDE_HOOK] } : {}) } as SceneOptions);
-  if (hooked) scene.spawn(5, { position: [0.6, 1.5, -0.5] });
+  if (hooked) scene.add(5, { position: [0.6, 1.5, -0.5] });
   if (!withCharacter) return { scene, step: () => {} };
   const skel = createSkeleton(pc.skeleton);
   const walk = compileGraph({ layers: [{ states: { walk: 'walk' } }] }, skel, pc.clips.map((d) => createClip(skel, d)));
   const world = createAnimWorld();
   const anim = world.add(skel, { graph: walk, sink: scene });
-  const handle = scene.spawn(4, { jointOffset: anim.jointOffset });
+  const handle = scene.add(4, { jointOffset: anim.jointOffset });
   const yaw = Math.PI / 2, qy = Math.sin(yaw / 2), qw = Math.cos(yaw / 2);
   return {
     scene,
     step(f) {
       const x = walkerX(f);
-      scene.setTransform(handle, x, 0, 0, 0, qy, 0, qw, 1);
+      handle.position.set(x, 0, 0);
+      handle.quaternion.set(0, qy, 0, qw);
       world.setWorldTransform(anim, x, 0, 0, 0, qy, 0, qw, 1);
       world.update(DT);
     },
@@ -724,7 +725,9 @@ async function stable(): Promise<void> {
       const scenes: Scene[] = [];
       for (const o of opened) {
         const { content } = await moverContent('rigid');
-        scenes.push(await o.engine.createScene(content, { mergeStatics: false, pick: { meshes: ['mover', 'wall'] } } as SceneOptions));
+        scenes.push(await o.engine.createScene({
+          ...content, meshes: content.meshes.map(mesh => ({ ...mesh, pick: mesh.name === 'mover' || mesh.name === 'wall' })),
+        }, { mergeStatics: false }));
       }
       const cams = opened.map((o) => moverCamera(o.engine));
       const handles = scenes.map((s) => s.spawn(2, { position: [0, 0.4, 0] }));
@@ -919,7 +922,7 @@ async function views(): Promise<void> {
         postOf(o.engine).taa = taaOn;
         const scene = await o.engine.createScene(await content(), { mergeStatics: false });
         const mover = spawnMover(scene, 'rigid');
-        scene.spawn(3, { position: [0, 1.2, 2.6], visibility: 2 });
+        scene.add(3, { position: [0, 1.2, 2.6], visibility: 2 });
         const main = moverCamera(o.engine), map = o.engine.createCamera({ projection: 'orthographic', height: 6, near: 0.1, far: 20 });
         map.up[0] = 0; map.up[1] = 0; map.up[2] = -1;
         lookAt(map, 0, 10, 0, 0, 0, 0);

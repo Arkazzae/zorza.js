@@ -83,11 +83,11 @@ async function main(): Promise<void> {
     const camera = engine.createCamera({ fovY: 1, position: [0, 0, 4], target: [0, 0, 0] });
     const run: Run = { engine, canvas, camera, f: 0 };
     let scene = await engine.createScene(content());
-    const h = scene.spawn('panel', { position: [XS[2], 0, 0] }), alive = scene.instancesAlive;
+    const h = scene.add('panel', { position: [XS[2], 0, 0] }), alive = scene.instancesAlive;
     const refusedBy = {
-      spawn: refused(() => scene.spawn('panel', { position: [XS[2], 2, 0], scale: -1 })),
-      setTransform: refused(() => scene.setTransform(h, { scale: -1 })),
-      setScale: refused(() => scene.setScale(h, -1, 1, 1)),
+      spawn: refused(() => scene.add('panel', { position: [XS[2], 2, 0], scale: -1 })),
+      setTransform: refused(() => h.scale = -1),
+      setScale: refused(() => h.scale.set(-1, 1, 1)),
     };
     check('refusals', refusedBy.spawn && refusedBy.setTransform && refusedBy.setScale && scene.instancesAlive === alive, { ...refusedBy, spawned: scene.instancesAlive - alive });
     const drawn = shown(run, scene);
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
       edit.removeStatics(1);
       await publish(run, scene, edit);
       const gone = shown(run, scene);
-      scene.spawn('panel', { position: [XS[1], 0, 0] });
+      scene.add('panel', { position: [XS[1], 0, 0] });
       const after = shown(run, scene);
       check(`reuse, ${stretch ?? 'default'}`, before[1] > SHOWN && gone[1] < SHOWN && after[0] > SHOWN && after[1] > SHOWN,
         { before: before[1], removed: gone[1], respawned: after[1], left: after[0] });

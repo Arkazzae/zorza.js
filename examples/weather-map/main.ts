@@ -68,7 +68,7 @@ function mapContent(): SceneContent {
   }
   statics.push({ mesh: 8, position: [x, h, z], scale: [2.2, 0.06, 1.6] });
   return {
-    meshes, materials, statics,
+    meshes: meshes.map((mesh, i) => ({ ...mesh, pick: i >= 6 && i <= 8 })), materials, statics,
     lights: [
       { kind: 'directional', direction: [0.75, -0.48, 0.33], color: [1, 0.88, 0.69], intensity: 3.8, castShadows: true },
       { kind: 'point', position: [x, waist + 0.36, z], color: [1, 0.62, 0.26], intensity: 3.5, range: 3 },
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
     ...(params.has('allocations') ? { fixedDt: 1 / 60, timestamps: false } : {}) });
   engine.post.dither = 0;
   const scene = await engine.createScene(mapContent(), {
-    volumes, pick: { meshes: [6, 7, 8] }, fog: { color: [0.32, 0.41, 0.44], density: 0.009 },
+    volumes, fog: { color: [0.32, 0.41, 0.44], density: 0.009 },
     ambient: { sky: [0.56, 0.72, 0.81], ground: [0.44, 0.39, 0.27], intensity: 1.25 },
   });
   scene.clearColor.set([0.27, 0.35, 0.38]);

@@ -94,8 +94,8 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     const scene = await engine.createScene(s.content, { mergeStatics: s.merge === true });
     scene.clearColor.fill(0);
     for (const p of s.spawns ?? []) {
-      const h = scene.spawn(p.mesh, { position: p.position, ...(p.rotation ? { quaternion: p.rotation } : {}), ...(p.scale ? { scale: p.scale } : {}), ...(p.cast === false ? { castShadows: false } : {}) });
-      if (p.visible === false) scene.setVisible(h, false);
+      const h = scene.add(p.mesh, { position: p.position, ...(p.rotation ? { quaternion: p.rotation } : {}), ...(p.scale ? { scale: p.scale } : {}), ...(p.cast === false ? { castShadows: false } : {}) });
+      if (p.visible === false) h.visible = false;
     }
     const c = s.camera;
     const camera = engine.createCamera(c.ortho !== undefined ? { projection: 'orthographic', height: c.ortho, near: 0.1, far: 100 } : { fovY: c.fovY ?? (40 * Math.PI) / 180, near: 0.1 });

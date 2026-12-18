@@ -19,6 +19,7 @@
 // Exposes globalThis.__zorza = { ready, error, frame, stats }; stats.anim holds the
 // animation world's CPU timings per stage and stats.animInfo what the page picked.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene } from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
@@ -210,13 +211,14 @@ async function main(): Promise<void> {
     return g;
   };
 
-  interface Placed { inst: AnimInstance; handles: number[]; x: number; z: number }
+  interface Placed { inst: AnimInstance; handles: Instance[]; x: number; z: number }
   const place = (x: number, z: number, yaw: number, graph: AnimGraph | null): Placed => {
     const inst = world.add(skel, { graph, sink: scene });
     const qy = Math.sin(yaw / 2), qw = Math.cos(yaw / 2);
     const handles = ch.meshes.map((m) => {
-      const h = scene.spawn(m, { jointOffset: inst.jointOffset });
-      scene.setTransform(h, x, lift, z, 0, qy, 0, qw, 1);
+      const h = scene.add(m, { jointOffset: inst.jointOffset });
+      h.position.set(x, lift, z);
+      h.quaternion.set(0, qy, 0, qw);
       return h;
     });
     world.setWorldTransform(inst, x, lift, z, 0, qy, 0, qw, 1);
@@ -224,10 +226,10 @@ async function main(): Promise<void> {
   };
   const move = (p: Placed, x: number, y: number, z: number, yaw: number): void => {
     const qy = Math.sin(yaw / 2), qw = Math.cos(yaw / 2);
-    for (let i = 0; i < p.handles.length; i++) scene.setTransform(p.handles[i], x, y + lift, z, 0, qy, 0, qw, 1);
+    for (let i = 0; i < p.handles.length; i++) { p.handles[i].position.set(x, y + lift, z); p.handles[i].quaternion.set(0, qy, 0, qw); }
     world.setWorldTransform(p.inst, x, y + lift, z, 0, qy, 0, qw, 1);
   };
-  const marker = (): number => scene.spawn(markerMesh);
+  const marker = (): Instance => scene.add(markerMesh);
   /** World position of a joint of an instance (after the last update). */
   const jointWorld = (p: Placed, j: number, out: number[]): void => {
     const m = p.inst.model, w = p.inst.world;
@@ -322,7 +324,7 @@ async function main(): Promise<void> {
               const tz = s[2] + forward[2] * (0.55 * L + 0.4 * L * Math.sin(ph * 0.7)) + forward[0] * 0.5 * L;
               iks[i].target[0] = tx; iks[i].target[1] = ty; iks[i].target[2] = tz;
               iks[i].pole[0] = s[0] + side * 0.6 * L; iks[i].pole[1] = s[1] - 0.6 * L; iks[i].pole[2] = s[2] - forward[2] * 0.8 * L;
-              scene.setPosition(markers[i], tx, ty, tz);
+              markers[i].position.set(tx, ty, tz);
             }
           },
           camera: (cam) => lookAt(cam, 1.3 * H, H * 0.95, 1.6 * H, 0, H * 0.6, 0.1 * H),
@@ -358,7 +360,7 @@ async function main(): Promise<void> {
             const x = head[0] + 1.2 * S * Math.sin(a), y = head[1] + 0.35 * S * Math.sin(t * 1.3);
             const z = head[2] + forward[2] * 1.2 * S * Math.cos(a);
             for (let i = 0; i < looks.length; i++) { looks[i].target[0] = x; looks[i].target[1] = y; looks[i].target[2] = z; }
-            scene.setPosition(mk, x, y, z);
+            mk.position.set(x, y, z);
           },
           camera: (cam) => lookAt(cam, 0.35 * H, H * 0.85, 1.45 * H, 0, H * 0.68, 0.1 * H),
           orbit: { yaw: 0.2, pitch: 0.15, distance: 1.5 * H, target: [0, H * 0.68, 0.1 * H] },

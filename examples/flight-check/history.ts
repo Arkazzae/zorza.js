@@ -53,9 +53,9 @@ export async function open(width: number, mode: Mode, part: 'both' | 'source' | 
     const main = camera(), other = camera();
     const native = rasterScale(mode) !== undefined;
     const scene = await engine.createScene(content(width, part, native), { mergeStatics: false });
-    const back = part !== 'front' ? scene.spawn(0, { visibility: sky }) : null;
-    const red = part !== 'front' ? scene.spawn(1, { visibility: sky }) : null;
-    const green = part !== 'source' ? scene.spawn(1, { visibility: front, materials: [3] }) : null;
+    const back = part !== 'front' ? scene.add(0, { visibility: sky }) : null;
+    const red = part !== 'front' ? scene.add(1, { visibility: sky }) : null;
+    const green = part !== 'source' ? scene.add(1, { visibility: front, materials: [3] }) : null;
     const views = part === 'both' ? await engine.prepareViews(scene, [
       { camera: other, mask: sky, destination: 0, temporalScale: rasterScale(mode) },
       { camera: main, mask: front, temporalScale: native ? 1 : undefined },
@@ -64,9 +64,9 @@ export async function open(width: number, mode: Mode, part: 'both' | 'source' | 
       canvas, engine, views, scene, other, gpu: timer(canvas, engine),
       // One frame without the comparison's cuts and colour switches, the movers parked (motion.ts).
       step(f: number) {
-        if (back !== null) scene.setMaterial(back, 0);
-        if (red !== null) scene.setPosition(red, -2.5, 0, 0.5);
-        if (green !== null) scene.setPosition(green, 5, 0, 0.5);
+        if (back !== null) back.material = 0;
+        if (red !== null) red.position.set(-2.5, 0, 0.5);
+        if (green !== null) green.position.set(5, 0, 0.5);
         if (views) engine.frameViews(scene, views, f * 1000 / 60);
         else engine.frame(scene, main, f * 1000 / 60);
       },
@@ -76,9 +76,9 @@ export async function open(width: number, mode: Mode, part: 'both' | 'source' | 
           if (views) views.cut(0);
           else if (part === 'source') engine.cut();
         }
-        if (back !== null) scene.setMaterial(back, f === 0 || f >= cut ? 4 : 0);
-        if (red !== null) scene.setPosition(red, x, 0, 0.5);
-        if (green !== null) scene.setPosition(green, y, 0, 0.5);
+        if (back !== null) back.material = f === 0 || f >= cut ? 4 : 0;
+        if (red !== null) red.position.set(x, 0, 0.5);
+        if (green !== null) green.position.set(y, 0, 0.5);
         if (views) engine.frameViews(scene, views, f * 1000 / 60);
         else engine.frame(scene, main, f * 1000 / 60);
       },

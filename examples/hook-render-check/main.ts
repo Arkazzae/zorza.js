@@ -11,7 +11,7 @@
 //   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines;
 //   masked gradients  animated masked flags with explicit texture gradients in a surface helper, against implicit ones;
 //   user        a vertex hook moving vertices by user.y, the static's from StaticInstanceDesc.user and the dynamic's set
-//               each frame by Scene.setUser to time × 0.5, against placements (the shadow follows each setUser);
+//               each frame by Instance.user.set to time × 0.5, against placements (the shadow follows each setUser);
 //   user colour a surface hook scaling the base colour by user.x = 0.5, against the factor halved;
 //   params      a vertex hook moving vertices by params.lift × params.k, with two materials naming it: the static's
 //               k set each frame by Scene.setHookParam to time × 0.5, the dynamic's (material 2) 0.25, against
@@ -39,6 +39,7 @@
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-render-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import type { Instance } from '../../src/scene/instance.ts';
 import { createEngine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
@@ -168,16 +169,16 @@ async function render(
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    const h = scene.spawn(extra.mesh ?? (extra.skinned ? 2 : 1), {
+    const h = scene.add(extra.mesh ?? (extra.skinned ? 2 : 1), {
       ...(at.castShadows === false ? { castShadows: false } : {}), ...(extra.material !== undefined ? { materials: [extra.material] } : {}),
       ...(extra.skinned ? { jointOffset: scene.allocateJoints(1) } : {}),
     });
-    if (extra.also !== undefined) scene.spawn(1, { position: [2, 0, 0], materials: [extra.also] });
+    if (extra.also !== undefined) scene.add(1, { position: [2, 0, 0], materials: [extra.also] });
     let pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
       // The time the frame draws with: the clock steps before drawing (src/core/clock.ts tick).
-      scene.setPosition(h, 1, dynamicY((f + 1) * FIXED_DT), 0);
-      if (dynamicUser !== undefined) { const u = dynamicUser((f + 1) * FIXED_DT); scene.setUser(h, u[0], u[1], u[2]); }
+      h.position.set(1, dynamicY((f + 1) * FIXED_DT), 0);
+      if (dynamicUser !== undefined) { const u = dynamicUser((f + 1) * FIXED_DT); h.user.set(u[0], u[1], u[2]); }
       extra.frame?.(scene, (f + 1) * FIXED_DT);
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
@@ -452,28 +453,28 @@ async function renderFields(
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
     // B before A: the slots written later (A every frame, D) are uploaded in runs that must not cover B's.
-    const b = scene.spawn(1, hooked ? { position: [2.5, 0, 0], fields: { dir: UP } } : { position: [2.5, 0.25, 0], tint: [1, 0.5, 0.25, 1] });
-    const a = scene.spawn(1, hooked ? { position: [1, 0, 0], fields: { dir: UP } } : { position: [1, 0, 0] });
+    const b = scene.add(1, hooked ? { position: [2.5, 0, 0], params: { dir: UP } } : { position: [2.5, 0.25, 0], tint: [1, 0.5, 0.25, 1] });
+    const a = scene.add(1, hooked ? { position: [1, 0, 0], params: { dir: UP } } : { position: [1, 0, 0] });
     if (hooked) {
-      const o = scene.slotOf(b) * scene.fieldStride;
+      const o = b.slot * scene.fieldStride;
       scene.fields[o + scene.fieldOffset('amount')] = 0.25;
       scene.fields.set([1, 0.5, 0.25, 1], o + scene.fieldOffset('shade'));
-      scene.markFields(scene.slotOf(b), 1);
+      scene.markFields(b.slot, 1);
     }
     const before = scene.transforms;
-    const c = scene.spawn(1, hooked ? { position: [0, 0, 0], fields: { dir: UP, amount: 2 } } : { position: [0, 2, 0] });
+    const c = scene.add(1, hooked ? { position: [0, 0, 0], params: { dir: UP, amount: 2 } } : { position: [0, 2, 0] });
     const grew = scene.transforms !== before;
-    const cSlot = scene.slotOf(c);
-    let d = 0, pixels: Uint8ClampedArray | null = null;
+    const cSlot = c.slot;
+    let d: Instance | null = null, pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
       const t = (f + 1) * FIXED_DT;
-      if (hooked) scene.setField(a, 'amount', t * 0.5); else scene.setPosition(a, 1, t * 0.5, 0);
-      if (f === 1) scene.despawn(c);
-      if (f === 2) d = scene.spawn(1, hooked ? { position: [-2.5, 0, 0], fields: { dir: UP } } : { position: [-2.5, 0, 0] });
+      if (hooked) a.params.amount = t * 0.5; else a.position.set(1, t * 0.5, 0);
+      if (f === 1) c.remove();
+      if (f === 2) d = scene.add(1, hooked ? { position: [-2.5, 0, 0], params: { dir: UP } } : { position: [-2.5, 0, 0] });
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
     }
-    const out = { pixels: pixels!, reused: scene.slotOf(d) === cSlot, grew, dynamicDraws: engine.stats.dynamicDraws, late: engine.stats.lateCompiles };
+    const out = { pixels: pixels!, reused: d?.slot === cSlot, grew, dynamicDraws: engine.stats.dynamicDraws, late: engine.stats.lateCompiles };
     scene.destroy();
     return out;
   } finally {
@@ -509,7 +510,7 @@ async function renderCap(tier: 'low' | 'medium', hooked: boolean): Promise<Uint8
     const scene = await engine.createScene(content, { mergeStatics: false, ...(hooked ? { hooks: [CAP_HOOK], instanceFields: FIELDS } : {}) } as SceneOptions);
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    scene.spawn(1, hooked ? { position: [1, 0, 0], fields: { dir: UP, amount: 0.25 } } : { position: [1, 0, 0] });
+    scene.add(1, hooked ? { position: [1, 0, 0], params: { dir: UP, amount: 0.25 } } : { position: [1, 0, 0] });
     for (let f = 0; f < FRAMES; f++) engine.frame(scene, camera, f * 1000 * FIXED_DT);
     const pixels = readCanvas(canvas);
     late = engine.stats.lateCompiles;
@@ -585,7 +586,7 @@ async function checkGradientMovers(): Promise<void> {
     const scene = await engine.createScene(content(material, { y: 0 }, undefined, true), { mergeStatics: false, hooks: [GRADIENT_HOOK] });
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    scene.spawn(2, { position: [1, 0, 0], jointOffset: scene.allocateJoints(1) });
+    scene.add(2, { position: [1, 0, 0], jointOffset: scene.allocateJoints(1) });
     for (let f = 0; f < FRAMES; f++) engine.frame(scene, camera, f * 1000 * FIXED_DT);
     const { taa, gpuErrors, lateCompiles } = engine.stats;
     check('masked gradients: TAA movers', taa.historyFrames > 0 && gpuErrors === 0 && lateCompiles === 0,

@@ -71,14 +71,16 @@ async function buildContent(): Promise<SceneContent> {
 /** Spawns past every initial capacity (dynamicCapacity 4, jointCapacity 8): instances, items and joints grow. */
 function populate(scene: Scene): void {
   for (let i = 0; i < SPAWN; i++) {
-    const h = scene.spawn(i % 5 === 0 ? 'pane' : 'crate');
+    const h = scene.add(i % 5 === 0 ? 'pane' : 'crate');
     const x = (i % 20) - 9.5, z = Math.floor(i / 20) * 0.9 - 2;
-    scene.setTransform(h, x * 0.9, 0.25, z, 0, Math.sin(i * 0.3), 0, Math.cos(i * 0.3), 0.4);
+    h.position.set(x * 0.9, 0.25, z);
+    h.quaternion.set(0, Math.sin(i * 0.3), 0, Math.cos(i * 0.3));
+    h.scale = 0.4;
   }
   for (let i = 0; i < 3; i++) {
     const joints = scene.allocateJoints(120);
-    const fig = scene.spawn('figure', { jointOffset: joints });
-    scene.setPosition(fig, -2 + i * 2, 0, 3);
+    const fig = scene.add('figure', { jointOffset: joints });
+    fig.position.set(-2 + i * 2, 0, 3);
   }
 }
 

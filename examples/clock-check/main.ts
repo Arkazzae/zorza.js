@@ -19,8 +19,8 @@ async function main() {
   const scene = await engine.createScene({ ...base,
     materials: [...base.materials!, { name: 'rain', unlit: true, color: [0.5, 0.7, 0.78], alpha: 0.46,
       alphaMode: 'blend', doubleSided: true }] }, { dynamicCapacity: drops + 1 });
-  scene.spawn(0);
-  const rain = Array.from({ length: drops }, () => scene.spawn(1));
+  scene.add(0);
+  const rain = Array.from({ length: drops }, () => scene.add(1));
   const camera = engine.createCamera({ fovY: 0.71, near: 0.1 });
   const eased = params.get('ease') !== '0';
   // Scene state depends on show time alone. The engine's submission clock may keep advancing across a seek.
@@ -32,10 +32,10 @@ async function main() {
     scene.setLight(0, { kind: 'directional', direction: [0.75, -0.65, -0.4], intensity: 3.2 * sky });
     for (let i = 0; i < drops; i++) {
       const shown = i < v.rain * drops;
-      scene.setVisible(rain[i], shown);
+      rain[i].visible = shown;
       if (shown) {
         const y = 8 - (i * 3.853 + seconds * 11) % 8;
-        scene.setPosition(rain[i], (i * 7.131 % 13) - 6.5 + y * 0.16, y, (i * 2.393 % 10) - 3);
+        rain[i].position.set((i * 7.131 % 13) - 6.5 + y * 0.16, y, (i * 2.393 % 10) - 3);
       }
     }
     engine.frame(scene, camera, now);

@@ -4,19 +4,19 @@
 // checks the import specifiers.
 //
 // Two rooms along −z joined by a narrow doorway in the wall between them. The hero is a CharacterController: the
-// keys set its walk, gravity is integrated here, and `move` runs before the world steps. A crate, bound to its
-// instance with createBodyBindings, hangs without gravity until the hero passes DROP_Z, then falls. The follow camera trails the hero and
+// keys set its walk, gravity is integrated here, and `move` runs before the world steps. The crate follows its body,
+// which hangs without gravity until the hero passes DROP_Z, then falls. The follow camera trails the hero and
 // cameraObstruction pulls it in front of the wall it would otherwise sit behind. Each room's art streams in as a
 // region of an editable scene (createWorldStreamer, createSceneStreamTarget); the colliders are the game's own and
 // stay put, so a replay meets the same physics whatever the streamer has loaded.
 //
-// Frame order (one engine.frame): input.beginFrame → the hero's move → world.step → bindings.sync → the hero's
-// instance from its controller → updateFollowCamera → streamer.update. The engine draws after the update returns.
+// Frame order (one engine.frame): input.beginFrame → the hero's move → world.step → the hero's
+// instance from its controller → updateFollowCamera → streamer.update. The engine copies the crate pose before drawing.
 
 import {
-  buildMesh, createBodyBindings, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, nodeWorldPose, resetFollowCamera,
-  updateFollowCamera, type BodyBindings, type Camera, type EditTextureDesc, type FollowCamera, type HookDesc, type MeshDesc, type MaterialDesc, type Scene,
-  type SceneContent, type SceneOptions, type StaticInstanceDesc, type StreamLevelContent, type WorldStreamer,
+  buildMesh, createFollowCamera, createSceneStreamTarget, createWorldStreamer, distancePolicy, nodeWorldPose, resetFollowCamera,
+  updateFollowCamera, type Instance, type Camera, type FollowCamera, type HookDesc, type MeshDesc, type MaterialDesc, type Scene,
+  type SceneContent, type SceneOptions, type StaticInstanceDesc, type StreamLevelContent, type EditTextureDesc, type WorldStreamer,
 } from '../../src/index.ts';
 import type { PackContent } from '../../src/asset/pack-reader.ts';
 import { createAnimWorld, type AnimInstance, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
@@ -171,10 +171,9 @@ export function roomLevel(r: number): StreamLevelContent {
 export interface Room {
   readonly world: World;
   readonly hero: CharacterController;
-  readonly heroInstance: number;
+  readonly heroInstance: Instance;
   readonly crateBody: Body;
-  readonly crateInstance: number;
-  readonly bindings: BodyBindings;
+  readonly crateInstance: Instance;
   readonly rig: FollowCamera;
   readonly streamer: WorldStreamer;
   /** The camera's arm this frame (anchor to camera), and the length it would have without walls. */
@@ -204,12 +203,10 @@ export function createRoom(
   const world = new World();
   for (const [w, h, d, x, y, z] of [...roomSolids(), ...platformSolids()]) world.createBody({ type: 'static', shape: boxShape(w, h, d), position: [x, y, z] });
   const hero = new CharacterController(world, { radius: HERO_R, halfHeight: HERO_HALF, position: START });
-  const heroInstance = scene.spawn('hero', { position: START });
+  const heroInstance = scene.add('hero', { position: START });
   const crateBody = world.createBody({ shape: boxShape(0.6, 0.6, 0.6), position: CRATE_AT, allowSleep: false });
   crateBody.gravityScale = 0;
-  const crateInstance = scene.spawn('crate', { position: CRATE_AT });
-  const bindings = createBodyBindings();
-  bindings.bind(crateInstance, crateBody);
+  const crateInstance = scene.add('crate', { position: CRATE_AT }).follow(crateBody);
   // The door: a leaf on a hinge at the doorway's left jamb. It collides with nothing (mask 0): the hinge, its limits and
   // its motor give the angle the leaf's node is posed by. Held shut (motor speed 0) until the hero passes OPEN_Z.
   let doorState: Room['door'] = null, anim: AnimWorld | null = null;
@@ -237,7 +234,7 @@ export function createRoom(
   });
   const pose = new Float64Array(7), cratePosition = new Float64Array(3);
   const room: Room = {
-    world, hero, heroInstance, crateBody, crateInstance, bindings, rig, streamer, arm: fullArm, fullArm, vy: 0, dropped: false, mark: null,
+    world, hero, heroInstance, crateBody, crateInstance, rig, streamer, arm: fullArm, fullArm, vy: 0, dropped: false, mark: null,
     start: world.snapshot(), door: doorState,
     update(dt: number): void {
       input.beginFrame();
@@ -252,7 +249,6 @@ export function createRoom(
       const d = room.door;
       if (d !== null && !d.opening && hero.position.z < OPEN_Z) { d.joint.setMotor(2, 500); d.opening = true; }
       world.step(dt);
-      bindings.sync(scene, world);
       // The leaf's node: its rest rotation turned about its own y by the hinge joint's angle, then the pose updated.
       if (d !== null && anim !== null) {
         const j = d.hinge * 4;
@@ -266,7 +262,7 @@ export function createRoom(
       }
       // The hero's instance follows the controller's position (its body is kinematic and lags by up to a step).
       const p = hero.position;
-      scene.setPosition(heroInstance, p.x, p.y, p.z);
+      heroInstance.position.set(p.x, p.y, p.z);
       pose[0] = p.x; pose[1] = p.y - (HERO_R + HERO_HALF); pose[2] = p.z; pose[3] = 0; pose[4] = 0; pose[5] = 0; pose[6] = 1;
       updateFollowCamera(rig, camera, pose, dt, obstruction);
       room.arm = rig.distance;
@@ -313,7 +309,7 @@ export function hingePose(room: Room, scene: Scene): Float64Array | null {
  * Puts the room back as it was built, for a replay of the same input: the world from its snapshot, the hero's
  * controller and instance at the start, the crate hanging again, the camera cut. What a run streamed or painted stays.
  */
-export function resetRoom(room: Room, scene: Scene): void {
+export function resetRoom(room: Room, _scene: Scene): void {
   // The controller goes back first: its teleport moves the body, and the restore then puts the whole world back.
   room.hero.position.set(START[0], START[1], START[2]);
   room.world.restore(room.start);
@@ -322,7 +318,7 @@ export function resetRoom(room: Room, scene: Scene): void {
   room.dropped = false;
   if (room.door !== null) room.door.opening = false;
   room.arm = room.fullArm;
-  scene.setPosition(room.heroInstance, START[0], START[1], START[2]);
+  room.heroInstance.position.set(START[0], START[1], START[2]);
   resetFollowCamera(room.rig);
 }
 

@@ -38,8 +38,8 @@ export async function motion(width: number, mode: Mode, output: CanvasRenderingC
   let errors = 0, late = 0;
   try {
     const { scene, views, engine, other } = layer;
-    const occluder = scene.spawn(1, { visibility: sky });
-    scene.setPosition(occluder, 100, y, 0.5);
+    const occluder = scene.add(1, { visibility: sky });
+    occluder.position.set(100, y, 0.5);
     layer.step(0);
     for (const s of stimuli) {
       const rows: string[] = [];
@@ -48,7 +48,7 @@ export async function motion(width: number, mode: Mode, output: CanvasRenderingC
         await new Promise(requestAnimationFrame);
         const t = Math.max(0, f - SETTLE);
         const gone = s.occluder === undefined || (s.name === 'reveal' && f >= SETTLE);
-        scene.setPosition(occluder, gone ? 100 : x0 + t * s.occluder! * pixel, y, 0.5);
+        occluder.position.set(gone ? 100 : x0 + t * s.occluder! * pixel, y, 0.5);
         const at = (s.pan ?? 0) * t * pixel;
         lookAt(other, at, 0, 3, at, 0, 0);
         layer.step(f);

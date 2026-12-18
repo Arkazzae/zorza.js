@@ -12,9 +12,9 @@ const cube: Example = {
   materials: [{ color: [0.85, 0.21, 0.06], roughness: 0.4 }],
   lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
 });
-const cube = scene.spawn('cube');
+const cube = scene.add('cube');
 const camera = engine.createCamera({ position: [2, 1.5, 2.5] });
-engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));`,
+engine.start(scene, camera, (_dt, time) => cube.rotation.set(0, time, 0));`,
 };
 
 const empty: Example = {
@@ -69,12 +69,12 @@ import { World, boxShape, sphereShape } from 'zorzajs/physics';`,
   statics: [{ mesh: 0, position: [0, -0.5, 0] }],
   lights: [{ kind: 'directional', direction: [-0.5, -1, -0.3], intensity: 3, castShadows: true }],
 });
-const ball = scene.spawn('ball');
 const camera = engine.createCamera({ position: [4, 4, 8], target: [0, 1.6, 0] });
 
 const world = new World();
 world.createBody({ type: 'static', shape: boxShape(8, 1, 8), position: [0, -0.5, 0], restitution: 0.7 });
 const body = world.createBody({ shape: sphereShape(0.5), position: [0, 3, 0], mass: 1, restitution: 0.7 });
+scene.add('ball').follow(body);
 const bounce = () => {
   body.position.set(0, 0.5, 0);
   body.velocity.set(0, 7, 0);
@@ -82,10 +82,7 @@ const bounce = () => {
 canvas.addEventListener('pointerdown', bounce);
 detachControls = () => canvas.removeEventListener('pointerdown', bounce);
 
-engine.start(scene, camera, dt => {
-  world.step(dt);
-  scene.syncBody(ball, world, body.id);
-});`,
+engine.start(scene, camera, dt => { world.step(dt); });`,
 };
 
 function character(third: boolean): Example {
@@ -97,7 +94,7 @@ import { CharacterController, World, boxShape, cameraObstruction } from 'zorzajs
 import { createActionMap, createInput, createLook } from 'zorzajs/input';
 import { CharacterController, World, boxShape } from 'zorzajs/physics';`;
   const setup = third
-    ? `const avatar = scene.spawn('avatar');
+    ? `const avatar = scene.add('avatar');
 const rig = createFollowCamera({ anchor: [0, 0.4, 0], offset: [0, 2, 5] });
 const obstruction = cameraObstruction(world, { filter: { excludeBody: hero.body } });
 const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);`
@@ -108,7 +105,7 @@ const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);`
   hero.move(c * right - s * forward, vy * dt, -s * right - c * forward, dt);`;
   const view = third
     ? `hero.position.toArray(pose);
-  scene.setPosition(avatar, pose[0], pose[1], pose[2]);
+  avatar.position.set(pose[0], pose[1], pose[2]);
   updateFollowCamera(rig, camera, pose, dt, obstruction);`
     : `hero.position.toArray(camera.position);
   camera.position[1] += 0.65;
@@ -136,7 +133,7 @@ const camera = engine.createCamera({ fovY: 1.1 });
 const world = new World();
 world.createBody({ type: 'static', shape: boxShape(18, 1, 18), position: [0, -0.5, 0] });
 for (const [x, z] of [[0, 0], [-2, -2], [2, -3], [2, 2], [-3, 3]]) {
-  scene.setPosition(scene.spawn('block'), x, 0.5, z);
+  scene.add('block', { position: [x, 0.5, z] });
   world.createBody({ type: 'static', shape: boxShape(1.5, 1, 1.5), position: [x, 0.5, z] });
 }
 const hero = new CharacterController(world, { radius: 0.3, halfHeight: 0.6, position: [0, 1, 4] });

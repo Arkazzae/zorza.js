@@ -247,8 +247,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     const shaders = [PLAIN, CLEAR, LIFT, SIDED, MASKED, TINTED, DISSOLVE].filter((d) => s.options?.shaders === undefined && JSON.stringify(content.materials).includes(`"shader":"${d.name}"`));
     const scene = await engine.createScene(content, { mergeStatics: false, ...(shaders.length > 0 ? { shaders } : {}), ...s.options });
     for (let k = 0; k < (s.spawns ?? 0); k++) {
-      const h = scene.spawn(1, { materials: [1 + (k % 2)], position: [-2 + k * 1.2, y, 1.8] } as never);
-      void h;
+      scene.add(1, { materials: [1 + (k % 2)], position: [-2 + k * 1.2, y, 1.8] });
     }
     const camera = engine.createCamera();
     lookAt(camera, 0, 3, 6.5, 0, 0.5, 0);

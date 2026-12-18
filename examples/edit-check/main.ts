@@ -187,9 +187,9 @@ async function renderTerrain(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fin
       textures: [checker('turf', [70, 140, 60, 255], [110, 170, 80, 255])],
       materials: [{ name: 'turf', colorTexture: 0, roughness: 0.9 }],
       // merge: false: the placement stays instanced, so the ledger lets an edit update the mesh's vertices.
-      meshes: [terrain(lift)], statics: [{ mesh: 0, merge: false } as never], lights: [LIGHT],
+      meshes: [{ ...terrain(lift), pick: true }], statics: [{ mesh: 0, merge: false } as never], lights: [LIGHT],
     });
-    const options = { editable: true, pick: { meshes: ['terrain'] } } as SceneOptions;
+    const options = { editable: true } as SceneOptions;
     const scene = await engine.createScene(content(how === 'fresh' ? 1.5 : 0), options);
     let bytes = 0;
     if (how === 'edited') {
@@ -375,7 +375,7 @@ async function renderReshape(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fin
       statics: [{ mesh: 0 }, { mesh: 1, position: [-2, 0.05, 0] }, { mesh: 1, position: [2, 0.05, -1] }], lights: [LIGHT],
     });
     const scene = await engine.createScene(content(how === 'fresh' ? slab : crate), { editable: true, mergeStatics: false, keepMergedSources: true });
-    scene.spawn(1, { position: [0, 0.05, 1.5] });
+    scene.add(1, { position: [0, 0.05, 1.5] });
     if (how === 'edited') {
       settle(engine, scene, camera, canvas, clock);
       const edit = scene.edit();
