@@ -2,11 +2,51 @@
 
 [What breaks](#what-breaks) · [Migrating to 0.8.0](../guides/migrating-to-0.8.0.md) · [Previous release](release-notes-0.7.2.md)
 
-Actions, sounds and physics bodies are objects. A material can put a clearcoat over glass, and distant transparent surfaces blend in depth order. On WebGPU, the scene decides which pipelines to compile for its first picture.
+Scene instances, sprites, actions, sounds and physics bodies are objects. A material can put a clearcoat over glass, and distant transparent surfaces blend in depth order. On WebGPU, the scene decides which pipelines to compile for its first picture.
 
 0.8.0 makes no speed claim from the [short checks against 0.7.2](plan-0.8.0.md#11-checks-carried-from-072).
 
 ## What breaks
+
+### 3D scenes
+
+Replace `scene.spawn` with [`scene.add`](../guides/migrating-to-0.8.0.md#scene-objects). Keep the returned instance and change its pose directly. This example turns a mesh named `crate` and keeps an HTML element above it as you orbit the camera.
+
+```ts
+import { createLabels, createOrbit } from 'zorzajs';
+
+const crate = scene.add('crate', { position: [0, 0.5, 0] });
+const labels = createLabels(scene);
+labels.add(element, { follow: crate, offset: [0, 1, 0] });
+const orbit = createOrbit(camera, canvas, { distance: 6 });
+engine.start(scene, camera, (dt, time) => {
+  crate.rotation.set(0, time * 0.8, 0);
+  orbit.update(dt);
+});
+```
+
+[Orbit controls](../guides/migrating-to-0.8.0.md#orbit-camera) attach to the canvas at creation. Call `orbit.remove()` to detach them. The engine positions [HTML labels](../guides/migrating-to-0.8.0.md#html-labels) after drawing.
+
+- To drive the pose from physics, replace the rotation update with a single `crate.follow(body)` before starting the loop. Call `crate.follow(null)` to take control again.
+- Set `pick: true` on a mesh before scene creation to receive pointer events. Read `hit.object` in place of `hit.handle`. A static, a bulk instance or a miss gives you `null`.
+- Use `crate.remove()` in place of `scene.despawn`. Check `crate.alive` before using a saved pose after another part of the game may have removed the crate.
+
+### 2D scenes
+
+`addSprite`, `addLine` and `addText` return objects. Replace `angle` with `rotation` in clockwise radians. Split RGBA into `tint` and `alpha`. To turn a ship and its heading line together, [put them in a group](../guides/2d.md#move-a-group).
+
+```ts
+const ship = scene.addGroup();
+const hull = ship.addSprite({ texture, width: 24, height: 24, anchor: 0.5 });
+ship.addLine({ x0: 12, y0: 0, x1: 32, y1: 0 });
+hull.on('click', () => { ship.rotation += Math.PI / 2; });
+```
+
+### Materials and textures
+
+Split `baseColorFactor` into `color` and `alpha`. For translucent red, use `{ color: '#f00', alpha: 0.6, alphaMode: 'blend' }`. Hex colours are sRGB. Numeric triples stay linear.
+
+Rename `roughnessFactor` to `roughness` and `metallicFactor` to `metallic`. The texture slot `'baseColor'` becomes `'color'`, including in animation tracks. Existing packs load without repacking. [Material migration table](../guides/migrating-to-0.8.0.md#materials)
 
 ### Input
 
@@ -28,10 +68,15 @@ In 3D, create joints and water volumes with `createJoint(world, …)` and `creat
 
 `restore` rejects 0.7.2 snapshots. Before restoring a 0.8.0 snapshot with joints or water into a fresh world, call `prepareJoints(world)` or `prepareWater(world)` as needed.
 
+The [character controller](../reference/api/physics.md#character-controller) can walk on triangle meshes and heightfields. Characters and shape casts meet only the front of a triangle. Wind floor triangles counterclockwise as seen from above. Replace `character.setPosition(x, y, z)` with `character.position.set(x, y, z)` to teleport.
+
 ### Rendering
 
 - **WebGPU start.** If a shared engine pipeline fails, every `createScene` call rejects and `onError` reports the failure once. Handle the rejection at `createScene` even if `createEngine` succeeded.
-- **Instance scale.** A mirrored or stretched glass or volume-faded static used to allow other instances of its mesh to stretch on WebGPU. On both backends, list the mesh in `SceneOptions.stretch` to allow a negative or per-axis scale.
+- **Instance scale.** A mirrored or stretched glass or volume-faded static used to allow other instances of its mesh to stretch on WebGPU. On both backends, set `stretch: true` on the mesh before creating the scene to allow a negative or per-axis scale.
+- **Canvas size.** With `ResizeObserver`, a page canvas without width or height attributes follows its CSS size and pixel ratio. Calling `engine.resize` switches it to manual sizing for good.
+- **[Water](../guides/migrating-to-0.8.0.md#water)** (experimental). Replace `createWaterScreen` with `createWater` and rename `slope` to `waves`. Pass the result as `water` beside `meshes` when you create the scene. You can then change `water.height` directly.
+- **Screen hooks.** Replace `scene.setScreenParam('gain', value)` with `scene.screen!.params.gain = value` for a hook with an `f32` parameter named `gain`. Without a custom hook, `scene.screen` is null.
 - **Custom shaders.** If a portable hook declares `halfVector` at module scope, rename it. The engine reserves that name.
 
 ## First picture on WebGPU
@@ -47,6 +92,21 @@ In [nine cold pairs](plan-0.8.0.md#10-time-to-the-first-picture) on a Radeon AI 
 - **Clearcoat over glass.** WebGPU and WebGL 2 draw the coat over the glass. The packer keeps a glTF coat over transmission. If texture slots run out, the engine drops the coat's normal map first, then its roughness map, then the coat. [Glass limits and comparison](plan-0.8.0.md#5-clearcoat-over-glass)
 - **Blend order.** In 0.7.2, blended items beyond 4,096 m shared a sort key and drew in submission order. The [distance key](plan-0.8.0.md#7-blend-order-at-any-distance) has no such cutoff. Equal keys still keep submission order.
 - **Diffuse GI** (experimental). In `zorzajs/gi`, [`await diffuseGiMeshes(content)`](../reference/api/gi.md#from-scene-content) builds the probe solver's input from the content you pass to `createScene`. It places the statics and groups triangles by material and colour.
+
+## Load a GLB in the browser
+
+[`loadGlb`](../reference/api/packer.md#loadglb) in the experimental packer fetches a file, packs it and opens the pack. Inside your async setup function, call `loadGlb` with the model URL.
+
+```ts
+import { loadGlb } from 'zorzajs/pack';
+
+async function loadHero() {
+  const hero = await loadGlb('models/hero.glb');
+  return hero.pack.content();
+}
+```
+
+By default, the loader starts a worker and closes it before returning. If the browser blocks the worker or the bundler omits its file, the loader warns and packs on the page's main thread. You can supply [your own worker pool](../reference/api/packer.md#start-the-pool) with `{ worker: pool }`.
 
 ## Packing on workers
 
