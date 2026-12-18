@@ -148,6 +148,7 @@ async function main(): Promise<void> {
   const { lateCompiles, gpuErrors } = engine.stats;
   check('no late compiles or GPU errors', lateCompiles === 0 && gpuErrors === 0 && other.stats.gpuErrors === 0,
     { lateCompiles, gpuErrors, other: other.stats.gpuErrors });
+  harness.stats.backend = engine.backend;
   engine.destroy();
   finishChecks();
   requestAnimationFrame(tick);
