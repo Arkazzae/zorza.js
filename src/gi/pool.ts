@@ -138,7 +138,7 @@ class WorkerPool {
     if (!ports.length || new Set(ports).size !== ports.length) fail('GI requires distinct worker ports');
     const core = this.#core = createDiffuseGiCore(options, dynamic);
     const local = core.producer;
-    const scene = workerOptions(options);
+    const scene = workerOptions(options, local.grid.includesSky ? core.sky.subarray(0, core.skySize()) : null);
     this.schedule = core.schedule;
     this.#grid = local.grid;
     this.#total = this.#grid.irradiance.length / 18;
@@ -220,7 +220,9 @@ class WorkerPool {
         const version = core.version();
         core.producer.setSky(radiance);
         if (version === core.version()) return;
-        this.#writeVector(SET_SKY, 0, radiance);
+        const slot = this.#change.zorzaGiChange;
+        slot[0] = SET_SKY; slot[1] = core.skySize();
+        for (let i = 0; i < slot[1]; i++) slot[2 + i] = core.sky[i];
         this.#sendChange();
       },
       setMeshEmission: (index, emission) => {

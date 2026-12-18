@@ -63,6 +63,7 @@ class Solver {
   readonly #probes: Int32Array;
   readonly #seen: Uint8Array;
   readonly #vector = new Float64Array(3);
+  readonly #sky = new Float64Array(18);
   readonly #rotation = new Float64Array(4);
   readonly #slotLimit: number;
   #hasField = 0;
@@ -172,7 +173,11 @@ class Solver {
         break;
       }
       case SET_SKY:
-        producer.setSky(vector);
+        if (index === 3) producer.setSky(vector);
+        else if (index === 18) {
+          for (let i = 0; i < 18; i++) this.#sky[i] = slot[2 + i];
+          producer.setSky(this.#sky);
+        } else fail('GI worker received an invalid change');
         break;
       case SET_EMISSION:
         producer.setMeshEmission(index, vector);

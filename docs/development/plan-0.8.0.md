@@ -435,7 +435,7 @@ This section first quoted 939 MiB and 72 MiB for the last and the first row. The
 
 ## 19. Image quality
 
-**Scope.** Five candidates: ambient occlusion on indirect light only, reflections captured from the scene with a box correction, diffuse GI built from the scene's own meshes and a directional sky, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`), and shadows that soften with distance. None of them holds the release: each lands when its own gate passes. Screen-space reflections and screen-space GI wait for the temporal work in the [0.9.0 plan](plan-0.9.0.md).
+**Scope.** Four optional candidates remain after the [GI decision](#21-cluster-lod-and-diffuse-gi): ambient occlusion on indirect light only, reflections captured from the scene with a box correction, cloth (`KHR_materials_sheen` and `KHR_materials_diffuse_transmission`), and shadows that soften with distance. None of them holds the release: each lands when its own gate passes. Screen-space reflections and screen-space GI wait for the temporal work in the [0.9.0 plan](plan-0.9.0.md).
 
 **Gate.** Every effect is off by default. A scene without it compiles the same shader text, draws the same pixels and loads the same bytes, and the 51 reference models keep their hashes on both backends. Each effect is compared with a reference integral or with three.js and Babylon.js, and its record states GPU time per pass and memory per view at 1920 × 1080 and 2560 × 1664.
 
@@ -487,9 +487,19 @@ In the [production runs at `ff7e118b`](status-0.8.0.md#2d-comparisons-with-pixij
 
 **Gate.** Record the candidate's results in the [verification record](status-0.8.0.md#2d-comparisons-with-pixijs). A tie or loss on the deciding metric, a regression on the other, a failed image check or a missing measurement leaves that case open. Report CPU and GPU wins by workload and backend. Frame rate requires a separate measurement.
 
+## 21. Cluster LOD and diffuse GI
+
+**Release decision, 18 December 2026.** Both features, including their integration, are required for 0.8.0. They are opt-in. The package must support them as public APIs. The renderer must still load without the simplifier or the GI producer. The progressive path tracer and screen-space effects keep their separate schedules.
+
+- Build indexed cluster hierarchies with shared vertices and bounded error. Use them on static and moving objects with the scene's materials, shadow casters and temporal passes on WebGPU and WebGL 2. Test independent cameras, orthographic projection, scale, mirrors and the original draw order at zero error.
+- Load vertex and index pages coarse to fine. Keep a complete cut during a missing, corrupt, late or cancelled request. Report residency, upload bytes and fallback. Test under a hard budget.
+- Give the CPU and worker GI producers a directional sky. Compare with an analytic integral and require identical results after updates and repeated bounces. Keep the 702-probe room, allocation tests and receiver checks in the release suite.
+- Derive GI proxies from the scene's clusters independently of the camera. Preserve material sidedness, UVs and placement. Budget the whole scene. Compare proxies against the full mesh and sampling variation. Reject cuts that exceed their error allowance.
+- Run the image checks from section 19, the dense instance and terrain measurements from [C1](plan-0.9.0.md#c1-cluster-lod-runtime-and-streaming) and the installed-package tests. Record results for each backend, including limitations. Automatic use on ordinary meshes requires a win over discrete levels at matched error.
+
 ## Release checks
 
-Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate. Include the gates of sections 1 to 18 and [section 20](#20-2d-rendering-against-pixijs). Apply section 19 to each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record.
+Run the [0.7.2 qualification procedure](status-0.7.2.md#release-qualification) on one clean 0.8.0 candidate. Include the gates of sections 1 to 18, [section 21](#21-cluster-lod-and-diffuse-gi) and [section 20](#20-2d-rendering-against-pixijs). Apply section 19 to each effect that ships. Record what passed, what stays experimental and the revision of every result in a separate verification record.
 
 For the largest principal-moment ratio a body may have, confirm with a sweep from 10⁶ to 10¹⁶ that the response error of the [sphere diagnostic](status-0.7.2.md#physics-diagnostics) follows 2⁻⁵² times that ratio. If it does, document the bound and warn in the development build above 10¹². If it does not, treat it as a defect with a section of its own.
 

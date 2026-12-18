@@ -94,6 +94,18 @@ function checkMeshes(inputs: DiffuseGiOptions['meshes']): void {
   }
 }
 
+// Read setters into scratch first. A bad last component must leave both the old sky and the schedule intact.
+function readSky(out: Float64Array, input: ArrayLike<number>): number {
+  const count = input.length;
+  if (count !== 3 && count !== 18) fail('GI sky radiance must have three components or six RGB triplets');
+  for (let i = 0; i < count; i++) {
+    const v = input[i];
+    if (typeof v !== 'number' || !(v >= 0 && v < FLOAT32_LIMIT)) fail('GI sky radiance contains an invalid component');
+    out[i] = v;
+  }
+  return count;
+}
+
 function directions(rays: number): Float64Array {
   const values = new Float64Array(rays * 3);
   for (let i = 0; i < rays; i++) {
@@ -160,7 +172,9 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
   const bounces = options.bounces ?? 0;
   if (!Number.isInteger(bounces) || bounces < 0 || bounces > 8) fail('GI bounces must be an integer from 0 to 8');
   // Radiance of a ray that leaves the scene. setSky writes it in place.
-  const sky = Float64Array.from(vector(options.sky ?? BLACK, 'sky radiance', 0));
+  const sky = new Float64Array(18), nextSky = new Float64Array(18);
+  const initialSky = options.sky;
+  let skySize = readSky(sky, initialSky ?? BLACK);
   const meshes = options.meshes.map(mesh => new DiffuseMesh(mesh));
   // The meshes' bottom trees and instances on the tracing core, in mesh order.
   const tracing = new ProbeScene(meshes, options.meshes);
@@ -178,7 +192,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
     bounds: { min, max }, size, irradiance: new Float32Array(probes * 18), visibility: new Float32Array(probes * 12).fill(1), maxRayDistance,
     offsets,
     // Only a producer given a sky marks its grid, so a grid without one keeps the shape of a loaded bake.
-    ...(options.sky === undefined ? {} : { includesSky: true }),
+    ...(initialSky === undefined ? {} : { includesSky: true }),
   };
   // Rounding a probe before tracing can move it across an opaque face. Keep the CPU trace at its authored
   // position, while the published bounds describe the float32 grid used by the receiver.
@@ -318,7 +332,13 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
 
   function bounce(index: number, full: boolean, moved: number): void {
     if (primaryHit(index, full, moved) === MISS) {
-      sample[0] = sky[0]; sample[1] = sky[1]; sample[2] = sky[2];
+      if (skySize === 3) {
+        sample[0] = sky[0]; sample[1] = sky[1]; sample[2] = sky[2];
+      } else {
+        const x = ray[3], y = ray[4], z = ray[5];
+        const ix = x < 0 ? 3 : 0, iy = y < 0 ? 9 : 6, iz = z < 0 ? 15 : 12;
+        for (let c = 0; c < 3; c++) sample[c] = x * x * sky[ix + c] + y * y * sky[iy + c] + z * z * sky[iz + c];
+      }
       sample[3] = 1;
       if (schedule) schedule.miss();
       return;
@@ -744,21 +764,17 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
       restart();
     },
     setSky(radiance) {
-      // Runs per frame: check into locals with inline comparisons, then commit.
-      if (radiance.length !== 3) fail('GI sky radiance must have three components');
-      const red = radiance[0], green = radiance[1], blue = radiance[2];
-      if (!(red >= 0 && red < FLOAT32_LIMIT && green >= 0 && green < FLOAT32_LIMIT && blue >= 0 && blue < FLOAT32_LIMIT)) {
-        fail('GI sky radiance contains an invalid component');
-      }
+      const n = readSky(nextSky, radiance);
       if (schedule) {
-        if (red === sky[0] && green === sky[1] && blue === sky[2]) return;
+        let changed = skySize !== n;
+        for (let i = 0; !changed && i < n; i++) changed = sky[i] !== nextSky[i];
+        if (!changed) return;
         schedule.sky();
-      } else {
-        restart();
-      }
-      // Cached misses take the new sky when their probe is solved again, so a sky change needs no epoch.
+      } else restart();
+      // A cached miss reuses its direction, never its colour.
       version++;
-      sky[0] = red; sky[1] = green; sky[2] = blue;
+      skySize = n;
+      sky.set(nextSky);
     },
     setMeshEmission(index, emission) {
       if (!Number.isInteger(index) || index < 0 || index >= meshes.length) fail('GI mesh index is outside the scene');
@@ -794,6 +810,7 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
   if (core) {
     core.schedule = schedule; core.sources = sources; core.solve = solve; core.gather = gather;
     core.version = () => version;
+    core.sky = sky; core.skySize = () => skySize;
     core.takeRays = () => { const traced = rayCount; rayCount = 0; return traced; };
   }
   if (!schedule) return producer;
