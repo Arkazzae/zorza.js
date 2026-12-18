@@ -33,7 +33,7 @@ void main(){
 }
 `;
 
-  return { prepareScene, rendererOptions, targets, bloom, hooks, textModule };
+  return { transparent, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;

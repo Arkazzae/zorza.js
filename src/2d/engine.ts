@@ -180,12 +180,11 @@ export const engineViews = new WeakMap<object, EngineView2D>();
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  { targets, bloom, hooks, textModule, prepareScene }: Partial<Optional2D> = {},
+  { targets, bloom, hooks, textModule, prepareScene, transparent }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
   const textures = new Map<Texture2D, R>();
-  const transparent = renderer.base.options.transparent;
   const projection = new Float32Array(4);
   const last = { frame: 0, drawCalls: 0, passCount: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
@@ -337,6 +336,7 @@ function engineOn<R extends TextureRecord, B>(
       if (!validColor(r, g, b, a) || (a !== 1 && !transparent)) fail('2D clear color: expected components in [0, 1] and transparent enabled for alpha');
       let blendMask = 1;
       if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
+      if (transparent && (blendMask !== 1 || emission || shapes?.length)) fail('Transparent targets require stock alpha blending');
       const sceneMem = createMemory(mem);
       try {
         const first = shapes?.[0] as ShapeBatch | undefined;

@@ -2,6 +2,12 @@ import type { Engine2D } from '../../src/2d/index.ts';
 import { check, readCanvas } from '../lifecycle/harness.ts';
 
 export async function checkLayers(engine: Engine2D, canvas: HTMLCanvasElement, width: number, height: number): Promise<void> {
+  const buffers = engine.stats.bufferBytes;
+  let rejected = 0;
+  for (const options of [{ blendModes: ['add'] }, { emission: true }] as const) {
+    try { engine.createScene(options); } catch { rejected++; }
+  }
+  check('unsupported scenes fail before allocating buffers', rejected === 2 && engine.stats.bufferBytes === buffers, { rejected });
   const before = engine.stats.targetBytes;
   const layer = engine.createRenderTarget(width, height);
   const layerBytes = engine.stats.targetBytes - before;
