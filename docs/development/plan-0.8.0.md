@@ -240,13 +240,28 @@ The host was under load in this run, so the ratios count and the absolute times 
 - The 3.8 s is the window in which the old script tried again, not a measured time.
 - On WebGPU `createEngine` waits for 32 pipelines before a scene can even request its code: about 420 ms of a 504 ms cold start in the 3D starter. A scene with the default settings draws its first frame with none of the 12 forward variants among them.
 
-The engine work that follows:
-
-- Compile no forward variant a scene did not ask for. Every path that can draw already makes sure of the variants it needs.
-- `createEngine` issues the shared pipelines and does not wait for them. `createScene` waits for what its frames can need with the settings in force. Pipelines that only a later setting needs are issued after the first frame, and an effect turned on before its pipeline is ready is left out of the frame until then.
-- Request the scene's code beside the backend's, if no start or first-frame figure rises by it.
+**Engine change.** On WebGPU, `createEngine` starts the shared pipelines without waiting. `createScene` waits for the shared passes, the scene's variants, shadows if a light casts them and the effects that are on. The engine skips the twelve fixed forward variants. After the first frame it issues one pipeline per frame for effects left off. Turning an effect on requests its remaining pipelines together.
 
 **Gate.** No blank capture across the twelve starter builds and the 20 workloads on both backends, with the capture taken after the first submit. Every first-frame workload has a recorded time to its first presented frame on both backends and stays under its ceiling. Nine cold pairs show the saving on WebGPU for the 3D, physics and first-person starters and the `scene` workload. The pack workloads and a glTF scene that did match the old set are no slower. Nothing compiles late in any GPU page.
+
+**Result (17 December 2026).** The capture check passed. The [first-picture runner](../../bench/first-picture/run.ts) found a picture after the first canvas submission in 44 of 44 loads at `c969e52d`. Capturing at `DOMContentLoaded` instead failed in 40 of 44. At `172011b3` on `cc93a531`, the check passed in 46 of 46 loads across WebGPU and WebGL 2, including the added `gltf-typical` case.
+
+**Cold WebGPU loads.** Chrome 158 on a Radeon AI Pro R9700 under Linux, `6186f66f` against `6118bafe`, nine pairs per case. Times start at navigation. Presented means the first screencast frame after submission that matches the settled picture. Each time is a median. Savings are medians of the differences within pairs, so subtracting the two time columns can give a different number.
+
+| Case | Milestone | Base (ms) | With change (ms) | Saving (ms) | Pairs won |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scene` | GPU finished | 402 | 191 | 211 | 9/9 |
+| `scene` | Presented | 406 | 216 | 184 | 9/9 |
+| `gltf-typical` | GPU finished | 407 | 203 | 205 | 9/9 |
+| `gltf-typical` | Presented | 416 | 230 | 189 | 9/9 |
+
+Presentation savings ranged from 167 to 216 ms for `scene` and 173 to 217 ms for `gltf-typical`. Pairing the base with itself gave differences of −9 to +27 ms and −7 to +43 ms respectively.
+
+**Three-pair observations.** At `a28dd766` the median time until the GPU finished fell from 452 to 226 ms for the 3D starter, 493 to 339 ms for physics and 560 to 322 ms for first person. The `png` case went from 650 to 293 ms and `pack` from 1,242 to 1,035 ms. These are WebGPU observations before the change to one background pipeline per frame.
+
+**Effects and size.** In three loads at `1507ed80`, the slowest CPU frame among frames 2 to 60 took 0.8 to 0.9 ms. One further load at `172011b3` reached 4.4 ms. That revision passed the effects check with no late compilation and the clearcoat checks on both backends. Against `6186f66f`, the WebGPU start grew by 1,979 B minified and 642 B Brotli. WebGL 2 grew by 2 B minified and 8 B Brotli.
+
+**Gate coverage.** The nine-pair result covers `scene` and `gltf-typical` only. The runs do not establish nine-pair savings for the three starters, a timing ceiling for every workload on both backends, unchanged or lower times across pack workloads, or the absence of late compilation on every GPU page.
 
 ## 11. Checks carried from 0.7.2
 

@@ -1,0 +1,75 @@
+# Zorza.js 0.8.0 release notes
+
+[What breaks](#what-breaks) · [Migrating to 0.8.0](../guides/migrating-to-0.8.0.md) · [Previous release](release-notes-0.7.2.md)
+
+Actions, sounds and physics bodies are objects. A material can put a clearcoat over glass, and distant transparent surfaces blend in depth order. On WebGPU, the scene decides which pipelines to compile for its first picture.
+
+0.8.0 makes no speed claim from the [short checks against 0.7.2](plan-0.8.0.md#11-checks-carried-from-072).
+
+## What breaks
+
+### Input
+
+`map.action()` returns an action. Read `jump.pressed` in place of `map.pressed(jump)`. To enable a context, set `menu.enabled = true`.
+
+Use names such as `'KeyW'` and `'left'` for keys and mouse buttons. An unknown name throws. The integer ids and event queue move to `zorzajs/input/raw`. [Input migration table](../guides/migrating-to-0.8.0.md#zorzajsinput)
+
+### Audio
+
+`audio.play('door')` returns a `Sound`. If playback is refused, the sound has `playing` set to false. Check that property in place of testing the old handle against zero. Set `sound.volume`, `sound.pan` and `sound.pitch` directly. The `rate` option becomes `pitch`.
+
+Replace `audio.music` and `audio.dialogue` with `createMusic(audio)` and `createDialogue(audio)`. Import event codes from `zorzajs/audio/raw`. [Audio migration table](../guides/migrating-to-0.8.0.md#zorzajsaudio)
+
+### Physics
+
+`world.createBody()` returns a `Body` in [3D](../guides/migrating-to-0.8.0.md#zorzajsphysics) and a `Body2D` in [2D](../guides/migrating-to-0.8.0.md#zorzajsphysics2d). Pass the object wherever you passed its handle. In 2D, replace `world.writeDebugLines(out)` with `debugDraw2D(world, out)`.
+
+In 3D, create joints and water volumes with `createJoint(world, …)` and `createWaterVolume(world, …)`. Read `world.snapshotSize` again after adding the first joint or the first water volume. Each adds state to the snapshot.
+
+`restore` rejects 0.7.2 snapshots. Before restoring a 0.8.0 snapshot with joints or water into a fresh world, call `prepareJoints(world)` or `prepareWater(world)` as needed.
+
+### Rendering
+
+- **WebGPU start.** If a shared engine pipeline fails, every `createScene` call rejects and `onError` reports the failure once. Handle the rejection at `createScene` even if `createEngine` succeeded.
+- **Instance scale.** A mirrored or stretched glass or volume-faded static used to allow other instances of its mesh to stretch on WebGPU. On both backends, list the mesh in `SceneOptions.stretch` to allow a negative or per-axis scale.
+- **Custom shaders.** If a portable hook declares `halfVector` at module scope, rename it. The engine reserves that name.
+
+## First picture on WebGPU
+
+`createEngine` starts the shared pipelines without waiting for them. The scene compiles the forward variants it needs. This removes the fixed set of twelve variants from the initial pipeline count.
+
+For bloom, auto exposure or depth of field in the first picture, [turn the effect on before creating the scene](../guides/post-processing-and-quality.md#effects-in-the-first-picture-webgpu). Otherwise the engine prepares those pipelines in the background, one per frame. An effect you enable later can take a few frames to appear.
+
+In [nine cold pairs](plan-0.8.0.md#10-time-to-the-first-picture) on a Radeon AI Pro R9700 in Chrome 158, the median saving to the first presented frame was 184 ms for `scene` and 189 ms for `gltf-typical`. The comparison isolates the pipeline change at `6118bafe` against `6186f66f`.
+
+## Materials and lighting
+
+- **Clearcoat over glass.** WebGPU and WebGL 2 draw the coat over the glass. The packer keeps a glTF coat over transmission. If texture slots run out, the engine drops the coat's normal map first, then its roughness map, then the coat. [Glass limits and comparison](plan-0.8.0.md#5-clearcoat-over-glass)
+- **Blend order.** In 0.7.2, blended items beyond 4,096 m shared a sort key and drew in submission order. The [distance key](plan-0.8.0.md#7-blend-order-at-any-distance) has no such cutoff. Equal keys still keep submission order.
+- **Diffuse GI** (experimental). In `zorzajs/gi`, [`await diffuseGiMeshes(content)`](../reference/api/gi.md#from-scene-content) builds the probe solver's input from the content you pass to `createScene`. It places the statics and groups triangles by material and colour.
+
+## Packing on workers
+
+Terminate a failed worker in `onWorkerError`. A worker that keeps sending messages can still consume memory. The development build warns once if the pool has no handler.
+
+| Case | What the pool does |
+| --- | --- |
+| A builder has yet to prepare a build after 60 minutes | Fails the builder. A retry on another port gets its own 60 minutes. |
+| A builder sends a batch larger than `bandTexels` | Fails the sender and keeps the receiving worker. |
+| A builder answers `other` to every build | Retries once on another port. If that port prepares the build, the pool reports the first builder once and removes it. |
+| Inputs have inherited fields or class getters | Reads each documented field by name once at `build()`. A throwing getter rejects the call with the thrown value. |
+| A typed array arrives on a same-thread port | Reads `byteLength` and `buffer` through the built-in accessors. |
+
+See [packing on workers](../reference/api/packer.md#packing-on-workers) for the full rules.
+
+## Bundling with esbuild
+
+The package groups lazy imports at startup. In the [3D comparison at `94eafeb3`](plan-0.8.0.md#2-a-start-in-at-most-ten-files-under-esbuild), the file count fell from 72 to 28 on WebGPU and from 70 to 34 on WebGL 2. Both exceed the ten-file target.
+
+## Known limits
+
+- **Devices.** Phones and Safari remain untested. The native ASTC and ETC2 upload paths lack a phone GPU check.
+- **Temporal trails.** A trail can persist after a light goes out or an occluder leaves a view seen through another view's portal. [Temporal cases](plan-0.8.0.md#3-residual-temporal-trails)
+- **ASTC encoding.** Only 14 of 30 profiles met the [encoding time target](plan-0.8.0.md#1-astc-encoding-time).
+- **Dense 2D pile.** The revised contact solver preserved the replay results in [five benchmark scenes](plan-0.8.0.md#9-the-dense-2d-pile). For about the first 200 ticks of the pile, the columns still creep and each tick uses all 32 sweeps.
+- **Reference models.** On `PotOfCoalsAnimationPointer`, the packer computes missing tangents with MikkTSpace. Both references use screen-space derivatives, so the copper pot looks different. [The comparison](plan-0.8.0.md#6-the-last-reference-model-that-differs) also covers a WebGL 2 difference on `EnvironmentAndLights`.
