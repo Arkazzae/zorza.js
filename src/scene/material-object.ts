@@ -4,6 +4,7 @@ import type { HookParam } from '../render/hook-core.ts';
 import { MATERIAL_FLOATS, REGION_HOOK } from '../render/material-layout.ts';
 import { hookIn, setTextureTransform, writeHookParam } from '../render/materials.ts';
 import type { TextureSlot } from '../scene-contract/content-types.ts';
+import type { SceneEditor } from './edits.ts';
 import { namedObjects, indexByName, type NamedObjects } from './named.ts';
 import { makeParamsClass, type Params } from './params-object.ts';
 
@@ -56,11 +57,14 @@ class Entry implements Material {
   }
 }
 
-export function materialObjects(core: () => SceneCore): NamedObjects<Material> {
+export function materialObjects(core: () => SceneCore, editor?: SceneEditor | null): NamedObjects<Material> {
   const map = core().materialSlot;
   if (!map) return namedObjects(core().materials.names, i => new Entry(core, i), 'material');
   // Edits append content indices and reuse renderer slots. Keep identity by content index, resolving each use afresh.
   const entries = new Map<number, Entry>();
+  editor?.onPublished(plan => {
+    for (const index of plan.release.materials) entries.delete(index);
+  });
   function read(i: number): Entry {
     let entry = entries.get(i);
     if (!entry) {
@@ -76,10 +80,12 @@ export function materialObjects(core: () => SceneCore): NamedObjects<Material> {
   return new Proxy(Object.create(null) as NamedObjects<Material>, {
     get(_, key) {
       if (key === Symbol.iterator) return iterate;
-      if (typeof key !== 'string' || key === 'then' || key === 'toJSON') return undefined;
+      if (typeof key !== 'string') return undefined;
       if (/^(0|[1-9]\d*)$/.test(key)) return read(Number(key));
       const names = core().materials.names;
-      return read(indexByName(map!.map(slot => names[slot]), key, 'material'));
+      const live = map!.map(slot => names[slot]);
+      if ((key === 'then' || key === 'toJSON') && !live.includes(key)) return undefined;
+      return read(indexByName(live, key, 'material'));
     },
   });
 }

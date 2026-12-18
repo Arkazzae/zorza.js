@@ -221,7 +221,7 @@ export function wrapScene(
     },
     get materials() {
       if (!st) destroyedScene('materials');
-      return materials ??= materialObjects(() => (st ?? destroyedScene('materials')).internal);
+      return materials ??= materialObjects(() => (st ?? destroyedScene('materials')).internal, editor);
     },
     get screen() {
       if (screenObject !== null) return screenObject;

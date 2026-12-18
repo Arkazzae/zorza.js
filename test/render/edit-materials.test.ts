@@ -190,6 +190,8 @@ test('webgpu: the room counts live materials, and an edit that fails keeps the s
     await settle();
     engine.frame(scene, camera, 16);
     await done;
+    const removed = scene.materials.m5;
+    assert.equal(removed, scene.materials[first + 4]);
     const out = scene.edit();
     out.release({ materials: [first + 4, first + 9] });
     done = out.commit();
@@ -197,6 +199,7 @@ test('webgpu: the room counts live materials, and an edit that fails keeps the s
     engine.frame(scene, camera, 32);
     await done;
     assert.deepEqual([...gpu.edits!.freeMaterialSlots].sort((a, b) => a - b), [5, 10]);
+    assert.throws(() => scene.materials[first + 4], /material 5 is not in the scene/);
     // The added materials share one group, which the rest of them still draw with.
     assert.deepEqual([gpu.materials.bindGroups.length, gpu.edits!.groupUsers[1], gpu.edits!.freeGroups.length], [2, EDITABLE_MATERIALS - 3, 0]);
     // Fails after its materials took their slots: a static the edit does not place yet.
@@ -209,12 +212,15 @@ test('webgpu: the room counts live materials, and an edit that fails keeps the s
     assert.equal(gpu.materialSlot![two], undefined);
     // Two fit again; a third does not.
     const refill = scene.edit();
-    const again = refill.addMaterials(many(200, 2));
+    const again = refill.addMaterials([{ name: 'then', unlit: true }, { name: 'toJSON', unlit: true }]);
     done = refill.commit();
     await settle();
     engine.frame(scene, camera, 48);
     await done;
     assert.deepEqual([gpu.materialSlot![again], gpu.materialSlot![again + 1]], [5, 10]);
+    assert.equal(scene.materials.then, scene.materials[again]);
+    assert.equal(scene.materials.toJSON, scene.materials[again + 1]);
+    assert.throws(() => removed.params, /material 5 is not in the scene/);
     assert.equal(gpu.materials.count, EDITABLE_MATERIALS, 'the refill fit');
     const over = scene.edit();
     over.addMaterials(many(300, 1));
