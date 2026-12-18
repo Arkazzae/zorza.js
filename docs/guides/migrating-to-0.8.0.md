@@ -29,7 +29,24 @@ Store the [Instance](../reference/api/scene.md#instance) returned by `scene.add`
 | `Scene.parentOf`, `Scene.detach` | Read `child.parent` or assign `child.parent = null`. |
 | `Scene.syncBody` | Call `crate.follow(body)` once. To resume moving it yourself call `crate.follow(null)`. |
 | `MeshHit.handle` | `hit.object`, null for a static, bulk instance or miss |
-| `SceneOptions.pick`, `SceneOptions.stretch` lists | Mark each participating mesh with `pick: true` or `stretch: true`. |
+| `SceneOptions.pick`, `PickOptions`, `SceneOptions.stretch` lists | Mark each participating mesh with `pick: true` or `stretch: true`. |
+| `Scene.meshIndex(name)` | Pass the mesh name directly to `scene.add(name)`. |
+| `InstanceTransform` | Pass `position`, `rotation` or `quaternion`, and `scale` in `AddOptions`. |
+| `AttachOptions` | Set `parent` and `onParentRemoved` in `AddOptions`. Use `parent: actor.joint(name)` for a joint of a loaded model. |
+| `Engine.createScene(content, options)` | Arrays still work. You can also give meshes, materials and lights as records keyed by name, and pass loaded models in `content.models`. |
+| `BodyBindings.bind`, `BodyBindings.unbind`, `BodyBindings.bodyOf` | Pass the instance itself as the first argument. `bind` accepts a body or its ID. |
+| `BodyPoseTarget.syncBody` | Pass the scene to `bindings.sync(scene, world)`. A custom target now supplies the scene's transform array. |
+| `nodeWorldPose`, `NodePlacementSource.slotOf` | Pass the instance as the second argument. The function reads its slot and checks whether it is still alive. |
+
+### Lights
+
+With a list of lights, use the same index as before. With a record such as `lights: { sun: daylight }`, use `scene.lights.sun`.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Scene.setLight(i, desc)` | `scene.lights[i].set(desc)` updates the fields you supply. |
+| `Scene.setLightPosition(i, x, y, z)` | `scene.lights[i].position.set(x, y, z)` |
+| `Scene.setLightDirection(i, x, y, z)` | `scene.lights[i].direction.set(x, y, z)` |
 
 ### Materials
 
@@ -76,8 +93,9 @@ The new description types add optional flags. Existing mesh and texture descript
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
-| `SceneEdit.addMeshes(descs, options?)` | Pass a readonly array of `EditMeshDesc`. Set `mutable: true` on meshes you plan to update in place. |
-| `SceneEdit.replaceMesh(index, desc)`, `SceneEdit.updateMesh(index, desc)` | Both take an `EditMeshDesc`. |
+| `SceneEdit.addMeshes(descs, options?)` | Mesh descriptions also accept material names. Set `mutable: true` on meshes you plan to update in place. |
+| `SceneEdit.replaceMesh(index, desc)`, `SceneEdit.updateMesh(index, desc)` | The first argument can be an index, a mesh name or a live instance. The mesh description accepts material names. |
+| `SceneEdit.addStatics` | Refer to a mesh by index, name or live instance. Materials can be names or indices. |
 | `SceneEdit.addTextures(descs, options?)` | Pass a readonly array of `EditTextureDesc`. Set `editable: true` for RGBA8 textures you plan to update with `writeTextureRegion`. |
 | `SceneEdit.replaceTexture(index, desc)` | Pass an `EditTextureDesc` with the same usage as the texture it replaces. |
 
@@ -148,6 +166,7 @@ Use the kind name when adding an emitter. Keep the returned object and check `e.
 
 | 0.7.2 | 0.8.0 |
 | --- | --- |
+| `SceneOptions.particles` | Pass a list of kinds as before or a record keyed by kind name. |
 | `Particles.kindIndex(name)` | Pass `name` directly to `scene.addEmitter`. For the index use `scene.particles.kinds.indexOf(name)`, which returns -1 for an unknown name. |
 | `Particles.addEmitter(kind, options)` returned a handle or 0 | `const e = scene.addEmitter(name, options)` returns an emitter, inactive when the kind is full |
 | `EmitterOptions.rotation` | `quaternion` for four numbers. `rotation` now takes Euler angles in radians. |
@@ -160,6 +179,111 @@ Use the kind name when adding an emitter. Keep the returned object and check `e.
 | `Particles.detachEmitter(e)` | `e.parent = null`. Set the world pose explicitly to keep the emitter in place. |
 | `Particles.isEmitterAlive(e)` | `e.alive` |
 | `Particles.removeEmitter(e, immediate)` | `e.remove({ now: immediate })` |
+
+### Shared materials, volumes and line sets
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Scene.setHookParam(m, 'glow', x)` | `Scene.materials[m].params.glow = x` |
+| `Scene.setHookParam(m, 'wind', x, y, z)` | `Scene.materials[m].params.wind = [x, y, z]` |
+| `Scene.setTextureTransform(m, slot, u, v, r, su, sv)` | `Scene.materials[m].setTextureTransform(slot, u, v, r, su, sv)` |
+| `SceneOptions.volumes` | Use a list as before or a record keyed by volume name. |
+| `Scene.setVolumePose(i, pose)` | `Scene.volumes[i].set(pose)` keeps omitted components. Pass `rotation: [0, 0, 0, 1]` to reset the rotation. |
+| `Scene.setVolumeMedium(i, medium)` | `Scene.volumes[i].medium = medium` |
+| `Scene.writeVolume(i, bytes)` | `Scene.volumes[i].write(bytes)` |
+| `Scene.writeVolumeRegion(i, bytes, region)` | `Scene.volumes[i].write(bytes, region)` |
+| `LineSet.destroy()` | `lines.remove()` makes `lines.alive` false. Destroying the scene removes all its line sets. |
+
+## `zorzajs/2d`
+
+Keep the object returned by each add call. Change its properties before rendering. For example, `const hero = scene.addSprite({ texture, anchor: 0.5 })` creates a sprite that turns about its center. Set `hero.rotation = Math.PI / 2` to turn it clockwise by a quarter turn.
+
+### Scenes and drawing
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Engine2D.resize` | The engine follows the canvas size until you call `resize`. |
+| `Engine2D.fitCamera`, `TextEngine2D.fitCamera` | Import `fitCamera(engine, camera, bounds, options)`. |
+| `Engine2D.createChunkedSurface`, `TextEngine2D.createChunkedSurface` | Import `createChunkedSurface(scene, options)`. |
+| `Scene2D.addSprite`, `TextScene2D.addSprite` | Returns a `Sprite2D`. |
+| `SpriteOptions2D.angle` | `rotation` in clockwise radians |
+| `SpriteOptions2D.pivotX` | `anchorX` from 0 to 1 |
+| `SpriteOptions2D.pivotY` | `anchorY` or a single `anchor` for both axes |
+| `SpriteOptions2D.tint` | Split RGBA into `tint: [r, g, b]` and `alpha: a`. |
+| `Scene2D.setSpritePose`, `TextScene2D.setSpritePose` | `sprite.x = x; sprite.y = y; sprite.rotation = angle` |
+| `Scene2D.setSpriteTransform`, `TextScene2D.setSpriteTransform` | Set `sprite.width` and `sprite.height` as well as the pose. |
+| `Scene2D.setSpritePoseYUp`, `TextScene2D.setSpritePoseYUp` | `sprite.follow(body, { originX: ox, originY: oy, pixelsPerMeter: k })` |
+| `Scene2D.setSpritePosesYUp`, `TextScene2D.setSpritePosesYUp` | Convert each pose as above. For a crowd, write the converted triples to `addMany`'s `poses` and call `changed()`. |
+| `Scene2D.setSpriteRegion`, `TextScene2D.setSpriteRegion` | `sprite.region = { x, y, width, height }` |
+| `Scene2D.addLine`, `TextScene2D.addLine` | Returns a `Line2D`. |
+| `LineOptions2D.color` | `tint: [r, g, b], alpha: a` |
+| `Scene2D.setLine`, `TextScene2D.setLine` | `line.set(x0, y0, x1, y1); line.width = width` |
+| `Scene2D.setTint`, `TextScene2D.setTint` | `item.tint = [r, g, b]; item.alpha = a` |
+| `Scene2D.setLayer`, `TextScene2D.setLayer` | `item.layer = layer` |
+| `Scene2D.setVisible`, `TextScene2D.setVisible` | `item.visible = visible` |
+| `Scene2D.setBlend`, `TextScene2D.setBlend` | `item.blend = mode` |
+| `Scene2D.setEmission`, `TextScene2D.setEmission` | `item.emission = strength` |
+| `Scene2D.remove`, `TextScene2D.remove` | `item.remove()`. A second call does nothing. |
+
+### Text and groups
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `TextEngine2D.createScene`, `TextSceneOptions2D.textCapacity` | With `text: true`, a scene reserves 32 labels by default. |
+| `TextScene2D.addText` | Returns a `Text2D`. |
+| `TextOptions2D.angle` | `rotation` in clockwise radians |
+| `TextOptions2D.pivotX` | `anchorX` |
+| `TextOptions2D.pivotY` | `anchorY` |
+| `TextOptions2D.color` | `tint: [r, g, b], alpha: a` |
+| `TextScene2D.setText` | `label.text = text` |
+| `TextScene2D.setTextNumber` | `label.setNumber(value, fractionDigits)` |
+| `TextScene2D.setTextCodes` | `label.setCodes(codes, count)` |
+| `TextScene2D.setTextPose` | `label.x = x; label.y = y; label.rotation = angle` |
+| `loadSpriteTools2D` | Use `scene.addGroup()`. Import `nineSlice`, `tile` and `createMask` directly. |
+| `GroupOptions2D` | Set properties on the group. Panel options use `rotation` for the angle. |
+| `PanelOptions2D`, `NineSliceOptions2D`, `TileOptions2D` | Use `rotation` and split RGBA into `tint` and `alpha`. |
+| `SpriteGroup2D` | `Group2D` can also hold groups, lines and text. |
+| `SpriteGroup2D.handles` | Keep the objects you add. |
+| `SpriteGroup2D.destroyed` | `!group.alive` |
+| `SpriteGroup2D.addSprite` | `group.addSprite(options)` returns a sprite in local coordinates. |
+| `SpriteGroup2D.setTransform` | Set `group.x`, `group.y`, `group.rotation` and `group.scale`. |
+| `SpriteGroup2D.setClip` | `group.clip = bounds` |
+| `SpriteGroup2D.setVisible` | `group.visible = visible` |
+| `SpriteGroup2D.remove` | `child.remove()` |
+| `SpriteGroup2D.destroy` | `group.remove()` removes all descendants. |
+
+### Picking and input
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `EngineOptions2D.picking` | For direct queries set `picking: true` on the scene. The first `sprite.on` enables picking automatically. |
+| `Scene2D.pick`, `TextScene2D.pick` | Returns a sprite or `null`. |
+| `Scene2D.pickAll`, `TextScene2D.pickAll` | Supply an array of sprites or nulls in place of the integer array. |
+| `Scene2D.pickRect`, `TextScene2D.pickRect` | Supply the same output type as for `pickAll`. |
+| `Scene2D.setPickable`, `TextScene2D.setPickable` | `sprite.pickable = enabled` |
+| `createPointerEvents2D` | Register on each sprite with `sprite.on('pointerdown', fn)`. Use `pointerup`, `pointermove`, `pointerover` and `pointerout` for release, movement, entry and exit. |
+| `PointerEvents2D` | Remove each listener with `sprite.off(type, fn)`. |
+| `PointerOptions2D` | The engine handles the canvas mapping. Use DOM events if you need custom pointer capture or cancellation. |
+| `SpritePointerEvent2D` | Read `object`, `x`, `y`, `button` and `pointerId`. Use `scene.pick(x, y)` for a separate hit query. |
+
+### Shapes and effects
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `SceneOptions2D.shapeBatches`, `TextSceneOptions2D.shapeBatches` | `const batch = createShapes({ capacity }); engine.createScene({ shapes: [batch] })` |
+| `Scene2D.shapeBatches`, `TextScene2D.shapeBatches` | Keep the batch returned by `createShapes`. Each batch belongs to one scene. |
+| `ShapeBatch2D.pushSegment` | `batch.segment` |
+| `ShapeBatch2D.pushSegments` | `batch.segments` |
+| `ShapeBatch2D.pushArrow` | `batch.arrow` |
+| `ShapeBatch2D.pushArrows` | `batch.arrows` |
+| `ShapeBatch2D.pushCircle` | `batch.circle` |
+| `ShapeBatch2D.pushRing` | `batch.ring` |
+| `ShapeBatch2D.pushRect` | `batch.rect` |
+| `ColorMap2D` | Pass the options to `createColorMap`. Use the resulting map on sprites and chunked surfaces. |
+| `Scene2D.setSpriteColorMap`, `TextScene2D.setSpriteColorMap` | `sprite.colorMap = map` |
+| `Scene2D.setSpriteColorMapRange`, `TextScene2D.setSpriteColorMapRange` | `map.setRange(min, max)` affects all sprites and surfaces sharing the map across scenes. |
+| `Scene2D.setSpriteHook`, `TextScene2D.setSpriteHook` | `sprite.hook = binding` |
+| `Scene2D.setSpriteHookParam`, `TextScene2D.setSpriteHookParam` | `sprite.params[name] = value`. Use an array for a vector. |
 
 ## `zorzajs/audio`
 
@@ -542,16 +666,6 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | --- | --- |
 | `MaterialTracks.targetSlot` | Look for `'color'` where you used to look for `'baseColor'`. |
 | `TextureTransformSink.setTextureTransform` | If you implement this method, handle `'color'` in its second argument for the base colour texture. |
-
-## Materials, volumes and line sets
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `scene.setHookParam(m, 'glow', x)` | `scene.materials[m].params.glow = x` |
-| `scene.setHookParam(m, 'wind', x, y, z)` | `scene.materials[m].params.wind = [x, y, z]` |
-| `scene.setTextureTransform(m, slot, u, v, r, su, sv)` | `scene.materials[m].setTextureTransform(slot, u, v, r, su, sv)` |
-| `scene.setVolumePose(i, pose)` | `scene.volumes[i].set(pose)` keeps omitted components. Pass `rotation: [0, 0, 0, 1]` to reset the rotation. |
-| `scene.setVolumeMedium(i, medium)` | `scene.volumes[i].medium = medium` |
-| `scene.writeVolume(i, bytes)` | `scene.volumes[i].write(bytes)` |
-| `scene.writeVolumeRegion(i, bytes, region)` | `scene.volumes[i].write(bytes, region)` |
-| `lines.destroy()` | `lines.remove()` makes `lines.alive` false. Destroying the scene removes all its line sets. |
+| `AnimWorld.bindMorph(inst, handle, firstWeight)` | Pass the instance from `scene.add` as the second argument. |
+| `AnimInstance.morphTargets` | Each binding holds `target` and `firstWeight`. Use `bindMorph` to add one. |
+| `JointSink.setMorphWeights` | The animation world writes the weights to each live bound instance. A joint sink only handles joints. |
