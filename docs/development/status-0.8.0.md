@@ -97,6 +97,30 @@ Individual sprites used less CPU time in each of the nine launches for both work
 
 The second experiment dispatched 1,025 synthetic pointer moves on a stationary scene with 16 textures. Both engines produced the same targets and callback sequence. The medians for Zorza and PixiJS were 1.66 and 8.83 µs per event on WebGL 2 and 1.71 and 8.88 µs on WebGPU. These numbers include DOM dispatch and listener calls. They exclude physical device latency and rendering.
 
+### CPU controls against PixiJS 8.23.0
+
+At `054c9c46` the [sprite and text comparison](../../bench/render2d/pixi-compare/README.md) and [10,000-sprite comparison](../../bench/render2d/pixi-blocks/README.md) used the same engine as `eb9711ad`. Both libraries ran minified on the Radeon. Each of three runs launched 72 browsers. All 216 reports passed their image and work checks. The first run used distinct angles, the second used 32 repeating directions, and the third used 32 updates per sample for the small scenes.
+
+Each workload has nine groups of four fresh browsers per backend. The [control procedure](../../tools/bench/pixi-controls.ts) measures the variation between copies of Zorza in A and B. It checks that margin using C and D. Only A supplies the nine PixiJS/Zorza comparisons. A win requires at least eight faster launches and a median ratio of at least one plus the margin. When either control check fails, the result stays open.
+
+Each cell gives the median ratio, the control margin and the CPU decision. Times cover updating and submitting draws. A ratio above 1 favours Zorza.
+
+| Workload | WebGL 2 | WebGPU |
+| --- | --- | --- |
+| 16 textures | 1.00, 14.3%, tie | 1.18, unvalidated, open |
+| 17 textures | 1.00, 8.3%, tie | 1.25, 11.1%, win |
+| One changed digit | 15.75, 50.0%, win | 12.50, 50.0%, win |
+| Individual sprites, 32 directions | 1.84, 5.0%, win | 1.77, 5.0%, win |
+| Individual sprites, 10,000 angles | 1.84, 5.0%, win | 1.71, 6.25%, win |
+| Blocks, 32 directions | 1.00, 20.0%, tie | 1.00, 5.6%, tie |
+| Blocks, 10,000 angles | 0.36, 7.7%, loss | 0.50, 50.0%, loss |
+
+The CPU comparisons gave seven wins, four ties, two losses and one open result. At 16 textures on WebGPU, all nine paired ratios favoured Zorza. The first five D/C measurements had a median of 0.9375, below the calibrated lower bound of 0.9444. For blocks with 10,000 distinct angles, the median CPU cost per update remained 225 µs higher than PixiJS on each backend.
+
+In the earlier 8-update sensitivity check at `28af6e31`, four of the six small cases favoured Zorza against 8.23.0. With 32 updates, three favoured Zorza and three tied. A clean repeat of the longer run at `3e9d0654` gave the same three leads. Other processes briefly used 24.9 CPU threads during the first series. These earlier runs used the spread estimate without independent controls.
+
+[Section 20](plan-0.8.0.md#20-2d-rendering-against-pixijs) remains open. It also covers rendering costs, frame intervals, memory and the missing group, background and geometry operations.
+
 ## GPU coverage
 
 The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960a3`, `c506e544`, `d268a831` and `f42dee35`. Each run requested 300 frames per combination. All four revisions passed 172 of the 176 combinations across 99 cases, with the same four failures. The reports recorded no GPU errors. All 24 runs reporting late compilations at `d268a831` recorded zero.
@@ -107,7 +131,9 @@ The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960
 | WebGL 2 | 80 | 82 | Native ASTC and ETC2 |
 | Automatic selection | 10 | 10 | None |
 
-At `eb9711ad` the first 53 combinations covered 2D and related scenes. Of these, 52 passed. With four concurrent workers, the [first visible frame of a scene with a vertex hook](../../examples/hook-first-frame/main.ts) took 16.7 ms including GPU readback, just over the 16.67 ms threshold. The image matched a warmed repeat and no pipeline compiled during the frame. Nine isolated launches on the same revision all passed, with a median of 9.7 ms and a range of 8.9–11.2 ms.
+At `eb9711ad` the Radeon ran all 176 combinations in two batches. Of the first 53, which covered 2D and related scenes, 52 passed. With four concurrent workers, the [first visible frame of a scene with a vertex hook](../../examples/hook-first-frame/main.ts) took 16.7 ms including GPU readback, just over the 16.67 ms threshold. The image matched a warmed repeat and no pipeline compiled during the frame. Nine isolated launches on the same revision all passed, with a median of 9.7 ms and a range of 8.9–11.2 ms.
+
+The only failures among the other 123 combinations were the four unsupported native texture cases. The original two batches therefore passed 171/176, with zero GPU errors. The isolated retests above keep the original timing failure in the count.
 
 At `da5cf6f0` the Radeon repeated the platformer room and streamed door tests for 300 frames on each backend. Both passed 15/15 room checks and 6/6 streaming checks.
 
