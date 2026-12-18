@@ -330,7 +330,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
         }
         if (scene.batchCount > 0) {
           gl.useProgram(quad);
-          gl.uniform4f(camera, projection[0], projection[1], projection[2], projection[3]);
+          gl.uniform4fv(camera, projection);
           gl.bindVertexArray(quadArray);
           gl.enable(gl.BLEND);
           let currentBlend = 0;

@@ -55,7 +55,7 @@ export interface SceneOptions2D {
   colorMaps?: readonly TextureFormat2D[];
   /** Clear color in linear RGB. Presentation is opaque. @default [0, 0, 0] */
   clearColor?: readonly [r: number, g: number, b: number];
-  /** Let adjacent sprites and lines on different textures share a draw, up to 16 textures in each. @default false */
+  /** Let adjacent sprites and lines on different textures share a draw, up to 16 textures or 32 on WebGL 2 with 32 fragment texture units. @default false */
   batchTextures?: boolean;
   /** Index visible sprites for world-space queries. Await scene.ready before querying. @default false */
   picking?: boolean;
@@ -220,7 +220,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   #compiled = true;
   #compileFailed = false;
   #compileError: unknown;
-  #dirty: boolean | 1 = true;
+  // 0 is clean, 1 changes only poses, 2 needs a complete gather.
+  #dirty: 0 | 1 | 2 = 2;
   readonly #bounds = new Float64Array(6);
   /**
    * The view prepareView() gathers: x0, y0, x1, y1 in world units, then the zoom and the backing pixels per CSS pixel.
@@ -374,7 +375,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const low = this.#lowerBound(slot, count);
     this.#order.copyWithin(low + 1, low, count);
     this.#order[low] = slot;
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   #allocate(texture: R, layer: number, blend: number, emission: number, ordinal = ++this.#serial): number {
@@ -404,7 +405,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const o = slot * QUAD_FLOATS + REGION, q = this.#quads;
     q[o] = x / texture.width; q[o + 1] = y / texture.height;
     q[o + 2] = width / texture.width; q[o + 3] = height / texture.height;
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   /** The scene's effects, made by the object that asks for one: the colour map brings them, or the declared hooks. */
@@ -521,7 +522,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       }
       q[at] += w[0]; q[at + 1] += w[1];
     }
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   addLine(options: LineOptions2D): Line2D {
@@ -554,12 +555,12 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   itemAlpha(slot: number, alpha: number): void {
     if (!(alpha >= 0 && alpha <= 1)) fail('2D tint: expected an alpha in [0, 1]');
     this.#quads[slot * QUAD_FLOATS + TINT + 3] = alpha;
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   itemTint(slot: number, tint: Tint2D): void {
     writeTint(this.#quads, slot * QUAD_FLOATS + TINT, tint);
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   itemLayerOf(slot: number): number { return this.#layers[slot]; }
@@ -577,7 +578,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (typeof visible !== 'boolean') fail('2D visibility: expected a boolean');
     if (visible === (ordinal > 0)) return;
     this.#creation[slot] = -ordinal;
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   itemBlendOf(slot: number): BlendMode2D { return BLENDS[this.#blends?.[slot] ?? 0]; }
@@ -586,7 +587,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const code = this.#checkBlend(blend);
     if (!this.#blends || this.#blends[slot] === code) return;
     this.#blends[slot] = code;
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   itemEmissionOf(slot: number): number { return this.#emissions?.[slot] ?? 0; }
@@ -595,7 +596,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#checkEmission(strength);
     if (!this.#emissions || this.#emissions[slot] === strength) return;
     this.#emissions[slot] = strength;
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   spriteRegion(slot: number, region: Region2D): void {
@@ -647,7 +648,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.effects?.free(slot);
     if (texture !== this.#white) this.#spriteCount--;
     freeSlot(this.#slots, slot);
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   // Text (text-scene.ts) builds a label from sprite slots through these. A label's glyphs order by its serial plus a
@@ -665,7 +666,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   get records(): Float32Array<ArrayBuffer> { return this.#quads; }
 
   /** Only a pose change can retain batch order, texture slots and colours. */
-  touch(posesOnly = false): void { this.#dirty = posesOnly ? this.#dirty || 1 : true; }
+  touch(posesOnly = false): void { this.#dirty = posesOnly ? this.#dirty || 1 : 2; }
 
   retexture(slot: number, texture: R): void {
     const previous = this.#textures[slot]!;
@@ -673,7 +674,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     previous.users--;
     texture.users++;
     this.#textures[slot] = texture;
-    this.#dirty = true;
+    this.#dirty = 2;
   }
 
   referencesTexture(texture: R): boolean {
@@ -708,17 +709,17 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** Gathers the visible quads of `view` in painter order; false when nothing changed since the last call. */
   prepareView(): boolean {
     this.flushObjects();
-    const bounds = this.#bounds, v = this.view;
-    if (this.#dirty !== true && this.#sameView()) {
+    const v = this.view;
+    if (this.#dirty !== 2 && this.#sameView()) {
       if (!this.#dirty) return false;
       if (this.features?.refreshPoses(v)) {
-        this.#dirty = false;
+        this.#dirty = 0;
         this.uploadCount = this.visible;
         return true;
       }
     }
-    bounds.set(v);
-    this.#dirty = false;
+    this.#bounds.set(v);
+    this.#dirty = 0;
     if (this.styles) this.styles.gather(v);
     else if (!this.direct?.()) this.#gatherQuads();
     this.uploadCount = this.visible;

@@ -327,9 +327,12 @@ export class PickIndex2D {
   // ---------------------------------------------------------------- the tree
 
   #tightBounds(slot: number): void {
-    const q = this.#quad, b = this.#bounds;
-    spriteWorldQuad(this.#source, slot, q);
-    const x = q[0], y = q[1], ax = q[2], ay = q[3], bx = q[4], by = q[5];
+    const q = this.#source.quads, o = slot * QUAD_FLOATS, b = this.#bounds;
+    const x = q[o], y = q[o + 1], ax = q[o + 2], ay = q[o + 3], bx = q[o + 4], by = q[o + 5];
+    if (ay === 0 && bx === 0 && ax >= 0 && by >= 0) {
+      b[0] = x; b[1] = y; b[2] = x + ax; b[3] = y + by;
+      return;
+    }
     b[0] = x + Math.min(0, ax) + Math.min(0, bx); b[1] = y + Math.min(0, ay) + Math.min(0, by);
     b[2] = x + Math.max(0, ax) + Math.max(0, bx); b[3] = y + Math.max(0, ay) + Math.max(0, by);
   }

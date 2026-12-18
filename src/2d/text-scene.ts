@@ -421,6 +421,19 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     if (slots) this.#previousSlots ??= new Uint32Array(slots.length);
     if (emission) this.#previousEmission ??= new Float32Array(emission.length);
     const oldSlots = this.#previousSlots, oldEmission = this.#previousEmission;
+    // Different positions at both ends prove the entire visible range needs uploading.
+    // Copy the shadow in bulk only for dense streams, bounding the unused tail to 3x the live data.
+    const last = (count - 1) * QUAD_FLOATS;
+    if (begin === 0 && limit === count && count > 0 && count * QUAD_FLOATS * 4 >= words.length &&
+      (words[0] !== previous[0] || words[1] !== previous[1]) &&
+      (count > this.#previousCount || words[last] !== previous[last] || words[last + 1] !== previous[last + 1])) {
+      previous.set(words);
+      if (slots) oldSlots!.set(slots);
+      if (emission) oldEmission!.set(emission);
+      this.#previousCount = this.uploadCount = count;
+      this.firstUpload = 0;
+      return true;
+    }
     let first = count, end = 0;
     for (let i = begin; i < limit; i++) {
       const start = i * QUAD_FLOATS;
