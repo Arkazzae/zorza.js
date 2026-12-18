@@ -12,7 +12,7 @@ import type { GpuTimer } from '../gpu/timestamps.ts';
 import type { ColorMapRecord } from './color-map.ts';
 import { textureFormatInfo, type TextureFormat2D } from './texture-formats.ts';
 import { createQuadPipeline, type QuadPipeline2D } from './quad.ts';
-import type { Renderer2D, RendererOptions2D } from './renderer.ts';
+import type { Renderer2D, RendererOptions2D, SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type Pixels2D, type TextureRecord } from './scene.ts';
 import type { GpuVariants2D } from './variants-webgpu.ts';
 
@@ -52,8 +52,12 @@ export interface GpuBase2D {
   lost(): EngineError;
 }
 
+interface GpuRenderer2D extends Renderer2D<GpuTextureRecord, GPUBuffer> {
+  prepareStyles(styles: SceneStyles2D): Promise<void> | null;
+}
+
 /** Takes over `gpu`: a failed start releases what it made, and the caller destroys the device. */
-export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2D = {}): Promise<Renderer2D<GpuTextureRecord, GPUBuffer>> {
+export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2D = {}): Promise<GpuRenderer2D> {
   const { device, context } = gpu, queue = device.queue;
   const format = srgbCanvasView(gpu.format), mem = createMemory();
   const viewDesc: GPUTextureViewDescriptor = { format };

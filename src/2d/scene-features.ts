@@ -25,7 +25,7 @@ export function loadGlVariants(base: GlBase2D, startup: Promise<void>[] = []): P
 }
 
 /** Blend modes alone need only GL state. Already loaded variants start compilation synchronously. */
-export async function prepareGlStyles(base: GlBase2D, styles: SceneStyles2D): Promise<void> {
+async function prepareGlStyles(base: GlBase2D, styles: SceneStyles2D): Promise<void> {
   if (styles.emission || styles.shapeBlends || styles.maps || styles.features) {
     await (base.variants ?? await loadGlVariants(base)).prepareStyles(styles);
   }
@@ -256,7 +256,8 @@ export function prepareScene<R extends TextureRecord, B>(
   const state = ledger, fresh = keys & ~state.declared, waits: Promise<void>[] = [];
   state.pending.forEach((first, done) => { if (first & keys) waits.push(done); });
   if (fresh) {
-    const done = Promise.resolve(renderer.prepareStyles(styles, prepareGlStyles)).then(checkOpen);
+    const pending = renderer.prepareStyles ? renderer.prepareStyles(styles) : prepareGlStyles(renderer.base as GlBase2D, styles);
+    const done = Promise.resolve(pending).then(checkOpen);
     state.declared |= fresh;
     state.pending.set(done, fresh);
     done.then(() => state.pending.delete(done), () => { state.pending.delete(done); state.declared &= ~fresh; });

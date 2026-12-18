@@ -312,7 +312,6 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
         gl.bindBuffer(ARRAY_BUFFER, null);
         return buffer;
       },
-      prepareStyles(styles, prepareGl) { return prepareGl!(base, styles); },
       draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld) {
         const { variants } = base;
         if (variants && !scene.packed) return variants.draw(scene, projection, upload, frame, destination, pixelWorld);
