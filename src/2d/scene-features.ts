@@ -65,6 +65,24 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);
   }
 
+  /** If all quads stay visible, their batch boundaries and item words survive a pose-only change.
+   * Any quad leaving the view falls back to the full gather, which overwrites this prefix. */
+  refreshPoses(v: Float64Array): boolean {
+    const t = this.#tables, count = t.count;
+    if (this.scene.visible !== count) return false;
+    const q = t.quads, order = t.order, upload = this.scene.upload;
+    for (let i = 0; i < count; i++) {
+      const o = order[i] * QUAD, start = i * QUAD;
+      const x = q[o], y = q[o + 1];
+      // The origin belongs to the quad. If outside, the gather must test all four corners.
+      if (x < v[0] || x > v[2] || y < v[1] || y > v[3]) return false;
+      upload[start] = x; upload[start + 1] = y;
+      upload[start + 2] = q[o + 2]; upload[start + 3] = q[o + 3];
+      upload[start + 4] = q[o + 4]; upload[start + 5] = q[o + 5];
+    }
+    return true;
+  }
+
   countShapes(last: { drawCalls: number; visibleItems: number; droppedShapes: number }): void {
     const shapes = this.scene.shapeStream?.batches;
     if (shapes) for (let i = 0; i < shapes.length; i++) {

@@ -7,7 +7,7 @@
 import { fail } from '../core/assert.ts';
 import { acquire, createIndexPool, release, type IndexPool } from '../core/pool.ts';
 import { finite32 } from './camera.ts';
-import { DrawScene, QUAD_FLOATS, type SpriteOptions2D, type TextureRecord } from './scene.ts';
+import { culled, DrawScene, QUAD_FLOATS, type SpriteOptions2D, type TextureRecord } from './scene.ts';
 import { Item2D, readTint, writeTint, type Sprite2D, type Tint2D } from './sprite-objects.ts';
 // development only {
 import { checkRenamed } from './sprite-objects.ts';
@@ -86,6 +86,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   #t!: Labels<R>;
   // Only a text scene keeps a shadow of the last submitted instance stream.
   // Compare integer words so signed zero and every float bit are preserved.
+  readonly #order = this.tables().order;
   readonly #words = new Uint32Array(this.upload.buffer);
   readonly #previous = new Uint32Array(this.#words.length);
   #previousSlots: Uint32Array | undefined;
@@ -386,8 +387,9 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
 
   override prepareView(): boolean {
     this.flushObjects();
+    let first: number;
     try {
-      this.#layOut();
+      first = this.#layOut();
     } catch (error) {
       // A failure can occur halfway through the dirty list or during atlas upload.
       // Keep every label eligible for retry, including ones already processed.
@@ -406,20 +408,21 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       this.#markAll(false);
       throw error;
     }
+    if (first >= 0) return this.#changes(first, first + this.#t.drawn[this.#t.dirtyList[0]]);
     if (!super.prepareView()) return false;
     return this.#changes();
   }
 
   /** Preserve matching prefix and suffix records in the GPU buffers. Check the
    * final gathered order so reflow, culling, layering and atlas changes agree. */
-  #changes(): boolean {
+  #changes(begin = 0, limit = this.visible): boolean {
     const words = this.#words, previous = this.#previous, count = this.visible;
     const slots = this.features?.items, emission = this.uploadEmission;
     if (slots) this.#previousSlots ??= new Uint32Array(slots.length);
     if (emission) this.#previousEmission ??= new Float32Array(emission.length);
     const oldSlots = this.#previousSlots, oldEmission = this.#previousEmission;
     let first = count, end = 0;
-    for (let i = 0; i < count; i++) {
+    for (let i = begin; i < limit; i++) {
       const start = i * QUAD_FLOATS;
       let changed = i >= this.#previousCount || (slots && slots[i] !== oldSlots![i]) ||
         (emission && emission[i] !== oldEmission![i]);
@@ -457,7 +460,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   }
 
   /** Lays out the marked labels for the zoom and pixel ratio in view[4] and view[5]. */
-  #layOut(): void {
+  #layOut(): number {
     const t = this.#t, zoom = this.view[4], ratio = this.view[5];
     // Dynamic text rasterizes at the device pixel ratio times the zoom rounded to an eighth of an octave.
     const scale = zoom * ratio, bucket = ratio * 2 ** (Math.round(Math.log2(zoom) * 8) / 8);
@@ -470,7 +473,21 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       t.resets = t.shared.resets;
       this.#markAll(true);
     }
-    if (t.dirtyCount === 0) return;
+    if (t.dirtyCount === 0) return -1;
+    // A single bitmap edit has no pending atlas work. If it preserves visibility, order and
+    // textures, update its gathered run in place and compare only that run with the last upload.
+    const one = t.dirtyList[0];
+    if (t.dirtyCount === 1 && t.dirty[one] && t.pool.live[one] && t.font[one]!.kind === 'bitmap') {
+      this.#layOutLabel(one);
+      t.dirty[one] = t.dirtyCount = 0;
+      const slots = t.slots[one], count = t.drawn[one];
+      if (count && count === t.slotCount[one]) {
+        const first = this.visibleSlot(slots[0]);
+        if (first >= 0 && this.#refreshGlyphs(slots, first, count)) return first;
+      }
+      this.touch();
+      return -1;
+    }
     for (let attempt = 0; ; attempt++) {
       for (let i = 0; i < t.dirtyCount; i++) {
         const label = t.dirtyList[i];
@@ -498,6 +515,18 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       this.#markAll(true);
     }
     this.touch();
+    return -1;
+  }
+
+  #refreshGlyphs(slots: Uint32Array, first: number, count: number): boolean {
+    const records = this.records, upload = this.upload;
+    for (let k = 0; k < count; k++) {
+      const slot = slots[k], src = slot * QUAD_FLOATS, dst = (first + k) * QUAD_FLOATS;
+      if (this.#order[first + k] !== slot || culled(records, src, this.view)) return false;
+      for (let j = 0; j < QUAD_FLOATS; j++) upload[dst + j] = records[src + j];
+      if (this.textureOf(slot).linear) upload[dst + TINT + 3] *= -1;
+    }
+    return true;
   }
 
   /** Fills the scratch items of a label: one per code point, or per cluster and shaped run on the slow path. */

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEngine2D, nineSlice, tile, createMask2D } from '../../src/2d/index.ts';
-import type { Scene2D } from '../../src/2d/scene.ts';
+import type { DrawScene, Scene2D } from '../../src/2d/scene.ts';
 import type { Sprite2D } from '../../src/2d/sprite-objects.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
@@ -142,6 +142,27 @@ test('tiling wraps signed atlas offsets, crops edge tiles and never leaks on cap
   assert.equal(engine.stats.visibleItems, 6);
   panel.remove();
   engine.destroyTexture(texture);
+  engine.destroy();
+});
+
+test('a moving child updates batched UVs even when its clipped rectangle stays fixed', async () => {
+  const { engine, scene, camera, texture } = await setup();
+  const group = scene.addGroup();
+  const sprite = group.addSprite({ texture, x: 0, y: 0, anchorX: 0, anchorY: 0 });
+  group.clip = { x: 2, y: 0, width: 4, height: 8 };
+  const draw = scene as unknown as DrawScene;
+  function check(u: number): void {
+    engine.render(scene, camera);
+    assert.equal(engine.stats.visibleItems, 1);
+    const q = draw.upload;
+    assert.deepEqual([q[0], q[2], q[6], q[8]], [2, 4, u, 0.5]);
+    assert.ok(engine.stats.instanceUploadBytes > 0);
+  }
+  check(0.25);
+  sprite.x = 2;
+  check(0);
+  sprite.x = -2;
+  check(0.5);
   engine.destroy();
 });
 

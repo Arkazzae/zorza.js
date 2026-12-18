@@ -244,7 +244,7 @@ export class ObjectHost2D {
     const groups = this.#markedGroups, count = this.#markedGroupCount;
     if (!count && !this.#markedCount) return;
     // Earlier writes must reach the upload even when the last pose throws.
-    this.scene.touch();
+    this.scene.touch(!count);
     for (let i = 0; i < count; i++) {
       const group = groups[i];
       if (group.alive && !group.underMarked()) this.#placeGroup(group, 1);
@@ -579,6 +579,8 @@ export class Sprite2D extends Item2D {
       q[o + 6 + i] = uv[i] + left * uv[i + 2];
       q[o + 8 + i] = (right - left) * uv[i + 2];
     }
+    // A clipped child can change its UVs even when its visible rectangle stays fixed.
+    this.h.scene.touch();
     if (!clip) this.uv = undefined;
     this.clipped = hidden;
     this.showWith(this.parent!.shown);

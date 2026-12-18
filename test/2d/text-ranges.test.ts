@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEngine2D } from '../../src/2d/index.ts';
-import { QUAD_BYTES } from '../../src/2d/scene.ts';
+import { QUAD_BYTES, type DrawScene } from '../../src/2d/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
@@ -72,3 +72,54 @@ for (const backend of ['webgl2', 'webgpu'] as const) for (const styled of [false
     }
   });
 }
+
+test('2D batched sprite motion and bitmap edits match a full gather, including culling and slot reuse', async () => {
+  const fake = createFakeGl();
+  const engine = await createEngine2D(new FakeCanvas(fake.gl, 192, 32).canvas, { backend: 'webgl2', text: true });
+  try {
+    engine.resize(192, 32);
+    const camera = engine.createCamera({ x: 96, y: 16 });
+    const pages = [engine.createTexture({ width: 2, height: 1 }), engine.createTexture({ width: 2, height: 1, filter: 'linear' })];
+    const chars = [65, 66, 67, 68].map((id, i) => ({ id, page: i >> 1, x: i % 2, y: 0, width: 1, height: 1, xadvance: 1, xoffset: 0, yoffset: 0 }));
+    const font = engine.createFont({ kind: 'bitmap', size: 1, lineHeight: 1, base: 1, pages, chars });
+    const scene = engine.createScene({ textCapacity: 3, batchTextures: true, picking: true });
+    const late = scene.addSprite({ texture: pages[0], x: 24, y: 4, width: 3, height: 4, layer: 1 });
+    scene.addText({ font, text: 'AAA', x: 5, y: 4 });
+    const label = scene.addText({ font, text: 'AA', x: 11, y: 4 });
+    scene.addText({ font, text: 'CD', x: 16, y: 4 });
+    await scene.ready;
+    const d = scene as unknown as DrawScene;
+    const snapshot = () => ({
+      quads: new Uint32Array(d.upload.buffer, 0, d.visible * QUAD_BYTES / 4).slice(),
+      slots: d.features!.items.slice(0, d.visible),
+      counts: d.features!.slotCounts.slice(0, d.batchCount),
+      starts: d.batchStart.slice(0, d.batchCount),
+      textures: d.features!.slotTextures.slice(0, d.visible),
+    });
+    function compare(): number {
+      engine.render(scene, camera);
+      const bytes = engine.stats.instanceUploadBytes, actual = snapshot();
+      d.touch();
+      engine.render(scene, camera);
+      assert.equal(engine.stats.instanceUploadBytes, 0);
+      assert.deepEqual(actual, snapshot());
+      return bytes;
+    }
+    compare();
+    label.text = 'AB';
+    assert.equal(compare(), QUAD_BYTES + 4);
+    label.text = 'CD'; compare();
+    label.text = 'CC'; compare();
+    late.x = 29; late.rotation = 0.1; compare();
+    late.x = 35; label.text = 'AB'; compare();
+    late.x = 210; compare();
+    late.x = 37; compare();
+    label.x = 192; compare();
+    label.x = 11; compare();
+    late.remove();
+    scene.addSprite({ texture: pages[1], x: 20, y: 3, width: 4, height: 3, layer: -1 });
+    label.text = 'BA'; compare();
+  } finally {
+    engine.destroy();
+  }
+});

@@ -155,7 +155,7 @@ function checkLine(e: Float64Array): void {
 }
 
 /** Whether quad o of q lies outside the view v (x0, y0, x1, y1): the bounds stay in v, so a call boxes none of them. */
-function culled(q: Float32Array, o: number, v: Float64Array): boolean {
+export function culled(q: Float32Array, o: number, v: Float64Array): boolean {
   const x0 = v[0], y0 = v[1], x1 = v[2], y1 = v[3], x = q[o], y = q[o + 1], xx = q[o + 2], xy = q[o + 3], yx = q[o + 4], yy = q[o + 5];
   return x + Math.max(0, xx) + Math.max(0, yx) < x0 || x + Math.min(0, xx) + Math.min(0, yx) > x1 ||
     y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1;
@@ -178,7 +178,7 @@ export interface EngineLink2D {
 }
 
 /**
- * A scene's items and their painter order. `R` is the backend's texture record and `B` its quad buffer; prepare()
+ * A scene's items and their painter order. `R` is the backend's texture record and `B` its quad buffer; prepareView()
  * gathers the visible quads into `upload` and splits them into batches of one texture each. Items are objects
  * (sprite-objects.ts): the slot methods below are theirs, and check every value a game hands them.
  */
@@ -220,8 +220,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   #compiled = true;
   #compileFailed = false;
   #compileError: unknown;
-  #dirty = true;
-  readonly #bounds = new Float64Array(4);
+  #dirty: boolean | 1 = true;
+  readonly #bounds = new Float64Array(6);
   /**
    * The view prepareView() gathers: x0, y0, x1, y1 in world units, then the zoom and the backing pixels per CSS pixel.
    * engine.render writes it rather than passing six numbers it computed, which a call V8 does not inline would box.
@@ -352,6 +352,16 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       else high = middle;
     }
     return low;
+  }
+
+  #sameView(): boolean {
+    const b = this.#bounds, v = this.view;
+    return b[0] === v[0] && b[1] === v[1] && b[2] === v[2] && b[3] === v[3];
+  }
+
+  /** Position in the last gathered stream when all slots were visible and the view and order still match. */
+  protected visibleSlot(slot: number): number {
+    return !this.#dirty && this.visible === this.#slots.count && this.#sameView() ? this.#lowerBound(slot, this.visible) : -1;
   }
 
   #removeFromOrder(slot: number): void {
@@ -654,7 +664,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** Quad records by slot. A caller that writes them calls touch. */
   get records(): Float32Array<ArrayBuffer> { return this.#quads; }
 
-  touch(): void { this.#dirty = true; }
+  /** Only a pose change can retain batch order, texture slots and colours. */
+  touch(posesOnly = false): void { this.#dirty = posesOnly ? this.#dirty || 1 : true; }
 
   retexture(slot: number, texture: R): void {
     const previous = this.#textures[slot]!;
@@ -685,19 +696,28 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.objects.flush();
   }
 
-  /** `zoom` and `ratio` (backing pixels per CSS pixel) place a text scene's glyphs on the device pixel grid. */
+  // development only {
+  /** @internal Source tests and benchmarks set a view here. Render and capture write the packed view directly. */
   prepare(x0: number, y0: number, x1: number, y1: number, zoom = 1, ratio = 1): boolean {
     const v = this.view;
     v[0] = x0; v[1] = y0; v[2] = x1; v[3] = y1; v[4] = zoom; v[5] = ratio;
     return this.prepareView();
   }
+  // } development only
 
   /** Gathers the visible quads of `view` in painter order; false when nothing changed since the last call. */
   prepareView(): boolean {
     this.flushObjects();
     const bounds = this.#bounds, v = this.view;
-    if (!this.#dirty && bounds[0] === v[0] && bounds[1] === v[1] && bounds[2] === v[2] && bounds[3] === v[3]) return false;
-    bounds[0] = v[0]; bounds[1] = v[1]; bounds[2] = v[2]; bounds[3] = v[3];
+    if (this.#dirty !== true && this.#sameView()) {
+      if (!this.#dirty) return false;
+      if (this.features?.refreshPoses(v)) {
+        this.#dirty = false;
+        this.uploadCount = this.visible;
+        return true;
+      }
+    }
+    bounds.set(v);
     this.#dirty = false;
     if (this.styles) this.styles.gather(v);
     else if (!this.direct?.()) this.#gatherQuads();
