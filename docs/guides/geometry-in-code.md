@@ -9,7 +9,7 @@ const crate = buildMesh({ name: 'crate', ...geometry.box(), material: 2 });
 const ball = buildMesh({ name: 'ball', ...geometry.sphere({ radius: 0.5, widthSegments: 24, heightSegments: 12 }) });
 ```
 
-Each call returns a `Geometry`, `{ positions, normals, uvs, indices, groups }`, which spreads into `buildMesh`. Put the meshes in your scene content's `meshes` and spawn them by name, for example `scene.spawn('crate')`. To add one to a running scene, see [Change a mesh in a running scene](custom-meshes.md#change-a-mesh-in-a-running-scene). The functions allocate, so call them while loading, not every frame.
+Each call returns a `Geometry`, `{ positions, normals, uvs, indices, groups }`, which spreads into `buildMesh`. Put the meshes in your scene content's `meshes` and spawn them by name, for example `scene.add('crate')`. To add one to a running scene, see [Change a mesh in a running scene](custom-meshes.md#change-a-mesh-in-a-running-scene). The functions allocate, so call them while loading, not every frame.
 
 Import them from `zorzajs` as `geometry.box`, or from `zorzajs/geometry` as `box`, which runs in Node without the renderer. Pair the render mesh with a collider from `zorzajs/physics`, such as `boxShape(1, 1, 1)` for the crate above.
 

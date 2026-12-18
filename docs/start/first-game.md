@@ -56,7 +56,7 @@ new ResizeObserver(resize).observe(canvas);
 
 ## 3. Physics bodies paired with scene instances
 
-Store each moving body with the scene instance that draws it. After each physics step, `scene.syncBody` copies its interpolated pose.
+Call `follow` once for each moving body. Each frame the scene copies its interpolated pose before moving any children.
 
 The render mesh and collider use the same full dimensions. An `0.8 m` cube uses `boxShape(0.8, 0.8, 0.8)`.
 
@@ -70,12 +70,12 @@ const playerBody = world.createBody({
   position: [0, 0.4, 3],
   linearDamping: 2,
 });
-const movers = [{ body: playerBody, instance: scene.spawn('player') }];
+scene.add('player').follow(playerBody);
 
 const crateShape = boxShape(0.8, 0.8, 0.8);
 for (let row = 0; row < 4; row++) {
   const body = world.createBody({ shape: crateShape, mass: 5, position: [0, 0.4 + row * 0.82, -1] });
-  movers.push({ body, instance: scene.spawn('crate') });
+  scene.add('crate').follow(body);
 }
 ```
 
@@ -92,7 +92,7 @@ const jump = actions.action('jump', { bindings: ['Space', 'PadA'] });
 
 ## 5. The frame loop
 
-Snapshot input first, apply forces and jump impulses, step physics, copy interpolated poses to the scene, and inspect contact events:
+Snapshot input first, apply forces and jump impulses, step physics and inspect contact events. The scene copies the poses of bodies it follows before drawing.
 
 ```ts
 const MOVE_FORCE = 180;
@@ -111,7 +111,6 @@ engine.start(scene, camera, (dt) => {
   }
 
   world.step(dt);
-  for (const { body, instance } of movers) scene.syncBody(instance, world, body.id);
 
   const ev = world.events;
   for (let k = 0; k < ev.count; k++) {
@@ -124,17 +123,14 @@ engine.start(scene, camera, (dt) => {
 
 ### The same frame with the simulation helpers
 
-`createSimulationUpdate` runs the same sequence: input snapshot, your logic, the step, the pose copies, then your event handling. `createBodyBindings` replaces the `movers` list. A bound instance whose body is removed, or a body whose instance is despawned, drops its binding instead of moving whatever reuses the slot. A follow camera stays behind the player and comes in when a wall would hide them:
+Use a follow camera to stay behind the player and move closer when a wall would hide them.
 
 ```ts
-import { createBodyBindings, createFollowCamera, createSimulationUpdate } from 'zorzajs';
+import { createFollowCamera, createSimulationUpdate } from 'zorzajs';
 import { cameraObstruction } from 'zorzajs/physics';
 
-const bindings = createBodyBindings();
-for (const { body, instance } of movers) bindings.bind(instance, body);
-
 engine.start(scene, camera, createSimulationUpdate({
-  scene, world, input, bindings,
+  scene, world, input,
   update: () => { /* forces and the jump impulse, as above */ },
   afterStep: () => { /* contact events, as above */ },
   follow: {
@@ -146,6 +142,6 @@ engine.start(scene, camera, createSimulationUpdate({
 }));
 ```
 
-Each piece also works alone in your own loop: `bindings.sync(scene, world)` after `world.step(dt)`, and `updateFollowCamera(rig, camera, pose, dt, obstruction)` with a pose from `world.writePose(playerBody.id, pose, true)`. See [Simulation helpers](../reference/api/scene.md#simulation-helpers).
+In your own loop, call `updateFollowCamera(rig, camera, pose, dt, obstruction)` with a pose from `world.writePose(playerBody.id, pose, true)`. See [Simulation helpers](../reference/api/scene.md#simulation-helpers).
 
 Next up: add sound effects with [Audio](../guides/audio.md), load glTF models via [Assets and packs](../guides/assets-and-packs.md), or read [Performance rules](../guides/performance.md) before scaling up your update loop.

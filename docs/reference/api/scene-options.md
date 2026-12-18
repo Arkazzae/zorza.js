@@ -16,15 +16,15 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
 | `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
-| `stretch` | none | `true` or mesh names/indices enable per-axis scale and mirrors on dynamic instances. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
-| `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](scene.md#mesh-picking) |
+| `stretch` | none | Set `stretch: true` on individual meshes or pass `true` here to enable per-axis scale and mirrors on dynamic instances. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
+| `pick` | none | Prefer `pick: true` on each mesh that `scene.pick` can hit. See [Mesh picking](scene.md#mesh-picking) |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](scene.md#points-and-lines) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](shaders-and-hooks.md#custom-material-definitions). WebGL 2 draws each with its `compat` stand-in |
 | `screen` | none | One [screen hook](shaders-and-hooks.md#screen-hooks) (`ScreenHookDesc`) for the scene's canvas output on WebGPU and WebGL 2 |
 | `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `scene.screen.params` |
 | `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](scene.md#scene-edits). A scene that is never edited draws as it would without the option |
-| `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. Spawns, statics and `setField` set them, and [hooks](shaders-and-hooks.md#portable-shader-hooks) read them, on both backends. Not yet with `stretch` |
+| `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. `AddOptions.params`, statics and `object.params` set them, and [hooks](shaders-and-hooks.md#portable-shader-hooks) read them, on both backends. Not yet with `stretch` |
 
 Capacity options accept whole numbers. `maxInstances` must be positive, and the initial capacities may be zero. Unknown quality tiers and light-culling modes throw an `EngineError`.
 

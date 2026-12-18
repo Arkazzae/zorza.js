@@ -16,7 +16,7 @@ async function main() {
     materials: [{ color: [0.2, 0.55, 1] }],
     lights: [{ kind: 'directional', direction: [-0.4, -1, -0.3], intensity: 3 }],
   });
-  const cube = scene.spawn('cube');
+  const cube = scene.add('cube');
   const camera = engine.createCamera({ position: [0, 6, 8], target: [0, 0, 0] });
   engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
 
@@ -29,7 +29,7 @@ async function main() {
     input.beginFrame();
     x += move.x * 4 * dt;
     z -= move.y * 4 * dt;
-    scene.setPosition(cube, x, 0, z);
+    cube.position.set(x, 0, z);
   });
 }
 main();
@@ -392,7 +392,7 @@ async function main() {
     materials: [{ color: [0.85, 0.45, 0.2] }],
     lights: [{ kind: 'directional', direction: [-0.4, -1, -0.3], intensity: 3 }],
   });
-  const crate = scene.spawn('crate');
+  const crate = scene.add('crate');
   const camera = engine.createCamera({ position: [0, 5, 6], target: [0, 0, 0] });
   engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
 
@@ -410,7 +410,7 @@ async function main() {
     drag.update(camera.invViewProj);
     if (hover.changed) canvas.style.cursor = hover.id === 1 ? 'pointer' : '';
     if (drag.clicked) console.log('clicked the crate');
-    if (drag.state === 'dragging' || drag.cancelled) scene.setPosition(crate, x + drag.offset[0], 0, z + drag.offset[2]);
+    if (drag.state === 'dragging' || drag.cancelled) crate.position.set(x + drag.offset[0], 0, z + drag.offset[2]);
     if (drag.dropped) {
       x += drag.offset[0]; z += drag.offset[2];
       setBox(list, 0, x - 0.5, -0.5, z - 0.5, x + 0.5, 0.5, z + 0.5); // shape 0 of the list

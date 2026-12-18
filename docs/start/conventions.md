@@ -51,7 +51,7 @@ import { color } from 'zorzajs/core';
 const orange = color.fromHex([0, 0, 0], 0xff8800); // linear RGB
 ```
 
-This rule covers the numbers of a material's colors (`color`, `emissive`, `specular.color`, `glass.attenuationColor`), `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `SpawnOptions.tint`, vertex colors and particle colors. Two places convert sRGB for you: a material color also takes a hex string such as `'#ff8800'` or `'#f80'`, and `Model.add(..., { color: 0xff8800 })` takes a hex number.
+This rule covers the numbers of a material's colors (`color`, `emissive`, `specular.color`, `glass.attenuationColor`), `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `AddOptions.tint`, vertex colors and particle colors. Two places convert sRGB for you: a material color also takes a hex string such as `'#ff8800'` or `'#f80'`, and `Model.add(..., { color: 0xff8800 })` takes a hex number.
 
 A texture's `colorSpace` defaults by its `usage`:
 
@@ -64,9 +64,9 @@ The renderer shades in linear HDR and converts to sRGB at the end of the output 
 
 ## Handles
 
-Scene instances, anchors, particle emitters, audio voices, and physics bodies, colliders and joints are integer handles, never `0`. Once you remove what a handle names, the handle stays dead, even after the engine reuses its slot. [Lifecycle and embeds](../architecture/lifecycle-and-embeds.md) gives the bit layout.
+Anchors, particle emitters, audio voices, and physics bodies, colliders and joints are integer handles, never `0`. Once you remove what a handle names, the handle stays dead, even after the engine reuses its slot. [Lifecycle and embeds](../architecture/lifecycle-and-embeds.md) gives the bit layout.
 
-In a 3D scene, removing an instance invalidates its handle immediately. `scene.isAlive(handle)` returns false, `slotOf` returns −1, and setters ignore the handle. In 3D physics, `world.isValid(body)` checks a body. Creating a dependent collider on a dead body throws an `EngineError`.
+A removed instance has `alive === false`. Other property reads and writes throw. In 3D physics, `world.isValid(body)` checks a body. Creating a dependent collider on a dead body throws an `EngineError`.
 
 A removed 2D sprite, line or text label throws on every read and write, and `item.alive` turns false; a second `item.remove()` does nothing. Reading a 2D body pose throws on a destroyed body: use `world.isBodyValid(body)` when a 2D body may have been destroyed.
 
@@ -75,7 +75,7 @@ A removed 2D sprite, line or text label throws on every read and write, and `ite
 Each `engine.frame` call (or tick of `engine.start`) runs in this order:
 
 1. Your `update(dt, time)` callback (sample input, step physics, update animation, move instances and lights).
-2. Removal flush (`despawn` queue drains and cascades child attachment policies).
+2. Removal flush (removal queue drains and cascades child attachment policies).
 3. Attachment resolver (propagates parent and joint transforms to children).
 4. Renderer (dirty GPU uploads, culling, shadows, light clustering, main pass, particles, post-processing, output pass).
 5. Anchor projection (projects 3D anchors into CSS pixel coordinates).
@@ -84,5 +84,5 @@ Each `engine.frame` call (or tick of `engine.start`) runs in this order:
 ## Where allocations happen
 
 - Load-time calls allocate freely and validate strictly. They throw `EngineError` or `PackError` on bad input: `createEngine`, `createScene`, `buildMesh`, `createModel`, `openPack`, `new World`.
-- Per-frame calls allocate nothing once the game runs: `update`, `setTransform`, `step`, `beginFrame`, `world.update`.
+- Per-frame calls allocate nothing once the game runs: `update`, `object.position.set`, `step`, `beginFrame`, `world.update`.
 - `zorzajs/core` math functions write into an `out` array you pass.

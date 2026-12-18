@@ -16,7 +16,7 @@ const floor = buildMesh({
 });
 ```
 
-Spawn the result by its name, `scene.spawn('floor')`, or place it as a static by its index in `meshes`. For built-in primitives and models made of parts, see [Geometry in code](geometry-in-code.md).
+Spawn the result by its name, `scene.add('floor')`, or place it as a static by its index in `meshes`. For built-in primitives and models made of parts, see [Geometry in code](geometry-in-code.md).
 
 ## `MeshInput` fields
 
@@ -24,7 +24,9 @@ With `n = positions.length / 3`, arrays can be plain `number[]` or typed arrays 
 
 | Field | Length | Default | Meaning |
 | --- | --- | --- | --- |
-| `name` | | required | Used in error messages and `scene.spawn(name)` |
+| `name` | | required | Used in error messages and `scene.add(name)` |
+| `pick` | `boolean` | `false` | Include triangles in ray picks and pointer events. Requires static layout without morph targets. |
+| `stretch` | `boolean` | `false` | Allow unequal or negative axis scales on dynamic instances. |
 | `positions` | `3n` | required | Vertex positions in meters (at least 1 vertex) |
 | `indices` | multiple of 3 | required | Counter-clockwise triangle indices (`0..n-1`, at least 1 triangle) |
 | `normals` | `3n` | auto smooth | Normalized; a zero-length normal throws |
@@ -71,7 +73,7 @@ Build the mesh with `mutable: true` and pinned `ranges`, and create the scene wi
 const box = { aabbMin: [0, -4, 0], aabbMax: [63, 8, 63] }; // room for every height you will edit
 const terrain = buildMesh({ ...terrainInput, ranges: box, mutable: true });
 const scene = await engine.createScene({ meshes: [terrain] }, { editable: true });
-scene.spawn(0);
+scene.add(0);
 
 const edit = scene.edit();
 edit.updateMesh(0, buildMesh({ ...terrainInput, positions: editedPositions, ranges: terrain, mutable: true }));

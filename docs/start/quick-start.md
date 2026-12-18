@@ -46,14 +46,14 @@ async function main() {
     lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
   });
 
-  const crate = scene.spawn('crate', { position: [0, 0.5, 0] });
+  const crate = scene.add('crate', { position: [0, 0.5, 0] });
   const camera = engine.createCamera({ position: [3, 2.5, 5], target: [0, 0.5, 0] });
 
   const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
   resize();
   new ResizeObserver(resize).observe(canvas);
 
-  engine.start(scene, camera, (_dt, time) => scene.setRotation(crate, 'y', time * 0.8));
+  engine.start(scene, camera, (_dt, time) => crate.rotation.set(0, time * 0.8, 0));
 }
 
 main();

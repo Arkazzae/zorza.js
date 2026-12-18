@@ -5,8 +5,8 @@ If you already know three.js, this page maps your usual classes and patterns ont
 ## Five habits that change
 
 1. **Declare the initial scene.** Pass arrays of meshes, textures, materials, static placements, and lights to `engine.createScene(content)`. If you need to add assets later, pass `{ editable: true }` as the second argument. A [scene edit](../reference/api/scene.md#scene-edits) publishes its changes together between frames.
-2. **Pick static or dynamic when placing.** Fixed scenery goes in `content.statics` (merged into culled chunks). Moving or spawned things use `scene.spawn(mesh)` (returning an integer handle) and `scene.setTransform(handle, ...)`.
-3. **Bake static groups; attach moving parts.** A `THREE.Group` whose parts never move relative to each other bakes into one mesh via `createModel().build(name)` (1 draw per material). Parts that spin or open on their own become separate meshes joined with `scene.attach(child, parent, { offset })`.
+2. **Pick static or dynamic when placing.** Fixed scenery goes in `content.statics` (merged into culled chunks). Moving or spawned things use `scene.add(mesh)` and the returned object’s `position` and `rotation`.
+3. **Bake static groups; attach moving parts.** A `THREE.Group` whose parts never move relative to each other bakes into one mesh via `createModel().build(name)` (1 draw per material). Parts that spin or open on their own become separate meshes joined with `child.parent = parent`.
 4. **Colors are linear numbers.** Material factors, lights, tints, and `scene.clearColor` take linear RGB(A). Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core` (`Model.add` converts hex automatically).
 5. **UVs start at the top-left.** Zorza follows glTF and never flips textures vertically. Built-in primitives (`geometry.box`, etc.) already flip V compared to three.js so images look identical; custom UVs ported from three.js need `v = 1 - v`.
 
@@ -41,14 +41,14 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `BufferGeometry` + `setAttribute` + `setIndex` | `buildMesh({ name, positions, normals, uvs, indices })` | Leave out `normals` for smooth area-weighted normals |
 | `BufferGeometryUtils.mergeGeometries` / static `Group` | `createModel().add(...).group(...).build(name)` | Bakes transforms, inverse-transpose normals, mirrors, and per-group materials |
 | `flatShading: true` | `model.build(name, { flat: true })` or `{ flat: true }` on a part | Geometry-level face normals |
-| `mesh.position.set(x, y, z)` | `scene.setPosition(h, x, y, z)` | |
-| `mesh.rotation.set(x, y, z)` | `scene.setTransform(h, { euler: [x, y, z] })` | Same Euler orders (`'XYZ'` default); `Model.add` takes `[x, y, z, order]` directly |
-| `mesh.scale.set(sx, sy, sz)` | `scene.setScale(h, sx, sy, sz)` (list mesh in `SceneOptions.stretch`) | Statics accept `scale: [sx, sy, sz]` without listing |
-| `mesh.material = otherMat` | `scene.setMaterial(h, materialIndex, submesh?)` | Dynamic instances; zero shader compile |
-| `mesh.visible = false` / `scene.remove(mesh)` | `scene.setVisible(h, false)` / `scene.despawn(h)` | |
+| `mesh.position.set(x, y, z)` | `h.position.set(x, y, z)` | |
+| `mesh.rotation.set(x, y, z)` | `h.rotation.set(x, y, z)` | Same Euler orders (`'XYZ'` default); `Model.add` takes `[x, y, z, order]` directly |
+| `mesh.scale.set(sx, sy, sz)` | `h.scale.set(sx, sy, sz)` (set `stretch: true` on the mesh) | Statics accept `scale: [sx, sy, sz]` without listing |
+| `mesh.material = otherMat` | `h.setMaterial(materialIndex, submesh)` | Dynamic instances; zero shader compile |
+| `mesh.visible = false` / `scene.remove(mesh)` | `h.visible = false` / `h.remove()` | |
 | `scene.add(mesh)` with new geometry | `const edit = scene.edit()`, then `edit.addMeshes(...)`, `edit.addStatics(...)` and `await edit.commit()` | Requires an editable scene. The commit resolves once the edit publishes, at the next frame or, when no frame comes, about 50 ms after the edit is prepared. Without a render loop, call `engine.frame()` after it to show the change. |
-| `parent.add(child)` (moving) | `scene.attach(child, parent, { offset })` | Also follows skeleton joints |
-| `InstancedMesh` + `setMatrixAt` / `setColorAt` | Multiple `scene.spawn(mesh)` + `scene.transforms` + `scene.markMoved()` / `setTint()` | Matching mesh + material state instances automatically |
+| `parent.add(child)` (moving) | `child.parent = parent` | Also follows skeleton joints |
+| `InstancedMesh` + `setMatrixAt` / `setColorAt` | Multiple `scene.add(mesh)` + `scene.transforms` + `scene.markMoved()` / `object.tint` | Matching mesh + material state instances automatically |
 
 ## Materials, textures, lights, and FX
 
@@ -130,6 +130,6 @@ await edit.commit();
 ## Euler rotations and colors
 
 ```ts
-scene.setTransform(h, { euler: [pitch, yaw, roll, 'YXZ'] });
+h.rotation.set(pitch, yaw, roll, 'YXZ');
 const material = { color: '#ff8800' };
 ```

@@ -44,7 +44,7 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `cut()` | `void` | A camera cut: the next frame's temporal antialiasing (`post.taa`) starts its history afresh. Camera views cut one view with `ViewList.cut` |
 | `createEnvironment(source, options?)` | `Promise<Environment>` | Bake diffuse irradiance and specular reflections from [HDR or sRGB pixels](../../guides/lights-and-shadows.md#reflection-environments) |
 | `defaultEnvironment` | `Environment` | The engine-owned studio shared by scenes that use the default |
-| `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |
+| `createScene(content, options?)` | `Promise<Scene>` | Uploads resources and compiles pipelines. Before this call set `pick` and `stretch` on the meshes that need them. Use [scene.add](scene.md#instance) on the returned scene. |
 | `createCamera({ position?, target?, projection?, fovY?, height?, near?, far? })`, `createCamera(fovY?, near?)` | `Camera` | Default `projection` = `'perspective'`, `fovY` = `50°` in radians, `near` = `0.05` m; orthographic `height` = `10` m, `far` = `1000` m. See [Orthographic projection](camera-and-views.md#orthographic-projection) |
 | `resize(cssW, cssH, dpr)` | `void` | Stops automatic sizing permanently. Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
 | `frame(scene, camera, nowMs, update?)` | `void` | Advances the clock and renders one frame. A stale or invalid timestamp contributes zero wall-clock time and preserves the last valid timestamp |

@@ -37,7 +37,7 @@ await unload.commit();
 
 When two groups share an asset, such as a common texture, call `edit.claim(group, refs)` for the second group. The asset stays until the last group that owns it is released.
 
-A dynamic instance spawned from an asset keeps that asset from being freed until you call `scene.despawn(handle)`. A released index is never reused, so a stale index cannot point to a new asset.
+A dynamic instance spawned from an asset keeps that asset from being freed until you call `handle.remove()`. A released index is never reused, so a stale index cannot point to a new asset.
 
 ### Updating meshes and textures in place
 

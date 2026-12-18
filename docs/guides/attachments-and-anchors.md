@@ -7,30 +7,19 @@ Attachments link one dynamic instance to another (or to a skeleton joint) so it 
 An attachment composes a child's local offset onto its parent's world transform:
 
 ```ts
-const cart = scene.spawn('cart');
-const crate = scene.spawn('crate');
-
-scene.attach(crate, cart, {
-  offset: { position: [0.3, 0.42, 0], euler: [0, Math.PI / 9, 0] },
+const cart = scene.add('cart');
+const crate = scene.add('crate', {
+  parent: cart, position: [0.3, 0.42, 0], rotation: [0, Math.PI / 9, 0],
+  onParentRemoved: 'detach',
 });
-
-scene.setPosition(cart, 4, 0, 1); // the crate follows automatically
-scene.setAttachmentOffset(crate, { position: [0.3, 0.6, 0] });
-scene.detach(crate); // stays at its current world pose
+cart.position.set(4, 0, 1);
+crate.position.y = 0.6;
+crate.parent = null;
 ```
 
-| `AttachOptions` field | Default | Meaning |
-| --- | --- | --- |
-| `offset` | identity | Local `position`, `euler` (radians) or `quaternion`, and `scale` (a number or three axis scales). |
-| `keepWorld` | `false` | Calculates `offset` so the child stays where it is right now. Overrides `offset`. |
-| `joint` | none | `{ source, index }` to follow joint `index` of an `AnimInstance` skinning `parent`. |
-| `onParentRemoved` | `'remove'` | `'remove'` despawns children with the parent in the same flush; `'detach'` leaves them behind. |
+The crate's local position changes without resetting its rotation. Read `crate.worldPosition` to get its position in metres after the cart moves. Setting `parent` to null detaches it in place. The default removal policy removes the child with its parent. Cycles, parents from another scene and chains deeper than eight throw.
 
-`setAttachmentOffset` replaces the whole local transform. In the example the crate moves higher and its local rotation returns to identity. Both methods also accept packed arrays in the order `[px, py, pz, scale, qx, qy, qz, qw]`, optionally followed by three scale factors for a stretch-capable child.
-
-`attach` returns `false` if either handle is dead, and throws `EngineError` on cycles or chains deeper than `MAX_ATTACH_DEPTH` (`8`). Re-attaching replaces the old parent, and `scene.parentOf(child)` returns the parent handle (or `0`).
-
-The resolver runs once per frame after `update` and the removal flush, composing chains in `Float64` so float rounding happens once. When no parent moved, it skips the whole pass (`stats.attachmentsVisited === 0`). If a parent's mesh is listed in `SceneOptions.stretch`, its child's mesh must also be listed in `stretch`; position, mirrors, and axis lengths stay exact while oblique shear is dropped and counted in `stats.attachmentsSheared`.
+The resolver runs once per frame after `update` and the removal flush, composing chains in `Float64` so float rounding happens once. When no parent moved, it skips the whole pass (`stats.attachmentsVisited === 0`). If a parent's mesh has `stretch: true`, its child's mesh needs the same flag; position, mirrors, and axis lengths stay exact while oblique shear is dropped and counted in `stats.attachmentsSheared`.
 
 ### Attaching to skeleton joints
 

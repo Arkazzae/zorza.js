@@ -4,6 +4,141 @@
 
 Change your code module by module. TypeScript points at every line that needs a change.
 
+## `zorzajs`
+
+### Scene objects
+
+Store the [Instance](../reference/api/scene.md#instance) returned by `scene.add`. Use `Instance[]` for a collection and `Instance | null` for an optional object. A removed object throws on access. Its slot can be reused without reviving the object.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Scene.spawn(mesh, options)`, `SpawnOptions` | `const crate = scene.add(mesh, options)`, `AddOptions`. Rename `euler` to `rotation` and `fields` to `params`. |
+| `Scene.despawn(h)` | `crate.remove()` |
+| `Scene.isAlive(h)`, `Scene.handleEpoch(h)`, `Scene.isAliveSince(h, epoch)` | `crate.alive`. Drop the saved epoch. |
+| `Scene.slotOf(h)` | `crate.slot` while alive |
+| `Scene.setPosition(h, x, y, z)` | `crate.position.set(x, y, z)` |
+| `Scene.setRotation(h, 'y', angle)` | `crate.rotation.set(0, angle, 0)` |
+| `Scene.setTransform(h, pose)` | Set the supplied components with `crate.position.set(x, y, z)`, `crate.rotation.set(x, y, z, order)` or `crate.quaternion.set(x, y, z, w)`, and `crate.scale = s`. |
+| `Scene.setTransformAxes`, `Scene.setScale` | Set the pose as above and call `crate.scale.set(sx, sy, sz)`. |
+| `Scene.setTint`, `Scene.setVisible` | `crate.tint = [r, g, b, a]`, `crate.visible = true` |
+| `Scene.setMaterial` | `crate.material = m` for all parts or `crate.setMaterial(m, submesh)` for one |
+| `Scene.setUvTransform` | `crate.uvScale.set(su, sv)` and `crate.uvOffset.set(ou, ov)` |
+| `Scene.setField`, `Scene.setUser` | `crate.params.wind = [x, y]`, `crate.user.set(a, b, c)` |
+| `Scene.setMorphWeights` | `crate.setMorphWeights(weights, offset)` |
+| `Scene.attach`, `Scene.setAttachmentOffset` | Set the child's local pose and assign `child.parent = crate`. Pass `onParentRemoved` at creation. There is no `keepWorld` option. |
+| `Scene.parentOf`, `Scene.detach` | Read `child.parent` or assign `child.parent = null`. |
+| `Scene.syncBody` | Call `crate.follow(body)` once. To resume moving it yourself call `crate.follow(null)`. |
+| `MeshHit.handle` | `hit.object`, null for a static, bulk instance or miss |
+| `SceneOptions.pick`, `SceneOptions.stretch` lists | Mark each participating mesh with `pick: true` or `stretch: true`. |
+
+### Materials
+
+Split the four numbers in `baseColorFactor` into three linear RGB channels and a separate `alpha`. Keep the same `alphaMode`. Alpha defaults to 1 and ranges from 0 to 1.
+
+```ts
+// 0.7.2
+const oldPaint = {
+  baseColorFactor: [1, 0, 0, 0.6], alphaMode: 'blend' as const,
+  roughnessFactor: 0.3, metallicFactor: 0.2,
+};
+
+// 0.8.0
+const paint = {
+  color: [1, 0, 0], alpha: 0.6, alphaMode: 'blend' as const,
+  roughness: 0.3, metallic: 0.2,
+};
+```
+
+You can also write `color: '#f00'` for the same red. The renderer converts `'#rgb'` and `'#rrggbb'` from sRGB to linear RGB. Keep numeric triples for linear values, including values above 1. The same formats work for `emissive`, `specular.color` and `glass.attenuationColor`.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `MaterialDesc.baseColorFactor` | `color` and `alpha`. Move the fourth component to `alpha` even for masked materials. |
+| `MaterialDesc.emissiveFactor` | `emissive` |
+| `MaterialDesc.roughnessFactor` | `roughness` |
+| `MaterialDesc.metallicFactor` | `metallic` |
+| `MaterialDesc.baseColorTexture`, `MaterialDesc.baseColorUv` | `colorTexture`, `colorUv` |
+| `MaterialSpecular.factor`, `MaterialSpecular.texture` | `specular.strength`, `specular.strengthTexture` |
+| `MaterialSpecular.colorFactor` | `specular.color`. Keep `specular.colorTexture` as it is. |
+| `MaterialClearcoat.factor`, `MaterialClearcoat.texture` | `clearcoat.strength`, `clearcoat.strengthTexture` |
+| `MaterialClearcoat.roughnessFactor` | `clearcoat.roughness` |
+| `MaterialGlass.transmissionFactor`, `MaterialGlass.thicknessFactor` | `glass.transmission`, `glass.thickness` |
+| `MaterialGlass.attenuationColor` | `glass.attenuationColor` now also accepts a hex string. |
+| `TextureOptions.usage` set to `'baseColor'` | Use `usage: 'color'` when creating a colour texture. |
+| `TextureSlot` value `'baseColor'` | Use `'color'` wherever a slot is expected, including `animatedUv: ['color']` and `ClipTarget.slot`. |
+| `SecondaryUvSlot` | Still excludes the base colour slot, now called `'color'`. Keep the colour texture on the primary UV set. |
+
+Development builds report unknown material fields, including old names inside `specular`, `clearcoat` and `glass`. Leave glTF files and existing packs alone. The pack reader translates the names when it loads a 0.7.2 pack.
+
+### Scene edits
+
+The new description types add optional flags. Existing mesh and texture descriptions still work after the colour usage change.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `SceneEdit.addMeshes(descs, options?)` | Pass a readonly array of `EditMeshDesc`. Set `mutable: true` on meshes you plan to update in place. |
+| `SceneEdit.replaceMesh(index, desc)`, `SceneEdit.updateMesh(index, desc)` | Both take an `EditMeshDesc`. |
+| `SceneEdit.addTextures(descs, options?)` | Pass a readonly array of `EditTextureDesc`. Set `editable: true` for RGBA8 textures you plan to update with `writeTextureRegion`. |
+| `SceneEdit.replaceTexture(index, desc)` | Pass an `EditTextureDesc` with the same usage as the texture it replaces. |
+
+### Orbit camera
+
+The orbit is an object that holds its camera and its canvas: `createOrbit(camera, canvas, options)` replaces six functions, and `orbit.update(dt)` eases the pose and writes the camera.
+
+```ts
+// 0.7.2
+const orbit = createOrbit(0.6, 0.35, 12, { damping: 0.08 });
+attachOrbit(orbit, canvas);
+engine.start(scene, camera, dt => { updateOrbit(orbit, dt); applyOrbit(orbit, camera); });
+
+// 0.8.0
+const orbit = createOrbit(camera, canvas, { yaw: 0.6, pitch: 0.35, distance: 12, damping: 0.08 });
+engine.start(scene, camera, dt => { orbit.update(dt); });
+```
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `createOrbit(yaw, pitch, distance, options)` | `createOrbit(camera, canvas, { yaw, pitch, distance, …options })`. It writes the camera at once. The old arguments throw in the development build |
+| `attachOrbit(orbit, element, keyTarget)` | The canvas of `createOrbit`, and `keyTarget` in its options. `null` for the canvas adds no listener. The function `attachOrbit` returned is `orbit.remove()` |
+| `updateOrbit(orbit, dt)`, `applyOrbit(orbit, camera)` | `orbit.update(dt)`. With `dt` 0 it only writes the camera |
+| `focusOrbit(orbit, x, y, z, distance, time)` | `orbit.focus([x, y, z], { distance, time })` |
+| `stopOrbit(orbit)` | `orbit.stop()` |
+| `OrbitOptions` | Also takes `yaw`, `pitch`, `distance` and `keyTarget`. `fovY` is gone |
+| `Orbit.fovY` | Removed. The orbit reads `camera.fovY` |
+| `Orbit.motion` | Removed from the type |
+
+### Canvas size
+
+With `ResizeObserver`, a page canvas without width or height attributes follows its CSS size and pixel ratio. The engine measures it at creation and applies later changes just before drawing. Set both dimensions in CSS for a responsive canvas. The engine pins an intrinsic dimension in CSS pixels to prevent a resize loop.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Engine.resize(width, height, dpr)` in a resize observer | Remove the observer for automatic sizing. Calling `resize` switches to manual sizing for good. Keep it for an offscreen canvas or a browser without `ResizeObserver`. |
+
+### Water
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `createWaterScreen(options)` | `const lake = createWater(options)` returns immediately. Pass `water: lake` beside `meshes` in the first argument of `engine.createScene`. |
+| `WaterScreenOptions`, `WaterScreenOptions.slope` | `WaterOptions`, `waves`. Change a field directly, for example `lake.height += 0.01`. |
+
+### Screen hooks
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Scene.setScreenParam(name, x, y, z)` | `scene.screen!.params[name] = [x, y, z]`. Assign a number for an `f32`. Without a custom hook, `scene.screen` is null. |
+
+### HTML labels
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `createAnchorElements(scene.anchors)`, `bindAnchorElement` | `const labels = createLabels(scene)`, then `labels.add(element, options)` |
+| `Scene.addAnchor(x, y, z)` | `const tag = labels.add(element, { position: [x, y, z] })` |
+| `Scene.addInstanceAnchor(handle, x, y, z)` | `labels.add(element, { follow: crate, offset: [x, y, z] })` with the instance returned by `scene.add` |
+| `Scene.setAnchorPosition`, `Scene.removeAnchor` | `tag.position.set(x, y, z)`, `tag.remove()` |
+| `applyAnchorElements`, `rebindAnchorElement` | The engine moves labels after drawing. To reuse an element, remove its label and add it again. |
+| `Scene.anchors`, `anchorOffset`, `isAnchorAlive`, `A_X`, `A_Y`, `A_VISIBLE` | Read `tag.x`, `tag.y`, `tag.visible` and `tag.removed`. |
+
 ## `zorzajs/audio`
 
 `audio.play()` returns a `Sound`, the one play it started: you read and write `door.volume` instead of calling `audio.setVolume(h, …)` with a number. A `Sound` that has ended reads as ended and ignores writes, and a refused play returns an ended `Sound` instead of 0. Music and dialogue are asked for by name, `createMusic(audio)` and `createDialogue(audio)`, so a game that only plays sounds does not download them. The event queue's codes moved to the new entry `zorzajs/audio/raw`.
@@ -372,116 +507,6 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | `Events2D.push(type, pairs, offset)` | Takes the approach speed as a fourth number; the world calls it, a game does not |
 
 `world.createBody()` returns the `Body2D`, and `body.id` is the handle in `world.events`. In the development copy the old names `position`, `angle` and `linearVelocity` throw, with a message that names the new ones.
-
-## `zorzajs`
-
-### Materials
-
-Split the four numbers in `baseColorFactor` into three linear RGB channels and a separate `alpha`. Keep the same `alphaMode`. Alpha defaults to 1 and ranges from 0 to 1.
-
-```ts
-// 0.7.2
-const oldPaint = {
-  baseColorFactor: [1, 0, 0, 0.6], alphaMode: 'blend' as const,
-  roughnessFactor: 0.3, metallicFactor: 0.2,
-};
-
-// 0.8.0
-const paint = {
-  color: [1, 0, 0], alpha: 0.6, alphaMode: 'blend' as const,
-  roughness: 0.3, metallic: 0.2,
-};
-```
-
-You can also write `color: '#f00'` for the same red. The renderer converts `'#rgb'` and `'#rrggbb'` from sRGB to linear RGB. Keep numeric triples for linear values, including values above 1. The same formats work for `emissive`, `specular.color` and `glass.attenuationColor`.
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `MaterialDesc.baseColorFactor` | `color` and `alpha`. Move the fourth component to `alpha` even for masked materials. |
-| `MaterialDesc.emissiveFactor` | `emissive` |
-| `MaterialDesc.roughnessFactor` | `roughness` |
-| `MaterialDesc.metallicFactor` | `metallic` |
-| `MaterialDesc.baseColorTexture`, `MaterialDesc.baseColorUv` | `colorTexture`, `colorUv` |
-| `MaterialSpecular.factor`, `MaterialSpecular.texture` | `specular.strength`, `specular.strengthTexture` |
-| `MaterialSpecular.colorFactor` | `specular.color`. Keep `specular.colorTexture` as it is. |
-| `MaterialClearcoat.factor`, `MaterialClearcoat.texture` | `clearcoat.strength`, `clearcoat.strengthTexture` |
-| `MaterialClearcoat.roughnessFactor` | `clearcoat.roughness` |
-| `MaterialGlass.transmissionFactor`, `MaterialGlass.thicknessFactor` | `glass.transmission`, `glass.thickness` |
-| `MaterialGlass.attenuationColor` | `glass.attenuationColor` now also accepts a hex string. |
-| `TextureOptions.usage` set to `'baseColor'` | Use `usage: 'color'` when creating a colour texture. |
-| `TextureSlot` value `'baseColor'` | Use `'color'` wherever a slot is expected, including `animatedUv: ['color']` and `ClipTarget.slot`. |
-| `SecondaryUvSlot` | Still excludes the base colour slot, now called `'color'`. Keep the colour texture on the primary UV set. |
-
-Development builds report unknown material fields, including old names inside `specular`, `clearcoat` and `glass`. Leave glTF files and existing packs alone. The pack reader translates the names when it loads a 0.7.2 pack.
-
-### Scene edits
-
-The new description types add optional flags. Existing mesh and texture descriptions still work after the colour usage change.
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `SceneEdit.addMeshes(descs, options?)` | Pass a readonly array of `EditMeshDesc`. Set `mutable: true` on meshes you plan to update in place. |
-| `SceneEdit.replaceMesh(index, desc)`, `SceneEdit.updateMesh(index, desc)` | Both take an `EditMeshDesc`. |
-| `SceneEdit.addTextures(descs, options?)` | Pass a readonly array of `EditTextureDesc`. Set `editable: true` for RGBA8 textures you plan to update with `writeTextureRegion`. |
-| `SceneEdit.replaceTexture(index, desc)` | Pass an `EditTextureDesc` with the same usage as the texture it replaces. |
-
-### Orbit camera
-
-The orbit is an object that holds its camera and its canvas: `createOrbit(camera, canvas, options)` replaces six functions, and `orbit.update(dt)` eases the pose and writes the camera.
-
-```ts
-// 0.7.2
-const orbit = createOrbit(0.6, 0.35, 12, { damping: 0.08 });
-attachOrbit(orbit, canvas);
-engine.start(scene, camera, dt => { updateOrbit(orbit, dt); applyOrbit(orbit, camera); });
-
-// 0.8.0
-const orbit = createOrbit(camera, canvas, { yaw: 0.6, pitch: 0.35, distance: 12, damping: 0.08 });
-engine.start(scene, camera, dt => { orbit.update(dt); });
-```
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `createOrbit(yaw, pitch, distance, options)` | `createOrbit(camera, canvas, { yaw, pitch, distance, …options })`. It writes the camera at once. The old arguments throw in the development build |
-| `attachOrbit(orbit, element, keyTarget)` | The canvas of `createOrbit`, and `keyTarget` in its options. `null` for the canvas adds no listener. The function `attachOrbit` returned is `orbit.remove()` |
-| `updateOrbit(orbit, dt)`, `applyOrbit(orbit, camera)` | `orbit.update(dt)`. With `dt` 0 it only writes the camera |
-| `focusOrbit(orbit, x, y, z, distance, time)` | `orbit.focus([x, y, z], { distance, time })` |
-| `stopOrbit(orbit)` | `orbit.stop()` |
-| `OrbitOptions` | Also takes `yaw`, `pitch`, `distance` and `keyTarget`. `fovY` is gone |
-| `Orbit.fovY` | Removed. The orbit reads `camera.fovY` |
-| `Orbit.motion` | Removed from the type |
-
-### Canvas size
-
-With `ResizeObserver`, a page canvas without width or height attributes follows its CSS size and pixel ratio. The engine measures it at creation and applies later changes just before drawing. Set both dimensions in CSS for a responsive canvas. The engine pins an intrinsic dimension in CSS pixels to prevent a resize loop.
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `Engine.resize(width, height, dpr)` in a resize observer | Remove the observer for automatic sizing. Calling `resize` switches to manual sizing for good. Keep it for an offscreen canvas or a browser without `ResizeObserver`. |
-
-### Water
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `createWaterScreen(options)` | `const lake = createWater(options)` returns immediately. Pass `water: lake` beside `meshes` in the first argument of `engine.createScene`. |
-| `WaterScreenOptions`, `WaterScreenOptions.slope` | `WaterOptions`, `waves`. Change a field directly, for example `lake.height += 0.01`. |
-
-### Screen hooks
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `Scene.setScreenParam(name, x, y, z)` | `scene.screen!.params[name] = [x, y, z]`. Assign a number for an `f32`. Without a custom hook, `scene.screen` is null. |
-
-### HTML labels
-
-| 0.7.2 | 0.8.0 |
-| --- | --- |
-| `createAnchorElements(scene.anchors)`, `bindAnchorElement` | `const labels = createLabels(scene)`, then `labels.add(element, options)` |
-| `Scene.addAnchor(x, y, z)` | `const tag = labels.add(element, { position: [x, y, z] })` |
-| `Scene.addInstanceAnchor(handle, x, y, z)` | `labels.add(element, { follow: crate, offset: [x, y, z] })` with the instance returned by `scene.add` |
-| `Scene.setAnchorPosition`, `Scene.removeAnchor` | `tag.position.set(x, y, z)`, `tag.remove()` |
-| `applyAnchorElements`, `rebindAnchorElement` | The engine moves labels after drawing. To reuse an element, remove its label and add it again. |
-| `Scene.anchors`, `anchorOffset`, `isAnchorAlive`, `A_X`, `A_Y`, `A_VISIBLE` | Read `tag.x`, `tag.y`, `tag.visible` and `tag.removed`. |
 
 ## `zorzajs/asset`
 

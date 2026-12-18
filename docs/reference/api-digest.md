@@ -96,24 +96,18 @@ Instance: position, rotation (+ order, set(x, y, z, order?)), quaternion, scale 
   // on: 'pointerdown' | 'pointerup' | 'pointermove' | 'pointerover' | 'pointerout' | 'click' -> { type, object, point, normal, distance, x, y, button }
 addMany(scene, mesh, count): Many { transforms (8 f32 each), changed(first? = 0, count?), count, capacity, alive, remove() }
 MeshDesc.pick? = false (Scene.pick and on());  MeshDesc.stretch? = false (scale per axis, mirrors)
-Scene.spawn(mesh: number | string, { materials?, tint?, user?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
-Scene.despawn(h);  isAlive(h);  handleEpoch(h);  isAliveSince(h, epoch);  slotOf(h);  meshIndex(name);  destroy()
-Scene.setTransform(h, { position?, euler? | quaternion?, scale? });  syncBody(h, world, body, interpolate = true)
-Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py, pz);  setVisible(h, v);  setTint(h, r, g, b, a);  setUser(h, a, b, c)   // user: what hooks read
-Scene.setField(h, name, x, y?, z?, w?);  fields, fieldStride, fieldOffset(name), markFields(first, count)   // SceneOptions.instanceFields; SpawnOptions.fields
-Scene.setRotation(h, axis: 'x' | 'y' | 'z', radians)
-Scene.setScale(h, sx, sy, sz);  setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz)  // mesh in SceneOptions.stretch
+Instance.follow(body | null, { interpolate? = true, offset? = [0, 0, 0] }?)
+Scene.meshIndex(name); destroy(); fields, fieldStride, fieldOffset(name), markFields(first, count)
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
-Scene.setUvTransform(h, su, sv, ou, ov);  spriteCell(out, cols, rows, frame);  setMaterial(h, matIdx, submesh?);  setMorphWeights(h, w, off?)
+spriteCell(out, cols, rows, frame)
 Scene.setTextureTransform(material, slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
-Scene.attach(child, parent, { offset?, keepWorld?, joint?, onParentRemoved? });  detach(child);  setAttachmentOffset(child, off);  parentOf(child)
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
 Scene.setLight(i, desc);  setLightPosition(i, x, y, z);  setLightDirection(i, x, y, z);  setLayerIntensity(layer, v);  lightCulling
 Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
 Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // HemisphereLight; first values: SceneOptions.ambient
 Scene.particles: addEmitter(kind, opts?), removeEmitter(e, immediate?), setEmitterTransform/Position/Rate, stopEmitter, burst, attach/detachEmitter, timeScale
 Scene.addAnchor(x, y, z);  addInstanceAnchor(h, x, y, z);  setAnchorPosition(a, x, y, z);  removeAnchor(a)
-Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // SceneOptions.pick: { meshes }; hit: handle | staticIndex, mesh, submesh, triangle, t, point, normal, uv
+Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // MeshDesc.pick: true, hit: object | staticIndex, mesh, submesh, triangle, t, point, normal, uv
 Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; indices?; first?; count?; colors?; color? = [1, 1, 1, 1]; size? = 1 px; round? = true; joins? = true },
   { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), destroy() }   // SceneOptions.lines
 Scene.pickLines(camera, viewport { x, y, width, height }, cx, cy, hit = createPrimitiveHit(), slop? = 0 px) -> boolean   // pickable sets; output px; hit: handle, kind 'point' | 'segment', ordinal, point, depth, distance

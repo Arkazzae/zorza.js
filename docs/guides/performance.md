@@ -38,7 +38,8 @@ function update(dt: number, time: number): void {
   vec3.scale(step, vel, dt);
   vec3.add(pos, pos, step);
   quat.fromAxisAngle(spin, up, time);
-  scene.setTransform(crate, pos[0], pos[1], pos[2], spin[0], spin[1], spin[2], spin[3], 1);
+  crate.position.set(pos[0], pos[1], pos[2]);
+  crate.quaternion.set(spin[0], spin[1], spin[2], spin[3]);
 }
 ```
 

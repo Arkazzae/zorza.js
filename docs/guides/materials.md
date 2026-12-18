@@ -21,7 +21,7 @@ Shading runs in linear HDR. Texture usage sets the default color space: `color`,
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `name` | `material0`, `material1`, ... | Shown in error messages |
-| `color` | `[1, 1, 1]` | A hex string `'#rrggbb'` or `'#rgb'` (sRGB), or three linear numbers; multiplied with `colorTexture`, the vertex color, and the tint (`scene.setTint`) |
+| `color` | `[1, 1, 1]` | A hex string `'#rrggbb'` or `'#rgb'` (sRGB), or three linear numbers; multiplied with `colorTexture`, the vertex color, and the tint (`object.tint`) |
 | `alpha` | `1` | Opacity from `0` to `1`, multiplied with `colorTexture`'s alpha; read by `'mask'`, `'blend'` and `'additive'` |
 | `roughness` | `1` | Multiplied by `ormTexture.g`, clamped to `>= 0.045` |
 | `metallic` | `0` | Multiplied by `ormTexture.b` (`0` dielectric, `1` metal) |
