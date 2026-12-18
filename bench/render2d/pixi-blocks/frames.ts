@@ -29,18 +29,27 @@ function watchDraws(webgpu: boolean) {
   };
 }
 
-// These specific scenes draw straight to the canvas, except for Zorza's fixed
-// WebGL presentation target and the one-pixel WebGPU startup probe. Reject
-// additional attachments instead of estimating
-// target memory from usage flags, which PixiJS also sets on sampled textures.
+// These scenes use Zorza's WebGL presentation target and one-pixel WebGPU
+// startup probe. Reject other attachments. Usage flags alone include sampled
+// textures that PixiJS never renders into.
 function monitor(webgpu: boolean) {
   let attachments = 0, passes = 0;
   if (!webgpu) {
     const gl = WebGL2RenderingContext.prototype;
-    const { framebufferTexture2D, framebufferTextureLayer, framebufferRenderbuffer } = gl;
+    const { framebufferTexture2D, framebufferTextureLayer, framebufferRenderbuffer, deleteTexture } = gl;
+    let active: WebGLTexture | null = null, peak = 0;
     gl.framebufferTexture2D = function (...args) {
-      if (args[3]) attachments++;
+      if (args[3]) {
+        if (active) throw new Error('Overlapping WebGL targets');
+        active = args[3];
+        peak = Math.max(peak, this.drawingBufferWidth * this.drawingBufferHeight * 4);
+        attachments++;
+      }
       framebufferTexture2D.apply(this, args);
+    };
+    gl.deleteTexture = function (texture) {
+      if (active === texture) active = null;
+      deleteTexture.call(this, texture);
     };
     gl.framebufferTextureLayer = function (...args) {
       if (args[2]) throw new Error('Unexpected layered render target');
@@ -51,8 +60,8 @@ function monitor(webgpu: boolean) {
       framebufferRenderbuffer.apply(this, args);
     };
     return () => {
-      Object.assign(gl, { framebufferTexture2D, framebufferTextureLayer, framebufferRenderbuffer });
-      return { attachments, passes };
+      Object.assign(gl, { framebufferTexture2D, framebufferTextureLayer, framebufferRenderbuffer, deleteTexture });
+      return { attachments, passes, peak };
     };
   }
   const canvas = new WeakSet<object>(), probes = new WeakSet<GPUTextureView>();
@@ -87,7 +96,7 @@ function monitor(webgpu: boolean) {
     GPUCanvasContext.prototype.getCurrentTexture = getCurrentTexture;
     GPUTexture.prototype.createView = createView;
     GPUCommandEncoder.prototype.beginRenderPass = beginRenderPass;
-    return { attachments, passes };
+    return { attachments, passes, peak: 4 * attachments };
   };
 }
 
@@ -129,12 +138,15 @@ export function startFrames(webgpu: boolean) {
       requestAnimationFrame(frame);
     });
     commands.stop();
-    const { attachments, passes } = stop();
-    if (attachments !== Number(!!stats) || (webgpu && passes !== warmup + samples + 1 + attachments)) {
+    const { attachments, passes, peak } = stop();
+    // On WebGL the canvas starts at 300 × 150. The first draw after resize
+    // replaces that target, freeing its storage before attaching the new one.
+    if (attachments !== (stats ? webgpu ? 1 : 2 : 0) || (webgpu && passes !== warmup + samples + 1 + attachments)) {
       throw new Error('Unexpected render targets or missing passes ' + JSON.stringify({ attachments, passes }));
     }
     // The device probe is released before engine.stats becomes available.
-    if (webgpu) peakTargetBytes = Math.max(peakTargetBytes, 4 * attachments);
+    if (!webgpu && peakTargetBytes !== peak) throw new Error('WebGL target accounting mismatch');
+    peakTargetBytes = Math.max(peakTargetBytes, peak);
     return { name: row.name, firstUseMs: after - started, firstDrawMs: after - before, firstImage: true,
       peakTargetBytes, attachments, passes, lateCompiles: stats?.lateCompiles, gpuErrors: stats?.gpuErrors,
       warmup, intervals: Array.from(intervals), draws: Array.from(draws) };

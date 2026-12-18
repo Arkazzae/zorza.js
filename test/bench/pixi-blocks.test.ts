@@ -36,7 +36,7 @@ function frames(name: string, backend: string) {
   return { name, firstDrawMs: 1, firstUseMs: 5, firstImage: true, warmup: 16,
     intervals: [80, ...Array(118).fill(16), 19] as number[], passes: backend === 'webgpu' ? 137 + Number(name === 'addMany2D') : 0,
     draws: Array(137).fill(glTarget ? 3 : 2),
-    attachments: Number(name === 'addMany2D'), peakTargetBytes: glTarget ? 4_000_000 : name === 'addMany2D' ? 4 : 0,
+    attachments: glTarget ? 2 : Number(name === 'addMany2D'), peakTargetBytes: glTarget ? 4_000_000 : name === 'addMany2D' ? 4 : 0,
     lateCompiles: 0, gpuErrors: 0 };
 }
 
