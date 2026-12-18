@@ -488,7 +488,7 @@ function engineOn<R extends TextureRecord, B>(
       view[0] = -x / zoom; view[1] = -y / zoom; view[2] = (width - x) / zoom; view[3] = (height - y) / zoom;
       view[4] = zoom; view[5] = pixelsX / width;
       const changed = drawScene.prepareView();
-      const upload = changed ? drawScene.uploadCount * QUAD_BYTES : 0;
+      const upload = changed ? drawScene.packed?.bytes ?? drawScene.uploadCount * QUAD_BYTES : 0;
       const pixelWorld = drawScene.shapeStream ? width / (pixelsX * zoom) : undefined;
       last.instanceUploadBytes = upload + renderer.draw(drawScene, projection, upload, last.frame + 1, destination, pixelWorld);
       if (!destination) drawScene.labelHost.labels?.frame(zoom, x, y, width, height);
@@ -523,7 +523,7 @@ function engineOn<R extends TextureRecord, B>(
     get width() { return cssWidth; }, get height() { return cssHeight; },
   };
   const link: EngineLink2D = {
-    engine, limit, canvas, viewport: view,
+    engine, limit, canvas, viewport: view, base: renderer.base,
     gone: () => destroyed || renderer.lost,
     check(scene) { checkOpen(); ownedScene(scene as Scene2D); },
   };

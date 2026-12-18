@@ -22,7 +22,7 @@ export function bindPointers(scene: DrawScene): void {
   const detach = (): void => { for (const type of types) canvas.removeEventListener(type, save); };
   for (const type of types) canvas.addEventListener(type, save);
   scene.unlisten = detach;
-  scene.eventsReady = import('./pointer-events.ts').then(module => {
+  scene.extras = Promise.all([scene.ready, import('./pointer-events.ts')]).then(([, module]) => {
     if (!scene.destroyed) module.connect(scene, canvas, queue);
   }, error => {
     detach();

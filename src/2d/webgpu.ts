@@ -139,7 +139,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     const limit = device.limits.maxTextureDimension2D;
 
     return {
-      backend: 'webgpu', mem, white, maxTextureSize: limit, maxCanvasSize: limit, maxBufferBytes: device.limits.maxBufferSize,
+      backend: 'webgpu', base, mem, white, maxTextureSize: limit, maxCanvasSize: limit, maxBufferBytes: device.limits.maxBufferSize,
       lostWhat: 'GPU device',
       outputs: variants, timer,
       get passCount() { return variants?.passCount ?? 1; },
@@ -178,7 +178,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         return loadVariants().then(loaded => loaded.prepareStyles(styles) ?? undefined);
       },
       draw(scene: DrawScene<GpuTextureRecord, GPUBuffer>, projection, upload, frame, target, pixelWorld) {
-        if (variants) return variants.draw(scene, projection, upload, frame, target, pixelWorld);
+        if (variants && !scene.packed) return variants.draw(scene, projection, upload, frame, target, pixelWorld);
         // Without variants a scene draws stock quads on the canvas: anything else was declared and loaded them.
         queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
         if (upload > 0) {
@@ -189,14 +189,17 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
         attachment.view = context.getCurrentTexture().createView(viewDesc);
         attachment.clearValue = scene.clear;
         const pass = encoder.beginRenderPass(passDesc);
-        pass.setPipeline(quads.pipeline);
-        pass.setBindGroup(0, frameGroup);
-        pass.setVertexBuffer(0, scene.buffer);
-        for (let i = 0; i < scene.batchCount; i++) {
-          const start = scene.batchStart[i];
-          const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
-          pass.setBindGroup(1, scene.batchTexture[i]!.group!);
-          pass.draw(6, end - start, 0, start);
+        if (scene.packed) scene.packed.draw(scene, projection, pass);
+        else {
+          pass.setPipeline(quads.pipeline);
+          pass.setBindGroup(0, frameGroup);
+          pass.setVertexBuffer(0, scene.buffer);
+          for (let i = 0; i < scene.batchCount; i++) {
+            const start = scene.batchStart[i];
+            const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
+            pass.setBindGroup(1, scene.batchTexture[i]!.group!);
+            pass.draw(6, end - start, 0, start);
+          }
         }
         pass.end();
         if (timer) {

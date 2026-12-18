@@ -7,6 +7,37 @@ import type { SpriteOptions2D } from './sprite-objects.ts';
 
 const Q = 14, LIMIT = 2 ** 128 - 2 ** 103;
 
+// Each block shares four strip vertices (local xy, uv, tint). All pose triples precede
+// the vertices so that both backends can upload the whole scene in one contiguous write.
+export interface PackedBlocks {
+  bytes: number;
+  draw(scene: Pick<DrawScene, 'buffer' | 'batchStart' | 'batchTexture' | 'batchCount' | 'visible'>,
+    projection: Float32Array, pass?: GPURenderPassEncoder): void;
+}
+
+type Base = import('./renderer.ts').Renderer2D['base'];
+const pipelines = new WeakMap<Base, Promise<PackedBlocks['draw']>>();
+
+function prepare(s: DrawScene, gather: ReturnType<typeof denseBlocks>): void {
+  const link = s.link;
+  if (!link || s.batchBlend || s.shapeStream || s.emissionBuffer) return;
+  const base = link.base;
+  if (base.options.renderTargets || base.options.bloom || base.options.spriteHookDefinitions?.size) return;
+  let pipeline = pipelines.get(base);
+  if (!pipeline) {
+    // Blocks added during play can reuse a pipeline but never initiate a compile.
+    if (link.viewport.frame) return;
+    pipeline = 'gpu' in base
+      ? import('./many-webgpu.ts').then(m => m.createBlockDraw(base))
+      : import('./many-gl.ts').then(m => m.createBlockDraw(base));
+    pipelines.set(base, pipeline);
+  }
+  s.extras = Promise.all([s.ready, pipeline]).then(([, draw]) => {
+    if (!s.destroyed && s.direct === gather && !s.styles) gather.packed = { draw, bytes: 0 };
+  });
+  s.extras.catch(() => {});
+}
+
 /** Many sprites on one texture, posed from one array of x, y, rotation triples. */
 export class Many2D {
   readonly #scene: DrawScene;
@@ -18,6 +49,11 @@ export class Many2D {
   readonly #angles: Float64Array;
   readonly #uniform: boolean;
   #count: number;
+  // The caller can change poses again before rendering. Keep the last *committed*
+  // doubles until a sparse write, clipping or a change in draw order needs CPU quads.
+  #saved?: Float64Array;
+  #bounds = new Float64Array(4);
+  #pending = false;
 
   constructor(scene: DrawScene, slots: Int32Array) {
     this.#scene = scene;
@@ -73,7 +109,64 @@ export class Many2D {
     // A later pose can throw after earlier quads were written. Hidden slots
     // are gathered when the visible prefix grows, which already dirties the scene.
     if (first < this.#count) this.#scene.touch();
-    const h = this.#scene.objects, slots = this.#slots, poses = this.poses, angles = this.#angles;
+    if (count === this.capacity && this.#count === count && this.#uniform) {
+      const gather = this.#scene.direct as ReturnType<typeof denseBlocks> | undefined;
+      if (gather?.packed && gather.full() && this.#slots[0] + count <= gather.capacity && this.#save()) return;
+    }
+    this.expand();
+    this.#place(this.poses, first, count);
+  }
+
+  #save(): boolean {
+    const poses = this.poses, h = this.#scene.objects, l = this.#slots[0] * 4;
+    if ((h.layout[l + 2] + h.layout[l + 3]) * h.scalars[l + 3] >= LIMIT / 8) return false;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let i = 0; i < poses.length; i += 3) {
+      const x = poses[i], y = poses[i + 1];
+      // Large angles lose phase on conversion to float. The CPU path also handles
+      // invalid poses in order, preserving exactly the valid prefix before a throw.
+      if (!(Math.abs(poses[i + 2]) <= 8)) return false;
+      left = Math.min(left, x); top = Math.min(top, y);
+      right = Math.max(right, x); bottom = Math.max(bottom, y);
+    }
+    if (!(left > -LIMIT / 2 && top > -LIMIT / 2 && right < LIMIT / 2 && bottom < LIMIT / 2)) return false;
+    const bounds = this.#bounds;
+    bounds[0] = left; bounds[1] = top; bounds[2] = right; bounds[3] = bottom;
+    (this.#saved ??= new Float64Array(poses.length)).set(poses);
+    this.#pending = true;
+    return true;
+  }
+
+  /** @internal */
+  expand(): void {
+    if (!this.#pending) return;
+    this.#pending = false;
+    this.#place(this.#saved!, 0, this.capacity);
+  }
+
+  /** @internal */
+  pack(v: Float64Array, out: Float32Array, vertex: number): boolean {
+    const bounds = this.#bounds;
+    // An anchor lies on or inside its sprite. If one leaves the view fall back to
+    // exact quad bounds, including the case where a sprite straddles the edge.
+    if (!this.#pending || this.#count !== this.capacity || bounds[0] < v[0] || bounds[1] < v[1] ||
+      bounds[2] > v[2] || bounds[3] > v[3]) return false;
+    const base = this.#slots[0], h = this.#scene.objects, layout = h.layout, q = h.quads;
+    const l = base * 4, u = base * Q + 6, k = h.scalars[l + 3];
+    out.set(this.#saved!, base * 3);
+    for (let i = 0; i < 4; i++, vertex += 8) {
+      const x = i & 1, y = i >> 1;
+      out[vertex] = (x - layout[l]) * layout[l + 2] * k;
+      out[vertex + 1] = (y - layout[l + 1]) * layout[l + 3] * k;
+      out[vertex + 2] = q[u] + x * q[u + 2];
+      out[vertex + 3] = q[u + 1] + y * q[u + 3];
+      for (let j = 0; j < 4; j++) out[vertex + 4 + j] = q[u + 4 + j];
+    }
+    return true;
+  }
+
+  #place(poses: Float64Array, first: number, count: number): void {
+    const h = this.#scene.objects, slots = this.#slots, angles = this.#angles;
     const q = h.quads, layout = h.layout, scale = h.scalars[slots[0] * 4 + 3];
     const end = first + count;
     if (this.#uniform) {
@@ -163,6 +256,7 @@ export function addMany2D(scene: Scene2D, texture: Texture2D, count: number, opt
       s.direct = direct;
       direct.blocks.push(block);
       direct.capacity += count;
+      if (!start && count >= 256) prepare(s, direct);
     }
   }
   return block;
@@ -172,10 +266,35 @@ export function addMany2D(scene: Scene2D, texture: Texture2D, count: number, opt
 // The first gap (a hidden tail or a culled sprite) switches to a compacted stream for that view.
 function denseBlocks(s: DrawScene) {
   const tables = s.tables(), scratch = s.upload;
+  function pack(blocks: Many2D[], packed: PackedBlocks): boolean {
+    const count = gather.capacity, n = blocks.length;
+    let vertex = count * 3;
+    if (vertex + n * 32 > scratch.length) return false;
+    for (let i = 0; i < n; i++, vertex += 32) {
+      if (!blocks[i].pack(s.view, scratch, vertex)) return false;
+    }
+    let start = 0;
+    for (let i = 0; i < n; i++) {
+      s.batchStart[i] = start;
+      s.batchTexture[i] = s.textureOf(start);
+      start += blocks[i].capacity;
+    }
+    s.batchTexture.fill(null, n, s.batchCount);
+    s.batchCount = s.quadBatches = n;
+    s.visible = count;
+    packed.bytes = vertex * 4;
+    s.packed = packed;
+    return true;
+  }
   function gather(): boolean {
     s.upload = scratch;
     const blocks = gather.blocks;
-    if (tables.count !== gather.capacity) return false;
+    s.packed = undefined;
+    if (gather.packed) {
+      if (gather.full() && pack(blocks, gather.packed)) return true;
+      for (let k = 0; k < blocks.length; k++) blocks[k].expand();
+    }
+    if (!gather.full()) return false;
     const v = s.view, q = s.records;
     const left = v[0], top = v[1], right = v[2], bottom = v[3];
     let start = 0, written = 0, batches = 0, compact = false;
@@ -213,11 +332,18 @@ function denseBlocks(s: DrawScene) {
   }
   gather.blocks = [] as Many2D[];
   gather.capacity = 0;
+  gather.full = () => tables.count === gather.capacity;
+  gather.packed = undefined as PackedBlocks | undefined;
   gather.detach = (block: Many2D): void => {
     const index = gather.blocks.indexOf(block);
     if (index < 0) return;
     // The remaining prefix still owns consecutive slots. Later blocks lie beyond a gap.
-    while (gather.blocks.length > index) gather.capacity -= gather.blocks.pop()!.capacity;
+    while (gather.blocks.length > index) {
+      const removed = gather.blocks.pop()!;
+      if (removed !== block) removed.expand();
+      gather.capacity -= removed.capacity;
+    }
+    s.packed = undefined;
     // Normal gathering must never compact in place over the scene's records.
     s.upload = scratch;
     if (!index) s.direct = undefined;

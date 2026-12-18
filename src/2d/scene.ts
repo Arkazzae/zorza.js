@@ -167,8 +167,9 @@ export function culled(q: Float32Array, o: number, v: Float64Array): boolean {
  */
 export interface EngineLink2D {
   readonly engine: unknown;
+  readonly base: import('./renderer.ts').Renderer2D['base'];
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
-  readonly viewport: { readonly width: number; readonly height: number };
+  readonly viewport: { readonly width: number; readonly height: number; readonly frame: number };
   /** The largest texture side. */
   readonly limit: number;
   /** The engine was destroyed or lost its device. */
@@ -191,12 +192,14 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   camera?: import('./camera.ts').Camera2D;
   unlisten?: () => void;
   replay?: () => void;
-  eventsReady?: Promise<void>;
+  extras?: Promise<void>;
   declare readonly buffer: B;
   declare readonly clear: ClearColor2D;
   declare upload: Float32Array<ArrayBuffer>;
   /** A dense sprite block can lend its records directly when no compaction is needed. */
   direct?: () => boolean;
+  /** Active only when every draw uses the packed block layout. */
+  declare packed?: import('./many.ts').PackedBlocks;
   declare readonly batchStart: Uint32Array;
   declare readonly batchTexture: (R | null)[];
   batchEffect: (SpriteEffect2D<R> | null)[] | null = null;
@@ -299,7 +302,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   get destroyed(): boolean { return this.#destroyed; }
 
-  get ready(): Promise<void> { return this.eventsReady ? Promise.all([this.#ready, this.eventsReady]).then(() => {}) : this.#ready; }
+  get ready(): Promise<void> { return this.extras ?? this.#ready; }
 
 
   /** Scene creation: the scene draws once `pending`, its pipeline compilation, settles. */

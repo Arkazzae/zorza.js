@@ -279,7 +279,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     gl.useProgram(null);
 
     return {
-      backend: 'webgl2', mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
+      backend: 'webgl2', base, mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
       lostWhat: 'WebGL 2 context',
       outputs: variants, timer,
       get passCount() { return variants?.passCount ?? 2; },
@@ -313,7 +313,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
         return Promise.resolve(pending).then(checkActive);
       },
       draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld) {
-        if (variants) return variants.draw(scene, projection, upload, frame, destination, pixelWorld);
+        if (variants && !scene.packed) return variants.draw(scene, projection, upload, frame, destination, pixelWorld);
         // Without variants a scene draws quads on the canvas, in any blend mode: anything else was declared and loaded them.
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
         fitTarget(width, height);
@@ -328,7 +328,8 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
           const start = scene.firstUpload * QUAD_BYTES;
           gl.bufferSubData(ARRAY_BUFFER, start, scene.upload, start / 4, upload / 4);
         }
-        if (scene.batchCount > 0) {
+        if (scene.packed) scene.packed.draw(scene, projection);
+        else if (scene.batchCount > 0) {
           gl.useProgram(quad);
           gl.uniform4fv(camera, projection);
           gl.bindVertexArray(quadArray);
