@@ -136,6 +136,22 @@ test('a delayed screen shader error rejects its own scene and leaves a plain sce
   } finally { r.fake.restore(); }
 });
 
+test('a shadow compilation error only rejects scenes that cast shadows', async () => {
+  const r = rig();
+  r.failing.module = /^shadow\.depth$/;
+  const errors: string[] = [];
+  try {
+    const engine = await createEngine(r.fake.canvas, { tier: 'high', onError: (message) => errors.push(message) });
+    try {
+      const plain = await engine.createScene(content(false));
+      await assert.rejects(engine.createScene(content(true)), /shadow\.depth.*injected error/);
+      engine.frame(plain, cameraOf(engine), 0);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /shadow\.depth.*injected error/);
+    } finally { engine.destroy(); }
+  } finally { r.fake.restore(); }
+});
+
 test('a scene with a shadow-casting light has its shadows in the first frame; one without waits for no shadow pipeline', async () => {
   const r = rig({ slowPipelines: true });
   try {

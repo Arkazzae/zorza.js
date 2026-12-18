@@ -145,7 +145,7 @@ export interface Renderer {
   /** The pipeline that makes scenes' ambient cubes (ambient.ts). Set when startup settles. */
   ambient: AmbientPass;
   /**
-   * The engine's pipelines every scene needs (output, ambient, mips, the depth resolve) and the compilation reports of the start's
+   * The engine's pipelines every scene needs (output, ambient, mips, the depth resolve) and the compilation reports of their
    * modules: issued by createRenderer, awaited by each createScene. A failure rejects every createScene with its text
    * and is reported once (reportError).
    */
@@ -207,7 +207,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   //   compile in the background. The settings are plain fields: nothing watches a write.
   const forward = createForwardPipelines(cache, colorFormat, sampleCount, gpu.format);
   const mips = createMipGenerator(cache);
-  const shadowsReady = knobs.shadowMapSize > 0 ? createShadowPipelines(cache, forward) : null;
+  const shadowsReady = knobs.shadowMapSize > 0 ? issueChecked(cache, () => createShadowPipelines(cache, forward)) : null;
   const passes = Promise.all([
     initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT], transparent), initAmbientPass(cache),
     // The scene depth resolve (MSAA): depth of field, temporal antialiasing, soft particles, the split pass and depth
