@@ -489,6 +489,18 @@ test('on() needs pick: true on the mesh and names it; Scene.pick reaches statics
   assert.ok(s.scene.pick(new Float32Array([0, 0, 10, 0, 0, -1]), hit) && hit.object === null && hit.staticIndex === -1);
 });
 
+test('two distant single-slot edits in a block leave the middle untouched', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const block = addMany(s.scene, 'quad', 1024);
+  s.frame();
+  block.transforms[0] = 1;
+  block.changed(0, 1);
+  block.transforms[1023 * 8] = 2;
+  block.changed(1023, 1);
+  s.frame();
+  assert.equal(s.scene.internal.dynamic.transformsUploaded, 2);
+});
+
 test('a block: fresh slots in a row, storage, removal and count', async (t) => {
   const s = await objectScene(); t.after(s.close);
   s.scene.add('tri'); s.scene.add('tri').remove(); s.frame();
