@@ -152,10 +152,10 @@ export function createAdapter(): QualityAdapter {
           if (s.skeleton !== id && s.morphSkeleton !== id) continue;
           // A skinned mesh follows its skeleton's joints; a morphed one takes its weights from the pose of the
           // skeleton whose clips animate them (the same one when the mesh has both).
-          const handle = es.spawn(s.mesh, s.skeleton === id ? { jointOffset: instance.jointOffset } : {});
-          if (s.morphSkeleton === id) world!.bindMorph(instance, handle, s.firstWeight);
+          const object = es.add(s.mesh, s.skeleton === id ? { jointOffset: instance.jointOffset } : {});
+          if (s.morphSkeleton === id) world!.bindMorph(instance, object, s.firstWeight);
         }
-        if (skeleton.weightCount > 0) notes.push(`skeleton '${skeleton.name}': ${skeleton.weightCount} morph weights, sampled with its clips and written with Scene.setMorphWeights (AnimWorld.bindMorph)`);
+        if (skeleton.weightCount > 0) notes.push(`skeleton '${skeleton.name}': ${skeleton.weightCount} morph weights, sampled with its clips and written with Instance.setMorphWeights (AnimWorld.bindMorph)`);
       }
       // The material channels of the wanted clips (with a skeleton or without, −1), bound to the content's materials.
       for (const [name, entry] of pc.models) {
