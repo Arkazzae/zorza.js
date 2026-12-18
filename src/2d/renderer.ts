@@ -61,6 +61,11 @@ export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown
   readonly gpuSampleFrame: number;
   /** A zero-filled RGBA texture. */
   makeTexture(width: number, height: number, renderTarget?: boolean, format?: TextureFormat2D): R;
+  /**
+   * A new RGBA8 texture holding a decoded image as it is: straight alpha, no colour conversion, top row first. The
+   * caller checked its size and closes the bitmap.
+   */
+  uploadImage(bitmap: ImageBitmap): R;
   /** Writes a validated rectangle; the caller may reuse `data` afterwards. */
   writeTexture(record: R, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number): void;
   releaseTexture(record: R): void;

@@ -15,6 +15,7 @@ export class Many2D {
   readonly capacity: number;
   /** x, y and clockwise rotation of each sprite. Write it, then call changed(). */
   readonly poses: Float64Array;
+  readonly #angles: Float64Array;
   #count: number;
 
   constructor(scene: DrawScene, slots: Int32Array) {
@@ -24,6 +25,8 @@ export class Many2D {
     this.capacity = slots.length;
     this.#count = slots.length;
     this.poses = new Float64Array(slots.length * 3);
+    this.#angles = new Float64Array(slots.length * 3);
+    for (let i = 0; i < slots.length; i++) this.#angles[i * 3 + 1] = 1;
   }
 
   get alive(): boolean {
@@ -56,7 +59,11 @@ export class Many2D {
     for (let i = first; i < first + count; i++) {
       const x = poses[i * 3], y = poses[i * 3 + 1], a = poses[i * 3 + 2];
       if (!(Math.abs(x) < LIMIT && Math.abs(y) < LIMIT && Number.isFinite(a))) fail('2D sprite block: expected finite poses');
-      pose[0] = x; pose[1] = y; pose[2] = Math.cos(a); pose[3] = Math.sin(a);
+      const at = i * 3, angles = this.#angles;
+      if (angles[at] !== a) {
+        angles[at] = a; angles[at + 1] = Math.cos(a); angles[at + 2] = Math.sin(a);
+      }
+      pose[0] = x; pose[1] = y; pose[2] = angles[at + 1]; pose[3] = angles[at + 2];
       h.quad(slots[i], false);
     }
     this.#scene.touch();
@@ -93,5 +100,29 @@ export function addMany(scene: Scene2D, texture: Texture2D, count: number, optio
     for (let i = made - 1; i >= 0; i--) s.free(slots[i]);
     throw error;
   }
-  return new Many2D(s, slots);
+  const block = new Many2D(s, slots);
+  const tables = s.tables(), record = s.textureOf(slots[0]);
+  // One block in creation order. The first corner inside the viewport proves the quad intersects it.
+  // A partial view, another item or a special shader takes the ordinary culling and batching path.
+  if (!s.direct && !record.linear && options.visible !== false && slots.every((slot, i) => slot === i) &&
+    tables.count === count && !('addText' in s)) {
+    const scratch = s.upload;
+    s.direct = () => {
+      s.upload = scratch;
+      if (!block.alive) { s.direct = undefined; return false; }
+      if (tables.count !== count || !block.count) return false;
+      const v = s.view, q = s.records;
+      for (let i = 0, end = block.count * Q; i < end; i += Q) {
+        if (q[i] < v[0] || q[i + 1] < v[1] || q[i] > v[2] || q[i + 1] > v[3]) return false;
+      }
+      s.upload = q;
+      s.batchStart[0] = 0;
+      s.batchTexture[0] = record;
+      s.batchTexture.fill(null, 1, s.batchCount);
+      s.batchCount = s.quadBatches = 1;
+      s.visible = block.count;
+      return true;
+    };
+  }
+  return block;
 }

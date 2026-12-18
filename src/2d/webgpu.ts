@@ -74,12 +74,14 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       layout: quads.frameLayout, entries: [{ binding: 0, resource: { buffer: uniform } }, { binding: 1, resource: sampler }],
     });
 
-    function makeTexture(width: number, height: number, renderTarget = false, format: TextureFormat2D = 'rgba8'): GpuTextureRecord {
+    function makeTexture(width: number, height: number, renderTarget = false, format: TextureFormat2D = 'rgba8', image = false): GpuTextureRecord {
       const info = textureFormatInfo(format);
       const extent = { width, height }, origin = { x: 0, y: 0 };
       let usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
       // engine.ts makes targets only when the engine declared them, so their pipelines compiled at its creation.
       if (renderTarget) usage |= GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC;
+      // copyExternalImageToTexture needs it of its destination.
+      if (image) usage |= GPUTextureUsage.RENDER_ATTACHMENT;
       const texture = createTexture(device, mem, { size: extent, format: info.gpu, usage }, renderTarget);
       try {
         const view = texture.createView();
@@ -155,6 +157,17 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       get gpuSamples() { return timer?.samples ?? 0; },
       get gpuSampleFrame() { return timer?.sampleTag ?? 0; },
       makeTexture,
+      // premultipliedAlpha false keeps the bitmap's straight alpha; the sRGB bytes are copied without conversion.
+      uploadImage(bitmap) {
+        const record = makeTexture(bitmap.width, bitmap.height, false, 'rgba8', true);
+        try {
+          queue.copyExternalImageToTexture({ source: bitmap }, { texture: record.texture, premultipliedAlpha: false }, record.extent);
+        } catch (error) {
+          releaseTexture(mem, record.texture);
+          throw error;
+        }
+        return record;
+      },
       writeTexture,
       releaseTexture(record) {
         variants?.releaseTexture(record);

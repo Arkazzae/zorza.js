@@ -4,13 +4,11 @@ import type { RendererOptions2D } from './renderer.ts';
 
 /** Validate and start just the modules selected by this engine. Surface and shader features belong to scene.ready. */
 export async function loadOptions({
-  text = false, picking = false, spriteHooks, renderTargets = false, bloom: glow, timestamps,
+  text = false, spriteHooks, renderTargets = false, bloom: glow, timestamps,
 }: EngineOptions2D) {
-  if (typeof picking !== 'boolean') fail('2D engine: picking must be a boolean');
   if (typeof text !== 'boolean') fail('2D engine: text must be a boolean');
   if (typeof renderTargets !== 'boolean') fail('2D engine: renderTargets must be a boolean');
-  const [pickModule, textModule, targets, bloom, registration] = await Promise.all([
-    picking ? import('./pick-index.ts') : undefined,
+  const [textModule, targets, bloom, registration] = await Promise.all([
     text ? import('./text.ts') : undefined,
     renderTargets ? import('./targets.ts') : undefined,
     glow === undefined ? undefined : import('./bloom-options.ts'),
@@ -21,7 +19,7 @@ export async function loadOptions({
   const rendererOptions: RendererOptions2D = {
     timestamps, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
   };
-  return { rendererOptions, targets, bloom, hooks, textModule, pickModule };
+  return { rendererOptions, targets, bloom, hooks, textModule };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;

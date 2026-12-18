@@ -251,3 +251,54 @@ test('a text object reads its label, and refuses writes once removed or its scen
   assert.throws(() => { other.x = 1; }, /scene was destroyed/);
   rig.destroy();
 });
+
+test('a flipped atlas region mirrors its hit mask without moving the anchor', () => {
+  const scene = makeScene(2, true);
+  const pixels = new Uint8Array(8 * 30 * 4);
+  pixels[(3 * 8 + 4) * 4 + 3] = 255;
+  scene.setHitMask(gun, pixels);
+  const sprite = scene.addSprite({ texture: gun, region: { x: 2, y: 3, width: 3, height: 2 } });
+  assert.ok(scene.pick(2, 0) === sprite);
+  const before = quad(scene, sprite.slot);
+  sprite.flipX = true;
+  assert.ok(scene.pick(0, 0) === sprite && scene.pick(2, 0) === null);
+  sprite.flipY = true;
+  assert.ok(scene.pick(0.5, 1.5) === sprite);
+  assert.deepEqual(quad(scene, sprite.slot), before);
+  sprite.region = { x: 2, y: 3, width: 3, height: 2 };
+  assert.ok(sprite.flipX && sprite.flipY);
+});
+
+test('a dense crowd lends its records until clipping or another item requires compaction', () => {
+  const scene = makeScene(4);
+  const many = addMany(scene, gun, 2);
+  many.poses.set([1, 2, 0, 12, 3, 0]);
+  many.changed();
+  scene.prepare(0, 0, 40, 40);
+  assert.ok(scene.upload === scene.records);
+  many.poses[0] = -20;
+  many.changed(0, 1);
+  scene.prepare(0, 0, 40, 40);
+  assert.ok(scene.upload !== scene.records);
+  assert.equal(scene.upload[0], 12);
+  assert.equal(scene.visible, 1);
+});
+
+test('a nested group owns its lines and text through removal and slot reuse', async () => {
+  const { textEngine, fakeRasterizer } = await import('./text-fixtures.ts');
+  const rig = await textEngine('webgl2');
+  const font = rig.engine.createFont({ family: 'serif', rasterizer: fakeRasterizer() });
+  const scene = rig.engine.createScene();
+  const root = scene.addGroup(), child = root.addGroup();
+  const line = child.addLine({ x0: 0, y0: 0, x1: 1, y1: 1 });
+  const label = child.addText({ text: 'a', font });
+  root.visible = false;
+  assert.ok(line.visible && label.visible);
+  root.remove();
+  root.remove();
+  const replacement = scene.addText({ text: 'b', font });
+  assert.throws(() => { label.text = 'c'; }, /removed/);
+  assert.throws(() => { line.width = 3; }, /removed/);
+  assert.equal(replacement.text, 'b');
+  rig.destroy();
+});

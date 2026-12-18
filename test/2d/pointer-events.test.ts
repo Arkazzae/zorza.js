@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine2D, createPointerEvents2D, type Sprite2D, type SpritePointerEvent2D } from '../../src/2d/index.ts';
+import { createEngine2D, type Sprite2D } from '../../src/2d/index.ts';
+import { listen, type SpritePointerEvent2D } from '../../src/2d/pointer-events.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
 /**
@@ -26,12 +27,13 @@ async function fixture(t: TestContext) {
     setPointerCapture: (id: number) => captures.add(id), hasPointerCapture: (id: number) => captures.has(id),
     releasePointerCapture: (id: number) => captures.delete(id),
   });
-  const engine = await createEngine2D(canvas, { backend: 'webgl2', picking: true });
+  const engine = await createEngine2D(canvas, { backend: 'webgl2' });
   t.after(() => engine.destroy());
   const viewport = { width: 200, height: 100 };
   engine.resize(viewport.width, viewport.height, 1.5);
   const camera = engine.createCamera({ x: 8, y: 5, zoom: 2, pixelSnap: true });
   const scene = engine.createScene({ picking: true, spriteCapacity: 2, lineCapacity: 0 });
+  await scene.ready;
   const texture = engine.createTexture({ width: 1, height: 1 });
   const a = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
   const b = scene.addSprite({ texture, x: 17, y: 4, width: 4, height: 4 });
@@ -44,8 +46,8 @@ async function fixture(t: TestContext) {
 
 test('2D pointer events use the current camera and CSS scale, retaining each drag until release or cancellation', async t => {
   const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
-  await assert.rejects(createPointerEvents2D(canvas, engine, engine.createScene(), camera, () => {}), /picking was not declared/);
-  const events = await createPointerEvents2D(canvas, engine, scene, camera, event => seen.push(event), { viewport });
+  assert.throws(() => listen(canvas, engine, engine.createScene(), camera, () => {}), /picking was not declared/);
+  const events = await listen(canvas, engine, scene, camera, event => seen.push(event), { viewport });
   send('pointerdown', 1, 230);
   send('pointerdown', 2, 270);
   assert.deepEqual([...captures], [1, 2]);
@@ -76,7 +78,7 @@ test('2D pointer events use the current camera and CSS scale, retaining each dra
 
 test('without capture, a release goes only to the current hit, including when there was no intervening move', async t => {
   const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
-  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => seen.push(e), { viewport, capture: false });
+  const events = await listen(canvas, engine, scene, camera, e => seen.push(e), { viewport, capture: false });
   t.after(() => events.destroy());
   send('pointerdown', 1, 230);
   assert.equal(captures.size, 0);
@@ -96,7 +98,7 @@ test('removing a pressed sprite drops all of its captures and never transfers a 
   const { canvas, engine, scene, camera, texture, seen, send, captures, viewport, a, b } = await fixture(t);
   // A holder, not a let: the callback assigns it, which narrowing cannot see.
   const made: { replacement: Sprite2D | null } = { replacement: null };
-  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
+  const events = await listen(canvas, engine, scene, camera, e => {
     seen.push(e);
     if (e.type === 'down' && e.pointerId === 2) {
       e.target.remove();
@@ -125,7 +127,7 @@ test('removing a pressed sprite drops all of its captures and never transfers a 
 
 test('event callbacks may remove an upcoming target or the current hit before the next callback', async t => {
   const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
-  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
+  const events = await listen(canvas, engine, scene, camera, e => {
     seen.push(e);
     if (e.type === 'leave' && e.hit) e.hit.remove();
     if (e.type === 'up') e.target.remove();
@@ -142,7 +144,7 @@ test('event callbacks may remove an upcoming target or the current hit before th
 
 test('removal during enter suppresses the press, and removal between events ends a captured drag', async t => {
   const { canvas, engine, scene, camera, seen, send, captures, viewport, a, b } = await fixture(t);
-  const events = await createPointerEvents2D(canvas, engine, scene, camera, e => {
+  const events = await listen(canvas, engine, scene, camera, e => {
     seen.push(e);
     if (e.type === 'enter' && e.target === a) a.remove();
   }, { viewport });

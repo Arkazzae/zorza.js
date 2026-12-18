@@ -14,7 +14,7 @@ const edited = Math.floor(labelItems.length / 2);
 const editValues = [labelItems[edited].text, labelItems[edited].text.slice(0, -1) + '1'];
 
 export async function zorza(canvas: HTMLCanvasElement, backend: Backend, textureCount: number, errors: string[]): Promise<Adapter> {
-  const engine = await createEngine2D(canvas, { backend, text: true, picking: textureCount > 0, onError: message => errors.push(message) });
+  const engine = await createEngine2D(canvas, { backend, text: true, onError: message => errors.push(message) });
   if (engine.backend !== backend || engine.stats.fallbackAdapter) throw new Error('Zorza started on an unexpected adapter');
   engine.resize(width, height, 1);
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });

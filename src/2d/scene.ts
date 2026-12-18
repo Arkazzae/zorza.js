@@ -27,6 +27,12 @@ export interface Texture2D { readonly width: number; readonly height: number; re
 export interface TextureOptions2D extends Texture2D {
   /** Tightly packed rows in the selected format. The default is sRGB RGBA8 with straight alpha. */
   data?: Pixels2D;
+  /**
+   * Sampling for ordinary RGBA8 sprites. Linear blends within the region in linear light, weighted by alpha.
+   * Colour maps and hooks supply their own sampling. Data formats accept only nearest.
+   * @default 'nearest'
+   */
+  filter?: 'nearest' | 'linear';
 }
 
 export interface Region2D { x: number; y: number; width: number; height: number }
@@ -50,7 +56,7 @@ export interface SceneOptions2D {
   clearColor?: readonly [r: number, g: number, b: number];
   /** Let adjacent sprites and lines on different textures share a draw, up to 16 textures in each. */
   batchTextures?: boolean;
-  /** Index visible sprites for world-space queries. Requires picking on the engine. */
+  /** Index visible sprites for world-space queries. Await scene.ready before querying. */
   picking?: boolean;
 }
 
@@ -78,6 +84,7 @@ export interface Scene2D {
 
 /** The engine's record of a texture; each backend extends it with its GPU objects. */
 export interface TextureRecord extends Texture2D {
+  linear?: boolean;
   readonly renderTarget?: boolean;
   /** Live scene items that draw it. */
   users: number;
@@ -150,6 +157,8 @@ function culled(q: Float32Array, o: number, v: Float64Array): boolean {
  */
 export interface EngineLink2D {
   readonly engine: unknown;
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas;
+  readonly viewport: { readonly width: number; readonly height: number };
   /** The largest texture side. */
   readonly limit: number;
   /** The engine was destroyed or lost its device. */
@@ -171,9 +180,14 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   readonly mem: GpuMemory;
   /** Internal: set by the engine that made the scene. */
   link: EngineLink2D | null = null;
+  camera?: import('./camera.ts').Camera2D;
+  unlisten?: () => void;
+  eventsReady?: Promise<void>;
   readonly buffer: B;
   readonly clear: ClearColor2D;
-  readonly upload: Float32Array<ArrayBuffer>;
+  upload: Float32Array<ArrayBuffer>;
+  /** A dense sprite block can lend its records directly when no compaction is needed. */
+  direct?: () => boolean;
   readonly batchStart: Uint32Array;
   readonly batchTexture: (R | null)[];
   batchEffect: (SpriteEffect2D<R> | null)[] | null = null;
@@ -218,7 +232,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   effects: SceneEffects2D<R> | null = null;
   readonly #blends: Uint8Array | null;
   readonly #emissions: Float32Array | null;
-  readonly #quads: Float32Array;
+  readonly #quads: Float32Array<ArrayBuffer>;
   readonly #spriteLayout: Float64Array; // pivotX, pivotY, width, height per sprite slot; width per line slot
   readonly #textures: (R | null)[];
   readonly #textureLookup: ReadonlyMap<Texture2D, R>;
@@ -275,7 +289,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   get destroyed(): boolean { return this.#destroyed; }
 
-  get ready(): Promise<void> { return this.#ready; }
+  get ready(): Promise<void> { return this.eventsReady ? Promise.all([this.#ready, this.eventsReady]).then(() => {}) : this.#ready; }
 
 
   /** Scene creation: the scene draws once `pending`, its pipeline compilation, settles. */
@@ -446,6 +460,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     const o = slot * QUAD_FLOATS + TINT;
     q[o] = tint[0]; q[o + 1] = tint[1]; q[o + 2] = tint[2]; q[o + 3] = alpha;
     const sprite = new Sprite2D(this.objects, slot);
+    if (options.flipX) sprite.flipX = true;
+    if (options.flipY) sprite.flipY = true;
     if (parent !== null) {
       this.objects.parents[slot] = parent as Group2D;
       this.objects.changed(slot);
@@ -480,6 +496,16 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       xx = dx; xy = dy; yx = nx; yy = ny; x = x0 - nx / 2; y = y0 - ny / 2;
     }
     q[at] = x; q[at + 1] = y; q[at + 2] = xx; q[at + 3] = xy; q[at + 4] = yx; q[at + 5] = yy;
+    const parent = this.objects.parents[slot];
+    if (parent) {
+      this.objects.composeTo(parent, 0);
+      const w = this.objects.world, c = Math.cos(w[2]) * w[3], s = Math.sin(w[2]) * w[3];
+      for (let i = at; i < at + 6; i += 2) {
+        const a = q[i], b = q[i + 1];
+        q[i] = c * a - s * b; q[i + 1] = s * a + c * b;
+      }
+      q[at] += w[0]; q[at + 1] += w[1];
+    }
     this.#dirty = true;
   }
 
@@ -621,7 +647,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   nextOrdinal(): number { return ++this.#serial; }
 
   /** Quad records by slot. A caller that writes them calls touch. */
-  get records(): Float32Array { return this.#quads; }
+  get records(): Float32Array<ArrayBuffer> { return this.#quads; }
 
   touch(): void { this.#dirty = true; }
 
@@ -672,7 +698,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     bounds[0] = v[0]; bounds[1] = v[1]; bounds[2] = v[2]; bounds[3] = v[3];
     this.#dirty = false;
     if (this.styles) this.styles.gather(v);
-    else this.#gatherQuads();
+    else if (!this.direct?.()) this.#gatherQuads();
     this.uploadCount = this.visible;
     return true;
   }
@@ -691,6 +717,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
       }
       const start = visible++ * QUAD_FLOATS;
       for (let j = 0; j < QUAD_FLOATS; j++) this.upload[start + j] = q[o + j];
+      // The upload alone carries the filter in the sign of tint alpha. Zero alpha draws nothing either way.
+      if (texture.linear) this.upload[start + 13] *= -1;
     }
     this.batchTexture.fill(null, batches, this.batchCount);
     this.batchCount = this.quadBatches = batches;
@@ -701,6 +729,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.unlisten?.();
     this.pickIndex = this.styles = this.features = null;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i];

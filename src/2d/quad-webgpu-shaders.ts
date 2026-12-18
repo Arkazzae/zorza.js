@@ -1,36 +1,48 @@
-// Stock WebGPU sprite shader. Optional shader composition loads with the variant renderer.
+// See quad-gl-shaders.ts for the vertex packing and the matching premultiplied WebGL 2 read.
+export const GPU_READ = /* wgsl */ `@group(1) @binding(0) var source: texture_2d<f32>;
+fn tap(p:vec2i)->vec4f {
+  let c=textureLoad(source,p,0);
+  return vec4f(c.rgb*c.a,c.a);
+}
+fn readQuad(i:Vertex)->vec4f {
+  if i.tint.a>=0. {
+    let c=textureSampleLevel(source,nearest,i.uv,0.)*i.tint;
+    return vec4f(c.rgb*c.a,c.a);
+  }
+  let s=vec2f(textureDimensions(source));
+  let h=round(i.r*s.xyxy);
+  let p=clamp(i.uv*s-.5,min(h.xy,h.zw),max(h.xy,h.zw)-1.);
+  let q=vec4i(vec4f(p,ceil(p)));
+  let f=fract(p);
+  return mix(mix(tap(q.xy),tap(q.zy),f.x),mix(tap(q.xw),tap(q.zw),f.x),f.y)*vec4f(i.tint.rgb,1)*-i.tint.a;
+}`;
+
 export const QUAD_WGSL: string = /* wgsl */ `
 @group(0) @binding(0) var<uniform> camera: vec4f;
 @group(0) @binding(1) var nearest: sampler;
-@group(1) @binding(0) var source: texture_2d<f32>;
-
-const corners = array<vec2f, 6>(
-  vec2f(0, 0), vec2f(1, 0), vec2f(0, 1),
-  vec2f(0, 1), vec2f(1, 0), vec2f(1, 1),
-);
+${GPU_READ}
 
 struct Vertex {
-  @builtin(position) position: vec4f,
-  @location(0) uv: vec2f,
+  @builtin(position) position:vec4f,
+  @location(0) uv:vec2f,
+  @location(3) @interpolate(flat) r:vec4f,
   @location(1) @interpolate(flat) tint: vec4f,
 }
 
 @vertex
-fn vertex(
-  @builtin(vertex_index) index: u32,
-  @location(0) originAndX: vec4f,
-  @location(1) yAndUv: vec4f,
-  @location(2) uvSize: vec2f,
+fn vertex(@builtin(vertex_index) i:u32,
+  @location(0) a:vec4f,
+  @location(1) b:vec4f,
+  @location(2) d:vec2f,
   @location(3) tint: vec4f,
-) -> Vertex {
-  let corner = corners[index];
-  let world = originAndX.xy + originAndX.zw * corner.x + yAndUv.xy * corner.y;
-  return Vertex(vec4f(world * camera.xy + camera.zw, 0, 1), yAndUv.zw + uvSize * corner, tint);
+)->Vertex {
+  let p=vec2f((vec2u(50,44)>>vec2u(i))&vec2u(1));
+  let w=a.xy+a.zw*p.x+b.xy*p.y;
+  return Vertex(vec4f(w*camera.xy+camera.zw,0,1),b.zw+d*p,vec4f(b.zw,b.zw+d),tint);
 }
 
 @fragment
-fn fragment(in: Vertex) -> @location(0) vec4f {
-  let color = textureSample(source, nearest, in.uv) * in.tint;
-  return vec4f(color.rgb * color.a, color.a);
+fn fragment(in:Vertex)->@location(0) vec4f {
+  return readQuad(in);
 }
 `;

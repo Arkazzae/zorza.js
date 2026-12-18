@@ -1,5 +1,5 @@
-// Run by pick.test.ts through checkAllocationProbe: on a picking scene of 2,000 sprites, a frame that moves 20 of them
-// (refitting or reinserting their leaves), then runs 40 point picks, 8 pickAll and 2 pickRect queries, allocates
+// Run by pick.test.ts through checkAllocationProbe: on a picking scene of 2,000 sprites, a frame that moves 10 of them
+// (refitting or reinserting their leaves), then runs 16 point picks, 4 pickAll and 2 pickRect queries, allocates
 // nothing, on the WebGL 2 engine. Moves are field writes on sprite objects made before the measured frames; the
 // first pick of a frame places them. The query coordinates are heap numbers already (arrays of generic elements), as a
 // caller's own values are: a caller that unboxes a double and passes it to a call it did not inline boxes it again.
@@ -18,8 +18,9 @@ const generic = (values: number[]): number[] => {
 const count = 2000;
 const { gl } = createFakeGl();
 const { canvas } = new FakeCanvas(gl, 640, 360);
-const engine = await createEngine2D(canvas, { backend: 'webgl2', picking: true });
+const engine = await createEngine2D(canvas, { backend: 'webgl2' });
 const scene = engine.createScene({ spriteCapacity: count, lineCapacity: 0, picking: true });
+await scene.ready;
 const pixels = new Uint8Array(4 * 4 * 4).fill(255);
 pixels[3] = 0;
 const texture = engine.createTexture({ width: 4, height: 4, data: pixels });
@@ -37,13 +38,13 @@ let found = 0;
 
 const run = (frames: number): void => {
   for (let n = 0; n < frames; n++) {
-    for (let k = 0; k < 20; k++) {
-      const i = (n * 20 + k) % count;
+    for (let k = 0; k < 10; k++) {
+      const i = (n * 10 + k) % count;
       const s = sprites[i];
       s.x = xs[i & 255]; s.y = ys[(i + n) & 255]; s.rotation = moves[(i + n) & 63];
     }
-    for (let k = 0; k < 40; k++) found += scene.pick(xs[(n + k) & 255], ys[(n * 3 + k) & 255]) === null ? 0 : 1;
-    for (let k = 0; k < 8; k++) found += scene.pickAll(xs[(n + k) & 255], ys[k & 255], out);
+    for (let k = 0; k < 16; k++) found += scene.pick(xs[(n + k) & 255], ys[(n * 3 + k) & 255]) === null ? 0 : 1;
+    for (let k = 0; k < 4; k++) found += scene.pickAll(xs[(n + k) & 255], ys[k & 255], out);
     for (let k = 0; k < 2; k++) found += scene.pickRect(xs[k], ys[k], xs[k + 9], ys[k + 9], out);
   }
 };

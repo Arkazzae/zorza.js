@@ -6,7 +6,7 @@ import { createMemory, releaseScope } from '../gpu/resources.ts';
 import { Camera2D, checkBounds, finite32, placeCameraOrigin, screenOffset,
   type CameraBounds2D, type CameraOptions2D, type Point2D } from './camera.ts';
 import {
-  checkTexturePixelLayout, checkTexturePixels, textureFormatInfo, textureFormats2D, type TextureFormat2D,
+  checkTexturePixelLayout, checkTexturePixels, linearFilter, textureFormatInfo, textureFormats2D, type TextureFormat2D,
 } from './texture-formats.ts';
 import type { Optional2D } from './optional.ts';
 import type { SpriteHookDesc2D } from './sprite-hook-record.ts';
@@ -36,8 +36,6 @@ export interface EngineOptions2D {
   renderTargets?: boolean;
   /** Opt into fonts and text items (`createFont`, a scene's `textCapacity`), whose code then loads at engine creation. */
   text?: boolean;
-  /** Load the sprite picking index for scenes that declare picking. */
-  picking?: boolean;
 }
 
 export interface PixelLayout2D {
@@ -100,6 +98,21 @@ export interface Engine2D {
   /** Updates a rectangle from tightly packed pixels or an explicitly strided source. */
   writeTextureRegion(texture: Texture2D, region: Region2D, data: Pixels2D, layout?: PixelLayout2D): void;
   destroyTexture(texture: Texture2D): void;
+  /**
+   * Loads an image file and resolves to a new RGBA8 texture holding its pixels: sRGB colour and the file's straight
+   * alpha, as the file stores them. The decoding code downloads with the first call.
+   * @param source The image: an address (a string or a `URL`, relative ones resolve against the page) or a `Blob`. A
+   *   `data:` address is decoded without a request; a `Blob` is read directly. Both work inside a strict sandbox, which
+   *   may refuse to fetch a `blob:` address.
+   * @param options.filter How sprites sample the texture between texels. `'nearest'` keeps hard pixel edges. `'linear'` smooths them within the region.
+   * @default options.filter 'nearest'
+   * @throws Rejects when the request fails (the error names the address and the HTTP status), when a `data:` address
+   *   is malformed, when the browser cannot decode the file, when either side exceeds the GPU texture limit, or when the
+   *   engine is destroyed before the texture is made.
+   * @example
+   * const hero = await engine.loadTexture('hero.png');
+   */
+  loadTexture(source: string | URL | Blob, options?: { filter?: 'nearest' | 'linear' }): Promise<Texture2D>;
   /** Sets the logical viewport and the physical canvas size. CSS layout is set by the caller. */
   resize(cssWidth: number, cssHeight: number, dpr?: number): void;
   /** Keeps the viewport inside the world, centering axes smaller than the view. */
@@ -108,6 +121,10 @@ export interface Engine2D {
   zoomCameraAt(camera: Camera2D, x: number, y: number, zoom: number): void;
   screenToWorld(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
   worldToScreen(camera: Camera2D, x: number, y: number, out: Point2D): Point2D;
+  /** Run an update before each draw. Both the step and elapsed time are in seconds. */
+  start(scene: Scene2D, camera: Camera2D, update?: (dt: number, time: number) => void): void;
+  /** Stop the current animation loop. */
+  stop(): void;
   /** Draws to the canvas or a target. A target's dimensions define its viewport. */
   render(scene: Scene2D, camera: Camera2D, target?: Texture2D): void;
   /** Rerenders the current logical view and asynchronously returns top-row-first sRGB RGBA8 bytes. */
@@ -118,8 +135,8 @@ export interface Engine2D {
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D & { text: true }): Promise<TextEngine2D>;
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions2D): Promise<Engine2D>;
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
-  const { text = false, picking = false, renderTargets = false, spriteHooks, bloom } = options;
-  const optional = text !== false || picking !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
+  const { text = false, renderTargets = false, spriteHooks, bloom } = options;
+  const optional = text !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
     ? await (await import('./optional.ts')).loadOptions(options) : undefined;
   const rendererOptions = optional?.rendererOptions ?? { timestamps: options.timestamps };
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
@@ -169,7 +186,7 @@ function variantKeys(blends: number, emission: boolean, shapeBlends: number, map
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  { targets, bloom, hooks, textModule, pickModule }: Partial<Optional2D> = {},
+  { targets, bloom, hooks, textModule }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -310,12 +327,11 @@ function engineOn<R extends TextureRecord, B>(
     },
     createScene({
       spriteCapacity = 1024, lineCapacity = 128, clearColor = [0, 0, 0], blendModes, emission = false, shapes, colorMaps,
-      batchTextures = false, picking = false, textCapacity, glyphCapacity,
+      batchTextures = false, picking = false, textCapacity = textSystem ? 32 : undefined, glyphCapacity,
     }: TextSceneOptions2D = {}) {
       checkOpen();
       if (typeof batchTextures !== 'boolean') fail('2D scene: batchTextures must be a boolean');
       if (typeof picking !== 'boolean') fail('2D scene: picking must be a boolean');
-      if (picking && !pickModule) fail('2D picking was not declared at engine creation');
       if (!textSystem && (textCapacity ?? glyphCapacity) !== undefined) fail('2D text was not declared at engine creation');
       const glyphs = textSystem?.glyphs(textCapacity, glyphCapacity) ?? 0;
       const maps = colorMapSamples(colorMaps);
@@ -355,7 +371,6 @@ function engineOn<R extends TextureRecord, B>(
           textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer, hooks,
           maps ? Object.freeze(colorMaps!.slice()) : undefined);
         if (batches) for (const batch of batches) batch.adopt(emission);
-        if (picking) pickModule!.attachPicking(scene);
         if (glyphs) textSystem!.attach(scene, spriteCapacity, textCapacity!, glyphs);
         // Last, so a failed check above leaves no compilation behind. A scene whose variants were all declared by the
         // engine or by scenes that are ready is ready now; any other waits for them, on either backend, even where
@@ -363,6 +378,7 @@ function engineOn<R extends TextureRecord, B>(
         const keys = variantKeys(blendMask, emission, shapeBlendMask, maps) |
           (batchTextures ? blendMask << (emission ? 24 : 21) : 0);
         const fresh = keys & ~declared, waits: Promise<void>[] = [];
+        if (picking) waits.push(import('./pick-index.ts').then(m => { if (!scene.destroyed) m.attachPicking(scene); }));
         declaring.forEach((first, done) => { if (first & keys) waits.push(done); });
         if (fresh) {
           const done = Promise.resolve(renderer.prepareStyles({
@@ -394,12 +410,14 @@ function engineOn<R extends TextureRecord, B>(
         throw error;
       }
     },
-    createTexture({ width, height, data, format = 'rgba8' }) {
+    createTexture({ width, height, data, format = 'rgba8', filter }) {
       checkOpen();
       checkSize(width, height, limit);
       const info = textureFormatInfo(format);
       if (data !== undefined) checkTexturePixels(data, width, height, format);
+      const linear = linearFilter(filter, format);
       const record = renderer.makeTexture(width, height, false, format);
+      record.linear = linear;
       try {
         if (data !== undefined) write(record, data, 0, 0, width, height, info.bytesPerTexel);
         const handle = Object.freeze({ width, height, format });
@@ -434,6 +452,11 @@ function engineOn<R extends TextureRecord, B>(
       textures.delete(texture);
       renderer.releaseTexture(record);
     },
+    loadTexture(source, options) {
+      return import('./load-texture.ts').then(module => module.loadTexture(source, options, {
+        renderer, textures, checkOpen, uploaded(bytes: number) { textureUploadBytes += bytes; },
+      }));
+    },
     resize(width, height, dpr = 1) {
       checkOpen();
       const w = Math.round(width * dpr), h = Math.round(height * dpr);
@@ -441,6 +464,8 @@ function engineOn<R extends TextureRecord, B>(
         !Number.isFinite(dpr) || dpr <= 0 || w > canvasLimit || h > canvasLimit) {
         fail('2D resize: invalid viewport size or device pixel ratio');
       }
+      following?.disconnect();
+      following = undefined;
       cssWidth = width; cssHeight = height;
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
@@ -459,10 +484,32 @@ function engineOn<R extends TextureRecord, B>(
     },
     screenToWorld(camera, x, y, out) { return mapPoint(camera, x, y, out, true); },
     worldToScreen(camera, x, y, out) { return mapPoint(camera, x, y, out, false); },
+    start(scene, camera, update) {
+      checkOpen();
+      ownedScene(scene);
+      engine.stop();
+      let first = -1, previous = 0;
+      const tick = (now: number): void => {
+        if (destroyed || renderer.lost || scene.destroyed) return;
+        if (first < 0) first = previous = now;
+        update?.((now - previous) / 1000, (now - first) / 1000);
+        previous = now;
+        if (loop !== tick || scene.destroyed) return;
+        engine.render(scene, camera);
+        frame = requestAnimationFrame(tick);
+      };
+      loop = tick;
+      frame = requestAnimationFrame(tick);
+    },
+    stop() {
+      if (loop) cancelAnimationFrame(frame);
+      loop = undefined;
+    },
     render(scene, camera, target) {
       checkOpen();
       const drawScene = ownedScene(scene), destination = target ? ownedTarget(target) : undefined;
       drawScene.checkCompiled();
+      if (!destination) drawScene.camera = camera;
       if (destination && drawScene.referencesTexture(destination)) fail('2D render: the scene samples its destination');
       const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
       if (pixelsX === 0 || pixelsY === 0) return;
@@ -495,6 +542,8 @@ function engineOn<R extends TextureRecord, B>(
     async capture() { return missingTargets(); },
     destroy() {
       if (destroyed) return;
+      engine.stop();
+      following?.disconnect();
       destroyed = true;
       for (const scene of scenes) scene.destroy();
       textures.clear();
@@ -507,7 +556,7 @@ function engineOn<R extends TextureRecord, B>(
   (engine as { fitCamera?: unknown }).fitCamera = () => fail('2D engine: fitCamera is now an import: fitCamera(engine, camera, bounds, options) from zorzajs/2d');
   // } development only
   const link: EngineLink2D = {
-    engine, limit,
+    engine, limit, canvas, viewport: { get width() { return cssWidth; }, get height() { return cssHeight; } },
     gone: () => destroyed || renderer.lost,
     check(scene) { checkOpen(); ownedScene(scene as Scene2D); },
   };
@@ -516,6 +565,25 @@ function engineOn<R extends TextureRecord, B>(
     get pixelsX() { return canvas.width; }, get pixelsY() { return canvas.height; }, check: checkOpen,
   };
   engineViews.set(engine, view);
+  let frame = 0, loop: FrameRequestCallback | undefined, following: ResizeObserver | undefined;
+  if (typeof ResizeObserver === 'function' && typeof HTMLCanvasElement === 'function' && canvas instanceof HTMLCanvasElement) {
+    const observer = new ResizeObserver(entries => {
+      const entry = entries[entries.length - 1], box = entry.contentBoxSize[0], device = entry.devicePixelContentBoxSize?.[0];
+      if (!following || destroyed || renderer.lost || !box || box.inlineSize <= 0 || box.blockSize <= 0) return;
+      const ratio = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
+      const w = Math.min(canvasLimit, device ? device.inlineSize : Math.round(box.inlineSize * ratio));
+      const h = Math.min(canvasLimit, device ? device.blockSize : Math.round(box.blockSize * ratio));
+      cssWidth = box.inlineSize; cssHeight = box.blockSize;
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+    });
+    try {
+      observer.observe(canvas, { box: 'device-pixel-content-box' });
+    } catch {
+      observer.observe(canvas);
+    }
+    following = observer;
+  }
   const clearTargets = targets?.installTargets(engine, renderer, textures, checkOpen, checkSize, ownedTarget, ownedScene, view);
   // Installs createFont and destroyFont.
   const textSystem = textModule?.attachText(engine as TextEngine2D, textures, limit, checkOpen);

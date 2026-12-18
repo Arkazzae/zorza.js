@@ -385,6 +385,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
   }
 
   override prepareView(): boolean {
+    this.flushObjects();
     try {
       this.#layOut();
     } catch (error) {
@@ -597,6 +598,8 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     markBreaks(s.flags, n);
   }
 
+  groupChanged(slot: number): void { this.#mark(this.#label(slot)); }
+
   #layOutLabel(label: number): void {
     const t = this.#t, font = t.font[label]!, n = t.numbers, o = label * STRIDE;
     const size = n[o + SIZE], scale = t.scale;
@@ -631,7 +634,16 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     const lineHeight = Number.isNaN(n[o + LINE_HEIGHT]) ? face.lineHeight : n[o + LINE_HEIGHT] * unitsPerWorld;
     const firstBaseline = (lineHeight - face.lineHeight) / 2 + face.baseline;
     const pivotX = n[o + PIVOT_X] * blockWidth, pivotY = n[o + PIVOT_Y] * lines * lineHeight;
-    const x = n[o + X], y = n[o + Y], angle = n[o + ANGLE], align = t.align[label];
+    let x = n[o + X], y = n[o + Y], angle = n[o + ANGLE];
+    const align = t.align[label], parent = this.objects.parents[t.slots[label][0]];
+    if (parent) {
+      this.objects.composeTo(parent, 0);
+      const w = this.objects.world, c = Math.cos(w[2]) * w[3], s = Math.sin(w[2]) * w[3], localX = x;
+      x = w[0] + x * c - y * s;
+      y = w[1] + localX * s + y * c;
+      angle += w[2];
+      worldPerUnit *= w[3];
+    }
     const cos = Math.cos(angle), sin = Math.sin(angle), snap = angle === 0;
     const records = this.records, slots = t.slots[label], c = t.color, co = label * 4;
     let used = 0;
@@ -676,6 +688,7 @@ const COLOR = new Float32Array(4), TINT_READ = new Float32Array(3);
 
 /** A text label: its first glyph slot is its object's. */
 class TextLabel extends Item2D implements Text2D {
+  override placeInGroup(): void { this.#scene.groupChanged(this.slot); }
   get #scene(): TextScene { return this.h.scene as unknown as TextScene; }
 
   get text(): string { return this.#scene.textString(this.live()); }

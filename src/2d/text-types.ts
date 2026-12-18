@@ -142,7 +142,7 @@ export interface Text2D extends Item2D {
 }
 
 export interface TextSceneOptions2D extends SceneOptions2D {
-  /** Most text items alive at once. */
+  /** Most text items alive at once. @default 32 */
   textCapacity?: number;
   /** Glyph slots shared by the scene's text items. Defaults to 16 per text item. */
   glyphCapacity?: number;
@@ -153,6 +153,5 @@ export interface TextEngine2D extends Engine2D {
   createFont(options: FontOptions2D): Font2D;
   /** Fails while a text item uses the font. Releases a dynamic font's atlas pages; a bitmap font's pages stay the caller's. */
   destroyFont(font: Font2D): void;
-  createScene(options: TextSceneOptions2D & { textCapacity: number }): TextScene2D;
-  createScene(options?: SceneOptions2D): Scene2D;
+  createScene(options?: TextSceneOptions2D): TextScene2D;
 }

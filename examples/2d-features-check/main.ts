@@ -1,35 +1,22 @@
-import { createEngine2D, createPointerEvents2D, loadSpriteTools2D, type BackendPreference, type Sprite2D } from '../../src/2d/index.ts';
-import type { DrawScene, Scene2D } from '../../src/2d/scene.ts';
+import { createEngine2D, nineSlice, tile, createMask, type BackendPreference, type Sprite2D } from '../../src/2d/index.ts';
+import type { Scene2D } from '../../src/2d/scene.ts';
 import { check, finishChecks, harness } from '../lifecycle/harness.ts';
 
 const canvas = document.querySelector('canvas')!;
 const backend = (new URLSearchParams(location.search).get('backend') ?? 'webgpu') as BackendPreference;
 const width = 320, height = 200;
 
-// Sprite-tool groups still hand out slots, not objects, so pick answers null over their members. These read what the
-// page can still observe: how many visible sprites the pick index finds under a point (hit masks and clips included),
-// and whether a slot's drawn quad covers it. One hit that the slot covers is the hit pick would have named.
 function hits(scene: Scene2D, x: number, y: number): number {
   return scene.pickAll(x, y, Array<Sprite2D | null>(8).fill(null));
 }
 
-function covers(scene: Scene2D, slot: number, x: number, y: number): boolean {
-  const s = scene as DrawScene;
-  s.flushObjects();
-  const q = s.records, o = slot * 14;
-  const px = x - q[o], py = y - q[o + 1], det = q[o + 2] * q[o + 5] - q[o + 3] * q[o + 4];
-  if (det === 0) return false;
-  const u = (px * q[o + 5] - py * q[o + 4]) / det, v = (q[o + 2] * py - q[o + 3] * px) / det;
-  return u >= 0 && u < 1 && v >= 0 && v < 1;
-}
-
-function picked(scene: Scene2D, slot: number, x: number, y: number): boolean {
-  return hits(scene, x, y) === 1 && covers(scene, slot, x, y);
+function picked(scene: Scene2D, slot: Sprite2D, x: number, y: number): boolean {
+  return hits(scene, x, y) === 1 && scene.pick(x, y) === slot;
 }
 
 async function main(): Promise<void> {
   const engine = await createEngine2D(canvas, {
-    backend, renderTargets: true, text: true, picking: true, onError: message => { throw new Error(message); },
+    backend, renderTargets: true, text: true, onError: message => { throw new Error(message); },
   });
   engine.resize(width, height);
   const camera = engine.createCamera({ x: width / 2, y: height / 2 });
@@ -38,11 +25,13 @@ async function main(): Promise<void> {
   }));
   const plain = engine.createScene(), batch = engine.createScene({ batchTextures: true, textCapacity: 2, picking: true });
   await Promise.all([plain.ready, batch.ready]);
+  const sprites: Sprite2D[] = [];
   let last: Sprite2D | null = null;
   for (let i = 0; i < 17; i++) {
     const sprite = { texture: textures[i], x: 8 + i * 17, y: 8, width: 32, height: 64 };
     plain.addSprite(sprite);
     last = batch.addSprite(sprite);
+    sprites.push(last);
     if (i !== 15 && i !== 16) continue;
     engine.render(plain, camera);
     const draws = engine.stats.drawCalls;
@@ -71,9 +60,9 @@ async function main(): Promise<void> {
 
   camera.setView(282, 20, 2);
   let hover = null as Sprite2D | null;
-  const subscription = await createPointerEvents2D(canvas, engine, batch, camera, event => {
-    if (event.type === 'move') hover = event.target;
-  });
+  const moveOver = (event: { object: Sprite2D }): void => { hover = event.object; };
+  for (const sprite of sprites) sprite.on('pointermove', moveOver);
+  await batch.ready;
   const box = canvas.getBoundingClientRect();
   const move = (): void => {
     canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 7, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
@@ -84,31 +73,30 @@ async function main(): Promise<void> {
   move();
   check('camera-aware hit testing passes through a transparent mask', over === last && hover !== last && hover !== null,
     { over: over?.slot ?? -1, hover: hover?.slot ?? -1, last: last?.slot ?? -1 });
-  subscription.destroy();
+  for (const sprite of sprites) sprite.off('pointermove', moveOver);
   camera.setView(width / 2, height / 2, 1);
-  const tools = await loadSpriteTools2D();
   const data = new Uint8Array(3 * 3 * 4);
   for (let i = 0; i < 9; i++) {
     data[i * 4 + (i === 4 ? 1 : i % 2 ? 2 : 0)] = 255;
     data[i * 4 + 3] = 255;
   }
   const texture = engine.createTexture({ width: 3, height: 3, data });
-  const panel = tools.nineSlice(batch, { texture, x: 8, y: 120, width: 15, height: 10,
+  const panel = nineSlice(batch, { texture, x: 8, y: 120, width: 15, height: 10,
     left: 1, right: 1, top: 1, bottom: 1, scale: 6 });
-  const tiles = tools.tile(batch, { texture, x: 120, y: 120, width: 14, height: 9, scale: 6 });
-  tiles.setClip({ x: 3, y: 0, width: 10, height: 8 });
-  const mask = tools.createMask(engine, { width: 2, height: 1, data: Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255),
+  const tiles = tile(batch, { texture, x: 120, y: 120, width: 14, height: 9, scale: 6 });
+  tiles.clip = { x: 3, y: 0, width: 10, height: 8 };
+  const mask = createMask(engine, { width: 2, height: 1, data: Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255),
     coverage: Uint8Array.of(255, 0), picking: batch });
-  const group = tools.createGroup(batch);
+  const group = batch.addGroup();
   const icon = group.addSprite({ texture: mask.texture, width: 40, height: 20 });
-  group.setTransform(232, 120, 0, 2);
+  group.x = 232; group.y = 120; group.scale = 2;
   const snap = await engine.capture(batch, camera, { width, height });
   const pixel = (x: number, y: number, channel = 0) => snap[4 * (y * width + x) + channel];
   check('nine-slice corners and centre, cropped repeated regions and group hits agree',
     pixel(9, 121) === 255 && pixel(17, 131, 1) === 255 && pixel(90, 121, 2) === 255 &&
     pixel(121, 121) === 0 && pixel(139, 121) === 255 && pixel(157, 121) === 255 &&
-    picked(batch, panel.handles[0], 9, 121) && hits(batch, 121, 121) === 0,
-    { panel: panel.handles.length, tiles: tiles.handles.length });
+    picked(batch, panel.sprites[0], 9, 121) && hits(batch, 121, 121) === 0,
+    { panel: panel.sprites.length, tiles: tiles.sprites.length });
   check('coverage controls both colour and pointer hits under a group transform',
     pixel(238, 132) === 255 && pixel(290, 132, 1) === 0 && picked(batch, icon, 238, 132) && hits(batch, 290, 132) === 0, {});
   mask.update(Uint8Array.of(0, 255));

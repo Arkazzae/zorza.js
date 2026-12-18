@@ -21,10 +21,10 @@ function random(seed: number): () => number {
   };
 }
 
-async function engine(picking = true) {
+async function engine() {
   const { gl } = createFakeGl();
   const { canvas } = new FakeCanvas(gl, 320, 200);
-  return createEngine2D(canvas, { backend: 'webgl2', picking });
+  return createEngine2D(canvas, { backend: 'webgl2' });
 }
 
 /** What the test knows of a sprite, to place its quad as the scene does: Float32 storage of writeSprite's values. */
@@ -190,6 +190,7 @@ test('pick, pickAll and pickRect agree with a brute-force scan as random scenes 
 test('a hit mask lets a point over a transparent texel through to the sprite below', async () => {
   const e = await engine();
   const scene = e.createScene({ picking: true });
+  await scene.ready;
   // 4 × 2 texels: the left column and the top-right texel are transparent.
   const pixels = new Uint8Array(4 * 2 * 4).fill(255);
   for (const texel of [0, 4, 3]) pixels[texel * 4 + 3] = 0;
@@ -235,6 +236,7 @@ test('picking validates its inputs and its declarations, and other scenes have n
   assert.throws(() => plain.pickRect(0, 0, 1, 1, [null]), /picking was not declared/);
   assert.throws(() => e.createScene({ picking: 1 as unknown as boolean }), /picking must be a boolean/);
   const scene: Scene2D = e.createScene({ picking: true });
+  await scene.ready;
   const texture = e.createTexture({ width: 1, height: 1 });
   const sprite = scene.addSprite({ texture, width: 10, height: 10 });
   const line = scene.addLine({ x0: 0, y0: 5, x1: 10, y1: 5, width: 10, layer: 2 });
@@ -260,18 +262,19 @@ test('picking validates its inputs and its declarations, and other scenes have n
   assert.throws(() => scene.pick(5, 5), /destroyed/);
   e.destroy();
 
-  const without = await engine(false);
-  assert.throws(() => without.createScene({ picking: true }), /picking was not declared at engine creation/);
-  without.destroy();
-  const { gl } = createFakeGl();
-  await assert.rejects(createEngine2D(new FakeCanvas(gl, 4, 4).canvas, { backend: 'webgl2', picking: 'yes' as unknown as boolean }),
-    /picking must be a boolean/);
+  const late = await engine();
+  const indexed = late.createScene({ picking: true });
+  const early = indexed.addSprite({ texture: late.createTexture({ width: 1, height: 1 }) });
+  await indexed.ready;
+  assert.ok(indexed.pick(0, 0) === early);
+  late.destroy();
 });
 
 test('the pick index stays shallow over 20,000 sprites added in rows', async () => {
   const e = await engine();
   const count = 20_000;
   const scene = e.createScene({ picking: true, spriteCapacity: count, lineCapacity: 0 });
+  await scene.ready;
   const texture = e.createTexture({ width: 1, height: 1 });
   for (let i = 0; i < count; i++) scene.addSprite({ texture, x: (i % 200) * 5, y: Math.floor(i / 200) * 5, width: 4, height: 4 });
   const { height, leaves, valid } = (scene as DrawScene).pickIndex!.check();

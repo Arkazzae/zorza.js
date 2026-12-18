@@ -7,7 +7,9 @@
 // A sprite keeps four scalars per slot (x, y, rotation, scale) in one Float64Array; width, height and anchor are the
 // scene's sprite layout. Writes mark the slot and the scene computes each marked quad once, before it gathers or
 // picks. The setter stays small (a check, a store and a mark) so that V8 inlines several of them into one loop.
+import { bindPointers, type Listener, type PointerKind } from './tools.ts';
 import { fail } from '../core/assert.ts';
+import type { Text2D, TextOptions2D, TextScene2D } from './text-types.ts';
 import type { ColorMap2D } from './color-map.ts';
 import type { BlendMode2D } from './shapes.ts';
 import type { HookParam2D, HookParams2D, SpriteHookBinding2D } from './sprite-hook-record.ts';
@@ -34,6 +36,10 @@ export interface ItemOptions2D {
 export interface SpriteOptions2D extends ItemOptions2D {
   texture: Texture2D;
   region?: Region2D;
+  /** Mirror the picture horizontally inside its rectangle. @default false */
+  flipX?: boolean;
+  /** Mirror the picture vertically inside its rectangle. @default false */
+  flipY?: boolean;
   x?: number;
   y?: number;
   /** Size before scale; defaults to the region's. */
@@ -225,6 +231,8 @@ export class ObjectHost2D {
     pose[0] = X + x * pc - y * ps; pose[1] = Y + x * ps + y * pc; pose[2] = Math.cos(a) * S; pose[3] = Math.sin(a) * S;
     pose[4] = sc[s + 3];
     this.quad(slot, true);
+    const sprite = this.owners[slot] as Sprite2D;
+    if (sprite.uv || sprite.parent!.clip) sprite.crop();
   }
 
   /** Recomputes every sprite below `group`, composing each level once. */
@@ -237,11 +245,18 @@ export class ObjectHost2D {
   placeBelow(group: Group2D, d: number): void {
     const sprites = group.sprites;
     for (let i = 0; i < sprites.length; i++) this.placeAt(sprites[i].slot, d);
+
     const groups = group.groups;
     if (groups.length && d + 1 > MAX_DEPTH) fail('2D group: nested deeper than 32');
     for (let i = 0; i < groups.length; i++) {
       this.compose(groups[i], d, d + 1);
       this.placeBelow(groups[i], d + 1);
+    }
+    if (group.items.length) {
+      // A line asks composeTo for its parent at depth zero. Preserve the root for the next sibling.
+      const w = this.world, x = w[0], y = w[1], a = w[2], k = w[3];
+      for (const item of group.items) item.placeInGroup();
+      w[0] = x; w[1] = y; w[2] = a; w[3] = k;
     }
   }
 
@@ -315,9 +330,26 @@ export class Item2D {
   get tint(): Tint2D { return readTint(this.h.quads, this.live() * Q + TINT); }
   set tint(v: Tint2D) { this.h.scene.itemTint(this.live(), v); }
 
-  /** A hidden item keeps its slot and its fields, and is neither drawn nor picked. */
-  get visible(): boolean { return this.h.creation[this.live()] > 0; }
-  set visible(v: boolean) { this.h.scene.itemVisible(this.live(), v); }
+  #visible = true;
+  clipped = false;
+  placeInGroup(): void {}
+  /** The visibility the game set; a hidden group hides its members without changing it. */
+  get visible(): boolean { this.live(); return this.#visible; }
+  set visible(v: boolean) {
+    const slot = this.live();
+    if (typeof v !== 'boolean') fail('2D visibility: expected a boolean');
+    this.#visible = v;
+    const parent = this.h.parents[slot];
+    if (parent !== null && !parent.shown) v = false;
+    this.h.scene.itemVisible(slot, v && !this.clipped);
+  }
+
+  /** Internal: a group's visibility changed. */
+  showWith(groupShown: boolean): void {
+    this.h.scene.itemVisible(this.slot, this.#visible && groupShown && !this.clipped);
+  }
+
+
 
   /** Draw order: higher layers draw over lower ones, and within a layer the item added later draws on top. */
   get layer(): number { return this.h.scene.itemLayerOf(this.live()); }
@@ -333,7 +365,13 @@ export class Item2D {
 
   /** Frees the slot. Later writes fail; a second remove does nothing. */
   remove(): void {
-    if (this.alive) this.h.scene.free(this.slot);
+    if (!this.alive) return;
+    const parent = this.h.parents[this.slot];
+    if (parent !== null) {
+      this.h.parents[this.slot] = null;
+      if (!parent.removing) parent.forget(this);
+    }
+    this.h.scene.free(this.slot);
   }
 }
 
@@ -352,7 +390,24 @@ export class Sprite2D extends Item2D {
   readonly p: Float64Array;
   /** Internal: where this sprite's pose starts in p. */
   readonly o: number;
-  #visible = true;
+
+  listeners?: Map<PointerKind, Set<Listener>>;
+  /** Subscribe to world-space pointer events. Await scene.ready for the initial picking index. */
+  on(type: PointerKind, fn: Listener): void {
+    this.live();
+    const scene = this.h.scene;
+    if (!scene.unlisten) bindPointers(scene);
+    const listeners = this.listeners ??= new Map();
+    if (!listeners.has(type)) listeners.set(type, new Set());
+    listeners.get(type)!.add(fn);
+  }
+
+  /** Remove a listener registered with on. */
+  off(type: PointerKind, fn: Listener): void {
+    this.live();
+    this.listeners?.get(type)?.delete(fn);
+  }
+
   #params: HookParams2D | null = null;
   #paramsOf: object | null = null;
 
@@ -418,29 +473,66 @@ export class Sprite2D extends Item2D {
     this.moved();
   }
 
-  /** The visibility the game set; a hidden group hides its members without changing it. */
-  override get visible(): boolean { this.live(); return this.#visible; }
-  override set visible(v: boolean) {
-    const slot = this.live();
-    if (typeof v !== 'boolean') fail('2D visibility: expected a boolean');
-    this.#visible = v;
-    const parent = this.h.parents[slot];
-    if (parent !== null && !parent.shown) v = false;
-    this.h.scene.itemVisible(slot, v);
-  }
-
-  /** Internal: a group's visibility changed. */
-  showWith(groupShown: boolean): void {
-    this.h.scene.itemVisible(this.slot, this.#visible && groupShown);
-  }
-
   /** The group the sprite was added to, or null. */
   get parent(): Group2D | null { return this.h.parents[this.live()]; }
 
+  /** Internal: uncut UVs, allocated only for clipped members. */
+  uv?: Float32Array;
+  get flipX(): boolean { return this.#flipped(0); }
+  set flipX(value: boolean) { this.#flip(0, value); }
+  get flipY(): boolean { return this.#flipped(1); }
+  set flipY(value: boolean) { this.#flip(1, value); }
+
+  #flipped(axis: number): boolean {
+    const o = this.live() * Q;
+    return (this.uv ? this.uv[axis + 2] : this.h.quads[o + 8 + axis]) < 0;
+  }
+
+  #flip(axis: number, value: boolean): void {
+    if (this.#flipped(axis) === value) return;
+    const q = this.uv ?? this.h.quads, o = (this.uv ? 0 : this.slot * Q + 6) + axis;
+    q[o] += q[o + 2];
+    q[o + 2] *= -1;
+    if (this.uv) this.moved();
+    this.h.scene.touch();
+  }
+
+  /** Internal: intersect each local axis with the clip, then shorten its world axis and UV span. */
+  crop(): void {
+    const clip = this.parent!.clip, q = this.h.quads, o = this.slot * Q;
+    const uv = this.uv ??= q.slice(o + 6, o + 10);
+    if (clip && this.rotation) fail('2D group: a clip requires axis-aligned children');
+    let hidden = false;
+    for (let i = 0; i < 2; i++) {
+      const size = i ? this.height : this.width;
+      const start = this.p[this.o + i] - this.h.layout[this.o + i] * size;
+      const min = clip ? ((i ? clip.y : clip.x) - start) / size : 0;
+      const left = Math.max(0, min), right = clip ? Math.min(1, min + (i ? clip.height : clip.width) / size) : 1;
+      const a = o + 2 + i * 2;
+      hidden ||= left >= right;
+      q[o] += left * q[a]; q[o + 1] += left * q[a + 1];
+      q[a] *= right - left; q[a + 1] *= right - left;
+      q[o + 6 + i] = uv[i] + left * uv[i + 2];
+      q[o + 8 + i] = (right - left) * uv[i + 2];
+    }
+    if (!clip) this.uv = undefined;
+    this.clipped = hidden;
+    this.showWith(this.parent!.shown);
+    this.h.scene.pickIndex?.moved(this.slot);
+  }
+
   /** Pixel region of the texture this sprite draws; its size stays. */
-  set region(v: Region2D) { this.h.scene.spriteRegion(this.live(), v); }
+  set region(v: Region2D) { const x = this.flipX, y = this.flipY;
+    this.h.scene.spriteRegion(this.live(), v);
+    this.uv = undefined;
+    this.flipX = x; this.flipY = y;
+    if (this.parent) this.moved(); }
   /** Another texture of the same engine and format, drawn whole. */
-  set texture(v: Texture2D) { this.h.scene.spriteTexture(this.live(), v); }
+  set texture(v: Texture2D) { const x = this.flipX, y = this.flipY;
+    this.h.scene.spriteTexture(this.live(), v);
+    this.uv = undefined;
+    this.flipX = x; this.flipY = y;
+    if (this.parent) this.moved(); }
   /** Another colour map, or hook binding, in place of the one the sprite was made with. */
   set colorMap(v: ColorMap2D) { this.#replace(v, 'map'); }
   set hook(v: SpriteHookBinding2D) { this.#replace(v, 'hook'); }
@@ -472,19 +564,12 @@ export class Sprite2D extends Item2D {
   set pickable(v: boolean) { this.h.scene.spritePickable(this.live(), v); }
 
 
-  override remove(): void {
-    if (!this.alive) return;
-    const parent = this.h.parents[this.slot];
-    if (parent !== null) {
-      this.h.parents[this.slot] = null;
-      if (!parent.removing) parent.forget(this);
-    }
-    super.remove();
-  }
+
 }
 
 /** A line between two points. set() moves both ends; width is in world units. */
 export class Line2D extends Item2D {
+  override placeInGroup(): void { this.width = this.width; }
   get x0(): number { return this.h.scalars[this.live() * 4]; }
   get y0(): number { return this.h.scalars[this.live() * 4 + 1]; }
   get x1(): number { return this.h.scalars[this.live() * 4 + 2]; }
@@ -509,6 +594,22 @@ export class Group2D {
   readonly #h: ObjectHost2D;
   readonly parent: Group2D | null;
   readonly sprites: Sprite2D[] = [];
+  readonly items: Item2D[] = [];
+  #clip: Region2D | null = null;
+  /** Local clipping rectangle for direct, axis-aligned sprites. @default null */
+  get clip(): Region2D | null { this.check(); return this.#clip; }
+  set clip(v: Region2D | null) {
+    this.check();
+    if (v) {
+      if (![v.x, v.y, v.width, v.height].every(Number.isFinite) || v.width < 0 || v.height < 0) {
+        fail('2D group: expected finite clip coordinates and non-negative dimensions');
+      }
+      if (this.sprites.some(sprite => sprite.rotation)) fail('2D group: a clip requires axis-aligned children');
+    }
+    this.#clip = v && Object.freeze({ ...v });
+    this.moved();
+  }
+
   readonly groups: Group2D[] = [];
   /** The pose: x, y, rotation, scale. */
   readonly p = new Float64Array([0, 0, 0, 1]);
@@ -545,19 +646,24 @@ export class Group2D {
 
   get x(): number { this.check(); return this.p[0]; }
   set x(v: number) {
-    this.p[this.at(0)] = v;
+    this.check();
+    if (this.p[0] !== v) this.p[this.at(0)] = v;
   }
   get y(): number { this.check(); return this.p[1]; }
   set y(v: number) {
-    this.p[this.at(1)] = v;
+    this.check();
+    if (this.p[1] !== v) this.p[this.at(1)] = v;
   }
   get rotation(): number { this.check(); return this.p[2]; }
   set rotation(v: number) {
-    this.p[this.at(2)] = v;
+    this.check();
+    if (this.p[2] !== v) this.p[this.at(2)] = v;
   }
   get scale(): number { this.check(); return this.p[3]; }
   set scale(v: number) {
-    const at = this.at(3); if (!(v > 0 && v < LIMIT)) badPose(); this.p[at] = v;
+    this.check();
+    if (!(v > 0 && v < LIMIT)) badPose();
+    if (this.p[3] !== v) this.p[this.at(3)] = v;
   }
 
   /** Internal: shown when this group and every ancestor are visible. */
@@ -576,15 +682,37 @@ export class Group2D {
   }
 
   #show(shown: boolean): void {
+    for (const item of this.items) item.showWith(shown);
     for (const sprite of this.sprites) sprite.showWith(shown);
     for (const group of this.groups) group.#show(shown && group.#visible);
   }
 
   addSprite(options: SpriteOptions2D): Sprite2D {
     this.check();
+    if (this.#clip && options.rotation) fail('2D group: a clip requires axis-aligned children');
     const sprite = this.#h.scene.addSprite(options, this);
     this.sprites.push(sprite);
     return sprite;
+  }
+
+  addLine(options: LineOptions2D): Line2D {
+    this.check();
+    return this.#adopt(this.#h.scene.addLine(options));
+  }
+
+  addText(options: TextOptions2D): Text2D {
+    this.check();
+    const scene = this.#h.scene as unknown as TextScene2D;
+    if (!scene.addText) fail('2D text was not declared at engine creation');
+    return this.#adopt(scene.addText(options));
+  }
+
+  #adopt<T extends Item2D>(item: T): T {
+    this.items.push(item);
+    this.#h.parents[item.slot] = this;
+    item.showWith(this.shown);
+    this.moved();
+    return item;
   }
 
   addGroup(): Group2D {
@@ -598,9 +726,10 @@ export class Group2D {
   }
 
   /** Internal: a member sprite removed itself. */
-  forget(sprite: Sprite2D): void {
-    const at = this.sprites.indexOf(sprite);
-    if (at >= 0) this.sprites.splice(at, 1);
+  forget(sprite: Item2D): void {
+    const items: Item2D[] = sprite instanceof Sprite2D ? this.sprites : this.items;
+    const at = items.indexOf(sprite);
+    if (at >= 0) items.splice(at, 1);
   }
 
   /** Removes the group with every member. A second remove does nothing. */
@@ -617,9 +746,10 @@ export class Group2D {
     this.removing = true;
     this.#alive = false;
     if (!this.#h.scene.destroyed) {
+      for (const item of this.items) item.remove();
       for (const sprite of this.sprites) sprite.remove();
       for (const group of this.groups) group.#drop();
     }
-    this.sprites.length = this.groups.length = 0;
+    this.items.length = this.sprites.length = this.groups.length = 0;
   }
 }

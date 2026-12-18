@@ -1,4 +1,4 @@
-// Hit testing for a 2D scene that declares picking (SceneOptions2D.picking, loaded by EngineOptions2D.picking): a
+// Hit testing for a 2D scene that declares picking (SceneOptions2D.picking): a
 // dynamic AABB tree over the scene's sprites, kept current as their quads change, so a point or rectangle query
 // visits the few sprites near it instead of all of them. Topmost means drawn last: the highest layer, then the latest
 // creation. Hidden sprites are skipped and lines are never indexed.
@@ -10,7 +10,7 @@
 
 import { fail } from '../core/assert.ts';
 import { QUAD_FLOATS, type TextureRecord, type Texture2D, type DrawScene } from './scene.ts';
-import type { Sprite2D } from './sprite-objects.ts';
+import { Sprite2D } from './sprite-objects.ts';
 
 /** What the index reads from its scene: the arrays the scene owns, shared, never copied. */
 export interface PickSource2D {
@@ -269,8 +269,9 @@ export class PickIndex2D {
     if (mask === undefined) return true;
     // The texel the GPU samples there: the region's normalized corner plus the local coordinate across its size.
     const r = this.#source.quads, o = slot * QUAD_FLOATS + 6, w = mask.width, h = mask.height;
-    const tx = Math.min(w - 1, Math.max(0, Math.floor((r[o] + u * r[o + 2]) * w)));
-    const ty = Math.min(h - 1, Math.max(0, Math.floor((r[o + 1] + v * r[o + 3]) * h)));
+    const sampleX = (r[o] + u * r[o + 2]) * w, sampleY = (r[o + 1] + v * r[o + 3]) * h;
+    const tx = Math.min(w - 1, Math.max(0, r[o + 2] < 0 ? Math.ceil(sampleX) - 1 : Math.floor(sampleX)));
+    const ty = Math.min(h - 1, Math.max(0, r[o + 3] < 0 ? Math.ceil(sampleY) - 1 : Math.floor(sampleY)));
     const texel = ty * w + tx;
     return (mask.bits[texel >>> 5] >>> (texel & 31) & 1) === 1;
   }
@@ -472,8 +473,12 @@ export function createPickIndex2D(source: PickSource2D, capacity: number): PickI
 
 /** Only scenes with a spatial index need query and hit-mask dispatch. */
 export function attachPicking<R extends TextureRecord, B>(scene: DrawScene<R, B>): void {
+  if (scene.pickIndex) return;
   const tables = scene.tables();
   scene.pickIndex = new PickIndex2D(tables, tables.textures.length);
+  for (let i = 0; i < tables.owners.length; i++) {
+    if (tables.owners[i] instanceof Sprite2D) scene.pickIndex.moved(i);
+  }
   const index = (): PickIndex2D => {
     tables.checkOpen();
     // Sprites that compute their quads late place them before any query.

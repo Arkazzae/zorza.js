@@ -108,7 +108,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
         y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1) continue;
       const texture = t.textures[slot]!, blend = blends ? blends[slot] : 0, effect = effects?.[slot]?.effect ?? null;
       let word = 0, joined = false;
-      if (open && effect === null && blend === previousBlend) {
+      if (open && !texture.linear && effect === null && blend === previousBlend) {
         // A plain quad joins the open batch on a texture it binds already, or on a free slot. Searching at most 16
         // slots leaves the texture records, which scenes share, as they are.
         if (texture === last) {
@@ -142,7 +142,8 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
         previous = texture;
         previousEffect = effect;
         previousBlend = blend;
-        open = mixing && effect === null;
+        // Only the single-texture shader clamps a linear sample to the sprite's atlas region.
+        open = mixing && !texture.linear && effect === null;
         used = 1;
       }
       last = texture;
@@ -151,6 +152,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
       if (uploadEmission) uploadEmission[visible] = emissions![slot];
       const start = visible++ * QUAD;
       for (let j = 0; j < QUAD; j++) upload[start + j] = q[o + j];
+      if (texture.linear && !effect) upload[start + 13] *= -1;
     }
     if (sortedShapes) {
       while (shapes < sortedShapes.length) {
