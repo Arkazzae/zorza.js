@@ -38,6 +38,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
+  './cluster-lod': 'src/cluster-lod/index.ts',
   './gi': 'src/gi/index.ts',
   './gi/worker': 'src/gi/worker.ts',
   './pack': 'src/pack/index.ts',

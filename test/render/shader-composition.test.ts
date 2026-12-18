@@ -102,6 +102,14 @@ test('GLSL line, irradiance and impostor variants match the reviewed composition
       }
     }
   }
-  // The turn follows the SECONDARY_UV block, even in fragments where that block is inactive.
-  assert.equal(digest.digest('hex'), '21b7e901fe31a9dc0400afdcbd4562297ce0d93474e5dcf47d66253dd31bd679');
+  // A negative grid count opts lightmapped fragments into additional diffuse light.
+  // Line and impostor programs are unchanged. The digest includes the 960 single-grid variants.
+  assert.equal(digest.digest('hex'), '78187e7905c789a0c85a4b5eb22fee0b631b2d15aa9ab3ae4505be31b6cccbad');
+});
+
+test('multiple irradiance grids keep the count when adding indirect light to lightmaps', () => {
+  const shader = irradianceGridGlsl(forwardFragmentGlsl(optionsOf(FEATURE_SECONDARY_UV, 0, 0, true), false), true);
+  assert.ok(shader.includes('int count = int(abs(gridRecord(0).w));'));
+  assert.ok(shader.includes('lightmapped && gridRecord(0).w >= 0.0'));
+  assert.ok(shader.includes('indirectDiffuse = lm + gridLight.xyz;'));
 });
