@@ -600,7 +600,7 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
       t = {
         color: linear(i, 'color'), emission,
         base: own && m.alphaMode !== 'mask' ? null : await (readable(m.colorTexture) ?? null),
-        orm: own ? null : await (readable(m.ormTexture) ?? null),
+        orm: own || (m.metallic ?? 0) <= 0 ? null : await (readable(m.ormTexture) ?? null),
         emissive: emits ? await (readable(m.emissiveTexture) ?? null) : null,
       };
       for (const [slot, value, index] of [['base colour', t.base, m.colorTexture], ['emissive', t.emissive, m.emissiveTexture]] as const) {
@@ -743,15 +743,21 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
   for (let i = 0, o = 0; i < placed.length; o += placed[i].length, i++) world.set(placed[i], o);
   const staticCount = tris.count;
 
-  // Masked materials that are mostly empty leave.
-  const coverArea = new Map<number, [number, number]>();
-  for (let t = 0; t < staticCount; t++) {
-    const entry = coverArea.get(tris.material[t]) ?? [0, 0];
-    entry[0] += tris.area[t] * tris.values[t * 7 + 6]; entry[1] += tris.area[t];
-    coverArea.set(tris.material[t], entry);
-  }
-  const empty = new Set<number>();
-  for (const [i, [covered, total]] of coverArea) if (materials[i].alphaMode === 'mask' && covered < MASK_COVERAGE * total) empty.add(i);
+  // Statics share one coverage decision. Each moving mesh has its own area in local space.
+  const emptyMasks = (first: number, end: number): Set<number> => {
+    const coverArea = new Map<number, [number, number]>();
+    for (let t = first; t < end; t++) {
+      const i = tris.material[t];
+      if (materials[i].alphaMode !== 'mask') continue;
+      const entry = coverArea.get(i) ?? [0, 0];
+      entry[0] += tris.area[t] * tris.values[t * 7 + 6]; entry[1] += tris.area[t];
+      coverArea.set(i, entry);
+    }
+    const skipped = new Set<number>();
+    for (const [i, [covered, total]] of coverArea) if (covered < MASK_COVERAGE * total) skipped.add(i);
+    return skipped;
+  };
+  const empty = emptyMasks(0, staticCount);
 
   // One group per material; split or merge to the entries left after the dynamic ones.
   const budget = MAX_MESHES - dynamic.length;
@@ -825,20 +831,23 @@ export async function diffuseGiMeshes(content: DiffuseGiContentSource, options: 
       const m = meshes[index], d = decodeMesh(m, index, undefined), materialOf = (sub: number) => m.submeshes[sub].material;
       const first = tris.count, local = collect(d, false, materialOf, 0);
       shade(d, first, local, undefined);
-      let area = 0, twoSided = 0;
+      const skipped = emptyMasks(first, tris.count);
+      let area = 0, twoSided = 0, written = 0;
       const sum = new Float64Array(6), held = new Set<number>();
       const indices = new Uint32Array((tris.count - first) * 3);
       for (let t = first; t < tris.count; t++) {
+        if (skipped.has(tris.material[t])) continue;
         const a = tris.area[t], o = t * 7;
         area += a;
         for (let ch = 0; ch < 6; ch++) sum[ch] += a * tris.values[o + ch];
         if (materials[tris.material[t]].doubleSided === true) twoSided += a;
         held.add(tris.material[t]);
-        indices.set(tris.vertex.subarray(t * 3, t * 3 + 3), (t - first) * 3);
+        indices.set(tris.vertex.subarray(t * 3, t * 3 + 3), written);
+        written += 3;
       }
       if (!(area > 0)) fail(`GI content: dynamic mesh ${JSON.stringify(m.name)} has no opaque triangle with area`);
       entry = {
-        positions: d.positions, indices,
+        positions: d.positions, indices: written === indices.length ? indices : indices.slice(0, written),
         albedo: clampColor(sum[0] / area, sum[1] / area, sum[2] / area), emission: [sum[3] / area, sum[4] / area, sum[5] / area],
         // One flag for the whole entry: the sidedness of most of its area.
         doubleSided: twoSided * 2 > area, materials: [...held].sort((p, q) => p - q), mesh: index,

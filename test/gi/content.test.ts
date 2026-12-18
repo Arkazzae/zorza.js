@@ -272,6 +272,19 @@ test('materials that do not reflect diffusely leave, and masked ones that are mo
   assert.deepEqual(entries.flatMap(e => e.materials).sort(), [0, 6]);
 });
 
+test('a moving mesh omits masked materials below half coverage from geometry and light', async () => {
+  const door = mesh({ ...quad(), submeshes: [
+    { firstIndex: 0, indexCount: 3, material: 0 },
+    { firstIndex: 3, indexCount: 3, material: 1 },
+  ] });
+  const materials: MaterialDesc[] = [{ color: [0, 1, 0] }, { alphaMode: 'mask', alpha: 0, emissive: [1, 0, 0] }];
+  const [entry] = await diffuseGiMeshes({ meshes: [door], materials }, { dynamic: ['mesh'] });
+  assert.deepEqual([...entry.indices], [0, 2, 1]);
+  assert.deepEqual(entry.materials, [0]);
+  close(entry.albedo, [0, 1, 0]);
+  close(entry.emission, [0, 0, 0]);
+});
+
 test('mask coverage survives albedo overrides and unreadable textures', async () => {
   const materials: MaterialDesc[] = [
     { name: 'leaves', alphaMode: 'mask', colorTexture: 0 },
@@ -370,6 +383,20 @@ test('the worker copy of an entry keeps the scene and leaves its sources', async
   const a = main.bake(), b = worker.bake();
   assert.deepEqual(a.irradiance, b.irradiance);
   assert.deepEqual(a.visibility, b.visibility);
+});
+
+test('default non-metallic materials skip ORM decoding', async () => {
+  let reads = 0;
+  const content = {
+    meshes: [mesh(quad())], statics: [{ mesh: 0 }],
+    textures: [{ usage: 'orm', get image() { reads++; return { width: 1, height: 1, data: new Uint8Array([0, 0, 255, 255]) }; } }],
+  };
+  const [plain] = await diffuseGiMeshes({ ...content, materials: [{ ormTexture: 0 }] });
+  close(plain.albedo, [1, 1, 1]);
+  assert.equal(reads, 0);
+  const [metal] = await diffuseGiMeshes({ ...content, materials: [{ ormTexture: 0, metallic: 1 }] });
+  assert.ok(reads > 0);
+  close(metal.albedo, [0, 0, 0]);
 });
 
 test('content without materials uses one default material, as createScene does, and an empty list is refused', async () => {

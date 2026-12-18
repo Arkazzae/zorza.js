@@ -23,7 +23,7 @@ export interface ModelEvent {
 export interface LoadedModel {
   /** The model's name in the pack: the name the file gives itself, else the file name without `.glb`. */
   readonly name: string;
-  /** The opened pack: its table of contents, clips and nodes. `await model.pack.content()` reads its meshes, textures and materials. */
+  /** The opened pack: its table of contents, clips and nodes. `await model.pack.content([model.name])` reads its meshes, textures and materials. */
   readonly pack: Pack;
   /** What the packer could not use (an extension, a texture), as buildPack reports it. Empty for a file packed before. */
   readonly warnings: readonly string[];

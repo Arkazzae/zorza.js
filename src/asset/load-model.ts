@@ -32,17 +32,33 @@ export interface LoadModelOptions {
  */
 export async function loadModel(url: string | URL, options: LoadModelOptions = {}): Promise<LoadedModel> {
   const address = String(url);
-  const pack = await fetchPackStream(address, options.init === undefined ? {} : { init: options.init });
-  const names = pack.toc.models.map((m) => m.name);
-  const list = names.map((n) => `'${n}'`).join(', ');
-  let name = options.name;
-  if (name === undefined) {
-    if (names.length !== 1) fail(names.length === 0 ? `loadModel: ${address} holds no model` : `loadModel: ${address} holds ${names.length} models (${list}); pick one with { name }`);
-    name = names[0];
-  } else if (!names.includes(name)) {
-    fail(`loadModel: ${address} has no model '${name}'; its models are ${list}`);
+  const { init, name: requested } = options;
+  const controller = new AbortController();
+  const parent = init?.signal;
+  const abort = () => controller.abort(parent?.reason);
+  const detach = () => parent?.removeEventListener('abort', abort);
+  if (parent?.aborted) abort();
+  else parent?.addEventListener('abort', abort, { once: true });
+  try {
+    const pack = await fetchPackStream(address, { init: Object.create(init ?? null, { signal: { value: controller.signal, enumerable: true } }) });
+    // The caller can still abort while sections stream in after the TOC.
+    if (parent) void pack.done.then(detach, detach);
+    const names = pack.toc.models.map((m) => m.name);
+    const list = names.map((n) => `'${n}'`).join(', ');
+    let name = requested;
+    if (name === undefined) {
+      if (names.length !== 1) fail(names.length === 0 ? `loadModel: ${address} holds no model` : `loadModel: ${address} holds ${names.length} models (${list}); pick one with { name }`);
+      name = names[0];
+    } else if (!names.includes(name)) {
+      fail(`loadModel: ${address} has no model '${name}'; its models are ${list}`);
+    }
+    return { name, pack, warnings: [], events: [] };
+  } catch (error) {
+    // A rejected selection leaves no consumer for the remaining sections.
+    detach();
+    controller.abort();
+    throw error;
   }
-  return { name, pack, warnings: [], events: [] };
 }
 
 /** A static that places a whole loaded model (SceneContent.statics). */

@@ -75,6 +75,17 @@ test('models go after the scene\'s own, indices moved, names prefixed, the defau
   assert.ok(!('models' in content));
 });
 
+test('a model getter is read once and the checked value is used after loading', async () => {
+  const pack = await openPack(packBytes('house'));
+  const reads = { n: 0 };
+  let gets = 0;
+  const models = { get house() { gets++; return loaded(pack, 'house', reads); } };
+  const merged = await mergeModels({ models, statics: [{ model: 'house' }] }, {});
+  assert.equal(gets, 1);
+  assert.equal(reads.n, 1);
+  assert.equal(merged.content.statics!.length, merged.models[0].meshes.length);
+});
+
 test('textures of the scene come first: a model\'s texture indices move past them', async () => {
   const pack = await openPack(packBytes('house'));
   const own = await pack.content();
@@ -153,5 +164,31 @@ test('loadModel opens a pack and picks its model: by name, the only one, or it l
     await assert.rejects(loadModel('/m/none.zpack'), /404/);
   } finally {
     globalThis.fetch = real;
+  }
+});
+
+test('a failed model choice stops the unfinished request without aborting the caller', async () => {
+  const bytes = packBytes('house', 'barn');
+  const { header } = await openPack(bytes);
+  const caller = new AbortController();
+  const real = globalThis.fetch;
+  let stopped = 0;
+  globalThis.fetch = async (_, init) => new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes.slice(0, header.tocOffset + header.tocLength));
+      init?.signal?.addEventListener('abort', () => {
+        stopped++;
+        controller.error(init.signal?.reason);
+      }, { once: true });
+    },
+    cancel() { stopped++; },
+  }));
+  try {
+    await assert.rejects(loadModel('/two.zpack', { name: 'shed', init: { signal: caller.signal } }), /has no model/);
+    assert.equal(stopped, 1);
+    assert.ok(!caller.signal.aborted);
+  } finally {
+    globalThis.fetch = real;
+    caller.abort();
   }
 });

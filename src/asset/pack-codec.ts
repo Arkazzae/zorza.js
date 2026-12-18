@@ -3,6 +3,7 @@
 // (src/asset/pack-reader.ts) decodes with it, and both must agree bit for bit.
 
 import { ERRORS_LINK } from '../core/errors-link.ts';
+import { fromSnorm16, toSnorm16 } from '../core/math/octahedral.ts';
 import { roundStep } from '../core/math/round-step.ts';
 import type { PackToc } from './pack-toc.ts';
 
@@ -153,14 +154,12 @@ export function dequantizeUnorm16(q: number, offset: number, scale: number): num
 }
 
 export function floatToSnorm16(v: number): number {
-  const c = v < -1 ? -1 : v > 1 ? 1 : v;
-  return Math.round(c * SNORM16_MAX);
+  return toSnorm16(v);
 }
 
 /** WebGPU snorm conversion: max(q / 32767, −1). */
 export function snorm16ToFloat(q: number): number {
-  const v = q / SNORM16_MAX;
-  return v < -1 ? -1 : v;
+  return fromSnorm16(q);
 }
 
 export function floatToUnorm8(v: number): number {

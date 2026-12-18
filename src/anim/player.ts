@@ -122,6 +122,8 @@ function checkEvents(model: string, events: readonly EventDesc[]): void {
   }
 }
 
+const values = Symbol('graph parameter values');
+
 /** A params object's prototype for `graph`: one accessor per parameter, writing the hero's own values. */
 function paramsPrototype(graph: AnimGraph): object {
   const proto = Object.create(null) as object;
@@ -129,10 +131,10 @@ function paramsPrototype(graph: AnimGraph): object {
     const name = graph.paramNames[i];
     if (name.startsWith('\u0000')) continue;
     Object.defineProperty(proto, name, {
-      get(this: { _v: Float32Array }) { return this._v[i]; },
-      set(this: { _v: Float32Array }, v: number | boolean) {
-        if (typeof v === 'number') this._v[i] = v;
-        else if (typeof v === 'boolean') this._v[i] = v ? 1 : 0;
+      get(this: { [values]: Float32Array }) { return this[values][i]; },
+      set(this: { [values]: Float32Array }, v: number | boolean) {
+        if (typeof v === 'number') this[values][i] = v;
+        else if (typeof v === 'boolean') this[values][i] = v ? 1 : 0;
         else fail(`params.${name}: expected a number or a boolean, not ${typeof v}`);
       },
       enumerable: true,
@@ -150,6 +152,8 @@ function compiled(graph: AnimGraph): CompiledGraph {
  * clip events. Compiles play()'s graph, so a clip's first play compiles nothing. Load time.
  */
 export function createAnimModel(name: string, skeleton: Skeleton, clips: readonly AnimClip[], events: readonly EventDesc[] = []): AnimModel {
+  // The same loaded model may be configured again before creating another scene.
+  events = events.map(({ clip, time, name }) => ({ clip, time, name }));
   checkEvents(name, events);
   const clipSet = new Map<string, AnimClip>();
   for (const c of clips) {
@@ -158,7 +162,8 @@ export function createAnimModel(name: string, skeleton: Skeleton, clips: readonl
     clipSet.set(c.name, c);
   }
   clipSet.set(REST, restClip(skeleton));
-  const states: Record<string, LayerDesc['states'][string]> = { [REST]: REST };
+  const states: Record<string, LayerDesc['states'][string]> = Object.create(null);
+  states[REST] = REST;
   const params: Record<string, { type: 'float'; value: number }> = {};
   clips.forEach((c, i) => {
     params[SPEED + i] = { type: 'float', value: 1 };
@@ -169,10 +174,12 @@ export function createAnimModel(name: string, skeleton: Skeleton, clips: readonl
   const n = clips.length;
   const loopState = new Int32Array(n), onceState = new Int32Array(n), speedParam = new Int32Array(n), durations = new Float64Array(n);
   const clipIndex = new Map<string, number>();
+  // Numeric names can move ahead of the other keys. Index the compiled order once for all clips.
+  const indices = new Map<string, number>();
+  graph.layers[0].states.forEach((state, index) => indices.set(state.name, index));
   clips.forEach((c, i) => {
-    // Clip names that look like whole numbers come first among an object's keys: ask the graph for each index.
-    loopState[i] = graph.state(0, c.name);
-    onceState[i] = graph.state(0, c.name + ONCE);
+    loopState[i] = indices.get(c.name) ?? graph.state(0, c.name);
+    onceState[i] = indices.get(c.name + ONCE) ?? graph.state(0, c.name + ONCE);
     speedParam[i] = graph.param(SPEED + i);
     durations[i] = c.duration;
     clipIndex.set(c.name, i);
@@ -381,8 +388,8 @@ export class AnimPlayer<T = unknown> {
     this._stateName = null;
     this._endState = -1;
     this._set.world.setGraph(this.instance, c.graph);
-    const params = Object.create(c.params) as { _v: Float32Array };
-    params._v = this.instance.graph!.params;
+    const params = Object.create(c.params) as { [values]: Float32Array };
+    params[values] = this.instance.graph!.params;
     this._params = Object.preventExtensions(params);
     this._index();
   }

@@ -93,19 +93,19 @@ function isLoadedModel(v: unknown): v is LoadedModel {
 export async function mergeModels(
   content: ModelSceneContent, compression: TextureCompression,
 ): Promise<{ content: SceneContent; models: SceneModel[] }> {
-  const record = content.models ?? {};
+  const { models: record = {} } = content;
   if (record === null || typeof record !== 'object' || Array.isArray(record)) fail('createScene: models must be a record of loaded models by key, { hero: await loadModel(url) }');
-  const keys = Object.keys(record);
-  for (const key of keys) {
-    if (!isLoadedModel(record[key])) fail(`createScene: models.${key} is not a loaded model (loadModel or loadGlb gives one)`);
+  const entries = Object.entries(record);
+  const owners = new Set<LoadedModel>();
+  for (const [key, model] of entries) {
+    if (!isLoadedModel(model)) fail(`createScene: models.${key} is not a loaded model (loadModel or loadGlb gives one)`);
     if (key === '' || key.includes('/')) fail(`createScene: model key '${key}' must be a name without a slash`);
+    owners.add(model);
   }
   // One read per loaded model, in parallel; a second key of it shares the content.
-  const owners = new Map<LoadedModel, string>();
-  for (const key of keys) if (!owners.has(record[key])) owners.set(record[key], key);
   const options: PackContentOptions = { compression };
   const read = new Map<LoadedModel, PackContent>();
-  await Promise.all([...owners.keys()].map(async (m) => { read.set(m, await m.pack.content([m.name], options)); }));
+  await Promise.all([...owners].map(async (m) => { read.set(m, await m.pack.content([m.name], options)); }));
 
   const meshes: MeshDesc[] = [...(content.meshes ?? [])];
   const textures: TextureDesc[] = [...(content.textures ?? [])];
@@ -113,8 +113,7 @@ export async function mergeModels(
   const materials: MaterialDesc[] = content.materials !== undefined ? [...content.materials] : meshes.length > 0 ? [{}] : [];
   const placed = new Map<LoadedModel, SceneModel>();
   const models: SceneModel[] = [];
-  for (const key of keys) {
-    const m = record[key];
+  for (const [key, m] of entries) {
     const shared = placed.get(m);
     if (shared !== undefined) { models.push({ ...shared, key }); continue; }
     const pc = read.get(m)!;
@@ -140,11 +139,14 @@ export async function mergeModels(
   }
 
   const statics: StaticInstanceDesc[] = [];
+  let byKey: Map<string, SceneModel> | undefined;
   for (const s of content.statics ?? []) {
     if (!('model' in s)) { statics.push(s); continue; }
     const { model: key, ...place } = s;
-    const sm = models.find((x) => x.key === key);
+    byKey ??= new Map(models.map(m => [m.key, m]));
+    const sm = byKey.get(key);
     if (sm === undefined) {
+      const keys = [...byKey.keys()];
       fail(keys.length === 0
         ? `createScene: a static names model '${key}', but the content has no models`
         : `createScene: a static names model '${key}'; the models are ${keys.map((k) => `'${k}'`).join(', ')}`);

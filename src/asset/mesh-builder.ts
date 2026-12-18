@@ -35,7 +35,7 @@ export interface MeshInput {
   readonly pick?: boolean;
   /** Allow unequal or negative scale on instances. @default false */
   readonly stretch?: boolean;
-  /** The mesh's name: error messages use it, and scene.spawn finds the mesh by it. */
+  /** The mesh's name: error messages use it, and scene.add finds the mesh by it. */
   readonly name: string;
   /** x, y, z per vertex, in metres. */
   readonly positions: ArrayLike<number>;

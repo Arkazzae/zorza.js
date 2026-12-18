@@ -44,6 +44,19 @@ function isRest(joints: Float32Array, at: number): boolean {
   return true;
 }
 
+test('a clip called __proto__ can play both looped and once', () => {
+  const model = createAnimModel('hero', skel, [{ ...A, name: '__proto__' }]);
+  const players = createAnimPlayers({ timings: false });
+  const hero = players.add(model, null);
+  hero.play('__proto__');
+  assert.equal(hero.playing, '__proto__');
+  let ends = 0;
+  hero.on('end', () => { ends++; });
+  hero.play('__proto__', { loop: false });
+  players.update(2);
+  assert.equal(ends, 1);
+});
+
 test('a hero starts at rest, plays a clip as a graph of one state does, and fades between clips as a crossfade does', () => {
   const { players, sink, heroes: [hero] } = setup();
   players.update(1 / 60);
@@ -81,6 +94,22 @@ test('the clip that plays already is left alone, restart fades from where it was
   crossfade(ref.graph!, 0, 1, 0.4, EASE_SMOOTH, 0, true, null, ref.id);
   for (let i = 0; i < 4; i++) players.update(0.05);
   sameJoints(sink.joints, hero.instance.jointOffset, ref.jointOffset, 1e-5, 'restart');
+});
+
+test('numeric clip names preserve the compiled state order and individual durations', () => {
+  const model = createAnimModel('runner', skel, [A, { ...B, name: '7' }]);
+  const players = createAnimPlayers({ timings: false });
+  const actor = players.add(model, null);
+  const ends: number[] = [];
+  actor.on('end', e => ends.push(e.time));
+  actor.play('7', { fade: 0, loop: false });
+  players.update(0.9);
+  assert.deepEqual(ends, [B.duration]);
+  actor.play('walk', { fade: 0, loop: false });
+  players.update(0.9);
+  assert.deepEqual(ends, [B.duration]);
+  players.update(0.2);
+  assert.deepEqual(ends, [B.duration, A.duration]);
 });
 
 test('speed is per clip: walk fading out keeps its rate while run fades in at another', () => {
@@ -280,6 +309,21 @@ test('play inside a listener takes effect and sends nothing into the frame being
   assert.equal(hero.playing, 'run');
 });
 
+test('later changes to the source markers leave the compiled model and its next graph consistent', () => {
+  const markers = [{ clip: 'walk', time: 0.1, name: 'step' }];
+  const model = createAnimModel('runner', skel, [A], markers);
+  const players = createAnimPlayers({ timings: false });
+  const actor = players.add(model, null);
+  markers[0].name = 'renamed';
+  markers.push({ clip: 'walk', time: 0.2, name: 'extra' });
+  assert.throws(() => actor.on('extra', () => {}), /no event/);
+  const calls: string[] = [];
+  actor.on('step', e => calls.push(e.type));
+  actor.setGraph({ layers: [{ states: { moving: 'walk' } }] });
+  players.update(0.3);
+  assert.deepEqual(calls, ['step']);
+});
+
 test('names that do not exist throw and list the ones that do', () => {
   const { heroes: [hero] } = setup();
   assert.throws(() => hero.play('wlak'), /no clip 'wlak'; its clips are 'walk', 'run'/);
@@ -303,6 +347,16 @@ const machine: GraphDesc = {
   }],
   events: [{ clip: 'run', time: 0.2, name: 'stride' }],
 };
+
+test('graph parameters cannot overwrite their storage, even with a parameter named _v', () => {
+  const { heroes: [hero] } = setup();
+  hero.setGraph(machine);
+  assert.throws(() => { hero.params._v = 1; }, TypeError);
+  hero.setGraph({ params: { _v: 'float' }, layers: [{ states: { idle: 'walk' } }] });
+  hero.params._v = 0.5;
+  assert.equal(hero.params._v, 0.5);
+  assert.equal(hero.instance.graph!.params[0], 0.5);
+});
 
 test('setGraph runs a state machine with params, trigger, play by state and stop; one compile per description', () => {
   const { players, sink, heroes: [hero, other] } = setup(2);

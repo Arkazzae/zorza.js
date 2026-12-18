@@ -422,21 +422,23 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     for (let i = 0; i < instances.length; i++) {
       const inst = instances[i];
       const sink = inst.sink;
-      if (!inst.evaluate || sink === null) continue;
-      const joints = sink.joints;
-      if (track) {
-        const range = writeSkinChanged(inst.skeleton, inst.model, joints, inst.jointOffset);
-        if (range > 0) {
-          const first = Math.floor(range / 65536), count = range - first * 65536;
-          sink.markJoints(inst.jointOffset + first, count);
-          inst.written = count;
+      if (!inst.evaluate) continue;
+      if (sink !== null) {
+        const joints = sink.joints;
+        if (track) {
+          const range = writeSkinChanged(inst.skeleton, inst.model, joints, inst.jointOffset);
+          if (range > 0) {
+            const first = Math.floor(range / 65536), count = range - first * 65536;
+            sink.markJoints(inst.jointOffset + first, count);
+            inst.written = count;
+          }
+        } else {
+          writeSkin(inst.skeleton, inst.model, joints, inst.jointOffset);
+          sink.markJoints(inst.jointOffset, inst.skeleton.jointCount);
+          inst.written = inst.skeleton.jointCount;
         }
-      } else {
-        writeSkin(inst.skeleton, inst.model, joints, inst.jointOffset);
-        sink.markJoints(inst.jointOffset, inst.skeleton.jointCount);
-        inst.written = inst.skeleton.jointCount;
+        written += inst.written;
       }
-      written += inst.written;
       // Morph weights of the bound scene instances; the scene uploads only those that changed.
       const mt = inst.morphTargets;
       for (let k = 0; k < mt.length; k++) {

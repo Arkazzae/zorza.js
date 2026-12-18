@@ -146,6 +146,23 @@ test('graph: crossfades blend the weights; override layers masked with clipMask 
   close(inst.pose.w, [0.5, 0.75, 0.5]);
 });
 
+test('a morph binding without a joint sink writes the evaluated pose to its live target', () => {
+  const world = createAnimWorld({ timings: false });
+  const inst = world.add(skeleton([0, 0.5]));
+  const calls: number[] = [];
+  const target = {
+    alive: true,
+    setMorphWeights(weights: ArrayLike<number>, offset: number) { calls.push(weights[offset]); },
+  };
+  world.bindMorph(inst, target, 1);
+  world.update(0);
+  assert.deepEqual(calls, [0.5]);
+  target.alive = false;
+  inst.dirty = true;
+  world.update(0);
+  assert.deepEqual(calls, [0.5]);
+});
+
 test('the world writes the bound instances\' weights only on updates that evaluate the pose', () => {
   const sk = skeleton([0, 0.5]);
   const calls: number[][] = [];
