@@ -34,9 +34,10 @@ function report(input = request, time = 1) {
 function frames(name: string, backend: string) {
   const glTarget = backend === 'webgl2' && name === 'addMany2D';
   return { name, firstDrawMs: 1, firstUseMs: 5, firstImage: true, warmup: 16,
-    intervals: [80, ...Array(118).fill(16), 19] as number[], passes: backend === 'webgpu' ? 137 : 0,
+    intervals: [80, ...Array(118).fill(16), 19] as number[], passes: backend === 'webgpu' ? 137 + Number(name === 'addMany2D') : 0,
     draws: Array(137).fill(glTarget ? 3 : 2),
-    attachments: glTarget ? 1 : 0, peakTargetBytes: glTarget ? 4_000_000 : 0, lateCompiles: 0, gpuErrors: 0 };
+    attachments: Number(name === 'addMany2D'), peakTargetBytes: glTarget ? 4_000_000 : name === 'addMany2D' ? 4 : 0,
+    lateCompiles: 0, gpuErrors: 0 };
 }
 
 test('one frame series times one implementation at a time and reports the median of launch p99 values', () => {
@@ -56,7 +57,7 @@ test('one frame series times one implementation at a time and reports the median
       sha256: (i + 1).toString(16).padStart(64, '0') };
   });
   const summary = summarizeFrames(rows, 3, 'unique');
-  assert.deepEqual(summary.map(s => s.peakTargetBytes), [0, 0, 4_000_000, 0]);
+  assert.deepEqual(summary.map(s => s.peakTargetBytes), [4, 0, 4_000_000, 0]);
   assert(summary.every(s => s.frameP99Ms === 19 && s.firstUseMs === 7 && s.firstDrawMs === 1));
   assert.throws(() => summarizeFrames(rows.slice(1), 3, 'unique'));
   rows[2].sha256 = rows[1].sha256;
