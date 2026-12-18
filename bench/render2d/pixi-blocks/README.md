@@ -52,3 +52,13 @@ node tools/bench/pixi-blocks.ts --gpu --angles unique --launches 1 --pixi .shots
 One launch per backend and pattern opens four browsers in GPU mode. Each browser checks the four images and then times one implementation, with 16 warm-up frames and 48 measured frames. The measured implementation opens its device first. Each subsequent group reverses the order. The raw samples are in `stats.gpu` in the per-launch files.
 
 On WebGPU, `passBusyMs` merges timestamp intervals from the application's render and compute passes. Uploads and copies outside those passes are excluded. The runner checks pass counts and rejects skipped timestamps. On WebGL 2, `elapsedMs` uses an elapsed-time query around the draw submission, including Zorza's final presentation draw. A disjoint clock invalidates the run. Both measurements exclude the system compositor. Compare the two libraries within the same backend.
+
+## GPU controls for moving blocks
+
+```sh
+node tools/bench/pixi-blocks-gpu.ts --pixi .shots/pixi823 --angles unique --out .shots/gpu-unique823-controls
+```
+
+Run `repeat` separately. For each pattern the [GPU driver](../../../tools/bench/pixi-blocks-gpu.ts) opens 90 fresh browsers. Each of the nine groups per backend measures `addMany2D` four times (A, B, C and D) and `ParticleContainer` once (P). P runs immediately before or after A, alternating across groups. The first backend alternates too.
+
+Read `summary[].verdict.decision` in `summary.json`. B/A calibrates timing noise, D/C validates the margin and P/A decides the comparison. The medians use only A and P. The GPU measurements have their own margins, independent of CPU timing.
