@@ -34,9 +34,11 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       (handle: typeof h) => handle.scale = [1, 2, 3],
       (handle: typeof h) => handle.scale.set(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE),
       (handle: typeof h) => handle.tint = [1, NaN, 1, 1],
-      (handle: typeof h) => handle.tint = [1, 1, 1, Infinity],
+      (handle: typeof h) => handle.tint = [1, 1, 1, undefined as unknown as number],
       (handle: typeof h) => handle.user.set(0, Infinity, 0),
-      (handle: typeof h) => handle.uvScale.set(Infinity, 1),
+      (handle: typeof h) => handle.uvScale.set(Number.MAX_VALUE, 1),
+      (handle: typeof h) => handle.uvOffset.x = -Number.MAX_VALUE,
+      (handle: typeof h) => handle.uvScale.y = Number.MAX_VALUE,
     ];
     for (const write of writes) assert.throws(() => write(h), EngineError);
     assert.deepEqual(scene.transforms.slice(first, first + 8), transform);

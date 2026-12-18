@@ -162,10 +162,10 @@ test('webgl2: Scene.pick reads the same dynamic set the GL renderer draws: stati
   const hit = createMeshHit();
   const down = (x: number, y: number): Float32Array => new Float32Array([x, y, 5, 0, 0, -1]);
   assert.ok(scene.pick(down(0.5, 0.5), hit));
-  assert.equal(hit.object, null);
+  assert.ok(hit.object === null);
   assert.equal(hit.staticIndex, 0);
   assert.ok(scene.pick(down(3.5, -0.5), hit));
-  assert.equal(hit.object, null);
+  assert.ok(hit.object === null);
   assert.equal(hit.staticIndex, 1, 'the mirrored static');
   assert.ok(scene.pick(down(-6.2, 0.3), hit));
   assert.ok(hit.object === spawned);

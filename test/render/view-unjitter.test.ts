@@ -71,10 +71,10 @@ const morphed = {
 };
 
 // 1 is the portal (opaque, base colour the target): re-keyed. 2 masks it, 3 shows it as emissive, 4 samples nothing.
-function content(portal: MaterialDesc = {}): SceneContent {
+function content(portal: MaterialDesc = {}, stretch = false): SceneContent {
   return {
     textures: [{ usage: 'color', target: { width: 16, height: 16 } }],
-    meshes: [panel('source', 0), { ...panel('portal', 1), stretch: true }, morphed, { ...panel('lightmapped', 1), secondaryUv: new Uint8Array(4 * 8) }],
+    meshes: [panel('source', 0), { ...panel('portal', 1), stretch }, morphed, { ...panel('lightmapped', 1), secondaryUv: new Uint8Array(4 * 8) }],
     materials: [{ unlit: true }, { colorTexture: 0, ...portal }, { colorTexture: 0, alphaMode: 'mask' }, { emissiveTexture: 0 }, {}],
     statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, visibility: 2 }, { mesh: 1, materials: [2], visibility: 2 }, { mesh: 1, materials: [3], visibility: 2 },
       { mesh: 1, materials: [4], visibility: 2 }],
@@ -146,7 +146,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   test(`${backend}: a re-keyed portal keeps its hook through per-axis scale, a mirror and setMaterial, and stays plain where it cannot take it`, async () => {
     const { engine, restore } = await start(backend);
     try {
-      const scene = await engine.createScene(content(), { mergeStatics: false });
+      const scene = await engine.createScene(content({}, true), { mergeStatics: false });
       const camera = engine.createCamera();
       // Stretched and mirrored before the re-key, which moves it to the hook's twin rows.
       const before = scene.add(1, { visibility: 2 });
@@ -223,7 +223,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       await done;
       assert.equal((scene.internal as unknown as { materials: { hookOf: Uint8Array } }).materials.hookOf[1], id, 'the set keeps the mark');
       const h = scene.add(mesh, { visibility: 2 });
-      assert.ok(h >= 0);
+      assert.ok(h.alive);
       assert.ok(itemHooks(scene).some(([m, hk]) => m === 1 && hk === id), 'the spawn of the added mesh draws with the hook');
       assert.ok(itemHooks(scene).every(([m, hk]) => m !== 1 || hk === id));
       assert.ok(portal.slot >= 0);

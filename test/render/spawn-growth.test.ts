@@ -1,8 +1,6 @@
-// Scene.spawn when the spawn grows instance storage, under the fake WebGPU of
-// fakes.ts: every handle it returns is a live handle of the instance that
-// spawn made (its mesh and its tint), distinct from every other live one, and
-// setTransform, despawn and attach through it act on that instance. Storage
-// starts as small as it can be (dynamicCapacity 1 or 2, jointCapacity 4), so
+// When scene.add grows storage, every object must retain its own mesh, tint,
+// pose and parent links. A removed object must stay dead after slot reuse.
+// Storage starts as small as it can be (dynamicCapacity 1 or 2, jointCapacity 4), so
 // spawns grow it again and again: with nothing removed, with removals still
 // pending at the spawn (their slots are not free before the flush), with
 // removals flushed by a frame (free slots reused first, then growth), for
@@ -196,7 +194,7 @@ function model(scene: Scene) {
     live.delete(h);
     dead.push(h);
   };
-  /** Every held handle names its own instance: alive, its own slot, its mesh, its tint, its transform; every despawned one is dead. */
+  /** Each live object owns a distinct slot with its mesh, tint and transform. Removed objects stay dead. */
   const check = (where: string): void => {
     const dyn = scene.internal.dynamic, transforms = scene.transforms, slots = new Set<number>();
     for (const e of live.values()) {
@@ -214,7 +212,7 @@ function model(scene: Scene) {
   return { live, spawn, despawn, check, get made() { return made; } };
 }
 
-test('every spawn that grows instance storage returns a live handle of its own instance (opaque, blended, two-submesh, skinned)', async () => {
+test('scene.add returns distinct live objects as storage grows (opaque, blended, two-submesh, skinned)', async () => {
   await withScene({ dynamicCapacity: 1, jointCapacity: 4 }, (r, scene) => {
     const m = model(scene), dyn = scene.internal.dynamic;
     const capacities = new Set<number>([dyn.capacity]);
@@ -274,7 +272,7 @@ test('attachment parents and children spawned while storage grows: attach, follo
       parent.position.set(x, 0, z);
       pairs.push({ parent, child, x, z });
     }
-    assert.equal(new Set(pairs.flatMap((p) => [p.parent, p.child])).size, 300, 'every handle distinct');
+    assert.equal(new Set(pairs.flatMap((p) => [p.parent, p.child])).size, 300, 'every object distinct');
     assert.equal(scene.instancesAlive, 300);
     assert.ok(scene.attachments.count === 150 && scene.attachments.capacity >= 150);
     const followed = (where: string): void => {
