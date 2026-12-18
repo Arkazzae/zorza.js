@@ -335,12 +335,12 @@ export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string,
 // A game's code: each entry imported by name, values and types used, so the
 // declarations are read the way a game reads them.
 const CONSUMER_TS = `import {
-  checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
-  type AlphaMode, type Backend, type BackendSupport, type Camera, type Caps, type Engine, type LightDesc, type MeshDesc,
+  addMany, checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, loadModel, placeModel,
+  type AlphaMode, type Backend, type BackendSupport, type Camera, type Caps, type ClipPlayOptions, type Engine, type LightDesc, type MeshDesc,
   type PackContent, type Scene, type SceneContent, type TextureRegion, type ViewDesc,
 } from 'zorzajs';
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
-import { checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
+import { addMany2D, checkBackendSupport as check2DBackendSupport, createEngine2D, type Camera2D, type Engine2D, type Palette2D } from 'zorzajs/2d';
 import { createAudio, createMusic, dbToGain, type AudioOptions, type Sound } from 'zorzajs/audio';
 import { EV_ENDED } from 'zorzajs/audio/raw';
 import { createActionMap, createInput, type Input } from 'zorzajs/input';
@@ -369,6 +369,9 @@ export async function start2D(canvas: HTMLCanvasElement): Promise<Engine2D> {
   const scene = engine.createScene();
   const texture = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
   scene.addSprite({ texture });
+  const row = addMany2D(scene, texture, 8, { anchor: 0.5 });
+  row.poses[3] = 24;
+  row.changed(1, 1);
   engine.render(scene, engine.createCamera({ x: 0.5, y: 0.5 }));
   return engine;
 }
@@ -417,7 +420,20 @@ export function fail(message: string): never {
 
 export const reader: typeof openPack = openPack;
 
+export async function animatedModel(engine: Engine, url: string): Promise<void> {
+  const hero = await loadModel(url);
+  hero.events.push({ clip: 'walk', time: 0.3, name: 'step' });
+  const scene = await engine.createScene({ models: { hero } });
+  const actor = scene.add('hero');
+  const options: ClipPlayOptions = { fade: 0.3 };
+  actor.play('walk', options);
+  actor.on('step', event => event.object.stop({ fade: 0.2 }));
+}
+
 export function contentContract(scene: Scene): void {
+  const grass = addMany(scene, 'grass', 8);
+  grass.transforms[8] = 2;
+  grass.changed(1, 1);
   scene.addLight({ kind: 'point', position: [1, 2, 3], range: 5 });
   const misplaced = { kind: 'directional' as const, direction: [0, -1, 0], position: [0, 1, 0] };
   // @ts-expect-error Directional lights reject position even through a variable.
