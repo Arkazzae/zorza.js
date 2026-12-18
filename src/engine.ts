@@ -36,7 +36,7 @@ import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import { CanvasSize, followsCanvas } from './core/canvas-size.ts';
-import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
+import { createCamera, updateCameraSize, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { checkLightCulling, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
 import { CANVAS, type ViewRect } from './scene-contract/views.ts';
@@ -722,25 +722,42 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (scene.destroyed) destroyedScene('frameViews');
     if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
     follow?.apply();
-    cameraViews.frameViews(scene, list, now, update);
+    const rendered = cameraViews.frameViews(scene, list, now, update);
     const labels = scene.destroyed ? null : scene.labelHost.labels;
     stats.anchors = labels?.count ?? 0;
     stats.anchorsVisible = 0;
-    if (labels !== null && st !== null && !list.released) labelsInViews(labels, list, st.canvas);
+    if (labels !== null && rendered !== null) labelsInViews(labels, list, rendered.canvasWidth, rendered.canvasHeight);
   };
 
   /** The labels of a view list's frame move with the last view that drew into the canvas, inside its rectangle. */
-  const labelsInViews = (labels: NonNullable<Scene['labelHost']['labels']>, list: ViewList, canvas: HTMLCanvasElement | OffscreenCanvas): void => {
+  const labelsInViews = (labels: NonNullable<Scene['labelHost']['labels']>, list: ViewList, bufferWidth: number, bufferHeight: number): void => {
     const views = list.views;
     for (let i = views.length - 1; i >= 0; i--) {
       if ((views[i].destination ?? CANVAS) !== CANVAS) continue;
-      // The rectangle is in output pixels, the canvas's backing store; the labels are in CSS pixels.
-      const r = list.rects[i], kx = cssWidth / canvas.width, ky = cssHeight / canvas.height;
-      labels.frame(views[i].camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+      // The rectangle is in output pixels, the actual drawing buffer, which WebGL may clamp.
+      const r = list.rects[i], kx = cssWidth / bufferWidth, ky = cssHeight / bufferHeight;
+      const camera = views[i].camera;
+      // A later texture pass may have overwritten the same camera's projection.
+      let last = views.length - 1;
+      while (last > i && views[last].camera !== camera) last--;
+      if (last === i) {
+        labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+      } else {
+        const final = list.rects[last];
+        try {
+          updateCameraSize(camera, r.width, r.height);
+          labels.frame(camera, r.x * kx, r.y * ky, r.width * kx, r.height * ky);
+        } finally {
+          updateCameraSize(camera, final.width, final.height);
+        }
+      }
       stats.anchors = labels.count;
       stats.anchorsVisible = labels.visible;
       return;
     }
+    // A texture-only list advances removals without changing the last canvas projection.
+    labels.prune();
+    stats.anchors = labels.count;
   };
 
   const stopLoop = (): void => {

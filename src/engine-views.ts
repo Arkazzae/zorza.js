@@ -9,7 +9,7 @@ import { ALL_VISIBILITY, CANVAS } from './scene-contract/views.ts';
 
 export interface EngineViews {
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
-  frameViews(scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void;
+  frameViews(scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): ViewListCore | null;
   releaseScene(scene: Scene, renderer: RenderBackend): void;
 }
 
@@ -53,19 +53,20 @@ export function createEngineViews(
   };
   const viewListCores = new WeakMap<ViewList, ViewListCore>();
 
-  const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void => {
+  const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): ViewListCore | null => {
     const r = backend()!;
     const stats = r.stats;
     const core = viewListCores.get(list);
     if (core === undefined || core.released) fail('frameViews: the view list was released, or is not this engine\'s');
     if (viewLists.get(core) !== scene) fail('frameViews: the view list was prepared for another scene');
     const t0 = advanceScene(scene, now, update, list);
-    if (t0 === null) return;
+    if (t0 === null) return null;
     r.views!.render(core, time);
-    if (core.released) return;
+    if (core.released) return null;
     const t2 = performance.now();
     stats.cpuMs.total = t2 - t0;
     r.finishFrameStats(clock);
+    return core;
   };
 
   return {

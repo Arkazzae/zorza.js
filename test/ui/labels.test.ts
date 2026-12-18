@@ -45,6 +45,59 @@ const TURNS = [
 ] as const;
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: a texture-only frame drops labels of a removed parent and its children`, async () => {
+    await onBackend(backend, async engine => {
+      const scene = await engine.createScene({
+        meshes: [quad], materials: [{ name: 'paint' }],
+        textures: [{ usage: 'color', target: { width: 32, height: 64 } }],
+      });
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      const parent = scene.add(0), child = scene.add(0, { parent, onParentRemoved: 'remove' });
+      const container = new FakeContainer(), labels = createLabels(scene, { container: box(container) });
+      const a = labels.add(el(), { follow: parent }), b = labels.add(el(), { follow: child });
+      const keep = labels.add(el(), { position: [1, 0, 0] });
+      const list = await engine.prepareViews(scene, [{ camera, destination: 0 }]);
+      engine.frame(scene, camera, 16);
+      assert.ok(a.visible && b.visible && keep.visible);
+      const x = keep.x, writes = fake(keep.element).transforms;
+      engine.frameViews(scene, list, 32, () => { parent.remove(); });
+      assert.ok(!parent.alive && !child.alive);
+      assert.ok(a.removed && b.removed);
+      assert.equal(container.children.size, 1);
+      assert.equal(engine.stats.anchors, 1);
+      assert.equal(keep.x, x);
+      assert.equal(fake(keep.element).transforms, writes);
+      list.release();
+      scene.destroy();
+      assert.equal(fake(a.element).removed, 1);
+      assert.equal(fake(b.element).removed, 1);
+    });
+  });
+
+  test(`${backend}: a later texture view sharing the camera cannot shift a canvas label`, async () => {
+    await onBackend(backend, async engine => {
+      engine.resize(64, 48, 1);
+      const scene = await engine.createScene({
+        meshes: [quad], materials: [{ name: 'paint' }],
+        textures: [{ usage: 'color', target: { width: 32, height: 64 } }],
+      });
+      const camera = engine.createCamera();
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      const labels = createLabels(scene, { container: box(new FakeContainer()) });
+      const tag = labels.add(el(), { follow: scene.add(0, { position: [1, 0, 0] }) });
+      const list = await engine.prepareViews(scene, [{ camera }, { camera, destination: 0 }]);
+      engine.frame(scene, camera, 16);
+      const x = tag.x;
+      assert.ok(tag.visible && x > 32);
+      engine.frameViews(scene, list, 32);
+      assert.ok(tag.visible && Math.abs(tag.x - x) < 1e-4, `canvas x changed from ${x} to ${tag.x}`);
+      assert.equal(camera.aspect, 0.5, 'the camera retains the last rendered view');
+      list.release();
+      scene.destroy();
+    });
+  });
+
   for (const [name, options] of [['plain', {}], ['SceneOptions.stretch', { stretch: true }]] as const) {
     test(`${backend}, ${name}: every label lands on the float its anchor lands on, and shows when the anchor is visible`, async () => {
       await onBackend(backend, async (engine) => {
@@ -232,6 +285,28 @@ test('labels.add refuses options of the wrong kind, naming the option', async ()
     assert.throws(() => createLabels(scene), /createLabels: the canvas is not in a page; give the labels a container/);
     scene.destroy();
   });
+});
+
+test('WebGL 2 projects the full view onto the CSS box even when the drawing buffer is smaller', async () => {
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const canvas = new FakeCanvas(gl.gl, 64, 48);
+  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+  try {
+    engine.resize(64, 48, 1);
+    // The fake reads drawingBufferWidth and drawingBufferHeight from its attached size provider.
+    (gl.gl as unknown as { __attach(size: { width: number; height: number }): void }).__attach({ width: 32, height: 24 });
+    const scene = await sceneOf(engine);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const tag = createLabels(scene, { container: box(new FakeContainer()) }).add(el(), { position: [0, 0, 0] });
+    const list = await engine.prepareViews(scene, [{ camera }]);
+    engine.frameViews(scene, list, 16);
+    assert.equal(list.rects[0].width, 32);
+    assert.equal(canvas.width, 64);
+    assert.deepEqual([tag.x, tag.y], [32, 24]);
+    list.release();
+    scene.destroy();
+  } finally { engine.destroy(); }
 });
 
 test('a view list moves the labels with its last view that draws into the canvas, inside that view\'s rectangle', async () => {

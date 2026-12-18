@@ -200,6 +200,8 @@ export function lazyViews<S, M>(load: () => Promise<M>, make: (module: M) => Vie
 
 /** A prepared view list as the backend keeps it: its plan's rectangles and each view's history. */
 export interface ViewListCore {
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
   readonly plan: { readonly rects: readonly ViewRect[] };
   readonly released: boolean;
 }

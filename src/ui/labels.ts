@@ -40,6 +40,7 @@ export interface LabelFrame<C> {
    * `left`, `top`, `width`, `height` of the canvas, in CSS pixels from the canvas's top-left corner.
    */
   frame(camera: C, left: number, top: number, width: number, height: number): void;
+  prune(): void;
   /** The scene was destroyed: every label goes, with the element createLabels made. */
   release(): void;
 }
@@ -267,6 +268,7 @@ export interface AddLabelOptions<F> {
 /** How a kind of scene places its labels: the projection and the check of what a label follows. @internal */
 export interface LabelKind<C, F> {
   readonly dimensions?: 2 | 3;
+  prune?(table: LabelTable<F>): void;
   /** Throws when `follow` is not something a label of this scene can follow. */
   checkFollow(source: unknown, follow: F): void;
   /** Fills x, y and visible of every label; drops the labels whose followed object is gone. */
@@ -317,6 +319,7 @@ export class Labels<F> {
         labels._kind.project(t, labels._source, camera, left, top, width, height);
         writeLabels(t);
       },
+      prune() { labels._kind.prune?.(labels._table); },
       release() { labels.remove(); },
     };
   }

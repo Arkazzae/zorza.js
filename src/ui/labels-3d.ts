@@ -100,7 +100,15 @@ function checkFollow(source: unknown, h: LabelTarget): void {
   if (h?._root?.dyn !== inst || !h.alive) fail('labels.add: follow must be a live instance of this scene');
 }
 
-const KIND: LabelKind<LabelCamera, LabelTarget> = { checkFollow, project };
+const KIND: LabelKind<LabelCamera, LabelTarget> = {
+  checkFollow, project,
+  prune(t) {
+    for (let s = 0; s < t.count; s++) {
+      const target = t.follow[s];
+      if (target !== null && !target.alive) dropLabel(t, s);
+    }
+  },
+};
 
 /** The labels of a 3D scene. */
 export type Labels3D = Labels<LabelTarget>;
