@@ -40,7 +40,9 @@ Pages load from memory in this check. Publication switches complete levels and t
 
 A separate [streaming retry](../../examples/cluster-gi-check/README.md#measure-a-streaming-retry) at `d584846b` uses the same relief with zero pixel error on the full hierarchy. One static and one movable instance draw either 512 or 16,384 triangles together. The test rejects an intermediate count or a return to the root after publication. It measures the intervals between animation callbacks without reading back the canvas. The regular scene above checks the image separately.
 
-The functional check at 640 × 360 passed on WebGPU and WebGL 2. The second of three pages failed on the first attempt. Only the 5,016-byte root remained. The retry served one page per animation frame and delayed the second by two frames. The page size was 128 KiB. Eight samples needed the root across the request, failure and retry. The full level took 326,112 bytes including the hierarchy. The peak root plus payload equalled the 331,128-byte stream budget. The scene edit reported 323,496 geometry bytes uploaded.
+The functional check at 640 × 360 passed on WebGPU and WebGL 2. The second of three pages failed on the first attempt. Only the 5,016-byte root remained. The retry served one page per animation frame and delayed the second by two frames. The page size was 128 KiB. Eight stream samples used the root, including the baseline before the request.
+
+The full level took 326,112 bytes including the hierarchy. The peak root plus payload equalled the 331,128-byte stream budget. The scene edit reported 323,496 geometry bytes uploaded.
 
 At `c05a1d44` the regular scene passed 23/23 checks on each backend at 300 frames. The 109 documentation and timing tests passed. Type checking passed at `d584846b`.
 
