@@ -8,6 +8,29 @@ import type { Renderer2D, SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type TextureRecord } from './scene.ts';
 import type { ColorMapRecord } from './color-map.ts';
 import type { SpriteHookRecord } from './sprite-hook-record.ts';
+import type { GlBase2D } from './webgl2.ts';
+import type { GlVariants2D } from './variants-gl.ts';
+
+/** Targets, hooks and bloom request the same module at engine creation that a styled scene can request later.
+ * Share a pending load across concurrent scenes. A subsequent declaration can retry a failed load. */
+export function loadGlVariants(base: GlBase2D, startup: Promise<void>[] = []): Promise<GlVariants2D> {
+  if (!base.loading) {
+    base.loading = import('./variants-gl.ts').then(async module => {
+      base.checkActive();
+      return base.variants = await module.createGlVariants2D(base, startup);
+    });
+    base.loading.catch(() => { base.loading = undefined; });
+  }
+  return base.loading;
+}
+
+/** Blend modes alone need only GL state. Already loaded variants start compilation synchronously. */
+export async function prepareGlStyles(base: GlBase2D, styles: SceneStyles2D): Promise<void> {
+  if (styles.emission || styles.shapeBlends || styles.maps || styles.features) {
+    await (base.variants ?? await loadGlVariants(base)).prepareStyles(styles);
+  }
+  base.checkActive();
+}
 
 /** Textures a batch binds at most: the sampled textures a fragment stage has on every WebGPU device and WebGL 2 context. */
 export const BATCH_TEXTURES = 16;
@@ -227,7 +250,7 @@ export function prepareScene<R extends TextureRecord, B>(
   const state = ledger, fresh = keys & ~state.declared, waits: Promise<void>[] = [];
   state.pending.forEach((first, done) => { if (first & keys) waits.push(done); });
   if (fresh) {
-    const done = Promise.resolve(renderer.prepareStyles(styles)).then(checkOpen);
+    const done = Promise.resolve(renderer.prepareStyles(styles, prepareGlStyles)).then(checkOpen);
     state.declared |= fresh;
     state.pending.set(done, fresh);
     done.then(() => state.pending.delete(done), () => { state.pending.delete(done); state.declared &= ~fresh; });

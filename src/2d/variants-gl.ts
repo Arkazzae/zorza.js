@@ -385,22 +385,21 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         gl.disable(gl.BLEND);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (glowFrame || destination) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       if (glowFrame) {
-        passCount += bloom!.encode(glowFrame, emptyArray, destination?.framebuffer ?? null);
+        passCount += bloom!.encode(glowFrame, emptyArray!, destination?.framebuffer ?? null);
         gl.bindSampler(0, sampler);
         gl.bindSampler(1, sampler);
         gl.bindVertexArray(null);
         if (!destination) timer?.end();
         return extraUpload;
       }
-      if (destination || !framebuffer) {
+      if (destination) {
         gl.bindVertexArray(null);
-        if (!destination) timer?.end();
         return extraUpload;
       }
       base.present();
-      passCount++;
+      if (framebuffer) passCount++;
       timer?.end();
       return extraUpload;
     },

@@ -1,4 +1,4 @@
-import { prepareScene } from './scene-features.ts';
+import { loadGlVariants, prepareScene } from './scene-features.ts';
 import { fail } from '../core/assert.ts';
 import type { EngineOptions2D } from './engine.ts';
 import type { RendererOptions2D } from './renderer.ts';
@@ -19,6 +19,7 @@ export async function loadOptions({
   const hooks = definitions && registration!.sceneHooks(definitions);
   const rendererOptions: RendererOptions2D = {
     timestamps, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
+    loadGlVariants: renderTargets || glow !== undefined || definitions?.size ? loadGlVariants : undefined,
   };
   return { prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }

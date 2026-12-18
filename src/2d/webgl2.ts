@@ -35,16 +35,18 @@ export interface GlTextureRecord extends TextureRecord {
 
 /** What variants-gl.ts draws with: the engine's context, objects and stock programs. */
 export interface GlBase2D {
+  variants?: GlVariants2D;
+  loading?: Promise<GlVariants2D>;
   readonly record: GlBase;
   readonly options: RendererOptions2D;
   readonly mem: GpuMemory;
   readonly sampler: WebGLSampler;
   readonly white: GlTextureRecord;
   readonly quadArray: WebGLVertexArrayObject;
-  readonly emptyArray: WebGLVertexArrayObject;
+  readonly emptyArray: WebGLVertexArrayObject | null;
   readonly timer: ReturnType<typeof import('../gpu/gl-timer.ts')['createGlTimer']>;
   /** What the engine deletes as it is destroyed, beyond the stock program and framebuffer. */
-  readonly arrays: WebGLVertexArrayObject[];
+  readonly arrays: (WebGLVertexArrayObject | null)[];
   readonly owned: { destroy(): void }[];
   /** The stock quad program and its camera, and the canvas frame's framebuffer, once the engine has started. */
   readonly quad: WebGLProgram;
@@ -96,11 +98,10 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
   const gl = record.gl as Surface, mem = createMemory();
   const { TEXTURE_2D, FRAMEBUFFER, ARRAY_BUFFER, ONE_MINUS_SRC_ALPHA, FLOAT, ONE, UNPACK_ROW_LENGTH } = gl;
   const programs: WebGLProgram[] = [];
-  const arrays: WebGLVertexArrayObject[] = [];
+  const arrays: GlBase2D['arrays'] = [];
   const owned: { destroy(): void }[] = [];
   let framebuffer: WebGLFramebuffer | null = null, sampler: WebGLSampler | null = null, target: GlTexture | null = null;
   let timer: GlBase2D['timer'] = null;
-  let variants: GlVariants2D | undefined, loading: Promise<GlVariants2D> | undefined;
   // Programs the driver has not finished yet. A destroy drops them.
   const pending = new Set<StartedProgram>();
   let direct = false;
@@ -164,26 +165,26 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     }
     // Only an engine that samples GPU time loads the timer.
     if (options.timestamps) timer = await import('../gpu/gl-timer.ts').then(m => m.createGlTimer(record));
-    const startup: Promise<void>[] = [];
     let quad: WebGLProgram = null!, present: WebGLProgram = null!;
     let camera: WebGLUniformLocation | null = null;
     // Each stock program has one sampler on unit zero, the initial value of a linked sampler uniform.
-    startup.push(compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
+    const startup = [compile('2D quads', QUAD_VERTEX, QUAD_FRAGMENT, program => {
       quad = program;
       camera = gl.getUniformLocation(program, 'camera');
-    }));
+    })];
+    let emptyArray: WebGLVertexArrayObject | null = null;
     if (!direct) {
       startup.push(compile('2D present', PRESENT_VERTEX, PRESENT_FRAGMENT, program => { present = program; }));
       framebuffer = gl.createFramebuffer();
+      emptyArray = gl.createVertexArray();
+      arrays.push(emptyArray);
     }
 
     // The quad attributes step per instance; each batch points them at its first quad (draw).
     const quadArray = gl.createVertexArray();
-    if (quadArray) arrays.push(quadArray);
-    const emptyArray = direct ? quadArray : gl.createVertexArray();
-    if (!direct && emptyArray) arrays.push(emptyArray);
+    arrays.push(quadArray);
     sampler = gl.createSampler();
-    if (!quadArray || !emptyArray || (!direct && !framebuffer) || !sampler) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
+    if (!quadArray || !sampler || (!direct && (!emptyArray || !framebuffer))) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
     gl.bindVertexArray(quadArray);
     for (let location = ORIGIN_AND_X; location <= TINT; location++) {
       gl.enableVertexAttribArray(location);
@@ -211,7 +212,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       const formatInfo = textureFormatInfo(format);
       const texture = createGlImage(record, mem, '2d texture', width, height, gl[formatInfo.internal], formatInfo.bytesPerTexel, renderTarget);
       // engine.ts makes targets only when the engine declared them, which loaded the variants at its creation.
-      return renderTarget ? variants!.makeTarget(width, height, format, formatInfo, texture)
+      return renderTarget ? base.variants!.makeTarget(width, height, format, formatInfo, texture)
         : { width, height, format, formatInfo, texture, framebuffer: null, users: 0 };
     }
 
@@ -232,12 +233,10 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     /** The offscreen target, sized to the canvas: on the first frame and after a resize, never in between. */
     function fitTarget(width: number, height: number): void {
       if (!framebuffer || (target?.width === width && target.height === height)) return;
-      release(mem, target);
-      target = null;
-      const next = createGlImage(record, mem, '2d target', width, height, gl.SRGB8_ALPHA8, 4, true);
-      target = next;
+      base.releaseTarget();
+      target = createGlImage(record, mem, '2d target', width, height, gl.SRGB8_ALPHA8, 4, true);
       gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
-      gl.framebufferTexture2D(FRAMEBUFFER, gl.COLOR_ATTACHMENT0, TEXTURE_2D, next.handle, 0);
+      gl.framebufferTexture2D(FRAMEBUFFER, gl.COLOR_ATTACHMENT0, TEXTURE_2D, target.handle, 0);
       const status = gl.checkFramebufferStatus(FRAMEBUFFER);
       if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
         record.report(`2D WebGL 2 target ${width}×${height} is incomplete (0x${status.toString(16)})`);
@@ -256,10 +255,13 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     }
 
     function presentTarget(): void {
-      gl.useProgram(present);
-      gl.bindVertexArray(emptyArray);
-      gl.bindTexture(TEXTURE_2D, target!.handle);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (framebuffer) {
+        gl.bindFramebuffer(FRAMEBUFFER, null);
+        gl.useProgram(present);
+        gl.bindVertexArray(emptyArray);
+        gl.bindTexture(TEXTURE_2D, target!.handle);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
       gl.bindVertexArray(null);
     }
 
@@ -274,20 +276,9 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       releaseTarget() { release(mem, target); target = null; },
       compile, fitTarget, pointQuadAttributes, present: presentTarget, checkActive,
     };
-    /** Loads the variants once; a load that failed is tried again by the next scene that needs them. */
-    function loadVariants(startup: Promise<void>[] = []): Promise<GlVariants2D> {
-      if (!loading) {
-        loading = import('./variants-gl.ts').then(async module => {
-          checkActive();
-          return variants = await module.createGlVariants2D(base, startup);
-        });
-        loading.catch(() => { loading = undefined; });
-      }
-      return loading;
-    }
     // What an engine declares compiles with it: targets, bloom and hooks need the variants now.
-    if (options.renderTargets || options.bloom || options.spriteHookDefinitions?.size) await loadVariants(startup);
-    if (!variants?.bloomEnabled) {
+    if (options.loadGlVariants) await options.loadGlVariants(base, startup);
+    if (!base.variants?.bloomEnabled) {
       const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
       if (width > 0 && height > 0) fitTarget(width, height);
     }
@@ -300,17 +291,17 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
     return {
       backend: 'webgl2', base, mem, white, maxTextureSize: caps.maxTextureSize, maxCanvasSize, maxBufferBytes: 0x7fffffff,
       lostWhat: 'WebGL 2 context',
-      outputs: variants, timer,
-      get passCount() { return variants?.passCount ?? (direct ? 1 : 2); },
+      outputs: base.variants, timer,
+      get passCount() { return base.variants?.passCount ?? (direct ? 1 : 2); },
       get lost() { return record.lost; },
       get gpuErrors() { return record.errorCount; },
-      get lateCompiles() { return variants?.lateCompiles ?? 0; },
+      get lateCompiles() { return base.variants?.lateCompiles ?? 0; },
       fallbackAdapter: caps.isSoftware,
       makeTexture,
       copyImage(record, bitmap, copies) { copies.webgl2(gl, record.texture.handle, bitmap); },
       writeTexture,
       releaseTexture(texture) {
-        variants?.releaseTexture(texture);
+        base.variants?.releaseTexture(texture);
         release(mem, texture.texture);
       },
       createQuadBuffer(sceneMem, bytes) {
@@ -323,15 +314,9 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       prepareColorMap() {},
       writeColorMap() {},
       releaseColorMap() {},
-      prepareStyles(styles) {
-        // Blend modes are GL state. Only a scene that declares a program loads the variants and compiles one.
-        let pending: Promise<void | null> | null = null;
-        if (styles.emission || styles.shapeBlends || styles.maps || styles.features) {
-          pending = variants ? variants.prepareStyles(styles) : loadVariants().then(loaded => loaded.prepareStyles(styles));
-        }
-        return Promise.resolve(pending).then(checkActive);
-      },
+      prepareStyles(styles, prepareGl) { return prepareGl!(base, styles); },
       draw(scene: DrawScene<GlTextureRecord, GlBuffer>, projection, upload, frame, destination, pixelWorld) {
+        const { variants } = base;
         if (variants && !scene.packed) return variants.draw(scene, projection, upload, frame, destination, pixelWorld);
         // Without variants a scene draws quads on the canvas, in any blend mode: anything else was declared and loaded them.
         const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
@@ -369,11 +354,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
           gl.disable(gl.BLEND);
         }
         gl.bindBuffer(ARRAY_BUFFER, null);
-        if (direct) gl.bindVertexArray(null);
-        else {
-          gl.bindFramebuffer(FRAMEBUFFER, null);
-          presentTarget();
-        }
+        presentTarget();
         timer?.end();
         return 0;
       },
