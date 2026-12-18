@@ -47,6 +47,7 @@ test('webgpu: an added mesh goes into a page of the arena, takes an arena index 
     const spike = scene.add('spike');
     assert.equal(gpu.dynamic.mesh[spike.slot], 2);
     spike.remove();
+    assert.equal(scene.internal.meshNames?.get('spike'), 1);
     const row = gpu.arena.firstGeometry[2];
     assert.deepEqual([gpu.arena.geometry.vertexSlot[row], gpu.arena.geometry.indexSlot[row], gpu.arena.geometry.baseVertex[row], gpu.arena.geometry.firstIndex[row]], [2, 2, 0, 0]);
     // Its tables are a fresh build's.

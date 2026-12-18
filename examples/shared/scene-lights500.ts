@@ -58,7 +58,7 @@ export async function buildLights500Scene(): Promise<DemoScene> {
     update(scene: Scene, t: number) {
       for (let i = 0; i < LIGHT_COUNT; i++) {
         const a = phase[i] + t * speed[i];
-        scene.setLightPosition(i, cx[i] + Math.cos(a) * radius[i], height[i] + 0.3 * Math.sin(a * 2.3), cz[i] + Math.sin(a) * radius[i]);
+        scene.lights[i].position.set(cx[i] + Math.cos(a) * radius[i], height[i] + 0.3 * Math.sin(a * 2.3), cz[i] + Math.sin(a) * radius[i]);
       }
     },
     shotCamera(camera: Camera, frame: number) {

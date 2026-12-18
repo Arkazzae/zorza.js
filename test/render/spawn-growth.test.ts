@@ -190,7 +190,7 @@ function model(scene: Scene) {
     h.position.set(xf[0], xf[1], xf[2]);
     h.quaternion.set(xf[4], xf[5], xf[6], xf[7]);
     h.scale = xf[3];
-    live.set(h, { handle: h, mesh: 1 + KINDS.indexOf(kind), tint, xf: xf.map(Math.fround) });
+    live.set(h, { handle: h, mesh: scene.internal.arena.names.get(kind)!, tint, xf: xf.map(Math.fround) });
     return h;
   };
   const despawn = (h: Instance): void => {

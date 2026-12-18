@@ -29,7 +29,7 @@ async function main() {
     lookAt(camera, v.x, v.y, v.z, v.targetX, 1.65, -3);
     const sky = 1 - 0.62 * v.rain + v.flash;
     scene.clearColor.set([0.24 * sky, 0.36 * sky, 0.48 * sky]);
-    scene.setLight(0, { kind: 'directional', direction: [0.75, -0.65, -0.4], intensity: 3.2 * sky });
+    scene.lights[0].set({ kind: 'directional', direction: [0.75, -0.65, -0.4], intensity: 3.2 * sky });
     for (let i = 0; i < drops; i++) {
       const shown = i < v.rain * drops;
       rain[i].visible = shown;

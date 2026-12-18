@@ -136,7 +136,7 @@ test('minimal scene and light descriptions resolve to the explicit scene data', 
   assert.equal(textured.internal.materials.names[0], 'material0');
   assert.ok([...fake.live].some(r => r.label === 'texture0' && r.kind === 'texture'));
 
-  short.setLight(0, sun);
+  short.lights[0].set(sun);
   assert.deepEqual(short.internal.lights.f32, explicit.internal.lights.f32);
 });
 
@@ -145,6 +145,7 @@ test('setLight allocates nothing a call, for one light and after lights of every
   for (const output of outputs) {
     assert.match(output, /"name":"setLight, directional","sampledBytes":0,/);
     assert.match(output, /"name":"setLight, directional after lights of every shape","sampledBytes":0,/);
+    assert.match(output, /"name":"light objects, moving point and spot","sampledBytes":0,/);
   }
 });
 
@@ -257,6 +258,22 @@ test('a scene holds its environment from the call on, also when it loads code fi
     environment.destroy();
     assert.equal(environment.destroyed, true);
     await assert.rejects(engine.createScene(content(), { environment, pick: { meshes: ['crate'] } }), /must be live and belong to this engine/);
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
+test('a scene whose content has a record of lights holds its environment while it loads the name resolver', async () => {
+  const { engine, fake } = await rig();
+  try {
+    const environment = await engine.createEnvironment(hdr, { size: 16 });
+    const pending = engine.createScene({ ...content(), lights: { sun: { kind: 'directional', direction: [0, -1, 0] } } }, { environment });
+    assert.throws(() => environment.destroy(), /loading scene uses it/);
+    const scene = await pending;
+    assert.equal(scene.lights.sun.kind, 'directional');
+    scene.destroy();
+    environment.destroy();
   } finally {
     engine.destroy();
     fake.restore();
@@ -422,6 +439,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
     const expect: Record<string, [unknown[], Expect]> = {
       destroyed: [[], { returns: true }], instancesAlive: [[], { returns: 0 }],
       add: [["crate"], { throws: true }],
+      lights: [[], { throws: true }], addLight: [[content().lights[0]], { throws: true }],
       joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
       labelHost: [[], { check: (v) => (v as Scene['labelHost']).labels === null }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
@@ -438,7 +456,6 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
       lightCulling: [[], { returns: 'auto' }],
       spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }],
-      meshIndex: [['crate'], { throws: true }],
       despawn: [[h], { returns: false }], isAlive: [[h], { returns: false }], handleEpoch: [[h], { returns: -1 }],
       isAliveSince: [[h, 0], { returns: false }], slotOf: [[h], { returns: -1 }], parentOf: [[h], { returns: 0 }],
       attach: [[h, h], { returns: false }], detach: [[h], { returns: false }], setAttachmentOffset: [[h, [0, 0, 0, 1, 0, 0, 0, 1]], { returns: false }],
@@ -454,8 +471,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       setMaterial: [[h, 1], { returns: undefined }], setTextureTransform: [[0, 'color', 0.5, 0, 0, 1, 1], { returns: undefined }],
       setHookParam: [[0, 'k', 1], { returns: undefined }],
       screen: [[], { returns: null }],
-      setLayerIntensity: [[0, 2], { returns: undefined }], setLight: [[0, content().lights[0]], { returns: undefined }],
-      setLightPosition: [[0, 1, 1, 1], { returns: undefined }], setLightDirection: [[0, 0, -1, 0], { returns: undefined }],
+      setLayerIntensity: [[0, 2], { returns: undefined }],
       freeJoints: [[256, 4], { returns: undefined }], markJoints: [[256, 4], { returns: undefined }],
       pick: [[new Float32Array(6), {}], { returns: false }], pickBytes: [[], { returns: 0 }],
       createLines: [[{ kind: 'points', positions: [0, 0, 0] }], { throws: true }], edit: [[], { throws: true }],

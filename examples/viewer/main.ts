@@ -323,7 +323,7 @@ async function main(): Promise<void> {
   if (gpuScene && params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
   if (gpuScene && params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
   if (gpuScene && params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
-  if (params.get('shadows') === '0') demo.content.lights?.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
+  if (params.get('shadows') === '0') demo.content.lights?.forEach((_, i) => scene.lights[i].set({ castShadows: false }));
   const split = params.get('split'), splitRequest = scene.internal.split;
   if (split !== null && split !== '0') {
     splitRequest.force = true;

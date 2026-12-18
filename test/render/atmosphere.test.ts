@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAtmosphere, type AtmosphereOptions } from '../../src/render/atmosphere.ts';
-import type { LightDesc } from '../../src/scene-contract/content-types.ts';
 
 const options: AtmosphereOptions = {
   position: [0, 0, 0], halfSize: [6, 4, 6], size: { width: 18, height: 24, depth: 18 },
@@ -85,12 +84,10 @@ test('each scene receives its own current field once, flash motion and extinctio
   let intensity = -1, x = -1, writes = 0;
   const scene = {
     writeVolume(i: number, data: Uint8Array) { assert.equal(i, 2); assert.equal(data, air.volume.density); writes++; },
-    setLight(i: number, light: LightDesc) {
-      assert.equal(i, 3);
-      assert.equal(light.kind, 'point');
-      intensity = light.intensity!;
-      x = light.position![0];
-    },
+    lights: { 3: { set(light: { position: ArrayLike<number>; intensity: number }) {
+      intensity = light.intensity;
+      x = light.position[0];
+    } } },
   };
   const n = air.volume.density.length;
   assert.equal(air.update(5, scene, 2, 3), n);
@@ -124,7 +121,7 @@ test('a destroyed scene receives nothing and reports no uploaded bytes', () => {
   const scene = {
     get destroyed() { return destroyed; },
     writeVolume() { writes++; },
-    setLight() { lights++; },
+    lights: { 1: { set() { lights++; } } },
   };
   assert.equal(air.update(1, scene), air.volume.density.length);
   destroyed = true;

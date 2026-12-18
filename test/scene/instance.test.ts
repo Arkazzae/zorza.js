@@ -495,7 +495,7 @@ test('a block: fresh slots in a row, storage, removal and count', async (t) => {
   // A free slot exists; the block still takes slots in a row.
   const block = addMany(s.scene, 'quad', 100);
   assert.equal(block.count, 100);
-  for (let i = 0; i < 100; i++) assert.equal(s.scene.internal.dynamic.mesh[block._first + i], s.scene.meshIndex('quad'));
+  for (let i = 0; i < 100; i++) assert.equal(s.scene.internal.dynamic.mesh[block._first + i], s.scene.internal.arena.names.get('quad'));
   block.count = 10;
   assert.equal(s.scene.internal.dynamic.visible[block._first + 10], 0);
   throwsEngine(() => block.changed(95, 10), /outside the block/);

@@ -245,7 +245,7 @@ export async function buildProceduralScene(asBitmaps = false): Promise<DemoScene
     setup(scene: Scene) { scene.envIntensity = 0.35; },
     update(scene: Scene, t: number) {
       // The point light circles the front row, so the relief of the normal maps is seen from changing sides.
-      scene.setLightPosition(1, 2.2 * Math.cos(t * 0.8), 1.6, 0.2 + 1.4 * Math.sin(t * 0.8));
+      scene.lights[1].position.set(2.2 * Math.cos(t * 0.8), 1.6, 0.2 + 1.4 * Math.sin(t * 0.8));
     },
     shotCamera(camera: Camera) {
       lookAt(camera, 0, 3.0, 5.6, 0, 0.6, -0.8);

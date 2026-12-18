@@ -79,6 +79,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: '§3' },
     { to: 'src/scene-contract', why: 'camera, view, content and edit records shared with the renderer' },
     { to: 'src/render/dynamic-draws.ts', why: '§3: attachments and lifecycle work on the renderer’s dynamic set' },
+    { to: 'src/render/lights.ts', why: 'Light properties write directly to the renderer light store' },
   ],
   'src/anim': [
     { to: 'src/core', why: '§3: anim depends on core only' },
@@ -146,6 +147,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/engine-views.ts': [
     { to: 'src/*', why: '§3: the engine loads the view-list lifecycle on first prepareViews' },
+  ],
+  'src/engine-models.ts': [
+    { to: 'src/*', why: '§3: the engine connects scene objects and animation for packed models' },
   ],
   'src/engine-scene.ts': [
     { to: 'src/*', why: '§3: the engine loads the public scene methods on first createScene' },
@@ -292,7 +296,11 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/engine-edits.ts', why: 'scene edits (RFC 22): the editor and its queue' },
   { path: 'src/engine-frame-queue.ts', why: 'optional submission pacing and GPU completion' },
   { path: 'src/engine-views.ts', why: 'camera view lists and their lifecycle' },
+  { path: 'src/engine-models.ts', why: 'model instances, only with loaded models' },
   { path: 'src/engine-scene.ts', why: 'public scene methods, loaded on first createScene' },
+  { path: 'src/scene/named.ts', why: 'records and names in scene content, resolved by createScene for content that has one' },
+  { path: 'src/scene/light-object.ts', why: 'scene.lights, loaded with the scene methods' },
+  { path: 'src/scene/live-vector.ts', why: 'vectors of lights, volumes and emitters, loaded with the scene methods' },
   { path: 'src/render/irradiance-grid.ts', why: 'Diffuse GI data is copied only in a scene with an irradiance grid' },
   { path: 'src/render/forward-direct-text.ts', why: 'Direct canvas shaders are composed only when building an eligible scene' },
   { path: 'src/render/irradiance-grid-webgpu.ts', why: 'WebGPU diffuse GI receiver storage' },
@@ -318,6 +326,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/edit-grow.ts', why: 'scene edits (RFC 22): a growing material set' },
   { path: 'src/scene/mesh-picking.ts', why: 'triangle picking (MeshDesc.pick, SceneOptions.pick)' },
   { path: 'src/scene/instance-events.ts', why: 'pointer events of scene objects, loaded by the first on()' },
+  { path: 'src/asset/merge-models.ts', why: 'loaded models merged into a scene (SceneContent.models)' },
   { path: 'src/scene/primitive-picking.ts', why: 'point and line picking (SceneOptions.lines)' },
   { path: 'src/scene/line-picking.ts', why: 'point and line picking (SceneOptions.lines)' },
   { path: 'src/render/line-pass.ts', why: '3D points and lines (SceneOptions.lines)' },

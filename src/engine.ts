@@ -60,7 +60,9 @@ import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
 import type { LabelHost } from './ui/labels.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
-import type { LightDesc, SceneContent, TextureSlot } from './scene-contract/content-types.ts';
+import type { LightDesc, NamedContent, SceneContent, TextureSlot } from './scene-contract/content-types.ts';
+import type { Light } from './scene/light-object.ts';
+import type { ModelSceneContent } from './asset/load-model.ts';
 import type { Stats } from './render/stats.ts';
 import type { PostSettings } from './render/post-settings.ts';
 import type { ColorLut } from './render/post-lut.ts';
@@ -76,8 +78,10 @@ import type { VolumeCapabilities, VolumeMedium, VolumePose } from './render/volu
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
-  TextureSlot,
+  TextureSlot, Named, NamedContent,
 } from './scene-contract/content-types.ts';
+export type { Light, LightFields } from './scene/light-object.ts';
+export type { LiveVector } from './scene/live-vector.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
 export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene-contract/views.ts';
@@ -207,6 +211,21 @@ export type { InstanceTransform } from './scene/instance-transform.ts';
 
 export type { BodyPoseSource } from './scene/body-bindings.ts';
 
+import type { ModelInstance, SceneModels } from './engine-models.ts';
+export type { ModelInstance, ModelJoint } from './engine-models.ts';
+export type { PlayOptions, StopOptions, AnimEvent } from './anim/player.ts';
+
+export type ModelScene<K extends string> = {
+  add(model: K, options?: AddOptions): ModelInstance;
+} & Scene;
+
+export interface SceneInput extends Omit<NamedContent, 'meshes' | 'statics'> {
+  readonly meshes?: NamedContent['meshes'];
+  readonly water?: Water;
+  readonly models?: ModelSceneContent['models'];
+  readonly statics?: readonly (import('./scene-contract/content-types.ts').NamedStatic | import('./asset/load-model.ts').ModelStaticDesc)[];
+}
+
 export interface Scene {
   /**
    * Adds an instance of a mesh (its name, or its index in the content's meshes) and returns its object: `position`,
@@ -215,6 +234,22 @@ export interface Scene {
    * for a mesh the scene does not have, a bad option, or a destroyed scene. Many instances of one mesh: addMany.
    */
   add(mesh: string | number, options?: AddOptions): Instance;
+  /**
+   * The scene's lights. Lights given as a record are found by name (`scene.lights.sun`); lights given as a list by
+   * index (`scene.lights[2]`), and by the `name` of their entry as well. A name two entries of a list share throws on
+   * reading and says to use the index. The objects are made at the first read.
+   * @example
+   * scene.lights.sun.intensity = 2;
+   */
+  readonly lights: Readonly<Record<string, Light>>;
+  /**
+   * Adds a light in the first free slot and returns it; `light.name` makes it reachable through `scene.lights`. May
+   * allocate.
+   * @throws {EngineError} When every slot is taken (`SceneOptions.maxLights`), on a name another light has, and on
+   * `castShadows: true`: shadow views are made with the scene, so put such a light into the content with
+   * `visible: false`.
+   */
+  addLight(light: LightDesc): Light;
   /**
    * Spawns a dynamic instance of a mesh (by index or name) and returns its handle (slot and
    * generation, src/core/handle.ts). Reuses the slot of a removed instance when one is free
@@ -396,11 +431,6 @@ export interface Scene {
   setMorphWeights(handle: number, weights: ArrayLike<number>, offset?: number): void;
   /** Intensity multiplier of light layer 0–7 (direct and baked light). */
   setLayerIntensity(layer: number, value: number): void;
-  /** Adds or replaces light i (0 ≤ i < SceneOptions.maxLights). */
-  setLight(index: number, light: LightDesc): void;
-  setLightPosition(light: number, x: number, y: number, z: number): void;
-  /** Points a spot light's axis, or the direction a directional light travels, along (x, y, z). */
-  setLightDirection(light: number, x: number, y: number, z: number): void;
   /**
    * Local light lookup ('auto' | 'flat' | 'clustered', from SceneOptions.lightCulling; may be changed
    * at any time). 'clustered' needs cluster buffers, which a scene has when it was created with
@@ -511,7 +541,6 @@ export interface Scene {
   readonly ambient: Ambient;
   /** The particles of a scene built with SceneOptions.particles (ARCHITECTURE §18), else null. */
   readonly particles: Particles | null;
-  meshIndex(name: string): number;
   /**
    * Renderer-internal state (for tools and tests). Throws once the scene is destroyed. On the WebGL 2 backend it is
    * that renderer's scene record (src/render/gl/scene.ts GlRenderScene): check `internal.backend` before reading
@@ -539,7 +568,7 @@ export interface Scene {
    * between scenes (pipelines, layouts, the environment) stays. Afterwards every handle of the scene
    * is dead: calls that query or write are no-ops with the dead-handle answer (isAlive false, slotOf
    * −1, despawn false, joints and transforms empty), calls that create something (spawn,
-   * allocateJoints, createLines, meshIndex) and `internal`/`attachments` throw an
+   * allocateJoints, createLines) and `internal`/`attachments` throw an
    * EngineError, and so does engine.frame with the scene. Called inside the update of the frame that
    * renders this scene, that frame ends when the update returns: nothing of it is drawn and the
    * canvas keeps the previous image; engine.start's loop stops before its next frame. A second call
@@ -580,10 +609,17 @@ export interface Engine {
   /** Bakes a shared environment from linear HDR or sRGB pixels. Call during loading. */
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   /**
-   * Builds a scene from its content. `water` beside the meshes (createWater) takes the scene's one screen hook, so
+   * Builds a scene from `content`. Lights may come as a list or as a record by name (`lights: { sun: { … } }`); a
+   * record's key is the light's name in `scene.lights`.
+   * Builds a scene from its content: meshes, textures, materials, statics and lights, and loaded models by key
+   * (`models: { hero: await loadModel('hero.zpack') }`), whose meshes, textures and materials it reads here, in the
+   * texture formats the device samples, and names `'hero/…'`. A static `{ model: 'room', position }` places every mesh
+   * of a model that is neither skinned nor animated.
+   * `water` beside the meshes (createWater) takes the scene's one screen hook, so
    * SceneOptions.screen and screenParams are refused with it; a Water another live scene has is refused too.
+   * @throws {EngineError} On a light name that is empty, an index or a member of every list (`length`).
    */
-  createScene(content: SceneContent & { readonly water?: Water }, options?: SceneOptions): Promise<Scene>;
+  createScene<K extends string = never>(content: SceneInput & { models?: Readonly<Record<K, import('./asset/loaded-model.ts').LoadedModel>> }, options?: SceneOptions): Promise<ModelScene<K>>;
   createCamera(options?: CameraOptions): Camera;
   createCamera(fovY?: number, near?: number): Camera;
   /**
@@ -657,6 +693,17 @@ function checkOptions(options: object, what: string): void {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) fail(`${what}: expected an options object`);
 }
 
+/** Whether `content` has a record or a name that createScene must resolve (src/scene/named.ts). */
+function hasNames(content: NamedContent): boolean {
+  const lights = content.lights;
+  const { meshes, materials, statics } = content;
+  if (!Array.isArray(meshes) || (materials !== undefined && !Array.isArray(materials))) return true;
+  if ((meshes as readonly import('./scene-contract/content-types.ts').NamedMesh[]).some(m =>
+    m?.material !== undefined || m?.submeshes?.some(s => typeof s?.material === 'string'))) return true;
+  if (statics?.some(s => typeof s?.mesh === 'string' || s?.materials?.some(m => typeof m === 'string'))) return true;
+  return lights !== undefined && (!Array.isArray(lights) || (lights as readonly LightDesc[]).some((l) => l.name !== undefined));
+}
+
 /**
  * Starts the engine on `canvas`, with WebGPU where it starts and WebGL 2 otherwise (`options.backend`).
  *
@@ -713,6 +760,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
   const scenes = new Set<Scene>();
+  const modelScenes = new WeakMap<Scene, SceneModels>();
   /** The edits of every editable scene, published one at a time in commit order (RFC 22), once one was created. */
   let editing: { readonly edits: typeof import('./engine-edits.ts'); readonly queue: EditQueue } | null = null;
   let running = false, raf = 0;
@@ -759,6 +807,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (update) {
       update(clock.dt, clock.time);
       // The update may have destroyed the scene or the engine: the frame ends here, before anything reads them.
+      if (st === null || scene.destroyed) return;
+    }
+    const models = modelScenes.get(scene);
+    if (models) {
+      models.update(clock.dt);
       if (st === null || scene.destroyed) return;
     }
     const t1 = performance.now();
@@ -860,7 +913,23 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   };
 
   /** The part of createScene after its checks, under the hold on the environment. */
-  const buildScene = async (e: EngineState, content: SceneContent, sceneOptions: SceneOptions | undefined): Promise<Scene> => {
+  const buildScene = async (e: EngineState, given: SceneInput, sceneOptions: SceneOptions | undefined): Promise<Scene> => {
+    // Records and names (src/scene/named.ts), loaded only for content that has one.
+    let content = given as SceneContent, lightsByName = false;
+    const input = (given.meshes === undefined ? { ...given, meshes: [] } : given) as NamedContent;
+    content = input as SceneContent;
+    if (hasNames(input)) ({ content, lightsByName } = (await import('./scene/named.ts')).resolveNames(input));
+    let models: SceneModels | undefined;
+    const withModels = content as ModelSceneContent;
+    // Loaded models (src/asset/merge-models.ts, loaded only for content that has them): their content read and merged
+    // after the scene's own, before anything below reads the content.
+    if (withModels.models !== undefined || (Array.isArray(withModels.statics) && withModels.statics.some((s) => s !== null && typeof s === 'object' && 'model' in s))) {
+      const { mergeModels } = await import('./asset/merge-models.ts');
+      const merged = await mergeModels(withModels, e.backend.caps);
+      content = merged.content;
+      models = await (await import('./engine-models.ts')).prepareModels(merged.models);
+      if (st === null) fail('createScene: the engine was destroyed while the scene was loading');
+    }
     // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
     // picks nothing loads no picker. Without pick or lines the build starts in this call.
     const pickMeshes = sceneOptions?.pick !== undefined || content.meshes.some((m) => m.pick === true);
@@ -931,7 +1000,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
       canvas, camera: (s) => (shownScene === s ? shownCamera : null),
-    });
+    }, lightsByName, content.materials?.map(m => m.name), models);
+    if (models) modelScenes.set(scene, models);
     if (editor !== null) sceneEditors.set(scene, editor);
     scenes.add(scene);
     syncMemory(e.backend);
@@ -955,13 +1025,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       const e = st ?? destroyedEngine('createEnvironment');
       return e.backend.createEnvironment(source, environmentOptions);
     },
-    async createScene(content, sceneOptions) {
+    async createScene<K extends string = never>(content: SceneInput & { models?: Readonly<Record<K, import('./asset/loaded-model.ts').LoadedModel>> }, sceneOptions?: SceneOptions) {
       const e = st ?? destroyedEngine('createScene');
       // Water (render/water.ts, loaded with the game's createWater) claims itself and calls back without itself, at once.
       const water = (content as { readonly water?: unknown } | null)?.water;
       if (water !== undefined) {
         if (typeof (water as WaterScene | null)?.createScene !== 'function') fail('createScene: water must be made by createWater');
-        return (water as WaterScene).createScene((c, o) => engine.createScene(c as SceneContent, o), content, sceneOptions as Record<string, unknown> | undefined);
+        return (water as WaterScene).createScene((c, o) => engine.createScene<K>(c as SceneContent, o), content, sceneOptions as Record<string, unknown> | undefined);
       }
       if (sceneOptions !== undefined) {
         checkOptions(sceneOptions, 'createScene');
@@ -980,7 +1050,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // build takes its own count; this one goes when the build has ended, whatever the way.
       const letGo = e.backend.holdEnvironment(sceneOptions?.environment);
       try {
-        return await buildScene(e, content, sceneOptions);
+        return await buildScene(e, content, sceneOptions) as ModelScene<K>;
       } finally {
         letGo();
       }

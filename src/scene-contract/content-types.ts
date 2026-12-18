@@ -531,6 +531,11 @@ export interface ShadowDesc {
 }
 
 export interface LightOptions {
+  /**
+   * The light's name in `scene.lights`, for an entry of a list or `Scene.addLight`; in a record the key is the name.
+   * Not empty, not an index, not a member of every list (`length`, `map`).
+   */
+  readonly name?: string;
   /** Linear RGB, default [1, 1, 1]. */
   readonly color?: ArrayLike<number>;
   /** Luminous intensity in scene units, default 1. Local lights fall off as 1/d². */
@@ -607,4 +612,26 @@ export interface SceneContent {
   /** Defaults to an empty list. */
   readonly lights?: readonly LightDesc[];
   readonly lightmaps?: LightmapSetDesc;
+}
+
+/** Entries by name (a record) or by index (a list). */
+export type Named<T> = readonly T[] | Readonly<Record<string, T>>;
+
+/** What createScene takes: SceneContent, with records by name where it takes lists. */
+export interface NamedContent extends Omit<SceneContent, 'lights' | 'materials' | 'meshes' | 'statics'> {
+  readonly meshes: readonly NamedMesh[] | Readonly<Record<string, Omit<NamedMesh, 'name'> & { name?: string }>>;
+  readonly materials?: Named<MaterialDesc>;
+  readonly statics?: readonly NamedStatic[];
+  /** A list, or a record by name: `{ sun: { kind: 'directional', … } }`. Defaults to none. */
+  readonly lights?: Named<LightDesc>;
+}
+
+export interface NamedMesh extends Omit<MeshDesc, 'submeshes'> {
+  readonly material?: number | string;
+  readonly submeshes: readonly (Omit<SubmeshDesc, 'material'> & { readonly material: number | string })[];
+}
+
+export interface NamedStatic extends Omit<StaticInstanceDesc, 'mesh' | 'materials'> {
+  readonly mesh: number | string;
+  readonly materials?: readonly (number | string)[];
 }

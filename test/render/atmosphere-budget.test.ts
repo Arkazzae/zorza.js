@@ -63,7 +63,7 @@ test('a budget bounds the cells each update generates', () => {
 test('each published field equals the field generated whole for its time, byte for byte', () => {
   const air = createAtmosphere({ ...weather, budget });
   const received: [number, Uint8Array][] = [];
-  const scene = { writeVolume(_: number, data: Uint8Array) { received.push([air.fieldTime, data.slice()]); }, setLight() {} };
+  const scene = { writeVolume(_: number, data: Uint8Array) { received.push([air.fieldTime, data.slice()]); }, lights: { 1: { set() {} } } };
   for (let call = 1; call <= 6 * every; call++) air.update(at(call), scene);
   assert.equal(received.length, 7);
   for (const [seconds, data] of received) same(data, whole(seconds), `field for ${seconds} s`);
@@ -73,7 +73,7 @@ test('each published field equals the field generated whole for its time, byte f
 
 test('a steadily advancing time publishes one field every ceil(cells / budget) updates', () => {
   const air = createAtmosphere({ ...weather, budget });
-  const scene = { writeVolume() {}, setLight() {} };
+  const scene = { writeVolume() {}, lights: { 1: { set() {} } } };
   const uploads: number[] = [];
   for (let call = 1; call <= 4 * every; call++) {
     const bytes = air.update(at(call), scene);
@@ -90,7 +90,7 @@ test('a steadily advancing time publishes one field every ceil(cells / budget) u
 test('the first publish to a scene is a complete field, also while the next one is in progress', () => {
   const air = createAtmosphere({ ...weather, budget });
   let received: Uint8Array | undefined;
-  const scene = () => ({ writeVolume(_: number, data: Uint8Array) { received = data.slice(); }, setLight() {} });
+  const scene = () => ({ writeVolume(_: number, data: Uint8Array) { received = data.slice(); }, lights: { 1: { set() {} } } });
   assert.equal(air.update(at(1), scene()), cells);
   same(received!, whole(0), 'first field');
   for (let call = 2; call <= every + 3; call++) air.update(at(call));
@@ -102,7 +102,7 @@ test('the first publish to a scene is a complete field, also while the next one 
 
 test('an unchanged time with nothing pending does no work, and stationary weather none at all', () => {
   const air = createAtmosphere({ ...weather, budget });
-  const scene = { writeVolume() {}, setLight() {} };
+  const scene = { writeVolume() {}, lights: { 1: { set() {} } } };
   let calls = 0, bytes = 0;
   while (air.fieldTime !== 2) { bytes += air.update(2, scene); calls++; }
   assert.deepEqual([calls, bytes, air.pendingCells], [every, 2 * cells, 0]);

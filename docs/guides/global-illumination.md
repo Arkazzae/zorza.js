@@ -83,7 +83,7 @@ Moving the renderer's light or a rigid instance does not change the producer's g
 ```ts
 function moveLamp(position: readonly [number, number, number]): void {
   lamp = { ...lamp, position };
-  scene.setLight(0, { ...lamp, castShadows: true });
+  scene.lights[0].set({ ...lamp, castShadows: true });
   if (scene.irradianceGridCaps?.supported) gi.setLight(0, lamp);
 }
 

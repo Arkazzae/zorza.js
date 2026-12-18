@@ -143,8 +143,8 @@ export async function buildShadowsScene(): Promise<DemoScene> {
       // The key light circles slowly over the table, always aimed at its centre.
       const la = 0.9 + t * 0.25;
       const lx = 1.5 + Math.cos(la) * 1.2, lz = 1 + Math.sin(la) * 1.2;
-      scene.setLightPosition(SPOT_KEY, lx, 5.5, lz);
-      scene.setLightDirection(SPOT_KEY, -lx * 0.9, -5.5, -lz * 0.9);
+      scene.lights[SPOT_KEY].position.set(lx, 5.5, lz);
+      scene.lights[SPOT_KEY].direction.set(-lx * 0.9, -5.5, -lz * 0.9);
     },
     shotCamera(camera: Camera, frame: number) {
       const yaw = 0.35 + 0.25 * Math.sin((frame / 600) * Math.PI * 2);

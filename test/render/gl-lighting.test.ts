@@ -156,10 +156,10 @@ test('webgl2: a lit frame writes the light count, the directional list and the s
   assert.equal(f[F_EXPOSURE + 2], ENV_MIPS - 1);
   engine.frame(scene, camera, 16);
   const still = engine.stats.uploadBytes;
-  scene.setLightPosition(1, 0, 2, 2);
+  scene.lights[1].position.set(0, 2, 2);
   engine.frame(scene, camera, 32);
   assert.equal(engine.stats.uploadBytes - still, 64, 'one light record: 4 texels of 16 B');
-  scene.setLight(3, { kind: 'directional', direction: [1, -1, 0] });
+  scene.addLight({ kind: 'directional', direction: [1, -1, 0] });
   engine.frame(scene, camera, 48);
   assert.equal(frameWords(fake).u[F_COUNTS], 4);
   assert.deepEqual([...frameWords(fake).u.subarray(F_DIRECTIONAL, F_DIRECTIONAL + 3)], [2, 0, 3]);

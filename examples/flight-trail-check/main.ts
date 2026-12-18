@@ -82,7 +82,7 @@ async function sample(dual: boolean) {
       const x = (Math.min(change - 1, frame) - (change - 4.5)) * 0.25 / ppm;
       shutter.position.set(active && (name === 'shutter' || name === 'delayed') ? x : 10, 0, 0.5);
       const lightOn = active && name === 'light';
-      scene.setLight(0, lamp(lightOn ? x : 0, lightOn ? 6 : 0));
+      scene.lights[0].set(lamp(lightOn ? x : 0, lightOn ? 6 : 0));
       engine.frameViews(scene, views, (frame + 1) * 1000 / 60);
       return new Uint8ClampedArray(readCanvas(canvas));
     }

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeWebGpu } from '../render/fakes.ts';
-import { createEngine, lookAt, type Camera, type SceneContent } from '../../src/engine.ts';
+import { createEngine, lookAt, type Camera, type NamedContent } from '../../src/engine.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
@@ -14,12 +14,12 @@ import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { createPrimitiveHit } from '../../src/scene/pick-hits.ts';
 import { pickBox } from './pick-box.ts';
 
-function content(pick = false): SceneContent {
+function content(pick = false): NamedContent {
   return {
     // Statics are merged, so the static's mesh is one of its own.
     meshes: [{ ...pickBox('tile'), pick, stretch: true }, pickBox('crate'), { ...pickBox('slab'), pick }],
     materials: [{ name: 'm', roughness: 0.5 }],
-    statics: [{ mesh: 2, position: [0, -3, -6], rotation: [0, 0, 0, 1], scale: [3, -1, 2] }],
+    statics: [{ mesh: 'slab', materials: ['m'], position: [0, -3, -6], rotation: [0, 0, 0, 1], scale: [3, -1, 2] }],
   };
 }
 

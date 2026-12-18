@@ -386,7 +386,7 @@ export async function start(canvas: HTMLCanvasElement, url: string): Promise<Gam
   const orbit = createOrbit(camera, canvas, { distance: 8, damping: 0.08 });
   orbit.update(1 / 60);
   const light: LightDesc | undefined = undefined;
-  if (light) scene.setLight(0, light);
+  if (light) scene.addLight(light);
   const input = createInput();
   createActionMap(input);
   const anim = createAnimWorld();
@@ -418,12 +418,12 @@ export function fail(message: string): never {
 export const reader: typeof openPack = openPack;
 
 export function contentContract(scene: Scene): void {
-  scene.setLight(0, { kind: 'point', position: [1, 2, 3], range: 5 });
+  scene.addLight({ kind: 'point', position: [1, 2, 3], range: 5 });
   const misplaced = { kind: 'directional' as const, direction: [0, -1, 0], position: [0, 1, 0] };
   // @ts-expect-error Directional lights reject position even through a variable.
-  scene.setLight(0, misplaced);
+  scene.addLight(misplaced);
   // @ts-expect-error Spot lights need both cone half-angles.
-  scene.setLight(0, { kind: 'spot', position: [0, 1, 0], range: 5, direction: [0, -1, 0], outerAngle: 0.7 });
+  scene.addLight({ kind: 'spot', position: [0, 1, 0], range: 5, direction: [0, -1, 0], outerAngle: 0.7 });
 }
 
 export function packInPage(file: string, bytes: Uint8Array, codecs?: PackCodecs): PackResult | string {

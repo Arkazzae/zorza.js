@@ -151,13 +151,14 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
   let walker: Instance | null = null, anim: AnimInstance | null = null, walkerBorn = 0, walkerGone = -1, walkers = 0;
   const lamp = scene.add(lampMesh, { castShadows: false, position: [0, 1, 0] });
 
-  const lampOffset = { position: [0.1, -0.04, 0] };
   const newWalker = (t: number): Instance => {
     anim = world.add(skel, { graph: walk, sink: scene });
     const figure = scene.add(figureMesh, { jointOffset: anim.jointOffset });
-    scene.attach(lamp._handle, figure._handle, { joint: { source: anim, index: hand }, offset: lampOffset, onParentRemoved: 'detach' });
+    lamp.position.set(0.1, -0.04, 0);
+    lamp.quaternion.set(0, 0, 0, 1);
+    lamp.scale = 1;
+    lamp.parent = { owner: figure, source: anim, index: hand, onParentRemoved: 'detach' };
     walkerBorn = t; walkers++; return figure;
-
   };
 
   // ---- labels ---------------------------------------------------------------
@@ -234,7 +235,6 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
       if (cart) { cart.remove(); cartRemoved = cart; removedStack = cartStack; }
       cart = newCart(t);
       tag(2, 'cart', cart, 2.6);
-
     }
     const ca = cartPhase + (t - cartBorn) * 0.45;
     cart.position.set(Math.cos(ca) * 2.6, 0.15, Math.sin(ca) * 2.6);
@@ -253,7 +253,6 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
     if (walker === null && (walkerGone < 0 || t - walkerGone >= 1)) {
       walker = newWalker(t);
       tag(3, 'walker', walker, 2.05);
-
     }
     if (walker !== null && anim) {
       const wa = -(t - walkerBorn) * 0.42 + walkers, x = Math.cos(wa) * 6.2, z = Math.sin(wa) * 6.2;
@@ -268,7 +267,6 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
       if (tags[4 + k]?.follow?.alive) continue;
       const shape = field[(k * 37 + Math.floor(t * 7)) % FIELD];
       if (shape) tag(4 + k, 'shape ' + shape.slot, shape, 0.45);
-
     }
   };
   const hud = document.getElementById('hud')!;
@@ -281,7 +279,6 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
     if (cartRemoved) {
       if (cartRemoved.alive || removedStack.some(item => item.alive)) policyCartOk = false;
       cartRemoved = null;
-
     }
     if (lampBefore) {
       // The lamp stayed (policy 'detach'), unattached, where the hand held it.

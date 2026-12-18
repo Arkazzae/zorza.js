@@ -157,7 +157,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
   variants.updateIrradianceGrid({ irradiance, visibility });
   slab.position.set(0, 0, -2);
   await compare('hooked receiver outside the grid has no bounce', 1, black);
-  variants.setLight(0, { ...sun, intensity: 0.5 });
+  variants.lights[0].intensity = 0.5;
   const direct = await draw(variants);
   check('direct control lights the slab', direct.every((v, i) => v > black[i]), { rgb: direct.join(',') });
   slab.position.set(0, 0, -0.125);

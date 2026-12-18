@@ -142,8 +142,15 @@ interface Prepared {
  * MeshInput.tangents). Fails, naming the mesh and the field, on invalid input, and on more than 65 535 vertices
  * unless `wideIndices` is set: `buildMeshes` splits such a mesh instead.
  */
-export function buildMesh(input: MeshInput): MeshDesc {
-  const p = prepare(input, 'buildMesh');
+export function buildMesh(input: Omit<MeshInput, 'material'> & { material: string }): import('../scene-contract/content-types.ts').NamedMesh;
+export function buildMesh(input: MeshInput): MeshDesc;
+export function buildMesh(input: Omit<MeshInput, 'material'> & { material?: number | string }): import('../scene-contract/content-types.ts').NamedMesh {
+  if (typeof input?.material === 'string') {
+    if (!input.material) fail('buildMesh: material must have a non-empty name');
+    const mesh = buildMesh({ ...input, material: 0 });
+    return { ...mesh, material: input.material };
+  }
+  const p = prepare(input as MeshInput, 'buildMesh');
   const submeshes = p.submeshes.map((s) => ({ ...s }));
   if (p.count <= UINT16_MAX_VERTICES) return meshOf(p, p.name, p.vertices, p.count, Uint16Array.from(p.indices), submeshes, null);
   if (input.wideIndices === true) return meshOf(p, p.name, p.vertices, p.count, p.indices, submeshes, null);

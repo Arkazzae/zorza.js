@@ -116,7 +116,7 @@ async function main() {
     return readCanvas(canvas);
   };
   function transform(scene: typeof direct, partition: Instance, shutter: Instance, state: RoomState) {
-    scene.setLight(0, lamp(state));
+    scene.lights[0].set(lamp(state));
     partition.position.set(...state.partitionPosition);
     shutter.position.set(...state.shutterPosition);
   }

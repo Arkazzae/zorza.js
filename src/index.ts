@@ -22,6 +22,8 @@ export {
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
   type SkeletonData, type StreamPackOptions, type TextureCompression,
 } from './asset/pack-reader.ts';
+export { loadModel, type LoadModelOptions, type ModelSceneContent, type ModelStaticDesc } from './asset/load-model.ts';
+export type { LoadedModel, ModelEvent } from './asset/loaded-model.ts';
 export { createOrbit, type Orbit, type OrbitOptions } from './scene/orbit.ts';
 export { createBodyBindings, type BodyBindings, type BodyPoseTarget } from './scene/body-bindings.ts';
 export {

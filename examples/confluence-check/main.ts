@@ -200,7 +200,7 @@ async function run() {
         withoutFronts.update(2, scene);
         const fronts = diffImages(active, weatherFrame(), width, 8).pixels;
         scene.writeVolume(0, weather.volume.density);
-        scene.setLight(1, { ...weatherOptions.flash!.light, intensity: 0 });
+        scene.lights[1].intensity = 0;
         const flash = diffImages(active, weatherFrame(), width, 8).pixels;
         const field = weather.volume.density.byteLength;
         check('fronts change the canvas independently of growth and wind', initial === field && uploaded === field && fronts > 500,

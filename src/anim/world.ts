@@ -162,6 +162,7 @@ export interface AnimWorldOptions {
 
 export interface AnimWorld {
   readonly instances: readonly AnimInstance[];
+  /** Replaced by setEventCapacity: read it after every update. */
   readonly events: AnimEventQueue;
   readonly stats: AnimStats;
   trackChanges: boolean;
@@ -194,6 +195,17 @@ export interface AnimWorld {
    * on, each update that evaluates the pose calls sink.setMorphWeights(handle, pose.w, firstWeight). Load time.
    */
   bindMorph(inst: AnimInstance, handle: number, firstWeight: number): void;
+  /**
+   * Runs `graph` on the instance from the next update on, from its initial states, in place of the graph it had (or
+   * none): its id, joints, procedural layers and morph bindings stay. The graph must be compiled for the instance's
+   * skeleton. Load time: it allocates the graph's per-instance state. No-op on a removed instance.
+   */
+  setGraph(inst: AnimInstance, graph: AnimGraph): void;
+  /**
+   * Replaces the event queue with an empty one of `capacity` events (at least the current one). Events already in
+   * the queue are dropped, so call it between updates and their reading. Load time.
+   */
+  setEventCapacity(capacity: number): void;
 }
 
 /** Mutable view of the fields the world maintains. */
@@ -215,7 +227,7 @@ function timings(): AnimTimings {
 
 export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   const instances: AnimInstance[] = [];
-  const events = createEventQueue(options.eventCapacity ?? 256);
+  let events = createEventQueue(options.eventCapacity ?? 256);
   // Id slots: the instance per slot, its generation, and freed slots oldest first (a ring).
   const slots: (AnimInstance | null)[] = [null];
   const gens: number[] = [0];
@@ -453,7 +465,8 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   };
 
   const world: AnimWorld = {
-    instances, events, stats, trackChanges: options.trackChanges === true,
+    instances, stats, trackChanges: options.trackChanges === true,
+    get events() { return events; },
     get version() { return clock.version; },
     add, update, remove, get,
     setParam(inst, param, value) {
@@ -504,6 +517,16 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       }
       inst.morphTargets.push(handle, firstWeight);
       inst.dirty = true;
+    },
+    setGraph(inst, graph) {
+      if (!inst.alive) return;
+      if (graph.skeleton !== inst.skeleton) fail('anim: graph was compiled for another skeleton');
+      (inst as { graph: GraphInstance | null }).graph = createGraphInstance(graph, inst.pose);
+      inst.dirty = true;
+    },
+    setEventCapacity(capacity) {
+      if (!(Number.isSafeInteger(capacity) && capacity >= events.capacity)) fail(`anim: event capacity ${capacity} is not a whole number of at least ${events.capacity}`);
+      events = createEventQueue(capacity);
     },
     rootMotionWorld(inst, out) {
       const w = inst.world;

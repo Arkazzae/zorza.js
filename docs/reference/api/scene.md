@@ -6,7 +6,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 
 | Member | Signature / Type | Meaning |
 | --- | --- | --- |
-| `add` | `(mesh: string \| number, options?: AddOptions) => Instance` | Add one object by mesh name or index. See [Instance](#instance). |
+| `add(key, options?)` | `Instance` or `ModelInstance` | Use a mesh name or index, or the key of a loaded model. A model shares its pose, tint and visibility across meshes. |
 | `instancesAlive`, `maxInstances` | `number` | Live instances and the limit for this scene. |
 | `transforms`, `markMoved` | `Float32Array`, `(first, count) => void` | Bulk 8-float slots (`px, py, pz, s, qx, qy, qz, qw`); re-read after spawns |
 | `stretch`, `markStretched` | `Float32Array`, `(first, count) => void` | Bulk 4-float ratio slots (`rx, ry, rz, 0`); pair with `writeScale()` |
@@ -14,7 +14,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `setHookParam` | `(material, name, x, y?, z?, w?) => void` | Sets a parameter of the material's [hook](shaders-and-hooks.md#portable-shader-hooks) (`HookDesc.params`) for everything drawn with the material, its shadow included; an unchanged value writes nothing; allocation-free. Throws `EngineError` on an undeclared name or a missing or non-finite number |
 | `screen` | `{ params } ∣ null` | The custom [screen hook](shaders-and-hooks.md#screen-hooks). Null without a hook, with water or after destruction. Assign a number or an array of the declared width. Vector reads return copies. Only changed values upload on the next frame. |
 | `setTextureTransform` | `(material, slot, offsetU, offsetV, rotation, scaleU, scaleV) => void` | Moves a material's texture slot (`TextureSlot`: `'color' \| 'normal' \| 'orm' \| 'emissive' \| 'specular' \| 'transmission' \| 'thickness'`) for every instance and static drawn with it: its whole `KHR_texture_transform` from the mesh UVs. The slot must be in `MaterialDesc.animatedUv`, else `EngineError`; one upload of the changed parameter blocks per frame; unchanged values write nothing; allocation-free. [Animating a material](../../guides/materials.md#animating-a-material) |
-| `setLight`, `setLightPosition`, `setLightDirection`, `setLayerIntensity` | `(index, ...)` | Runtime light updates (`layer` 0–7) |
+| `lights`, `addLight(desc)`, `setLayerIntensity(layer, value)` | `scene.lights.sun.intensity = 2` | Runtime light updates (`layer` 0–7) |
 | `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
 | `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh with `pick: true` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
 | `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
@@ -22,7 +22,7 @@ The `Scene` that `engine.createScene` returns: its instances, mesh picking, scen
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](engine.md#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
 | `edit` | `() => SceneEdit` | Opens an edit of an editable scene (`SceneOptions.editable`): stage what to add, replace, write and release, then `commit()`. See [Scene edits](#scene-edits) |
-| `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope. Related exports: `DEFAULT_MAX_INSTANCES` (`65535`), `parseRgbe(buf)` (decodes Radiance `.hdr` into an `RgbeImage` for `engine.createEnvironment`), and `nodeWorldPose(scene, handle, animSource, joint, out, offset?)` (writes a skeleton joint's world pose `[px, py, pz, scale, qx, qy, qz, qw]` into `out`) |
+| `destroy()`, `destroyed` | utilities | Release scene scope. Related exports: `DEFAULT_MAX_INSTANCES` (`65535`), `parseRgbe(buf)` (decodes Radiance `.hdr` into an `RgbeImage` for `engine.createEnvironment`), and `nodeWorldPose(scene, handle, animSource, joint, out, offset?)` (writes a skeleton joint's world pose `[px, py, pz, scale, qx, qy, qz, qw]` into `out`) |
 
 Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
 
@@ -353,3 +353,21 @@ The engine then draws. The callback allocates nothing per frame.
 | `interpolate` | `boolean` (`true`) | Copy poses interpolated between fixed steps, or as of the last step |
 | `update`, `afterStep` | `(dt, time) => void` | Game logic before and after the step. A body bound in `afterStep` is copied from the next frame on, so spawn its instance at the body's pose. |
 | `follow` | `{ rig, camera, target, obstruction? }` | A follow camera moved last; `camera` is the one passed to `engine.start`. `target` is a body handle, or a function `(out: Float64Array) => boolean` that writes the target's pose; returning false leaves the camera where it is this frame. |
+
+## Packed models
+
+```ts
+import { loadModel } from 'zorzajs';
+
+const hero = await loadModel('hero.zpack');
+hero.events.push({ clip: 'walk', time: 0.3, name: 'step' });
+const scene = await engine.createScene({ models: { hero } });
+const actor = scene.add('hero', { position: [0, 0, 2] });
+actor.play('walk', { fade: 0.3 });
+```
+
+For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
+
+The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`. A non-looping clip holds its final pose and sends `end`. With a graph, use `actor.setGraph(desc)`, `actor.params.speed` and `actor.trigger(name)`.
+
+A joint such as `actor.joint('hand_R')` exposes `worldPosition` and `worldQuaternion`. Assign the joint to a prop's `parent` to follow the hand. Set `onParentRemoved: 'detach'` when adding the prop to keep it when the actor is removed.

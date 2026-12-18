@@ -48,9 +48,9 @@ export interface ObjectOps {
   /** Spawns an instance and returns its handle; validates the mesh and the options before it takes a slot. */
   spawn(mesh: number | string, options: (SpawnOptions & InstanceTransform) | undefined): number;
   /** Content material `material` on submesh `submesh` (every one when undefined) of live slot `slot`. */
-  setMaterial(slot: number, material: number, submesh: number | undefined): void;
+  setMaterial(slot: number, material: number | string, submesh: number | undefined): void;
   /** The content index of the material in the set's slot `slot` (an editable scene numbers them apart). */
-  materialOf(slot: number): number;
+  materialOf(slot: number): number | string;
   /** Whether instances of arena mesh `mesh` can be picked (MeshDesc.pick). */
   pickable(mesh: number): boolean;
   /** Scene.pick. */
@@ -523,15 +523,15 @@ export interface AddOptions {
    */
   scale?: number | ArrayLike<number>;
   /** The object this one hangs from: its position, rotation and scale are then in the parent's space. @default null */
-  parent?: Instance | null;
+  parent?: Instance | JointParent | null;
   /** What happens to this object when its parent is removed: removed too, or left where it is. @default 'remove' */
   onParentRemoved?: 'remove' | 'detach';
   /** '#rgb' or '#rrggbb' (sRGB, as colours of materials), or linear [r, g, b] or [r, g, b, a]. @default [1, 1, 1, 1] */
   tint?: string | ArrayLike<number>;
   /** @default true */
   visible?: boolean;
-  /** The material of every submesh: an index into the scene's materials. @default the mesh's own */
-  material?: number;
+  /** The material of every submesh: a name or index into the scene's materials. @default the mesh's own */
+  material?: number | string;
   /** The material of each submesh in order: indices into the scene's materials. @default the mesh's own */
   materials?: readonly number[];
   /** Whether it draws into shadow maps (blended materials never do). @default true */
@@ -607,7 +607,16 @@ function syncFollowers(root: ObjectRoot): void {
  * One instance of a mesh in a scene, made by scene.add. Its members read and write the scene's arrays at once. Every
  * member but `alive`, `remove` and `off` throws once the object was removed or its scene destroyed.
  */
+export interface JointParent {
+  readonly onParentRemoved?: 'remove' | 'detach';
+  readonly owner: Instance;
+  readonly source: import('./attachments.ts').JointSource;
+  readonly index: number;
+}
+
 export class Instance {
+  /** @internal A hit on a part belongs to its whole model. */
+  _modelOwner?: Instance;
   /** @internal */
   _binding: Binding | null = null;
 
@@ -773,18 +782,18 @@ export class Instance {
     setDynamicVisible(this._root.dyn!, this._root.core.arena, s, !!v);
   }
 
-  /** The material of its first submesh (an index into the scene's materials); writing sets every submesh's. */
-  get material(): number {
+  /** The material of its first submesh (a name or index into the scene's materials); writing sets every submesh's. */
+  get material(): number | string {
     const s = this._slot(), dyn = this._root.dyn!;
     return this._root.ops.materialOf(dyn.recordsU32[itemOf(dyn, s, 0) * INSTANCE_FLOATS + I_MATERIAL]);
   }
-  set material(m: number) {
+  set material(m: number | string) {
     const s = this._slot();
     this._root.ops.setMaterial(s, m, undefined);
   }
 
-  /** Sets the material of submesh `submesh` alone (an index into the scene's materials). */
-  setMaterial(material: number, submesh: number): void {
+  /** Sets the material of submesh `submesh` alone (a name or index into the scene's materials). */
+  setMaterial(material: number | string, submesh: number): void {
     const s = this._slot();
     if (!(Number.isInteger(submesh) && submesh >= 0)) fail(`setMaterial: submesh ${submesh} must be a whole number from 0`);
     this._root.ops.setMaterial(s, material, submesh);
@@ -827,16 +836,19 @@ export class Instance {
    * three.js's parent.add). null takes it down where it is in the world: its numbers become its world pose. A parent
    * whose mesh says `stretch: true` needs a child whose mesh says it too. Chains are at most 8 deep.
    */
-  set parent(p: Instance | null) {
+  set parent(p: Instance | JointParent | null) {
     const s = this._slot(), att = this._root.att;
     if (p === null) { detach(att, this._root.dyn!, this._handle); return; }
     const r = att.count !== 0 && s < att.slotCapacity ? att.rowOf[s] : -1;
-    this._attach(p, r >= 0 && att.policy[r] === 1 ? 'detach' : 'remove');
+    const previous = r >= 0 && att.policy[r] === 1 ? 'detach' : 'remove';
+    this._attach(p, p instanceof Instance ? previous : p?.onParentRemoved ?? previous);
   }
   /** @internal The parent setter with the policy for the parent's removal: AddOptions.onParentRemoved, or the row's own. */
-  _attach(p: Instance, policy: 'remove' | 'detach'): void {
+  _attach(parent: Instance | JointParent, policy: 'remove' | 'detach'): void {
     const s = this._slot(), dyn = this._root.dyn!, att = this._root.att;
     writable(this);
+    const joint = parent instanceof Instance ? undefined : parent;
+    const p = parent instanceof Instance ? parent : parent?.owner;
     if (!(p instanceof Instance)) fail('parent: expected an object of scene.add, or null');
     if (p._root !== this._root) fail('parent: the parent is in another scene');
     p._slot();
@@ -845,7 +857,7 @@ export class Instance {
     for (let k = 0; k < 8; k++) offset[k] = t[b + k];
     if (row >= 0) { const a = att.offsetAxes; offset[8] = a[row * 4]; offset[9] = a[row * 4 + 1]; offset[10] = a[row * 4 + 2]; }
     else { const st = dyn.st; if (st !== null && st.capable[s] !== 0) { offset[8] = st.ratios[s * 4]; offset[9] = st.ratios[s * 4 + 1]; offset[10] = st.ratios[s * 4 + 2]; } else { offset[8] = 1; offset[9] = 1; offset[10] = 1; } }
-    attach(att, dyn, this._handle, p._handle, { offset, onParentRemoved: policy });
+    attach(att, dyn, this._handle, p._handle, { offset, joint, onParentRemoved: policy });
   }
 
   /**
@@ -914,7 +926,7 @@ export function objectAt(root: ObjectRoot, handle: number): Instance | null {
   const d = root.dyn;
   if (d === null || handle <= 0) return null;
   const s = handle & d.slotMask, o = root.objects[s];
-  return o !== undefined && o._handle === handle && o.alive ? o : null;
+  return o !== undefined && o._handle === handle && o.alive ? o._modelOwner ?? o : null;
 }
 
 /** scene.add: an instance of `mesh` (a name or an index of the scene's meshes) with `options`. */
@@ -923,9 +935,10 @@ export function addObject(root: ObjectRoot, mesh: number | string, options?: Add
   if (typeof mesh !== 'string' && typeof mesh !== 'number') fail('add: expected the name or the index of a mesh');
   const parent = options?.parent ?? null;
   if (parent !== null) {
-    if (!(parent instanceof Instance)) fail('add: parent must be an object of scene.add');
-    if (parent._root !== root) fail('add: the parent is in another scene');
-    parent._slot();
+    const owner = parent instanceof Instance ? parent : parent?.owner;
+    if (!(owner instanceof Instance)) fail('add: parent must be an object of scene.add');
+    if (owner._root !== root) fail('add: the parent is in another scene');
+    owner._slot();
   }
   const rotation = options?.rotation;
   if (rotation !== undefined && options!.quaternion !== undefined) fail('add: give rotation or quaternion, not both');
@@ -951,7 +964,10 @@ export function addObject(root: ObjectRoot, mesh: number | string, options?: Add
     }
   }
   if (typeof tint === 'string') o.tint = tint;
-  if (options?.material !== undefined) o.material = options.material;
+  if (options?.material !== undefined) {
+    try { o.material = options.material; }
+    catch (error) { o.remove(); throw error; }
+  }
   if (parent !== null) {
     try {
       o._attach(parent, options!.onParentRemoved ?? 'remove');

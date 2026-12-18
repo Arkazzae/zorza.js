@@ -71,9 +71,23 @@ export interface LightList<B = unknown> {
   /** Indices of directional lights, in index order (at most MAX_DIRECTIONAL). */
   readonly directional: Int32Array;
   directionalCount: number;
-  /** The description each light was last written from (shadow settings are read from it at load). */
+  /** The description each light was last written from (shadow settings are read from it at load); null: a free slot. */
   readonly descs: (LightDesc | null)[];
+  /**
+   * Per light, LIGHT_OWN floats of what the record keeps only combined: the linear colour (O_COLOR, 3), the intensity
+   * (O_INTENSITY), the direction as written (O_DIR, 3), visible as 1 or 0 (O_VISIBLE), and a spot's inner and outer
+   * angles (O_INNER, O_OUTER). The light objects (src/scene/light-object.ts) write these and rebuild the record words.
+   */
+  readonly own: Float32Array;
 }
+
+export const LIGHT_OWN = 12;
+export const O_COLOR = 0;
+export const O_INTENSITY = 3;
+export const O_DIR = 4;
+export const O_VISIBLE = 7;
+export const O_INNER = 8;
+export const O_OUTER = 9;
 
 /** A light list of `capacity` records (at least 1) with `buffer` as the backend's copy. */
 export function createLightRecords<B>(capacity: number, buffer: B): LightList<B> {
@@ -85,6 +99,7 @@ export function createLightRecords<B>(capacity: number, buffer: B): LightList<B>
     count: 0, dirtyFirst: 0, dirtyEnd: 0,
     kind: new Uint8Array(n), wantsShadow: new Uint8Array(n), shadowView: new Int32Array(n).fill(-1),
     directional: new Int32Array(MAX_DIRECTIONAL), directionalCount: 0, descs: new Array<LightDesc | null>(n).fill(null),
+    own: new Float32Array(LIGHT_OWN * n),
   };
 }
 
@@ -131,27 +146,26 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
     fail(`light ${i}: at most ${MAX_DIRECTIONAL} directional lights are supported`);
   }
   if (list.shadowView[i] >= 0 && list.kind[i] !== kind) fail(`light ${i}: a shadowed light cannot change kind (${d.kind}); its shadow views were sized at scene build`);
-  const o = i * LIGHT_FLOATS;
-  const f = list.f32, u = list.u32;
+  const o = i * LIGHT_FLOATS, w = i * LIGHT_OWN;
+  const f = list.f32, u = list.u32, own = list.own;
   if (directional) {
     f.fill(0, o + L_POS, o + L_POS + 4);
   } else {
     f[o + L_POS] = d.position[0]; f[o + L_POS + 1] = d.position[1]; f[o + L_POS + 2] = d.position[2]; f[o + L_POS + 3] = d.range;
   }
-  f[o + L_COLOR] = color[0] * intensity; f[o + L_COLOR + 1] = color[1] * intensity; f[o + L_COLOR + 2] = color[2] * intensity;
+  // A light rewritten keeps whether it is visible; a new one is.
+  if (list.descs[i] === null) own[w + O_VISIBLE] = 1;
+  own[w + O_COLOR] = color[0]; own[w + O_COLOR + 1] = color[1]; own[w + O_COLOR + 2] = color[2]; own[w + O_INTENSITY] = intensity;
+  own[w + O_DIR] = dir[0]; own[w + O_DIR + 1] = dir[1]; own[w + O_DIR + 2] = dir[2];
+  own[w + O_INNER] = name === 'spot' ? d.innerAngle : 0; own[w + O_OUTER] = name === 'spot' ? d.outerAngle : 0;
   f[o + L_DIR] = dir[0] / dirLen; f[o + L_DIR + 1] = dir[1] / dirLen; f[o + L_DIR + 2] = dir[2] / dirLen;
   if (name === 'spot') {
-    const outer = d.outerAngle;
-    const inner = Math.min(d.innerAngle, outer - 1e-3);
-    const cosOuter = Math.cos(outer), cosInner = Math.cos(inner);
-    // spot = saturate(dot(-L, axis) * scale + offset), squared in the shader
-    const scale = 1 / Math.max(1e-4, cosInner - cosOuter);
-    f[o + L_DIR + 3] = scale;
-    f[o + L_COLOR + 3] = -cosOuter * scale;
+    writeSpotCone(list, i);
   } else {
     f[o + L_DIR + 3] = 0;
     f[o + L_COLOR + 3] = 1;
   }
+  writeLightColor(list, i);
   u[o + L_INFO] = kind;
   u[o + L_INFO + 1] = layer;
   u[o + L_INFO + 3] = (d.channels ?? 0xffffffff) >>> 0;
@@ -169,6 +183,64 @@ function refreshDirectional(list: LightList): void {
   list.directionalCount = n;
 }
 
+/** Writes light i's colour word from its own colour, intensity and visibility (allocation-free). */
+export function writeLightColor(list: LightList, i: number): void {
+  const own = list.own, w = i * LIGHT_OWN, f = list.f32, o = i * LIGHT_FLOATS + L_COLOR;
+  const k = own[w + O_INTENSITY] * own[w + O_VISIBLE];
+  f[o] = own[w + O_COLOR] * k; f[o + 1] = own[w + O_COLOR + 1] * k; f[o + 2] = own[w + O_COLOR + 2] * k;
+  markLight(list, i);
+}
+
+/**
+ * Writes spot light i's cone words from its own inner and outer angles (allocation-free):
+ * spot = saturate(dot(-L, axis) * scale + offset), squared in the shader.
+ */
+export function writeSpotCone(list: LightList, i: number): void {
+  const own = list.own, w = i * LIGHT_OWN, f = list.f32, o = i * LIGHT_FLOATS;
+  const outer = own[w + O_OUTER];
+  const inner = Math.min(own[w + O_INNER], outer - 1e-3);
+  const cosOuter = Math.cos(outer), cosInner = Math.cos(inner);
+  const scale = 1 / Math.max(1e-4, cosInner - cosOuter);
+  f[o + L_DIR + 3] = scale;
+  f[o + L_COLOR + 3] = -cosOuter * scale;
+  markLight(list, i);
+}
+
+/** Writes light i's unit direction from its own direction; a zero or non-finite one keeps the last (allocation-free). */
+export function writeLightDirection(list: LightList, i: number): void {
+  const own = list.own, w = i * LIGHT_OWN;
+  const x = own[w + O_DIR], y = own[w + O_DIR + 1], z = own[w + O_DIR + 2];
+  const l = Math.sqrt(x * x + y * y + z * z);
+  if (!(l > 0 && l < Infinity)) return;
+  const o = i * LIGHT_FLOATS + L_DIR, f = list.f32;
+  f[o] = x / l; f[o + 1] = y / l; f[o + 2] = z / l;
+  markLight(list, i);
+}
+
+/**
+ * Frees light slot i: its record adds nothing (range 0, black, no channels, kind directional, which the local walk
+ * skips), the directional list drops it, and `count` falls past the free slots at its end. Shadow views it had stay
+ * assigned to the slot and unused.
+ */
+export function freeLight(list: LightList, i: number): void {
+  const o = i * LIGHT_FLOATS;
+  list.f32.fill(0, o, o + LIGHT_FLOATS);
+  list.u32[o + L_INFO] = LIGHT_DIRECTIONAL;
+  list.own.fill(0, i * LIGHT_OWN, (i + 1) * LIGHT_OWN);
+  list.kind[i] = LIGHT_DIRECTIONAL;
+  list.wantsShadow[i] = 0;
+  list.descs[i] = null;
+  markLight(list, i);
+  while (list.count > 0 && list.descs[list.count - 1] === null) list.count--;
+  refreshDirectional(list);
+}
+
+/** The first free light slot without shadow views (those keep the kind they were sized for), or −1. */
+export function freeLightSlot(list: LightList): number {
+  for (let i = 0; i < list.capacity; i++) if (list.descs[i] === null && list.shadowView[i] < 0) return i;
+  return -1;
+}
+
 /** Moves light i (allocation-free, for animated lights). */
 export function setLightPosition(list: LightList, i: number, x: number, y: number, z: number): void {
   const o = i * LIGHT_FLOATS + L_POS;
@@ -180,7 +252,8 @@ export function setLightPosition(list: LightList, i: number, x: number, y: numbe
 export function setLightDirection(list: LightList, i: number, x: number, y: number, z: number): void {
   const l = Math.sqrt(x * x + y * y + z * z);
   if (!(l > 0 && l < Infinity)) return;
-  const o = i * LIGHT_FLOATS + L_DIR;
+  const o = i * LIGHT_FLOATS + L_DIR, w = i * LIGHT_OWN + O_DIR;
   list.f32[o] = x / l; list.f32[o + 1] = y / l; list.f32[o + 2] = z / l;
+  list.own[w] = x; list.own[w + 1] = y; list.own[w + 2] = z;
   markLight(list, i);
 }

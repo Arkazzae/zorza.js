@@ -20,7 +20,6 @@ import type { SceneEditor } from './scene/edits.ts';
 import type { MeshPicker, PickInstances } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit } from './scene/pick-hits.ts';
-import { setLightDirection, setLightPosition, writeLight } from './render/lights.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { setHookParam, setTextureTransform } from './render/materials.ts';
 import { makeParamsClass } from './scene/params-object.ts';
@@ -29,6 +28,8 @@ import type { VolumeDensityRegion } from './render/volume-density.ts';
 import type { Camera } from './scene-contract/camera.ts';
 import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';
+import { closestNames, indexByName } from './scene/named.ts';
+import { addLight, createLightRoot, destroyLights, type LightRoot } from './scene/light-object.ts';
 
 export { decodeTextures } from './render/texture-decode.ts';
 
@@ -114,6 +115,10 @@ export function wrapScene(
   meshPicking: typeof import('./scene/mesh-picking.ts') | null = null, linePicking: typeof import('./scene/line-picking.ts') | null = null,
   // The canvas, and the camera of the last frame drawn into it when it showed `scene` (the objects' pointer events).
   view: { readonly canvas: HTMLCanvasElement | OffscreenCanvas; camera(scene: Scene): Camera | null } | null = null,
+  // Whether createScene was given its lights as a record (src/scene/named.ts).
+  lightsByName = false,
+  materialNames: (string | undefined)[] = [],
+  models?: import('./engine-models.ts').SceneModels,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -131,9 +136,20 @@ export function wrapScene(
     const field = volumeAt(index);
     if (field !== undefined) st!.internal.volumes!.uploadBytes += field.density.write(density, region);
   }
+  editor?.onPublished(plan => {
+    plan.addMaterials.descs.forEach((m, i) => { materialNames[plan.addMaterials.first + i] = m.name; });
+    for (const index of plan.release.materials) materialNames[index] = undefined;
+  });
+  function meshIndex(name: string): number {
+    const internal = (st ?? destroyedScene('add')).internal;
+    const i = internal.meshNames?.get(name) ?? internal.arena.names.get(name);
+    if (i !== undefined) return i;
+    const near = closestNames(name, [...internal.arena.names.keys(), ...(internal.meshNames?.keys() ?? [])]);
+    return fail('no mesh named ' + name + (near.length ? '. Did you mean ' + near.join(', ') + '?' : ''));
+  }
   function spawnInstance(mesh: number | string, options: Parameters<Scene['spawn']>[1]): number {
     const s = st ?? destroyedScene('spawn');
-    const content = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
+    const content = typeof mesh === 'string' ? meshIndex(mesh) : mesh;
     // An editable scene's arena has indices of its own for the meshes edits added (SceneCore.meshArena).
     const index = arenaMesh(s.internal, content);
     if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
@@ -158,11 +174,12 @@ export function wrapScene(
     spawn: spawnInstance,
     setMaterial(slot, material, submesh) {
       const s = st ?? destroyedScene('setMaterial');
-      setDynamicMaterial(s.dyn, s.internal.arena, s.internal.materials, slot, liveMaterial(s.internal, material, 'material'), submesh, s.internal.dynamicResources.pipelines);
+      setDynamicMaterial(s.dyn, s.internal.arena, s.internal.materials, slot, liveMaterial(s.internal, typeof material === 'string' ? indexByName(materialNames, material, 'material') : material, 'material'), submesh, s.internal.dynamicResources.pipelines);
     },
     materialOf(slot) {
       const map = (st ?? destroyedScene('material')).internal.materialSlot;
-      return map === undefined ? slot : map.indexOf(slot);
+      const index = map === undefined ? slot : map.indexOf(slot);
+      return materialNames[index] ?? index;
     },
     pickable: (mesh) => picker !== null && picker.meshes[mesh] != null,
     pick: (ray, hit) => scene.pick(ray, hit),
@@ -171,10 +188,22 @@ export function wrapScene(
   });
   let screenObject: Scene['screen'] = null;
   const labelHost: Scene['labelHost'] = { canvas: view?.canvas ?? null, labels: null };
+  // scene.lights, made at its first read or the first addLight.
+  let lights: LightRoot | null = null;
+  const lightRoot = (what: string): LightRoot => {
+    const s = st ?? destroyedScene(what);
+    return lights ??= createLightRoot(s.internal.lights, lightsByName);
+  };
   const scene: Scene = {
     labelHost,
     get destroyed() { return st === null; },
-    add(mesh, options) { return addObject(objectRoot(), mesh, options); },
+    add(mesh, options) {
+      const root = objectRoot();
+      return typeof mesh === 'string' && models?.byName.has(mesh)
+        ? models.add(scene, root, mesh, options) : addObject(root, mesh, options);
+    },
+    get lights() { return lightRoot('lights').lights; },
+    addLight(light) { return addLight(lightRoot('addLight'), light); },
     // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
     get internal() { return (st ?? destroyedScene('internal')).internal as RenderScene; },
     get attachments() { return (st ?? destroyedScene('attachments')).att; },
@@ -377,15 +406,6 @@ export function wrapScene(
     setLayerIntensity(layer, value) {
       if (st !== null && layer >= 0 && layer < LIGHT_LAYERS) st.internal.layers[layer] = value;
     },
-    setLight(index, light) {
-      if (st !== null) writeLight(st.internal.lights, index, light);
-    },
-    setLightPosition(light, x, y, z) {
-      if (st !== null) setLightPosition(st.internal.lights, light, x, y, z);
-    },
-    setLightDirection(light, x, y, z) {
-      if (st !== null) setLightDirection(st.internal.lights, light, x, y, z);
-    },
     get lightCulling() { return st !== null ? st.internal.clusters.mode : lightCulling; },
     set lightCulling(mode: LightCulling) {
       if (st === null) return;
@@ -441,12 +461,6 @@ export function wrapScene(
       if (lines === null) fail('pickLines: the scene was created without SceneOptions.lines');
       return linePicking!.pickLineSets(linePicker ??= linePicking!.createLinePicker(), lines, camera, viewport, cx, cy, hit, slop);
     },
-    meshIndex(name) {
-      const internal = (st ?? destroyedScene('meshIndex')).internal;
-      const i = internal.meshNames?.get(name) ?? internal.arena.names.get(name);
-      if (i === undefined) fail(`no mesh named ${name}`);
-      return i;
-    },
     edit() {
       if (st === null) destroyedScene('edit');
       if (editor === null) fail('edit: the scene was created without SceneOptions.editable');
@@ -457,8 +471,10 @@ export function wrapScene(
       if (s === null) return;
       lightCulling = s.internal.clusters.mode;
       screenObject = null;
+      models?.destroy();
       st = null;
       if (objects !== null) releaseObjects(objects);
+      if (lights !== null) destroyLights(lights);
       // Its queued edits fail and a prepared one is discarded before the scene's GPU side goes.
       editor?.destroy();
       if (fx !== null) fx.release();
@@ -473,7 +489,8 @@ export function wrapScene(
     dyn: () => (st === null ? null : st.dyn),
     reserve(mesh, count) {
       const s = st ?? destroyedScene('addMany');
-      const content = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
+      if (models && typeof mesh === 'string') mesh = models.many(mesh);
+      const content = typeof mesh === 'string' ? meshIndex(mesh) : mesh;
       const index = arenaMesh(s.internal, content);
       if (index < 0) fail(`addMany: mesh ${content} is not in the scene`);
       // New slots at the end of the storage: free ones are reused oldest first, so they would not follow each other.

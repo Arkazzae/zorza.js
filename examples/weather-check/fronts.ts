@@ -128,7 +128,7 @@ export async function fronts(engine: Engine, capture: Capture, show: Show): Prom
         }
         const age = views.temporal(0)!.historyFrames;
         // Keep the density, camera and history. Switch only the light off on the next submission.
-        target.setLight(1, { kind: 'point', position: [1, 0.5, 0], intensity: 0, color: [0, 0, 1], range: 0.9 });
+        target.lights[1].set({ kind: 'point', position: [1, 0.5, 0], intensity: 0, color: [0, 0, 1], range: 0.9 });
         const trail = Array.from({ length: 8 }, grab);
         const retained = views.temporal(0)!.historyFrames;
         harness.stats[wall + 'WallFlash'] = { age, retained, lit, trail };

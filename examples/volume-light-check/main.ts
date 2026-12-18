@@ -72,8 +72,8 @@ async function run(tier: 'medium' | 'low'): Promise<void> {
     engine.post.taa = false;
     let now = 0, errors = 0, late = 0;
     function frame(s: Scene, z: number): Pixels {
-      s.setLightPosition(0, -1, 0, z);
-      s.setLightPosition(1, 0, 0, z);
+      s.lights[0].position.set(-1, 0, z);
+      s.lights[1].position.set(0, 0, z);
       engine.frame(s, camera, now += 17);
       errors += engine.stats.gpuErrors; late += engine.stats.lateCompiles;
       return readCanvas(canvas);

@@ -438,7 +438,7 @@ export function createAdapter(): Adapter {
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {
         const p = arrays.lightPositions;
-        for (let i = 0; i < lightCount; i++) es.setLightPosition(i, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+        for (let i = 0; i < lightCount; i++) es.lights[i].position.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       }
       if (skinWorld) {
         const instances = skinWorld.instances;

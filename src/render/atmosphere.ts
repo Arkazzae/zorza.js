@@ -57,7 +57,7 @@ interface WeatherTarget {
   /** A destroyed scene receives nothing. */
   readonly destroyed?: boolean;
   writeVolume(index: number, density: Uint8Array): void;
-  setLight(index: number, light: LightDesc): void;
+  readonly lights: Readonly<Record<number, { set(fields: { position: ArrayLike<number>; intensity: number }): void }>>;
 }
 
 /** @experimental One fixed world box containing ground fog and cloud. */
@@ -323,7 +323,7 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
         bytes = density.byteLength;
       }
       if (point && (state.time !== seconds || state.flash !== flashIndex)) {
-        scene.setLight(flashIndex, point);
+        scene.lights[flashIndex].set({ position: point.position, intensity: point.intensity });
         state.time = seconds;
         state.flash = flashIndex;
       }

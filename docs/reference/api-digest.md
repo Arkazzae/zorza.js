@@ -97,12 +97,12 @@ Instance: position, rotation (+ order, set(x, y, z, order?)), quaternion, scale 
 addMany(scene, mesh, count): Many { transforms (8 f32 each), changed(first? = 0, count?), count, capacity, alive, remove() }
 MeshDesc.pick? = false (Scene.pick and on());  MeshDesc.stretch? = false (scale per axis, mirrors)
 Instance.follow(body | null, { interpolate? = true, offset? = [0, 0, 0] }?)
-Scene.meshIndex(name); destroy(); fields, fieldStride, fieldOffset(name), markFields(first, count)
+Scene.destroy(); fields, fieldStride, fieldOffset(name), markFields(first, count)
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
 spriteCell(out, cols, rows, frame)
 Scene.setTextureTransform(material, slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
-Scene.setLight(i, desc);  setLightPosition(i, x, y, z);  setLightDirection(i, x, y, z);  setLayerIntensity(layer, v);  lightCulling
+Scene.addLight(desc);  lights[i].position.set(x, y, z);  lights[i].direction.set(x, y, z);  setLayerIntensity(layer, v);  lightCulling
 Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
 Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // HemisphereLight; first values: SceneOptions.ambient
 Scene.particles: addEmitter(kind, opts?), removeEmitter(e, immediate?), setEmitterTransform/Position/Rate, stopEmitter, burst, attach/detachEmitter, timeScale
