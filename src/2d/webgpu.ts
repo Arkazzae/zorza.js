@@ -203,7 +203,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
             const start = scene.batchStart[i];
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
             pass.setBindGroup(1, scene.batchTexture[i]!.group!);
-            pass.draw(6, end - start, 0, start);
+            pass.draw(4, end - start, 0, start);
           }
         }
         pass.end();

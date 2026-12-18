@@ -29,6 +29,7 @@ export function quadDescriptor(
 ): GPURenderPipelineDescriptor {
   const buffers = emission ? [quadBuffer, emission] : [quadBuffer];
   return { layout, vertex: { module, entryPoint: 'vertex', buffers },
+    primitive: { topology: 'triangle-strip' },
     fragment: { module, entryPoint: 'fragment', targets: [{ format, blend }] } };
 }
 

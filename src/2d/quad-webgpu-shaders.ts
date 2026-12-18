@@ -1,4 +1,5 @@
-// See quad-gl-shaders.ts for the vertex packing and the matching premultiplied WebGL 2 read.
+// The strip visits (00,10,01,11) and keeps the diagonal of the two triangles in quad-gl-shaders.ts.
+// Both backends use the same instance packing and premultiplied texture read.
 export const GPU_READ: string = /* wgsl */ `@group(1) @binding(0) var source: texture_2d<f32>;
 fn tap(p:vec2i)->vec4f {
   let c=textureLoad(source,p,0);
@@ -37,7 +38,7 @@ fn vertex(@builtin(vertex_index) i:u32,
   @location(2) d:vec2f,
   @location(3) tint: vec4f,
 )->Vertex {
-  let p=vec2f((vec2u(50,44)>>vec2u(i))&vec2u(1));
+  let p=vec2f(vec2u(i&1u,i>>1u));
   let w=a.xy+a.zw*p.x+b.xy*p.y;
   return Vertex(vec4f(w*camera.xy+camera.zw,0,1),b.zw+d*p,vec4f(b.zw,b.zw+d),tint);
 }

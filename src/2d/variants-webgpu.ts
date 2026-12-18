@@ -310,7 +310,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
           const start = scene.batchStart[i];
           const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
           pass.setBindGroup(1, scene.batchTexture[i]!.group!);
-          pass.draw(6, end - start, 0, start);
+          pass.draw(4, end - start, 0, start);
         }
       } else {
         const emissive = scene.emissionBuffer;
@@ -349,7 +349,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
             const end = i + 1 < scene.batchCount ? scene.batchStart[i + 1] : scene.visible;
             pass.setBindGroup(1, several ? features!.group(scene, i) : effect?.kind === 'hook' ? hooks!.group(effect)
               : effect?.kind === 'map' ? colorMaps.group(effect) : texture.group!);
-            pass.draw(6, end - start, 0, start);
+            pass.draw(4, end - start, 0, start);
           }
         }
       }
