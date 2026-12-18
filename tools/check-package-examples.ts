@@ -32,6 +32,7 @@ const publicImports = {
   '../../src/engine.js': 'zorzajs',
   '../../src/index.js': 'zorzajs',
   '../../src/scene/orbit.js': 'zorzajs',
+  '../../src/ui/labels-3d.js': 'zorzajs',
   '../../src/asset/pack-reader.js': 'zorzajs/asset',
   '../../src/asset/primitives.js': 'zorzajs/geometry',
   '../../src/asset/mesh-builder.js': 'zorzajs/geometry',
