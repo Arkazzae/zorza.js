@@ -55,6 +55,8 @@ On WebGPU, `passBusyMs` merges timestamp intervals from the application's render
 
 ## GPU controls for moving blocks
 
+Use the command below for `addMany2D` and `ParticleContainer`. Add `--sprites` with a separate output directory to compare `addSprite` with `Sprite`.
+
 ```sh
 node tools/bench/pixi-blocks-gpu.ts --pixi .shots/pixi823 --angles unique --out .shots/gpu-unique823-controls
 ```

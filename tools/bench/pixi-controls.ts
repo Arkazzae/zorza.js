@@ -1,4 +1,4 @@
-// One browser invocation times both libraries. Use the same workload and within-page
+// In CPU tests one browser invocation times both libraries. Use the same workload and within-page
 // order for A, B, C and D, in four separate browsers per group and backend.
 import assert from 'node:assert/strict';
 import { judgePairedRatios, noiseMargin, validatedControlMargin } from './gate.ts';
@@ -43,4 +43,25 @@ export function controlVerdict(samples: ControlSample[]) {
   const nine = judgePairedRatios(replay, validatedControlMargin(calibrated, five), 9);
   const margin = validatedControlMargin(calibrated, nine);
   return { calibration, calibrated, replay, five, nine, margin, comparison, decision: judgePairedRatios(comparison, margin, 9) };
+}
+
+/** One GPU timing per browser. Keep the PixiJS launch next to A and alternate their order. */
+export function gpuControlOrder(group: number) {
+  const roles = controlOrder(group);
+  roles.splice(roles.indexOf('A') + group % 2, 0, 'P');
+  return roles;
+}
+
+interface GpuRow { launch: number; role?: string; sha256: string }
+
+/** The caller checks renderer identity, work and order before combining the five readings. */
+export function gpuComparison<T extends GpuRow>(series: T[], ms: (row: T) => number, local: string, reference: string) {
+  const pixi = series.filter(r => r.role === 'P').map(ms);
+  const samples = series.filter(r => r.role !== 'P').map(r => ({
+    group: r.launch, role: r.role!, receipt: r.sha256, zorza: ms(r), pixi: pixi[r.launch - 1],
+  }));
+  const verdict = controlVerdict(samples);
+  const zorza = samples.filter(r => r.role === 'A').map(r => r.zorza);
+  const median = (series: number[]) => series.sort((a, b) => a - b)[4];
+  return { medianMs: { [local]: median(zorza), [reference]: median(pixi) }, verdict };
 }

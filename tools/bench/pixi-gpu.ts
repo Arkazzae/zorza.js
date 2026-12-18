@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { productionPlugin } from '../production.ts';
 import { CASES, pixiQuery } from './pixi-pairs.ts';
 import { readGpuWindow } from './pixi-window.ts';
-import { controlOrder, controlVerdict } from './pixi-controls.ts';
+import { gpuControlOrder, gpuComparison } from './pixi-controls.ts';
 
 interface Request { backend: string; case: string; engine: string }
 const engines = ['zorza', 'pixi'];
@@ -68,8 +68,7 @@ export function gpuPlan(launches: number, controls = false, scene?: string): Ent
   assert(launches === 9 && scene && CASES.some(c => c === scene),
     '--controls requires nine groups and --case sprites16|sprites17|labels');
   return Array.from({ length: launches }, (_, i) => {
-    const roles = controlOrder(i + 1);
-    roles.splice(roles.indexOf('A') + (i + 1) % 2, 0, 'P');
+    const roles = gpuControlOrder(i + 1);
     return (i % 2 ? [...backends].reverse() : backends).flatMap(backend => roles.map(role => ({
       role, request: { backend, case: scene, engine: role === 'P' ? 'pixi' : 'zorza' },
     })));
@@ -106,15 +105,8 @@ export function gpuVerdicts(rows: Shot[], scene: string) {
   }
   return backends.map(backend => {
     const series = rows.filter(r => r.backend === backend);
-    const pixi = series.filter(r => r.role === 'P').map(r => r.ms);
-    const samples = series.filter(r => r.role !== 'P').map(r => ({
-      group: r.launch, role: r.role!, receipt: r.sha256, zorza: r.ms, pixi: pixi[r.launch - 1],
-    }));
-    const verdict = controlVerdict(samples);
-    const zorza = samples.filter(r => r.role === 'A').map(r => r.zorza);
-    const median = (times: number[]) => times.sort((a, b) => a - b)[4];
     return { backend, case: scene, metric: series[0].metric, launches: 9,
-      medianMs: { zorza: median(zorza), pixi: median(pixi) }, verdict };
+      ...gpuComparison(series, r => r.ms, 'zorza', 'pixi') };
   });
 }
 

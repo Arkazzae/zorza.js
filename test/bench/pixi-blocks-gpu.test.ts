@@ -28,10 +28,10 @@ test('GPU controls keep a single adjacent alternating PixiJS measurement for eac
   }
 });
 
-function reports() {
-  return gpuPlan(pixi, 'unique').map(({ group, role, request }, i) => {
-    const ms: Record<string, number> = role === 'P' ? { ParticleContainer: 2 * group }
-      : { addMany2D: role === 'A' || role === 'B' ? group : group * 3 };
+function reports(sprites = false) {
+  return gpuPlan(pixi, 'unique', sprites).map(({ group, role, request }, i) => {
+    const ms: Record<string, number> = role === 'P' ? { [sprites ? 'Sprite' : 'ParticleContainer']: 2 * group }
+      : { [sprites ? 'addSprite' : 'addMany2D']: role === 'A' || role === 'B' ? group : group * 3 };
     return { ...request, launch: group, role, ms, chrome: { version: 'test', flags: [] }, renderer: request.backend,
       adapter: { vendor: 'amd' }, api: { draws: 2 }, sha256: (i + 1).toString(16).padStart(64, '0') };
   });
@@ -62,5 +62,32 @@ test('GPU controls reject incomplete, reused or inconsistent launches including 
     const copy = reports();
     change(copy.find(r => r.role === 'P' && r.launch === 9)!);
     assert.throws(() => gpuVerdicts(copy, 'unique'));
+  }
+});
+
+test('individual sprites keep all 90 GPU launches and reject block or mixed receipts', () => {
+  for (const angles of ['repeat', 'unique']) {
+    const plan = gpuPlan(pixi, angles, true);
+    assert.equal(plan.length, 90);
+    assert.deepEqual(plan, gpuPlan(pixi, angles).map(({ group, role, request }) => ({
+      group, role, request: { ...request, order: role === 'P' ? 1 : 0 },
+    })));
+  }
+  const rows = reports(true);
+  const summary = gpuVerdicts(rows, 'unique', true);
+  assert.deepEqual(summary.map(r => r.backend), ['webgpu', 'webgl2']);
+  for (const result of summary) {
+    assert.deepEqual(result.medianMs, { addSprite: 5, Sprite: 10 });
+    assert.deepEqual(result.verdict.comparison, Array(9).fill(2));
+    assert.equal(result.verdict.decision.verdict, 'win');
+  }
+  assert.throws(() => gpuVerdicts(rows, 'unique'));
+  assert.throws(() => gpuVerdicts(reports(), 'unique', true));
+  for (const role of ['A', 'P']) {
+    const copy = reports(true), row = copy.find(r => r.role === role)!;
+    row.ms[role === 'P' ? 'Sprite' : 'addSprite'] = NaN;
+    assert.throws(() => gpuVerdicts(copy, 'unique', true));
+    row.ms = reports().find(r => r.role === role)!.ms;
+    assert.throws(() => gpuVerdicts(copy, 'unique', true));
   }
 });
