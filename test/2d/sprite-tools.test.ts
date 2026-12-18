@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine2D, nineSlice, tile, createMask } from '../../src/2d/index.ts';
+import { createEngine2D, nineSlice, tile, createMask2D } from '../../src/2d/index.ts';
 import type { Scene2D } from '../../src/2d/scene.ts';
 import type { Sprite2D } from '../../src/2d/sprite-objects.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -161,9 +161,9 @@ test('coverage masks update a dedicated RGBA texture and its hit test, keeping s
   const data = Uint8Array.of(255, 0, 0, 100, 0, 255, 0, 255);
   const settings = { width: 2, height: 1, data, coverage: Uint8Array.of(127, 255), threshold: 50, picking: scene };
   const initial = engine.stats.textureBytes;
-  assert.throws(() => createMask(engine, { ...settings, threshold: 255 }), /threshold/);
+  assert.throws(() => createMask2D(engine, { ...settings, threshold: 255 }), /threshold/);
   assert.equal(engine.stats.textureBytes, initial);
-  const mask = createMask(engine, settings);
+  const mask = createMask2D(engine, settings);
   const sprite = scene.addSprite({ texture: mask.texture });
   assert.ok(scene.pick(0, 0) === null);
   assert.ok(scene.pick(1, 0) === sprite);

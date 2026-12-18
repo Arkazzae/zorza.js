@@ -1,5 +1,5 @@
 import { frames } from '../lifecycle/harness.ts';
-import { createLabels, fitCamera, type CameraFitOptions2D, type Engine2D } from '../../src/2d/index.ts';
+import { createLabels2D, fitCamera, type CameraFitOptions2D, type Engine2D } from '../../src/2d/index.ts';
 import { projectLabels2D } from '../../src/2d/labels.ts';
 import { screenOffset } from '../../src/core/screen-offset.ts';
 
@@ -13,7 +13,7 @@ const steps = cameraSweepSteps, laps = 120, samples = 15;
 export function createCameraSweep(engine: Engine2D, canvas: HTMLCanvasElement) {
   engine.resize(width, height, dpr);
   const scene = engine.createScene({ spriteCapacity: 1 }), camera = engine.createCamera();
-  const labels = createLabels(scene, { container: document.createElement('div') });
+  const labels = createLabels2D(scene, { container: document.createElement('div') });
   for (let i = 0; i < 500; i++) labels.add(document.createElement('span'), { position: [i * 19 % bounds.width, i * 17 % bounds.height] });
   const anchors = labels._table;
   const pointerX = width * 0.63, pointerY = height * 0.71;

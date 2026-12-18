@@ -203,7 +203,7 @@ export type { BodyPoseSource } from './scene/body-bindings.ts';
 
 import type { ModelInstance, SceneModels } from './engine-models.ts';
 export type { ModelInstance, ModelJoint } from './engine-models.ts';
-export type { PlayOptions, StopOptions, AnimEvent } from './anim/player.ts';
+export type { PlayOptions as ClipPlayOptions, StopOptions, AnimEvent } from './anim/player.ts';
 
 export type ModelScene<K extends string> = {
   add(model: K, options?: AddOptions): ModelInstance;

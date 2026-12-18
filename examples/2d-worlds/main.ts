@@ -1,5 +1,5 @@
 import {
-  createChunkedSurface, createColorMap, createEngine2D, createLabels, createShapes, fitCamera, type BackendPreference, type ChunkedSurface2D, type Engine2D, type Scene2D,
+  createChunkedSurface, createColorMap, createEngine2D, createLabels2D, createShapes, fitCamera, type BackendPreference, type ChunkedSurface2D, type Engine2D, type Scene2D,
   type ShapeStyle2D,
 } from '../../src/2d/index.ts';
 import { Stepper } from '../../src/core/index.ts';
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
   const shot = new Float64Array(3);
   let liveShot = false, age = 0, currentTeam = 0, blastX = 0, blastY = 0, flashTime = 0, craters = 0;
 
-  const labels = createLabels(present, { container: canvas.parentElement! });
+  const labels = createLabels2D(present, { container: canvas.parentElement! });
   const labelLava = document.getElementById('mark-lava')!;
   const labelEmber = document.getElementById('mark-ember')!;
   const labelSlate = document.getElementById('mark-slate')!;

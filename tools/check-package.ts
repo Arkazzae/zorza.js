@@ -690,33 +690,6 @@ function checkContents(info: PackInfo, packageDir: string): Outcome {
   };
 }
 
-// Check every pair of entries. Only three pairs use the same name for different APIs.
-// Resolve those names explicitly in a barrel containing just that pair, so an unrelated
-// entry exporting any of them still produces TS2308 in one of the other barrels.
-function writeExportChecks(consumer: string, manifest: { name: string; exports: Record<string, unknown> }): string[] {
-  const paths = Object.keys(manifest.exports).filter(path => path !== './package.json');
-  const files: string[] = [];
-  function barrel(entries: string[], resolve?: string): void {
-    const file = `all-exports-${files.length}.ts`;
-    const lines = entries.map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`);
-    if (resolve) lines.push(resolve);
-    writeFileSync(join(consumer, file), lines.join('\n'));
-    files.push(file);
-  }
-  if (!paths.includes('./audio/raw')) { // Before 0.8 the names were unique.
-    barrel(paths);
-    return files;
-  }
-  const rest = paths.filter(path => !['.', './2d', './anim', './audio'].includes(path));
-  barrel([...rest, '.', './anim']);
-  barrel([...rest, './2d', './audio']);
-  barrel(['./anim', './audio']);
-  barrel(['.', './2d'], "export { addMany, createLabels } from 'zorzajs';");
-  barrel(['./2d', './anim'], "export { createMask } from 'zorzajs/2d';");
-  barrel(['.', './audio'], "export type { PlayOptions } from 'zorzajs';");
-  return files;
-}
-
 function checkTypes(consumer: string, temp: string, versions: readonly string[]): Outcome[] {
   const installedPackage = join(consumer, 'node_modules', 'zorzajs');
   const readme = readFileSync(join(installedPackage, 'README.md'), 'utf8');
@@ -732,8 +705,10 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
     if (syntax.status !== 0) throw new Error(`the README example must run as JavaScript\n${syntax.stderr || syntax.error?.message}`);
   }
   const manifest: { name: string; exports: Record<string, unknown> } = JSON.parse(readFileSync(join(installedPackage, 'package.json'), 'utf8'));
+  const exports = Object.keys(manifest.exports).filter(path => path !== './package.json')
+    .map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`).join('\n');
   writeFileSync(join(consumer, 'readme.ts'), example);
-  const barrels = writeExportChecks(consumer, manifest);
+  writeFileSync(join(consumer, 'all-exports.ts'), exports);
   writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
   const nodeGi = manifest.exports['./gi/worker'] === undefined ? '' : CONSUMER_NODE_GI_TS;
   writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS + nodeGi);
@@ -760,7 +735,7 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
       const withWebGpuTypes = browser && needsWebGpuTypes;
       const webGpuTypes = withWebGpuTypes ? { types: [WEBGPU_TYPES], typeRoots: [nodeModules] } : {};
       const config = join(consumer, `tsconfig.${name.toLowerCase().replace(/[^a-z]+/g, '-')}.json`);
-      const files = browser ? [file, 'readme.ts', ...barrels] : [file];
+      const files = browser ? [file, 'readme.ts', 'all-exports.ts'] : [file];
       writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options, ...webGpuTypes }, files }, null, 2));
       const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
       const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();

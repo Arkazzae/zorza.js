@@ -159,7 +159,7 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | `Scene.anchors`, `anchorOffset`, `isAnchorAlive`, `A_X`, `A_Y`, `A_VISIBLE` | Read `tag.x`, `tag.y`, `tag.visible` and `tag.removed`. |
 | `Anchors`, `AnchorElement`, `AnchorElements` | Use `Labels` for the set and `Label` for one element. |
 | `ANCHOR_FIELDS`, `A_DEPTH` | Removed. The label reports its CSS position and visibility. |
-| `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D`, `AnchorCamera2D` | Use the scene's `createLabels` and update `label.position`. Projection runs after rendering. |
+| `createAnchors`, `addWorldAnchor`, `removeAnchor`, `setAnchorPosition`, `projectAnchors2D`, `AnchorCamera2D` | Use `createLabels` in 3D or `createLabels2D` in 2D and update `label.position`. Projection runs after rendering. |
 
 ### Particle emitters
 
@@ -214,7 +214,7 @@ Keep the object returned by each add call. Change its properties before renderin
 | `Scene2D.setSpritePose`, `TextScene2D.setSpritePose` | `sprite.x = x; sprite.y = y; sprite.rotation = angle` |
 | `Scene2D.setSpriteTransform`, `TextScene2D.setSpriteTransform` | Set `sprite.width` and `sprite.height` as well as the pose. |
 | `Scene2D.setSpritePoseYUp`, `TextScene2D.setSpritePoseYUp` | `sprite.follow(body, { originX: ox, originY: oy, pixelsPerMeter: k })` |
-| `Scene2D.setSpritePosesYUp`, `TextScene2D.setSpritePosesYUp` | Convert each pose as above. For a crowd, write the converted triples to `addMany`'s `poses` and call `changed()`. |
+| `Scene2D.setSpritePosesYUp`, `TextScene2D.setSpritePosesYUp` | Convert each pose as above. For a crowd, write the converted triples to `addMany2D`'s `poses` and call `changed()`. |
 | `Scene2D.setSpriteRegion`, `TextScene2D.setSpriteRegion` | `sprite.region = { x, y, width, height }` |
 | `Scene2D.addLine`, `TextScene2D.addLine` | Returns a `Line2D`. |
 | `LineOptions2D.color` | `tint: [r, g, b], alpha: a` |
@@ -240,7 +240,7 @@ Keep the object returned by each add call. Change its properties before renderin
 | `TextScene2D.setTextNumber` | `label.setNumber(value, fractionDigits)` |
 | `TextScene2D.setTextCodes` | `label.setCodes(codes, count)` |
 | `TextScene2D.setTextPose` | `label.x = x; label.y = y; label.rotation = angle` |
-| `loadSpriteTools2D` | Use `scene.addGroup()`. Import `nineSlice`, `tile` and `createMask` directly. |
+| `loadSpriteTools2D` | Use `scene.addGroup()`. Import `nineSlice`, `tile` and `createMask2D` directly. |
 | `GroupOptions2D` | Set properties on the group. Panel options use `rotation` for the angle. |
 | `PanelOptions2D`, `NineSliceOptions2D`, `TileOptions2D` | Use `rotation` and split RGBA into `tint` and `alpha`. |
 | `SpriteGroup2D` | `Group2D` can also hold groups, lines and text. |

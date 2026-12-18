@@ -42,9 +42,9 @@ const kind: LabelKind<number, Sprite2D> = {
 };
 
 /** Add HTML elements at world positions or use follow to attach them to a sprite. */
-export function createLabels(scene: Scene2D, options?: LabelsOptions): Labels2D {
+export function createLabels2D(scene: Scene2D, options?: LabelsOptions): Labels2D {
   const host = (scene as DrawScene)?.labelHost;
-  if (!host) fail('createLabels: expected a scene from engine.createScene');
-  if (scene.destroyed) fail('createLabels: the scene was destroyed');
+  if (!host) fail('createLabels2D: expected a scene from engine.createScene');
+  if (scene.destroyed) fail('createLabels2D: the scene was destroyed');
   return new Labels<Sprite2D>(host as LabelHost<unknown>, kind, scene, options);
 }

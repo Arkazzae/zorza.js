@@ -1,4 +1,4 @@
-import { createEngine2D, nineSlice, tile, createMask, type BackendPreference, type Sprite2D } from '../../src/2d/index.ts';
+import { createEngine2D, nineSlice, tile, createMask2D, type BackendPreference, type Sprite2D } from '../../src/2d/index.ts';
 import type { Scene2D } from '../../src/2d/scene.ts';
 import { check, finishChecks, harness } from '../lifecycle/harness.ts';
 
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     left: 1, right: 1, top: 1, bottom: 1, scale: 6 });
   const tiles = tile(batch, { texture, x: 120, y: 120, width: 14, height: 9, scale: 6 });
   tiles.clip = { x: 3, y: 0, width: 10, height: 8 };
-  const mask = createMask(engine, { width: 2, height: 1, data: Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255),
+  const mask = createMask2D(engine, { width: 2, height: 1, data: Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255),
     coverage: Uint8Array.of(255, 0), picking: batch });
   const group = batch.addGroup();
   const icon = group.addSprite({ texture: mask.texture, width: 40, height: 20 });

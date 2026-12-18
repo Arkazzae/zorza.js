@@ -35,7 +35,10 @@ export class Many2D {
   }
 
   #live(): void {
-    if (!this.alive) fail(this.#scene.destroyed ? '2D scene was destroyed' : '2D sprite block was removed');
+    if (!this.alive) {
+      if (this.#scene.destroyed) fail('2D scene was destroyed');
+      fail('2D sprite block was removed');
+    }
   }
 
   /** Sprites drawn, the first `count` of the block. */
@@ -77,7 +80,7 @@ export class Many2D {
 }
 
 /** `count` sprites on one texture of `scene`, posed from one array. */
-export function addMany(scene: Scene2D, texture: Texture2D, count: number, options: Omit<SpriteOptions2D, 'texture'> = {}): Many2D {
+export function addMany2D(scene: Scene2D, texture: Texture2D, count: number, options: Omit<SpriteOptions2D, 'texture'> = {}): Many2D {
   const s = scene as DrawScene;
   s.checkOpen();
   if (!Number.isInteger(count) || count < 1) fail('2D sprite block: count must be a positive integer');

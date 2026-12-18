@@ -1,5 +1,5 @@
 export { createEngine2D, type CaptureOptions2D, type Engine2D, type EngineOptions2D, type PixelLayout2D, type Stats2D } from './engine.ts';
-export { createLabels, type Label2D, type Labels2D, type LabelOptions2D, type LabelsOptions } from './labels.ts';
+export { createLabels2D, type Label2D, type Labels2D, type LabelOptions2D, type LabelsOptions } from './labels.ts';
 export { fitCamera } from './camera-fit.ts';
 export { Camera2D, type CameraOptions2D, type CameraFitOptions2D, type CameraBounds2D, type Point2D } from './camera.ts';
 export type {
@@ -19,6 +19,6 @@ export type { BloomMode2D, BloomOptions2D } from './bloom-options.ts';
 export type * from './text-types.ts';
 export type { SpritePointerEvent2D } from './tools.ts';
 export type { GroupOptions2D, PanelOptions2D, NineSliceOptions2D, TileOptions2D, SpriteMaskOptions2D, SpriteMask2D } from './sprite-tools.ts';
-export { createMask, nineSlice, tile } from './sprite-tools.ts';
+export { createMask2D, nineSlice, tile } from './sprite-tools.ts';
 export type { Group2D, Item2D, ItemOptions2D, Line2D, Sprite2D, Tint2D } from './sprite-objects.ts';
-export { addMany, type Many2D } from './many.ts';
+export { addMany2D, type Many2D } from './many.ts';

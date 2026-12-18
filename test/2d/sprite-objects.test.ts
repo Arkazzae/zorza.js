@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DrawScene, QUAD_FLOATS, type TextureRecord } from '../../src/2d/scene.ts';
 import { attachPicking } from '../../src/2d/pick-index.ts';
-import { addMany } from '../../src/2d/many.ts';
+import { addMany2D } from '../../src/2d/many.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 
 const record = (width: number, height: number): TextureRecord => ({ width, height, users: 0 });
@@ -53,7 +53,7 @@ test('a destroyed scene refuses writes', () => {
   const scene = makeScene(64, false, 2);
   const sprite = scene.addSprite({ texture: bunny });
   const line = scene.addLine({ x0: 0, y0: 0, x1: 5, y1: 5 });
-  const many = addMany(scene, gun, 4);
+  const many = addMany2D(scene, gun, 4);
   scene.destroy();
   assert.throws(() => { sprite.y = 5; }, /scene was destroyed/);
   assert.throws(() => line.set(1, 1, 2, 2), /scene was destroyed/);
@@ -172,7 +172,7 @@ test('a pose that cannot be placed leaves the writes after it marked for the nex
 
 test('a sprite block refuses writes after removal and outside its range', () => {
   const scene = makeScene();
-  const many = addMany(scene, gun, 8);
+  const many = addMany2D(scene, gun, 8);
   assert.throws(() => many.changed(4, 5), /outside the block/);
   assert.throws(() => { many.count = 9; }, /capacity/);
   many.remove();
@@ -189,7 +189,7 @@ test("objects write the same quad bits as 0.7.2's calls", () => {
     assert.deepEqual(quad(objects, sprites[i].slot), todayPose(x, y, a, t.width, t.height, 0.5, 0.25));
   });
   // A block against the same poses.
-  const block = makeScene(), many = addMany(block, bunny, 3, { anchorX: 0.5, anchorY: 0.25 });
+  const block = makeScene(), many = addMany2D(block, bunny, 3, { anchorX: 0.5, anchorY: 0.25 });
   poses.forEach(([x, y, a], i) => many.poses.set([x, y, a], i * 3));
   many.changed();
   poses.forEach(([x, y, a], i) => assert.deepEqual(quad(block, i), todayPose(x, y, a, 26, 37, 0.5, 0.25)));
@@ -275,7 +275,7 @@ test('a flipped atlas region mirrors its hit mask without moving the anchor', ()
 
 test('a dense crowd lends its records until clipping or another item requires compaction', () => {
   const scene = makeScene(4);
-  const many = addMany(scene, gun, 2);
+  const many = addMany2D(scene, gun, 2);
   many.poses.set([1, 2, 0, 12, 3, 0]);
   many.changed();
   scene.prepare(0, 0, 40, 40);

@@ -63,7 +63,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
     types: [
-      'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'Instance', 'AddOptions', 'InstancePointerEvent', 'Many', 'Attachments', 'JointSource',
+      'Engine', 'EngineOptions', 'ClipPlayOptions', 'Scene', 'SceneOptions', 'SceneContent', 'Instance', 'AddOptions', 'InstancePointerEvent', 'Many', 'Attachments', 'JointSource',
       'Camera', 'CameraProjection', 'Stats', 'CpuSplit', 'Tier', 'QualityKnobs', 'PostSettings', 'ToneMapper', 'ColorLut', 'LightDesc', 'LightKind',
       'ShadowDesc', 'LightCulling', 'Fog', 'FogDesc', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
       'MaterialSpecular', 'LightmapSetDesc', 'Label', 'Labels', 'LabelOptions', 'LabelsOptions', 'LabelPosition', 'PackContent', 'PackContentOptions', 'PackLevel', 'PackLines', 'PackPlacement', 'OpenPackOptions',
@@ -78,7 +78,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './2d': {
-    values: ['createEngine2D', 'createLabels', 'createMask', 'nineSlice', 'tile', 'addMany', 'fitCamera', 'createColorMap', 'createShapes', 'createChunkedSurface', 'Camera2D', 'checkBackendSupport'],
+    values: ['createEngine2D', 'createLabels2D', 'createMask2D', 'nineSlice', 'tile', 'addMany2D', 'fitCamera', 'createColorMap', 'createShapes', 'createChunkedSurface', 'Camera2D', 'checkBackendSupport'],
     types: [
       'Engine2D', 'EngineOptions2D', 'Stats2D', 'Scene2D', 'SpriteOptions2D', 'LineOptions2D', 'Texture2D', 'Point2D',
       'Backend', 'BackendPreference', 'BackendFailure', 'BackendSupport', 'WebGL2Support', 'WebGL2Status',

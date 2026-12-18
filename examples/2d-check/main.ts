@@ -4,7 +4,7 @@
 // worldToScreen puts it and screenToWorld must give back its world point. Each probe is recorded in stats.probes, so
 // the two backends' runs can be compared value for value (they must agree within 1 step).
 
-import { createEngine2D, createLabels, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
+import { createEngine2D, createLabels2D, fitCamera, type BackendPreference } from '../../src/2d/index.ts';
 import { timeCameras } from './camera-timing.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
@@ -97,7 +97,7 @@ async function main(): Promise<void> {
   const board = engine.createScene({ spriteCapacity: 2 });
   const marker = board.addSprite({ texture: green, x: 0, y: 0, width: 4, height: 4 });
   const inspector = document.createElement('span');
-  const selected = createLabels(board).add(inspector, { follow: marker, offset: [2, 2] });
+  const selected = createLabels2D(board).add(inspector, { follow: marker, offset: [2, 2] });
   let maximumZoomError = 0, maximumAnchorError = 0, flags = true;
   for (const [width, height, dpr] of [[329, 221, 1.25], [187, 309, 1.35], [187, 309, 1.6]]) {
     canvas.style.width = `${width}px`;

@@ -33,7 +33,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapes` (from `createShapes`) on each scene that uses them. Await `scene.ready` before drawing or capturing. |
 | [Render offscreen](api/2d.md#render-targets-and-capture) | `createRenderTarget` returns a texture. Pass it to `render` as the destination and sample it in a later pass. Use `resizeRenderTarget` to replace its storage and `capture` to read pixels. |
 | [Frame the world](api/camera-and-views.md#camera) | `frameBounds` uses output pixels for the 3D view and padding. In 2D, `fitCamera` and `zoomCameraAt` take CSS pixels. `clampCamera` confines the 2D view to a world rectangle. |
-| [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createLabels` from `zorzajs/2d`. Call `createLabels(scene).add(element, { position: [x, y] })` or pass `{ follow: sprite }`. |
+| [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createLabels2D` from `zorzajs/2d`. Call `createLabels2D(scene).add(element, { position: [x, y] })` or pass `{ follow: sprite }`. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
 | [Diffuse GI](api/gi.md#overlapping-regions) | **Experimental.** Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
 | [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `scene.volumes[i].write(bytes, region?)`. |
@@ -163,7 +163,7 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
 //                   engine.createScene(), createTexture(options), await engine.loadTexture(url, options?), createCamera(), render(scene, camera)
 //                   await scene.ready; engine.start(scene, camera, (dt, time) => {}); engine.stop()
-//                   scene.addGroup(), scene.addLine(options), addMany(scene, texture, count, options?)
+//                   scene.addGroup(), scene.addLine(options), addMany2D(scene, texture, count, options?)
 //                   scene.addSprite({ texture, x?, y?, width?, height?, rotation?, anchor?, tint?, alpha?, ... }) -> Sprite2D
 //                   sprite.x, y, rotation, scale, flipX, flipY, tint, alpha, layer, visible (fields; placed at the next render); sprite.remove()
 //                   y-up poses: sprite.x = ox + x * k; sprite.y = oy - y * k; sprite.rotation = -angle

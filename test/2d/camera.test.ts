@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createEngine2D, createLabels, fitCamera } from '../../src/2d/index.ts';
+import { createEngine2D, createLabels2D, fitCamera } from '../../src/2d/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { runProbe } from '../support/probe-process.ts';
 import { commentIndex, productionModule } from '../../tools/production.ts';
@@ -79,7 +79,7 @@ test('anchored zoom, picking and anchor projection agree through pan, zoom and f
   const { engine } = await rig(741, 395, 1.35);
   const camera = engine.createCamera();
   const scene = engine.createScene();
-  const anchor = createLabels(scene, { container }).add(element(), { position: [0, 0] });
+  const anchor = createLabels2D(scene, { container }).add(element(), { position: [0, 0] });
   const point = { x: 0, y: 0 }, world = { x: 0, y: 0 };
   for (const snap of [false, true]) {
     camera.pixelSnap = snap;
@@ -125,7 +125,7 @@ test('labels follow sprite and group poses and release their elements', async ()
   group.x = 50; group.y = 25; group.scale = 2; group.rotation = Math.PI / 2;
   const sprite = group.addSprite({ texture, x: 4, y: 3 });
   sprite.scale = 3;
-  const labels = createLabels(scene, { container });
+  const labels = createLabels2D(scene, { container });
   assert.throws(() => labels.add(element(), { follow: other.addSprite({ texture }) }), /live sprite/);
   assert.throws(() => labels.add(element(), { position: [2] }), /two finite/);
   const outside = labels.add(element(), { position: [-0.2, 0] });

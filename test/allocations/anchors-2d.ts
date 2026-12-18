@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { Camera2D } from '../../src/2d/camera.ts';
-import { createLabels, projectLabels2D } from '../../src/2d/labels.ts';
+import { createLabels2D, projectLabels2D } from '../../src/2d/labels.ts';
 import { screenOffset } from '../../src/core/screen-offset.ts';
 import { createEngine2D } from '../../src/2d/engine.ts';
 import { FakeCanvas, createFakeGl } from '../gpu/fake-gl.ts';
 import { checkExactHeap } from './exact-heap.ts';
 
 const engine = await createEngine2D(new FakeCanvas(createFakeGl().gl, 528, 998).canvas, { backend: 'webgl2' });
-const labels = createLabels(engine.createScene(), { container: { appendChild() {} } as unknown as HTMLElement });
+const labels = createLabels2D(engine.createScene(), { container: { appendChild() {} } as unknown as HTMLElement });
 const anchors = labels._table;
 const handles = Array.from({ length: 500 }, (_, i) =>
   labels.add({ style: {}, remove() {} } as HTMLElement, { position: [i * 19 % 220, i * 17 % 400] }).position);

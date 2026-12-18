@@ -8,7 +8,6 @@
 // their entry as well.
 
 import { hexToLinear } from '../core/math/color.ts';
-export { hexToLinear } from '../core/math/color.ts';
 import { fail } from '../core/assert.ts';
 import {
   freeLight, freeLightSlot, LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_OWN, LIGHT_POINT, LIGHT_SPOT, L_INFO, L_POS, markLight, O_COLOR, O_DIR,

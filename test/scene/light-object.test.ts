@@ -9,7 +9,7 @@ import { installFakeWebGpu } from '../render/fakes.ts';
 import { createEngine, type Engine, type LightDesc, type Scene } from '../../src/engine.ts';
 import { createLightRecords, writeLight, LIGHT_FLOATS, L_COLOR, L_INFO, type LightList } from '../../src/render/lights.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
-import { hexToLinear } from '../../src/scene/light-object.ts';
+import { hexToLinear } from '../../src/core/math/color.ts';
 import { closestNames } from '../../src/scene/named.ts';
 
 const box: MeshDesc = {

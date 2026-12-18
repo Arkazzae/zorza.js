@@ -99,12 +99,12 @@ For a 2D camera, import `fitCamera` from `zorzajs/2d`. Call `fitCamera(engine, c
 
 ## 2D world anchors
 
-Import `createLabels` from `zorzajs/2d`. A label can stand at a world point or follow a sprite through nested groups. The engine positions each HTML element after drawing the scene to the canvas.
+Import `createLabels2D` from `zorzajs/2d`. A label can stand at a world point or follow a sprite through nested groups. The engine positions each HTML element after drawing the scene to the canvas.
 
 ```ts
-import { createLabels } from 'zorzajs/2d';
+import { createLabels2D } from 'zorzajs/2d';
 
-const labels = createLabels(scene);
+const labels = createLabels2D(scene);
 const cell = labels.add(document.getElementById('inspector')!, { position: [42.5, 68.5] });
 const name = labels.add(document.getElementById('name')!, {
   follow: ship, offset: [0, -20], anchor: [0.5, 1],
@@ -113,4 +113,4 @@ const name = labels.add(document.getElementById('name')!, {
 
 Use `cell.position.set(x, y)` to move the world point. The name's offset starts at the sprite anchor and turns and scales with the sprite. Its HTML stays upright. Read `name.x` and `name.y` in CSS pixels after drawing. Call `name.remove()` to detach the element.
 
-For an offscreen canvas, supply an overlay with `createLabels(scene, { container })`. Position the container over the entire canvas. Destroying the scene removes its labels.
+For an offscreen canvas, supply an overlay with `createLabels2D(scene, { container })`. Position the container over the entire canvas. Destroying the scene removes its labels.

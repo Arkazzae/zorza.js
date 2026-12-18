@@ -150,7 +150,7 @@ function bytes(value: Bytes, count: number): boolean {
 }
 
 /** Compose coverage into a dedicated straight-alpha texture, compatible with the stock and multi-texture pipelines. */
-export function createMask(engine: Engine2D, options: SpriteMaskOptions2D): SpriteMask2D {
+export function createMask2D(engine: Engine2D, options: SpriteMaskOptions2D): SpriteMask2D {
   const { width, height, data, picking, threshold = 0 } = options;
   const count = width * height;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || !bytes(data, 4 * count)) {
