@@ -28,6 +28,7 @@ With Vite's default `base: '/'`, the build loads `/assets/...` by root-relative 
 
 The engine needs no settings for a sandboxed host:
 
+- In 2D, pass a `Blob` or a `data:` URL directly to `engine.loadTexture`. The engine decodes either without a fetch.
 - It starts no workers and uses no storage or `eval`.
 - It asks for the adapter's real texture and buffer limits.
 - `fetchPackStream` streams a `.bin` pack without `Range` or `Content-Encoding` headers ([pack layout](../architecture/assets-and-packs.md)).

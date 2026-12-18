@@ -55,7 +55,7 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 | Entry | Contents | Needs renderer? |
 | --- | --- | --- |
 | `zorzajs` | The 3D renderer and what a first scene needs. [Full list below the table](#the-zorzajs-entry) | Yes |
-| `zorzajs/2d` | Sprites, RGBA textures, line overlays and an orthographic camera on WebGPU or WebGL 2. [2D renderer](../reference/api/2d.md) | Yes |
+| `zorzajs/2d` | Sprites, lines and text on WebGPU or WebGL 2. [Turn a sprite](../guides/2d.md) · [2D renderer](../reference/api/2d.md) | Yes |
 | `zorzajs/anim` | Skeletons, clips, layered graphs, `createAnimWorld`, IK, look-at, spring bones | No |
 | `zorzajs/audio` | `createAudio`, buses, spatial sound, music, dialogue, sprites, reverb | No |
 | `zorzajs/input` | `createInput`, action maps, contexts, `createLook`, touch controls, gestures, picking, replay | No |

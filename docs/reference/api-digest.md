@@ -27,8 +27,8 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | [Refine a static mesh](api/content-and-geometry.md#tessellation-and-height-displacement) | Call `tessellate(input, options)` from `zorzajs/geometry` before `buildMesh` or `buildMeshes`. Use `region` and `maxEdgeLength` to limit subdivision. The optional height map affects the entire mesh. |
 | [Adjust material UVs](api/shaders-and-hooks.md#portable-shader-hooks) | **Experimental.** Set `surfaceFrame: true` on a hook to get the active view and tangent frame. Define `adjustUv` to move shared PBR samples together. |
 | [Limit work in flight](api/engine.md#gpu-completion-and-pacing) | **Experimental.** In your own loop, call `await engine.prepareFrameQueue?.()` once. When `queue.trySubmit` returns `null`, the draw did not run. |
-| [Pick a sprite](api/2d.md#picking-and-pointer-events) | Declare `picking: true` on the 2D engine and scene. Use `scene.pick(x, y)` in world space or attach `createPointerEvents2D` to a canvas. |
-| [Draw a label](api/2d.md#text) | Create an engine with `text: true`, a font with `createFont` and a scene with `textCapacity`. Update `addText` handles with `setText` or `setTextNumber`. Enable `batchTextures` to combine adjacent textures. |
+| [Pick a sprite](api/2d.md#picking-and-pointer-events) | Use `sprite.on('click', fn)`. For direct world queries, pass `picking: true` to `createScene` and call `scene.pick(x, y)` after `scene.ready`. |
+| [Draw a label](api/2d.md#text) | Use `text: true` on the engine, then `const font = engine.createFont({ family })` and `const label = scene.addText({ font })`. Write `label.text` or call `label.setNumber(score)`. |
 | [Draw a changing grid](api/2d.md#data-textures-and-colour-maps) | Use `createEngine2D` from `zorzajs/2d`. Declare `colorMaps` on the scene. For a single texture use `writeTextureRegion`. For a tiled world use `createChunkedSurface`, `markDirty` and `flush`. |
 | [Draw overlays and light](api/2d.md#shapes-blend-modes-and-emission) | Declare `bloom`, `spriteHooks` and `renderTargets` on the 2D engine as needed. Declare `blendModes`, `emission` and `shapes` (from `createShapes`) on each scene that uses them. Await `scene.ready` before drawing or capturing. |
 | [Render offscreen](api/2d.md#render-targets-and-capture) | `createRenderTarget` returns a texture. Pass it to `render` as the destination and sample it in a later pass. Use `resizeRenderTarget` to replace its storage and `capture` to read pixels. |
@@ -162,9 +162,11 @@ Scene.updateIrradianceGrid({ gridId?, firstProbe? = 0, probeCount?, irradiance, 
 
 // 2D
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
-//                   engine.createScene(), createTexture(), createCamera(), render(scene, camera);
+//                   engine.createScene(), createTexture(options), await engine.loadTexture(url, options?), createCamera(), render(scene, camera)
+//                   await scene.ready; engine.start(scene, camera, (dt, time) => {}); engine.stop()
+//                   scene.addGroup(), scene.addLine(options), addMany(scene, texture, count, options?)
 //                   scene.addSprite({ texture, x?, y?, width?, height?, rotation?, anchor?, tint?, alpha?, ... }) -> Sprite2D
-//                   sprite.x, y, rotation, scale, tint, alpha, layer, visible (fields; placed at the next render); sprite.remove()
+//                   sprite.x, y, rotation, scale, flipX, flipY, tint, alpha, layer, visible (fields; placed at the next render); sprite.remove()
 //                   y-up poses: sprite.x = ox + x * k; sprite.y = oy - y * k; sprite.rotation = -angle
 // zorzajs/physics2d: new World2D(opts?); world.createBody({ x?, y?, shape?, ... }) -> Body2D (x, y, rotation, velocity, on(name, fn), remove()), step(dt), stepFixed(), writePose(id, out), writePoses(ids, out, count?), debugDraw2D(world, out)
 

@@ -1,7 +1,6 @@
 {
   "limits": { "paragraphWords": 80, "cellChars": 200, "sentenceWords": 40 },
   "pages": {
-    "docs/guides/2d.md": { "paragraphs": 1 },
     "docs/guides/assets-and-packs.md": { "paragraphs": 3, "sentences": 2 },
     "docs/guides/attachments-and-anchors.md": { "paragraphs": 1 },
     "docs/guides/coming-from-three.md": { "cells": 5 },
@@ -10,7 +9,6 @@
     "docs/guides/materials.md": { "inFlight": "claude/api-materials" },
     "docs/guides/packing-in-the-browser.md": { "paragraphs": 7, "sentences": 3 },
     "docs/guides/scenes-and-instances.md": { "sentences": 1 },
-    "docs/reference/api/2d.md": { "paragraphs": 10, "cells": 8 },
     "docs/reference/api/camera-and-views.md": { "paragraphs": 3 },
     "docs/reference/api/content-and-geometry.md": { "paragraphs": 5, "cells": 5 },
     "docs/reference/api/engine.md": { "paragraphs": 2, "cells": 1, "sentences": 2 },

@@ -108,11 +108,11 @@ Suppose a 3D canvas is 960 × 540 CSS pixels and its output is 1920 × 1080. A 2
 
 Recompute the rectangle when the canvas or panel changes. Use the actual ratio between output and CSS dimensions on each axis. A 12 CSS pixel inset in this example is 24 output pixels. Update the camera with the view dimensions before picking or projecting labels outside the render loop.
 
-For a 2D camera, `fitCamera` takes the world rectangle and CSS padding directly. Use 12 for that same inset. See [mapping pointer input](2d.md#drawing-sprites-and-lines-zorzajs2d).
+For a 2D camera, import `fitCamera` from `zorzajs/2d`. Call `fitCamera(engine, camera, bounds, { padding: 12 })` for the same inset in CSS pixels. See [Move the camera](2d.md#move-the-camera).
 
 ## 2D world anchors
 
-Use `createAnchors` to keep 2D world points in a reusable table. Set their z coordinate to zero. Call `projectAnchors2D` after updating the camera, with the same CSS dimensions you passed to `engine.resize` and the canvas's current backing dimensions. The optional last argument expands visibility by a margin in CSS pixels.
+Use `createAnchors` to keep 2D world points in a reusable table. Set their z coordinate to zero. Call `projectAnchors2D` after updating the camera, using the logical viewport in CSS pixels and the canvas's current backing dimensions. If you call `engine.resize`, use the CSS dimensions you passed to it. The optional last argument expands visibility by a margin in CSS pixels.
 
 ```ts
 import {
