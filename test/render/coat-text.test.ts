@@ -1,6 +1,6 @@
 // The coat's forward texts, pinned: every module word with MODULE_CLEARCOAT (each geometry, fog and display colour,
-// material family the coat goes with, placement and UV set) composes to the text whose digest is below. The digest was
-// taken where the coat edits still lived in shaders/forward.wgsl.ts, so moving them keeps every coated text byte for byte.
+// material family the coat goes with, placement and UV set) composes to the text whose digest is below. The reviewed
+// UV1 fix turns the tangent frame after reconstruction. Reversing that move restores the previous digest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -37,7 +37,7 @@ test('until a scene with a coat loads its text, a coated word is refused by name
   assert.ok(forward.forwardModuleWgsl(MODULE_SPECULAR | MODULE_GLASS | MODULE_FOG).includes('fn fs_opaque('));
 });
 
-test('every coated forward text is the one pinned before the coat text moved', async () => {
+test('every coated forward text matches its reviewed composition', async () => {
   // As a scene with a coated material loads it (renderer.ts).
   await forward.loadCoatText();
   const digest = createHash('sha256');
@@ -49,5 +49,5 @@ test('every coated forward text is the one pinned before the coat text moved', a
   });
   assert.equal(variants, 1440);
   assert.equal(refused, 0);
-  assert.equal(digest.digest('hex'), '8359b987430e4792ef656085fdb7784ee55d0ad050148adefc1914a04f1c635d');
+  assert.equal(digest.digest('hex'), 'b1c1b4af84aa56bb500ee1a5aa86cccdcda36e6d8956e701d25cd0a6679f260d');
 });

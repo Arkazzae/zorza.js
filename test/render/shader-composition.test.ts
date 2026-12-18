@@ -72,8 +72,8 @@ test('forward shader composition preserves every stock module family and its com
     variants++;
   }
   assert.equal(variants, 1284);
-  // Exact glass uses capture size for LOD and a distinct coordinate for level zero.
-  assert.equal(digest.digest('hex'), '66adf37ba89c3a647630de5e26cea60371b593bcd55dd2e26d07b7da9df19167');
+  // The secondary tangent frame now turns after reconstruction in all 640 affected variants.
+  assert.equal(digest.digest('hex'), 'c71cb1ca0dc3c390b350f48c483695402057ef5af9f559f509b3eca73e9e8b0a');
 });
 
 test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
@@ -102,6 +102,6 @@ test('GLSL line, irradiance and impostor variants match the reviewed composition
       }
     }
   }
-  // The exact-glass sampling block remains guarded in fragments that carry its inactive source.
-  assert.equal(digest.digest('hex'), 'de5f2f04dce58d527fda71a9c03876c4dd3ad18a5e302b7707b13238aad680d5');
+  // The turn follows the SECONDARY_UV block, even in fragments where that block is inactive.
+  assert.equal(digest.digest('hex'), '21b7e901fe31a9dc0400afdcbd4562297ce0d93474e5dcf47d66253dd31bd679');
 });
