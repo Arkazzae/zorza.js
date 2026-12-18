@@ -211,4 +211,9 @@ if (reads) await checkExactHeap('the gamepad reads, one gamepad and any gamepad'
 }
 const clock2 = { t: 1000 };
 await checkExactHeap('the guide loop after maps of other shapes', guideLoop(headless(clock2), clock2), FRAMES, observer);
-await checkExactHeap('the full frame after maps and looks of other shapes', fullFrame(), FRAMES, observer);
+// With inlining disabled, V8 tiers up secondTouch in frames 400,001–500,000.
+// Start this loop two windows earlier so even a runner that fits only the four
+// mandatory windows can observe two clean windows after that compilation.
+const runFullFrame = fullFrame();
+runFullFrame(2 * FRAMES);
+await checkExactHeap('the full frame after maps and looks of other shapes', runFullFrame, FRAMES, observer);
