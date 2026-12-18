@@ -1,11 +1,7 @@
-// Bodies bound to dynamic instances: a table the game fills when it spawns a simulated object, and one call per
-// frame that copies every bound body's pose to its instance through Scene.syncBody. Both handles are
-// generation-checked where they are read (the scene's slot, and the world's body: ARCHITECTURE §12), so a binding
-// whose instance was despawned or whose body was destroyed fails its copy and is dropped in that same call: it never
-// moves an instance that reused the slot, and a body that reused a slot never moves the old instance.
-//
-// bind and unbind may grow the table; sync allocates nothing.
+// Explicit pose copies for games that choose their own sync point. For an automatic copy before each
+// frame use Instance.follow. Keep object references so reusing a slot cannot redirect a binding.
 
+import type { Instance } from './instance.ts';
 import { fail } from '../core/assert.ts';
 
 /** Body pose reader implemented by zorzajs/physics World. Writes origin xyz followed by quaternion xyzw. */
@@ -15,7 +11,7 @@ export interface BodyPoseSource {
 
 /** Where poses go: a Scene. */
 export interface BodyPoseTarget {
-  syncBody(handle: number, world: BodyPoseSource, body: number, interpolate?: boolean): boolean;
+  readonly transforms: Float32Array;
 }
 
 export interface BodyBindings {
@@ -26,11 +22,11 @@ export interface BodyBindings {
    * (its scale stays). Binding an instance again replaces its body. `body` is a physics body (its `id` is used) or
    * a body handle. Handles are not checked here; a dead one is dropped by the next sync.
    */
-  bind(instance: number, body: number | { readonly id: number }): void;
+  bind(instance: Instance, body: number | { readonly id: number }): void;
   /** Removes the instance's binding. False when it had none. */
-  unbind(instance: number): boolean;
+  unbind(instance: Instance): boolean;
   /** The body bound to the instance, or 0. */
-  bodyOf(instance: number): number;
+  bodyOf(instance: Instance): number;
   /**
    * Copies every bound body's pose to its instance (interpolated between fixed steps unless `interpolate` is false)
    * and drops each binding whose instance or body is dead. Returns how many it copied.
@@ -47,10 +43,11 @@ const handle = (where: string, name: string, v: number): void => {
 /** An empty table of bindings with room for `capacity` before it grows. */
 export function createBodyBindings(capacity = 64): BodyBindings {
   if (!(Number.isInteger(capacity) && capacity > 0)) fail(`createBodyBindings: capacity is ${capacity}, not a positive integer`);
-  let instances = new Int32Array(capacity), bodies = new Int32Array(capacity);
+  const instances: Instance[] = [], pose = new Float64Array(7);
+  let bodies = new Int32Array(capacity);
   let count = 0;
   /** Index of each bound instance in the arrays. */
-  const indexOf = new Map<number, number>();
+  const indexOf = new Map<Instance, number>();
 
   const removeAt = (i: number): void => {
     indexOf.delete(instances[i]);
@@ -60,20 +57,21 @@ export function createBodyBindings(capacity = 64): BodyBindings {
       bodies[i] = bodies[last];
       indexOf.set(instances[i], i);
     }
+    instances.pop();
   };
 
   return {
     get count() { return count; },
     bind(instance, given) {
       const body = typeof given === 'object' && given !== null ? given.id : given;
-      handle('bind', 'instance', instance);
+      if (!instance || !instance._root || typeof instance.alive !== 'boolean') fail('bind: expected an instance of scene.add');
       handle('bind', 'body', body);
       const at = indexOf.get(instance);
       if (at !== undefined) { bodies[at] = body; return; }
-      if (count === instances.length) {
-        const grownInstances = new Int32Array(count * 2), grownBodies = new Int32Array(count * 2);
-        grownInstances.set(instances); grownBodies.set(bodies);
-        instances = grownInstances; bodies = grownBodies;
+      if (count === bodies.length) {
+        const grown = new Int32Array(count * 2);
+        grown.set(bodies);
+        bodies = grown;
       }
       instances[count] = instance;
       bodies[count] = body;
@@ -93,14 +91,18 @@ export function createBodyBindings(capacity = 64): BodyBindings {
       let copied = 0;
       // Backwards, so a removal moves an already visited binding into the hole.
       for (let i = count - 1; i >= 0; i--) {
-        if (scene.syncBody(instances[i], world, bodies[i], interpolate)) copied++;
-        else removeAt(i);
+        const o = instances[i];
+        if (!o.alive || !world.writePose(bodies[i], pose, interpolate)) { removeAt(i); continue; }
+        if (o._root.dyn!.transforms !== scene.transforms) fail('sync: the instance belongs to another scene');
+        o.position.set(pose[0], pose[1], pose[2]);
+        o.quaternion.set(pose[3], pose[4], pose[5], pose[6]);
+        copied++;
       }
       return copied;
     },
     clear() {
       indexOf.clear();
-      count = 0;
+      instances.length = count = 0;
     },
   };
 }

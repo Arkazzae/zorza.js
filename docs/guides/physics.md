@@ -20,17 +20,16 @@ async function main() {
   const world = new World();
   world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
   const crate = world.createBody({ shape: boxShape(1, 1, 1), position: [0, 4, 0] });
-  const instance = scene.spawn('crate');
+  scene.add('crate').follow(crate);
 
   engine.start(scene, camera, (dt) => {
     world.step(dt);
-    scene.syncBody(instance, world, crate.id);
   });
 }
 main();
 ```
 
-`world.createBody()` returns a `Body`. Read `crate.position.y` for its height in metres. The step is fixed at `timestep` (1/60 s): `world.step(dt)` runs it as many times as the frame's time asks, at most 8, or not at all. `scene.syncBody` draws the body between the last two steps, so it moves smoothly at any frame rate.
+`world.createBody()` returns a `Body`. Read `crate.position.y` for its height in metres. The step is fixed at `timestep` (1/60 s): `world.step(dt)` runs it as many times as the frame's time asks, at most 8, or not at all. `follow` draws the body between the last two steps, so it moves smoothly at any frame rate.
 
 Joints, queries, contact events and the character controller are in [Physics: joints, queries and replays](physics-joints-and-queries.md).
 

@@ -51,7 +51,7 @@ export interface SimulationUpdateOptions {
 export function createSimulationUpdate(options: SimulationUpdateOptions): (dt: number, time: number) => void {
   const { scene, world, input, bindings, update, afterStep, follow } = options;
   if (!world || typeof world.step !== 'function' || typeof world.writePose !== 'function') fail('createSimulationUpdate: world has no step and writePose');
-  if (!scene || typeof scene.syncBody !== 'function') fail('createSimulationUpdate: scene has no syncBody');
+  if (!scene || !(scene.transforms instanceof Float32Array)) fail('createSimulationUpdate: expected a scene');
   const interpolate = options.interpolate !== false;
   const pose = new Float64Array(7);
   if (follow) {
