@@ -62,6 +62,7 @@ export function createGpuFeatures2D({ base, cache, compile, blend, emissionBuffe
     /** Uploads the slot words of the quads the scene just gathered; returns the bytes. */
     upload(scene: DrawScene<GpuTextureRecord, GPUBuffer>): number {
       const features = scene.features!, bytes = scene.uploadCount * 4, start = scene.firstUpload * 4;
+      if (features.reuseSlots) return 0;
       if (bytes) queue.writeBuffer(features.itemBuffer, start, features.items.buffer, start, bytes);
       return bytes;
     },

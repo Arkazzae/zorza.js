@@ -67,6 +67,61 @@ test('2D batchTextures: sprites cycling 16 textures draw in one call, and a 17th
   }
 });
 
+test('2D batchTextures: pose updates reuse uploaded slots until culling changes the visible sequence', async () => {
+  for (const backend of backends) {
+    await onBackend(backend, async ({ engine, gpu, gl }) => {
+      engine.resize(64, 48);
+      const camera = engine.createCamera({ x: 32, y: 24 });
+      const [a, b] = textures(engine, 2);
+      const scene = engine.createScene({ spriteCapacity: 4, batchTextures: true });
+      const sprites = [a, b, a, b].map((texture, i) =>
+        scene.addSprite({ texture, x: 8 + i * 10, y: 8, width: 4, height: 4 }));
+      await scene.ready;
+      const features = (scene as unknown as DrawScene).features!;
+      // Reconstruct the slot words retained by the GPU independently of the scene's CPU table.
+      const resident = new Uint32Array(4);
+      let bytes = 0;
+      const queue = gpu?.device()!.queue;
+      if (queue) {
+        const write = queue.writeBuffer.bind(queue);
+        queue.writeBuffer = ((buffer: GPUBuffer, offset: number, data: ArrayBuffer, source = 0, size?: number) => {
+          if (buffer === features.itemBuffer) {
+            resident.set(new Uint32Array(data, source, size! / 4), offset / 4);
+            bytes += size!;
+          }
+          write(buffer, offset, data, source, size);
+        }) as GPUQueue['writeBuffer'];
+      }
+      function draw(expected: number[], gather: boolean): void {
+        bytes = 0;
+        if (gl) gl.calls.length = 0;
+        engine.render(scene, camera);
+        if (gl) for (const call of gl.named('bufferSubData')) {
+          if (call[3] !== features.items) continue;
+          const source = Number(call[4]), count = Number(call[5]);
+          resident.set(features.items.subarray(source, source + count), Number(call[2]) / 4);
+          bytes += count * 4;
+        }
+        assert.equal(engine.stats.drawCalls, 1, backend);
+        assert.equal(engine.stats.visibleItems, expected.length, backend);
+        assert.deepEqual(slots(scene), expected, backend);
+        assert.deepEqual(Array.from(resident.subarray(0, expected.length)), expected, backend);
+        assert.equal(bytes, gather ? expected.length * 4 : 0, backend);
+        assert.equal(engine.stats.instanceUploadBytes, expected.length * QUAD_BYTES + bytes, backend);
+      }
+      draw([0, 1, 0, 1], true);
+      for (const sprite of sprites) sprite.x++;
+      draw([0, 1, 0, 1], false);
+      sprites[1].x = 100; // A B A B becomes A A B. The old prefix would sample the wrong textures.
+      draw([0, 0, 1], true);
+      sprites[1].x = 18;
+      draw([0, 1, 0, 1], true);
+      sprites[2].y++;
+      draw([0, 1, 0, 1], false);
+    });
+  }
+});
+
 test('2D batchTextures: blend modes, colour maps and shape batches break batches, and a line joins its neighbours', async () => {
   for (const backend of backends) {
     await onBackend(backend, async ({ engine }) => {

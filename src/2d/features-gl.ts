@@ -65,6 +65,7 @@ export function createGlFeatures2D(
     /** Uploads the slot words of the quads the scene just gathered; returns the bytes. */
     upload(scene: DrawScene<GlTextureRecord, GlBuffer>): number {
       const features = scene.features!, count = scene.uploadCount, first = scene.firstUpload;
+      if (features.reuseSlots) return 0;
       gl.bindBuffer(gl.ARRAY_BUFFER, features.itemBuffer.handle);
       if (count) gl.bufferSubData(gl.ARRAY_BUFFER, first * 4, features.items, first, count);
       return count * 4;

@@ -44,6 +44,8 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly textures: boolean;
   /** One word per drawn quad: the slot of its texture in its batch. */
   readonly items: Uint32Array<ArrayBuffer>;
+  /** A successful pose refresh leaves the existing GPU texture slots intact. */
+  reuseSlots = false;
   readonly itemBuffer!: B; // Only the texture-batching variant uses it.
   /** Per batch: how many textures it binds; a batch of one draws as a stock batch does. */
   readonly slotCounts: Uint8Array;
@@ -82,6 +84,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
       upload[start + 2] = q[o + 2]; upload[start + 3] = q[o + 3];
       upload[start + 4] = q[o + 4]; upload[start + 5] = q[o + 5];
     }
+    this.reuseSlots = true;
     return true;
   }
 
@@ -97,6 +100,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
 
   /** Gathers the quads inside the view v (x0, y0, x1, y1, as DrawScene.view). */
   gather(v: Float64Array): void {
+    this.reuseSlots = false;
     const x0 = v[0], y0 = v[1], x1 = v[2], y1 = v[3];
     const scene = this.scene, t = this.#tables, q = t.quads, order = t.order, creation = t.creation, layers = t.layers;
     const sortedShapes = this.#sortedShapes, shapeBatches = scene.shapeStream?.batches;
