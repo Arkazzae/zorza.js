@@ -61,7 +61,9 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Input](guides/input.md) | Actions, keys by name, contexts, rebinding, fixed steps, look helper, orbit camera, touch, picking, replay |
 | [Physics](guides/physics.md) | Worlds, fixed stepping, bodies, handles, shapes, filtering, sensors, solver options |
 | [Physics: joints, queries, and replays](guides/physics-joints-and-queries.md) | Joints, ray and shape queries, events, CCD, character controller, builders, determinism |
-| [2D rendering and physics](guides/2d.md) | `zorzajs/2d` sprites/lines paired with `zorzajs/physics2d` bodies, coordinate mapping, events, snapshots |
+| [2D rendering and physics](guides/2d.md) | Draw sprites and lines, move a group, handle clicks and update a label |
+| [Advanced 2D rendering](guides/2d-advanced.md) | Move crowds, draw shapes, update tiled surfaces, write sprite hooks and render a minimap |
+| [2D physics](guides/physics2d.md) | Match sprites to bodies, detect sensor crossings, share fixed ticks and restore snapshots |
 | [Coming from three.js](guides/coming-from-three.md) | Class and workflow mapping from three.js |
 | [Migrating to 0.8.0](guides/migrating-to-0.8.0.md) | The calls of 0.7.2 that changed or moved, module by module, with the calls that replace them |
 | [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |

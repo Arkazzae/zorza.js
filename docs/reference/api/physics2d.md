@@ -193,4 +193,4 @@ A filter takes `category`, `mask` and `includeSensors` (true).
 
 ## Following a body
 
-To display a physics body with [the 2D renderer](2d.md#following-physics-bodies), call `sprite.follow(body)`. For many bodies, convert the output of `writePoses` to [crowd poses](../../guides/2d.md#move-a-crowd) by reversing Y and rotation. Try 2D physics live in the [Playground](https://zorzajs.vercel.app/playground/).
+To [display a physics body](../../guides/physics2d.md) with [the 2D renderer](2d.md#following-physics-bodies), call `sprite.follow(body)`. For many bodies, convert the output of `writePoses` to [crowd poses](../../guides/2d-advanced.md#move-a-crowd) by reversing Y and rotation. See [Move a crowd of bodies](../../guides/physics2d.md#move-a-crowd-of-bodies). Try 2D physics live in the [Playground](https://zorzajs.vercel.app/playground/).

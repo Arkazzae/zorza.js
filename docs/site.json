@@ -54,7 +54,7 @@
       "importLine": "import { createEngine2D } from 'zorzajs/2d';",
       "summary": "Sprites, lines, shape batches, palettes over data textures and bloom, drawn with WebGPU or WebGL 2. It shares no runtime code with the 3D renderer.",
       "source": "docs/guides/2d.md",
-      "guides": [{ "pages": ["guides/2d"] }],
+      "guides": [{ "pages": ["guides/2d", "guides/2d-advanced"] }],
       "api": [{ "pages": ["reference/api/2d"] }]
     },
     {
@@ -73,8 +73,8 @@
       "import": "zorzajs/physics2d",
       "importLine": "import { World2D } from 'zorzajs/physics2d';",
       "summary": "Circles and convex polygons with contacts, sensors, queries, CCD and snapshots, in Node or the browser.",
-      "source": "docs/reference/api/physics2d.md",
-      "guides": [{ "pages": [{ "doc": "guides/2d", "alias": true }] }],
+      "source": "docs/guides/physics2d.md",
+      "guides": [{ "pages": ["guides/physics2d", { "doc": "guides/2d", "alias": true }] }],
       "api": [{ "pages": ["reference/api/physics2d"] }]
     },
     {

@@ -538,4 +538,4 @@ Construct a `Stepper` with `StepperOptions` and a callback that accepts one step
 
 Pass elapsed real seconds to `advance(dt)`. It returns the number of steps performed. Read `steps`, `droppedTime` (in simulation seconds), and `fraction` (`[0, 1)`) for render interpolation. With a frame-time cap, pass `budgetMs` and a monotonic `now` function returning milliseconds (a running callback may finish after the deadline).
 
-Set `paused = true` to freeze simulation time without discarding pending backlog; call `singleStep()` while paused to advance one tick on demand. See [Sharing a fixed step with another simulation](../../guides/2d.md#sharing-a-fixed-step-with-another-simulation).
+Set `paused = true` to freeze simulation time without discarding pending backlog. Call `singleStep()` while paused to advance one tick on demand. See [Sharing a fixed step with another simulation](../../guides/physics2d.md#sharing-a-fixed-step-with-another-simulation).
