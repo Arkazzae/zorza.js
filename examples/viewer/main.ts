@@ -109,7 +109,7 @@ import {
   createEngine, generateLut, lutFromImage, lutFromStrip, neutralStrip, type Engine, type EngineOptions, type PostSettings, type Scene, type ToneMapper,
 } from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';
-import { applyOrbit, attachOrbit, createOrbit, updateOrbit } from '../../src/scene/orbit.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { buildMaterialsScene } from '../shared/scene-materials.ts';
 import { buildStressScene } from '../shared/scene-stress.ts';
 import { buildNormalsScene } from '../shared/scene-normals.ts';
@@ -380,16 +380,10 @@ async function main(): Promise<void> {
   if (maxLights !== null) scene.internal.lights.count = Math.min(scene.internal.lights.count, Number(maxLights));
 
   const camera = engine.createCamera();
-  const orbit = createOrbit(demo.orbit.yaw, demo.orbit.pitch, demo.orbit.distance, { damping: 0.08, inertia: 0.25, zoomToCursor: true });
-  orbit.target.set(demo.orbit.target);
-  if (fixedCam && fixedCam.length === 6) {
-    orbit.yaw = fixedCam[0]; orbit.pitch = fixedCam[1]; orbit.distance = fixedCam[2];
-    orbit.target[0] = fixedCam[3]; orbit.target[1] = fixedCam[4]; orbit.target[2] = fixedCam[5];
-  }
-  if (!shot) attachOrbit(orbit, canvas);
-  const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  new ResizeObserver(resize).observe(canvas);
+  const pose = fixedCam && fixedCam.length === 6
+    ? { yaw: fixedCam[0], pitch: fixedCam[1], distance: fixedCam[2], target: fixedCam.slice(3) }
+    : demo.orbit;
+  const orbit = createOrbit(camera, shot ? null : canvas, { ...pose, damping: 0.08, inertia: 0.25, zoomToCursor: true });
 
   const hud = document.getElementById('hud')!;
   const s = engine.stats;
@@ -399,12 +393,12 @@ async function main(): Promise<void> {
     if (shot) {
       const f = Math.min(frame, hold);
       engine.post.grainSeed = f;
-      if (fixedCam) applyOrbit(orbit, camera); else demo.shotCamera(camera, f);
+      if (fixedCam) orbit.update(0); else demo.shotCamera(camera, f);
       curDemo.update(curScene, f / 60, dt);
       if (pulse) curScene.ambient.direction[0] = pulseBase + (frame & 1) * 1e-6;
     } else {
       if (auto) demo.shotCamera(camera, time * 60);
-      else { updateOrbit(orbit, dt); applyOrbit(orbit, camera); }
+      else orbit.update(dt);
       curDemo.update(curScene, time, dt);
       if (pulse) curScene.ambient.direction[0] = pulseBase + (frame & 1) * 1e-6;
     }

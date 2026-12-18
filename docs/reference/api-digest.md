@@ -61,8 +61,8 @@ Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  k
 Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
   dither, autoExposure, exposureCompensation, autoExposureMin, autoExposureMax, adaptBrighter, adaptDarker,
   depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen, taa = false, taaBlend = 0.1, directOutput = false }
-createOrbit(yaw = 0.6, pitch = 0.35, dist = 6, opts?);  attachOrbit(o, el, keyTarget?);  updateOrbit(o, dt);  applyOrbit(o, cam)
-focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
+createOrbit(camera, canvas | null, { yaw? = 0.6, pitch? = 0.35, distance? = 6, target?, keyTarget? = canvas, ...Orbit fields }) -> Orbit
+Orbit: { yaw, pitch, distance, target, limits, damping, inertia, enable*, *Speed, zoomToCursor, update(dt) -> moving, focus([x, y, z], { distance?, time? }), stop(), remove() }
 createFollowCamera({ anchor? = [0, 1, 0], offset? = [0, 2, 6], turnWithTarget? = false, turnTime? = 0.25, recoverTime? = 0.35, margin? = 0.2 })
 updateFollowCamera(f, cam, pose /* x y z qx qy qz qw */, dt, obstruction? /* (arm: Float64Array) => void, lowers arm[6] */);  resetFollowCamera(f)
 createBodyBindings(capacity = 64): { bind(instance, body), unbind(instance), bodyOf(instance), sync(scene, world, interpolate = true), count, clear() }

@@ -23,7 +23,7 @@ import { createEngine, lookAt, type Camera, type Engine, type Scene } from '../.
 import type { Tier } from '../../src/render/quality.ts';
 import type { MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { fetchPackStream, type ClipData, type ReducedClipData, type SkeletonData } from '../../src/asset/pack-reader.ts';
-import { applyOrbit, attachOrbit, createOrbit } from '../../src/scene/orbit.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { hash01 } from '../../src/core/math/scalar.ts';
 import { builder, finish, plane, sphere } from '../shared/mesh-gen.ts';
 import { bitmapTexture, checker } from '../shared/texture-gen.ts';
@@ -434,16 +434,10 @@ async function main(): Promise<void> {
     }
   };
 
-  const orbit = createOrbit(d.orbit.yaw, d.orbit.pitch, d.orbit.distance);
-  orbit.target.set(d.orbit.target);
-  if (fixedCam && fixedCam.length === 6) {
-    orbit.yaw = fixedCam[0]; orbit.pitch = fixedCam[1]; orbit.distance = fixedCam[2];
-    orbit.target[0] = fixedCam[3]; orbit.target[1] = fixedCam[4]; orbit.target[2] = fixedCam[5];
-  }
-  if (!shot) attachOrbit(orbit, canvas);
-  const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-  resize();
-  new ResizeObserver(resize).observe(canvas);
+  const pose = fixedCam && fixedCam.length === 6
+    ? { yaw: fixedCam[0], pitch: fixedCam[1], distance: fixedCam[2], target: fixedCam.slice(3) }
+    : d.orbit;
+  const orbit = createOrbit(camera, shot ? null : canvas, pose);
 
   const eventCounts: Record<string, number> = {};
   const info = {
@@ -465,7 +459,7 @@ async function main(): Promise<void> {
       t = f / 60;
       step = frame > hold ? 0 : dt;
     }
-    if (fixedCam || (!shot && interacted)) applyOrbit(orbit, camera); else d.camera(camera, t);
+    if (fixedCam || (!shot && interacted)) orbit.update(0); else d.camera(camera, t);
     d.update(t, step);
     // Planes are from the previous frame's camera update: one frame of lag is fine for a hook.
     if (demo === 'crowd') visibilityCheck(camera);

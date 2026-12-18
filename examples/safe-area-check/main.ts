@@ -1,14 +1,14 @@
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
-import { applyOrbit, createOrbit } from '../../src/scene/orbit.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const width = 320, height = 240, largeWidth = 448, largeHeight = 352;
 const area = { x: 0, y: 30, width: 220, height: 190 };
-const orbit = createOrbit(0.6, 0.55, 22);
+const pose = { yaw: 0.6, pitch: 0.55, distance: 22 };
 const shape = box(1, 1, 1);
 const meshes = Array.from({ length: 3 }, (_, i) => buildMesh({
   name: `building-${i}`, positions: shape.positions, indices: shape.indices, normals: shape.normals, material: i,
@@ -36,11 +36,12 @@ async function render(w: number, h: number, shifted: boolean) {
     engine.post.dither = 0;
     const scene = await engine.createScene(content);
     const camera = engine.createCamera({ safeArea: shifted ? area : undefined, near: 0.1, far: 100 });
+    const orbit = createOrbit(camera, null, pose);
     const output = [];
     for (const projection of ['perspective', 'orthographic'] as const) {
       camera.projection = projection;
       camera.fovY = Math.PI / 3;
-      applyOrbit(orbit, camera);
+      orbit.update(0);
       if (!shifted) {
         camera.fovY = 2 * Math.atan(Math.tan(camera.fovY * 0.5) * h / height);
         camera.height *= h / height;
@@ -97,7 +98,7 @@ async function benchmark(variant: string): Promise<void> {
   const scene = await engine.createScene(content);
   const moving = { x: 0, y: 0, width: canvas.width, height: canvas.height };
   const camera = engine.createCamera({ safeArea: variant === 'safe-area' ? moving : undefined, near: 0.1, far: 100 });
-  const motion = createOrbit(0.6, 0.55, 37);
+  const motion = createOrbit(camera, null, { yaw: 0.6, pitch: 0.55, distance: 37 });
   const warmup = 30, samples = 90;
   const cpu = new Float64Array(samples), intervals = new Float64Array(samples);
   let firstFrameMs = 0, previous = 0, observedDrawCalls = 0, observedDirect = false, stable = true;
@@ -106,7 +107,7 @@ async function benchmark(variant: string): Promise<void> {
   function frameAt(frame: number): void {
     camera.projection = frame % 2 === 0 ? 'perspective' : 'orthographic';
     motion.yaw = 0.6 + Math.sin(frame * 0.02) * 0.3;
-    applyOrbit(motion, camera);
+    motion.update(0);
     moving.width = canvas.width * (0.88 + 0.12 * Math.cos((frame + 15) * 0.045));
     moving.height = canvas.height * (0.94 + 0.06 * Math.cos((frame + 15) * 0.06));
     engine.frame(scene, camera, frame * 1000 / 60);

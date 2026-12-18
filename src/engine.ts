@@ -35,6 +35,7 @@ import type { Caps } from './gpu/caps.ts';
 import { MAX_HANDLE_SLOTS } from './core/handle.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
+import { CanvasSize, followsCanvas } from './core/canvas-size.ts';
 import type { InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene-contract/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
@@ -594,7 +595,13 @@ export interface Engine {
   createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>;
   createCamera(options?: CameraOptions): Camera;
   createCamera(fovY?: number, near?: number): Camera;
-  /** Sets the canvas backing store from CSS size × devicePixelRatio (capped by the tier). */
+  /**
+   * Sets the canvas backing store to `cssWidth × ratio` by `cssHeight × ratio` pixels, the ratio capped by
+   * `knobs.maxDpr`. The first call ends the engine's following of the canvas size for good (see createEngine).
+   * @param cssWidth CSS pixels; a value that is not a positive finite number counts as 1.
+   * @param cssHeight CSS pixels; as `cssWidth`.
+   * @param devicePixelRatio Device pixels per CSS pixel; as `cssWidth`.
+   */
   resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void;
   /** Advances the clock and renders one frame (for games that own their loop). */
   frame(scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void;
@@ -614,8 +621,12 @@ export interface Engine {
    */
   frameViews(scene: Scene, views: ViewList, now: number, update?: (dt: number, time: number) => void): void;
   /**
-   * Runs the requestAnimationFrame loop. `after` runs once the frame is submitted. The loop stops
-   * by itself before its next frame when its scene is destroyed; start it again with another scene.
+   * Runs the requestAnimationFrame loop: each frame calls `update(dt, time)`, then draws `scene` through `camera`.
+   * `dt` is in seconds: 0 on the engine's first frame, then the time since the last frame, at most 0.1 (exactly
+   * `fixedDt` when that option is set). `time` is the sum of the `dt` so far, in seconds. `after` runs once the frame
+   * is submitted. A second call while running swaps the scene, camera and functions. The loop stops by itself before
+   * its next frame when its scene is destroyed; start it again with another scene. Throws `EngineError` for a
+   * destroyed engine or scene.
    */
   start(scene: Scene, camera: Camera, update?: (dt: number, time: number) => void, after?: () => void): void;
   stop(): void;
@@ -655,6 +666,17 @@ function checkOptions(options: object, what: string): void {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) fail(`${what}: expected an options object`);
 }
 
+/**
+ * Starts the engine on `canvas`, with WebGPU where it starts and WebGL 2 otherwise (`options.backend`).
+ *
+ * A page canvas without `width` and `height` attributes follows its CSS size and pixel ratio: the engine measures it
+ * here, so the first frame has the right size, and writes each new size at the start of the next frame. A canvas
+ * whose CSS size comes from its attributes (no CSS width or height) gets its CSS size pinned in `style.width` and
+ * `style.height`, so writing the backing store does not grow it. An element with no area (`display: none`) keeps its
+ * last size. The following ends for good at `engine.resize`, at `engine.destroy`, or when the canvas gets a size the
+ * engine did not write. A canvas with size attributes, an `OffscreenCanvas` or a browser without `ResizeObserver`
+ * keeps the size the page gives it.
+ */
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
   checkOptions(options, 'createEngine');
   if (options.onError !== undefined && typeof options.onError !== 'function') fail('createEngine: onError must be a function');
@@ -708,8 +730,12 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   // The scene and camera of the last frame drawn into the canvas (the pointer events of scene objects pick through it).
   let shownScene: Scene | null = null, shownCamera: Camera | null = null;
   let loopAfter: (() => void) | undefined;
-  // Canvas CSS size from the last resize (anchors are in CSS pixels); the backing store until then.
+  // Canvas CSS size from the last resize or the followed canvas (anchors are in CSS pixels); the backing store until then.
   let cssWidth = canvas.width, cssHeight = canvas.height;
+  // A canvas without size attributes follows its CSS size and pixel ratio until resize() (src/core/canvas-size.ts).
+  let follow: CanvasSize | null = followsCanvas(canvas)
+    ? new CanvasSize(canvas, { knobs, css(width, height) { cssWidth = width; cssHeight = height; } })
+    : null;
 
   /** The byte counters in stats are otherwise written by frames: a scene made or released between them shows at once. */
   const syncMemory = (r: RenderBackend): void => {
@@ -736,6 +762,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (st === null) destroyedEngine('frame');
     if (scene.destroyed) destroyedScene('frame');
     const r = st.backend;
+    follow?.apply();
     tick(clock, now);
     const t0 = performance.now();
     if (update) {
@@ -799,6 +826,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (st === null) destroyedEngine('frameViews');
     if (scene.destroyed) destroyedScene('frameViews');
     if (cameraViews === null) fail('frameViews: the view list was released, or is not this engine\'s');
+    follow?.apply();
     cameraViews.frameViews(scene, list, now, update);
   };
 
@@ -932,6 +960,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     createCamera,
     resize(width, height, devicePixelRatio) {
       if (st === null) return;
+      follow?.end();
+      follow = null;
       const c = st.canvas;
       cssWidth = positiveOrOne(width); cssHeight = positiveOrOne(height);
       const dpr = Math.min(positiveOrOne(devicePixelRatio), knobs.maxDpr);
@@ -963,6 +993,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     destroy() {
       const e = st;
       if (e === null) return;
+      follow?.end();
+      follow = null;
       stopLoop();
       // Scenes first: their release needs the renderer.
       for (const scene of [...scenes]) scene.destroy();

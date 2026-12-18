@@ -425,6 +425,40 @@ The new description types add optional flags. Existing mesh and texture descript
 | `SceneEdit.addTextures(descs, options?)` | Pass a readonly array of `EditTextureDesc`. Set `editable: true` for RGBA8 textures you plan to update with `writeTextureRegion`. |
 | `SceneEdit.replaceTexture(index, desc)` | Pass an `EditTextureDesc` with the same usage as the texture it replaces. |
 
+### Orbit camera
+
+The orbit is an object that holds its camera and its canvas: `createOrbit(camera, canvas, options)` replaces six functions, and `orbit.update(dt)` eases the pose and writes the camera.
+
+```ts
+// 0.7.2
+const orbit = createOrbit(0.6, 0.35, 12, { damping: 0.08 });
+attachOrbit(orbit, canvas);
+engine.start(scene, camera, dt => { updateOrbit(orbit, dt); applyOrbit(orbit, camera); });
+
+// 0.8.0
+const orbit = createOrbit(camera, canvas, { yaw: 0.6, pitch: 0.35, distance: 12, damping: 0.08 });
+engine.start(scene, camera, dt => { orbit.update(dt); });
+```
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `createOrbit(yaw, pitch, distance, options)` | `createOrbit(camera, canvas, { yaw, pitch, distance, …options })`. It writes the camera at once. The old arguments throw in the development build |
+| `attachOrbit(orbit, element, keyTarget)` | The canvas of `createOrbit`, and `keyTarget` in its options. `null` for the canvas adds no listener. The function `attachOrbit` returned is `orbit.remove()` |
+| `updateOrbit(orbit, dt)`, `applyOrbit(orbit, camera)` | `orbit.update(dt)`. With `dt` 0 it only writes the camera |
+| `focusOrbit(orbit, x, y, z, distance, time)` | `orbit.focus([x, y, z], { distance, time })` |
+| `stopOrbit(orbit)` | `orbit.stop()` |
+| `OrbitOptions` | Also takes `yaw`, `pitch`, `distance` and `keyTarget`. `fovY` is gone |
+| `Orbit.fovY` | Removed. The orbit reads `camera.fovY` |
+| `Orbit.motion` | Removed from the type |
+
+### Canvas size
+
+With `ResizeObserver`, a page canvas without width or height attributes follows its CSS size and pixel ratio. The engine measures it at creation and applies later changes just before drawing. Set both dimensions in CSS for a responsive canvas. The engine pins an intrinsic dimension in CSS pixels to prevent a resize loop.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `Engine.resize(width, height, dpr)` in a resize observer | Remove the observer for automatic sizing. Calling `resize` switches to manual sizing for good. Keep it for an offscreen canvas or a browser without `ResizeObserver`. |
+
 ## `zorzajs/asset`
 
 | 0.7.2 | 0.8.0 |

@@ -4,7 +4,7 @@ import { fetchPackStream } from '../../src/asset/pack-reader.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { createMeshHit } from '../../src/index.ts';
 import { anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements, createEngine, frameBounds, type CameraProjection, type SceneContent, type StaticInstanceDesc, type VolumeDesc, type VolumeGridSize } from '../../src/engine.ts';
-import { applyOrbit, attachOrbit, createOrbit, updateOrbit } from '../../src/scene/orbit.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { fail, harness } from '../lifecycle/harness.ts';
 
 const canvas = document.querySelector('canvas')!;
@@ -146,8 +146,7 @@ async function main(): Promise<void> {
   const targetOffset = anchorOffset(scene.anchors, orbitAnchor);
   const safeArea = { x: 0, y: 0, width: canvas.width, height: canvas.height };
   const camera = engine.createCamera({ safeArea, projection: params.get('projection') === 'orthographic' ? 'orthographic' : 'perspective', near: 0.2, far: 130, fovY: Math.PI / 3.5 });
-  const orbit = createOrbit(0.52, 0.50, 37, { damping: 0.12, inertia: 0.25, minDistance: 4, maxDistance: 85 });
-  const detach = attachOrbit(orbit, canvas);
+  const orbit = createOrbit(camera, canvas, { yaw: 0.52, pitch: 0.50, distance: 37, damping: 0.12, inertia: 0.25, minDistance: 4, maxDistance: 85 });
   const projection = document.querySelector<HTMLSelectElement>('#projection')!;
   projection.value = camera.projection;
   const changeDensity = (id: string, fn: (amount: number) => void): void => {
@@ -188,14 +187,13 @@ async function main(): Promise<void> {
   let dockWidth = 0, dockHeight = 0, cssWidth = 0, cssHeight = 0;
   const layout = (): void => {
     cssWidth = canvas.clientWidth; cssHeight = canvas.clientHeight;
-    engine.resize(cssWidth, cssHeight, devicePixelRatio);
     dockWidth = narrow.matches ? 0 : panel.offsetWidth / Math.max(1, cssWidth);
     dockHeight = narrow.matches ? panel.offsetHeight / Math.max(1, cssHeight) : 0;
   };
   const observer = new ResizeObserver(layout);
   observer.observe(canvas);
   layout();
-  applyOrbit(orbit, camera);
+  orbit.update(0);
   safeArea.width = Math.max(1, canvas.width * (1 - dockWidth));
   safeArea.height = Math.max(1, canvas.height * (1 - dockHeight));
   const mapBounds = { min: [-16.5, -0.5, -13], max: [16.5, 6, 13] };
@@ -255,8 +253,7 @@ async function main(): Promise<void> {
       togglePanel();
       workload.panelChanges++;
     }
-    updateOrbit(orbit, dt);
-    applyOrbit(orbit, camera);
+    orbit.update(dt);
     scene.setAnchorPosition(orbitAnchor, orbit.target[0], orbit.target[1], orbit.target[2]);
     scene.writeVolume(2, smoke[Math.floor(time * 16) % smoke.length]);
     if (workload) workload.smokeWrites++;
@@ -304,7 +301,7 @@ async function main(): Promise<void> {
       harness.ready = true;
     }
   });
-  window.addEventListener('pagehide', () => { observer.disconnect(); detach(); engine.destroy(); }, { once: true });
+  window.addEventListener('pagehide', () => { observer.disconnect(); orbit.remove(); engine.destroy(); }, { once: true });
 }
 
 void main().catch(error => fail(error instanceof Error ? error.message : String(error)));

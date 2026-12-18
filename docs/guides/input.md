@@ -321,7 +321,7 @@ With `lockOnClick` the first click on the canvas hides the cursor and the mouse 
 For a viewer or an editor, the orbit camera of `zorzajs` turns around a point and needs no `createInput`:
 
 ```ts
-import { applyOrbit, attachOrbit, buildMesh, createEngine, createOrbit, geometry, updateOrbit } from 'zorzajs';
+import { buildMesh, createEngine, createOrbit, geometry } from 'zorzajs';
 
 async function main() {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -334,12 +334,10 @@ async function main() {
   const camera = engine.createCamera();
   engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
 
-  const orbit = createOrbit(0.6, 0.35, 12, { damping: 0.08, zoomToCursor: true });
-  attachOrbit(orbit, canvas);
+  const orbit = createOrbit(camera, canvas, { distance: 12, damping: 0.08, zoomToCursor: true });
 
   engine.start(scene, camera, dt => {
-    updateOrbit(orbit, dt);
-    applyOrbit(orbit, camera);
+    orbit.update(dt);
   });
 }
 main();

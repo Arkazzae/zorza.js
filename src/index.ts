@@ -22,9 +22,7 @@ export {
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackContentOptions, type PackedVolumeDensity, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData,
   type SkeletonData, type StreamPackOptions, type TextureCompression,
 } from './asset/pack-reader.ts';
-export {
-  applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit, type OrbitOptions,
-} from './scene/orbit.ts';
+export { createOrbit, type Orbit, type OrbitOptions } from './scene/orbit.ts';
 export { createBodyBindings, type BodyBindings, type BodyPoseTarget } from './scene/body-bindings.ts';
 export {
   createFollowCamera, resetFollowCamera, updateFollowCamera, type FollowCamera, type FollowCameraOptions, type ObstructionQuery,

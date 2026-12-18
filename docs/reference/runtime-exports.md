@@ -8,14 +8,13 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `ALL_VISIBILITY`, `ANCHOR_FIELDS`, `A_DEPTH`, `A_VISIBLE`, `A_X`, `A_Y`, `CANVAS`, `DEFAULT_MAX_INSTANCES`
 - `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`, `addWorldAnchor`, `anchorOffset`, `applyAnchorElements`
-- `applyOrbit`, `attachOrbit`, `bindAnchorElement`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAnchorElements`
-- `createAnchors`, `createAtmosphere`, `createBodyBindings`, `createEngine`, `createFollowCamera`, `createMeshHit`, `createModel`, `createOrbit`
-- `createPostSettings`, `createPrimitiveHit`, `createSceneStreamTarget`, `createSimulationUpdate`, `createWaterScreen`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`
-- `focusOrbit`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`, `impostorQuad`, `isAnchorAlive`, `isWebGPUAvailable`
-- `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`
-- `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `projectAnchors2D`, `rebindAnchorElement`, `removeAnchor`, `resetFollowCamera`
-- `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `setAnchorPosition`, `spriteCell`, `stopOrbit`, `toOutputPixels`, `updateCamera`
-- `updateFollowCamera`, `updateOrbit`, `viewAt`, `writeScale`
+- `bindAnchorElement`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAnchorElements`, `createAnchors`, `createAtmosphere`
+- `createBodyBindings`, `createEngine`, `createFollowCamera`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`, `createPrimitiveHit`
+- `createSceneStreamTarget`, `createSimulationUpdate`, `createWaterScreen`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `frameBounds`, `generateLut`
+- `geometry`, `heightPolicy`, `impostorQuad`, `isAnchorAlive`, `isWebGPUAvailable`, `lookAt`, `lutFromImage`, `lutFromStrip`
+- `neutralLut`, `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`, `openPackStream`, `packLevel`, `parseRgbe`
+- `placeModel`, `projectAnchors2D`, `rebindAnchorElement`, `removeAnchor`, `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`
+- `setAnchorPosition`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 

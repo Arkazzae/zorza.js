@@ -335,7 +335,7 @@ export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string,
 // A game's code: each entry imported by name, values and types used, so the
 // declarations are read the way a game reads them.
 const CONSUMER_TS = `import {
-  applyOrbit, checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
+  checkBackendSupport, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
   type AlphaMode, type Backend, type BackendSupport, type Camera, type Caps, type Engine, type LightDesc, type MeshDesc,
   type PackContent, type Scene, type SceneContent, type TextureRegion, type ViewDesc,
 } from 'zorzajs';
@@ -383,8 +383,8 @@ export async function start(canvas: HTMLCanvasElement, url: string): Promise<Gam
   };
   const scene: Scene = await engine.createScene(sceneContent);
   const camera = engine.createCamera();
-  const orbit = createOrbit();
-  applyOrbit(orbit, camera);
+  const orbit = createOrbit(camera, canvas, { distance: 8, damping: 0.08 });
+  orbit.update(1 / 60);
   const light: LightDesc | undefined = undefined;
   if (light) scene.setLight(0, light);
   const input = createInput();
@@ -556,7 +556,9 @@ const VITE_PAGES: Readonly<Record<string, { what: string; main: string; noNode?:
   },
   small: {
     what: 'createOrbit, EngineError and vec3',
-    main: `import { createOrbit, EngineError } from 'zorzajs';\nimport { vec3 } from 'zorzajs/core';\nconsole.log(createOrbit(), new EngineError('x'), vec3.create(1, 2, 3));\n`,
+    main: `import { createOrbit, EngineError } from 'zorzajs';\nimport { vec3 } from 'zorzajs/core';\n`
+      + `const camera = { position: new Float32Array(3), target: new Float32Array(3), projection: 'perspective', fovY: 1, near: 0.1, far: 100, proj: new Float32Array(16) };\n`
+      + `console.log(createOrbit(camera, document.querySelector('canvas')), new EngineError('x'), vec3.create(1, 2, 3));\n`,
   },
   pack: {
     what: 'zorzajs/pack only',

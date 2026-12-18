@@ -2,15 +2,15 @@
 // projection, switching between them every frame, with an orbit driving the orthographic camera's height.
 
 import { createCamera, updateCamera, updateCameraSize } from '../../src/scene-contract/camera.ts';
-import { applyOrbit, createOrbit } from '../../src/scene/orbit.ts';
+import { createOrbit } from '../../src/scene/orbit.ts';
 import { checkFrameAllocations } from '../support/frame-allocations.ts';
 
-const cam = createCamera({ projection: 'orthographic', near: 0.5, far: 300 }), orbit = createOrbit(0.7, 0.5, 12);
-checkFrameAllocations('updateCamera and applyOrbit under both projections', frames => {
+const cam = createCamera({ projection: 'orthographic', near: 0.5, far: 300 }), orbit = createOrbit(cam, null, { yaw: 0.7, pitch: 0.5, distance: 12 });
+checkFrameAllocations('updateCamera and orbit.update under both projections', frames => {
   for (let n = 0; n < frames; n++) {
     cam.projection = (n & 1) === 0 ? 'orthographic' : 'perspective';
     orbit.distance = 4 + (n & 1023) * 1e-2;
-    applyOrbit(orbit, cam);
+    orbit.update(0);
     updateCamera(cam, 1.5);
   }
 }, 4);
@@ -21,7 +21,7 @@ checkFrameAllocations('updateCameraSize with an animated safe area under both pr
   for (let n = 0; n < frames; n++) {
     cam.projection = (n & 1) === 0 ? 'orthographic' : 'perspective';
     area.x = n & 255;
-    applyOrbit(orbit, cam);
+    orbit.update(0);
     updateCameraSize(cam, 1280, 800);
   }
 }, 4);

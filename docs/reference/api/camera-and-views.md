@@ -30,7 +30,7 @@ Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels 
 - Culling has a real far plane (`planes[20..23]`), which the perspective camera lacks.
 - Rays from `invViewProj` (`rayFromCss`, `rayFromPointer`, `ray.fromNdc`) start on the near plane under the pixel and all point along the view axis.
 - Anchors beyond `far` hide (`A_VISIBLE` = 0), as they do in front of `near`.
-- `applyOrbit` turns the orbit's `distance` into the zoom. It sets `height = 2 · distance · tan(fovY / 2)`, the height a perspective view shows at the target. It places the camera `(near + far) / 2` from the target, so zoom moves no geometry across a clipping plane. Pan and zoom to the cursor keep the grabbed point under the cursor.
+- An orbit turns its `distance` into the zoom. It sets `height = 2 · distance · tan(fovY / 2)`, the height a perspective view shows at the target. It places the camera `(near + far) / 2` from the target, so zoom moves no geometry across a clipping plane. Pan and zoom to the cursor keep the grabbed point under the cursor.
 - Lighting reads the view direction as the reversed view axis, and transparent draws, static blend chunks and particles sort along that axis.
 - Fog depth is measured from the camera position. An orbit puts that position `(near + far) / 2` from the target, so lower the fog density or tighten `near` and `far` for a map view.
 - Directional shadow cascades cover the camera's `[near, far]`, narrowed to the depths where static geometry can be in view, and do not fade out inside that range. They also reach receivers up to `height / 2` nearer than that geometry, such as things above it. The light's `shadow.distance` applies only to perspective.
@@ -38,18 +38,58 @@ Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels 
 
 ## Orbit camera
 
-Exported from `zorzajs` (`src/scene/orbit.ts`).
+`createOrbit` makes a camera that turns around a target point under mouse, touch, wheel and keys.
 
-| Function | Signature / Role |
+```ts
+import { createOrbit } from 'zorzajs';
+
+const camera = engine.createCamera();
+const orbit = createOrbit(camera, canvas, { target: [0, 0.5, 0], distance: 6, damping: 0.08 });
+engine.start(scene, camera, dt => {
+  orbit.update(dt);
+});
+```
+
+`createOrbit(camera, canvas, options?) => Orbit` writes the pose into `camera` at once, so the first frame is right. `canvas` takes the input; pass `null` for a camera that only your code moves. The options set the starting pose and any field below, and `keyTarget` (default: the canvas) is where keys are read when `enableKeys` is on.
+
+On the canvas a left drag or one finger turns the camera. A right drag, a Shift drag or two fingers pan, and the wheel, a middle drag or a pinch zoom. The orbit sets the canvas's `touch-action` to `none` until `remove()`.
+
+| Method | Meaning |
 | --- | --- |
-| `createOrbit` | `(yaw = 0.6, pitch = 0.35, distance = 6, options?: OrbitOptions) => Orbit` |
-| `attachOrbit` | `(orbit, element, keyTarget?) => () => void` (returns detach cleanup) |
-| `updateOrbit` | `(orbit, dt) => boolean` (advances damping, inertia, and `focusOrbit`; returns `true` while moving) |
-| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`; sets an orthographic camera's `height` and places it halfway through its depth range; remembers the camera, so `zoomToCursor` measures the cursor from where its last update showed the target, the safe area's centre) |
-| `focusOrbit` | `(orbit, x, y, z, distance?, time?) => void` (frames target with easing time constant) |
-| `stopOrbit` | `(orbit) => void` (cancels active momentum) |
+| `update(dt)` | Moves the pose by the motion due over `dt` seconds and writes it into the camera. Returns `true` while motion remains. Allocates nothing. |
+| `focus([x, y, z], { distance?, time? })` | Moves the target, and the distance when given. `time` is the time constant in seconds (default `damping`); 0 jumps. |
+| `stop()` | Drops input not yet eased in, a glide and a focus move. The pose stays. |
+| `remove()` | Takes the listeners off, releases pointer capture and restores `touch-action`. `update` keeps working. A second call does nothing. |
 
-Default `Orbit` fields: `yaw` (`0.6`), `pitch` (`0.35`), `distance` (`6`), `target` (origin), `minDistance`/`maxDistance` (`0.5`/`100`), `minPitch`/`maxPitch` (`-1.45`/`1.45`), `minYaw`/`maxYaw` (`±∞`), `minTarget`/`maxTarget` (`±∞`), `damping` (`0` s), `inertia` (`0` s), `enableRotate`/`enablePan`/`enableZoom` (`true`), `enableKeys` (`false`), `rotateSpeed` (`0.005`), `panSpeed` (`1`), `zoomSpeed` (`0.001`), `zoomToCursor` (`false`), and `fovY` (`50°`).
+Every field is a plain value your code may read and write; the next `update` writes it into the camera.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `yaw` | `0.6` | Radians about +Y. 0 puts the camera on the +Z side of the target. |
+| `pitch` | `0.35` | Radians, positive above the target. |
+| `distance` | `6` | World units from the target. On an orthographic camera it sets the zoom. |
+| `target` | `[0, 0, 0]` | The point looked at, a `Float32Array`. Change it in place: `orbit.target.set([0, 1, 0])`. |
+| `minDistance` | `0.5` | World units. |
+| `maxDistance` | `100` | World units. |
+| `minPitch` | `-1.45` | Radians, never below −(π/2 − 0.001). |
+| `maxPitch` | `1.45` | Radians, never above π/2 − 0.001. |
+| `minYaw` | `-Infinity` | Radians. |
+| `maxYaw` | `Infinity` | Radians. |
+| `minTarget` | `[-Infinity, -Infinity, -Infinity]` | Lower corner of the box the target stays in. |
+| `maxTarget` | `[Infinity, Infinity, Infinity]` | Upper corner of that box. |
+| `damping` | `0` | Seconds. Time constant for easing input in; 0 applies input at once. |
+| `inertia` | `0` | Seconds. When longer than `damping`, a released drag glides on with this time constant. |
+| `enableRotate` | `true` | Whether a left drag or one finger turns the camera. |
+| `enablePan` | `true` | Whether a right drag, a Shift drag or two fingers pan. |
+| `enableZoom` | `true` | Whether the wheel, a middle drag or a pinch zooms. |
+| `enableKeys` | `false` | Whether arrows turn the camera, Shift and an arrow pans, and + and − zoom. |
+| `rotateSpeed` | `0.005` | Radians per CSS pixel of drag. |
+| `panSpeed` | `1` | At 1 the grabbed point stays under the cursor. |
+| `zoomSpeed` | `0.001` | The distance is multiplied by `exp(deltaY × zoomSpeed)` per wheel event. |
+| `zoomToCursor` | `false` | Whether the wheel and a pinch zoom towards the point under the cursor. With a safe area, the cursor is measured from where the target appears. |
+| `camera` | | The camera the orbit writes into. Read-only. |
+
+To frame a sphere of radius `r`, call `orbit.focus(center, { distance: r / Math.sin(camera.fovY / 2) })`.
 
 ## Follow camera
 
