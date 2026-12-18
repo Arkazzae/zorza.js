@@ -380,4 +380,3 @@ export function barrelProblems(files: ReadonlyMap<string, string>, entries: read
   }
   return problems;
 }
-

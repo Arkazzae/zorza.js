@@ -116,4 +116,3 @@ test('nothing is retained after many frames of the full loop', t => {
   assert.ok(input.stats.coalescedTotal > 0 && input.stats.eventsTotal > frames);
   assert.equal(input.stats.dropped, 0);
 });
-
