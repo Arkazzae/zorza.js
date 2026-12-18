@@ -155,7 +155,9 @@ export class VolumeField<Texture extends DensityWriter> {
       const column = 4 * axis, scale = halfSize[axis];
       box[column] *= scale; box[column + 1] *= scale; box[column + 2] *= scale;
     }
-    if (!mat4.invert(inverse, box) || !inverse.every(Number.isFinite)) fail('volume pose cannot be represented by an invertible matrix');
+    let valid = mat4.invert(inverse, box);
+    for (let k = 0; k < 16; k++) if (!Number.isFinite(inverse[k])) valid = false;
+    if (!valid) fail('volume pose cannot be represented by an invertible matrix');
     this.rotation.set(q);
     this.halfSize.set(halfSize);
     this.box.set(box);

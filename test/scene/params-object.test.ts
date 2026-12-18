@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 import { makeParamsClass } from '../../src/scene/params-object.ts';
 
 test('params validate before storing, preserve adjacent values and copy vectors', () => {
@@ -25,4 +26,10 @@ test('params validate before storing, preserve adjacent values and copy vectors'
   assert.deepEqual(a.dir, [1, 2, 3]);
   assert.equal(a.power, 0.25);
   assert.equal(b.power, 0);
+});
+
+test('material and volume writes allocate nothing under each inlining budget', async () => {
+  for (const output of await checkAllocationProbe(new URL('./material-volume-alloc-probe.ts', import.meta.url))) {
+    assert.match(output, /"name":"material parameters, texture placement and volume position","sampledBytes":0,/);
+  }
 });
