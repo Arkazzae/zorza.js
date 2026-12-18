@@ -6,13 +6,13 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
-  test(backend + ' cached group reuses unchanged content and tracks writes and nested edits', async () => {
+  for (const text of [false, true]) test(backend + ' cached group tracks visible content and writes, text=' + text, async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
     const { gl } = createFakeGl();
     Object.assign(gl, { getContextAttributes: () => ({ alpha: true, antialias: false, premultipliedAlpha: true }) });
     const canvas = gpu?.canvas ?? new FakeCanvas(gl, 64, 48).canvas;
     try {
-      const engine = await createEngine2D(canvas, { backend, transparent: true });
+      const engine = await createEngine2D(canvas, { backend, transparent: true, text });
       const texture = engine.createTexture({ width: 2, height: 2 });
       const unused = engine.createTexture({ width: 2, height: 2 });
       const before = engine.stats.targetBytes;
@@ -30,6 +30,18 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       engine.writeTexture(texture, new Uint8Array(16));
       assert.equal(layer.update(), true);
       engine.writeTextureRegion(texture, { x: 0, y: 1, width: 1, height: 1 }, new Uint8Array(4));
+      assert.equal(layer.update(), true);
+      child.texture = unused;
+      assert.equal(layer.update(), true);
+      assert.equal(layer.update(), false);
+      engine.writeTexture(texture, new Uint8Array(16));
+      assert.equal(layer.update(), false);
+      engine.writeTexture(unused, new Uint8Array(16));
+      assert.equal(layer.update(), true);
+      child.x = 40;
+      assert.equal(layer.update(), true);
+      assert.equal(layer.update(), false);
+      child.x = 5;
       assert.equal(layer.update(), true);
       child.remove();
       assert.equal(layer.update(), true);

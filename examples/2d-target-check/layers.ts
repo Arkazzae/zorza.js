@@ -1,4 +1,4 @@
-import type { Engine2D } from '../../src/2d/index.ts';
+import { addCachedGroup, createEngine2D, type Engine2D } from '../../src/2d/index.ts';
 import { check, readCanvas } from '../lifecycle/harness.ts';
 
 export async function checkLayers(engine: Engine2D, canvas: HTMLCanvasElement, width: number, height: number): Promise<void> {
@@ -87,6 +87,7 @@ export async function checkLayers(engine: Engine2D, canvas: HTMLCanvasElement, w
   const freed = previous - engine.stats.targetBytes;
   check('layer releases both surfaces', freed === layerBytes, { freed });
   await checkSlotTransitions(engine, canvas, width, height);
+  await checkTextLayer(engine.backend);
 }
 
 /** Reuse the same buffers as the tail changes from stock to batched and back. */
@@ -159,4 +160,35 @@ async function checkSlotTransitions(engine: Engine2D, canvas: HTMLCanvasElement,
   check('layer sampler transitions have no GPU errors', !error && !engine.stats.gpuErrors && !engine.stats.lateCompiles, { error });
   for (const scene of [stock.scene, mixed.scene, red, green]) scene.destroy();
   for (const texture of textures) engine.destroyTexture(texture);
+}
+
+/** A new atlas or an empty visible set can change a cached image without changing a single quad byte. */
+async function checkTextLayer(backend: Engine2D['backend']): Promise<void> {
+  const canvas = document.createElement('canvas');
+  const engine = await createEngine2D(canvas, { backend, transparent: true, text: true });
+  try {
+    engine.resize(16, 16);
+    const scene = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
+    const panel = addCachedGroup(scene, { width: 16, height: 16 });
+    const camera = engine.createCamera({ x: 8, y: 8 });
+    const red = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(255, 0, 0, 255) });
+    const green = engine.createTexture({ width: 1, height: 1, data: Uint8Array.of(0, 255, 0, 255) });
+    const sprite = panel.group.addSprite({ texture: red, width: 16, height: 16 });
+    await Promise.all([scene.ready, panel.ready]);
+    function expect(label: string, r: number, g: number) {
+      engine.render(scene, camera);
+      const rgba = readCanvas(canvas);
+      const wrong = rgba.findIndex((v, i) => v !== (i % 4 === 0 ? r : i % 4 === 1 ? g : i % 4 === 2 ? 0 : r + g));
+      check('text-enabled cached layer ' + label, wrong === -1 && !engine.stats.gpuErrors, { wrong, value: rgba[wrong] });
+    }
+    expect('initial', 255, 0);
+    sprite.texture = green;
+    expect('same-size atlas swap', 0, 255);
+    sprite.x = 20;
+    expect('fully culled', 0, 0);
+    sprite.x = 0;
+    expect('visible again', 0, 255);
+    sprite.remove();
+    expect('empty', 0, 0);
+  } finally { engine.destroy(); }
 }

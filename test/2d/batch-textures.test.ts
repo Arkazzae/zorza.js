@@ -518,7 +518,14 @@ test('WebGL 2 rebinds all sampled units and reuses only private batch state acro
         row.drawn[i].y = row.items[i].y;
       }
       draw(row, n, false, false);
+      assert.equal(engine.stats.instanceUploadBytes, 0);
+      assert.equal(fake.named('bufferSubData').length, 0);
+      assert.deepEqual(fake.named('uniform2f').map(call => call.slice(2)), [[1, 0]]);
+      // A single independent edit must leave the shared offset path even when the VAO is reused.
+      row.drawn[0].x++;
+      draw(row, n, false, false);
       assert.equal(engine.stats.instanceUploadBytes, 270 * QUAD_BYTES);
+      assert.deepEqual(fake.named('uniform2f').map(call => call.slice(2)), [[0, 0]]);
     }
     fake.calls.length = 0;
     engine.render(many.scene, camera);
