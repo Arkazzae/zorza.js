@@ -17,7 +17,7 @@ function quad(): MeshDesc {
   };
 }
 
-const PLAIN: MaterialDesc = { name: 'plain', baseColorFactor: [1, 1, 1, 1] };
+const PLAIN: MaterialDesc = { name: 'plain', color: [1, 1, 1] };
 
 function content(casts = false): SceneContent {
   return {
@@ -333,7 +333,7 @@ test('views: a temporal target view keeps its own effect settings; a first frame
     const engine = await createEngine(r.fake.canvas, { tier: 'high', fixedDt: 1 / 60 });
     engine.post.bloom = 0.2;
     const scene = await engine.createScene({
-      ...content(), textures: [{ usage: 'baseColor', target: { width: 64, height: 32 } }],
+      ...content(), textures: [{ usage: 'color', target: { width: 64, height: 32 } }],
     } as unknown as SceneContent);
     const camera = cameraOf(engine), portal = cameraOf(engine);
     // The target view's settings turn its bloom off on a record of its own, not on the engine's.
