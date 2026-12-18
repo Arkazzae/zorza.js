@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.8.0.md) · [Migration from 0.7.2](../guides/migrating-to-0.8.0.md) · [Release plan](plan-0.8.0.md) · [Previous checks](status-0.7.2.md)
 
-**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes. The version change affects the package metadata and the error links in production.
+**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. After `8ab960a3` only examples, tests, tooling and documentation changed. The version change affects the package metadata and the error links in production.
 
 The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen 9 9900X and a Radeon AI Pro R9700 with RADV. Chrome ran on Xvfb with Vulkan. WebGL 2 used ANGLE. Phone browsers and Safari remain untested.
 
@@ -10,9 +10,9 @@ The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen
 
 | Check | Revision | Result |
 | --- | --- | --- |
-| Full Node suite with the skinned Fox pack | `8ab960a3` | 550 files, 4,062 tests. 4,056 passed, 6 skipped, 0 failed. |
-| Scene lifetime with `--expose-gc` | `8ab960a3` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
-| TypeScript and architecture | `8ab960a3` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
+| Full Node suite with the skinned Fox pack | `521b93a6` | 550 files, 4,062 tests. 4,056 passed, 6 skipped, 0 failed. |
+| Scene lifetime with `--expose-gc` | `521b93a6` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
+| TypeScript and architecture | `521b93a6` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
 | Package | `8ab960a3` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
 | Standalone ZIP | `8ab960a3` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
 | Installed `loadGlb` in Chrome | `a48937e1` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
@@ -47,6 +47,10 @@ In a negative control the page wrote the same width back to the canvas after eve
 On an Apple M5, Chrome 159.0.8154.108 ran just the four missing cases using the same build and texture inputs from the Radeon run. At 300 frames per case, native ASTC and ETC2 passed on WebGPU and WebGL 2 with no fallback and zero GPU errors. Together these runs cover all 176 combinations across devices.
 
 The manifest also reports pending diagnostics. These include known TAA trails, probes still queued during GI updates and the old screen-space reflection checks for an API removed in 0.7.0. The automatic audio run skipped three checks.
+
+### Browser checks
+
+The [2D image page](../../examples/2d-image-check/main.ts) passed its texture assertions but omitted the backend in its result. Firefox rejected it in CI. At `8f206789` the page reports the backend selected by the engine. Chrome and Firefox then each passed all 16 checks on WebGPU and WebGL 2. At `159fce3b` all eight WebGPU smoke cases passed in Firefox on Linux with Mesa.
 
 ## Download size
 
@@ -129,9 +133,13 @@ The [702-probe GI room](../../bench/gi/pre-tracer.ts) matched `7adbd62d` bit for
 
 At `e653a55e`, all 13 GPU runs for GI and the combined scene passed at 300 frames. The [moving portal check](../../test/render/capture-confluence.ts) at `903dd494` passed all 238 frames across seven controls and two backends. Visual inspection around the cut showed the portal and its reflection changing from orange to blue together at frame zero. Hiding the portal removed both images.
 
-## Limits of this evidence
+## Frame allocations
 
-The [allocation plan](plan-0.8.0.md#14-allocations-the-tests-do-not-see) calls for every probe to use the same exact check under three inlining configurations. The [stepper](../../test/core/stepper-alloc-probe.ts) still uses a separate sampler. Passing the suite does not establish that every frame path meets this stronger requirement.
+The [stepper](../../test/core/stepper-alloc-probe.ts), [2D effect setters](../../test/2d/effect-setters-alloc-probe.ts) and [GI](../../test/gi/frame-alloc-probe.ts) now use the same [exact heap check](../../test/allocations/exact-heap.ts) as the packed 2D shapes. It checks a single sample after warmup and uses an escaping object to verify that the profiler can see allocations.
+
+At `521b93a6` the five stepper loops, two effect backends and four GI loops (traversal, queries, updates with uploads and worker dispatch) each reported zero sampled bytes under three V8 configurations. The probes ran with default inlining, a bytecode limit of 100 and a cumulative inlining limit of zero. Adding an escaping object to each loop made all 33 combinations fail as expected. The traversal and query controls ran at `6d04b530` and the others at `521b93a6`.
+
+The [allocation plan](plan-0.8.0.md#14-allocations-the-tests-do-not-see) also calls for this method on every other frame path. Some tests, including [2D piles](../../test/physics2d/alloc.test.ts) and [ambient lighting](../../test/render/ambient-alloc-probe.ts), still use heap growth limits. These results establish zero sampled bytes only for the measured loops.
 
 ## What remains experimental
 
