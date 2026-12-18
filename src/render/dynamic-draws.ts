@@ -197,6 +197,8 @@ export interface DynamicFields {
   /** layout.floats per slot: the slot's block. */
   values: Float32Array;
   readonly layout: InstanceFieldLayout;
+  /** Validate and pack supplied values before reserving a slot. */
+  readonly incoming: Float32Array;
   /** Slots whose block changed: flag per slot, and their list. */
   dirty: Uint8Array;
   dirtyList: Int32Array;
@@ -616,7 +618,7 @@ function slotBytesOf(stretch: boolean, fields: InstanceFieldLayout | null): numb
 function createDynamicFields(buffer: ArrayBuffer, n: number, layout: InstanceFieldLayout): DynamicFields {
   const values = new Float32Array(buffer, n * TRANSFORM_BYTES, n * layout.floats);
   for (let h = 0; h < n; h++) values.set(layout.defaults, h * layout.floats);
-  return { values, layout, dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0 };
+  return { values, layout, incoming: new Float32Array(layout.floats), dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0 };
 }
 
 /** Reallocates the transforms and field blocks of a set with fields as one ArrayBuffer of the new capacity. */
@@ -1019,7 +1021,7 @@ function itemsMatch(set: DynamicSet, arena: MeshArena, slot: number, mesh: numbe
 }
 
 /** Per-instance state of a new instance on `slot` (a reused slot starts like a new one): visibility, shadows, tint, identity transform. */
-function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOptions): void {
+function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOptions, packed?: Float32Array): void {
   set.mesh[slot] = mesh;
   // The truth value, absent meaning shown: `visible: 0` from plain JavaScript hides it as `false` does.
   set.visible[slot] = opts.visible === undefined || opts.visible ? 1 : 0;
@@ -1036,8 +1038,8 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   const fl = set.fields;
   if (fl !== null) {
     const at = slot * fl.layout.floats;
-    fl.values.set(fl.layout.defaults, at);
-    writeGivenFields(fl.layout, fl.values, at, opts.fields, 'spawn');
+    fl.values.set(packed ?? fl.layout.defaults, at);
+    if (!packed) writeGivenFields(fl.layout, fl.values, at, opts.fields, 'spawn');
     markFieldsDirty(fl, slot);
   } else if (opts.fields !== undefined) fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
   const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
@@ -1346,6 +1348,19 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   // A mesh with its own materials is checked and bucketed once; overrides every time.
   let bucket = mats === undefined && mesh >= 0 && mesh < set.meshBucket.length ? set.meshBucket[mesh] : -1;
   if (bucket < 0) bucket = checkSpawn(set, arena, materials, mesh, mats);
+  // A refused field or weight must leave both the free queues and the next fresh slot untouched.
+  let packed: Float32Array | undefined;
+  if (opts.fields !== undefined) {
+    const fl = set.fields ?? fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
+    packed = fl.incoming;
+    packed.set(fl.layout.defaults);
+    writeGivenFields(fl.layout, packed, 0, opts.fields, 'spawn');
+  }
+  if (opts.morphWeights !== undefined) {
+    const mm = set.morph ?? fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
+    const n = opts.morphWeights.length;
+    if (n !== mm.meshes.targets[mesh]) fail(`spawn: ${n} morph weights for mesh ${mesh}, which has ${mm.meshes.targets[mesh]} targets`);
+  }
   const subs = arena.submeshCount[mesh];
   // Every instance of a mesh SceneOptions.stretch lists draws with its twin rows (the mesh is valid here).
   const stretch = set.st !== null && set.st.listed[mesh] === 1;
@@ -1377,7 +1392,7 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   // The slot's last instance had a UV transform, which kept items still hold in their records.
   const uvHeld = set.uvx !== null && set.uvx.on[slot] !== 0;
   // 3. Per-instance state: a reused slot starts like a new one.
-  initInstance(set, slot, mesh, opts);
+  initInstance(set, slot, mesh, opts, packed);
   const jointOffset = opts.jointOffset ?? 0, lightMask = (opts.lightMask ?? ALL_CHANNELS) >>> 0;
   // 4. Records: in full for new keys; for kept items only the words that can differ, and only if they do.
   const recs = set.records, u32 = set.recordsU32, tint = set.tint, ti = slot * 4;

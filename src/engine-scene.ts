@@ -316,6 +316,7 @@ export function wrapScene(
       if (index < 0) fail(`addMany: mesh ${content} is not in the scene`);
       // New slots at the end of the storage: free ones are reused oldest first, so they would not follow each other.
       const first = s.dyn.count;
+      if (count > s.dyn.maxSlots - first) fail(`addMany: no room for a block of ${count} instances (raise SceneOptions.maxInstances)`);
       for (let i = 0; i < count; i++) spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, undefined, true);
       return first;
     },

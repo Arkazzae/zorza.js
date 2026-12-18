@@ -568,3 +568,15 @@ test('follow copies a body before children resolve and leaves its last pose on r
   a.position.x = 7; s.frame();
   assert.equal(a.position.x, 7);
 });
+
+test('refused additions leave room for a full block', async (t) => {
+  const s = await objectScene({ dynamicCapacity: 2, maxInstances: 2, instanceFields: { glow: 'f32' } });
+  t.after(s.close);
+  const scene = s.scene;
+  throwsEngine(() => scene.add('tri', { tint: 'gold' }), /not a colour/);
+  throwsEngine(() => scene.add('tri', { params: { missing: 1 } }), /missing/);
+  throwsEngine(() => scene.add('tri', { morphWeights: [1] }), /morph/);
+  throwsEngine(() => addMany(scene, 'tri', 3), /maxInstances/);
+  assert.equal(scene.instancesAlive, 0);
+  assert.equal(addMany(scene, 'tri', 2).count, 2);
+});
