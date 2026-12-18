@@ -12,8 +12,8 @@ import type { Optional2D } from './optional.ts';
 import type { SpriteHookDesc2D } from './sprite-hook-record.ts';
 import type { Renderer2D } from './renderer.ts';
 import type { BloomMode2D, BloomOptions2D } from './bloom-options.ts';
-import { blendCode, SHAPE_BYTES, type ShapeBatch } from './shapes.ts';
-import { colorMapSamples, MAP_FLOAT, MAP_UINT } from './color-map.ts';
+import { blendCode, type ShapeBatch } from './shapes.ts';
+import { colorMapSamples } from './color-map.ts';
 import { DrawScene, QUAD_BYTES, type EngineLink2D, validColor, validRegion, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
 import type { TextEngine2D, TextSceneOptions2D } from './text-types.ts';
@@ -21,27 +21,28 @@ import type { TextEngine2D, TextSceneOptions2D } from './text-types.ts';
 export interface EngineOptions2D {
   /**
    * 'auto' (the default) starts WebGPU, a software adapter included, and falls back to WebGL 2 when WebGPU
-   * cannot start before the canvas is bound. 'webgpu' and 'webgl2' start that backend or throw why not.
-   */
+   * cannot start before the canvas is bound. 'webgpu' and 'webgl2' start that backend or throw why not. @default 'auto' */
   backend?: BackendPreference;
+  /** WebGPU adapter preference. @default 'high-performance' */
   powerPreference?: GpuOptions['powerPreference'];
+  /** Callback for engine errors. @default none */
   onError?: GpuOptions['onError'];
-  /** Sample GPU render-pass time where timestamp queries are available. */
+  /** Sample GPU render-pass time where timestamp queries are available. @default false */
   timestamps?: boolean;
-  /** Opt into a compiled bloom chain. The default engine has no bloom. */
+  /** Opt into a compiled bloom chain. The default engine has no bloom. @default off */
   bloom?: BloomOptions2D;
-  /** Portable sprite hook declarations, compiled at engine creation. */
+  /** Portable sprite hook declarations, compiled at engine creation. @default [] */
   spriteHooks?: readonly SpriteHookDesc2D[];
-  /** Opt into render targets and capture, whose pipelines then compile at engine creation. */
+  /** Opt into render targets and capture, whose pipelines then compile at engine creation. @default false */
   renderTargets?: boolean;
-  /** Opt into fonts and text items (`createFont`, a scene's `textCapacity`), whose code then loads at engine creation. */
+  /** Opt into fonts and text items (`createFont`, a scene's `textCapacity`), whose code then loads at engine creation. @default false */
   text?: boolean;
 }
 
 export interface PixelLayout2D {
-  /** Byte offset relative to the supplied typed array. Defaults to zero. */
+  /** Byte offset relative to the supplied typed array. Defaults to zero. @default 0 */
   offset?: number;
-  /** Stride in bytes. Defaults to four bytes per pixel across the region. */
+  /** Stride in bytes for one row of the region. @default tightly packed row */
   bytesPerRow?: number;
 }
 
@@ -159,10 +160,6 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
 }
 
 /**
- * One bit per blend mode for plain quads, float maps, uint maps (with or without emission), and shapes.
- * All registered hooks follow the plain quad declaration, so they share its bits.
- */
-/**
  * What a function imported beside the engine (fitCamera, the render targets) reads of it, so that the engine carries
  * no method for it: the viewport in CSS pixels, the canvas in backing pixels, and the frame count.
  */
@@ -179,14 +176,9 @@ export interface EngineView2D {
 /** Each engine's view, set when it starts. */
 export const engineViews = new WeakMap<object, EngineView2D>();
 
-function variantKeys(blends: number, emission: boolean, shapeBlends: number, maps: number): number {
-  const quads = blends << (emission ? 3 : 0);
-  return quads | (maps & MAP_FLOAT ? quads << 6 : 0) | (maps & MAP_UINT ? quads << 12 : 0) | shapeBlends << 18;
-}
-
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  { targets, bloom, hooks, textModule }: Partial<Optional2D> = {},
+  { targets, bloom, hooks, textModule, prepareScene }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
@@ -195,11 +187,6 @@ function engineOn<R extends TextureRecord, B>(
   const last = { frame: 0, drawCalls: 0, passCount: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
   let cssWidth = canvas.width, cssHeight = canvas.height;
-  // The stock alpha pipeline is ready. Bits 21 to 26 cover texture batches by blend and emission.
-  let declared = 1;
-  const declaring = new Map<Promise<void>, number>();
-  let attachFeatures = hooks?.attachFeatures;
-
   function checkOpen(): void {
     if (destroyed) fail('2D engine was destroyed');
     if (renderer.lost) fail(`2D engine lost its ${renderer.lostWhat}`);
@@ -343,65 +330,37 @@ function engineOn<R extends TextureRecord, B>(
       }
       const [r, g, b] = clearColor;
       if (!validColor(r, g, b, 1)) fail('2D clear color: expected RGB components in [0, 1]');
-      let blendMask = 1, shapeBlendMask = 0, shapeBytes = 0;
+      let blendMask = 1;
       if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
-      const offsets = shapes?.length ? new Uint32Array(shapes.length) : null;
-      const batches = offsets && Object.freeze(shapes!.slice() as ShapeBatch[]);
-      if (batches && offsets) {
-        const maximum = Math.min(renderer.maxBufferBytes, 0x7fff_ffff);
-        for (let i = 0; i < batches.length; i++) {
-          const batch = batches[i];
-          // Batches come from createShapes; the engine does not import the class, so that a game without shapes does not load it.
-          if (typeof batch?.adopt !== 'function' || batch.adopted || batches.indexOf(batch) !== i) {
-            fail('2D scene: shapes must be distinct batches from createShapes, each drawn by one scene');
-          }
-          offsets[i] = shapeBytes;
-          shapeBytes += batch.capacity * SHAPE_BYTES;
-          if (shapeBytes > maximum) fail('2D shape batches exceed the buffer limit');
-          shapeBlendMask |= 1 << batch.code;
-        }
-      }
       const sceneMem = createMemory(mem);
       try {
-        const shapeStream = batches && offsets
-          ? { batches, offsets, buffer: renderer.createQuadBuffer(sceneMem, Math.max(4, shapeBytes)) } : null;
+        const first = shapes?.[0] as ShapeBatch | undefined;
+        if (shapes?.length && typeof first?.stream !== 'function') {
+          fail('2D scene: shapes must be distinct batches from createShapes, each drawn by one scene');
+        }
+        const shapeStream = first?.stream(shapes!, renderer, sceneMem) ?? null;
         const buffer = renderer.createQuadBuffer(sceneMem, Math.max(4, capacity * QUAD_BYTES));
         const emissionBuffer = emission && capacity ? renderer.createQuadBuffer(sceneMem, capacity * 4) : null;
         const scene = new (glyphs ? textSystem!.Scene : DrawScene)(sceneMem, buffer, { r, g, b, a: 1 }, spriteCapacity + glyphs, lineCapacity,
           textures, renderer.white, onDestroy, blendMask, emissionBuffer, shapeStream, renderer, hooks,
           maps ? Object.freeze(colorMaps!.slice()) : undefined);
-        if (batches) for (const batch of batches) batch.adopt(emission);
+        if (shapeStream) for (const batch of shapeStream.batches) batch.adopt(emission);
         if (glyphs) textSystem!.attach(scene, spriteCapacity, textCapacity!, glyphs);
-        // Last, so a failed check above leaves no compilation behind. A scene whose variants were all declared by the
-        // engine or by scenes that are ready is ready now; any other waits for them, on either backend, even where
-        // the backend has nothing to compile (WebGL 2 blends by GL state).
-        const keys = variantKeys(blendMask, emission, shapeBlendMask, maps) |
-          (batchTextures ? blendMask << (emission ? 24 : 21) : 0);
-        const fresh = keys & ~declared, waits: Promise<void>[] = [];
-        if (picking) waits.push(import('./pick-index.ts').then(m => { if (!scene.destroyed) m.attachPicking(scene); }));
-        declaring.forEach((first, done) => { if (first & keys) waits.push(done); });
-        if (fresh) {
-          const done = Promise.resolve(renderer.prepareStyles({
-            blends: blendMask, emission, shapeBlends: shapeBlendMask, maps, features: Number(batchTextures),
-          })).then(checkOpen);
-          declared |= fresh;
-          declaring.set(done, fresh);
-          done.then(() => declaring.delete(done), () => { declaring.delete(done); declared &= ~fresh; });
-          waits.push(done);
-        }
-        if (keys !== 1 || hooks) {
-          // The scene's features load once per engine, and attach to each scene that declares them.
-          const attach = (): void => {
-            if (!scene.destroyed) attachFeatures!(scene, renderer, { textures: batchTextures });
-          };
-          if (attachFeatures) attach();
-          else waits.push(import('./scene-features.ts').then(module => {
+        let pending: Promise<void> | null = null;
+        if (blendMask !== 1 || emission || shapeStream || maps || batchTextures || hooks) {
+          const styles = { blends: blendMask, emission, shapeBlends: shapeStream?.blends ?? 0, maps, features: Number(batchTextures) };
+          if (prepareScene) pending = prepareScene(scene, renderer, styles, checkOpen);
+          else pending = import('./scene-features.ts').then(module => {
             checkOpen();
-            attachFeatures = module.attachFeatures;
-            attach();
-          }));
+            prepareScene = module.prepareScene;
+            return prepareScene(scene, renderer, styles, checkOpen) ?? undefined;
+          });
         }
-        if (waits.length) scene.compileWith(waits.length === 1 ? waits[0] : Promise.all(waits).then(() => undefined));
+        if (picking) {
+          const index = import('./pick-index.ts').then(m => { if (!scene.destroyed) m.attachPicking(scene); });
+          pending = pending ? Promise.all([pending, index]).then(() => {}) : index;
+        }
+        if (pending) scene.compileWith(pending);
         scene.link = link;
         scene.labelHost.canvas = canvas;
         scenes.add(scene);
@@ -510,7 +469,11 @@ function engineOn<R extends TextureRecord, B>(
       checkOpen();
       const drawScene = ownedScene(scene), destination = target ? ownedTarget(target) : undefined;
       drawScene.checkCompiled();
-      if (!destination) drawScene.camera = camera;
+      if (!destination) {
+        drawScene.camera = camera;
+        drawScene.replay?.();
+        if (scene.destroyed) return;
+      }
       if (destination && drawScene.referencesTexture(destination)) fail('2D render: the scene samples its destination');
       const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
       if (pixelsX === 0 || pixelsY === 0) return;

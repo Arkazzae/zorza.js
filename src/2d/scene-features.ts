@@ -3,7 +3,8 @@
 // scene with features, prepare() here replaces its gather. It writes the same batch tables, plus a word per drawn quad
 // (its texture's slot in the batch) and the textures each batch binds. A scene that declares nothing never loads this.
 
-import type { Renderer2D } from './renderer.ts';
+import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
+import type { Renderer2D, SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type TextureRecord } from './scene.ts';
 import type { ColorMapRecord } from './color-map.ts';
 import type { SpriteHookRecord } from './sprite-hook-record.ts';
@@ -177,4 +178,36 @@ export function attachFeatures<R extends TextureRecord, B>(
 ): void {
   scene.styles = new SceneFeatures2D(scene, renderer, options);
   if (options.textures) scene.features = scene.styles;
+}
+
+/**
+ * One bit per blend mode for plain quads, float maps, uint maps (with or without emission), and shapes.
+ * All registered hooks follow the plain quad declaration, so they share its bits.
+ */
+function variantKeys(blends: number, emission: boolean, shapeBlends: number, maps: number): number {
+  const quads = blends << (emission ? 3 : 0);
+  return quads | (maps & MAP_FLOAT ? quads << 6 : 0) | (maps & MAP_UINT ? quads << 12 : 0) | shapeBlends << 18;
+}
+
+// Only renderers with extra styles need a compilation ledger. A later scene can use settled keys synchronously.
+const ledgers = new WeakMap<object, { declared: number; pending: Map<Promise<void>, number> }>();
+
+export function prepareScene<R extends TextureRecord, B>(
+  scene: DrawScene<R, B>, renderer: Renderer2D<R, B>, styles: SceneStyles2D, checkOpen: () => void,
+): Promise<void> | null {
+  const { blends, emission, shapeBlends, maps, features } = styles;
+  const keys = variantKeys(blends, emission, shapeBlends, maps) | (features ? blends << (emission ? 24 : 21) : 0);
+  let ledger = ledgers.get(renderer);
+  if (!ledger) ledgers.set(renderer, ledger = { declared: 1, pending: new Map() });
+  const state = ledger, fresh = keys & ~state.declared, waits: Promise<void>[] = [];
+  state.pending.forEach((first, done) => { if (first & keys) waits.push(done); });
+  if (fresh) {
+    const done = Promise.resolve(renderer.prepareStyles(styles)).then(checkOpen);
+    state.declared |= fresh;
+    state.pending.set(done, fresh);
+    done.then(() => state.pending.delete(done), () => { state.pending.delete(done); state.declared &= ~fresh; });
+    waits.push(done);
+  }
+  if (!scene.destroyed) attachFeatures(scene, renderer, { textures: !!features });
+  return waits.length > 1 ? Promise.all(waits).then(() => {}) : waits[0] ?? null;
 }

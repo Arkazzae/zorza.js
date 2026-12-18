@@ -106,6 +106,14 @@ async function main(): Promise<void> {
   }
   check('default sampling stays nearest between linear sprites', matches(27, 8, 1) && matches(29, 8, 0), {});
 
+  const mirror = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
+  const image = mirror.addSprite({ texture: loaded, region, width: 17, height: HEIGHT, flipX: true });
+  await mirror.ready;
+  const reflected = await engine.capture(mirror, camera, { width: WIDTH, height: HEIGHT });
+  check('a flipped linear region reverses the image without moving the quad',
+    [0, 8, 16].every(x => [0, 1, 2].every(c => Math.abs(reflected[x * 4 + c] - filtered[(16 - x) * 4 + c]) <= 1)),
+    { x: image.x, width: image.width });
+
   const missing = await rejection(engine.loadTexture(new URL('./missing-image.png', location.href)));
   check('a missing file names its address and status', /missing-image\.png answered with status 404/.test(missing), { missing });
   const text = await rejection(engine.loadTexture('./main.js'));

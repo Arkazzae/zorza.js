@@ -122,6 +122,15 @@ export function listen(
 /** One subscription per scene. A later canvas draw can switch cameras without reinstalling listeners. */
 export function connect(scene: DrawScene, canvas: HTMLCanvasElement, queue: PointerEvent[]): void {
   attachPicking(scene);
+  if (!scene.camera) {
+    // Keep recording the first press until a canvas draw supplies the projection.
+    scene.replay = () => {
+      scene.replay = undefined;
+      connect(scene, canvas, queue);
+    };
+    return;
+  }
+  scene.unlisten?.();
   const link = scene.link!;
   const pressed = new Map<number, Sprite2D>();
   const route = listen(canvas, link.engine as Engine2D, scene, () => scene.camera, event => {

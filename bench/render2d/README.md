@@ -79,7 +79,7 @@ node bench/render2d/pose-sync.ts --reps 9 --frames 300
 node bench/render2d/pose-sync.ts --check
 ```
 
-The script steps 5,000 `zorzajs/physics2d` bodies and syncs them to 5,000 sprites with the per-sprite loop the 2D guide used to recommend (`world.writePose`, then `scene.setSpritePose` with Y and the angle negated by hand) and with the two bulk calls (`world.writePoses`, then `scene.setSpritePosesYUp`). It runs in Node, since neither path touches the GPU. The variants alternate their order between repetitions, each repetition checks that both wrote identical quad bits, and the report gives the median milliseconds per synced frame and their ratio. `--check` runs three frames of each and checks parity only. Use `--bodies` to change the count.
+The script steps 5,000 `zorzajs/physics2d` bodies and syncs them to 5,000 sprites with either one `world.writePose` per sprite or a single `world.writePoses` for the whole array. Both paths write sprite properties and reverse Y and the rotation. It runs in Node, since neither path touches the GPU. The variants alternate their order between repetitions, each repetition checks that both wrote identical quad bits, and the report gives the median milliseconds per synced frame and their ratio. `--check` runs three frames of each and checks parity only. Use `--bodies` to change the count.
 
 ## Archive and review feature decisions
 

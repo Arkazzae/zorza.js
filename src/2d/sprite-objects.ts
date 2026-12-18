@@ -25,35 +25,49 @@ export type Tint2D = string | number | readonly [r: number, g: number, b: number
 
 /** What every item takes: sprites, lines and text labels. */
 export interface ItemOptions2D {
+  /** Signed 32-bit draw order. Higher values draw later. @default 0 */
   layer?: number;
+  /** A blend mode declared on the scene. @default 'alpha' */
   blend?: BlendMode2D;
+  /** Nonnegative glow strength. Positive values need scene emission. @default 0 */
   emission?: number;
+  /** Color multiplier in sRGB hex or linear RGB. @default 0xffffff */
   tint?: Tint2D;
+  /** Opacity from 0 to 1. @default 1 */
   alpha?: number;
+  /** Draw and pick the item while its ancestors are visible. @default true */
   visible?: boolean;
 }
 
 export interface SpriteOptions2D extends ItemOptions2D {
   texture: Texture2D;
+  /** Source rectangle in integer texels. @default whole texture */
   region?: Region2D;
   /** Mirror the picture horizontally inside its rectangle. @default false */
   flipX?: boolean;
   /** Mirror the picture vertically inside its rectangle. @default false */
   flipY?: boolean;
+  /** Horizontal position in world units, positive to the right. @default 0 */
   x?: number;
+  /** Vertical position in world units, positive downward. @default 0 */
   y?: number;
-  /** Size before scale; defaults to the region's. */
+  /** Size before scale; defaults to the region's. @default region width */
   width?: number;
+  /** Positive height in world units before scaling. @default region height */
   height?: number;
-  /** Clockwise radians around the anchor. */
+  /** Clockwise radians around the anchor. @default 0 */
   rotation?: number;
-  /** Uniform, multiplies width and height. */
+  /** Uniform, multiplies width and height. @default 1 */
   scale?: number;
-  /** Normalized anchor on both axes; anchorX and anchorY override it. */
+  /** Normalized anchor on both axes; anchorX and anchorY override it. @default 0 */
   anchor?: number;
+  /** Horizontal anchor from 0 to 1. @default anchor */
   anchorX?: number;
+  /** Vertical anchor from 0 to 1. @default anchor */
   anchorY?: number;
+  /** Mapping from data texels to colors. @default none */
   colorMap?: ColorMap2D;
+  /** Custom sampling shader binding. @default none */
   hook?: SpriteHookBinding2D;
 }
 
@@ -62,7 +76,7 @@ export interface LineOptions2D extends ItemOptions2D {
   y0: number;
   x1: number;
   y1: number;
-  /** In world units. Ends are flat. A line of zero length draws a square. */
+  /** In world units. Ends are flat. A line of zero length draws a square. @default 1 */
   width?: number;
 }
 
@@ -243,7 +257,7 @@ export class ObjectHost2D {
         const slot = list[i];
         marked[slot] = 0;
         // A slot removed after its write holds nothing to place; one taken again holds its new owner's scalars.
-        if (creation[slot] !== 0) this.place(slot);
+        if (creation[slot] !== 0 && this.owners[slot] instanceof Sprite2D) this.place(slot);
       }
     } finally {
       // A pose that cannot be placed throws: the slots after it stay marked for the next flush, and the bad one is
@@ -434,6 +448,7 @@ export class Item2D {
       this.h.parents[this.slot] = null;
       if (!parent.removing) parent.forget(this);
     }
+    if (this.h.followers?.size && this instanceof Sprite2D) this.h.followers.delete(this);
     this.h.scene.free(this.slot);
   }
 }
@@ -484,7 +499,7 @@ export class Sprite2D extends Item2D {
   check(): void { this.live(); }
   /** Internal: the sprite's quad is placed again at the next flush. */
   moved(): void { this.h.changed(this.slot); }
-  /** Lazy pose write: checks the sprite, marks it and returns the index of pose value i. */
+  /** @internal */
   binding?: Binding;
   /** Copy a physics pose before each draw or pick. Pass null to keep the last pose. */
   follow(body: FollowBody | null, options?: FollowOptions): void {
@@ -492,8 +507,8 @@ export class Sprite2D extends Item2D {
   }
 
   at(i: number): number {
-    if (i < 3 && this.binding?.body.alive) locked();
     const s = this.live();
+    if (i < 3 && this.binding?.body.alive) locked();
     this.h.changed(s);
     return s * 4 + i;
   }
@@ -701,7 +716,7 @@ export class Group2D {
   }
 
   moved(): void { this.#h.groupMoved(this); }
-  /** Lazy pose write: checks the group, marks it and returns the index of pose value i. */
+  /** @internal */
   binding?: Binding;
   /** Copy a physics pose before each draw or pick. Pass null to keep the last pose. */
   follow(body: FollowBody | null, options?: FollowOptions): void {
@@ -709,8 +724,8 @@ export class Group2D {
   }
 
   at(i: number): number {
-    if (i < 3 && this.binding?.body.alive) locked();
     this.check();
+    if (i < 3 && this.binding?.body.alive) locked();
     this.#h.groupMoved(this);
     return i;
   }
@@ -820,6 +835,7 @@ export class Group2D {
   }
 
   #drop(): void {
+    this.#h.followers?.delete(this);
     this.removing = true;
     this.#alive = false;
     if (!this.#h.scene.destroyed) {

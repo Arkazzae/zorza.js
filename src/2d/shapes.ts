@@ -7,19 +7,22 @@ export type ShapeCap2D = 'butt' | 'square' | 'round';
 
 export interface ShapeBatchOptions2D {
   capacity: number;
-  /** Higher layers draw later. Equal layers draw in declaration order. */
+  /** Higher layers draw later. Equal layers draw in declaration order. @default 0 */
   layer?: number;
+  /** A blend mode declared on the scene. @default 'alpha' */
   blend?: BlendMode2D;
-  /** Disable fractional edge coverage for pixel art. */
+  /** Disable fractional edge coverage for pixel art. @default false */
   crisp?: boolean;
 }
 
 export interface ShapeStyle2D {
+  /** Linear RGBA components from 0 to 1. @default [1, 1, 1, 1] */
   color?: Color2D;
-  /** Stroke width in world units, or one physical pixel at any zoom. Defaults to 1. */
+  /** Stroke width in world units, or one physical pixel at any zoom. Defaults to 1. @default 1 */
   width?: number | 'hairline';
-  /** End shape for segments. Defaults to 'butt'. */
+  /** End shape for segments. Defaults to 'butt'. @default 'butt' */
   cap?: ShapeCap2D;
+  /** Nonnegative glow strength. Positive values need scene emission. @default 0 */
   emission?: number;
 }
 
@@ -121,6 +124,25 @@ export class ShapeBatch implements ShapeBatch2D {
     this.blend = blend;
     this.#crisp = crisp ? CRISP : 0;
     this.records = new Float32Array(capacity * SHAPE_FLOATS);
+  }
+
+  /** Validate all batches together before any is adopted. Only createShapes brings this code into a game. */
+  stream<B, M>(input: readonly ShapeBatch2D[], renderer: {
+    maxBufferBytes: number; createQuadBuffer(mem: M, bytes: number): B;
+  }, mem: M) {
+    const batches = Object.freeze(input.slice() as ShapeBatch[]), offsets = new Uint32Array(batches.length);
+    let bytes = 0, blends = 0;
+    for (let i = 0; i < batches.length; i++) {
+      const batch = batches[i];
+      if (!(batch instanceof ShapeBatch) || batch.adopted || batches.indexOf(batch) !== i) {
+        fail('2D scene: shapes must be distinct batches from createShapes, each drawn by one scene');
+      }
+      offsets[i] = bytes;
+      bytes += batch.capacity * SHAPE_BYTES;
+      if (bytes > Math.min(renderer.maxBufferBytes, 0x7fff_ffff)) fail('2D shape batches exceed the buffer limit');
+      blends |= 1 << batch.code;
+    }
+    return { batches, offsets, blends, buffer: renderer.createQuadBuffer(mem, Math.max(4, bytes)) };
   }
 
   get count(): number { return this.#count; }

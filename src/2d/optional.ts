@@ -1,3 +1,4 @@
+import { prepareScene } from './scene-features.ts';
 import { fail } from '../core/assert.ts';
 import type { EngineOptions2D } from './engine.ts';
 import type { RendererOptions2D } from './renderer.ts';
@@ -19,7 +20,7 @@ export async function loadOptions({
   const rendererOptions: RendererOptions2D = {
     timestamps, spriteHookDefinitions: definitions, renderTargets, bloom: bloom?.bloomConfig(glow!),
   };
-  return { rendererOptions, targets, bloom, hooks, textModule };
+  return { prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;

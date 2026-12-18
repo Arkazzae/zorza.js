@@ -1,4 +1,3 @@
-import { attachFeatures } from './scene-features.ts';
 import { createSceneEffects } from './scene-effects.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves } from '../gpu/hooks/glsl-reserved.ts';
@@ -23,7 +22,7 @@ function checkName(name: string): void {
 
 /** The scene's side of the declared hooks (scene.ts): their records load with the declarations. */
 export function sceneHooks(definitions: ReadonlyMap<string, SpriteHookDef2D>): SceneHooks2D {
-  return { definitions, attachFeatures, sceneEffects: createSceneEffects, retain: retainHook, release: releaseHook, write: writeHookField, read: readHookField, params };
+  return { definitions, sceneEffects: createSceneEffects, retain: retainHook, release: releaseHook, write: writeHookField, read: readHookField, params };
 }
 
 // One prototype per hook: an accessor per parameter, which hands the write to the sprite that owns the object. The

@@ -2,10 +2,13 @@ import { screenOffset } from '../core/screen-offset.ts';
 import { fail } from '../core/assert.ts';
 
 export interface CameraOptions2D {
+  /** Horizontal position in world units, positive to the right. @default 0 */
   x?: number;
+  /** Vertical position in world units, positive downward. @default 0 */
   y?: number;
+  /** Positive number of CSS pixels per world unit. @default 1 */
   zoom?: number;
-  /** Snap the world origin to the physical pixel grid. Useful for pixel art. */
+  /** Snap the world origin to the physical pixel grid. Useful for pixel art. @default false */
   pixelSnap?: boolean;
 }
 
@@ -14,10 +17,11 @@ export interface Point2D { x: number; y: number }
 export interface CameraBounds2D extends Point2D { width: number; height: number }
 
 export interface CameraFitOptions2D {
+  /** Fit the entire rectangle or fill the view. @default 'contain' */
   mode?: 'contain' | 'cover';
-  /** Inset from each edge of the viewport, in CSS pixels. */
+  /** Inset from each edge of the viewport, in CSS pixels. @default 0 */
   padding?: number;
-  /** Round down to a whole physical-pixel scale when at least one pixel per world unit fits. */
+  /** Round down to a whole physical-pixel scale when at least one pixel per world unit fits. @default false */
   integerZoom?: boolean;
 }
 

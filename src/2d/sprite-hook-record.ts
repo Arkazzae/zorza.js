@@ -53,7 +53,6 @@ export interface SpriteHookRecord<R extends TextureRecord> {
 
 /** What a scene draws hooks with: an engine that declared hooks loads this module and hands its definitions over. */
 export interface SceneHooks2D {
-  readonly attachFeatures: typeof import('./scene-features.ts')['attachFeatures'];
   readonly sceneEffects: typeof import('./scene-effects.ts')['createSceneEffects'];
   readonly definitions: ReadonlyMap<string, SpriteHookDef2D>;
   readonly retain: typeof retainHook;

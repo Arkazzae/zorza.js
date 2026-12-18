@@ -40,24 +40,25 @@ export interface Region2D { x: number; y: number; width: number; height: number 
 export type { LineOptions2D, SpriteOptions2D } from './sprite-objects.ts';
 
 export interface SceneOptions2D {
+  /** Maximum live sprites, a nonnegative integer. @default 1024 */
   spriteCapacity?: number;
+  /** Maximum live lines, a nonnegative integer. @default 128 */
   lineCapacity?: number;
-  /** Additional retained-item blend modes. Alpha is always available. */
+  /** Additional retained-item blend modes. Alpha is always available. @default [] */
   blendModes?: readonly BlendMode2D[];
-  /** Allocate the retained-item emission stream. */
+  /** Allocate the retained-item emission stream. @default false */
   emission?: boolean;
   /**
    * Shapes from `createShapes`, drawn by this scene: each at its layer, equal layers in this order. A batch belongs to
-   * one scene.
-   */
+   * one scene. @default [] */
   shapes?: readonly ShapeBatch2D[];
-  /** Data formats of the textures the scene draws through colour maps. */
+  /** Data formats of the textures the scene draws through colour maps. @default [] */
   colorMaps?: readonly TextureFormat2D[];
-  /** Clear color in linear RGB. Presentation is opaque. */
+  /** Clear color in linear RGB. Presentation is opaque. @default [0, 0, 0] */
   clearColor?: readonly [r: number, g: number, b: number];
-  /** Let adjacent sprites and lines on different textures share a draw, up to 16 textures in each. */
+  /** Let adjacent sprites and lines on different textures share a draw, up to 16 textures in each. @default false */
   batchTextures?: boolean;
-  /** Index visible sprites for world-space queries. Await scene.ready before querying. */
+  /** Index visible sprites for world-space queries. Await scene.ready before querying. @default false */
   picking?: boolean;
 }
 
@@ -170,10 +171,6 @@ export interface EngineLink2D {
 
 /**
  * A scene's items and their painter order. `R` is the backend's texture record and `B` its quad buffer; prepare()
- * gathers the visible quads into `upload` and splits them into batches of one texture each.
- */
-/**
- * A scene's items and their painter order. `R` is the backend's texture record and `B` its quad buffer; prepare()
  * gathers the visible quads into `upload` and splits them into batches of one texture each. Items are objects
  * (sprite-objects.ts): the slot methods below are theirs, and check every value a game hands them.
  */
@@ -184,6 +181,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   link: EngineLink2D | null = null;
   camera?: import('./camera.ts').Camera2D;
   unlisten?: () => void;
+  replay?: () => void;
   eventsReady?: Promise<void>;
   readonly buffer: B;
   readonly clear: ClearColor2D;
@@ -733,6 +731,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.unlisten?.();
+    this.unlisten = this.replay = this.direct = undefined;
     this.labelHost.labels?.release();
     this.labelHost.canvas = null;
     this.pickIndex = this.styles = this.features = null;

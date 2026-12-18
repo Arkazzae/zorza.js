@@ -163,7 +163,6 @@ test('sprite.on queues the first press, checks the release target and supports o
   const { engine, camera, texture, send } = await fixture(t);
   const scene = engine.createScene();
   const sprite = scene.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
-  engine.render(scene, camera);
   const received: string[] = [];
   const clicked = (): void => { received.push('click'); };
   sprite.on('pointerdown', e => {
@@ -175,6 +174,7 @@ test('sprite.on queues the first press, checks the release target and supports o
   send('pointerdown', 1, 230);
   send('pointerup', 1, 230);
   await scene.ready;
+  engine.render(scene, camera);
   assert.deepEqual(received, ['down', 'click']);
   send('pointerdown', 1, 230);
   send('pointerup', 1, 270);

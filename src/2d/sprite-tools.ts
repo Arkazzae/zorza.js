@@ -4,11 +4,13 @@ import type { Engine2D } from './engine.ts';
 import { validRegion, type Region2D, type Scene2D, type SpriteOptions2D, type Texture2D } from './scene.ts';
 
 export interface GroupOptions2D {
+  /** Horizontal position in world units, positive to the right. @default 0 */
   x?: number;
+  /** Vertical position in world units, positive downward. @default 0 */
   y?: number;
-  /** Clockwise radians around the group's local origin. */
+  /** Clockwise radians around the group's local origin. @default 0 */
   rotation?: number;
-  /** Uniform positive scale, preserving the local angles. */
+  /** Uniform positive scale, preserving the local angles. @default 1 */
   scale?: number;
 }
 
@@ -38,8 +40,9 @@ export interface NineSliceOptions2D extends PanelOptions2D {
 }
 
 export interface TileOptions2D extends PanelOptions2D {
-  /** Pixel within the source tile under the top-left corner. Signed offsets wrap. */
+  /** Pixel within the source tile under the top-left corner. Signed offsets wrap. @default 0 */
   offsetX?: number;
+  /** Signed vertical tile offset in texels. @default 0 */
   offsetY?: number;
 }
 
@@ -130,9 +133,9 @@ export interface SpriteMaskOptions2D {
   data: Bytes;
   /** One linear coverage byte per texel, 0 transparent to 255 unchanged. */
   coverage: Bytes;
-  /** Optional scene whose point picks should see the combined alpha. */
+  /** Optional scene whose point picks should see the combined alpha. @default none */
   picking?: Scene2D;
-  /** Ignore texels at or below this alpha when picking. */
+  /** Ignore texels at or below this alpha when picking. @default 0 */
   threshold?: number;
 }
 
