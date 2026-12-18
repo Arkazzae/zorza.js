@@ -22,3 +22,4 @@ export type { GroupOptions2D, PanelOptions2D, NineSliceOptions2D, TileOptions2D,
 export { createMask2D, nineSlice, tile } from './sprite-tools.ts';
 export type { Group2D, Item2D, ItemOptions2D, Line2D, Sprite2D, Tint2D } from './sprite-objects.ts';
 export { addMany2D, type Many2D } from './many.ts';
+export { addTiledSprite, tiledSpriteHook, type TiledSprite2D, type TiledSpriteOptions2D } from './tiled-sprite.ts';
