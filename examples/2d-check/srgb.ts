@@ -44,6 +44,12 @@ async function sample(fallback: boolean) {
         passCount === (direct ? 1 : 2) && targetBytes === passCount * captured.length,
       { direct, dpr, at, passCount, targetBytes, gpuErrors, lateCompiles });
       frames.push(new Uint8Array(image));
+      // Here the lower edge does hit a pixel centre. Compare like orientations across the two paths.
+      if (dpr === 1.5) {
+        scene.addSprite({ texture: coverage, y: 12, height: 3, alpha: 0.75 });
+        engine.render(scene, camera);
+        frames.push(new Uint8Array(readCanvas(canvas)));
+      }
     }
     return { direct, frames };
   } finally {

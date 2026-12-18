@@ -109,7 +109,9 @@ export function capsFromGl(gl: WebGL2RenderingContext, disabled?: readonly strin
   };
 }
 
-export const CONTEXT_LOST = 'The WebGL 2 context is lost. Destroy the engine and recreate it after restoration.';
+function contextLost(what: string): never {
+  throw new EngineError(`${what}: The WebGL 2 context is lost. Destroy the engine and recreate it after restoration.`);
+}
 
 export function createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options: GlOptions = {}, held: Event | null = null): Gl {
   return openGl(canvas, gl, options, held, (gl, disabled) => {
@@ -135,7 +137,7 @@ function openGl<C extends SharedCaps>(
   canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options: GlOptions, held: Event | null,
   read: (gl: WebGL2RenderingContext, disabled?: readonly string[]) => C,
 ): Gl<C> {
-  if (gl.isContextLost() && held === null) throw new EngineError(CONTEXT_LOST);
+  if (gl.isContextLost() && held === null) contextLost('WebGL 2 setup');
   // Errors an earlier user of the context left queued (an engine destroyed across a loss, say) are not this
   // engine's: drain them so its load-time checks see only its own. getError returns each flag once.
   for (let i = 0; i < 16 && gl.getError() !== gl.NO_ERROR; i++);
@@ -187,7 +189,7 @@ export function checkGlError(gl: WebGL2RenderingContext, what: string, error = g
   if (error !== gl.NO_ERROR && error !== gl.CONTEXT_LOST_WEBGL) {
     throw new EngineError(`${what}: WebGL error 0x${error.toString(16)}`);
   }
-  if (gl.isContextLost()) throw new EngineError(`${what}: ${CONTEXT_LOST}`);
+  if (gl.isContextLost()) contextLost(what);
 }
 
 /**

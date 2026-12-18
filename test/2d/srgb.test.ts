@@ -8,7 +8,7 @@ function surface(alpha = true) {
   const canvas = new FakeCanvas(gl, 300, 150);
   const calls: number[][] = [];
   const ext = Object.assign(gl, {
-    drawingBufferFormat: gl.RGBA8,
+    drawingBufferFormat: gl.RGBA8 as GLenum,
     getContextAttributes: () => ({ alpha }),
     drawingBufferStorage(format: GLenum, width: number, height: number) {
       calls.push([format, width, height]);
