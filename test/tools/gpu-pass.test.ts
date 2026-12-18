@@ -35,6 +35,8 @@ test('release coverage fixes backend choices and independently schedules exercis
   assert.deepEqual(actual('startup-probe-check'), [['webgpu', 'backend=webgpu']]);
   assert.deepEqual(actual('post-check'), [['auto', '']]);
   both('safe-area-check');
+  both('canvas-size-check');
+  both('labels-check');
   both('screen-stack-check');
   both('stretch-hook-check');
   both('parallax-check');
