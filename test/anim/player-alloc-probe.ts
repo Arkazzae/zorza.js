@@ -15,7 +15,8 @@ import { checkExactHeap } from '../allocations/exact-heap.ts';
 import { humanoid40, humanoidClip, skeletonData, testSink } from './fixtures.ts';
 
 const observer = process.argv.includes('--sites') ? null : 0.01;
-const FRAMES = 20_000;
+// Amortize the fixed cost of reading V8 heap statistics across a full window.
+const FRAMES = 100_000;
 const params = process.argv.includes('--params-all') || !process.execArgv.some(a => a.startsWith('--max-inlined-bytecode-size'));
 
 const spec = humanoid40(), skel = createSkeleton(skeletonData(spec));
@@ -38,9 +39,14 @@ const machine: GraphDesc = {
 const DT: number[] = [{} as unknown as number];
 DT.length = 0;
 DT.push(0.05);
-const FAST: PlayOptions = { fade: 0.1, speed: 3 }, SLOW: PlayOptions = { speed: 2 };
-const ONCE: PlayOptions = { loop: false, speed: 8, fade: 0 }, RESTART: PlayOptions = { restart: true, fade: 0.15 };
-const STOP = { fade: 0.1 };
+// As for DT, store fractions as tagged numbers. Otherwise V8 boxes a double field each
+// time play reads fade from options with different shapes, even on a reused object.
+function withFade(options: PlayOptions, fade: number): PlayOptions {
+  return Object.assign(options, { fade });
+}
+const FAST = withFade({ fade: undefined, speed: 3 }, 0.1), SLOW: PlayOptions = { speed: 2 };
+const ONCE: PlayOptions = { loop: false, speed: 8, fade: 0 }, RESTART = withFade({ restart: true, fade: undefined }, 0.15);
+const STOP = withFade({ fade: undefined }, 0.1);
 
 function taughtLoop(): (n: number) => void {
   const players = createAnimPlayers({ timings: false });
