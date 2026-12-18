@@ -1,4 +1,4 @@
-// The low bits of 50 and 44 give the x and y coordinates of (00,10,01,01,10,11), in draw order.
+// The low bits of 22 and 52 give the x and y coordinates of (00,10,11,00,11,01), in draw order.
 // a holds the origin and horizontal axis, b the vertical axis and UV origin, d the signed UV size.
 export const QUAD_VERTEX: string = /* glsl */ `#version 300 es
 layout(location=0) in vec4 a;
@@ -10,8 +10,10 @@ out vec2 uv;
 flat out vec4 color,r;
 void main(){
   int i=gl_VertexID;
-  vec2 p=vec2(50>>i&1,44>>i&1);
-  gl_Position=vec4((a.xy+a.zw*p.x+b.xy*p.y)*camera.xy+camera.zw,0,1);
+  vec2 p=vec2(22>>i&1,52>>i&1);
+  vec2 clip=camera.x<0. ? mat2(a.zw,b.xy)*(a.xy+p)*vec2(-camera.x,camera.y)+camera.zw
+    : (a.xy+a.zw*p.x+b.xy*p.y)*camera.xy+camera.zw;
+  gl_Position=vec4(clip,0,1);
   uv=b.zw+d*p;
   r=vec4(b.zw,b.zw+d);
   color = tint;

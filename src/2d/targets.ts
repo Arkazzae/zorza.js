@@ -1,3 +1,4 @@
+import { prepareProjection } from './ordinary-axes.ts';
 import { effectTargets, layerDraws } from './group-layer-hook.ts';
 import { fail } from '../core/assert.ts';
 import { screenOffset, type Camera2D } from './camera.ts';
@@ -20,13 +21,8 @@ export function installTargets<R extends TextureRecord, B>(
   function drawTo(scene: DrawScene<R, B>, camera: Camera2D, pixelsX: number, pixelsY: number, target: R): void {
     const width = view.width || pixelsX, height = view.height || pixelsY, zoom = camera.zoom;
     const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
-    const x = origin[0], y = origin[1];
-    projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
-    projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
-    const v = scene.view;
-    v[0] = -x / zoom; v[1] = -y / zoom; v[2] = (width - x) / zoom; v[3] = (height - y) / zoom; v[4] = zoom; v[5] = pixelsX / width;
-    scene.layers?.update();
-    const upload = scene.prepareView() ? scene.uploadCount * QUAD_BYTES : 0;
+    scene.view[4] = zoom;
+    const upload = prepareProjection(scene, projection, origin, width, height, pixelsX, pixelsY);
     renderer.draw(scene, projection, upload, view.frame + 1, target, scene.shapeStream ? width / (pixelsX * zoom) : undefined);
   }
   const canvasLimit = renderer.maxCanvasSize;

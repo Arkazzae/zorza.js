@@ -3,8 +3,8 @@ import { QUAD_FRAGMENT } from './quad-gl-shaders.ts';
 import type { GroupDraw } from './render-group.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
 
-// Match stock quads: transform the origin and both axes before assembling
-// each corner. Transforming the summed corner can change edge coverage.
+// Form the local corner before projection to keep the same shared diagonal
+// under a rotating root and avoid adding then subtracting the camera centre.
 const vertex = /* glsl */ `#version 300 es
 layout(location=0) in vec4 a;
 layout(location=1) in vec4 b;
@@ -15,11 +15,11 @@ out vec2 uv;
 flat out vec4 color,r;
 void main(){
   int i=gl_VertexID;
-  vec2 p=vec2(50>>i&1,44>>i&1);
+  vec2 p=vec2(22>>i&1,52>>i&1);
   mat2 m=mat2(pose.z,pose.w,-pose.w,pose.z);
-  vec2 origin=pose.xy+m*a.xy;
-  vec2 world=origin+(m*a.zw)*p.x+(m*b.xy)*p.y;
-  gl_Position=vec4(world*camera.xy+camera.zw,0,1);
+  vec2 corner=a.xy+a.zw*p.x+b.xy*p.y;
+  vec2 clip=(m*corner)*camera.xy+(pose.xy*camera.xy+camera.zw);
+  gl_Position=vec4(clip,0,1);
   uv=b.zw+d*p;
   r=vec4(b.zw,b.zw+d);
   color=tint;

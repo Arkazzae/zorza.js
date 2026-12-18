@@ -1,4 +1,4 @@
-// The strip visits (00,10,01,11) and keeps the diagonal of the two triangles in quad-gl-shaders.ts.
+// The strip visits (10,11,00,01) and keeps the diagonal of the two triangles in quad-gl-shaders.ts.
 // Both backends use the same instance packing and premultiplied texture read.
 export const GPU_READ: string = /* wgsl */ `@group(1) @binding(0) var source: texture_2d<f32>;
 fn tap(p:vec2i)->vec4f {
@@ -38,9 +38,16 @@ fn vertex(@builtin(vertex_index) i:u32,
   @location(2) d:vec2f,
   @location(3) tint: vec4f,
 )->Vertex {
-  let p=vec2f(vec2u(i&1u,i>>1u));
-  let w=a.xy+a.zw*p.x+b.xy*p.y;
-  return Vertex(vec4f(w*camera.xy+camera.zw,0,1),b.zw+d*p,vec4f(b.zw,b.zw+d),tint);
+  let p=vec2f(vec2u(1u-(i>>1u),i&1u));
+  var clip:vec2f;
+  if camera.x<0. {
+    let projection=mat3x3f(vec3f(-camera.x,0,0),vec3f(0,camera.y,0),vec3f(camera.zw,1));
+    let model=mat3x3f(vec3f(a.zw,0),vec3f(b.xy,0),vec3f(0,0,1));
+    clip=((projection*model)*vec3f(a.xy+p,1)).xy;
+  } else {
+    clip=(a.xy+a.zw*p.x+b.xy*p.y)*camera.xy+camera.zw;
+  }
+  return Vertex(vec4f(clip,0,1),b.zw+d*p,vec4f(b.zw,b.zw+d),tint);
 }
 
 @fragment

@@ -194,6 +194,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   declare readonly mem: GpuMemory;
   /** Internal: set by the engine that made the scene. */
   link: EngineLink2D | null = null;
+  /** @internal Ordinary sprite projection data for grouped scenes. */
+  declare axes?: import('./ordinary-axes.ts').SpriteAxes;
   /** @internal Optional cached children. */
   declare layers?: { update(): void; removed(slot: number): void; release(): void };
   camera?: import('./camera.ts').Camera2D;
@@ -498,6 +500,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   addGroup(): Group2D {
     this.checkOpen();
+    this.axes ??= { root: null, tables: this.tables(), pixels: 0 };
     return new Group2D(this.objects, null);
   }
 

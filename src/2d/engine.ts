@@ -1,3 +1,4 @@
+import { prepareProjection } from './ordinary-axes.ts';
 import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { loadGpu, openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';
@@ -484,18 +485,11 @@ function engineOn<R extends TextureRecord, B>(
       const started = performance.now();
       // The drawing stands here, not in a helper: render's own bytecode then stays over V8's limit for inlining one
       // function (460 bytes), so a game loop that calls render keeps its inlining budget for the setters it writes through.
-      // Capture draws the same way in targets.ts.
       const width = destination?.width ?? cssWidth, height = destination?.height ?? cssHeight, zoom = camera.zoom;
       const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
       const x = origin[0], y = origin[1];
-      projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
-      projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
-      const view = drawScene.view;
-      view[0] = -x / zoom; view[1] = -y / zoom; view[2] = (width - x) / zoom; view[3] = (height - y) / zoom;
-      view[4] = zoom; view[5] = pixelsX / width;
-      drawScene.layers?.update();
-      const changed = drawScene.prepareView();
-      const upload = changed ? drawScene.packed?.bytes ?? drawScene.uploadCount * QUAD_BYTES : 0;
+      drawScene.view[4] = zoom;
+      const upload = prepareProjection(drawScene, projection, origin, width, height, pixelsX, pixelsY);
       const pixelWorld = drawScene.shapeStream ? width / (pixelsX * zoom) : undefined;
       last.instanceUploadBytes = upload + renderer.draw(drawScene, projection, upload, last.frame + 1, destination, pixelWorld);
       if (destination) destination.revision = (destination.revision ?? 0) + 1;

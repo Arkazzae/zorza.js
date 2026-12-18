@@ -59,15 +59,16 @@ function install(s: DrawScene, root: Group2D, draw: GroupDraw): void {
   const packed: PackedBlocks = { bytes: 0, draw(scene, projection, pass) { draw(scene, projection, transform, pass); } };
   const prepare = s.prepareView.bind(s), flush = s.flushObjects.bind(s), mark = host.groupMoved.bind(host);
   let pending = false, rendering = false;
-  let reach = 0, turn = 0;
+  let reach = 0, turn = 0, pivotX = 0, pivotY = 0;
   let x = 0, y = 0, angle = 0, scale = 1, cx = 0, cy = 0, rx = 0, ry = 0;
 
-  // The resident buffer holds world coordinates at the last full gather. Save that basis,
-  // including the nested transforms, so a pick or edit can rebuild it at any parent pose.
+  // Preserve world-space records for picking. Shift only the upload, and only
+  // when subtracting the root leaves each stored origin exactly representable.
   function remember(): void {
     if (!root.alive || root.clip || s.direct || s.styles || host.followers?.size || !s.visible ||
       s.visible !== tables.count || Math.abs(p[2]) > 65536) return;
     reach = turn = 0;
+    pivotX = Math.round(p[0]); pivotY = Math.round(p[1]);
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (let i = 0; i < s.visible; i++) {
       const slot = tables.order[i];
@@ -88,6 +89,8 @@ function install(s: DrawScene, root: Group2D, draw: GroupDraw): void {
       reach = Math.max(reach, distance);
       turn = Math.max(turn, rotation);
       const q = s.upload, j = i * QUAD_FLOATS;
+      if (pivotX && Math.fround(q[j] - pivotX) + pivotX !== q[j]) pivotX = 0;
+      if (pivotY && Math.fround(q[j+1] - pivotY) + pivotY !== q[j+1]) pivotY = 0;
       for (let k = 0; k < 4; k++) {
         const u = q[j] + (k & 1 ? q[j + 2] : 0) + (k & 2 ? q[j + 4] : 0);
         const v = q[j + 1] + (k & 1 ? q[j + 3] : 0) + (k & 2 ? q[j + 5] : 0);
@@ -98,7 +101,13 @@ function install(s: DrawScene, root: Group2D, draw: GroupDraw): void {
     x = p[0]; y = p[1]; angle = p[2]; scale = p[3];
     cx = (left + right) / 2; cy = (top + bottom) / 2;
     rx = (right - left) / 2; ry = (bottom - top) / 2;
+    if (Math.abs(cx - pivotX) > Math.abs(cx)) pivotX = 0;
+    if (Math.abs(cy - pivotY) > Math.abs(cy)) pivotY = 0;
     if (fits()) {
+      if (pivotX || pivotY) for (let j = 0; j < s.visible * QUAD_FLOATS; j += QUAD_FLOATS) {
+        s.upload[j] -= pivotX;
+        s.upload[j+1] -= pivotY;
+      }
       packed.bytes = s.visible * QUAD_BYTES;
       s.packed = packed;
     }
@@ -116,7 +125,9 @@ function install(s: DrawScene, root: Group2D, draw: GroupDraw): void {
     if (!((Math.max(Math.abs(p[0]), Math.abs(p[1])) + reach * p[3]) * pixels < 65536 &&
       ratio > 1e-6 && ratio < 1e6 && (Math.max(Math.abs(tx), Math.abs(ty)) + 2 * extent * ratio) * pixels < 65536 &&
       u - dx > v[0] + pad && w - dy > v[1] + pad && u + dx < v[2] - pad && w + dy < v[3] - pad)) return false;
-    transform[0] = tx; transform[1] = ty; transform[2] = c; transform[3] = d;
+    transform[0] = p[0] - c * (x - pivotX) + d * (y - pivotY);
+    transform[1] = p[1] - d * (x - pivotX) - c * (y - pivotY);
+    transform[2] = c; transform[3] = d;
     return true;
   }
 

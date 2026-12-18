@@ -8,6 +8,50 @@ import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(backend + ' keeps the pivot in world units across zoom, DPR and fallback', async () => {
+    const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
+    const gl = gpu ? null : createFakeGl();
+    const canvas = gpu?.canvas ?? new FakeCanvas(gl!.gl, 128, 96).canvas;
+    const engine = await createEngine2D(canvas, { backend });
+    try {
+      const scene = engine.createScene({ spriteCapacity: 3, picking: true }) as DrawScene;
+      const root = addRenderGroup(scene), camera = engine.createCamera({ x: 32, y: -16 });
+      root.x = 32.25; root.y = -16.25;
+      const texture = engine.createTexture({ width: 4, height: 4 });
+      const sprite = root.addSprite({ texture, x: -8, y: 2 });
+      const other = root.addSprite({ texture, x: 12 });
+      await scene.ready;
+      const draw = () => engine.render(scene, camera);
+      for (const [dpr, zoom] of [[1, 1], [2, 1.5], [1.5, 0.75]]) {
+        engine.resize(128, 96, dpr);
+        camera.setView(32, -16, zoom);
+        draw();
+        assert.ok(scene.packed);
+        assert.deepEqual([...scene.upload.slice(0, 2)], [-7.75, 1.75]);
+        assert.equal(scene.records[sprite.slot * QUAD_FLOATS], root.x - 8);
+        if (gl) {
+          const pose = gl.named('uniform4fv').findLast(call => (call[1] as { uniform: string }).uniform === 'pose');
+          assert.deepEqual([...(pose![2] as Float32Array)], [Math.round(root.x), -16, 1, 0]);
+        }
+        root.x += 1;
+        draw();
+        assert.equal(engine.stats.instanceUploadBytes, 0);
+        assert.equal(scene.pick(root.x - 7, -13), sprite);
+      }
+      // An origin close to zero would disappear on subtraction in float32.
+      other.x = -root.x + 2 ** -24;
+      draw();
+      assert.equal(scene.upload[0], root.x - 8);
+      assert.equal(scene.upload[QUAD_FLOATS], 2 ** -24);
+      assert.equal(scene.upload[1], 1.75);
+      scene.addSprite({ texture, x: 45, y: -12 });
+      draw();
+      assert.equal(scene.packed, undefined);
+      assert.deepEqual([...scene.upload.slice(0, 2)], [root.x - 8, -14.25]);
+    } finally { engine.destroy(); gpu?.restore(); }
+    assert.equal((gpu ?? gl!).live.size, 0);
+  });
+
   test(backend + ' render group falls back when nested transforms lose root motion', async () => {
     const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
     const gl = gpu ? null : createFakeGl();
@@ -153,7 +197,10 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       b.remove();
       root.addSprite({ texture, x: 2 });
       render();
-      assert.equal(scene.upload[0], 22);
+      assert.ok(scene.packed);
+      assert.equal(scene.upload[0], 2);
+      assert.equal(scene.upload[0] + root.x, 22);
+      assert.equal(scene.records[scene.tables().order[0] * QUAD_FLOATS], 22);
       root.clip = { x: 0, y: 0, width: 3, height: 3 };
       render();
       assert.equal(scene.packed, undefined);

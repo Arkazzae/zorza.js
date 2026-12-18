@@ -5,8 +5,8 @@ import { GPU_READ } from './quad-webgpu-shaders.ts';
 import type { GroupDraw } from './render-group.ts';
 import type { GpuBase2D, GpuTextureRecord } from './webgpu.ts';
 
-// Match stock quads: transform the origin and both axes before assembling
-// each corner. Transforming the summed corner can change edge coverage.
+// Form the local corner before projection to keep the same shared diagonal
+// under a rotating root and avoid adding then subtracting the camera centre.
 const shader = /* wgsl */ `
 @group(0) @binding(0) var<uniform> camera: vec4f;
 @group(0) @binding(1) var nearest: sampler;
@@ -21,11 +21,13 @@ struct Vertex {
 @vertex
 fn vertex(@builtin(vertex_index) i:u32, @location(0) a:vec4f, @location(1) b:vec4f,
   @location(2) d:vec2f, @location(3) tint:vec4f)->Vertex {
-  let p=vec2f(vec2u(i&1u,i>>1u));
+  let p=vec2f(vec2u(1u-(i>>1u),i&1u));
   let m=mat2x2f(pose.z,pose.w,-pose.w,pose.z);
-  let origin=pose.xy+m*a.xy;
-  let world=origin+(m*a.zw)*p.x+(m*b.xy)*p.y;
-  return Vertex(vec4f(world*camera.xy+camera.zw,0,1),b.zw+d*p,vec4f(b.zw,b.zw+d),tint);
+  let corner=a.xy+a.zw*p.x+b.xy*p.y;
+  let projection=mat3x3f(vec3f(camera.x,0,0),vec3f(0,camera.y,0),vec3f(camera.zw,1));
+  let model=mat3x3f(vec3f(m[0],0),vec3f(m[1],0),vec3f(pose.xy,1));
+  let clip=((projection*model)*vec3f(corner,1)).xy;
+  return Vertex(vec4f(clip,0,1),b.zw+d*p,vec4f(b.zw,b.zw+d),tint);
 }
 @fragment
 fn fragment(i:Vertex)->@location(0) vec4f { return readQuad(i); }`;
