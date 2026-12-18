@@ -76,7 +76,7 @@ window.done = loadGlb('/room.glb').then(async model => {
           await sleep(100);
           const reply = await cdp.send('Runtime.evaluate', { expression: 'window.done', awaitPromise: true, returnByValue: true }, sessionId, 50000);
           if (reply.exceptionDetails) throw new Error(JSON.stringify(reply.exceptionDetails).slice(0, 900));
-          const value = reply.result.value;
+          const value: { meshes: number; builds: number; warnings: string[] } | undefined = reply.result.value;
           if (!value) {
             if (Date.now() > deadline) throw new Error(`${kind} did not load`);
             continue;
