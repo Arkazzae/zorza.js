@@ -271,6 +271,7 @@ export function wrapScene(
       const dyn = st.dyn;
       // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
       pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
+      pickInstances.staticSlot = dyn.staticSlot;
       pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
       const found = meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
       hit.object = found && objects !== null ? objectAt(objects, picker.handle) : null;

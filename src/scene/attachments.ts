@@ -472,6 +472,11 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
   const d = pr >= 0 ? t.depth[pr] + 1 : 0;
   if (d + subtreeHeight(t, c) >= MAX_ATTACH_DEPTH) fail(`attach: chains are limited to ${MAX_ATTACH_DEPTH} levels`);
   const old = t.rowOf[c];
+  // Both chains may have changed since the last frame. Read them before recycling the old row.
+  if (opts?.keepWorld === true) {
+    if (old >= 0) refreshChain(t, dyn, old);
+    if (pr >= 0) refreshChain(t, dyn, pr);
+  }
   if (old >= 0) unlinkRow(t, dyn, old);
   if (t.freeCount === 0 && t.rowsUsed >= t.capacity) growRows(t, t.capacity * 2);
   const row = t.freeCount > 0 ? t.freeRows[--t.freeCount] : t.rowsUsed++;

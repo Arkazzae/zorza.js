@@ -1407,9 +1407,12 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
     if (incremental) unlistItem(set, it);
     set.itemInstance[it] = slot;
     if (keep) {
-      const o = it * INSTANCE_FLOATS, t = o + I_TINT;
+      const o = it * INSTANCE_FLOATS, t = o + I_TINT, user = set.user, ui = slot * 3, u = o + I_USER;
+      if (set.targetMaterials !== null) noteTargetSampler(set, u32[o + I_MATERIAL], opts.visibility ?? DEFAULT_VISIBILITY);
       if (recs[t] !== tint[ti] || recs[t + 1] !== tint[ti + 1] || recs[t + 2] !== tint[ti + 2] || recs[t + 3] !== tint[ti + 3]
+        || (user !== null && (recs[u] !== user[ui] || recs[u + 1] !== user[ui + 1] || recs[u + 2] !== user[ui + 2]))
         || u32[o + I_JOINT_OFFSET] !== jointOffset || u32[o + I_LIGHT_MASK] !== lightMask) {
+        if (user !== null) { recs[u] = user[ui]; recs[u + 1] = user[ui + 1]; recs[u + 2] = user[ui + 2]; }
         recs[t] = tint[ti]; recs[t + 1] = tint[ti + 1]; recs[t + 2] = tint[ti + 2]; recs[t + 3] = tint[ti + 3];
         u32[o + I_JOINT_OFFSET] = jointOffset; u32[o + I_LIGHT_MASK] = lightMask;
         markCold(set, it);

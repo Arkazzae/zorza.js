@@ -27,6 +27,7 @@ import type { HookDef } from './hooks.ts';
 import { FEATURE_STRETCH, hookGroupOf } from './materials.ts';
 import type { WebGpuMorphStore } from './morph.ts';
 import { F_COUNTS, F_INV_VIEW_PROJ, F_PROJ, F_SHADOW_ATLAS, F_TIME, F_VIEW_PROJ } from './frame-uniforms.ts';
+import { initDepthResolve } from './post-depth-pass.ts';
 import type { PostSettings } from './post-settings.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import type { Stats } from './stats.ts';
@@ -218,6 +219,9 @@ export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat, viewCo
   const cache = r.cache;
   beginLoad(cache);
   try {
+    // MSAA without depth of field has no startup resolve. Install it before publishing TAA.
+    if (r.targets.sampleCount > 1 && !r.post.depth) r.post.depth = await initDepthResolve(cache);
+    if (r.mem.released) return;
     const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format, viewCopy);
     if (r.mem.released) return;
     await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward)]);

@@ -49,13 +49,14 @@ function encodeDraws(st: SystemState, gpu: ParticleGpu, p: GPURenderPassEncoder,
   if (n === 0) return;
   p.setBindGroup(0, gpu.frameGroup);
   const softOk = depth && t.sceneDepthView !== null && gpu.depthLayout !== null;
-  let lastKind = -1, lastPipeline: GPURenderPipeline | null = null, depthBound = false, fadeBound = false;
+  let lastKind = -1, lastPipeline: GPURenderPipeline | null = null, bound2: GPUBindGroup | null = null, fadeBound = false;
   for (let i = 0; i < n; i++) {
     const slot = st.drawSlot[i], k = st.kindOf[slot], kg = gpu.kinds[k];
     const soft = softOk && kg.softPipeline !== null;
-    if (soft && !depthBound) {
-      p.setBindGroup(2, depthGroupFor(gpu, t.sceneDepthView!));
-      depthBound = true;
+    const group2 = soft ? depthGroupFor(gpu, t.sceneDepthView!) : kg.volumeFade ? gpu.emptyGroup : null;
+    if (group2 && group2 !== bound2) {
+      p.setBindGroup(2, group2);
+      bound2 = group2;
     }
     if (kg.volumeFade && !fadeBound) {
       p.setBindGroup(3, fadeGroup!());

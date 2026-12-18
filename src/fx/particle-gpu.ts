@@ -42,6 +42,7 @@ export interface ParticleGpu {
   /** The scene's group 0. */
   readonly frameGroup: GPUBindGroup;
   readonly depthLayout: GPUBindGroupLayout | null;
+  readonly emptyGroup: GPUBindGroup | null;
   /** Group 2 of the soft pipelines and the depth view it binds (remade when the view changes). */
   depthGroup: GPUBindGroup | null;
   depthView: GPUTextureView | null;
@@ -85,8 +86,9 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
     const anyFade = rs.volumes?.fadeGroup !== undefined && kinds.some(k => k.volumeFade);
     const fadeModule = anyFade ? shaderModule(cache, 'particles.volume-fade', r.forward.volumeText!.volumeParticleWgsl(particlesWgsl)) : null;
     const fadeBind = anyFade ? bindGroupLayout(cache, 'forward.volume-fade', layoutEntries(VOLUME_FADE_GROUP)) : null;
+    const empty = fadeBind ? bindGroupLayout(cache, 'particles.empty', []) : null;
     const fadeLayout = fadeBind !== null ? pipelineLayout(cache, 'particles.volume-fade',
-      [r.forward.frameLayout, kindLayout, bindGroupLayout(cache, 'particles.empty', []), fadeBind]) : null;
+      [r.forward.frameLayout, kindLayout, empty!, fadeBind]) : null;
     const softFadeLayout = fadeBind !== null && depthLayout !== null ? pipelineLayout(cache, 'particles.soft.volume-fade',
       [r.forward.frameLayout, kindLayout, depthLayout, fadeBind]) : null;
     const names: string[] = [];
@@ -142,6 +144,7 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
     });
     return {
       device, kinds: gpuKinds, clock, frameGroup: rs.frameBindGroup, depthLayout, depthGroup: null, depthView: null, pipelineNames: names,
+      emptyGroup: empty && device.createBindGroup({ label: 'particles.empty', layout: empty, entries: [] }),
     };
   } finally {
     endLoad(cache);
