@@ -230,6 +230,12 @@ function encodeChannel(ch: Channel, skel: Skeleton, frameCount: number, toleranc
   if (constDist <= tau) { ch.mode = 1; return; }
   ch.mode = 2;
   ch.frames = reduceFrames(ch, frameCount, tau);
+  // A held STEP key can fit even when the midpoint or mean did not.
+  // Keep the exact value tested by the reducer in the constant channel.
+  if (ch.frames.length === 1) {
+    ch.mode = 1;
+    for (let i = 0; i < s; i++) c[i] = ch.dq[i];
+  }
 }
 
 /** Quantised words and dequantised values of every frame for an animated channel. */
