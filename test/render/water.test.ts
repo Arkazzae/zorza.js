@@ -266,3 +266,29 @@ for (const tier of ['low', 'medium', 'high'] as const) {
     } finally { fake.restore(); }
   });
 }
+
+test('a failed content read gives the water back', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas);
+    const lake = createWater({ bounds });
+    await assert.rejects(engine.createScene({ ...content, water: lake, get meshes(): never { throw new Error('unavailable meshes'); } }), /unavailable meshes/);
+    const scene = await engine.createScene({ ...content, water: lake });
+    assert.equal(scene.screen, null);
+    engine.destroy();
+  } finally { fake.restore(); }
+});
+
+test('a hook name alone does not make a water', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const other = await createEngine(fake.canvas);
+    const custom = await other.createScene(content, { screen: {
+      name: 'zorzaWater', params: { gain: 'f32' }, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr * c.params.gain; }',
+    } });
+    assert.ok(custom.screen);
+    custom.screen.params.gain = 2;
+    assert.equal(custom.screen.params.gain, 2);
+    other.destroy();
+  } finally { fake.restore(); }
+});

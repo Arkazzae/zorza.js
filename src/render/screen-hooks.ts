@@ -292,6 +292,8 @@ ${def.wgsl}
 
 /** A scene's screen hook parameters: their values as uploaded, and whether they changed since. */
 export interface ScreenParamValues {
+  /** Set only on a block owned by a Water, regardless of the user-supplied hook name. */
+  water?: boolean;
   readonly def: ScreenHookDef;
   /** blocks × 4 floats. */
   readonly data: Float32Array;

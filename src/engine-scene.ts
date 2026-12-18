@@ -374,7 +374,7 @@ export function wrapScene(
     get screen() {
       if (screenObject !== null) return screenObject;
       const values = st?.internal.screen?.values;
-      if (!values || values.def.name === 'zorzaWater') return null;
+      if (!values || values.water) return null;
       const input = new Float64Array(4);
       const Params = makeParamsClass<NonNullable<typeof values>>(values.def.params, {
         input, base: () => 0, values: v => v.data, where: v => v.def.name,

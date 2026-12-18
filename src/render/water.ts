@@ -247,12 +247,12 @@ class WaterObject implements Water {
     if (options?.screenParams !== undefined) fail('createScene: water sets the screen hook\'s parameters itself; give the Water\'s fields instead of SceneOptions.screenParams');
     this.owner = LOADING;
     this.block = null;
-    const { water: _, ...rest } = content;
-    const loaded = loadWaterHook();
-    loaded.catch(() => {}); // the backend awaits it, unless its build failed first
-    const screen: PendingScreenHook = { name: WATER_HOOK, depth: true, wgsl: '', params: WATER_PARAMS, loaded };
     let built: Promise<S>;
     try {
+      const { water: _, ...rest } = content;
+      const loaded = loadWaterHook();
+      loaded.catch(() => {}); // the backend awaits it, unless its build failed first
+      const screen: PendingScreenHook = { name: WATER_HOOK, depth: true, wgsl: '', params: WATER_PARAMS, loaded };
       built = create(rest, { ...options, screen, screenParams: this.params() });
     } catch (error) {
       this.owner = null;
@@ -262,6 +262,7 @@ class WaterObject implements Water {
       const values = (scene.internal as { readonly screen?: { readonly values: ScreenParamValues } | null }).screen?.values ?? null;
       this.owner = scene;
       this.block = values;
+      if (values !== null) values.water = true;
       // Fields written while the scene loaded.
       if (values !== null) for (let i = 0; i < 16; i++) this.put(i, this.v[i]);
       return scene;
