@@ -14,7 +14,7 @@ import { productionPlugin } from '../production.ts';
 
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-function readShot(report: Record<string, any>, backend: string, expectedPaints: number) {
+function checkImages(report: Record<string, any>, backend: string) {
   const { stats: s } = report;
   assert(report.ok === true && !report.error && report.gpuErrors?.count === 0);
   assert.deepEqual(report.exceptions, []);
@@ -42,6 +42,10 @@ function readShot(report: Record<string, any>, backend: string, expectedPaints: 
   exact('zorza replay');
   exact('pixi replay');
   assert.deepEqual(checks.get('validation'), { gpuErrors: 0, lateCompiles: 0 });
+}
+
+function readShot(report: Record<string, any>, backend: string, expectedPaints: number) {
+  const { stats: s } = report;
   const { raw, samples, warmup, paints } = s.cpu;
   assert(samples === 48 && raw.length === samples && warmup === 16 && paints === expectedPaints);
   const medianUs = (name: string) => {
@@ -107,11 +111,12 @@ export function summarizeTiling(rows: Launch[]) {
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: {
-    paints: { type: 'string', default: '32' }, controls: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' },
+    images: { type: 'boolean', default: false }, paints: { type: 'string', default: '32' }, controls: { type: 'boolean', default: false }, pixi: { type: 'string' }, out: { type: 'string' },
   } });
   assert(values.pixi && values.out, 'provide --pixi <dir holding node_modules/pixi.js> --out <empty dir>');
   const controls = values.controls, paints: number = Number(values.paints);
   assert(paints === 8 || paints === 32, 'expected --paints 8 or 32');
+  assert(!(controls && values.images), 'choose either --controls or --images');
   const vendor = resolve(values.pixi, 'node_modules/pixi.js'), out = resolve(values.out);
   const manifest = JSON.parse(readFileSync(join(vendor, 'package.json'), 'utf8'));
   assert.equal(manifest.name, 'pixi.js');
@@ -128,7 +133,7 @@ if (import.meta.main) {
     copyFileSync(page + '/index.html', join(stage, 'index.html'));
     copyFileSync(join(vendor, 'dist/pixi.min.mjs'), join(stage, 'pixi.min.mjs'));
     const revision = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
-    const identity = { paints, diagnostic: !controls,
+    const identity = { images: values.images, paints, diagnostic: !controls,
       ...(controls && { controls, controlsSha256: hash('tools/bench/pixi-controls.ts'), gateSha256: hash('tools/bench/gate.ts') }),
       revision: revision.status === 0 ? revision.stdout.trim() : null,
       host: hostname(), device: process.env.DRI_PRIME, node: process.version, pixi: manifest.version, esbuild: esbuild.version,
@@ -142,6 +147,7 @@ if (import.meta.main) {
       const { backend } = entry;
       const file = 'group' in entry ? [entry.group, entry.role, backend].join('-') : backend;
       const params: URLSearchParams = new URLSearchParams({ backend, paints: String(paints) });
+      if (values.images) params.set('images', '1');
       if ('group' in entry) params.set('first', entry.first);
       const shot = spawnSync(process.execPath, ['tools/shot.ts', '--root', stage, '--page', 'index.html', '--mode', 'plain',
         '--size', '1920x1080', '--frames', '2', '--timeout', '90', '--url-params', params.toString(),
@@ -152,6 +158,13 @@ if (import.meta.main) {
         if (shot.error) throw shot.error;
         assert.equal(shot.status, 0, 'shot failed, see ' + join(out, file + '.json'));
         const report = JSON.parse(shot.stdout);
+        checkImages(report, backend);
+        if (values.images) {
+          const image = { backend, checks: report.stats.passed, api: report.stats.api };
+          rows.push(image);
+          console.log(JSON.stringify(image));
+          continue;
+        }
         const row = readShot(report, backend, paints);
         if ('group' in entry) {
           assert.equal(report.stats.first, entry.first);

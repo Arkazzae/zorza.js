@@ -153,12 +153,12 @@ async function main(): Promise<void> {
     if (!renderers[0] || renderers[0] !== renderers[1] || /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|warp/i.test(renderers[0])) {
       throw new Error('Different or unconfirmed hardware ' + renderers.join(', '));
     }
-    if (checks.every(c => c.pass) && !errors.length) stats.cpu = await cpu(draw, pixi.draw, first, paints);
+    if (!query.has('images') && checks.every(c => c.pass) && !errors.length) stats.cpu = await cpu(draw, pixi.draw, first, paints);
     draw(1, -1);
     compare('zorza replay', sheet.getImageData(0, 0, width, height).data, readCanvas(left));
     pixi.draw(1, -1);
     compare('pixi replay', sheet.getImageData(0, 0, width, height).data, readCanvas(right));
-    if (query.has('first')) {
+    if (query.has('first') || query.has('images')) {
       // Count a separate scrolling frame after timing and image checks.
       const { glCount, gpuCounters } = await import('../pixi-compare/counters.ts');
       const counter = backend === 'webgpu' ? gpuCounters() : null;
