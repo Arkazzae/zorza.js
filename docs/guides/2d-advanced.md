@@ -57,7 +57,7 @@ const fill = tile(scene, { texture: pattern, x: 4, y: 4, width: 80, height: 32 }
 fill.clip = { x: 0, y: 0, width: 52, height: 32 };
 ```
 
-Set `fill.clip = null` to show the entire pattern. The [combined 2D check](../../examples/2d-features-check/index.html) uses a [coverage mask](../reference/api/2d.md#clipping-and-coverage-masks) to keep visible texels and pointer hits in sync.
+The 80 × 32 fill uses 10 columns and 4 rows of sprites. Clipping leaves all 40 slots allocated. [Budget sprite slots](../reference/api/2d.md#nine-slice-and-tiled-panels) before tiling a large area. Set `fill.clip = null` to show the entire pattern. The [combined 2D check](../../examples/2d-features-check/index.html) uses a [coverage mask](../reference/api/2d.md#clipping-and-coverage-masks) to keep visible texels and pointer hits in sync.
 
 ## Draw a square in JavaScript
 

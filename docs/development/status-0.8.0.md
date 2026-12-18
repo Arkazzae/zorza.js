@@ -2,7 +2,7 @@
 
 [Release notes](release-notes-0.8.0.md) · [Migration from 0.7.2](../guides/migrating-to-0.8.0.md) · [Release plan](plan-0.8.0.md) · [Previous checks](status-0.7.2.md)
 
-**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. The follow-up at `d268a831` includes the scene lifecycle, light grid, material and animation fixes. The only subsequent changes to engine code are in the 3D joint solver at `da5cf6f0`. The version change affects the package metadata and the error links in production.
+**18 December 2026.** The package version changed to `0.8.0` at `710e84ff`. Each result below names its revision. The short comparison started on `903dd494`, the same engine source as `710e84ff`. The GI and light measurements below cover the subsequent changes to the engine. The follow-up at `d268a831` includes the scene lifecycle, light grid, material and animation fixes. The 3D joint change landed at `da5cf6f0`. The next review covered scene ownership, animation, lighting, loaders, input, audio, physics and the 2D renderer through `eb9711ad`. The version change affects the package metadata and the error links in production.
 
 The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen 9 9900X and a Radeon AI Pro R9700 with RADV. Chrome ran on Xvfb with Vulkan. WebGL 2 used ANGLE. Phone browsers and Safari remain untested.
 
@@ -10,17 +10,17 @@ The primary Linux x64 host ran Node 26.13.0 and Chrome 158.0.8127.107 on a Ryzen
 
 | Check | Revision | Result |
 | --- | --- | --- |
-| Full Node suite with the skinned Fox pack | `da5cf6f0` | 554 files, 4,112 tests. 4,106 passed, 6 skipped, 0 failed. |
-| Scene lifetime with `--expose-gc` | `da5cf6f0` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
-| TypeScript and architecture | `da5cf6f0` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
-| Package | `da5cf6f0` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
-| Standalone ZIP | `da5cf6f0` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
-| Installed `loadGlb` in Chrome | `a48937e1` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
+| Full Node suite with the skinned Fox pack | `eb9711ad` | 554 files, 4,157 tests. 4,151 passed, 6 skipped, 0 failed. |
+| Scene lifetime with `--expose-gc` | `eb9711ad` | All six skipped cases passed. They cover TAA, released views and scene-owned views on both backends. |
+| TypeScript and architecture | `eb9711ad` | Both project configurations and cluster LOD passed. The import check found 0 violations, 2 recorded exceptions and 0 pending lazy modules. |
+| Package | `eb9711ad` | 57/57 checks passed. TypeScript 5.7.2, 5.9.3, 6.0.3 and 7.0.2 consumed the package with bundler and NodeNext resolution. |
+| Standalone ZIP | `eb9711ad` | The extracted demo, public exports, CPU physics and TypeScript declarations passed. |
+| Installed `loadGlb` in Chrome | `eb9711ad` | Vite build and dev each sent one worker build. The esbuild page loaded the same mesh on the main thread and reported the worker module failure once. |
 | API migration | `8ab960a3` | Every name in the [0.7.2 inventory](../../test/docs/migrating-to-0.8.0.names.tsv) has a migration entry across the 13 modules. |
-| Offline shader validation | `d268a831` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 28 GLSL ES programs. |
-| Physics replays | `da5cf6f0` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
+| Offline shader validation | `eb9711ad` | Naga 28.0.0 validated 26 WGSL modules. glslang 15.1.0 compiled and linked 31 GLSL ES programs. |
+| Physics replays | `eb9711ad` | Node matched the committed hashes of 17 scenes. Chrome 158 and Firefox 161.0.1 each matched all 539 Node digests. |
 | First picture | `80e1a526` | All 46 cold loads of 23 pages across the two backends showed a picture after the first canvas submission. |
-| DOM labels | `d268a831` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
+| DOM labels | `eb9711ad` | All six [placement checks](../../examples/labels-check/main.ts) passed on each backend. |
 
 ### Scene objects and animation
 
@@ -30,7 +30,7 @@ Nine alternating pairs in minified Node code compared 10,000 full pose writes ag
 
 At `d268a831`, changing the local positions of 10,000 children cost 24.49 ns per child against 24.35 ns in 0.7.2. The median paired increase was 0.13 ns. A second test moved the parents and resolved all 10,000 children. With one child per parent the cost rose from 32.59 to 43.45 ns per child. Eight of nine pairs exceeded the target of 10 ns extra per child. With ten or 100 children per parent the paired increases were 0.97 and 0.18 ns. Each comparison used nine alternating pairs. These tests exclude rendering.
 
-At `da5cf6f0` all 64 physics mutations and 20 scene mutations triggered failures in the corresponding tests. Separate [regression tests](../../test/physics/controller-contact.test.ts) cover pending ticks after a contact listener throws and delivery of `contactEnd` when a listener removes a character. The playback tests also cover cancellation of a reversal at a held endpoint. It must leave the clip still and send no duplicate end event.
+At `eb9711ad` all 64 physics mutations and 20 scene mutations triggered failures in the corresponding tests. Separate [regression tests](../../test/physics/controller-contact.test.ts) cover pending ticks after a contact listener throws and delivery of `contactEnd` when a listener removes a character. The playback tests also cover cancellation of a reversal at a held endpoint. It must leave the clip still and send no duplicate end event.
 
 Five [label regressions](../../test/ui/labels.test.ts) passed after `1f186f75`. A texture-only frame drops labels of removed objects. A camera shared by a canvas and a texture uses the canvas projection for labels. When WebGL 2 clamps the drawing buffer, the conversion to CSS pixels uses the actual buffer size.
 
@@ -54,15 +54,60 @@ The encoder pool drains its last replies and cleans up workers if startup fails 
 
 At `c506e544`, nine pairs compared 10,000 sprite writes with 0.7.2 in minified Node code on a fake WebGL 2 context. The median fell from 28.01 to 25.00 ns per write with one texture and from 28.04 to 24.67 ns with two textures. The largest difference between the two controls was 0.39 ns. The test excludes drawing.
 
+## 2D comparisons with PixiJS
+
+The [paired test](../../tools/bench/pixi-pairs.ts) at `ff7e118b` runs the renderer from `eb9711ad` against PixiJS 8.22.0. Both libraries use minified production code. Nine fresh Chrome launches per backend alternate the starting backend. In each launch, 12 warm-up pairs precede 24 measured pairs. Each sample alternates two poses of 270 sprites, or edits the last digit of one of 100 bitmap labels. Both poses must match in every RGB pixel before timing.
+
+The table reports the median of nine paired ratios of CPU time, PixiJS divided by Zorza. A ratio above 1 favours Zorza. A win requires at least eight of nine launches in the same direction and a median ratio that meets the margin. Otherwise the result is a tie. The [decision rule](../../tools/bench/gate.ts) uses the spread of ratios as a noise estimate. These timings cover updating the scene and submitting draws. They exclude the GPU wait and presentation and cannot predict frame rate.
+
+| Backend | Workload | 8 updates per sample | 32 updates per sample |
+| --- | --- | ---: | ---: |
+| WebGL 2 | 16 textures | 1.00, tie | 1.00, tie |
+| WebGL 2 | 17 textures | 1.50, Zorza | 1.00, tie |
+| WebGL 2 | One changed digit | 12.00, Zorza | 20.00, Zorza |
+| WebGPU | 16 textures | 1.33, tie | 1.18, Zorza |
+| WebGPU | 17 textures | 1.67, Zorza | 1.44, Zorza |
+| WebGPU | One changed digit | 13.00, Zorza | 13.00, Zorza |
+
+The longer samples reduce clock quantisation. Two verdicts depend on the sample length. For 17 textures on WebGL 2 and 16 textures on WebGPU, one sample length favoured Zorza and the other gave a tie. Both lengths favoured Zorza for the label edit and for 17 textures on WebGPU.
+
+On this WebGL 2 device, 17 textures take one scene draw and a presentation draw in Zorza. PixiJS takes one draw. On WebGPU both libraries make 17 draws for this order of textures. The [16-texture limit](../reference/api/2d.md#texture-batches) also applies to WebGL 2 on devices with fewer than 32 fragment texture units.
+
+To reproduce the table, install the [benchmark dependencies](../../bench/fetch-vendors.sh) and run these commands from the repository root. Keep the two result directories separate. Omitting `--production` runs Zorza's development build against the minified PixiJS distribution.
+
+```sh
+node tools/bench/pixi-pairs.ts run --root . --pixi bench/.vendor --production --paints 8 --out .shots/pixi-8
+node tools/bench/pixi-pairs.ts run --root . --pixi bench/.vendor --production --paints 32 --out .shots/pixi-32
+```
+
+### Large sprite sets and pointer events
+
+Two additional local experiments at `eb9711ad` used minified code. They are separate from the paired test above. The first moved 10,000 visible sprites on two textures. All positions and rotations changed at every update. The two rotation patterns shared the same 32 phases. The first repeated 32 directions. The second gave each sprite a distinct angle by adding a small offset based on its index. Three poses matched a CPU reference in every RGB pixel.
+
+Each number below is the median across nine launches of the median CPU time in milliseconds per update and draw submission. Each launch measured 48 samples of four updates after 16 warm-up samples. Compare `addSprite` with `Sprite` for individual objects and `addMany2D` with `ParticleContainer` for blocks.
+
+| Backend | Angles per frame | addSprite | Sprite | addMany2D | ParticleContainer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WebGL 2 | 32 | 0.625 | 1.150 | 0.125 | 0.125 |
+| WebGL 2 | 10,000 | 0.625 | 1.125 | 0.350 | 0.125 |
+| WebGPU | 32 | 0.750 | 1.325 | 0.225 | 0.225 |
+| WebGPU | 10,000 | 0.763 | 1.325 | 0.450 | 0.225 |
+
+Individual sprites used less CPU time in each of the nine launches for both workloads on both backends. Blocks can reuse the sine and cosine of an identical rotation. When all 10,000 angles differed, `ParticleContainer` took 0.225 ms less per update on each backend.
+
+The second experiment dispatched 1,025 synthetic pointer moves on a stationary scene with 16 textures. Both engines produced the same targets and callback sequence. The medians for Zorza and PixiJS were 1.66 and 8.83 µs per event on WebGL 2 and 1.71 and 8.88 µs on WebGPU. These numbers include DOM dispatch and listener calls. They exclude physical device latency and rendering.
+
 ## GPU coverage
 
-The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960a3`, `c506e544` and `d268a831`. Each run requested 300 frames per combination. All three revisions passed 172 of the 176 combinations across 99 cases, with the same four failures. The reports recorded no GPU errors. All 24 runs reporting late compilations at `d268a831` recorded zero.
+The Radeon ran the full [GPU manifest](../../tools/gpu-pass-cases.ts) at `8ab960a3`, `c506e544`, `d268a831` and `f42dee35`. Each run requested 300 frames per combination. All four revisions passed 172 of the 176 combinations across 99 cases, with the same four failures. The reports recorded no GPU errors. All 24 runs reporting late compilations at `d268a831` recorded zero.
 
 | Backend | Passed | Total | Failed |
 | --- | ---: | ---: | --- |
 | WebGPU | 82 | 84 | Native ASTC and ETC2 |
 | WebGL 2 | 80 | 82 | Native ASTC and ETC2 |
 | Automatic selection | 10 | 10 | None |
+
+At `eb9711ad` the first 53 combinations covered 2D and related scenes. Of these, 52 passed. With four concurrent workers, the [first visible frame of a scene with a vertex hook](../../examples/hook-first-frame/main.ts) took 16.7 ms including GPU readback, just over the 16.67 ms threshold. The image matched a warmed repeat and no pipeline compiled during the frame. Nine isolated launches on the same revision all passed, with a median of 9.7 ms and a range of 8.9–11.2 ms.
 
 At `da5cf6f0` the Radeon repeated the platformer room and streamed door tests for 300 frames on each backend. Both passed 15/15 room checks and 6/6 streaming checks.
 
@@ -96,17 +141,17 @@ The [2D image page](../../examples/2d-image-check/main.ts) passed its texture as
 
 ## Download size
 
-Vite 8.4.0 with Rolldown 1.3.4 at `da5cf6f0`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
+Vite 8.4.0 with Rolldown 1.3.4 at `eb9711ad`. The table gives minified bytes and the sum of each file compressed at Brotli quality 9, with chunk hashes and the version in the error link zeroed.
 
 | Workload | WebGPU minified | WebGPU Brotli | WebGL 2 minified | WebGL 2 Brotli |
 | --- | ---: | ---: | ---: | ---: |
-| 3D start | 331,749 | 110,869 | 205,420 | 74,074 |
-| 2D start | 52,745 | 20,759 | 51,237 | 19,772 |
-| First frame of `sprite-2d` | 53,192 | 20,918 | 51,680 | 19,928 |
+| 3D start | 332,184 | 110,995 | 203,614 | 74,089 |
+| 2D start | 52,562 | 20,761 | 50,807 | 19,760 |
+| First frame of `sprite-2d` | 53,009 | 20,916 | 51,250 | 19,911 |
 
-The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. Each grew by 3,362 minified bytes. The compressed sizes grew by 824 and 830 bytes respectively. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
+The [approved 2D increase](plan-0.8.0.md#18-a-clearer-api-without-old-names) affects just the WebGL 2 start and the first frame of `sprite-2d`. Both now come in 430 minified bytes under their limits. With Brotli, the start is 12 bytes below its limit and the first frame is 17 bytes below its limit. The sprite page still takes two import rounds on WebGL 2 and three on WebGPU.
 
-esbuild 0.28.2 loaded 32 files for 3D on WebGPU and 34 on WebGL 2. In 2D it loaded 11 and 8. The 3D counts meet the package limits. Both exceed the ten-file goal.
+esbuild 0.28.2 loaded 32 files for 3D on WebGPU and 34 on WebGL 2. In 2D it loaded 10 and 7. The 3D counts meet the package limits. Both exceed the ten-file goal.
 
 ## Reference images
 
@@ -123,7 +168,7 @@ On each backend, 47 models agreed with the two references. The references disagr
 
 ### Replaying the calibration
 
-All 102 Zorza RGB hashes at `d268a831` matched `80e1a526`, `127fa643` and `c506e544` on the same backend. The [calibration replay](../../bench/quality/recalibrate.md) scored the stored measurements at `d268a831` twice with the same tile rules. It kept the historical limits for comparison and separately calculated limits from the differences between three.js and Babylon.js on 12 calibration models in that run.
+All 102 Zorza RGB hashes at `eb9711ad` matched `80e1a526`, `127fa643`, `c506e544` and `d268a831` on the same backend. The historical and fresh verdict counts below also held at `eb9711ad`. The [calibration replay](../../bench/quality/recalibrate.md) scored the stored measurements at `d268a831` twice with the same tile rules. It kept the historical limits for comparison and separately calculated limits from the differences between three.js and Babylon.js on 12 calibration models in that run.
 
 | Calibration | Mean limit | Local limit | WebGPU agreements | WebGL 2 agreements |
 | --- | ---: | ---: | ---: | ---: |

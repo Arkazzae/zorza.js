@@ -45,7 +45,11 @@ ship.addLine({ x0: 12, y0: 0, x1: 32, y1: 0 });
 hull.on('click', () => { ship.rotation += Math.PI / 2; });
 ```
 
-In [a sprite block](../guides/2d.md#move-a-crowd), `changed(first, count)` skips uploads for empty or hidden ranges. If an invalid pose throws, the next render still shows the valid poses applied before the error.
+In [a sprite block](../guides/2d-advanced.md#move-a-crowd), `changed(first, count)` skips uploads for empty or hidden ranges. If an invalid pose throws, the next render still shows the valid poses applied before the error.
+
+With [`batchTextures: true`](../reference/api/2d.md#texture-batches), WebGL 2 can draw up to 32 different RGBA8 textures in one batch on devices with at least 32 fragment texture units. Other devices and WebGPU keep the limit of 16. Sprite order stays the same.
+
+Moving a sprite or changing a digit in a bitmap label can now reuse the rest of the batch. The [2D measurements](status-0.8.0.md#2d-comparisons-with-pixijs) cover both individual sprites and large blocks with different rotation patterns. For a first project, start with the [2D guide](../guides/2d.md). The [advanced guide](../guides/2d-advanced.md) covers large sprite blocks and the [physics guide](../guides/physics2d.md) shows how to move sprites with bodies.
 
 ### Materials and textures
 
