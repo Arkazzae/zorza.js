@@ -108,6 +108,7 @@ test('webgpu: line sets draw in the main pass after the opaque surfaces and befo
     // Destroying the scene frees the sets' buffers with it.
     const live = fake.live.size;
     scene.destroy();
+    assert.ok(!a.alive);
     assert.ok(fake.live.size < live);
     assert.throws(() => scene.createLines(route), /destroyed/);
     engine.destroy();
@@ -136,7 +137,7 @@ test('webgl2: a scene with lines links their programs at load; a frame draws the
   const programs = fake.named('linkProgram').length;
   const scene = await engine.createScene(content(), { lines: true });
   assert.equal(fake.named('linkProgram').length - programs >= 3, true, 'the three line programs');
-  scene.createLines(route);
+  const line = scene.createLines(route);
   scene.createLines(glassLine);
   engine.frame(scene, camera, 0);
   fake.calls.length = 0;
@@ -152,6 +153,7 @@ test('webgl2: a scene with lines links their programs at load; a frame draws the
 
   const deleted = fake.named('deleteProgram').length;
   scene.destroy();
+  assert.ok(!line.alive);
   assert.equal(fake.named('deleteProgram').length - deleted, 3, 'the line programs go with the scene');
   engine.destroy();
   assert.deepEqual(fake.misuse, []);

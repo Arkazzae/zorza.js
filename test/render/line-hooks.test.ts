@@ -137,7 +137,10 @@ test('webgpu: line hooks compile with the scene, hooked sets draw with them, and
     engine.frame(scene, camera, 32);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
-    set.destroy();
+    assert.ok(set.alive);
+    set.remove();
+    assert.ok(!set.alive);
+    set.remove();
     assert.throws(() => set.hook!.setParam('lift', 2), /the set was destroyed/);
     await assert.rejects(engine.createScene(content(), { hooks: [WAVE], lineHooks: ['wave'] }), /lineHooks: the scene draws no points or lines/);
     await assert.rejects(engine.createScene(content(), { lines: true, lineHooks: ['wave'] }), /lineHooks: 'wave' is not one of the scene's hooks/);

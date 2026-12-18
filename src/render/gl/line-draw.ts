@@ -199,7 +199,8 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
       gl.bindBuffer(gl.UNIFORM_BUFFER, uniform.handle);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, block, 0, 16);
     },
-    destroy() {
+    get alive() { return alive; },
+    remove() {
       if (!alive) return;
       alive = false;
       release(lr.mem, points);
@@ -261,7 +262,7 @@ export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all'): n
 
 /** Frees every set and the programs (lost: the context is gone, nothing to delete). */
 export function destroyGlLineRenderer(lr: GlLineRenderer): void {
-  while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].destroy();
+  while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].remove();
   if (lr.owner.lost) return;
   for (const t of [lr, ...lr.hooked.values()]) {
     for (const shape of SHAPES) {

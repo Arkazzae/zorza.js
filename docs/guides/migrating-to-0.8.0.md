@@ -554,3 +554,4 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | `scene.setVolumeMedium(i, medium)` | `scene.volumes[i].medium = medium` |
 | `scene.writeVolume(i, bytes)` | `scene.volumes[i].write(bytes)` |
 | `scene.writeVolumeRegion(i, bytes, region)` | `scene.volumes[i].write(bytes, region)` |
+| `lines.destroy()` | `lines.remove()` makes `lines.alive` false. Destroying the scene removes all its line sets. |

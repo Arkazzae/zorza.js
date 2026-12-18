@@ -121,7 +121,10 @@ test('a frame draws the opaque sets, then the translucent ones, each a 4-vertex 
     // Hidden, or destroyed: not drawn. Destroying frees its buffers.
     waypoints.visible = false;
     const live = t.fake.live.size;
-    glass.destroy();
+    assert.ok(glass.alive);
+    glass.remove();
+    assert.ok(!glass.alive);
+    glass.remove();
     assert.equal(t.fake.live.size, live - 2, 'the segment and block buffers');
     const again = recorder();
     assert.equal(encodeLines(lr, again.pass), 2);
