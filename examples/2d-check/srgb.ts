@@ -32,8 +32,12 @@ async function sample(fallback: boolean) {
     for (const dpr of [1, 1.5, 2, 1]) {
       engine.resize(256, 16, dpr);
       const { width, height } = canvas;
-      const captured = await engine.capture(scene, camera, { width, height });
-      engine.render(scene, camera);
+      // At DPR 1.5 every third pixel centre is exactly between nearest texels. Flipping Y for
+      // capture changes interpolation rounding on software drivers. Move off the ties for the
+      // cross-orientation comparison and check both unshifted images below in like orientations.
+      const probe = dpr === 1.5 ? engine.createCamera({ x: 128.125, y: 8 }) : camera;
+      const captured = await engine.capture(scene, probe, { width, height });
+      engine.render(scene, probe);
       const { passCount, targetBytes, gpuErrors, lateCompiles } = engine.stats;
       const raw = new Uint8Array(captured.length);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
@@ -46,6 +50,20 @@ async function sample(fallback: boolean) {
       frames.push(new Uint8Array(image));
       // Here the lower edge does hit a pixel centre. Compare like orientations across the two paths.
       if (dpr === 1.5) {
+        const unshifted = await engine.capture(scene, camera, { width, height });
+        frames.push(unshifted);
+        engine.render(scene, camera);
+        const original = readCanvas(canvas);
+        frames.push(new Uint8Array(original));
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+        const mismatch = original.findIndex((value, j) => {
+          const y = Math.floor(j / stride);
+          const tie = y < 10 * dpr && Math.floor(j % stride / 4) % 3 === 1;
+          return value !== raw[(height - 1 - y) * stride + j % stride] ||
+            (j % 4 === 3 ? value !== 255 || unshifted[j] !== 255 : !tie && value !== unshifted[j]);
+        });
+        check('sRGB original matches GL and unambiguous capture bytes',
+          unshifted.length === original.length && mismatch < 0 && !gl.getError(), { direct, mismatch });
         scene.addSprite({ texture: coverage, y: 12, height: 3, alpha: 0.75 });
         engine.render(scene, camera);
         frames.push(new Uint8Array(readCanvas(canvas)));
