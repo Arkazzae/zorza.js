@@ -98,7 +98,6 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
   const arrays: WebGLVertexArrayObject[] = [];
   const owned: { destroy(): void }[] = [];
   let framebuffer: WebGLFramebuffer | null = null, sampler: WebGLSampler | null = null, target: GlTexture | null = null;
-  const clear = new Float32Array(4);
   let timer: GlBase2D['timer'] = null;
   let variants: GlVariants2D | undefined, loading: Promise<GlVariants2D> | undefined;
   // Programs the driver has not finished yet. A destroy drops them.
@@ -147,7 +146,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
 
   try {
     // Only an engine that samples GPU time loads the timer.
-    timer = options.timestamps ? (await import('../gpu/gl-timer.ts')).createGlTimer(record) : null;
+    if (options.timestamps) timer = await import('../gpu/gl-timer.ts').then(m => m.createGlTimer(record));
     const startup: Promise<void>[] = [];
     let quad: WebGLProgram = null!, present: WebGLProgram = null!;
     let camera: WebGLUniformLocation | null = null;
@@ -251,7 +250,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
       record, options, mem, sampler, white, quadArray, emptyArray, timer, arrays, owned,
       get quad() { return quad; },
       get camera() { return camera; },
-      get framebuffer() { return framebuffer!; },
+      framebuffer,
       releaseTarget() { release(mem, target); target = null; },
       compile, fitTarget, pointQuadAttributes, present: presentTarget, checkActive,
     };
@@ -320,9 +319,7 @@ export async function createWebGL2Renderer2D(record: GlBase, options: RendererOp
         timer?.begin(frame);
         gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
         gl.viewport(0, 0, width, height);
-        const c = scene.clear;
-        clear[0] = c.r; clear[1] = c.g; clear[2] = c.b; clear[3] = c.a;
-        gl.clearBufferfv(gl.COLOR, 0, clear);
+        gl.clearBufferfv(gl.COLOR, 0, scene.clear);
         gl.bindBuffer(ARRAY_BUFFER, scene.buffer.handle);
         if (upload > 0) {
           const start = scene.firstUpload * QUAD_BYTES;

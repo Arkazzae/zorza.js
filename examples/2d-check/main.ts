@@ -61,6 +61,23 @@ async function checkBlocks(): Promise<void> {
     const overlap = expected.every((value, i) => Math.abs(actual[at + i] - value) <= 1) && actual[at + 3] === 255;
     check('rotated blocks match ordinary RGBA and linear blending', different === 0 && overlap &&
       bytes === 512 * 12 + 2 * 128, { different, bytes, rgba: actual.slice(at, at + 4).join(',') });
+
+    // At this magnitude rounding the centre first would collapse both horizontal edges.
+    engine.resize(256, 256);
+    camera.setView(8388610, 0);
+    const distant = engine.createScene({ spriteCapacity: 256, clearColor: [0, 0, 0] });
+    const narrow = addMany2D(distant, red, 256, { x: 8388610.25, width: 1, height: 2, anchor: 0.5 });
+    await distant.ready;
+    narrow.changed();
+    engine.render(distant, camera);
+    const full = readCanvas(probe);
+    narrow.changed(0, 1);
+    engine.render(distant, camera);
+    const sparse = readCanvas(probe);
+    let redPixels = 0;
+    for (let i = 0; i < full.length; i += 4) if (full[i] === 255) redPixels++;
+    check('narrow sprites at large coordinates survive a path change', redPixels === 2 &&
+      full.every((value, i) => value === sparse[i]), { redPixels });
   } finally { engine.destroy(); }
 }
 

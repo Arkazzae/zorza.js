@@ -192,9 +192,10 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   camera?: import('./camera.ts').Camera2D;
   unlisten?: () => void;
   replay?: () => void;
-  extras?: Promise<void>;
+  ready = READY;
   declare readonly buffer: B;
-  declare readonly clear: ClearColor2D;
+  /** One immutable RGBA sequence for WebGL clearBufferfv and WebGPU clearValue. */
+  declare readonly clear: number[];
   declare upload: Float32Array<ArrayBuffer>;
   /** A dense sprite block can lend its records directly when no compaction is needed. */
   direct?: () => boolean;
@@ -219,7 +220,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** What the scene declared beyond the stock items (scene-features.ts), once it has loaded; null in a stock scene. */
   features: SceneFeatures2D<R, B> | null = null;
   #destroyed = false;
-  #ready = READY;
   #compiled = true;
   #compileFailed = false;
   #compileError: unknown;
@@ -270,7 +270,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#mapFormats = mapFormats;
     this.mem = mem;
     this.buffer = buffer;
-    this.clear = clear;
+    this.clear = [clear.r, clear.g, clear.b, clear.a];
     this.upload = new Float32Array(capacity * QUAD_FLOATS);
     const shapeCount = shapeStream?.batches.length ?? 0, batches = capacity + shapeCount;
     this.batchStart = new Uint32Array(batches);
@@ -302,20 +302,17 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   get destroyed(): boolean { return this.#destroyed; }
 
-  get ready(): Promise<void> { return this.extras ?? this.#ready; }
-
-
   /** Scene creation: the scene draws once `pending`, its pipeline compilation, settles. */
   compileWith(pending: Promise<void> | null): void {
     if (pending === null) return;
     this.#compiled = false;
-    this.#ready = pending.then(() => { this.#compiled = true; }, (error: unknown) => {
+    this.ready = pending.then(() => { this.#compiled = true; }, (error: unknown) => {
       this.#compileFailed = true;
       this.#compileError = error;
       throw error;
     });
     // A caller that never awaits ready learns of a failure from render instead (checkCompiled).
-    this.#ready.catch(() => {});
+    this.ready.catch(() => {});
   }
 
   /** Colour-map variants compile with the scene, for the data formats it declared; other formats have none. */
@@ -756,7 +753,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.unlisten?.();
-    this.unlisten = this.replay = this.direct = undefined;
+    this.unlisten = this.replay = this.direct = this.packed = undefined;
     this.labelHost.labels?.release();
     this.labelHost.canvas = null;
     this.pickIndex = this.styles = this.features = null;

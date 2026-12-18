@@ -70,8 +70,8 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
   }
   const targetFrames = new Set<WebGLFramebuffer>();
   const captureFences = new Set<WebGLSync>();
-  const clear = new Float32Array(4);
-  let passCount = 0;
+  // An ordinary canvas draw can precede this module's first draw.
+  let passCount = 2;
   const bloom = options.bloom ? await (await import('./bloom-gl.ts')).makeBloomGl2D(record, mem, options.bloom) : undefined;
   if (bloom) base.owned.push(bloom);
   const sdr = bloom?.hdr === false;
@@ -268,9 +268,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       passCount = 1;
       gl.bindFramebuffer(gl.FRAMEBUFFER, glowFrame?.framebuffer ?? destination?.framebuffer ?? framebuffer);
       gl.viewport(0, 0, width, height);
-      const c = scene.clear;
-      clear[0] = c.r; clear[1] = c.g; clear[2] = c.b; clear[3] = c.a;
-      gl.clearBufferfv(gl.COLOR, 0, clear);
+      gl.clearBufferfv(gl.COLOR, 0, scene.clear);
       if (glowFrame) bloom!.clearEmission();
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
       const baseCamera = glowFrame?.emissive ? cameraSdr : camera;
