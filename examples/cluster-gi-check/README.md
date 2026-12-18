@@ -4,7 +4,7 @@ Run `node tools/build.ts`, then `node tools/gpu-pass.ts --only cluster-gi-check,
 
 ## What the camera sees
 
-The first pair of reliefs uses one static placement and one movable instance. The control builds the original mesh independently. Zero error must keep every channel and triangle. The streamed version opens the root, replaces it with the complete hierarchy and zooms in. With depth culling enabled, closing the door must reduce the triangle count and leave the visible image intact. Opening it restores the relief immediately.
+The first pair of reliefs uses one static placement and one movable instance. The control builds the original mesh independently. Zero error must keep every channel and triangle. The streamed version opens the root, replaces it with the complete hierarchy and zooms in. It compares ordinary, stretched and mirrored placements against fresh scenes. With depth culling enabled, closing the door must reduce the triangle count and leave the visible image intact. Opening it restores the relief immediately.
 
 The baked wall receives light from a green spot reflected off a second wall. Only the producer sees the spot. Moving a black blocker into place, pointing the spot away and turning it off each remove that light. The next check pans the camera in a fixed directional shadow volume and moves the shutter independently.
 

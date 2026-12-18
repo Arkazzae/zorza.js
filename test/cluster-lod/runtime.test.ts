@@ -11,7 +11,9 @@ import { diffuseGiMeshes } from '../../src/gi/content.ts';
 import { ClusterDraws } from '../../src/render/cluster-draws.ts';
 import { createDrawList, pushDraw } from '../../src/render/draw-list.ts';
 import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
-import type { GeometryTable } from '../../src/render/meshes.ts';
+import { moveMeshRows, replaceInArena } from '../../src/render/edit-arena.ts';
+import { FEATURE_MIRROR, FEATURE_STRETCH } from '../../src/render/materials.ts';
+import { buildMeshArena, type GeometryTable } from '../../src/render/meshes.ts';
 import { createCamera, lookAt, updateCamera } from '../../src/scene-contract/camera.ts';
 
 const input = { ...sphereMesh(4, 17), name: 'rock', material: 0 };
@@ -216,4 +218,27 @@ test('packing and tracing reject unresolved materials, incomplete hierarchies an
   await stream.request(0);
   assert.equal((await diffuseGiMeshes({ ...scene, meshes: [stream.mesh] }, { clusterProxy: false }))[0].indices.length,
     input.indices.length);
+});
+
+test('stream relocation updates both twin rows without modifying the live table before publication', async () => {
+  const { manifest, pages } = packClusterMesh({ ...mesh, stretch: true });
+  const stream = await ClusterStream.open(manifest, async i => pages[i], manifest.levels.reduce((n, l) => n + l.bytes, 0));
+  const live = buildMeshArena([mesh, stream.mesh], 1, undefined, [0,1]).tables;
+  const old = live.geometry.firstIndex.slice();
+  assert.ok(await stream.request(0));
+  const one = buildMeshArena([stream.mesh], 1).tables;
+  moveMeshRows(one, 0, stream.mesh, { vertex: { page: 3, offset: 240, size: mesh.vertices.length },
+    index: { page: 2, offset: 120, size: mesh.indices.length } });
+  const next = replaceInArena(live, one, 1);
+  assert.deepEqual(live.geometry.firstIndex, old);
+  assert.equal(next.geometry.firstIndex[0], old[0]);
+  const start = next.firstGeometry[1], twin = next.twinGeometry[1], g = next.geometry;
+  for (const row of [start, twin, twin + 1]) {
+    for (const field of ['indexCount','firstIndex','baseVertex','indexSlot','vertexSlot','indexFormat'] as const) {
+      assert.equal(g[field][row], one.geometry[field][0], field);
+    }
+    assert.equal(g.mesh[row], 1);
+    const flags = row === start ? 0 : FEATURE_STRETCH | (row === twin ? 0 : FEATURE_MIRROR);
+    assert.equal(g.features[row], (g.features[start] | flags) >>> 0);
+  }
 });
