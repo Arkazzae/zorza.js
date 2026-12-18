@@ -299,7 +299,7 @@ export class World2D {
   /** The object of every slot when each snapshot was taken, by the snapshot's buffer (see the 3D world). */
   readonly #snapObjs = new WeakMap<Uint8Array, (Body2D | null)[]>();
   #listened = false;
-  /** True while contact listeners run: a step or restore inside one would clear the events being handed out. */
+  /** While listeners run, event delivery and frame time accounting are still in progress. */
   #inListener = false;
   #dispatched = 0;
 
@@ -585,7 +585,7 @@ export class World2D {
     if (this.#listened) this.#dispatchGuarded();
   }
 
-  /** Runs the listeners with the flag that keeps step, stepFixed and restore out of them, cleared even if one throws. */
+  /** Runs the listeners with the flag that keeps step, stepFixed, snapshot and restore out of them, cleared even if one throws. */
   #dispatchGuarded(): void {
     this.#inListener = true;
     try { this.#dispatch(); } finally { this.#inListener = false; }
@@ -777,8 +777,9 @@ export class World2D {
   hash(): number { return this.#state.hash(); }
 
   /** Copies the state into `out` (snapshotBytes long, made when omitted) and returns it. */
-  snapshot(out = new Uint8Array(this.snapshotBytes)): Uint8Array {
-    const buf = this.#state.snapshot(out);
+  snapshot(out?: Uint8Array): Uint8Array {
+    if (this.#inListener) notInListener('snapshot');
+    const buf = this.#state.snapshot(out ?? new Uint8Array(this.snapshotBytes));
     const kept = this.#snapObjs.get(buf), objs = this._objs;
     if (kept !== undefined && kept.length === objs.length) for (let i = 0; i < objs.length; i++) kept[i] = objs[i];
     else this.#snapObjs.set(buf, objs.slice());
@@ -815,8 +816,8 @@ export class World2D {
 
   /**
    * Puts the state of a snapshot back. The snapshot must come from a world made with the same options; another one, a
-   * damaged one or one of another length throws, and the world is left as it was. Each body alive in the snapshot gets
-   * back the object the game held for it.
+   * damaged one or one of another length throws, and the world is left as it was. To recover the original body objects,
+   * pass the same Uint8Array to the same world. With a copy or another view, objects are matched by id.
    */
   restore(snapshot: Uint8Array): void {
     if (this.#inListener) notInListener('restore');
@@ -1068,7 +1069,7 @@ export class Body2D {
 }
 
 function notInListener(what: string): never {
-  return fail(`2D physics: ${what}() inside a contact listener would clear the events still being handed out; call it after the step`);
+  return fail(`2D physics: ${what}() inside a contact listener is too early. Call it after the step returns`);
 }
 
 /** 1 / v, or Infinity for 0 (a body that no force moves). */

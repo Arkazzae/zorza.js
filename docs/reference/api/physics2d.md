@@ -35,7 +35,11 @@ A wrong argument throws an `EngineError` whose message names the right form.
 | `hash()` | `number` | A 32-bit hash of the state. |
 | `snapshot(out?)` | `Uint8Array` | Copies the whole state into `out`, or into a new buffer of `snapshotBytes`. |
 | `snapshotBytes` | `number` | Bytes a snapshot takes. |
-| `restore(bytes)` | `void` | Restores a snapshot of a world with the same capacities and settings. The bodies you hold answer for their bodies again. |
+| `restore(bytes)` | `void` | Restores a snapshot of a world with the same capacities and settings. |
+
+Call `snapshot` and `restore` after the step returns. Both throw inside a contact listener.
+
+To recover the original body objects, pass the exact `Uint8Array` returned by `snapshot` back to the same world. Reusing the view for another snapshot replaces that association. A copy (`slice()`) or another view (`subarray()`) restores simulation data and matches objects by id. If a rollback has reassigned an id, the matching body can have different listeners and `userData`. The bytes contain neither.
 
 The queries are in [Queries](#queries).
 

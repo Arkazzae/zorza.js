@@ -88,7 +88,7 @@ coin.on('enter', (hit) => {
 });
 ```
 
-To reach the game's own object from `hit.other`, keep it in `userData`. The engine never reads that field, and `restore` gives the same body object back, so the field stays with it:
+To reach the game's own object from `hit.other`, keep it in `userData`. The engine never reads that field, and the field stays with the body object when you restore the original snapshot view in the same world.
 
 ```ts
 let score = 0;
@@ -99,7 +99,7 @@ player.on('enter', (hit) => {
 });
 ```
 
-A listener runs after the fixed step in which the event happened. It may remove bodies, its own body too, and that body hears nothing more in that step. It may not call `step`, `fixedStep` or `restore`, which throw there: do that after the step. The four names are `'contact'` and `'contactEnd'` for solid bodies, and `'enter'` and `'exit'` for sensors. Both bodies of a pair hear the event.
+A listener runs after the fixed step in which the event happened. It may remove bodies, its own body too, and that body hears nothing more in that step. Call `step`, `fixedStep`, `snapshot` and `restore` after the step returns. All four throw inside a listener. The four names are `'contact'` and `'contactEnd'` for solid bodies, and `'enter'` and `'exit'` for sensors. Both bodies of a pair hear the event.
 
 ## Play a sound on a hard landing
 

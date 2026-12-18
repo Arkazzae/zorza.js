@@ -245,8 +245,8 @@ test('2D restore: the snapshot\'s own object comes back, not the object of now t
   assert.ok(w.body(x.id) === x);
 });
 
-test('2D listeners: step, stepFixed and restore inside one throw, and the world steps again afterwards', () => {
-  for (const name of ['step', 'stepFixed', 'restore'] as const) {
+test('2D listeners: step, stepFixed, snapshot and restore inside one throw, and the world steps again afterwards', () => {
+  for (const name of ['step', 'stepFixed', 'snapshot', 'restore'] as const) {
     const { w } = world();
     const b = disc(w, 0, 0.6);
     const snap = w.snapshot();
@@ -254,9 +254,12 @@ test('2D listeners: step, stepFixed and restore inside one throw, and the world 
     b.on('contact', () => {
       if (!armed) return;
       armed = false;
-      if (name === 'step') w.step(1 / 60); else if (name === 'stepFixed') w.stepFixed(); else w.restore(snap);
+      if (name === 'step') w.step(1 / 60);
+      else if (name === 'stepFixed') w.stepFixed();
+      else if (name === 'snapshot') w.snapshot(snap);
+      else w.restore(snap);
     });
-    assert.throws(() => { for (let i = 0; i < 120 && armed; i++) w.step(1 / 60); }, /inside a contact listener/, name);
+    assert.throws(() => { for (let i = 0; i < 120 && armed; i++) w.step(2 / 60); }, /inside a contact listener/, name);
     for (let i = 0; i < 10; i++) w.step(1 / 60);
     w.restore(snap);
     assert.ok(b.alive, name);
@@ -279,4 +282,26 @@ test('2D awake: false lets a still body sleep at the next tick, true wakes it', 
 
 test('2D writes, and with default inlining reads, through bodies of every shape allocate nothing a frame', async () => {
   await checkAllocationProbe(new URL('./objects-alloc-probe.ts', import.meta.url));
+});
+
+test('restore matches copied bytes by id and the original view by object identity', () => {
+  const { w } = world();
+  const empty = w.snapshot();
+  const original = disc(w, 3);
+  original.userData = 'original';
+  const save = w.snapshot();
+  w.restore(empty);
+  const replacement = disc(w, 7);
+  replacement.userData = 'replacement';
+  assert.equal(replacement.id, original.id);
+  for (const bytes of [save.slice(), save.subarray()]) {
+    w.restore(bytes);
+    assert.ok(w.body(original.id) === replacement);
+    assert.equal(replacement.x, 3);
+    assert.equal(replacement.userData, 'replacement');
+  }
+  w.restore(save);
+  assert.ok(w.body(original.id) === original);
+  assert.equal(original.userData, 'original');
+  assert.ok(!replacement.alive);
 });

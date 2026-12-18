@@ -412,7 +412,7 @@ export class World {
   private listened = false;
   /** Events already handed to listeners in this step(dt). */
   private dispatched = 0;
-  /** True while contact listeners run: a step or restore inside one would clear the events being handed out. */
+  /** While listeners run, event delivery and frame time accounting are still in progress. */
   private inListener = false;
   private readonly hit = new ContactHitRecord();
 
@@ -2390,6 +2390,7 @@ export class World {
    * water store (the first createWaterVolume or prepareWater): a buffer made ahead of those must be made again.
    */
   snapshot(out?: Uint8Array): Uint8Array {
+    if (this.inListener) notInListener('snapshot');
     const size = this.snapshotSize;
     const buf = out ?? new Uint8Array(size);
     if (buf.byteLength < size) fail(`physics snapshot: buffer of ${buf.byteLength} bytes, need ${size}`);
@@ -2417,6 +2418,8 @@ export class World {
   /**
    * Restores a snapshot taken from this world (same shapes). Throws before anything changes when `buf` is not a
    * snapshot of this layout, or is shorter than the state it describes; a longer buffer is fine.
+   * To recover the original body, joint and water volume objects, pass the same Uint8Array to the same world.
+   * With a copy or another view, objects are matched by id.
    */
   restore(buf: Uint8Array): void {
     if (this.inListener) notInListener('restore');
@@ -2575,7 +2578,7 @@ function put32(b: Uint8Array, o: number, v: number): void { b[o] = v & 255; b[o 
 function get32(b: Uint8Array, o: number): number { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
 
 function notInListener(what: string): never {
-  return fail(`physics: ${what}() inside a contact listener would clear the events still being handed out; call it after the step`);
+  return fail(`physics: ${what}() inside a contact listener is too early. Call it after the step returns`);
 }
 
 /** The one check behind every read and write of a body object: its slot still holds this object and its handle. */

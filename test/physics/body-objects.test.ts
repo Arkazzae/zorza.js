@@ -250,8 +250,8 @@ test('restore: the snapshot\'s own object comes back, not the object of now that
   assert.ok(w.body(x.id) === x);
 });
 
-test('listeners: step, fixedStep and restore inside one throw, and the world steps again afterwards', () => {
-  for (const name of ['step', 'fixedStep', 'restore'] as const) {
+test('listeners: step, fixedStep, snapshot and restore inside one throw, and the world steps again afterwards', () => {
+  for (const name of ['step', 'fixedStep', 'snapshot', 'restore'] as const) {
     const { w } = world3();
     const b = ball(w, 0, 0.6);
     const snap = w.snapshot();
@@ -259,9 +259,12 @@ test('listeners: step, fixedStep and restore inside one throw, and the world ste
     b.on('contact', () => {
       if (!armed) return;
       armed = false;
-      if (name === 'step') w.step(1 / 60); else if (name === 'fixedStep') w.fixedStep(); else w.restore(snap);
+      if (name === 'step') w.step(1 / 60);
+      else if (name === 'fixedStep') w.fixedStep();
+      else if (name === 'snapshot') w.snapshot(snap);
+      else w.restore(snap);
     });
-    assert.throws(() => { for (let i = 0; i < 120 && armed; i++) w.step(1 / 60); }, /inside a contact listener/, name);
+    assert.throws(() => { for (let i = 0; i < 120 && armed; i++) w.step(2 / 60); }, /inside a contact listener/, name);
     for (let i = 0; i < 10; i++) w.step(1 / 60);
     w.restore(snap);
     assert.ok(b.alive, name);
@@ -286,4 +289,26 @@ test('a write that is not finite throws and names the member (development copy)'
   for (const [member, write] of cases) assert.throws(write, (e: Error) => e.message.includes(member), member);
   w.step(1 / 60);
   assert.ok(Number.isFinite(b.position.y), 'nothing went in');
+});
+
+test('restore matches copied bytes by id and the original view by object identity', () => {
+  const { w } = world3();
+  const empty = w.snapshot();
+  const original = ball(w, 3);
+  original.userData = 'original';
+  const save = w.snapshot();
+  w.restore(empty);
+  const replacement = ball(w, 7);
+  replacement.userData = 'replacement';
+  assert.equal(replacement.id, original.id);
+  for (const bytes of [save.slice(), save.subarray()]) {
+    w.restore(bytes);
+    assert.ok(w.body(original.id) === replacement);
+    assert.equal(replacement.position.x, 3);
+    assert.equal(replacement.userData, 'replacement');
+  }
+  w.restore(save);
+  assert.ok(w.body(original.id) === original);
+  assert.equal(original.userData, 'original');
+  assert.ok(!replacement.alive);
 });

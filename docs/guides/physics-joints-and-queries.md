@@ -153,7 +153,7 @@ Each segment is `x0, y0, z0, x1, y1, z1`. Draw the first `n` with a line set fro
 
 ## Save and replay
 
-`world.snapshot()` saves the whole state; `world.restore(save)` puts it back, and the bodies you hold answer for their bodies again.
+`world.snapshot()` saves the simulation state. Pass the original `Uint8Array` to `world.restore(save)` in the same world to recover the same body, joint and water volume objects. [Copies and other views](../reference/api/physics.md) match objects by id.
 
 ```ts
 const save = world.snapshot();
@@ -169,6 +169,6 @@ for (let i = 0; i < 600; i++) {
 
 A replay gives the same bits on every machine, in Node and in Chrome, when it starts from the same numbers on the same Zorza version. Store the version with each recording. Build starting rotations with `axisAngle()`, whose sine and cosine are the module's own: `Math.sin` can differ in its last bit between browsers.
 
-For a rollback buffer that allocates nothing, pass `new Uint8Array(world.snapshotSize)` to `world.snapshot(buf)`. `snapshotSize` grows with the first joint and with the first water volume, so take it again after you add one. A snapshot with joints or water restores only into a world that has them: call `prepareJoints(world)` or `prepareWater(world)` first in a fresh world. The [browser replay runner](../reference/tools.md#replay-browsersts) checks recordings against another JavaScript engine.
+To reuse a rollback buffer, pass `new Uint8Array(world.snapshotSize)` to `world.snapshot(buf)`. `snapshotSize` grows with the first joint and with the first water volume, so take it again after you add one. A snapshot with joints or water restores only into a world that has them: call `prepareJoints(world)` or `prepareWater(world)` first in a fresh world. The [browser replay runner](../reference/tools.md#replay-browsersts) checks recordings against another JavaScript engine.
 
 Reference: [`createJoint`](../reference/api/physics.md#joints), [queries](../reference/api/physics.md#queries), [`EventQueue`](../reference/api/physics.md#events), [`CharacterController`](../reference/api/physics.md#character-controller).
