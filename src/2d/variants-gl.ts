@@ -266,10 +266,6 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       destination?: GlTextureRecord, pixelWorld = 1): number {
       const { quad, camera, framebuffer } = base;
       const layer = destination?.layer;
-      if (options.transparent && (scene.batchBlend || scene.emissionBuffer || scene.shapeStream)) {
-        scene.touch(); // prepareView consumed the dirty state but no upload was submitted.
-        fail('Transparent targets require stock alpha blending');
-      }
       // The drawing buffer can be smaller than the canvas attributes request.
       const width = destination?.width ?? gl.drawingBufferWidth;
       const height = destination?.height ?? gl.drawingBufferHeight;

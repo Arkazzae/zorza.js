@@ -9,7 +9,7 @@ export async function loadOptions({
 }: EngineOptions2D) {
   if (typeof text !== 'boolean') fail('2D engine: text must be a boolean');
   if (typeof renderTargets !== 'boolean') fail('2D engine: renderTargets must be a boolean');
-  if (typeof transparent !== 'boolean' || (transparent && (glow || spriteHooks?.length))) fail('2D transparency requires stock shaders without bloom');
+  if (typeof transparent !== 'boolean' || (transparent && glow)) fail('2D transparency requires a boolean flag and no bloom');
   if (transparent) renderTargets = true;
   const [textModule, targets, bloom, registration] = await Promise.all([
     text ? import('./text.ts') : undefined,
@@ -34,8 +34,8 @@ void main(){
 }
 `;
 
-  const alphaMode = transparent ? 'premultiplied' as const : undefined;
-  return { prepareScene, rendererOptions, targets, bloom, hooks, textModule, alphaMode };
+  const alphaMode: GPUCanvasAlphaMode = transparent ? 'premultiplied' : 'opaque';
+  return { transparent, alphaMode, prepareScene, rendererOptions, targets, bloom, hooks, textModule };
 }
 
 export type Optional2D = Awaited<ReturnType<typeof loadOptions>>;

@@ -36,6 +36,12 @@ async function checkDeviceLoss(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (params.get('atlas') === '1') {
+    await (await import('./atlas.ts')).checkAtlas(canvas, backend);
+    finishChecks();
+    requestAnimationFrame(tick);
+    return;
+  }
   const mode = params.get('timings');
   if (mode) {
     const scale = params.get('scale') === '1' ? 1 : 3;

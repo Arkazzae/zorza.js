@@ -5,7 +5,6 @@
 
 import { withErrorScope } from '../gpu/gpu.ts';
 import { beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { fail } from '../core/assert.ts';
 import { releaseTexture } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
@@ -262,10 +261,6 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       target?: GpuTextureRecord, pixelWorld = 1,
     ): number {
       const layer = target?.layer;
-      if (options.transparent && (scene.batchBlend || scene.emissionBuffer || scene.shapeStream)) {
-        scene.touch(); // prepareView consumed the dirty state but no upload was submitted.
-        fail('Transparent targets require stock alpha blending');
-      }
       queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
       if (upload > 0) {
         const start = scene.firstUpload * QUAD_BYTES;

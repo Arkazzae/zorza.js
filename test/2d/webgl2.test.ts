@@ -447,3 +447,24 @@ test('WebGL 2 2D: loss before the event also rejects a waiting blend-only declar
     engine.destroy();
   }
 });
+
+test('2D startup reads inherited backend options and skips unrelated getters', async () => {
+  const fake = createFakeGl(), canvas = new FakeCanvas(fake.gl, 64, 48);
+  const errors: string[] = [];
+  class Options {
+    get backend() { return 'webgl2' as const; }
+    get powerPreference() { return 'low-power' as const; }
+    get onError() { return (message: string) => errors.push(message); }
+  }
+  const options = Object.defineProperty(new Options(), 'unrelated', {
+    enumerable: true, get() { throw new Error('unrelated option read'); },
+  });
+  const engine = await createEngine2D(canvas.canvas, options);
+  try {
+    assert.deepEqual(engine.skippedBackends, []);
+    assert.equal((canvas.attributes[0] as WebGLContextAttributes).powerPreference, 'low-power');
+    fake.lost = true;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    assert.deepEqual(errors, ['WebGL 2 context lost']);
+  } finally { engine.destroy(); }
+});

@@ -138,13 +138,13 @@ export interface Engine2D {
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D & { text: true }): Promise<TextEngine2D>;
 export function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions2D): Promise<Engine2D>;
 export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions2D = {}): Promise<Engine2D> {
-  const { text = false, transparent = false, renderTargets = false, spriteHooks, bloom } = options;
+  const { backend, powerPreference, onError, text = false, transparent = false, renderTargets = false, spriteHooks, bloom } = options;
   const optional = transparent !== false || text !== false || renderTargets !== false || spriteHooks !== undefined || bloom !== undefined
     ? await (await import('./optional.ts')).loadOptions(options) : undefined;
   const rendererOptions = optional?.rendererOptions ?? { timestamps: options.timestamps };
   // The WebGL 2 renderer's module brings the context's record (gl.ts) with it.
   const opened = await openBackend(canvas, 'createEngine2D', async () => (await import('./webgl2.ts')).glStart2D, {
-    ...options, srgbView: true, alphaMode: optional?.alphaMode,
+    backend, powerPreference, onError, srgbView: true, alphaMode: optional?.alphaMode,
     // Both native sRGB storage and transparent presentation need an alpha channel.
     glAttributes: { alpha: !bloom, depth: false, antialias: false },
   });
@@ -180,12 +180,11 @@ export const engineViews = new WeakMap<object, EngineView2D>();
 
 function engineOn<R extends TextureRecord, B>(
   canvas: HTMLCanvasElement | OffscreenCanvas, renderer: Renderer2D<R, B>, skipped: readonly BackendFailure[],
-  { targets, bloom, hooks, textModule, prepareScene }: Partial<Optional2D> = {},
+  { targets, bloom, hooks, textModule, prepareScene, transparent }: Partial<Optional2D> = {},
 ): Engine2D {
   const mem = renderer.mem, limit = renderer.maxTextureSize, canvasLimit = renderer.maxCanvasSize;
   const scenes = new Set<DrawScene<R, B>>();
   const textures = new Map<Texture2D, R>();
-  const transparent = renderer.base.options.transparent;
   const projection = new Float32Array(4);
   const last = { frame: 0, drawCalls: 0, passCount: 0, visibleItems: 0, droppedShapes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, cpuMs: 0 };
   let textureUploadBytes = 0, destroyed = false;
@@ -337,6 +336,7 @@ function engineOn<R extends TextureRecord, B>(
       if (!validColor(r, g, b, a) || (a !== 1 && !transparent)) fail('2D clear color: expected components in [0, 1] and transparent enabled for alpha');
       let blendMask = 1;
       if (blendModes) for (const mode of blendModes) blendMask |= 1 << blendCode(mode);
+      if (transparent && (blendMask !== 1 || emission || shapes?.length)) fail('Transparent targets require stock alpha blending');
       const sceneMem = createMemory(mem);
       try {
         const first = shapes?.[0] as ShapeBatch | undefined;
