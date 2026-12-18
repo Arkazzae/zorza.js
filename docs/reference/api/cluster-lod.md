@@ -51,7 +51,9 @@ Replacing an ordinary bundled static with a hierarchy requires recreating its pl
 
 `request(error, signal?)` uses absolute object-space error. Zero requests the complete hierarchy and `Infinity` selects the resident root. Intermediate levels are complete fixed cuts. A new request supersedes the last one. No change, cancellation or insufficient budget returns `false`. Missing and corrupt pages reject. The previous cut stays usable. `cancel()` stops pending work. Only a successful request changes `mesh` and `level`. Call `sample(error)` once per frame to count frames above budget in `fallbackFrames`.
 
-The byte budget includes the root, active cut and pending level buffers (`residentBytes` and `loadingBytes`). Allow room for all three during transitions. It excludes application caches, the manifest, renderer allocations and GPU memory. `uploadBytes` counts vertex and index payload exposed by the latest request. The scene edit report measures GPU uploads.
+The byte budget includes the root, active cut and pending level buffers (`residentBytes` and `loadingBytes`). Allow room for all three during transitions. If a cancelled read still holds the space a new request needs, the new request waits until that read settles. Readers should honour the abort signal promptly.
+
+The budget excludes application caches, the manifest, renderer allocations and GPU memory. `uploadBytes` counts vertex and index payload exposed by the latest request. The scene edit report measures GPU uploads.
 
 ## Cull behind walls
 

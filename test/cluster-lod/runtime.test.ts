@@ -255,7 +255,12 @@ test('a superseding level waits for the cancelled buffer under a tight budget', 
     return pages[page];
   }, budget);
   const first = stream.request(middle.error);
+  const cancelled = stream.request(0);
+  stream.cancel();
+  assert.equal(await cancelled, false);
+  const superseded = stream.request(0);
   const next = stream.request(0);
+  assert.equal(await superseded, false);
   assert.equal(stream.loadingBytes, middle.bytes);
   assert.equal(stream.mesh.clusterLod, undefined);
   release();

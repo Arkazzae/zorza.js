@@ -122,6 +122,7 @@ export class ClusterStream {
   #current: MeshDesc;
   #level = 0;
   #pending?: AbortController;
+  #wake?: () => void;
   #loading = 0;
   #uploaded = 0;
   #fallback = 0;
@@ -175,16 +176,32 @@ export class ClusterStream {
   async request(error: number, signal?: AbortSignal): Promise<boolean> {
     if (!(error >= 0)) { this.#uploaded = 0; throw new RangeError('Invalid cluster request error'); }
     const levels = this.#manifest.levels, wanted = levels.findIndex(l => l.error <= error);
-    this.cancel();
-    this.#uploaded = 0;
-    if (signal?.aborted || wanted === this.#level) return false;
-    const bytes = wanted === 0 ? 0 : levels[wanted].bytes;
-    if (bytes + this.residentBytes + this.#loading > this.#budget) return false;
+    const previous = this.#pending;
     const controller = new AbortController(), abort = () => controller.abort();
     this.#pending = controller;
-    signal?.addEventListener('abort', abort, { once: true });
-    this.#loading += bytes;
+    this.#uploaded = 0;
+    previous?.abort();
+    const bytes = wanted === 0 ? 0 : levels[wanted].bytes;
+    let reserved = 0;
     try {
+      if (signal?.aborted || controller.signal.aborted || wanted === this.#level || bytes + this.residentBytes > this.#budget) return false;
+      signal?.addEventListener('abort', abort, { once: true });
+      // An aborted reader can still hold its complete buffer. Only the newest request
+      // waits for space, and it can itself be cancelled before the old reader returns.
+      while (bytes + this.residentBytes + this.#loading > this.#budget) {
+        await new Promise<void>(resolve => {
+          const wake = () => {
+            if (this.#wake === wake) this.#wake = undefined;
+            controller.signal.removeEventListener('abort', wake);
+            resolve();
+          };
+          this.#wake = wake;
+          controller.signal.addEventListener('abort', wake);
+        });
+        if (controller.signal.aborted) return false;
+      }
+      this.#loading += bytes;
+      reserved = bytes;
       const next = wanted === 0 ? this.#root : await load(this.#manifest, this.#read, wanted, controller.signal);
       if (controller.signal.aborted) return false;
       this.#current = next;
@@ -196,7 +213,8 @@ export class ClusterStream {
       throw error;
     } finally {
       signal?.removeEventListener('abort', abort);
-      this.#loading -= bytes;
+      this.#loading -= reserved;
+      if (reserved) this.#wake?.();
       if (this.#pending === controller) this.#pending = undefined;
     }
   }
