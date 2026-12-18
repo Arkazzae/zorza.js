@@ -111,8 +111,12 @@ async function checkSlotTransitions(engine: Engine2D, canvas: HTMLCanvasElement,
   await Promise.all([red.ready, green.ready, stock.scene.ready, mixed.scene.ready]);
   engine.render(red, camera, first);
   engine.render(green, camera, last);
-  let visible = 0;
-  function compare(phase: string, count: number, blue = false) {
+  let visible = 0, offset = 0;
+  function move(dx: number) {
+    for (const row of [stock, mixed]) for (const sprite of row.sprites) sprite.x += dx;
+    offset += dx;
+  }
+  function compare(phase: string, count: number, blue = false, shifted = false) {
     if (count !== visible) {
       for (const row of [stock, mixed]) row.sprites.forEach((sprite, i) => { sprite.visible = i < count; });
       visible = count;
@@ -120,20 +124,31 @@ async function checkSlotTransitions(engine: Engine2D, canvas: HTMLCanvasElement,
     engine.render(stock.scene, camera);
     const reference = readCanvas(canvas);
     engine.render(mixed.scene, camera);
-    const { drawCalls, visibleItems } = engine.stats;
+    const { drawCalls, visibleItems, instanceUploadBytes } = engine.stats;
     const unitZero = !gl || gl.getParameter(gl.ACTIVE_TEXTURE) === gl.TEXTURE0;
     const actual = readCanvas(canvas);
     const at = reference.findIndex((value, i) => value !== actual[i]);
-    const layer = (x: number, channel: number) => actual[4 * x + channel] >= 252 && Math.abs(actual[4 * x + 3] - 128) <= 1;
+    const layer = (x: number, channel: number) =>
+      actual[4 * (x + offset) + channel] >= 252 && Math.abs(actual[4 * (x + offset) + 3] - 128) <= 1;
     check('layer sampler transition ' + phase, at === -1 && unitZero && visibleItems === count &&
-      drawCalls === Math.ceil(count / limit) && layer(0, blue ? 2 : 0) &&
-      (count < limit || layer(limit - 1, 1)) && (count < limit + 2 || layer(limit + 1, 0)),
-      { at, limit, count, visibleItems, drawCalls, unitZero });
+      drawCalls === Math.ceil(count / limit) && (!shifted || !gl || instanceUploadBytes === 0) && layer(0, blue ? 2 : 0) &&
+      (count < limit || layer(limit - 1, 1)) && (count < limit + 2 || layer(limit + 1, blue ? 2 : 0)),
+      { at, limit, count, visibleItems, drawCalls, unitZero, offset, instanceUploadBytes });
   }
   compare('single', 1);
   compare('full', limit);
   compare('stock tail', limit + 1);
   compare('rotated tail', limit + 2);
+  // A common translation can keep both batches resident. Changing the layer's writer must
+  // still update both slot words and sample the new texture at the translated position.
+  move(1);
+  compare('shift with rotated tail', limit + 2, false, true);
+  engine.writeTextureRegion(first, { x: 0, y: 0, width: 1, height: 1 }, Uint8Array.of(0, 0, 255, 128));
+  compare('shifted after region upload', limit + 2, true);
+  engine.render(red, camera, first);
+  compare('shifted after layer render', limit + 2);
+  move(-1);
+  compare('return after layer render', limit + 2, false, true);
   engine.writeTexture(first, Uint8Array.of(0, 0, 255, 128));
   compare('full after straight upload', limit, true);
   engine.render(red, camera, first);
