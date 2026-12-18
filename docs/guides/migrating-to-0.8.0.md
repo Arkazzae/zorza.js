@@ -372,3 +372,68 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | `Events2D.push(type, pairs, offset)` | Takes the approach speed as a fourth number; the world calls it, a game does not |
 
 `world.createBody()` returns the `Body2D`, and `body.id` is the handle in `world.events`. In the development copy the old names `position`, `angle` and `linearVelocity` throw, with a message that names the new ones.
+
+## `zorzajs`
+
+### Materials
+
+Split the four numbers in `baseColorFactor` into three linear RGB channels and a separate `alpha`. Keep the same `alphaMode`. Alpha defaults to 1 and ranges from 0 to 1.
+
+```ts
+// 0.7.2
+const oldPaint = {
+  baseColorFactor: [1, 0, 0, 0.6], alphaMode: 'blend' as const,
+  roughnessFactor: 0.3, metallicFactor: 0.2,
+};
+
+// 0.8.0
+const paint = {
+  color: [1, 0, 0], alpha: 0.6, alphaMode: 'blend' as const,
+  roughness: 0.3, metallic: 0.2,
+};
+```
+
+You can also write `color: '#f00'` for the same red. The renderer converts `'#rgb'` and `'#rrggbb'` from sRGB to linear RGB. Keep numeric triples for linear values, including values above 1. The same formats work for `emissive`, `specular.color` and `glass.attenuationColor`.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `MaterialDesc.baseColorFactor` | `color` and `alpha`. Move the fourth component to `alpha` even for masked materials. |
+| `MaterialDesc.emissiveFactor` | `emissive` |
+| `MaterialDesc.roughnessFactor` | `roughness` |
+| `MaterialDesc.metallicFactor` | `metallic` |
+| `MaterialDesc.baseColorTexture`, `MaterialDesc.baseColorUv` | `colorTexture`, `colorUv` |
+| `MaterialSpecular.factor`, `MaterialSpecular.texture` | `specular.strength`, `specular.strengthTexture` |
+| `MaterialSpecular.colorFactor` | `specular.color`. Keep `specular.colorTexture` as it is. |
+| `MaterialClearcoat.factor`, `MaterialClearcoat.texture` | `clearcoat.strength`, `clearcoat.strengthTexture` |
+| `MaterialClearcoat.roughnessFactor` | `clearcoat.roughness` |
+| `MaterialGlass.transmissionFactor`, `MaterialGlass.thicknessFactor` | `glass.transmission`, `glass.thickness` |
+| `MaterialGlass.attenuationColor` | `glass.attenuationColor` now also accepts a hex string. |
+| `TextureOptions.usage` set to `'baseColor'` | Use `usage: 'color'` when creating a colour texture. |
+| `TextureSlot` value `'baseColor'` | Use `'color'` wherever a slot is expected, including `animatedUv: ['color']` and `ClipTarget.slot`. |
+| `SecondaryUvSlot` | Still excludes the base colour slot, now called `'color'`. Keep the colour texture on the primary UV set. |
+
+Development builds report unknown material fields, including old names inside `specular`, `clearcoat` and `glass`. Leave glTF files and existing packs alone. The pack reader translates the names when it loads a 0.7.2 pack.
+
+### Scene edits
+
+The new description types add optional flags. Existing mesh and texture descriptions still work after the colour usage change.
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `SceneEdit.addMeshes(descs, options?)` | Pass a readonly array of `EditMeshDesc`. Set `mutable: true` on meshes you plan to update in place. |
+| `SceneEdit.replaceMesh(index, desc)`, `SceneEdit.updateMesh(index, desc)` | Both take an `EditMeshDesc`. |
+| `SceneEdit.addTextures(descs, options?)` | Pass a readonly array of `EditTextureDesc`. Set `editable: true` for RGBA8 textures you plan to update with `writeTextureRegion`. |
+| `SceneEdit.replaceTexture(index, desc)` | Pass an `EditTextureDesc` with the same usage as the texture it replaces. |
+
+## `zorzajs/asset`
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `ClipTarget.slot` | A base colour track read from a pack now has `slot === 'color'`. Change comparisons against `'baseColor'` in your clip code. |
+
+## `zorzajs/anim`
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `MaterialTracks.targetSlot` | Look for `'color'` where you used to look for `'baseColor'`. |
+| `TextureTransformSink.setTextureTransform` | If you implement this method, handle `'color'` in its second argument for the base colour texture. |
