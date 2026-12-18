@@ -93,7 +93,7 @@ export function checkResume(out: string, machine: object): void {
 /** Hash each output by relative name and content. Temporary directory names change between launches. */
 export function pageDigest(stage: string): string {
   const hash = createHash('sha256');
-  for (const file of readdirSync(stage, { recursive: true }).sort()) {
+  for (const file of readdirSync(stage, { recursive: true, encoding: 'utf8' }).sort()) {
     if (!/\.(?:[cm]?js|html)$/.test(file)) continue;
     const bytes = readFileSync(join(stage, file));
     hash.update(JSON.stringify([file, bytes.length])).update(bytes);
