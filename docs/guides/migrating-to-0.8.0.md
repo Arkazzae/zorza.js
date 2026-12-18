@@ -459,6 +459,13 @@ With `ResizeObserver`, a page canvas without width or height attributes follows 
 | --- | --- |
 | `Engine.resize(width, height, dpr)` in a resize observer | Remove the observer for automatic sizing. Calling `resize` switches to manual sizing for good. Keep it for an offscreen canvas or a browser without `ResizeObserver`. |
 
+### Water
+
+| 0.7.2 | 0.8.0 |
+| --- | --- |
+| `createWaterScreen(options)` | `const lake = createWater(options)` returns immediately. Pass `water: lake` beside `meshes` in the first argument of `engine.createScene`. |
+| `WaterScreenOptions`, `WaterScreenOptions.slope` | `WaterOptions`, `waves`. Change a field directly, for example `lake.height += 0.01`. |
+
 ## `zorzajs/asset`
 
 | 0.7.2 | 0.8.0 |

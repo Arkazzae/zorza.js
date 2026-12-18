@@ -67,5 +67,5 @@ export type { TextureRegion, TextureSourceLayout } from './scene/edit-ledger.ts'
 export type { MeshRanges } from './asset/mesh-builder.ts';
 export type { VertexAttributeInput } from './asset/vertex-attributes.ts';
 export type { ParticleStats } from './render/stats.ts';
-export { createWaterScreen, type WaterScreenOptions } from './render/water.ts';
+export { createWater, type Water, type WaterOptions } from './render/water.ts';
 export { createAtmosphere, type Atmosphere, type AtmosphereFront, type AtmosphereOptions } from './render/atmosphere.ts';

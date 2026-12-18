@@ -36,7 +36,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |
 | [Diffuse global illumination](guides/global-illumination.md) | Experimental indirect light with optional sky and further bounces, probe updates and scene integration |
 | [Fog](guides/fog.md) | Exponential squared fog, density math, sky opt-out, tone mapping, porting from three.js or Babylon.js |
-| [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `createWaterScreen`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
+| [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `createWater`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
 | [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, tier knobs |
 
@@ -84,7 +84,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Diffuse GI API](reference/api/gi.md) | Experimental `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids, and lit material hooks |
 | [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
 | [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
-| [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWaterScreen` |
+| [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks, depth hooks, and `createWater` |
 | [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |

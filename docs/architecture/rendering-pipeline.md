@@ -95,7 +95,7 @@ An effect left off runs no pass, and the image stays bit-identical to the plain 
 ```text
   Forward Pass (HDR)
         │
-        ▼  [optional: depth screen hook / createWaterScreen]
+        ▼  [optional: depth screen hook / createWater]
         ▼  [optional: TAA resolve]
         ▼  [optional: Depth of Field & Bloom]
         ▼  Output Pass:

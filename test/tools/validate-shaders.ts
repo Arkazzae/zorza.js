@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_MORPH, MODULE_SPECULAR, MODULE_STRETCH } from '../../shaders/forward.wgsl.ts';
 import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
-import { createWaterScreen } from '../../src/render/water.ts';
+import { loadWaterHook } from '../../src/render/water.ts';
 import { checkScreenHookDesc, SCREEN_ENGINE_NAMES } from '../../src/render/screen-hooks.ts';
 import { composeScreenDepthPass } from '../../src/render/screen-depth-pass.ts';
 import { composeGlScreenDepthPass } from '../../src/render/gl/screen-depth-pass.ts';
@@ -113,8 +113,7 @@ function validate(command: string, args: string[], label: string): void {
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'zorza-shaders-'));
   const { wgsl, glsl } = shaderValidationCases();
-  const water = await createWaterScreen({ bounds: [-1, -1, 1, 1] });
-  const hook = checkScreenHookDesc(water.screen, new Set(SCREEN_ENGINE_NAMES));
+  const hook = checkScreenHookDesc(await loadWaterHook(), new Set(SCREEN_ENGINE_NAMES));
   // The water hook reads depth, so the engine draws it as a pass of its own before the temporal resolve.
   wgsl.push({ id: 'screen-depth-water', wgsl: composeScreenDepthPass(hook, false) },
     { id: 'screen-depth-water-transparent', wgsl: composeScreenDepthPass(hook, true) });

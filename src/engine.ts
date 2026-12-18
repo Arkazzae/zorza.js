@@ -46,6 +46,7 @@ import type { FrameQueue } from './engine-frame-queue.ts';
 export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { ParticleKindDesc, Particles } from './fx/particles.ts';
+import type { Water, WaterScene } from './render/water.ts';
 import type { ParticleSystemCore } from './fx/particle-system.ts';
 import type { GlBackend } from './render/gl/renderer.ts';
 import type { GlRenderScene } from './render/gl/scene.ts';
@@ -592,7 +593,11 @@ export interface Engine {
   readonly defaultEnvironment: Environment;
   /** Bakes a shared environment from linear HDR or sRGB pixels. Call during loading. */
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
-  createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>;
+  /**
+   * Builds a scene from its content. `water` beside the meshes (createWater) takes the scene's one screen hook, so
+   * SceneOptions.screen and screenParams are refused with it; a Water another live scene has is refused too.
+   */
+  createScene(content: SceneContent & { readonly water?: Water }, options?: SceneOptions): Promise<Scene>;
   createCamera(options?: CameraOptions): Camera;
   createCamera(fovY?: number, near?: number): Camera;
   /**
@@ -868,6 +873,12 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
+      // Water (render/water.ts, loaded with the game's createWater) claims itself and calls back without itself, at once.
+      const water = (content as { readonly water?: unknown } | null)?.water;
+      if (water !== undefined) {
+        if (typeof (water as WaterScene | null)?.createScene !== 'function') fail('createScene: water must be made by createWater');
+        return (water as WaterScene).createScene((c, o) => engine.createScene(c as SceneContent, o), content, sceneOptions as Record<string, unknown> | undefined);
+      }
       if (sceneOptions !== undefined) {
         checkOptions(sceneOptions, 'createScene');
         for (const name of ['dynamicCapacity', 'maxInstances', 'jointCapacity', 'maxLights'] as const) {

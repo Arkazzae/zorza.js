@@ -1,6 +1,6 @@
-// The reflection march of createWaterScreen, checked on its own scenes (called by main.ts after its runs).
+// The reflection march of createWater's water, checked on its own scenes (called by main.ts after its runs).
 // `images=1` adds the raw pixels of every image the page shows and of these cases to stats.images, for comparing builds.
-import { createEngine, createWaterScreen, lookAt } from '../../src/index.ts';
+import { createEngine, createWater, lookAt, type Water } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, harness, readCanvas } from '../lifecycle/harness.ts';
 import { W, H, panel, ppm } from '../weather-check/shared.ts';
@@ -57,7 +57,8 @@ async function trunk(tier: 'low' | 'medium'): Promise<void> {
       ],
       meshes: [panel('bank', 4, 3), bed(), panel('trunk', 1.2, 0.15, 2)],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }],
-    }, await createWaterScreen({ bounds: [-4, -1, 4, 8], slope: 0, refraction: 0, foam: 0, reflectance: 1 }));
+      water: createWater({ bounds: [-4, -1, 4, 8], waves: 0, refraction: 0, foam: 0, reflectance: 1 }),
+    });
     const log = scene.spawn(2);
     const camera = engine.createCamera({ projection: 'orthographic', height: H / ppm, near: 0.1, far: 20 });
     lookAt(camera, 0, 3 * cosine, 5, 0, 0, 0.5);
@@ -111,6 +112,8 @@ async function far(tier: 'low' | 'medium'): Promise<void> {
     const shots: Uint8ClampedArray[][] = [];
     let time = 0, errors = 0;
     for (const offset of [0, 1000, 10000]) {
+      const water = createWater({ bounds: [offset - 4, offset - 0.5, offset + 4, offset + 8], waves: 0, foam: 0,
+        refraction: 0, reflectance: 1, reach: 10 });
       const scene = await engine.createScene({
         textures: [], materials: [
           { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
@@ -119,14 +122,14 @@ async function far(tier: 'low' | 'medium'): Promise<void> {
         meshes: [panel('wall', 4, 3), bed(-0.25), panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
         statics: [{ mesh: 0, position: [offset, 0, offset - 1] }, { mesh: 1, position: [offset, 0, offset] },
           { mesh: 2, position: [offset + 1.5, 0.91, offset - 0.99] }, { mesh: 3, position: [offset, 0.65, offset + 2.5] }],
-      }, await createWaterScreen({ bounds: [offset - 4, offset - 0.5, offset + 4, offset + 8], slope: 0, foam: 0,
-        refraction: 0, reflectance: 1, reach: 10 }));
+        water,
+      });
       lookAt(camera, offset, 2.5, offset + 5, offset, 0, offset + 0.5);
       const draw = () => { engine.frame(scene, camera, time += 17); errors += engine.stats.gpuErrors; };
       draw();
       const mirror = readCanvas(canvas);
       // The default optics: refraction, absorption and a weak reflection over the bed.
-      scene.setScreenParam('waterPlane', 0, 10, 0.65, 0.0204);
+      water.height = 0; water.reach = 10; water.refraction = 0.65; water.reflectance = 0.0204;
       draw();
       const body = readCanvas(canvas);
       errors += await settle(draw, engine);
@@ -169,25 +172,27 @@ async function reach(tier: 'low' | 'medium'): Promise<void> {
       { unlit: true, color: [1, 0, 0] }, { unlit: true, color: [0, 0, 1] },
     ] as { unlit: boolean; color: [number, number, number] }[];
     let time = 0, errors = 0;
+    const mirrorWater = createWater({ bounds: [-4, -0.5, 4, 8], waves: 0, foam: 0, refraction: 0, reflectance: 1, reach: 10 });
+    const bareWater = createWater({ bounds: [-4, -1, 4, 8], waves: 0, foam: 0, refraction: 0, reflectance: 0, reach: 0.05, sky: [0, 0, 0] });
     const mirror = await engine.createScene({
       textures: [], materials: materials(),
       meshes: [panel('wall', 4, 3), bed(-0.25), panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3)],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 2, position: [1.5, 0.91, -0.99] },
         { mesh: 3, position: [0, 0.65, 2.5] }],
-    }, await createWaterScreen({ bounds: [-4, -0.5, 4, 8], slope: 0, foam: 0, refraction: 0, reflectance: 1, reach: 10 }));
+      water: mirrorWater,
+    });
     const bare = await engine.createScene({
-      textures: [], materials: materials(), meshes: [bed(-0.25)], statics: [{ mesh: 0 }],
-    }, await createWaterScreen({ bounds: [-4, -1, 4, 8], slope: 0, foam: 0, refraction: 0, reflectance: 0, reach: 0.05,
-      sky: [0, 0, 0] }));
-    const shot = (scene: typeof mirror, distance: number, reflectance: number): Uint8ClampedArray => {
-      scene.setScreenParam('waterPlane', 0, distance, 0, reflectance);
+      textures: [], materials: materials(), meshes: [bed(-0.25)], statics: [{ mesh: 0 }], water: bareWater,
+    });
+    const shot = (scene: typeof mirror, water: Water, distance: number, reflectance: number): Uint8ClampedArray => {
+      water.height = 0; water.reach = distance; water.refraction = 0; water.reflectance = reflectance;
       engine.frame(scene, camera, time += 17);
       errors += engine.stats.gpuErrors;
       return readCanvas(canvas);
     };
     const pairs = [
-      ['mirror', shot(mirror, 10, 1), shot(mirror, 1000, 1)],
-      ['body', shot(bare, 0.05, 0), shot(bare, 1000, 0)],
+      ['mirror', shot(mirror, mirrorWater, 10, 1), shot(mirror, mirrorWater, 1000, 1)],
+      ['body', shot(bare, bareWater, 0.05, 0), shot(bare, bareWater, 1000, 0)],
     ] as const;
     errors += await settle(() => engine.frame(bare, camera, time += 17), engine);
     // Red of the water over the bed; the rest of the view is the black clear colour.

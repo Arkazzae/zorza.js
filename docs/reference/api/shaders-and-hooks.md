@@ -1,6 +1,6 @@
 # Shaders, hooks, and screen effects API
 
-Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks, and experimental screen-space water (`createWaterScreen`). For core engine, scene, camera, and post APIs, see [Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and anchors](camera-and-views.md) and [Post-processing](post-processing.md).
+Portable material hooks, WebGPU custom material definitions, post-pass screen hooks, depth-reading screen hooks, and experimental screen-space water (`createWater`). For core engine, scene, camera, and post APIs, see [Engine](engine.md), [Scene options](scene-options.md), [Scene](scene.md), [Camera, views and anchors](camera-and-views.md) and [Post-processing](post-processing.md).
 
 ## Portable shader hooks
 
@@ -179,26 +179,35 @@ Depth comes from the forward pass after depth-writing surfaces. Everything the f
 ### Water over an opaque bed
 
 > [!WARNING]
-> Screen-space water is experimental in 0.7.2. Its options, defaults and appearance may change in a minor release, and the limits below apply.
+> Screen-space water is experimental. Its options, defaults and picture may change in a minor release, and the limits below apply.
 
-`createWaterScreen` is experimental. Supply an open bed, banks and opaque obstacles. The helper loads its shader on demand and returns both scene options. It uses the one available screen hook and requires scene-linear color.
+`createWater(options): Water` makes water over an opaque bed and returns at once; its shader loads with the scene. Give it to `engine.createScene` beside `meshes` as `water`. Supply the bed, the banks and obstacles as opaque geometry, with the surface open.
 
 ```ts
-import { createWaterScreen } from 'zorzajs';
+import { createWater } from 'zorzajs';
 
-const river = await createWaterScreen({
-  bounds: [-3, -18, 3, 10],
-  height: 0.4,
-  reach: 18,
-  absorption: [0.58, 0.16, 0.09],
-  sky: [0.32, 0.51, 0.74],
-  foam: 0.12,
-  slope: 0.035,
-});
-const scene = await engine.createScene(content, { ...river });
-// Change height, ray length, refraction and normal-incidence reflectance together.
-scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
+const river = createWater({ bounds: [-3, -18, 3, 10], height: 0.4, reach: 18 });
+const scene = await engine.createScene({ meshes, materials, statics, water: river });
+river.height += 0.1 * dt;
 ```
+
+Every option is a field of the returned `Water` with the same name, range and default. A write reaches the next frame, compiles nothing and allocates nothing. A write that changes nothing uploads nothing. A value out of range throws an `EngineError` that names the field, and the field keeps its value.
+
+| Field | Unit and range | Default | What it does |
+| --- | --- | --- | --- |
+| `bounds` | `[minX, minZ, maxX, maxZ]`, world units, each minimum below its maximum | required | The rectangle the surface covers |
+| `height` | world units, finite | `0` | Height of the surface |
+| `waves` | 0 or more | `0.035` | Tilt of the surface normal by the waves; `0` gives a flat mirror |
+| `reach` | world units, above 0 | `24` | Farthest a reflected ray looks for a surface |
+| `foam` | world units, 0 or more | `0.12` | Depth of water over which foam at a bank or obstacle fades out; `0` turns foam off |
+| `refraction` | 0 to 1 | `0.65` | How far the bed seen through the surface shifts towards where the refracted ray meets it; `0` shows the bed straight behind |
+| `reflectance` | 0 to 1 | `0.0204` | Share of light reflected when seen straight down (Schlick's F0); it rises to 1 at grazing angles |
+| `absorption` | three numbers per world unit, each 0 or more | `[0.58, 0.16, 0.09]` | Absorption of red, green and blue along the path through the water |
+| `sky` | three linear numbers, each 0 or more, or `'#rrggbb'` or `'#rgb'` | `[0.32, 0.51, 0.74]` | Colour reflected where a reflected ray finds no surface, and the tint of light scattered in the water |
+
+Reading `bounds`, `absorption` or `sky` gives a frozen array of linear numbers; assign a whole array to change one.
+
+A `Water` belongs to one live scene. Giving it to a second scene throws; after the first scene's `destroy()` it may be given to another and keeps its numbers. The water takes the scene's one screen hook, so `SceneOptions.screen` and `screenParams` beside it throw, as does `Scene.setScreenParam` on a scene with water. It needs scene-linear colour: a scene with fog in `'srgb'` space refuses it.
 
 **Optical model & reflection march:**
 
@@ -206,8 +215,6 @@ scene.setScreenParam('waterPlane', 0.5, 18, 0.65, 0.0204);
 - Optical thickness from the bed drives RGB Beer–Lambert attenuation (capped past `ln 1024 ≈ 6.93` over the smallest absorption coefficient), foreground-occlusion tests on refracted points, and vertical-depth shore foam.
 - Reflected rays clip to `reach` and march across the screen in up to 24 growing steps (up to 1/12 of the viewport diagonal), bisecting crossings to a quarter pixel. Rays pass behind nearer foreground occluders (posts, overhanging trunks), though surfaces narrower on screen than the step size can be missed.
 - Where Fresnel reflection weight (outside foam) falls below `1/32` (steep downward angles), the march fades to the linear `sky` color (fading in up to `1/16`), which is also used for screen-edge fades and misses.
-
-The four `vec4f` parameters are `shore` (bounds), `waterPlane` (see above), `extinction` (absorption per unit and foam width) and `environment` (sky RGB and wave slope). Zero slope gives a flat mirror normal. Zero foam disables the contact band. The default refraction strength is 0.65 and reflectance is 0.0204.
 
 Use the [water control](../../../examples/water-check/main.ts) for the mirrored marker, perspective, bed slope, resolution and per-view tests, and [its temporal case](../../../examples/water-check/taa.ts) for water under temporal antialiasing at full and half render scale. It also draws one scene at the origin, at 1 km and at 10 km, and the three images agree to within 1% of their pixels. A mirror scene at `reach` 10 and 1000, and absorbing water at `reach` 0.05 and 1000, give identical images. A single depth layer cannot resolve an underwater camera, overlapping transparent surfaces, curved waterfall sheets or a hidden reflector. Output alpha is unchanged. For a reflection that must show objects outside the main view use a separate camera and a view texture.
 

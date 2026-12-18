@@ -348,6 +348,7 @@ export function wrapScene(
       if (st === null) return;
       const screen = st.internal.screen ?? null;
       if (screen === null) fail('setScreenParam: the scene has no screen hook (SceneOptions.screen)');
+      if (screen.values.def.name === 'zorzaWater') fail('setScreenParam: the scene\'s screen hook is its water; write the fields of the Water instead (height, bounds, absorption and the others)');
       // A scene with a screen hook loaded the hook modules while it loaded (hook-tools.ts).
       hookTools().screen.setScreenParam(screen.values, name, x, y, z, w);
     },

@@ -51,6 +51,15 @@ export interface ScreenHookDesc {
   readonly params?: Readonly<Record<string, HookParamType>>;
 }
 
+/**
+ * A screen hook whose WGSL is still loading (water.ts createWater): its name, depth and parameters stand, `wgsl` is a
+ * placeholder, and `loaded` gives the whole description. sceneScreenHook waits for it inside the backend's build, so the
+ * backend still begins in Engine.createScene's call.
+ */
+export interface PendingScreenHook extends ScreenHookDesc {
+  readonly loaded: Promise<ScreenHookDesc>;
+}
+
 export interface ScreenHookDef {
   readonly name: string;
   readonly wgsl: string;
@@ -180,7 +189,7 @@ export async function sceneScreenHook(
   registry: Map<string, ScreenHookDef>, desc: ScreenHookDesc, fogSpace: string | null, engineNames: ReadonlySet<string>,
   compile: ((def: ScreenHookDef) => Promise<void>) | null,
 ): Promise<ScreenHookDef> {
-  const checked = checkScreenHookDesc(desc, engineNames);
+  const checked = checkScreenHookDesc(desc !== null && typeof desc === 'object' && 'loaded' in desc ? await (desc as PendingScreenHook).loaded : desc, engineNames);
   if (checked.grade && fogSpace === 'srgb') {
     fail(`screen hook ${checked.name}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
   }

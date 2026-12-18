@@ -1,6 +1,6 @@
 // A small integrated renderer check. Camera A sees two colour-coded skies through a cut.
 // Camera B sees its texture on the wall over a displaced riverbed.
-import { createAtmosphere, createEngine, createWaterScreen, lookAt, updateCamera } from '../../src/index.ts';
+import { createAtmosphere, createEngine, createWater, lookAt, updateCamera } from '../../src/index.ts';
 import type { AtmosphereOptions } from '../../src/render/atmosphere.ts';
 import { buildMesh, createTessellationController } from '../../src/asset/geometry.ts';
 import { createDynamicDiffuseGi } from '../../src/gi/index.ts';
@@ -95,6 +95,7 @@ async function run() {
       meshes: [{ ...bed, albedo: [0.8, 0.8, 0.8] }],
       lights: [{ kind: 'point', position: [-2, 1, 1], color: [1, 0.2, 0.03], intensity: 22, range: 5 }],
     });
+    const water = createWater({ bounds: [-4, -1, 4, 8], waves: 0, foam: 0, reflectance: 0.42 });
     const scene = await engine.createScene({
       textures: [{ usage: 'color', target: { width: 160, height: 96 } }],
       meshes: [plane('wall', 4, 3), buildMesh(bed), plane('portal', 1, 0.6, 2), plane('amber', 3, 2, 3), plane('blue', 3, 2, 4)],
@@ -108,8 +109,8 @@ async function run() {
         { mesh: 3, position: [0, 1, -1], visibility: portal, castShadows: false },
         { mesh: 4, position: [8, 1, -1], visibility: portal, castShadows: false }],
       lights: weather.lights,
-    }, { mergeStatics: false, volumes: [weather.volume], irradianceGrid: gi.bake(),
-      ...await createWaterScreen({ bounds: [-4, -1, 4, 8], slope: 0, foam: 0, reflectance: 0.42 }) });
+      water,
+    }, { mergeStatics: false, volumes: [weather.volume], irradianceGrid: gi.bake() });
     scene.envIntensity = 0;
     const views = await engine.prepareViews(scene, [
       { camera: other, mask: portal, destination: 0, temporalScale: 0.75 }, { camera, mask: main, temporalScale: 1 },
@@ -127,7 +128,7 @@ async function run() {
     }
     const upload = { firstProbe: 0, probeCount: 0, visibility: gi.grid.visibility, irradiance: gi.grid.irradiance, offsets: gi.grid.offsets };
     if (sequence !== null) {
-      if (sequence === 'water') scene.setScreenParam('shore', 20, 20, 30, 30);
+      if (sequence === 'water') water.bounds = [20, 20, 30, 30];
       if (sequence === 'gi') scene.updateIrradianceGrid({ irradiance: new Float32Array(gi.grid.irradiance.length), visibility: gi.grid.visibility });
       harness.stats.sequence = record(sequence, step => {
         const { cameraX: x, portalX: sky, seconds } = step;
@@ -140,7 +141,7 @@ async function run() {
       }, show);
     } else {
       frame('warm');
-      scene.setScreenParam('shore', 20, 20, 30, 30);
+      water.bounds = [20, 20, 30, 30];
       scene.updateIrradianceGrid({ irradiance: new Float32Array(gi.grid.irradiance.length), visibility: gi.grid.visibility });
       const base = frame('dry, direct only', true);
       scene.updateIrradianceGrid({ irradiance: gi.grid.irradiance, visibility: gi.grid.visibility });
@@ -148,13 +149,13 @@ async function run() {
       // Volume jitter advances even on a cut. A repeat must contribute zero pixels to the
       // same eight-step difference masks used below for the GI and water measurements.
       const dryRepeat = diffImages(lit, frame('dry repeat', true), width, 8);
-      scene.setScreenParam('shore', -4, -1, 4, 8);
+      water.bounds = [-4, -1, 4, 8];
       const wet = frame('river and bounce', true);
       const wetRepeat = diffImages(wet, frame('river repeat', true), width, 8);
       check('neither a dry nor a river repeat counts as a changed pixel', dryRepeat.pixels === 0 && wetRepeat.pixels === 0,
         { dry: dryRepeat.maxDiff, wet: wetRepeat.maxDiff });
-      const bounce = diffImages(base, lit, width, 8).pixels, water = diffImages(lit, wet, width, 8).pixels;
-      check('GI and water each change the image', bounce > 300 && water > 4000, { bounce, water });
+      const bounce = diffImages(base, lit, width, 8).pixels, river = diffImages(lit, wet, width, 8).pixels;
+      check('GI and water each change the image', bounce > 300 && river > 4000, { bounce, water: river });
       show('Direct light', base);
       show('Indirect light', lit);
       show('Water', wet);
@@ -180,7 +181,7 @@ async function run() {
       show('Fronts meet', storm);
       // Match the camera, growth and wind at the same weather time. Use neither temporal jitter nor animated water in
       // these comparisons, so disabling a feature can only change its own contribution.
-      scene.setScreenParam('shore', 20, 20, 30, 30);
+      water.bounds = [20, 20, 30, 30];
       const referenceViews = await engine.prepareViews(scene, [
         { camera: other, mask: portal, destination: 0 }, { camera, mask: main },
       ]);
@@ -211,7 +212,7 @@ async function run() {
         dryBlue = reflectionColour(weatherFrame(), 0);
         lookAt(other, 0, 1, 4, 0, 1, 0);
       } finally { referenceViews.release(); }
-      scene.setScreenParam('shore', -4, -1, 4, 8);
+      water.bounds = [-4, -1, 4, 8];
       weather.update(0, scene);
       frame('before cut', true);
       frame('accumulate');

@@ -1,5 +1,5 @@
 // Run node tools/build.ts && node tools/gpu-pass.ts --only water-check --frames 3
-import { createEngine, createWaterScreen, lookAt } from '../../src/index.ts';
+import { createEngine, createWater, lookAt } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { timer } from '../lifecycle/gpu-timer.ts';
@@ -29,6 +29,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     engine.post.toneMapper = 'none';
     engine.post.directOutput = false;
     engine.post.dither = 0;
+    const water = createWater({ bounds: [-4, -1, 4, 8], waves: 0, refraction: 0, foam: 0, reflectance: 1, reach: 10 });
     const scene = await engine.createScene({
       textures: [], materials: [
         { unlit: true, color: [0.018, 0.202, 0.093] }, { unlit: true, color: [0.45, 0.45, 0.45] },
@@ -36,7 +37,8 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
       ],
       meshes: [panel('wall', 4, 3), bed, panel('red', 0.23, 0.23, 2), panel('blue', 0.32, 0.32, 3), tile],
       statics: [{ mesh: 0, position: [0, 0, -1] }, { mesh: 1 }, { mesh: 3, position: [0, 0.65, 2.5] }],
-    }, await createWaterScreen({ bounds: [-4, -1, 4, 8], slope: 0, refraction: 0, foam: 0, reflectance: 1, reach: 10 }));
+      water,
+    });
     const marker = scene.spawn(2);
     const camera = engine.createCamera({ projection: 'orthographic', height: H / ppm, near: 0.1, far: 20 });
     lookAt(camera, 0, 3 * cosine, 5, 0, 0, 0.5);
@@ -63,16 +65,16 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
       const front = (108 * W + 160) * 4;
       check(tier + ' foreground ' + px, image[front + 2] > 245 && image[front] < 5, { blue: image[front + 2], red: image[front] });
     }
-    scene.setScreenParam('waterPlane', 0, 10, 0, 0);
+    water.refraction = 0; water.reflectance = 0;
     const bare = frame();
-    scene.setScreenParam('extinction', 0.58, 0.16, 0.09, 0.32);
+    water.absorption = [0.58, 0.16, 0.09]; water.foam = 0.32;
     const foam = frame();
     const red = (image: Uint8ClampedArray, x: number) => image[(140 * W + x) * 4];
     const shallow = red(bare, 35), deep = red(bare, 245), white = red(foam, 35);
     check(tier + ' absorption with path length', shallow > deep + 35, { shallow, deep });
     check(tier + ' contact foam only', white > shallow + 35 && red(foam, 245) === deep, { white, shallow, deep });
-    scene.setScreenParam('waterPlane', 0, 10, 0.85, 0.0204);
-    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0.08);
+    water.refraction = 0.85; water.reflectance = 0.0204;
+    water.sky = [0.32, 0.51, 0.74]; water.waves = 0.08;
     const bent = frame();
     const front = (108 * W + 160) * 4;
     check(tier + ' foreground through waves', bent[front + 2] > 245 && bent[front] < 5,
@@ -80,11 +82,11 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
 
     // A flat surface with no foam or absorption. Only the refraction strength changes between captures.
     const square = scene.spawn(4);
-    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0);
-    scene.setScreenParam('extinction', 0, 0, 0, 0);
-    scene.setScreenParam('waterPlane', 0, 10, 0, 0);
+    water.sky = [0.32, 0.51, 0.74]; water.waves = 0;
+    water.absorption = [0, 0, 0]; water.foam = 0;
+    water.refraction = 0; water.reflectance = 0;
     const straight = frame();
-    scene.setScreenParam('waterPlane', 0, 10, 0.85, 0);
+    water.refraction = 0.85; water.reflectance = 0;
     const shift = refraction(straight, frame());
     check(tier + ' submerged tile refraction', shift.pass, shift.measured);
     scene.despawn(square);
@@ -95,10 +97,10 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     scene.setPosition(marker, 1.5, 0, 1.3);
     const centre = W / 2 + 1.5 * ppm, halfWidth = Math.ceil(0.23 * ppm);
     const top = Math.floor(H / 2 + ((1.3 - 0.5) / 2 - 0.23 * cosine) * ppm);
-    scene.setScreenParam('waterPlane', 0, 10, 0, 0);
+    water.refraction = 0; water.reflectance = 0;
     const reference = frame(); // Keep the coverage of the original antialiased edge.
     for (const strength of [0.38, 0.65, 0.85]) {
-      scene.setScreenParam('waterPlane', 0, 10, strength, 0);
+      water.refraction = strength; water.reflectance = 0;
       const floating = frame();
       let fringe = 0;
       for (let row = H / 3 + 4; row < top; row++) for (let col = centre - halfWidth; col < centre + halfWidth; col++) {
@@ -114,10 +116,10 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     // Mirror only, no refraction. Repeat the flat reference, then compare the reflection at two wave
     // phases a quarter second apart. A stationary distortion must fail just like a missing ripple.
     scene.setPosition(marker, 1.5, 0.91, -0.99);
-    scene.setScreenParam('waterPlane', 0, 10, 0, 1);
-    scene.setScreenParam('extinction', 0.58, 0.16, 0.09, 0);
+    water.refraction = 0; water.reflectance = 1;
+    water.absorption = [0.58, 0.16, 0.09]; water.foam = 0;
     const flat = frame(), repeat = frame();
-    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0.08);
+    water.sky = [0.32, 0.51, 0.74]; water.waves = 0.08;
     const first = frame();
     for (let i = 1; i < 15; i++) {
       engine.frame(scene, camera, time += 17);
@@ -128,7 +130,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
 
     // Restore the mirror and repeat it in two different output rectangles. This crosses
     // a real resize and allocates two independent sets of depth attachments.
-    scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0);
+    water.sky = [0.32, 0.51, 0.74]; water.waves = 0;
     const single = frame();
     engine.resize(W * 2, H, 1);
     const views = await engine.prepareViews(scene, [0, W].map(x => ({
@@ -174,14 +176,14 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
       const clock = timer(canvas, engine);
       const results = [];
       try {
-        scene.setScreenParam('waterPlane', 0, 10, 0.65, 0.0204);
-        scene.setScreenParam('environment', 0.32, 0.51, 0.74, 0.035);
-        scene.setScreenParam('extinction', 0.58, 0.16, 0.09, 0.12);
+        water.refraction = 0.65; water.reflectance = 0.0204;
+        water.sky = [0.32, 0.51, 0.74]; water.waves = 0.035;
+        water.absorption = [0.58, 0.16, 0.09]; water.foam = 0.12;
         for (const width of [1920, 3840]) {
           const height = width * 9 / 16;
           engine.resize(width, height, 1);
           for (const wet of [false, true]) {
-            scene.setScreenParam('shore', wet ? -4 : 40, -1, wet ? 4 : 48, 8);
+            water.bounds = [wet ? -4 : 40, -1, wet ? 4 : 48, 8];
             const first = engine.stats.frame + 1;
             for (let i = 0; i < 36; i++) {
               await new Promise(requestAnimationFrame);
