@@ -34,4 +34,6 @@ export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
   p.depth.clear();
   p.variants.length = 0;
   p.customVariants.length = 0;
+  // Scenes can hold a table after its program store is closed. Empty those arrays in place too.
+  p.byMode?.forEach(table => { table.length = 0; });
 }

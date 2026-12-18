@@ -9,6 +9,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { programsSettled, startProgram } from '../../src/gpu/gl.ts';
+import { createGlPrograms, deleteGlPrograms } from '../../src/render/gl/program-store.ts';
+import { GL_CASTERS, glVariantTable } from '../../src/render/gl/programs.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const COMPLETION_STATUS_KHR = 0x91b1;
@@ -40,6 +42,18 @@ function watchQueries(fake: FakeGl, answer: { completion?: () => boolean; compil
     return answer.compile ? answer.compile() : shader(s, pname);
   };
 }
+
+test('closing a GL program store empties the variant tables retained by scenes', () => {
+  for (const lost of [false, true]) {
+    const store = createGlPrograms(createFakeGl({ extensions: [] }).gl, false, true);
+    const tables = [0, GL_CASTERS].flatMap(mode => [false, true].map(custom => glVariantTable(store, custom, mode)));
+    assert.equal(new Set(tables).size, 4);
+    // Variant keys are sparse. Test the live arrays without having to link a shader.
+    for (const table of tables) table.length = 3;
+    deleteGlPrograms(store, lost);
+    for (const table of tables) assert.equal(table.length, 0);
+  }
+});
 
 async function start(extensions: string[]) {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', ...extensions] });
