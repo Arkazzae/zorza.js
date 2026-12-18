@@ -10,6 +10,7 @@ import { PACKAGE_DIR } from './build-package.ts';
 import { connectToChrome, stopChrome } from './cdp.ts';
 import { ROLLDOWN_VERSION, VITE_VERSION } from './check-package.ts';
 import { CHROME, CHROME_FLAGS } from './chrome.ts';
+import { errorSites } from './error-codes.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const dir = mkdtempSync(join(tmpdir(), 'load-glb-consumer-'));
@@ -77,7 +78,16 @@ try {
         if (kind === 'esbuild') assert.equal(builds, 0);
         if (builds === 0) {
           assert.equal(warnings.length, 1);
-          assert.match(warnings[0], /createPackWorkers/);
+          if (kind === 'vite dev') assert.match(warnings[0], /createPackWorkers/);
+          else {
+            // The installed production module codes both the warning and its nested reason.
+            const file = 'src/pack/load-glb.ts';
+            const sites = errorSites(readFileSync(join(root, file), 'utf8'), file).map(({ site }) => site);
+            const warning = sites.find(s => s.kind === 'warning' && s.template.includes('createPackWorkers'));
+            const reason = sites.find(s => s.kind === 'phrase' && s.template === 'its module did not load');
+            assert.ok(warning && reason);
+            assert.equal(warnings[0], `${warning.code} ${reason.code}|/room.glb`);
+          }
         } else {
           assert.equal(builds, 1);
           assert.deepEqual(warnings, []);
