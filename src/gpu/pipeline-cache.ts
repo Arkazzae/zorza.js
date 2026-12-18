@@ -5,7 +5,7 @@
 // any creation after it outside a scene build is counted as a late compile
 // (a bug to fix, since it means a hitch during gameplay).
 
-import { EngineError } from '../core/assert.ts';
+import { checkShader, compilePipeline } from './pipeline-compile.ts';
 
 export interface PipelineCache {
   readonly device: GPUDevice;
@@ -42,14 +42,7 @@ export function shaderModule(cache: PipelineCache, key: string, code: string): G
   if (cache.frozen && cache.loading === 0) cache.lateCreations++;
   const module = cache.device.createShaderModule({ label: key, code });
   cache.shaderModules.set(key, module);
-  const check = module.getCompilationInfo().then(info => {
-    const errors = info.messages.filter(m => m.type === 'error');
-    if (errors.length > 0) {
-      const lines = code.split('\n');
-      const text = errors.map(m => `${key}:${m.lineNum}:${m.linePos} ${m.message}\n  ${lines[m.lineNum - 1] ?? ''}`).join('\n');
-      throw new EngineError(`WGSL compilation failed:\n${text}`);
-    }
-  });
+  const check = checkShader(module, key, code);
   check.catch(() => {}); // reported by shaderChecks
   cache.checks.push(check);
   return module;
@@ -84,9 +77,7 @@ export function renderPipeline(cache: PipelineCache, key: string, desc: GPURende
   if (!p) {
     if (cache.frozen && cache.loading === 0) cache.lateCreations++;
     cache.pipelineCount++;
-    p = cache.device.createRenderPipelineAsync({ ...desc, label: key }).catch((e: unknown) => {
-      throw new EngineError(`pipeline ${key}: ${e instanceof Error ? e.message : String(e)}`);
-    });
+    p = compilePipeline(cache.device, key, desc);
     cache.renderPipelines.set(key, p);
   }
   return p;

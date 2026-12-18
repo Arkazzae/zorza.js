@@ -1,10 +1,11 @@
 // The stock WebGPU quad pipeline of the 2D renderer (webgpu.ts).
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { checkShader, compilePipeline } from '../gpu/pipeline-compile.ts';
 import { QUAD_WGSL } from './quad-webgpu-shaders.ts';
 import { QUAD_BYTES } from './scene.ts';
 
 export interface QuadPipeline2D {
   readonly pipeline: GPURenderPipeline;
+  readonly module: GPUShaderModule;
   readonly layout: GPUPipelineLayout;
   readonly frameLayout: GPUBindGroupLayout;
   readonly textureLayout: GPUBindGroupLayout;
@@ -31,17 +32,17 @@ export function quadDescriptor(
     fragment: { module, entryPoint: 'fragment', targets: [{ format, blend }] } };
 }
 
-export async function createQuadPipeline(cache: PipelineCache, format: GPUTextureFormat): Promise<QuadPipeline2D> {
-  const frameLayout = bindGroupLayout(cache, '2d frame', [
+export async function createQuadPipeline(device: GPUDevice, format: GPUTextureFormat): Promise<QuadPipeline2D> {
+  const frameLayout = device.createBindGroupLayout({ label: '2d frame', entries: [
     { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', minBindingSize: 16 } },
     { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'non-filtering' } },
-  ]);
-  const textureLayout = bindGroupLayout(cache, '2d texture', [
+  ] });
+  const textureLayout = device.createBindGroupLayout({ label: '2d texture', entries: [
     { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-  ]);
-  const layout = pipelineLayout(cache, '2d pipeline', [frameLayout, textureLayout]);
-  const module = shaderModule(cache, '2d plain quads', QUAD_WGSL);
+  ] });
+  const layout = device.createPipelineLayout({ label: '2d pipeline', bindGroupLayouts: [frameLayout, textureLayout] });
+  const label = '2d plain quads', module = device.createShaderModule({ label, code: QUAD_WGSL });
   const descriptor = quadDescriptor(module, layout, format, { color: quadAlpha, alpha: quadAlpha });
-  const [pipeline] = await Promise.all([renderPipeline(cache, `2d quads ${format}`, descriptor), shaderChecks(cache)]);
-  return { pipeline, layout, frameLayout, textureLayout };
+  const [pipeline] = await Promise.all([compilePipeline(device, `2d quads ${format}`, descriptor), checkShader(module, label, QUAD_WGSL)]);
+  return { pipeline, module, layout, frameLayout, textureLayout };
 }

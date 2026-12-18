@@ -4,7 +4,7 @@
 // declares one, before that scene is ready. A page that declares none of them never fetches it.
 
 import { withErrorScope } from '../gpu/gpu.ts';
-import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
+import { beginLoad, bindGroupLayout, createPipelineCache, endLoad, freeze, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import { createGpuColorMaps } from './color-map-webgpu.ts';
 import { colorMapWgsl } from './color-map-webgpu-shaders.ts';
@@ -62,7 +62,10 @@ export type GpuVariants2D = Awaited<ReturnType<typeof createGpuVariants2D>>;
  * variant; a scene's own variants compile in prepareStyles. Nothing compiles while drawing.
  */
 export async function createGpuVariants2D(base: GpuBase2D) {
-  const { gpu, options, cache, mem, format, uniform, frameGroup, frame, timers, timer } = base;
+  const { gpu, options, mem, format, uniform, frameGroup, frame, timers, timer } = base;
+  // The stock pipeline needs no lookup. Its shader can be shared by the blend and target variants.
+  const cache = createPipelineCache(gpu.device);
+  cache.shaderModules.set('2d plain quads', base.quads.module);
   const colorMaps = createGpuColorMaps<GpuTextureRecord>(cache);
   const { pipeline, layout: stockLayout, frameLayout } = base.quads;
   const layouts: Partial<Record<string, GPUPipelineLayout>> = { plain: stockLayout };
@@ -184,7 +187,7 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       loadingFeatures = import('./features-webgpu.ts').then(module => {
         if (mem.released) throw base.destroyed();
         if (gpu.lost) throw base.lost();
-        return features = module.createGpuFeatures2D({ base, compile, blend: blend2D, emissionBuffer });
+        return features = module.createGpuFeatures2D({ base, cache, compile, blend: blend2D, emissionBuffer });
       });
       loadingFeatures.catch(() => { loadingFeatures = undefined; });
     }
@@ -228,7 +231,9 @@ export async function createGpuVariants2D(base: GpuBase2D) {
     });
   }
 
+  freeze(cache);
   return {
+    get lateCompiles() { return cache.lateCreations; },
     /** The colour maps' bind groups (color-map-webgpu.ts). */
     colorMaps,
     bloomMode: bloom ? 'hdr' as const : 'off' as const,

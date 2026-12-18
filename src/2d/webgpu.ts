@@ -6,7 +6,6 @@
 
 import { EngineError } from '../core/assert.ts';
 import { destroyGpu, srgbCanvasView, withErrorScope, type Gpu } from '../gpu/gpu.ts';
-import { createPipelineCache, freeze, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, release, releaseScope, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer, createTexture } from '../gpu/resources-webgpu.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
@@ -33,7 +32,6 @@ export interface GpuTextureRecord extends TextureRecord {
 export interface GpuBase2D {
   readonly gpu: Gpu;
   readonly options: RendererOptions2D;
-  readonly cache: PipelineCache;
   readonly mem: GpuMemory;
   /** The canvas's sRGB view format. */
   readonly format: GPUTextureFormat;
@@ -57,13 +55,12 @@ export interface GpuBase2D {
 export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2D = {}): Promise<Renderer2D<GpuTextureRecord, GPUBuffer>> {
   const { device, context } = gpu, queue = device.queue;
   const format = srgbCanvasView(gpu.format), mem = createMemory();
-  const cache = createPipelineCache(device);
   const viewDesc: GPUTextureViewDescriptor = { format };
   const attachment: GPURenderPassColorAttachment = { view: null!, loadOp: 'clear', storeOp: 'store' };
   const passDesc: GPURenderPassDescriptor = { label: '2d frame', colorAttachments: [attachment] };
   const commands: GPUCommandBuffer[] = [null!];
   try {
-    const quads = await withErrorScope(device, '2D pipeline', () => createQuadPipeline(cache, format));
+    const quads = await withErrorScope(device, '2D pipeline', () => createQuadPipeline(device, format));
     // Only an engine that samples GPU time loads the timer.
     const timers = options.timestamps && gpu.caps.timestampQuery ? await import('../gpu/timestamps.ts') : null;
     const timer = timers ? timers.createGpuTimer(device, mem, true, 1) : null;
@@ -107,7 +104,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     writeTexture(white, new Uint8Array([255, 255, 255, 255]), 0, 0, 1, 1, 4, 0);
 
     const base: GpuBase2D = {
-      gpu, options, cache, mem, format, quads, uniform, frameGroup, frame: { attachment, passDesc, viewDesc, commands },
+      gpu, options, mem, format, quads, uniform, frameGroup, frame: { attachment, passDesc, viewDesc, commands },
       timers, timer,
       destroyed: () => new EngineError('2D engine was destroyed'),
       lost: () => new EngineError('2D engine lost its GPU device'),
@@ -139,7 +136,6 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
     }
     // What an engine declares compiles with it: targets, bloom and hooks need the variants now.
     if (options.renderTargets || options.bloom || options.spriteHookDefinitions?.size) await loadVariants();
-    freeze(cache);
     const limit = device.limits.maxTextureDimension2D;
 
     return {
@@ -151,7 +147,7 @@ export async function createWebGPURenderer2D(gpu: Gpu, options: RendererOptions2
       configureBloom(strength, radius) { variants?.configureBloom(strength, radius); },
       get lost() { return gpu.lost; },
       get gpuErrors() { return gpu.errorCount; },
-      get lateCompiles() { return cache.lateCreations; },
+      get lateCompiles() { return variants?.lateCompiles ?? 0; },
       get fallbackAdapter() { return gpu.caps.isFallbackAdapter; },
       get gpuPassMs() { return timer?.samples ? timer.spanMs : null; },
       get gpuSamples() { return timer?.samples ?? 0; },
