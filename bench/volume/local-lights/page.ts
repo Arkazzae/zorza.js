@@ -28,7 +28,7 @@ async function main(): Promise<void> {
       scene.clearColor.fill(0);
       scene.envIntensity = 0;
       const shot = (phase: number) => {
-        scene.writeVolume(0, field.fields[phase]);
+        scene.volumes[0].write(field.fields[phase]);
         engine.frame(scene, camera, phase * 1000 / 60);
         const { lights, clustered, clusterEntries, clusterOverflow, uploadBytes, gpuErrors, lateCompiles } = engine.stats;
         return { lights, clustered, clusterEntries, clusterOverflow, uploadBytes, gpuErrors, lateCompiles, pixels: readCanvas(canvas) };

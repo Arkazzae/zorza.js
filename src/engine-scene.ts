@@ -24,7 +24,7 @@ import type { LightCulling } from './render/cluster-lights.ts';
 import { makeParamsClass } from './scene/params-object.ts';
 import { materialObjects } from './scene/material-object.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
-import type { VolumeDensityRegion } from './render/volume-density.ts';
+import { volumeObjects } from './scene/volume-object.ts';
 import type { Camera } from './scene-contract/camera.ts';
 import { addObject, createObjectRoot, objectAt, releaseObjects, type ObjectRoot } from './scene/instance.ts';
 import { manyHosts } from './scene/many-hook.ts';
@@ -125,17 +125,7 @@ export function wrapScene(
   let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, poseScratch: new Float64Array(7) };
   let lightCulling: LightCulling = internal.clusters.mode;
   let linePicker: LinePicker | null = null;
-  function volumeAt(index: number) {
-    if (st === null) return;
-    const volumes = st.internal.volumes;
-    const field = volumes?.fields[index];
-    if (field === undefined || volumes === undefined) fail('volume index was not declared by this scene');
-    return field;
-  }
-  function writeVolume(index: number, density: Uint8Array, region?: VolumeDensityRegion): void {
-    const field = volumeAt(index);
-    if (field !== undefined) st!.internal.volumes!.uploadBytes += field.density.write(density, region);
-  }
+  let volumes: ReturnType<typeof volumeObjects> | undefined;
   editor?.onPublished(plan => {
     plan.addMaterials.descs.forEach((m, i) => { materialNames[plan.addMaterials.first + i] = m.name; });
     for (const index of plan.release.materials) materialNames[index] = undefined;
@@ -230,10 +220,10 @@ export function wrapScene(
       const { irradianceGrid } = (st ?? destroyedScene('updateIrradianceGrid')).internal;
       (irradianceGrid ?? fail('updateIrradianceGrid: no live grid')).update(update);
     },
-    writeVolume,
-    writeVolumeRegion: writeVolume,
-    setVolumePose(index, pose) { volumeAt(index)?.setPose(pose); },
-    setVolumeMedium(index, medium) { volumeAt(index)?.setMedium(medium); },
+    get volumes() {
+      if (!st) destroyedScene('volumes');
+      return volumes ??= volumeObjects(() => (st ?? destroyedScene('volumes')).internal.volumes);
+    },
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
     addEmitter(kind, options) {

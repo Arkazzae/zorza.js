@@ -174,7 +174,7 @@ async function main(): Promise<void> {
     if (liveDensity) {
       // The frame counter also includes instance, material and other texture uploads.
       const before = densityUploads!.uploadBytes;
-      scene.writeVolume(0, field.fields[phase]);
+      scene.volumes[0].write(field.fields[phase]);
       const bytes = densityUploads!.uploadBytes - before;
       totalDensityBytes += bytes;
       if (bytes !== field.fields[phase].byteLength) framesWithWrongBytes++;

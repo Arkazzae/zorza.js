@@ -73,8 +73,8 @@ import type { Environment, EnvironmentOptions, EnvironmentSource } from './rende
 import type { BodyPoseSource } from './scene/body-bindings.ts';
 import type { LineSet, LineSetOptions } from './render/line-pass.ts';
 import type { LinesDesc } from './render/lines.ts';
-import type { VolumeDensityRegion } from './render/volume-density.ts';
-import type { VolumeCapabilities, VolumeMedium, VolumePose } from './render/volume-fields.ts';
+export type { Volume } from './scene/volume-object.ts';
+import type { VolumeCapabilities, VolumeDesc } from './render/volume-fields.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -108,7 +108,9 @@ export type { Tier, QualityKnobs } from './render/quality.ts';
 export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
 
 /** How a scene is built (src/render/renderer.ts SceneOptions), and the kinds of particle emitter it can make. */
-export interface SceneOptions extends RenderSceneOptions {
+export interface SceneOptions extends Omit<RenderSceneOptions, 'volumes'> {
+  /** Fixed density boxes, as a list or keyed by name. @experimental */
+  volumes?: import('./scene-contract/content-types.ts').Named<VolumeDesc>;
   /**
    * Kinds of particle emitter (ARCHITECTURE §18): their pipelines compile and their buffers are made while the scene
    * loads, and Scene.addEmitter creates emitters of them at run time. Absent: no particles, and nothing of
@@ -496,17 +498,8 @@ export interface Scene {
    * @experimental
    */
   updateIrradianceGrid(update: IrradianceGridChange): void;
-  /**
-   * Write R8 density bytes to a volume declared in SceneOptions.volumes, in declaration order.
-   * @experimental
-   */
-  writeVolume(volume: number, density: Uint8Array): void;
-  /** @experimental */
-  writeVolumeRegion(volume: number, density: Uint8Array, region: VolumeDensityRegion): void;
-  /** @experimental */
-  setVolumePose(volume: number, pose: VolumePose): void;
-  /** @experimental */
-  setVolumeMedium(volume: number, medium: VolumeMedium): void;
+  /** Density boxes by name or declaration index. @experimental */
+  readonly volumes: import('./scene/named.ts').NamedObjects<import('./scene/volume-object.ts').Volume>;
   /**
    * The hemisphere ambient light (ARCHITECTURE §23), three.js's HemisphereLight: irradiance intensity × mix(ground,
    * sky, ½·(n·direction) + ½), diffuse only, no shadows, added to the environment's. A plain record, always present
@@ -894,7 +887,23 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   };
 
   /** The part of createScene after its checks, under the hold on the environment. */
-  const buildScene = async (e: EngineState, given: SceneInput, sceneOptions: SceneOptions | undefined): Promise<Scene> => {
+  const buildScene = async (e: EngineState, given: SceneInput, options: SceneOptions | undefined): Promise<Scene> => {
+    let sceneOptions = options as (SceneOptions & RenderSceneOptions) | undefined;
+    const boxes = options?.volumes;
+    if (boxes !== undefined) {
+      if (!boxes || typeof boxes !== 'object') fail('volumes must be a list or a record');
+      const list = Array.isArray(boxes) ? boxes as VolumeDesc[] : Object.entries(boxes).map(([name, box]) => {
+        if (box?.name !== undefined && box.name !== name) fail(`volumes.${name}: use the record key as the name`);
+        return { ...box, name } as VolumeDesc;
+      });
+      for (const box of list) {
+        const name = box?.name;
+        if (name !== undefined && (typeof name !== 'string' || !name || /^\d+$/.test(name) || name in Array.prototype)) {
+          fail(`invalid volume name ${String(name)}`);
+        }
+      }
+      if (list !== boxes) sceneOptions = { ...options, volumes: list };
+    }
     // Records and names (src/scene/named.ts), loaded only for content that has one.
     let content = given as SceneContent, lightsByName = false;
     const input = (given.meshes === undefined ? { ...given, meshes: [] } : given) as NamedContent;

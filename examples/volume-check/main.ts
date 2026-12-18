@@ -308,7 +308,7 @@ async function fadeFixture(engine: Engine): Promise<void> {
       density[frame] += 1;
       sprite.position.set(0, 0, z);
       engine.frame(scene, camera, frame++ * 16);
-      scene.writeVolume(0, density);
+      scene.volumes[0].write(density);
       engine.frame(scene, camera, frame++ * 16);
       if (frame === 4) {
         const uploaded = engine.stats.uploadBytes;
@@ -422,7 +422,7 @@ async function main(): Promise<void> {
   scene.envIntensity = 0;
   const camera = engine.createCamera({ position: [0, 0, 6], target: [0, 0, 0], height: 5, near: 0.1, far: 20 });
   const bytes = new Uint8Array(105).fill(255);
-  scene.writeVolume(0, bytes);
+  scene.volumes[0].write(bytes);
   let frame = 0;
   const bounds = [145, 147, 151];
   for (const projection of ['perspective', 'orthographic'] as const) {
@@ -437,7 +437,7 @@ async function main(): Promise<void> {
       { occluded: JSON.stringify(occluded) });
   }
   const baselineUpload = engine.stats.uploadBytes;
-  scene.writeVolumeRegion(0, new Uint8Array(44), { x: 4, y: 3, z: 1, width: 3, height: 2, depth: 2, byteOffset: 4, bytesPerRow: 8, bytesPerSlice: 29 });
+  scene.volumes[0].write(new Uint8Array(44), { x: 4, y: 3, z: 1, width: 3, height: 2, depth: 2, byteOffset: 4, bytesPerRow: 8, bytesPerSlice: 29 });
   engine.frame(scene, camera, frame++ * 16);
   check('strided region counts only its R8 texels', engine.stats.uploadBytes - baselineUpload === 12,
     { upload: engine.stats.uploadBytes - baselineUpload });
@@ -482,7 +482,7 @@ async function main(): Promise<void> {
   const allocationWorkload = params.has('allocations');
   if (allocationWorkload) camera.safeArea = { x: 8, y: 8, width: canvas.width - 44, height: canvas.height - 16 };
   const tick = (): void => {
-    if (allocationWorkload) scene.writeVolume(0, bytes);
+    if (allocationWorkload) scene.volumes[0].write(bytes);
     engine.frame(scene, camera, frame++ * 16);
     harness.frame++;
     requestAnimationFrame(tick);

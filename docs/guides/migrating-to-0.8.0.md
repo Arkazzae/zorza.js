@@ -550,3 +550,7 @@ ball.on('contact', hit => { if (hit.speed > 3) playThud(); });
 | `scene.setHookParam(m, 'glow', x)` | `scene.materials[m].params.glow = x` |
 | `scene.setHookParam(m, 'wind', x, y, z)` | `scene.materials[m].params.wind = [x, y, z]` |
 | `scene.setTextureTransform(m, slot, u, v, r, su, sv)` | `scene.materials[m].setTextureTransform(slot, u, v, r, su, sv)` |
+| `scene.setVolumePose(i, pose)` | `scene.volumes[i].set(pose)` keeps omitted components. Pass `rotation: [0, 0, 0, 1]` to reset the rotation. |
+| `scene.setVolumeMedium(i, medium)` | `scene.volumes[i].medium = medium` |
+| `scene.writeVolume(i, bytes)` | `scene.volumes[i].write(bytes)` |
+| `scene.writeVolumeRegion(i, bytes, region)` | `scene.volumes[i].write(bytes, region)` |

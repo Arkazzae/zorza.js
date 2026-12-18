@@ -93,7 +93,7 @@ async function main(): Promise<void> {
   for (const phase of [0, 1, 2, 3, 0]) {
     densityCopies.length = 0;
     observeDensity = true;
-    native.writeVolume(0, field.fields[phase]);
+    native.volumes[0].write(field.fields[phase]);
     observeDensity = false;
     await draw(native, false);
     const volumeBytes = densityCopies.reduce((sum, copy) => sum + copy.bytes, 0);

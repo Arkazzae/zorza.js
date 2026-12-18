@@ -36,7 +36,7 @@ Jump to: [Common signatures](#common-signatures) · [Working with 0.7.2](#workin
 | [Follow a world point](../guides/attachments-and-anchors.md#2d-world-anchors) | Import `createLabels` from `zorzajs/2d`. Call `createLabels(scene).add(element, { position: [x, y] })` or pass `{ follow: sprite }`. |
 | [Advance a simulation](api/modules.md#fixed-rate-stepping) | `Stepper` from `zorzajs/core` takes `rate` in Hz and `maxSteps` per call. Pass seconds to `advance`. Read `fraction` for interpolation. |
 | [Diffuse GI](api/gi.md#overlapping-regions) | **Experimental.** Supply a single `irradianceGrid` or a set of up to four grids. Check `scene.irradianceGridCaps?.supported` before updates. Eligible lit hooks opt in with `receiveIrradianceGrid: true`. |
-| [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `writeVolume` or `writeVolumeRegion`. |
+| [Volumetric media](api/volumes-and-atmosphere.md#volumetric-media) | **Experimental.** Declare `volumes` when creating a scene. With `localLights: true`, set `localLightSteps` to 1–64 for a custom sample count. Update density with `scene.volumes[i].write(bytes, region?)`. |
 
 ## Common signatures
 

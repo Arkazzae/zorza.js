@@ -129,10 +129,10 @@ const scene = await engine.createScene(content, {
 });
 
 // Replace the whole grid or a sub-box:
-scene.writeVolume(0, fullDensityUint8Array);
-scene.writeVolumeRegion(0, patchBytes, { x: 0, y: 0, z: 0, width: 8, height: 8, depth: 8 });
-scene.setVolumePose(0, { position: [2, 3, 0] });
-scene.setVolumeMedium(0, { scattering: [0.9, 0.92, 0.95], extinction: 0.08 });
+scene.volumes[0].write(fullDensityUint8Array);
+scene.volumes[0].write(patchBytes, { x: 0, y: 0, z: 0, width: 8, height: 8, depth: 8 });
+scene.volumes[0].set({ position: [2, 3, 0] });
+scene.volumes[0].medium = { scattering: [0.9, 0.92, 0.95], extinction: 0.08 };
 ```
 
 Check `scene.volumeCaps` after `createScene` to see whether the active backend and tier support HDR volume compositing, directional shadow maps, glass transport (`glass: true`), and transparent-surface fading (`volumeFade: true` on materials or particles).

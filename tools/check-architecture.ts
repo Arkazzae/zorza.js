@@ -83,6 +83,8 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/backend.ts', from: ['src/scene/material-object.ts'], why: 'editable materials resolve their current slot' },
     { to: 'src/render/material-layout.ts', from: ['src/scene/material-object.ts'], why: 'hook values are read from the material block' },
     { to: 'src/render/materials.ts', from: ['src/scene/material-object.ts'], why: 'material properties write the renderer material store' },
+    { to: 'src/render/volume-fields.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume accessors share the renderer box and medium' },
+    { to: 'src/render/volume-density.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume writes use the density region description' },
     { to: 'src/render/lights.ts', why: 'Light properties write directly to the renderer light store' },
   ],
   'src/anim': [

@@ -18,7 +18,7 @@ const scene = await engine.createScene(content, {
 
 ## Volumetric media
 
-Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow declaration order.
+Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow declaration order. A record such as `{ volumes: { smoke: box } }` gives the box a name. A list entry can also set `name`. Move the box with `scene.volumes.smoke.position.set(1, 2, 3)`, or assign a quaternion to `scene.volumes.smoke.rotation`. The `set` method accepts a partial pose and keeps omitted values.
 
 | `VolumeDesc` field | Default | Range and effect |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ A bad descriptor throws `EngineError` when the scene is built:
 - `volume localLightSteps requires localLights: true`, and `volume localLightSteps must be an integer in [1, 64]`;
 - `volume grid dimensions must be positive integers within the device texture limit`.
 
-`scene.writeVolume(i, bytes)` replaces the full density. `scene.writeVolumeRegion(i, bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `setVolumePose(i, pose)` and `setVolumeMedium(i, medium)` update the box between frames.
+`scene.volumes[i].write(bytes)` replaces the full density. `scene.volumes[i].write(bytes, region)` writes a box of texels from a `Uint8Array`. The region has `x`, `y`, `z`, `width`, `height` and `depth`, and can specify `byteOffset`, `bytesPerRow` and `bytesPerSlice`. Extents and strides are checked before uploading. `scene.volumes[i].set(pose)` and `scene.volumes[i].medium = medium` update the box between frames.
 
 ### Lighting, glass and fading
 

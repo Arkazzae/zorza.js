@@ -199,7 +199,7 @@ async function run() {
         const withoutFronts = createAtmosphere({ ...weatherOptions, fronts: [] });
         withoutFronts.update(2, scene);
         const fronts = diffImages(active, weatherFrame(), width, 8).pixels;
-        scene.writeVolume(0, weather.volume.density);
+        scene.volumes[0].write(weather.volume.density);
         scene.lights[1].intensity = 0;
         const flash = diffImages(active, weatherFrame(), width, 8).pixels;
         const field = weather.volume.density.byteLength;

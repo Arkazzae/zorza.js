@@ -163,11 +163,11 @@ async function main(): Promise<void> {
   changeDensity('cloud', (amount) => {
     cloudMedium.extinction = 0.84 * amount;
     cloudMedium.emission[0] = 0.018 * amount; cloudMedium.emission[1] = 0.02 * amount; cloudMedium.emission[2] = 0.021 * amount;
-    scene.setVolumeMedium(0, cloudMedium);
+    scene.volumes[0].medium = cloudMedium;
   });
   changeDensity('mist', (amount) => {
     mistMedium.extinction = 0.4 * amount;
-    scene.setVolumeMedium(1, mistMedium);
+    scene.volumes[1].medium = mistMedium;
   });
   const exercise = params.has('exercise');
   const profileMode = params.get('allocations');
@@ -256,7 +256,7 @@ async function main(): Promise<void> {
     }
     orbit.update(dt);
     orbitPoint.position.set(orbit.target[0], orbit.target[1], orbit.target[2]);
-    scene.writeVolume(2, smoke[Math.floor(time * 16) % smoke.length]);
+    scene.volumes[2].write(smoke[Math.floor(time * 16) % smoke.length]);
     if (workload) workload.smokeWrites++;
     scroll[0] = time * 0.027;
     scroll[2] = time * 0.009;

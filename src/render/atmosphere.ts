@@ -56,7 +56,7 @@ const DEFAULT_BUDGET = 12288;
 interface WeatherTarget {
   /** A destroyed scene receives nothing. */
   readonly destroyed?: boolean;
-  writeVolume(index: number, density: Uint8Array): void;
+  readonly volumes: { readonly [index: number]: { write(density: Uint8Array): void } };
   readonly lights: Readonly<Record<number, { set(fields: { position: ArrayLike<number>; intensity: number }): void }>>;
 }
 
@@ -318,7 +318,7 @@ export function createAtmosphere(options: AtmosphereOptions): Atmosphere {
       }
       let bytes = 0;
       if (state.revision !== revision || state.volume !== volumeIndex) {
-        scene.writeVolume(volumeIndex, density);
+        scene.volumes[volumeIndex].write(density);
         state.revision = revision;
         state.volume = volumeIndex;
         bytes = density.byteLength;
