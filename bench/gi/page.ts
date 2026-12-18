@@ -1,3 +1,4 @@
+import type { Instance } from '../../src/scene/instance.ts';
 import { createEngine, type LightDesc, type SceneContent } from '../../src/index.ts';
 import { box, buildMesh } from '../../src/asset/geometry.ts';
 import { check, checks, fail, finishChecks, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
@@ -108,16 +109,16 @@ async function main() {
   direct.exposure = 1;
   direct.envIntensity = 0;
   direct.clearColor.fill(0);
-  const directPartition = direct.spawn(5, { position: states[0].partitionPosition, materials: [5] });
-  const directShutter = direct.spawn(6, { position: states[0].shutterPosition, materials: [6] });
+  const directPartition = direct.add(5, { position: states[0].partitionPosition, materials: [5] });
+  const directShutter = direct.add(6, { position: states[0].shutterPosition, materials: [6] });
   const draw = (scene: typeof direct, now: number) => {
     engine.frame(scene, camera, now);
     return readCanvas(canvas);
   };
-  function transform(scene: typeof direct, partition: number, shutter: number, state: RoomState) {
+  function transform(scene: typeof direct, partition: Instance, shutter: Instance, state: RoomState) {
     scene.setLight(0, lamp(state));
-    scene.setPosition(partition, ...state.partitionPosition);
-    scene.setPosition(shutter, ...state.shutterPosition);
+    partition.position.set(...state.partitionPosition);
+    shutter.position.set(...state.shutterPosition);
   }
   const memory = () => ({ targets: engine.stats.targetBytes, textures: engine.stats.textureBytes, buffers: engine.stats.bufferBytes });
   const references = states.map(state => reference(state));
@@ -187,8 +188,8 @@ async function main() {
     scene.exposure = 1;
     scene.envIntensity = 0;
     scene.clearColor.fill(0);
-    const partition = scene.spawn(5, { position: states[0].partitionPosition, materials: [5] });
-    const shutter = scene.spawn(6, { position: states[0].shutterPosition, materials: [6] });
+    const partition = scene.add(5, { position: states[0].partitionPosition, materials: [5] });
+    const shutter = scene.add(6, { position: states[0].shutterPosition, materials: [6] });
     const caps = scene.irradianceGridCaps;
     const outcomes = [];
     let firstPicture: Uint8ClampedArray | undefined;

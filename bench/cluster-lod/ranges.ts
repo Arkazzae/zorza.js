@@ -1,5 +1,6 @@
 // Compare identical cuts, preserving the original packed tangent, normal, UV and position bytes.
 // Only the shared mode touches internal geometry rows. No part of this experiment ships in the engine.
+import type { Instance } from '../../src/scene/instance.ts';
 import type { MeshDesc, Scene } from '../../src/engine.ts';
 import { proveClusterLodFullCut } from './full-cut.ts';
 import { createClusterLodSelector, clusterLodObjectLevels, type ClusterLodSelection, type ClusterLodView } from './selector.ts';
@@ -95,7 +96,7 @@ export function prepareRanges(source: MeshDesc, tree: ClusterLodTree | null, mod
   }
   const slots = shared ? leaves + 1 : meshes.length;
   const rows = placements.map((instance, i) => ({
-    instance, target: new Uint8Array(slots), visible: new Uint8Array(slots).fill(1), handles: new Int32Array(slots),
+    instance, target: new Uint8Array(slots), visible: new Uint8Array(slots).fill(1), handles: new Array<Instance>(slots),
     mesh: Uint32Array.from({ length: slots }, (_, j) => shared && j ? i * leaves + j : j),
   }));
   function bind(scene: Scene, pixels: number) {
@@ -105,7 +106,7 @@ export function prepareRanges(source: MeshDesc, tree: ClusterLodTree | null, mod
     if (arena) arena.geometry.indexCount[base] = source.submeshes[0].indexCount;
     for (const [material, row] of rows.entries()) {
       for (let i = 0; i < slots; i++) {
-        row.handles[i] = scene.spawn(row.mesh[i], { position: row.instance.position, materials: [material] });
+        row.handles[i] = scene.add(row.mesh[i], { position: row.instance.position, materials: [material] });
       }
     }
     const stats = { triangles: 0, ranges: 0, nodes: 0, shortcuts: 0 };
@@ -124,7 +125,7 @@ export function prepareRanges(source: MeshDesc, tree: ClusterLodTree | null, mod
               // A new range can reuse a visible slot. Invalidate its shadow coverage even if the
               // number of ranges stayed the same and the camera and transforms did not change.
               if (visible[i + 1] && (g.firstIndex[id] !== first + shared.start[i] || g.indexCount[id] !== shared.count[i])) {
-                scene.setVisible(handles[i + 1], false);
+                handles[i + 1].visible = false;
                 visible[i + 1] = 0;
               }
               g.baseVertex[id] = g.baseVertex[base];
@@ -146,7 +147,7 @@ export function prepareRanges(source: MeshDesc, tree: ClusterLodTree | null, mod
           stats.ranges += target[i];
           if (target[i] !== visible[i]) {
             visible[i] = target[i];
-            scene.setVisible(handles[i], target[i] === 1);
+            handles[i].visible = target[i] === 1;
           }
         }
       }

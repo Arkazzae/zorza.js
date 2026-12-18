@@ -127,9 +127,9 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
   variants.envIntensity = 0;
   // Exact black is invariant to rounding of the 8-bit clear colour on the limited WebGL 2 target.
   variants.clearColor.fill(0);
-  const slab = variants.spawn(0, { position: [0, 0, -0.125] });
+  const slab = variants.add(0, { position: [0, 0, -0.125] });
   const image = async (material: number) => {
-    variants.setMaterial(slab, material);
+    slab.material = material;
     return frame(variants);
   };
   const stock = await image(0), opaque = diffImages(stock, await image(1), canvas.width);
@@ -139,7 +139,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
   check('identity hook matches stock GI and cutout coverage', masked.pixels === 0 && holes > 100, { ...masked, holes });
 
   const compare = async (name: string, material: number, expected: number[]) => {
-    variants.setMaterial(slab, material);
+    slab.material = material;
     const rgb = await draw(variants);
     check(name, rgb.every((value, i) => value === expected[i]), { rgb: rgb.join(','), expected: expected.join(',') });
   };
@@ -155,12 +155,12 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }`,
   await compare('hook normal chooses the lobe and geometric normal rejects rear probes', 4, clear);
   await compare('unmodified normal selects the dark lobe', 1, black);
   variants.updateIrradianceGrid({ irradiance, visibility });
-  variants.setPosition(slab, 0, 0, -2);
+  slab.position.set(0, 0, -2);
   await compare('hooked receiver outside the grid has no bounce', 1, black);
   variants.setLight(0, { ...sun, intensity: 0.5 });
   const direct = await draw(variants);
   check('direct control lights the slab', direct.every((v, i) => v > black[i]), { rgb: direct.join(',') });
-  variants.setPosition(slab, 0, 0, -0.125);
+  slab.position.set(0, 0, -0.125);
   variants.updateIrradianceGrid({ irradiance: new Float32Array(8 * 18), visibility });
   await compare('zeroing the grid preserves direct light', 1, direct);
   variants.destroy();

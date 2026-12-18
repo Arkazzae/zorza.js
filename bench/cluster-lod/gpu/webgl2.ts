@@ -55,6 +55,7 @@
 //                 and every level drawn somewhere on the path (switch);
 //   glErrors      gl.getError() after the pixels and two settle draws 100 ms apart reports nothing (glerror: an
 //                 invalid call during the first settle draw).
+import type { Instance } from '../../../src/scene/instance.ts';
 import { buildMesh, type MeshRanges } from '../../../src/asset/mesh-builder.ts';
 import type { MeshDesc } from '../../../src/scene-contract/content-types.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../../src/engine.ts';
@@ -382,8 +383,8 @@ const tallyReport = (tallies: Record<string, Tally>) => Object.fromEntries(Objec
 
 interface Run {
   engine: Engine; scene: Scene; canvas: HTMLCanvasElement; gl: WebGL2RenderingContext; camera: EngineCamera; time: number;
-  /** Shown handle per slot (instance, or the solo slot last), −1 for none. */
-  shown: Int32Array;
+  /** Shown handle per slot (instance, or the solo slot last), null for none. */
+  shown: (Instance | null)[];
   errors: string[];
 }
 
@@ -392,11 +393,11 @@ function point(run: Run, c: Camera): void {
   lookAt(run.camera, c.eye[0], c.eye[1], c.eye[2], c.target[0], c.target[1], c.target[2]);
 }
 
-function show(run: Run, slot: number, handle: number): void {
+function show(run: Run, slot: number, handle: Instance | null): void {
   const was = run.shown[slot];
   if (was === handle) return;
-  if (was >= 0) run.scene.setVisible(was, false);
-  if (handle >= 0) run.scene.setVisible(handle, true);
+  if (was !== null) was.visible = false;
+  if (handle !== null) handle.visible = true;
   run.shown[slot] = handle;
 }
 
@@ -583,19 +584,19 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
     const gl = canvas.getContext('webgl2')!;
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     harness.stats.renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    const run: Run = { engine, scene, canvas, gl, camera: createCamera({ fovY: FOV, near: NEAR * r }), time: 0, shown: new Int32Array(count + 1).fill(-1), errors: errorsSeen };
+    const run: Run = { engine, scene, canvas, gl, camera: createCamera({ fovY: FOV, near: NEAR * r }), time: 0, shown: new Array<Instance | null>(count + 1).fill(null), errors: errorsSeen };
     try {
       // Handles: per instance the full mesh, every cut and every hand-made level, all hidden until shown.
       const quat = (yaw: number): [number, number, number, number] => [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-      // Indexed by mesh. pick() turns mesh −1 (an empty cut) into handle −1, which show() draws as nothing.
-      const pick = (list: readonly number[], mesh: number) => mesh < 0 ? -1 : list[mesh];
+      // Indexed by mesh. pick() turns mesh −1 (an empty cut) into null, which show() draws as nothing.
+      const pick = (list: readonly Instance[], mesh: number) => mesh < 0 ? null : list[mesh];
       const poses = placed.map(p => {
         const c = rotateY(centre, p.yaw);
         return { position: [p.centre[0] - c[0], p.centre[1] - c[1], p.centre[2] - c[2]] as [number, number, number], quaternion: quat(p.yaw) };
       });
       const soloPose = { position: [-centre[0], -centre[1], -centre[2]] as [number, number, number] };
-      const hidden = (mesh: number, pose: typeof soloPose) => { const h = scene.spawn(mesh, pose); scene.setVisible(h, false); return h; };
-      const handles: number[][] = placed.map(() => []), solo: number[] = [];
+      const hidden = (mesh: number, pose: typeof soloPose) => { const h = scene.add(mesh, pose); h.visible = false; return h; };
+      const handles: Instance[][] = placed.map(() => []), solo: Instance[] = [];
       // Mesh by mesh, the solo instance first, so every mesh's instanced draw lists the instances in one order. Where
       // two instances interpenetrate, the samples where they meet lie at exactly equal depth and go to the one later in
       // the draw; the engine does not fix that order, and a spawn moves the instances of the meshes listed after it.
@@ -611,7 +612,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
       }
       const centres = new Float32Array(3 * count), radii = new Float32Array(count).fill(r);
       placed.forEach((p, i) => centres.set(p.centre, 3 * i));
-      const hideInstances = () => { for (let i = 0; i < count; i++) show(run, i, -1); };
+      const hideInstances = () => { for (let i = 0; i < count; i++) show(run, i, null); };
       const showSet = (set: 'full' | 'cuts' | 'hand', level: Uint8Array | null) => {
         for (let i = 0; i < count; i++) {
           const k = level ? level[i] : 0;
@@ -621,7 +622,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
 
       // Close-up checks and the per-level comparison, once per fixture: they do not depend on τ.
       if (si === 0) {
-        show(run, count, -1);
+        show(run, count, null);
         hideInstances();
         const perLevel = Array.from({ length: L }, () => ({ cut: emptyDifference(), hand: emptyDifference(), band: 0 }));
         let tau0Close = emptyDifference();
@@ -644,7 +645,7 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
             }
           }
         }
-        show(run, count, -1);
+        show(run, count, null);
         result.closeUp = perLevel.map((p, k) => ({ level: k, triangles: counts[k], band: p.band, cut: summary(p.cut, CLOSE_VIEWS), hand: k > 0 ? summary(p.hand, CLOSE_VIEWS) : null }));
         // Holes are only looked for outside the band. Where the band covers a level's whole silhouette (an error near
         // the object's thickness) fewer than TESTED pixels are left and the level is listed as untested on screen.
@@ -755,9 +756,9 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         const dir = ray.map(v => v / l), band = Math.ceil(tau) + 1;
         point(run, cornerView);
         hideInstances();
-        const moved = new Set<number>(), place = (handle: number, c: readonly number[]) => {
-          if (handle < 0) return;
-          run.scene.setPosition(handle, c[0] - centre[0], c[1] - centre[1], c[2] - centre[2]);
+        const moved = new Set<Instance>(), place = (handle: Instance | null, c: readonly number[]) => {
+          if (handle === null) return;
+          handle.position.set(c[0] - centre[0], c[1] - centre[1], c[2] - centre[2]);
           moved.add(handle);
         };
         corner = { band, cornerFactor: round(cornerFactor(FOV, W / H)) };
@@ -787,8 +788,8 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
           }
           corner[promise] = { off: total.missing + total.extra, needed: Math.max(0, ...rows.map(x => x.needed as number)), ...summary(total, Lv - 1), rows };
         }
-        show(run, count, -1);
-        for (const handle of moved) run.scene.setPosition(handle, -centre[0], -centre[1], -centre[2]);
+        show(run, count, null);
+        for (const handle of moved) handle.position.set(-centre[0], -centre[1], -centre[2]);
       }
 
       // Frame time at the first path camera.
@@ -835,11 +836,11 @@ async function runFixture(name: string, taus: readonly number[]): Promise<Record
         point(run, closeCamera(0, r));
         const tintA = [1, 0.18, 0.12, 1] as const, tintB = [0.12, 0.25, 1, 1] as const;
         const drawPair = (mesh: number, reverse = false) => {
-          const a = scene.spawn(mesh, { ...soloPose, tint: reverse ? tintB : tintA });
-          const b = scene.spawn(mesh, { ...soloPose, tint: reverse ? tintA : tintB });
+          const a = scene.add(mesh, { ...soloPose, tint: reverse ? tintB : tintA });
+          const b = scene.add(mesh, { ...soloPose, tint: reverse ? tintA : tintB });
           const image = render(run);
-          scene.setVisible(a, false);
-          scene.setVisible(b, false);
+          a.visible = false;
+          b.visible = false;
           return image;
         };
         const first = drawPair(full.mesh), band = silhouetteBand(first, W, H, 0);

@@ -6,6 +6,7 @@
 // to the animation world during sync. The fk=1 control uses the previous
 // palette writer with the same input rotations.
 
+import type { Instance } from '../../src/scene/instance.ts';
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createLabelWriter } from '../shared/anchor-labels.ts';
 import { bindChurn, CHURN_COUNT, CHURN_PER_FRAME } from '../shared/churn.ts';
@@ -336,24 +337,27 @@ export function createAdapter(): Adapter {
       }
       const churnSpec = s.churn;
       if (churnSpec) {
+        const cells = new Array<Instance>(CHURN_COUNT);
         churn = bindChurn(churnSpec, {
-          spawn(_id, pose) {
-            const handle = es.spawn(churnSpec.mesh);
-            es.setTransform(handle, pose[0], pose[1], pose[2], pose[4], pose[5], pose[6], pose[7], pose[3]);
-            return handle;
+          spawn(id, pose) {
+            const cell = id % CHURN_COUNT;
+            cells[cell] = es.add(churnSpec.mesh, {
+              position: [pose[0], pose[1], pose[2]], scale: pose[3], quaternion: [pose[4], pose[5], pose[6], pose[7]],
+            });
+            return cell;
           },
-          despawn: handle => es.despawn(handle),
-          isAlive: handle => es.isAlive(handle),
+          despawn: cell => cells[cell].remove(),
+          isAlive: cell => cells[cell].alive,
           liveCount: () => es.instancesAlive,
         });
-        notes.push('churn: Scene.spawn/despawn with native generation handles');
+        notes.push('churn: Scene.add with pose, Instance.remove and Instance.alive');
       }
       if (s.instances) {
         const inst = s.instances;
         for (let i = 0; i < inst.count; i++) {
-          const h = es.spawn(inst.mesh[i], { tint: inst.tint.subarray(i * 4, i * 4 + 4) });
-          if (i === 0) instanceSlot = es.slotOf(h);
-          else if (es.slotOf(h) !== instanceSlot + i) throw new Error('zorza adapter: instance slots must be consecutive');
+          const h = es.add(inst.mesh[i], { tint: inst.tint.subarray(i * 4, i * 4 + 4) });
+          if (i === 0) instanceSlot = h.slot;
+          else if (h.slot !== instanceSlot + i) throw new Error('zorza adapter: instance slots must be consecutive');
         }
         // The scene update writes the engine's own transform array: same layout, no copy.
         a.instanceTrs = es.transforms.subarray(instanceSlot * 8, (instanceSlot + inst.count) * 8);
@@ -387,19 +391,20 @@ export function createAdapter(): Adapter {
             if (c === 0) jointFirst = first;
             else if (first !== jointFirst + c * J) throw new Error('zorza adapter: joint ranges must be contiguous');
           }
-          const h = es.spawn(sk.mesh, { jointOffset: first });
+          const h = es.add(sk.mesh, { jointOffset: first });
           const p = sk.placement, yaw = p[c * 4 + 3];
-          es.setTransform(h, p[c * 4], p[c * 4 + 1], p[c * 4 + 2], 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
+          h.position.set(p[c * 4], p[c * 4 + 1], p[c * 4 + 2]);
+          h.quaternion.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
         }
       }
       camera = engine.createCamera(s.fovY, s.near);
       const swaps = s.materialSwaps;
       if (swaps) {
         swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
-          const handle = es.spawn(swaps.mesh, { materials: [i] });
-          es.setTransform(handle, x, y, z, 0, 0, 0, 1, 1);
+          const handle = es.add(swaps.mesh, { materials: [i] });
+          handle.position.set(x, y, z);
           return handle;
-        }, (handle, index) => es.setMaterial(handle, index));
+        }, (handle, index) => handle.material = index);
       }
       if (s.post && !s.post.shared) {
         if (s.post.dof && !TIERS[engine.stats.tier as Tier].depthOfField) throw new Error('Zorza post depth of field needs the high or ultra tier');
