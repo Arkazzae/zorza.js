@@ -39,6 +39,30 @@ export async function checkAtlas(canvas: HTMLCanvasElement, backend: BackendPref
       }
       check('scrolling RGBA atlas at offset ' + offset, error <= 2 && blend <= 2, { error, blend });
     }
+    // Hooks take uploaded textures only. Compare the same straight capture through a hook and the filter. The neighbouring stock quads use scratch.
+    const white = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
+    const overlap = engine.createScene({ spriteCapacity: 2 });
+    for (const tint of [0xff0000, 0x00ff00]) overlap.addSprite({ texture: white, width, height, tint, alpha: 128 / 255 });
+    await overlap.ready;
+    engine.render(overlap, camera, layer);
+    const straight = await engine.capture(overlap, camera, { width, height });
+    const uploaded = engine.createTexture({ width, height, data: straight });
+    const filtered = engine.createTexture({ width, height, data: straight, filter: 'linear' });
+    for (const batchTextures of [false, true]) {
+      const row = engine.createScene({ spriteCapacity: 5, batchTextures, clearColor: [0, 0, 0] });
+      row.addSprite({ texture: layer, width: 1, height });
+      addTiledSprite(row, { texture: uploaded, x: 1, width: 1, height });
+      row.addSprite({ texture: filtered, x: 2, width: 1, height });
+      row.addSprite({ texture: white, x: 3, width: 1, height });
+      row.addSprite({ texture: layer, x: 4, width: 1, height });
+      await row.ready;
+      const bytes = await engine.capture(row, camera, { width, height });
+      check('hook, filtered capture and stock layers, batching ' + batchTextures,
+        bytes[1] === 188 && bytes[17] === 188 && bytes[13] === 255 &&
+        bytes.subarray(4, 8).every((v, i) => v === bytes[8 + i]),
+        { stock: bytes[1], hook: bytes[5], filtered: bytes[9], tail: bytes[17] });
+      row.destroy();
+    }
     check('atlas uses no late pipelines and reports no GPU errors', !engine.stats.lateCompiles && !engine.stats.gpuErrors, {});
   } finally { engine.destroy(); }
 }
