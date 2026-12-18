@@ -249,7 +249,7 @@ Most games need only `Sound` and `onEnd`. A log, a replay or a debugging tool ca
 
 ## Reference
 
-- [`createAudio` and the engine](../reference/api/modules.md#audio-zorzajsaudio)
+- [`createAudio` and the engine](../reference/api/modules.md#audio-zorzajsaudio-srcaudioindexts)
 - [`Sound`](../reference/api/modules.md#sound)
 - [`createMusic` and `MusicPlayer`](../reference/api/modules.md#music)
 - [`createDialogue` and `DialogueSystem`](../reference/api/modules.md#dialogue)

@@ -33,7 +33,7 @@ hinge.setMotor(1, 50); // 1 rad/s with at most 50 N·m
 | `'spring'` | Pulls `anchorA` and `anchorB` towards `length` at `hertz`, damped by `dampingRatio` |
 | `'cone'` | A ball joint whose swing stays within `coneAngle` and whose twist stays between `twistLower` and `twistUpper` |
 
-Every field, with its default, is in [`JointDef`](../reference/api/physics.md#jointdef).
+See the [joint reference](../reference/api/physics.md#joints) for the available joints and their settings.
 
 ## Read and drive a joint
 

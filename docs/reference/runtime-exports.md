@@ -7,12 +7,13 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 ## `zorzajs`
 
 - `ALL_VISIBILITY`, `CANVAS`, `DEFAULT_MAX_INSTANCES`, `DEFAULT_VISIBILITY`, `EngineError`, `MAX_ATTACH_DEPTH`, `Pack`, `PackError`
-- `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAtmosphere`, `createBodyBindings`, `createEngine`, `createFollowCamera`
-- `createLabels`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`, `createPrimitiveHit`, `createSceneStreamTarget`, `createSimulationUpdate`
-- `createWater`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`, `heightPolicy`
-- `impostorQuad`, `isWebGPUAvailable`, `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`, `neutralStrip`, `nodeWorldPose`
-- `normalMapFromHeight`, `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`, `resetFollowCamera`, `resetMeshHit`
-- `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`, `viewAt`, `writeScale`
+- `addMany`, `buildMesh`, `buildMeshes`, `checkBackendSupport`, `checkSupport`, `createAtmosphere`, `createBodyBindings`, `createEngine`
+- `createFollowCamera`, `createLabels`, `createMeshHit`, `createModel`, `createOrbit`, `createPostSettings`, `createPrimitiveHit`, `createSceneStreamTarget`
+- `createSimulationUpdate`, `createWater`, `createWorldStreamer`, `distancePolicy`, `fetchPackStream`, `frameBounds`, `generateLut`, `geometry`
+- `heightPolicy`, `impostorQuad`, `isWebGPUAvailable`, `loadModel`, `lookAt`, `lutFromImage`, `lutFromStrip`, `neutralLut`
+- `neutralStrip`, `nodeWorldPose`, `normalMapFromHeight`, `openPack`, `openPackStream`, `packLevel`, `parseRgbe`, `placeModel`
+- `resetFollowCamera`, `resetMeshHit`, `resetPrimitiveHit`, `sceneColorForDisplay`, `spriteCell`, `toOutputPixels`, `updateCamera`, `updateFollowCamera`
+- `viewAt`, `writeScale`
 
 ## `zorzajs/2d`
 
