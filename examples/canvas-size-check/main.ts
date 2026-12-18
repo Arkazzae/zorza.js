@@ -26,7 +26,7 @@ const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2'
 const shape = box(4, 4, 4);
 const content: SceneContent = {
   meshes: [buildMesh({ name: 'block', positions: shape.positions, indices: shape.indices, normals: shape.normals, material: 0 })],
-  materials: [{ name: 'red', unlit: true, baseColorFactor: [1, 0, 0, 1] }],
+  materials: [{ name: 'red', unlit: true, color: [1, 0, 0] }],
   statics: [{ mesh: 0 }],
 };
 

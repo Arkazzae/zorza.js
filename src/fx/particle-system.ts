@@ -156,14 +156,18 @@ export interface ParticleSystemCore extends Omit<SceneEffects, 'encode'> {
   release(): void;
 }
 
+export function particleList(input: ParticleKinds): readonly ParticleKindDesc[] {
+  if (!input || typeof input !== 'object') fail('SceneOptions.particles must be a record or array of particle kinds');
+  return Array.isArray(input) ? input
+    : Object.entries(input).map(([name, desc]) => ({ ...desc, name }));
+}
+
 /**
  * Compiles a scene's kinds (load time). `soft`: the renderer can draw soft particles. Fails with an EngineError naming
  * the kind and field on a description it cannot draw.
  */
 export function compileKinds(input: ParticleKinds, textureCount: number, fog: boolean, soft: boolean): Kind[] {
-  if (!input || typeof input !== 'object') fail('SceneOptions.particles must be a record or array of particle kinds');
-  const descs: readonly ParticleKindDesc[] = Array.isArray(input) ? input
-    : Object.entries(input).map(([name, desc]) => ({ ...desc, name }));
+  const descs = particleList(input);
   if (descs.length === 0) fail('SceneOptions.particles must declare at least one kind');
   const kinds = descs.map((d, i) => compileKind(d, i, textureCount, fog, soft));
   const names = new Set<string>();

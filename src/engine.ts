@@ -105,7 +105,7 @@ export type { Tier, QualityKnobs } from './render/quality.ts';
 export type { Emitter, ParticleKinds, EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
 
 /** How a scene is built (src/render/renderer.ts SceneOptions), and the kinds of particle emitter it can make. */
-export interface SceneOptions extends Omit<RenderSceneOptions, 'volumes'> {
+export interface SceneOptions extends Omit<RenderSceneOptions, 'volumes' | 'particles'> {
   /** Fixed density boxes, as a list or keyed by name. @experimental */
   volumes?: import('./scene-contract/content-types.ts').Named<VolumeDesc>;
   /**
@@ -746,7 +746,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
 
   /** The part of createScene after its checks, under the hold on the environment. */
   const buildScene = async (e: EngineState, given: SceneInput, options: SceneOptions | undefined): Promise<Scene> => {
-    let sceneOptions = options as (SceneOptions & RenderSceneOptions) | undefined;
+    const particles = options?.particles;
+    const kinds = particles === undefined ? undefined : (await import('./fx/particle-system.ts')).particleList(particles);
+    let volumes: VolumeDesc[] | undefined;
     const boxes = options?.volumes;
     if (boxes !== undefined) {
       if (!boxes || typeof boxes !== 'object') fail('volumes must be a list or a record');
@@ -760,8 +762,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
           fail(`invalid volume name ${String(name)}`);
         }
       }
-      if (list !== boxes) sceneOptions = { ...options, volumes: list };
+      volumes = list;
     }
+    const sceneOptions = options && { ...options, volumes, particles: kinds };
     // Records and names (src/scene/named.ts), loaded only for content that has one.
     const input = (given.meshes === undefined ? { ...given, meshes: [] } : given) as NamedContent;
     let content = input as SceneContent, lightsByName = false;

@@ -35,7 +35,7 @@ export function volumeObjects(getStorage: () => VolumeStorage | undefined): Name
     const position = new LiveVector(data, 0, update, `volume ${i} position`);
     return {
       position,
-      get rotation() { getStorage(); return Array.from(rotation); },
+      get rotation(): number[] { getStorage(); return Array.from(rotation); },
       set rotation(value: ArrayLike<number>) { pose.rotation = value; update(); },
       set medium(value: VolumeMedium) { getStorage()!.fields[i].setMedium(value); },
       set(value) {

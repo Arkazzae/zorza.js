@@ -330,7 +330,7 @@ async function main(): Promise<void> {
     const hitMasked = scene.pick(ray, hit, WORLD) ? hit.object : null;
     const hitAll = scene.pick(ray, hit) ? hit.object : null;
     // The tier caps the ratio (1.5 at medium): the drawing buffer grew past its CSS size.
-    check('pick', canvas.width > W / 2 && v === 1 && hitMasked === target && hitAll !== target, { width: canvas.width, view: v, hitMasked: hitMasked?.slot, target: target.slot, hitAll: hitAll?.slot });
+    check('pick', canvas.width > W / 2 && v === 1 && hitMasked === target && hitAll !== target, { width: canvas.width, view: v, hitMasked: hitMasked?.slot ?? -1, target: target.slot, hitAll: hitAll?.slot ?? -1 });
     views.release(); scene.destroy(); engine.destroy(); canvas.remove();
   }
   // resources: the views' targets follow a resize, and the list's release brings the bytes back.
