@@ -34,7 +34,7 @@ await checkExactHeap('fields of a water without a scene', (frames) => {
   for (let i = 0; i < frames; i++) writeAll(loose, i & 15);
 });
 
-const fake = installFakeWebGpu();
+const fake = installFakeWebGpu({ timestamps: false });
 const engine = await createEngine(fake.canvas);
 const mesh = buildMesh({ name: 'bank', positions: [-1, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 2, 1] });
 const lake = createWater({ bounds: [-4, -1, 4, 8] });
@@ -42,11 +42,38 @@ const scene = await engine.createScene({ meshes: [mesh], textures: [], materials
 const camera = engine.createCamera();
 lookAt(camera, 0, 3, 5, 0, 0, 0);
 let time = 0;
-await checkExactHeap('fields of a water in a scene, and the frame that uploads them', (frames) => {
+engine.frame(scene, camera, time += 16);
+
+// Reuse the fake driver's transient objects. Count the water block itself, since other
+// uniform uploads would hide a missing write, and require a submission on every frame.
+const device = fake.device() as unknown as Record<string, unknown> & { queue: Record<string, unknown> };
+const noop = (): void => {};
+const pass = { setPipeline: noop, setBindGroup: noop, setVertexBuffer: noop, setIndexBuffer: noop, draw: noop, drawIndexed: noop, setViewport: noop,
+  setScissorRect: noop, setBlendConstant: noop, executeBundles: noop, end: noop };
+const commands = {};
+const encoder = { beginRenderPass: () => pass, copyBufferToBuffer: noop, copyTextureToTexture: noop, copyTextureToBuffer: noop, resolveQuerySet: noop,
+  finish: () => commands };
+device.createCommandEncoder = () => encoder;
+const waterData = (scene.internal as { screen: { values: { data: Float32Array } } }).screen.values.data;
+let uploads = 0, submissions = 0;
+device.queue.submit = () => { submissions++; };
+device.queue.writeBuffer = (_buffer: unknown, _offset: number, data: unknown) => {
+  if (data === waterData) uploads++;
+};
+device.queue.writeTexture = noop;
+const view = {}, texture = { createView: () => view };
+(fake.canvas.getContext('webgpu') as unknown as Record<string, unknown>).getCurrentTexture = () => texture;
+performance.now = () => 0;
+
+let tick = 0;
+function draw(frames: number): void {
   for (let i = 0; i < frames; i++) {
-    writeAll(lake, i & 15);
+    writeAll(lake, tick++ & 15);
     engine.frame(scene, camera, time += 16);
+    if (uploads !== tick || submissions !== tick) throw new Error(`water frame ${tick}: ${uploads} uploads, ${submissions} submissions`);
   }
-});
+}
+draw(8_000);
+await checkExactHeap('fields of a water in a scene, and the frame that uploads them', draw);
 engine.destroy();
 fake.restore();
