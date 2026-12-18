@@ -11,7 +11,7 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import {
   FEATURE_DISPERSION, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, SPECULAR_BOTH_MAPS,
-  TEX_ALL, UVX_ALL,
+  TEX_ALL, UVX_ALL, textureSlotBit,
 } from '../../src/render/materials.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import {
@@ -42,6 +42,30 @@ test('webgl2 glass programs: keys, the specular text, and at most FRAGMENT_SAMPL
   assert.deepEqual(samplersOf(plain).filter(n => ['transmissionTex', 'thicknessTex', 'opaqueColor'].includes(n)), []);
   assert.ok(!plain.some(l => l.includes('v_modelScale')));
   assert.ok(fragment.some(l => l.includes('vec3 direct = refractedColor(s, V, NoV);')));
+});
+
+test('webgl2 glass selects each map’s UV stream before both rows of its placement', () => {
+  const slots = [
+    ['transmission', FEATURE_TRANSMISSION_MAP, 'x', 'r'],
+    ['thickness', FEATURE_THICKNESS_MAP, 'y', 'g'],
+  ] as const;
+  for (const geometry of [0, FEATURE_SECONDARY_UV]) {
+    for (const maps of [FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP]) {
+      const options = optionsOf(FEATURE_GLASS | geometry | maps, 0, 0);
+      const lines = preprocess(forwardFragmentGlsl(options));
+      for (const [slot, feature, component, channel] of slots) {
+        const sample = lines.find(line => line.includes(`texture(${slot}Tex,`));
+        if (!(maps & feature)) {
+          assert.equal(sample, undefined);
+          continue;
+        }
+        // The material table writes textureSlotBit(slot) for a map on the secondary stream.
+        const uv = geometry ? `(uvSlots & ${textureSlotBit(slot)}u) != 0u ? v_secondaryUv : uv` : 'uv';
+        assert.ok(sample?.includes(`s.glass.${component} *= texture(${slot}Tex, vec2(dot(l.xy, ${uv}), dot(l.zw, ${uv})) + `), sample);
+        assert.ok(sample?.endsWith(`).${channel};`), sample);
+      }
+    }
+  }
 });
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });

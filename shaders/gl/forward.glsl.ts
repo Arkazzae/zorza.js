@@ -21,7 +21,7 @@ import {
   MB_NORMAL_HANDED, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
   MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SECONDARY_UV,
   REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
-  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR,
+  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR, UV1_THICKNESS, UV1_TRANSMISSION,
 } from '../../src/render/material-layout.ts';
 import { MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/gl/struct-glsl.ts';
@@ -350,6 +350,12 @@ void main() {
 const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgsl(v, at, count);
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
+// Each glass map selects its own stream before applying the two rows of its placement.
+function glassUv(secondary: boolean, bit: number): string {
+  const coord = secondary ? `(uvSlots & ${bit}u) != 0u ? v_secondaryUv : uv` : 'uv';
+  return `vec2(dot(l.xy, ${coord}), dot(l.zw, ${coord}))`;
+}
+
 /**
  * The fragment stage: forward.wgsl.ts sampleSurface (with the placed text's coordinates and normal frame) and
  * shadeSurface for the studio environment and the flat light walk, or the unlit shadeSurface, and fs_opaque, fs_mask
@@ -667,13 +673,13 @@ Surface sampleSurface(bool front) {
 #ifdef MAP_TRANSMISSION
     {
       vec4 l = ${m('gp', MG_TRANSMISSION_LINEAR, 4)};
-      s.glass.x *= texture(transmissionTex, vec2(dot(l.xy, uv), dot(l.zw, uv)) + ${m('gp', MG_TRANSMISSION_OFFSET, 2)}).r;
+      s.glass.x *= texture(transmissionTex, ${glassUv(o.secondaryUv && o.mapTransmission, UV1_TRANSMISSION)} + ${m('gp', MG_TRANSMISSION_OFFSET, 2)}).r;
     }
 #endif
 #ifdef MAP_THICKNESS
     {
       vec4 l = ${m('gp', MG_THICKNESS_LINEAR, 4)};
-      s.glass.y *= texture(thicknessTex, vec2(dot(l.xy, uv), dot(l.zw, uv)) + ${m('gp', MG_THICKNESS_OFFSET, 2)}).g;
+      s.glass.y *= texture(thicknessTex, ${glassUv(o.secondaryUv && o.mapThickness, UV1_THICKNESS)} + ${m('gp', MG_THICKNESS_OFFSET, 2)}).g;
     }
 #endif
 #ifdef GLASS_FALLBACK

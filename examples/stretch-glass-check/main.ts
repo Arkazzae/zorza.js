@@ -3,7 +3,7 @@
 // draws without GPU errors.
 import { createEngine, lookAt } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { check, checks, fail, finishChecks, harness } from '../lifecycle/harness.ts';
+import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -66,6 +66,38 @@ async function main(): Promise<void> {
           scene.destroy();
         }
       }
+    }
+
+    // The primary UV moves between black and white. The secondary stream always samples white.
+    // Compare each glass channel against both controls on the same renderer and canvas.
+    const coords = new Float32Array(pane.vertexCount * 2);
+    for (let i = 0; i < coords.length; i += 2) { coords[i] = 0.75; coords[i + 1] = 0.5; }
+    const image = { width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]) };
+    for (const slot of ['transmission', 'thickness'] as const) {
+      const values: number[] = [];
+      for (const secondary of [false, true]) {
+        const glass = slot === 'transmission' ? { transmission: 1, transmissionTexture: 0 }
+          : { transmission: 1, thickness: 1, thicknessTexture: 0, attenuationDistance: 1, attenuationColor: '#160000' };
+        const scene = await engine.createScene({
+          textures: [{ usage: 'transmission', colorSpace: 'linear', image }],
+          materials: [{ unlit: true, color: [1, 1, 1] }, { roughness: 0, glass, secondaryUv: secondary ? [slot] : [] }],
+          meshes: [{ ...pane, secondaryUv: new Uint8Array(coords.buffer) }, wall],
+          statics: [{ mesh: 1, position: [0, 0, -1] }],
+        });
+        const panel = scene.add(0, { position: [0, 0, 1] });
+        panel.uvScale.set(0, 0);
+        for (const u of [0.25, 0.75]) {
+          panel.uvOffset.set(u, 0.5);
+          engine.frame(scene, camera, harness.frame++ * 17);
+          const pixels = readCanvas(canvas);
+          values.push(pixels[((canvas.height >> 1) * canvas.width + (canvas.width >> 1)) * 4]);
+        }
+        scene.destroy();
+      }
+      const [left, right, first, second] = values;
+      check(`glass ${slot} uses its own UV stream`,
+        Math.abs(left - right) > 40 && Math.abs(first - right) <= 2 && Math.abs(second - right) <= 2,
+        { left, right, first, second });
     }
   } finally { engine.destroy(); canvas.remove(); }
   harness.stats.refusals = [...new Set(refusals.map(r => r.replace(/\(.*?\) on/, '(…) on')))];
