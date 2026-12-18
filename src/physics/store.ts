@@ -339,7 +339,10 @@ export class ContactStore {
   readonly mmeta: Int32Array;
   private readonly reg: StateRegistry;
 
+  private readonly snapshotOffset: number;
+
   constructor(reg: StateRegistry, n: number, manifolds: number) {
+    this.snapshotOffset = reg.byteLength;
     this.reg = reg;
     this.capacity = n;
     this.live = reg.u8(n);
@@ -404,12 +407,19 @@ export class ContactStore {
    * resizeManifolds(m): restore checks a snapshot's length with it before it resizes anything.
    */
   bytesAt(n: number, m: number): number {
-    const c = this.capacity, mc = this.manifoldCapacity;
+    return this.contactBytes(n) + sized(this.mdata, this.manifoldCapacity, m) +
+      sized(this.mnext, this.manifoldCapacity, m) + sized(this.mowner, this.manifoldCapacity, m);
+  }
+
+  /** Byte offset of the contact metadata in the base state at the proposed capacity. */
+  metaOffset(n: number): number { return this.snapshotOffset + this.contactBytes(n); }
+
+  private contactBytes(n: number): number {
+    const c = this.capacity;
     return sized(this.live, c, n) + sized(this.colliderA, c, n) + sized(this.colliderB, c, n) + sized(this.bodyA, c, n) +
       sized(this.bodyB, c, n) + sized(this.flags, c, n) + sized(this.material, c, n) + sized(this.cache, c, n) +
       sized(this.manifold, c, n) + sized(this.edgeNext, c, n) + sized(this.edgePrev, c, n) + sized(this.nextFree, c, n) +
-      sized(this.stepImpulse, c, n) + sized(this.beginEvent, c, n) +
-      sized(this.mdata, mc, m) + sized(this.mnext, mc, m) + sized(this.mowner, mc, m);
+      sized(this.stepImpulse, c, n) + sized(this.beginEvent, c, n);
   }
 
   get high(): number { return this.meta[0]; }
@@ -463,5 +473,5 @@ export class ContactStore {
 
 /** Registered bytes of an array of `cap` entries' worth after it is resized to `n` entries' worth. */
 function sized(a: StateArray, cap: number, n: number): number {
-  return (a.BYTES_PER_ELEMENT * (a.length / cap) * n + 7) & ~7;
+  return Math.ceil(a.BYTES_PER_ELEMENT * (a.length / cap) * n / 8) * 8;
 }

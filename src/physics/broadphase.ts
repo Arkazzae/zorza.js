@@ -237,12 +237,13 @@ export class PairTable {
   /** Table size for a pair capacity: a power of two at least twice as large. */
   static slots(maxPairs: number): number {
     let cap = 16;
-    while (cap < maxPairs * 2) cap <<= 1;
+    // Restore measures the table before trusting the header. A signed shift could wrap to zero and never finish.
+    while (cap < maxPairs * 2) cap *= 2;
     return cap;
   }
 
   /** Registered bytes of the table for a pair capacity (three arrays of slots(maxPairs) entries). */
-  static bytesAt(maxPairs: number): number { return 3 * ((4 * PairTable.slots(maxPairs) + 7) & ~7); }
+  static bytesAt(maxPairs: number): number { return 3 * 4 * PairTable.slots(maxPairs); }
 
   /**
    * Re-creates the table for a new pair capacity. With `rehash` the entries

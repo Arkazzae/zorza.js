@@ -62,10 +62,10 @@ test('a buffer shorter than the state it describes is refused before anything ch
   }, /does not match this world|not a snapshot/);
 });
 
-test('a larger buffer restores: the contents are not told by the length', () => {
+test('a larger unaligned buffer view restores: the contents are not told by the length', () => {
   const w = scene();
   for (let i = 0; i < 20; i++) w.fixedStep();
-  const big = new Uint8Array(w.snapshotSize + 4096);
+  const big = new Uint8Array(w.snapshotSize + 4096).subarray(1);
   w.snapshot(big);
   const after = hashes(w, 60);
   w.restore(big);
@@ -96,4 +96,15 @@ test('restore rewinds the shared static body even when another body gets its han
   assert.equal(w.staticBody(), next);
   w.restore(saved);
   assert.equal(w.staticBody(), anchor);
+});
+
+test('invalid contact and manifold capacities are refused before resizing the stores', () => {
+  const make = () => new World({ maxBodies: 4, maxContacts: 16, maxManifolds: 16 });
+  for (const offset of [12, 16]) for (const capacity of [8, 0xffffffff]) {
+    refusedUnchanged(make, w => {
+      const buf = w.snapshot();
+      new DataView(buf.buffer).setUint32(offset, capacity, true);
+      return buf;
+    }, /does not match this world/);
+  }
 });

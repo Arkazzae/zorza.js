@@ -2433,6 +2433,12 @@ export class World {
     if ((stores & SNAP_WATER) !== 0 && W === null) fail('physics restore: the snapshot has water and this world has none yet; call prepareWater(world) before restore');
     const size = SNAP_HEADER + base + (J !== null && (stores & SNAP_JOINTS) !== 0 ? J.registry.byteLength : 0) + (W !== null && (stores & SNAP_WATER) !== 0 ? W.registry.byteLength : 0);
     if (buf.byteLength < size) fail('physics restore: snapshot does not match this world');
+    // A smaller capacity can pass the length check but shift every later array. Compare the header with the
+    // capacities stored in the contact block itself (native byte order, possibly an unaligned buffer view).
+    const meta = new DataView(buf.buffer, buf.byteOffset + SNAP_HEADER + K.metaOffset(cap), K.meta.byteLength);
+    if (meta.getInt32(12, LITTLE_ENDIAN) !== cap || meta.getInt32(16, LITTLE_ENDIAN) !== mcap) {
+      fail('physics restore: snapshot does not match this world');
+    }
     if (cap !== K.capacity) { K.resizeContacts(cap); this.pairs.resize(cap, false); }
     if (mcap !== K.manifoldCapacity) { K.resizeManifolds(mcap); this.solver.resize(mcap); if (this.manifoldList.length < mcap) this.manifoldList = new Int32Array(mcap); }
     let at = SNAP_HEADER;
@@ -2563,6 +2569,7 @@ export interface BodyVector {
 // Snapshot header: six little-endian 32-bit words. The magic and the layout number come first, so a buffer of another
 // layout is refused before anything is read from it; then the stores present (a joint block, a water block), the contact
 // and manifold capacities the state was taken with, and a zero word that keeps the blocks 8-byte aligned.
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 const SNAP_HEADER = 24, SNAP_MAGIC = 0x5033445a /* ZD3P */, SNAP_LAYOUT = 1, SNAP_JOINTS = 1, SNAP_WATER = 2;
 function put32(b: Uint8Array, o: number, v: number): void { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = v >>> 24; }
 function get32(b: Uint8Array, o: number): number { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
