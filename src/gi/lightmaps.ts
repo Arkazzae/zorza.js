@@ -2,6 +2,7 @@ import { DIELECTRIC_F0 } from '../core/shading-constants.ts';
 import { decodeMesh, diffuseGiMeshes, place, type DiffuseGiContentSource, type DiffuseGiContentStaticSource } from './content.ts';
 import { DiffuseMesh } from './geometry.ts';
 import { cone, createDiffuseGi, newLight, readSky, writeLight, type Light } from './producer.ts';
+import { replayLight } from './protocol.ts';
 import { ProbeRayQuery, ProbeScene } from './trace/probe.ts';
 import type { DiffuseGiGrid, DiffuseGiLight, DiffuseGiOptions } from './types.ts';
 
@@ -208,6 +209,12 @@ export async function bakeLightmaps<T extends DiffuseGiContentStaticSource>(
   options.signal?.throwIfAborted();
   const sources = await diffuseGiMeshes(content, { clusterProxy: false });
   const integrator = new Integrator(sources, options);
+  // A probe's generation zero already reflects direct lights at a hit. For zero bounces trace only
+  // sky and visible emission. Snapshot the same validated inputs before application progress callbacks.
+  const probes = options.probes;
+  const solver = probes && createDiffuseGi({ ...probes, sky: integrator.hasSky ? integrator.sky : undefined, meshes: sources,
+    lights: integrator.bounces ? integrator.lights.map(light => replayLight(light.raw)) : [],
+    bounces: Math.max(0, integrator.bounces - 1) });
   const data = new Uint16Array(pixels * 8 * atlasCount), coverage = new Uint16Array(tile * tile);
   const statics: (Omit<T, 'lightmap'> & { lightmap?: { atlas: number; scale: number[]; offset: number[] } })[] = content.statics.map(s => {
     // All previous bindings refer to the replaced atlas, including placements outside this bake.
@@ -272,8 +279,7 @@ export async function bakeLightmaps<T extends DiffuseGiContentStaticSource>(
     options.onProgress?.(slot + 1, ids.length);
   }
   options.signal?.throwIfAborted();
-  const grid = options.probes && createDiffuseGi({ ...options.probes, sky: integrator.hasSky ? integrator.sky : undefined, meshes: sources,
-    lights: options.lights ?? [], bounces: Math.max(0, integrator.bounces - 1) }).bake();
+  const grid = solver?.bake();
   return { statics, lightmaps: { width, height: width, atlasCount, layersPerAtlas: 2, data },
     grid, coveredTexels, paths: coveredTexels * integrator.samples };
 }

@@ -114,3 +114,22 @@ test('rebaking a subset clears obsolete atlas bindings and zero padding keeps ta
   assert.equal(b.statics[0].lightmap, undefined);
   assert.equal(b.statics[1].lightmap?.atlas, 0);
 });
+
+test('zero bounces exclude direct-light returns in both the atlas and probes, and progress cannot change the probe light', async () => {
+  const content = { ...blocked, materials: [{ color: [0,0,0] }, { color: [1,1,1], doubleSided: true }] };
+  const measure = async (bounces: number) => {
+    const lamp = { kind: 'spot' as const, position: [0,0,0.3], direction: [0,0,1], intensity: 6,
+      innerAngle: 0.6, outerAngle: 1.15, range: 8 };
+    let reads = 0;
+    const result = await bakeLightmaps(content, { ...settings, sky: [0,0,0], bounces, receivers: [0],
+      get lights() { reads++; return [lamp]; },
+      probes: { bounds: { min: [-0.3,-0.3,0.1], max: [0.3,0.3,0.7] }, size: [2,2,2], maxRayDistance: 4 },
+      onProgress() { lamp.intensity = 0; lamp.direction[2] = -1; },
+    });
+    assert.equal(reads, 1);
+    assert.equal(result.lightmaps.data.some((v, i) => i % 4 !== 3 && v > 0), bounces !== 0);
+    assert.equal(result.grid!.irradiance.some(v => v > 0), bounces !== 0);
+  };
+  await measure(0);
+  await measure(1);
+});
