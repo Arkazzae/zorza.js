@@ -272,7 +272,9 @@ export class World2D {
     const omega = finite(def.angularVelocity ?? 0, 'body angular velocity');
     const g = finite(def.gravityScale ?? 1, 'gravity scale');
     const damping = nonnegative(def.linearDamping ?? 0, 'linear damping'), angular = nonnegative(def.angularDamping ?? 0, 'angular damping');
-    const store = this.#store, slot = store.bodySlots.acquire(), o = slot * BODY_STRIDE, b = store.bodies;
+    const store = this.#store, slots = store.bodySlots, slot = slots.nextSlot(), o = slot * BODY_STRIDE, b = store.bodies;
+    const generation = slots.generations[slot];
+    slots.acquire(slot);
     b.fill(0, o, o + BODY_STRIDE);
     b[o + B.x] = x; b[o + B.y] = y; b[o + B.angle] = angle;
     b[o + B.type] = type === 'dynamic' ? DYNAMIC : type === 'kinematic' ? KINEMATIC : STATIC;
@@ -283,9 +285,17 @@ export class World2D {
     b[o + B.lock] = Number(!!def.fixedRotation); b[o + B.ccd] = Number(!!def.ccd);
     b[o + B.gravityScale] = g; b[o + B.damping] = damping; b[o + B.angularDamping] = angular;
     store.rotateBody(o);
-    const body = this._objs[slot] = new Body2D(this, store.bodySlots.handles[slot], slot);
-    if (def.shape !== undefined) this.#collider(slot, def.shape, 0, 0, 0, def);
-    return body;
+    try {
+      const shape = def.shape;
+      if (shape !== undefined) this.#collider(slot, shape, 0, 0, 0, def);
+    } catch (error) {
+      // A rejected initial collider must not consume a body slot or generation.
+      slots.handles[slot] = 0;
+      slots.generations[slot] = generation;
+      b.fill(0, o, o + BODY_STRIDE);
+      throw error;
+    }
+    return this._objs[slot] = new Body2D(this, slots.handles[slot], slot);
   }
 
   /** The object of a live body handle (from events or queries), or null. */
@@ -514,7 +524,8 @@ export class World2D {
     const slots = this.#store.bodySlots;
     const history = this.#history ??= new Float64Array(slots.handles.length * 4);
     const at = slots.require(handle) * 4;
-    if (history[at] !== handle) return;
+    // A listener can interrupt a step before the last tick has saved its poses.
+    if (history[at] !== handle || this.#clock[ACCUMULATOR] >= this.timestep) return;
     const t = this.#clock[ACCUMULATOR] / this.timestep;
     out[0] = history[at + 1] + t * (out[0] - history[at + 1]);
     out[1] = history[at + 2] + t * (out[1] - history[at + 2]);
@@ -798,7 +809,11 @@ export class World2D {
   #validSnapshot(read: (block: number, index: number) => number): boolean {
     const store = this.#store, frame = this.#contacts.frame;
     const tick = read(STATE_CLOCK, TICK), accumulator = read(STATE_CLOCK, ACCUMULATOR), count = read(STATE_CLOCK, CONTACT_COUNT);
-    if (!Number.isSafeInteger(tick) || tick < 0 || accumulator < 0 || accumulator >= this.timestep ||
+    // A listener may have thrown after any completed tick. The first tick
+    // leaves at most the capped input minus that tick, using step's arithmetic.
+    const maxPending = this.timestep * this.#maxSteps - this.timestep;
+    if (!Number.isSafeInteger(tick) || tick < 0 || accumulator < 0 ||
+      (accumulator >= this.timestep && (tick === 0 || accumulator > maxPending)) ||
       !Number.isInteger(count) || count < 0 || count > frame.capacity) return false;
     for (let i = 0; i < store.bodySlots.capacity; i++) {
       const handle = read(STATE_BODY_HANDLES, i);

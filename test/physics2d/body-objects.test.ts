@@ -181,6 +181,20 @@ test('2D listeners: an unknown name throws and lists the four', () => {
   assert.throws(() => a.on('hit' as 'contact', () => {}), /'contact', 'contactEnd', 'enter' and 'exit', not 'hit'/);
 });
 
+test('2D rejected initial colliders leave body capacity, generation and state intact', () => {
+  const shape = circleShape2D(0.5);
+  const w = new World2D({ maxBodies: 2, maxColliders: 1 });
+  const a = w.createBody({ shape });
+  const before = w.hash();
+  assert.throws(() => w.createBody({ shape: boxShape2D(1, 1), ccd: true }), /centered solid circle/);
+  assert.equal(w.hash(), before);
+  assert.throws(() => w.createBody({ shape }), /fixed capacity exceeded/);
+  assert.equal(w.hash(), before);
+  const b = w.createBody();
+  assert.ok(a.alive && b.alive);
+  assert.notEqual(a.id, b.id);
+});
+
 test('2D createBody: the old names throw and name the new ones', () => {
   const { w } = world();
   for (const old of [{ position: [0, 1] }, { angle: 1 }, { linearVelocity: [1, 0] }]) {
@@ -263,6 +277,29 @@ test('2D restore: the snapshot\'s own object comes back, not the object of now t
   w.restore(a);
   assert.ok(x.alive && !z.alive, 'the snapshot held x, so x answers');
   assert.ok(w.body(x.id) === x);
+});
+
+test('2D restore resumes the ticks left after a contact listener throws', () => {
+  const h = 1 / 64;
+  const w = new World2D({ timestep: h, maxStepsPerCall: 4, gravity: [0, 0] });
+  const observer = w.createBody({ x: 10, velocity: [1, 0] });
+  const pose = new Float64Array(3);
+  w._drawPose(observer.id, pose);
+  w.step(h);
+  w.createBody({ type: 'static', y: -0.5, shape: boxShape2D(20, 1) });
+  const a = disc(w, 0, 0.45);
+  a.on('contact', () => { throw new Error('interrupted'); });
+  assert.throws(() => w.step(3.25 * h), /interrupted/);
+  const saved = w.snapshot();
+  w._drawPose(observer.id, pose);
+  const x = observer.x;
+  assert.equal(w.step(0), 2);
+  const hash = w.hash();
+  w.restore(saved);
+  assert.equal(pose[0], x, 'an unfinished batch cannot extrapolate old render poses');
+  assert.equal(w.step(0), 2);
+  assert.equal(w.hash(), hash);
+  assert.equal(w.step(0.75 * h), 1);
 });
 
 test('2D listeners: step, stepFixed, snapshot and restore inside one throw, and the world steps again afterwards', () => {
