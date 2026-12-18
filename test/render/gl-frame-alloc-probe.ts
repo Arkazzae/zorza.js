@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { makeAllocationScene } from '../../examples/gl-frame-alloc/scene.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
-import { measureFrameAllocations } from '../support/frame-allocations.ts';
+import { measureFrameAllocations, sampleAllocations } from '../support/frame-allocations.ts';
 import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
 
 const element = (tag: 'div' | 'span') => (tag === 'div' ? new FakeContainer() : new FakeElement()) as unknown as HTMLElement;
@@ -34,11 +34,12 @@ performance.now = () => 0;
 const renders = [['one view', frame], ['two views', frameViews]] as const;
 for (const [label, render] of renders) {
   if (poses && render === frameViews) continue;
-  const result = measureFrameAllocations(frames => {
+  const run = (frames: number): void => {
     for (let n = 0; n < frames; n++) render(n);
-  }, 8, { frames: 2_000, settleMs: 15_000 });
+  };
+  const result = measureFrameAllocations(run, 8, { frames: 2_000, settleMs: 15_000 });
   console.log(`${label}: ${result.perFrame.toFixed(2)} B/frame in window ${result.window} of ${result.windows}`);
-  assert.ok(result.settled, `${label}: frame loop did not settle below 8 B/frame`);
+  if (!result.settled) assert.fail(`${label}: frame loop did not settle below 8 B/frame${sampleAllocations(run, 2000)}`);
   assert.ok(engine.stats.drawCalls > 0 && engine.stats.shadowDraws > 0, `${label}: missing forward or shadow draws`);
 }
 assert.equal(fake.calls.length, 0, `unexpected GL recording: ${fake.calls[0]?.[0]}`);
