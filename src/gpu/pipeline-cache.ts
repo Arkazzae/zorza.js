@@ -111,3 +111,17 @@ export function endLoad(cache: PipelineCache): void {
  */
 export type Issue = <T>(make: () => Promise<T>) => Promise<T>;
 export const issueNow: Issue = (make) => make();
+
+/**
+ * A deferred load issues its modules synchronously, sometimes after the scene has already collected its reports.
+ * Take only the reports this call produced before yielding to the next load. Prefer the WGSL diagnostic to a
+ * pipeline rejection, and keep both promises observed even when both fail.
+ */
+export function issueChecked<T>(cache: PipelineCache, make: () => Promise<T>): Promise<T> {
+  const first = cache.checks.length;
+  beginLoad(cache);
+  let made: Promise<T>;
+  try { made = make(); } catch (error) { made = Promise.reject(error); } finally { endLoad(cache); }
+  made.catch(() => {});
+  return Promise.all(cache.checks.splice(first)).then(() => made);
+}

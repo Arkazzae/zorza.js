@@ -121,6 +121,21 @@ test('createEngine compiles no forward variant and waits for no pipeline; create
   }
 });
 
+test('a delayed screen shader error rejects its own scene and leaves a plain scene usable', async () => {
+  const r = rig();
+  r.failing.module = /^output\.screen\.broken/;
+  try {
+    const engine = await createEngine(r.fake.canvas, { tier: 'high' });
+    try {
+      const screen = { name: 'broken', wgsl: 'fn distort(c: ScreenHookIn) -> vec2f { return c.uv; }' };
+      await assert.rejects(engine.createScene(content(), { screen }), /output\.screen\.broken.*injected error/);
+      const plain = await engine.createScene(content());
+      engine.frame(plain, cameraOf(engine), 0);
+      assert.equal(engine.stats.lateCompiles, 0);
+    } finally { engine.destroy(); }
+  } finally { r.fake.restore(); }
+});
+
 test('a scene with a shadow-casting light has its shadows in the first frame; one without waits for no shadow pipeline', async () => {
   const r = rig({ slowPipelines: true });
   try {

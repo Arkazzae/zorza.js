@@ -2,7 +2,7 @@
 // reads depth runs as a pass of its own before the temporal resolve (screen-depth-pass.ts, loaded here only for such a
 // hook), and the output pass draws with the engine's pipeline, running no stage of it.
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
-import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { bindGroupLayout, issueChecked, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBufferWithData } from '../gpu/resources-webgpu.ts';
 import type { OutputPass, ScreenOutput } from './output-pass.ts';
@@ -27,7 +27,7 @@ export async function screenOutputPipeline(
   if (def.depth && samples > 1 && post.depth === null) post.depth = await initDepthResolve(cache);
   if (def.depth) {
     const { screenDepthPipeline } = await import('./screen-depth-pass.ts');
-    const make = await screenDepthPipeline(cache, def, format, pass.transparent);
+    const make = await issueChecked(cache, () => screenDepthPipeline(cache, def, format, pass.transparent));
     return (mem) => {
       const buffer = def.blocks === 0 ? null : createBufferWithData(device, mem, 'screen.params', values.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       values.dirty = false;

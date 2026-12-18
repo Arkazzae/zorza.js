@@ -11,7 +11,7 @@
 import type { initSceneEdits } from './edit-build.ts';
 import type { TextureDecoder } from './texture-decode.ts';
 import type { Gpu } from '../gpu/gpu.ts';
-import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { beginLoad, createPipelineCache, endLoad, freeze, issueChecked, shaderChecks, type Issue, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, releaseScope, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { GpuIrradianceGrid } from './irradiance-grid-webgpu.ts';
 import type { IrradianceGridSource } from './irradiance-grid.ts';
@@ -297,15 +297,7 @@ export function ensureEffects(r: Renderer, bloom: boolean, dof: boolean, paced =
   if (r.mem.released) return Promise.resolve();
   if (!paced) issueQueued(e.queue, bloom, dof);
   const load = (effect: EffectIssue['effect'], init: (issue: Issue) => Promise<void>): Promise<void> => {
-    // One pipeline as load work, settled after its module's compilation report.
-    const now = <T>(make: () => Promise<T>): Promise<T> => {
-      const first = cache.checks.length;
-      beginLoad(cache);
-      let made: Promise<T>;
-      try { made = make(); } catch (error) { made = Promise.reject(error); } finally { endLoad(cache); }
-      made.catch(() => {}); // after the compilation reports (clearer errors)
-      return Promise.all(cache.checks.splice(first)).then(() => made);
-    };
+    const now: Issue = (make) => issueChecked(cache, make);
     const issue: Issue = paced
       ? (make) => new Promise((resolve, reject) => { e.queue.push({ effect, run: () => { now(make).then(resolve, reject); } }); })
       : now;
@@ -784,7 +776,7 @@ async function buildRenderScene(
   // The depth pipelines of what it casts: morph targets, stretched casters (4, and 4 for morph targets), made once by the
   // first such scene, and hooked casters, with the vertex hook composed (once per hook), so shadows follow the deformation.
   if (casts) {
-    jobs.push(r.shadowsReady!.then((sp) => {
+    jobs.push(r.shadowsReady!.then((sp) => issueChecked(r.cache, () => {
       r.shadowPipelines = sp;
       const depth: Promise<unknown>[] = [];
       if (morphed) depth.push(ensureShadowMorph(sp));
@@ -795,7 +787,7 @@ async function buildRenderScene(
         depth.push(ensureShadowHook(sp, h, castsStretched));
       }
       return Promise.all(depth).then(() => {});
-    }));
+    })));
   }
   // The effects whose setting is on draw in the first frame (ensureEffects).
   const settings = r.post.settings;
@@ -804,7 +796,7 @@ async function buildRenderScene(
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
   // A screen hook's output pipeline, made once per hook and shared (screen-output.ts).
   const screenReady = screenValues === null ? null : Promise.all([import('./screen-output.ts'), r.startup]).then(([m]) =>
-    m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat));
+    issueChecked(r.cache, () => m.screenOutputPipeline(r.cache, r.output, screenValues, r.post, r.forward.sampleCount, colorFormat)));
   // The engine's own (startup: output, ambient, mips) are awaited with the scene's: a failure there rejects here.
   const compiling = Promise.all([roughGlassReady, screenReady, r.startup, effectsReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
