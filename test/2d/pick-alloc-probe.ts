@@ -50,6 +50,9 @@ const run = (frames: number): void => {
 };
 // Run through a complete move sequence before the measured windows. The first long run trains V8's loop counters.
 run(5_000);
+// Repeating the observer's short batches can trigger a new optimization of moved() and run().
+// Exercise those batches even when a busy host fits few of them in the observer window.
+for (let i = 0; i < 80; i++) run(50);
 // Rectangle queries are less frequent. Warm their public entry point before the profiler starts.
 for (let i = 0; i < 30_000; i++) scene.pickRect(0, 0, 1, 1, out);
 await checkExactHeap('moves and picks on 2,000 sprites', run, 50, null);
