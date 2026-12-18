@@ -33,12 +33,23 @@ void main(){
 export async function createBlockDraw(base: GlBase2D): Promise<PackedBlocks['draw']> {
   base.checkActive();
   const gl = base.record.gl;
-  let program!: WebGLProgram;
-  await base.compile('2D sprite blocks', vertex, fragment, p => { program = p; });
-  base.checkActive();
-  const camera = gl.getUniformLocation(program, 'camera'), array = gl.createVertexArray();
+  const array = gl.createVertexArray();
   if (!array) throw new EngineError('WebGL could not create the 2D objects (context lost?)');
   base.arrays.push(array);
+  let program!: WebGLProgram;
+  try {
+    await base.compile('2D sprite blocks', vertex, fragment, p => { program = p; });
+    base.checkActive();
+  } catch (error) {
+    // Teardown may already have released the array while compilation was pending.
+    const index = base.arrays.indexOf(array);
+    if (index >= 0) {
+      base.arrays.splice(index, 1);
+      if (!base.record.lost) gl.deleteVertexArray(array);
+    }
+    throw error;
+  }
+  const camera = gl.getUniformLocation(program, 'camera');
   gl.bindVertexArray(array);
   for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i);
   gl.vertexAttribDivisor(2, 1);

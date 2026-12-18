@@ -6,7 +6,7 @@ import type { DrawScene, Scene2D, Texture2D } from './scene.ts';
 import type { SpriteOptions2D } from './sprite-objects.ts';
 
 const Q = 14, LIMIT = 2 ** 128 - 2 ** 103, TURN = 2 * Math.PI;
-const MIN_BLOCK = 256;
+const MIN_BLOCK = 256, MAX_EXTENT = 65536;
 
 // Each batch shares four strip vertices (local xy, uv, tint). All pose triples precede
 // the vertices so that both backends can upload the whole scene in one contiguous write.
@@ -70,7 +70,8 @@ export class Many2D {
   readonly #angles: Float64Array;
   readonly #uniform: boolean;
   #count: number;
-  readonly #bounds = new Float64Array(4);
+  // Anchor bounds plus maximum distance from the origin including both axes.
+  readonly #bounds = new Float64Array(5);
   #wrap = false;
   #pending = false;
 
@@ -155,7 +156,7 @@ export class Many2D {
     // Packed vertices add offsets to an already rounded anchor. Keep the Float32
     // spacing below 1/128 of the shorter side even after adding both rotated axes.
     const extent = Math.max(-left, -top, right, bottom) + width + height;
-    if (!(extent < Math.min(width, height) * 65536)) return false;
+    if (!(extent < Math.min(width, height) * MAX_EXTENT)) return false;
     // The culler uses a separately rounded origin and two axes. Near the viewport
     // edge use those records instead of deciding visibility from a double anchor.
     const margin = extent * 2 ** -21;
@@ -163,7 +164,7 @@ export class Many2D {
     const view = this.#scene.view;
     if (view[0] < view[2] && (left < view[0] || top < view[1] || right > view[2] || bottom > view[3])) return false;
     const bounds = this.#bounds;
-    bounds[0] = left; bounds[1] = top; bounds[2] = right; bounds[3] = bottom;
+    bounds[0] = left; bounds[1] = top; bounds[2] = right; bounds[3] = bottom; bounds[4] = extent;
     this.#angles.set(poses);
     this.#wrap = angle >= TURN;
     this.#pending = true;
@@ -184,6 +185,9 @@ export class Many2D {
     // exact quad bounds, including the case where a sprite straddles the edge.
     if (!this.#pending || this.#count !== this.capacity || bounds[0] < v[0] || bounds[1] < v[1] ||
       bounds[2] > v[2] || bounds[3] > v[3]) return false;
+    // Recheck at draw time, since the current camera or backing scale may have
+    // changed since changed(). Keep Float32 spacing below 1/128 of a device pixel.
+    if (bounds[4] * v[4] * v[5] >= MAX_EXTENT) return false;
     const base = this.#slots[0], h = this.#scene.objects, layout = h.layout, q = h.quads;
     const l = base * 4, u = base * Q + 6, k = h.scalars[l + 3];
     const poses = this.#angles;

@@ -78,6 +78,17 @@ async function checkBlocks(): Promise<void> {
     for (let i = 0; i < full.length; i += 4) if (full[i] === 255) redPixels++;
     check('narrow sprites at large coordinates survive a path change', redPixels === 2 &&
       full.every((value, i) => value === sparse[i]), { redPixels });
+
+    const zoomed = engine.createScene({ spriteCapacity: 256, clearColor: [0, 0, 0] });
+    const strip = addMany2D(zoomed, red, 256, { x: 32768.005, anchorX: 0.0025 });
+    await zoomed.ready;
+    camera.setView(32768, 0, 256);
+    strip.changed();
+    engine.render(zoomed, camera);
+    const edge = readCanvas(probe);
+    const x = (128 * 256 + 128) * 4;
+    check('zoom preserves the subpixel anchor', edge[x] === 0 && edge[x + 4] === 255,
+      { left: edge[x], right: edge[x + 4] });
   } finally { engine.destroy(); }
 }
 

@@ -13,6 +13,35 @@ test('packing 10,000 moving sprites allocates no steady frame data', async () =>
   for (const output of outputs) assert.match(output, /"sampledBytes":0,/);
 });
 
+test('WebGL 2 retries a failed array or program without retaining extra objects', async () => {
+  const options = { compileError: undefined as string | undefined };
+  const gl = createFakeGl(options);
+  const engine = await createEngine2D(new FakeCanvas(gl.gl, 128, 96).canvas, { backend: 'webgl2' });
+  const create = gl.gl.createVertexArray;
+  try {
+    const texture = engine.createTexture({ width: 2, height: 2 });
+    const baseline = gl.live.size;
+    for (const fail of ['array', 'compile']) {
+      const scene = engine.createScene({ spriteCapacity: n });
+      if (fail === 'array') gl.gl.createVertexArray = () => null!; // Simulate allocation failure.
+      else options.compileError = 'optional block compile failure';
+      addMany2D(scene, texture, n);
+      await scene.ready;
+      scene.destroy();
+      assert.equal(gl.live.size, baseline);
+      gl.gl.createVertexArray = create;
+      options.compileError = undefined;
+    }
+    const scene = engine.createScene({ spriteCapacity: n });
+    const block = addMany2D(scene, texture, n);
+    await scene.ready;
+    block.changed();
+    engine.render(scene, engine.createCamera());
+    assert.equal(engine.stats.instanceUploadBytes, bytes / 2);
+  } finally { engine.destroy(); }
+  assert.equal(gl.live.size, 0);
+});
+
 for (const backend of ['webgl2', 'webgpu'] as const) {
   async function run(check: (engine: Engine2D) => Promise<void>): Promise<void> {
     const gpu = backend === 'webgpu' ? installFakeWebGpu({ timestamps: false }) : null;
@@ -226,6 +255,28 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     block.changed(0, 1);
     engine.render(scene, camera);
     assert.equal(engine.stats.visibleItems, n - 1);
+  }));
+
+  test(backend + ' rechecks position precision on zoom and backing scale changes', () => run(async engine => {
+    const scene = engine.createScene({ spriteCapacity: n }) as DrawScene;
+    const camera = engine.createCamera({ x: 32768 });
+    const block = addMany2D(scene, engine.createTexture({ width: 1, height: 1 }), n,
+      { x: 32768.005, anchorX: 0.0025 });
+    await scene.ready;
+    block.changed();
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, bytes / 2);
+    for (const [zoom, dpr] of [[256, 1], [1, 2]]) {
+      camera.setView(32768, 0, zoom);
+      engine.resize(128, 96, dpr);
+      engine.render(scene, camera);
+      assert.equal(engine.stats.instanceUploadBytes, n * QUAD_BYTES);
+      assert.equal(scene.upload[0], Math.fround(32768.005 - 0.0025));
+      block.changed();
+      engine.render(scene, camera);
+      assert.equal(engine.stats.instanceUploadBytes, n * QUAD_BYTES);
+      assert.equal(scene.upload[0], Math.fround(32768.005 - 0.0025));
+    }
   }));
 
   test(backend + ' keeps adjacent blocks on one texture in one draw', () => run(async engine => {
