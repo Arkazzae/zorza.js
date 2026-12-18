@@ -165,10 +165,9 @@ export async function createEngine2D(canvas: HTMLCanvasElement | OffscreenCanvas
  */
 export interface EngineView2D {
   readonly frame: number;
-  readonly cssWidth: number;
-  readonly cssHeight: number;
-  readonly pixelsX: number;
-  readonly pixelsY: number;
+  readonly width: number;
+  readonly height: number;
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   /** Fails unless the engine is open. */
   check(): void;
 }
@@ -522,14 +521,14 @@ function engineOn<R extends TextureRecord, B>(
   // engine.fitCamera left the engine in 0.8.0: plain JavaScript that still calls it learns the new form.
   (engine as { fitCamera?: unknown }).fitCamera = () => fail('2D engine: fitCamera is now an import: fitCamera(engine, camera, bounds, options) from zorzajs/2d');
   // } development only
+  const view: EngineView2D = {
+    canvas, check: checkOpen, get frame() { return last.frame; },
+    get width() { return cssWidth; }, get height() { return cssHeight; },
+  };
   const link: EngineLink2D = {
-    engine, limit, canvas, viewport: { get width() { return cssWidth; }, get height() { return cssHeight; } },
+    engine, limit, canvas, viewport: view,
     gone: () => destroyed || renderer.lost,
     check(scene) { checkOpen(); ownedScene(scene as Scene2D); },
-  };
-  const view: EngineView2D = {
-    get frame() { return last.frame; }, get cssWidth() { return cssWidth; }, get cssHeight() { return cssHeight; },
-    get pixelsX() { return canvas.width; }, get pixelsY() { return canvas.height; }, check: checkOpen,
   };
   engineViews.set(engine, view);
   let frame = 0, loop: FrameRequestCallback | undefined, following: ResizeObserver | undefined;

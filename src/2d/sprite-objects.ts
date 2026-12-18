@@ -468,9 +468,6 @@ export class Sprite2D extends Item2D {
     this.listeners?.get(type)?.delete(fn);
   }
 
-  #params: HookParams2D | null = null;
-  #paramsOf: object | null = null;
-
   constructor(host: ObjectHost2D, slot: number) {
     super(host, slot);
     this.p = host.scalars;
@@ -616,12 +613,8 @@ export class Sprite2D extends Item2D {
    * one gives undefined.
    */
   get params(): HookParams2D {
-    const slot = this.live(), effects = this.h.scene.spriteEffects(), definition = effects.hookDefinition(slot);
-    if (this.#params === null || this.#paramsOf !== definition) {
-      this.#params = effects.params(slot, this);
-      this.#paramsOf = definition;
-    }
-    return this.#params;
+    const slot = this.live();
+    return this.h.scene.spriteEffects().params(slot, this);
   }
 
   /** Internal: a write through params. */

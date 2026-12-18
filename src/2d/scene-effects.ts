@@ -119,15 +119,10 @@ export class SceneEffects2D<R extends TextureRecord> {
     return effect;
   }
 
-  /** The definition a sprite's params object was made for: a sprite given another hook needs a new object. */
-  hookDefinition(slot: number): object | null {
-    const effect = this.slots[slot]?.effect;
-    return effect?.kind === 'hook' ? effect.definition : null;
-  }
-
   /** The params object of the hook a sprite draws through. */
   params(slot: number, owner: HookParamOwner2D): HookParams2D {
-    return this.#hooks!.params(this.#hookOf(slot).definition, owner);
+    const hook = this.#hookOf(slot);
+    return this.#hooks!.params(hook.definition, owner);
   }
 
   /** Writes one parameter of a sprite's hook in place, without allocating; shared with sprites of the same binding and texture. */

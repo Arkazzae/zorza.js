@@ -5,7 +5,7 @@ import type { Renderer2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type Scene2D, type Texture2D, type TextureRecord } from './scene.ts';
 
 /** What capture reads of its engine: the frames drawn so far and the logical viewport. */
-export interface TargetView2D { readonly frame: number; readonly cssWidth: number; readonly cssHeight: number }
+export interface TargetView2D { readonly frame: number; readonly width: number; readonly height: number }
 
 /** Loaded with the target variants only on engines declaring renderTargets. */
 export function installTargets<R extends TextureRecord, B>(
@@ -17,7 +17,7 @@ export function installTargets<R extends TextureRecord, B>(
   const projection = new Float32Array(4);
   /** Draws `scene` into `target` (pixelsX × pixelsY) framed as the logical viewport, as render draws the canvas. */
   function drawTo(scene: DrawScene<R, B>, camera: Camera2D, pixelsX: number, pixelsY: number, target: R): void {
-    const width = view.cssWidth || pixelsX, height = view.cssHeight || pixelsY, zoom = camera.zoom;
+    const width = view.width || pixelsX, height = view.height || pixelsY, zoom = camera.zoom;
     const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
     const x = origin[0], y = origin[1];
     projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;

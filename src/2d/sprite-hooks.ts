@@ -28,6 +28,8 @@ export function sceneHooks(definitions: ReadonlyMap<string, SpriteHookDef2D>): S
 // One prototype per hook: an accessor per parameter, which hands the write to the sprite that owns the object. The
 // owner sits under a symbol, so that a parameter may have any name, `owner` too.
 const prototypes = new WeakMap<SpriteHookDef2D, object>();
+// Only sprites whose params are read need a cache entry. A change of hook changes the prototype.
+const byOwner = new WeakMap<HookParamOwner2D, HookParams2D>();
 const OWNER = Symbol('owner');
 
 function params(definition: SpriteHookDef2D, owner: HookParamOwner2D): HookParams2D {
@@ -43,8 +45,12 @@ function params(definition: SpriteHookDef2D, owner: HookParamOwner2D): HookParam
     }
     prototypes.set(definition, Object.freeze(prototype));
   }
+  const cached = byOwner.get(owner);
+  if (cached && Object.getPrototypeOf(cached) === prototype) return cached;
   // The owner is not enumerable, so the object lists the parameters alone; it refuses names the hook does not declare.
-  return Object.preventExtensions(Object.create(prototype, { [OWNER]: { value: owner } })) as HookParams2D;
+  const result = Object.preventExtensions(Object.create(prototype, { [OWNER]: { value: owner } })) as HookParams2D;
+  byOwner.set(owner, result);
+  return result;
 }
 
 export function checkSpriteHooks(descs: readonly SpriteHookDesc2D[]): ReadonlyMap<string, SpriteHookDef2D> {

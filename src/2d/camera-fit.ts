@@ -16,7 +16,7 @@ export function fitCamera(engine: Engine2D, camera: Camera2D, bounds: CameraBoun
   view.check();
   checkBounds(bounds);
   const padding = options?.padding ?? 0, mode = options?.mode ?? 'contain';
-  const cssWidth = view.cssWidth, cssHeight = view.cssHeight, pixelsX = view.pixelsX, pixelsY = view.pixelsY;
+  const cssWidth = view.width, cssHeight = view.height, pixelsX = view.canvas.width, pixelsY = view.canvas.height;
   if (!(padding >= 0) || 2 * padding >= cssWidth || 2 * padding >= cssHeight || (mode !== 'contain' && mode !== 'cover')) {
     fail('2D camera: fit needs a positive viewport after padding and a valid fit mode');
   }
