@@ -1455,3 +1455,733 @@ zorzajs/input	setBox	(l: PickList, i: number, minX: number, minY: number, minZ: 
 zorzajs/input	setObb	(l: PickList, i: number, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, qx: number, qy: number, qz: number, qw: number) => void
 zorzajs/input	setSphere	(l: PickList, i: number, cx: number, cy: number, cz: number, radius: number) => void
 zorzajs/input	virtualModifierOf	(index: number) => number
+zorzajs/physics	BODY_DYNAMIC	2
+zorzajs/physics	BODY_KINEMATIC	1
+zorzajs/physics	BODY_STATIC	0
+zorzajs/physics	BodyDef	interface
+zorzajs/physics	BodyDef.allowSleep	allowSleep?: boolean
+zorzajs/physics	BodyDef.angularDamping	angularDamping?: number
+zorzajs/physics	BodyDef.angularVelocity	angularVelocity?: ArrayLike<number>
+zorzajs/physics	BodyDef.awake	awake?: boolean
+zorzajs/physics	BodyDef.bodyUserData	bodyUserData?: number
+zorzajs/physics	BodyDef.buoyancySlices	buoyancySlices?: number
+zorzajs/physics	BodyDef.category	category?: number
+zorzajs/physics	BodyDef.ccd	ccd?: boolean
+zorzajs/physics	BodyDef.centerOfMass	centerOfMass?: ArrayLike<number>
+zorzajs/physics	BodyDef.density	density?: number
+zorzajs/physics	BodyDef.events	events?: { begin?: boolean; persist?: boolean; end?: boolean }
+zorzajs/physics	BodyDef.friction	friction?: number
+zorzajs/physics	BodyDef.frictionCombine	frictionCombine?: CombineRule
+zorzajs/physics	BodyDef.gravityScale	gravityScale?: number
+zorzajs/physics	BodyDef.group	group?: number
+zorzajs/physics	BodyDef.gyroscopic	gyroscopic?: boolean
+zorzajs/physics	BodyDef.linearDamping	linearDamping?: number
+zorzajs/physics	BodyDef.linearVelocity	linearVelocity?: ArrayLike<number>
+zorzajs/physics	BodyDef.locks	locks?: number
+zorzajs/physics	BodyDef.mask	mask?: number
+zorzajs/physics	BodyDef.mass	mass?: number
+zorzajs/physics	BodyDef.planar	planar?: 'xy' | 'xz' | 'yz'
+zorzajs/physics	BodyDef.position	position?: ArrayLike<number>
+zorzajs/physics	BodyDef.restitution	restitution?: number
+zorzajs/physics	BodyDef.restitutionCombine	restitutionCombine?: CombineRule
+zorzajs/physics	BodyDef.rollingResistance	rollingResistance?: number
+zorzajs/physics	BodyDef.rotation	rotation?: ArrayLike<number>
+zorzajs/physics	BodyDef.sensor	sensor?: boolean
+zorzajs/physics	BodyDef.shape	shape?: Shape
+zorzajs/physics	BodyDef.shapePosition	shapePosition?: ArrayLike<number>
+zorzajs/physics	BodyDef.shapeRotation	shapeRotation?: ArrayLike<number>
+zorzajs/physics	BodyDef.sleepThreshold	sleepThreshold?: number
+zorzajs/physics	BodyDef.spinningResistance	spinningResistance?: number
+zorzajs/physics	BodyDef.type	type?: BodyType
+zorzajs/physics	BodyDef.userData	userData?: number
+zorzajs/physics	BodyType	type 'static' | 'kinematic' | 'dynamic'
+zorzajs/physics	BoxWaterDef	interface
+zorzajs/physics	BoxWaterDef.angularDrag	angularDrag?: number
+zorzajs/physics	BoxWaterDef.density	density?: number
+zorzajs/physics	BoxWaterDef.kind	kind: 'box'
+zorzajs/physics	BoxWaterDef.linearDrag	linearDrag?: number
+zorzajs/physics	BoxWaterDef.max	max: ArrayLike<number>
+zorzajs/physics	BoxWaterDef.min	min: ArrayLike<number>
+zorzajs/physics	BoxWaterDef.velocity	velocity?: ArrayLike<number>
+zorzajs/physics	COUNT_CONSTRAINTS	1
+zorzajs/physics	COUNT_NARROW	0
+zorzajs/physics	COUNT_PASSES	3
+zorzajs/physics	COUNT_SIZE	4
+zorzajs/physics	COUNT_VISITS	2
+zorzajs/physics	CameraObstructionOptions	interface
+zorzajs/physics	CameraObstructionOptions.filter	filter?: QueryFilterOptions
+zorzajs/physics	CameraObstructionOptions.radius	radius?: number
+zorzajs/physics	ChainOptions	interface
+zorzajs/physics	ChainOptions.anchor	anchor?: number
+zorzajs/physics	ChainOptions.def	def?: BodyDef
+zorzajs/physics	ChainOptions.direction	direction?: Vec
+zorzajs/physics	ChainOptions.linkHalfLength	linkHalfLength: number
+zorzajs/physics	ChainOptions.linkRadius	linkRadius: number
+zorzajs/physics	ChainOptions.links	links: number
+zorzajs/physics	ChainOptions.start	start: Vec
+zorzajs/physics	CharacterController	class typeof CharacterController
+zorzajs/physics	CharacterController.body	readonly body: number
+zorzajs/physics	CharacterController.groundNormal	readonly groundNormal = new Float64Array([0, 1, 0])
+zorzajs/physics	CharacterController.grounded	grounded = false
+zorzajs/physics	CharacterController.maxSlope	maxSlope: number
+zorzajs/physics	CharacterController.move	move(dx: number, dy: number, dz: number, dt: number): number
+zorzajs/physics	CharacterController.position	readonly position = new Float64Array(3)
+zorzajs/physics	CharacterController.setPosition	setPosition(x: number, y: number, z: number): void
+zorzajs/physics	CharacterController.shape	readonly shape: Shape
+zorzajs/physics	CharacterController.skin	skin: number
+zorzajs/physics	CharacterController.stepHeight	stepHeight: number
+zorzajs/physics	CharacterController.velocity	readonly velocity = new Float64Array(3)
+zorzajs/physics	CharacterController.world	readonly world: World
+zorzajs/physics	CharacterOptions	interface
+zorzajs/physics	CharacterOptions.halfHeight	halfHeight: number
+zorzajs/physics	CharacterOptions.mask	mask?: number
+zorzajs/physics	CharacterOptions.maxSlope	maxSlope?: number
+zorzajs/physics	CharacterOptions.position	position: ArrayLike<number>
+zorzajs/physics	CharacterOptions.radius	radius: number
+zorzajs/physics	CharacterOptions.skin	skin?: number
+zorzajs/physics	CharacterOptions.stepHeight	stepHeight?: number
+zorzajs/physics	ClosestPointOptions	interface
+zorzajs/physics	ClosestPointOptions.filter	filter?: QueryFilterOptions
+zorzajs/physics	ClosestPointOptions.maxDistance	maxDistance: number
+zorzajs/physics	ClosestPointOptions.out	out?: PointHit
+zorzajs/physics	ClosestPointOptions.point	point: ArrayLike<number>
+zorzajs/physics	ColliderDef	interface
+zorzajs/physics	ColliderDef.category	category?: number
+zorzajs/physics	ColliderDef.density	density?: number
+zorzajs/physics	ColliderDef.events	events?: { begin?: boolean; persist?: boolean; end?: boolean }
+zorzajs/physics	ColliderDef.friction	friction?: number
+zorzajs/physics	ColliderDef.frictionCombine	frictionCombine?: CombineRule
+zorzajs/physics	ColliderDef.group	group?: number
+zorzajs/physics	ColliderDef.mask	mask?: number
+zorzajs/physics	ColliderDef.position	position?: ArrayLike<number>
+zorzajs/physics	ColliderDef.restitution	restitution?: number
+zorzajs/physics	ColliderDef.restitutionCombine	restitutionCombine?: CombineRule
+zorzajs/physics	ColliderDef.rollingResistance	rollingResistance?: number
+zorzajs/physics	ColliderDef.rotation	rotation?: ArrayLike<number>
+zorzajs/physics	ColliderDef.sensor	sensor?: boolean
+zorzajs/physics	ColliderDef.spinningResistance	spinningResistance?: number
+zorzajs/physics	ColliderDef.userData	userData?: number
+zorzajs/physics	ColliderMaterial	interface
+zorzajs/physics	ColliderMaterial.category	category?: number
+zorzajs/physics	ColliderMaterial.density	density?: number
+zorzajs/physics	ColliderMaterial.friction	friction?: number
+zorzajs/physics	ColliderMaterial.frictionCombine	frictionCombine?: CombineRule
+zorzajs/physics	ColliderMaterial.group	group?: number
+zorzajs/physics	ColliderMaterial.mask	mask?: number
+zorzajs/physics	ColliderMaterial.restitution	restitution?: number
+zorzajs/physics	ColliderMaterial.restitutionCombine	restitutionCombine?: CombineRule
+zorzajs/physics	ColliderMaterial.rollingResistance	rollingResistance?: number
+zorzajs/physics	ColliderMaterial.sensor	sensor?: boolean
+zorzajs/physics	ColliderMaterial.spinningResistance	spinningResistance?: number
+zorzajs/physics	ColliderMaterial.userData	userData?: number
+zorzajs/physics	CombineRule	type 'average' | 'min' | 'max' | 'multiply' | 'geometric'
+zorzajs/physics	CompoundChild	interface
+zorzajs/physics	CompoundChild.category	category?: number
+zorzajs/physics	CompoundChild.density	density?: number
+zorzajs/physics	CompoundChild.friction	friction?: number
+zorzajs/physics	CompoundChild.frictionCombine	frictionCombine?: CombineRule
+zorzajs/physics	CompoundChild.group	group?: number
+zorzajs/physics	CompoundChild.mask	mask?: number
+zorzajs/physics	CompoundChild.position	position?: ArrayLike<number>
+zorzajs/physics	CompoundChild.restitution	restitution?: number
+zorzajs/physics	CompoundChild.restitutionCombine	restitutionCombine?: CombineRule
+zorzajs/physics	CompoundChild.rollingResistance	rollingResistance?: number
+zorzajs/physics	CompoundChild.rotation	rotation?: ArrayLike<number>
+zorzajs/physics	CompoundChild.sensor	sensor?: boolean
+zorzajs/physics	CompoundChild.shape	shape: Shape
+zorzajs/physics	CompoundChild.spinningResistance	spinningResistance?: number
+zorzajs/physics	CompoundChild.userData	userData?: number
+zorzajs/physics	DEBUG_AABBS	2
+zorzajs/physics	DEBUG_COLORS	{ static: number; kinematic: number; awake: number; sleeping: number; sensor: number; aabb: number; contact: number; normal: number; joint: number; }
+zorzajs/physics	DEBUG_CONTACTS	4
+zorzajs/physics	DEBUG_JOINTS	8
+zorzajs/physics	DEBUG_SHAPES	1
+zorzajs/physics	EVENT_CONTACT_BEGIN	1
+zorzajs/physics	EVENT_CONTACT_END	3
+zorzajs/physics	EVENT_CONTACT_PERSIST	2
+zorzajs/physics	EVENT_JOINT_BREAK	6
+zorzajs/physics	EVENT_SENSOR_ENTER	4
+zorzajs/physics	EVENT_SENSOR_EXIT	5
+zorzajs/physics	EVENT_WATER_ENTER	7
+zorzajs/physics	EVENT_WATER_EXIT	8
+zorzajs/physics	EventQueue	class typeof EventQueue
+zorzajs/physics	EventQueue.bodyA	readonly bodyA: Int32Array
+zorzajs/physics	EventQueue.bodyB	readonly bodyB: Int32Array
+zorzajs/physics	EventQueue.capacity	readonly capacity: number
+zorzajs/physics	EventQueue.clear	clear(): void
+zorzajs/physics	EventQueue.colliderA	readonly colliderA: Int32Array
+zorzajs/physics	EventQueue.colliderB	readonly colliderB: Int32Array
+zorzajs/physics	EventQueue.count	count = 0
+zorzajs/physics	EventQueue.dropped	dropped = 0
+zorzajs/physics	EventQueue.impulse	readonly impulse: Float64Array
+zorzajs/physics	EventQueue.normal	readonly normal: Float64Array
+zorzajs/physics	EventQueue.point	readonly point: Float64Array
+zorzajs/physics	EventQueue.push	push(type: number, ca: number, cb: number, ba: number, bb: number): number
+zorzajs/physics	EventQueue.pushWater	pushWater(type: number, body: number, water: number): void
+zorzajs/physics	EventQueue.speed	readonly speed: Float64Array
+zorzajs/physics	EventQueue.type	readonly type: Uint8Array
+zorzajs/physics	EventQueue.water	readonly water: Int32Array
+zorzajs/physics	GerstnerWave	interface
+zorzajs/physics	GerstnerWave.amplitude	amplitude: number
+zorzajs/physics	GerstnerWave.direction	direction: ArrayLike<number>
+zorzajs/physics	GerstnerWave.period	period?: number
+zorzajs/physics	GerstnerWave.phase	phase?: number
+zorzajs/physics	GerstnerWave.steepness	steepness?: number
+zorzajs/physics	GerstnerWave.wavelength	wavelength: number
+zorzajs/physics	HeightfieldData	interface
+zorzajs/physics	HeightfieldData.cellX	cellX: number
+zorzajs/physics	HeightfieldData.cellZ	cellZ: number
+zorzajs/physics	HeightfieldData.cols	cols: number
+zorzajs/physics	HeightfieldData.heights	heights: Float64Array
+zorzajs/physics	HeightfieldData.maxHeight	maxHeight: number
+zorzajs/physics	HeightfieldData.minHeight	minHeight: number
+zorzajs/physics	HeightfieldData.rows	rows: number
+zorzajs/physics	HeightfieldWaterDef	interface
+zorzajs/physics	HeightfieldWaterDef.angularDrag	angularDrag?: number
+zorzajs/physics	HeightfieldWaterDef.density	density?: number
+zorzajs/physics	HeightfieldWaterDef.field	field: HeightfieldData
+zorzajs/physics	HeightfieldWaterDef.kind	kind: 'heightfield'
+zorzajs/physics	HeightfieldWaterDef.linearDrag	linearDrag?: number
+zorzajs/physics	HeightfieldWaterDef.origin	origin?: ArrayLike<number>
+zorzajs/physics	HeightfieldWaterDef.velocity	velocity?: ArrayLike<number>
+zorzajs/physics	HullData	interface
+zorzajs/physics	HullData.edgeCount	edgeCount: number
+zorzajs/physics	HullData.edgeFaces	edgeFaces: Int32Array
+zorzajs/physics	HullData.edgeVerts	edgeVerts: Int32Array
+zorzajs/physics	HullData.faceCount	faceCount: number
+zorzajs/physics	HullData.faceStart	faceStart: Int32Array
+zorzajs/physics	HullData.faceVerts	faceVerts: Int32Array
+zorzajs/physics	HullData.neighborStart	neighborStart: Int32Array
+zorzajs/physics	HullData.neighbors	neighbors: Int32Array
+zorzajs/physics	HullData.planes	planes: Float64Array
+zorzajs/physics	HullData.vertexCount	vertexCount: number
+zorzajs/physics	HullData.vertexFaceStart	vertexFaceStart: Int32Array
+zorzajs/physics	HullData.vertexFaces	vertexFaces: Int32Array
+zorzajs/physics	HullData.vertices	vertices: Float64Array
+zorzajs/physics	JointDef	interface
+zorzajs/physics	JointDef.anchor	anchor?: ArrayLike<number>
+zorzajs/physics	JointDef.anchorA	anchorA?: ArrayLike<number>
+zorzajs/physics	JointDef.anchorB	anchorB?: ArrayLike<number>
+zorzajs/physics	JointDef.axis	axis?: ArrayLike<number>
+zorzajs/physics	JointDef.bodyA	bodyA: number
+zorzajs/physics	JointDef.bodyB	bodyB: number
+zorzajs/physics	JointDef.breakForce	breakForce?: number
+zorzajs/physics	JointDef.breakTorque	breakTorque?: number
+zorzajs/physics	JointDef.collideConnected	collideConnected?: boolean
+zorzajs/physics	JointDef.coneAngle	coneAngle?: number
+zorzajs/physics	JointDef.dampingRatio	dampingRatio?: number
+zorzajs/physics	JointDef.enableLimit	enableLimit?: boolean
+zorzajs/physics	JointDef.enableMotor	enableMotor?: boolean
+zorzajs/physics	JointDef.hertz	hertz?: number
+zorzajs/physics	JointDef.length	length?: number
+zorzajs/physics	JointDef.lower	lower?: number
+zorzajs/physics	JointDef.maxMotorForce	maxMotorForce?: number
+zorzajs/physics	JointDef.motorSpeed	motorSpeed?: number
+zorzajs/physics	JointDef.twistLower	twistLower?: number
+zorzajs/physics	JointDef.twistUpper	twistUpper?: number
+zorzajs/physics	JointDef.type	type: JointType
+zorzajs/physics	JointDef.upper	upper?: number
+zorzajs/physics	JointDef.userData	userData?: number
+zorzajs/physics	JointType	type 'fixed' | 'ball' | 'hinge' | 'slider' | 'distance' | 'spring' | 'cone'
+zorzajs/physics	LOCK_RX	8
+zorzajs/physics	LOCK_RY	16
+zorzajs/physics	LOCK_RZ	32
+zorzajs/physics	LOCK_TX	1
+zorzajs/physics	LOCK_TY	2
+zorzajs/physics	LOCK_TZ	4
+zorzajs/physics	MeshData	interface
+zorzajs/physics	MeshData.edgeFlags	edgeFlags: Uint8Array
+zorzajs/physics	MeshData.indices	indices: Int32Array
+zorzajs/physics	MeshData.nodeA	nodeA: Int32Array
+zorzajs/physics	MeshData.nodeB	nodeB: Int32Array
+zorzajs/physics	MeshData.nodeBox	nodeBox: Float64Array
+zorzajs/physics	MeshData.nodeCount	nodeCount: number
+zorzajs/physics	MeshData.normals	normals: Float64Array
+zorzajs/physics	MeshData.triOrder	triOrder: Int32Array
+zorzajs/physics	MeshData.triangleCount	triangleCount: number
+zorzajs/physics	MeshData.vertexCount	vertexCount: number
+zorzajs/physics	MeshData.vertices	vertices: Float64Array
+zorzajs/physics	MeshOptions	interface
+zorzajs/physics	MeshOptions.activeEdgeAngle	activeEdgeAngle?: number
+zorzajs/physics	MeshOptions.leafSize	leafSize?: number
+zorzajs/physics	OverlapAabbOptions	interface
+zorzajs/physics	OverlapAabbOptions.filter	filter?: QueryFilterOptions
+zorzajs/physics	OverlapAabbOptions.max	max: ArrayLike<number>
+zorzajs/physics	OverlapAabbOptions.min	min: ArrayLike<number>
+zorzajs/physics	OverlapAabbOptions.out	out?: number[]
+zorzajs/physics	OverlapShapeOptions	interface
+zorzajs/physics	OverlapShapeOptions.filter	filter?: QueryFilterOptions
+zorzajs/physics	OverlapShapeOptions.out	out?: number[]
+zorzajs/physics	OverlapShapeOptions.position	position: ArrayLike<number>
+zorzajs/physics	OverlapShapeOptions.rotation	rotation?: ArrayLike<number>
+zorzajs/physics	OverlapShapeOptions.shape	shape: Shape
+zorzajs/physics	PHASE_BROAD	0
+zorzajs/physics	PHASE_COUNT	7
+zorzajs/physics	PHASE_EVENTS	4
+zorzajs/physics	PHASE_ISLANDS	5
+zorzajs/physics	PHASE_NAMES	string[]
+zorzajs/physics	PHASE_NARROW	1
+zorzajs/physics	PHASE_POSITIONS	3
+zorzajs/physics	PHASE_SLEEP	6
+zorzajs/physics	PHASE_SOLVER	2
+zorzajs/physics	PlaneWaterDef	interface
+zorzajs/physics	PlaneWaterDef.angularDrag	angularDrag?: number
+zorzajs/physics	PlaneWaterDef.density	density?: number
+zorzajs/physics	PlaneWaterDef.kind	kind: 'plane'
+zorzajs/physics	PlaneWaterDef.linearDrag	linearDrag?: number
+zorzajs/physics	PlaneWaterDef.normal	normal?: ArrayLike<number>
+zorzajs/physics	PlaneWaterDef.offset	offset?: number
+zorzajs/physics	PlaneWaterDef.velocity	velocity?: ArrayLike<number>
+zorzajs/physics	PointHit	class typeof PointHit
+zorzajs/physics	PointHit.body	body = 0
+zorzajs/physics	PointHit.collider	collider = 0
+zorzajs/physics	PointHit.distance	distance = 0
+zorzajs/physics	PointHit.hit	hit = false
+zorzajs/physics	PointHit.inside	inside = false
+zorzajs/physics	PointHit.normal	readonly normal = new Float64Array(3)
+zorzajs/physics	PointHit.point	readonly point = new Float64Array(3)
+zorzajs/physics	QueryFilter	class typeof QueryFilter
+zorzajs/physics	QueryFilter.excludeBody	excludeBody = 0
+zorzajs/physics	QueryFilter.excludeBody2	excludeBody2 = 0
+zorzajs/physics	QueryFilter.excludeDynamic	excludeDynamic = false
+zorzajs/physics	QueryFilter.excludeStatic	excludeStatic = false
+zorzajs/physics	QueryFilter.includeSensors	includeSensors = false
+zorzajs/physics	QueryFilter.mask	mask = 0xffffffff
+zorzajs/physics	QueryFilterOptions	type Partial<QueryFilter>
+zorzajs/physics	Ragdoll	interface
+zorzajs/physics	Ragdoll.bodies	bodies: { pelvis: number; torso: number; head: number; upperArmL: number; lowerArmL: number; upperArmR: number; lowerArmR: number; thighL: number; shinL: number; thighR: number; shinR: number }
+zorzajs/physics	Ragdoll.joints	joints: number[]
+zorzajs/physics	RayCastOptions	interface
+zorzajs/physics	RayCastOptions.filter	filter?: QueryFilterOptions
+zorzajs/physics	RayCastOptions.from	from: ArrayLike<number>
+zorzajs/physics	RayCastOptions.out	out?: RayHit
+zorzajs/physics	RayCastOptions.to	to: ArrayLike<number>
+zorzajs/physics	RayHit	class typeof RayHit
+zorzajs/physics	RayHit.body	body = 0
+zorzajs/physics	RayHit.collider	collider = 0
+zorzajs/physics	RayHit.distance	distance = 0
+zorzajs/physics	RayHit.hit	hit = false
+zorzajs/physics	RayHit.normal	readonly normal = new Float64Array(3)
+zorzajs/physics	RayHit.point	readonly point = new Float64Array(3)
+zorzajs/physics	RayHit.triangle	triangle = -1
+zorzajs/physics	SHAPE_BOX	2
+zorzajs/physics	SHAPE_CAPSULE	1
+zorzajs/physics	SHAPE_COMPOUND	9
+zorzajs/physics	SHAPE_CYLINDER	3
+zorzajs/physics	SHAPE_HEIGHTFIELD	8
+zorzajs/physics	SHAPE_HULL	4
+zorzajs/physics	SHAPE_MESH	7
+zorzajs/physics	SHAPE_PLANE	6
+zorzajs/physics	SHAPE_SPHERE	0
+zorzajs/physics	Shape	class typeof Shape
+zorzajs/physics	Shape.boundingRadius	boundingRadius = 0
+zorzajs/physics	Shape.children	children: CompoundChild[] | null = null
+zorzajs/physics	Shape.com	readonly com = new Float64Array(3)
+zorzajs/physics	Shape.heightfield	heightfield: HeightfieldData | null = null
+zorzajs/physics	Shape.hull	hull: HullData | null = null
+zorzajs/physics	Shape.hx	hx = 0
+zorzajs/physics	Shape.hy	hy = 0
+zorzajs/physics	Shape.hz	hz = 0
+zorzajs/physics	Shape.inertia	readonly inertia = new Float64Array(6)
+zorzajs/physics	Shape.isConvex	get isConvex(): boolean
+zorzajs/physics	Shape.isStaticOnly	get isStaticOnly(): boolean
+zorzajs/physics	Shape.kind	get kind(): ShapeKind
+zorzajs/physics	Shape.localAabb	readonly localAabb = new Float64Array(6)
+zorzajs/physics	Shape.mesh	mesh: MeshData | null = null
+zorzajs/physics	Shape.plane	readonly plane = new Float64Array(4)
+zorzajs/physics	Shape.radius	radius = 0
+zorzajs/physics	Shape.thickness	thickness = 1e6
+zorzajs/physics	Shape.type	readonly type: number
+zorzajs/physics	Shape.volume	volume = 0
+zorzajs/physics	ShapeCastOptions	interface
+zorzajs/physics	ShapeCastOptions.filter	filter?: QueryFilterOptions
+zorzajs/physics	ShapeCastOptions.from	from: ArrayLike<number>
+zorzajs/physics	ShapeCastOptions.out	out?: ShapeHit
+zorzajs/physics	ShapeCastOptions.rotation	rotation?: ArrayLike<number>
+zorzajs/physics	ShapeCastOptions.shape	shape: Shape
+zorzajs/physics	ShapeCastOptions.to	to: ArrayLike<number>
+zorzajs/physics	ShapeHit	class typeof ShapeHit
+zorzajs/physics	ShapeHit.body	body = 0
+zorzajs/physics	ShapeHit.collider	collider = 0
+zorzajs/physics	ShapeHit.distance	distance = 0
+zorzajs/physics	ShapeHit.hit	hit = false
+zorzajs/physics	ShapeHit.normal	readonly normal = new Float64Array(3)
+zorzajs/physics	ShapeHit.point	readonly point = new Float64Array(3)
+zorzajs/physics	ShapeHit.startsOverlapping	startsOverlapping = false
+zorzajs/physics	ShapeKind	type 'sphere' | 'capsule' | 'box' | 'cylinder' | 'hull' | 'triangle' | 'plane' | 'mesh' | 'heightfield' | 'compound'
+zorzajs/physics	WaterDef	type PlaneWaterDef | BoxWaterDef | WavesWaterDef | HeightfieldWaterDef
+zorzajs/physics	WaterProperties	interface
+zorzajs/physics	WaterProperties.angularDrag	angularDrag?: number
+zorzajs/physics	WaterProperties.density	density?: number
+zorzajs/physics	WaterProperties.linearDrag	linearDrag?: number
+zorzajs/physics	WaterProperties.velocity	velocity?: ArrayLike<number>
+zorzajs/physics	WavesWaterDef	interface
+zorzajs/physics	WavesWaterDef.angularDrag	angularDrag?: number
+zorzajs/physics	WavesWaterDef.density	density?: number
+zorzajs/physics	WavesWaterDef.height	height?: number
+zorzajs/physics	WavesWaterDef.kind	kind: 'waves'
+zorzajs/physics	WavesWaterDef.linearDrag	linearDrag?: number
+zorzajs/physics	WavesWaterDef.velocity	velocity?: ArrayLike<number>
+zorzajs/physics	WavesWaterDef.waves	waves: readonly GerstnerWave[]
+zorzajs/physics	World	class typeof World
+zorzajs/physics	World.addCollider	addCollider(body: number, shape: Shape, def: ColliderDef =
+zorzajs/physics	World.alpha	get alpha(): number
+zorzajs/physics	World.applyAngularImpulse	applyAngularImpulse(body: number, jx: number, jy: number, jz: number): void
+zorzajs/physics	World.applyForce	applyForce(body: number, fx: number, fy: number, fz: number, point?: ArrayLike<number>): void
+zorzajs/physics	World.applyImpulse	applyImpulse(body: number, jx: number, jy: number, jz: number, point?: ArrayLike<number>): void
+zorzajs/physics	World.applyTorque	applyTorque(body: number, tx: number, ty: number, tz: number): void
+zorzajs/physics	World.bodies	readonly bodies: BodyStore
+zorzajs/physics	World.closestPoint	closestPoint(options: ClosestPointOptions): PointHit | null
+zorzajs/physics	World.colliderSlotOf	colliderSlotOf(collider: number): number
+zorzajs/physics	World.colliders	readonly colliders: ColliderStore
+zorzajs/physics	World.config	readonly config: WorldConfig
+zorzajs/physics	World.contacts	readonly contacts: ContactStore
+zorzajs/physics	World.counters	readonly counters = new Float64Array(COUNT_SIZE)
+zorzajs/physics	World.createBody	createBody(def: BodyDef =
+zorzajs/physics	World.createJoint	createJoint(def: JointDef): number
+zorzajs/physics	World.createWater	createWater(def: WaterDef): number
+zorzajs/physics	World.destroyBody	destroyBody(handle: number): boolean
+zorzajs/physics	World.destroyJoint	destroyJoint(joint: number): boolean
+zorzajs/physics	World.destroyWater	destroyWater(handle: number): boolean
+zorzajs/physics	World.events	readonly events: EventQueue
+zorzajs/physics	World.fixedStep	fixedStep(): void
+zorzajs/physics	World.generationLimit	readonly generationLimit: number
+zorzajs/physics	World.getAngularVelocity	getAngularVelocity(body: number, out: Float64Array | Float32Array | number[]): boolean
+zorzajs/physics	World.getCenterOfMass	getCenterOfMass(body: number, out: Float64Array | Float32Array | number[]): boolean
+zorzajs/physics	World.getColliderBody	getColliderBody(collider: number): number
+zorzajs/physics	World.getJointAnchors	getJointAnchors(joint: number, out: Float64Array | Float32Array | number[]): boolean
+zorzajs/physics	World.getJointForce	getJointForce(joint: number): number
+zorzajs/physics	World.getJointTorque	getJointTorque(joint: number): number
+zorzajs/physics	World.getJointValue	getJointValue(joint: number): number
+zorzajs/physics	World.getLinearVelocity	getLinearVelocity(body: number, out: Float64Array | Float32Array | number[]): boolean
+zorzajs/physics	World.getMass	getMass(body: number): number
+zorzajs/physics	World.getPosition	getPosition(body: number, out: Float64Array | Float32Array | number[]): boolean
+zorzajs/physics	World.getRotation	getRotation(body: number, out: Float64Array | Float32Array | number[]): boolean
+zorzajs/physics	World.hash	hash(): number
+zorzajs/physics	World.isAwake	isAwake(body: number): boolean
+zorzajs/physics	World.isColliderValid	isColliderValid(collider: number): boolean
+zorzajs/physics	World.isJointBroken	isJointBroken(joint: number): boolean
+zorzajs/physics	World.isJointValid	isJointValid(joint: number): boolean
+zorzajs/physics	World.isValid	isValid(body: number): boolean
+zorzajs/physics	World.isWaterValid	isWaterValid(handle: number): boolean
+zorzajs/physics	World.jointSlotOf	jointSlotOf(joint: number): number
+zorzajs/physics	World.joints	readonly joints: JointStore
+zorzajs/physics	World.moveKinematic	moveKinematic(body: number, position: ArrayLike<number>, rotation: ArrayLike<number> | null, dt: number): void
+zorzajs/physics	World.movingTree	readonly movingTree: AabbTree
+zorzajs/physics	World.nextContactEdge	nextContactEdge(body: number, edge: number): number
+zorzajs/physics	World.originInto	originInto(b: number, out: Float64Array | Float32Array | number[]): void
+zorzajs/physics	World.overlapAabb	overlapAabb(options: OverlapAabbOptions): number[]
+zorzajs/physics	World.overlapShape	overlapShape(options: OverlapShapeOptions): number[]
+zorzajs/physics	World.pairs	readonly pairs: PairTable
+zorzajs/physics	World.proxyA	readonly proxyA = new Convex()
+zorzajs/physics	World.proxyB	readonly proxyB = new Convex()
+zorzajs/physics	World.rayCast	rayCast(options: RayCastOptions): RayHit | null
+zorzajs/physics	World.removeCollider	removeCollider(collider: number): boolean
+zorzajs/physics	World.restore	restore(buf: Uint8Array): void
+zorzajs/physics	World.setAngularVelocity	setAngularVelocity(body: number, x: number, y: number, z: number): void
+zorzajs/physics	World.setBullet	setBullet(body: number, on: boolean): void
+zorzajs/physics	World.setClock	setClock(clock: (() => number) | null): void
+zorzajs/physics	World.setDamping	setDamping(body: number, linear: number, angular: number): void
+zorzajs/physics	World.setGravityScale	setGravityScale(body: number, s: number): void
+zorzajs/physics	World.setJointLimits	setJointLimits(joint: number, lower: number, upper: number, enable = true): void
+zorzajs/physics	World.setJointMotor	setJointMotor(joint: number, speed: number, maxForce: number, enable = true): void
+zorzajs/physics	World.setJointSpring	setJointSpring(joint: number, hertz: number, dampingRatio: number, length?: number): void
+zorzajs/physics	World.setLinearVelocity	setLinearVelocity(body: number, x: number, y: number, z: number): void
+zorzajs/physics	World.setLocks	setLocks(body: number, locks: number): void
+zorzajs/physics	World.setProxy	setProxy(P: Convex, c: number): void
+zorzajs/physics	World.setTransform	setTransform(body: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void
+zorzajs/physics	World.shapeCast	shapeCast(options: ShapeCastOptions): ShapeHit | null
+zorzajs/physics	World.shapes	readonly shapes: Shape[] = []
+zorzajs/physics	World.sleepBody	sleepBody(body: number): void
+zorzajs/physics	World.slotOf	slotOf(body: number): number
+zorzajs/physics	World.snapshot	snapshot(out?: Uint8Array): Uint8Array
+zorzajs/physics	World.snapshotSize	get snapshotSize(): number
+zorzajs/physics	World.state	readonly state = new StateRegistry()
+zorzajs/physics	World.staticBody	staticBody(): number
+zorzajs/physics	World.staticTree	readonly staticTree: AabbTree
+zorzajs/physics	World.stats	get stats(): WorldStats
+zorzajs/physics	World.step	step(dt: number): void
+zorzajs/physics	World.stepCount	get stepCount(): number
+zorzajs/physics	World.syncBody	syncBody(b: number): void
+zorzajs/physics	World.time	get time(): number
+zorzajs/physics	World.timings	readonly timings = new Float64Array(PHASE_COUNT)
+zorzajs/physics	World.union	union(a: number, b: number): void
+zorzajs/physics	World.wake	wake(b: number): void
+zorzajs/physics	World.wakeBody	wakeBody(body: number): void
+zorzajs/physics	World.worldInvInertia	worldInvInertia(b: number, out: Float64Array, o: number): void
+zorzajs/physics	World.writeMatrices	writeMatrices(bodies: ArrayLike<number>, count: number, out: Float32Array | Float64Array, offset = 0): void
+zorzajs/physics	World.writePose	writePose(body: number, out: Float32Array | Float64Array, interpolate = false): boolean
+zorzajs/physics	World.writeTransforms	writeTransforms(out: Float32Array | Float64Array, stride = 7, offset = 0, interpolate = false): number
+zorzajs/physics	WorldConfig	interface
+zorzajs/physics	WorldConfig.aabbMargin	aabbMargin: number
+zorzajs/physics	WorldConfig.baumgarte	baumgarte: number
+zorzajs/physics	WorldConfig.blockSweeps	blockSweeps: number
+zorzajs/physics	WorldConfig.collisionSubsteps	collisionSubsteps: number
+zorzajs/physics	WorldConfig.contactDampingRatio	contactDampingRatio: number
+zorzajs/physics	WorldConfig.contactHertz	contactHertz: number
+zorzajs/physics	WorldConfig.contactMode	contactMode: 'rigid' | 'ngs' | 'soft'
+zorzajs/physics	WorldConfig.contactSlop	contactSlop: number
+zorzajs/physics	WorldConfig.enableSleep	enableSleep: boolean
+zorzajs/physics	WorldConfig.faceTolerance	faceTolerance: number
+zorzajs/physics	WorldConfig.gravity	gravity: Float64Array
+zorzajs/physics	WorldConfig.iterations	iterations: number
+zorzajs/physics	WorldConfig.jointBaumgarte	jointBaumgarte: number
+zorzajs/physics	WorldConfig.jointDampingRatio	jointDampingRatio: number
+zorzajs/physics	WorldConfig.jointHertz	jointHertz: number
+zorzajs/physics	WorldConfig.jointIterations	jointIterations: number
+zorzajs/physics	WorldConfig.jointPasses	jointPasses: number
+zorzajs/physics	WorldConfig.jointSubstepProjection	jointSubstepProjection: number
+zorzajs/physics	WorldConfig.matchDistance	matchDistance: number
+zorzajs/physics	WorldConfig.maxAngularSpeed	maxAngularSpeed: number
+zorzajs/physics	WorldConfig.maxBodies	maxBodies: number
+zorzajs/physics	WorldConfig.maxColliders	maxColliders: number
+zorzajs/physics	WorldConfig.maxContacts	maxContacts: number
+zorzajs/physics	WorldConfig.maxCorrection	maxCorrection: number
+zorzajs/physics	WorldConfig.maxEvents	maxEvents: number
+zorzajs/physics	WorldConfig.maxJoints	maxJoints: number
+zorzajs/physics	WorldConfig.maxLinearSpeed	maxLinearSpeed: number
+zorzajs/physics	WorldConfig.maxManifolds	maxManifolds: number
+zorzajs/physics	WorldConfig.maxPushVelocity	maxPushVelocity: number
+zorzajs/physics	WorldConfig.maxRelaxIterations	maxRelaxIterations: number
+zorzajs/physics	WorldConfig.maxSpeculativeDistance	maxSpeculativeDistance: number
+zorzajs/physics	WorldConfig.maxStepsPerCall	maxStepsPerCall: number
+zorzajs/physics	WorldConfig.maxWaters	maxWaters: number
+zorzajs/physics	WorldConfig.persistEvents	persistEvents: boolean
+zorzajs/physics	WorldConfig.positionIterations	positionIterations: number
+zorzajs/physics	WorldConfig.relaxBudget	relaxBudget: number
+zorzajs/physics	WorldConfig.relaxIterations	relaxIterations: number
+zorzajs/physics	WorldConfig.relaxTolerance	relaxTolerance: number
+zorzajs/physics	WorldConfig.restitutionThreshold	restitutionThreshold: number
+zorzajs/physics	WorldConfig.sleepDamping	sleepDamping: number
+zorzajs/physics	WorldConfig.sleepThreshold	sleepThreshold: number
+zorzajs/physics	WorldConfig.softnessBlend	softnessBlend: number
+zorzajs/physics	WorldConfig.speculativeDistance	speculativeDistance: number
+zorzajs/physics	WorldConfig.speculativeScale	speculativeScale: number
+zorzajs/physics	WorldConfig.substeps	substeps: number
+zorzajs/physics	WorldConfig.supportPass	supportPass: boolean
+zorzajs/physics	WorldConfig.timeScale	timeScale: number
+zorzajs/physics	WorldConfig.timeToSleep	timeToSleep: number
+zorzajs/physics	WorldConfig.timestep	timestep: number
+zorzajs/physics	WorldConfig.touchSlop	touchSlop: number
+zorzajs/physics	WorldOptions	interface
+zorzajs/physics	WorldOptions.aabbMargin	aabbMargin?: number
+zorzajs/physics	WorldOptions.baumgarte	baumgarte?: number
+zorzajs/physics	WorldOptions.blockSweeps	blockSweeps?: number
+zorzajs/physics	WorldOptions.collisionSubsteps	collisionSubsteps?: number
+zorzajs/physics	WorldOptions.contactDampingRatio	contactDampingRatio?: number
+zorzajs/physics	WorldOptions.contactHertz	contactHertz?: number
+zorzajs/physics	WorldOptions.contactMode	contactMode?: 'rigid' | 'ngs' | 'soft'
+zorzajs/physics	WorldOptions.contactSlop	contactSlop?: number
+zorzajs/physics	WorldOptions.enableSleep	enableSleep?: boolean
+zorzajs/physics	WorldOptions.faceTolerance	faceTolerance?: number
+zorzajs/physics	WorldOptions.gravity	gravity?: ArrayLike<number>
+zorzajs/physics	WorldOptions.iterations	iterations?: number
+zorzajs/physics	WorldOptions.jointBaumgarte	jointBaumgarte?: number
+zorzajs/physics	WorldOptions.jointDampingRatio	jointDampingRatio?: number
+zorzajs/physics	WorldOptions.jointHertz	jointHertz?: number
+zorzajs/physics	WorldOptions.jointIterations	jointIterations?: number
+zorzajs/physics	WorldOptions.jointPasses	jointPasses?: number
+zorzajs/physics	WorldOptions.jointSubstepProjection	jointSubstepProjection?: number
+zorzajs/physics	WorldOptions.matchDistance	matchDistance?: number
+zorzajs/physics	WorldOptions.maxAngularSpeed	maxAngularSpeed?: number
+zorzajs/physics	WorldOptions.maxBodies	maxBodies?: number
+zorzajs/physics	WorldOptions.maxColliders	maxColliders?: number
+zorzajs/physics	WorldOptions.maxContacts	maxContacts?: number
+zorzajs/physics	WorldOptions.maxCorrection	maxCorrection?: number
+zorzajs/physics	WorldOptions.maxEvents	maxEvents?: number
+zorzajs/physics	WorldOptions.maxJoints	maxJoints?: number
+zorzajs/physics	WorldOptions.maxLinearSpeed	maxLinearSpeed?: number
+zorzajs/physics	WorldOptions.maxManifolds	maxManifolds?: number
+zorzajs/physics	WorldOptions.maxPushVelocity	maxPushVelocity?: number
+zorzajs/physics	WorldOptions.maxRelaxIterations	maxRelaxIterations?: number
+zorzajs/physics	WorldOptions.maxSpeculativeDistance	maxSpeculativeDistance?: number
+zorzajs/physics	WorldOptions.maxStepsPerCall	maxStepsPerCall?: number
+zorzajs/physics	WorldOptions.maxWaters	maxWaters?: number
+zorzajs/physics	WorldOptions.persistEvents	persistEvents?: boolean
+zorzajs/physics	WorldOptions.positionIterations	positionIterations?: number
+zorzajs/physics	WorldOptions.relaxBudget	relaxBudget?: number
+zorzajs/physics	WorldOptions.relaxIterations	relaxIterations?: number
+zorzajs/physics	WorldOptions.relaxTolerance	relaxTolerance?: number
+zorzajs/physics	WorldOptions.restitutionThreshold	restitutionThreshold?: number
+zorzajs/physics	WorldOptions.sleepDamping	sleepDamping?: number
+zorzajs/physics	WorldOptions.sleepThreshold	sleepThreshold?: number
+zorzajs/physics	WorldOptions.softnessBlend	softnessBlend?: number
+zorzajs/physics	WorldOptions.speculativeDistance	speculativeDistance?: number
+zorzajs/physics	WorldOptions.speculativeScale	speculativeScale?: number
+zorzajs/physics	WorldOptions.substeps	substeps?: number
+zorzajs/physics	WorldOptions.supportPass	supportPass?: boolean
+zorzajs/physics	WorldOptions.timeScale	timeScale?: number
+zorzajs/physics	WorldOptions.timeToSleep	timeToSleep?: number
+zorzajs/physics	WorldOptions.timestep	timestep?: number
+zorzajs/physics	WorldOptions.touchSlop	touchSlop?: number
+zorzajs/physics	WorldStats	interface
+zorzajs/physics	WorldStats.awakeBodies	awakeBodies: number
+zorzajs/physics	WorldStats.bodies	bodies: number
+zorzajs/physics	WorldStats.colliders	colliders: number
+zorzajs/physics	WorldStats.constraints	constraints: number
+zorzajs/physics	WorldStats.contacts	contacts: number
+zorzajs/physics	WorldStats.generationWraps	generationWraps: number
+zorzajs/physics	WorldStats.joints	joints: number
+zorzajs/physics	WorldStats.manifolds	manifolds: number
+zorzajs/physics	WorldStats.overflow	overflow: number
+zorzajs/physics	WorldStats.steps	steps: number
+zorzajs/physics	axisAngle	(x: number, y: number, z: number, angle: number) => number[]
+zorzajs/physics	boxShape	(width: number, height: number, depth: number, rounding?: number) => Shape
+zorzajs/physics	buildHull	(input: ArrayLike<number>) => HullData
+zorzajs/physics	cameraObstruction	(world: World, options?: CameraObstructionOptions) => (arm: Float64Array<ArrayBufferLike>) => void
+zorzajs/physics	capsuleShape	(radius: number, height: number) => Shape
+zorzajs/physics	chain	(w: World, o: ChainOptions) => { bodies: number[]; joints: number[]; }
+zorzajs/physics	compound	(children: CompoundChild[]) => Shape
+zorzajs/physics	convexHull	(points: ArrayLike<number>, rounding?: number) => Shape
+zorzajs/physics	cylinderShape	(radius: number, height: number, rounding?: number) => Shape
+zorzajs/physics	debugDraw	(w: World, out: Float32Array<ArrayBufferLike>, colors?: Uint32Array<ArrayBufferLike> | null, flags?: number, maxTriangles?: number) => number
+zorzajs/physics	halfSpace	(nx: number, ny: number, nz: number, offset?: number) => Shape
+zorzajs/physics	heightfield	(cols: number, rows: number, heights: ArrayLike<number>, cellX: number, cellZ: number) => Shape
+zorzajs/physics	hullFromData	(hull: HullData, rounding?: number) => Shape
+zorzajs/physics	pyramid	(w: World, rows: number, h: number, base: Vec, def?: BodyDef, gap?: number) => number[]
+zorzajs/physics	ragdoll	(w: World, position: Vec, scale?: number, def?: BodyDef, group?: number) => Ragdoll
+zorzajs/physics	rayCastCollider	(w: World, collider: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit) => boolean
+zorzajs/physics	rotationFromTo	(ax: number, ay: number, az: number, bx: number, by: number, bz: number) => number[]
+zorzajs/physics	sphereShape	(radius: number) => Shape
+zorzajs/physics	stack	(w: World, shape: Shape, count: number, base: Vec, halfHeight: number, def?: BodyDef, gap?: number) => number[]
+zorzajs/physics	triangleMesh	(vertices: ArrayLike<number>, indices: ArrayLike<number>, options?: MeshOptions) => Shape
+zorzajs/physics2d	AabbQueryOptions2D	interface
+zorzajs/physics2d	AabbQueryOptions2D.filter	filter?: QueryFilter2D
+zorzajs/physics2d	AabbQueryOptions2D.max	max: ArrayLike<number>
+zorzajs/physics2d	AabbQueryOptions2D.min	min: ArrayLike<number>
+zorzajs/physics2d	AabbQueryOptions2D.out	out?: number[]
+zorzajs/physics2d	BodyDef2D	interface
+zorzajs/physics2d	BodyDef2D.angle	angle?: number
+zorzajs/physics2d	BodyDef2D.angularDamping	angularDamping?: number
+zorzajs/physics2d	BodyDef2D.angularVelocity	angularVelocity?: number
+zorzajs/physics2d	BodyDef2D.ccd	ccd?: boolean
+zorzajs/physics2d	BodyDef2D.fixedRotation	fixedRotation?: boolean
+zorzajs/physics2d	BodyDef2D.gravityScale	gravityScale?: number
+zorzajs/physics2d	BodyDef2D.linearDamping	linearDamping?: number
+zorzajs/physics2d	BodyDef2D.linearVelocity	linearVelocity?: readonly [x: number, y: number]
+zorzajs/physics2d	BodyDef2D.position	position?: readonly [x: number, y: number]
+zorzajs/physics2d	BodyDef2D.type	type?: 'static' | 'kinematic' | 'dynamic'
+zorzajs/physics2d	CONTACT_BEGIN_2D	1
+zorzajs/physics2d	CONTACT_END_2D	2
+zorzajs/physics2d	CircleShape2D	interface
+zorzajs/physics2d	CircleShape2D.area	readonly area: number
+zorzajs/physics2d	CircleShape2D.centerX	readonly centerX: number
+zorzajs/physics2d	CircleShape2D.centerY	readonly centerY: number
+zorzajs/physics2d	CircleShape2D.inertia	readonly inertia: number
+zorzajs/physics2d	CircleShape2D.kind	readonly kind: 'circle'
+zorzajs/physics2d	CircleShape2D.radius	readonly radius: number
+zorzajs/physics2d	ColliderDef2D	interface
+zorzajs/physics2d	ColliderDef2D.angle	angle?: number
+zorzajs/physics2d	ColliderDef2D.category	category?: number
+zorzajs/physics2d	ColliderDef2D.density	density?: number
+zorzajs/physics2d	ColliderDef2D.friction	friction?: number
+zorzajs/physics2d	ColliderDef2D.mask	mask?: number
+zorzajs/physics2d	ColliderDef2D.position	position?: readonly [x: number, y: number]
+zorzajs/physics2d	ColliderDef2D.restitution	restitution?: number
+zorzajs/physics2d	ColliderDef2D.sensor	sensor?: boolean
+zorzajs/physics2d	ColliderDef2D.shape	shape: Shape2D
+zorzajs/physics2d	Events2D	class typeof Events2D
+zorzajs/physics2d	Events2D.bodyA	readonly bodyA: Uint32Array
+zorzajs/physics2d	Events2D.bodyB	readonly bodyB: Uint32Array
+zorzajs/physics2d	Events2D.clear	clear(): void
+zorzajs/physics2d	Events2D.colliderA	readonly colliderA: Uint32Array
+zorzajs/physics2d	Events2D.colliderB	readonly colliderB: Uint32Array
+zorzajs/physics2d	Events2D.count	count = 0
+zorzajs/physics2d	Events2D.dropped	dropped = 0
+zorzajs/physics2d	Events2D.push	push(type: number, pairs: Uint32Array, offset: number): void
+zorzajs/physics2d	Events2D.type	readonly type: Uint8Array
+zorzajs/physics2d	Filter2D	interface
+zorzajs/physics2d	Filter2D.category	category?: number
+zorzajs/physics2d	Filter2D.mask	mask?: number
+zorzajs/physics2d	MAX_POLYGON_VERTICES_2D	8
+zorzajs/physics2d	Mass2D	interface
+zorzajs/physics2d	Mass2D.area	readonly area: number
+zorzajs/physics2d	Mass2D.centerX	readonly centerX: number
+zorzajs/physics2d	Mass2D.centerY	readonly centerY: number
+zorzajs/physics2d	Mass2D.inertia	readonly inertia: number
+zorzajs/physics2d	PointQueryOptions2D	interface
+zorzajs/physics2d	PointQueryOptions2D.filter	filter?: QueryFilter2D
+zorzajs/physics2d	PointQueryOptions2D.out	out?: number[]
+zorzajs/physics2d	PointQueryOptions2D.point	point: ArrayLike<number>
+zorzajs/physics2d	PolygonShape2D	interface
+zorzajs/physics2d	PolygonShape2D.area	readonly area: number
+zorzajs/physics2d	PolygonShape2D.centerX	readonly centerX: number
+zorzajs/physics2d	PolygonShape2D.centerY	readonly centerY: number
+zorzajs/physics2d	PolygonShape2D.inertia	readonly inertia: number
+zorzajs/physics2d	PolygonShape2D.kind	readonly kind: 'polygon'
+zorzajs/physics2d	PolygonShape2D.vertices	readonly vertices: readonly number[]
+zorzajs/physics2d	QueryFilter2D	interface
+zorzajs/physics2d	QueryFilter2D.category	category?: number
+zorzajs/physics2d	QueryFilter2D.includeSensors	includeSensors?: boolean
+zorzajs/physics2d	QueryFilter2D.mask	mask?: number
+zorzajs/physics2d	RayCastOptions2D	interface
+zorzajs/physics2d	RayCastOptions2D.filter	filter?: QueryFilter2D
+zorzajs/physics2d	RayCastOptions2D.from	from: ArrayLike<number>
+zorzajs/physics2d	RayCastOptions2D.out	out?: RayHit2D
+zorzajs/physics2d	RayCastOptions2D.to	to: ArrayLike<number>
+zorzajs/physics2d	RayHit2D	class typeof RayHit2D
+zorzajs/physics2d	RayHit2D.body	body = 0
+zorzajs/physics2d	RayHit2D.collider	collider = 0
+zorzajs/physics2d	RayHit2D.fraction	fraction = 1
+zorzajs/physics2d	RayHit2D.normalX	normalX = 0
+zorzajs/physics2d	RayHit2D.normalY	normalY = 0
+zorzajs/physics2d	RayHit2D.x	x = 0
+zorzajs/physics2d	RayHit2D.y	y = 0
+zorzajs/physics2d	SENSOR_ENTER_2D	3
+zorzajs/physics2d	SENSOR_EXIT_2D	4
+zorzajs/physics2d	Shape2D	type CircleShape2D | PolygonShape2D
+zorzajs/physics2d	World2D	class typeof World2D
+zorzajs/physics2d	World2D.applyForce	applyForce(handle: number, x: number, y: number, px?: number, py?: number): void
+zorzajs/physics2d	World2D.applyImpulse	applyImpulse(handle: number, x: number, y: number, px?: number, py?: number): void
+zorzajs/physics2d	World2D.createBody	createBody(def: BodyDef2D =
+zorzajs/physics2d	World2D.createCollider	createCollider(body: number, def: ColliderDef2D): number
+zorzajs/physics2d	World2D.destroyBody	destroyBody(handle: number): void
+zorzajs/physics2d	World2D.destroyCollider	destroyCollider(handle: number): void
+zorzajs/physics2d	World2D.events	readonly events: Events2D
+zorzajs/physics2d	World2D.getInertia	getInertia(handle: number): number
+zorzajs/physics2d	World2D.getMass	getMass(handle: number): number
+zorzajs/physics2d	World2D.hash	hash(): number
+zorzajs/physics2d	World2D.isBodyValid	isBodyValid(handle: number): boolean
+zorzajs/physics2d	World2D.isColliderValid	isColliderValid(handle: number): boolean
+zorzajs/physics2d	World2D.isSleeping	isSleeping(handle: number): boolean
+zorzajs/physics2d	World2D.queryAabb	queryAabb(options: AabbQueryOptions2D): number[]
+zorzajs/physics2d	World2D.queryPoint	queryPoint(options: PointQueryOptions2D): number[]
+zorzajs/physics2d	World2D.rayCast	rayCast(options: RayCastOptions2D): RayHit2D | null
+zorzajs/physics2d	World2D.restore	restore(snapshot: Uint8Array): void
+zorzajs/physics2d	World2D.setColliderFilter	setColliderFilter(handle: number, category: number, mask: number): void
+zorzajs/physics2d	World2D.setPose	setPose(handle: number, x: number, y: number, angle: number): void
+zorzajs/physics2d	World2D.setVelocity	setVelocity(handle: number, x: number, y: number, angular = 0): void
+zorzajs/physics2d	World2D.snapshot	snapshot(out = new Uint8Array(this.snapshotBytes)): Uint8Array
+zorzajs/physics2d	World2D.snapshotBytes	get snapshotBytes(): number
+zorzajs/physics2d	World2D.stats	get stats(): WorldStats2D
+zorzajs/physics2d	World2D.step	step(dt: number): number
+zorzajs/physics2d	World2D.stepCount	get stepCount(): number
+zorzajs/physics2d	World2D.stepFixed	stepFixed(): void
+zorzajs/physics2d	World2D.timestep	readonly timestep: number
+zorzajs/physics2d	World2D.writeDebugLines	writeDebugLines(out: Float32Array | Float64Array): number
+zorzajs/physics2d	World2D.writePose	writePose<T extends
+zorzajs/physics2d	World2D.writePoses	writePoses<T extends
+zorzajs/physics2d	World2D.writeVelocity	writeVelocity<T extends
+zorzajs/physics2d	WorldOptions2D	interface
+zorzajs/physics2d	WorldOptions2D.gravity	gravity?: readonly [x: number, y: number]
+zorzajs/physics2d	WorldOptions2D.iterations	iterations?: number
+zorzajs/physics2d	WorldOptions2D.maxBodies	maxBodies?: number
+zorzajs/physics2d	WorldOptions2D.maxColliders	maxColliders?: number
+zorzajs/physics2d	WorldOptions2D.maxContacts	maxContacts?: number
+zorzajs/physics2d	WorldOptions2D.maxEvents	maxEvents?: number
+zorzajs/physics2d	WorldOptions2D.maxStepsPerCall	maxStepsPerCall?: number
+zorzajs/physics2d	WorldOptions2D.sleepDelay	sleepDelay?: number
+zorzajs/physics2d	WorldOptions2D.sleepSpeed	sleepSpeed?: number
+zorzajs/physics2d	WorldOptions2D.timestep	timestep?: number
+zorzajs/physics2d	WorldStats2D	interface
+zorzajs/physics2d	WorldStats2D.broadPhaseChecks	readonly broadPhaseChecks: number
+zorzajs/physics2d	WorldStats2D.candidatePairs	readonly candidatePairs: number
+zorzajs/physics2d	WorldStats2D.ccdHits	readonly ccdHits: number
+zorzajs/physics2d	WorldStats2D.contacts	readonly contacts: number
+zorzajs/physics2d	WorldStats2D.droppedContacts	readonly droppedContacts: number
+zorzajs/physics2d	WorldStats2D.droppedTime	readonly droppedTime: number
+zorzajs/physics2d	WorldStats2D.maxPenetration	readonly maxPenetration: number
+zorzajs/physics2d	WorldStats2D.steps	readonly steps: number
+zorzajs/physics2d	boxShape2D	(width: number, height: number) => PolygonShape2D
+zorzajs/physics2d	circleShape2D	(radius: number) => CircleShape2D
+zorzajs/physics2d	convexShape2D	(input: ArrayLike<number>) => PolygonShape2D
