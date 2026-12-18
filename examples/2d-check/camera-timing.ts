@@ -33,7 +33,7 @@ export function createCameraSweep(engine: Engine2D, canvas: HTMLCanvasElement) {
 export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, timed?: 'engine' | 'canvas2d'): Promise<object> {
   const { anchors: a, engineStep, pointerX, pointerY, zooms, scene } = createCameraSweep(engine, canvas);
   const reference = { x: new Float64Array(500), y: new Float64Array(500), visible: new Uint8Array(500) };
-  function snapshot(table: Pick<typeof a, 'x' | 'y' | 'visible'>): Float64Array {
+  function snapshot(table: Pick<typeof a, 'x' | 'y' | 'visible'>): Float64Array<ArrayBuffer> {
     const data = new Float64Array(500 * 3);
     for (let i = 0; i < 500; i++) {
       data[3 * i] = table.x[i]; data[3 * i + 1] = table.y[i]; data[3 * i + 2] = table.visible[i];
@@ -92,7 +92,7 @@ export async function timeCameras(engine: Engine2D, canvas: HTMLCanvasElement, t
       return ++tick < steps * 2;
     });
     const data = snapshot(table);
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(data.buffer)));
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     const times: number[] = [];
     for (let i = 0; i < samples; i++) {
       const start = performance.now();

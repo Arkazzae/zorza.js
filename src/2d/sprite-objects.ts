@@ -15,7 +15,7 @@ import type { BlendMode2D } from './shapes.ts';
 import type { HookParam2D, HookParams2D, SpriteHookBinding2D } from './sprite-hook-record.ts';
 import type { DrawScene, Region2D, Texture2D } from './scene.ts';
 
-const Q = 14; // QUAD_FLOATS, repeated to keep this module free of a runtime import cycle with scene.ts
+import { QUAD_FLOATS as Q } from './quad-layout.ts';
 const TINT = 10;
 const LIMIT = 2 ** 128 - 2 ** 103;
 const MAX_DEPTH = 32;
@@ -238,6 +238,8 @@ export class ObjectHost2D {
       this.markedList[this.markedCount++] = slot;
     }
   }
+
+  isSprite(slot: number): boolean { return this.owners[slot] instanceof Sprite2D; }
 
   /** Computes every marked quad. The scene calls it before it gathers or picks. */
   flush(): void {

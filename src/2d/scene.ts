@@ -17,9 +17,8 @@ import {
 import { checkRenamed } from './sprite-objects.ts';
 // } development only
 
-// One quad per sprite or line: two position axes plus origin, a UV rectangle and a linear straight-alpha tint.
-export const QUAD_FLOATS = 14;
-export const QUAD_BYTES = QUAD_FLOATS * 4;
+import { QUAD_FLOATS } from './quad-layout.ts';
+export { QUAD_FLOATS, QUAD_BYTES } from './quad-layout.ts';
 
 export type { Pixels2D } from './texture-formats.ts';
 /** Linear RGB with straight alpha, all components in [0, 1]. */

@@ -9,8 +9,9 @@
 // not inline is boxed.
 
 import { fail } from '../core/assert.ts';
-import { QUAD_FLOATS, type TextureRecord, type Texture2D, type DrawScene } from './scene.ts';
-import { Sprite2D } from './sprite-objects.ts';
+import { QUAD_FLOATS } from './quad-layout.ts';
+import type { TextureRecord, Texture2D, DrawScene } from './scene.ts';
+import type { Sprite2D } from './sprite-objects.ts';
 
 /** What the index reads from its scene: the arrays the scene owns, shared, never copied. */
 export interface PickSource2D {
@@ -479,7 +480,7 @@ export function attachPicking<R extends TextureRecord, B>(scene: DrawScene<R, B>
   const tables = scene.tables();
   scene.pickIndex = new PickIndex2D(tables, tables.textures.length);
   for (let i = 0; i < tables.owners.length; i++) {
-    if (tables.owners[i] instanceof Sprite2D) scene.pickIndex.moved(i);
+    if (scene.objects.isSprite(i)) scene.pickIndex.moved(i);
   }
   const index = (): PickIndex2D => {
     tables.checkOpen();
