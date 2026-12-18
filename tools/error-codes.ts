@@ -82,6 +82,7 @@ const isPacker = (file: string): boolean => PACKER.some((prefix) => file.startsW
  */
 export const PACKER_ARGUMENTS: Readonly<Record<string, Readonly<Record<number, SiteKind>>>> = {
   glbFail: { 1: 'error' },
+  workerRefusal: { 0: 'phrase' },
   requireCodec: { 2: 'phrase' },
   unknown: { 1: 'phrase' },
   decodeReducedClipSection: { 2: 'phrase' },

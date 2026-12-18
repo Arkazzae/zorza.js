@@ -125,7 +125,7 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
         probing = new AbortController();
         probe = answered(own, probing.signal);
       } catch (e) {
-        refused = `new Worker threw ${said(e)}`;
+        refused = workerRefusal(`new Worker threw ${said(e)}`);
       }
     }
     const bytes = await abortable(download(address, res, cap, signal), signal);
@@ -168,6 +168,9 @@ export async function loadGlb(url: string | URL, options: LoadGlbOptions = {}): 
   }
 }
 
+// These phrases form part of the fallback warning. The package builder codes them like other packer diagnostics.
+function workerRefusal(reason: string): string { return reason; }
+
 /**
  * Null once `worker` answers a probe, or why it is refused: an error event before any answer, or no answer within
  * WORKER_PROBE_MS (the load's signal ends the wait too). A pack worker answers every message it gets, one of no protocol with a refusal
@@ -183,21 +186,22 @@ function answered(worker: Worker, signal: AbortSignal): Promise<string | null> {
       resolve(why);
     };
     // The load is given up: the caller sees the signal's reason (abortable), and the timer goes now.
-    const given = (): void => done('the load was given up');
+    const given = (): void => done(workerRefusal('the load was given up'));
     const ok = (): void => done(null);
     const failed = (event: ErrorEvent | Event): void => {
       // Taken here: the page's console gets the one warning instead.
       event.preventDefault();
-      done(`it raised an error: ${said(event) || 'its module did not load'}`);
+      const message = said(event);
+      done(message ? workerRefusal(`it raised an error: ${message}`) : workerRefusal('its module did not load'));
     };
-    const timer = setTimeout(() => done(`it did not answer within ${WORKER_PROBE_MS} ms`), WORKER_PROBE_MS);
+    const timer = setTimeout(() => done(workerRefusal(`it did not answer within ${WORKER_PROBE_MS} ms`)), WORKER_PROBE_MS);
     worker.addEventListener('message', ok);
     worker.addEventListener('error', failed);
     signal.addEventListener('abort', given, { once: true });
     try {
       worker.postMessage(null);
     } catch (e) {
-      done(`it refused a message: ${said(e)}`);
+      done(workerRefusal(`it refused a message: ${said(e)}`));
     }
   });
 }

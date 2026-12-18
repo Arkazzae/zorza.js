@@ -90,10 +90,10 @@ test('only the worker examples use origin mode: GI on both release backends, pac
 test('portable browser smoke requires both backends across 2D and 3D feature checks', () => {
   const plan = planGpuPass(undefined, true);
   assert.deepEqual([...new Set(plan.map(run => run.id))], [
-    '2d-check', '2d-shape-check', '2d-data-check', '2d-hook-check', 'safe-area-check', 'volume-check', 'gi-receiver',
+    '2d-check', '2d-shape-check', '2d-data-check', '2d-hook-check', '2d-image-check', 'safe-area-check', 'volume-check', 'gi-receiver',
   ]);
-  assert.equal(plan.filter(run => run.backend === 'webgpu').length, 7);
-  assert.equal(plan.filter(run => run.backend === 'webgl2').length, 7);
+  assert.equal(plan.filter(run => run.backend === 'webgpu').length, 8);
+  assert.equal(plan.filter(run => run.backend === 'webgl2').length, 8);
 });
 
 test('a successful report still fails when the process failed or a different backend started', () => {
