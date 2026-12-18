@@ -4,6 +4,10 @@ This record covers [sections 21 and 22](plan-0.8.0.md#21-cluster-lod-and-diffuse
 
 ## GI
 
+The [directional sky test](../../test/gi/sky.test.ts) checks all six axes against the cosine integral. For an isolated sky lobe the matching response is 1/2, the opposite response is zero and each transverse response is 1/8. The absolute tolerance per channel is 0.001.
+
+The [lightmap checks](../../test/gi/lightmaps.test.ts) include five bounces at 768 paths per covered texel. Under a constant sky the stored half floats match the analytic result across both UV triangles, their seam and padding. A black cover removes all incoming sky. Moving it behind the receiver restores the original values even with a direct sun enabled. For the red return the sum over 16 covered texels differs by less than 2% from the same solve at 1,536 paths. This last control checks convergence under increased sampling.
+
 At `2d321817` the 702-probe room passed all 30 fresh and incremental comparisons with the pre-tracer reference. In 27 quiet pairs, the first sweep took 0.9923 times the reference wall time and warm sweeps took 0.9878 times. The control's 90th percentile absolute differences were 4.09% and 5.22%. Both changes lie inside the noise margin.
 
 At `0dc5d210`, run `node bench/cluster-lod/proxy/production.ts`. The public builder and GI scene converter prepared the same quantized buffer for a full cut and a proxy. The [paired test](../../bench/cluster-lod/proxy/gate.ts) compares both with three rotations of the sampling directions. It checks all probes, nearby probes and each nearby probe individually. All 16 cases passed. The largest aggregate error was 0.189 times the sampling error rounded up, and the worst paired ratio was 0.409 rounded up.
@@ -31,6 +35,16 @@ The [streaming tests](../../test/cluster-lod/runtime.test.ts) exercise a tight b
 The GPU fixture at `5e4d1f93` packed 119 pages of up to 4096 bytes each. A full replacement exposed 323,496 geometry bytes. The edit reported 323,496 uploaded bytes on both backends. At the original camera height, the root and loaded hierarchy each submitted 512 triangles across two placements. At the closer view the hierarchy submitted 8,192. An opaque door reduced submitted triangles from 258 to 2 with zero changed pixels. The green channel at the baked receiver read 223 with the returning light and 97 with the blocker or the spot turned away.
 
 Pages load from memory in this check. Publication switches complete levels and the final level supplies the full hierarchy. The byte limit covers the root, active cut and pending payload. It excludes the caller's page cache, renderer staging and GPU storage. The dense timing sequence starts after all bytes have arrived. Neither run measures network latency, worst-frame upload stalls or continuous per-group disk streaming. The occlusion test uses authored opaque quads on the CPU.
+
+### Loading during a frame
+
+A separate [streaming retry](../../examples/cluster-gi-check/README.md#measure-a-streaming-retry) at `d584846b` uses the same relief with zero pixel error on the full hierarchy. One static and one movable instance draw either 512 or 16,384 triangles together. The test rejects an intermediate count or a return to the root after publication. It measures the intervals between animation callbacks without reading back the canvas. The regular scene above checks the image separately.
+
+The functional check at 640 × 360 passed on WebGPU and WebGL 2. The second of three pages failed on the first attempt. Only the 5,016-byte root remained. The retry served one page per animation frame and delayed the second by two frames. The page size was 128 KiB. Eight samples needed the root across the request, failure and retry. The full level took 326,112 bytes including the hierarchy. The peak root plus payload equalled the 331,128-byte stream budget. The scene edit reported 323,496 geometry bytes uploaded.
+
+At `c05a1d44` the regular scene passed 23/23 checks on each backend at 300 frames. The 109 documentation and timing tests passed. Type checking passed at `d584846b`.
+
+The functional run supplies counts only. The interval includes browser scheduling, page delivery, checksums and the edit. The renderer CPU sample covers frame submission. Neither is a GPU transfer timer. The source pages were in memory. This test places no upper bound on stalls with other meshes or a network reader.
 
 ## Dense geometry
 
