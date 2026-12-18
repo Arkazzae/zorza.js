@@ -446,6 +446,8 @@ export class World2D {
 
   /** @internal After a body was moved by hand: wakes it and the bodies touching it, and moves its colliders. */
   _moved(slot: number): void {
+    // Teleports start a new pose. Other bodies still interpolate across the last tick.
+    if (this.#history) this.#history[slot * 4] = 0;
     const store = this.#store;
     this.#wake(slot * BODY_STRIDE);
     this.#contacts.wakeNeighbors(store, store.bodySlots.handles[slot]);

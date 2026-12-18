@@ -236,11 +236,13 @@ test('follow converts y-up poses for sprites and groups and releases a removed b
   const body = {
     alive: true, id: 1,
     world: {
-      writePose(_id: number, out: Float64Array) { out.set([2, 3, 0.5]); },
+      writePose(_id: number, out: Float64Array) { out.set([2, 3, 0.5]); return out; },
       _drawPose(_id: number, out: Float64Array) { out.set([1, 2, 0.25]); },
     },
   };
   sprite.follow(body, { originX: 20, originY: 40, pixelsPerMeter: 10 });
+  const invalid = { ...body, world: { writePose(): never { throw new Error('invalid pose'); } } };
+  assert.throws(() => sprite.follow(invalid, { interpolate: false }), /invalid pose/);
   group.follow(body, { interpolate: false });
   scene.flushObjects();
   assert.deepEqual([sprite.x, sprite.y, sprite.rotation], [30, 20, -0.25]);
@@ -271,4 +273,19 @@ test('drawing interpolates the last two fixed ticks without changing simulation 
   world.stepFixed();
   world._drawPose(id, pose);
   assert.equal(pose[1], -0.75);
+});
+
+test('teleporting a followed body resets only its own interpolation history', async () => {
+  const { World2D } = await import('../../src/physics2d/world.ts');
+  const world = new World2D({ timestep: 0.125, gravity: [0, -8] });
+  const body = world.createBody(), other = world.createBody();
+  const { scene, texture } = fixture();
+  const sprite = scene.addSprite({ texture }), group = scene.addGroup();
+  sprite.follow(body);
+  group.follow(other);
+  world.step(0.3125);
+  body.setPose(8, 4, 0.5);
+  scene.flushObjects();
+  assert.deepEqual([sprite.x, sprite.y, sprite.rotation], [8, -4, -0.5]);
+  assert.equal(group.y, 0.25);
 });

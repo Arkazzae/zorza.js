@@ -118,7 +118,7 @@ export function readTint(q: Float32Array, o: number): number {
 interface FollowBody {
   readonly alive: boolean;
   readonly id: number;
-  readonly world: { writePose(id: number, out: Float64Array): unknown };
+  readonly world: { writePose(id: number, out: Float64Array): Float64Array };
 }
 
 interface FollowOptions {
@@ -146,14 +146,15 @@ function follow(host: ObjectHost2D, item: Follower, body: FollowBody | null,
   if (!body.alive || !(k > 0 && k < LIMIT && Math.abs(x) < LIMIT && Math.abs(y) < LIMIT)) {
     fail('2D follow: expected a live body, finite origin and positive pixelsPerMeter');
   }
+  const binding = { body, k, x, y, interpolate };
+  sync(item, binding);
   (host.followers ??= new Set()).add(item);
-  item.binding = { body, k, x, y, interpolate };
-  sync(item);
+  item.binding = binding;
 }
 
 const sample = new Float64Array(3);
-function sync(item: Follower): void {
-  const { body, k, x, y, interpolate } = item.binding!;
+function sync(item: Follower, binding: Binding): void {
+  const { body, k, x, y, interpolate } = binding;
   const world = body.world as FollowBody['world'] & { _drawPose(id: number, out: Float64Array): void };
   if (interpolate) world._drawPose(body.id, sample);
   else world.writePose(body.id, sample);
@@ -171,7 +172,7 @@ export class ObjectHost2D {
   followers?: Set<Follower>;
   syncBodies(): void {
     for (const item of this.followers!) {
-      if (item.alive && item.binding!.body.alive) sync(item);
+      if (item.alive && item.binding!.body.alive) sync(item, item.binding!);
       else {
         this.followers!.delete(item);
         item.binding = undefined;
