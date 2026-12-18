@@ -227,6 +227,7 @@ export function wrapScene(
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
     addEmitter(kind, options) {
+      if (!st) destroyedScene('addEmitter');
       if (!fx) return fail('addEmitter: declare particle kinds in SceneOptions.particles');
       return fx.addEmitter(kind, options);
     },
