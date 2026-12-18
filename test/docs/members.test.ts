@@ -60,12 +60,12 @@ export class Thing {
   get area(): number { return 1; }
 }
 export interface Ticks { /** @default 1/60 */ step?: number; /** @default the world's value */ sleep?: number }
+export interface Indexed { [k: string]: number }
+export interface Broken extends Nowhere { x: number }
 export interface Capacity {
   /** @default twice the limit (min(5, n)) */
   size?: number;
 }
-export interface Indexed { [k: string]: number }
-export interface Broken extends Nowhere { x: number }
 `;
 const OTHER = `
 export interface Base { base: number }
