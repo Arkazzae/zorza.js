@@ -1,0 +1,47 @@
+# Zorza.js 0.8.1 release notes (draft)
+
+This version is in preparation. See the [previous release](release-notes-0.8.0.md) for the upgrade from 0.7.2.
+
+## 2D
+
+Use [sprite groups](../reference/api/2d.md#sprite-groups) to move a set of sprites together. For a panel whose contents rarely change, use `addCachedGroup`. Moving its display sprite reuses the panel texture.
+
+For a soft shadow or a cropped panel, create a layer with `createGroupLayer`. Apply filters with `filterGroup` and mask the result with `createLayerMask`. These [offscreen effects](../reference/api/2d.md#cached-panels-masks-and-filters) and cached panels require an engine created with `transparent: true`.
+
+Use `createPath2D` for curves, fills and strokes. Pass the tessellated geometry to `createMesh`. To deform a textured grid, change its vertices with `projectQuad` or `updateRope`. Import these helpers from `zorzajs/2d`.
+
+On WebGL 2, eligible batches of sprites with different textures can move together without another vertex upload. If an upload fails, the next draw resends the affected data. Cached panels refresh after text atlas changes and sprite removal.
+
+## Lighting and geometry
+
+- Each GI worker reads probe hits from its own cache slots. Lightmap samples align with texel centres even with zero padding.
+- Cluster LOD handles uneven triangle trees and checks every candidate at a shared vertex.
+- When a replacement level needs memory held by a cancelled read, the stream waits for that read to finish. Make custom readers respond promptly to cancellation.
+
+## Rendering and scene edits
+
+- WebGPU resolves multisampled depth for temporal antialiasing even with depth of field off. Static materials with vertex hooks refresh their history even when the displacement bound is zero.
+- Soft particles still require high or ultra quality. Volume fading also works with soft particles off.
+- WebGL 2 prepares material variants for mirrored and stretched instances. Shader translation handles integer vector division and floating point remainder.
+- Attaching a child with `keepWorld` uses the latest parent pose. Reused instances receive fresh user data and texture bindings. Picking visits each static instance once.
+
+## Physics and replays
+
+Disabling a joint drive, limit or spring clears its stored impulse. Continuous collision detection respects body filters and joint exclusions. Shape casts return fresh contact points and recognise contact at the start of a sweep.
+
+Contact slots start each use with fresh event and impulse data. Rolling resistance works when some rotation axes are locked. Sliders report reaction force and cone joints report torque. Joint break checks use peaks across the full step.
+
+Saved replay hashes for `joint-hinge`, `joint-mechanisms` and `snapshot` change because they include joint reactions. If you compare full snapshots, review the force and torque fields before updating your recordings.
+
+## Animation and asset loading
+
+- Constant step channels round-trip through clip compression. Spring chains follow instance scale, including changes while the chain is moving.
+- Two-bone IK blends the end rotation by weight and reads the pose left by earlier procedural operations.
+- Draco decoding respects seams and visited faces during prediction by vertex degree.
+
+## Input, sound and text
+
+- Disabling or blocking a look controller releases its drag. Replays restore the initial timestamp, including zero. Indexed gamepad bindings accept positive half-axes such as `PadLY+@0`.
+- Seeking a paused stream updates the position used at resume. Invalid seeks leave the position intact.
+- `MusicPlayer.define` rejects a single sound combined with an intro or loop. An intro and loop must be supplied together. Stem indices follow the active track.
+- Dynamic fonts fall back to text metrics when the browser returns invalid font measurements.
