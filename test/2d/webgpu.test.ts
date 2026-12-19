@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEngine2D } from '../../src/2d/engine.ts';
 import { createColorMap } from '../../src/2d/color-map-object.ts';
+import { batchShader } from '../../src/2d/features-webgpu-shaders.ts';
+import { BATCH_TEXTURES } from '../../src/2d/scene-features.ts';
 import { createWebGPURenderer2D } from '../../src/2d/webgpu.ts';
 import { createShapes } from '../../src/2d/shapes.ts';
 import type { RendererOptions2D } from '../../src/2d/renderer.ts';
@@ -39,6 +41,22 @@ async function renderer(options: RendererOptions2D = {}) {
 }
 
 const styles = { blends: 3, emission: false, shapeBlends: 1, maps: 0 };
+
+test('WebGPU batched shaders read each binding once and keep the layer flag out of the texture index', () => {
+  const slots = Array.from({ length: BATCH_TEXTURES }, (_, i) => i);
+  for (const emission of [false, true]) for (const transparent of [false, true]) {
+    const wgsl = batchShader(emission, transparent);
+    const bindings = Array.from(wgsl.matchAll(/@group\(1\) @binding\((\d+)\) var source(\d+)/g));
+    assert.deepEqual(bindings.map(m => [Number(m[1]), Number(m[2])]), slots.map(i => [i, i]));
+    assert.equal(wgsl.match(/if slot </g)?.length, BATCH_TEXTURES - 1);
+    assert.doesNotMatch(wgsl, /@interpolate\(flat\) r:/);
+    const reads = Array.from(wgsl.matchAll(/textureSampleLevel\(source(\d+), nearest, uv, 0\.0\)/g));
+    assert.deepEqual(reads.map(m => Number(m[1])).sort((a, b) => a - b), slots);
+    assert.match(wgsl, transparent ? /sampleSlot\(in\.slot & 31u,/ : /item & 31u\);/);
+    assert.equal(wgsl.includes('in.emission'), emission);
+    assert.equal(wgsl.includes('in.slot & 32u'), transparent);
+  }
+});
 
 test('WebGPU draws four vertices per sprite in stock and batched scenes and six per shape', async () => {
   const fake = installFakeWebGpu({ timestamps: false });

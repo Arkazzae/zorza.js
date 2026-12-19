@@ -104,6 +104,34 @@ async function checkRegions(engine: Engine2D, camera: Camera2D, slots: number): 
     drawCalls === (slots >= 17 ? 1 : Math.ceil(count / slots)), { at, visibleItems, slots, drawCalls });
   plain.destroy();
   batch.destroy();
+
+  // The emissive shader inserts another flat varying. Exercise every WebGPU slot
+  // and a one-texture tail as the group moves, with overlapping translucent edges.
+  function row(batchTextures: boolean) {
+    const scene = engine.createScene({ spriteCapacity: textures.length, batchTextures, emission: true });
+    const group = scene.addGroup();
+    group.x = 12;
+    group.y = 20;
+    textures.forEach((texture, i) => group.addSprite({
+      texture, x: i * 16, width: 18, height: 24, emission: (i % 5) * 0.125, alpha: 0.75, tint: [0.5, 0.75, 1],
+    }));
+    return { scene, group };
+  }
+  const stock = row(false), mixed = row(true);
+  await Promise.all([stock.scene.ready, mixed.scene.ready]);
+  for (const turn of [0, 0.125]) {
+    stock.group.rotation = mixed.group.rotation = turn;
+    const expected = await engine.capture(stock.scene, camera, { width, height });
+    engine.render(mixed.scene, camera);
+    const { visibleItems, drawCalls } = engine.stats;
+    const image = await engine.capture(mixed.scene, camera, { width, height });
+    const at = expected.findIndex((v, i) => v !== image[i]);
+    check('17 emissive textures match stock RGBA at group rotation ' + turn,
+      at === -1 && expected[4 * (width * 24 + 16) + 1] > 50 && visibleItems === 17 &&
+      drawCalls === Math.ceil(17 / slots), { at, visibleItems, drawCalls });
+  }
+  stock.scene.destroy();
+  mixed.scene.destroy();
   for (const texture of textures) engine.destroyTexture(texture);
 }
 
