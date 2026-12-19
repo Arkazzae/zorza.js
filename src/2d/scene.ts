@@ -195,7 +195,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** Internal: set by the engine that made the scene. */
   link: EngineLink2D | null = null;
   /** @internal Ordinary sprite projection data for grouped scenes. */
-  declare axes?: import('./ordinary-axes.ts').SpriteAxes;
+  declare axes?: import('./ordinary-axes.ts').SpriteAxes | null;
   /** @internal Optional cached children. */
   declare layers?: { update(): void; removed(slot: number): void; release(): void };
   camera?: import('./camera.ts').Camera2D;
@@ -500,7 +500,12 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   addGroup(): Group2D {
     this.checkOpen();
-    this.axes ??= { root: null, tables: this.tables(), pixels: 0 };
+    if (this.axes === undefined && !this.link?.viewport.frame) {
+      this.axes = null;
+      // Optional precision for grouped quads. Scenes can still draw while it loads.
+      this.ready = this.ready.then(() => import('./ordinary-axes.ts').then(m => m.install(this), () => {}));
+      this.ready.catch(() => {});
+    }
     return new Group2D(this.objects, null);
   }
 
@@ -784,4 +789,20 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     releaseScope(this.mem);
     this.#onDestroy(this);
   }
+}
+
+/** Render and capture share the upload, so both must interpret its origin in the same basis. */
+export function prepareProjection<R extends TextureRecord, B>(
+  scene: DrawScene<R, B>, projection: Float32Array, origin: Float64Array, width: number, height: number,
+  pixelsX: number, pixelsY: number,
+): number {
+  const x = origin[0], y = origin[1], zoom = scene.view[4];
+  projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
+  projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
+  const view = scene.view;
+  view[0] = -x / zoom; view[1] = -y / zoom; view[2] = (width - x) / zoom; view[3] = (height - y) / zoom;
+  view[5] = pixelsX / width;
+  scene.layers?.update();
+  const changed = scene.axes ? scene.axes.prepare(scene, projection, origin, width, height, pixelsX, pixelsY) : scene.prepareView();
+  return changed ? scene.packed?.bytes ?? scene.uploadCount * QUAD_BYTES : 0;
 }

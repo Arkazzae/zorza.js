@@ -1,4 +1,4 @@
-import { QUAD_BYTES, QUAD_FLOATS } from './quad-layout.ts';
+import { QUAD_FLOATS } from './quad-layout.ts';
 import type { DrawScene, TextureRecord } from './scene.ts';
 import type { Group2D, Sprite2D } from './sprite-objects.ts';
 
@@ -6,9 +6,10 @@ export interface SpriteAxes {
   root: Group2D | null;
   tables: { order: Uint32Array; readonly count: number };
   pixels: number;
+  prepare: typeof prepare;
 }
 
-// Experimental CPU path. The ordinary gather still updates every world pose,
+// The ordinary gather still updates every world pose,
 // culls, sorts and uploads every changed sprite. Only the two origin fields
 // in the upload use sprite axes relative to a shared translation.
 function encode<R extends TextureRecord, B>(scene: DrawScene<R, B>, state: SpriteAxes): boolean {
@@ -78,29 +79,26 @@ export function projectSprites<R extends TextureRecord, B>(scene: DrawScene<R, B
   return state.root;
 }
 
-/** Render and capture share the upload, so both must interpret its origin in the same basis. */
-export function prepareProjection<R extends TextureRecord, B>(
+export function install<R extends TextureRecord, B>(scene: DrawScene<R, B>): void {
+  // A scene that started drawing synchronously keeps its original coordinate system.
+  if (!scene.destroyed && !scene.visible) scene.axes = { root: null, tables: scene.tables(), pixels: 0, prepare };
+}
+
+function prepare<R extends TextureRecord, B>(
   scene: DrawScene<R, B>, projection: Float32Array, origin: Float64Array, width: number, height: number,
   pixelsX: number, pixelsY: number,
-): number {
+): boolean {
   const x = origin[0], y = origin[1], zoom = scene.view[4];
-  projection[0] = 2 * zoom / width; projection[1] = -2 * zoom / height;
-  projection[2] = 2 * x / width - 1; projection[3] = 1 - 2 * y / height;
-  const view = scene.view;
-  view[0] = -x / zoom; view[1] = -y / zoom; view[2] = (width - x) / zoom; view[3] = (height - y) / zoom;
-  view[5] = pixelsX / width;
-  scene.layers?.update();
-  const axes = scene.axes, pixels = axes ? zoom * Math.max(pixelsX / width, pixelsY / height) : 0;
-  if (axes && axes.pixels !== pixels) scene.touch();
+  const axes = scene.axes!, pixels = zoom * Math.max(pixelsX / width, pixelsY / height);
+  if (axes.pixels !== pixels) scene.touch();
   const changed = scene.prepareView();
-  // Passing fractional backing density as a number boxes it without inlining.
-  if (axes) axes.pixels = pixels;
-  const root = axes && projectSprites(scene, axes, changed);
+  axes.pixels = pixels;
+  const root = projectSprites(scene, axes, changed);
   if (root) {
     // Positive zoom leaves the horizontal sign free to select the vertex layout.
     projection[0] *= -1;
     projection[2] = 2 * (x + zoom * root.p[0]) / width - 1;
     projection[3] = 1 - 2 * (y + zoom * root.p[1]) / height;
   }
-  return changed ? scene.packed?.bytes ?? scene.uploadCount * QUAD_BYTES : 0;
+  return changed;
 }

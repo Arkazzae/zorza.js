@@ -1,4 +1,4 @@
-import { prepareProjection } from './ordinary-axes.ts';
+import { prepareProjection } from './scene.ts';
 import { effectTargets, layerDraws } from './group-layer-hook.ts';
 import { fail } from '../core/assert.ts';
 import { screenOffset, type Camera2D } from './camera.ts';

@@ -1,4 +1,4 @@
-import { prepareProjection } from './ordinary-axes.ts';
+import { prepareProjection } from './scene.ts';
 import { fail } from '../core/assert.ts';
 import { MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { loadGpu, openBackend, type Backend, type BackendFailure, type BackendPreference } from '../gpu/backend.ts';

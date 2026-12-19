@@ -1,5 +1,5 @@
 import { createEngine2D } from '../../src/2d/index.ts';
-import { prepareProjection } from '../../src/2d/ordinary-axes.ts';
+import { prepareProjection } from '../../src/2d/scene.ts';
 import type { DrawScene } from '../../src/2d/scene.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
