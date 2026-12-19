@@ -186,6 +186,13 @@ function reportBadAmbient(state: AmbientState, a: Ambient, report: (message: str
 export function updateAmbient(
   state: AmbientState, a: Ambient, envIntensity: number, envVersion: number, report: (message: string) => void,
 ): void {
+  if (!applyAmbient(state, a, envIntensity, envVersion)) reportBadAmbient(state, a, report);
+}
+
+// Return false only for a newly invalid record. Keep the reporter and its
+// callback out of the numeric path so collecting a scene's diagnostics
+// cannot invalidate optimized updates for other scenes.
+function applyAmbient(state: AmbientState, a: Ambient, envIntensity: number, envVersion: number): boolean {
   state.dirty = false;
   const e = envIntensity > 0 ? envIntensity : 0;
   const s = state.seen, sky = a.sky, ground = a.ground, dir = a.direction;
@@ -193,11 +200,11 @@ export function updateAmbient(
     && sky[0] === s[1] && sky[1] === s[2] && sky[2] === s[3] && ground[0] === s[4] && ground[1] === s[5] && ground[2] === s[6]
     && dir[0] === s[8] && dir[1] === s[9] && dir[2] === s[10]) {
     state.bad = false;
-    return;
+    return true;
   }
   // A held invalid record was validated and reported on its first frame.
-  if (state.bad && sameBad(state.badSeen, a)) return;
-  if (!ambientValid(a)) return reportBadAmbient(state, a, report);
+  if (state.bad && sameBad(state.badSeen, a)) return true;
+  if (!ambientValid(a)) return false;
   state.bad = false;
   s[0] = e; s[1] = sky[0]; s[2] = sky[1]; s[3] = sky[2]; s[4] = ground[0]; s[5] = ground[1]; s[6] = ground[2];
   s[7] = a.intensity; s[8] = dir[0]; s[9] = dir[1]; s[10] = dir[2];
@@ -205,12 +212,13 @@ export function updateAmbient(
   const k = a.intensity / Math.PI;
   const hemisphere = k > 0 && (sky[0] > 0 || sky[1] > 0 || sky[2] > 0 || ground[0] > 0 || ground[1] > 0 || ground[2] > 0);
   state.lit = e > 0 || hemisphere;
-  if (!state.lit) return;
+  if (!state.lit) return true;
   const f = state.data, l = Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
   f[AMBIENT_SKY] = sky[0] * k; f[AMBIENT_SKY + 1] = sky[1] * k; f[AMBIENT_SKY + 2] = sky[2] * k; f[AMBIENT_SKY + 3] = e;
   f[AMBIENT_GROUND] = ground[0] * k; f[AMBIENT_GROUND + 1] = ground[1] * k; f[AMBIENT_GROUND + 2] = ground[2] * k; f[AMBIENT_GROUND + 3] = 0;
   f[AMBIENT_UP] = dir[0] / l; f[AMBIENT_UP + 1] = dir[1] / l; f[AMBIENT_UP + 2] = dir[2] / l; f[AMBIENT_UP + 3] = 0;
   state.dirty = true;
+  return true;
 }
 
 /**
