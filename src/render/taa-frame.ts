@@ -396,7 +396,7 @@ function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth: GPUTex
   if (m === null || scene === null || m.prevGroup === null) return;
   const dyn = scene.dynamic, end = dyn.glassStart;
   // A static placement can still animate its vertices. Its chunk's current transform table is the one to read.
-  const chunks = scene.materials.hookBounds ? scene.vis.visibleCount : 0;
+  const chunks = scene.materials.hasVertexHooks ? scene.vis.visibleCount : 0;
   if (end <= 0 && chunks === 0) return;
   // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
   // as floats: the shader reads u32(velView.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.

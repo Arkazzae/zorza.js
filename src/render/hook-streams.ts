@@ -63,6 +63,7 @@ export function checkHookTextureBudget(
 
 /** The arena holds undeformed geometry. The same mesh may be drawn with many different materials. */
 export function bindHookBounds(set: MaterialSet, used: readonly HookDef[]): void {
+  set.hasVertexHooks = used.some(h => h.vertex);
   if (!used.some(h => h.maxDisplacement > 0)) return;
   const byId = [0];
   let max = 0;

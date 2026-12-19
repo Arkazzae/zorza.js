@@ -534,6 +534,8 @@ export interface MaterialSet<P = unknown, G = unknown> {
   readonly hookOf?: Uint8Array;
   /** A scene edit can reuse a material slot. Look up displacement by the stable hook id instead. */
   hookBounds?: { readonly byId: readonly number[]; readonly max: number };
+  /** TAA invalidates vertex-hooked surfaces even when their culling bounds need no expansion. */
+  hasVertexHooks?: boolean;
   /** Per material: 1 when its hook casts no shadow (HookDesc.castShadows): its items take class 3 and stay out of the depth pass. */
   readonly noCastOf?: Uint8Array;
   /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when a material's hook declares any. */
