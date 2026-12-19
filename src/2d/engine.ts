@@ -357,11 +357,11 @@ function engineOn<R extends TextureRecord, B>(
         let pending: Promise<void> | null = null;
         if (blendMask !== 1 || emission || shapeStream || maps || batchTextures || hooks) {
           const shapeBlends = shapeStream?.blends ?? 0;
-          if (prepareScene) pending = prepareScene(scene, renderer, checkOpen, blendMask, emission, shapeBlends, maps, batchTextures);
-          else pending = import('./scene-features.ts').then(module => {
+          const prepare = () => prepareScene!(scene, renderer, checkOpen, blendMask, emission, shapeBlends, maps, batchTextures);
+          pending = prepareScene ? prepare() : import('./scene-features.ts').then(module => {
             checkOpen();
             prepareScene = module.prepareScene;
-            return prepareScene(scene, renderer, checkOpen, blendMask, emission, shapeBlends, maps, batchTextures) ?? undefined;
+            return prepare() ?? undefined;
           });
         }
         if (picking) {
@@ -482,8 +482,6 @@ function engineOn<R extends TextureRecord, B>(
       const pixelsX = destination?.width ?? canvas.width, pixelsY = destination?.height ?? canvas.height;
       if (pixelsX === 0 || pixelsY === 0) return;
       const started = performance.now();
-      // The drawing stands here, not in a helper: render's own bytecode then stays over V8's limit for inlining one
-      // function (460 bytes), so a game loop that calls render keeps its inlining budget for the setters it writes through.
       const width = destination?.width ?? cssWidth, height = destination?.height ?? cssHeight, zoom = camera.zoom;
       const origin = screenOffset(camera, width, height, pixelsX, pixelsY);
       const x = origin[0], y = origin[1];

@@ -67,10 +67,7 @@ export interface SceneHooks2D {
 export type HookParams2D = Record<string, number | readonly number[]>;
 
 /** What a params object writes and reads through: the sprite, which checks that it is live and drawn by the hook. */
-export interface HookParamOwner2D {
-  writeParam(field: HookParam2D, value: unknown): void;
-  readParam(field: HookParam2D): number | number[];
-}
+export type HookParamOwner2D = Pick<import('./sprite-objects.ts').Sprite2D, 'h' | 'live'>;
 
 export interface SpriteHookBackend<R extends TextureRecord> {
   /** Binds a hook's textures and parameters; its pipeline variants compiled with the engine and the scene. */

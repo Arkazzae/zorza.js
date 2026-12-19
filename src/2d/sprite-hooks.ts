@@ -39,8 +39,14 @@ function params(definition: SpriteHookDef2D, owner: HookParamOwner2D): HookParam
     for (const field of definition.params) {
       Object.defineProperty(prototype, field.name, {
         enumerable: true,
-        get(this: { [OWNER]: HookParamOwner2D }) { return this[OWNER].readParam(field); },
-        set(this: { [OWNER]: HookParamOwner2D }, value: unknown) { this[OWNER].writeParam(field, value); },
+        get(this: { [OWNER]: HookParamOwner2D }) {
+          const sprite = this[OWNER], slot = sprite.live();
+          return sprite.h.scene.spriteEffects().read(slot, field);
+        },
+        set(this: { [OWNER]: HookParamOwner2D }, value: unknown) {
+          const sprite = this[OWNER], slot = sprite.live();
+          sprite.h.scene.spriteEffects().write(slot, field, value);
+        },
       });
     }
     prototypes.set(definition, Object.freeze(prototype));

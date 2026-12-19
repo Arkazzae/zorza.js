@@ -12,7 +12,7 @@ import { fail } from '../core/assert.ts';
 import type { Text2D, TextOptions2D, TextScene2D } from './text-types.ts';
 import type { ColorMap2D } from './color-map.ts';
 import type { BlendMode2D } from './shapes.ts';
-import type { HookParam2D, HookParams2D, SpriteHookBinding2D } from './sprite-hook-record.ts';
+import type { HookParams2D, SpriteHookBinding2D } from './sprite-hook-record.ts';
 import type { DrawScene, Region2D, Texture2D } from './scene.ts';
 
 import { QUAD_FLOATS as Q } from './quad-layout.ts';
@@ -621,10 +621,6 @@ export class Sprite2D extends Item2D {
     return this.h.scene.spriteEffects().params(slot, this);
   }
 
-  /** Internal: a write through params. */
-  writeParam(field: HookParam2D, value: unknown): void { const slot = this.live(); this.h.scene.spriteEffects().write(slot, field, value); }
-  /** Internal: a read through params. */
-  readParam(field: HookParam2D): number | number[] { const slot = this.live(); return this.h.scene.spriteEffects().read(slot, field); }
   /** Whether picking and pointer events see this sprite. */
   get pickable(): boolean {
     const slot = this.live();

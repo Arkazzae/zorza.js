@@ -41,9 +41,8 @@ fn vertex(@builtin(vertex_index) i:u32,
   let p=vec2f(vec2u(1u-(i>>1u),i&1u));
   var clip:vec2f;
   if camera.x<0. {
-    let projection=mat3x3f(vec3f(-camera.x,0,0),vec3f(0,camera.y,0),vec3f(camera.zw,1));
-    let model=mat3x3f(vec3f(a.zw,0),vec3f(b.xy,0),vec3f(0,0,1));
-    clip=((projection*model)*vec3f(a.xy+p,1)).xy;
+    let scale=vec2f(-camera.x,camera.y);
+    clip=mat2x2f(a.zw*scale,b.xy*scale)*(a.xy+p)+camera.zw;
   } else {
     clip=(a.xy+a.zw*p.x+b.xy*p.y)*camera.xy+camera.zw;
   }
