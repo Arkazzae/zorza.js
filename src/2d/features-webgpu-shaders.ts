@@ -7,17 +7,21 @@ import { editText } from '../../shaders/edit-text.ts';
 import { quadShader } from './quad-webgpu-variants.ts';
 import { BATCH_TEXTURES } from './scene-features.ts';
 
+// Keep sampler references static and bound the path to any of the 16 slots to four comparisons.
+function sampleRange(first: number, end: number): string {
+  if (end === first + 1) return `return textureSampleLevel(source${first}, nearest, uv, 0.0);`;
+  const middle = (first + end) >> 1;
+  return `if slot < ${middle}u { ${sampleRange(first, middle)} } else { ${sampleRange(middle, end)} }`;
+}
+
 function slotRead(): string {
-  let bindings = '', cases = '';
+  let bindings = '';
   for (let slot = 0; slot < BATCH_TEXTURES; slot++) {
     bindings += `@group(1) @binding(${slot}) var source${slot}: texture_2d<f32>;\n`;
-    if (slot) cases += `    case ${slot}u: { return textureSampleLevel(source${slot}, nearest, uv, 0.0); }\n`;
   }
   return `${bindings}
 fn sampleSlot(slot: u32, uv: vec2f) -> vec4f {
-  switch slot {
-${cases}    default: { return textureSampleLevel(source0, nearest, uv, 0.0); }
-  }
+  ${sampleRange(0, BATCH_TEXTURES)}
 }`;
 }
 
