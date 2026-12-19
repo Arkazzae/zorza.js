@@ -26,7 +26,7 @@ function sources(dir: string, out: string[] = []): string[] {
 function definitions(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const file of ['src', 'shaders', 'examples'].flatMap((d) => sources(d))) {
-    if (file === join('src', 'render', 'struct-layout.ts')) continue;
+    if (file === join('src', 'gpu', 'struct-layout.ts')) continue;
     const text = readFileSync(join(ROOT, file), 'utf8');
     const calls = text.match(/\bdefineStruct\(/g)?.length ?? 0;
     if (calls === 0) continue;

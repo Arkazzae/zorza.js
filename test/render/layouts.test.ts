@@ -191,7 +191,7 @@ test('no host-shared struct or uniform block is declared by hand outside the lis
   for (const [path, text] of texts) {
     // The tables' own generator (its WGSL and its GLSL forms), and the portable hook translator, which declares what a
     // game's hook declares.
-    if (path === 'src/render/struct-layout.ts' || path === 'src/render/gl/struct-glsl.ts' || path === 'src/gpu/hooks/wgsl-glsl.ts') continue;
+    if (path === 'src/gpu/struct-layout.ts' || path === 'src/gpu/gl/struct-glsl.ts' || path === 'src/gpu/hooks/wgsl-glsl.ts') continue;
     for (const m of text.matchAll(/\bstruct (\w+) \{/g)) {
       if (new RegExp(`var<(uniform|storage[^>]*)> \\w+: (array<)?${m[1]}\\b`).test(all)) found.push(`${path}:${m[1]}`);
     }

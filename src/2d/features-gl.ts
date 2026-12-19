@@ -2,6 +2,7 @@
 // with the first scene that declares one: programs of quads that read one of up to 32 textures by their slot, their
 // attribute arrays, the upload of the slot words, and a batch's textures bound to consecutive units.
 
+import { GlyphRegion } from './glyph-layout.ts';
 import { EngineError } from '../core/assert.ts';
 import type { GlBuffer } from '../gpu/resources.ts';
 import { batchFragment, batchVertex, glyphFragment, glyphVertex, ITEM_ATTRIBUTE } from './features-gl-shaders.ts';
@@ -74,13 +75,13 @@ export function createGlFeatures2D(
         } else {
           const uv = previous * QUAD_FLOATS + UV;
           gl.bufferSubData(gl.ARRAY_BUFFER, uv * 4, scene.upload, uv, 4);
-          written += 16;
+          written += GlyphRegion.size;
         }
       }
       if (patch) {
         gl.bindBuffer(gl.UNIFORM_BUFFER, edit.buffer.handle);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, scene.upload, next * QUAD_FLOATS + UV, 4);
-        written += 16;
+        written += GlyphRegion.size;
       }
       edit.index = next;
       return written;

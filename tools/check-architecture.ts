@@ -210,7 +210,7 @@ export const SHADER_TABLES: readonly string[] = [
 export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/'];
 /** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
 export const GL_CODE: readonly string[] = [
-  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts', 'src/2d/quad-gl-shaders.ts', 'src/2d/quad-gl-variants.ts', 'src/2d/variants-gl.ts',
+  'src/gpu/gl/', 'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts', 'src/2d/quad-gl-shaders.ts', 'src/2d/quad-gl-variants.ts', 'src/2d/variants-gl.ts',
   'src/2d/bloom-gl.ts', 'src/2d/bloom-gl-shaders.ts', 'src/2d/features-gl.ts', 'src/2d/features-gl-shaders.ts', 'src/2d/many-gl.ts',
   // WebGL 2's particles and the CPU side they share with WebGPU's.
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
@@ -222,7 +222,7 @@ export const WEBGPU_2D_CODE: readonly string[] = [
   'src/2d/webgpu.ts', 'src/2d/quad.ts', 'src/2d/variants-webgpu.ts', 'src/2d/bloom-webgpu.ts', 'src/2d/features-webgpu.ts', 'src/2d/many-webgpu.ts',
 ];
 /** GLSL modules: the shared WebGL 2 shaders, the 2D renderer's own GLSL modules and its hook translation. */
-const GLSL_MODULE = /^shaders\/gl\/.*\.glsl\.ts$|^src\/2d\/.*(-gl-shaders|-glsl)\.ts$/;
+const GLSL_MODULE = /^src\/gpu\/gl\/|^shaders\/gl\/.*\.glsl\.ts$|^src\/2d\/.*(-gl-shaders|-glsl)\.ts$/;
 
 /**
  * Entry points and the backends each engine may load without optional features. src/index.ts is the package's main
@@ -392,6 +392,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/gpu/gl.ts', why: "WebGL 2's context record and programs, which arrive with its renderer", from: NOT_WEBGL2 },
   { path: 'src/gpu/resources-gl.ts', why: "WebGL 2's buffers, textures and renderbuffers", from: NOT_WEBGL2 },
   { path: 'src/render/gl/hook-tools-gl.ts', why: "WebGL 2's hook translation loader", from: NOT_WEBGL2 },
+  { path: 'src/gpu/gl/struct-glsl.ts', why: 'shared WebGL 2 block and table generator', from: NOT_WEBGL2 },
   { path: 'src/render/gl/struct-glsl.ts', why: "WebGL 2's GLSL forms of the engine's structs", from: NOT_WEBGL2 },
 ];
 /**

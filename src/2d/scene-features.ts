@@ -3,6 +3,7 @@
 // scene with features, prepare() here replaces its gather. It writes the same batch tables, plus a word per drawn quad
 // (its texture's slot in the batch) and the textures each batch binds. A scene that declares nothing never loads this.
 
+import { GlyphRegion } from './glyph-layout.ts';
 import { MAP_FLOAT, MAP_UINT } from './color-map.ts';
 import type { Renderer2D, SceneStyles2D } from './renderer.ts';
 import { QUAD_BYTES, type DrawScene, type TextureRecord } from './scene.ts';
@@ -127,7 +128,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     this.items = new Uint32Array(this.textures ? capacity : 0);
     if (this.textures) this.itemBuffer = renderer.createQuadBuffer(scene.mem, Math.max(4, capacity * 4));
     if (this.#gl && this.textures && !scene.emissionBuffer && !scene.shapeStream && 'addText' in scene) {
-      this.glyph = { buffer: renderer.createQuadBuffer(scene.mem, 16), index: -1, start: 0, words: 0 };
+      this.glyph = { buffer: renderer.createQuadBuffer(scene.mem, GlyphRegion.size), index: -1, start: 0, words: 0 };
     }
     this.slotCounts = new Uint8Array(this.textures ? batches : 0);
     this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);

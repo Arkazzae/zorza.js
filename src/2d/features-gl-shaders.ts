@@ -3,6 +3,8 @@
 // A sampler array is indexed by constants only. With a single level and nearest filtering,
 // textureLod at level 0 reads the texel texture() reads.
 
+import { glslBlock } from '../gpu/gl/struct-glsl.ts';
+import { GlyphRegion } from './glyph-layout.ts';
 import { editText } from '../../shaders/edit-text.ts';
 import { quadFragment, quadVertex } from './quad-gl-variants.ts';
 import { BATCH_TEXTURES } from './scene-features.ts';
@@ -13,9 +15,9 @@ export const ITEM_ATTRIBUTE = 5;
  * The strip (10,11,00,01) preserves the diagonal and winding of both stock triangles. */
 export function glyphVertex(): string {
   return editText(quadVertex(false), [
-    ['void main()', 'layout(std140) uniform Region {vec4 rect;};\nuniform int edited;\nvoid main()', 1],
+    ['void main()', glslBlock(GlyphRegion, 'glyph') + 'uniform int edited;\nvoid main()', 1],
     ['vec2(22>>i&1,52>>i&1)', 'vec2(1-(i>>1),i&1)', 1],
-    ['uv=b.zw+d*p;', 'vec4 region=gl_InstanceID==edited?rect:vec4(b.zw,d);\n  uv=region.xy+region.zw*p;', 1],
+    ['uv=b.zw+d*p;', 'vec4 region=gl_InstanceID==edited?glyph.rect:vec4(b.zw,d);\n  uv=region.xy+region.zw*p;', 1],
   ], 'WebGL 2 editable UV');
 }
 
