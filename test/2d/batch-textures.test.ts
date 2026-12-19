@@ -193,6 +193,27 @@ test('WebGL batchTextures allocates nothing for fractional shifts and single-spr
   for (const output of outputs) assert.match(output, /"sampledBytes":0,/);
 });
 
+test('WebGL shifts keep subnormal origins only on an unchanged axis', async () => {
+  await onBackend('webgl2', async ({ engine, gl }) => {
+    const camera = engine.createCamera({ x: 32, y: 24 }), normal = 2 ** -126;
+    const scene = engine.createScene({ batchTextures: true, spriteCapacity: 2 });
+    const pair = textures(engine, 2).map((texture, i) => scene.addSprite({ texture, x: 8 + i, y: normal / 2 }));
+    await scene.ready;
+    engine.render(scene, camera);
+    for (const s of pair) s.x++;
+    gl!.calls.length = 0;
+    engine.render(scene, camera);
+    assert.equal(engine.stats.instanceUploadBytes, 0);
+    assert.deepEqual(gl!.named('uniform2f').map(c => c.slice(2)), [[1, 0]]);
+    // Respectively the old origin, displacement and new origin are subnormal.
+    for (const y of [normal * 1.5, normal * 2, normal / 2]) {
+      for (const s of pair) s.y = y;
+      engine.render(scene, camera);
+      assert.equal(engine.stats.instanceUploadBytes, 2 * QUAD_BYTES);
+    }
+  });
+});
+
 test('WebGL discards the failed upload timer sample before retrying the same frame', async () => {
   const fake = createFakeGl({ extensions: ['EXT_disjoint_timer_query_webgl2'] });
   const gl = fake.gl;

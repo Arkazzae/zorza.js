@@ -44,14 +44,6 @@ export const FEATURE_GLYPH = 2;
 const QUAD = QUAD_BYTES / 4;
 const MIN_NORMAL = 2 ** -126;
 
-// Require the same displacement for every stored origin, including the inverse operation.
-// A GL implementation may flush subnormal operands or results to zero.
-function shifted(before: number, after: number, delta: number): boolean {
-  if (!delta) return before === after;
-  return after - before === delta && Math.fround(before + delta) === after && Math.fround(after - delta) === before &&
-    (before === 0 || Math.abs(before) >= MIN_NORMAL) && (after === 0 || Math.abs(after) >= MIN_NORMAL);
-}
-
 /** The item tables a scene lends its features (DrawScene.attach). */
 export interface SceneTables2D<R extends TextureRecord> {
   readonly quads: Float32Array;
@@ -148,12 +140,24 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     const dx = Math.fround(q[first] - resident[0]), dy = Math.fround(q[first + 1] - resident[1]);
     if (!Number.isFinite(dx) || !Number.isFinite(dy) ||
       (dx !== 0 && Math.abs(dx) < MIN_NORMAL) || (dy !== 0 && Math.abs(dy) < MIN_NORMAL)) return false;
+    // A lone edit at the end of the batch would otherwise need two full passes.
+    const last = order[count - 1] * QUAD, end = (count - 1) * QUAD;
+    if (q[last] - resident[end] !== dx || q[last + 1] - resident[end + 1] !== dy) return false;
     for (let i = 0; i < count; i++) {
       const o = order[i] * QUAD, start = i * QUAD;
-      const x = q[o], y = q[o + 1];
-      if (x < v[0] || x > v[2] || y < v[1] || y > v[3] ||
-        !shifted(resident[start], x, dx) || !shifted(resident[start + 1], y, dy) ||
-        q[o + 2] !== resident[start + 2] || q[o + 3] !== resident[start + 3] ||
+      // Passing fractional coordinates to a helper boxes them when V8 cannot inline the call.
+      for (let axis = 0; axis < 2; axis++) {
+        const before = resident[start + axis], after = q[o + axis], delta = axis ? dy : dx;
+        if (after < v[axis] || after > v[axis + 2]) return false;
+        if (!delta) {
+          if (before !== after) return false;
+          continue;
+        }
+        // Require an exact displacement in both directions. GL can flush subnormals to zero.
+        if (after - before !== delta || Math.fround(before + delta) !== after || Math.fround(after - delta) !== before ||
+          (before !== 0 && Math.abs(before) < MIN_NORMAL) || (after !== 0 && Math.abs(after) < MIN_NORMAL)) return false;
+      }
+      if (q[o + 2] !== resident[start + 2] || q[o + 3] !== resident[start + 3] ||
         q[o + 4] !== resident[start + 4] || q[o + 5] !== resident[start + 5]) return false;
     }
     this.shiftX = dx;
