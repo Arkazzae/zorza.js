@@ -478,6 +478,32 @@ test('a page error, a timeout and SIGTERM each leave the phone as it was', async
   } finally { await cdp.close(); }
 });
 
+for (const [mode, method] of [['plain', 'Page.navigate'], ['plain', 'Runtime.evaluate'], ['origin', 'Page.getFrameTree']] as const) {
+  test(`shot.ts times out and releases its tabs when ${method} never answers during startup`, async () => {
+    const browser = pageBrowser();
+    const cdp = await startFakeCdp((command, peer) => {
+      // Leave both the readiness check and any final diagnostic read unanswered.
+      if (command.sessionId === 'S-T2' && command.method === method) return new Promise<never>(() => {});
+      return browser(command, peer);
+    });
+    try {
+      const { root, out } = pageRoot();
+      const run = await shot(['--page', 'page.html', '--root', root, '--mode', mode, '--timeout', '1', '--out', out,
+        '--cdp', `127.0.0.1:${cdp.port}`], process.env, child => {
+        const guard = setTimeout(() => child.kill('SIGKILL'), 10_000);
+        child.once('close', () => clearTimeout(guard));
+      });
+      assert.equal(run.code, 1, `exit signal ${run.signal} ${run.stderr}`);
+      assert.match(run.json?.error, method === 'Page.navigate' ? /Page\.navigate: no DevTools reply/ : /timed out after 1 s waiting for __zorza\.ready/);
+      assert.ok(cdp.received.some(c => c.sessionId === 'S-T2' && c.method === method));
+      assert.ok(!cdp.received.some(c => c.method === 'Browser.close' || c.method === 'Page.captureScreenshot'));
+      assert.deepEqual(browser.closed, ['T1', 'T2']);
+      assert.equal(cdp.connections.open, 0);
+      assert.equal(existsSync(out), false);
+    } finally { await cdp.close(); }
+  });
+}
+
 test('an offline or unauthorised phone fails the run before anything is set up on it', async () => {
   for (const [state, message] of [['offline', /is offline/], ['unauthorized', /has not authorised this computer/]] as const) {
     const s = shim([devices(`${SERIAL}  ${state} transport_id:1`)]);
