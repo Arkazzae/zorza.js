@@ -9,6 +9,22 @@ import { BATCH_TEXTURES } from './scene-features.ts';
 
 export const ITEM_ATTRIBUTE = 5;
 
+/** A nearest-filtered atlas with one UV rectangle supplied by a uniform block.
+ * The strip (10,11,00,01) preserves the diagonal and winding of both stock triangles. */
+export function glyphVertex(): string {
+  return editText(quadVertex(false), [
+    ['void main()', 'layout(std140) uniform Region {vec4 rect;};\nuniform int edited;\nvoid main()', 1],
+    ['vec2(22>>i&1,52>>i&1)', 'vec2(1-(i>>1),i&1)', 1],
+    ['uv=b.zw+d*p;', 'vec4 region=gl_InstanceID==edited?rect:vec4(b.zw,d);\n  uv=region.xy+region.zw*p;', 1],
+  ], 'WebGL 2 editable UV');
+}
+
+export function glyphFragment(sdrBloom: boolean): string {
+  return quadFragment(false, {
+    head: 'uniform highp sampler2D source;', sample: 'vec4 c=textureLod(source,uv,0.)*color;', glow: '',
+  }, sdrBloom);
+}
+
 // Keep literal sampler indices even on drivers that lower a switch to a linear search.
 // The vertex shader wraps units to the hardware limit. Bit 5 flags premultiplied layers.
 function sampleRange(first: number, end: number): string {

@@ -4,13 +4,13 @@
 
 import { EngineError } from '../core/assert.ts';
 import type { GlBuffer } from '../gpu/resources.ts';
-import { batchFragment, batchVertex, ITEM_ATTRIBUTE } from './features-gl-shaders.ts';
-import { quadFragment, quadVertex } from './quad-gl-variants.ts';
-import { editText } from '../../shaders/edit-text.ts';
-import { BATCH_TEXTURES, wideTextureBatches } from './scene-features.ts';
-import { QUAD_BYTES } from './scene.ts';
+import { batchFragment, batchVertex, glyphFragment, glyphVertex, ITEM_ATTRIBUTE } from './features-gl-shaders.ts';
+import { BATCH_TEXTURES, FEATURE_GLYPH, wideTextureBatches } from './scene-features.ts';
+import { QUAD_BYTES, QUAD_FLOATS } from './scene.ts';
 import type { DrawScene } from './scene.ts';
 import type { GlBase2D, GlTextureRecord } from './webgl2.ts';
+
+const UV = 6;
 
 interface BatchProgram {
   readonly program: WebGLProgram;
@@ -58,24 +58,39 @@ export function createGlFeatures2D(
 
   return {
     batched,
-    prepareGlyph(waits: Promise<void>[]): void {
-      if (glyph) return;
-      const vertex = editText(quadVertex(false), [
-        ['void main()', 'layout(std140) uniform Region {vec4 rect;};\nuniform int edited;\nvoid main()', 1],
-        ['vec2(22>>i&1,52>>i&1)', 'vec2(1-(i>>1),i&1)', 1],
-        ['uv=b.zw+d*p;', 'vec4 region=gl_InstanceID==edited?rect:vec4(b.zw,d);\n  uv=region.xy+region.zw*p;', 1],
-      ], 'WebGL 2 editable UV');
-      const fragment = quadFragment(false, { head: 'uniform highp sampler2D source;', sample: 'vec4 c=textureLod(source,uv,0.)*color;', glow: '' }, sdr);
-      compile('2D editable UV', vertex, fragment, program => {
-        glyph = { program, camera: gl.getUniformLocation(program, 'camera'), index: gl.getUniformLocation(program, 'edited') };
-      }, waits);
+    /** A single changed glyph can leave the vertex buffer untouched. When the override
+     * moves or stops, restore the previous UVs unless that record disappears or will
+     * be overwritten by this draw. The caller has already bound the scene's vertex buffer. */
+    uploadGlyph(scene: DrawScene<GlTextureRecord, GlBuffer>, bytes: number): number {
+      const features = scene.features!, edit = features.glyph!, previous = edit.index;
+      const plain = scene.batchCount === 1 && features.slotCounts[0] === 1 && !scene.batchEffect?.[0] && !scene.batchBlend?.[0] &&
+        !scene.batchTexture[0]!.linear && !scene.batchTexture[0]!.layer;
+      const patch = plain && bytes === QUAD_BYTES && edit.words > 0 && edit.start >= UV && edit.start + edit.words <= UV + 4;
+      const next = patch ? scene.firstUpload : !bytes && plain && previous < scene.visible ? previous : -1;
+      let written = 0;
+      if (previous !== next && previous >= 0 && previous < scene.visible) {
+        if (bytes && previous >= scene.firstUpload && previous < scene.firstUpload + scene.uploadCount && !patch) {
+          edit.words = 0;
+        } else {
+          const uv = previous * QUAD_FLOATS + UV;
+          gl.bufferSubData(gl.ARRAY_BUFFER, uv * 4, scene.upload, uv, 4);
+          written += 16;
+        }
+      }
+      if (patch) {
+        gl.bindBuffer(gl.UNIFORM_BUFFER, edit.buffer.handle);
+        gl.bufferData(gl.UNIFORM_BUFFER, scene.upload, gl.STREAM_DRAW, next * QUAD_FLOATS + UV, 4);
+        written += 16;
+      }
+      edit.index = next;
+      return written;
     },
     drawGlyph(scene: DrawScene<GlTextureRecord, GlBuffer>, p: Float32Array, y: number): void {
-      const features = scene.features!;
+      const edit = scene.features!.glyph!;
       gl.useProgram(glyph!.program);
       gl.uniform4f(glyph!.camera, p[0], y * p[1], p[2], y * p[3]);
-      gl.uniform1i(glyph!.index, features.glyph);
-      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, features.glyphBuffer!.handle);
+      gl.uniform1i(glyph!.index, edit.index);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, edit.buffer.handle);
       gl.bindVertexArray(base.quadArray);
       base.pointQuadAttributes(0);
       gl.bindTexture(gl.TEXTURE_2D, scene.batchTexture[0]!.texture.handle);
@@ -85,7 +100,12 @@ export function createGlFeatures2D(
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, null);
     },
     /** Starts the batched program a scene's emission needs (in variants-gl.ts prepareStyles). */
-    prepare(emission: boolean, waits: Promise<void>[]): void {
+    prepare(emission: boolean, features: number, waits: Promise<void>[]): void {
+      if ((features & FEATURE_GLYPH) && !glyph) {
+        compile('2D editable UV', glyphVertex(), glyphFragment(sdr), program => {
+          glyph = { program, camera: gl.getUniformLocation(program, 'camera'), index: gl.getUniformLocation(program, 'edited') };
+        }, waits);
+      }
       const slot = Number(emission);
       if (batched[slot]) return;
       compile(`2D batched quads${emission ? ' with emission' : ''}`, batchVertex(emission, limit, base.options.transparent),

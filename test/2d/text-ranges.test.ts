@@ -70,19 +70,33 @@ test('2D WebGL bitmap edits preserve the resident quads across reflow, culling a
     await scene.ready;
     const d = scene as unknown as DrawScene;
     const stride = QUAD_BYTES / 4;
-    const resident = new Float32Array(stride * 3);
+    const resident = new Float32Array(stride * 3), rect = new Float32Array(4);
     function draw(text: string): void {
       label.text = text;
       fake.calls.length = 0;
       engine.render(scene, camera);
       let bytes = 0;
+      for (const [, target, data, usage, first, count] of fake.named('bufferData')) {
+        assert.equal(target, fake.gl.UNIFORM_BUFFER);
+        assert.equal(usage, fake.gl.STREAM_DRAW);
+        assert.equal(count, 4);
+        assert.equal(data, d.upload);
+        rect.set(d.upload.subarray(Number(first), Number(first) + 4));
+        bytes += 16;
+      }
       for (const [, , target, data, first, count] of fake.named('bufferSubData')) {
         if (data === d.upload) resident.set(d.upload.subarray(Number(first), Number(first) + Number(count)), Number(target) / 4);
         bytes += 4 * Number(count);
       }
       assert.equal(engine.stats.instanceUploadBytes, bytes, text);
       const end = d.visible * stride;
-      assert.deepEqual(resident.subarray(0, end), d.upload.subarray(0, end), text);
+      const effective = resident.slice(0, end);
+      if (fake.named('drawArraysInstanced')[0]?.[1] === fake.gl.TRIANGLE_STRIP) {
+        const index = Number(fake.named('uniform1i')[0][2]);
+        assert.equal(fake.named('bindBufferBase')[0][3], (d.features!.glyph!.buffer as { handle: unknown }).handle);
+        effective.set(rect, index * stride + 6);
+      }
+      assert.deepEqual(effective, d.upload.subarray(0, end), text);
     }
     draw('AAA');
     draw('ABA');
@@ -95,10 +109,10 @@ test('2D WebGL bitmap edits preserve the resident quads across reflow, culling a
     draw('BAA');
     label.x = 3;
     draw('AAA');
-    const write = fake.gl.bufferSubData;
-    fake.gl.bufferSubData = () => { throw new Error('injected glyph failure'); };
+    const write = fake.gl.bufferData;
+    fake.gl.bufferData = () => { throw new Error('injected glyph failure'); };
     try { assert.throws(() => draw('AAC'), /injected glyph/); }
-    finally { fake.gl.bufferSubData = write; }
+    finally { fake.gl.bufferData = write; }
     draw('AAC');
     assert.equal(engine.stats.instanceUploadBytes, 3 * (QUAD_BYTES + 4));
     draw('AAC');

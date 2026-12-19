@@ -39,7 +39,7 @@ export const wideTextureBatches = new WeakSet<import('../gpu/resources.ts').GpuM
 
 /** Feature bits of a scene's declaration, which select its pipeline variants (SceneStyles2D.features). */
 export const FEATURE_TEXTURES = 1;
-const FEATURE_GLYPH = 2;
+export const FEATURE_GLYPH = 2;
 
 const QUAD = QUAD_BYTES / 4;
 const MIN_NORMAL = 2 ** -126;
@@ -69,7 +69,6 @@ export interface SceneTables2D<R extends TextureRecord> {
 
 export interface SceneFeatureOptions2D {
   readonly textures: boolean;
-  readonly glyph?: boolean;
 }
 
 export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknown> {
@@ -80,11 +79,9 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   readonly items: Uint32Array<ArrayBuffer>;
   /** An in-place refresh of poses or glyphs leaves the existing GPU texture slots intact. */
   reuseSlots = false;
-  /** Word range of a single edited record, relative to its start. Zero length means a whole record. */
-  editStart = 0;
-  editWords = 0;
-  glyph = -1;
-  readonly glyphBuffer?: B;
+  /** A WebGL text batch can override one resident quad's UV rectangle. A negative index selects the regular draw.
+   * During a bitmap edit, start and words describe the changed fields relative to the first changed quad. */
+  readonly glyph?: { buffer: B; index: number; start: number; words: number };
   /** A failed GL upload requires a full gather and replacement of every retained stream. */
   retryUpload = false;
   /** World offset of all visible quads relative to the unchanged GPU buffer. */
@@ -137,7 +134,9 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     this.textures = options.textures;
     this.items = new Uint32Array(this.textures ? capacity : 0);
     if (this.textures) this.itemBuffer = renderer.createQuadBuffer(scene.mem, Math.max(4, capacity * 4));
-    if (options.glyph) this.glyphBuffer = renderer.createQuadBuffer(scene.mem, 16);
+    if (this.#gl && this.textures && !scene.emissionBuffer && !scene.shapeStream && 'addText' in scene) {
+      this.glyph = { buffer: renderer.createQuadBuffer(scene.mem, 16), index: -1, start: 0, words: 0 };
+    }
     this.slotCounts = new Uint8Array(this.textures ? batches : 0);
     this.slotTextures = Array<R | null>(this.textures ? capacity : 0).fill(null);
   }
@@ -330,9 +329,11 @@ export function prepareScene<R extends TextureRecord, B>(
   scene: DrawScene<R, B>, renderer: Renderer2D<R, B>, checkOpen: () => void,
   blends: number, emission: boolean, shapeBlends: number, maps: number, batchTextures: boolean,
 ): Promise<void> | null {
-  const glyph = batchTextures && !emission && !shapeBlends && renderer.backend === 'webgl2' && 'addText' in scene;
+  // Every scene of a text engine supports labels. Start the optional shader with the first non-emissive
+  // texture batch, including when that first scene also declares shapes. Readiness stays the same on both APIs.
+  const glyph = batchTextures && !emission && renderer.backend === 'webgl2' && 'addText' in scene;
   const features = Number(batchTextures) | (glyph ? FEATURE_GLYPH : 0);
-  const keys = variantKeys(blends, emission, shapeBlends, maps) | (features ? blends << (emission ? 24 : 21) : 0) | (glyph ? 1 << 27 : 0);
+  const keys = variantKeys(blends, emission, shapeBlends, maps) | (features ? blends << (emission ? 24 : 21) : 0);
   let ledger = ledgers.get(renderer);
   if (!ledger) ledgers.set(renderer, ledger = { declared: 1, pending: new Map() });
   const state = ledger, fresh = keys & ~state.declared, waits: Promise<void>[] = [];
@@ -347,7 +348,7 @@ export function prepareScene<R extends TextureRecord, B>(
     waits.push(done);
   }
   if (!scene.destroyed) {
-    attachFeatures(scene, renderer, { textures: !!features, glyph });
+    attachFeatures(scene, renderer, { textures: !!features });
     if (scene.shapeStream) for (const batch of scene.shapeStream.batches) {
       if (batch.triangles) waits.push(batch.triangles.prepare(renderer.base, scene.mem));
     }

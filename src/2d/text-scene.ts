@@ -390,7 +390,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
     if (this.features) {
       if (this.features.retryUpload) this.#previousCount = 0;
       this.features.reuseSlots = false;
-      this.features.editWords = 0;
+      if (this.features.glyph) this.features.glyph.words = 0;
     }
     this.flushObjects();
     let first: number;
@@ -414,7 +414,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       this.#markAll(false);
       throw error;
     }
-    if (first >= 0) return this.#changes(first, first + this.#t.drawn[this.#t.dirtyList[0]], true);
+    if (first >= 0) return this.#changes(first, first + this.#t.drawn[this.#t.dirtyList[0]], this.features?.glyph);
     if (!super.prepareView()) return false;
     // A cached layer must redraw after a gather even when the quad bytes match.
     // The texture may have changed, or the last visible glyph or sprite may have left.
@@ -424,7 +424,7 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
 
   /** Preserve matching prefix and suffix records in the GPU buffers. Check the
    * final gathered order so reflow, culling, layering and atlas changes agree. */
-  #changes(begin = 0, limit = this.visible, glyphs = false): boolean {
+  #changes(begin = 0, limit = this.visible, edit?: { start: number; words: number }): boolean {
     const words = this.#words, previous = this.#previous, count = this.visible;
     const slots = this.features?.items, emission = this.uploadEmission;
     if (slots) this.#previousSlots ??= new Uint32Array(slots.length);
@@ -451,11 +451,11 @@ export class TextScene<R extends TextureRecord = TextureRecord, B = unknown> ext
       if (!changed) {
         for (let j = start; j < start + QUAD_FLOATS; j++) {
           if (previous[j] === words[j]) continue;
-          if (first === count && glyphs && this.features && !emission) {
+          if (edit && first === count) {
             let last = start + QUAD_FLOATS - 1;
             while (last > j && previous[last] === words[last]) last--;
-            this.features.editStart = j - start;
-            this.features.editWords = last - j + 1;
+            edit.start = j - start;
+            edit.words = last - j + 1;
           }
           changed = true;
           break;
