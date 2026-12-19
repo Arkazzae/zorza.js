@@ -12,6 +12,8 @@ Use `createPath2D` for curves, fills and strokes. Pass the tessellated geometry 
 
 On WebGL 2, eligible batches of sprites with different textures can move together without another vertex upload. If an upload fails, the next draw resends the affected data. Cached panels refresh after text atlas changes and sprite removal.
 
+On WebGPU, a batch of sprites with nearest filtering selects one of 16 textures in at most four comparisons. On WebGL 2, changing one bitmap glyph can update just its 16-byte atlas rectangle. This applies when the glyph stays in place and the whole batch uses one nearest-filtered texture with normal blending.
+
 ## Lighting and geometry
 
 - Each GI worker reads probe hits from its own cache slots. Lightmap samples align with texel centres even with zero padding.
@@ -26,12 +28,15 @@ On WebGL 2, eligible batches of sprites with different textures can move togethe
 - Attaching a child with `keepWorld` uses the latest parent pose. Reused instances receive fresh user data and texture bindings. Picking visits each static instance once.
 - Distant edits to blocks of 3D instances can skip the unchanged transforms between them. The renderer still combines nearby edits and dense runs to limit GPU calls.
 - With multiple cameras, [frame statistics](../reference/stats.md#draws-geometry-and-memory) include uploads, visible items and culled items from every view. A transform uploaded once counts once.
+- `instance.scale.set` reads each axis once. Fractional scale changes reuse a scratch buffer. Updating the ambient light keeps error reporting separate from the calculations shared by scenes.
 
 ## Physics and replays
 
 Disabling a joint drive, limit or spring clears its stored impulse. Continuous collision detection respects body filters and joint exclusions. Shape casts return fresh contact points and recognise contact at the start of a sweep.
 
 Contact slots start each use with fresh event and impulse data. Rolling resistance works when some rotation axes are locked. Sliders report reaction force and cone joints report torque. Joint break checks use peaks across the full step.
+
+In 2D, contact points and rotation inputs go directly into reusable storage. The new allocation tests cover stacks of boxes, resting circles and writing 2,000 body poses into an output array.
 
 Saved replay hashes for `joint-hinge`, `joint-mechanisms` and `snapshot` change because they include joint reactions. If you compare full snapshots, review the force and torque fields before updating your recordings.
 
