@@ -219,12 +219,13 @@ export async function loadTaaFrame(r: Renderer, format: GPUTextureFormat, viewCo
   const cache = r.cache;
   beginLoad(cache);
   try {
-    // MSAA without depth of field has no startup resolve. Install it before publishing TAA.
-    if (r.targets.sampleCount > 1 && !r.post.depth) r.post.depth = await initDepthResolve(cache);
+    // Startup publishes its own depth pass (or null). Wait for it before supplying the
+    // missing MSAA resolve on tiers without depth of field.
+    const [tf] = await Promise.all([createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format, viewCopy), r.startup]);
     if (r.mem.released) return;
-    const tf = await createTaaFrame(cache, r.mem, r.post.settings.taaBlend, format, viewCopy);
-    if (r.mem.released) return;
-    await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward)]);
+    const [, , depth] = await Promise.all([prepareTaaCopy(tf, format), createTaaMovers(tf, r.mem, r.forward),
+      r.targets.sampleCount > 1 && !r.post.depth ? initDepthResolve(cache) : null]);
+    r.post.depth ??= depth;
     tf.settings = r.post.settings;
     if (!r.mem.released) r.post.taa = tf;
   } finally {
