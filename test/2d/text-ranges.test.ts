@@ -54,6 +54,58 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
   });
 }
 
+test('2D WebGL bitmap edits preserve the resident quads across reflow, culling and interrupted writes', async () => {
+  const fake = createFakeGl();
+  const engine = await createEngine2D(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', text: true });
+  try {
+    engine.resize(64, 48);
+    const camera = engine.createCamera({ x: 32, y: 24 });
+    const page = engine.createTexture({ width: 4, height: 2 });
+    const chars = [65, 66, 67, 68].map((id, i) => ({
+      id, x: i & 1, y: i >> 1, width: i === 3 ? 2 : 1, height: 1, xadvance: i === 3 ? 2 : 1, xoffset: 0, yoffset: 0,
+    }));
+    const font = engine.createFont({ kind: 'bitmap', size: 1, lineHeight: 1, base: 1, pages: [page], chars });
+    const scene = engine.createScene({ textCapacity: 1, glyphCapacity: 3, batchTextures: true });
+    const label = scene.addText({ font, text: 'AAA', x: 4, y: 4 });
+    await scene.ready;
+    const d = scene as unknown as DrawScene;
+    const stride = QUAD_BYTES / 4;
+    const resident = new Float32Array(stride * 3);
+    function draw(text: string): void {
+      label.text = text;
+      fake.calls.length = 0;
+      engine.render(scene, camera);
+      let bytes = 0;
+      for (const [, , target, data, first, count] of fake.named('bufferSubData')) {
+        if (data === d.upload) resident.set(d.upload.subarray(Number(first), Number(first) + Number(count)), Number(target) / 4);
+        bytes += 4 * Number(count);
+      }
+      assert.equal(engine.stats.instanceUploadBytes, bytes, text);
+      const end = d.visible * stride;
+      assert.deepEqual(resident.subarray(0, end), d.upload.subarray(0, end), text);
+    }
+    draw('AAA');
+    draw('ABA');
+    draw('ACA');
+    draw('ACB');
+    draw('ACB');
+    draw('ADC');
+    draw('BAA');
+    label.x = 63;
+    draw('BAA');
+    label.x = 3;
+    draw('AAA');
+    const write = fake.gl.bufferSubData;
+    fake.gl.bufferSubData = () => { throw new Error('injected glyph failure'); };
+    try { assert.throws(() => draw('AAC'), /injected glyph/); }
+    finally { fake.gl.bufferSubData = write; }
+    draw('AAC');
+    assert.equal(engine.stats.instanceUploadBytes, 3 * (QUAD_BYTES + 4));
+    draw('AAC');
+    assert.equal(engine.stats.instanceUploadBytes, 0);
+  } finally { engine.destroy(); }
+});
+
 test('a shifted text scene keeps its upload shadow in resident coordinates for the next sparse edit', async () => {
   const fake = createFakeGl();
   const canvas = new FakeCanvas(fake.gl, 64, 48).canvas;
