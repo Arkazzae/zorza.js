@@ -45,7 +45,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         assert.equal(engine.stats.drawCalls, 1);
       }
       draw('AAA', 3 * (QUAD_BYTES + 4), 0);
-      draw('ABA', fake ? 4 : QUAD_BYTES, 0);
+      draw('ABA', fake ? 16 : QUAD_BYTES, 0);
       draw('ADA', QUAD_BYTES + 4, 1);
       draw('ACA', fake ? 4 : QUAD_BYTES, 1);
       draw('AAA', QUAD_BYTES + 4, 0);

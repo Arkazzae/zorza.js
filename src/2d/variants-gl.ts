@@ -213,6 +213,7 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
     if (styles.features && !features) return loadFeatures().then(() => prepareStyles(styles) ?? undefined);
     const waits: Promise<void>[] = [];
     if (styles.features) features!.prepare(emission, waits);
+    if (styles.features && styles.features & 2) features!.prepareGlyph(waits);
     if (emission) compileEmissive(waits);
     if (maps & MAP_FLOAT) compileMap('float', emission, waits);
     if (maps & MAP_UINT) compileMap('uint', emission, waits);
@@ -288,6 +289,28 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
         gl.clearBufferfv(gl.COLOR, 0, scene.clear);
         if (glowFrame) bloom!.clearEmission();
         gl.bindBuffer(gl.ARRAY_BUFFER, scene.buffer.handle);
+        if (batching?.glyphBuffer) {
+          const previous = batching.glyph;
+          const plain = scene.batchCount === 1 && batching.slotCounts[0] === 1 && !scene.batchEffect?.[0] && !scene.batchBlend?.[0] &&
+            !scene.batchTexture[0]!.linear && !scene.batchTexture[0]!.layer;
+          const patch = plain && upload === QUAD_BYTES && batching.editStart >= 6 && batching.editWords &&
+            batching.editStart + batching.editWords <= 10;
+          const next = patch ? scene.firstUpload : !upload && plain && previous < scene.visible ? previous : -1;
+          const replaced = upload && (!batching.editWords || upload > QUAD_BYTES) &&
+            previous >= scene.firstUpload && previous < scene.firstUpload + scene.uploadCount;
+          if (previous !== next && !replaced && previous >= 0 && previous < scene.visible) {
+            const uv = previous * QUAD_BYTES / 4 + 6;
+            gl.bufferSubData(gl.ARRAY_BUFFER, uv * 4, scene.upload, uv, 4);
+            extraUpload += 16;
+          }
+          if (patch) {
+            gl.bindBuffer(gl.UNIFORM_BUFFER, batching.glyphBuffer.handle);
+            gl.bufferSubData(gl.UNIFORM_BUFFER, 0, scene.upload, next * QUAD_BYTES / 4 + 6, 4);
+            extraUpload += 16 - upload;
+            upload = 0;
+          }
+          batching.glyph = next;
+        }
         if (upload > 0) {
           const start = scene.firstUpload * QUAD_BYTES;
           if (upload === QUAD_BYTES && batching?.editWords) {
@@ -315,7 +338,8 @@ export async function createGlVariants2D(base: GlBase2D, startup: Promise<void>[
       }
       const baseQuad = glowFrame?.emissive ? quadSdr! : quad;
       const baseCamera = glowFrame?.emissive ? cameraSdr : camera;
-      if (scene.batchCount > 0 && !shapes && !emission && !batching && !scene.batchBlend && !scene.batchEffect) {
+      if (batching && batching.glyph >= 0) features!.drawGlyph(scene, projection, destination ? -1 : 1);
+      else if (scene.batchCount > 0 && !shapes && !emission && !batching && !scene.batchBlend && !scene.batchEffect) {
         let current: WebGLProgram | undefined;
         // Offscreen textures keep the top world row at v=0, just like uploaded textures.
         const y = destination ? -1 : 1;
