@@ -144,20 +144,19 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
     // A lone edit at the end of the batch would otherwise need two full passes.
     const last = order[count - 1] * QUAD, end = (count - 1) * QUAD;
     if (q[last] - resident[end] !== dx || q[last + 1] - resident[end + 1] !== dy) return false;
+    const minX = v[0], minY = v[1], maxX = v[2], maxY = v[3];
     for (let i = 0; i < count; i++) {
       const o = order[i] * QUAD, start = i * QUAD;
-      // Passing fractional coordinates to a helper boxes them when V8 cannot inline the call.
-      for (let axis = 0; axis < 2; axis++) {
-        const before = resident[start + axis], after = q[o + axis], delta = axis ? dy : dx;
-        if (after < v[axis] || after > v[axis + 2]) return false;
-        if (!delta) {
-          if (before !== after) return false;
-          continue;
-        }
-        // Require an exact displacement in both directions. GL can flush subnormals to zero.
-        if (after - before !== delta || Math.fround(before + delta) !== after || Math.fround(after - delta) !== before ||
-          (before !== 0 && Math.abs(before) < MIN_NORMAL) || (after !== 0 && Math.abs(after) < MIN_NORMAL)) return false;
-      }
+      const x = q[o], y = q[o + 1], x0 = resident[start], y0 = resident[start + 1];
+      if (x < minX || x > maxX || y < minY || y > maxY) return false;
+      // Check each axis in place. Passing fractional coordinates to a non-inlined helper boxes them.
+      // Require an exact displacement in both directions. GL can flush subnormals to zero on a moved axis.
+      if (dx === 0 ? x !== x0 :
+        x - x0 !== dx || Math.fround(x0 + dx) !== x || Math.fround(x - dx) !== x0 ||
+        (x0 !== 0 && Math.abs(x0) < MIN_NORMAL) || (x !== 0 && Math.abs(x) < MIN_NORMAL)) return false;
+      if (dy === 0 ? y !== y0 :
+        y - y0 !== dy || Math.fround(y0 + dy) !== y || Math.fround(y - dy) !== y0 ||
+        (y0 !== 0 && Math.abs(y0) < MIN_NORMAL) || (y !== 0 && Math.abs(y) < MIN_NORMAL)) return false;
       if (q[o + 2] !== resident[start + 2] || q[o + 3] !== resident[start + 3] ||
         q[o + 4] !== resident[start + 4] || q[o + 5] !== resident[start + 5]) return false;
     }
