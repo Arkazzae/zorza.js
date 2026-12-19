@@ -74,6 +74,14 @@ async function checkAmbientFrames(): Promise<void> {
   // At least three windows of 50,000 frames, each of which makes the cube again.
   assert.ok(cube.builds - built >= 150_000, `${cube.builds - built} cubes made`);
   assert.equal(reports, 1);
+  // Keep the other scene and its callback live across the profiler's forced
+  // collections. Check that sharing the update path did not mix the states.
+  assert.equal(glState.bad, true);
+  assert.equal(glState.reports, 1_000);
+  assert.equal(cube.bad, false);
+  assert.equal(fresh.intensity, 2);
+  updateAmbient(glState, odd, 0.5, 0, quiet);
+  assert.equal(glState.reports, 1_000);
 }
 
 await checkAmbientFrames();
