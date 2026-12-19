@@ -279,7 +279,7 @@ export class ObjectHost2D {
     const sc = this.scalars, s = slot * 4, a = sc[s + 2], pose = this.pose;
     pose[0] = sc[s]; pose[1] = sc[s + 1];
     // At either zero the sine retains its sign. Invalid angles still fail in quad().
-    pose[2] = a ? Math.cos(a) : 1; pose[3] = a && Math.sin(a); pose[4] = sc[s + 3];
+    pose[2] = a === 0 ? 1 : Math.cos(a); pose[3] = a === 0 ? a : Math.sin(a); pose[4] = sc[s + 3];
     this.quad(slot, true);
   }
 
@@ -359,21 +359,20 @@ export class Item2D {
   constructor(host: ObjectHost2D, slot: number) {
     this.h = host;
     this.slot = slot;
-    // Each item is constructed before its initial visibility is applied. Hiding it negates the slot serial.
     this.serial = host.creation[slot];
     host.owners[slot] = this;
   }
 
-  /** False once the item was removed or its scene destroyed; every other field then throws. */
+  /** False once the item was removed or its scene destroyed. Every other field then throws. */
   get alive(): boolean {
-    return Math.abs(this.h.creation[this.slot]) === this.serial;
+    const c = this.h.creation[this.slot];
+    return c === this.serial || c === -this.serial;
   }
 
   /** The slot, or a failure once the item was removed or its scene destroyed. */
   live(): number {
-    const slot = this.slot;
-    if (Math.abs(this.h.creation[slot]) !== this.serial) this.gone();
-    return slot;
+    if (!this.alive) this.gone();
+    return this.slot;
   }
 
   /** Cold path of live(), kept out of it so the setters that call it stay small enough to inline. */
