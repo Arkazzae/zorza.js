@@ -268,18 +268,29 @@ export async function createGpuVariants2D(base: GpuBase2D) {
       target?: GpuTextureRecord, pixelWorld = 1,
     ): number {
       const layer = target?.layer;
-      queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
-      if (upload > 0) {
-        const start = scene.firstUpload * QUAD_BYTES;
-        queue.writeBuffer(scene.buffer, start, scene.upload.buffer, start, upload);
-      }
       let extraUpload = 0;
       const shapes = scene.shapeStream, batching = scene.features;
-      if (batching && upload > 0) extraUpload += features!.upload(scene);
-      if (scene.uploadEmission && upload > 0) {
-        const start = scene.firstUpload * 4, emissiveBytes = scene.uploadCount * 4;
-        queue.writeBuffer(scene.emissionBuffer!, start, scene.uploadEmission.buffer, start, emissiveBytes);
-        extraUpload += emissiveBytes;
+      try {
+        queue.writeBuffer(uniform, 0, projection as Float32Array<ArrayBuffer>);
+        if (upload > 0) {
+          const start = scene.firstUpload * QUAD_BYTES;
+          queue.writeBuffer(scene.buffer, start, scene.upload.buffer, start, upload);
+          if (batching) extraUpload += features!.upload(scene);
+          if (scene.uploadEmission) {
+            const offset = scene.firstUpload * 4, bytes = scene.uploadCount * 4;
+            queue.writeBuffer(scene.emissionBuffer!, offset, scene.uploadEmission.buffer, offset, bytes);
+            extraUpload += bytes;
+          }
+        }
+      } catch (error) {
+        // The CPU shadow already includes the edit. A synchronous exception can
+        // leave quads, texture slots and emission at different revisions.
+        if (batching && upload) {
+          batching.retryUpload = true;
+          batching.reuseSlots = false;
+          scene.touch();
+        }
+        throw error;
       }
       if (shapes && (shapes.blends & 7)) {
         shape!.values.set(projection);

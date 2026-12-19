@@ -82,7 +82,7 @@ export class SceneFeatures2D<R extends TextureRecord = TextureRecord, B = unknow
   /** A WebGL text batch can override one resident quad's UV rectangle. A negative index selects the regular draw.
    * During a bitmap edit, start and words describe the changed fields relative to the first changed quad. */
   readonly glyph?: { buffer: B; index: number; start: number; words: number };
-  /** A failed GL upload requires a full gather and replacement of every retained stream. */
+  /** A failed upload requires a full gather and replacement of every retained stream. */
   retryUpload = false;
   /** World offset of all visible quads relative to the unchanged GPU buffer. */
   shiftX = 0;
