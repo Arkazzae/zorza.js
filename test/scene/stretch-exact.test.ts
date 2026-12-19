@@ -12,7 +12,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, lookAt, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
-import { attach, setOffset, parentOf } from '../../src/scene/attachments.ts';
+import { attach, setOffset, parentOf, resolveAttachments } from '../../src/scene/attachments.ts';
 import { markDirty, liveSlot, setDynamicScale, writeUniformScale } from '../../src/render/dynamic-draws.ts';
 import { addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors } from '../../src/ui/anchors.ts';
 import { checkAllocationProbe } from '../allocations/flag-sets.ts';
@@ -35,7 +35,7 @@ const TURNS = [
 ] as const;
 
 /** A run: parents moved, turned and (with per-axis scale) stretched and mirrored, chains, a keepWorld, an offset with axis factors, anchors. */
-function run(engine: Engine, scene: Scene, stretched: boolean): string {
+function run(engine: Engine, scene: Scene, stretched: boolean, timing: 'before' | 'after' | 'resolved'): string {
   // No sine, cosine or tangent in the run: ECMAScript leaves their last bit to the engine, so another Node or
   // processor could differ there with nothing broken. An orthographic camera on the z axis (its view matrix's
   // lengths are whole: 9 and 1), and turns written as constants.
@@ -57,12 +57,23 @@ function run(engine: Engine, scene: Scene, stretched: boolean): string {
   pose(d, -2, 1, 0.5, 0, 0, 0, 1, 0.8);
   const anchors = [addInstanceAnchor(table, a, 0.5, 1, 0), addInstanceAnchor(table, c, -0.25, 0.5, 0.75), addWorldAnchor(table, 1, 2, 3)];
   for (let f = 0; f < 6; f++) {
+    // The historical result used c's frame-1 pose. Request it explicitly before moving a.
+    if (f === 2 && timing === 'before') attach(att, dyn, d, c, { keepWorld: true });
     const q = TURNS[f];
     pose(a, 0.5 + f * 0.125, 0.25, -1 + f * 0.0625, q[0], q[1], q[2], q[3], 1.5);
     if (stretched) setDynamicScale(dyn, liveSlot(dyn, a), 1 + f * 0.25, f % 2 === 0 ? 0.5 : -0.75, 1.5);
-    if (f === 2) attach(att, dyn, d, c, { keepWorld: true });
+    if (f === 2 && timing !== 'before') {
+      if (timing === 'resolved') resolveAttachments(att, dyn);
+      attach(att, dyn, d, c, { keepWorld: true });
+    }
     if (f === 3) setOffset(att, dyn, b, stretched ? [1, 0.5, 0, 0.75, 0, 0, 0.7071067811865476, 0.7071067811865476, 1, 2, 0.5] : [0.5, 0.5, 0.5, 1, 0, 0, 0, 1]);
     engine.frame(scene, camera, 16 * (f + 1));
+    if (f === 2 && timing !== 'before') {
+      const start = liveSlot(dyn, d) * 8;
+      for (const [i, expected] of [-2, 1, 0.5].entries()) {
+        assert.ok(Math.abs(dyn.transforms[start + i] - expected) < 1e-6, 'keepWorld must preserve the current position');
+      }
+    }
     projectAnchors(table, camera, dyn, 64, 48);
   }
   assert.ok(anchors.every((h) => h > 0));
@@ -109,8 +120,14 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     await onBackend(backend, async (engine) => {
       for (const [name, { statics, options, stretched }] of Object.entries(SCENES)) {
         const scene = await engine.createScene({ meshes: [quad, ground], materials: [{ name: 'paint' }], statics }, options);
-        got[`${backend} ${name}`] = run(engine, scene, stretched);
+        got[`${backend} ${name}`] = run(engine, scene, stretched, 'before');
         scene.destroy();
+        const fresh = async (timing: 'after' | 'resolved') => {
+          const current = await engine.createScene({ meshes: [quad, ground], materials: [{ name: 'paint' }], statics }, options);
+          try { return run(engine, current, stretched, timing); }
+          finally { current.destroy(); }
+        };
+        assert.equal(await fresh('after'), await fresh('resolved'), `${name}: reparenting after an edit matches a full chain update`);
       }
     });
     for (const [key, value] of Object.entries(got)) assert.equal(value, BASE[key], `${key}: ${JSON.stringify(got)}`);
