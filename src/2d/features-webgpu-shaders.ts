@@ -34,6 +34,9 @@ export function batchShader(emission: boolean, transparent = false): string {
   }
   let color=t*in.tint;`;
   return editText(quadShader(emission, read), [
+    // The atlas bounds belong to the stock linear filter. Slot batches always sample nearest.
+    ['  @location(3) @interpolate(flat) r:vec4f,\n', '', 1],
+    ['vec4f(b.zw,b.zw+d),', '', 1],
     ['@location(3) tint: vec4f,', '@location(3) tint: vec4f,\n  @location(5) item: u32,', 1],
     [',\n}\n\n@vertex', ',\n  @location(5) @interpolate(flat) slot: u32,\n}\n\n@vertex', 1],
     [/(return Vertex\(.*)\);/, transparent ? '$1, item);' : '$1, item & 31u);', 1],
