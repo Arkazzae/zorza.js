@@ -607,6 +607,11 @@ test('stream seek while paused survives resume and clamps negative positions', (
   assert.ok(sound.pause());
   sound.time = 30;
   assert.equal(sound.time, 30);
+  for (const invalid of [NaN, Infinity, -Infinity]) {
+    sound.time = invalid;
+    assert.equal(sound.time, 30);
+    assert.equal(media.currentTime, 30);
+  }
   assert.equal(sound.state, 'paused');
   assert.ok(sound.resume());
   assert.equal(media.currentTime, 30);

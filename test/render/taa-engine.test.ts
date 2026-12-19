@@ -401,18 +401,20 @@ test('taa: the copy into rg11b10ufloat rounds to the nearest value the format ho
   }
 });
 
-test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s pipeline, its material\'s group, made as the scene loads', async () => {
+for (const fixed of [false, true]) test('taa: invalid velocity uses the loaded pipeline and material of a ' +
+  (fixed ? 'static zero-displacement hook' : 'dynamic vertex hook'), async () => {
   const { engine, labels, fake, restore } = await start();
   try {
     engine.post.taa = true;
     const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.params.k * v.time, 0.0), v.normal, v.tangent); }';
     const scene = await engine.createScene(
-      { ...content(), meshes: [panel, panel], materials: [{ name: 'grey' }, { name: 'lifted', hook: 'lift', hookParams: { k: 0.5 } }] },
-      { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, params: { k: 'f32' } }] },
+      { meshes: [panel, panel], statics: [{ mesh: 0, materials: [fixed ? 1 : 0] }],
+        materials: [{ name: 'grey' }, { name: 'lifted', hook: 'lift', hookParams: { k: fixed ? 0 : 0.5 } }] },
+      { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: fixed ? 0 : 2, castShadows: true, params: { k: 'f32' } }] },
     );
     const hooked = labels.filter((l) => l.startsWith('post.taa.movers.hook'));
     assert.ok(hooked.some((l) => l.endsWith('.static')) && hooked.some((l) => l.endsWith('.skinned')), `made as the scene loads: ${hooked.join()}`);
-    const h = scene.add(1, { materials: [1] });
+    const h = fixed ? null : scene.add(1, { materials: [1] });
     const camera = engine.createCamera();
     lookAt(camera, 0, 0, 5, 0, 0, 0);
     const dev = fake.device() as unknown as {
@@ -443,7 +445,7 @@ test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s 
       };
       return e;
     };
-    // Still in place: the hook moves it with time, so it draws (invalid) every frame.
+    // Both vertex hooks must invalidate history, even if the offset is always zero.
     for (let f = 0; f < 3; f++) {
       seen.length = 0;
       draws = 0;
@@ -460,7 +462,7 @@ test('taa: a vertex-hooked instance draws the invalid velocity with its hook\'s 
     }
     assert.equal(engine.stats.lateCompiles, 0);
     assert.deepEqual(fake.misuse, []);
-    h.remove();
+    h?.remove();
     scene.destroy();
   } finally {
     restore();
