@@ -216,20 +216,19 @@ function engineOn<R extends TextureRecord, B>(
         v[axis] = (near + far) * 0.5;
         continue;
       }
-      const low = far, high = near, offset = origin[axis];
-      if (offset >= low && offset <= high) {
+      const offset = origin[axis];
+      if (offset >= far && offset <= near) {
         v[axis] = offset;
         continue;
       }
+      // Outside the interval the closest legal pixel is always at the nearer edge.
+      const below = offset < far;
+      v[axis] = below ? far : near;
       if (snap && css > 0 && pixels > 0) {
         const ratio = pixels / css;
-        const min = Math.ceil(low * ratio), max = Math.floor(high * ratio);
-        if (min <= max) {
-          v[axis] = Math.max(min, Math.min(max, Math.round(offset * ratio))) / ratio;
-          continue;
-        }
+        const min = Math.ceil(far * ratio), max = Math.floor(near * ratio);
+        if (min <= max) v[axis] = (below ? min : max) / ratio;
       }
-      v[axis] = Math.max(low, Math.min(high, offset));
     }
     v[2] = zoom;
     placeCameraOrigin(camera, v, cssWidth, cssHeight, pixelsX, pixelsY);

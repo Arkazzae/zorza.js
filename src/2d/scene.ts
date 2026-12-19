@@ -411,6 +411,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   pickAll: Scene2D['pickAll'] = this.#noPicking;
   pickRect: Scene2D['pickRect'] = this.#noPicking;
   setHitMask: Scene2D['setHitMask'] = this.#noPicking;
+  spritePickable: (slot: number, pickable: boolean) => void = this.#noPicking;
 
   #writeRegion(slot: number, texture: Texture2D, x: number, y: number, width: number, height: number): void {
     const o = slot * QUAD_FLOATS + REGION, q = this.#quads;
@@ -642,12 +643,6 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
 
   /** The texture a slot draws. */
   textureOf(slot: number): R { return this.#textures[slot]!; }
-
-  spritePickable(slot: number, pickable: boolean): void {
-    if (this.pickIndex === null) this.#noPicking();
-    this.flushObjects();
-    this.pickIndex.setPickable(slot, pickable);
-  }
 
   /** Frees an item's slot: its object fails from now on. */
   free(slot: number): void {

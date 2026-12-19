@@ -506,6 +506,7 @@ export function attachPicking<R extends TextureRecord, B>(scene: DrawScene<R, B>
     return scene.pickIndex!;
   };
   scene.pick = (x, y) => index().pick(x, y);
+  scene.spritePickable = (slot, pickable) => index().setPickable(slot, pickable);
   scene.pickAll = (x, y, out) => index().pickAll(x, y, out);
   scene.pickRect = (x0, y0, x1, y1, out) => index().pickRect(x0, y0, x1, y1, out);
   scene.setHitMask = (texture, data, threshold) => index().setHitMask(texture, data, threshold);
