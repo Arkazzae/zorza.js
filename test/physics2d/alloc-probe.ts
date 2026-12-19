@@ -13,7 +13,7 @@ import { checkExactHeap } from '../allocations/exact-heap.ts';
   for (let i = 0; i < 6; i++) {
     world.createBody({ x: i - 2.5, y: 0.5, shape: circle });
   }
-  await checkExactHeap('active circle contacts', steps => { for (let i = 0; i < steps; i++) world.stepFixed(); }, 20_000);
+  await checkExactHeap('active circle contacts', steps => { for (let i = 0; i < steps; i++) world.stepFixed(); }, 20_000, 'empty');
   assert.ok(world.stats.contacts >= 6);
 }
 {
@@ -25,14 +25,14 @@ import { checkExactHeap } from '../allocations/exact-heap.ts';
   const box = boxShape2D(1, 1), small = boxShape2D(0.6, 0.4), ball = circleShape2D(0.3);
   for (let c = 0; c < 6; c++) for (let k = 0; k < 8; k++) world.createBody({ x: c * 3 - 7.5, y: 0.5 + k * 1.02, shape: box });
   for (let i = 0; i < 40; i++) world.createBody({ x: 10 + (i % 5) * 0.7, y: 0.5 + Math.floor(i / 5) * 0.6, shape: i % 3 === 0 ? ball : small });
-  await checkExactHeap('box stacks and a pile', steps => { for (let i = 0; i < steps; i++) world.stepFixed(); }, 2_000);
+  await checkExactHeap('box stacks and a pile', steps => { for (let i = 0; i < steps; i++) world.stepFixed(); }, 2_000, 'empty');
   assert.ok(world.stats.contacts >= 100, `${world.stats.contacts} contacts`);
 }
 {
   const count = 2_000;
   const { world, bodies } = pile(count);
   const poses = new Float64Array(count * 3);
-  await checkExactHeap('2,000 body poses', frames => { for (let n = 0; n < frames; n++) world.writePoses(bodies, poses); }, 500);
+  await checkExactHeap('2,000 body poses', frames => { for (let n = 0; n < frames; n++) world.writePoses(bodies, poses); }, 500, 'empty');
   assert.ok(Number.isFinite(poses[poses.length - 1]));
   // Handle lists and outputs of other kinds through writePoses first, as a game's own arrays are: plain arrays, a
   // Float32Array, an Int32Array, and a count short of the list. The steps above already met other shapes (the box
@@ -47,6 +47,6 @@ import { checkExactHeap } from '../allocations/exact-heap.ts';
   const fresh = Uint32Array.from(bodies), freshPoses = new Float64Array(count * 3);
   await checkExactHeap('2,000 body poses, after handle lists and outputs of other shapes', frames => {
     for (let n = 0; n < frames; n++) world.writePoses(fresh, freshPoses);
-  }, 500);
+  }, 500, 'empty');
   assert.ok(Number.isFinite(freshPoses[freshPoses.length - 1]));
 }
