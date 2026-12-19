@@ -168,6 +168,38 @@ test('one view of the whole canvas draws what frame draws; a frame of views runs
 });
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`${backend}: view counters include the first camera's uploads and each camera's visibility`, async () => {
+    const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
+    const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;
+    const engine = await createEngine(canvas, { backend, tier: 'high' });
+    try {
+      const scene = await engine.createScene(content());
+      const camera = engine.createCamera();
+      lookAt(camera, 0.5, 0.5, 3, 0.5, 0.5, 0);
+      const a = scene.add('q'), b = scene.add('q', { visibility: 2 });
+      scene.add('q', { position: [1000, 0, 0] });
+      engine.frame(scene, camera, 0);
+      let time = 0;
+      for (const masks of [[1, 3], [3, 1]]) {
+        const views = await engine.prepareViews(scene, masks.map(mask => ({ camera, mask })));
+        engine.frameViews(scene, views, time += 16);
+        const baseline = engine.stats.uploadBytes;
+        a.position.x += 0.01;
+        b.position.x += 0.01;
+        engine.frameViews(scene, views, time += 16);
+        const s = engine.stats;
+        assert.equal(s.dynamicMoved, 2);
+        assert.equal(s.uploadBytes - baseline, 64);
+        assert.equal(s.dynamicVisible, 3);
+        assert.equal(s.culled, 2);
+        assert.equal(s.dynamicTriangles, 6);
+        engine.frameViews(scene, views, time += 16);
+        assert.equal(s.dynamicMoved, 0);
+        views.release();
+      }
+    } finally { engine.destroy(); fake?.restore(); }
+  });
+
   test(`${backend}: a camera cut after a portal restarts TAA without resetting other prepared views`, async () => {
     const fake = backend === 'webgpu' ? installFakeWebGpu() : null;
     const canvas = fake?.canvas ?? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 48).canvas;

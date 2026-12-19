@@ -9,7 +9,7 @@ import { EngineError } from '../../src/core/assert.ts';
 import { fromEuler, toEuler, type EulerOrder } from '../../src/core/math/quat.ts';
 import { World } from '../../src/physics/world.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
-import { despawnDynamic, spawnDynamic } from '../../src/render/dynamic-draws.ts';
+import { despawnDynamic, spawnDynamic, STORE_TRANSFORMS } from '../../src/render/dynamic-draws.ts';
 import { addMany } from '../../src/scene/many.ts';
 import { objectAt, type Instance, type InstancePointerEvent } from '../../src/scene/instance.ts';
 import type { Scene } from '../../src/engine.ts';
@@ -612,6 +612,34 @@ test('two distant single-slot edits in a block leave the middle untouched', asyn
   block.changed(1023, 1);
   s.frame();
   assert.equal(s.scene.internal.dynamic.transformsUploaded, 2);
+});
+
+test('distant block and scene edits write only the two runs in either order', async (t) => {
+  const s = await objectScene(); t.after(s.close);
+  const block = addMany(s.scene, 'quad', 1024);
+  s.frame();
+  const dyn = s.scene.internal.dynamic, first = block._first;
+  const writes: number[][] = [], stores = dyn.stores, write = stores.write.bind(stores);
+  stores.write = (kind, offset, data, at, size) => {
+    if (kind === STORE_TRANSFORMS) writes.push([offset - first * 32, at - first * 32, size]);
+    write(kind, offset, data, at, size);
+  };
+  for (const [a, b] of [[2, 2], [1, 4], [4, 1], [70, 80]]) {
+    for (const reverse of [false, true]) {
+      writes.length = 0;
+      const last = 1024 - b;
+      for (let i = 0; i < a; i++) block.transforms[i * 8] += 0.1;
+      for (let i = last; i < 1024; i++) block.transforms[i * 8] -= 0.1;
+      if (reverse) s.scene.markMoved(first + last, b);
+      block.changed(0, a);
+      if (!reverse) block.changed(last, b);
+      // Repeating a slot must not double-count an edit outside the bulk run.
+      block.changed(last, 1);
+      s.frame();
+      assert.equal(dyn.transformsUploaded, a + b);
+      assert.deepEqual(writes, [[0, 0, a * 32], [last * 32, last * 32, b * 32]]);
+    }
+  }
 });
 
 test('a block: fresh slots in a row, storage, removal and count', async (t) => {
