@@ -279,7 +279,7 @@ export class ObjectHost2D {
     const sc = this.scalars, s = slot * 4, a = sc[s + 2], pose = this.pose;
     pose[0] = sc[s]; pose[1] = sc[s + 1];
     // At either zero the sine retains its sign. Invalid angles still fail in quad().
-    pose[2] = a === 0 ? 1 : Math.cos(a); pose[3] = a && Math.sin(a); pose[4] = sc[s + 3];
+    pose[2] = a ? Math.cos(a) : 1; pose[3] = a && Math.sin(a); pose[4] = sc[s + 3];
     this.quad(slot, true);
   }
 
@@ -359,8 +359,8 @@ export class Item2D {
   constructor(host: ObjectHost2D, slot: number) {
     this.h = host;
     this.slot = slot;
-    // The creation order uses its sign for visibility. Both signs identify the same item.
-    this.serial = Math.abs(host.creation[slot]);
+    // Each item is constructed before its initial visibility is applied. Hiding it negates the slot serial.
+    this.serial = host.creation[slot];
     host.owners[slot] = this;
   }
 
