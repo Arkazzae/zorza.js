@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createEngine2D } from '../../src/2d/index.ts';
-import { createGroupLayer } from '../../src/2d/group-layer.ts';
-import { createLayerMask } from '../../src/2d/layer-mask.ts';
-import { filterGroup, steps } from '../../src/2d/group-filters.ts';
+import { createEngine2D, createGroupLayer, createLayerMask, filterGroup } from '../../src/2d/index.ts';
+import { steps } from '../../src/2d/group-filters.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 

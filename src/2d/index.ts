@@ -29,4 +29,6 @@ export { addRenderGroup } from './render-group.ts';
 export { createPath2D, type VectorPath2D, type PathStyle2D, type PathGeometry2D, type LinearGradient2D } from './vector-paths.ts';
 export { updatePathMesh } from './path-mesh.ts';
 export { addCachedGroup, type CachedGroup2D } from './cached-group.ts';
-export type { GroupLayerOptions2D } from './group-layer.ts';
+export { createGroupLayer, type GroupLayer2D, type GroupLayerOptions2D } from './group-layer.ts';
+export { filterGroup, type GroupFilter2D } from './group-filters.ts';
+export { createLayerMask, type LayerMask2D, type MaskPose2D } from './layer-mask.ts';
