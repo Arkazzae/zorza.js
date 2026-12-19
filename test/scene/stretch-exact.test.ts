@@ -164,5 +164,6 @@ test('per-axis scale writes, attachment updates and anchor projection allocate n
   for (const output of outputs) {
     assert.match(output, /"name":"resolveAttachments and projectAnchors with per-axis scale","sampledBytes":0,/);
     assert.match(output, /"name":"setDynamicScale with tagged fractions","sampledBytes":0,/);
+    assert.match(output, /"name":"instance.scale.set with tagged fractions","sampledBytes":0,/);
   }
 });

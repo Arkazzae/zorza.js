@@ -8,6 +8,7 @@ import { createEngine, lookAt } from '../../src/engine.ts';
 import { updateCamera } from '../../src/scene-contract/camera.ts';
 import { markDirty, liveSlot, setDynamicScale } from '../../src/render/dynamic-draws.ts';
 import { resolveAttachments, attach } from '../../src/scene/attachments.ts';
+import type { Scale } from '../../src/scene/instance.ts';
 import { projectAnchors, createAnchors, addInstanceAnchor } from '../../src/ui/anchors.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
 import { checkExactHeap } from '../allocations/exact-heap.ts';
@@ -24,8 +25,11 @@ updateCamera(camera, 800, 600);
 const dyn = scene.internal.dynamic, att = scene.attachments, anchors = createAnchors();
 const PARENTS = 20;
 const parents = new Int32Array(PARENTS);
+const views: Scale[] = [];
 for (let p = 0; p < PARENTS; p++) {
-  parents[p] = scene.add(0)._handle;
+  const parent = scene.add(0);
+  views.push(parent.scale);
+  parents[p] = parent._handle;
   let up = parents[p];
   for (let c = 0; c < 3; c++) {
     const child = scene.add(0)._handle;
@@ -72,22 +76,25 @@ await checkExactHeap('resolveAttachments and projectAnchors with per-axis scale'
 
 // Keep the fractions in a tagged array so even a non-inlined call gets numbers boxed before the probe.
 // The largest axis changes from y to x during the cycle, and all 20 parents need fresh ratios each frame.
-const scales: unknown[] = [{}];
-for (let i = 0; i < 7; i++) scales.push(1 + i * 0.125);
-scales.push(-1.375, 0.625);
+const tagged = [1, 1.125, 1.25, 1.375, 1.5, 1.625, 1.75, -1.375, 0.625, null];
+tagged.pop();
+const scales = tagged as number[];
 const st = dyn.st!;
 let phase = 0;
-await checkExactHeap('setDynamicScale with tagged fractions', n => {
+const writes = (viaView: boolean) => (n: number): void => {
   for (let i = 0; i < n; i++) {
     dyn.dirty.fill(0); dyn.dirtyCount = 0; dyn.parentMoves = 0;
     st.dirty.fill(0); st.dirtyCount = 0;
-    phase = phase % 7 + 1;
+    phase = (phase + 1) % 7;
     for (let p = 0; p < PARENTS; p++) {
-      setDynamicScale(dyn, slots[p], scales[phase] as number, scales[8] as number, scales[9] as number);
+      if (viaView) views[p].set(scales[phase], scales[7], scales[8]);
+      else setDynamicScale(dyn, slots[p], scales[phase], scales[7], scales[8]);
     }
     if (st.dirtyCount !== PARENTS || dyn.parentMoves !== PARENTS) throw new Error('scale did not change every parent');
   }
-}, 10_000);
+};
+await checkExactHeap('setDynamicScale with tagged fractions', writes(false), 10_000, 'empty');
+await checkExactHeap('instance.scale.set with tagged fractions', writes(true), 10_000, 'empty');
 scene.destroy();
 engine.destroy();
 fake.restore();
