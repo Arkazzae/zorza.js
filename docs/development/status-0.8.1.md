@@ -46,6 +46,23 @@ On WebGL 2 the 16-texture scene fell one pair short. With 17 textures Zorza took
 
 The separate [isolated clock diagnostic](../../bench/render2d/pixi-compare/README.md#isolated-clock-diagnostic) repeated all 72 launches on `6a2c0bcf`. On WebGL 2 the 16-texture case remained a tie at 1.110 with a 19.7% margin. The 17-texture case won at 1.168 with an 8.7% margin. The other four cases still won. The table keeps the original decisions.
 
+### Repeat on one revision
+
+At `232ac098`, the [pick index](../../src/2d/pick-index.ts) checks a sprite's new bounds without writing them to a scratch array. The [WebGL 2 batch](../../src/2d/scene-features.ts) checks the two axes separately against the same view bounds. Each moved axis still has to survive addition and subtraction in single precision.
+
+The CPU repeat used the original clock and 32 updates per sample. The 72 launches produced the following results. Times are medians in microseconds per update and submission.
+
+| Scene | Backend | Zorza | PixiJS | Median ratio | Pairs won | Margin | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 16 textures | WebGPU | 25.00 | 31.25 | 1.167 | 9/9 | 6.25% | Win |
+| 16 textures | WebGL 2 | 17.19 | 18.75 | 1.167 | 7/9 | 20% | Tie |
+| 17 textures | WebGPU | 25.00 | 31.25 | 1.250 | 9/9 | 12.5% | Win |
+| 17 textures | WebGL 2 | 18.75 | 21.88 | 1.167 | 9/9 | 10% | Win |
+| One digit | WebGPU | 9.38 | 117.19 | 12.333 | 9/9 | 50% | Win |
+| One digit | WebGL 2 | 4.69 | 93.75 | 20.000 | 9/9 | 100% | Win |
+
+With 17 textures on WebGL 2, the median ratio stayed at 1.167. The measured margin fell from 20% to 10%, which explains the change in verdict. With 16 textures, both the number of faster pairs and the median ratio still fell short.
+
 These tests cover three small scenes. [Section 20](plan-0.8.0.md#20-2d-rendering-against-pixijs) also calls for measurements of first use, frame intervals, larger scenes, groups, targets and effects. A faster GPU pass alone does not establish a higher frame rate.
 
 ## Per-frame allocations
@@ -57,6 +74,7 @@ The [heap profiler](../../test/allocations/exact-heap.ts) counts allocated bytes
 | [Scale](../../test/scene/stretch-alloc-probe.ts) | Fractional scale writes use scratch storage. | At `698fbee1`, all nine samples recorded zero bytes. Without inlining, the public setter previously allocated 2,148,480 bytes in 1,000 frames. |
 | [Ambient light](../../test/render/ambient-alloc-probe.ts) | The numeric update tells its caller when to report an invalid light. | At `2f39822b`, changing a light after other scenes supplied invalid records fell from 688,000 to zero sampled bytes. |
 | [2D physics](../../test/physics2d/alloc-probe.ts) | The contact solver writes points in place and the rotation step reuses its numeric storage. | At `9bb3e2c7`, all 12 samples recorded zero bytes. The six scenes kept identical state across 5,400 steps. |
+| [WebGL 2 batch motion](../../test/2d/batch-shift-alloc-probe.ts) | The displacement check keeps fractional coordinates in the loop. | With limited inlining the sample fell from 544,000 bytes to zero. All three modes recorded zero bytes. |
 
 ## Scene edits and cameras
 
