@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createColorMap, createEngine2D, createShapes, type Engine2D, type EngineOptions2D, type Sprite2D, type Texture2D } from '../../src/2d/index.ts';
 import { QUAD_BYTES, type DrawScene } from '../../src/2d/scene.ts';
+import { checkAllocationProbe } from '../allocations/flag-sets.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu, type FakeWebGpu } from '../render/fakes.ts';
 import { height, sprites, spriteHeight, spriteWidth, texturePixels, width } from '../../bench/render2d/pixi-compare/fixture.ts';
@@ -185,6 +186,11 @@ test('WebGL batch shifts use resident origins across scenes, sparse edits, rotat
     render([], 120);
     assert.equal(engine.stats.visibleItems, 2);
   });
+});
+
+test('WebGL batchTextures allocates nothing for fractional shifts and single-sprite fallback', async () => {
+  const outputs = await checkAllocationProbe(new URL('./batch-shift-alloc-probe.ts', import.meta.url));
+  for (const output of outputs) assert.match(output, /"sampledBytes":0,/);
 });
 
 test('WebGL discards the failed upload timer sample before retrying the same frame', async () => {
