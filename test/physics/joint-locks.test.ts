@@ -147,11 +147,21 @@ test('a body that cannot translate, held off its centre, keeps only the spin abo
   // Without the gyroscopic term, which turns ω after the solve, the spin about the arm is exact.
   const b = w._createBody({ shape: S.boxShape(0.3, 0.2, 0.25), position: [1, 2, 0], locks: LOCK_TX | LOCK_TY | LOCK_TZ, angularVelocity: [1, 2, 3], gyroscopic: false });
   const j = createJoint(w, { type: 'ball', bodyA: obj(w, pivot), bodyB: obj(w, b), anchor: [1 + arm[0], 2 + arm[1], arm[2]] });
-  let gap = 0, force = 0;
-  run(w, 120, () => { gap = Math.max(gap, anchorGap(w, j)); force = Math.max(force, j.force); });
-  assert.ok(gap < 1e-6, `anchor gap ${gap}`);
-  const v = w.bodies.vel, o = 6 * slot(w, b);
+  const v = w.bodies.vel, o = 6 * slot(w, b), I = w.bodies.inertia;
   const l = Math.hypot(arm[0], arm[1], arm[2]);
+  let gap = 0, force = 0;
+  run(w, 120, step => {
+    gap = Math.max(gap, anchorGap(w, j));
+    // The first impulse cancels the spin across the arm. With no axial impulse,
+    // |r × J| = |r| |J| equals the change in angular momentum of the box.
+    let expected = 0;
+    if (step === 0) {
+      const dL = Math.hypot(I[o] * (v[o + 3] - 1), I[o + 1] * (v[o + 4] - 2), I[o + 2] * (v[o + 5] - 3));
+      expected = dL / l * w.config.substeps / w.config.timestep;
+    }
+    force = Math.max(force, Math.abs(j.force - expected));
+  });
+  assert.ok(gap < 1e-6, `anchor gap ${gap}`);
   const along = (v[o + 3] * arm[0] + v[o + 4] * arm[1] + v[o + 5] * arm[2]) / l;
   const across = Math.hypot(v[o + 3] - along * arm[0] / l, v[o + 4] - along * arm[1] / l, v[o + 5] - along * arm[2] / l);
   assert.ok(Math.abs(along) > 1, `spin about the arm lost: ${along} rad/s`);

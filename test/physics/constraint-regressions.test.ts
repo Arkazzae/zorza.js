@@ -49,6 +49,23 @@ test('disabling a stretched spring preserves its release speed', () => {
   assert.ok(Math.abs(w.bodies.vel[offset] - speed) < 1e-8);
 });
 
+for (const mode of ['disabled', 'soft'] as const) {
+  test('rigid distance releases its limit impulses when ' + mode, () => {
+    const w = new World(free);
+    const b = w.createBody({ shape: S.sphereShape(0.1), position: [2, 0, 0], velocity: [1, 0, 0] });
+    const j = createJoint(w, { type: 'distance', bodyA: w.staticBody(), bodyB: b,
+      anchorA: [0, 0, 0], anchorB: [2, 0, 0], length: 2 });
+    w.fixedStep();
+    assert.ok(Math.abs(w.bodies.vel[6 * slot(w, b)]) < 1e-8);
+    if (mode === 'disabled') {
+      j.setLimits(2, 2, false);
+      H(w).setLinearVelocity(b.id, 1, 0, 0);
+    } else j.setSpring(2, 0.3);
+    run(w, 4);
+    assert.ok(Math.abs(w.bodies.vel[6 * slot(w, b)] - (mode === 'disabled' ? 1 : 0)) < 1e-8);
+  });
+}
+
 for (const type of ['static', 'kinematic'] as const) {
   for (const rule of ['mask', 'category', 'negative', 'positive', 'slider', 'connected'] as const) {
     test('CCD against a ' + type + ' wall respects ' + rule + ' filtering', () => {
