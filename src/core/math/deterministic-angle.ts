@@ -27,9 +27,10 @@ function cosKernel(r: number): number {
   return 1 - (0.5 * z - z * z * p);
 }
 
-/** Quadrant n of x (x ≈ n·π/2 + r) and the remainder r, in red[0], red[1]. */
+/** Replace x in red[1] by its quadrant and remainder (x ≈ n·π/2 + r) without boxing the argument. */
 const red = new Float64Array(2);
-function reduce(x: number): void {
+function reduce(): void {
+  const x = red[1];
   // Rounded away from zero at halves on both sides, so sin(−x) is exactly −sin(x).
   const t = x * INV_PIO2;
   const n = t < 0 ? -Math.round(-t) : Math.round(t);
@@ -44,14 +45,14 @@ function reduce(x: number): void {
  */
 export function sin(x: number): number {
   if (x === 0) return x;
-  reduce(x);
+  red[1] = x; reduce();
   const q = red[0], r = red[1];
   return q === 0 ? sinKernel(r) : q === 1 ? cosKernel(r) : q === 2 ? -sinKernel(r) : -cosKernel(r);
 }
 
 /** Deterministic cosine (radians), as sin(). */
 export function cos(x: number): number {
-  reduce(x);
+  red[1] = x; reduce();
   const q = red[0], r = red[1];
   return q === 0 ? cosKernel(r) : q === 1 ? -sinKernel(r) : q === 2 ? -cosKernel(r) : sinKernel(r);
 }
@@ -60,7 +61,7 @@ export function cos(x: number): number {
 export function sinCosInto(out: Float64Array, o: number): void {
   const x = out[o];
   if (x === 0) { out[o + 1] = 1; return; }
-  reduce(x);
+  red[1] = x; reduce();
   const q = red[0], r = red[1];
   // sinKernel and cosKernel written out, term for term: a fraction a function returns is boxed when V8 does not
   // inline it, and the 2D bodies turn here every step.

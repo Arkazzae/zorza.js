@@ -4,19 +4,17 @@ export const CONTACT_SLOP = 0.0005;
 /** Distance over which the solver can cap the closing speed before impact. */
 export const CONTACT_MARGIN = 0.012;
 
-/** Reused narrow-phase result. Normals point from collider A into collider B. */
+/**
+ * Reused narrow-phase result. Normals point from collider A into collider B.
+ * Write contacts directly into the arrays. Passing their fractional coordinates
+ * to a helper boxes them when V8 cannot inline the call.
+ */
 export class Manifold2D {
   nx = 0;
   ny = 0;
   count = 0;
   readonly point = new Float64Array(6); // two (x, y, penetration) triples
   readonly feature = new Uint16Array(2);
-
-  add(x: number, y: number, penetration: number, feature: number): void {
-    const i = this.count++;
-    this.point[i * 3] = x; this.point[i * 3 + 1] = y; this.point[i * 3 + 2] = penetration;
-    this.feature[i] = feature;
-  }
 }
 
 function circles(c: Float64Array, a: number, b: number, out: Manifold2D): void {
@@ -27,10 +25,8 @@ function circles(c: Float64Array, a: number, b: number, out: Manifold2D): void {
   const nx = distance > 0 ? dx / distance : 1, ny = distance > 0 ? dy / distance : 0;
   const depth = radii - distance, arm = ra - depth / 2;
   out.nx = nx; out.ny = ny;
-  // out.add() written out: its fractional arguments are boxed when V8 does not inline it.
-  const i = out.count++, P = out.point;
-  P[i * 3] = ax + nx * arm; P[i * 3 + 1] = ay + ny * arm; P[i * 3 + 2] = depth;
-  out.feature[i] = 0;
+  out.point[0] = ax + nx * arm; out.point[1] = ay + ny * arm; out.point[2] = depth;
+  out.feature[0] = 0; out.count = 1;
 }
 
 function circlePolygon(store: Store2D, circle: number, polygon: number, flip: boolean, out: Manifold2D): void {
@@ -61,7 +57,8 @@ function circlePolygon(store: Store2D, circle: number, polygon: number, flip: bo
   }
   const depth = radius - separation, arm = radius - depth / 2;
   out.nx = flip ? -nx : nx; out.ny = flip ? -ny : ny;
-  out.add(x + nx * arm, y + ny * arm, depth, feature);
+  out.point[0] = x + nx * arm; out.point[1] = y + ny * arm; out.point[2] = depth;
+  out.feature[0] = feature; out.count = 1;
 }
 
 function separatingFace(store: Store2D, a: number, b: number, scratch: Float64Array, offset: number): boolean {
@@ -121,11 +118,18 @@ function polygons(store: Store2D, a: number, b: number, out: Manifold2D, scratch
   const code = (((flip ? 8 : 0) + face) * 8 + edge) * 4;
   const px = v[p] + dx * start, py = v[p + 1] + dy * start;
   const d0 = (px - x) * nx + (py - y) * ny;
-  if (d0 <= CONTACT_MARGIN) out.add(px - d0 * nx / 2, py - d0 * ny / 2, -d0, code + (start > 0 ? 2 : Number(reversed)));
+  if (d0 <= CONTACT_MARGIN) {
+    out.point[0] = px - d0 * nx / 2; out.point[1] = py - d0 * ny / 2; out.point[2] = -d0;
+    out.feature[0] = code + (start > 0 ? 2 : Number(reversed)); out.count = 1;
+  }
   if (end > start) {
     const qx = v[p] + dx * end, qy = v[p + 1] + dy * end;
     const d1 = (qx - x) * nx + (qy - y) * ny;
-    if (d1 <= CONTACT_MARGIN) out.add(qx - d1 * nx / 2, qy - d1 * ny / 2, -d1, code + (end < 1 ? 3 : Number(!reversed)));
+    if (d1 <= CONTACT_MARGIN) {
+      const i = out.count++, at = i * 3;
+      out.point[at] = qx - d1 * nx / 2; out.point[at + 1] = qy - d1 * ny / 2; out.point[at + 2] = -d1;
+      out.feature[i] = code + (end < 1 ? 3 : Number(!reversed));
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 import { fail } from '../core/assert.ts';
-import { TWO_PI, sinCosInto, wrapAngle } from '../core/math/deterministic-angle.ts';
+import { PI, TWO_PI, sinCosInto, wrapAngle } from '../core/math/deterministic-angle.ts';
 import { Cast2D, CONTACT_SLOP, castCollider2D, containsPoint2D } from './collision.ts';
 import { CONTACT_BEGIN_2D, Contacts2D, Events2D, filtersMatch, SENSOR_EXIT_2D } from './contacts.ts';
 import type { Shape2D } from './shapes.ts';
@@ -636,7 +636,13 @@ export class World2D {
         b[o + B.x] += b[o + B.vx] * h; b[o + B.y] += b[o + B.vy] * h;
       }
       if (b[o + B.omega] !== 0) {
-        b[o + B.angle] = wrapAngle((angle + b[o + B.omega] * h) % TWO_PI);
+        // wrapAngle written out so a non-inlined call cannot box its input or result.
+        let next = (angle + b[o + B.omega] * h) % TWO_PI;
+        if (next > PI || next <= -PI) {
+          next -= Math.floor((next + PI) / TWO_PI) * TWO_PI;
+          if (next <= -PI) next += TWO_PI;
+        }
+        b[o + B.angle] = next;
         store.rotateBody(o);
       }
       if (!Object.is(b[o + B.x], x) || !Object.is(b[o + B.y], y) || !Object.is(b[o + B.angle], angle)) moved[body] = 1;
